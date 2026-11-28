@@ -129,6 +129,9 @@ post! : { request : Server.Request, params : {}, context : Gate.Member, body : {
   is read once (`untrack!` says that is meant); in a handler it is the current value.
 - A memo compares its new value with its last by `==`, and an equal one tells no one, so its value
   must be data: no functions, no markup (compute those in a plain function).
+- A signal's setter compares too: given a value `==` the one it has, it does nothing, so don't guard
+  a setter with your own `if`. A signal of a value that holds a function (a timer's `clear!`, a
+  `Leave`) is made by `create_signal_with!(value, { equals: |_, _| Bool.False })`.
 - A page reads its data with `Api.get_x(params).read!()` inside a memo. While the server renders,
   the read is answered in-process and the answer travels with the page, so hydrating fetches
   nothing. A refusal fails the read for the nearest `<Errored>`; use `.send!({})` to get it as a

@@ -1,5 +1,5 @@
 import pf.Html
-import pf.Solid exposing [create_signal!, set_interval!]
+import pf.Solid exposing [create_signal_with!, set_interval!]
 
 ## A chart on the charts page, with buttons over it. Randomize gives it other data (`roll!`), and
 ## Auto, on from the start, does every 3.3 seconds, so the chart keeps gliding to new data until
@@ -14,7 +14,7 @@ Shuffle := [].{
 
 	view! : { roll! : () => {}, look! : () => Shuffle.Look, set_look! : Shuffle.Look => {}, children : List(Html) } => Html
 	view! = |{ roll!, look!, set_look!, children }| {
-		(auto!, set_auto!) = create_signal!(On(set_interval!(every, roll!)))
+		(auto!, set_auto!) = create_signal_with!(On(set_interval!(every, roll!)), { equals: |_, _| Bool.False })
 		toggle! = ||
 			match auto!() {
 				On(clear!) => {

@@ -4,12 +4,14 @@ import pf.Solid exposing [create_signal!, create_memo!, untrack!, latest!]
 ## D-052, for the tests (`untracked_app.roc`): `untrack!` in a hole, in a memo and in a component's
 ## body; `latest!`; static holes (a component given constants, whose holes and attributes read
 ## nothing that changes, beside one given what changes); and, built with --dev, the warning for a
-## read in a component's body, said once a place.
+## read in a component's body, said once a place. And a signal given the value it has, which tells
+## no one (`.same`, as Solid's `createSignal` compares).
 Untracked := [].{
 	view! : {} => Html
 	view! = |{}| {
 		(count!, set_count!) = create_signal!(1.U64)
 		(base!, set_base!) = create_signal!(10.U64)
+		(pressed!, set_pressed!) = create_signal!(0.U64)
 		sum! = create_memo!(|| count!() + untrack!(|| base!()))
 		# Computed again as count changes, and the same each time: it tells no one (D-109).
 		big! = create_memo!(|| count!() > 100)
@@ -27,6 +29,11 @@ Untracked := [].{
 			<Start start={count!()} />
 			<Start start={count!()} />
 			<Flag on={big!()} />
+			<button class="same" on:click={|| {
+				set_count!(count!())
+				set_pressed!(pressed!() + 1)
+			}}>Same</button>
+			<p class="pressed">{pressed!().to_str()}</p>
 		</div>
 	}
 }

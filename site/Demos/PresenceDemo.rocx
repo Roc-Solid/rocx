@@ -1,5 +1,5 @@
 import pf.Html
-import pf.Solid exposing [create_signal!, set_interval!, set_timeout!]
+import pf.Solid exposing [create_signal!, create_signal_with!, set_interval!, set_timeout!]
 import presence.AvatarStack
 import presence.Cursors
 import presence.LiveCursors
@@ -58,7 +58,7 @@ PresenceDemo := [].{
 			}
 		}
 		act! = |action| did!(PresenceDemo.act(members!(), seed!(), action))
-		(auto!, set_auto!) = create_signal!(On(set_interval!(every, || act!(Tick))))
+		(auto!, set_auto!) = create_signal_with!(On(set_interval!(every, || act!(Tick))), { equals: |_, _| Bool.False })
 		toggle! = ||
 			match auto!() {
 				On(clear!) => {

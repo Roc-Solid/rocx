@@ -282,6 +282,17 @@ test("rocx check: a report at a component given a record's fields gets a hint, w
 	}
 });
 
+test("rocx check: a report that a signal's value doesn't compare gets a hint, create_signal_with! (D-145)", () => {
+	const equality = (title, quoted, body) => remap([`── ✗ ${title} ──── Timer.roc:3:10`, "", body, "", quoted, "^^^^", "", "── 1 errors and 0 warnings ──"].join("\n")).split("\n");
+	const hinted = (lines) => lines.findIndex((line) => line.startsWith("Hint: create_signal!'s setter compares"));
+	const timer = equality("type does not support equality", "(timer!, set_timer!) = create_signal!(idle)", "A where clause requires equality here, but the type being used doesn't support equality.");
+	assert.ok(hinted(timer) > 0 && hinted(timer) < timer.indexOf("── 1 errors and 0 warnings ──"), timer.join("\n"));
+	const own = equality("missing method", "(typing!, set_typing!) = create_signal!(Typing.new(ttl))", "A where clause requires the is_eq method here, but the type being used doesn't have that method.");
+	assert.ok(hinted(own) > 0, "a type of one's own without is_eq");
+	assert.equal(hinted(equality("type does not support equality", "same = a == b", "A where clause requires equality here.")), -1, "no signal, no hint");
+	assert.equal(hinted(equality("type mismatch", "(n!, set_n!) = create_signal!(0)", "This expression is used in an unexpected way.")), -1, "another report about a signal, no hint");
+});
+
 test("components: holes and attributes are computations, handlers effects", () => {
 	const reactive = (source) => transpile(source, "T.rocx").replace(/\n\n# rocx: generated from[^\n]*\n$/, "");
 	assert.equal(reactive(`x = <p title="Hi" class:on={a.get!()}>Hi {name.get!()}</p>`), `x = Html.element("p", [Html.attr_literal("title", "Hi"), Html.class_of("on", || a.get!()),], [Html.text("Hi "), Html.hole_of(|| Html.hole(name.get!())),])`);

@@ -1,4 +1,4 @@
-import pf.Solid exposing [create_effect!, create_signal!, on_settled!, set_interval!, set_timeout!]
+import pf.Solid exposing [create_effect!, create_signal!, create_signal_with!, on_settled!, set_interval!, set_timeout!]
 import pf.Endpoint
 import pf.Channel
 import pf.Html
@@ -177,7 +177,7 @@ Presence := [].{
 	## stopped; `away!()` when it leaves the area (what is held is dropped, and `Away` sent).
 	create_pointer! : U64, ([Moved(Html.Point), Away] => {}) => { moved! : Html.Point => {}, away! : () => {} }
 	create_pointer! = |every, send!| {
-		(throttle!, set_throttle!) = create_signal!(Throttle.new(every))
+		(throttle!, set_throttle!) = create_signal_with!(Throttle.new(every), { equals: |_, _| Bool.False })
 		(waiting!, set_waiting!) = create_signal!(Bool.False)
 		# The held place, sent when it is due (the timer was set for then).
 		due! = |at| {
@@ -266,7 +266,7 @@ Presence := [].{
 	create_presence! : (() => {}) => { members! : () => List(Room.Here(meta)), synced! : () => Bool, receive! : Mirror.Message(meta) => {}, lost! : () => {} }
 		where [meta.is_eq : meta, meta -> Bool]
 	create_presence! = |on_gap!| {
-		(mirror!, set_mirror!) = create_signal!(Mirror.empty({}))
+		(mirror!, set_mirror!) = create_signal_with!(Mirror.empty({}), { equals: |_, _| Bool.False })
 		receive! = |message|
 			match mirror!().receive(message) {
 				Ok((next, _)) => set_mirror!(next)
@@ -289,7 +289,7 @@ Presence := [].{
 	create_typing! : U64 => { who! : () => List(Str), started! : Str => {}, stopped! : Str => {} }
 	create_typing! = |ttl| {
 		(now!, set_now!) = create_signal!(0)
-		(typing!, set_typing!) = create_signal!(Typing.new(ttl))
+		(typing!, set_typing!) = create_signal_with!(Typing.new(ttl), { equals: |_, _| Bool.False })
 		(ticking!, set_ticking!) = create_signal!(Bool.False)
 		tick! = || {
 			next = now!() + tick
@@ -320,7 +320,7 @@ Presence := [].{
 	create_typist! : U64, ([Started, Stopped] => {}) => { typed! : () => {}, done! : () => {} }
 	create_typist! = |every, send!| {
 		(now!, set_now!) = create_signal!(0)
-		(typist!, set_typist!) = create_signal!(Typist.new(every))
+		(typist!, set_typist!) = create_signal_with!(Typist.new(every), { equals: |_, _| Bool.False })
 		(ticking!, set_ticking!) = create_signal!(Bool.False)
 		tick! = || {
 			next = now!() + tick
@@ -359,7 +359,7 @@ Presence := [].{
 	create_cursors! : { idle : U64, forget : U64 } => { shown! : () => List(Cursors.Shown), moved! : Cursors.Move => {}, gone! : Str => {} }
 	create_cursors! = |{ idle, forget }| {
 		(now!, set_now!) = create_signal!(0)
-		(cursors!, set_cursors!) = create_signal!(Cursors.none)
+		(cursors!, set_cursors!) = create_signal_with!(Cursors.none, { equals: |_, _| Bool.False })
 		(ticking!, set_ticking!) = create_signal!(Bool.False)
 		tick! = || {
 			next = now!() + tick

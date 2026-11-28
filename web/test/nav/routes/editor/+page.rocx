@@ -1,7 +1,7 @@
 import pf.Html
 import pf.Browser
 import pf.Router exposing [navigate!, use_before_leave!]
-import pf.Solid exposing [create_signal!]
+import pf.Solid exposing [create_signal!, create_signal_with!]
 import ../../Generated/Paths
 
 meta = { title: "Editor", look: "editor" }
@@ -14,7 +14,7 @@ meta = { title: "Editor", look: "editor" }
 view! = |_| {
 	(draft!, set_draft!) = create_signal!("")
 	(saved!, set_saved!) = create_signal!("")
-	(leaving!, set_leaving!) = create_signal!(Err(Staying))
+	(leaving!, set_leaving!) = create_signal_with!(Err(Staying), { equals: |_, _| Bool.False })
 	(strict!, set_strict!) = create_signal!(Bool.False)
 	dirty! = || draft!() != saved!()
 	use_before_leave!(

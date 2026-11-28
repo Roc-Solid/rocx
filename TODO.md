@@ -217,9 +217,6 @@ When an item lands, delete its line here in the same commit.
   inputs and `live.value!`/`fields!` disagree on a form that stays on its page with neither
   `reset!` nor `data-rocx-keep` (examples/plate's goals page, `recipes/[id]`, the trends weigh
   form). Check in a browser; fix by LiveForm resetting itself on success, or `data-rocx-keep` there.
-- **Signals don't compare:** a memo computed again to the same value tells no one (D-109), but a
-  signal's setter runs its readers whatever it is given (Solid's `createSignal` compares by
-  default); examples/checkboxes writes only on a change by hand.
 - **`Kv.swap!` can starve a writer under contention:** examples/checkboxes waits 1 ms after three
   lost tries and gives up after a thousand (`Store.written!`).
 - **packages/headless `Tab.press!("a")`** sends `code: "a"` (not `KeyA`) and no text, so a letter

@@ -1,5 +1,5 @@
 import pf.Html
-import pf.Solid exposing [create_signal!, set_interval!, set_timeout!, on_settled!]
+import pf.Solid exposing [create_signal!, create_signal_with!, set_interval!, set_timeout!, on_settled!]
 import pf.Browser
 import pf.Time
 import Ticker
@@ -16,11 +16,11 @@ Timers := [].{
 	view! = |{}| {
 		(shown!, set_shown!) = create_signal!(Bool.True)
 		(ticks!, set_ticks!) = create_signal!(0.U64)
-		(counting!, set_counting!) = create_signal!(idle)
+		(counting!, set_counting!) = create_signal_with!(idle, { equals: |_, _| Bool.False })
 		(counted!, set_counted!) = create_signal!(0.U64)
-		(alarm!, set_alarm!) = create_signal!(idle)
+		(alarm!, set_alarm!) = create_signal_with!(idle, { equals: |_, _| Bool.False })
 		(rang!, set_rang!) = create_signal!(0.U64)
-		(three!, set_three!) = create_signal!(idle)
+		(three!, set_three!) = create_signal_with!(idle, { equals: |_, _| Bool.False })
 		(thrice!, set_thrice!) = create_signal!(0.U64)
 		start! = || set_counting!(Running(set_interval!(20, || set_counted!(counted!() + 1))))
 		stop! = || {

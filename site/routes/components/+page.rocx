@@ -115,7 +115,9 @@ view! = |_|
 					<p>
 						A value that changes, as two functions: an <em>accessor</em>, <code>count!</code>, reads it
 						(<code>count!()</code>) and tracks the read; a setter, <code>set_count!</code>, writes a new
-						one. Its type is fixed when it is made.
+						one. Its type is fixed when it is made. Given a value <code>==</code> the one it has, the setter
+						tells no one, so its value is data; for one that holds a function (a timer's <code>clear!</code>),
+						<code>create_signal_with!</code> takes Solid's <code>equals</code>.
 					</p>
 				</Feature>
 				<Feature title="A hole">
@@ -1181,6 +1183,7 @@ view! = |_|
 					<thead><tr><th>Solid 2.0</th><th>Roc Solid</th></tr></thead>
 					<tbody>
 						<tr><td><code>{"const [n, setN] = createSignal(0)"}</code></td><td><code>{"(n!, set_n!) = create_signal!(0)"}</code></td></tr>
+						<tr><td><code>{"createSignal(timer, { equals: false })"}</code></td><td><code>{"create_signal_with!(timer, { equals: |_, _| Bool.False })"}</code></td></tr>
 						<tr><td><code>{"setN((n) => n + 1)"}</code></td><td><code>{"update!(n!, set_n!, |n| n + 1)"}</code>, in a handler</td></tr>
 						<tr><td><code>{"const user = createMemo(() => …)"}</code></td><td><code>{"user! = create_memo!(|| …)"}</code></td></tr>
 						<tr><td><code>refresh(user)</code></td><td><code>refresh!(user!)</code></td></tr>

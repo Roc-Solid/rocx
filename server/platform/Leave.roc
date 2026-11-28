@@ -6,7 +6,7 @@ import Host
 ## redirect, a change of the query alone, back and forward), and may stop it (`prevent!`), then let
 ## it go later (`retry!`), from another handler: an app's own "Discard your changes?" dialog.
 ##
-##     (leaving!, set_leaving!) = create_signal!(Err(Staying))
+##     (leaving!, set_leaving!) = create_signal_with!(Err(Staying), { equals: |_, _| Bool.False })
 ##     use_before_leave!(|leave|
 ##         if dirty!() {
 ##             leave.prevent!()

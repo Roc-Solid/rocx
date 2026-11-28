@@ -23,6 +23,11 @@ Remap := [].{
 	fields_hint : Str
 	fields_hint = "Hint: rocx passes {...record} on field by field (label: record.label, …), each as it is (a getter stays one): the component must take each field the record has, or leave it out of the record first (|{ unwanted, ..record }|)."
 
+	## What it adds to a report that a signal's value can't be compared (D-145): `create_signal!`'s
+	## setter compares the value it is given with the one the signal has.
+	signal_hint : Str
+	signal_hint = "Hint: create_signal!'s setter compares the value it is given with the one the signal has (==, D-145), so the value must compare. For a value that holds a function (a timer's clear!, a Leave) or a type without is_eq, write create_signal_with!(value, { equals: |_, _| Bool.False }), which writes whatever it is given; or give the type an is_eq."
+
 	## A generated file's lines and its .rocx file's, and the .rocx file's path as reports name it.
 	Entry : { rocx : Str, generated : List(Str), source : List(Str) }
 
@@ -377,7 +382,7 @@ Remap := [].{
 				}
 			}
 		}
-		Str.join_with(Remap.hint_spread($out), "\n")
+		Str.join_with(Remap.hint_signal(Remap.hint_spread($out)), "\n")
 	}
 
 	## Where a spread's hint goes (`hint_spread`): lines no report has.
@@ -420,6 +425,33 @@ Remap := [].{
 			}
 		}
 		$out.concat($pending.fold([], |shown, hint| shown.concat(["", hint])))
+	}
+
+	## Adds `signal_hint` at the end of each report about `==` (a type that doesn't support equality,
+	## or a missing `is_eq`) that quotes a `create_signal!` call.
+	hint_signal : List(Str) -> List(Str)
+	hint_signal = |lines| {
+		var $out = []
+		var $equality = Bool.False
+		var $signal = Bool.False
+		for line in lines {
+			if line.starts_with("── ") {
+				if $equality and $signal {
+					$out = $out.concat(["", Remap.signal_hint, ""])
+				}
+				$equality = line.contains("does not support equality")
+				$signal = Bool.False
+			} else {
+				if line.contains("is_eq") {
+					$equality = Bool.True
+				}
+				if line.contains("create_signal!(") {
+					$signal = Bool.True
+				}
+			}
+			$out = $out.append(line)
+		}
+		if ($equality and $signal) $out.concat(["", Remap.signal_hint]) else $out
 	}
 
 	## `rocx internal`'s calls of this module's functions (rocx-cli/rocx.mjs names them), by name.

@@ -18,14 +18,38 @@ Solid := [].{
 	## match). Writes apply when the handler making them is done, as in Solid 2.0, so a read in that
 	## handler still gives the value before them: `set_count!(count!() + 1)` twice in one handler
 	## adds one. `update!` writes from the value the handler's writes leave, and composes.
-	create_signal! : a => ((() => a), (a => {}))
-	create_signal! = |value| {
+	##
+	## Given a value `==` the one it has, the setter writes nothing and tells no one (Solid's
+	## `createSignal`, which compares by default; a memo does the same, D-109): `set_open!(Bool.True)`
+	## on an open panel runs nothing. It compares with the value the handler's writes so far leave,
+	## as `update!` reads it. So its value compares: it is data (records, tags, lists, text, numbers;
+	## a type of one's own needs its `is_eq`). For a value that doesn't (a timer's `clear!`), see
+	## `create_signal_with!`.
+	create_signal! : a => ((() => a), (a => {})) where [a.is_eq : a, a -> Bool]
+	create_signal! = |value| Solid.create_signal_with!(value, { equals: |a, b| a == b })
+
+	## A signal with its options (Solid's `createSignal(value, { equals })`): `equals` says whether
+	## the value given to the setter is the one it has (the handler's writes so far applied), and
+	## then the setter writes nothing. `|_, _| Bool.False` writes whatever it is given, as Solid's
+	## `equals: false` does: for a value that doesn't compare, a function in it (a timer's `clear!`)
+	## or a type of one's own without `is_eq`.
+	##
+	##     (timer!, set_timer!) = create_signal_with!(Stopped, { equals: |_, _| Bool.False })
+	##     start! = || set_timer!(Running(set_interval!(1000, tick!)))
+	create_signal_with! : a, { equals : a, a -> Bool } => ((() => a), (a => {}))
+	create_signal_with! = |value, options| {
+		equals = options.equals
 		id = Host.signal_new!(Box.box(|| value))
 		read! = || {
 			current = Box.unbox(Host.signal_get!(id))
 			current()
 		}
-		write! = |next| Host.signal_set!(id, Box.box(|| next))
+		write! = |next| {
+			latest = Box.unbox(Host.signal_latest!(id))
+			if !equals(latest(), next) {
+				Host.signal_set!(id, Box.box(|| next))
+			}
+		}
 		(read!, write!)
 	}
 

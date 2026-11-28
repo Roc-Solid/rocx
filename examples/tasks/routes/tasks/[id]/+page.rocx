@@ -2,7 +2,7 @@ import pf.Html
 import pf.Endpoint
 import pf.Server
 import pf.Router exposing [navigate!, use_before_leave!, use_submission!]
-import pf.Solid exposing [create_effect!, create_signal!]
+import pf.Solid exposing [create_effect!, create_signal_with!]
 import pf.Title
 import forms.LiveForm
 import forms.TextField
@@ -57,7 +57,7 @@ Editor := [].{
 					Err(NoResult) => {}
 				},
 		)
-		(leaving!, set_leaving!) = create_signal!(Err(Staying))
+		(leaving!, set_leaving!) = create_signal_with!(Err(Staying), { equals: |_, _| Bool.False })
 		unsaved! = || Editor.changed(live.fields!(), values) and !live.pending!() and gone!().is_err()
 		use_before_leave!(
 			|leave|

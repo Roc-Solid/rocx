@@ -78,7 +78,7 @@ view! = |_| {
 			row_height={Grid.cell}
 			class="grid"
 			label="A million checkboxes"
-			on_view!={|view| if (Grid.columns(view.width) != columns!()) set_columns!(Grid.columns(view.width)) else {}}
+			on_view!={|view| set_columns!(Grid.columns(view.width))}
 		>
 			{|row|
 				<div class="row">

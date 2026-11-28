@@ -1,5 +1,5 @@
 import pf.Html
-import pf.Solid exposing [create_signal!, use_context!]
+import pf.Solid exposing [create_signal_with!, use_context!]
 import pf.Context
 import intl.Intl
 import intl.Catalog
@@ -34,7 +34,7 @@ Language := [].{
 	## A store, in `tag`'s locale (the closest supported one).
 	store! : { supported : List(Locales.Data), catalog : Catalog, tag : Str, remember! : Str => {} } => Store
 	store! = |{ supported, catalog, tag, remember! }| {
-		(intl!, set_intl!) = create_signal!(Intl.for_tag(supported, tag).with_catalog(catalog))
+		(intl!, set_intl!) = create_signal_with!(Intl.for_tag(supported, tag).with_catalog(catalog), { equals: |_, _| Bool.False })
 		choose! = |wanted| {
 			set_intl!(Intl.for_tag(supported, wanted).with_catalog(catalog))
 			remember!(wanted)

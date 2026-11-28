@@ -331,6 +331,13 @@ A memo computed again compares its value with the last by Roc's `==` (D-109), as
 selection does (`Host.memo_last!`, then `memo_done!`'s `same`): an equal one tells no one, so its
 readers run only when it changed. `create_memo!` asks for `a.is_eq`: a memo holds data.
 
+A signal's setter compares too (D-145, Solid's `createSignal`): given a value `==` the one the
+handler's writes so far leave (`Host.signal_latest!`), it writes nothing, so nothing runs again.
+`create_signal!` asks for `a.is_eq`. A signal of what doesn't compare, a value holding a function
+(a timer's `clear!`, a `Leave`) or a type of one's own without `is_eq`, is made by
+`create_signal_with!(value, { equals: |_, _| Bool.False })`, Solid's `equals: false`, which writes
+whatever it is given; `equals` may compare as it likes.
+
 ### `is_pending!`
 
 `is_pending!(read!)` is Solid 2.0's `isPending`: whether what `read!` reads is waiting for a new

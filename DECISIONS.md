@@ -8494,6 +8494,52 @@ catch its return (RFC 8252 §8.6): what an App Link closes.
 **Reversible:** yes: handoff.rs, `Rocx.tab`, the manifest's filter, packages/auth's `app_route!`,
 `back_to_app` and `auth_handoffs` go; a provider's sign-in opens in the system's browser again.
 
+## D-145 A signal given the value it has tells no one; `create_signal_with!` takes Solid's `equals`
+
+**Status.** Built (2026-11-29).
+
+**Context.** A memo computed again to the same value tells no one (D-109), but a signal's setter
+queued its write whatever it was given, so `set_open!(Bool.True)` on an open panel ran every reader
+of `open!` again. Solid's `createSignal` compares (`===`, by default) and stays quiet; its
+`{ equals }` option compares otherwise, and `equals: false` writes every value. examples/checkboxes
+wrote only on a change by hand.
+
+**Options.**
+1. As it was: a setter always writes.
+2. `create_signal!` compares by `==` (`a.is_eq`), and a second function takes Solid's `equals`.
+3. A second function that compares, `create_signal!` as it was.
+
+**Decision.** 2. `create_signal!`'s setter asks for the signal's value as the handler's writes so
+far leave it (`Host.signal_latest!`, as a store's setter and `update!` read it) and writes nothing
+when the new one is `==` to it. Its type says `where [a.is_eq : a, a -> Bool]`, as
+`create_memo!`'s does. `create_signal_with!(value, { equals })` is the same with `equals` in place
+of `==`; `{ equals: |_, _| Bool.False }` writes whatever it is given, Solid's `equals: false`, for a
+value that can't compare. All in `Solid.roc` (identical in both platforms), so the browser, the
+phone and the server do the same, with no change to a host.
+
+- **What needs `create_signal_with!`:** a signal holding a function: a timer's `clear!` (site/Demos'
+  Timers, Shuffle and PresenceDemo; examples/quiz's countdown) or a `Leave` (examples/tasks, and
+  `Leave`'s own example); and a type of one's own without `is_eq`: packages/presence's Throttle,
+  Mirror, Typing, Typist and Cursors (generic ones among them), and packages/intl's `Intl`, whose
+  catalog holds functions. Each kept writing every value, as before.
+- **examples/checkboxes** sets its columns as the list's view says, with no comparison of its own.
+- **Tested:** web/test's `Untracked` has a button that sets its count to the count and bumps another
+  signal: only the other signal's hole runs.
+- **Docs:** `Solid.create_signal!`'s and `create_signal_with!`'s comments, `Leave`'s example, the
+  platform's README, the components page (the signal, the names table).
+
+**Why.** Solid's semantics, and the memo's (D-109): a write that changes nothing moves nothing, so
+an app needn't guard its setters, and a handler that sets what it may already have (a view's size,
+a selection clicked again) runs no reader.
+
+**Costs.** A comparison on each write (`==`: a list's is linear in its length until the first
+difference) and one more host call, for the latest value. A signal of a type of one's own needs its
+`is_eq`, or `create_signal_with!`. A setter given an equal value outside a handler now does nothing
+instead of failing. Two writes in a handler that end where they began (`1`, then `0` again) still
+tell, as each compares with the one before it.
+
+**Reversible:** yes: the setter writes again whatever it is given, and the constraint goes.
+
 ## D-146 packages/ai: images and PDFs in a prompt, what each reply cost, and a run kept step by step
 
 **Status.** Built (2026-11-29).
