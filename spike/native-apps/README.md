@@ -870,7 +870,7 @@ D-142's, the same app (its dev server, load average 4–6):
    (D-144); a form's post that leaves the site (a payment's checkout) still opens in the system's
    browser, without the app's session, and so does a download link. The tab's way back is a custom
    scheme; an https App Link (assetlinks.json) is production's upgrade, and native Google sign-in
-   (Credential Manager, D-145) would skip the tab for Google.
+   (Credential Manager) would skip the tab for Google.
 7. **`rocx build --android`, and the dev mode's next steps.** `build.sh` is the spike's. The dev mode
    (above) reloads in about a second, on USB and Wi-Fi, each a fresh start; next: the server's
    restart off the reload's path, and the page's APK

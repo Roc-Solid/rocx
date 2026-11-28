@@ -55,7 +55,7 @@ When an item lands, delete its line here in the same commit.
   1,500 rules on the emulator), HTTPS (plain http only) and gzip, `rocx build --android` (signing,
   other ABIs, an icon), D-144's https App Link in place of its custom scheme (`build.sh` taking the
   URI, the manifest's `autoVerify` filter, assetlinks.json; checked on a phone with the release key),
-  native Google sign-in with Credential Manager (D-145, reserved: no tab for Google), a form's post
+  native Google sign-in with Credential Manager (no tab for Google), a form's post
   that leaves the site (a payment's checkout) in the tab too, `popover` with light
   dismiss, inline boxes in a line of text (an approximation now), `@font-face`, dark mode, a
   glide's lift above what clips it and view transitions' named groups (D-142's gaps), a dropdown

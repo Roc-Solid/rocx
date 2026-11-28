@@ -8437,7 +8437,7 @@ JavaScript a browser gets unchanged; both flows.
 - **Real Google** needs the user: an OAuth client of the Web kind whose redirect URI is
   `<PUBLIC_URL>/auth/google/callback` (the same as the web's: the flow runs in a browser), the
   server's `AUTH_APPS` naming the APK's URI, and the APK built with `--origin` that server.
-- **Later, native Google sign-in** (D-145, reserved; Credential Manager's Sign in with Google): an ID token got on the
+- **Later, native Google sign-in** (a decision of its own when it lands; Credential Manager's Sign in with Google): an ID token got on the
   phone, posted to a new step (`<handoff>/google`, an audience of the Android client id), checked as
   the callback checks one, the same `admit!`, a session in the response: no tab for sign-in (account
   chooser as a sheet). Connect flows keep the tab: platforms have no such API. Nothing here is in its
