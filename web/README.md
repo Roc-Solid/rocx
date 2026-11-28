@@ -1447,10 +1447,12 @@ objects link as Android's), and `native/` links it with a Rust host:
   the phone's views, printing the screen after each step. No suite in `just test` runs the native
   engine yet.
 
-The engine doesn't have everything yet: hydration (a phone mounts from nothing), transitions and
-glides, drag and drop, `on:frame`, `on:viewport`, `<Document>`/`<Window>` handlers, `listen!` and
-channels, `Browser.call!`'s native handlers, and keyed elements are missing (`engine.rs`'s header,
-`spike/native-apps/`). A change to a hosted function in `Host.roc` needs its twin in
+Since D-137 to D-142 it lays pages out as CSS does, navigates with sessions, runs `listen!` and
+channels, `on:viewport`, `on:frame`, transitions and glides, `<Document>` handlers and keyed
+elements, and answers `Browser.call!` with native handlers (`audio.play`, `vibrate.pattern`). It
+still has no hydration (a phone mounts from nothing) and no drag and drop, warns of
+`<NoHydration>` and leaves it out, and covers only part of CSS (`spike/native-apps/README.md`'s
+"Gaps and next steps"). A change to a hosted function in `Host.roc` needs its twin in
 `native/core/src/hosted.rs`, and `just glue` regenerates the native host's ABI along with the
 others.
 

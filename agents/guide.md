@@ -22,6 +22,7 @@ rocx changes. Write the app's own notes outside that block.
 | `components/`, other folders | `.rocx` components and plain `.roc` modules, imported by relative path |
 | `migrations/*.sql` | The app's tables, run in order at start, each once |
 | `static/` | Files served as they are |
+| `android/` | Optional: Kotlin "phone halves" for page scripts the Android host can't run (an experiment) |
 | `Generated/` | Written by rocx (routes, `Api`, `Paths`, `App`, styles): never edit, never commit |
 | `components/*.roc` beside a `.rocx` | Written by rocx from the `.rocx`: edit the `.rocx` |
 | `.rocx/`, `.rocx-version` | The rocx the app builds with (a link, not committed), and its version (committed) |
@@ -30,6 +31,8 @@ rocx changes. Write the app's own notes outside that block.
 
 - `rocx dev`: serves the app at http://localhost:8080 under `--dev`, rebuilt and reloaded as you
   save, its SQL checked after each start. It passes the folder's `.env` to the server.
+  `--android` sends each build to the Android dev client too, on a phone or an emulator over
+  adb (`--lan`: a phone on the same Wi-Fi); an experiment, it needs the Android SDK and NDK.
 - `rocx check`: rocx's own checks, then the compiler on the server's program and the browser's;
   each problem is reported at its `.rocx` line. Exit 1 on an error, 2 on warnings alone. Run it
   before saying a change is done. `rocx check --sql` checks the SQL against the app's engine
@@ -212,6 +215,14 @@ a TLS proxy, with the environment the app needs. `rocx build --image` writes a c
 (`<name>.tar`, for `docker load -i`): it runs on PORT 8080 as a non-root user, with `/app/data`
 for a volume (a SQLite database lives there).
 
+## On a phone
+
+Android can run the app's pages as native views, with no WebView (an experiment: "The native
+engine" in `.rocx/web/README.md`). The pages are the same on both: never change a page, its CSS or
+its scripts for the phone. A page script the phone can't run (a custom element's, or a listener on
+`window`) gets a Kotlin half in `android/`, `object Name : ElementHalf("tag")` or
+`object Name : PageHalf()`, which `rocx dev --android` builds with the app.
+
 ## Mistakes to avoid
 
 - Editing `Generated/`, a component's generated `.roc`, or `.rocx/`: rocx overwrites them.
@@ -223,4 +234,5 @@ for a volume (a SQLite database lives there).
 - A form's refusal that nothing on the page reads.
 - Strings joined into SQL; a migration edited after it ran.
 - Reading secrets from a file the server finds by itself, or defaulting a required setting.
+- Changing a page, its CSS or its scripts for the phone: give the phone a half in `android/`.
 - Saying a change works without `rocx check` (and `rocx test`, where there are tests).

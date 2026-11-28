@@ -166,6 +166,8 @@ another directory.
 
 ## Working on this repository
 
+Coding agents (and people) working here: read [AGENTS.md](AGENTS.md) first.
+
 | Command | What it does |
 |---|---|
 | `just setup` | The toolchain into `.tools/` (Zig and Rust if need be, the pinned Roc nightly, the Roc fork), then `bin/rocx` |

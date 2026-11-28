@@ -1,0 +1,236 @@
+# AGENTS.md
+
+Roc Solid (`rocx`) is a web framework in Roc. It has a server platform (native Roc in a Rust host)
+and a browser platform (Roc in wasm, with a Rust host and `web/runtime.js`). On top of those sit
+`.rocx` components, routes from files, ecosystem packages, and an experimental native host for
+phones. This file is for coding agents working on this repository. Apps built with Roc Solid get
+their own rules from `agents/block.md` and `agents/guide.md`, which `rocx agents` writes into an
+app. Keep those two up to date whenever what an app writes changes. A nested repository with an
+AGENTS.md of its own follows that file first.
+
+## Where things are
+
+- `README.md`: what Roc Solid is. For contributors, see "From a clone" (setup), "Working on this
+  repository" (every `just` recipe), "Repository layout", and "Tests" (what each suite covers, CI,
+  releases).
+- `DECISIONS.md`: every platform decision from D-001 on, each with its context, options, choice,
+  API and reasons. Where it disagrees with the code, the code is right. A change of direction gets
+  a new entry.
+- `TODO.md`: open work, as pointers to where the details are. When you find work for later, add a
+  line in the same commit. When that work lands, delete the line in the commit that lands it.
+  Check an item against master before you act on it.
+- `web/README.md`, `server/README.md`: references for the two platforms. Each has a "Not yet"
+  section.
+- `packages/<name>/`: each package has a `README.md`, a `PROPOSALS.md` (what it is waiting on), and
+  a page on the docs site.
+- `native/`, `spike/native-apps/README.md`: the phone host (Android), an experiment.
+- `test/compiler-bugs/`: every Roc compiler bug rocx has met, each as a small repro with a README
+  (`just compiler-bugs`).
+- `site/`: the docs site, published at https://roc-solid.github.io/.
+
+## Toolchain
+
+- `just setup` installs the toolchain into `.tools/` and builds `bin/rocx`. Zig and Rust come from
+  PATH (Nix, say) when their versions match.
+- Roc is a fork of upstream main, pinned in the Justfile (`roc_fork_commit`). A `roc` on PATH is
+  never used.
+- Make compiler fixes in a local clone of the fork:
+  - Search upstream's issues and PRs first.
+  - Each fix is two commits: a minimal failing test, then the fix.
+  - Write a short report that a newcomer can follow.
+  - Never push the fork, and never open issues or PRs upstream. The maintainer does that.
+- Fix compiler bugs instead of working around them. If a workaround can't be avoided, give it a
+  comment, a repro in `test/compiler-bugs/`, and a line in TODO.md. Always say whether a bug is in
+  Roc or in rocx.
+- `rocx check` checks the dev build, so a miscompile can show up only in optimised builds. Run
+  `just examples-release` before a pin bump, and after any change that could behave differently
+  under `--opt=speed`.
+- `.tools/roc-active` is one link shared by every worktree that links `.tools`, so `just setup` in
+  one worktree switches the compiler for all of them. To try another compiler, give your worktree
+  its own `.tools`.
+
+## Working beside other agents
+
+Several agents often work on this repository at once. The maintainer's own `just dev` runs in the
+main checkout, on port 8080.
+
+- Keep the main checkout on master and clean. Work on a branch in its own worktree:
+  `git worktree add ~/rocx-wt/<topic> -b <topic> master`. Link `.tools` from the main checkout,
+  use your own ports (never 8080), and use your own database if you run the Postgres tests.
+- Before a change that cuts across areas (a rename, a platform API), find out who else is working
+  and tell them which files you will touch.
+- Never `git stash`: the stash is shared by every worktree.
+- To land a branch:
+  1. Rebase it on master and run the checks again.
+  2. Run `git -C <main checkout> merge --ff-only <topic>`. If master moved, rebase and repeat.
+  3. Push master (see the scan below).
+  4. Remove the worktree, the branch and the database.
+
+  Work that isn't on master isn't done, because master is what the maintainer looks at.
+- DECISIONS numbers get taken on branches before they reach master. Before you pick one, check
+  master and the other branches (`git show <branch>:DECISIONS.md`). If a rebase shows your number
+  was taken, renumber.
+- Heavy runs (`just test`, `just site`, the examples) share one machine, so run only what your
+  change needs. Some timing tests in the site and server suites flake under load: rerun them before
+  you blame your change. Run benchmarks only when the maintainer says the machine is quiet.
+- Clean up what you start: servers, browsers, worktrees and scratch databases.
+
+## The repository is public
+
+A private app lives in `examples/`, ignored through `.git/info/exclude`. Never name it in files,
+samples or commit messages. Never write the maintainer's home directory, their names, or anything
+from a `.env` into the repository either.
+
+- Samples use made-up names, such as Acme and example.com.
+- In commits and in DECISIONS, paraphrase the maintainer. Never quote them.
+- Before every push, scan every unpushed commit, messages included. Push only if both counts are
+  zero:
+
+  ```sh
+  W="$(git rev-parse --git-common-dir)/info/private-words"
+  p=$(git log -p origin/master..master | grep -c -i -E -f "$W")
+  h=$(git log -p origin/master..master | grep -c -F "$HOME")
+  [ "$p" -eq 0 ] && [ "$h" -eq 0 ] && git push origin master
+  ```
+
+  The one allowed hit is a field that `editors/vscode/package.json` must have. If an unpushed
+  commit leaks, rewrite only the unpushed commits. If a leaked commit was already pushed, tell the
+  maintainer.
+- Only the maintainer edits `.git/info/private-words`.
+- These steps wait for the maintainer's go: a release tag, `just deploy-pages`,
+  `just publish-roc-fork`, and any force-push.
+- Never push a `gh-pages` branch to this repository. Its Pages site would take over the docs'
+  `/rocx/` paths.
+- Don't deploy from a tree where `just dev` is running. Build in a temporary worktree.
+- A question from the maintainer, or a thought said aloud, is not a go-ahead.
+
+## Before you say it's done
+
+- Run `just check`. It checks formatting, checks that no package is copied into an app, type-checks
+  the site and every example (with errors at their `.rocx` lines), and runs the lints.
+- Then run the suites your change touches: `just test-rocx`, `just test-web`, `just test-server`,
+  `just examples <name>`. README's "Tests" says what each covers.
+- A change to the API or the syntax moves everything to the new form in the same change: every
+  example, the site, `templates/app`, the docs and `agents/`. The private app has its own
+  repository, so tell its sessions what moved. Old code should fail `rocx check`, with a message
+  that says what to write instead.
+- Check what people will see in a real browser, in Gecko as well as Chromium. The maintainer
+  browses with a Firefox-based browser, and headless runs miss compositor glitches.
+- Say what you ran and what you didn't. Don't call a change working until those checks pass.
+
+## Design principles
+
+- **SolidJS 2.0 is the north star** for the reactive API. Match its names, shapes and semantics,
+  and check them against Solid's docs, not memory. Diverge only where Roc forces it, or where
+  Roc's own construct reads better (`if`, `match` and `.map` in holes instead of `<Show>`,
+  `<Switch>` and `<For>`: D-070, D-071). Say so when you diverge.
+- **One way to do each thing, and no magic.** Routes and middleware follow the folders exactly
+  (`+page`, `+server`, `+middleware`, `(group)/`). A path is a page or an endpoint, not both.
+  Compare with Solid and SvelteKit: the natural way should be the right way.
+- **Lean platforms.** A module belongs in a platform only if it needs the host or the transpiler
+  (D-025). Start every feature as a package (a plugin, middleware, `Kv`, an actor). Then list
+  exactly what the package can't do, and offer the smallest platform change as an option.
+  Plugins add no routes: a package exports `*_route!` handlers, and an app's route file calls them
+  (D-116).
+- **Dogfood the packages.** Apps, examples and the site use this repo's packages and components.
+  When a package lacks something, extend it instead of reimplementing it, and discuss any change
+  to its API first. Packages provide handlers and parts, not whole screens: auth has no login
+  pages, and `rocx new`'s template does.
+- **Build real primitives, not special cases.** If an effect is missing, build it. Don't fake it
+  for one caller.
+- Prefer types to strings (tag unions, nominal ids), and one record argument to extra positional
+  ones. Calls go straight to what they call, without middlemen or repeated words
+  (`Api.x(params).send!(arg)`).
+- Use plain SQL with `$1` parameters: no ORM, no query builders, no generators. SQLite is the
+  default database. Store roles, and work out what a user may do from them. Never store
+  permissions.
+- An app runs as one server instance. Never design for several: no leases, no heartbeats.
+- Host code uses the simplest correct concurrency. A lock around a map is fine. Actors keep their
+  mailboxes.
+- Defaults are secure, and optional features are off by default. Stores are bounded (TTL, LRU,
+  pruning). When something goes wrong, degrade gracefully (log an error, or warn) instead of
+  crashing.
+- Features and speed come before size. Don't cut features to save wasm bytes; report sizes as
+  information.
+- The repo uses two languages, Roc and Rust. Node is only for this repository's tests and scripts,
+  and its share keeps shrinking.
+- Apps work outside this repository. `rocx new` makes one anywhere, linked to its version of rocx
+  through `.rocx/`, never by a path into a clone. The promise is `rocx new`, `rocx dev` and
+  `rocx build`.
+- The CLI has sensible defaults, prints something right away, and has one command per job. A log
+  line reads as path, method, status and `duration=`.
+
+## Targets: web, Android, iOS
+
+The web is the primary target. Android runs an app's pages as native views through `native/`
+(`rocx dev --android`, an experiment). iOS is planned. The maintainer set the order: polish the
+browser and Android first, then merge their engines into one runtime (see TODO.md). Don't start
+that merge until the maintainer says so.
+
+- Phone work never changes web output. That means no changes to `web/`, `runtime.js`, or an app's
+  `.rocx`, CSS or page scripts. The phone reads what the app already has. Anything it can't read
+  either becomes Kotlin in the app's `android/` folder (element and page halves) or gets reported.
+  Server additions are fine, as long as what browsers get stays the same.
+- A hosted function added to `web/platform/Host.roc` needs a twin in `native/core/src/hosted.rs`.
+- Each phone decision says what it ported from `runtime.js` and what is the phone's own.
+
+### Ecosystem packages on every target
+
+Ideally a package considers every target an app runs on: the browser, Android, and iOS once it
+exists. On each one it should either work or say clearly what it does.
+
+- Pure Roc and server-side code run the same everywhere, so prefer them.
+- Anything that reaches past Roc on the client needs a half for each target. That covers a
+  `Browser.call!` effect, a script in the package's `static/`, and a custom element:
+  - In the browser, the package's script handles it.
+  - On Android, a native handler with the same name handles it: `native/android/…/Calls.kt` for
+    calls, or an element or page half for scripts.
+- Keep that contract to a name and JSON arguments, with nothing only a browser has, so an iOS half
+  can answer it the same way.
+- Where a target can't do something, the call does nothing and doesn't fail (`vibrate` on a
+  desktop browser, for example), and the README says so.
+- A native-only feature ends up in an app only when the app uses it.
+- The package's README has an "On a phone" section that says what each target does. See
+  `packages/audio` and `packages/vibrate`.
+
+## Docs and commits
+
+- A change updates every doc it affects, in the same commit:
+  - the READMEs and the docs site's pages;
+  - the package's README and PROPOSALS;
+  - the platforms' `##` comments (the platform reference is generated from them, and its test fails
+    on an undocumented effect);
+  - DECISIONS.md and TODO.md;
+  - `agents/`, when the code an app writes changes.
+- Prose is short and plain, complete enough for a newcomer, with small examples. Write "Roc Solid"
+  in prose, and `rocx` for the command, `.rocx` files and code names. In `.rocx` files write `<></>`,
+  not `Html.empty({})`.
+- On the docs site, content grids have at most two columns, and cards are used sparingly. Demos
+  must work from the static copy that GitHub Pages serves: answered as the page renders, or listed
+  in `STATIC_GETS`.
+- For visual work, draft several designs as stories and let the maintainer pick. Once one is
+  chosen, remove the rest.
+- Commit messages follow the log: what changed and why, in prose, then `Docs:` and `Tests:` (what
+  you ran). DECISIONS entries follow that file's shape.
+- For a design choice, show the options as code and recommend one. Number your open questions, and
+  split them into those that need the maintainer's choice and those with an obvious fix.
+
+## Roc gotchas
+
+These hold on the pinned compiler:
+
+- `{ x }` on its own is a block that evaluates to `x`, not a record. Write `{ x: x }`.
+- An unannotated `0` is a `Dec`. Write `0.U64`, or annotate it.
+- A nominal type (`:=`) has no `==` until it gets an `is_eq` method, and no JSON encoding. Use
+  structural aliases for wire types.
+- `app`, `where`, `with`, `has` and `module` are reserved, even as record field names.
+- A type's method names are in scope across its whole module, so a local or parameter with the
+  same name shadows them.
+- `List.map` takes no effectful function. Use a `for` loop.
+- `roc` still writes a program after errors, and that program crashes where the error was. Read the
+  exit code: 1 means errors, 2 means warnings only.
+- A stray `main.roc` in a folder above a module without a header (your home directory, say) gets
+  checked in its place, and `roc check` reports that file's errors.
+- `server/platform/` holds copies of 24 `web/platform/` modules (`Endpoint`, `Html`, `Server` and
+  more; see `Hosts.shared_modules`). Each build overwrites them, so edit the `web/platform` ones.
+- `node --test <dir>` fails on Node 24. Pass a glob.
