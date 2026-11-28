@@ -8288,3 +8288,48 @@ drawing once (under a millisecond). Ops 9 (`MOVE`) and 10 (`SNAPSHOT`), and two 
 
 **Reversible:** yes: motion.rs, Frames.kt, Keys.kt and Press.kt go; the applier animates opacity and
 transform changes again, and keys, `on:frame` and Roc's directives are ignored, as before.
+
+## D-143 The server's log leaves out debug's lines unless asked for: `ROCX_LOG` names a lowest level
+
+**Status.** Built (2026-11-28).
+
+**Context.** The server wrote every line it was given, whatever its level; `ROCX_LOG` chose only the
+format (D-111). Under `rocx dev --android` the phone's dev client sends its log to the server
+(`POST /__rocx/dev/log`, D-063), and it times every render at debug: a page that moves (an animation
+running) fills the terminal with `render of 339 views: projected and diffed in …` many times a
+second, burying the requests, warnings and errors a person runs the server to see. An app's
+`Log.debug!` lines, and the plugins' additions under `--debug`, had nowhere to go but the same log.
+
+**Options.**
+1. A level, default info, debug asked for: `ROCX_LOG=debug`.
+2. The same setting, but every line still by default, an app or a person asking for less.
+3. The phone's dev client leaves its timings out, the server unchanged.
+
+**Decision.** 1. The log's lowest level is info; `ROCX_LOG` names another, alone or beside the
+format, a comma (or a space) between (`debug`, `warn`, `json,debug`; any case). Under `--debug` (as
+tests start a server, packages/testing's and the site's) it is debug, unless `ROCX_LOG` names a level
+(`ROCX_LOG=info` wins over it). A line below it is dropped where it is logged (`logging::log`,
+`from_roc`, `listing`), before its fields are copied or the queue is touched. A word `ROCX_LOG`
+doesn't know is said as the server starts (one warning naming what it takes), and left out; a
+format and a level in one value are both read.
+
+- **Tests:** logging.rs's unit tests (`ROCX_LOG`'s words, the lowest level); server.test.mjs (a
+  server without `--debug`, and under `--dev`, writes info and above, the host's own debug lines left
+  out too; `ROCX_LOG=debug` and `json,debug` write debug's; `ROCX_LOG=info` wins over `--debug`; an
+  unknown word said).
+- **Docs:** server/README.md (the log's level, the settings, what the tests cover), the platform's
+  `program.logs`, packages/otel's README.
+
+**Why.** Debug lines are for the person who asks for them; by default a log is what a person reads
+while the server runs, or what a collector keeps, and both want the requests, warnings and errors.
+A logger that writes everything by default makes every chatty source a problem of whoever runs it.
+`ROCX_LOG` already says how the log is written, so it says how much, too, with no new flag; tests
+keep their debug lines through `--debug`, which they already pass.
+
+**Costs.** What was written before at debug isn't, until asked for: a person reading a phone's
+render timings, or an app's `Log.debug!`, sets `ROCX_LOG=debug`. With `ROCX_LOG=warn` the server's
+own address line (at info) isn't written either. The phone still sends its debug lines, which the
+server drops.
+
+**Reversible:** yes: the lowest level starts at debug again.
+

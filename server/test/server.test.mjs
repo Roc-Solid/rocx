@@ -262,7 +262,7 @@ test("the log, with ROCX_LOG unset and stderr not a terminal, is JSON: every lin
 	await unknown.stop();
 	await ended(unknown);
 	const [first] = events(unknown);
-	assert.deepEqual({ ...first, time: "" }, { time: "", level: "warn", msg: "rocx server: ROCX_LOG is pretty or json; the log's format is guessed instead", ROCX_LOG: "loud" });
+	assert.deepEqual({ ...first, time: "" }, { time: "", level: "warn", msg: "rocx server: ROCX_LOG is a format (pretty or json) and a lowest level (debug, info, warn or error); a word it doesn't know is left out", ROCX_LOG: "loud" });
 });
 
 test("ROCX_LOG=json: the server's lines and an app's events, with their fields beside time, level and msg (a field can't take their place), each a line of JSON", { skip }, async () => {
@@ -297,6 +297,29 @@ test("ROCX_LOG=json: the server's lines and an app's events, with their fields b
 	assert.deepEqual(find("a detail from Roc"), { time: undefined, level: "debug", msg: "a detail from Roc", nested: { list: [1, 2] } });
 	assert.deepEqual(find("rocx server: Roc crashed"), { time: undefined, level: "error", msg: "rocx server: Roc crashed", method: "GET", target: "/crash", error: "on purpose" });
 	assert.deepEqual(without(all.at(-1)), { time: undefined, level: "info", msg: "rocx server: stopping" });
+});
+
+test("the log leaves out debug's lines unless asked for (D-143): a server, under --dev too, writes info and above; ROCX_LOG=debug (or json,debug) writes debug's too, as --debug does", { skip }, async () => {
+	const logged = async (flags, environment) => {
+		const one = await start(flags, app, { SMTP_URL: "smtp://127.0.0.1:9", ...environment }, { debug: false });
+		assert.equal(await one.text("/log/fields?run=r2"), "logged");
+		await one.stop();
+		await ended(one);
+		return events(one);
+	};
+	const levels = (all) => ["an event from Roc", "a warning from Roc", "an error from Roc", "a detail from Roc"].filter((msg) => all.some((event) => event.msg === msg));
+	const plain = await logged([], {});
+	assert.deepEqual(levels(plain), ["an event from Roc", "a warning from Roc", "an error from Roc"], "no debug");
+	assert.ok(plain.every((event) => event.level !== "debug"), "the host's own debug lines left out too");
+	assert.deepEqual(levels(await logged(["--dev"], {})), ["an event from Roc", "a warning from Roc", "an error from Roc"], "--dev the same");
+	assert.deepEqual(levels(await logged([], { ROCX_LOG: "debug" })), ["an event from Roc", "a warning from Roc", "an error from Roc", "a detail from Roc"]);
+	assert.deepEqual(levels(await logged([], { ROCX_LOG: "json,debug" })), ["an event from Roc", "a warning from Roc", "an error from Roc", "a detail from Roc"], "beside the format");
+	// Under --debug (as the tests start a server) debug's lines are in, unless ROCX_LOG names a level.
+	const debugged = await start(["--debug"], app, { ROCX_LOG: "info" }, { debug: false });
+	assert.equal(await debugged.text("/log/fields?run=r3"), "logged");
+	await debugged.stop();
+	await ended(debugged);
+	assert.deepEqual(levels(events(debugged)), ["an event from Roc", "a warning from Roc", "an error from Roc"], "ROCX_LOG=info wins over --debug");
 });
 
 test("ROCX_LOG=pretty: a line each, the local time, the level (no colour: stderr isn't a terminal), the message and key=value fields, quoted where they need it", { skip }, async () => {

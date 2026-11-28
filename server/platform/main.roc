@@ -42,8 +42,9 @@
 ##   actor, and refuses a call to a kind that isn't here; two methods of one kind with one name stop
 ##   the server as it starts.
 ## - `logs`: the format of the server's log (`Log`), the host's lines and the app's: `{ format: Auto }`
-##   (`ROCX_LOG`, `pretty` or `json`, if it is set; or else pretty when stderr is a terminal, and JSON
-##   when it isn't), `Pretty` or `Json`. `App.program` says `Auto`; an app says otherwise with
+##   (`ROCX_LOG`'s, `pretty` or `json`, if it names one; or else pretty when stderr is a terminal, and
+##   JSON when it isn't), `Pretty` or `Json`. Its lowest level is info, or what `ROCX_LOG` names
+##   (`debug`, `json,debug`), or debug under `--debug` (D-143). `App.program` says `Auto`; an app says otherwise with
 ##   `{ ..App.program(…), logs: { format: Json } }`.
 ## - `plugins`: what packages add to the app (`Plugin`; no routes, D-116: a package's handlers are
 ##   called from the app's route files): early paths, files (which the host serves before the app,

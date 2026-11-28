@@ -149,6 +149,11 @@ fn served(args: Vec<String>) -> c_int {
             return 2;
         }
     };
+    // Under --debug (as tests start a server), debug's lines too, unless ROCX_LOG names a level
+    // (D-143).
+    if config.debug {
+        logging::debug_by_default();
+    }
     // tokio's threads answer HTTP and drive every socket and timer. Roc runs on threads of its own
     // (`coroutine`), each call a coroutine with a stack as deep as Roc's own default (8 MiB: a page
     // is a deep tree to render), which pauses while it waits: a call that waits (an open stream's,

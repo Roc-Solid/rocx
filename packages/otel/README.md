@@ -155,7 +155,8 @@ says `{ ..App.program(…), logs: { format: Json } }`. Each line is one JSON obj
 
 The collector's `filelog` receiver (in `otelcol-contrib`) turns each line into an OpenTelemetry log
 record: `time` its timestamp, `level` its severity, `msg` its body, and the other fields its
-attributes. Every line counts, the platform's own and a crash's included.
+attributes. Every line counts, the platform's own and a crash's included; debug's are written only
+with `ROCX_LOG=debug` (the server's lowest level is info by default).
 
 ```yaml
 receivers:

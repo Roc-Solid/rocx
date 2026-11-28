@@ -1465,14 +1465,23 @@ A plugin's check logs its message with `check` (`email.smtp`). Grep `host/src` a
 The app chooses it in `program.logs`: `{ format: Auto }`, `Pretty` or `Json`. `App.program` says
 `Auto`; override it with `{ ..App.program({ … }), logs: { format: Json } }`.
 
-- `Auto` is `ROCX_LOG` (`pretty` or `json`) if it is set; otherwise pretty when stderr is a
-  terminal, and JSON when it isn't (a server whose log is collected).
+- `Auto` is `ROCX_LOG`'s format (`pretty` or `json`) if it names one; otherwise pretty when stderr
+  is a terminal, and JSON when it isn't (a server whose log is collected).
 - The host starts in `Auto`, so what it logs before the platform starts (a server that can't start)
   follows it. It takes the app's format in `init_for_host!` (`Host.log_format!`).
 - **Pretty:** the local time, the level (coloured on a terminal), the message, then `key=value`. A
   value is quoted when it has a space, a quote, an `=` or a control character, or is empty; objects
   and lists are written as JSON.
 - **JSON:** `time` (RFC 3339, UTC), `level` and `msg`, then the fields beside them.
+
+### The level
+
+The log leaves out what is below its lowest level, info by default (D-143): debug's lines (an app's
+`Log.debug!`, a phone's render timings under `rocx dev --android`, the plugins' additions) are
+written only when asked for. `ROCX_LOG` names another, alone or beside the format, a comma between:
+`ROCX_LOG=debug`, `ROCX_LOG=warn`, `ROCX_LOG=json,debug`. Under `--debug` (as tests start a server)
+it is debug, unless `ROCX_LOG` names one. A line below it is dropped where it is logged, before
+anything is made of it. A word `ROCX_LOG` doesn't know is said as the server starts, and left out.
 - In both, a field named `time`, `level` or `msg` is written as `fields.time` (and so on), so it
   can't replace the line's own. A line is always one line.
 
@@ -1823,7 +1832,8 @@ This is the host's own `--help` (`USAGE` in `http.rs`). Some details:
   whole before Roc runs, so this is the most any request holds in memory.
 - **Proxies.** Requests to other servers go through `HTTPS_PROXY` and `HTTP_PROXY` when they are
   set, except to a host `NO_PROXY` names (`Http`, above).
-- **`ROCX_LOG`** (`pretty` or `json`) chooses the log's format when the program says `Auto`.
+- **`ROCX_LOG`** chooses the log's format when the program says `Auto` (`pretty` or `json`), and its
+  lowest level (`debug`, `info`, the default, `warn` or `error`), a comma between (`json,debug`).
 - **The public URL** (`Env.public_url!`) is `--public-url` or `PUBLIC_URL` (an `http://` or
   `https://` URL, its trailing `/` dropped; anything else stops the server), for an app behind a
   proxy. Without either, it is where the server listens (`http://127.0.0.1:8080`, or the port the
@@ -1903,7 +1913,9 @@ it over HTTP:
   API), `proxy.rs`'s own unit tests; `Env` from a request and a job, the public URL; AES-GCM and
   packages/crypto against Node's; AES-GCM with the caller's nonce against RFC 8291's and RFC 8188's
   records; P-256's new pairs, ES256 signatures and ECDH, which Node checks; random bytes.
-- **The log:** JSON when `ROCX_LOG=json` or unset on a pipe, pretty lines with `ROCX_LOG=pretty`, an
+- **The log:** debug's lines left out but under `--debug` or with `ROCX_LOG=debug` (beside a format
+  too, `json,debug`), and `ROCX_LOG=info` winning over `--debug`; JSON when `ROCX_LOG=json` or unset
+  on a pipe, pretty lines with `ROCX_LOG=pretty`, an
   app's fields beside `time`, `level` and `msg` and never in their place, a program's `Pretty`
   (`server/test/pretty`) winning over `Auto` and `ROCX_LOG`, 200 requests logging at once with
   every line whole and in order, the queue flushed at a stop, and the platform's and plugins' own

@@ -19,9 +19,15 @@
 //!
 //! The app chooses the format in its `program` (`logs: { format: Auto }`, or `Pretty`, or `Json`),
 //! which the platform hands over as it starts (`Host.log_format!`, `choose`). Before that (a server
-//! that can't start), and under `Auto`: `ROCX_LOG` (`pretty` or `json`) if it is set, read once
-//! (`start`), or else pretty when stderr is a terminal and JSON when it isn't (a server in
+//! that can't start), and under `Auto`: `ROCX_LOG`'s format (`pretty` or `json`) if it names one, read
+//! once (`start`), or else pretty when stderr is a terminal and JSON when it isn't (a server in
 //! production, its log collected).
+//!
+//! The log leaves out what is below its lowest level: info, so debug's lines (a phone's render
+//! timings, an app's `Log.debug!`) are written only when asked for (D-143). `ROCX_LOG` names
+//! another, alone or beside the format, a comma between (`debug`, `warn`, `json,debug`); under
+//! `--debug` (as tests start a server) it is debug unless `ROCX_LOG` names one (`debug_by_default`).
+//! A line below it is dropped where it is logged, before anything is made of it.
 //!
 //! Logging is off the request path: an event is a record (its time, level, message and fields, the
 //! format it is to be written in) put on a queue, and the call goes on. One thread, the writer,
@@ -65,6 +71,27 @@ pub enum Level {
 }
 
 impl Level {
+    /// Its code, as `Host.log!` gives it and `LOWEST` keeps it: 0 debug, 1 info, 2 warn, 3 error.
+    fn code(self) -> u8 {
+        match self {
+            Level::Debug => 0,
+            Level::Info => 1,
+            Level::Warn => 2,
+            Level::Error => 3,
+        }
+    }
+
+    /// A level by its name, as `ROCX_LOG` says it (any case).
+    fn named(name: &str) -> Option<Level> {
+        match name.to_ascii_lowercase().as_str() {
+            "debug" => Some(Level::Debug),
+            "info" => Some(Level::Info),
+            "warn" => Some(Level::Warn),
+            "error" => Some(Level::Error),
+            _ => None,
+        }
+    }
+
     /// The level `Host.log!` is given: 0 debug, 1 info, 2 warn, 3 (or more) error.
     fn from_code(code: u8) -> Level {
         match code {
@@ -119,19 +146,44 @@ const JSON: u8 = 2;
 /// The format the app chose (`choose`), or `UNCHOSEN` until it has: then `Auto`'s.
 static FORMAT: AtomicU8 = AtomicU8::new(UNCHOSEN);
 
-/// `ROCX_LOG`, read once: the format it names, if it names one, and what it said.
-static GIVEN: OnceLock<(Option<Format>, Option<String>)> = OnceLock::new();
+/// What `ROCX_LOG` says, read once (`given`).
+struct Given {
+    /// The format it names, if it names one.
+    format: Option<Format>,
+    /// The lowest level it names, if it names one.
+    level: Option<Level>,
+    /// What it said, when it said a word that is neither (and the log says so as it starts).
+    unknown: Option<String>,
+}
 
-fn given() -> &'static (Option<Format>, Option<String>) {
-    GIVEN.get_or_init(|| {
-        let said = std::env::var("ROCX_LOG").ok().map(|value| value.trim().to_string()).filter(|value| !value.is_empty());
-        let format = match said.as_deref().map(str::to_ascii_lowercase).as_deref() {
-            Some("pretty") => Some(Format::Pretty),
-            Some("json") => Some(Format::Json),
-            _ => None,
-        };
-        (format, said)
-    })
+static GIVEN: OnceLock<Given> = OnceLock::new();
+
+fn given() -> &'static Given {
+    GIVEN.get_or_init(|| read_given(std::env::var("ROCX_LOG").ok().as_deref().unwrap_or("")))
+}
+
+/// `ROCX_LOG`'s words, a comma (or a space) between: `pretty` or `json`, and a level (any case).
+fn read_given(said: &str) -> Given {
+    let mut given = Given { format: None, level: None, unknown: None };
+    for word in said.split([',', ' ']).map(str::trim).filter(|word| !word.is_empty()) {
+        match word.to_ascii_lowercase().as_str() {
+            "pretty" => given.format = Some(Format::Pretty),
+            "json" => given.format = Some(Format::Json),
+            other => match Level::named(other) {
+                Some(level) => given.level = Some(level),
+                None => given.unknown = Some(said.trim().to_string()),
+            },
+        }
+    }
+    given
+}
+
+/// The lowest level written (`Level::code`): info until `start` reads `ROCX_LOG`.
+static LOWEST: AtomicU8 = AtomicU8::new(1);
+
+/// Whether a line at `level` is written.
+fn wanted(level: Level) -> bool {
+    level.code() >= LOWEST.load(Ordering::Relaxed)
 }
 
 static TERMINAL: OnceLock<bool> = OnceLock::new();
@@ -143,7 +195,7 @@ fn terminal() -> bool {
 
 /// `Auto`'s format: `ROCX_LOG`'s, or pretty on a terminal and JSON elsewhere.
 fn auto() -> Format {
-    given().0.unwrap_or(if terminal() { Format::Pretty } else { Format::Json })
+    given().format.unwrap_or(if terminal() { Format::Pretty } else { Format::Json })
 }
 
 fn format() -> Format {
@@ -160,7 +212,7 @@ pub fn is_json() -> bool {
     match FORMAT.load(Ordering::Relaxed) {
         PRETTY => false,
         JSON => true,
-        _ => match GIVEN.get().and_then(|given| given.0) {
+        _ => match GIVEN.get().and_then(|given| given.format) {
             Some(format) => format == Format::Json,
             None => !matches!(TERMINAL.get(), Some(true)),
         },
@@ -211,9 +263,11 @@ thread_local! {
     static WRITER: Cell<bool> = const { Cell::new(false) };
 }
 
-/// The server is starting: `ROCX_LOG` is read (once, now), and a value it doesn't know is said;
-/// the writer starts, and a panic, from here on, is an event (flushed, as the process may end).
+/// The server is starting: `ROCX_LOG` is read (once, now): its lowest level kept, and a word it
+/// doesn't know said; the writer starts, and a panic, from here on, is an event (flushed, as the
+/// process may end).
 pub fn start() {
+    LOWEST.store(given().level.unwrap_or(Level::Info).code(), Ordering::Relaxed);
     // The time zone (`TZ`, or the system's), read now, for the pretty lines' local time.
     unsafe { tzset() };
     let (queue, queued) = sync_channel(QUEUED);
@@ -229,8 +283,15 @@ pub fn start() {
         error("rocx server: the host panicked", &[("thread", thread.into()), ("error", info.to_string().into())]);
         flush();
     }));
-    if let (None, Some(said)) = given() {
-        warn("rocx server: ROCX_LOG is pretty or json; the log's format is guessed instead", &[("ROCX_LOG", said.as_str().into())]);
+    if let Some(said) = &given().unknown {
+        warn("rocx server: ROCX_LOG is a format (pretty or json) and a lowest level (debug, info, warn or error); a word it doesn't know is left out", &[("ROCX_LOG", said.as_str().into())]);
+    }
+}
+
+/// Under `--debug` (as tests start a server): debug's lines too, unless `ROCX_LOG` names a level.
+pub fn debug_by_default() {
+    if given().level.is_none() {
+        LOWEST.store(Level::Debug.code(), Ordering::Relaxed);
     }
 }
 
@@ -289,11 +350,17 @@ pub fn links() -> Vec<(String, String)> {
 /// other, under the line before it (no time or level of its own); JSON, one event, `message`, an
 /// item a field.
 pub fn listing(message: &str, items: &[(String, String)]) {
+    if !wanted(Level::Info) {
+        return;
+    }
     queued(Record { time: Utc::now(), format: format(), level: Level::Info, message: message.to_string(), fields: Fields::Listing(items.to_vec()) });
 }
 
 /// Logs an event: its level, its message and its fields.
 pub fn log(level: Level, message: &str, fields: &[(&str, Value)]) {
+    if !wanted(level) {
+        return;
+    }
     let fields = fields.iter().map(|(key, value)| (key.to_string(), value.clone())).collect();
     queued(Record { time: Utc::now(), format: format(), level, message: message.to_string(), fields: Fields::Pairs(fields) });
 }
@@ -301,7 +368,11 @@ pub fn log(level: Level, message: &str, fields: &[(&str, Value)]) {
 /// An event from Roc (`Host.log!`): its level's code, its message, and its fields as JSON, an
 /// object (a record's), or none (""). Anything else JSON is one field, `fields`.
 pub fn from_roc(level: u8, message: String, fields: String) {
-    queued(Record { time: Utc::now(), format: format(), level: Level::from_code(level), message, fields: Fields::Json(fields) });
+    let level = Level::from_code(level);
+    if !wanted(level) {
+        return;
+    }
+    queued(Record { time: Utc::now(), format: format(), level, message, fields: Fields::Json(fields) });
 }
 
 /// Puts the event on the queue, waiting for room if it is full; with no writer to take it (not
@@ -559,5 +630,33 @@ fn one_line(text: &str, out: &mut String) {
         } else {
             out.push(c);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn rocx_log_names_a_format_and_a_lowest_level() {
+        let both = read_given("json,debug");
+        assert!(both.format == Some(Format::Json) && both.level == Some(Level::Debug) && both.unknown.is_none());
+        let level = read_given(" WARN ");
+        assert!(level.format.is_none() && level.level == Some(Level::Warn) && level.unknown.is_none());
+        let format = read_given("pretty");
+        assert!(format.format == Some(Format::Pretty) && format.level.is_none());
+        let unknown = read_given("loud, error");
+        assert!(unknown.level == Some(Level::Error) && unknown.unknown.as_deref() == Some("loud, error"));
+        let unset = read_given("");
+        assert!(unset.format.is_none() && unset.level.is_none() && unset.unknown.is_none());
+    }
+
+    #[test]
+    fn a_line_below_the_lowest_level_is_left_out() {
+        LOWEST.store(Level::Info.code(), Ordering::Relaxed);
+        assert!(!wanted(Level::Debug) && wanted(Level::Info) && wanted(Level::Error));
+        LOWEST.store(Level::Debug.code(), Ordering::Relaxed);
+        assert!(wanted(Level::Debug));
+        LOWEST.store(Level::Info.code(), Ordering::Relaxed);
     }
 }
