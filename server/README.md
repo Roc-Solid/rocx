@@ -1826,7 +1826,13 @@ This is the host's own `--help` (`USAGE` in `http.rs`). Some details:
   and 16 hex digits before its extension is one rocx build named by its content (the app's
   stylesheet, `/rocx/styles-0123456789abcdef.css`, beside `start.js`). Another content gets another
   name, so it is answered with `cache-control: public, max-age=31536000, immutable` and the browser
-  never asks again (D-040). Other files say nothing about caching.
+  never asks again (D-040). What a page loads to start, `/rocx/start.js`, `/rocx/runtime.js` and
+  `/rocx/app.wasm`, has fixed names: as it starts, the server hashes the three (FNV-1a, 64 bits,
+  their paths and bytes) into the version each page's bootstrap names start.js with
+  (`/rocx/start.js?v=<16 hex digits>`), and start.js asks for the other two with the same `?v=`. A
+  request for one of them with this run's version is answered as a file named by its content is,
+  kept a year; without it, or with another (a page from before a deploy), it gets today's file, not
+  kept (D-148). Under `--dev` there is no version. Other files say nothing about caching.
 - **`--max-body`** (D-056): 16 MiB unless it, or `MAX_BODY`, says otherwise: a number of bytes, or
   of KiB, MiB or GiB (`64MiB`). 0 or anything unreadable stops the server. The host reads a body
   whole before Roc runs, so this is the most any request holds in memory.

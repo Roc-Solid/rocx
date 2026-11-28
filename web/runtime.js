@@ -640,11 +640,13 @@ const RCDATA = new Set(["title", "textarea"]);
 const VOID = new Set(["area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "source", "track", "wbr"]);
 const escape = (text) => String(text).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
 
-/** The bootstrap the host puts before a page's `</body>` (server/host/src/signals.rs's `START`). */
-const START = '<script type="module" data-rocx src="/rocx/start.js"></script>';
-
-/** The bootstrap with the build's id (`Router.app!`, D-040), as signals.rs's `start` writes it. */
-const startWith = (build) => (build === null ? START : `<script type="module" data-rocx data-build="${build.replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;")}" src="/rocx/start.js"></script>`);
+/** The bootstrap the host puts before a page's `</body>`, as server/host/src/signals.rs's `start`
+ * writes it: with the build's id (`Router.app!`, D-040) when the page's root told it, and start.js
+ * named with the server's version of the page's own files (`?v=`, D-148) when it has one. */
+const startWith = (build, version = null) => {
+	const src = version === null ? "/rocx/start.js" : `/rocx/start.js?v=${version}`;
+	return build === null ? `<script type="module" data-rocx src="${src}"></script>` : `<script type="module" data-rocx data-build="${build.replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;")}" src="${src}"></script>`;
+};
 
 /** A level made anew (D-040: it read the location once): a case no `<Show>`'s is, so its part is. */
 const REMADE = Symbol("remade");
@@ -3084,7 +3086,7 @@ export class Runtime {
 	appDocument(fetched) {
 		if (!/^text\/html\b/i.test(fetched.type)) return null;
 		const doc = new DOMParser().parseFromString(fetched.text, "text/html");
-		const start = [...doc.querySelectorAll("script[data-rocx][src]")].find((script) => /(^|\/)rocx\/start\.js$/.test(script.getAttribute("src")));
+		const start = [...doc.querySelectorAll("script[data-rocx][src]")].find((script) => /(^|\/)rocx\/start\.js(\?|$)/.test(script.getAttribute("src")));
 		if (!start || start.getAttribute("data-build") !== this.app.build) return null;
 		return doc;
 	}
@@ -6658,12 +6660,14 @@ export class Runtime {
 	 * (`Runtime.regionsOf`): each is written as it is there, since the browser's build has a
 	 * placeholder in its place; without them, a placeholder renders empty. `scripts` are the
 	 * plugins' scripts the server's pages load (`Plugin.scripts`, by URL: `/rocx/plugins/…`), a tag
-	 * each before start.js, as the server writes them.
+	 * each before start.js, as the server writes them. `version` is the server's version of the
+	 * page's own files (D-148, `Runtime.versionOf` reads it from a page), which names start.js.
 	 */
-	renderToString({ path = "/", headers = [], answers = null, regions = null, scripts = [] } = {}, scope = {}) {
+	renderToString({ path = "/", headers = [], answers = null, regions = null, scripts = [], version = null } = {}, scope = {}) {
 		this.given = answers;
 		this.regions = regions && [...regions];
 		this.pageScripts = scripts;
+		this.pageVersion = version;
 		try {
 			const rendered = this.renderPage(path, headers, scope);
 			if (this.regions?.length) throw new Error(`rocx: the page has ${this.regions.length} <NoHydration> more than the app renders`);
@@ -6672,6 +6676,12 @@ export class Runtime {
 			this.given = null;
 			this.regions = null;
 		}
+	}
+
+	/** The server's version of the page's own files that a page it rendered names start.js with
+	 * (D-148), or null: for `renderToString({ version })`. */
+	static versionOf(html) {
+		return /<script type="module" data-rocx(?: data-build="[^"]*")? src="[^"]*rocx\/start\.js\?v=([0-9a-f]{16})"><\/script>/.exec(html)?.[1] ?? null;
 	}
 
 	/** What a page has inside each `<NoHydration>`, in order: for `renderToString({ regions })`. A
@@ -6708,7 +6718,7 @@ export class Runtime {
 		}
 		try {
 			const markup = this.serverHtml(JSON.parse(out), root, scope);
-			const html = DOCUMENT.test(markup) ? Runtime.documentOf(markup, this.recorded, Runtime.withoutSecrets(this.flashed, this.secrets), this.titled, this.pageScripts ?? [], this.headed, this.built) : `<!--app-->${markup}<!--/app-->`;
+			const html = DOCUMENT.test(markup) ? Runtime.documentOf(markup, this.recorded, Runtime.withoutSecrets(this.flashed, this.secrets), this.titled, this.pageScripts ?? [], this.headed, this.built, this.pageVersion ?? null) : `<!--app-->${markup}<!--/app-->`;
 			return { html, answers: this.recorded };
 		} finally {
 			this.onServer = wasOnServer;
@@ -6771,15 +6781,16 @@ export class Runtime {
 	 * first, unless the markup begins with one; the title the last `<Title>` rendered said, if one
 	 * did, as a `<title data-rocx>` before the `<head>`'s first `<title>` (or at its end); the flash
 	 * the page read (if it did), the answers script, the plugins' scripts (`scripts`, by URL) and
-	 * the bootstrap (start.js, with the build's id if the page's root told it: `data-build`) just
+	 * the bootstrap (start.js, with the build's id if the page's root told it: `data-build`, and
+	 * named with the server's version of the page's own files, `version`, D-148) just
 	 * before the last `</body>`, or at the end with none. The `<Meta>`s, `<Link>`s and `<Style>`s
 	 * it rendered (`heads`) go before `</head>`.
 	 */
-	static documentOf(markup, answers, flash = "", title = null, scripts = [], heads = [], build = null) {
+	static documentOf(markup, answers, flash = "", title = null, scripts = [], heads = [], build = null, version = null) {
 		if (title !== null) markup = Runtime.titled(markup, title);
 		markup = Runtime.headed(markup, heads);
 		const doctype = /^<!doctype/i.test(markup.trimStart()) ? "" : "<!doctype html>";
-		const before = `${flash ? Runtime.flashScript(flash) : ""}${Runtime.answersScript(answers)}${Runtime.scriptTags(scripts)}${startWith(build)}`;
+		const before = `${flash ? Runtime.flashScript(flash) : ""}${Runtime.answersScript(answers)}${Runtime.scriptTags(scripts)}${startWith(build, version)}`;
 		const at = markup.lastIndexOf("</body>");
 		return at < 0 ? `${doctype}${markup}${before}` : `${doctype}${markup.slice(0, at)}${before}${markup.slice(at)}`;
 	}

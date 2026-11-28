@@ -20,10 +20,6 @@ When an item lands, delete its line here in the same commit.
   then consolidate into one runtime**, when two finished engines show what can be shared and what
   can't. Meanwhile, a phone decision (D-137 onwards) says what it ported from runtime.js and what is
   the phone's own, so the consolidation starts from that list.
-- **The page's wasm and runtime aren't cached** (found in that investigation): only files named by
-  their content are served `immutable` (the stylesheet), and `app.wasm`, `runtime.js` and
-  `start.js` have fixed names and no `ETag` or `Last-Modified`, so every visit downloads them again.
-  Named by their content as the stylesheet is, they would be kept for a year.
 
 - **Packages apps reach for, discussed 2026-11-27** (no UI components for now, the user's call):
   - **packages/teams:** teams, memberships with roles, invitations (auth's `then` already has room

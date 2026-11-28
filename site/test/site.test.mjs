@@ -1461,6 +1461,12 @@ test("the static build is every page as the server answers it, and what the page
 	assert.equal(readFileSync(join(dir, "rocx", sheet), "utf8"), css, "copied into the static build");
 	assert.deepEqual(readdirSync(join(dir, "rocx")).filter((name) => name.endsWith(".css")), [sheet], "and no other build's");
 	assert.equal((await fetch(`${site.url}/rocx/start.js`)).headers.get("cache-control"), null);
+	// With the version its pages name (D-148), start.js, the runtime and the wasm are kept a year.
+	const version = /src="\/rocx\/start\.js\?v=([0-9a-f]{16})"/.exec(readFileSync(join(dir, "index.html"), "utf8"))?.[1];
+	assert.ok(version, "the static copy's pages name the server's version");
+	for (const file of ["start.js", "runtime.js", "app.wasm"]) {
+		assert.equal((await fetch(`${site.url}/rocx/${file}?v=${version}`)).headers.get("cache-control"), "public, max-age=31536000, immutable", file);
+	}
 });
 
 // The platform's reference (/platform/reference) is read from the platform's modules
@@ -1598,7 +1604,7 @@ test("the static build for GitHub Pages: files alone, under /rocx/, every page h
 			// The file is what the browser's build renders (decision D), its URLs under the base too,
 			// byte for byte outside its <NoHydration>s, from the answers and regions it has.
 			const answers = JSON.parse(/<script type="application\/json" class="rocx-answers">(.*?)<\/script>/.exec(html)[1]);
-			const rendered = runtime.renderToString({ path: route, answers, regions: Runtime.regionsOf(html), scripts: SCRIPTS }).html;
+			const rendered = runtime.renderToString({ path: route, answers, regions: Runtime.regionsOf(html), scripts: SCRIPTS, version: Runtime.versionOf(html) }).html;
 			assert.equal(outsideRegions(rendered, (part) => underBase(part, "/rocx/")), html, `${route}, as files`);
 		}
 		const styles = await fetch(`${pages.url}/rocx/rocx/${sheet}`);
@@ -1671,7 +1677,7 @@ test("pages: the server renders each as the browser's build renders it, byte for
 	for (const [path, headers] of [...ROUTES.map((route) => [route, {}]), ["/nowhere", {}], ["/members", member]]) {
 		const page = await nativePage(site.url, path, headers);
 		assert.deepEqual(page.scripts, SCRIPTS, `${path}: the audio plugin's script, before start.js`);
-		const rendered = runtime.renderToString({ path, headers: Object.entries(headers), answers: page.answers, regions: page.regions, scripts: SCRIPTS });
+		const rendered = runtime.renderToString({ path, headers: Object.entries(headers), answers: page.answers, regions: page.regions, scripts: SCRIPTS, version: page.version });
 		assert.equal(rendered.html, page.html, path);
 		assert.equal(runtime.status, page.status, `${path}: its status`);
 	}

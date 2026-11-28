@@ -258,6 +258,7 @@ pub async fn serve(listener: TcpListener, config: Config, mut stop: watch::Recei
             .collect();
         logging::listing("rocx server: links", &items);
     }
+    set_version(&config);
     let config = Arc::new(config);
     let graceful = GracefulShutdown::new();
     loop {
@@ -371,16 +372,16 @@ async fn answer(request: Request<Incoming>, config: Arc<Config>, peer: String) -
         if path.starts_with(crate::images::URL_PREFIX) {
             return Ok(image_copy(&path).await);
         }
-        if let Some(response) = file(&config, &path).await {
+        if let Some(response) = file(&config, &path, request.uri().query()).await {
             return Ok(response);
         }
     }
     Ok(from_roc(request, config, peer).await)
 }
 
-/// A file for `path`: one given by `--file`, or one in a `--static` directory (never outside it).
-async fn file(config: &Config, path: &str) -> Option<Response<Body>> {
-    let found = match config.files.iter().find(|(at, _)| at == path) {
+/// The file at `path`: one given by `--file`, or one in a `--static` directory (never outside it).
+fn file_at(config: &Config, path: &str) -> Option<PathBuf> {
+    match config.files.iter().find(|(at, _)| at == path) {
         Some((_, file)) => Some(file.clone()),
         None => {
             let relative = Path::new(path.trim_start_matches('/'));
@@ -389,15 +390,66 @@ async fn file(config: &Config, path: &str) -> Option<Response<Body>> {
             }
             config.statics.iter().map(|dir| dir.join(relative)).find(|candidate| candidate.is_file())
         }
-    }?;
+    }
+}
+
+/// A file for `path` (`file_at`), its `query` the request's: one named by its content is kept a year,
+/// and so is a page's own file asked for with this run's version (`version`, D-148).
+async fn file(config: &Config, path: &str, query: Option<&str>) -> Option<Response<Body>> {
+    let found = file_at(config, path)?;
     let bytes = tokio::fs::read(&found).await.ok()?;
     let mut response = full(StatusCode::OK, content_type(&found), bytes);
     if config.dev {
         response.headers_mut().insert(CACHE_CONTROL, HeaderValue::from_static("no-store"));
-    } else if named_by_content(path) {
+    } else if named_by_content(path) || versioned(path, query) {
         response.headers_mut().insert(CACHE_CONTROL, HeaderValue::from_static(IMMUTABLE));
     }
     Some(response)
+}
+
+/// What a page loads to start (D-148): start.js, the runtime and the app's wasm, whose names are
+/// fixed (start.js asks for the other two beside it, and a page's bootstrap names it).
+pub const BOOTSTRAP: [&str; 3] = ["/rocx/start.js", "/rocx/runtime.js", "/rocx/app.wasm"];
+
+/// This run's version of the page's own files (D-148): FNV-1a, 64 bits in 16 hex digits, over each of
+/// `BOOTSTRAP`'s paths and bytes as the server found them when it started; none under --dev, or
+/// with none of them. A page's bootstrap names start.js with it (`/rocx/start.js?v=<version>`, by
+/// `signals::start`), start.js asks for the other two with the same `?v=`, and a request with it is
+/// answered to be kept a year, as a file named by its content is: another build's files make another
+/// version, so a browser keeps them until a deploy and asks again after. A page from before a deploy
+/// asks with the old one and is answered today's files, not kept, as every file was before.
+static VERSION: std::sync::OnceLock<Option<String>> = std::sync::OnceLock::new();
+
+/// This run's version (`VERSION`), once `serve` has worked it out.
+pub fn version() -> Option<&'static str> {
+    VERSION.get().and_then(|version| version.as_deref())
+}
+
+/// Works out `VERSION` from the files `config` serves; the first call's stays.
+pub fn set_version(config: &Config) {
+    let _ = VERSION.set(if config.dev { None } else { version_of(BOOTSTRAP.iter().filter_map(|path| Some((*path, std::fs::read(file_at(config, path)?).ok()?)))) });
+}
+
+/// The version of these files (`VERSION`), each its path and bytes; none for none.
+fn version_of<'a>(files: impl Iterator<Item = (&'a str, Vec<u8>)>) -> Option<String> {
+    let mut hash: u64 = 0xcbf29ce484222325;
+    let mut any = false;
+    for (path, bytes) in files {
+        any = true;
+        for byte in path.bytes().chain([0]).chain(bytes).chain([0]) {
+            hash = (hash ^ byte as u64).wrapping_mul(0x100000001b3);
+        }
+    }
+    any.then(|| format!("{hash:016x}"))
+}
+
+/// Whether a request at `path` with `query` asks for one of the page's own files at this run's
+/// version (`v=<version>` among the query's parameters).
+fn versioned(path: &str, query: Option<&str>) -> bool {
+    match (version(), query) {
+        (Some(version), Some(query)) => BOOTSTRAP.contains(&path) && query.split('&').any(|pair| pair.strip_prefix("v=") == Some(version)),
+        _ => false,
+    }
 }
 
 /// A copy of a photo `enhanced:src` made (D-125): named by the photo's content and its width, so the
@@ -855,4 +907,22 @@ fn percent_decoded(path: &str) -> String {
         index += 1;
     }
     String::from_utf8_lossy(&out).into_owned()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::version_of;
+
+    #[test]
+    fn a_version_changes_with_a_files_content_and_path() {
+        let of = |files: &[(&'static str, &[u8])]| version_of(files.iter().map(|(path, bytes)| (*path, bytes.to_vec())));
+        let first = of(&[("/rocx/start.js", b"a"), ("/rocx/app.wasm", b"wasm")]).unwrap();
+        assert_eq!(first.len(), 16);
+        assert!(first.bytes().all(|byte| byte.is_ascii_hexdigit()));
+        assert_eq!(of(&[("/rocx/start.js", b"a"), ("/rocx/app.wasm", b"wasm")]).unwrap(), first, "the same files, the same version");
+        assert_ne!(of(&[("/rocx/start.js", b"a"), ("/rocx/app.wasm", b"wasm!")]).unwrap(), first, "another wasm");
+        assert_ne!(of(&[("/rocx/start.js", b"a"), ("/rocx/runtime.js", b"wasm")]).unwrap(), first, "another file");
+        assert_ne!(of(&[("/rocx/start.js", b"aa"), ("/rocx/app.wasm", b"")]).unwrap(), of(&[("/rocx/start.js", b"a"), ("/rocx/app.wasm", b"a")]).unwrap(), "the bytes moved from one file to the other");
+        assert_eq!(of(&[]), None, "no files: no version");
+    }
 }

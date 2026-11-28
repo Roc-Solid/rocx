@@ -138,7 +138,7 @@ film_in! = |chrome, asked, places, log!| {
 	# A page that loads the runtime is filmed once it has hydrated (`rocx:ready`).
 	Tab.before_each_document!(tab, "document.addEventListener(\"rocx:ready\", (event) => { window.__rocxReady = { ms: event.detail?.ms ?? 0 }; });\n${clock_js}")?
 	Tab.goto!(tab, asked.url, 10_000)?
-	if Tab.eval!(tab, "Boolean(document.querySelector('script[src$=\"rocx/start.js\"]'))")? == Boolean(Bool.True) {
+	if Tab.eval!(tab, "Boolean(document.querySelector('script[data-rocx][src*=\"rocx/start.js\"]'))")? == Boolean(Bool.True) {
 		match Tab.wait!(tab, "window.__rocxReady", 10_000) {
 			Ok({}) => {}
 			Err(_) => return Err(Failed("${asked.url} didn't hydrate in 10 s; it threw ${Str.inspect(Tab.errors!(tab))}"))

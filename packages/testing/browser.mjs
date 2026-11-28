@@ -123,7 +123,7 @@ export class Tab {
 	/** Goes to `url`, and waits for it to load and, if it loads the runtime, to hydrate. */
 	async goto(url, { timeout = 10_000 } = {}) {
 		await this.page.goto(url);
-		const hydrates = await this.page.eval(`Boolean(document.querySelector('script[src$="rocx/start.js"]'))`);
+		const hydrates = await this.page.eval(`Boolean(document.querySelector('script[data-rocx][src*="rocx/start.js"]'))`);
 		if (!hydrates) return;
 		try {
 			await this.page.wait("window.__rocxReady", timeout);

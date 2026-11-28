@@ -237,14 +237,17 @@ enum Stop {
 // ---- Rendering ----
 
 /// The script that starts the browser's side of a page: it hydrates the document. With the
-/// build's id (`Router.app!`, D-040), `data-build` before `src` (web/runtime.js's `start`).
-const START: &str = r#"<script type="module" data-rocx src="/rocx/start.js"></script>"#;
-
-/// The bootstrap, with the build's id when the page's root told it.
+/// build's id (`Router.app!`, D-040), `data-build` before `src` (web/runtime.js's `startWith`); its
+/// `src` with this run's version of the page's own files (`http::version`, D-148), so the browser
+/// keeps them, `/rocx/start.js?v=<version>`, but under --dev.
 fn start(build: Option<&str>) -> String {
+    let src = match crate::http::version() {
+        Some(version) => format!("/rocx/start.js?v={version}"),
+        None => "/rocx/start.js".to_string(),
+    };
     match build {
-        Some(build) => format!(r#"<script type="module" data-rocx data-build="{}" src="/rocx/start.js"></script>"#, build.replace('&', "&amp;").replace('"', "&quot;").replace('<', "&lt;")),
-        None => START.to_string(),
+        Some(build) => format!(r#"<script type="module" data-rocx data-build="{}" src="{src}"></script>"#, build.replace('&', "&amp;").replace('"', "&quot;").replace('<', "&lt;")),
+        None => format!(r#"<script type="module" data-rocx src="{src}"></script>"#),
     }
 }
 

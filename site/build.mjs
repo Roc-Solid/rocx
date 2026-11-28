@@ -239,8 +239,8 @@ export async function nativePage(url, path, headers = {}) {
 	const script = /<script type="application\/json" class="rocx-answers">(.*?)<\/script>/.exec(html);
 	const scripts = [...html.matchAll(/<script type="module" data-rocx src="([^"]*)"><\/script>/g)]
 		.map((tag) => tag[1].replace(/&quot;/g, '"').replace(/&amp;/g, "&"))
-		.filter((src) => src !== "/rocx/start.js");
-	return { path, status: answered.status, html, answers: script ? JSON.parse(script[1]) : [], regions: Runtime.regionsOf(html), scripts };
+		.filter((src) => !/^\/rocx\/start\.js(\?|$)/.test(src));
+	return { path, status: answered.status, html, answers: script ? JSON.parse(script[1]) : [], regions: Runtime.regionsOf(html), scripts, version: Runtime.versionOf(html) };
 }
 
 /** Sizes and timings of the browser's wasm, under `prefix`: rendering a page (`page`, as the
@@ -250,7 +250,7 @@ async function measureClient(wasm, prefix, page) {
 	const loading = performance.now();
 	const runtime = await Runtime.load(wasm);
 	const compiled = performance.now() - loading;
-	const render = () => runtime.renderToString({ path: page.path, answers: page.answers, regions: page.regions, scripts: page.scripts });
+	const render = () => runtime.renderToString({ path: page.path, answers: page.answers, regions: page.regions, scripts: page.scripts, version: page.version });
 	if (render().html !== page.html) throw new Error(`the browser's build renders ${page.path} other than the server does`);
 	return {
 		[`${prefix}bytes`]: kb(wasm.length),

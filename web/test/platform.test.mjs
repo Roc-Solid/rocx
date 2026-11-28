@@ -2031,6 +2031,10 @@ test("a document: renderToString renders it whole, as the server platform answer
 	const start = '<script type="module" data-rocx src="/rocx/start.js"></script>';
 	assert.equal(Runtime.documentOf("<html><body><p>hi</p></body></html>", []), `<!doctype html><html><body><p>hi</p><script type="application/json" class="rocx-answers">[]</script>${start}</body></html>`, "a doctype when the markup has none");
 	assert.equal(Runtime.documentOf("<!DOCTYPE html><html>", []), `<!DOCTYPE html><html><script type="application/json" class="rocx-answers">[]</script>${start}`, "no </body>: at the end");
+	// The server's version of the page's own files names start.js (D-148), as signals.rs's `start` writes it.
+	const versioned = Runtime.documentOf("<html><body></body></html>", [], "", null, [], [], "7f3a91c2", "0123456789abcdef");
+	assert.equal(versioned, `<!doctype html><html><body><script type="application/json" class="rocx-answers">[]</script><script type="module" data-rocx data-build="7f3a91c2" src="/rocx/start.js?v=0123456789abcdef"></script></body></html>`);
+	assert.deepEqual([Runtime.versionOf(versioned), Runtime.versionOf(DOCUMENT_PAGE)], ["0123456789abcdef", null], "read back from a page; none when it names none");
 	// The plugins' scripts (D-050), a module each before start.js, the host's own (`data-rocx`).
 	const scripts = ["/rocx/plugins/audio/audio.js", "/x.js?a=1&b=\"2\""];
 	const tags = '<script type="module" data-rocx src="/rocx/plugins/audio/audio.js"></script><script type="module" data-rocx src="/x.js?a=1&amp;b=&quot;2&quot;"></script>';

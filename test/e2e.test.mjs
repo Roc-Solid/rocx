@@ -247,7 +247,7 @@ test("an app of components: rocx build writes its Root, Routes and App, its serv
 		const home = await get("/");
 		assert.equal(home.status, 200);
 		assert.equal(home.app, "e2e", "the app's default middleware ran");
-		assert.match(home.html, /^<!doctype html> <html lang="en"><head><meta charset="utf-8"> <title>Home<\/title> <link rel="stylesheet" href="\/rocx\/styles-[0-9a-f]{16}\.css"><\/head> <body><nav>.*<span class="badge">e2e<\/span><\/nav> <main><!--errored--><!--show--><section class="home"><h1>Home<\/h1> <span class="badge">pure<\/span> <button class="count" type="button">Clicked <!--x-->1<!--\/x--><\/button> <button class="marked lit on" type="button" style="font-weight: 700; --level: 1">Marked<\/button> <!--nohydration--><aside class="note">Prose the browser never hydrates, with a <span class="badge">badge<\/span> in it\.<\/aside><!--\/nohydration--><\/section><!--\/show--><!--\/errored--><\/main> <footer class="at"><!--x-->\/<!--\/x--><\/footer><script type="application\/json" class="rocx-answers">\[\]<\/script><script type="module" data-rocx data-build="([0-9a-f]{8})" src="\/rocx\/start\.js"><\/script><\/body><\/html>$/, "where it is, a hole that follows navigations (D-040); the page a level, a keyed part (<!--show-->) inside the root layout's <Errored>; a computed class beside class:names, a style beside a style:name, one attribute each (D-112); the bootstrap with the build's id");
+		assert.match(home.html, /^<!doctype html> <html lang="en"><head><meta charset="utf-8"> <title>Home<\/title> <link rel="stylesheet" href="\/rocx\/styles-[0-9a-f]{16}\.css"><\/head> <body><nav>.*<span class="badge">e2e<\/span><\/nav> <main><!--errored--><!--show--><section class="home"><h1>Home<\/h1> <span class="badge">pure<\/span> <button class="count" type="button">Clicked <!--x-->1<!--\/x--><\/button> <button class="marked lit on" type="button" style="font-weight: 700; --level: 1">Marked<\/button> <!--nohydration--><aside class="note">Prose the browser never hydrates, with a <span class="badge">badge<\/span> in it\.<\/aside><!--\/nohydration--><\/section><!--\/show--><!--\/errored--><\/main> <footer class="at"><!--x-->\/<!--\/x--><\/footer><script type="application\/json" class="rocx-answers">\[\]<\/script><script type="module" data-rocx data-build="([0-9a-f]{8})" src="\/rocx\/start\.js\?v=[0-9a-f]{16}"><\/script><\/body><\/html>$/, "where it is, a hole that follows navigations (D-040); the page a level, a keyed part (<!--show-->) inside the root layout's <Errored>; a computed class beside class:names, a style beside a style:name, one attribute each (D-112); the bootstrap with the build's id");
 		assert.equal(/^<!doctype html>.*data-build="([0-9a-f]{8})"/.exec(home.html)[1], /^\tbuild = "([0-9a-f]{8})"$/m.exec(readFileSync(join(dir, "Generated", "Root.roc"), "utf8"))[1], "the build's id, as rocx build wrote it in Root");
 		const post = await get("/posts/hello");
 		assert.match(post.html, /<head><meta charset="utf-8"> <title data-rocx>Post hello<\/title><title>A post<\/title> <link rel="stylesheet" href="\/rocx\/styles-[0-9a-f]{16}\.css"><meta data-rocx name="description" content="hello"><\/head>.*<main><!--errored--><!--show--><div class="posts" data-slug="hello"><!--show--><article class="post"><!--x--><!--\/x--> <!--x--><!--\/x--> <h1>Post hello<\/h1> <a href="\/posts\/other">/, "its param, in the page (a getter, D-039, given what doesn't change: static, D-052) and its layout (its own, D-040: under [slug]), each a level; the root layout's <Errored> around both; the page's <Title> first in <head>, before the layout's; its <Meta> before </head> (D-054)");
@@ -266,6 +266,16 @@ test("an app of components: rocx build writes its Root, Routes and App, its serv
 		assert.equal(css, readFileSync(join(client, "static", "rocx", sheet), "utf8"));
 		assert.match(css, /\.board\.rx-[a-z0-9]+ \{/, "the route file's <style>, scoped");
 		assert.equal((await fetch(`${server.url}/rocx/start.js`)).headers.get("cache-control"), null);
+		// What a page loads to start, asked for with this run's version of the three (D-148): kept a
+		// year; with another version (a page from before a deploy), today's files, not kept.
+		const version = /<script type="module" data-rocx(?: data-build="[0-9a-f]+")? src="\/rocx\/start\.js\?v=([0-9a-f]{16})"><\/script><\/body>/.exec(home.html)?.[1];
+		assert.ok(version, home.html.slice(-300));
+		for (const page of [post, local]) assert.ok(page.html.includes(`src="/rocx/start.js?v=${version}"`), "one version for every page");
+		for (const file of ["start.js", "runtime.js", "app.wasm"]) {
+			const kept = await fetch(`${server.url}/rocx/${file}?v=${version}`);
+			assert.deepEqual([kept.status, kept.headers.get("cache-control")], [200, "public, max-age=31536000, immutable"], file);
+			assert.equal((await fetch(`${server.url}/rocx/${file}?v=0123456789abcdef`)).headers.get("cache-control"), null, `${file}, another version`);
+		}
 		assert.match(local.html, /<title data-rocx>Local 0<\/title><title>Local<\/title>.*<section class="local"><!--x--><!--\/x--> <p class="board rx-[a-z0-9]+"><!--x-->0<!--\/x--><\/p> <span class="tag">its own<\/span> <button class="bump" type="button">Bump<\/button><\/section>/, "a route file's own components, its <style> scoping its Board");
 		const missing = await get("/nope");
 		assert.equal(missing.status, 404);
@@ -330,7 +340,7 @@ test("an app of components: rocx build writes its Root, Routes and App, its serv
 		for (const [path, headers, native, regions] of [["/", [], home, 1], ["/posts/hello", [], post, 0], ["/local", [], local, 0], ["/nope", [], missing, 0], ["/broken", [], broken, 0], ["/things/gone", [], gone, 0], ["/things/down", [], down, 0], ["/members", [["cookie", "member=Ada"]], member, 1], ["/__rocx/stories/Counter/at-ten", [], story, 0]]) {
 			const answers = JSON.parse(/<script type="application\/json" class="rocx-answers">(.*?)<\/script>/.exec(native.html)[1]);
 			assert.equal(Runtime.regionsOf(native.html).length, regions, `${path}'s <NoHydration>s`);
-			assert.equal(runtime.renderToString({ path, headers, answers, regions: Runtime.regionsOf(native.html) }).html, native.html, path);
+			assert.equal(runtime.renderToString({ path, headers, answers, regions: Runtime.regionsOf(native.html), version: Runtime.versionOf(native.html) }).html, native.html, path);
 			assert.equal(runtime.status, native.status, `${path}'s <HttpStatusCode>`);
 		}
 
@@ -392,7 +402,7 @@ test("an app of components: rocx build writes its Root, Routes and App, its serv
 		await reloaded.goto(`${dev.url}/posts/hello`);
 		await reloaded.wait("window.ready", 5000);
 		assert.deepEqual(reloaded.errors, []);
-		assert.deepEqual(await reloaded.eval("[...document.querySelectorAll('body > script[data-rocx]')].map((script) => new URL(script.src).pathname)"), ["/rocx/start.js", "/__reload.js"], "start.js, and the reload script after it, a file (the answers are read, and gone)");
+		assert.deepEqual(await reloaded.eval("[...document.querySelectorAll('body > script[data-rocx]')].map((script) => new URL(script.src).pathname + new URL(script.src).search)"), ["/rocx/start.js", "/__reload.js"], "start.js, and the reload script after it, a file (the answers are read, and gone)");
 		assert.equal((await fetch(`${dev.url}/rocx/${sheet}`)).headers.get("cache-control"), "no-store", "a dev server's files, the stylesheet's too, are asked for again");
 	} finally {
 		await browser?.close();

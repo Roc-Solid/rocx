@@ -8653,3 +8653,57 @@ server stops. A request doesn't write, a busy app writes once every 10 s, and th
   they aren't, a phone app's tab for a flow isn't a sign-in and its exchange is.
 - **Docs:** packages/auth's README (the option, Users, the tables, the API), the docs site's Auth
   page.
+
+## D-148 The page's own files are kept by the browser: start.js names a version, `?v=`
+
+**Status.** Built (2026-11-29).
+
+**Context.** A page loads `/rocx/start.js`, which loads `/rocx/runtime.js` and `/rocx/app.wasm`
+beside it: fixed names, answered with no `cache-control`, `ETag` or `Last-Modified`, so a browser
+downloaded all three on every visit (the wasm is the larger half of what a page downloads; the
+site's is about 1.7 MB raw). Only files named by their content were kept (the stylesheet, D-040;
+`enhanced:src`'s copies, D-125). Found by the one-engine investigation (2026-11-26).
+
+**Options.**
+1. Name the three by their content (`app-<hash>.wasm`), as the stylesheet is: rocx build writes the
+   names, the server's bootstrap and start.js learn them. A page from before a deploy then asks
+   for files that are gone (404), and every tool that looks for `rocx/start.js` (the testing
+   package, `rocx render`, the phone's navigation, the runtime's own check of a fetched page)
+   changes.
+2. An `ETag` and `no-cache`: the browser asks each visit and gets a 304, a round trip each.
+3. A version in the URL: the server hashes the three as it starts; the bootstrap names
+   `start.js?v=<version>`, start.js passes its query on; a request with this run's version is
+   kept a year, any other answered as today.
+
+**Decision.** 3. `http::set_version` hashes `/rocx/start.js`, `/rocx/runtime.js` and
+`/rocx/app.wasm` (FNV-1a, 64 bits, each path and its bytes, as `file_at` finds them in `--static`
+and `--file`) once, as `serve` starts; none under `--dev`, or with none of them. `signals::start`
+writes `src="/rocx/start.js?v=<version>"`. start.js asks for `app.wasm` and `runtime.js` with its
+own query. `file` answers one of the three with `public, max-age=31536000, immutable` when the
+query has `v=<this run's version>`; without it or with another, as before.
+
+- **What looks for start.js** takes a query after it: the runtime's check of a fetched page
+  (`appDocument`), packages/testing's `goto`, `rocx render`, site/build.mjs's scripts. The phone's
+  navigation looks for `/rocx/start.js` in the page and still finds it.
+- **runtime.js's renderer in Node** (the tests' byte-for-byte checks against the server's pages)
+  takes the version as it takes the page's answers: `renderToString({ version })`, read from a page
+  by `Runtime.versionOf`.
+- **Tests:** http.rs's unit test (a version changes with a file's bytes and its path, the same
+  files the same version, none for none); web/test (`documentOf` with a version, `versionOf`);
+  test/e2e.test.mjs and site/test (the page's bootstrap names the version, the same on every page;
+  the three with it are kept a year; with another, nothing said; under `--dev`, no version; the
+  static copy's pages name it).
+- **Docs:** server/README.md (static files), start.js's comment.
+
+**Why.** It needs nothing from rocx build and nothing of a tool that finds start.js by its name,
+and a page from before a deploy keeps working: it gets today's files, as every page did before.
+The version is of the files as they are served, so a compiler or a runtime that changes makes
+another, which a build id of the sources (D-040) wouldn't.
+
+**Costs.** The three are read once as the server starts (the site's 1.7 MB in milliseconds). A file
+changed under a running server keeps the old version until a restart: kept by browsers that fetch
+it then under the old version, which a deploy's restart ends. A static copy (`rocx build --static`)
+has `?v=` in its pages, which a static host ignores.
+
+**Reversible:** yes: the bootstrap names start.js alone again, and `file` keeps nothing but files
+named by their content.

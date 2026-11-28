@@ -9,12 +9,17 @@
 // gives (endpoints, fetches, streams) under that base, and `Router.location!` takes it off
 // the page's path.
 //
+// The page's bootstrap names this file with the server's version of the three (`start.js?v=…`,
+// D-148), and the runtime and the wasm are asked for with the same query: a URL that changes with
+// their content, so the browser keeps them a year, as it keeps the stylesheet.
+//
 // A page that sets `window.rocxStrict = true` before this runs (the tests do) hydrates strictly: a
 // page that isn't what the app renders throws, instead of rendering `<body>` again with a warning,
 // and an extension's elements aren't passed over (D-112). So does a browser whose localStorage says
 // so, to look into such a page in one's own browser: `localStorage.setItem("rocx:strict", "1")`.
-const wasm = fetch(new URL("app.wasm", import.meta.url));
-const { Runtime } = await import(new URL("runtime.js", import.meta.url).href);
+const version = new URL(import.meta.url).search;
+const wasm = fetch(new URL(`app.wasm${version}`, import.meta.url));
+const { Runtime } = await import(new URL(`runtime.js${version}`, import.meta.url).href);
 const runtime = await Runtime.load(wasm, { base: new URL("..", import.meta.url).pathname });
 const started = performance.now();
 let strict = globalThis.rocxStrict === true;
