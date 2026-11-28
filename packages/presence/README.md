@@ -134,6 +134,48 @@ receive! = |heard|
     }
 ```
 
+## A room only some may see
+
+A room's channel sends who is here to everyone on it. When the people in a room mustn't see each
+other (an app with organizations of its own, whose operators want to see who has it open), keep
+the room on a channel only the watchers may subscribe to, and let the members in through a channel
+of their own whose hooks hand the room's channel to `PresenceServer`'s and send their tabs nothing
+of it:
+
+```roc
+# routes/api/presence/+server.roc: every signed-in tab is here (`Presence.join!`); it hears its own key
+channel! = |{ context, .. }| Ok(Channel.allow({ key: context.user.email, meta: Wire.meta(context.user.name, {}) }))
+
+on_open! = |{ who, tab, .. }| {
+    _ = PresenceServer.on_open!({ who, tab, channel: Api.channel_api_online({}) })
+    [Welcome({ key: who.key, tab })]
+}
+
+on_close! = |{ who, tab, why, .. }| PresenceServer.on_close!({ who, tab, why, channel: Api.channel_api_online({}) })
+
+receive! = |{ who, tab, said, .. }|
+    match said {
+        Here(_) => PresenceServer.receive!({ who, tab, said, channel: Api.channel_api_online({}) })
+        _ => Err(Forbidden)
+    }
+```
+
+```roc
+# routes/(operators)/api/online/+server.roc: the room, watched by the operators, never joined here
+channel! = |{ context, .. }| Ok(Channel.allow({ key: context.user.email, meta: Wire.meta(context.user.email, {}) }))
+
+on_open! = PresenceServer.watch!
+
+receive! = |_| Err(Forbidden)
+```
+
+The watchers' page reads it with `Presence.watch!` (who is here, as it changes, saying nothing):
+
+```roc
+online = Presence.watch!(Api.channel_api_online({}))
+<AvatarStack faces!={(online.members!)().map(Wire.face)} />
+```
+
 ## How a room holds together
 
 - **Joining.** A tab joins as its subscription opens (`on_open!`): it is sent its key and tab, then
@@ -210,6 +252,7 @@ Called in a component, as `create_signal!` is (`components/Presence.rocx`):
 
 | Store | Gives |
 |---|---|
+| `watch!(channel)` | the room on a route's channel watched, never joined (its route's `on_open!` is `PresenceServer.watch!`): `members!` and `synced!`, as the channel says; this tab says nothing |
 | `join!(channel)` | the room on a route's channel, joined while the component is there: everything `create_room!` gives, fed by the channel, and `others!` (who is here but this tab's member), plus what this tab says: `status!(status)`, `update!(data)` (its member's `data`), `typed!()` and `done!()` (a typist, pinging every 3 s at most), `moved!(point)` and `away!()` (a pointer, 20 times a second at most), `visible!(shown)` (`Away` while hidden). It says it is here every 15 s, and its `data` again then if the room has other data for its member |
 | `create_room!(on_gap!)` | all the parts at once, fed by `heard!(event)`: `members!`, `synced!`, `me!` (`{ key, tab }`), `typing!` (keys, your own left out), `cursors!` (others'), `lost!`. Someone who leaves stops typing and loses their cursor. `on_gap!` runs when a change was missed |
 | `create_presence!(on_gap!)` | `members!`, `synced!`, `receive!(message)`, `lost!` (who was here stays on show until the next snapshot) |
@@ -247,7 +290,7 @@ for one. `roc test packages/presence/main.roc` runs their `expect`s.
 | `Typist` | A page's own side: `new(every)`, `typed(now)` says when to ping (at once, then at most every `every`), `done` when to say it stopped, `rest` after a quiet spell, `is_pinging` |
 | `Stack` | An avatar stack's arithmetic: `split` (who fits, and `+N`), `initials` (`"Ada Lovelace"` is `"AL"`), `color` (the same key, the same colour, from a palette white text reads on), `color_of` (a face's own colour, or its key's), `names`, `label`. A face's `Status` (`Online`, `Away`, `Busy`, `Offline`), `status_word` (its class's word, `away`), `said` (`"Bo (away)"`) |
 | `Wire` | What a room's channel carries. To a page, `Event`: `Welcome` (the page's key and tab), `Presence(Snapshot \| Delta)`, `Typing`, `Moved`, `Away`. From one, `Said(d)`: `Here({ status })` (its beat, and its status), `Update(d)` (its member's `data`), `Typing(Bool)`, `Moved({ x, y })`, `Away`. Who is in it, `Member(d)`: a key, and `Meta(d)` (name, image, color, status, and the app's `data`); `meta(name, data)` makes one. `face`, `names`, `name` and `pointers` feed the components |
-| `PresenceServer` | The server's side (server platform only): `on_open!`, `on_close!` and `receive!`, a room channel's hooks; `RoomChannel(c, d)`, the channel's type; `max_data`, the most a page's `data` may be (1024 bytes of JSON) |
+| `PresenceServer` | The server's side (server platform only): `on_open!`, `on_close!` and `receive!`, a room channel's hooks; `watch!`, the `on_open!` of a channel that watches a room without joining it; `RoomChannel(c, d)`, the channel's type; `max_data`, the most a page's `data` may be (1024 bytes of JSON) |
 
 ## Styling
 

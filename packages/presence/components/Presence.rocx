@@ -140,6 +140,37 @@ Presence := [].{
 		}
 	}
 
+	## The room on `channel` watched, never joined: who is here (`members!`, `synced!`), as the
+	## channel says, for a page that shows a room it isn't in (an operators' list of who is online).
+	## The route's `on_open!` is `PresenceServer.watch!`. This tab says nothing to the room, and is
+	## not in it.
+	##
+	##     online = Presence.watch!(Api.channel_api_online({}))
+	##     <AvatarStack faces!={(online.members!)().map(Wire.face)} />
+	watch! : Endpoint(c, {}, Channel(Wire.Member(d), Wire.Event(Wire.Meta(d)), Wire.Said(d))) => { members! : () => List(Room.Here(Wire.Meta(d))), synced! : () => Bool }
+		where [d.is_eq : d, d -> Bool, d.Json.Encodable([]), d.Json.Parseable([InvalidJson(Str)])]
+	watch! = |channel| {
+		presence = Presence.create_presence!(|| Endpoint.resync!(channel))
+		receive! = presence.receive!
+		lost! = presence.lost!
+		create_effect!(
+			|| {},
+			|{}|
+				Endpoint.subscribe!(
+					channel,
+					|event|
+						match event {
+							Resync => {}
+							Message(Presence(message)) => receive!(message)
+							Message(_) => {}
+							Refused(_, _) => lost!()
+							Ended(_) => lost!()
+						},
+				),
+		)
+		{ members!: presence.members!, synced!: presence.synced! }
+	}
+
 	## This page's pointer, told to others with `send!`: `moved!(point)` for each place
 	## (`on:pointermove.point`), sent at once, then at most once every `every` milliseconds, the
 	## latest kept and sent when its time comes (`Throttle`), so a cursor ends where the pointer

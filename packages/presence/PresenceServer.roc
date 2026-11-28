@@ -77,6 +77,21 @@ PresenceServer := [].{
 		{}
 	}
 
+	## A tab that watches the room without being in it (an operators' list of who is online): sent who
+	## is here, the room swept first, then each change as it is published. A room only some may see
+	## is kept on their channel and joined from another: the members' route hands this channel to the
+	## hooks (`PresenceServer.on_open!({ who, tab, channel: watched })`, and its own `on_close!` and
+	## `receive!` the same way) and sends its subscribers nothing of the room, so who joins never
+	## hears who else is here. The watchers' route:
+	##
+	##     on_open! = PresenceServer.watch!
+	watch! : { channel : PresenceServer.RoomChannel(c, d), .. } => List(Wire.Event(Wire.Meta(d)))
+		where [d.is_eq : d, d -> Bool, d.Json.Encodable([]), d.Json.Parseable([InvalidJson(Str)])]
+	watch! = |{ channel, .. }| {
+		room = changed!(channel, |before, _now| (before, []))
+		[Presence(Mirror.snapshot(room))]
+	}
+
 	## What a page said: its tab is here, with its status; its member's `data` is new (refused, 413,
 	## past `max_data` bytes of JSON); either way its tab is here (and back, if the room had swept it
 	## out). Its member is typing, or stopped; its cursor moved (latest wins); its pointer left.
