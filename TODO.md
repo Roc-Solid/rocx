@@ -12,11 +12,13 @@ When an item lands, delete its line here in the same commit.
 
 ## Waiting on a decision by the user
 
-- **One Rust engine for every target** (`spike/one-engine/REPORT.md`, 2026-11-26): the phone's engine
-  for the server (signals.rs replaced) and then the browser (runtime.js retired, hydration by the
-  engine, JavaScript kept to the DOM, hydrating and browser APIs). Feasible; in five phases, the first
-  (one core for the server and the phone) changing nothing in the browser. Its open questions wait
-  on the user. **Order (the user, 2026-11-28): polish both targets first, the browser and Android,
+- **One Rust engine for every target** (`spike/one-engine/REPORT.md`, 2026-11-26; the order of the
+  work in `spike/one-engine/PLAN.md`, 2026-11-29): one engine shared by the browser, Android and iOS
+  (runtime.js retired, hydration by the engine, JavaScript kept to the DOM and browser APIs; the
+  phones sharing a native renderer), the server's render last and optional. Six phases, the first
+  (a conformance suite) and the second (native/core split into rocx-engine and rocx-native)
+  changing nothing either target does. PLAN.md's four open questions wait on the user.
+  **Order (the user, 2026-11-28): polish both targets first, the browser and Android,
   then consolidate into one runtime**, when two finished engines show what can be shared and what
   can't. Meanwhile, a phone decision (D-137 onwards) says what it ported from runtime.js and what is
   the phone's own, so the consolidation starts from that list.
