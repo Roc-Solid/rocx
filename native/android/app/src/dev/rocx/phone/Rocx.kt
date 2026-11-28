@@ -2,7 +2,9 @@ package dev.rocx.phone
 
 import android.content.ActivityNotFoundException
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.net.Uri
+import android.os.Bundle
 import android.util.Log
 import android.view.View
 import android.view.ViewTreeObserver
@@ -158,6 +160,39 @@ object Rocx {
             say(Log.WARN, "nothing on this phone opens $url")
             false
         }
+    }
+
+    /**
+     * A browser tab over the app to sign in through (D-144): a Custom Tab, an ACTION_VIEW intent
+     * with the Custom Tabs session extra (a null binder in a Bundle: no androidx needed), started in
+     * the app's task, so the activity coming back by the app's URI (`singleTask`) closes it. The
+     * phone's default browser if it shows Custom Tabs, else the first that does; without one, the
+     * page in a browser ([open]).
+     */
+    @JvmStatic fun tab(url: String): Boolean {
+        val activity = applier?.activity ?: return false
+        val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url)).addCategory(Intent.CATEGORY_BROWSABLE)
+        val session = Bundle()
+        session.putBinder("android.support.customtabs.extra.SESSION", null)
+        intent.putExtras(session)
+        // The page's title over its address, no share button: it is the app's sign-in.
+        intent.putExtra("android.support.customtabs.extra.TITLE_VISIBILITY", 1)
+        intent.putExtra("androidx.browser.customtabs.extra.SHARE_STATE", 2)
+        tabsBrowser(activity)?.let { intent.setPackage(it) }
+        return try {
+            activity.startActivity(intent)
+            true
+        } catch (_: ActivityNotFoundException) {
+            open(url)
+        }
+    }
+
+    /** The browser that shows Custom Tabs: the default one if it does, else the first that does. */
+    private fun tabsBrowser(activity: android.app.Activity): String? {
+        val packages = activity.packageManager
+        val tabs = packages.queryIntentServices(Intent("android.support.customtabs.action.CustomTabsService"), 0).map { it.serviceInfo.packageName }
+        val default = packages.resolveActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://example.com")), PackageManager.MATCH_DEFAULT_ONLY)?.activityInfo?.packageName
+        return if (default != null && default in tabs) default else tabs.firstOrNull()
     }
 
     /**

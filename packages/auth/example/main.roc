@@ -9,7 +9,8 @@
 ## An admin (`ADMIN_EMAILS`) may act as anyone for half an hour (`/impersonate`), to see the app as
 ## they do. Anyone may turn on two-factor sign-in (`/two-factor`: a code from an authenticator app
 ## after the link or the provider, or a recovery code), which `/admin` asks its admins to have;
-## its secrets are sealed under a key from `APP_SECRET`. Roles (`Roles`, D-127): an admin gives
+## its secrets are sealed under a key from `APP_SECRET`. A phone app (`dev.acme.example`) signs in
+## through a browser tab and a ticket back (D-144: `/auth/app/*`, the root folder's middleware). Roles (`Roles`, D-127): an admin gives
 ## someone Pro as a gift, for good or for days (`/roles/grant`), and ends it (`/roles/revoke`);
 ## anyone may start a two-week trial once (`/trial`); `/roles` lists one's grants, past ones too,
 ## and `/pro` is for those who hold it. What each may do is `Policy`'s (D-132), from the roles the
@@ -25,7 +26,7 @@ program = App.program({
 	init!: |_started| Ok({}),
 	plugins: [
 		Email.plugin({ from: "Example <example@example.com>" }),
-		Auth.plugin({ providers: Accounts.providers, link_page: "/sign-in/link", refusal: "Sign in first, at /sign-in.", two_factor: Bool.True, issuer: "Auth example" }),
+		Auth.plugin({ providers: Accounts.providers, link_page: "/sign-in/link", refusal: "Sign in first, at /sign-in.", two_factor: Bool.True, issuer: "Auth example", apps: ["dev.acme.example:/auth/app/back"] }),
 	],
 	database: Sqlite("data/auth.db"),
 })

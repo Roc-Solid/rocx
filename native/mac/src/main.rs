@@ -21,10 +21,14 @@
 //! the runner's: what moves sends its looks, `ops` prints them), `key:<combo>` (a hardware keyboard's
 //! key down and up, `Mod+K`, `/`, `ArrowDown`, `Escape`, to the focused element or the body:
 //! whether a handler took it), `focus:<id>` (a view focused, as Tab focuses it), `moving` (whether
-//! anything still moves).
+//! anything still moves); signing in through a browser tab's (D-144): `tab-to:<file>` (the URL the
+//! last tab was opened at, written to the file, for a script to play the tab), `return:<uri>` (the
+//! app opened at its URI: the tab sent it back), `return-from:<file>` (the same, the URI read from
+//! the file once a script wrote it, waiting up to a minute).
 //!
 //! Options: `--origin <url>`, `--path <start path>`, `--files <dir>` (where the cookie jar is kept,
-//! as an app's files dir).
+//! as an app's files dir), `--handoff <path>` and `--back <uri>` (the server's handoff path and the
+//! URI the tab sends the app back by: a phone's manifest's, D-144).
 
 use rocx_native_core::{self as core, Level, Platform};
 use std::sync::Mutex;
@@ -41,6 +45,8 @@ static SHOW_OPS: AtomicBool = AtomicBool::new(false);
 static CLOCK: Mutex<f64> = Mutex::new(0.0);
 static FRAMES: AtomicBool = AtomicBool::new(false);
 static WARNINGS: Mutex<Vec<String>> = Mutex::new(Vec::new());
+/// The URL the last browser tab was opened at (D-144).
+static TAB: Mutex<String> = Mutex::new(String::new());
 
 impl Platform for Mac {
     fn wake(&self) {
@@ -71,6 +77,15 @@ impl Platform for Mac {
     }
     fn frames(&self) {
         FRAMES.store(true, Ordering::Relaxed);
+    }
+    fn open(&self, url: &str) -> bool {
+        println!("  open {url}");
+        true
+    }
+    fn tab(&self, url: &str) -> bool {
+        println!("  tab {url}");
+        *TAB.lock().unwrap() = url.to_string();
+        true
     }
     fn log(&self, level: Level, text: &str) {
         if level == Level::Warn {
@@ -141,6 +156,17 @@ fn main() {
         }
         args.drain(at..(at + 2).min(args.len()));
     }
+    let mut handoff = String::new();
+    if let Some(at) = args.iter().position(|arg| arg == "--handoff") {
+        handoff = args.get(at + 1).cloned().unwrap_or_default();
+        args.drain(at..(at + 2).min(args.len()));
+    }
+    let mut back = String::new();
+    if let Some(at) = args.iter().position(|arg| arg == "--back") {
+        back = args.get(at + 1).cloned().unwrap_or_default();
+        args.drain(at..(at + 2).min(args.len()));
+    }
+    core::ask("handoff", &format!("{handoff}\n{back}"));
     let (sender, woken) = channel();
     let started = Instant::now();
     core::start(Box::new(Mac { wake: Mutex::new(sender) }), &origin, &path);
@@ -333,6 +359,31 @@ fn main() {
                 core::pump();
             }
             "back" => println!("back: {}", if core::back() { "went back" } else { "at the first entry: the app closes" }),
+            // D-144: the tab's URL for a script to play it, and the app sent back by it.
+            "tab-to" => {
+                let _ = std::fs::write(value, TAB.lock().unwrap().as_str());
+                println!("tab written to {value}");
+            }
+            "return" | "return-from" => {
+                let uri = if name == "return" {
+                    value.to_string()
+                } else {
+                    let until = Instant::now() + Duration::from_secs(60);
+                    loop {
+                        if let Ok(text) = std::fs::read_to_string(value)
+                            && !text.trim().is_empty()
+                        {
+                            break text.trim().to_string();
+                        }
+                        if Instant::now() > until {
+                            break String::new();
+                        }
+                        settle(&woken, 100);
+                    }
+                };
+                let ours = core::ask("returned", &uri) == "1";
+                println!("returned {}: {}", uri.split('?').next().unwrap_or(""), if ours { "the app's" } else { "not the app's" });
+            }
             "where" => println!("{}", core::nav::describe()),
             "cookies" => {
                 for cookie in core::cookies::JAR.lock().unwrap().as_ref().map(|jar| jar.cookies().to_vec()).unwrap_or_default() {

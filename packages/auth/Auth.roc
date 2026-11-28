@@ -20,6 +20,7 @@ import "migrations/0003_two_factor.sql" as two_factor_tables : Str
 import "migrations/0004_two_factor_misses.sql" as two_factor_misses : Str
 import "migrations/0005_roles.sql" as roles_table : Str
 import "migrations/0006_users.sql" as users_table : Str
+import "migrations/0007_handoffs.sql" as handoffs_table : Str
 
 ## Sign-in for Roc Solid apps (D-072): by a link mailed to an address, or at a provider (Google,
 ## GitHub, any OpenID Connect one); the app's users (`user_for!`, D-134); sessions kept as their
@@ -49,6 +50,8 @@ import "migrations/0006_users.sql" as users_table : Str
 ## respond! = |{ request, .. }| Auth.sign_out_route!(request)
 ## # routes/auth/dev/+server.roc: POST, any address, under --dev only (404 otherwise)
 ## respond! = |{ request, .. }| Auth.dev_route!(request, Accounts.admit!)
+## # routes/auth/app/[step]/+server.roc: a phone app's sign-in through a browser tab (D-144)
+## respond! = |{ request, params, .. }| Auth.app_route!(request, params.step)
 ## ```
 ##
 ## An app lists only the steps it uses. Each answers with a redirect: where the browser was going, or
@@ -122,6 +125,12 @@ Auth := [].{
 	##   characters (`openssl rand -hex 32`), from which the key that seals each authenticator's
 	##   secret is derived. With `two_factor`, the server doesn't start without it, but under `--dev`,
 	##   where a development secret stands in (on the log).
+	## - `apps`: the phone apps that sign in through a browser tab (D-144, `app_route!` and
+	##   `back_to_app`), by the URI each is sent back to (`dev.acme.app:/auth/app/back`, a custom
+	##   scheme its manifest registers; or an https App Link). A ticket goes to no other. None (the
+	##   default, and none in `apps_env`): no app signs in that way.
+	## - `apps_env`: the environment variable with more of them, commas between (`AUTH_APPS`): a
+	##   build's own app (a development build's package), set where the server runs.
 	Options := {
 		at : Str ?? "/auth",
 		sign_in : Str ?? "/sign-in",
@@ -136,6 +145,8 @@ Auth := [].{
 		code_page : Str ?? "/sign-in/code",
 		issuer : Str ?? "",
 		key_env : Str ?? "APP_SECRET",
+		apps : List(Str) ?? [],
+		apps_env : Str ?? "AUTH_APPS",
 	}
 
 	## What the plugin keeps for the functions and middleware an app calls (`Plugin.keep!`).
@@ -153,6 +164,7 @@ Auth := [].{
 		code_page : Str,
 		issuer : Str,
 		key_env : Str,
+		apps : List(Str),
 	}
 
 	## Whether a user's two-factor sign-in is on: `Off`; `Pending` (an authenticator started, waiting
@@ -164,7 +176,7 @@ Auth := [].{
 	## their address as it is now (lower-cased), and when they were made (milliseconds since 1970).
 	User : { id : Str, email : Str, created_ms : I64 }
 
-	## The auth plugin: its tables (`auth/0001_auth` to `auth/0006_users`, the same on
+	## The auth plugin: its tables (`auth/0001_auth` to `auth/0007_handoffs`, the same on
 	## SQLite and Postgres) and its settings, kept at start for its handlers and middleware. No
 	## routes (D-116): the app's route files call its handlers (`provider_route!` and the rest). It
 	## needs a database; with `two_factor`, the app's secret too (it won't start without it, but
@@ -174,10 +186,12 @@ Auth := [].{
 		settings = settings_of(options)
 		{
 			name: "auth",
-			migrations: [{ name: "0001_auth", sql: table }, { name: "0002_impersonation", sql: impersonation }, { name: "0003_two_factor", sql: two_factor_tables }, { name: "0004_two_factor_misses", sql: two_factor_misses }, { name: "0005_roles", sql: roles_table }, { name: "0006_users", sql: users_table }],
+			migrations: [{ name: "0001_auth", sql: table }, { name: "0002_impersonation", sql: impersonation }, { name: "0003_two_factor", sql: two_factor_tables }, { name: "0004_two_factor_misses", sql: two_factor_misses }, { name: "0005_roles", sql: roles_table }, { name: "0006_users", sql: users_table }, { name: "0007_handoffs", sql: handoffs_table }],
 			starts: [
 				|_context| {
-					Plugin.keep!("auth:settings", Json.to_str(settings))
+					# The phone apps (D-144): the options' and the environment's.
+					listed = (Env.var!(options.apps_env) ?? "").split_on(",").map(|each| each.trim()).keep_if(|each| !each.is_empty())
+					Plugin.keep!("auth:settings", Json.to_str({ ..settings, apps: settings.apps.concat(listed) }))
 					if settings.two_factor {
 						# The key, checked now rather than at someone's first code.
 						_ = sealing_key!(settings)?
@@ -259,6 +273,68 @@ Auth := [].{
 	## for a method but POST.
 	code_route! : Server.Request => Server.Response
 	code_route! = |request| taking!(request, ["POST"], |{}| coded!(settings!({}), request))
+
+	## A phone app's sign-in through a browser tab (D-144), `<at>/app/<step>`
+	## (`routes/auth/app/[step]/+server.roc`), for an app the plugin lists in `apps`. A provider
+	## refuses to sign anyone in inside an app's own views, and a phone's browser doesn't share the
+	## app's cookies, so the app opens a tab (Android's Custom Tab) at `start`, the flow runs there
+	## as in any browser, and the tab sends the app a ticket back (`back_to_app`), which the app
+	## trades for a session of its own (RFC 8252's pattern, with PKCE binding the ticket to it):
+	## - `POST <at>/app/transfer`, from the app with its session cookie: `{"ticket":"…"}`, which
+	##   signs the tab in as the same user, for a flow that needs them (an account connected at
+	##   another site); good once, for a minute. `{"ticket":""}` signed out; 403 while an admin acts
+	##   as someone.
+	## - `GET <at>/app/start?challenge=…&back=…&then=…[&ticket=…]`, the tab's first page: `back` (one
+	##   of `apps`) and `challenge` (PKCE's S256 of a verifier the app keeps) kept in a cookie for ten
+	##   minutes, beside the session the browser had (set aside, not ended); with a transfer ticket,
+	##   the tab signed in for those ten minutes (never longer); then on to `then` (a path of this
+	##   site: where the app was going, which leaves for the provider). 400 for an app not in `apps`
+	##   or no challenge; 410 for a transfer ticket used or expired.
+	## - `POST <at>/app/exchange` (`ticket`, `verifier`), from the app once the tab sent it back:
+	##   the ticket used (once, within a minute, with the verifier of its challenge), the app's
+	##   session (if any) ended and a new one started for whoever the tab signed in as (none when no
+	##   one did: a sign-in turned away), and on to the page the tab came back to. Anything else: the
+	##   sign-in page, `?error=app`.
+	## 404 for another step, and for every step while `apps` is empty; 405 for another method.
+	app_route! : Server.Request, Str => Server.Response
+	app_route! = |request, step| {
+		settings = settings!({})
+		if settings.apps.is_empty() {
+			Server.refused(404, "Not found")
+		} else {
+			match step {
+				"transfer" => taking!(request, ["POST"], |{}| transfer!(request))
+				"start" => taking!(request, ["GET"], |{}| tab!(settings, request))
+				"exchange" => taking!(request, ["POST"], |{}| exchange!(settings, request))
+				_ => Server.refused(404, "Not found")
+			}
+		}
+	}
+
+	## Middleware that sends a browser tab a phone app signs in through back to the app (D-144),
+	## around every request (the app's `routes/+middleware.roc`): once the tab's flow comes back to
+	## one of the app's pages (a GET answered with a page: where a sign-in goes after, the sign-in
+	## page saying why not, the page a connected account goes back to), the page isn't shown. A
+	## ticket for whoever the tab signed in as since it opened (or no one), bound to the app's
+	## challenge, is sent to the app's URI (`back?ticket=…`), with the page's path and query; the
+	## tab's session is ended and the browser's own put back as it was. A tab whose sign-in waits
+	## for its code (two-factor) shows the code page first. Requests without the tab's cookie pass
+	## through as they are, so the pages the browser gets don't change.
+	back_to_app : {} -> Middleware(context, context)
+	back_to_app = |{}|
+		Middleware.make(
+			|request, context, next!| {
+				answer = next!(request, context)
+				match answer.body {
+					Page(_) if request.method == "GET" =>
+						match Server.cookie(request, handoff_cookie(https!({}))) {
+							Ok(value) => bounced!(settings!({}), request, value, answer)
+							Err(Missing) => answer
+						}
+					_ => answer
+				}
+			},
+		)
 
 	## Google (OpenID Connect): `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET`, from an OAuth client
 	## of the "Web application" kind whose redirect URI is `<public URL>/auth/google/callback`. It
@@ -784,6 +860,7 @@ settings_of = |options| {
 	code_page: options.code_page,
 	issuer: options.issuer,
 	key_env: options.key_env,
+	apps: options.apps,
 }
 
 ## `answer!` for a request whose method is one of `methods` (GET takes HEAD too), else 405.
@@ -795,7 +872,7 @@ taking! = |request, methods, answer!| {
 
 ## The settings when the plugin isn't listed (or hasn't started): its options' defaults.
 defaults : Auth.Settings
-defaults = { at: "/auth", sign_in: "/sign-in", home: "/", session_ms: 30 * 86_400_000, link_ms: 15 * 60_000, link_page: "", cookie: "session", refusal: "Sign in first.", providers: [], two_factor: Bool.False, code_page: "/sign-in/code", issuer: "", key_env: "APP_SECRET" }
+defaults = { at: "/auth", sign_in: "/sign-in", home: "/", session_ms: 30 * 86_400_000, link_ms: 15 * 60_000, link_page: "", cookie: "session", refusal: "Sign in first.", providers: [], two_factor: Bool.False, code_page: "/sign-in/code", issuer: "", key_env: "APP_SECRET", apps: [] }
 
 ## Whom a session's row acts as at `now`: the user it impersonates, while that lasts; else its own.
 acting : AuthStore.Row, I64 -> Str
@@ -870,8 +947,9 @@ kept! = |request, session, answer| {
 	if sets or !Rules.renew(session.expires_ms, now, settings.session_ms) {
 		answer
 	} else {
-		match (Server.cookie(request, name), AuthStore.renew!(session.id, now + settings.session_ms)) {
-			(Ok(token), Ok(_)) => with_session(answer, settings, https, token)
+		# A session made short (a phone app's browser tab's, D-144) ends when it was to.
+		match (Server.cookie(request, name), AuthStore.renew!(session.id, now + settings.session_ms, Rules.tab_ms)) {
+			(Ok(token), Ok(renewed)) if renewed > 0 => with_session(answer, settings, https, token)
 			(_, Err(DbErr(why))) => {
 				Log.error!("auth: a session couldn't be kept longer", { error: why })
 				answer
@@ -979,6 +1057,209 @@ callback! = |settings, provider| "${Env.public_url!({})}${settings.at}/${provide
 ## The state cookie's name.
 state_cookie : Bool -> Str
 state_cookie = |https| Rules.cookie("auth-state", https)
+
+## The cookie a browser tab a phone app signs in through keeps its handoff in (D-144).
+handoff_cookie : Bool -> Str
+handoff_cookie = |https| Rules.cookie("auth-app", https)
+
+## `<at>/app/transfer` (D-144): a ticket that signs a browser tab in as the request's user, for a
+## minute, once; "" signed out; refused while an admin acts as someone (the tab would be signed in
+## as them, with no end to it but its own).
+transfer! : Server.Request => Server.Response
+transfer! = |request|
+	match Auth.session!(request) {
+		Ok(session) if Auth.impersonating(session) => Server.refused(403, "An admin acting as someone signs no browser in as them.")
+		Ok(session) => {
+			token = Rules.token(Random.bytes!(32))
+			match AuthStore.handoff!({ id: Rules.hash(token), kind: "transfer", user: Text(session.user), challenge: "", then: "", expires: now!({}) + Rules.ticket_ms }) {
+				Ok({}) => ticketed(token)
+				Err(DbErr(why)) => {
+					Log.error!("auth: a phone app's ticket couldn't be kept", { error: why })
+					Server.refused(503, "Try again in a minute.")
+				}
+			}
+		}
+		Err(SignedOut) => ticketed("")
+	}
+
+## A transfer ticket's answer: JSON, never kept by a cache.
+ticketed : Str -> Server.Response
+ticketed = |ticket| Server.response(200, [{ name: "content-type", value: "application/json" }, { name: "cache-control", value: "no-store" }], Json.to_str({ ticket: ticket }))
+
+## `<at>/app/start` (D-144): the tab's first page. The app's `back` and `challenge` kept in the
+## handoff's cookie, beside the session the browser had before (set aside: it is the browser's,
+## never the app's); a transfer ticket's user signed in for `Rules.tab_ms`; on to `then`.
+tab! : Auth.Settings, Server.Request => Server.Response
+tab! = |settings, request| {
+	challenge = Rules.query(request.query, "challenge")
+	back = Rules.query(request.query, "back")
+	ticket = Rules.query(request.query, "ticket")
+	then = Rules.path(Rules.query(request.query, "then"), settings.home)
+	if !settings.apps.contains(back) {
+		Server.refused(400, "This site sends no sign-in back to that app.")
+	} else if !Rules.is_challenge(challenge) {
+		Server.refused(400, "That isn't a sign-in from an app.")
+	} else {
+		https = https!({})
+		name = Rules.cookie(settings.cookie, https)
+		kept =
+			match Server.cookie(request, name) {
+				Ok(token) if Rules.is_token(token) => token
+				_ => ""
+			}
+		away = Server.set_cookie(Server.redirect(then), handoff_cookie(https), Rules.handoff_value({ challenge: challenge, back: back, kept: kept }), cookie_opts(https, Rules.tab_ms))
+		if ticket.is_empty() {
+			away
+		} else {
+			now = now!({})
+			taken = if (Rules.is_token(ticket)) AuthStore.take_handoff!(Rules.hash(ticket), "transfer", now) else Ok(Missing)
+			match taken {
+				Ok(Found(row)) =>
+					match row.user_id {
+						Some(user) => {
+							fresh = Rules.token(Random.bytes!(32))
+							match AuthStore.start!({ id: Rules.hash(fresh), user: user, now: now, expires: now + Rules.tab_ms }) {
+								Ok({}) => Server.set_cookie(away, name, fresh, cookie_opts(https, Rules.tab_ms))
+								Err(DbErr(why)) => unavailable!(settings, why)
+							}
+						}
+						Null => Server.refused(410, "This sign-in from the app has expired. Go back to the app and try again.")
+					}
+				Ok(Missing) => Server.refused(410, "This sign-in from the app has expired. Go back to the app and try again.")
+				Err(DbErr(why)) | Err(BadRow(why)) => unavailable!(settings, why)
+			}
+		}
+	}
+}
+
+## A page asked for in a tab holding a handoff (D-144, `back_to_app`): back to the app with a
+## ticket, unless the tab's sign-in waits for its code (the code page is shown), or the cookie isn't
+## a handoff to one of `apps` (dropped, the page shown).
+bounced! : Auth.Settings, Server.Request, Str, Server.Response => Server.Response
+bounced! = |settings, request, value, answer| {
+	https = https!({})
+	dropped = |response| Server.clear_cookie(response, handoff_cookie(https), cookie_opts(https, 0))
+	match Rules.handoff_of(value) {
+		Ok(handoff) if settings.apps.contains(handoff.back) =>
+			if settings.two_factor and Auth.waiting!(request).is_ok() {
+				answer
+			} else {
+				name = Rules.cookie(settings.cookie, https)
+				now = now!({})
+				current =
+					match Server.cookie(request, name) {
+						Ok(token) if Rules.is_token(token) => token
+						_ => ""
+					}
+				# Whoever the tab signed in as since it opened (at a provider, by a transfer ticket):
+				# never the session the browser had before, which stays the browser's.
+				changed = !current.is_empty() and current != handoff.kept
+				user : Db.Value
+				user =
+					if changed {
+						match AuthStore.find!(Rules.hash(current), now) {
+							Ok(Found(row)) => Text(row.user_id)
+							_ => Null
+						}
+					} else {
+						Null
+					}
+				ticket = Rules.token(Random.bytes!(32))
+				match AuthStore.handoff!({ id: Rules.hash(ticket), kind: "return", user: user, challenge: handoff.challenge, then: here(request), expires: now + Rules.ticket_ms }) {
+					Ok({}) => {
+						if changed {
+							match AuthStore.end!(Rules.hash(current)) {
+								Ok(_) => {}
+								Err(DbErr(why)) => Log.error!("auth: a browser tab's session couldn't be ended", { error: why })
+							}
+						}
+						to_app = dropped(Server.redirect(Rules.url(handoff.back, [("ticket", ticket)])))
+						if changed {
+							restored!(to_app, name, https, handoff.kept, now)
+						} else {
+							to_app
+						}
+					}
+					Err(DbErr(why)) => {
+						Log.error!("auth: a phone app's ticket couldn't be kept", { error: why })
+						dropped(answer)
+					}
+				}
+			}
+		_ => dropped(answer)
+	}
+}
+
+## `answer` with the session cookie the browser had before its tab opened (`kept`), while that
+## session lasts; else without one.
+restored! : Server.Response, Str, Bool, Str, I64 => Server.Response
+restored! = |answer, name, https, kept, now| {
+	gone = Server.clear_cookie(answer, name, cookie_opts(https, 0))
+	if kept.is_empty() {
+		gone
+	} else {
+		match AuthStore.find!(Rules.hash(kept), now) {
+			Ok(Found(row)) => Server.set_cookie(answer, name, kept, cookie_opts(https, row.expires_at - now))
+			_ => gone
+		}
+	}
+}
+
+## `<at>/app/exchange` (D-144): the app's ticket used (once, within a minute, with the verifier of
+## the challenge it is bound to), and the app signed in as whoever its tab signed in as, on to the
+## page the tab came back to; else the sign-in page, `?error=app`.
+exchange! : Auth.Settings, Server.Request => Server.Response
+exchange! = |settings, request| {
+	body = Server.text_of(request)
+	ticket = Rules.query(body, "ticket")
+	failed = Server.redirect(Rules.failed(settings.sign_in, { code: "app", reason: "", email: "", then: "" }))
+	taken = if (Rules.is_token(ticket)) AuthStore.take_handoff!(Rules.hash(ticket), "return", now!({})) else Ok(Missing)
+	match taken {
+		Ok(Found(row)) if Rules.verified(row.challenge, Rules.query(body, "verifier")) => {
+			then = Rules.path(row.return_to, settings.home)
+			match row.user_id {
+				Some(user) => handed!(settings, request, user, then)
+				Null => Server.redirect(then)
+			}
+		}
+		Ok(Found(_)) => {
+			# Used up all the same: a ticket that went astray is no good to whoever has it.
+			Log.warn!("auth: a phone app's ticket came without its verifier", { path: request.path })
+			failed
+		}
+		Ok(Missing) => failed
+		Err(DbErr(why)) | Err(BadRow(why)) => unavailable!(settings, why)
+	}
+}
+
+## The app signed in as `user`, whom its tab signed in as (D-144): its own session (if any) ended
+## and a new one started, in one transaction, on to `then`. Two-factor sign-in was the tab's.
+handed! : Auth.Settings, Server.Request, Str, Str => Server.Response
+handed! = |settings, request, user, then| {
+	https = https!({})
+	name = Rules.cookie(settings.cookie, https)
+	token = Rules.token(Random.bytes!(32))
+	now = now!({})
+	started = Db.transaction!(
+		|{}| {
+			match Server.cookie(request, name) {
+				Ok(old) if Rules.is_token(old) => {
+					_ = AuthStore.end!(Rules.hash(old))?
+					{}
+				}
+				_ => {}
+			}
+			AuthStore.start!({ id: Rules.hash(token), user: user, now: now, expires: now + settings.session_ms })
+		},
+	)
+	match started {
+		Ok({}) => {
+			Log.info!("auth: a phone app signed in through a browser tab", { user: user })
+			with_session(Server.redirect(then), settings, https, token)
+		}
+		Err(DbErr(why)) => unavailable!(settings, why)
+	}
+}
 
 ## `<at>/<provider>`: off to the provider, with a state, PKCE's verifier and a nonce kept in a
 ## cookie for ten minutes, and where to come back to (`then`).

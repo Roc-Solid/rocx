@@ -9,8 +9,8 @@ import ../../../Generated/Paths
 
 ## The auth package, a plugin: the package's example app file by file, how signing in goes (a mailed
 ## link, a provider, the dev sign-in), who gets in, users, sessions and the middleware,
-## impersonation, roles, what a user may do, two-factor sign-in, the providers, what a failed
-## sign-in says, the tables, safety, and what comes next. Static: signing in needs a server.
+## impersonation, roles, what a user may do, two-factor sign-in, the providers, phone apps signing in
+## through a browser tab, what a failed sign-in says, the tables, safety, and what comes next. Static: signing in needs a server.
 meta = {
 	title: "Auth",
 	description: "Sign-in for Roc Solid apps, as a plugin: by a mailed link or at Google, GitHub and any OpenID Connect provider; two-factor sign-in with an authenticator app; the app's users, and sessions kept as hashed tokens, in its database; middleware that hands the signed-in user on; roles. No pages: the app's own.",
@@ -25,6 +25,7 @@ meta = {
 		{ id: "permissions", label: "What a user may do" },
 		{ id: "two-factor", label: "Two-factor sign-in" },
 		{ id: "providers", label: "Providers" },
+		{ id: "phone", label: "Phone apps" },
 		{ id: "failed", label: "When it fails" },
 		{ id: "tables", label: "The tables" },
 		{ id: "safety", label: "Safety" },
@@ -382,6 +383,38 @@ view! = |_|
 				A record update changes any part of one: <code>{"{ ..Auth.google, client_id_env: \"ACME_GOOGLE_ID\" }"}</code>.
 			</p>
 
+			<Heading id="phone">Phone apps</Heading>
+			<p>
+				A phone app (the native host) can't sign in at Google inside its own views, and the phone's browser
+				doesn't share its cookies. So it signs in through a browser tab that comes back to it with a ticket,
+				as RFC 8252 has native apps do. The phone does its half by itself: a navigation whose redirects leave
+				your site opens a tab. Your server needs one route file, one middleware, and the app's URI:
+			</p>
+			<Code title="routes/auth/app/[step]/, routes/+middleware.roc, main.roc" source={"# routes/auth/app/[step]/+server.roc\nrespond! = |{ request, params, .. }| Auth.app_route!(request, params.step)\n# routes/+middleware.roc\nmiddleware = Auth.back_to_app({})\n# main.roc (or AUTH_APPS where the server runs)\nAuth.plugin({ providers: Accounts.providers, apps: [\"dev.acme.app:/auth/app/back\"] })"} numbers={Bool.False} />
+			<ol>
+				<li>
+					The app keeps a PKCE verifier and, if it is signed in, asks <code>POST /auth/app/transfer</code> for
+					a ticket that signs the tab in as the same user (connecting an account needs them).
+				</li>
+				<li>
+					The tab opens at <code>/auth/app/start</code> with the verifier's challenge, the app's URI and where
+					the app was going (<code>/auth/google</code>), and runs that flow as any browser does.
+				</li>
+				<li>
+					At the first of your pages it comes back to, <code>back_to_app</code> sends the tab to the app's URI
+					with a ticket for whoever it signed in as, and ends the tab's session.
+				</li>
+				<li>
+					The app trades the ticket and its verifier at <code>POST /auth/app/exchange</code> for a session of
+					its own, and goes to that page.
+				</li>
+			</ol>
+			<p>
+				A ticket works once, for a minute, only with its verifier, and goes only to a URI the server lists.
+				The browser's own session is never handed over. Your provider and connect routes don't change, and
+				neither do the pages a browser gets.
+			</p>
+
 			<Heading id="failed">When it fails</Heading>
 			<p>
 				A failed sign-in goes to your sign-in page with <code>?error=</code> and where it was going
@@ -399,6 +432,7 @@ view! = |_|
 						<tr><td><code>attempts</code></td><td>the fifth wrong code ended a sign-in waiting for its code</td></tr>
 						<tr><td><code>locked</code></td><td>the user had given ten wrong codes in a row: their codes are refused for a quarter of an hour after the last</td></tr>
 						<tr><td><code>timeout</code></td><td>no sign-in was waiting for a code in this browser: ten minutes went by</td></tr>
+						<tr><td><code>app</code></td><td>a phone app's ticket was used, expired, or came without its verifier</td></tr>
 					</tbody>
 				</table>
 			</TableWrap>
@@ -416,7 +450,7 @@ view! = |_|
 				<code>auth_identities</code> (which of your users each identity signed in as), and for two-factor
 				<code>auth_two_factor</code> (sealed secrets), <code>auth_recovery_codes</code> (their hashes) and
 				<code>auth_waiting</code> (sign-ins waiting for a code), <code>auth_roles</code> (every grant,
-				past ones too), and <code>auth_users</code> (<a href="#users">your users</a>: an id, an address,
+				past ones too), <code>auth_handoffs</code> (phone apps' tickets, by their hashes), and <code>auth_users</code> (<a href="#users">your users</a>: an id, an address,
 				when they were made). Everything else about a person is yours, in your tables, by their id.
 			</p>
 

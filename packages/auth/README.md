@@ -100,6 +100,8 @@ Auth.Options := {
     code_page : Str ?? "/sign-in/code",        # the app's page a sign-in waiting for its code goes to
     issuer : Str ?? "",                        # the name authenticator apps show ("": the public URL's host)
     key_env : Str ?? "APP_SECRET",             # the app's secret, which the sealing key is derived from
+    apps : List(Str) ?? [],                    # phone apps signing in through a browser tab, by the URI each goes back to (below)
+    apps_env : Str ?? "AUTH_APPS",             # and more of them, from the environment, commas between
 }
 ```
 
@@ -475,8 +477,8 @@ Auth.Provider : {
 The public URL is the server's (`--public-url`, `PUBLIC_URL`), never a request's `Host`. A record
 update changes any part: `{ ..Auth.google, client_id_env: "ACME_GOOGLE_ID" }`. A provider whose client
 id is empty isn't offered (`Auth.providers!` leaves it out), and its route sends the browser back
-to the sign-in page saying so. Don't name a provider `link`, `code`, `dev` or `sign-out`: those are
-the other steps' paths.
+to the sign-in page saying so. Don't name a provider `link`, `code`, `dev`, `sign-out` or `app`:
+those are the other steps' paths.
 
 ## The routes
 
@@ -492,6 +494,7 @@ Auth.link_route! : Server.Request, (Auth.Identity => Try(Str, Str)) => Server.Re
 Auth.dev_route! : Server.Request, (Auth.Identity => Try(Str, Str)) => Server.Response
 Auth.code_route! : Server.Request => Server.Response
 Auth.sign_out_route! : Server.Request => Server.Response
+Auth.app_route! : Server.Request, Str => Server.Response
 ```
 
 | Route file: `respond! = \|{ request, .. }\| …` | Answers |
@@ -502,6 +505,7 @@ Auth.sign_out_route! : Server.Request => Server.Response
 | `routes/auth/sign-out/+server.roc`: `Auth.sign_out_route!(request)` | `POST /auth/sign-out` (`then`): the session ended, its cookie gone, on to `then` (else `home`) |
 | `routes/auth/dev/+server.roc`: `Auth.dev_route!(request, Accounts.admit!)` | `POST /auth/dev` (`email`, `then`): under `--dev` only (404 otherwise): that address signed in |
 | `routes/auth/code/+server.roc`: `Auth.code_route!(request)` | `POST /auth/code` (`code`, `then`): a sign-in's second factor: signed in, on to `then`; or back to the code page |
+| `routes/auth/app/[step]/+server.roc`: `Auth.app_route!(request, params.step)` | `POST /auth/app/transfer`, `GET /auth/app/start`, `POST /auth/app/exchange`: a phone app's sign-in through a browser tab ([Phone apps](#phone-apps)) |
 
 The provider routes read the path's `params` too (`respond! = |{ request, params, .. }| …`). Each
 file imports `auth.Auth` and the app's module (`import ../../../Accounts` from
@@ -520,6 +524,7 @@ A sign-in that fails goes to the app's sign-in page with why, and where it was g
 | `attempts` | the fifth wrong code ended a sign-in waiting for its code |
 | `locked` | the user had given ten wrong codes in a row: their codes are refused for a quarter of an hour after the last |
 | `timeout` | no sign-in was waiting for a code in this browser (ten minutes went by) |
+| `app` | a phone app's ticket was used, expired, or came without its verifier ([Phone apps](#phone-apps)) |
 
 A wrong code goes back to the code page with `?error=code`.
 
@@ -528,7 +533,8 @@ A wrong code goes back to the code page with `?error=code`.
 | Function | Does |
 | --- | --- |
 | `plugin : Options -> Plugin.Value(context)` | the plugin: its tables and its settings (no routes, D-116) |
-| `provider_route!`, `callback_route!`, `link_route!`, `code_route!`, `sign_out_route!`, `dev_route!` | the steps, for the app's route files ([The routes](#the-routes)) |
+| `provider_route!`, `callback_route!`, `link_route!`, `code_route!`, `sign_out_route!`, `dev_route!`, `app_route!` | the steps, for the app's route files ([The routes](#the-routes)) |
+| `back_to_app : {} -> Middleware(context, context)` | a phone app's browser tab sent back to it, for the root folder's middleware ([Phone apps](#phone-apps)) |
 | `link! : Str, Str => Try(Str, [NotAnAddress, DbErr(Str), ..])` | a sign-in link for an address, going on to `then`: the URL to mail |
 | `link_for! : Str => Try({ email, then }, [Gone])` | whom a link signs in, without using it |
 | `session! : Server.Request => Try(Session, [SignedOut])` | the request's session |
@@ -565,8 +571,8 @@ a field of the query (`then`, `email`); the code page uses it too.
 ## The tables
 
 `auth/0001_auth`, `auth/0002_impersonation`, `auth/0003_two_factor`,
-`auth/0004_two_factor_misses`, `auth/0005_roles` and `auth/0006_users`, the same on SQLite and on
-Postgres (times are milliseconds, given by the package):
+`auth/0004_two_factor_misses`, `auth/0005_roles`, `auth/0006_users` and `auth/0007_handoffs`, the
+same on SQLite and on Postgres (times are milliseconds, given by the package):
 
 - `auth_sessions`: `id` (the token's hash), `user_id`, `created_at`, `expires_at`, and while
   impersonating `acting_as` and `acting_until`;
@@ -582,8 +588,10 @@ Postgres (times are milliseconds, given by the package):
   grant for a user, role and reason: a unique index), `revoked_by` (null unless revoked).
 - `auth_users` ([Users](#users)): `id` (a version 7 UUID, or an id the app had before), `email`
   (lower-cased, unique), `created_at`.
+- `auth_handoffs` ([Phone apps](#phone-apps)): `id` (the ticket's hash), `kind` (`transfer` or
+  `return`), `user_id` (null: no one), `challenge` (PKCE's), `return_to`, `expires_at`.
 
-Expired sessions, links and waiting sign-ins are swept as sessions start.
+Expired sessions, links, waiting sign-ins and phone apps' tickets are swept as sessions start.
 
 ## Safety
 
@@ -615,10 +623,77 @@ Expired sessions, links and waiting sign-ins are swept as sessions start.
   holds a user's first factor can keep them waiting that way; they couldn't sign in as them
   anyway.
 
+## Phone apps
+
+A phone app (rocx's native host, D-063) signs in through a browser tab (D-144), as RFC 8252 has
+native apps do it: a provider refuses to sign anyone in inside an app's own views (Google does), and
+the phone's browser shares no cookies with the app. The tab (Android's Custom Tab, over the app) runs
+the flow as any browser does, through the app's own unchanged routes (a provider and its callback,
+an account connected at another site and its callback), then comes back to the app with a ticket the
+app trades for a session of its own. The host does its half by itself (spike/native-apps/README.md):
+a navigation of the app's whose redirects leave the site goes to a tab, not to the system's browser.
+
+**Installing it.**
+
+```roc
+# routes/auth/app/[step]/+server.roc
+import auth.Auth
+
+respond! = |{ request, params, .. }| Auth.app_route!(request, params.step)
+
+# routes/+middleware.roc: around every request (or `.then` it into the app's own)
+middleware = Auth.back_to_app({})
+
+# main.roc: the URI each app is sent back to, or AUTH_APPS where the server runs
+Auth.plugin({ providers: Accounts.providers, apps: ["dev.acme.app:/auth/app/back"] })
+```
+
+An app with a gate of its own that turns signed-out requests away lets `/auth/app/transfer`,
+`/auth/app/start` and `/auth/app/exchange` through. The app's URI is `<its package>:/auth/app/back`
+(a custom scheme its manifest registers; rocx's `build.sh` says it as it builds the APK). With no app
+listed, the route answers 404 and the phone opens a provider in the system's browser, as before.
+
+**How it goes.**
+
+| Step | Who | What |
+| --- | --- | --- |
+| 1 | the app | keeps a PKCE verifier (32 random bytes), and asks `POST /auth/app/transfer` with its session cookie: `{"ticket":"…"}` that signs the tab in as the same user (good once, for a minute), `""` signed out |
+| 2 | the tab | opens `GET /auth/app/start?challenge=<S256 of the verifier>&back=<the app's URI>&then=<the path that left the site>&ticket=…`: the challenge and URI kept in the tab's `auth-app` cookie for ten minutes, the session the browser had set aside, the tab signed in by the ticket (for those ten minutes, never kept longer), and on to `then` (`/auth/google?then=/`, `/accounts/youtube`) |
+| 3 | the tab | runs the flow at the provider or the platform, back to the app's callback, as any browser |
+| 4 | `back_to_app` | at the first of the app's pages the tab is answered with (a GET whose answer is a page: where a sign-in goes, the sign-in page saying why not, the page a connected account goes back to), sends the tab to `<the app's URI>?ticket=…` instead: a ticket for whoever the tab signed in as since it opened (or no one), bound to the challenge, going to that page; the tab's session ended, the browser's own put back |
+| 5 | the app | opened by its URI (the tab closes), posts `POST /auth/app/exchange` (`ticket`, `verifier`) as a navigation: its session ended and a new one started for the ticket's user, on to the page; else `/sign-in?error=app` |
+
+A tab whose sign-in waits for its code (two-factor) shows the code page first; the page after it goes
+back. A sign-in turned away goes back to the app with no one signed in, on to the sign-in page saying
+why.
+
+**Safety.**
+
+- Tickets are 32 random bytes, kept as their SHA-256 in `auth_handoffs`, used and deleted in one
+  statement, good for a minute. A return ticket goes only to a URI the server lists, and works only
+  with the verifier of the challenge the tab was opened with: another app that registered the same
+  scheme and caught the ticket can't use it, and a ticket that comes with the wrong verifier is used
+  up all the same.
+- The verifier never leaves the app but to the server, in a POST; the tab sees only its challenge.
+- A transfer ticket is a signed-in app's own (its session cookie, its `Origin`), for its user; an
+  admin acting as someone gets none (403). The tab's session it starts lasts the ten minutes the
+  flow may take, is never kept longer, and is ended when the tab goes back.
+- The session a browser had before is never handed to the app: only one the tab's flow started is.
+  It is put back in the browser when the tab goes back (while it lasts).
+- `then` and the page a ticket goes to are paths of this site, as every sign-in's.
+
+**Production: an App Link.** A custom scheme is what any app may register. An https App Link
+(`https://acme.example/auth/app/back`, the app's own origin with a path no page has, listed in
+`apps`) can be opened only by the app that `/.well-known/assetlinks.json` names (its package and its
+signing key's SHA-256), and Chrome hands a Custom Tab's redirect to it. The app's manifest then has
+an `autoVerify` intent filter for that host and path; a phone without the app shows the path's
+page (an app's own "open the app" page). The PKCE binding stays either way.
+
 ## Status
 
-Built and tested (D-072, D-077, D-081, D-127, D-132, D-134): links, the link page, Google, GitHub,
-OpenID Connect, the dev sign-in, sessions, the middleware, impersonation, two-factor sign-in with an
-authenticator app and recovery codes, roles, users. Not yet: passwords (they need a slow hash,
+Built and tested (D-072, D-077, D-081, D-127, D-132, D-134, D-144): links, the link page, Google,
+GitHub, OpenID Connect, the dev sign-in, sessions, the middleware, impersonation, two-factor sign-in
+with an authenticator app and recovery codes, roles, users, phone apps signing in through a browser
+tab. Not yet: passwords (they need a slow hash,
 Argon2, from the host), passkeys (a P-256 signature verified, by the host), discovery of a
 provider's endpoints from its issuer. PROPOSALS.md has them.

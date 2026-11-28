@@ -12,12 +12,14 @@ AuthStore := [].{
 	Row : { id : Str, user_id : Str, created_at : I64, expires_at : I64, acting_as : Db.Nullable(Str), acting_until : Db.Nullable(I64) }
 
 	## Starts a session for `user`, kept by `id` (its token's hash) until `expires`; and sweeps out
-	## the sessions and links that have expired, so the tables don't grow without end.
+	## the sessions, links, sign-ins waiting for a code and phone apps' tickets that have expired, so
+	## the tables don't grow without end.
 	start! : { id : Str, user : Str, now : I64, expires : I64 } => Try({}, [DbErr(Str), ..others])
 	start! = |session| {
 		_ = Db.run!("delete from auth_sessions where expires_at <= $1", [Int(session.now)])?
 		_ = Db.run!("delete from auth_links where expires_at <= $1", [Int(session.now)])?
 		_ = Db.run!("delete from auth_waiting where expires_at <= $1", [Int(session.now)])?
+		_ = Db.run!("delete from auth_handoffs where expires_at <= $1", [Int(session.now)])?
 		_ = Db.run!("insert into auth_sessions (id, user_id, created_at, expires_at) values ($1, $2, $3, $4)", [Text(session.id), Text(session.user), Int(session.now), Int(session.expires)])?
 		Ok({})
 	}
@@ -33,9 +35,11 @@ AuthStore := [].{
 		}
 	}
 
-	## Keeps the session kept by `id` until `expires`.
-	renew! : Str, I64 => Try(U64, [DbErr(Str), ..others])
-	renew! = |id, expires| Db.run!("update auth_sessions set expires_at = $2 where id = $1", [Text(id), Int(expires)])
+	## Keeps the session kept by `id` until `expires`, unless it was made short (lasting no more than
+	## `short` from its start: a phone app's browser tab's, D-144), which ends when it was to: how
+	## many were kept (0 or 1).
+	renew! : Str, I64, I64 => Try(U64, [DbErr(Str), ..others])
+	renew! = |id, expires, short| Db.run!("update auth_sessions set expires_at = $2 where id = $1 and expires_at - created_at > $3", [Text(id), Int(expires), Int(short)])
 
 	## Ends the session kept by `id`: how many ended (0 or 1).
 	end! : Str => Try(U64, [DbErr(Str), ..others])
@@ -137,7 +141,7 @@ AuthStore := [].{
 
 	## Forgets user `id` (the app is deleting them): their sessions, and an admin's acting as them;
 	## mailed links on their way to their addresses; their identities, authenticator, recovery
-	## codes, sign-ins waiting for a code and grants of roles; and their row. Rows of others that
+	## codes, sign-ins waiting for a code, phone apps' tickets and grants of roles; and their row. Rows of others that
 	## name them (who granted a role) stay, naming no one now. Run it in a transaction, so it goes
 	## all at once (`Auth.forget!` does).
 	forget_user! : Str => Try({}, [DbErr(Str), ..others])
@@ -146,6 +150,7 @@ AuthStore := [].{
 		_ = Db.run!("delete from auth_sessions where user_id = $1", [Text(id)])?
 		_ = Db.run!("update auth_sessions set acting_as = null, acting_until = null where acting_as = $1", [Text(id)])?
 		_ = Db.run!("delete from auth_waiting where user_id = $1", [Text(id)])?
+		_ = Db.run!("delete from auth_handoffs where user_id = $1", [Text(id)])?
 		_ = Db.run!("delete from auth_identities where user_id = $1", [Text(id)])?
 		_ = Db.run!("delete from auth_recovery_codes where user_id = $1", [Text(id)])?
 		_ = Db.run!("delete from auth_two_factor where user_id = $1", [Text(id)])?
@@ -320,6 +325,32 @@ AuthStore := [].{
 	## Ends the sign-in waiting by `id`: how many ended (0 or 1).
 	end_waiting! : Str => Try(U64, [DbErr(Str), ..others])
 	end_waiting! = |id| Db.run!("delete from auth_waiting where id = $1", [Text(id)])
+
+	# ---- A phone app's sign-ins through a browser tab (D-144) ----
+
+	## A ticket as its row has it: whose (`Null`: no one's, a sign-in turned away), the PKCE
+	## challenge it is bound to ("" for a transfer), and where it goes ("" for a transfer).
+	HandoffRow : { user_id : Db.Nullable(Str), challenge : Str, return_to : Str }
+
+	## Keeps a phone app's ticket, by its token's hash (`id`): its kind (`transfer` or `return`),
+	## whose it is (`Text(user)` or `Null`), the challenge it is bound to, where it goes, until when.
+	handoff! : { id : Str, kind : Str, user : Db.Value, challenge : Str, then : Str, expires : I64 } => Try({}, [DbErr(Str), ..others])
+	handoff! = |made| {
+		_ = Db.run!("insert into auth_handoffs (id, kind, user_id, challenge, return_to, expires_at) values ($1, $2, $3, $4, $5, $6)", [Text(made.id), Text(made.kind), made.user, Text(made.challenge), Text(made.then), Int(made.expires)])?
+		Ok({})
+	}
+
+	## Uses the ticket of `kind` kept by `id`, if it hasn't expired by `now`: what it holds, and it
+	## is gone, in one statement, so it works once, however many ask at once.
+	take_handoff! : Str, Str, I64 => Try([Found(AuthStore.HandoffRow), Missing], [DbErr(Str), BadRow(Str), ..others])
+	take_handoff! = |id, kind, now| {
+		rows : List(AuthStore.HandoffRow)
+		rows = Db.all!("delete from auth_handoffs where id = $1 and kind = $2 and expires_at > $3 returning user_id, challenge, return_to", [Text(id), Text(kind), Int(now)])?
+		match rows.get(0) {
+			Ok(row) => Ok(Found(row))
+			Err(_) => Ok(Missing)
+		}
+	}
 
 	# ---- Roles (D-127, `Roles`): the app's tags kept as their JSON ----
 

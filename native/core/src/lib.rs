@@ -21,6 +21,7 @@ pub mod values;
 pub mod engine;
 mod hosted;
 mod fx;
+pub mod handoff;
 pub mod http;
 mod json;
 pub mod native;
@@ -76,6 +77,12 @@ pub trait Platform: Send + Sync {
     /// `mailto:` or `tel:` link in its app). Whether it could be.
     fn open(&self, _url: &str) -> bool {
         false
+    }
+    /// On the main thread (D-144): `url` (the app's server's handoff start) opened in a browser tab
+    /// over the app (Android's Custom Tab), whose flow sends the app back by its URI. Whether it
+    /// could be. Without tabs, the system's browser.
+    fn tab(&self, url: &str) -> bool {
+        self.open(url)
     }
     /// On the main thread: the first of these views there is takes the focus (`Browser.call!`'s
     /// `focus`, `calls.rs`): an element's view, then those above it.
@@ -242,6 +249,7 @@ pub fn start(platform: Box<dyn Platform>, origin: &str, path: &str) {
 /// Called before `start`.
 pub fn files(dir: &str) {
     cookies::keep_in(dir, now_millis());
+    handoff::keep_in(dir);
 }
 
 fn now_millis() -> u64 {
@@ -343,6 +351,13 @@ pub(crate) fn reveal(views: &[u64]) -> bool {
     PLATFORM.get().is_some()
 }
 
+/// `url` opened in a browser tab (`Platform::tab`, D-144).
+pub(crate) fn tab(url: &str) -> bool {
+    let shown = url.split(['?', '#']).next().unwrap_or(url);
+    log(Level::Info, &format!("rocx: opening {shown} in a browser tab"));
+    PLATFORM.get().is_some_and(|platform| platform.tab(url))
+}
+
 /// `url` opened by the system (`Platform::open`).
 pub(crate) fn open(url: &str) -> bool {
     let shown = url.split(['?', '#']).next().unwrap_or(url);
@@ -371,7 +386,9 @@ pub fn restart(platform: Box<dyn Platform>, origin: &str, path: &str) {
 /// What the phone's shell asks the host (D-139), on the main thread: `cookie` (the jar's `cookie`
 /// header for a URL: a video's player sends it), `attr` (`<view id>\n<name>`: an element's attribute
 /// as `=<value>`, "" when it has none, for an element's phone half), `tag` (`<view id>`: its tag),
-/// `reload` (the page asked for again where it is, a half's `location.reload()`); a page half's
+/// `reload` (the page asked for again where it is, a half's `location.reload()`), `handoff`
+/// (`<path>\n<the app's URI>`, before the start: signing in through a browser tab, D-144),
+/// `returned` (the app opened at its URI: the tab sent it back; "1" when it was the app's); a page half's
 /// (D-141, `pages::ask`): `page-events`, `path`, `cookie.read`, `cookie.write`, `query`, `closest`,
 /// `matches`, `contains`, `set`, `resume`, `drop`. "" for nothing.
 pub fn ask(what: &str, arg: &str) -> String {
@@ -399,6 +416,18 @@ pub fn ask(what: &str, arg: &str) -> String {
         "tag" => {
             let Some(node) = arg.parse::<u64>().ok().and_then(native::node_of) else { return String::new() };
             engine::with(|engine| engine.dom.tag(node).map(str::to_string)).unwrap_or_default()
+        }
+        // Signing in through a browser tab (D-144): its settings, and the tab sending the app back.
+        "handoff" => {
+            handoff::configure(arg);
+            String::new()
+        }
+        "returned" => {
+            let ours = handoff::returned(arg);
+            if engine::started() {
+                pump();
+            }
+            if ours { "1".into() } else { String::new() }
         }
         // A half's `location.reload()`: the page asked for again where it is.
         "reload" => {

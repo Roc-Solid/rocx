@@ -545,6 +545,9 @@ pub enum Asked {
     /// What the app said on its channels, and asked of them (D-140: `live::sent`): the items, and
     /// the stream it named.
     LiveSend(Vec<(String, Option<u64>)>, Option<u64>),
+    /// A transfer ticket, before a browser tab is opened to sign in through (D-144:
+    /// `handoff::transferred`).
+    Handoff,
 }
 
 /// A linked stylesheet: on its way, in (its text), or not to be had.
@@ -771,11 +774,12 @@ impl Engine {
     }
 
     /// A request of the host's own (a navigation's document, a stream's), sent once the engine is
-    /// let go of; its answer goes where `asked` says (`answered`).
-    pub(crate) fn ask(&mut self, asked: Asked, method: &str, url: String, headers: Vec<(String, String)>, body: String) {
+    /// let go of; its answer goes where `asked` says (`answered`). Its id.
+    pub(crate) fn ask(&mut self, asked: Asked, method: &str, url: String, headers: Vec<(String, String)>, body: String) -> u64 {
         let request = self.id();
         self.asked.insert(request, asked);
         self.outbox.push((request, method.to_string(), url, headers, body));
+        request
     }
 
     /// Answers no read holds any more, let go of (a computation gone, a call it no longer makes, a
@@ -3734,6 +3738,7 @@ pub fn answered(id: u64, result: Result<crate::http::Answered, String>) {
     match asked {
         Some(Asked::Navigation(navigation)) => crate::nav::answered(navigation, result),
         Some(Asked::LiveSend(items, stream)) => crate::live::sent(items, stream, result),
+        Some(Asked::Handoff) => crate::handoff::transferred(id, result),
         Some(Asked::Sheet(href)) => with(|engine| {
             let sheet = match result {
                 // A browser takes a stylesheet only as CSS (a redirect to a sign-in page isn't one).

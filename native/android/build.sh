@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Builds an app's Android APK (D-063's spike): native views, no JavaScript, no WebView.
 #
-#   native/android/build.sh spike/native-apps/phone-hello [--origin http://10.0.2.2:8095] [--label "Phone hello"] [--opt dev] [--stories]
+#   native/android/build.sh spike/native-apps/phone-hello [--origin http://10.0.2.2:8095] [--label "Phone hello"] [--opt dev] [--stories] [--handoff /auth/app]
 #   native/android/build.sh --dev-client
 #   native/android/build.sh <app dir> --host-only   (the host and shell again, the app's last Roc kept)
 #   native/android/build.sh <app dir> --halves <out.dex>   (the app's phone halves for the dev client)
@@ -46,6 +46,9 @@ halves_out=""
 # the phone asks for the stylesheet a server built that way (`rocx build --dev`, an app's own dev
 # build) has: the stylesheet's name is a hash of what it holds, and the stories' styles are in it.
 generate_dev=""
+# --handoff: the app's server's path for signing in through a browser tab (D-144: packages/auth's
+# `/auth/app`, under its `at`); "" turns it off (a provider's sign-in opens in the system's browser).
+handoff="/auth/app"
 while [ $# -gt 0 ]; do
     case "$1" in
         --origin) origin="$2"; shift 2 ;;
@@ -55,6 +58,7 @@ while [ $# -gt 0 ]; do
         --host-only) host_only=1; shift ;;
         --stories) generate_dev="--dev"; shift ;;
         --halves) halves_out="$2"; shift 2 ;;
+        --handoff) handoff="$2"; shift 2 ;;
         -*) echo "build.sh: unknown option $1" >&2; exit 2 ;;
         *) app="$1"; shift ;;
     esac
@@ -233,7 +237,7 @@ dev_link=""
 if [ -n "$dev_client" ]; then
     dev_link='<intent-filter><action android:name="android.intent.action.VIEW" /><category android:name="android.intent.category.DEFAULT" /><category android:name="android.intent.category.BROWSABLE" /><data android:scheme="rocx-dev" android:host="connect" /></intent-filter>'
 fi
-sed -e "s|@PACKAGE@|$package|" -e "s|@LABEL@|$label|" -e "s|@ORIGIN@|$origin|" -e "s|@DEV_LINK@|$dev_link|" "$here/app/AndroidManifest.xml" > "$out/AndroidManifest.xml"
+sed -e "s|@PACKAGE@|$package|g" -e "s|@LABEL@|$label|" -e "s|@ORIGIN@|$origin|" -e "s|@HANDOFF@|$handoff|" -e "s|@DEV_LINK@|$dev_link|" "$here/app/AndroidManifest.xml" > "$out/AndroidManifest.xml"
 "$build_tools/aapt2" link -o "$out/base.apk" -I "$android_jar" --manifest "$out/AndroidManifest.xml" >&2
 (cd "$stage" && zip -q -D "$out/base.apk" classes.dex && zip -q -D -0 "$out/base.apk" lib/arm64-v8a/*.so)
 "$build_tools/zipalign" -f -P 16 4 "$out/base.apk" "$out/aligned.apk"
@@ -265,4 +269,5 @@ step "the app on the native host, on the Mac (what a phone ignores)"
 
 size=$(stat -f %z "$out/$name.apk" 2>/dev/null || stat -c %s "$out/$name.apk")
 echo "build.sh: $out/$name.apk ($((size / 1024)) KB, $package, server $origin) in $(( $(date +%s) - started )) s" >&2
+[ -z "$handoff" ] || echo "build.sh: signing in through a browser tab (D-144): the server lists $package:${handoff%/}/back in packages/auth's \`apps\`" >&2
 echo "$out/$name.apk"

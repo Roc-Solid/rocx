@@ -42,6 +42,11 @@ class RocxActivity : Activity() {
         // Navigation (D-138): the cookie jar in the app's files, and back through the app's history
         // before the app closes (Android 13's back callback; onBackPressed before it).
         Rocx.files(filesDir.path)
+        // Signing in through a browser tab (D-144): the server's handoff path (the manifest's
+        // `rocx.handoff`, packages/auth's `/auth/app`; empty: none), and the URI the tab sends the app
+        // back by, `<package>:<path>/back` (the intent filter's scheme).
+        val handoff = meta?.getString("rocx.handoff") ?: "/auth/app"
+        Rocx.ask("handoff", "$handoff\n$packageName:${handoff.trimEnd('/')}/back")
         if (Build.VERSION.SDK_INT >= 33) {
             onBackInvokedDispatcher.registerOnBackInvokedCallback(OnBackInvokedDispatcher.PRIORITY_DEFAULT) {
                 // An app's page half first (D-141: an open menu closed, as Escape closes it).
@@ -69,6 +74,9 @@ class RocxActivity : Activity() {
         // The app's page halves (D-141) start before its first page is asked for.
         Pages.start(this, origin, path)
         Rocx.start(origin, path)
+        // Opened by a browser tab sending the app back (the system ended the app while the tab was
+        // open): its ticket, traded once the first page is in.
+        returned(intent)
         val started = SystemClock.uptimeMillis()
         screen.viewTreeObserver.addOnPreDrawListener(object : ViewTreeObserver.OnPreDrawListener {
             override fun onPreDraw(): Boolean {
@@ -105,8 +113,17 @@ class RocxActivity : Activity() {
     override fun onNewIntent(intent: android.content.Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
+        // A browser tab sending the app back (D-144): the tab is gone (this activity is the task's
+        // root, singleTask), and the app trades its ticket for a session.
+        if (returned(intent)) return
         // rocx dev launching the client again, or its page's link, with its server.
         given(intent)?.let { dev?.begin(it) }
+    }
+
+    /** Whether `intent` is the app's URI, a browser tab sending it back (D-144), given to the host. */
+    private fun returned(intent: android.content.Intent): Boolean {
+        val uri = intent.data?.takeIf { it.scheme == packageName } ?: return false
+        return Rocx.ask("returned", uri.toString()) == "1"
     }
 
     /** The server an intent names: rocx dev's `origin` extra, or its page's `rocx-dev://connect?origin=…`. */

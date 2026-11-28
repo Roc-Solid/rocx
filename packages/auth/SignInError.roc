@@ -14,6 +14,8 @@ SignInError := [].{
 	## - `locked`: too many wrong codes in a row for that user, across sign-ins, so codes are refused
 	##   for a quarter of an hour;
 	## - `timeout`: the sign-in waited too long for its code (ten minutes);
+	## - `app`: a phone app's sign-in through a browser tab (D-144) didn't come back to it in time,
+	##   or came back to another app;
 	## - anything else (`unavailable`): it didn't work just then.
 	message : Str -> Str
 	message = |query| {
@@ -28,6 +30,7 @@ SignInError := [].{
 			"attempts" => "Too many wrong codes. Sign in again."
 			"locked" => "Too many wrong codes in a row. Wait a quarter of an hour, then sign in again."
 			"timeout" => "That sign-in waited too long for its code. Sign in again."
+			"app" => "That sign-in didn't come back to the app in time. Sign in again."
 			_ => "Signing in didn't work just now. Try again in a minute."
 		}
 	}
@@ -90,6 +93,7 @@ expect SignInError.message("then=%2F") == ""
 expect SignInError.message("error=code&then=%2Fnotes").starts_with("That code didn't work.")
 expect SignInError.message("error=attempts") == "Too many wrong codes. Sign in again."
 expect SignInError.message("error=locked").starts_with("Too many wrong codes in a row.")
+expect SignInError.message("error=app") == "That sign-in didn't come back to the app in time. Sign in again."
 expect SignInError.field("error=link&then=%2Fnotes%3Fx%3D1", "then") == "/notes?x=1"
 expect SignInError.field("reason=a+b%20c", "reason") == "a b c"
 expect SignInError.field("x=%zz%4", "x") == "%zz%4"

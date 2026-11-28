@@ -9,14 +9,16 @@
 // page, a wrong code, a code used twice, a recovery code used once, too many wrong codes, too
 // long), turning it off and new recovery codes (each needing a code), a provider's sign-in asking
 // too, impersonation not asking, an admin's route that wants it on, and the server refusing to
-// start without the app's secret (but under `--dev`).
+// start without the app's secret (but under `--dev`); and a phone app's sign-in through a browser tab
+// (D-144): the tab's flow, the ticket back bound to the app's PKCE challenge, the trade for a
+// session, a transfer ticket for a signed-in app, a refusal, a browser signed in already.
 // The example is built for SQLite (always) and for Postgres (when DATABASE_URL is set), each in
 // build/<database>/app, its providers pointed at the stand-in.
 //
 //   node --test 'packages/auth/example/test/*.test.mjs'
 import { describe, test, before, after } from "node:test";
 import assert from "node:assert/strict";
-import { createHash, createHmac } from "node:crypto";
+import { createHash, createHmac, randomBytes } from "node:crypto";
 import { createServer } from "node:http";
 import { cpSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -840,6 +842,146 @@ for (const database of databases) {
 			} finally {
 				await dev.stop();
 			}
+		});
+
+		/** A phone app's PKCE pair (D-144): a verifier it keeps, and its S256 challenge, which the tab is opened with. */
+		function pkce() {
+			const verifier = randomBytes(32).toString("base64url");
+			return { verifier, challenge: createHash("sha256").update(verifier).digest("base64url") };
+		}
+
+		/** The URI the example's phone app is sent back to (main.roc's `apps`). */
+		const back = "dev.acme.example:/auth/app/back";
+
+		/** The tab's first page, `/auth/app/start`, for `challenge`, going on to `then`, with a transfer ticket or none. */
+		function startUrl(challenge, then, ticket = "") {
+			const query = new URLSearchParams({ challenge, back, then });
+			if (ticket) query.set("ticket", ticket);
+			return `/auth/app/start?${query}`;
+		}
+
+		/** The ticket a tab was sent back to the app with: the redirect to the app's URI, read. */
+		function ticketOf(answer) {
+			assert.equal(answer.status, 303, answer.text);
+			assert.ok(answer.location.startsWith(`${back}?ticket=`), answer.location);
+			return new URL(answer.location).searchParams.get("ticket");
+		}
+
+		/** A tab's sign-in at the stand-in OpenID Connect provider as `who`, from its first page to the page it comes back to: that page's answer. */
+		async function tabSignIn(tab, challenge, who, then = "/") {
+			const started = await tab.get(startUrl(challenge, `/auth/test?then=${encodeURIComponent(then)}`));
+			assert.equal(started.status, 303, started.text);
+			assert.equal(started.location, `/auth/test?then=${encodeURIComponent(then)}`);
+			const away = await tab.get(started.location);
+			assert.ok(away.location.startsWith(`${fake.origin}/authorize?`), away.location);
+			const { code, state } = fake.grant(away.location, who);
+			const callback = await tab.get(`/auth/test/callback?code=${code}&state=${state}`);
+			assert.equal(callback.status, 303, callback.text);
+			return tab.get(callback.location);
+		}
+
+		test("a phone app signs in through a browser tab (D-144): the tab's flow as any browser's, a ticket back to the app, traded with its verifier for a session; the tab keeps none", async () => {
+			const phone = server.client();
+			assert.deepEqual(await (await phone.request("/auth/app/transfer", { method: "POST" })).json(), { ticket: "" }, "signed out: nothing to transfer");
+			const tab = server.client();
+			const { verifier, challenge } = pkce();
+			const page = await tabSignIn(tab, challenge, { sub: "phone-1", email: "phone@example.com" });
+			const ticket = ticketOf(page);
+			assert.ok(page.headers.getSetCookie().some((line) => line.startsWith("auth-app=;")), "the handoff's cookie gone");
+			assert.ok(page.headers.getSetCookie().some((line) => line.startsWith("session=;")), "the tab's session cookie gone");
+			assert.equal((await tab.read("/me")).signed_in, false, "the tab holds no session");
+			assert.equal((await db.query("select count(*) as n from auth_sessions s join auth_identities i on i.user_id = s.user_id where i.subject = 'phone-1'"))[0].n == 0, true, "and none is left behind");
+			const traded = await phone.post("/auth/app/exchange", { ticket, verifier });
+			assert.equal(traded.status, 303, traded.text);
+			assert.equal(traded.location, "/");
+			const me = await phone.read("/me");
+			assert.equal(me.email, "phone@example.com");
+			assert.deepEqual(me.identities, ["test:phone@example.com"]);
+			// Once.
+			const again = await server.client().post("/auth/app/exchange", { ticket, verifier });
+			assert.equal(again.location, "/sign-in?error=app");
+		});
+
+		test("a phone app's ticket: useless without its verifier (and used up by a wrong one), never sent to an app the server doesn't list, never for a challenge that isn't one, and a page without the tab's cookie as it was", async () => {
+			const { verifier, challenge } = pkce();
+			const ticket = ticketOf(await tabSignIn(server.client(), challenge, { sub: "phone-2", email: "stolen@example.com" }));
+			const thief = server.client();
+			const tried = await thief.post("/auth/app/exchange", { ticket, verifier: pkce().verifier });
+			assert.equal(tried.location, "/sign-in?error=app");
+			assert.equal((await thief.read("/me")).signed_in, false);
+			const late = await server.client().post("/auth/app/exchange", { ticket, verifier });
+			assert.equal(late.location, "/sign-in?error=app", "the wrong verifier used it up");
+			assert.equal((await server.client().post("/auth/app/exchange", { ticket: "not-a-ticket", verifier })).location, "/sign-in?error=app");
+			// An expired ticket.
+			const old = pkce();
+			const expiring = ticketOf(await tabSignIn(server.client(), old.challenge, { sub: "phone-3", email: "slow@example.com" }));
+			await db.query("update auth_handoffs set expires_at = 0");
+			assert.equal((await server.client().post("/auth/app/exchange", { ticket: expiring, verifier: old.verifier })).location, "/sign-in?error=app");
+			// Another app's URI, a challenge that isn't one.
+			const elsewhere = await server.client().get(`/auth/app/start?${new URLSearchParams({ challenge, back: "evil.example:/steal", then: "/" })}`);
+			assert.equal(elsewhere.status, 400);
+			const unbound = await server.client().get(`/auth/app/start?${new URLSearchParams({ challenge: "short", back, then: "/" })}`);
+			assert.equal(unbound.status, 400);
+			// `then` stays on the site.
+			assert.equal((await server.client().get(startUrl(challenge, "//elsewhere.example/x"))).location, "/");
+			// A page without the handoff's cookie, as it always was; a step the route hasn't, and a method it doesn't take.
+			assert.equal((await server.client().get("/")).status, 200);
+			assert.equal((await server.client().get("/auth/app/nothing")).status, 404);
+			assert.equal((await server.client().request("/auth/app/exchange")).status, 405);
+		});
+
+		test("a phone app's sign-in turned away comes back to the app saying why, signed in as no one", async () => {
+			const phone = server.client();
+			const { verifier, challenge } = pkce();
+			const page = await tabSignIn(server.client(), challenge, { sub: "phone-4", email: "eve@refused.example" });
+			const ticket = ticketOf(page);
+			const traded = await phone.post("/auth/app/exchange", { ticket, verifier });
+			assert.equal(traded.status, 303);
+			assert.equal(traded.location, "/sign-in?error=refused&reason=This%20address%20isn%27t%20allowed%20in.&email=eve%40refused.example");
+			assert.ok(!phone.cookies.has("session"));
+		});
+
+		test("a signed-in phone app hands its user to a tab (a transfer ticket, once): the tab signed in for its flow alone, never kept longer, and the app back with a new session", async () => {
+			const phone = await signedIn("pat@example.com");
+			const pat = (await phone.read("/me")).user;
+			const before = (await phone.read("/sessions")).find((session) => session.current).id;
+			const { ticket: transfer } = await (await phone.request("/auth/app/transfer", { method: "POST" })).json();
+			assert.ok(transfer.length > 40, "a ticket");
+			const tab = server.client();
+			const { verifier, challenge } = pkce();
+			const started = await tab.get(startUrl(challenge, "/private", transfer));
+			assert.equal(started.status, 303, started.text);
+			assert.equal(started.location, "/private");
+			assert.equal((await tab.read("/me")).user, pat, "the tab is signed in as the app's user");
+			const guarded = await tab.request("/private", { headers: { accept: "application/json" } });
+			assert.equal(guarded.status, 200);
+			assert.ok(!guarded.headers.getSetCookie().some((line) => line.startsWith("session=")), "the tab's session isn't kept longer");
+			// Used: a second tab gets nothing from it.
+			assert.equal((await server.client().get(startUrl(pkce().challenge, "/", transfer))).status, 410);
+			const ticket = ticketOf(await tab.get("/"));
+			assert.equal((await tab.read("/me")).signed_in, false, "the tab holds no session after");
+			const traded = await phone.post("/auth/app/exchange", { ticket, verifier });
+			assert.equal(traded.location, "/");
+			assert.equal((await phone.read("/me")).user, pat);
+			assert.equal((await db.query(`select count(*) as n from auth_sessions where id = '${before}'`))[0].n == 0, true, "the app's old session ended");
+		});
+
+		test("a phone app's tab in a browser signed in already: the browser's session set aside, never handed to the app, and put back after", async () => {
+			const tab = await signedIn("browser@example.com");
+			const browser = (await tab.read("/me")).user;
+			const { verifier, challenge } = pkce();
+			const ticket = ticketOf(await tabSignIn(tab, challenge, { sub: "phone-5", email: "other@example.com" }));
+			assert.equal((await tab.read("/me")).user, browser, "the browser's own session again");
+			const phone = server.client();
+			await phone.post("/auth/app/exchange", { ticket, verifier });
+			assert.equal((await phone.read("/me")).email, "other@example.com");
+			// Turned away in a signed-in browser: the app gets no one, not the browser's user.
+			const refused = pkce();
+			const nobody = ticketOf(await tabSignIn(tab, refused.challenge, { sub: "phone-6", email: "mal@refused.example" }));
+			const second = server.client();
+			await second.post("/auth/app/exchange", { ticket: nobody, verifier: refused.verifier });
+			assert.equal((await second.read("/me")).signed_in, false);
+			assert.equal((await tab.read("/me")).user, browser);
 		});
 
 		test("the dev sign-in is there under --dev only; on HTTPS the cookies are __Host- and Secure", async () => {

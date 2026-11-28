@@ -17,7 +17,9 @@
 //!   back, and may stop it (`Leave.prevent!`), or let it go later (`Leave.retry!`).
 //! - **Elsewhere**: a link or `navigate!` to another site, a `mailto:`/`tel:` link, one with a
 //!   `target`, or a document that isn't one of the app's pages opens in the system's browser
-//!   (`Platform::open`).
+//!   (`Platform::open`). One of the app's paths whose redirects leave the site (a provider's
+//!   sign-in, an account connected at another site) is done in a browser tab that comes back to the
+//!   app, signed in (`handoff.rs`, D-144).
 
 use crate::engine::{self, Asked};
 use crate::fx::HashMap;
@@ -55,6 +57,9 @@ pub struct Options {
     pub asked: bool,
     /// A submission's answer bringing a page (D-119): kept where it is if it's the same.
     pub refresh: bool,
+    /// Back from a browser tab (D-144): if it leaves the site again, it isn't handed to another tab
+    /// (no tab opening after tab), but opened in the system's browser.
+    pub returning: bool,
 }
 
 /// A document asked for by a form the runtime doesn't send (the browser posts it itself and loads
@@ -311,6 +316,8 @@ fn mount_first(answer: Option<Answered>, url: &Url) {
     engine::mount();
     engine::flush();
     engine::with(|engine| engine.nav.answers.clear());
+    // The app opened by a browser tab sending it back (D-144): its ticket traded now.
+    crate::handoff::after_start();
 }
 
 // ---- Navigating ----
@@ -325,6 +332,12 @@ pub fn navigate(to: &str, options: Options) {
 /// browser posts it itself): its answer, followed, is the page the app goes to.
 pub fn post(to: &str, form: Form) {
     go(to, Options { scroll: true, ..Options::default() }, Some(form), None);
+}
+
+/// Back from a browser tab (D-144): the ticket's form posted to the server's exchange, and its
+/// answer, followed, the page the app goes to.
+pub fn returned(to: &str, form: Form) {
+    go(to, Options { scroll: true, returning: true, ..Options::default() }, Some(form), None);
 }
 
 /// A submission's redirect (`sendSubmission`): the page it goes to, then `after`.
@@ -487,7 +500,12 @@ pub fn answered(id: u64, result: Result<Answered, String>) {
         // Not one of the app's pages (another site's, a file, a page of a plugin's): the system's
         // browser has it, as the browser would load it.
         if at.origin != url.origin || (answer.status < 400 && !(posted && !answer.redirected)) {
-            open(&at.href());
+            // One of the app's paths that left the site as a GET (a provider's sign-in, an account
+            // connected at another site): done in a browser tab, which comes back (D-144).
+            let handed = at.origin != url.origin && !posted && !options.returning && crate::handoff::begin(&url, &at);
+            if !handed {
+                open(&at.href());
+            }
         } else {
             log(Level::Warn, &format!("rocx: {} answered {} with what isn't one of the app's pages", at.target(), answer.status));
         }

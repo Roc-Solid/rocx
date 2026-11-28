@@ -16,8 +16,8 @@
 //!   keyboard's keys come as `Rocx.key(id, name, value)`, answered with whether a handler took it.
 //! - Navigation (D-138): `Rocx.back()` is Android's back (the history's entry before), `Rocx.files`
 //!   says where the cookie jar is kept, and the engine asks Kotlin how far the screen is scrolled
-//!   (`Rocx.scrollX`/`scrollY`), to scroll it (`Rocx.scrollTo`), and to open what is elsewhere in
-//!   the system's browser (`Rocx.open`).
+//!   (`Rocx.scrollX`/`scrollY`), to scroll it (`Rocx.scrollTo`), to open what is elsewhere in
+//!   the system's browser (`Rocx.open`), and a browser tab to sign in through (`Rocx.tab`, D-144).
 
 use jni::JNIEnv;
 use jni::JavaVM;
@@ -284,6 +284,20 @@ impl Platform for Android {
             let class = JClass::from(env.new_local_ref(rocx.as_obj())?);
             let url = env.new_string(url)?;
             env.call_static_method(&class, "open", "(Ljava/lang/String;)Z", &[JValue::Object(&url)])?.z()
+        })();
+        opened.unwrap_or_else(|_| {
+            let _ = env.exception_clear();
+            false
+        })
+    }
+
+    fn tab(&self, url: &str) -> bool {
+        let (Some(vm), Some(rocx)) = (VM.get(), ROCX.get()) else { return false };
+        let Ok(mut env) = vm.get_env() else { return false };
+        let opened = (|| -> jni::errors::Result<bool> {
+            let class = JClass::from(env.new_local_ref(rocx.as_obj())?);
+            let url = env.new_string(url)?;
+            env.call_static_method(&class, "tab", "(Ljava/lang/String;)Z", &[JValue::Object(&url)])?.z()
         })();
         opened.unwrap_or_else(|_| {
             let _ = env.exception_clear();

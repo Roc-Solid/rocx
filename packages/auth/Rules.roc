@@ -294,8 +294,48 @@ Rules := [].{
 		}
 	}
 
+	## How long a phone app's ticket is good for (D-144): a minute, and once.
+	ticket_ms : I64
+	ticket_ms = 60_000
+
+	## How long a browser tab a phone app signs in through may take before it goes back to the app
+	## (D-144): ten minutes, as long as a provider's state is kept; and how long the session a
+	## transfer ticket starts in it lasts (never kept longer).
+	tab_ms : I64
+	tab_ms = 600_000
+
+	## What a browser tab a phone app signs in through keeps while it is away (D-144, a cookie for
+	## `tab_ms`): PKCE's challenge of the app's verifier, the URI the app is sent back to, and the
+	## session the browser held before (its token, or ""), set aside until the tab goes back.
+	Handoff : { challenge : Str, back : Str, kept : Str }
+
+	## The handoff as its cookie's value: its parts joined by dots (the URI base64url, so none has one).
+	handoff_value : Rules.Handoff -> Str
+	handoff_value = |kept| Str.join_with([kept.challenge, Base64.url_encode(kept.back.to_utf8()), kept.kept], ".")
+
+	## The handoff a cookie's value holds, if it holds one.
+	handoff_of : Str -> Try(Rules.Handoff, [BadHandoff])
+	handoff_of = |value|
+		match value.split_on(".") {
+			[bound, back, kept] =>
+				match Base64.url_decode(back) {
+					Ok(bytes) if Rules.is_challenge(bound) and !bytes.is_empty() and (kept.is_empty() or Rules.is_token(kept)) => Ok({ challenge: bound, back: Str.from_utf8_lossy(bytes), kept: kept })
+					_ => Err(BadHandoff)
+				}
+			_ => Err(BadHandoff)
+		}
+
+	## Whether `text` has the shape of PKCE's S256 challenge (RFC 7636): base64url of a SHA-256.
+	is_challenge : Str -> Bool
+	is_challenge = |text| Rules.is_token(text)
+
+	## Whether `verifier` is the one whose challenge a ticket is bound to (`challenge`), compared in
+	## constant time; never for an empty challenge.
+	verified : Str, Str -> Bool
+	verified = |bound, verifier| Rules.is_challenge(bound) and Hmac.equal(bound.to_utf8(), Rules.challenge(verifier).to_utf8())
+
 	## Where a sign-in that failed sends the browser: the app's sign-in page with why
-	## (`?error=link|refused|provider|state|unavailable|attempts|locked|timeout` and, for `refused` and
+	## (`?error=link|refused|provider|state|unavailable|attempts|locked|timeout|app` and, for `refused` and
 	## `provider`, `&reason=`), whose address it was when it is known (`&email=`: `admit!` turned it
 	## away), and where they were going (`&then=`); or the code page, after a wrong code
 	## (`?error=code`).
@@ -317,6 +357,21 @@ payload_of = |jwt|
 			}
 		_ => Err("the ID token isn't a JWT")
 	}
+
+# ---- a phone app's sign-ins through a browser tab (D-144) ----
+# RFC 7636's own example of S256.
+expect Rules.challenge("dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk") == "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM"
+expect Rules.verified("E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM", "dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk")
+expect !Rules.verified("E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM", "dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXl")
+expect !Rules.verified("", "") and !Rules.verified("not-a-challenge", "x")
+expect {
+	kept = { challenge: "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM", back: "dev.acme.app:/auth/app/back", kept: Rules.token(List.repeat(7, 32)) }
+	Rules.handoff_of(Rules.handoff_value(kept)) == Ok(kept) and Rules.handoff_of(Rules.handoff_value({ ..kept, kept: "" })) == Ok({ ..kept, kept: "" })
+}
+expect Rules.handoff_of("E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM.ZGV2LmFjbWUuYXBwOi9iYWNr.not-a-token") == Err(BadHandoff)
+expect Rules.handoff_of("short.ZGV2LmFjbWUuYXBwOi9iYWNr.") == Err(BadHandoff)
+expect Rules.handoff_of("E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM..") == Err(BadHandoff)
+expect Rules.handoff_of("a.b") == Err(BadHandoff)
 
 # ---- two-factor ----
 expect Rules.onward("/sign-in/code", "/notes?x=1") == "/sign-in/code?then=%2Fnotes%3Fx%3D1"

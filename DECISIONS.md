@@ -8333,3 +8333,139 @@ server drops.
 
 **Reversible:** yes: the lowest level starts at debug again.
 
+## D-144 A phone app signs in, and connects accounts, through a browser tab that comes back with a ticket
+
+**Status.** Built (2026-11-29).
+
+**Context.** Since D-138 a phone navigates as a browser does, and a navigation whose redirects leave
+the app's site is handed to the system's browser. Two of a large app's flows do that, and neither
+came back: signing in at a provider (its "Sign in with Google": `/auth/google?then=…`, packages/auth's
+`provider_route!`, which keeps the state, PKCE's verifier and the nonce in a cookie, then Google,
+then `/auth/google/callback`, whose `callback_route!` sets the session cookie and goes on to `then`),
+and connecting a platform's account (`/accounts/<platform>`, the app's own route, which keeps its
+state in a cookie of the signed-in user's, then the platform, then `/accounts/<platform>/callback`,
+which needs the session). The state cookie landed in the phone's jar, the provider and the callback
+happened in the browser, which had neither it nor a session, so the callback failed; and a session it
+made would have been the browser's, not the app's. A provider can't be shown in the app's own views
+either: Google refuses OAuth in embedded web views, and a phone has none (D-063). The user's choices
+(2026-11-28): a browser tab and a ticket back now (RFC 8252's pattern), native Google sign-in
+(Android's Credential Manager) later as an upgrade; server-side additions allowed, the pages, CSS and
+JavaScript a browser gets unchanged; both flows.
+
+**Options.**
+1. Where the flow runs: (a) a browser tab over the app (Chrome's Custom Tab), whose flow runs through
+   the app's own unchanged routes and comes back to the app; (b) the provider's flow re-done for
+   phones (the app posting the provider's code itself, a client of its own per provider), every
+   connect route too; (c) the system's browser, as before, with the session copied over somehow.
+2. What the tab takes back: (a) a one-time ticket the app trades for a session of its own, bound to
+   a PKCE challenge of the app's verifier; (b) the session's token itself in the URI; (c) nothing:
+   the app polls the server for a sign-in it started.
+3. Who knows the handoff: (a) a convention rocx owns, `/auth/app/*` (packages/auth's handler, an
+   app's route file), the phone told its path and URI by its manifest; (b) a header on every answer
+   naming it; (c) each app's own routes.
+4. When the tab goes back: (a) at the first of the app's pages its flow is answered with (a GET whose
+   answer is a page), by a middleware around every request; (b) at an explicit return path each flow
+   ends at (the provider's `then`, the connect route's redirect rewritten); (c) only on a session
+   change.
+5. A connect flow's tab must be signed in as the app's user: (a) a transfer ticket the app asks for
+   with its session first, spent by the tab's first page; (b) the app's session token in the tab's
+   URL; (c) signing in again in the tab.
+
+**Decision.** 1(a), 2(a), 3(a), 4(a), 5(a):
+
+- **The phone** (native/core `handoff.rs`): a navigation of one of the app's paths that the server's
+  redirects take to another site (nav.rs's `answered`: not a form's post, not itself back from a tab)
+  goes to a tab instead of the system's browser. The host makes a PKCE verifier (32 random bytes,
+  `/dev/urandom`; kept in the app's files too, ten minutes, for a process the system ends while the
+  tab is open), asks `POST <handoff>/transfer` with the app's cookies (`{"ticket":…}`; `""` signed
+  out; 404, 405 or 403: no handoff, the old way), then opens the tab
+  (`Platform::tab`) at `<handoff>/start?challenge=<S256>&back=<the app's URI>&then=<the path that
+  left>&ticket=…`. Back at the app's URI (`returned`), it posts `ticket` and the verifier to
+  `<handoff>/exchange` as a navigation (`nav::returned`, a form the runtime doesn't send): the
+  server's redirect is the page it goes to, the session cookie in the jar on the way. A navigation
+  back from a tab never opens another tab (it opens in the system's browser), so a flow that can't
+  finish doesn't loop. A return before the app's first page is in waits for it; one with no verifier
+  (not this app's tab, or from long ago) is ignored. SHA-256 and base64url are the host's own (a
+  few dozen lines, FIPS 180-4's and RFC 7636's vectors in its tests).
+- **Android**: `Rocx.tab` opens a Custom Tab without androidx (an ACTION_VIEW intent with the Custom
+  Tabs session extra, a null binder in a Bundle; the default browser if it shows Custom Tabs, else the
+  first that does; `<queries>` lists them; else the page in a browser), in the app's task. The manifest
+  registers the app's URI, `<package>:/auth/app/back` (RFC 8252's private-use scheme: the package's
+  name, which `build.sh` makes of the app's folder), on the activity (`singleTask`), so the tab sending
+  the app back closes the tab, and `onNewIntent` (or `onCreate`, for a process that was ended) gives
+  the URI to the host (`Rocx.ask("returned", …)`). The handoff's path is the manifest's `rocx.handoff`
+  (`build.sh --handoff`, `/auth/app` by default; empty turns it off), told to the host with the URI
+  before the start (`Rocx.ask("handoff", …)`). The Mac runner takes `--handoff`, `--back`,
+  `tab-to:`, `return:` and `return-from:`.
+- **packages/auth**: `Auth.app_route!(request, step)` (an app's `routes/auth/app/[step]/+server.roc`)
+  answers the three steps; `Auth.back_to_app({})` (the app's `routes/+middleware.roc`, or `.then`'d
+  into its own) sends the tab back; `apps` (and `AUTH_APPS`, `apps_env`) lists the URIs a tab may be
+  sent back to (none: 404, the phone's old way). `start` keeps the challenge, the URI and the
+  browser's own session token (set aside, untouched) in the tab's `auth-app` cookie (`HttpOnly`,
+  `Lax`, `__Host-` on HTTPS, ten minutes), spends a transfer ticket by starting a session in the tab
+  for ten minutes, and redirects to `then` (a path of this site). `back_to_app`, on a GET answered with
+  a page while the tab has that cookie (and no sign-in waits for its code), answers instead with a
+  redirect to `<URI>?ticket=…`: a return ticket for whoever the tab signed in as since it opened (a
+  session other than the one set aside; or no one), bound to the challenge, going to the page's path
+  and query; the tab's session ends, the browser's own is put back while it lasts, the cookie goes.
+  `exchange` uses the ticket (once, a minute, with the verifier whose S256 is its challenge, compared
+  in constant time; a wrong verifier uses it up), ends the request's session and starts a new one
+  for its user (the tab did two-factor), and redirects to its page; a ticket for no one (a sign-in
+  turned away) just redirects; anything else, the sign-in page with `?error=app`. Tickets are a table,
+  `auth_handoffs` (migration `0007_handoffs`: the token's SHA-256, kind, user, challenge, page,
+  expiry; swept as sessions start, deleted with a forgotten user), as links and sessions are: one
+  statement uses one, on SQLite, Postgres and Turso, and a restart keeps them. A session made for
+  ten minutes is never renewed (`renew!` keeps only sessions longer than that), so a tab abandoned
+  mid-flow holds a session for its ten minutes at most.
+- **The large app** (its own repo, branch `phone-signin`): the route file, `Auth.back_to_app({})` in
+  its outermost middleware (inside the request log), the three paths in its gate's public list,
+  `AUTH_APPS` in `.env.example`. Its Google route, callback and connect routes are unchanged.
+- **Production**: the custom scheme is any app's to register; PKCE makes a ticket another app caught
+  useless. An https App Link is the upgrade: list `https://<origin>/auth/app/back` in `apps`, publish
+  `/.well-known/assetlinks.json` with the app's package and signing key, give the activity an
+  `autoVerify` intent filter for that path, and build with that URI (a `build.sh` option to add); a
+  phone without the app opens the path's page (the app's "open the app" page).
+- **Real Google** needs the user: an OAuth client of the Web kind whose redirect URI is
+  `<PUBLIC_URL>/auth/google/callback` (the same as the web's: the flow runs in a browser), the
+  server's `AUTH_APPS` naming the APK's URI, and the APK built with `--origin` that server.
+- **Later, native Google sign-in** (D-145, reserved; Credential Manager's Sign in with Google): an ID token got on the
+  phone, posted to a new step (`<handoff>/google`, an audience of the Android client id), checked as
+  the callback checks one, the same `admit!`, a session in the response: no tab for sign-in (account
+  chooser as a sheet). Connect flows keep the tab: platforms have no such API. Nothing here is in its
+  way: the host would try it before `begin` when the path is a provider's.
+- **Tested:** packages/auth's expects (S256's RFC 7636 vector, the handoff cookie's value, the
+  verifier's check) and its example's HTTP tests (on SQLite and Postgres: a tab's sign-in at the
+  stand-in provider, the ticket back and traded, the tab keeping no session; a ticket without its
+  verifier, used up by a wrong one, expired, replayed; an app the server doesn't list, a challenge that
+  isn't one, `then` off the site; a sign-in turned away coming back as no one; a signed-in app's
+  transfer ticket, once, the tab's session not renewed, the app's old session ended; a browser signed
+  in already, its session put back and never handed over); cargo tests (SHA-256's vectors, S256,
+  base64url, the app's URI matched exactly, the verifier kept for ten minutes and gone after); the Mac
+  runner against a large app's dev server with stand-ins on another origin (a sign-in and an account
+  connected, a script playing the tab); the emulator, Chrome's Custom Tab (below).
+- **Docs:** packages/auth's README (Phone apps; the options, routes, errors, tables), the docs site's
+  Auth page (Phone apps), spike/native-apps/README.md (Signing in through a browser tab; gaps 6),
+  DECISIONS.md.
+
+**Why.** The tab is where a provider will sign someone in (Google allows it, the user's accounts are
+there), and running the app's own routes in it keeps one flow for web and phone: the provider's
+redirect URI, the state cookie, PKCE, `admit!` and the connect routes don't know a phone was there.
+A ticket bound to a PKCE challenge is RFC 8252's answer to a scheme any app may claim: only the app
+that opened the tab can use what comes back, and nothing worth stealing sits in a URL or a browser's
+history (a minute, once, useless without the verifier). The middleware sends the tab back at the
+first page because every flow, sign-in or connect, ends on a page of the app's, a refusal too, so no
+route has to learn a return path, and a request without the tab's cookie is untouched. A transfer
+ticket signs the tab in without a long-lived token ever leaving the app.
+
+**Costs.** A tab opening costs a request (the transfer ticket), and the path that left the site is
+asked twice (once by the phone, whose answer is dropped with the state cookie it set, once in the
+tab). A form's post that leaves the site (a payment's checkout) still opens in the system's browser:
+the tab can't post it again. A flash a flow's last step set is in the tab's cookies, not the app's.
+A browser abandoned mid-flow keeps the handoff's cookie (and a transfer's session) for ten minutes:
+a page of the app's opened there meanwhile sends that browser back to the app. The custom scheme
+until an App Link replaces it; Chrome must follow a redirect to the app's URI (it does after the
+person's tap at the provider). Two hosted-free pieces of crypto in the host, and a Platform method
+(`tab`).
+
+**Reversible:** yes: handoff.rs, `Rocx.tab`, the manifest's filter, packages/auth's `app_route!`,
+`back_to_app` and `auth_handoffs` go; a provider's sign-in opens in the system's browser again.
