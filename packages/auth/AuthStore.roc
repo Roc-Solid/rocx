@@ -14,14 +14,34 @@ AuthStore := [].{
 	## Starts a session for `user`, kept by `id` (its token's hash) until `expires`; and sweeps out
 	## the sessions, links, sign-ins waiting for a code and phone apps' tickets that have expired, so
 	## the tables don't grow without end.
-	start! : { id : Str, user : Str, now : I64, expires : I64 } => Try({}, [DbErr(Str), ..others])
+	## A sign-in (`kind: SignIn`) says so on the user's row: when they last signed in, and were last
+	## seen (D-147). A browser tab a phone app signs in for a flow (`Tab`, D-144) isn't one.
+	start! : { id : Str, user : Str, now : I64, expires : I64, kind : [SignIn, Tab] } => Try({}, [DbErr(Str), ..others])
 	start! = |session| {
 		_ = Db.run!("delete from auth_sessions where expires_at <= $1", [Int(session.now)])?
 		_ = Db.run!("delete from auth_links where expires_at <= $1", [Int(session.now)])?
 		_ = Db.run!("delete from auth_waiting where expires_at <= $1", [Int(session.now)])?
 		_ = Db.run!("delete from auth_handoffs where expires_at <= $1", [Int(session.now)])?
 		_ = Db.run!("insert into auth_sessions (id, user_id, created_at, expires_at) values ($1, $2, $3, $4)", [Text(session.id), Text(session.user), Int(session.now), Int(session.expires)])?
+		if session.kind == SignIn {
+			_ = Db.run!("update auth_users set last_signed_in_at = $2, last_seen_at = $2 where id = $1", [Text(session.user), Int(session.now)])?
+			{}
+		}
 		Ok({})
+	}
+
+	## Users `ids` seen at `now` (`last_seen_at`, D-147), 500 a statement: how many rows changed.
+	seen! : List(Str), I64 => Try(U64, [DbErr(Str), ..others])
+	seen! = |ids, now| {
+		var $left = ids
+		var $changed = 0
+		while !$left.is_empty() {
+			some = $left.take_first(500)
+			marks = Str.join_with(some.map_with_index(|_, i| "$${(i + 2).to_str()}"), ", ")
+			$changed = $changed + Db.run!("update auth_users set last_seen_at = $1 where id in (${marks})", [Int(now)].concat(some.map(|id| Text(id))))?
+			$left = $left.drop_first(500)
+		}
+		Ok($changed)
 	}
 
 	## The session kept by `id`, if it hasn't expired by `now`.
@@ -111,15 +131,15 @@ AuthStore := [].{
 	}
 
 	## A user as their row has it (`auth_users`).
-	UserRow : { id : Str, email : Str, created_at : I64 }
+	UserRow : { id : Str, email : Str, created_at : I64, last_signed_in_at : I64, last_seen_at : I64 }
 
 	## The user with id `id`, if there is one.
 	user! : Str => Try([Found(AuthStore.UserRow), Missing], [DbErr(Str), BadRow(Str), ..others])
-	user! = |id| one_user(Db.all!("select id, email, created_at from auth_users where id = $1", [Text(id)]))
+	user! = |id| one_user(Db.all!("select ${user_columns} from auth_users where id = $1", [Text(id)]))
 
 	## The user with address `email` (as kept: lower-cased), if there is one.
 	user_by_email! : Str => Try([Found(AuthStore.UserRow), Missing], [DbErr(Str), BadRow(Str), ..others])
-	user_by_email! = |email| one_user(Db.all!("select id, email, created_at from auth_users where email = $1", [Text(email)]))
+	user_by_email! = |email| one_user(Db.all!("select ${user_columns} from auth_users where email = $1", [Text(email)]))
 
 	## Keeps a user with id `id` and address `email`, unless one of the two is kept already: how
 	## many were made (0 or 1). One statement, so two sign-ins of a new address at once make one
@@ -414,3 +434,7 @@ one_user = |rows|
 			}
 		Err(why) => Err(why)
 	}
+
+## A user's columns, as `UserRow` has them (a time they never had, 0).
+user_columns : Str
+user_columns = "id, email, created_at, coalesce(last_signed_in_at, 0) as last_signed_in_at, coalesce(last_seen_at, 0) as last_seen_at"

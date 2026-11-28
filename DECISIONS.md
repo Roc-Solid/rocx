@@ -8613,3 +8613,43 @@ twice. Files sent as base64 go again with each turn (the prompt cache reads them
 Apps that match `Ai.Heard` without a catch-all need a `Step` branch.
 
 **Reversible:** yes: `files`, `cost_usd` and `Step` go, and the `Price` module with them.
+## D-147 The auth plugin keeps when each user last signed in and was last seen
+
+**Status.** Built (2026-11-29).
+
+**Context.** An admin's list of users wants "online now", "seen 3 days ago" and "last signed in". The
+package keeps the app's users (D-134), and apps write `auth_users` only through it, so an app had
+to keep these in a table of its own, stamped from its own middleware and its `admit!` (and miss its
+own `sign_in!` callers, a code after a password, and a phone app's exchange). Every app with users
+wants the same two times, and only the package sees every way in and every signed-in request.
+Writing on each request would make every request a write.
+
+**Options.**
+1. The package keeps both on `auth_users`: a sign-in writes them, a request marks its user in the
+   server's memory, and the plugin's loop writes those marked every few seconds.
+2. The same, written on each request, at most once a minute a user.
+3. Hooks the app writes its own table from (`on_sign_in!`, `on_seen!`).
+4. Nothing in the package; each app keeps its own, beside presence's "online now" (packages/presence).
+
+**Decision.** 1. `auth/0008_seen` adds `last_signed_in_at` and `last_seen_at` to `auth_users` (null
+for never; each user's newest session starts them) and `Auth.User` has them
+(`last_signed_in_ms`, `last_seen_ms`, 0 for never). `AuthStore.start!` takes the session's
+`kind`: a sign-in (`SignIn`: a provider, a mailed link, the dev sign-in, a code after any of them,
+the app's own `sign_in!` and `switch!`, a phone app's exchange) writes both beside the session's
+row, in its transaction where there is one; the browser tab a phone app signs in for a flow (`Tab`, D-144) doesn't. A
+request that passes `optional`, `required`, `required_with` or `renew!` marks the session's
+`real_user` (so an admin impersonating someone is seen and they aren't): `Kv.add!` of
+`auth:seen:<id>` for `seen_ms` (10 s, a new option), and when that is new, `Kv.push!` of the id;
+the plugin's loop `auth.seen` takes them every `seen_ms` and writes `last_seen_at` in one statement
+(500 ids a statement), putting them back when the database can't be written, and once more as the
+server stops. A request doesn't write, a busy app writes once every 10 s, and the time is at most
+`seen_ms` behind (a crash loses that much).
+
+- **Not done:** an app's own MCP clients, which sign in with bearer tokens of their own (packages/mcp),
+  aren't seen; what a session was last used for (a device list's "last active") is the session's,
+  and isn't kept.
+- **Tests:** packages/auth's example (SQLite and Postgres): a sign-in writes both, a request is seen
+  within `seen_ms` (300 ms there) and isn't a sign-in, an admin impersonating someone is seen and
+  they aren't, a phone app's tab for a flow isn't a sign-in and its exchange is.
+- **Docs:** packages/auth's README (the option, Users, the tables, the API), the docs site's Auth
+  page.

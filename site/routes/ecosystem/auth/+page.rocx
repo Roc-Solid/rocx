@@ -166,7 +166,8 @@ view! = |_|
 				address, so a mailed link and Google with the same verified address are one person, or else a new
 				user, whose id is a <a href={"${Paths.ecosystem_crypto}#modules"}>version 7 UUID</a>. A new
 				identity with no verified address is <code>NoAddress</code>, for you to refuse. Each user is a row
-				of <code>auth_users</code>: the id, the address as it is now, and when they were made. Someone
+				of <code>auth_users</code>: the id, the address as it is now, when they were made, when they last
+				signed in, and when they were last seen. Someone
 				you name before they sign in (an invitation to their address, an admin letting them in ahead) is
 				<code>{"Auth.user_with_address!(email)"}</code>, made if there is none; their first sign-in finds them.
 				An app with ids of its own from before keeps them: a returning identity whose user has no row gets
@@ -174,7 +175,7 @@ view! = |_|
 			</p>
 			<Code
 				title="the package's users"
-				source={"Auth.user_for! : Auth.Identity => Try(Str, [NoAddress, DbErr(Str), BadRow(Str), ..])\nAuth.user! : Str => Try(Auth.User, [NotFound, DbErr(Str), BadRow(Str), ..])            # by id\nAuth.user_by_email! : Str => Try(Auth.User, [NotFound, DbErr(Str), BadRow(Str), ..])   # by address\nAuth.user_with_address! : Str => Try(Str, [NotAnAddress, DbErr(Str), BadRow(Str), ..]) # made if none\nAuth.forget! : Str => Try({}, [DbErr(Str), ..])                                          # the user is gone\n\nAuth.User : { id : Str, email : Str, created_ms : I64 }"}
+				source={"Auth.user_for! : Auth.Identity => Try(Str, [NoAddress, DbErr(Str), BadRow(Str), ..])\nAuth.user! : Str => Try(Auth.User, [NotFound, DbErr(Str), BadRow(Str), ..])            # by id\nAuth.user_by_email! : Str => Try(Auth.User, [NotFound, DbErr(Str), BadRow(Str), ..])   # by address\nAuth.user_with_address! : Str => Try(Str, [NotAnAddress, DbErr(Str), BadRow(Str), ..]) # made if none\nAuth.forget! : Str => Try({}, [DbErr(Str), ..])                                          # the user is gone\n\nAuth.User : { id : Str, email : Str, created_ms : I64, last_signed_in_ms : I64, last_seen_ms : I64 }"}
 				numbers={Bool.False}
 			/>
 			<p>
@@ -184,6 +185,15 @@ view! = |_|
 				deleting a person is <code>{"Auth.forget!(id)"}</code> and your own rows: it ends their sessions
 				(an admin acting as them is themselves again) and deletes their identities, links on their way,
 				authenticator, recovery codes, grants and row, all at once. Signing in again later makes a new user.
+			</p>
+			<p>
+				<strong>When someone last signed in and was last seen</strong> is the package's too, on their row
+				(<code>last_signed_in_at</code> and <code>last_seen_at</code>), for an admin's list of users or a
+				"seen 3 days ago". Every way in sets both, but the browser tab a phone app signs in for a flow. A
+				signed-in request through the package's middleware marks whoever is using the session (an admin
+				impersonating someone, not them) in the server's memory, at most once every 10 seconds
+				(<code>seen_ms</code>); the plugin's loop writes those marked every 10 seconds in one statement, and
+				once more as the server stops. So a request doesn't write, and the time is at most 10 seconds behind.
 			</p>
 
 			<Heading id="sessions">Sessions and middleware</Heading>

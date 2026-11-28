@@ -102,6 +102,7 @@ Auth.Options := {
     key_env : Str ?? "APP_SECRET",             # the app's secret, which the sealing key is derived from
     apps : List(Str) ?? [],                    # phone apps signing in through a browser tab, by the URI each goes back to (below)
     apps_env : Str ?? "AUTH_APPS",             # and more of them, from the environment, commas between
+    seen_ms : U64 ?? 10_000,                   # how often who was seen is written (last_seen_at, below)
 }
 ```
 
@@ -181,11 +182,11 @@ Auth.user_by_email! : Str => Try(Auth.User, [NotFound, DbErr(Str), BadRow(Str), 
 Auth.user_with_address! : Str => Try(Str, [NotAnAddress, DbErr(Str), BadRow(Str), ..]) # made if none
 Auth.forget! : Str => Try({}, [DbErr(Str), ..])                                          # the user is gone
 
-Auth.User : { id : Str, email : Str, created_ms : I64 }
+Auth.User : { id : Str, email : Str, created_ms : I64, last_signed_in_ms : I64, last_seen_ms : I64 }
 ```
 
 The package keeps the app's users (D-134), a row each in `auth_users`: an id, the address as it is
-now, and when they were made. `user_for!`, called from `admit!`, gives the id of the user an
+now, when they were made, when they last signed in, and when they were last seen (below). `user_for!`, called from `admit!`, gives the id of the user an
 identity is:
 
 - **An identity that signed in before** (`Known`) is its user. When the provider gives another
@@ -212,6 +213,16 @@ no row gets one, with that id and the identity's address. With no address, or on
 app's, in its own tables, by the id. Its queries may join `auth_users` for an address; only the
 package writes it. With the address in one place, a new one changes nothing else, and deleting a
 person is `forget!` and the app's own rows.
+
+**When someone last signed in and was last seen** (D-147) is on their row, `last_signed_in_at` and
+`last_seen_at` (`User`'s `last_signed_in_ms` and `last_seen_ms`, 0 for never), for an admin's list
+of users or a "seen 3 days ago". A sign-in sets both: every way in (a provider, a mailed link, the
+dev sign-in, a code after it, the app's own `sign_in!`, a phone app's exchange) but the browser tab
+a phone app signs in for a flow. A signed-in request that passes `optional`, `required`,
+`required_with` or `renew!` marks whoever is using the session (an admin impersonating someone, not
+them), at most once every `seen_ms`, in the server's memory; the plugin's loop (`auth.seen`) writes
+those marked every `seen_ms`, in one statement, and once more as the server stops. So a request
+doesn't write, and `last_seen_at` is at most `seen_ms` behind. A crash loses at most that much.
 
 **`forget!(id)`** deletes everything the package keeps for the user, in one transaction: their
 sessions (an admin acting as them is themselves again), mailed links on their way to them, their
@@ -532,7 +543,7 @@ A wrong code goes back to the code page with `?error=code`.
 
 | Function | Does |
 | --- | --- |
-| `plugin : Options -> Plugin.Value(context)` | the plugin: its tables and its settings (no routes, D-116) |
+| `plugin : Options -> Plugin.Value(context)` | the plugin: its tables, its settings, and the loop that writes who was seen (`auth.seen`; no routes, D-116) |
 | `provider_route!`, `callback_route!`, `link_route!`, `code_route!`, `sign_out_route!`, `dev_route!`, `app_route!` | the steps, for the app's route files ([The routes](#the-routes)) |
 | `back_to_app : {} -> Middleware(context, context)` | a phone app's browser tab sent back to it, for the root folder's middleware ([Phone apps](#phone-apps)) |
 | `link! : Str, Str => Try(Str, [NotAnAddress, DbErr(Str), ..])` | a sign-in link for an address, going on to `then`: the URL to mail |
@@ -571,8 +582,8 @@ a field of the query (`then`, `email`); the code page uses it too.
 ## The tables
 
 `auth/0001_auth`, `auth/0002_impersonation`, `auth/0003_two_factor`,
-`auth/0004_two_factor_misses`, `auth/0005_roles`, `auth/0006_users` and `auth/0007_handoffs`, the
-same on SQLite and on Postgres (times are milliseconds, given by the package):
+`auth/0004_two_factor_misses`, `auth/0005_roles`, `auth/0006_users`, `auth/0007_handoffs` and
+`auth/0008_seen`, the same on SQLite and on Postgres (times are milliseconds, given by the package):
 
 - `auth_sessions`: `id` (the token's hash), `user_id`, `created_at`, `expires_at`, and while
   impersonating `acting_as` and `acting_until`;
@@ -587,7 +598,8 @@ same on SQLite and on Postgres (times are milliseconds, given by the package):
   `granted_by`, `granted_at`, `ends_at` (null: for good), `note`, `closed_at` (null on the one open
   grant for a user, role and reason: a unique index), `revoked_by` (null unless revoked).
 - `auth_users` ([Users](#users)): `id` (a version 7 UUID, or an id the app had before), `email`
-  (lower-cased, unique), `created_at`.
+  (lower-cased, unique), `created_at`, `last_signed_in_at` and `last_seen_at` (null: never; when
+  `0008_seen` was applied, each user's newest session said both).
 - `auth_handoffs` ([Phone apps](#phone-apps)): `id` (the ticket's hash), `kind` (`transfer` or
   `return`), `user_id` (null: no one), `challenge` (PKCE's), `return_to`, `expires_at`.
 

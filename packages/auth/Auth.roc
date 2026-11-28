@@ -3,6 +3,7 @@ import pf.Db
 import pf.Endpoint
 import pf.Env
 import pf.Http
+import pf.Kv
 import pf.Log
 import pf.Middleware
 import pf.Plugin
@@ -21,6 +22,7 @@ import "migrations/0004_two_factor_misses.sql" as two_factor_misses : Str
 import "migrations/0005_roles.sql" as roles_table : Str
 import "migrations/0006_users.sql" as users_table : Str
 import "migrations/0007_handoffs.sql" as handoffs_table : Str
+import "migrations/0008_seen.sql" as seen_table : Str
 
 ## Sign-in for Roc Solid apps (D-072): by a link mailed to an address, or at a provider (Google,
 ## GitHub, any OpenID Connect one); the app's users (`user_for!`, D-134); sessions kept as their
@@ -131,6 +133,9 @@ Auth := [].{
 	##   default, and none in `apps_env`): no app signs in that way.
 	## - `apps_env`: the environment variable with more of them, commas between (`AUTH_APPS`): a
 	##   build's own app (a development build's package), set where the server runs.
+	## - `seen_ms`: how often the users seen are written (`last_seen_at`, D-147), 10 seconds by
+	##   default. A signed-in request marks its user at most once in that time, in the server's
+	##   memory, and the plugin's loop writes those marked since the last time, in one statement.
 	Options := {
 		at : Str ?? "/auth",
 		sign_in : Str ?? "/sign-in",
@@ -147,6 +152,7 @@ Auth := [].{
 		key_env : Str ?? "APP_SECRET",
 		apps : List(Str) ?? [],
 		apps_env : Str ?? "AUTH_APPS",
+		seen_ms : U64 ?? 10_000,
 	}
 
 	## What the plugin keeps for the functions and middleware an app calls (`Plugin.keep!`).
@@ -165,6 +171,7 @@ Auth := [].{
 		issuer : Str,
 		key_env : Str,
 		apps : List(Str),
+		seen_ms : U64,
 	}
 
 	## Whether a user's two-factor sign-in is on: `Off`; `Pending` (an authenticator started, waiting
@@ -173,11 +180,14 @@ Auth := [].{
 	TwoFactor : [Off, Pending, On({ since_ms : I64, recovery_codes : U64 })]
 
 	## One of the app's users, as the package keeps them (`user_for!`): their id (a version 7 UUID),
-	## their address as it is now (lower-cased), and when they were made (milliseconds since 1970).
-	User : { id : Str, email : Str, created_ms : I64 }
+	## their address as it is now (lower-cased), when they were made, when they last signed in, and
+	## when they were last seen (D-147: a signed-in request, written every `seen_ms`), each in
+	## milliseconds since 1970, 0 for never.
+	User : { id : Str, email : Str, created_ms : I64, last_signed_in_ms : I64, last_seen_ms : I64 }
 
-	## The auth plugin: its tables (`auth/0001_auth` to `auth/0007_handoffs`, the same on
-	## SQLite and Postgres) and its settings, kept at start for its handlers and middleware. No
+	## The auth plugin: its tables (`auth/0001_auth` to `auth/0008_seen`, the same on SQLite and
+	## Postgres), its settings, kept at start for its handlers and middleware, and the loop that
+	## writes when users were last seen (`auth.seen`, every `seen_ms`, D-147). No
 	## routes (D-116): the app's route files call its handlers (`provider_route!` and the rest). It
 	## needs a database; with `two_factor`, the app's secret too (it won't start without it, but
 	## under `--dev`).
@@ -186,7 +196,8 @@ Auth := [].{
 		settings = settings_of(options)
 		{
 			name: "auth",
-			migrations: [{ name: "0001_auth", sql: table }, { name: "0002_impersonation", sql: impersonation }, { name: "0003_two_factor", sql: two_factor_tables }, { name: "0004_two_factor_misses", sql: two_factor_misses }, { name: "0005_roles", sql: roles_table }, { name: "0006_users", sql: users_table }, { name: "0007_handoffs", sql: handoffs_table }],
+			migrations: [{ name: "0001_auth", sql: table }, { name: "0002_impersonation", sql: impersonation }, { name: "0003_two_factor", sql: two_factor_tables }, { name: "0004_two_factor_misses", sql: two_factor_misses }, { name: "0005_roles", sql: roles_table }, { name: "0006_users", sql: users_table }, { name: "0007_handoffs", sql: handoffs_table }, { name: "0008_seen", sql: seen_table }],
+			loops: [{ name: "auth.seen", run!: |_context| seen_loop!(settings.seen_ms) }],
 			starts: [
 				|_context| {
 					# The phone apps (D-144): the options' and the environment's.
@@ -521,7 +532,7 @@ Auth := [].{
 			AuthStore.wait!({ id: Rules.hash(token), user: user, then: settings.home, now: now, expires: now + Rules.code_ms })?
 			Ok(Server.set_cookie(answer, Rules.cookie(settings.cookie, https), token, cookie_opts(https, Rules.code_ms)))
 		} else {
-			AuthStore.start!({ id: Rules.hash(token), user: user, now: now, expires: now + settings.session_ms })?
+			AuthStore.start!({ id: Rules.hash(token), user: user, now: now, expires: now + settings.session_ms, kind: SignIn })?
 			Ok(with_session(answer, settings, https, token))
 		}
 	}
@@ -845,6 +856,68 @@ Auth := [].{
 	}
 }
 
+## Whoever is using the session marked as seen (D-147): its `real_user`, so an admin impersonating
+## someone is seen and they aren't. At most once every `seen_ms`, in the server's memory (`Kv`), for
+## the plugin's loop to write (`seen_loop!`).
+marked! : Auth.Session, Auth.Settings => {}
+marked! = |session, settings|
+	match Kv.add!("auth:seen:${session.real_user}", "", { ttl_ms: settings.seen_ms }) {
+		Ok({}) => Kv.push!(seen_key, session.real_user, { keep: 100_000 })
+		Err(Exists) => {}
+	}
+
+## Where the users seen wait to be written.
+seen_key : Str
+seen_key = "auth:seen"
+
+## The plugin's loop (`auth.seen`): every `every` milliseconds, the users seen since the last time
+## written, in one statement (`AuthStore.seen!`); once more as the server stops.
+seen_loop! : U64 => {}
+seen_loop! = |every| {
+	var $going = Bool.True
+	while $going {
+		$going = waited!(every)
+		wrote_seen!({})
+	}
+}
+
+## Sleeps `ms`, a quarter of a second at a time: `Bool.False` as soon as the server is stopping.
+waited! : U64 => Bool
+waited! = |ms| {
+	var $left = ms
+	var $going = !Plugin.stopping!({})
+	while $going and $left > 0 {
+		step = U64.min($left, 250)
+		Time.sleep!(step)
+		$left = $left - step
+		$going = !Plugin.stopping!({})
+	}
+	$going
+}
+
+## The users marked since the last time, written as seen now; put back for the next time when the
+## database can't be written.
+wrote_seen! : {} => {}
+wrote_seen! = |{}| {
+	taken : Try(List(Str), [NotFound, BadValue(Str)])
+	taken = Kv.take!(seen_key)
+	match taken {
+		Ok(users) if !users.is_empty() =>
+			match AuthStore.seen!(users, now!({})) {
+				Ok(_) => {}
+				Err(DbErr(why)) => {
+					Log.warn!("auth: when users were last seen couldn't be written; again next time", { error: why, users: users.len() })
+					for user in users {
+						Kv.push!(seen_key, user, { keep: 100_000 })
+					}
+				}
+			}
+		Ok(_) => {}
+		Err(NotFound) => {}
+		Err(BadValue(why)) => Log.warn!("auth: the users seen can't be read, and go", { error: why })
+	}
+}
+
 ## The settings an app's options make.
 settings_of : Auth.Options -> Auth.Settings
 settings_of = |options| {
@@ -862,6 +935,7 @@ settings_of = |options| {
 	issuer: options.issuer,
 	key_env: options.key_env,
 	apps: options.apps,
+	seen_ms: options.seen_ms,
 }
 
 ## `answer!` for a request whose method is one of `methods` (GET takes HEAD too), else 405.
@@ -873,7 +947,7 @@ taking! = |request, methods, answer!| {
 
 ## The settings when the plugin isn't listed (or hasn't started): its options' defaults.
 defaults : Auth.Settings
-defaults = { at: "/auth", sign_in: "/sign-in", home: "/", session_ms: 30 * 86_400_000, link_ms: 15 * 60_000, link_page: "", cookie: "session", refusal: "Sign in first.", providers: [], two_factor: Bool.False, code_page: "/sign-in/code", issuer: "", key_env: "APP_SECRET", apps: [] }
+defaults = { at: "/auth", sign_in: "/sign-in", home: "/", session_ms: 30 * 86_400_000, link_ms: 15 * 60_000, link_page: "", cookie: "session", refusal: "Sign in first.", providers: [], two_factor: Bool.False, code_page: "/sign-in/code", issuer: "", key_env: "APP_SECRET", apps: [], seen_ms: 10_000 }
 
 ## Whom a session's row acts as at `now`: the user it impersonates, while that lasts; else its own.
 acting : AuthStore.Row, I64 -> Str
@@ -911,7 +985,7 @@ addressed! = |address, now| {
 }
 
 user_of : AuthStore.UserRow -> Auth.User
-user_of = |row| { id: row.id, email: row.email, created_ms: row.created_at }
+user_of = |row| { id: row.id, email: row.email, created_ms: row.created_at, last_signed_in_ms: row.last_signed_in_at, last_seen_ms: row.last_seen_at }
 
 ## Whether the app is on HTTPS (its public URL), so its cookies are `Secure` and `__Host-`.
 https! : {} => Bool
@@ -941,6 +1015,7 @@ unread! = |why| {
 kept! : Server.Request, Auth.Session, Server.Response => Server.Response
 kept! = |request, session, answer| {
 	settings = settings!({})
+	marked!(session, settings)
 	now = now!({})
 	https = https!({})
 	name = Rules.cookie(settings.cookie, https)
@@ -980,7 +1055,7 @@ signed_in! = |settings, admit!, who, then| {
 						AuthStore.wait!({ id: Rules.hash(token), user: user, then: Rules.path(then, settings.home), now: now, expires: now + Rules.code_ms })?
 						Ok(Waiting)
 					} else {
-						AuthStore.start!({ id: Rules.hash(token), user: user, now: now, expires: now + settings.session_ms })?
+						AuthStore.start!({ id: Rules.hash(token), user: user, now: now, expires: now + settings.session_ms, kind: SignIn })?
 						Ok(Admitted)
 					}
 				}
@@ -1125,7 +1200,7 @@ tab! = |settings, request| {
 					match row.user_id {
 						Some(user) => {
 							fresh = Rules.token(Random.bytes!(32))
-							match AuthStore.start!({ id: Rules.hash(fresh), user: user, now: now, expires: now + Rules.tab_ms }) {
+							match AuthStore.start!({ id: Rules.hash(fresh), user: user, now: now, expires: now + Rules.tab_ms, kind: Tab }) {
 								Ok({}) => Server.set_cookie(away, name, fresh, cookie_opts(https, Rules.tab_ms))
 								Err(DbErr(why)) => unavailable!(settings, why)
 							}
@@ -1256,7 +1331,7 @@ handed! = |settings, request, user, then| {
 				}
 				_ => {}
 			}
-			AuthStore.start!({ id: Rules.hash(token), user: user, now: now, expires: now + settings.session_ms })
+			AuthStore.start!({ id: Rules.hash(token), user: user, now: now, expires: now + settings.session_ms, kind: SignIn })
 		},
 	)
 	match started {
@@ -1404,7 +1479,7 @@ finished! = |settings, token, user, how, then| {
 		|{}| {
 			match AuthStore.done_waiting!(Rules.hash(token))? {
 				Found(row) => {
-					AuthStore.start!({ id: Rules.hash(fresh), user: row.user_id, now: now, expires: now + settings.session_ms })?
+					AuthStore.start!({ id: Rules.hash(fresh), user: row.user_id, now: now, expires: now + settings.session_ms, kind: SignIn })?
 					Ok(Started)
 				}
 				Missing => Ok(Gone)

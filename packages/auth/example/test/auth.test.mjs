@@ -23,7 +23,7 @@ import { createServer } from "node:http";
 import { cpSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { buildForTests, links, startServer, testDatabase, testSqlite } from "../../../testing/index.mjs";
+import { buildForTests, links, startServer, testDatabase, testSqlite, until } from "../../../testing/index.mjs";
 
 const example = join(dirname(fileURLToPath(import.meta.url)), "..");
 
@@ -173,7 +173,10 @@ function app(database, fake) {
 	writeFileSync(join(dir, "Accounts.roc"), accounts);
 	const main = readFileSync(join(example, "main.roc"), "utf8")
 		.replaceAll('"../', '"../../../../')
-		.replace('database: Sqlite("data/auth.db")', `database: ${database === "sqlite" ? 'Sqlite("data/auth.db")' : "Postgres"}`);
+		.replace('database: Sqlite("data/auth.db")', `database: ${database === "sqlite" ? 'Sqlite("data/auth.db")' : "Postgres"}`)
+		// Who was seen written every 300 ms (D-147), so the tests don't wait 10 seconds.
+		.replace("Auth.plugin({ ", "Auth.plugin({ seen_ms: 300, ");
+	assert.match(main, /seen_ms: 300/, "the plugin's seen_ms written");
 	writeFileSync(join(dir, "main.roc"), main);
 	mkdirSync(join(dir, "routes", "test", "as"), { recursive: true });
 	writeFileSync(join(dir, "routes", "test", "as", "+server.roc"), asRoute);
@@ -409,6 +412,35 @@ for (const database of databases) {
 			assert.equal((await boss.read("/me")).user, calId);
 			await db.query("update auth_sessions set acting_until = 0 where acting_as is not null");
 			assert.equal((await boss.read("/me")).user, bossId, "back to the admin once its time is up");
+		});
+
+		test("when a user last signed in and was last seen (D-147): a sign-in says both; a signed-in request marks them, written by the plugin's loop; impersonating someone marks the admin, not them", async () => {
+			const times = async (email) => {
+				const [row] = await db.query(`select last_signed_in_at, last_seen_at from auth_users where email = '${email}'`);
+				return { signed: Number(row.last_signed_in_at), seen: Number(row.last_seen_at) };
+			};
+			const before = Date.now();
+			const dee = await signedIn("dee@example.com");
+			const signed = await times("dee@example.com");
+			assert.ok(signed.signed >= before && signed.signed <= Date.now(), "a sign-in says when");
+			assert.equal(signed.seen, signed.signed, "and that they were seen then");
+			await new Promise((resolve) => setTimeout(resolve, 20));
+			assert.equal((await dee.request("/private", { headers: { accept: "application/json" } })).status, 200);
+			const seen = await until(async () => ((await times("dee@example.com")).seen > signed.seen ? times("dee@example.com") : null), { what: "dee seen again" });
+			assert.equal(seen.signed, signed.signed, "a request isn't a sign-in");
+
+			// An admin acting as someone is seen; the one acted as isn't.
+			const boss = await signedIn("boss@example.com");
+			await signedIn("eli@example.com");
+			const eli = await times("eli@example.com");
+			assert.equal((await boss.json("/impersonate", { email: "eli@example.com" })).status, 200);
+			for (const _ of [1, 2, 3]) {
+				await boss.read("/private");
+				await new Promise((resolve) => setTimeout(resolve, 350));
+			}
+			assert.equal((await times("eli@example.com")).seen, eli.seen, "impersonated, not seen");
+			assert.ok((await times("boss@example.com")).seen > eli.seen, "the admin is");
+			await boss.json("/impersonate/stop", {});
 		});
 
 		/** The status of GET /pro for `client`: 200 while they hold Pro, 403 otherwise. */
@@ -945,6 +977,8 @@ for (const database of databases) {
 			const phone = await signedIn("pat@example.com");
 			const pat = (await phone.read("/me")).user;
 			const before = (await phone.read("/sessions")).find((session) => session.current).id;
+			const signedIn_at = async () => Number((await db.query(`select last_signed_in_at from auth_users where id = '${pat}'`))[0].last_signed_in_at);
+			const first = await signedIn_at();
 			const { ticket: transfer } = await (await phone.request("/auth/app/transfer", { method: "POST" })).json();
 			assert.ok(transfer.length > 40, "a ticket");
 			const tab = server.client();
@@ -959,6 +993,7 @@ for (const database of databases) {
 			assert.equal(started.status, 303, started.text);
 			assert.equal(started.location, "/private");
 			assert.equal((await tab.read("/me")).user, pat, "the tab is signed in as the app's user");
+			assert.equal(await signedIn_at(), first, "a tab for a flow isn't a sign-in (D-147)");
 			const guarded = await tab.request("/private", { headers: { accept: "application/json" } });
 			assert.equal(guarded.status, 200);
 			assert.ok(!guarded.headers.getSetCookie().some((line) => line.startsWith("session=")), "the tab's session isn't kept longer");
@@ -969,6 +1004,7 @@ for (const database of databases) {
 			const traded = await phone.post("/auth/app/exchange", { ticket, verifier });
 			assert.equal(traded.location, "/");
 			assert.equal((await phone.read("/me")).user, pat);
+			assert.ok((await signedIn_at()) > first, "the app's exchange is (D-147)");
 			assert.equal((await db.query(`select count(*) as n from auth_sessions where id = '${before}'`))[0].n == 0, true, "the app's old session ended");
 		});
 
