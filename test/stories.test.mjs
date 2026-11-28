@@ -205,6 +205,8 @@ test("stories: videos shown together play in step from one transport, which paus
 		{ title: "site", root: "/app", render: "/rocx/bin/rocx" },
 	);
 	assert.match(html, /const RENDER = "\/rocx\/bin\/rocx";/);
+	// Its own icon, inline (every app's catalog has it, with nothing to serve): the bird on an open book.
+	assert.match(html, /<link rel="icon" href="data:image\/svg\+xml,%3Csvg /);
 	// A story with a player as packages/video renders one: live, its scrubber seeks it and pauses it,
 	// and its element says where it is.
 	const player = (frames, scaled = false) =>
@@ -248,6 +250,12 @@ test("stories: videos shown together play in step from one transport, which paus
 		await page.wait(`document.querySelector("#stage iframe").contentDocument.querySelector("[data-rocx-video]").dataset.frame === "75"`);
 		assert.deepEqual(await frames(), [75, 59]);
 		assert.match(await page.eval(`document.getElementById("clock").textContent`), /^0:02\.50 \/ 0:03\.00 · frame 75 of 90 at 30 fps$/);
+		// The icon is SVG a browser reads: the mark's parts, the book's two pages in amber among them.
+		assert.deepEqual(await page.eval(`(() => {
+			const href = document.querySelector('link[rel="icon"]').href;
+			const icon = new DOMParser().parseFromString(decodeURIComponent(href.slice(href.indexOf(",") + 1)), "image/svg+xml");
+			return { broken: Boolean(icon.querySelector("parsererror")), parts: icon.querySelectorAll("polygon, rect").length, amber: [...icon.querySelectorAll("polygon")].filter((part) => ["#ffd447", "#e8a317"].includes(part.getAttribute("fill"))).length };
+		})()`), { broken: false, parts: 11, amber: 2 });
 		assert.equal(await page.eval(`document.getElementById("render").hidden`), false);
 		assert.deepEqual(JSON.parse(await page.eval(`document.getElementById("render").dataset.stories`)), ["Intro/wide", "Intro/tall"]);
 
