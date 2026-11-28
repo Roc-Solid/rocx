@@ -1,8 +1,9 @@
 // packages/ai against a stand-in for Anthropic's Messages API (./stand-in.mjs): the example app (..)
 // built, started with ANTHROPIC_BASE_URL pointed at the stand-in, and asked to chat (an assistant
 // agent handing work to two others it uses as tools, one with the notes tools, over several turns,
-// streamed), to sum up the notes (one answer, whole) and to read a meal into a record (structured
-// outputs). Each test checks what the app sent the API as
+// streamed, kept after each step and gone on with after a failure), to sum up the notes (one answer,
+// whole, with what it cost, after a fallback too) and to read a meal into a record (structured
+// outputs, from words or a photo). Each test checks what the app sent the API as
 // well as what it made of the answer. The real API is never asked.
 import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
@@ -36,6 +37,21 @@ after(async () => {
 async function say(client, chat, text) {
 	const posted = await client.json(`/api/chat/${chat}`, { text });
 	assert.equal(posted.status, 200, posted.text);
+	const events = await client.events(`/api/chat/${chat}`);
+	const heard = [];
+	for (;;) {
+		const event = await events.next();
+		if (!event || event.event === "end") break;
+		const data = JSON.parse(event.data);
+		heard.push(data);
+		if (data.done) break;
+	}
+	events.close();
+	return heard;
+}
+
+/** Listens to `chat`'s answer without saying anything first: each event's data, until it is done. */
+async function listen(client, chat) {
 	const events = await client.events(`/api/chat/${chat}`);
 	const heard = [];
 	for (;;) {
@@ -233,7 +249,9 @@ test("the notes summed up: one answer, whole", async () => {
 	api.turn({ blocks: [{ type: "thinking", thinking: "", signature: "s" }, { type: "text", text: "You need oat milk." }] });
 	const answer = await app.client().json("/api/notes/summary", {});
 	assert.equal(answer.status, 200, answer.text);
-	assert.deepEqual(answer.json(), { text: "You need oat milk." });
+	// The stand-in's usage on claude-opus-5-5: 25 tokens read at $4, 12 from the cache at $0.20 and
+	// 42 written at $20, per million.
+	assert.deepEqual(answer.json(), { text: "You need oat milk.", cost_usd: 0.0009424 });
 	const body = api.requests[sent].body;
 	assert.equal(body.system, "Sum up these notes for the person who wrote them, in one plain sentence that speaks to them as you.");
 	assert.equal(body.thinking, undefined, "no updates asked for: nothing about thinking sent");
@@ -271,12 +289,74 @@ test("an answer that doesn't fit the type is a problem the app can say, not a cr
 	assert.match(answer.text, /the answer didn't fit its type/);
 });
 
+test("a meal photographed: the photo goes to the model before the text, as an image", async () => {
+	const sent = api.requests.length;
+	api.turn({ blocks: [{ type: "text", text: '{"items":[{"food":"apple","grams":180,"kcal":94}],"total_kcal":94}' }] });
+	const form = new FormData();
+	form.append("text", "my lunch");
+	form.append("photo", new Blob([new Uint8Array([137, 80, 78, 71])], { type: "image/png" }), "lunch.png");
+	const answer = await app.client().request("/api/meal", { method: "POST", headers: { accept: "application/json", "x-rocx-submission": "1" }, body: form });
+	assert.equal(answer.status, 200, answer.text);
+	assert.deepEqual(answer.json(), { items: [{ food: "apple", grams: 180, kcal: 94 }], total_kcal: 94 });
+	assert.deepEqual(api.requests[sent].body.messages, [
+		{
+			role: "user",
+			content: [
+				{ type: "image", source: { type: "base64", media_type: "image/png", data: "iVBORw==" } },
+				{ type: "text", text: "my lunch" },
+			],
+		},
+	]);
+});
+
+test("a run that fails after a step goes on from that step: the conversation kept ends with the tools' results, and the tool isn't run again", async () => {
+	const client = app.client();
+	const sent = api.requests.length;
+	api.turn({ blocks: [{ type: "tool_use", id: "toolu_s1", name: "notes_keeper", input: { task: "Add a note: Dentist on Monday" } }], stop: "tool_use" });
+	api.turn({ blocks: [{ type: "tool_use", id: "toolu_s2", name: "add_note", input: { text: "Dentist on Monday" } }], stop: "tool_use" });
+	api.turn({ blocks: [{ type: "text", text: "Added it." }] });
+	api.fail(400, "invalid_request_error", "the server stopped");
+	const failed = await say(client, "c-step", "Remember the dentist on Monday");
+	assert.match(failed.at(-1).problem, /the server stopped/);
+	assert.equal(api.requests.length, sent + 4);
+
+	// Listening again goes on from the step kept: the user's message once, the assistant's tool call
+	// and its result, and nothing run again.
+	api.turn({ blocks: [{ type: "text", text: "Noted the dentist." }] });
+	const resumed = await listen(client, "c-step");
+	assert.equal(textOf(resumed), "Noted the dentist.");
+	assert.equal(api.requests.length, sent + 5, "only the assistant was asked: the keeper's tool didn't run again");
+	const messages = api.requests.at(-1).body.messages;
+	assert.deepEqual(messages.map((message) => message.role), ["user", "assistant", "user"]);
+	assert.deepEqual(messages[0], { role: "user", content: [{ type: "text", text: "Remember the dentist on Monday" }] });
+	assert.deepEqual(messages[2], { role: "user", content: [{ type: "tool_result", tool_use_id: "toolu_s1", content: [{ type: "text", text: "Added it." }] }] });
+	assert.equal(resumed.at(-1).notes.filter((note) => note.text === "Dentist on Monday").length, 1);
+});
+
+test("what a fallback costs: each attempt at its model's prices, a decline before any output free in its category; a model with no price costs 0, with a warning", async () => {
+	const fallback = { type: "fallback", from: { model: "claude-opus-5-5" }, to: { model: "claude-opus-4-8" }, trigger: { type: "refusal", category: "cyber" } };
+	const iterations = [
+		{ type: "message", model: "claude-opus-5-5", input_tokens: 535, output_tokens: 0, cache_read_input_tokens: 0, cache_creation_input_tokens: 0 },
+		{ type: "fallback_message", model: "claude-opus-4-8", input_tokens: 412, output_tokens: 264, cache_read_input_tokens: 0, cache_creation_input_tokens: 0 },
+	];
+	api.turn({ model: "claude-opus-4-8", blocks: [fallback, { type: "text", text: "Oat milk." }], usage: { iterations } });
+	const answer = await app.client().json("/api/notes/summary", {});
+	assert.equal(answer.status, 200, answer.text);
+	// claude-opus-4-8 alone: 412 × $5 + 264 × $25, per million; the cyber decline before any output is free.
+	assert.deepEqual(answer.json(), { text: "Oat milk.", cost_usd: 0.00866 });
+
+	api.turn({ model: "acme-model-1", blocks: [{ type: "text", text: "Hi." }] });
+	const unknown = await app.client().json("/api/notes/summary", {});
+	assert.deepEqual(unknown.json(), { text: "Hi.", cost_usd: 0 });
+	await until(() => app.logs().some((line) => line.msg === "ai.price" && line.model === "acme-model-1"), { ms: 5000 });
+});
+
 test("a 429 is tried again after retry-after; a 400 isn't", async () => {
 	const sent = api.requests.length;
 	api.fail(429, "rate_limit_error", "Slow down", { retryAfter: 0 });
 	api.turn({ blocks: [{ type: "text", text: "Fine now." }] });
 	const answer = await app.client().json("/api/notes/summary", {});
-	assert.deepEqual(answer.json(), { text: "Fine now." });
+	assert.deepEqual(answer.json(), { text: "Fine now.", cost_usd: 0.0009424 }, "the 429 isn't billed: only the turn that answered counts");
 	assert.equal(api.requests.length, sent + 2);
 	assert.ok(app.logs().some((line) => line.msg === "ai.retry" || JSON.stringify(line).includes("ai.retry")), JSON.stringify(app.logs().slice(-5)));
 
@@ -292,7 +372,7 @@ test("an overloaded stream before any text is tried again", async () => {
 	api.fail(200, "overloaded_error", "Overloaded", { inStream: true });
 	api.turn({ blocks: [{ type: "text", text: "Back." }] });
 	const answer = await app.client().json("/api/notes/summary", {});
-	assert.deepEqual(answer.json(), { text: "Back." });
+	assert.deepEqual(answer.json(), { text: "Back.", cost_usd: 0.0009424 });
 	assert.equal(api.requests.length, sent + 2);
 });
 
@@ -315,9 +395,9 @@ test("a page that goes stops the model: the API's stream is closed before its en
 	await until(() => api.closed > before, { ms: 5000 });
 });
 
-test("each turn is logged: its model, why it stopped, its tokens", async () => {
+test("each turn is logged: its model, why it stopped, its tokens, what they cost", async () => {
 	const turns = app.logs().filter((line) => JSON.stringify(line).includes("ai.turn"));
 	assert.ok(turns.length >= 5, JSON.stringify(turns));
 	const line = JSON.stringify(turns[0]);
-	for (const part of ['"model":"claude-opus-5-5"', '"input":25', '"output":42', '"cache_read":12']) assert.ok(line.includes(part), line);
+	for (const part of ['"model":"claude-opus-5-5"', '"input":25', '"output":42', '"cache_read":12', '"cost_usd":0.0009424']) assert.ok(line.includes(part), line);
 });

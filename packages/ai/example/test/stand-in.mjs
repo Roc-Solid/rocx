@@ -45,7 +45,7 @@ function eventsOf(turn, model) {
 		events.push({ type: "content_block_stop", index });
 	});
 	const details = turn.stop === "refusal" ? { type: "refusal", category: turn.category ?? null, explanation: null } : null;
-	events.push({ type: "message_delta", delta: { stop_reason: turn.stop ?? "end_turn", stop_sequence: null, stop_details: details }, usage: { output_tokens: 42 } });
+	events.push({ type: "message_delta", delta: { stop_reason: turn.stop ?? "end_turn", stop_sequence: null, stop_details: details }, usage: { output_tokens: 42, ...(turn.usage ?? {}) } });
 	events.push({ type: "message_stop" });
 	return events;
 }
@@ -59,7 +59,7 @@ export async function standIn() {
 		closed: 0,
 		/** What to answer next, in order. */
 		queue: [],
-		/** A turn to answer with: `{ blocks, stop, category, model, delayMs }`. */
+		/** A turn to answer with: `{ blocks, stop, category, model, usage, delayMs }` (`usage`: more of the last event's, `iterations` after a fallback, say). */
 		turn(turn) {
 			api.queue.push({ kind: "turn", ...turn });
 		},

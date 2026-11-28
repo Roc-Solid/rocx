@@ -8,21 +8,23 @@ import ../../../Generated/Sources
 import ../../../Generated/Paths
 
 ## The ai package, a plugin: Claude from an app's server. Installing it (the key, the model),
-## asking, streaming an answer to a page, typed answers, the app's functions as tools, agents (and
-## agents as tools), conversations, what it costs, what can go wrong, what it sends, and the example
-## app, file by file. Static: asking needs a server.
+## asking, streaming an answer to a page, typed answers, images and PDFs, the app's functions as
+## tools, agents (and agents as tools), conversations, steps kept to go on from, what it costs, what
+## can go wrong, what it sends, and the example app, file by file. Static: asking needs a server.
 meta = {
 	title: "AI",
-	description: "packages/ai, a plugin for Roc Solid's server: Claude through Anthropic's Messages API, in plain Roc. Answers whole or streamed to a page, answers read into Roc types, the app's functions as tools, and agents that other agents use as tools.",
+	description: "packages/ai, a plugin for Roc Solid's server: Claude through Anthropic's Messages API, in plain Roc. Answers whole or streamed to a page, answers read into Roc types, images and PDFs, the app's functions as tools, agents that other agents use as tools, and what each call cost.",
 	toc: [
 		{ id: "install", label: "Installing it" },
 		{ id: "ask", label: "Asking" },
 		{ id: "stream", label: "Streaming to a page" },
 		{ id: "extract", label: "Typed answers" },
+		{ id: "files", label: "Images and PDFs" },
 		{ id: "tools", label: "Tools" },
 		{ id: "agents", label: "Agents" },
 		{ id: "updates", label: "Updates" },
 		{ id: "conversations", label: "Conversations" },
+		{ id: "steps", label: "Steps" },
 		{ id: "cost", label: "What it costs" },
 		{ id: "problems", label: "What went wrong" },
 		{ id: "sends", label: "What it sends" },
@@ -37,15 +39,15 @@ view! = |_|
 				kicker={[<>{"The ecosystem · "}</>, <code>packages/ai</code>]}
 				title="Claude, from your app's server"
 			>
-				Stream answers to a page, read them into Roc types, give the model your app's functions as tools, and
-				build agents that hand work to each other. Plain Roc on the server platform's HTTP client: no SDK, no
-				platform change.
+								Stream answers to a page, read them into Roc types, send images and PDFs, give the model your app's
+				functions as tools, and build agents that hand work to each other. Plain Roc on the server platform's
+				HTTP client: no SDK, no platform change.
 			</PageHero>
 			<p>
 				The package does the parts that are easy to get wrong: it rebuilds streamed messages exactly, retries
-				when the API asks, makes a refusal an error, stops the model when the page goes, turns Roc types into
-				JSON Schemas, and logs tokens. Your app keeps its prompts, its tools, and what it does with the
-				answers.
+									when the API asks, makes a refusal an error, stops the model when the page goes, turns Roc types into
+					JSON Schemas, and says what each call cost. Your app keeps its prompts, its tools, and what it does
+					with the answers.
 			</p>
 
 			<Heading id="install">Installing it</Heading>
@@ -109,7 +111,8 @@ view! = |_|
 				<table>
 					<thead><tr><th>Field</th><th>Default</th><th>What it is</th></tr></thead>
 					<tbody>
-						<tr><td><code>prompt</code></td><td><code>""</code></td><td>the user's message, after <code>messages</code></td></tr>
+												<tr><td><code>prompt</code></td><td><code>""</code></td><td>the user's message, after <code>messages</code></td></tr>
+						<tr><td><code>files</code></td><td><code>[]</code></td><td>images and PDFs sent with <code>prompt</code>, before its text (<a href="#files">images and PDFs</a>)</td></tr>
 						<tr><td><code>messages</code></td><td><code>[]</code></td><td>the conversation so far: an earlier reply's <code>messages</code>, or <code>Message.load</code>ed</td></tr>
 						<tr><td><code>system</code></td><td><code>""</code></td><td>its role, the rules, the app's facts</td></tr>
 						<tr><td><code>model</code></td><td>the plugin's</td><td>this call's model</td></tr>
@@ -127,7 +130,7 @@ view! = |_|
 				<code>Ai.ask!</code> waits for the whole answer. The example sums up the notes with it:
 			</p>
 			<Code title={Sources.ai_example_summary.file} source={Sources.ai_example_summary.rocx} />
-			<p>The reply is <code>{"{ text, messages, stop, usage, model }"}</code>:</p>
+						<p>The reply is <code>{"{ text, messages, stop, usage, cost_usd, model }"}</code>:</p>
 			<ul>
 				<li><code>text</code>: the answer;</li>
 				<li><code>messages</code>: the conversation with the answer, to go on with or keep;</li>
@@ -139,9 +142,13 @@ view! = |_|
 				<li>
 					<code>usage</code>: tokens spent, <code>{"{ input, output, cache_read, cache_write }"}</code>
 					(summed
-					over all turns, for <code>run!</code>);
-				</li>
-				<li><code>model</code>: the model that wrote it.</li>
+											over all turns, for <code>run!</code>);
+					</li>
+					<li>
+						<code>cost_usd</code>: what those tokens cost, in US dollars, a <code>Dec</code>
+						(<a href="#cost">what it costs</a>);
+					</li>
+					<li><code>model</code>: the model that wrote it.</li>
 			</ul>
 
 			<Heading id="stream">Streaming to a page</Heading>
@@ -190,7 +197,7 @@ view! = |_|
 				source={"Meal : { items : List({ food : Str, grams : U32, kcal : U32 }), total_kcal : U32 }\n\nmeal : Meal\nmeal = Ai.extract!({ system: \"Read the meal into its foods.\", prompt: said }, Ai.schema([]))?"}
 				numbers={Bool.False}
 			/>
-			<p>The example's meal endpoint reads what the user typed into that type:</p>
+						<p>The example's meal endpoint reads what the user typed, and a photo when the form has one, into that type:</p>
 			<Code title={Sources.ai_example_meal.file} source={Sources.ai_example_meal.rocx} />
 			<ul>
 				<li>
@@ -218,22 +225,49 @@ view! = |_|
 					<code>{"McpHttp.openapi({})"}</code>.
 				</li>
 			</ul>
-			<p>
+						<p>
 				An answer that reaches <code>max_tokens</code> before its JSON ends is <code>Truncated</code>.
 			</p>
+
+			<Heading id="files">Images and PDFs</Heading>
+			<p>
+				<code>files</code> sends images (<code>{"Image({ data, mime })"}</code>: JPEG, PNG, GIF or WebP) and
+				PDFs (<code>Pdf(bytes)</code>) with the prompt, before its text, where the model reads them best. The
+				meal endpoint above passes a photo from a form with a file
+				(<a href={"${Paths.calls}#forms"}><code>Server.file</code></a>):
+			</p>
+			<Code
+				source={"files =\n\tmatch Server.file(request, \"photo\") {\n\t\tOk(photo) => [Image({ data: photo.bytes, mime: photo.type })]\n\t\tErr(_) => []\n\t}\nAi.extract!({ prompt: body.text, files: files }, Ai.schema([]))"}
+				numbers={Bool.False}
+			/>
+			<p>
+				For a conversation, <code>Message.user_with(parts)</code> makes the user's message of text, images
+				and PDFs in the order given. With several, a line of text before each names it:
+			</p>
+			<Code
+				source={"Message.user_with([Text(\"Last week:\"), Image(before), Text(\"This week:\"), Image(after), Text(\"What changed?\")])"}
+				numbers={Bool.False}
+			/>
+			<p>
+				Files go as base64 in the request: up to 32 MB a request, an image up to 8,000 pixels a side, a PDF up
+				to 600 pages. An image costs about its width times its height over 750 in tokens. A conversation keeps
+				its files and sends them again each turn (from the prompt cache once cached).
+			</p>
+
 
 			<Heading id="tools">Tools</Heading>
 			<p>
 				<code>{"Ai.run!(request, tools, context, heard!)"}</code> gives the model tools. The tools a turn asks
 				for run in order, each given <code>context</code>, and their answers go back, until the model stops
-				asking or <code>max_turns</code> is reached (<code>TooManyTurns(reply)</code>, with its
-				<code>messages</code> and <code>usage</code> to keep and bill). A turn cut off at
+				asking or <code>max_turns</code> is reached 				(<code>TooManyTurns(reply)</code>, with its
+				<code>messages</code>, <code>usage</code> and <code>cost_usd</code> to keep and bill). A turn cut off at
 				<code>max_tokens</code>
 				ends the run; its half-written tool call is neither run nor kept, so the conversation can be sent
 				again.
-				A refused turn runs no tools. <code>heard!</code> gets <code>Text(piece)</code> as the model writes,
-				<code>Calling(name)</code> before a tool runs, and, with <code>updates</code>, <code>Update(…)</code>
-				(<a href="#updates">below</a>).
+								A refused turn runs no tools. <code>heard!</code> gets <code>Text(piece)</code> as the model writes,
+				<code>Calling(name)</code> before a tool runs, with <code>updates</code>, <code>Update(…)</code>
+				(<a href="#updates">below</a>), and once a turn's tools have run, <code>Step(…)</code>
+				(<a href="#steps">steps</a>).
 			</p>
 			<p>
 				A tool is <code>packages/tools</code>' <code>Tool</code>, which the <a href={Paths.ecosystem_mcp}>MCP
@@ -381,10 +415,72 @@ view! = |_|
 				and tool uses before the <code>fallback</code> block, as the API asks, and keeps the block.
 			</p>
 
-			<Heading id="cost">What it costs</Heading>
-			<p>Each turn is logged with its tokens (<code>ai.turn</code>):</p>
+						<Heading id="steps">Steps</Heading>
+			<p>
+				Each time a turn's tools have run, <code>run!</code> tells its listener
+				<code>{"Step({ messages, usage, cost_usd })"}</code>: the conversation so far, ending with the tools'
+				results, and what the run has used and cost. Keep it, and if the server stops in the middle of a run
+				(a deploy, a crash), send it again as a request's <code>messages</code>, with no <code>prompt</code>:
+				the model reads its tools' results and goes on. The example's chat keeps each step, and the page's
+				next listen goes on from there:
+			</p>
 			<Code
-				source={"{\"msg\":\"ai.turn\",\"label\":\"notes_keeper\",\"model\":\"claude-haiku-5-5\",\"stop\":\"tool_use\",\"input\":4,\"cache_read\":640,\"cache_write\":215,\"output\":112,\"ms\":878}"}
+				source={"Agent.chat!(Team.assistant, conversation, {}, |heard|\n\tmatch heard {\n\t\tStep({ messages, .. }) => Ok(Chats.save!(chat, messages))\n\t\tText(text) => said!(text)\n\t\t_ => Ok({})\n\t})"}
+				numbers={Bool.False}
+			/>
+			<ul>
+				<li>
+					<strong>In a job</strong> (<a href={Paths.ecosystem_jobs}>packages/jobs</a>), the same: keep each step
+					under the job's key, and start from it when the job runs again.
+				</li>
+				<li>
+					<strong>A run stopped while its tools ran</strong> goes on from before that turn, so the model asks
+					for them again: a tool that changes something should be safe to run twice.
+				</li>
+				<li>
+					<strong>The final turn isn't a step</strong>: the reply's <code>messages</code> are the whole
+					conversation.
+				</li>
+				<li>
+					<strong>The listener's <code>Err</code> stops the run</strong> (<code>Stopped</code>), so a step is
+					also where a spending limit is checked (<a href="#cost">below</a>).
+				</li>
+			</ul>
+
+			<Heading id="cost">What it costs</Heading>
+			<p>
+				Every reply has <code>cost_usd</code>: what its turns cost, in US dollars, at Anthropic's list prices
+				(the package's <code>Price</code> module, read from the pricing page on 2026-11-29).
+				<code>{"Price.usd(model, usage)"}</code> prices a usage you kept.
+			</p>
+			<ul>
+				<li>A cache write is the 5-minute cache's, which the package asks for: 1.25 times the input's price.</li>
+				<li>Claude Haiku 5.5 costs five times as much for a prompt over 100,000 tokens.</li>
+				<li>
+					After a <a href="#sends">fallback</a>, each attempt is priced at its own model's prices. A decline
+					before any output is free, except in the categories the API bills then (<code>bio</code>,
+					<code>frontier_llm</code>, <code>reasoning_extraction</code>).
+				</li>
+				<li>
+					Not counted: an account's discount, fast mode, US-only inference and the Batch API, none of which the
+					package asks for.
+				</li>
+				<li>
+					A model <code>Price</code> doesn't know counts 0, with a warning on the log (<code>ai.price</code>).
+				</li>
+				<li>
+					An agent used as a tool runs calls of its own, whose cost is on their own log lines, not in its
+					caller's <code>cost_usd</code>.
+				</li>
+			</ul>
+			<p>A spending limit, checked at each step:</p>
+			<Code
+				source={"Ai.run!(request, tools, {}, |heard|\n\tmatch heard {\n\t\tStep({ cost_usd, .. }) if cost_usd > 3.0 => Err(OverBudget)\n\t\t_ => Ok({})\n\t})"}
+				numbers={Bool.False}
+			/>
+			<p>Each turn is logged with its tokens and cost (<code>ai.turn</code>):</p>
+			<Code
+				source={"{\"msg\":\"ai.turn\",\"label\":\"notes_keeper\",\"model\":\"claude-haiku-5-5\",\"stop\":\"tool_use\",\"input\":4,\"cache_read\":640,\"cache_write\":215,\"output\":112,\"cost_usd\":0.000089675,\"ms\":878}"}
 				plain
 				numbers={Bool.False}
 			/>
@@ -396,11 +492,14 @@ view! = |_|
 				</li>
 				<li><code>input</code>: read without the cache;</li>
 				<li>
-					<code>cache_read</code>: read from the cache, at a tenth of the input price (a twentieth on Opus 5.5
-					and Sonnet 5.5);
+										<code>cache_read</code>: read from the cache, at a tenth of the input price (a twentieth on Opus 5.5
+					and Sonnet 5.5, a fortieth on Fable 5.2 and 5.1);
 				</li>
 				<li><code>cache_write</code>: written to the cache, once, at a quarter more;</li>
-				<li><code>output</code>: what the model wrote; <code>ms</code>: how long the turn took.</li>
+								<li>
+					<code>output</code>: what the model wrote; <code>cost_usd</code>: the turn's cost; <code>ms</code>:
+					how long it took.
+				</li>
 			</ul>
 			<p>
 				With <code>cache</code> on (the default), each turn reads the previous one from the cache. A prompt
@@ -424,8 +523,8 @@ view! = |_|
 						<tr><td><code>Refused(category)</code></td><td>the model declined (the API's category, as <code>"cyber"</code>; often <code>""</code>)</td></tr>
 						<tr><td><code>Truncated</code></td><td><code>extract!</code>'s answer reached <code>max_tokens</code> before its JSON ended</td></tr>
 						<tr><td><code>InvalidJson(why)</code></td><td><code>extract!</code>'s answer didn't fit its type</td></tr>
-						<tr><td><code>TooManyTurns(reply)</code></td><td><code>run!</code> took <code>max_turns</code> turns and the model still wanted its tools; <code>reply</code> is what it did (its <code>messages</code> and <code>usage</code>)</td></tr>
-						<tr><td><code>Stopped(err)</code></td><td><code>heard!</code> answered <code>Err(err)</code>: from an endpoint's <code>events!</code>, the page went (<code>Stopped(Gone)</code>)</td></tr>
+						<tr><td><code>TooManyTurns(reply)</code></td><td><code>run!</code> took <code>max_turns</code> turns and the model still wanted its tools; <code>reply</code> is what it did (its <code>messages</code>, <code>usage</code> and <code>cost_usd</code>)</td></tr>
+						<tr><td><code>Stopped(err)</code></td><td><code>heard!</code> answered <code>Err(err)</code>: from an endpoint's <code>events!</code>, the page went (<code>Stopped(Gone)</code>); at a step, a spending limit</td></tr>
 					</tbody>
 				</table>
 			</TableWrap>
@@ -472,11 +571,11 @@ view! = |_|
 			has:</p>
 			<ul>
 				<li>
-					a streamed chat with an assistant that hands notes to a notes keeper and meals to a nutritionist,
-					agents it uses as tools;
+										a streamed chat with an assistant that hands notes to a notes keeper and meals to a nutritionist,
+					agents it uses as tools, the chat kept after each step;
 				</li>
-				<li>a button that sums up the notes (<code>ask!</code>);</li>
-				<li>a meal described in words, read into a typed record (<code>extract!</code>).</li>
+				<li>a button that sums up the notes (<code>ask!</code>) and says what that cost;</li>
+				<li>a meal described in words, read into a typed record (<code>extract!</code>); its endpoint takes a photo too.</li>
 			</ul>
 			<TableWrap>
 				<table>
@@ -486,9 +585,9 @@ view! = |_|
 						<tr><td><code>Notes.roc</code></td><td>the notes, and the three tools the notes keeper uses</td></tr>
 						<tr><td><code>Team.roc</code></td><td>the agents: the notes keeper, the nutritionist, and the assistant that uses both as tools</td></tr>
 						<tr><td><code>Chats.roc</code></td><td>each chat's conversation, saved and loaded</td></tr>
-						<tr><td><code>routes/api/chat/[chat]/+server.roc</code></td><td>the chat: <code>post!</code> the message, then <code>events!</code> with <code>Agent.chat!</code></td></tr>
-						<tr><td><code>routes/api/notes/summary/+server.roc</code></td><td>the summary, with <code>ask!</code></td></tr>
-						<tr><td><code>routes/api/meal/+server.roc</code></td><td>the meal, with <code>extract!</code></td></tr>
+						<tr><td><code>routes/api/chat/[chat]/+server.roc</code></td><td>the chat: <code>post!</code> the message, then <code>events!</code> with <code>Agent.chat!</code>, each step kept</td></tr>
+						<tr><td><code>routes/api/notes/summary/+server.roc</code></td><td>the summary, with <code>ask!</code>, and its <code>cost_usd</code></td></tr>
+						<tr><td><code>routes/api/meal/+server.roc</code></td><td>the meal, with <code>extract!</code>, from words or a photo (<code>files</code>)</td></tr>
 						<tr><td><code>Ui/Chat.rocx</code></td><td>the page's chat: it posts, then listens</td></tr>
 					</tbody>
 				</table>
@@ -507,8 +606,8 @@ view! = |_|
 			<p>
 				The package's <code>README.md</code> is the reference. Not built yet (see its
 				<code>PROPOSALS.md</code>):
-				images and documents in a prompt, batches, token counting, the API's own tools (web search, code
-				execution), and an agent's text streamed to its caller.
+								files uploaded once (the Files API), batches, token counting, the API's own tools (web search, code
+				execution), an agent's text streamed to its caller, and an agent's cost counted in its caller's.
 			</p>
 		</NoHydration>
 	</>

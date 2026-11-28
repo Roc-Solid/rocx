@@ -2,12 +2,13 @@
 
 What the package could do next, and what waits on someone. None of it is built.
 
-## 1. Images and documents in a prompt
+## 1. Files sent once, or by where they are
 
-`Message.user(text)` is text alone. The API takes images and PDFs as content blocks (base64, or a
-file uploaded once through the Files API). `Message.user_with([Text(…), Image(bytes, mime),
-Pdf(bytes)])` would make them; a storage key (packages/storage) could be read in for one. Plate's
-meal from a photo is the first use.
+Images and PDFs go in the request as base64 (`files`, `Message.user_with`: D-146), so a
+conversation sends them again each turn. The Files API uploads one once and names it by its
+`file_id` after that; the API also takes an image or a PDF by its URL. `Image`'s and `Pdf`'s tags
+could take either (`ImageUrl(url)`, `Uploaded(file_id)`), and a storage key (packages/storage) could
+be read in for one. Plate's meal from a photo is the first use.
 
 ## 2. Batches, for jobs
 
@@ -61,3 +62,11 @@ a loop the app can write with `Agent.chat!` today; a package-level one waits for
 ## 10. Another provider
 
 Only if asked. A module of its own per provider, not a layer over them all (D-085's alternatives).
+
+## 11. An agent's cost, in its caller's
+
+An agent used as a tool (`as_tool`) runs calls of its own, and its tool result is its text alone, so
+what those calls cost is on their own `ai.turn` lines but not in the calling run's `usage` or
+`cost_usd`, nor in its `Step`s: a spending limit checked there doesn't see it. Its usage passed up
+with its result (a field of packages/tools' `Tool.Outcome`, or an update the listener hears) would
+count it; it needs packages/tools, which MCP shares, to say what a tool spent.

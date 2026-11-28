@@ -10,6 +10,7 @@ import tools.Content
 import tools.JsonValue
 import tools.Tool
 import Message
+import Price
 import Sse
 import Turn
 
@@ -26,9 +27,9 @@ import Turn
 ##
 ## Each takes a `Request`: the prompt, or a conversation (`List(Message)`) to go on with, and what
 ## is left out has its default. Every call streams, so a long answer never times out; each turn is
-## logged (`ai.turn`: the model, why it stopped, the tokens read, cached and written, how long it
-## took). A rate limit, an overloaded API or a passing server error, before anything was heard, is
-## tried again, twice, after the time the API asks for.
+## logged (`ai.turn`: the model, why it stopped, the tokens read, cached and written, what they cost,
+## how long it took). A rate limit, an overloaded API or a passing server error, before anything was
+## heard, is tried again, twice, after the time the API asks for.
 ##
 ## ```roc
 ## plugins: [Ai.plugin({})]   # ANTHROPIC_API_KEY, and ANTHROPIC_MODEL if it isn't the default
@@ -67,6 +68,9 @@ Ai := [].{
 	## What to ask:
 	##
 	## - `prompt`: the user's message, after `messages` (`""`: none, `messages` is the conversation);
+	## - `files`: images and PDFs sent with `prompt`, before its text (`Message.File`:
+	##   `Image({ data, mime })`, `Pdf(bytes)`; `Message.user_with` makes such a message for
+	##   `messages`);
 	## - `messages`: the conversation so far (an earlier `Reply`'s `messages`, or `Message.load`ed);
 	## - `system`: how the model should go about it: its role, the rules, the app's facts;
 	## - `model`: this call's model (`""`: the plugin's);
@@ -85,6 +89,7 @@ Ai := [].{
 	##   text and `Calling`).
 	Request := {
 		prompt : Str ?? "",
+		files : List(Message.File) ?? [],
 		messages : List(Message) ?? [],
 		system : Str ?? "",
 		model : Str ?? "",
@@ -97,15 +102,21 @@ Ai := [].{
 	}
 
 	## What `run!` tells its listener as the model works: its text as it is written (`Text`), each
-	## tool's name as the model is about to use it (`Calling`), and, when the call asks for
-	## `updates`, what a page can show meanwhile (`Update`: packages/tools' `Tool.Update`, a progress
-	## note or a tool in use, from this call's model or an agent it called).
-	Heard : [Text(Str), Calling(Str), Update(Tool.Update)]
+	## tool's name as the model is about to use it (`Calling`), when the call asks for `updates`,
+	## what a page can show meanwhile (`Update`: packages/tools' `Tool.Update`, a progress note or a
+	## tool in use, from this call's model or an agent it called), and, once a turn's tools have
+	## run, the conversation so far (`Step`): its `messages` end with the tools' results, so they can
+	## be kept and sent again as a request's `messages` to go on (after the server stopped mid-run,
+	## say), with what the run has used and cost so far. Its listener's `Err` ends the run there
+	## (`Stopped`): a spending limit, checked each step.
+	Heard : [Text(Str), Calling(Str), Update(Tool.Update), Step({ messages : List(Message), usage : Turn.Usage, cost_usd : Dec })]
 
 	## The answer: its text, the conversation with it (to go on with, or to keep), why the model
-	## stopped (`MaxTokens`: the text is cut off), what it cost (all of `run!`'s turns), and the
-	## model that wrote it.
-	Reply : { text : Str, messages : List(Message), stop : Turn.Stop, usage : Turn.Usage, model : Str }
+	## stopped (`MaxTokens`: the text is cut off), what it used (`usage`, in tokens) and cost
+	## (`cost_usd`, in US dollars at the API's list prices: `Price`), all of `run!`'s turns, and the
+	## model that wrote it. A model `Price` doesn't know costs 0, with a warning on the log
+	## (`ai.price`).
+	Reply : { text : Str, messages : List(Message), stop : Turn.Stop, usage : Turn.Usage, cost_usd : Dec, model : Str }
 
 	## What went wrong:
 	##
@@ -238,6 +249,7 @@ Ai := [].{
 			}
 		var $messages = conversation_of(request)
 		var $usage = { input: 0, output: 0, cache_read: 0, cache_write: 0 }
+		var $cost = 0.0
 		var $turns = 0
 		var $text = ""
 		var $model = model
@@ -246,6 +258,7 @@ Ai := [].{
 			message = Turn.message(turn)
 			$messages = $messages.append(message)
 			$usage = added($usage, Turn.usage_of(turn))
+			$cost = $cost + cost_of(turn)
 			$turns = $turns + 1
 			$text = Message.text(message)
 			$model = Turn.model_of(turn)
@@ -264,6 +277,11 @@ Ai := [].{
 						$results = $results.append(called!(tools, context, call, if (request.updates) Listening(heard!) else Quiet))
 					}
 					$messages = $messages.append(Message.of_blocks(User, $results))
+					# The conversation as it stands, which can be sent again to go on.
+					match heard!(Step({ messages: $messages, usage: $usage, cost_usd: $cost })) {
+						Ok({}) => {}
+						Err(why) => return Err(Stopped(why))
+					}
 				}
 				PauseTurn => {}
 				MaxTokens => {
@@ -271,12 +289,12 @@ Ai := [].{
 					# without it (none, when nothing else is left), so the conversation can go on.
 					cut = Ai.without_calls(message)
 					kept = $messages.drop_last(1).concat(if (Message.blocks(cut).is_empty()) [] else [cut])
-					return Ok({ text: Message.text(message), messages: kept, stop: MaxTokens, usage: $usage, model: Turn.model_of(turn) })
+					return Ok({ text: Message.text(message), messages: kept, stop: MaxTokens, usage: $usage, cost_usd: $cost, model: Turn.model_of(turn) })
 				}
-				stop => return Ok({ text: Message.text(message), messages: $messages, stop: stop, usage: $usage, model: Turn.model_of(turn) })
+				stop => return Ok({ text: Message.text(message), messages: $messages, stop: stop, usage: $usage, cost_usd: $cost, model: Turn.model_of(turn) })
 			}
 		}
-		Err(TooManyTurns({ text: $text, messages: $messages, stop: ToolUse, usage: $usage, model: $model }))
+		Err(TooManyTurns({ text: $text, messages: $messages, stop: ToolUse, usage: $usage, cost_usd: $cost, model: $model }))
 	}
 
 	## A message without its tool calls (`tool_use` blocks): what is left of a turn cut off at
@@ -412,9 +430,22 @@ anthropic = "https://api.anthropic.com"
 model_for : Settings, Ai.Request -> Str
 model_for = |settings, request| if (request.model.is_empty()) settings.model else request.model
 
-## The conversation the request sends: its messages, then its prompt.
+## The conversation the request sends: its messages, then its prompt, its files before its text.
 conversation_of : Ai.Request -> List(Message)
-conversation_of = |request| if (request.prompt.is_empty()) request.messages else request.messages.append(Message.user(request.prompt))
+conversation_of = |request|
+	if request.prompt.is_empty() and request.files.is_empty() {
+		request.messages
+	} else {
+		parts : List(Message.Part)
+		parts = request.files.map(
+			|file|
+				match file {
+					Image(image) => Image(image)
+					Pdf(bytes) => Pdf(bytes)
+				},
+		)
+		request.messages.append(Message.user_with(parts.append(Text(request.prompt))))
+	}
 
 ## One turn, for `ask!`, `stream!` and `extract!`: the reply, or the model's refusal.
 asked! : Ai.Request, Try(JsonValue, [NoFormat]), (Turn.Heard => Try({}, err)) => Try(Ai.Reply, Ai.Problem(err))
@@ -429,7 +460,7 @@ asked! = |request, format, heard!| {
 	message = Turn.message(turn)
 	match Turn.stop_of(turn) {
 		Refusal(category) => Err(Refused(category))
-		stop => Ok({ text: Message.text(message), messages: messages.append(message), stop: stop, usage: Turn.usage_of(turn), model: Turn.model_of(turn) })
+		stop => Ok({ text: Message.text(message), messages: messages.append(message), stop: stop, usage: Turn.usage_of(turn), cost_usd: cost_of(turn), model: Turn.model_of(turn) })
 	}
 }
 
@@ -588,11 +619,23 @@ logged! = |turn, label, ms| {
 			Other(reason) => reason
 		}
 	if label.is_empty() {
-		Log.info!("ai.turn", { model: Turn.model_of(turn), stop: stop, input: usage.input, output: usage.output, cache_read: usage.cache_read, cache_write: usage.cache_write, ms: ms })
+		Log.info!("ai.turn", { model: Turn.model_of(turn), stop: stop, input: usage.input, output: usage.output, cache_read: usage.cache_read, cache_write: usage.cache_write, cost_usd: cost_of(turn), ms: ms })
 	} else {
-		Log.info!("ai.turn", { label: label, model: Turn.model_of(turn), stop: stop, input: usage.input, output: usage.output, cache_read: usage.cache_read, cache_write: usage.cache_write, ms: ms })
+		Log.info!("ai.turn", { label: label, model: Turn.model_of(turn), stop: stop, input: usage.input, output: usage.output, cache_read: usage.cache_read, cache_write: usage.cache_write, cost_usd: cost_of(turn), ms: ms })
+	}
+	for model in unpriced(turn) {
+		Log.warn!("ai.price", { model: model, why: "no price known for this model: its tokens count 0 in cost_usd" })
 	}
 }
+
+## What a turn cost, in US dollars: each attempt it is billed for, at its model's prices; 0 for a
+## model `Price` doesn't know.
+cost_of : Turn -> Dec
+cost_of = |turn| Turn.billed(turn).fold(0.0, |sum, attempt| sum + (Price.usd(attempt.model, attempt.usage) ?? 0.0))
+
+## The models a turn ran on that `Price` doesn't know.
+unpriced : Turn -> List(Str)
+unpriced = |turn| Turn.billed(turn).keep_if(|attempt| Price.usd(attempt.model, attempt.usage).is_err()).map(|attempt| attempt.model)
 
 ## What a stream says as it is read: the turn so far, the bytes of an event not yet whole, and
 ## the answer's status (and its body, when it isn't a stream but an error).

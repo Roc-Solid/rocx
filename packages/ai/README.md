@@ -4,7 +4,8 @@ Claude, from a Roc Solid app's server (D-085), through Anthropic's Messages API:
 whole (`Ai.ask!`), an answer streamed to a page as it is written (`Ai.stream!`), an answer read into
 a Roc type (`Ai.extract!`), a model that uses the app's own functions as tools until it is done
 (`Ai.run!`), and agents: a model with its role and tools, which another agent can use as a tool
-(`Agent`, as Strands Agents' agents as tools). Pure Roc on the server platform's
+(`Agent`, as Strands Agents' agents as tools). A prompt can carry images and PDFs, every reply says
+what it cost in US dollars, and a run can be kept after each step and gone on with. Pure Roc on the server platform's
 `Http.fetch_chunks!`: no platform change, no SDK.
 
 The package keeps the parts that are easy to get wrong:
@@ -16,13 +17,15 @@ The package keeps the parts that are easy to get wrong:
 - a refusal the app must handle, rather than empty text;
 - the request ended when the page that asked goes, so the model stops writing;
 - a JSON Schema the API's structured outputs accept, written from a Roc type;
-- each turn's tokens on the log.
+- what each call cost, priced attempt by attempt when another model took over (a fallback);
+- each turn's tokens and cost on the log.
 
 The app keeps its prompts, its tools and what it does with the answers.
 
 The docs site's page, `/ecosystem/ai`, is the guide; this is the reference. `example/` is a notes
 assistant: a chat with an assistant agent that hands notes to a notes keeper and meals to a
-nutritionist (each an agent it uses as a tool), a summary, and a meal read into a record. Its tests
+nutritionist (each an agent it uses as a tool, the chat kept after each step), a summary with what it
+cost, and a meal read into a record, from words or a photo. Its tests
 (`example/test`) run it against a stand-in for the API (`example/test/stand-in.mjs`), never the API
 itself.
 
@@ -66,6 +69,7 @@ Every call takes an `Ai.Request`, a record whose fields all have defaults but on
 | Field | Default | What it is |
 |---|---|---|
 | `prompt` | `""` | The user's message, after `messages` |
+| `files` | `[]` | Images and PDFs sent with `prompt`, before its text ([Images and PDFs](#images-and-pdfs)) |
 | `messages` | `[]` | The conversation so far: an earlier reply's `messages`, or `Message.load`ed |
 | `system` | `""` | How the model should go about it: its role, the rules, the app's facts |
 | `model` | the plugin's | This call's model |
@@ -81,10 +85,32 @@ reply = Ai.ask!({ system: "Answer in one sentence.", prompt: question, effort: L
 reply.text
 ```
 
-The reply is `{ text, messages, stop, usage, model }`: its text; the conversation with it (to go
-on with, or keep); why the model stopped (`EndTurn`, `MaxTokens` when the text is cut off,
-`ToolUse`, ...); what it cost (`{ input, output, cache_read, cache_write }`, in tokens); and the
-model that wrote it.
+The reply is `{ text, messages, stop, usage, cost_usd, model }`: its text; the conversation with it
+(to go on with, or keep); why the model stopped (`EndTurn`, `MaxTokens` when the text is cut off,
+`ToolUse`, ...); what it used (`{ input, output, cache_read, cache_write }`, in tokens) and cost
+(in US dollars, a `Dec`: [What it costs](#what-it-costs)); and the model that wrote it.
+
+## Images and PDFs
+
+`files` sends images (`Image({ data, mime })`: JPEG, PNG, GIF or WebP) and PDFs (`Pdf(bytes)`) with
+the prompt, before its text, where the model reads them best:
+
+```roc
+meal = Ai.extract!({ prompt: "What did I eat?", files: [Image({ data: upload.bytes, mime: upload.type })] }, Ai.schema([]))?
+```
+
+They go as base64, in the request: the API takes up to 32 MB a request, an image up to 8,000 pixels
+a side, a PDF up to 600 pages (100 on a model with a 200,000-token window). An image costs about
+its width times its height over 750 in tokens; a PDF's page, its text and its picture.
+`Message.user_with(parts)` makes such a message for a conversation, its parts (`Text`, `Image`,
+`Pdf`) in the order given, with a line of text before each to name it when there are several:
+
+```roc
+Message.user_with([Text("Last week:"), Image(before), Text("This week:"), Image(after), Text("What changed?")])
+```
+
+A conversation keeps its files, and each turn sends them again (read from the prompt cache once
+cached), so a long chat about a large PDF is kept smaller as a summary.
 
 ## Streaming to a page
 
@@ -131,10 +157,11 @@ made where the type is known (as `McpHttp.openapi({})` is).
 
 `Ai.run!(request, tools, context, heard!)` sends the model the tools; each turn that asks for some
 has them run, in order, each given `context`, and their answers sent back, until the model stops
-asking (or `max_turns`: `TooManyTurns(reply)`, what it had done, its `messages` and `usage`, to
-keep and to bill: its tools ran). `heard!` (an `Ai.Heard`) is given `Text(piece)` as the
+asking (or `max_turns`: `TooManyTurns(reply)`, what it had done, its `messages`, `usage` and
+`cost_usd`, to keep and to bill: its tools ran). `heard!` (an `Ai.Heard`) is given `Text(piece)` as the
 model writes and `Calling(name)` as it is about to use a tool; with `updates`, `Update(…)` too
-([Updates](#updates)). A turn cut off at `max_tokens` (`stop: MaxTokens`) ends the run; a tool
+([Updates](#updates)); and once a turn's tools have run, `Step({ messages, usage, cost_usd })`
+([Steps](#steps)). A turn cut off at `max_tokens` (`stop: MaxTokens`) ends the run; a tool
 call it was writing isn't run, and isn't in `messages`, so the conversation can be sent again.
 
 A tool is packages/tools' `Tool`, which packages/mcp serves too, so one tool serves the app's own
@@ -265,12 +292,72 @@ After a server-side fallback in the middle of a turn (another model took over wh
 declined), the first model's thinking and tool uses before the `fallback` block are left out of the
 message, as the API asks; the `fallback` block stays where it was.
 
+## Steps
+
+`run!` tells its listener `Step({ messages, usage, cost_usd })` each time a turn's tools have run:
+the conversation so far, ending with their results, and what the run has used and cost so far. Kept,
+it is where the run can go on from if the server stops in the middle (a deploy, a crash): sent again
+as a request's `messages`, with no `prompt`, the model reads its tools' results and goes on. The
+example's chat keeps each step under the chat's id, and the page's next listen goes on from there,
+since a conversation that ends with tools' results is waiting for the model as much as one that ends
+with the user's message:
+
+```roc
+Agent.chat!(Team.assistant, conversation, {}, |heard|
+    match heard {
+        Step({ messages, .. }) => Ok(Chats.save!(chat, messages))
+        Text(text) => said!(text)
+        _ => Ok({})
+    })
+```
+
+In a job (packages/jobs), the same: keep each step under the job's own key, and start from it when
+the job runs again. A run that stopped while its tools ran is kept from before that turn, so the
+model asks for them again: a tool that changes something should be safe to run twice (setting a
+value rather than adding one, or looking first). The final turn isn't a step: the reply's
+`messages` are the whole conversation.
+
+The listener's `Err` ends the run there, as `Stopped(why)`, so a step is also where a spending limit
+is checked ([What it costs](#what-it-costs)).
+
 ## What it costs
 
-Each turn is on the log, with its tokens:
+Every reply has `cost_usd`: what its turns cost, in US dollars, at Anthropic's list prices (`Price`,
+read from platform.claude.com's pricing page on 2026-11-29). `Price.usd(model, usage)` prices a
+usage an app kept; `Price.rates(model, prompt)` gives a model's prices per million tokens.
+
+- A cache write is priced as the 5-minute cache's, the one the package asks for: 1.25 times the
+  input's price. A cache read is a tenth of it on most models, a twentieth on Opus 5.5 and Sonnet
+  5.5, a fortieth on Fable 5.2 and 5.1.
+- Claude Haiku 5.5 costs five times as much for a request whose prompt (its input, cache reads and
+  writes together) is over 100,000 tokens.
+- After a fallback, each attempt the API lists is priced at its own model's prices. A model that
+  declined before writing anything costs nothing, except in the categories the API bills then
+  (`bio`, `frontier_llm`, `reasoning_extraction`).
+- A refusal is an `Err(Refused(…))`, with no reply, so no cost: free before any output, except in
+  those categories.
+- An account's discount isn't counted. Nor are fast mode, US-only inference (1.1 times) or the Batch
+  API's half price: the package asks for none of them.
+- A model `Price` doesn't know (a newer one, or a proxy's own name) counts 0, with a warning on the
+  log (`ai.price`, its model).
+
+A spending limit is checked at each step, the listener's `Err` ending the run:
+
+```roc
+Ai.run!(request, tools, {}, |heard|
+    match heard {
+        Step({ cost_usd, .. }) if cost_usd > 3.0 => Err(OverBudget)
+        _ => Ok({})
+    })
+```
+
+An agent used as a tool runs calls of its own: their cost is on their own log lines (under the
+agent's name), not in the calling run's `cost_usd` (PROPOSALS.md, 11).
+
+Each turn is on the log, with its tokens and cost:
 
 ```json
-{"msg":"ai.turn","label":"notes_keeper","model":"claude-haiku-5-5","stop":"tool_use","input":4,"cache_read":640,"cache_write":215,"output":112,"ms":878}
+{"msg":"ai.turn","label":"notes_keeper","model":"claude-haiku-5-5","stop":"tool_use","input":4,"cache_read":640,"cache_write":215,"output":112,"cost_usd":0.000089675,"ms":878}
 ```
 
 `label` is the request's (an agent's name), and is left out when it has none.
@@ -293,8 +380,8 @@ model's minimum (512 to 4,096 tokens, by model) isn't cached, and costs nothing 
 | `Refused(category)` | The model declined (the API's category, as `"cyber"`; often `""`) |
 | `Truncated` | `extract!`'s answer reached `max_tokens` before its JSON ended |
 | `InvalidJson(why)` | `extract!`'s answer didn't fit its type |
-| `TooManyTurns(reply)` | `run!` took `max_turns` turns and the model still wanted its tools; `reply` is what it did (its `messages`, ending with the last tools' results, and every turn's `usage`) |
-| `Stopped(err)` | `heard!` answered `Err(err)`: from an endpoint's `events!`, the page went (`Stopped(Gone)`) |
+| `TooManyTurns(reply)` | `run!` took `max_turns` turns and the model still wanted its tools; `reply` is what it did (its `messages`, ending with the last tools' results, and every turn's `usage` and `cost_usd`) |
+| `Stopped(err)` | `heard!` answered `Err(err)`: from an endpoint's `events!`, the page went (`Stopped(Gone)`); at a `Step`, a spending limit |
 
 A 408, 409, 429, 500, 502, 503, 504 or 529 answer, or a stream whose error event stands for one of
 them (overloaded, a rate limit, a timeout, the API's own error) before anything was heard, is tried
@@ -331,8 +418,9 @@ a request, the API runs it again on the model it names for that kind of refusal,
 |---|---|
 | `Ai` | `plugin` and its `Options`, `Request` and its `Effort`, `ask!`, `stream!`, `extract!` and `schema` (a `Schema`), `run!` and `tool`, `Heard`, `Reply`, `Problem`, `explain`, `without_calls` (a message without its tool calls, as `run!` keeps a turn cut off at `max_tokens`) |
 | `Agent` | A model with its role and tools: `ask!`, `chat!`, `as_tool` |
-| `Message` | A conversation's message: `user`, `assistant`, `of_blocks`, `role_of`, `blocks`, `text`, `to_json`, `from_json`, `save`, `load` |
-| `Turn` | One turn put together from its stream's events: `start`, `step`, `stopped`, `stop_of`, `usage_of`, `model_of`, `message`, `calls`; `Heard`, `Stop`, `Usage` |
+| `Message` | A conversation's message: `user`, `user_with` (its `Part`s: text, images, PDFs), `assistant`, `of_blocks`, `role_of`, `blocks`, `text`, `to_json`, `from_json`, `save`, `load`; `File`, what a request's `files` hold |
+| `Price` | What a request costs at the API's list prices: `usd`, `rates`; `Rates` |
+| `Turn` | One turn put together from its stream's events: `start`, `step`, `stopped`, `stop_of`, `usage_of`, `model_of`, `billed` (each attempt, by its model, after a fallback), `message`, `calls`; `Heard`, `Stop`, `Usage` |
 | `Sse` | Server-sent events read from a stream's bytes as they come: `feed` |
 
 ## Trying it against the API

@@ -8,7 +8,7 @@ import ../Generated/Api
 ## answer, as it is written (`Agent.chat!` on the server, a team of agents): its text; what to show
 ## while the team works (a status line: a progress note, or a tool or agent at work, and which agent
 ## it is from); and the notes once it is done. Beside it, the notes, and a button for their summary
-## (`Ai.ask!`).
+## (`Ai.ask!`), with what it cost.
 Chat := [].{
 	Line : { id : U64, who : Str, text : Str }
 
@@ -64,10 +64,10 @@ Chat := [].{
 			}
 		}
 		sum! = || {
-			summed : Try({ text : Str }, Http.Problem)
+			summed : Try({ text : Str, cost_usd : Dec }, Http.Problem)
 			summed = Api.post_api_notes_summary({}).send!({})
 			match summed {
-				Ok(answer) => set_summary!(answer.text)
+				Ok(answer) => set_summary!("${answer.text} (${answer.cost_usd.to_str()} USD)")
 				Err(problem) => set_summary!(explain(problem))
 			}
 		}

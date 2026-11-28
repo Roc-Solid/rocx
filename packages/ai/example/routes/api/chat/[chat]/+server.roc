@@ -26,6 +26,9 @@ post! = |{ params, body, .. }| {
 ## agent it uses as a tool): its text as it is written (`text`); what to show while the team works
 ## (`status`, from `agent`: a progress note the model wrote, or a tool or agent at work, with what it
 ## says it is doing); then the notes as they are now (`done`). When the page goes, the model stops.
+## Each step (a turn whose tools have run) is kept as it is done, so a run the server stopped in the
+## middle goes on from there the next time the page listens: the conversation then ends with the
+## tools' results, the user's to answer as much as a message of theirs.
 events! : { request : Server.Request, params : { chat : Str }, context : c } => Try(Events({ text : Str, status : Str, agent : Str, done : Bool, problem : Str, notes : List({ id : U64, text : Str }) }), Endpoint.Refusal)
 events! = |{ params, .. }|
 	Ok(
@@ -49,6 +52,10 @@ events! = |{ params, .. }|
 								Calling(_) => Ok({})
 								Update(Progress({ agent, says })) => shown!(agent, says)
 								Update(Using({ agent, tool, says })) => shown!(agent, if (says.is_empty()) "Using ${tool}…" else says)
+								Step({ messages, .. }) => {
+									Chats.save!(params.chat, messages)
+									Ok({})
+								}
 							},
 					)
 					match ran {

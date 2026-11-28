@@ -1,3 +1,4 @@
+import crypto.Base64
 import tools.JsonValue
 
 ## A message of a conversation with the model: who says it (`User`, or the model, `Assistant`) and
@@ -13,6 +14,21 @@ Message := { role : [User, Assistant], content : List(JsonValue) }.{
 	## The user's message: `text`.
 	user : Str -> Message
 	user = |said| { role: User, content: [text_block(said)] }
+
+	## A part of the user's message: text, an image (its bytes and type: `image/jpeg`, `image/png`,
+	## `image/gif` or `image/webp`), or a PDF's bytes.
+	Part : [Text(Str), Image({ data : List(U8), mime : Str }), Pdf(List(U8))]
+
+	## A file sent with a prompt (`Ai.Request`'s `files`): an image, or a PDF.
+	File : [Image({ data : List(U8), mime : Str }), Pdf(List(U8))]
+
+	## The user's message of its parts, in order: text, images and PDFs, sent as base64. Text that is
+	## empty is left out (the API refuses an empty text block). The API reads images and documents
+	## best before the text about them; with several, a line of text before each names it.
+	##
+	##     Message.user_with([Image({ data: photo, mime: "image/jpeg" }), Text("What's on this receipt?")])
+	user_with : List(Message.Part) -> Message
+	user_with = |parts| { role: User, content: parts.keep_oks(part_block) }
 
 	## A message of the model's, of text alone: an earlier answer, written by the app.
 	assistant : Str -> Message
@@ -92,6 +108,19 @@ Message := { role : [User, Assistant], content : List(JsonValue) }.{
 		}
 }
 
+## A part as a content block: `Missing` for empty text.
+part_block : Message.Part -> Try(JsonValue, [Missing])
+part_block = |part|
+	match part {
+		Text(said) => if (said.is_empty()) Err(Missing) else Ok(text_block(said))
+		Image({ data, mime }) => Ok(Object([("type", String("image")), ("source", base64_source(mime, data))]))
+		Pdf(data) => Ok(Object([("type", String("document")), ("source", base64_source("application/pdf", data))]))
+	}
+
+## Bytes as a content block's source: base64, with their type.
+base64_source : Str, List(U8) -> JsonValue
+base64_source = |mime, data| Object([("type", String("base64")), ("media_type", String(mime)), ("data", String(Base64.encode(data)))])
+
 ## A text block.
 text_block : Str -> JsonValue
 text_block = |said| Object([("type", String("text")), ("text", String(said))])
@@ -119,3 +148,9 @@ expect {
 }
 
 expect Message.from_json(Object([("role", String("user")), ("content", String("Hi"))])) == Ok(Message.user("Hi"))
+
+# Images and PDFs, as the API takes them, before the text; empty text left out.
+expect {
+	message = Message.user_with([Image({ data: [1, 2, 3], mime: "image/png" }), Pdf([37, 80, 68, 70]), Text(""), Text("What are these?")])
+	JsonValue.to_str(Message.to_json(message)) == "{\"role\":\"user\",\"content\":[{\"type\":\"image\",\"source\":{\"type\":\"base64\",\"media_type\":\"image/png\",\"data\":\"AQID\"}},{\"type\":\"document\",\"source\":{\"type\":\"base64\",\"media_type\":\"application/pdf\",\"data\":\"JVBERg==\"}},{\"type\":\"text\",\"text\":\"What are these?\"}]}" and Message.text(message) == "What are these?"
+}

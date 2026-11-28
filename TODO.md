@@ -38,7 +38,9 @@ When an item lands, delete its line here in the same commit.
     count), anonymous ids joined to the user at sign-in. Open: cookieless by default or a cookie;
     our small script or posthog-js.
 - **packages/ai's next users (D-085).** examples/notes' assistant on its MCP tools (`Ai.run!` over
-  `Agents.server.tools`, one tool for both), and Plate's meal from words (`Ai.extract!`).
+  `Agents.server.tools`, one tool for both), and Plate's meal from words or a photo (`Ai.extract!`,
+  `files`: D-146). An agent used as a tool doesn't count its calls' cost in its caller's reply or
+  steps (packages/ai's PROPOSALS.md, 11).
 - **iOS and Android apps (D-063, Proposed).** Background work; the web stays primary. On Android
   a large app's pages run as native views (`spike/native-apps/README.md`): CSS laid out by Taffy
   with text measured by the platform (D-137), navigation, guards, redirects, sessions in a cookie

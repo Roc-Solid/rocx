@@ -8493,3 +8493,77 @@ catch its return (RFC 8252 §8.6): what an App Link closes.
 
 **Reversible:** yes: handoff.rs, `Rocx.tab`, the manifest's filter, packages/auth's `app_route!`,
 `back_to_app` and `auth_handoffs` go; a provider's sign-in opens in the system's browser again.
+
+## D-146 packages/ai: images and PDFs in a prompt, what each reply cost, and a run kept step by step
+
+**Status.** Built (2026-11-29).
+
+**Context.** Planning an agent that works on a business's ad accounts from a chat (it reads what it
+is sent, proposes changes, applies them once approved, and is tested against a budget) showed three
+things packages/ai (D-085) left to each app. A prompt was text alone: an image or a PDF meant writing
+the API's content block by hand (`Message.of_blocks`). A reply said what it used in tokens, and
+turning that into money (each model's prices, the cache's, Haiku 5.5's dearer long prompts, a
+fallback's attempts each on its own model) was the app's. And `run!` kept its conversation to
+itself until it returned, so a server stopped in the middle of a run (a deploy, a crash) lost the
+turns it had done, its tools' work included, and the only way to keep them was to run one turn at a
+time (`max_turns: 1`) and loop.
+
+**Options.**
+1. Images and PDFs: a request's `files`, sent with its prompt, and `Message.user_with(parts)` for a
+   conversation; or `user_with` alone, the prompt left text.
+2. Cost: `cost_usd : Dec` on every reply, a model with no known price counting 0 with a warning; or
+   `cost_usd : Try(Dec, [NoPrice])`; or only a `Price.usd(model, usage)` for apps to call.
+3. Steps: a `Step` the listener hears once a turn's tools have run; or a request field holding a
+   function to call; or the app's own loop of one-turn runs.
+
+**Decision.**
+1. Both: `Ai.Request`'s `files : List(Message.File)` (`Image({ data, mime })`, `Pdf(bytes)`) go in
+   the prompt's message before its text, and `Message.user_with(List(Message.Part))` (`Text`,
+   `Image`, `Pdf`, in order; empty text left out) makes such a message for `messages`. Both go as
+   base64.
+2. `Ai.Reply`'s `cost_usd : Dec`, every turn of the call at Anthropic's list prices, read from its
+   pricing page on 2026-11-29 (a new module, `Price`: `usd`, `rates`, `Rates`). A cache write is the
+   5-minute cache's (the one the package asks for); Haiku 5.5 over 100,000 tokens of prompt costs
+   its higher prices. After a fallback, `Turn.billed` lists each attempt the API reports
+   (`usage.iterations`), at its own model's prices; a model that declined before writing anything
+   counts only in the categories the API bills then (`bio`, `frontier_llm`,
+   `reasoning_extraction`). A model `Price` doesn't know counts 0, and `ai.price` warns with its
+   name. Each `ai.turn` log line has the turn's `cost_usd`.
+3. `Ai.Heard`'s `Step({ messages, usage, cost_usd })`, after each turn's tools have run: the
+   conversation so far, ending with their results, and what the run has used and cost. Sent again
+   as `messages`, with no prompt, it goes on. The listener's `Err` stops the run (`Stopped`), so a
+   step is where a spending limit is checked. The final turn isn't a step (the reply has it); an
+   agent used as a tool doesn't pass its steps up (its conversation isn't the caller's).
+
+- **API:** `Ai.Request.files`, `Ai.Reply.cost_usd`, `Ai.Heard.Step`; `Message.user_with`,
+  `Message.Part`, `Message.File`; `Price.usd`, `Price.rates`, `Price.Rates`; `Turn.billed`.
+- **Example:** the chat keeps each step (a run that fails after its tools ran goes on from there the
+  next time the page listens, the tool not run again); the meal endpoint takes a photo (a form with
+  a file); the summary says what it cost, and the page shows it.
+- **Tests:** Price's and Turn's expects (prices, the 5-minute write, Haiku's two prices, a dated
+  model, an unknown one; a fallback billed by attempt, free and billed categories); Message's (an
+  image and a PDF as blocks, before the text); example/test (the summary's `cost_usd` and the log
+  line's; a photo sent as an image block before the text; a run failing after a step goes on from
+  it; a fallback's cost and an unknown model's warning).
+- **Docs:** packages/ai's README (Images and PDFs, Steps, What it costs, the modules), PROPOSALS.md
+  (1 narrowed to the Files API and URLs; 11, an agent's cost in its caller's), the docs site's AI
+  page.
+
+**Why.** Each was a few lines for the package and an easy thing to get wrong for an app: the
+content block's shape; prices that differ by model, by cache, by prompt length and by attempt; a
+conversation that is safe to send again only at certain points (after the tools' results, never with
+a `tool_use` left unanswered). `files` keeps the common case (one question about a photo) one call,
+as `prompt` does for text, and `user_with` is the general form. `cost_usd` as a plain number keeps a
+budget one comparison; an unknown model is rare (a proxy's own name), said on the log, and `Price`
+answers `NoPrice` for an app that must know. `Step` reuses the listener a run already has, which
+can already stop it, so a limit and a save are the same few lines, with nothing new to pass.
+
+**Costs.** The prices are a table in the package, true on the day they were read: a price change,
+or a new model, needs a release (until then a new model counts 0, with the warning). An account's
+discounts aren't known to it. An agent used as a tool runs calls of its own whose cost isn't in its
+caller's reply or steps (PROPOSALS.md, 11). A run stopped while its tools ran goes on from before
+that turn, so the model may ask for them again: a tool that changes something should be safe to run
+twice. Files sent as base64 go again with each turn (the prompt cache reads them, once cached).
+Apps that match `Ai.Heard` without a catch-all need a `Step` branch.
+
+**Reversible:** yes: `files`, `cost_usd` and `Step` go, and the `Price` module with them.

@@ -16,6 +16,7 @@ Turn := {
 	stop : Str,
 	category : Str,
 	usage : Usage,
+	attempts : List({ kind : Str, model : Str, usage : Usage }),
 }.{
 	is_eq : _
 
@@ -36,7 +37,7 @@ Turn := {
 
 	## A turn before its first event.
 	start : Turn
-	start = { id: "", model: "", blocks: [], stop: "", category: "", usage: { input: 0, output: 0, cache_read: 0, cache_write: 0 } }
+	start = { id: "", model: "", blocks: [], stop: "", category: "", usage: { input: 0, output: 0, cache_read: 0, cache_write: 0 }, attempts: [] }
 
 	## The turn after one more event (its data), and what to pass on. An `error` event is `Failed`,
 	## with the error's type (`overloaded_error`) and message.
@@ -52,6 +53,7 @@ Turn := {
 					id: text_at(started, "id"),
 					model: text_at(started, "model"),
 					usage: counted(turn.usage, started.get("usage") ?? Null),
+					attempts: attempts_in(started.get("usage") ?? Null) ?? turn.attempts,
 				})
 			}
 			Ok(String("content_block_start")) => {
@@ -101,7 +103,7 @@ Turn := {
 						_ => turn.stop
 					}
 				details = delta.get("stop_details") ?? (event.get("stop_details") ?? Null)
-				quiet({ ..turn, stop: stop, category: text_at(details, "category"), usage: counted(turn.usage, event.get("usage") ?? Null) })
+				quiet({ ..turn, stop: stop, category: text_at(details, "category"), usage: counted(turn.usage, event.get("usage") ?? Null), attempts: attempts_in(event.get("usage") ?? Null) ?? turn.attempts })
 			}
 			Ok(String("error")) => {
 				error = event.get("error") ?? Null
@@ -136,6 +138,37 @@ Turn := {
 	## The model that wrote it, as the API names it (a fallback's, when one took over).
 	model_of : Turn -> Str
 	model_of = |turn| turn.model
+
+	## What the turn is billed for, each attempt by the model that ran it: the turn's model and
+	## usage; or, when a model declined and the API ran the request again on another (`fallbacks`),
+	## each attempt the API lists (`usage.iterations`; `usage` is the last one's alone). A model that
+	## declined before writing anything is billed only for the categories the API bills then
+	## (`bio`, `frontier_llm`, `reasoning_extraction`); one that declined partway through is billed.
+	billed : Turn -> List({ model : Str, usage : Turn.Usage })
+	billed = |turn|
+		if turn.attempts.is_empty() {
+			[{ model: turn.model, usage: turn.usage }]
+		} else {
+			# Why each model declined, in order: the `fallback` blocks' triggers.
+			declined = turn.blocks.keep_if(|block| block.kind == "fallback").map(|block| text_at(object(block.start).get("trigger") ?? Null, "category"))
+			last = turn.attempts.len() - 1
+			var $index = 0
+			var $refused = 0
+			var $billed = []
+			for attempt in turn.attempts {
+				if $index < last and attempt.kind == "message" {
+					category = declined.get($refused) ?? ""
+					$refused = $refused + 1
+					if attempt.usage.output > 0 or ["bio", "frontier_llm", "reasoning_extraction"].contains(category) {
+						$billed = $billed.append({ model: attempt.model, usage: attempt.usage })
+					}
+				} else {
+					$billed = $billed.append({ model: attempt.model, usage: attempt.usage })
+				}
+				$index = $index + 1
+			}
+			$billed
+		}
 
 	## The model's message: its content blocks, as the next turn sends them back. After a fallback
 	## mid-turn (a `fallback` block, where another model took over), the thinking and tool uses
@@ -264,6 +297,16 @@ counted = |usage, given| {
 	}
 }
 
+## The attempts a `usage` object lists (`iterations`, after a fallback): each one's kind
+## (`message` for a model that declined, `fallback_message` for the one that answered), model and
+## usage. `Missing` when it lists none.
+attempts_in : JsonValue -> Try(List({ kind : Str, model : Str, usage : Turn.Usage }), [Missing])
+attempts_in = |usage|
+	match usage.get("iterations") {
+		Ok(Array(entries)) if !entries.is_empty() => Ok(entries.map(|entry| { kind: text_at(entry, "type"), model: text_at(entry, "model"), usage: counted(Turn.start.usage, entry) }))
+		_ => Err(Missing)
+	}
+
 ## Each event in turn, from the start.
 played : List(Str) -> Try({ turn : Turn, heard : List(Turn.Heard) }, [Failed(Str, Str), InvalidJson(Str)])
 played = |events| {
@@ -375,4 +418,31 @@ expect {
 		Ok({ heard, .. }) => heard == [Progress("Looking through your notes.")]
 		Err(_) => Bool.False
 	}
+}
+
+# Without a fallback, the turn is billed as its model and usage.
+expect {
+	events = [
+		"{\"type\":\"message_start\",\"message\":{\"id\":\"msg_3\",\"model\":\"claude-opus-5-5\",\"usage\":{\"input_tokens\":30,\"cache_read_input_tokens\":4,\"output_tokens\":1}}}",
+		"{\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"end_turn\"},\"usage\":{\"output_tokens\":9}}",
+	]
+	match played(events) {
+		Ok({ turn, .. }) => Turn.billed(turn) == [{ model: "claude-opus-5-5", usage: { input: 30, output: 9, cache_read: 4, cache_write: 0 } }]
+		Err(_) => Bool.False
+	}
+}
+
+# A model that declined before writing anything, then a fallback that answered: the attempts the API
+# lists, each by its model; the declined one billed only in a category the API bills.
+expect {
+	declined_in = |category| [
+		"{\"type\":\"message_start\",\"message\":{\"id\":\"msg_4\",\"model\":\"claude-opus-4-8\",\"usage\":{\"input_tokens\":412,\"output_tokens\":1}}}",
+		"{\"type\":\"content_block_start\",\"index\":0,\"content_block\":{\"type\":\"fallback\",\"from\":{\"model\":\"claude-fable-5-2\"},\"to\":{\"model\":\"claude-opus-4-8\"},\"trigger\":{\"type\":\"refusal\",\"category\":\"${category}\"}}}",
+		"{\"type\":\"content_block_stop\",\"index\":0}",
+		"{\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"end_turn\"},\"usage\":{\"output_tokens\":264,\"iterations\":[{\"type\":\"message\",\"model\":\"claude-fable-5-2\",\"input_tokens\":535,\"output_tokens\":0,\"cache_read_input_tokens\":0,\"cache_creation_input_tokens\":0},{\"type\":\"fallback_message\",\"model\":\"claude-opus-4-8\",\"input_tokens\":412,\"output_tokens\":264,\"cache_read_input_tokens\":0,\"cache_creation_input_tokens\":0}]}}",
+	]
+	answered = { model: "claude-opus-4-8", usage: { input: 412, output: 264, cache_read: 0, cache_write: 0 } }
+	free = played(declined_in("cyber")).map_ok(|{ turn, .. }| Turn.billed(turn))
+	charged = played(declined_in("bio")).map_ok(|{ turn, .. }| Turn.billed(turn))
+	free == Ok([answered]) and charged == Ok([{ model: "claude-fable-5-2", usage: { input: 535, output: 0, cache_read: 0, cache_write: 0 } }, answered])
 }
