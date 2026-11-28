@@ -175,6 +175,9 @@ object Rocx {
         val session = Bundle()
         session.putBinder("android.support.customtabs.extra.SESSION", null)
         intent.putExtras(session)
+        // Which app opened it (Chrome sends `Referer: android-app://<package>/`, which no web page
+        // can): the server takes a transfer ticket only from a tab an app opened.
+        intent.putExtra(Intent.EXTRA_REFERRER, Uri.parse("android-app://${activity.packageName}"))
         // The page's title over its address, no share button: it is the app's sign-in.
         intent.putExtra("android.support.customtabs.extra.TITLE_VISIBILITY", 1)
         intent.putExtra("androidx.browser.customtabs.extra.SHARE_STATE", 2)

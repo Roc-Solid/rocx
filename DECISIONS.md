@@ -8335,7 +8335,7 @@ server drops.
 
 ## D-144 A phone app signs in, and connects accounts, through a browser tab that comes back with a ticket
 
-**Status.** Built (2026-11-29).
+**Status.** Built (2026-11-29). (Numbered D-143 while it was built; D-143 is the server log's.)
 
 **Context.** Since D-138 a phone navigates as a browser does, and a navigation whose redirects leave
 the app's site is handed to the system's browser. Two of a large app's flows do that, and neither
@@ -8403,7 +8403,12 @@ JavaScript a browser gets unchanged; both flows.
   sent back to (none: 404, the phone's old way). `start` keeps the challenge, the URI and the
   browser's own session token (set aside, untouched) in the tab's `auth-app` cookie (`HttpOnly`,
   `Lax`, `__Host-` on HTTPS, ten minutes), spends a transfer ticket by starting a session in the tab
-  for ten minutes, and redirects to `then` (a path of this site). `back_to_app`, on a GET answered with
+  for ten minutes, and redirects to `then` (a path of this site). It takes a transfer ticket only in
+  a tab an app opened: the app gives its Custom Tab an `EXTRA_REFERRER`, and Chrome sends
+  `Referer: android-app://<package>/`, which no web page can (`Sec-Fetch-Site` can't tell: Chrome
+  says `cross-site` for an app's launch as for a page's link); else 403. Without that, a page could
+  mint a ticket with its maker's session and redirect someone's browser through `start`, signing it
+  in as the maker for a connect flow (their account connected to the maker's organization). `back_to_app`, on a GET answered with
   a page while the tab has that cookie (and no sign-in waits for its code), answers instead with a
   redirect to `<URI>?ticket=…`: a return ticket for whoever the tab signed in as since it opened (a
   session other than the one set aside; or no one), bound to the challenge, going to the page's path
@@ -8422,9 +8427,13 @@ JavaScript a browser gets unchanged; both flows.
   `AUTH_APPS` in `.env.example`. Its Google route, callback and connect routes are unchanged.
 - **Production**: the custom scheme is any app's to register; PKCE makes a ticket another app caught
   useless. An https App Link is the upgrade: list `https://<origin>/auth/app/back` in `apps`, publish
-  `/.well-known/assetlinks.json` with the app's package and signing key, give the activity an
-  `autoVerify` intent filter for that path, and build with that URI (a `build.sh` option to add); a
-  phone without the app opens the path's page (the app's "open the app" page).
+  `/.well-known/assetlinks.json` with the app's package and its signing key's SHA-256, give the
+  activity an `autoVerify` intent filter for that host and path, and build with that URI (a
+  `build.sh` option to add: the host takes any URI). Only the app the file names opens it; a phone
+  without the app (or a browser that doesn't hand the link over) opens the path's page, which the
+  app should have (an "open the app" page). To be checked on a phone with the release key: Chrome
+  hands a verified App Link over from a Custom Tab after the person's tap, which the provider's page
+  gives.
 - **Real Google** needs the user: an OAuth client of the Web kind whose redirect URI is
   `<PUBLIC_URL>/auth/google/callback` (the same as the web's: the flow runs in a browser), the
   server's `AUTH_APPS` naming the APK's URI, and the APK built with `--origin` that server.
@@ -8438,14 +8447,24 @@ JavaScript a browser gets unchanged; both flows.
   stand-in provider, the ticket back and traded, the tab keeping no session; a ticket without its
   verifier, used up by a wrong one, expired, replayed; an app the server doesn't list, a challenge that
   isn't one, `then` off the site; a sign-in turned away coming back as no one; a signed-in app's
-  transfer ticket, once, the tab's session not renewed, the app's old session ended; a browser signed
+  transfer ticket, once, only with an app's referrer (403 for none, an https page's, an http one's),
+  the tab's session not renewed, the app's old session ended; a browser signed
   in already, its session put back and never handed over); cargo tests (SHA-256's vectors, S256,
   base64url, the app's URI matched exactly, the verifier kept for ten minutes and gone after); the Mac
   runner against a large app's dev server with stand-ins on another origin (a sign-in and an account
-  connected, a script playing the tab); the emulator, Chrome's Custom Tab (below).
+  connected, a script playing the tab); the emulator (Chrome 158's Custom Tab), against the same
+  server and stand-ins: signed out, "Sign in with Google" opened the tab at the stand-in provider and
+  its Sign in brought the app back signed in on its board (about 30 ms from the return to the page),
+  the tab gone from the task, no session left in Chrome (its own tab of the app signed out; the
+  tab's session row gone); signed in, Connect → Facebook and Instagram opened the tab signed in by
+  the transfer ticket and Allow brought the app back on `/accounts?connected=2`; Refuse at the
+  provider brought it back on `/login` saying it didn't work; Connect → TikTok with the referrer
+  check (Chrome sent `android-app://<package>/`) came back on `/accounts?connected=1`; the app's
+  process killed while the tab was open, the return started it, and it traded the ticket with the
+  verifier from its files.
 - **Docs:** packages/auth's README (Phone apps; the options, routes, errors, tables), the docs site's
-  Auth page (Phone apps), spike/native-apps/README.md (Signing in through a browser tab; gaps 6),
-  DECISIONS.md.
+  Auth page (Phone apps), spike/native-apps/README.md (Signing in through a browser tab; the runner's
+  steps; gap 6), DESIGN.md (§8's status), DECISIONS.md.
 
 **Why.** The tab is where a provider will sign someone in (Google allows it, the user's accounts are
 there), and running the app's own routes in it keeps one flow for web and phone: the provider's
@@ -8455,7 +8474,9 @@ that opened the tab can use what comes back, and nothing worth stealing sits in 
 history (a minute, once, useless without the verifier). The middleware sends the tab back at the
 first page because every flow, sign-in or connect, ends on a page of the app's, a refusal too, so no
 route has to learn a return path, and a request without the tab's cookie is untouched. A transfer
-ticket signs the tab in without a long-lived token ever leaving the app.
+ticket signs the tab in without a long-lived token ever leaving the app; the referrer is the one
+thing an app's tab carries that a web page can't forge, so a ticket can't be planted in someone's
+browser by a link.
 
 **Costs.** A tab opening costs a request (the transfer ticket), and the path that left the site is
 asked twice (once by the phone, whose answer is dropped with the state cookie it set, once in the
@@ -8464,8 +8485,11 @@ the tab can't post it again. A flash a flow's last step set is in the tab's cook
 A browser abandoned mid-flow keeps the handoff's cookie (and a transfer's session) for ten minutes:
 a page of the app's opened there meanwhile sends that browser back to the app. The custom scheme
 until an App Link replaces it; Chrome must follow a redirect to the app's URI (it does after the
-person's tap at the provider). Two hosted-free pieces of crypto in the host, and a Platform method
-(`tab`).
+person's tap at the provider). SHA-256 and base64url in the host (no hosted function), and a
+Platform method (`tab`). A fresh phone's Chrome shows its first-run screen before the first tab. A
+browser that sends no `android-app://` referrer for a tab refuses a connect flow (403; signing in
+needs none). Another app on the phone that registers the same scheme can start a tab of its own and
+catch its return (RFC 8252 §8.6): what an App Link closes.
 
 **Reversible:** yes: handoff.rs, `Rocx.tab`, the manifest's filter, packages/auth's `app_route!`,
 `back_to_app` and `auth_handoffs` go; a provider's sign-in opens in the system's browser again.

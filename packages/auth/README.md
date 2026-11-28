@@ -676,18 +676,24 @@ why.
   up all the same.
 - The verifier never leaves the app but to the server, in a POST; the tab sees only its challenge.
 - A transfer ticket is a signed-in app's own (its session cookie, its `Origin`), for its user; an
-  admin acting as someone gets none (403). The tab's session it starts lasts the ten minutes the
-  flow may take, is never kept longer, and is ended when the tab goes back.
+  admin acting as someone gets none (403). It is taken only in a tab an app opened: Chrome says
+  which (`Referer: android-app://<package>/`, which no web page can send), so a page's link or
+  redirect can't sign someone's browser in as whoever made the ticket (and have them connect their
+  account to that user); without it, 403. The tab's session it starts lasts the ten minutes the flow
+  may take, is never kept longer, and is ended when the tab goes back.
 - The session a browser had before is never handed to the app: only one the tab's flow started is.
   It is put back in the browser when the tab goes back (while it lasts).
 - `then` and the page a ticket goes to are paths of this site, as every sign-in's.
+- What a custom scheme can't stop (RFC 8252 §8.6): another app on the same phone that registered
+  the app's scheme may open a tab of its own and catch where it comes back. An App Link (below)
+  closes that.
 
-**Production: an App Link.** A custom scheme is what any app may register. An https App Link
-(`https://acme.example/auth/app/back`, the app's own origin with a path no page has, listed in
-`apps`) can be opened only by the app that `/.well-known/assetlinks.json` names (its package and its
-signing key's SHA-256), and Chrome hands a Custom Tab's redirect to it. The app's manifest then has
-an `autoVerify` intent filter for that host and path; a phone without the app shows the path's
-page (an app's own "open the app" page). The PKCE binding stays either way.
+**Production: an App Link.** A custom scheme is what any app may register (PKCE is why that is
+safe). An https App Link (`https://acme.example/auth/app/back`, the app's own origin, listed in
+`apps`) opens only the app that `/.well-known/assetlinks.json` names (its package and its signing
+key's SHA-256); the app's manifest has an `autoVerify` intent filter for that host and path. A phone
+without the app, or a browser that doesn't hand the link over, opens that path's page instead: give
+it one ("open the app"). Check it on a phone with the release key. The PKCE binding stays either way.
 
 ## Status
 

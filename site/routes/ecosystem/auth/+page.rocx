@@ -411,7 +411,8 @@ view! = |_|
 			</ol>
 			<p>
 				A ticket works once, for a minute, only with its verifier, and goes only to a URI the server lists.
-				The browser's own session is never handed over. Your provider and connect routes don't change, and
+				A transfer ticket is taken only in a tab an app opened (Chrome's <code>android-app://</code>
+				referrer, which no web page can send). The browser's own session is never handed over. Your provider and connect routes don't change, and
 				neither do the pages a browser gets.
 			</p>
 

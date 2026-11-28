@@ -46,11 +46,15 @@ When an item lands, delete its line here in the same commit.
   app's own Kotlin halves of its custom elements (D-139), live updates and channels (D-140), page
   halves for its page scripts and touches on what is drawn (D-141, also in the dev client); CSS
   animations and transitions, Roc's transition directives and glides, page transitions, `on:frame`,
-  a hardware keyboard's keys and a press's ripple (D-142); a dev mode (`rocx dev --android [--lan]`).
+  a hardware keyboard's keys and a press's ripple (D-142); signing in and connecting accounts
+  through a browser tab that comes back with a ticket (D-144); a dev mode (`rocx dev --android [--lan]`).
   Next: phase 0's conformance suite (the engine on
   `web/test/app` against Chromium), CSS at build time (it's parsed on the phone: about 15 ms for
   1,500 rules on the emulator), HTTPS (plain http only) and gzip, `rocx build --android` (signing,
-  other ABIs, an icon), an app link for providers' sign-in to come back, `popover` with light
+  other ABIs, an icon), D-144's https App Link in place of its custom scheme (`build.sh` taking the
+  URI, the manifest's `autoVerify` filter, assetlinks.json; checked on a phone with the release key),
+  native Google sign-in with Credential Manager (D-145, reserved: no tab for Google), a form's post
+  that leaves the site (a payment's checkout) in the tab too, `popover` with light
   dismiss, inline boxes in a line of text (an approximation now), `@font-face`, dark mode, a
   glide's lift above what clips it and view transitions' named groups (D-142's gaps); then iOS (a fork target for Xcode's link). The fork's dev backend puts some
   `arm64mac` string literals where Roc's refcounting misreads them (README.md's gaps). Open

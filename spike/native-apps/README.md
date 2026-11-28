@@ -123,7 +123,10 @@ and `at:<id>=<text>` (a view by its id: tapped, or typed into), `link:<text>` (a
 (D-137): `show` prints each view's frame (`[x y wxh]`, in its parent), `boxes` each element's box on
 the page (tag, class, x, y, w, h: what a browser's `getBoundingClientRect` says, to compare),
 `width:<dp>` (the screen's width: a rotation), `time` (the last layout's), `bench:<n>` (n renders
-with nothing changed).
+with nothing changed); signing in through a browser tab's (D-144): `--handoff <path>` and `--back
+<uri>` (the manifest's), `tab-to:<file>` (the URL the last tab opened at, for a script to play the
+tab), `return:<uri>` and `return-from:<file>` (the app opened at its URI, the second once a script
+wrote it).
 The emulator reaches a server on the Mac at `10.0.2.2`; with `adb reverse tcp:<port> tcp:<port>` it
 reaches it at `http://localhost:<port>`, the same origin a browser on the Mac has, so cookies, a
 server's cross-site form check and its redirects to its own origin agree (`--origin
@@ -313,8 +316,10 @@ The app's pages are all in its library; a navigation goes where the browser's wo
   `ClickableSpan`; a view that is a link, or has a click handler, is tappable whole), `Router.navigate!`
   once its handler is done, `<Navigate>`, a GET form, a form the runtime doesn't send (its POST's
   answer, redirect followed, is the page), a submission's `x-rocx-redirect` or followed redirect
-  (D-117, D-119: what the page kept reads again). A link with a `target` or `download`, another site's
-  (a provider's sign-in, through its redirect), `mailto:` and `tel:` open in the system (an Intent).
+  (D-117, D-119: what the page kept reads again). A link with a `target` or `download`, another site's,
+  `mailto:` and `tel:` open in the system (an Intent); one of the app's paths that the server's
+  redirects take to another site (a provider's sign-in) goes to a browser tab that comes back
+  (D-144, below).
 - **History**: an entry a navigation (its target, and where the screen was scrolled as it was left).
   Android's back (the button, the gesture: `OnBackInvokedCallback`, `onBackPressed` before API 33)
   goes to the entry before and its scroll; at the first, the activity finishes. `use_before_leave!`'s
@@ -341,6 +346,58 @@ The app's pages are all in its library; a navigation goes where the browser's wo
   flush, a dropped stream opened again after a doubling wait (0.5–30 s). Checked: a large app's board
   heard a post made in a browser tab and read itself again; the checkboxes example's channel
   resynced, heard what others said, and what the phone said reached them.
+
+## Signing in through a browser tab (D-144)
+
+A provider (Google) won't sign anyone in inside an app's own views, and the phone's browser shares
+no cookies with the app, so a provider's sign-in, or an account connected at a platform, that the
+system's browser opened (D-138) never came back. Now a navigation of one of the app's paths whose
+redirects leave the site (not a form's post) goes to a tab over the app, which comes back to it with
+a ticket (RFC 8252's pattern; native/core's `handoff.rs`, packages/auth's `app_route!` and
+`back_to_app`):
+
+1. The host makes a PKCE verifier (32 random bytes; kept in the app's files too, ten minutes, for a
+   process Android ends while the tab is open) and asks `POST /auth/app/transfer` with the app's
+   cookies: a ticket that signs the tab in as the same user (a connect flow needs them), `""` signed
+   out. A server without the handoff (404, 405) or refusing it (403) gets the old way: the system's
+   browser.
+2. It opens the tab (`Platform::tab`, `Rocx.tab`: a Custom Tab, an ACTION_VIEW intent with the Custom
+   Tabs session extra, no androidx; the default browser if it shows them, else the first that does)
+   at `/auth/app/start?challenge=<S256>&back=<the app's URI>&then=<the path that left>&ticket=…`,
+   saying it is the app's (`EXTRA_REFERRER`: Chrome sends `Referer: android-app://<package>/`, which
+   the server wants before it takes a transfer ticket). The server keeps the challenge and the URI in
+   the tab's cookie, signs the tab in by the ticket, and sends it on to `then`, which leaves for the
+   provider or the platform as before.
+3. The flow runs in the tab as in any browser. At the first of the app's pages it comes back to (the
+   board after a sign-in, the sign-in page saying why not, `/accounts` after a platform), the server's
+   middleware sends the tab to the app's URI, `<package>:/auth/app/back?ticket=…`, ending the tab's
+   session.
+4. The manifest's intent filter for that scheme brings the activity (`singleTask`) back, which closes
+   the tab; `onNewIntent` (or `onCreate`, for a process that was ended) gives the URI to the host
+   (`Rocx.ask("returned", …)`), which posts the ticket and the verifier to `/auth/app/exchange` as a
+   navigation: the server's redirect (with the session cookie) is the page the app goes to. A
+   navigation back from a tab never opens another one.
+
+The server's half is packages/auth's (its README, Phone apps): a route file
+(`routes/auth/app/[step]/+server.roc`), `Auth.back_to_app({})` around every request, and the app's
+URI in the plugin's `apps` or `AUTH_APPS`; `build.sh` prints the URI to list
+(`dev.rocx.example.<folder>:/auth/app/back`), and `--handoff <path>` moves the server's path (`""`
+turns the tab off). The dev client's URI is `dev.rocx.devclient:/auth/app/back`.
+
+Tried on the emulator (Chrome 158.0.8127.42, the Google Play image) against a large app's dev server, with
+stand-ins on another origin (`http://127.0.0.1:<port>`: an OpenID Connect provider for its "Sign in
+with Google", and a platform its fake connectors were pointed at): signed out, "Sign in with
+Google" opened the Custom Tab at the stand-in (once past Chrome's first-run screen, which a fresh
+emulator shows), its Sign in brought the app back signed in on its board in about 30 ms from the
+return, the tab gone from the task, Chrome's own tab of the app signed out after; signed in,
+Accounts → Connect → Facebook and Instagram opened the tab signed in by the transfer ticket, Allow
+brought the app back on `/accounts?connected=2`; Refuse at the provider brought it back on `/login`
+saying signing in didn't work; Accounts → Connect → TikTok (a transfer ticket taken with Chrome's
+`android-app://` referrer) brought it back on `/accounts?connected=1`; with the app's process killed
+while the tab was open, the return
+started the app, which traded the ticket with the verifier from its files and opened on the board.
+The Mac runner plays the same with a script as the tab (`--handoff`, `--back`, `tab-to:`,
+`return-from:`).
 
 ## Controls, media and custom elements' phone halves (D-139)
 
@@ -808,10 +865,12 @@ D-142's, the same app (its dev server, load average 4–6):
 6. **Pages.** Since D-138, as the browser's (above); requests say their page (`Referer`, D-141). Not yet: prefetching (a link's page fetched on
    touch), a hash's element scrolled to (the top instead), the focus moved to a new page and the new
    page said to a screen reader, deep links (an Android App Link opening the app at a path: the
-   activity takes a `path` extra only), and the leave listeners asked before the app closes. A
-   provider's sign-in (Google's) opens in the system's browser, which has no session of the app's,
-   and its way back lands there: a native app needs an App Link or a custom scheme back (and a
-   download link likewise opens with no session).
+   activity takes a `path` extra, and its sign-in URI, D-144), and the leave listeners asked before
+   the app closes. A provider's sign-in and a connected account come back through a browser tab
+   (D-144); a form's post that leaves the site (a payment's checkout) still opens in the system's
+   browser, without the app's session, and so does a download link. The tab's way back is a custom
+   scheme; an https App Link (assetlinks.json) is production's upgrade, and native Google sign-in
+   (Credential Manager, D-145) would skip the tab for Google.
 7. **`rocx build --android`, and the dev mode's next steps.** `build.sh` is the spike's. The dev mode
    (above) reloads in about a second, on USB and Wi-Fi, each a fresh start; next: the server's
    restart off the reload's path, and the page's APK

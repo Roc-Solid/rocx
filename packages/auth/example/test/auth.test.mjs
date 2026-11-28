@@ -941,7 +941,7 @@ for (const database of databases) {
 			assert.ok(!phone.cookies.has("session"));
 		});
 
-		test("a signed-in phone app hands its user to a tab (a transfer ticket, once): the tab signed in for its flow alone, never kept longer, and the app back with a new session", async () => {
+		test("a signed-in phone app hands its user to a tab (a transfer ticket, once, in a tab an app opened): the tab signed in for its flow alone, never kept longer, and the app back with a new session", async () => {
 			const phone = await signedIn("pat@example.com");
 			const pat = (await phone.read("/me")).user;
 			const before = (await phone.read("/sessions")).find((session) => session.current).id;
@@ -949,7 +949,13 @@ for (const database of databases) {
 			assert.ok(transfer.length > 40, "a ticket");
 			const tab = server.client();
 			const { verifier, challenge } = pkce();
-			const started = await tab.get(startUrl(challenge, "/private", transfer));
+			// Only in a tab an app opened (Chrome says which: `android-app://<package>`), never by a
+			// web page's link or redirect, which would sign that browser in as the ticket's maker.
+			for (const referer of [undefined, "https://evil.example/", "http://127.0.0.1/"]) {
+				const linked = await server.client().get(startUrl(challenge, "/private", transfer), referer ? { referer } : {});
+				assert.equal(linked.status, 403, `from ${referer}`);
+			}
+			const started = await tab.get(startUrl(challenge, "/private", transfer), { referer: "android-app://dev.acme.example/" });
 			assert.equal(started.status, 303, started.text);
 			assert.equal(started.location, "/private");
 			assert.equal((await tab.read("/me")).user, pat, "the tab is signed in as the app's user");
@@ -957,7 +963,7 @@ for (const database of databases) {
 			assert.equal(guarded.status, 200);
 			assert.ok(!guarded.headers.getSetCookie().some((line) => line.startsWith("session=")), "the tab's session isn't kept longer");
 			// Used: a second tab gets nothing from it.
-			assert.equal((await server.client().get(startUrl(pkce().challenge, "/", transfer))).status, 410);
+			assert.equal((await server.client().get(startUrl(pkce().challenge, "/", transfer), { referer: "android-app://dev.acme.example/" })).status, 410);
 			const ticket = ticketOf(await tab.get("/"));
 			assert.equal((await tab.read("/me")).signed_in, false, "the tab holds no session after");
 			const traded = await phone.post("/auth/app/exchange", { ticket, verifier });

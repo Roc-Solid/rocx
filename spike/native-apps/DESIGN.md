@@ -326,6 +326,12 @@ the phone build instead.
 > reads only what the document seeds (its answers and flash), so the new page's first frame asks
 > the server for nothing. The page doesn't slide: the layouts stay and the levels below them are
 > made anew, as in the browser (README.md, Pages, sessions and the server).
+>
+> **Status (2026-11-29, D-144):** a navigation whose redirects leave the app's site (a provider's
+> sign-in, an account connected at another site) goes to a browser tab (Android's Custom Tab), not
+> the system's browser: the tab runs the flow through the app's own routes and comes back to the app
+> by its URI with a one-time ticket bound to a PKCE challenge, which the app trades for a session
+> (README.md, Signing in through a browser tab).
 
 There is no server rendering and no hydration on a phone: every page is in the binary (as it is
 in the wasm today) and is mounted from nothing.

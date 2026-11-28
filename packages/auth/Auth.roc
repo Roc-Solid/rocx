@@ -289,7 +289,8 @@ Auth := [].{
 	##   minutes, beside the session the browser had (set aside, not ended); with a transfer ticket,
 	##   the tab signed in for those ten minutes (never longer); then on to `then` (a path of this
 	##   site: where the app was going, which leaves for the provider). 400 for an app not in `apps`
-	##   or no challenge; 410 for a transfer ticket used or expired.
+	##   or no challenge; 403 for a transfer ticket in a tab no app opened (its `Referer` isn't
+	##   `android-app://…`: a web page's link or redirect); 410 for one used or expired.
 	## - `POST <at>/app/exchange` (`ticket`, `verifier`), from the app once the tab sent it back:
 	##   the ticket used (once, within a minute, with the verifier of its challenge), the app's
 	##   session (if any) ended and a new one started for whoever the tab signed in as (none when no
@@ -1099,6 +1100,12 @@ tab! = |settings, request| {
 		Server.refused(400, "This site sends no sign-in back to that app.")
 	} else if !Rules.is_challenge(challenge) {
 		Server.refused(400, "That isn't a sign-in from an app.")
+	} else if !ticket.is_empty() and !(Server.header(request, "referer") ?? "").starts_with("android-app://") {
+		# A transfer ticket signs this browser in: only in a tab an app opened (the browser says which,
+		# `android-app://<package>`, which no web page can send), never by a page's link or redirect,
+		# which could sign someone's browser in as whoever made the ticket (and connect their account
+		# to them).
+		Server.refused(403, "Open this from the app.")
 	} else {
 		https = https!({})
 		name = Rules.cookie(settings.cookie, https)
