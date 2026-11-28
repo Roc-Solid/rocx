@@ -56,7 +56,9 @@ When an item lands, delete its line here in the same commit.
   native Google sign-in with Credential Manager (D-145, reserved: no tab for Google), a form's post
   that leaves the site (a payment's checkout) in the tab too, `popover` with light
   dismiss, inline boxes in a line of text (an approximation now), `@font-face`, dark mode, a
-  glide's lift above what clips it and view transitions' named groups (D-142's gaps); then iOS (a fork target for Xcode's link). The fork's dev backend puts some
+  glide's lift above what clips it and view transitions' named groups (D-142's gaps), a dropdown
+  wider than the room to its right (a large app's Connect menu runs off the screen's edge: the
+  browser at the same width keeps it on screen); then iOS (a fork target for Xcode's link). The fork's dev backend puts some
   `arm64mac` string literals where Roc's refcounting misreads them (README.md's gaps). Open
   questions: 3 and 9 in DESIGN.md §15. examples/pomodoro's next gap, left for later by the user:
   **an alert while the app is in the background** (a session that ends with the screen off says
