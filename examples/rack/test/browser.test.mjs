@@ -402,11 +402,44 @@ test("a move lays seven tiles at most: the eighth letter isn't typed, and the bo
 		await (await button(tab, "Polski")).click();
 		await newGame(tab, ["Ada", "Bo"]);
 		await lay(tab, "F8", "dawidekx");
-		assert.equal(await (await tab.findByLabelText(WORD)).value(), "dawidek", "the field reaches seven empty squares");
+		assert.equal(await (await tab.findByLabelText(WORD)).value(), "DAWIDEK", "the field reaches seven empty squares (its letters as the set writes them)");
 		await tab.findByRole("button", { name: "L8, K, 2 points, being laid" });
 		await tab.findByRole("button", { name: "M8, empty" });
 		// All seven: 50 more (K on L8, a double letter: 12 × 2 for H8).
 		await tab.findByText("DAWIDEK 24 · all seven 50");
+		assert.deepEqual(tab.errors, []);
+	} finally {
+		tab.close();
+	}
+});
+
+test("the move's panel above the scores and the board; a letter the set hasn't isn't typed; a word starting on a tile shows its way there; the moves spelled with each letter's points", async (t) => {
+	if (!browser) return t.skip("no browser");
+	const tab = await browser.open(`${app.url}/`);
+	try {
+		await fresh(tab);
+		await tab.findByText("New game");
+		await (await button(tab, "Polski")).click();
+		await newGame(tab, ["Ada", "Bo"]);
+		await tab.findByText("Ada's move");
+		assert.deepEqual(await tab.page.eval(`[...document.querySelector(".game-board").children].map((child) => child.className.split(" ")[0])`).then((names) => names.slice(0, 3)), ["enter", "players", "grid"], "the panel, then the scores, then the board");
+
+		// Q isn't a Polish letter, nor 1 nor -: dropped as they are typed, from the field too.
+		await lay(tab, "G8", "qk1o-t");
+		assert.equal(await (await tab.findByLabelText(WORD)).value(), "KOT");
+		await tab.findByText("KOT 10");
+		await (await tab.findByLabelText(WORD)).press("Enter");
+		await tab.findByText("Bo's move");
+
+		// The moves: KOT as tiles with their points, the word read out, its score.
+		assert.deepEqual(await tab.page.eval(`[...document.querySelectorAll(".moves .tiles .tile")].map((tile) => tile.textContent.trim())`), ["K2", "O1", "T2"]);
+		assert.equal(await tab.page.eval(`document.querySelector(".moves .spelled").textContent.replace(/\\s+/g, "")`), "KOTK2O1T210");
+
+		// A word from G8, where K is: its way in the tile's corner, across, then down.
+		await (await tab.findByRole("button", { name: /^G8, K/ })).click();
+		assert.equal(await tab.page.eval(`document.querySelector("#square-G8 .arrow")?.textContent`), "→");
+		await (await tab.findByRole("button", { name: /^G8, K/ })).click();
+		assert.equal(await tab.page.eval(`document.querySelector("#square-G8 .arrow")?.textContent`), "↓");
 		assert.deepEqual(tab.errors, []);
 	} finally {
 		tab.close();

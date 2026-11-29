@@ -1,11 +1,12 @@
 import pf.Html
 import pf.Browser
-import pf.Solid exposing [create_memo!, create_signal!, use_context!]
+import pf.Solid exposing [create_memo!, create_signal!, create_signal_with!, use_context!]
 import intl.Intl
 import intl.Language
 import ../I18n
 import ../Rack
 import Grid
+import Spelled
 
 ## The game in progress: each player's score and whose turn it is, the board, and the move to make.
 ## In the first round the table draws for who goes first, then next: a tap on a player who hasn't
@@ -38,7 +39,9 @@ Board := [].{
 		{ intl!, .. } = use_context!(Language.language_context)
 		(place!, set_place!) = create_signal!(Board.no_start)
 		(cursor!, set_cursor!) = create_signal!((Rack.centre, Rack.centre))
-		(draft!, set_draft!) = create_signal!("")
+		# Told every time it is set, even to what it was: a letter the set hasn't is dropped from the
+		# field as it is typed, and the field is written again without it.
+		(draft!, set_draft!) = create_signal_with!("", { equals: |_, _| Bool.False })
 		(blanks!, set_blanks!) = create_signal!(Board.no_blanks)
 		# Whether the word as it is now was played and refused: its problem is said till it changes.
 		(tried!, set_tried!) = create_signal!(Bool.False)
@@ -59,7 +62,7 @@ Board := [].{
 			set_fitting!(Fits)
 		}
 		type! = |typed| {
-			set_draft!(typed)
+			set_draft!(Str.join_with(Rack.typed_letters(game.language, typed), ""))
 			set_tried!(Bool.False)
 			set_fitting!(Fits)
 		}
@@ -169,24 +172,6 @@ Board := [].{
 			set_stage!(Ending)
 		}
 		<section class="game-board" aria-label={intl!().t("board.scores", [])}>
-			<ol class="players" aria-label={intl!().t("board.scores", [])}>
-				{...game.players.map_with_index(|name, at|
-					<li key={at} class:turn={stage!() == Playing and Rack.turn(game) == at} aria-current={if (stage!() == Playing and Rack.turn(game) == at) "true" else "false"}>
-						{if (stage!() == Playing and Board.can_pick(game, at)) {
-							<button type="button" class="player" aria-pressed={if (Rack.turn(game) == at) "true" else "false"} on:click={|| change!(Rack.play_next(game, at))}>
-								<span class="name">{name}</span>
-								<span class="score">{Board.score(turns!(), at)}</span>
-							</button>
-						} else {
-							<div class="player">
-								<span class="name">{name}</span>
-								<span class="score">{Board.score(turns!(), at)}</span>
-							</div>
-						}}
-					</li>
-				)}
-			</ol>
-			<Grid cells!={cells!} cursor!={cursor!} playing={Bool.True} pick!={pick!} move!={move!} />
 			{match Board.panel(stage!()) {
 				Entering =>
 					<form class="enter" class:editing={stage!() != Playing} on:submit={play!} aria-label={Board.heading(intl!(), game, stage!())}>
@@ -245,6 +230,24 @@ Board := [].{
 						</div>
 					</div>
 			}}
+			<ol class="players" aria-label={intl!().t("board.scores", [])}>
+				{...game.players.map_with_index(|name, at|
+					<li key={at} class:turn={stage!() == Playing and Rack.turn(game) == at} aria-current={if (stage!() == Playing and Rack.turn(game) == at) "true" else "false"}>
+						{if (stage!() == Playing and Board.can_pick(game, at)) {
+							<button type="button" class="player" aria-pressed={if (Rack.turn(game) == at) "true" else "false"} on:click={|| change!(Rack.play_next(game, at))}>
+								<span class="name">{name}</span>
+								<span class="score">{Board.score(turns!(), at)}</span>
+							</button>
+						} else {
+							<div class="player">
+								<span class="name">{name}</span>
+								<span class="score">{Board.score(turns!(), at)}</span>
+							</div>
+						}}
+					</li>
+				)}
+			</ol>
+			<Grid cells!={cells!} cursor!={cursor!} playing={Bool.True} pick!={pick!} move!={move!} />
 			<details class="unseen">
 				<summary>{intl!().t("unseen", [("count", Int(Rack.unseen_count(game.language, now!()).to_i64_wrap()))])}</summary>
 				<ul aria-label={intl!().t("unseen.label", [])}>
@@ -263,7 +266,13 @@ Board := [].{
 					<li key={shown.at} class:editing={stage!() == Editing(shown.at)}>
 						<span class="number">{(shown.at + 1).to_str()}</span>
 						<span class="who">{shown.name}</span>
-						<span class="what">{shown.what}</span>
+						<span class="what">
+							{if (shown.words.is_empty()) {
+								<>{shown.what}</>
+							} else {
+								<>{...shown.words.map_with_index(|word, at| <span key={at} class="made-word"><Spelled word={word} /></span>)}</>
+							}}
+						</span>
 						<span class="made">{shown.made}</span>
 						{if (Board.panel(stage!()) == Entering) {
 							<button type="button" class="change" aria-label={intl!().t("moves.edit", [("n", Int((shown.at + 1).to_i64_wrap())), ("name", Text(shown.name)), ("what", Text(shown.what))])} aria-pressed={if (stage!() == Editing(shown.at)) "true" else "false"} on:click={|| edit!(shown.at)}>✎</button>
@@ -463,10 +472,10 @@ Board := [].{
 	score = |turns, at| turns.fold(0.U64, |sum, each| if (each.player == at) sum + each.points else sum).to_str()
 
 	## The moves, the newest first, as the list shows them.
-	recent : Intl, Rack.Game, List(Rack.Turn) -> List({ at : U64, name : Str, what : Str, made : Str })
+	recent : Intl, Rack.Game, List(Rack.Turn) -> List({ at : U64, name : Str, what : Str, words : List(Rack.Word), made : Str })
 	recent = |intl, game, turns|
 		turns
-			.map_with_index(|each, at| { at: at, name: game.players.get(each.player) ?? "", what: Board.what(intl, each), made: if (each.points == 0) "" else "+${each.points.to_str()}" })
+			.map_with_index(|each, at| { at: at, name: game.players.get(each.player) ?? "", what: Board.what(intl, each), words: each.words, made: if (each.points == 0) "" else "+${each.points.to_str()}" })
 			.rev()
 
 	## What a move was: its words (the main one first), a pass, an exchange.
@@ -806,10 +815,11 @@ Board := [].{
 		}
 
 		.what {
+			display: flex;
 			flex: 1;
-			overflow: hidden;
-			text-overflow: ellipsis;
-			white-space: nowrap;
+			flex-wrap: wrap;
+			gap: 0.3rem 0.7rem;
+			min-width: 0;
 		}
 
 		.made {

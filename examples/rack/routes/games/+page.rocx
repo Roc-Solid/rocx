@@ -8,6 +8,7 @@ import local.Local
 import ../../Rack
 import ../../Generated/Paths
 import ../../components/Grid
+import ../../components/Spelled
 
 ## The games played, kept on the device: each with its day, its winner and every player's score, the
 ## newest first. One opens (`?game=<its start>`, so its address can be kept) to its score sheet (what
@@ -109,7 +110,14 @@ Replay := [].{
 					{...Played.rounds(intl!(), game, turns!()).map_with_index(|round, at|
 						<tr key={at}>
 							<th scope="row">{(at + 1).to_str()}</th>
-							{...round.map_with_index(|made, each| <td key={each}>{made}</td>)}
+							{...round.map_with_index(|made, each|
+								<td key={each}>
+									{match made {
+										Spelled(word) => <Spelled word={word} />
+										Said(text) => <>{text}</>
+									}}
+								</td>
+							)}
 						</tr>
 					)}
 				</tbody>
@@ -208,7 +216,7 @@ Played := [].{
 	made = |intl, turn|
 		match turn.play {
 			Word(_) => {
-				main = (turn.words.first() ?? { word: "", points: 0 }).word
+				main = (turn.words.first() ?? Rack.no_word).word
 				also = turn.words.drop_first(1).map(|word| word.word)
 				more = if (also.is_empty()) "" else " ${intl.t("games.also", [("words", Text(Str.join_with(also, ", ")))])}"
 				"${main} ${turn.points.to_str()}${more}"
@@ -217,9 +225,9 @@ Played := [].{
 			Exchange => intl.t("moves.exchange", [])
 		}
 
-	## The moves by round: each player's in a column (its main word and points, a pass, an
-	## exchange), and nothing where the game ended before their turn.
-	rounds : Intl, Rack.Finished, List(Rack.Turn) -> List(List(Str))
+	## The moves by round: each player's in a column (its main word spelled with its letters' points,
+	## and the move's points; a pass, an exchange), and nothing where the game ended before their turn.
+	rounds : Intl, Rack.Finished, List(Rack.Turn) -> List(List([Spelled(Rack.Word), Said(Str)]))
 	rounds = |intl, game, turns| {
 		players = game.players.len()
 		count = if (players == 0) 0 else (turns.len() + players - 1) // players
@@ -230,11 +238,11 @@ Played := [].{
 						match turns.get(round * players + seat) {
 							Ok(turn) =>
 								match turn.play {
-									Word(_) => "${(turn.words.first() ?? { word: "", points: 0 }).word} ${turn.points.to_str()}"
-									Pass => intl.t("moves.pass", [])
-									Exchange => intl.t("moves.exchange", [])
+									Word(_) => Spelled({ ..(turn.words.first() ?? Rack.no_word), points: turn.points })
+									Pass => Said(intl.t("moves.pass", []))
+									Exchange => Said(intl.t("moves.exchange", []))
 								}
-							Err(_) => ""
+							Err(_) => Said("")
 						},
 				),
 		)

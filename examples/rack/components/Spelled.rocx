@@ -1,0 +1,81 @@
+import pf.Html
+import ../Rack
+
+## A word a move made, spelled as small tiles with each letter's points (a blank's none; the
+## letters the move laid marked), then what the word scored. A screen reader reads the word and
+## its score, not the tiles. In the game's moves and the games played's rounds.
+Spelled := [].{
+	view : { word : Rack.Word } => Html
+	view = |{ word }|
+		<span class="spelled">
+			<span class="said">{word.word}</span>
+			<span class="tiles" aria-hidden="true">
+				{...word.letters.map_with_index(|face, at|
+					<span key={at} class="tile" class:fresh={face.fresh}>{face.letter}<sub>{if (face.points == 0) "" else face.points.to_str()}</sub></span>
+				)}
+			</span>
+			<span class="worth">{word.points.to_str()}</span>
+		</span>
+
+	<style>
+		.spelled {
+			display: inline-flex;
+			align-items: center;
+			gap: 0.3rem;
+		}
+
+		/* The word in letters, for a screen reader: the tiles show it. */
+		.said {
+			position: absolute;
+			width: 1px;
+			height: 1px;
+			overflow: hidden;
+			clip-path: inset(50%);
+			white-space: nowrap;
+		}
+
+		.tiles {
+			display: inline-flex;
+			gap: 2px;
+		}
+
+		.tile {
+			position: relative;
+			display: inline-flex;
+			align-items: center;
+			justify-content: center;
+			width: 1.35rem;
+			height: 1.35rem;
+			padding-right: 0.2rem;
+			border-radius: 3px;
+			background: var(--wood);
+			box-shadow: inset 0 -2px 0 var(--wood-edge);
+			box-sizing: border-box;
+			color: var(--ink);
+			font-size: 0.8rem;
+			font-weight: 800;
+			line-height: 1;
+		}
+
+		.tile.fresh {
+			background: var(--fresh);
+		}
+
+		.tile sub {
+			position: absolute;
+			right: 2px;
+			bottom: 2px;
+			font-size: 0.5rem;
+			font-weight: 800;
+			line-height: 1;
+			vertical-align: baseline;
+		}
+
+		.worth {
+			color: var(--ink-soft);
+			font-size: 0.8rem;
+			font-weight: 700;
+			font-variant-numeric: tabular-nums;
+		}
+	</style>
+}

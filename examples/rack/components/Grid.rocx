@@ -79,13 +79,18 @@ Grid := [].{
 		)
 
 	## What a square shows: its tile's letter and points, or its bonus (`2W`, `3L`, the centre's
-	## ◆), or the way a word starting there goes.
+	## ◆), or the way a word starting there goes (in a tile's corner, where it starts on a tile).
 	face : Intl, Grid.Cell -> Html
 	face = |intl, cell|
 		if cell.mark != Bare {
 			<>
 				<span class="letter">{cell.letter}</span>
 				{if (!cell.blank) <sub>{cell.points.to_str()}</sub>}
+				{match cell.start {
+					Start(Across) => <span class="arrow over" aria-hidden="true">→</span>
+					Start(Down) => <span class="arrow over" aria-hidden="true">↓</span>
+					NoStart => <></>
+				}}
 			</>
 		} else {
 			match cell.start {
@@ -304,6 +309,29 @@ Grid := [].{
 		.arrow {
 			color: var(--board);
 			font-size: clamp(0.5rem, 2.8vw, 1rem);
+		}
+
+		/* A word starting on a square with a tile: the tile framed, and the word's way on a tab in
+		   its top left corner. */
+		.tile.start {
+			box-shadow: inset 0 0 0 2px var(--board);
+		}
+
+		.arrow.over {
+			position: absolute;
+			top: 0;
+			left: 0;
+			display: flex;
+			align-items: center;
+			justify-content: center;
+			width: 46%;
+			height: 46%;
+			border-radius: 3px 0 5px 0;
+			background: var(--board);
+			color: #ffffff;
+			font-size: clamp(0.45rem, 2vw, 0.75rem);
+			font-weight: 800;
+			line-height: 1;
 		}
 	</style>
 }

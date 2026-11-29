@@ -14,8 +14,10 @@ Rack scores it:
   played yet makes it their turn (the first added, unless another is tapped), and the last has no
   choice. After it, the order is the first round's.
 - **A move** is laid where it is on the table: tap the square its word starts on (again, to go down
-  instead of across), and type the word, the board's letters in it too: each letter lands on the
-  board's next square, the one after it marked. Rack shows what it scores once it can go there:
+  instead of across; an arrow shows the way, on a tile's corner where the square has one), and type
+  the word, the board's letters in it too (typing over them is quick: they stay as they are): each
+  letter lands on the board's next square, the one after it marked. Only the tile set's letters
+  are typed; anything else is dropped as it is typed. Rack shows what it scores once it can go there:
   every word it makes, the bonus squares under its new tiles (2L, 3L, 2W, 3W, the centre's double
   word; 2S and 3S for words in Polish), 50 for all seven tiles. A move lays seven tiles at most, a
   rack's: the letter that would be an eighth new tile isn't typed. A blank is marked by tapping its
@@ -29,6 +31,8 @@ Rack scores it:
   again on the changed board (a word across it is spelled anew). A change that leaves a later move
   without a place (a tile of its on a square the word now takes, or a word touching nothing) is
   refused, naming that move.
+- **The moves**, the newest first: each word spelled as small tiles with each letter's points (the
+  move's own tiles marked), with what it scored, and the move's points.
 - **The letters not seen yet** (in the bag or on a rack), with how many of each.
 - **The end of a game:** the letters left on each rack, typed in; whoever has none went out and gets
   everyone else's.
@@ -110,7 +114,8 @@ screenshots in `screens/` were taken so: the docs' example page shows them
 | `routes/+page.rocx` | The game: three signals kept on the device (`Local.signal!`: the players, the game in progress, the games played), a placeholder until they are read (`Local.loaded!`), then a new game or the board. |
 | `components/NewGame.rocx` | Whose tiles, who plays. |
 | `components/Grid.rocx` | The board: its squares, what each shows and is named, and the arrow keys. Played on or replayed. |
-| `components/Board.rocx` | The game in progress: the scores (in the first round, who plays next), the board, the word being typed onto it and what it scores, the moves (each one changed in place), the letters not seen yet, the end. |
+| `components/Board.rocx` | The game in progress: the move's panel first (whose move, what to do, what the word scores, the buttons), then the scores (in the first round, who plays next), the board, the word being typed onto it and what it scores, the moves (each one changed in place), the letters not seen yet, the end. |
+| `components/Spelled.rocx` | A word a move made, as small tiles with each letter's points, and its score: in the moves and the games played's rounds. |
 | `routes/games/+page.rocx` | The games played; `?game=<start>` opens one (a query, so one static page serves them all) to its sheet and its replay. |
 | `test/` | `browser.test.mjs` plays a game in a real browser (Gecko when there is one), through a reload, by keyboard, with a past move changed, with the first round's order picked, and in Polish (picked, and a device's); `static.test.mjs` builds the static copy, serves it as plain files and plays there. |
 
