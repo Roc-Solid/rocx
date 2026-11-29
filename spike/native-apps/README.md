@@ -995,9 +995,10 @@ against the old step (kotlinc and R8 over the shell, the halves and Kotlin's lib
 ## Gaps and next steps
 
 1. **The conformance suite** (D-158, `just conformance`, `test/conformance/`): web/test's pages,
-   step by step, on the browser's engine and on the phone's (the Mac runner), their documents
-   compared after each step with runtime.js's from before D-158. What it doesn't cover yet is in
-   TODO.md ("Tests").
+   step by step, on the browser's engine and on the phone's (the runner, on macOS or Linux), their
+   documents compared after each step with runtime.js's recorded from before D-158 (a page changed
+   since, the engine's; the phone's own where it differs by design). CI runs it. What it doesn't
+   cover yet is in TODO.md ("Tests").
 2. **What a run that waits leaves behind.** Freed since D-091: the jump past Roc's frames used to
    leak what they held; each call now runs in a frame of rocx-memory's (`web/memory`, the browser's
    host's too), and the engine reclaims one that ended early once it has let go of what the run

@@ -1,0 +1,41 @@
+# Recorded from runtime (web/runtime.js in Chromium) at c3ac2a0, master's last commit before D-158
+## load
+<!--errored-->
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    " "
+    <title>
+      "A document"
+    " "
+    <style>
+      ".count { color: red }"
+    " "
+    <script>
+  " "
+  <body class="page">
+    <h1>
+      "A document"
+    " "
+    <p class="at">
+      "/ ? "
+    " "
+    <button class="count">
+      "Clicked 0 times"
+    " "
+    <!--loading-->
+    <output class="said">
+      <!--html-->
+      "Said: hello"
+      <!--/html-->
+    <!--/loading-->
+    " "
+    <button class="again">
+      "Again"
+    " "
+    <svg class="dot" viewbox="0 0 10 10">
+      <circle cx="5" cy="5" r="4">
+    " "
+    <!--nohydration-->
+    <!--/nohydration-->
+<!--/errored-->

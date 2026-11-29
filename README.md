@@ -177,7 +177,7 @@ them, what the build makes, and which decisions still hold.
 | `just setup` | The toolchain into `.tools/` (Zig and Rust if need be, the pinned Roc nightly, the Roc fork), then `bin/rocx` |
 | `just dev [port]` | The docs site at http://localhost:8080: its native server answers each page; it is rebuilt, restarted and reloaded on save |
 | `just check` | Checks formatting and that no package is copied into an app by hand (`test/no-copies.test.mjs`), then type-checks the site's two programs (errors at `.rocx` lines) and every example's (`just examples-check`), and lints them |
-| `just test` | Everything, in three parts: `just test-rocx` (the transpiler, routing, the `rocx` commands, every Roc module's `expect`s), `just test-web` (the hosts' shared memory, `web/memory`; the browser platform in Node and Chromium; the docs site in Chromium), `just test-server` (the server platform, the packages' own test suites and examples, packages/headless, and `rocx new`'s template on each database) |
+| `just test` | Everything, in four parts: `just test-rocx` (the transpiler, routing, the `rocx` commands, every Roc module's `expect`s), `just test-web` (the hosts' shared memory, `web/memory`; the browser platform in Node and Chromium; the docs site in Chromium), `just test-server` (the server platform, the packages' own test suites and examples, packages/headless, and `rocx new`'s template on each database), `just test-engine` (rocx-engine's and the phones' Rust tests) |
 | `just examples [name…]` | Builds, checks and tests every example app, or the ones named |
 | `just examples-release [name…]` | Every example app and package example as it is deployed: `rocx build`, then its tests against a server built `--opt=speed` (`ROCX_TEST_OPT=speed`), where compiler bugs a dev build hides show. Run it before a compiler pin bump |
 | `just fmt` | Formats the Roc in every `.rocx` file and hand-written `.roc` file |
@@ -185,11 +185,13 @@ them, what the build makes, and which decisions still hold.
 | `just site` | The docs site as static files in `site/dist`, every page as its server renders it |
 | `just deploy-pages` | Builds that and publishes it to roc-solid.github.io (maintainers) |
 | `just compiler-bugs` | Runs each Roc compiler bug rocx has met, with the nightly and with the fork |
+| `just compiler-bugs-upstream [tag]` | Each of those bugs with the fork and with upstream's newest nightly (or one named): which of the fork's fixes upstream has (a weekly CI workflow runs it) |
 | `just grammar-check`, `just vscode-extension`, `just orca-plugin` | Editor support (see [In an editor](#in-an-editor)) |
 | `just example-apps`, `just example-shots`, `just db-bench` | Measure the example apps, take their screenshots and run the SQLite-against-Turso benchmark, for the docs' examples pages |
-| `just conformance` | The same pages, step by step, in the browser and on the phone's engine, their documents compared ([Tests](#tests)) |
+| `just conformance` | The same pages, step by step, in the browser and on the phone's engine, their documents compared with a recorded reference ([Tests](#tests)) |
 | `just js-bench` | Roc Solid in js-framework-benchmark: builds its entries into the benchmark's clone and measures them beside other frameworks, into `site/js-framework-benchmark.json` ([`benchmarks/jsframework`](benchmarks/jsframework)) |
 | `just check-times` | How long checking each example and the site takes, as CI measures it |
+| `just sizes` | Each app's browser download (wasm and start.js, raw and compressed) as `just examples` and `just site` built it, as CI reports it |
 | `just next-decision` | The next free DECISIONS.md number, from master, every branch and every worktree (AGENTS.md says when to run it) |
 | `just release-hosts`, `release-compilers`, `release-pack`, `release-test` | A release of rocx, in `release/out/`: what is built per target, the fork's compilers, the archives with `install.sh`, and an install of them tested (the release workflow runs these) |
 | `just roc-fork-linux [arch]`, `just publish-roc-fork` | Cross-build the fork's compiler for Linux, and publish the compilers built here for `just setup` to download (maintainers, with the fork) |
@@ -1286,14 +1288,18 @@ just test
   boundaries, contexts, documents, memory. `web/test/navigation.test.mjs` covers navigation in place.
   Before them, `cargo test` runs `web/memory`'s own tests (a run that unwinds freed, a box handed
   over still held).
-- The engine's own Rust tests and the phones' aren't part of `just test` yet: `cargo test --features
-  dynamic` and `cargo test --features server` in `engine/`, and `cargo test -p rocx-native --features
-  dynamic` in `native/` (the phones' renderer: the projection, CSS, layout).
-- `just conformance` (`test/conformance/`, macOS) runs web/test's pages step by step on each
-  target: the browser on the engine in Chromium, and the phone's engine through the Mac runner
-  (`native/mac`), comparing the documents after each step and listing what differs. Its reference
-  is runtime.js in Chromium (or Gecko), from master's last commit before D-158 (`--runtime-tree`
-  names another). `test/conformance/compare-hosts.sh` and `compare-server.mjs` compare the server's
+- `just test-engine` runs the engine's own Rust tests, with the features the phones' dev client and
+  the server build it with (`cargo test --features dynamic` and `--features server` in `engine/`),
+  and the phones' (`cargo test -p rocx-native --features dynamic` in `native/`: the projection, CSS,
+  layout).
+- `just conformance` (`test/conformance/`) runs web/test's pages step by step on each target: the
+  browser on the engine in Chromium (Gecko too, with `--targets`), and the phone's engine through
+  the phones' runner (`native/mac`, on macOS or Linux), comparing the documents after each step with
+  the recorded reference (`test/conformance/reference/`) and listing what differs; `--check` fails
+  on a difference. The reference is runtime.js's documents, from master's last commit before D-158,
+  for every page it rendered; a page changed since is recorded again from the engine (`--record
+  --pages <page> --targets web-engine`), its diff reviewed as the change it is.
+  `test/conformance/compare-hosts.sh` and `compare-server.mjs` compare the server's
   pages, byte for byte, with a host from before D-158; `just measure` (`benchmarks/measure/`)
   measures two trees side by side (downloads, render times, js-framework-benchmark).
 - `site/test/site.test.mjs` builds the docs site, starts its server, hydrates every page strictly and
@@ -1330,13 +1336,17 @@ green. The tests of
 `packages/testing` and of the board example drive Gecko too when there is one (headless over WebDriver
 BiDi: `$GECKO`, Zen, Firefox, or Playwright's Firefox), which the same rule requires in CI.
 
-**CI** (`.github/workflows/ci.yml`) runs five jobs side by side on every push to master and every
+**CI** (`.github/workflows/ci.yml`) runs six jobs side by side on every push to master and every
 pull request, on GitHub's Linux runners on arm64, with the fork's compiler prebuilt for them:
 `just check`; `just site`; `just test-rocx` and `just test-web` (with Chromium and Firefox);
-`just test-server` (with a Postgres); and `just examples`. After `just check`, it times
-checking (`just check-times`: each example's and the site's `rocx generate` and `rocx check`, with no
-cache) into the job's summary, against the last green master run, and warns when a check got slower
-by half. A change to `roc_fork_commit` in the Justfile needs its compilers published first, on the machine
+`just test-server` (with a Postgres); `just test-engine` and `just conformance --check`; and `just
+examples`. After `just check`, it times checking (`just check-times`: each example's and the site's
+`rocx generate` and `rocx check`, with no cache) into the job's summary, against the last green
+master run, and warns when a check got slower by half. After `just site` and `just examples`, `just
+sizes` puts each app's browser download, raw and compressed, in the job's summary against master's
+last run: information, never a failure. A scheduled workflow (`.github/workflows/compiler-bugs.yml`,
+weekly and by hand, on macOS) runs `just compiler-bugs-upstream`: each compiler bug's repro with the
+fork and with upstream's newest nightly, saying which of the fork's fixes upstream has. A change to `roc_fork_commit` in the Justfile needs its compilers published first, on the machine
 with the fork: `just setup` (the Mac's), `just roc-fork-linux` (Linux's on arm64, cross-built by
 Zig; `just roc-fork-linux x86_64` too, for a release), `just publish-roc-fork`, then the SHA-256s it
 prints in `roc_fork_sha256_<platform>`.

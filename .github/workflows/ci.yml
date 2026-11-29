@@ -1,8 +1,10 @@
 # The checks a change lands with (README, "Working on this repository"), on GitHub's Linux runners on arm64
 # (ubuntu-24.04-arm), with the Roc fork's compiler prebuilt for them (`just setup` downloads it).
-# Five jobs, side by side: `just check` (then `just check-times`: how long checking takes, against
-# the last green master run); `just site`; `just test` as two (`test-rocx` and `test-web`, with
-# Chromium and Firefox; `test-server`, with a Postgres too); and `just examples`.
+# Six jobs, side by side: `just check` (then `just check-times`: how long checking takes, against
+# the last green master run); `just site`; `just test` as three (`test-rocx` and `test-web`, with
+# Chromium and Firefox; `test-server`, with a Postgres too; `test-engine`, the engine's and the
+# phones' Rust, with the conformance suite); and `just examples`. The site's and the examples' jobs
+# end with `just sizes`: each app's browser download, against master's last run, in the summary.
 name: CI
 
 on:
@@ -63,10 +65,33 @@ jobs:
     name: just site
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 60
+    permissions:
+      contents: read
+      actions: read # master's last sizes
     steps:
       - uses: actions/checkout@v7
       - uses: ./.github/actions/setup
       - run: just site
+      # What each the docs site's browser downloads (its wasm and start.js, raw and compressed), in the job's
+      # summary against master's last run that measured it: information, never a failure (features
+      # come before size).
+      - name: just sizes
+        if: ${{ !cancelled() }}
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          for run in $(gh run list --workflow ci.yml --branch master --event push --status completed --limit 5 --json databaseId --jq '.[].databaseId'); do
+            gh run download "$run" --name sizes-site --dir "$RUNNER_TEMP/sizes" 2>/dev/null && break
+          done
+          just sizes --baseline "$RUNNER_TEMP/sizes/sizes.json" --out sizes.json
+      - uses: actions/upload-artifact@v7
+        if: ${{ !cancelled() }}
+        continue-on-error: true
+        with:
+          name: sizes-site
+          path: sizes.json
+          retention-days: 90
 
   # `just test` in two jobs side by side: its first two parts (the transpiler, the expects, the web
   # platform and the site in browsers), each a step that runs even when the one before failed, and
@@ -83,6 +108,22 @@ jobs:
       - run: .github/watch.sh just test-rocx
       - if: ${{ !cancelled() }}
         run: .github/watch.sh just test-web
+
+  # `just test`'s fourth part, the engine's and the phones' Rust (cargo alone), then the conformance
+  # suite: the test apps' pages, step by step, in Chromium on the engine (and, on Linux, the phone's
+  # engine through the runner), each document against the recorded reference.
+  test-engine:
+    name: just test-engine, conformance
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/setup
+        with:
+          browsers: "true"
+      - run: .github/watch.sh just test-engine
+      - if: ${{ !cancelled() }}
+        run: .github/watch.sh just conformance --check
 
   test-server:
     name: just test-server
@@ -114,9 +155,32 @@ jobs:
     name: just examples
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 90
+    permissions:
+      contents: read
+      actions: read # master's last sizes
     steps:
       - uses: actions/checkout@v7
       - uses: ./.github/actions/setup
         with:
           browsers: "true"
       - run: .github/watch.sh just examples
+      # What each example app's browser downloads (its wasm and start.js, raw and compressed), in the job's
+      # summary against master's last run that measured it: information, never a failure (features
+      # come before size).
+      - name: just sizes
+        if: ${{ !cancelled() }}
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          for run in $(gh run list --workflow ci.yml --branch master --event push --status completed --limit 5 --json databaseId --jq '.[].databaseId'); do
+            gh run download "$run" --name sizes-examples --dir "$RUNNER_TEMP/sizes" 2>/dev/null && break
+          done
+          just sizes --baseline "$RUNNER_TEMP/sizes/sizes.json" --out sizes.json
+      - uses: actions/upload-artifact@v7
+        if: ${{ !cancelled() }}
+        continue-on-error: true
+        with:
+          name: sizes-examples
+          path: sizes.json
+          retention-days: 90

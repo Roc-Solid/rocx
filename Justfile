@@ -256,6 +256,36 @@ compiler-bugs:
         ROC="$PWD/.tools/roc-active" "$repro"
     done
 
+# Each compiler bug's repro with the fork rocx builds with and with upstream's newest nightly (or the
+# one `tag` names, e.g. nightly-2026-11-27-f79ae91): which ones the nightly treats as the fork does,
+# so which of the fork's fixes upstream has, and the fork can drop at the next pin
+# (test/compiler-bugs/compare.mjs; a report, never a failure). The nightly is downloaded into
+# .tools/roc-nightly/<tag>/. A scheduled CI workflow runs it weekly (.github/workflows/compiler-bugs.yml).
+compiler-bugs-upstream tag="": server-host
+    #!/usr/bin/env bash
+    set -euo pipefail
+    case "$(uname -s)-$(uname -m)" in
+        Darwin-arm64) roc_os=macos_apple_silicon ;;
+        Darwin-x86_64) roc_os=macos_x86_64 ;;
+        Linux-x86_64) roc_os=linux_x86_64 ;;
+        Linux-aarch64) roc_os=linux_arm64 ;;
+        *) echo "No Roc nightly for $(uname -s) $(uname -m)" >&2; exit 1 ;;
+    esac
+    tag="{{ tag }}"
+    if [ -z "$tag" ]; then
+        auth=()
+        if [ -n "${GH_TOKEN:-}" ]; then auth=(-H "Authorization: Bearer $GH_TOKEN"); fi
+        tag=$(curl -fsSL ${auth[@]+"${auth[@]}"} https://api.github.com/repos/roc-lang/nightlies/releases/latest | python3 -I -c 'import json, sys; print(json.load(sys.stdin)["tag_name"])')
+    fi
+    dir=".tools/roc-nightly/$tag"
+    if ! ls "$dir"/*/roc >/dev/null 2>&1; then
+        mkdir -p "$dir"
+        curl -fsSL -o "$dir/roc.tar.gz" "https://github.com/roc-lang/nightlies/releases/download/$tag/roc_nightly-$roc_os-${tag#nightly-}.tar.gz"
+        tar -xzf "$dir/roc.tar.gz" -C "$dir"
+        rm "$dir/roc.tar.gz"
+    fi
+    node test/compiler-bugs/compare.mjs --with "$(ls -d "$PWD/$dir"/*/roc | head -1)" --label "$tag"
+
 # The docs site at http://localhost:8080: its server (site/main.roc, native, on the server
 # platform) answering every page as it is asked for, rebuilt, restarted and reloaded on save. With
 # DATABASE_URL set (`just db`), its Postgres.
@@ -360,9 +390,9 @@ deploy-pages: site
 # the server's host is). One file at a time: the web platform's tests and the site's both build its
 # host. The browser tests need Chromium (see web/test/browser.mjs); the server platform's Postgres,
 # jobs, cron and actors tests, and packages/testing's and packages/posthog's database tests,
-# DATABASE_URL (`just db`). In three parts, in this order, each a recipe of its own (CI runs the
-# server's as a job of its own).
-test: test-rocx test-web test-server
+# DATABASE_URL (`just db`). Last, the engine's and the phones' Rust (`test-engine`). In four parts,
+# in this order, each a recipe of its own (CI runs the server's as a job of its own).
+test: test-rocx test-web test-server test-engine
 
 # `just test`'s first part: the transpiler and the routes (test/), and every Roc module's expects:
 # rocx's own, the site's (which imports the platform's modules, the pages and their components, the
@@ -392,6 +422,17 @@ test-server: server-host web-host
     ROC={{ roc }} node --test 'server/test/*.test.mjs'
     ROC={{ roc }} node --test 'packages/testing/test/*.test.mjs' 'packages/posthog/test/*.test.mjs' 'packages/guard/example/test/*.test.mjs' 'packages/push/example/test/*.test.mjs' 'packages/auth/example/test/*.test.mjs' 'packages/stripe/example/test/*.test.mjs' 'packages/ai/example/test/*.test.mjs' 'packages/slack/test/*.test.mjs' 'packages/video/example/test/*.test.mjs' 'packages/websocket/example/test/*.test.mjs' 'packages/headless/test/*.test.mjs'
     ROC={{ roc }} node --test 'templates/test/*.test.mjs'
+
+# `just test`'s fourth part: rocx-engine's own tests (engine/, D-158) as the phones' dev client
+# builds it (`dynamic`) and as the server renders with it (`server`), and rocx-native's (native/core:
+# the phones' renderer and services), on this machine. No app, no Roc: cargo alone.
+test-engine:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    if ! command -v cargo >/dev/null; then export RUSTUP_HOME=$PWD/.tools/rust/rustup CARGO_HOME=$PWD/.tools/rust/cargo PATH=$PWD/.tools/rust/cargo/bin:$PATH; fi
+    cargo test -q --manifest-path engine/Cargo.toml --features dynamic
+    cargo test -q --manifest-path engine/Cargo.toml --features server
+    cargo test -q --manifest-path native/Cargo.toml -p rocx-native --features dynamic
 
 # Type-checks the site, both programs, with reports pointed into .rocx files, and lints its markup:
 # the server's, and the browser's, built from the copy of the site in which a route file has no
@@ -572,6 +613,13 @@ examples-check *names:
         {{ rocx }} lint "$dir"
     done
 
+# What each app's browser downloads as a release ships it (test/sizes.mjs): each example's wasm and
+# start.js as `just examples` built them, and the docs site's as `just site` did, raw, gzipped and
+# brotli'd; `--baseline <file>` compares with an earlier run's `--out <file>`. CI prints it in the
+# examples' and the site's jobs' summaries, against master's last run: information, never a failure.
+sizes *args:
+    node test/sizes.mjs {{ args }}
+
 # Measures the example apps for the docs' examples page (/examples) into site/example-apps.json:
 # each one's browser half (its wasm, --opt=size) raw, gzipped and brotli'd, and what it is made of.
 # `just example-apps tasks plate` measures those alone; `just example-apps --bench` also runs echo's
@@ -607,12 +655,14 @@ example-shots *names:
     ROC={{ roc }} node site/example-shots.mjs {{ names }}
 
 # The conformance suite (test/conformance/run.mjs, D-158): web/test/app's pages and web/test/nav's,
-# with scripted steps, on web/runtime.js in Chromium (from master's last commit before D-158, the
-# reference), on rocx-engine through the Mac runner (native/mac, the phone's engine) and in the
-# browser (this tree's web/), their documents compared after each step, the differences listed in
+# with scripted steps, in the browser on the engine (this tree's web/, in Chromium) and on rocx-engine
+# through the phones' runner (native/mac, the phone's engine, on macOS or Linux), their documents
+# compared after each step with the recorded reference (test/conformance/reference/: web/runtime.js's
+# documents from before D-158, a page changed since the engine's), the differences listed in
 # test/conformance/build/report.md. `just conformance --pages nav`, `--targets
-# runtime,runtime-gecko,engine`, `--runtime-tree <ref>`, `--web-tree <ref or worktree>` (a ref is
-# unpacked and built with its own rocx). macOS only. Ports 8740-8749.
+# recorded,web-engine-gecko`, `--web-tree <ref or worktree>` (a ref is unpacked and built with its own
+# rocx), `--check` (fails on a difference: CI), `--record --pages <page> --targets web-engine` (that
+# page's reference recorded again, for a page that changed: review its diff). Ports 8740-8749.
 conformance *args:
     ROC={{ roc }} node test/conformance/run.mjs {{ args }}
 

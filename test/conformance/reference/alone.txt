@@ -1,0 +1,6 @@
+# Recorded from web-engine on the ci-green branch, 2026-11-29: runtime.js's document but for the engine's label: a boundary whose fallback shows is `errored:failed`, as the server writes it
+## load
+<!--errored:failed-->
+<p class="problem">
+  "nothing above provides Picks.picks_context: render this under its provider"
+<!--/errored-->

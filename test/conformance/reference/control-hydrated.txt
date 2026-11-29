@@ -1,0 +1,197 @@
+# Recorded from runtime (web/runtime.js in Chromium) at c3ac2a0, master's last commit before D-158
+## load
+<div>
+  <button class="next">
+    "Next"
+  " "
+  <button class="rename">
+    "Rename"
+  " "
+  <button class="same">
+    "Same"
+  " "
+  <button class="clear">
+    "Clear"
+  " "
+  <button class="mode">
+    "Mode"
+  " "
+  <button class="jump">
+    "Jump"
+  " "
+  <!--show-->
+  <p class="plain">
+    <button>
+      "plain"
+    " "
+    <span>
+      "0"
+  <!--/show-->
+  " "
+  <!--show-->
+  <p class="narrowed">
+    <button>
+      "Card 1"
+    " "
+    <span>
+      "0"
+  <!--/show-->
+  " "
+  <!--for-->
+  <!--row-->
+  <p class="keyed">
+    <button>
+      "Card 1"
+    " "
+    <span>
+      "0"
+  <!--/row-->
+  <!--/for-->
+  " "
+  <!--show-->
+  <p class="zero">
+    <button>
+      "zero"
+    " "
+    <span>
+      "0"
+  <!--/show-->
+## click button.next
+<div>
+  <button class="next">
+    "Next"
+  " "
+  <button class="rename">
+    "Rename"
+  " "
+  <button class="same">
+    "Same"
+  " "
+  <button class="clear">
+    "Clear"
+  " "
+  <button class="mode">
+    "Mode"
+  " "
+  <button class="jump">
+    "Jump"
+  " "
+  <!--show-->
+  <p class="plain">
+    <button>
+      "plain"
+    " "
+    <span>
+      "0"
+  <!--/show-->
+  " "
+  <!--show-->
+  <p class="narrowed">
+    <button>
+      "Card 2"
+    " "
+    <span>
+      "0"
+  <!--/show-->
+  " "
+  <!--for-->
+  <!--row-->
+  <p class="keyed">
+    <button>
+      "Card 2"
+    " "
+    <span>
+      "0"
+  <!--/row-->
+  <!--/for-->
+  " "
+  <!--show-->
+  <p class="zero">
+    <button>
+      "zero"
+    " "
+    <span>
+      "0"
+  <!--/show-->
+## click button.clear
+<div>
+  <button class="next">
+    "Next"
+  " "
+  <button class="rename">
+    "Rename"
+  " "
+  <button class="same">
+    "Same"
+  " "
+  <button class="clear">
+    "Clear"
+  " "
+  <button class="mode">
+    "Mode"
+  " "
+  <button class="jump">
+    "Jump"
+  " "
+  <!--show-->
+  <p class="none">
+    "No card"
+  <!--/show-->
+  " "
+  <!--show-->
+  <!--/show-->
+  " "
+  <!--for-->
+  <!--fallback-->
+  <!--/fallback-->
+  <!--/for-->
+  " "
+  <!--show-->
+  <p class="zero">
+    <button>
+      "zero"
+    " "
+    <span>
+      "0"
+  <!--/show-->
+## click button.mode
+<div>
+  <button class="next">
+    "Next"
+  " "
+  <button class="rename">
+    "Rename"
+  " "
+  <button class="same">
+    "Same"
+  " "
+  <button class="clear">
+    "Clear"
+  " "
+  <button class="mode">
+    "Mode"
+  " "
+  <button class="jump">
+    "Jump"
+  " "
+  <!--show-->
+  <p class="none">
+    "No card"
+  <!--/show-->
+  " "
+  <!--show-->
+  <!--/show-->
+  " "
+  <!--for-->
+  <!--fallback-->
+  <!--/fallback-->
+  <!--/for-->
+  " "
+  <!--show-->
+  <p class="small">
+    <button>
+      "small 1"
+    " "
+    <span>
+      "0"
+  <!--/show-->

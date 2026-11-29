@@ -1,0 +1,62 @@
+# Recorded from runtime (web/runtime.js in Chromium) at c3ac2a0, master's last commit before D-158
+## load
+" "
+<section class="plain raw" data-some="static" title="static">
+  <style>
+    ".raw p > b { color: red }"
+  " "
+  <script>
+  " "
+  <p>
+    "A static hole and a "
+    <b>
+      "hidden"
+    " one"
+  " "
+  <button class="more">
+    "More"
+  " "
+  <!--show-->
+  <!--/show-->
+## click button.more
+" "
+<section class="plain raw" data-some="static" title="static">
+  <style>
+    ".raw p > b { color: red }"
+  " "
+  <script>
+  " "
+  <p>
+    "A static hole and a "
+    <b>
+      "computed"
+    " one"
+  " "
+  <button class="more">
+    "More"
+  " "
+  <!--show-->
+  <style>
+    ".later { color: blue }"
+  " "
+  <script>
+  <!--/show-->
+## click button.more
+" "
+<section class="plain raw" data-some="static" title="static">
+  <style>
+    ".raw p > b { color: red }"
+  " "
+  <script>
+  " "
+  <p>
+    "A static hole and a "
+    <b>
+      "hidden"
+    " one"
+  " "
+  <button class="more">
+    "More"
+  " "
+  <!--show-->
+  <!--/show-->

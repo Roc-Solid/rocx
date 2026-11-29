@@ -1,10 +1,10 @@
-# The toolchain for a CI job, on Linux (arm64, GitHub's ubuntu-24.04-arm): Node, just, Rust with
-# the musl target the hosts are built for and wasm32 (the browser's host), `just setup` (Zig and the pinned nightly, cached; the Roc
-# fork's compiler, which `just setup` downloads prebuilt from this repository's release of it;
-# bin/rocx), the Rust hosts' dependencies (cached), and, when a job asks for them, Chromium and
-# Firefox for the browser tests: a job that runs any must ask, as in CI a missing browser fails
-# them rather than skipping them (web/test/browser.mjs, `browsersRequired`). A job's Postgres is a
-# service of its own (ci.yml).
+# The toolchain for a CI job, on Linux (arm64, GitHub's ubuntu-24.04-arm), or macOS for the compiler
+# bugs' workflow: Node, just, Rust with the musl target the hosts are built for and wasm32 (the
+# browser's host), `just setup` (Zig and the pinned nightly, cached; the Roc fork's compiler, which
+# `just setup` downloads prebuilt from this repository's release of it; bin/rocx), the Rust crates'
+# dependencies (cached), and, when a job asks for them, Chromium and Firefox for the browser tests: a
+# job that runs any must ask, as in CI a missing browser fails them rather than skipping them
+# (web/test/browser.mjs, `browsersRequired`). A job's Postgres is a service of its own (ci.yml).
 name: Toolchain
 description: Node, just, Rust, the pinned toolchain (just setup), and browsers when asked for
 inputs:
@@ -35,7 +35,7 @@ runs:
     - name: Pins
       id: pins
       shell: bash
-      run: echo "key=$(grep -E '^(roc_nightly|roc_commit|zig_version) :=' Justfile | sha256sum | cut -c1-16)" >> "$GITHUB_OUTPUT"
+      run: echo "key=$(grep -E '^(roc_nightly|roc_commit|zig_version) :=' Justfile | shasum -a 256 | cut -c1-16)" >> "$GITHUB_OUTPUT"
     - uses: actions/cache@v6
       with:
         path: |
@@ -44,14 +44,16 @@ runs:
           .tools/glue
         key: tools-${{ runner.os }}-${{ runner.arch }}-${{ steps.pins.outputs.key }}
 
-    # The hosts' crates (server/host, cli/host, web/host): every job shares one cache, saved by
-    # master's runs.
+    # The hosts' crates (server/host, cli/host, web/host) and the engine's and the phones' (engine/,
+    # native/: `just test-engine`): every job shares one cache, saved by master's runs.
     - uses: Swatinem/rust-cache@v2
       with:
         workspaces: |
           server/host -> target
           cli/host -> target
           web/host -> target
+          engine -> target
+          native -> target
         shared-key: hosts
         save-if: ${{ github.ref == 'refs/heads/master' }}
 

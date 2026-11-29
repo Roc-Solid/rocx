@@ -1,0 +1,49 @@
+# Recorded from runtime (web/runtime.js in Chromium) at c3ac2a0, master's last commit before D-158
+## load
+<form class="echo">
+  <input :value="the page, rendered on the server" aria-label="Message" name="message" value="the page, rendered on the server">
+  " "
+  <!--errored-->
+  <!--loading-->
+  <output class="echo-answer">
+    <!--html-->
+    "Echo: the page, rendered on the server"
+    <!--/html-->
+  <!--/loading-->
+  <!--/errored-->
+## type "hello there" into form.echo input
+<form class="echo">
+  <input :value="hello there" aria-label="Message" name="message" value="the page, rendered on the server">
+  " "
+  <!--errored-->
+  <!--loading-->
+  <output class="echo-answer">
+    <!--html-->
+    "Echo: hello there"
+    <!--/html-->
+  <!--/loading-->
+  <!--/errored-->
+## wait 300 ms
+<form class="echo">
+  <input :value="hello there" aria-label="Message" name="message" value="the page, rendered on the server">
+  " "
+  <!--errored-->
+  <!--loading-->
+  <output class="echo-answer">
+    <!--html-->
+    "Echo: hello there"
+    <!--/html-->
+  <!--/loading-->
+  <!--/errored-->
+## type "" into form.echo input
+<form class="echo">
+  <input :value="" aria-label="Message" name="message" value="the page, rendered on the server">
+  " "
+  <!--errored-->
+  <!--loading-->
+  <output class="echo-answer">
+    <!--html-->
+    "Echo: "
+    <!--/html-->
+  <!--/loading-->
+  <!--/errored-->

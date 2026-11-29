@@ -118,8 +118,8 @@ from a `.env` into the repository either.
 - Run `just check`. It checks formatting, checks that no package is copied into an app, type-checks
   the site and every example (with errors at their `.rocx` lines), and runs the lints.
 - Then run the suites your change touches: `just test-rocx`, `just test-web`, `just test-server`,
-  `just examples <name>`, and for a change in `engine/` the engine's cargo tests and
-  `just conformance`. README's "Tests" says what each covers.
+  `just examples <name>`, and for a change in `engine/` or `native/` `just test-engine` (their
+  cargo tests) and `just conformance`. README's "Tests" says what each covers.
 - A change to the API or the syntax moves everything to the new form in the same change: every
   example, the site, `templates/app`, the docs and `agents/`. The private app has its own
   repository, so tell its sessions what moved. Old code should fail `rocx check`, with a message

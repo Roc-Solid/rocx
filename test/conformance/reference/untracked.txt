@@ -1,0 +1,197 @@
+# Recorded from web-engine on the ci-green branch, 2026-11-29: runtime.js's documents but for the engine's labels: a <Show> whose case reads nothing that changes is static and has no comments, as the server writes none (D-052)
+## load
+<div>
+  <button class="add">
+    "Add"
+  " "
+  <button class="rebase">
+    "Rebase"
+  " "
+  <p class="tracked">
+    "1"
+  " "
+  <p class="untracked">
+    "1"
+  " "
+  <p class="sum">
+    "11"
+  " "
+  <p class="latest">
+    "11"
+  " "
+  <p class="badges">
+    <span class="badge" data-tone="calm">
+      "fixed"
+      <b>
+        "!"
+    " "
+    <span class="badge" data-tone="loud">
+      "n1"
+      <!--show-->
+      <i>
+        "."
+      <!--/show-->
+  " "
+  <p class="start">
+    "1 1 1"
+  " "
+  <p class="start">
+    "1 1 1"
+  " "
+  <!--html-->
+  <i class="flag">
+    "small"
+  <!--/html-->
+  " "
+  <button class="same">
+    "Same"
+  " "
+  <p class="pressed">
+    "0"
+## click button.add
+<div>
+  <button class="add">
+    "Add"
+  " "
+  <button class="rebase">
+    "Rebase"
+  " "
+  <p class="tracked">
+    "2"
+  " "
+  <p class="untracked">
+    "1"
+  " "
+  <p class="sum">
+    "12"
+  " "
+  <p class="latest">
+    "12"
+  " "
+  <p class="badges">
+    <span class="badge" data-tone="calm">
+      "fixed"
+      <b>
+        "!"
+    " "
+    <span class="badge" data-tone="loud">
+      "n2"
+      <!--show-->
+      <b>
+        "!"
+      <!--/show-->
+  " "
+  <p class="start">
+    "1 1 2"
+  " "
+  <p class="start">
+    "1 1 2"
+  " "
+  <!--html-->
+  <i class="flag">
+    "small"
+  <!--/html-->
+  " "
+  <button class="same">
+    "Same"
+  " "
+  <p class="pressed">
+    "0"
+## click button.rebase
+<div>
+  <button class="add">
+    "Add"
+  " "
+  <button class="rebase">
+    "Rebase"
+  " "
+  <p class="tracked">
+    "2"
+  " "
+  <p class="untracked">
+    "1"
+  " "
+  <p class="sum">
+    "12"
+  " "
+  <p class="latest">
+    "12"
+  " "
+  <p class="badges">
+    <span class="badge" data-tone="calm">
+      "fixed"
+      <b>
+        "!"
+    " "
+    <span class="badge" data-tone="loud">
+      "n2"
+      <!--show-->
+      <b>
+        "!"
+      <!--/show-->
+  " "
+  <p class="start">
+    "1 1 2"
+  " "
+  <p class="start">
+    "1 1 2"
+  " "
+  <!--html-->
+  <i class="flag">
+    "small"
+  <!--/html-->
+  " "
+  <button class="same">
+    "Same"
+  " "
+  <p class="pressed">
+    "0"
+## click button.add
+<div>
+  <button class="add">
+    "Add"
+  " "
+  <button class="rebase">
+    "Rebase"
+  " "
+  <p class="tracked">
+    "3"
+  " "
+  <p class="untracked">
+    "1"
+  " "
+  <p class="sum">
+    "23"
+  " "
+  <p class="latest">
+    "23"
+  " "
+  <p class="badges">
+    <span class="badge" data-tone="calm">
+      "fixed"
+      <b>
+        "!"
+    " "
+    <span class="badge" data-tone="loud">
+      "n3"
+      <!--show-->
+      <b>
+        "!"
+      <!--/show-->
+  " "
+  <p class="start">
+    "1 1 3"
+  " "
+  <p class="start">
+    "1 1 3"
+  " "
+  <!--html-->
+  <i class="flag">
+    "small"
+  <!--/html-->
+  " "
+  <button class="same">
+    "Same"
+  " "
+  <p class="pressed">
+    "0"

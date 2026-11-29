@@ -1,0 +1,209 @@
+# Recorded from runtime (web/runtime.js in Chromium) at c3ac2a0, master's last commit before D-158
+## load
+<div class="pending">
+  <p class="outside">
+    "settled"
+  " "
+  <!--errored-->
+  <!--loading-->
+  <p class="item">
+    "page "
+    <!--html-->
+    "1"
+    <!--/html-->
+    ", version "
+    <!--html-->
+    "1"
+    <!--/html-->
+  " "
+  <p class="label">
+    <!--html-->
+    "page 1, version 1"
+    <!--/html-->
+  " "
+  <p class="derived">
+    "derived settled"
+  <!--/loading-->
+  <!--/errored-->
+  " "
+  <button class="refresh">
+    "Refresh"
+  " "
+  <button class="next">
+    "Next"
+  " "
+  <button class="upstream-toggle">
+    "Upstream"
+  " "
+  <!--show-->
+  <!--/show-->
+## click button.next
+<div class="pending">
+  <p class="outside">
+    "settled"
+  " "
+  <!--errored-->
+  <!--loading-->
+  <p class="item">
+    "page "
+    <!--html-->
+    "2"
+    <!--/html-->
+    ", version "
+    <!--html-->
+    "2"
+    <!--/html-->
+  " "
+  <p class="label">
+    <!--html-->
+    "page 2, version 2"
+    <!--/html-->
+  " "
+  <p class="derived">
+    "derived settled"
+  <!--/loading-->
+  <!--/errored-->
+  " "
+  <button class="refresh">
+    "Refresh"
+  " "
+  <button class="next">
+    "Next"
+  " "
+  <button class="upstream-toggle">
+    "Upstream"
+  " "
+  <!--show-->
+  <!--/show-->
+## click button.refresh
+<div class="pending">
+  <p class="outside">
+    "settled"
+  " "
+  <!--errored-->
+  <!--loading-->
+  <p class="item">
+    "page "
+    <!--html-->
+    "2"
+    <!--/html-->
+    ", version "
+    <!--html-->
+    "3"
+    <!--/html-->
+  " "
+  <p class="label">
+    <!--html-->
+    "page 2, version 3"
+    <!--/html-->
+  " "
+  <p class="derived">
+    "derived settled"
+  <!--/loading-->
+  <!--/errored-->
+  " "
+  <button class="refresh">
+    "Refresh"
+  " "
+  <button class="next">
+    "Next"
+  " "
+  <button class="upstream-toggle">
+    "Upstream"
+  " "
+  <!--show-->
+  <!--/show-->
+## click button.upstream-toggle
+<div class="pending">
+  <p class="outside">
+    "settled"
+  " "
+  <!--errored-->
+  <!--loading-->
+  <p class="item">
+    "page "
+    <!--html-->
+    "2"
+    <!--/html-->
+    ", version "
+    <!--html-->
+    "3"
+    <!--/html-->
+  " "
+  <p class="label">
+    <!--html-->
+    "page 2, version 3"
+    <!--/html-->
+  " "
+  <p class="derived">
+    "derived settled"
+  <!--/loading-->
+  <!--/errored-->
+  " "
+  <button class="refresh">
+    "Refresh"
+  " "
+  <button class="next">
+    "Next"
+  " "
+  <button class="upstream-toggle">
+    "Upstream"
+  " "
+  <!--show-->
+  <div class="upstream">
+    <!--errored-->
+    <!--loading-->
+    <p class="doubled">
+      <!--html-->
+      "doubled 2"
+      <!--/html-->
+    <!--/loading-->
+    <!--/errored-->
+  <!--/show-->
+## click button.next
+<div class="pending">
+  <p class="outside">
+    "settled"
+  " "
+  <!--errored-->
+  <!--loading-->
+  <p class="item">
+    "page "
+    <!--html-->
+    "3"
+    <!--/html-->
+    ", version "
+    <!--html-->
+    "4"
+    <!--/html-->
+  " "
+  <p class="label">
+    <!--html-->
+    "page 3, version 4"
+    <!--/html-->
+  " "
+  <p class="derived">
+    "derived settled"
+  <!--/loading-->
+  <!--/errored-->
+  " "
+  <button class="refresh">
+    "Refresh"
+  " "
+  <button class="next">
+    "Next"
+  " "
+  <button class="upstream-toggle">
+    "Upstream"
+  " "
+  <!--show-->
+  <div class="upstream">
+    <!--errored-->
+    <!--loading-->
+    <p class="doubled">
+      <!--html-->
+      "doubled 2"
+      <!--/html-->
+    <!--/loading-->
+    <!--/errored-->
+  <!--/show-->

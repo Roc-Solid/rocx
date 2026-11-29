@@ -1,0 +1,1055 @@
+# Recorded from web-engine (the browser on the engine) on the ci-green branch, 2026-11-29: the page changed with D-159 (Browser.ask!'s buttons); runtime.js's documents before it
+## load
+<div class="timers">
+  <button class="toggle">
+    "Toggle"
+  " "
+  <!--show-->
+  <p class="ticker">
+    "ticking"
+  <!--/show-->
+  " "
+  <p class="ticks">
+    "(masked)"
+  " "
+  <button class="start">
+    "Start"
+  " "
+  <button class="stop">
+    "Stop"
+  " "
+  <p class="counted">
+    "(masked)"
+  " "
+  <button class="ring">
+    "Ring"
+  " "
+  <button class="call-off">
+    "Call off"
+  " "
+  <p class="rang">
+    "0"
+  " "
+  <button class="three">
+    "Three"
+  " "
+  <p class="thrice">
+    "0"
+  " "
+  <p class="settled">
+    "1"
+  " "
+  <button class="note">
+    "Note"
+  " "
+  <p class="notes">
+    "0"
+  " "
+  <button class="nowhere">
+    "Nowhere"
+  " "
+  <button class="resolve">
+    "Resolve"
+  " "
+  <button class="unplugged">
+    "Unplugged"
+  " "
+  <button class="clock">
+    "Clock"
+  " "
+  <p class="stamp">
+    "(masked)"
+  " "
+  <p class="nanos">
+    "(masked)"
+  " "
+  <p class="first">
+    "unanswered"
+  " "
+  <button class="ask">
+    "Ask"
+  " "
+  <button class="ask-nobody">
+    "Ask nobody"
+  " "
+  <button class="ask-wrong">
+    "Ask wrong"
+  " "
+  <p class="answered">
+## click button.toggle
+<div class="timers">
+  <button class="toggle">
+    "Toggle"
+  " "
+  <!--show-->
+  <!--/show-->
+  " "
+  <p class="ticks">
+    "(masked)"
+  " "
+  <button class="start">
+    "Start"
+  " "
+  <button class="stop">
+    "Stop"
+  " "
+  <p class="counted">
+    "(masked)"
+  " "
+  <button class="ring">
+    "Ring"
+  " "
+  <button class="call-off">
+    "Call off"
+  " "
+  <p class="rang">
+    "0"
+  " "
+  <button class="three">
+    "Three"
+  " "
+  <p class="thrice">
+    "0"
+  " "
+  <p class="settled">
+    "1"
+  " "
+  <button class="note">
+    "Note"
+  " "
+  <p class="notes">
+    "0"
+  " "
+  <button class="nowhere">
+    "Nowhere"
+  " "
+  <button class="resolve">
+    "Resolve"
+  " "
+  <button class="unplugged">
+    "Unplugged"
+  " "
+  <button class="clock">
+    "Clock"
+  " "
+  <p class="stamp">
+    "(masked)"
+  " "
+  <p class="nanos">
+    "(masked)"
+  " "
+  <p class="first">
+    "unanswered"
+  " "
+  <button class="ask">
+    "Ask"
+  " "
+  <button class="ask-nobody">
+    "Ask nobody"
+  " "
+  <button class="ask-wrong">
+    "Ask wrong"
+  " "
+  <p class="answered">
+## click button.three
+<div class="timers">
+  <button class="toggle">
+    "Toggle"
+  " "
+  <!--show-->
+  <!--/show-->
+  " "
+  <p class="ticks">
+    "(masked)"
+  " "
+  <button class="start">
+    "Start"
+  " "
+  <button class="stop">
+    "Stop"
+  " "
+  <p class="counted">
+    "(masked)"
+  " "
+  <button class="ring">
+    "Ring"
+  " "
+  <button class="call-off">
+    "Call off"
+  " "
+  <p class="rang">
+    "0"
+  " "
+  <button class="three">
+    "Three"
+  " "
+  <p class="thrice">
+    "3"
+  " "
+  <p class="settled">
+    "1"
+  " "
+  <button class="note">
+    "Note"
+  " "
+  <p class="notes">
+    "0"
+  " "
+  <button class="nowhere">
+    "Nowhere"
+  " "
+  <button class="resolve">
+    "Resolve"
+  " "
+  <button class="unplugged">
+    "Unplugged"
+  " "
+  <button class="clock">
+    "Clock"
+  " "
+  <p class="stamp">
+    "(masked)"
+  " "
+  <p class="nanos">
+    "(masked)"
+  " "
+  <p class="first">
+    "unanswered"
+  " "
+  <button class="ask">
+    "Ask"
+  " "
+  <button class="ask-nobody">
+    "Ask nobody"
+  " "
+  <button class="ask-wrong">
+    "Ask wrong"
+  " "
+  <p class="answered">
+## wait 300 ms
+<div class="timers">
+  <button class="toggle">
+    "Toggle"
+  " "
+  <!--show-->
+  <!--/show-->
+  " "
+  <p class="ticks">
+    "(masked)"
+  " "
+  <button class="start">
+    "Start"
+  " "
+  <button class="stop">
+    "Stop"
+  " "
+  <p class="counted">
+    "(masked)"
+  " "
+  <button class="ring">
+    "Ring"
+  " "
+  <button class="call-off">
+    "Call off"
+  " "
+  <p class="rang">
+    "0"
+  " "
+  <button class="three">
+    "Three"
+  " "
+  <p class="thrice">
+    "3"
+  " "
+  <p class="settled">
+    "1"
+  " "
+  <button class="note">
+    "Note"
+  " "
+  <p class="notes">
+    "0"
+  " "
+  <button class="nowhere">
+    "Nowhere"
+  " "
+  <button class="resolve">
+    "Resolve"
+  " "
+  <button class="unplugged">
+    "Unplugged"
+  " "
+  <button class="clock">
+    "Clock"
+  " "
+  <p class="stamp">
+    "(masked)"
+  " "
+  <p class="nanos">
+    "(masked)"
+  " "
+  <p class="first">
+    "unanswered"
+  " "
+  <button class="ask">
+    "Ask"
+  " "
+  <button class="ask-nobody">
+    "Ask nobody"
+  " "
+  <button class="ask-wrong">
+    "Ask wrong"
+  " "
+  <p class="answered">
+## click button.ring
+<div class="timers">
+  <button class="toggle">
+    "Toggle"
+  " "
+  <!--show-->
+  <!--/show-->
+  " "
+  <p class="ticks">
+    "(masked)"
+  " "
+  <button class="start">
+    "Start"
+  " "
+  <button class="stop">
+    "Stop"
+  " "
+  <p class="counted">
+    "(masked)"
+  " "
+  <button class="ring">
+    "Ring"
+  " "
+  <button class="call-off">
+    "Call off"
+  " "
+  <p class="rang">
+    "1"
+  " "
+  <button class="three">
+    "Three"
+  " "
+  <p class="thrice">
+    "3"
+  " "
+  <p class="settled">
+    "1"
+  " "
+  <button class="note">
+    "Note"
+  " "
+  <p class="notes">
+    "0"
+  " "
+  <button class="nowhere">
+    "Nowhere"
+  " "
+  <button class="resolve">
+    "Resolve"
+  " "
+  <button class="unplugged">
+    "Unplugged"
+  " "
+  <button class="clock">
+    "Clock"
+  " "
+  <p class="stamp">
+    "(masked)"
+  " "
+  <p class="nanos">
+    "(masked)"
+  " "
+  <p class="first">
+    "unanswered"
+  " "
+  <button class="ask">
+    "Ask"
+  " "
+  <button class="ask-nobody">
+    "Ask nobody"
+  " "
+  <button class="ask-wrong">
+    "Ask wrong"
+  " "
+  <p class="answered">
+## wait 200 ms
+<div class="timers">
+  <button class="toggle">
+    "Toggle"
+  " "
+  <!--show-->
+  <!--/show-->
+  " "
+  <p class="ticks">
+    "(masked)"
+  " "
+  <button class="start">
+    "Start"
+  " "
+  <button class="stop">
+    "Stop"
+  " "
+  <p class="counted">
+    "(masked)"
+  " "
+  <button class="ring">
+    "Ring"
+  " "
+  <button class="call-off">
+    "Call off"
+  " "
+  <p class="rang">
+    "1"
+  " "
+  <button class="three">
+    "Three"
+  " "
+  <p class="thrice">
+    "3"
+  " "
+  <p class="settled">
+    "1"
+  " "
+  <button class="note">
+    "Note"
+  " "
+  <p class="notes">
+    "0"
+  " "
+  <button class="nowhere">
+    "Nowhere"
+  " "
+  <button class="resolve">
+    "Resolve"
+  " "
+  <button class="unplugged">
+    "Unplugged"
+  " "
+  <button class="clock">
+    "Clock"
+  " "
+  <p class="stamp">
+    "(masked)"
+  " "
+  <p class="nanos">
+    "(masked)"
+  " "
+  <p class="first">
+    "unanswered"
+  " "
+  <button class="ask">
+    "Ask"
+  " "
+  <button class="ask-nobody">
+    "Ask nobody"
+  " "
+  <button class="ask-wrong">
+    "Ask wrong"
+  " "
+  <p class="answered">
+## click button.ring
+<div class="timers">
+  <button class="toggle">
+    "Toggle"
+  " "
+  <!--show-->
+  <!--/show-->
+  " "
+  <p class="ticks">
+    "(masked)"
+  " "
+  <button class="start">
+    "Start"
+  " "
+  <button class="stop">
+    "Stop"
+  " "
+  <p class="counted">
+    "(masked)"
+  " "
+  <button class="ring">
+    "Ring"
+  " "
+  <button class="call-off">
+    "Call off"
+  " "
+  <p class="rang">
+    "2"
+  " "
+  <button class="three">
+    "Three"
+  " "
+  <p class="thrice">
+    "3"
+  " "
+  <p class="settled">
+    "1"
+  " "
+  <button class="note">
+    "Note"
+  " "
+  <p class="notes">
+    "0"
+  " "
+  <button class="nowhere">
+    "Nowhere"
+  " "
+  <button class="resolve">
+    "Resolve"
+  " "
+  <button class="unplugged">
+    "Unplugged"
+  " "
+  <button class="clock">
+    "Clock"
+  " "
+  <p class="stamp">
+    "(masked)"
+  " "
+  <p class="nanos">
+    "(masked)"
+  " "
+  <p class="first">
+    "unanswered"
+  " "
+  <button class="ask">
+    "Ask"
+  " "
+  <button class="ask-nobody">
+    "Ask nobody"
+  " "
+  <button class="ask-wrong">
+    "Ask wrong"
+  " "
+  <p class="answered">
+## click button.call-off
+<div class="timers">
+  <button class="toggle">
+    "Toggle"
+  " "
+  <!--show-->
+  <!--/show-->
+  " "
+  <p class="ticks">
+    "(masked)"
+  " "
+  <button class="start">
+    "Start"
+  " "
+  <button class="stop">
+    "Stop"
+  " "
+  <p class="counted">
+    "(masked)"
+  " "
+  <button class="ring">
+    "Ring"
+  " "
+  <button class="call-off">
+    "Call off"
+  " "
+  <p class="rang">
+    "2"
+  " "
+  <button class="three">
+    "Three"
+  " "
+  <p class="thrice">
+    "3"
+  " "
+  <p class="settled">
+    "1"
+  " "
+  <button class="note">
+    "Note"
+  " "
+  <p class="notes">
+    "0"
+  " "
+  <button class="nowhere">
+    "Nowhere"
+  " "
+  <button class="resolve">
+    "Resolve"
+  " "
+  <button class="unplugged">
+    "Unplugged"
+  " "
+  <button class="clock">
+    "Clock"
+  " "
+  <p class="stamp">
+    "(masked)"
+  " "
+  <p class="nanos">
+    "(masked)"
+  " "
+  <p class="first">
+    "unanswered"
+  " "
+  <button class="ask">
+    "Ask"
+  " "
+  <button class="ask-nobody">
+    "Ask nobody"
+  " "
+  <button class="ask-wrong">
+    "Ask wrong"
+  " "
+  <p class="answered">
+## wait 200 ms
+<div class="timers">
+  <button class="toggle">
+    "Toggle"
+  " "
+  <!--show-->
+  <!--/show-->
+  " "
+  <p class="ticks">
+    "(masked)"
+  " "
+  <button class="start">
+    "Start"
+  " "
+  <button class="stop">
+    "Stop"
+  " "
+  <p class="counted">
+    "(masked)"
+  " "
+  <button class="ring">
+    "Ring"
+  " "
+  <button class="call-off">
+    "Call off"
+  " "
+  <p class="rang">
+    "2"
+  " "
+  <button class="three">
+    "Three"
+  " "
+  <p class="thrice">
+    "3"
+  " "
+  <p class="settled">
+    "1"
+  " "
+  <button class="note">
+    "Note"
+  " "
+  <p class="notes">
+    "0"
+  " "
+  <button class="nowhere">
+    "Nowhere"
+  " "
+  <button class="resolve">
+    "Resolve"
+  " "
+  <button class="unplugged">
+    "Unplugged"
+  " "
+  <button class="clock">
+    "Clock"
+  " "
+  <p class="stamp">
+    "(masked)"
+  " "
+  <p class="nanos">
+    "(masked)"
+  " "
+  <p class="first">
+    "unanswered"
+  " "
+  <button class="ask">
+    "Ask"
+  " "
+  <button class="ask-nobody">
+    "Ask nobody"
+  " "
+  <button class="ask-wrong">
+    "Ask wrong"
+  " "
+  <p class="answered">
+## click button.start
+<div class="timers">
+  <button class="toggle">
+    "Toggle"
+  " "
+  <!--show-->
+  <!--/show-->
+  " "
+  <p class="ticks">
+    "(masked)"
+  " "
+  <button class="start">
+    "Start"
+  " "
+  <button class="stop">
+    "Stop"
+  " "
+  <p class="counted">
+    "(masked)"
+  " "
+  <button class="ring">
+    "Ring"
+  " "
+  <button class="call-off">
+    "Call off"
+  " "
+  <p class="rang">
+    "2"
+  " "
+  <button class="three">
+    "Three"
+  " "
+  <p class="thrice">
+    "3"
+  " "
+  <p class="settled">
+    "1"
+  " "
+  <button class="note">
+    "Note"
+  " "
+  <p class="notes">
+    "0"
+  " "
+  <button class="nowhere">
+    "Nowhere"
+  " "
+  <button class="resolve">
+    "Resolve"
+  " "
+  <button class="unplugged">
+    "Unplugged"
+  " "
+  <button class="clock">
+    "Clock"
+  " "
+  <p class="stamp">
+    "(masked)"
+  " "
+  <p class="nanos">
+    "(masked)"
+  " "
+  <p class="first">
+    "unanswered"
+  " "
+  <button class="ask">
+    "Ask"
+  " "
+  <button class="ask-nobody">
+    "Ask nobody"
+  " "
+  <button class="ask-wrong">
+    "Ask wrong"
+  " "
+  <p class="answered">
+## click button.stop
+<div class="timers">
+  <button class="toggle">
+    "Toggle"
+  " "
+  <!--show-->
+  <!--/show-->
+  " "
+  <p class="ticks">
+    "(masked)"
+  " "
+  <button class="start">
+    "Start"
+  " "
+  <button class="stop">
+    "Stop"
+  " "
+  <p class="counted">
+    "(masked)"
+  " "
+  <button class="ring">
+    "Ring"
+  " "
+  <button class="call-off">
+    "Call off"
+  " "
+  <p class="rang">
+    "2"
+  " "
+  <button class="three">
+    "Three"
+  " "
+  <p class="thrice">
+    "3"
+  " "
+  <p class="settled">
+    "1"
+  " "
+  <button class="note">
+    "Note"
+  " "
+  <p class="notes">
+    "0"
+  " "
+  <button class="nowhere">
+    "Nowhere"
+  " "
+  <button class="resolve">
+    "Resolve"
+  " "
+  <button class="unplugged">
+    "Unplugged"
+  " "
+  <button class="clock">
+    "Clock"
+  " "
+  <p class="stamp">
+    "(masked)"
+  " "
+  <p class="nanos">
+    "(masked)"
+  " "
+  <p class="first">
+    "unanswered"
+  " "
+  <button class="ask">
+    "Ask"
+  " "
+  <button class="ask-nobody">
+    "Ask nobody"
+  " "
+  <button class="ask-wrong">
+    "Ask wrong"
+  " "
+  <p class="answered">
+## click button.note
+<div class="timers">
+  <button class="toggle">
+    "Toggle"
+  " "
+  <!--show-->
+  <!--/show-->
+  " "
+  <p class="ticks">
+    "(masked)"
+  " "
+  <button class="start">
+    "Start"
+  " "
+  <button class="stop">
+    "Stop"
+  " "
+  <p class="counted">
+    "(masked)"
+  " "
+  <button class="ring">
+    "Ring"
+  " "
+  <button class="call-off">
+    "Call off"
+  " "
+  <p class="rang">
+    "2"
+  " "
+  <button class="three">
+    "Three"
+  " "
+  <p class="thrice">
+    "3"
+  " "
+  <p class="settled">
+    "1"
+  " "
+  <button class="note">
+    "Note"
+  " "
+  <p class="notes">
+    "1"
+  " "
+  <button class="nowhere">
+    "Nowhere"
+  " "
+  <button class="resolve">
+    "Resolve"
+  " "
+  <button class="unplugged">
+    "Unplugged"
+  " "
+  <button class="clock">
+    "Clock"
+  " "
+  <p class="stamp">
+    "(masked)"
+  " "
+  <p class="nanos">
+    "(masked)"
+  " "
+  <p class="first">
+    "unanswered"
+  " "
+  <button class="ask">
+    "Ask"
+  " "
+  <button class="ask-nobody">
+    "Ask nobody"
+  " "
+  <button class="ask-wrong">
+    "Ask wrong"
+  " "
+  <p class="answered">
+## click button.clock
+<div class="timers">
+  <button class="toggle">
+    "Toggle"
+  " "
+  <!--show-->
+  <!--/show-->
+  " "
+  <p class="ticks">
+    "(masked)"
+  " "
+  <button class="start">
+    "Start"
+  " "
+  <button class="stop">
+    "Stop"
+  " "
+  <p class="counted">
+    "(masked)"
+  " "
+  <button class="ring">
+    "Ring"
+  " "
+  <button class="call-off">
+    "Call off"
+  " "
+  <p class="rang">
+    "2"
+  " "
+  <button class="three">
+    "Three"
+  " "
+  <p class="thrice">
+    "3"
+  " "
+  <p class="settled">
+    "1"
+  " "
+  <button class="note">
+    "Note"
+  " "
+  <p class="notes">
+    "1"
+  " "
+  <button class="nowhere">
+    "Nowhere"
+  " "
+  <button class="resolve">
+    "Resolve"
+  " "
+  <button class="unplugged">
+    "Unplugged"
+  " "
+  <button class="clock">
+    "Clock"
+  " "
+  <p class="stamp">
+    "(masked)"
+  " "
+  <p class="nanos">
+    "(masked)"
+  " "
+  <p class="first">
+    "unanswered"
+  " "
+  <button class="ask">
+    "Ask"
+  " "
+  <button class="ask-nobody">
+    "Ask nobody"
+  " "
+  <button class="ask-wrong">
+    "Ask wrong"
+  " "
+  <p class="answered">
+## click button.toggle
+<div class="timers">
+  <button class="toggle">
+    "Toggle"
+  " "
+  <!--show-->
+  <p class="ticker">
+    "ticking"
+  <!--/show-->
+  " "
+  <p class="ticks">
+    "(masked)"
+  " "
+  <button class="start">
+    "Start"
+  " "
+  <button class="stop">
+    "Stop"
+  " "
+  <p class="counted">
+    "(masked)"
+  " "
+  <button class="ring">
+    "Ring"
+  " "
+  <button class="call-off">
+    "Call off"
+  " "
+  <p class="rang">
+    "2"
+  " "
+  <button class="three">
+    "Three"
+  " "
+  <p class="thrice">
+    "3"
+  " "
+  <p class="settled">
+    "1"
+  " "
+  <button class="note">
+    "Note"
+  " "
+  <p class="notes">
+    "1"
+  " "
+  <button class="nowhere">
+    "Nowhere"
+  " "
+  <button class="resolve">
+    "Resolve"
+  " "
+  <button class="unplugged">
+    "Unplugged"
+  " "
+  <button class="clock">
+    "Clock"
+  " "
+  <p class="stamp">
+    "(masked)"
+  " "
+  <p class="nanos">
+    "(masked)"
+  " "
+  <p class="first">
+    "unanswered"
+  " "
+  <button class="ask">
+    "Ask"
+  " "
+  <button class="ask-nobody">
+    "Ask nobody"
+  " "
+  <button class="ask-wrong">
+    "Ask wrong"
+  " "
+  <p class="answered">

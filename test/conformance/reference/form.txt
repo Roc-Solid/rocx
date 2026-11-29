@@ -1,0 +1,219 @@
+# Recorded from runtime (web/runtime.js in Chromium) at c3ac2a0, master's last commit before D-158
+## load
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    " "
+    <title>
+      "A form"
+  " "
+  <body>
+    <form action="/join" class="join" method="post">
+      <input :value="" name="name" value>
+      " "
+      <button type="submit">
+        "Join"
+    " "
+    <p class="typed">
+      "nothing typed"
+    " "
+    <!--show-->
+    <!--/show-->
+    " "
+    <!--show-->
+    <!--/show-->
+    " "
+    <button class="clear">
+      "Clear"
+## type "Ada" into form.join input
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    " "
+    <title>
+      "A form"
+  " "
+  <body>
+    <form action="/join" class="join" method="post">
+      <input :value="Ada" name="name" value>
+      " "
+      <button type="submit">
+        "Join"
+    " "
+    <p class="typed">
+      "nothing typed"
+    " "
+    <!--show-->
+    <!--/show-->
+    " "
+    <!--show-->
+    <!--/show-->
+    " "
+    <button class="clear">
+      "Clear"
+## click form.join button[type=submit]
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    " "
+    <title>
+      "A form"
+  " "
+  <body>
+    <form action="/join" class="join" method="post">
+      <input :value="" name="name" value>
+      " "
+      <button type="submit">
+        "Join"
+    " "
+    <p class="typed">
+      "typed Ada"
+    " "
+    <!--show-->
+    <p class="welcome">
+      "Welcome, Ada"
+    <!--/show-->
+    " "
+    <!--show-->
+    <!--/show-->
+    " "
+    <button class="clear">
+      "Clear"
+## wait 300 ms
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    " "
+    <title>
+      "A form"
+  " "
+  <body>
+    <form action="/join" class="join" method="post">
+      <input :value="" name="name" value>
+      " "
+      <button type="submit">
+        "Join"
+    " "
+    <p class="typed">
+      "typed Ada"
+    " "
+    <!--show-->
+    <p class="welcome">
+      "Welcome, Ada"
+    <!--/show-->
+    " "
+    <!--show-->
+    <!--/show-->
+    " "
+    <button class="clear">
+      "Clear"
+## type "Al" into form.join input
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    " "
+    <title>
+      "A form"
+  " "
+  <body>
+    <form action="/join" class="join" method="post">
+      <input :value="Al" name="name" value>
+      " "
+      <button type="submit">
+        "Join"
+    " "
+    <p class="typed">
+      "typed Ada"
+    " "
+    <!--show-->
+    <p class="welcome">
+      "Welcome, Ada"
+    <!--/show-->
+    " "
+    <!--show-->
+    <!--/show-->
+    " "
+    <button class="clear">
+      "Clear"
+## click form.join button[type=submit]
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    " "
+    <title>
+      "A form"
+  " "
+  <body>
+    <form action="/join" class="join" method="post">
+      <input :value="Al" name="name" value>
+      " "
+      <button type="submit">
+        "Join"
+    " "
+    <p class="typed">
+      "typed Al"
+    " "
+    <!--show-->
+    <!--/show-->
+    " "
+    <!--show-->
+    <p class="problem">
+      "Al is taken"
+    <!--/show-->
+    " "
+    <button class="clear">
+      "Clear"
+## wait 300 ms
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    " "
+    <title>
+      "A form"
+  " "
+  <body>
+    <form action="/join" class="join" method="post">
+      <input :value="Al" name="name" value>
+      " "
+      <button type="submit">
+        "Join"
+    " "
+    <p class="typed">
+      "typed Al"
+    " "
+    <!--show-->
+    <!--/show-->
+    " "
+    <!--show-->
+    <p class="problem">
+      "Al is taken"
+    <!--/show-->
+    " "
+    <button class="clear">
+      "Clear"
+## click button.clear
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    " "
+    <title>
+      "A form"
+  " "
+  <body>
+    <form action="/join" class="join" method="post">
+      <input :value="" name="name" value>
+      " "
+      <button type="submit">
+        "Join"
+    " "
+    <p class="typed">
+      "nothing typed"
+    " "
+    <!--show-->
+    <!--/show-->
+    " "
+    <!--show-->
+    <!--/show-->
+    " "
+    <button class="clear">
+      "Clear"

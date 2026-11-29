@@ -356,21 +356,10 @@ None known now (2026-11-29).
 
 ### Tests and CI
 
-- **The conformance suite's reference predates D-159's and D-160's test pages:** `test/conformance/run.mjs`
-  compares with runtime.js at `REFERENCE` (c3ac2a0), whose web/test/app has no `Browser.ask!` on the
-  timers page (D-159) and the nav page before D-160's read-filled text, nor the render effects
-  page's effect that passes its error on (D-052's later note), so 28 timers steps, 11 nav steps and
-  10 render-effects steps differ that are the pages' changes, not the engine's (59 in all, 19 at
-  D-158's landing). Compare a changed page against the engine's own previous run, or keep the
-  reference's pages as they were, so a real difference isn't lost among them.
-
-- **The engine's and the phones' Rust tests aren't in `just test` or CI** (`cargo test --features
-  dynamic` and `--features server` in `engine/`, `cargo test -p rocx-native --features dynamic` in
-  `native/`): run by hand, as `server/host`'s are.
 - **The conformance suite (D-158, `just conformance`)** covers 26 pages; not yet channels, actions,
-  drags, glides, fades, scrolling, or a page that makes the engine focus something. Its reference is
-  still runtime.js, from a commit before D-158 (`--runtime-tree`): comparing the browser's engine
-  with the phone's alone, by default, would drop that. No CI run yet.
+  drags, glides, fades, scrolling, or a page that makes the engine focus something. A page added for
+  those has no runtime.js documents to start from: record it from the engine, and check it by hand
+  in a browser first.
 - **navigation.test.mjs's "the focus at `<body>`'s start"** passes even when nothing focuses it: a
   clicked link taken off the page leaves the focus at `<body>` too. Check where the focus went
   before the click.

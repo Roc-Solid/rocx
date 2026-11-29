@@ -1,0 +1,400 @@
+# Recorded from runtime (web/runtime.js in Chromium) at c3ac2a0, master's last commit before D-158
+## load
+<section class="picks">
+  <div class="picks-buttons">
+    <button class="reverse">
+      "Reverse"
+    " "
+    <button class="add">
+      "Add"
+    " "
+    <button class="shout">
+      "Shout"
+    " "
+    <button class="clear">
+      "Clear"
+  " "
+  <div class="picks-lists">
+    <ol aria-label="By key" class="keyed">
+      <!--for-->
+      <!--row-->
+      <li>
+        "0: Roc"
+      <!--/row-->
+      <!--row-->
+      <li>
+        "1: Solid"
+      <!--/row-->
+      <!--row-->
+      <li>
+        "2: Elm"
+      <!--/row-->
+      <!--/for-->
+      " "
+      <!--show-->
+      <!--/show-->
+    " "
+    <ol aria-label="By position" class="unkeyed">
+      <!--for-->
+      <!--row-->
+      <li>
+        "0: Roc"
+      <!--/row-->
+      <!--row-->
+      <li>
+        "1: Solid"
+      <!--/row-->
+      <!--row-->
+      <li>
+        "2: Elm"
+      <!--/row-->
+      <!--/for-->
+  " "
+  <div class="picks-shows">
+    <!--show-->
+    <p class="few">
+      "Three or fewer"
+    <!--/show-->
+    " "
+    <!--show-->
+    <p class="first">
+      "First: Roc"
+    <!--/show-->
+## click button.reverse
+<section class="picks">
+  <div class="picks-buttons">
+    <button class="reverse">
+      "Reverse"
+    " "
+    <button class="add">
+      "Add"
+    " "
+    <button class="shout">
+      "Shout"
+    " "
+    <button class="clear">
+      "Clear"
+  " "
+  <div class="picks-lists">
+    <ol aria-label="By key" class="keyed">
+      <!--for-->
+      <!--row-->
+      <li>
+        "0: Elm"
+      <!--/row-->
+      <!--row-->
+      <li>
+        "1: Solid"
+      <!--/row-->
+      <!--row-->
+      <li>
+        "2: Roc"
+      <!--/row-->
+      <!--/for-->
+      " "
+      <!--show-->
+      <!--/show-->
+    " "
+    <ol aria-label="By position" class="unkeyed">
+      <!--for-->
+      <!--row-->
+      <li>
+        "0: Elm"
+      <!--/row-->
+      <!--row-->
+      <li>
+        "1: Solid"
+      <!--/row-->
+      <!--row-->
+      <li>
+        "2: Roc"
+      <!--/row-->
+      <!--/for-->
+  " "
+  <div class="picks-shows">
+    <!--show-->
+    <p class="few">
+      "Three or fewer"
+    <!--/show-->
+    " "
+    <!--show-->
+    <p class="first">
+      "First: Elm"
+    <!--/show-->
+## click button.add
+<section class="picks">
+  <div class="picks-buttons">
+    <button class="reverse">
+      "Reverse"
+    " "
+    <button class="add">
+      "Add"
+    " "
+    <button class="shout">
+      "Shout"
+    " "
+    <button class="clear">
+      "Clear"
+  " "
+  <div class="picks-lists">
+    <ol aria-label="By key" class="keyed">
+      <!--for-->
+      <!--row-->
+      <li>
+        "0: Elm"
+      <!--/row-->
+      <!--row-->
+      <li>
+        "1: Solid"
+      <!--/row-->
+      <!--row-->
+      <li>
+        "2: Roc"
+      <!--/row-->
+      <!--row-->
+      <li>
+        "3: Gleam"
+      <!--/row-->
+      <!--/for-->
+      " "
+      <!--show-->
+      <!--/show-->
+    " "
+    <ol aria-label="By position" class="unkeyed">
+      <!--for-->
+      <!--row-->
+      <li>
+        "0: Elm"
+      <!--/row-->
+      <!--row-->
+      <li>
+        "1: Solid"
+      <!--/row-->
+      <!--row-->
+      <li>
+        "2: Roc"
+      <!--/row-->
+      <!--row-->
+      <li>
+        "3: Gleam"
+      <!--/row-->
+      <!--/for-->
+  " "
+  <div class="picks-shows">
+    <!--show-->
+    <p class="many">
+      "More than three"
+    <!--/show-->
+    " "
+    <!--show-->
+    <p class="first">
+      "First: Elm"
+    <!--/show-->
+## click button.shout
+<section class="picks">
+  <div class="picks-buttons">
+    <button class="reverse">
+      "Reverse"
+    " "
+    <button class="add">
+      "Add"
+    " "
+    <button class="shout">
+      "Shout"
+    " "
+    <button class="clear">
+      "Clear"
+  " "
+  <div class="picks-lists">
+    <ol aria-label="By key" class="keyed">
+      <!--for-->
+      <!--row-->
+      <li>
+        "0: ELM"
+      <!--/row-->
+      <!--row-->
+      <li>
+        "1: SOLID"
+      <!--/row-->
+      <!--row-->
+      <li>
+        "2: ROC"
+      <!--/row-->
+      <!--row-->
+      <li>
+        "3: GLEAM"
+      <!--/row-->
+      <!--/for-->
+      " "
+      <!--show-->
+      <!--/show-->
+    " "
+    <ol aria-label="By position" class="unkeyed">
+      <!--for-->
+      <!--row-->
+      <li>
+        "0: ELM"
+      <!--/row-->
+      <!--row-->
+      <li>
+        "1: SOLID"
+      <!--/row-->
+      <!--row-->
+      <li>
+        "2: ROC"
+      <!--/row-->
+      <!--row-->
+      <li>
+        "3: GLEAM"
+      <!--/row-->
+      <!--/for-->
+  " "
+  <div class="picks-shows">
+    <!--show-->
+    <p class="many">
+      "More than three"
+    <!--/show-->
+    " "
+    <!--show-->
+    <p class="first">
+      "First: ELM"
+    <!--/show-->
+## click button.clear
+<section class="picks">
+  <div class="picks-buttons">
+    <button class="reverse">
+      "Reverse"
+    " "
+    <button class="add">
+      "Add"
+    " "
+    <button class="shout">
+      "Shout"
+    " "
+    <button class="clear">
+      "Clear"
+  " "
+  <div class="picks-lists">
+    <ol aria-label="By key" class="keyed">
+      <!--for-->
+      <!--fallback-->
+      <!--/fallback-->
+      <!--/for-->
+      " "
+      <!--show-->
+      <li class="none">
+        "None"
+      <!--/show-->
+    " "
+    <ol aria-label="By position" class="unkeyed">
+      <!--for-->
+      <!--fallback-->
+      <!--/fallback-->
+      <!--/for-->
+  " "
+  <div class="picks-shows">
+    <!--show-->
+    <p class="few">
+      "Three or fewer"
+    <!--/show-->
+    " "
+    <!--show-->
+    <!--/show-->
+## click button.add
+<section class="picks">
+  <div class="picks-buttons">
+    <button class="reverse">
+      "Reverse"
+    " "
+    <button class="add">
+      "Add"
+    " "
+    <button class="shout">
+      "Shout"
+    " "
+    <button class="clear">
+      "Clear"
+  " "
+  <div class="picks-lists">
+    <ol aria-label="By key" class="keyed">
+      <!--for-->
+      <!--row-->
+      <li>
+        "0: Gleam"
+      <!--/row-->
+      <!--/for-->
+      " "
+      <!--show-->
+      <!--/show-->
+    " "
+    <ol aria-label="By position" class="unkeyed">
+      <!--for-->
+      <!--row-->
+      <li>
+        "0: Gleam"
+      <!--/row-->
+      <!--/for-->
+  " "
+  <div class="picks-shows">
+    <!--show-->
+    <p class="few">
+      "Three or fewer"
+    <!--/show-->
+    " "
+    <!--show-->
+    <p class="first">
+      "First: Gleam"
+    <!--/show-->
+## click button.add
+<section class="picks">
+  <div class="picks-buttons">
+    <button class="reverse">
+      "Reverse"
+    " "
+    <button class="add">
+      "Add"
+    " "
+    <button class="shout">
+      "Shout"
+    " "
+    <button class="clear">
+      "Clear"
+  " "
+  <div class="picks-lists">
+    <ol aria-label="By key" class="keyed">
+      <!--for-->
+      <!--row-->
+      <li>
+        "0: Gleam"
+      <!--/row-->
+      <!--row-->
+      <li>
+        "1: Gleam"
+      <!--/row-->
+      <!--/for-->
+      " "
+      <!--show-->
+      <!--/show-->
+    " "
+    <ol aria-label="By position" class="unkeyed">
+      <!--for-->
+      <!--row-->
+      <li>
+        "0: Gleam"
+      <!--/row-->
+      <!--row-->
+      <li>
+        "1: Gleam"
+      <!--/row-->
+      <!--/for-->
+  " "
+  <div class="picks-shows">
+    <!--show-->
+    <p class="few">
+      "Three or fewer"
+    <!--/show-->
+    " "
+    <!--show-->
+    <p class="first">
+      "First: Gleam"
+    <!--/show-->

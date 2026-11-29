@@ -1,48 +1,58 @@
 #!/usr/bin/env node
 // The conformance suite (D-158): web/test/app's pages and web/test/nav's, each with scripted steps
-// (pages.mjs), run on several engines, their documents compared after loading and after each step.
-// Each difference is listed as page, step, expected (the first target: web/runtime.js in Chromium,
-// the browser's runtime before D-158, from a commit that still has it) and actual.
+// (pages.mjs), run on several targets, their documents compared after loading and after each step
+// with the reference: each page's documents as recorded (reference/<page>.txt, reference.mjs), from
+// web/runtime.js (the browser's runtime before D-158) for the pages it still rendered, and from the
+// engine for a page changed since. Each difference is listed as page, step, expected (the reference)
+// and actual.
 //
-//   node test/conformance/run.mjs                      # runtime against both engines, every page
+//   node test/conformance/run.mjs                      # every target that runs here, every page
 //   node test/conformance/run.mjs --pages profile,nav  # those pages alone
-//   node test/conformance/run.mjs --targets runtime,runtime-gecko,engine
-//   node test/conformance/run.mjs --runtime-tree <ref> --web-tree <worktree or ref>
+//   node test/conformance/run.mjs --targets recorded,web-engine-gecko
+//   node test/conformance/run.mjs --check              # and fails on a difference (CI)
+//   node test/conformance/run.mjs --record --pages timers --targets web-engine   # record again
 //   just conformance [args]
 //
 // The engine target's comparison leaves a <NoHydration>'s range out (a phone has no server render);
-// every target's, a text hole's x comments and runtime.mount's app comment (normalize.mjs).
+// every target's, a text hole's x comments and the app's comment a mount writes (normalize.mjs).
 //
 // Targets:
-//   runtime         (a) web/runtime.js in Chromium (headless shell), from `--runtime-tree`: the
-//                   reference
-//   runtime-gecko   the same in Gecko (Zen or Firefox, headless)
-//   engine          (b) rocx-engine through the Mac runner (native/mac, linked with each app's Roc for
-//                   arm64mac): the phone's engine, rendering without drawing (`dom`, `fire:`, `--stdin`)
-//   web-engine      (c) the browser on the engine: Chromium with a tree's web/ (`--web-tree`: this one
-//                   by default, or a worktree or a git ref, unpacked: its start.js and engine.js,
-//                   served as runtime.js for the mounted pages; the apps' wasm built with its rocx and
-//                   host), and `--web-flag <js>` run before each document
+//   recorded          the reference (reference/<page>.txt): always first, where it is
+//   web-engine        the browser on the engine: Chromium (headless shell) with a tree's web/
+//                     (`--web-tree`: this one by default, or a worktree or a git ref, unpacked: its
+//                     start.js and engine.js; the apps' wasm built with its rocx and host), and
+//                     `--web-flag <js>` run before each document
+//   web-engine-gecko  the same in Gecko (Zen or Firefox, headless)
+//   engine            rocx-engine through the phones' runner (native/mac, linked with each app's Roc
+//                     for this machine: arm64mac, or arm64musl on Linux): the phone's engine,
+//                     rendering without drawing (`dom`, `fire:`, `--stdin`)
+// By default: recorded, web-engine, and engine where cargo is.
 //
-// Options: --runtime-tree <tree or ref> (whose web/runtime.js is the reference and renders the nav
-// app's documents: `REFERENCE` by default, master's last commit before D-158, unpacked under
-// $TMPDIR/rocx-measure and built with its own rocx the first time), --out <file.md> (the report;
-// build/report.md by default, with build/report.json), --settle <ms> (after each step, 400 by
-// default), --no-build (the last build's apps), --keep (the engine's logs kept in
-// build/<page>/engine.log), --comments=off (comments left out of the comparison).
+// A page's server half (the nav app's documents, a hydrated page's render) is this tree's: the app
+// built on the tests' platform and rendered by the engine's server mode in Node (engine.js's
+// renderToString), as web/test does.
 //
-// Needs the toolchain (`just setup`: Roc, cargo), macOS (the Mac runner) and Chromium
-// (web/test/browser.mjs finds it). Ports 8740-8749 (ROCX_MEASURE_PORTS moves them).
+// Options: --out <file.md> (the report; build/report.md by default, with build/report.json),
+// --settle <ms> (after each step, 400 by default), --no-build (the last build's apps), --keep (the
+// engine's logs kept in build/<page>/engine.log), --comments=off (comments left out of the
+// comparison), --check (exit 1 on a difference, a page that failed, or a page with no reference),
+// --record (the first target's documents become the pages' references: review their diff),
+// --record-own [--why <words>] (the first target's documents become its own references, for a
+// difference by design).
+//
+// Needs the toolchain (`just setup`: Roc, cargo) and Chromium (web/test/browser.mjs finds it). Ports
+// 8740-8749 (ROCX_MEASURE_PORTS moves them).
 import { spawn, spawnSync } from "node:child_process";
-import { copyFileSync, cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { appendFileSync, copyFileSync, cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createInterface } from "node:readline";
 import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { roc as findRoc, buildWebHost } from "../../server/build.mjs";
+import { roc as findRoc, buildWebHost, nativeTarget, renderBuildFlags, renderPlatform } from "../../server/build.mjs";
 import { launch, launchGecko, findChrome, findGecko } from "../../web/test/browser.mjs";
 import { PAGES, describe } from "./pages.mjs";
 import { diff, lines, normalize, select } from "./normalize.mjs";
 import { appAnswers, listen, navAnswers } from "./serve.mjs";
+import { readReference, reduce, writeReference } from "./reference.mjs";
 import { tree } from "../../benchmarks/measure/common.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -61,15 +71,13 @@ const option = (name, fallback = null) => {
 	return arg.includes("=") ? arg.slice(arg.indexOf("=") + 1) : argv[at + 1];
 };
 const flag = (name) => argv.includes(`--${name}`);
-const targetNames = option("targets", "runtime,engine,web-engine").split(",");
+// The phones' runner links the app's Roc built for this machine, as an archive: web/platform has
+// one for arm64 (macOS's, and Linux's, which is Android's).
+const canRunEngine = ["arm64mac", "arm64musl"].includes(nativeTarget()) && spawnSync("cargo", ["--version"]).status === 0;
+const targetNames = option("targets", canRunEngine ? "recorded,web-engine,engine" : "recorded,web-engine").split(",");
 const pageNames = option("pages", null)?.split(",");
 const settleMs = Number(option("settle", 400));
 const report = option("out", join(out, "report.md"));
-// The tree whose web/runtime.js is the reference, which also renders the nav app's documents in
-// Node: a commit that still has runtime.js. master's last before D-158 (web/ there is as it was
-// since the one engine's spike began, f3ed4e0).
-const REFERENCE = "c3ac2a0";
-const reference = tree(option("runtime-tree", REFERENCE)).dir;
 // The browser on the engine: this tree, or a worktree, or a git ref unpacked into a scratch
 // directory (benchmarks/measure/common.mjs's `tree`), so another worktree is never built in.
 const webTree = option("web-tree", null) ? tree(option("web-tree")).dir : root;
@@ -90,9 +98,10 @@ const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 // ---- Building ----
 
-/** What a page runs, built: `{ wasm, server?, archive?, runner? }` (the browser's wasm, the nav app's
- * server half, the Mac runner linked with the app). `tree`: whose rocx, host and web/ build it. */
-function build(page, { tree = root, mac = false, tag = "" } = {}) {
+/** What a page runs, built: `{ wasm, server?, archive?, runner? }` (the browser's wasm, the page's
+ * server half, the phones' runner linked with the app). `tree`: whose rocx, host and web/ build the
+ * browser's half; the server half is always this tree's (`serverHalf`). */
+function build(page, { tree = root, native = false, tag = "" } = {}) {
 	const dir = join(out, `${page.name}${tag}`);
 	mkdirSync(dir, { recursive: true });
 	const rocx = join(tree, "bin", "rocx");
@@ -101,35 +110,31 @@ function build(page, { tree = root, mac = false, tag = "" } = {}) {
 		const appDir = join(tree, page.app);
 		run(rocx, ["generate", appDir, "--client", join(dir, "client")], { cwd: tree });
 		run(roc, ["build", "--target=wasm32", "--opt=dev", `--output=${built.wasm}`, join(dir, "client", "main.roc")], { cwd: tree });
-		// The server half is always the reference tree's, rendered by its runtime.js (master's
-		// renderToString): another tree's web/ may have no renderer in Node.
-		if (tree !== reference) run(join(reference, "bin", "rocx"), ["generate", join(reference, page.app), "--client", join(dir, "client-reference")], { cwd: reference });
-		run(roc, ["build", "--target=wasm32", "--opt=dev", `--output=${join(dir, "server.wasm")}`, join(reference, page.app, "nav_server.roc")], { cwd: reference });
-		built.server = join(dir, "server.wasm");
+		built.server = serverHalf(join(root, page.app, "nav_server.roc"), join(dir, "server.wasm"));
 		built.client = join(dir, "client", "main.roc");
 	} else {
 		run(roc, ["build", "--target=wasm32", "--opt=dev", `--output=${built.wasm}`, join(tree, page.app)], { cwd: tree });
 		built.client = join(tree, page.app);
-		// A hydrated page's server half: the same app, built in the reference tree for its runtime.js
-		// to render (renderToString).
-		if (page.mode === "hydrate") {
-			built.server = built.wasm;
-			if (tree !== reference) {
-				built.server = join(dir, "server.wasm");
-				run(roc, ["build", "--target=wasm32", "--opt=dev", `--output=${built.server}`, join(reference, page.app)], { cwd: reference });
-			}
-		}
+		if (page.mode === "hydrate") built.server = serverHalf(join(root, page.app), join(dir, "server.wasm"));
 	}
-	if (mac) {
-		built.archive = join(dir, "app-mac.a");
-		// --opt=speed: the dev backend's arm64mac objects crash on some pages (picks, props, echo, …) in
-		// roc_builtins_decref_data_ptr, writing a constant's refcount on a read-only page (notes/conformance.md).
-		run(roc, ["build", "--target=arm64mac", "--opt=speed", `--output=${built.archive}`, built.client], { cwd: tree });
+	if (native) {
+		built.archive = join(dir, "app-native.a");
+		// --opt=speed: the dev backend's arm64mac objects crashed on some pages (picks, props, echo,
+		// …) in roc_builtins_decref_data_ptr, writing a constant's refcount on a read-only page
+		// (test/compiler-bugs/literal-misaligned-arm64mac-dev, fixed in the pin since).
+		run(roc, ["build", `--target=${nativeTarget()}`, "--opt=speed", `--output=${built.archive}`, built.client], { cwd: tree });
 		run("cargo", ["build", "-q", "-p", "rocx-native-mac"], { cwd: join(tree, "native"), env: { ...process.env, ROCX_APP_ARCHIVE: built.archive } });
 		built.runner = join(dir, "rocx-native-mac");
 		copyFileSync(join(tree, "native", "target", "debug", "rocx-native-mac"), built.runner);
 	}
 	return built;
+}
+
+/** A page's server half: `app` on the tests' platform (the browser's host with its `render`
+ * feature), into `output`, which engine.js's renderToString renders as the server does. */
+function serverHalf(app, output) {
+	run(roc, ["build", "--target=wasm32", "--opt=dev", `--output=${output}`, ...renderBuildFlags(app, renderPlatform()), app]);
+	return output;
 }
 
 /** The test apps through rocx (their .rocx into .roc, Generated/), and the browser's host. */
@@ -160,11 +165,11 @@ const SERIALIZE = (rootExpression) => `(() => {
 })()`;
 
 /** The pages' Browser.call! effects (the test apps' and the nav app's), answered by nothing, so the
- * runtime doesn't log that none has the name (on the engine, the Mac runner prints them). */
+ * engine.js doesn't log that none has the name (on the engine, the runner prints them). */
 const NO_EFFECTS = `window.rocxStrict = false; window.rocxEffects = Object.fromEntries(["nav.tick", "nav.item", "nav.leave", "seen", "pending", "tick", "ring", "note"].map((name) => [name, () => {}]));`;
 
 /**
- * What the page focused last (window.appFocused): its code's focus() (runtime.js's rocx:focus) and
+ * What the page focused last (window.appFocused): its code's focus() (engine.js's, as runtime.js's rocx:focus was) and
  * what the browser focuses by itself after a click (a label's control, an invalid field on submit),
  * as the engine asks its platform to (Platform::focus). Not what the pointer's press focuses (a
  * clicked button, which the engine doesn't model), nor the harness's own focus() before typing.
@@ -187,14 +192,12 @@ const hostElement = (node) => {
 
 // ---- Targets ----
 
-/** In a browser: runtime.js (or another tree's web/), the page served on PORT. */
-function browserTarget(name, { gecko = false, tree = reference, engine = false, beforeScript = "" } = {}) {
+/** In a browser on the engine: a tree's web/ (start.js, engine.js), the page served on PORT. */
+function browserTarget(name, { gecko = false, tree = root, beforeScript = "" } = {}) {
 	let browser;
-	// The engine's page side (the browser workstream's web/engine.js), or runtime.js.
-	const engineJs = engine && existsSync(join(tree, "web", "engine.js"));
 	return {
 		name,
-		available: () => (gecko ? findGecko() : findChrome()) && existsSync(join(tree, "web", engineJs ? "engine.js" : "runtime.js")),
+		available: () => Boolean(gecko ? findGecko() : findChrome()) && existsSync(join(tree, "web", "engine.js")),
 		async start() {
 			browser = gecko ? await launchGecko() : await launch();
 		},
@@ -214,29 +217,28 @@ function browserTarget(name, { gecko = false, tree = reference, engine = false, 
 			if (page.mode === "document") {
 				mkdirSync(join(dir, "rocx"), { recursive: true });
 				cpSync(join(tree, "web", "start.js"), join(dir, "rocx", "start.js"));
-				// The engine's page side (the browser workstream's web/engine.js, which start.js imports),
-				// or runtime.js (master's).
-				cpSync(join(tree, "web", engineJs ? "engine.js" : "runtime.js"), join(dir, "rocx", engineJs ? "engine.js" : "runtime.js"));
+				// The engine's page side, which start.js imports.
+				cpSync(join(tree, "web", "engine.js"), join(dir, "rocx", "engine.js"));
 				cpSync(built.wasm, join(dir, "rocx", "app.wasm"));
 				writeFileSync(join(dir, "nav.css"), "nav { font-size: 8px } .tall { height: 40px }");
-				const rendered = await serverRender(reference, built.server);
-				// The documents are the reference build's (its runtime.js renders them), and the browser's
-				// engine renders in place only a document of its own build (D-040 §10.3, nav.rs's
-				// app_document): it would load each navigation's document whole. Its bootstrap's build left
-				// out, a document says no build, and is rendered in place.
-				const render = engineJs ? (target, request) => {
+				const rendered = await serverRender(built.server);
+				// The browser's engine renders in place only a document of its own build (D-040 §10.3,
+				// nav.rs's app_document), and the documents are rendered by the server half, a build of
+				// its own: their bootstrap's build left out, a document says no build, and is rendered
+				// in place.
+				const render = (target, request) => {
 					const out = rendered(target, request);
 					return { ...out, html: out.html.replace(/ data-build="[^"]*"/, "") };
-				} : rendered;
+				};
 				server = await listen(PORT, dir, navAnswers(render));
 				rootExpression = "document";
 				await tab.goto(`${server.url}/`);
 				await ready(tab, server);
 			} else if (page.mode === "hydrate") {
 				// A component app's render isn't a document (start.js's hydrateDocument wants <html>), so it
-				// is hydrated in a container, as web/test/platform.test.mjs does (runtime.hydrate; engine.js
-				// has the same, between the render's <!--app--> and <!--/app-->).
-				cpSync(join(tree, "web", engineJs ? "engine.js" : "runtime.js"), join(dir, "runtime.js"));
+				// is hydrated in a container, as web/test/platform.test.mjs does (engine.js's hydrate,
+				// between the render's <!--app--> and <!--/app-->).
+				cpSync(join(tree, "web", "engine.js"), join(dir, "runtime.js"));
 				cpSync(built.wasm, join(dir, "app.wasm"));
 				const { html, answers: rendered } = await serverRendered(built.server);
 				const page_ = `<!doctype html><html><body><div id="app">${html}${rendered}</div><script type="module">
@@ -253,8 +255,8 @@ window.ready = true;
 				await tab.goto(`${server.url}/`);
 				await ready(tab, server);
 			} else {
-				// engine.js exports its Engine as Runtime, with load and mount as runtime.js has them.
-				cpSync(join(tree, "web", engineJs ? "engine.js" : "runtime.js"), join(dir, "runtime.js"));
+				// engine.js exports its Engine as Runtime, with load and mount.
+				cpSync(join(tree, "web", "engine.js"), join(dir, "runtime.js"));
 				cpSync(built.wasm, join(dir, "app.wasm"));
 				writeFileSync(
 					join(dir, "index.html"),
@@ -333,11 +335,11 @@ async function ready(tab, server) {
 	}
 }
 
-/** A component app rendered by the reference tree's runtime.js (renderToString): its markup and its
- * answers' script; `hydratedPage`, the same as a document, its answers and start.js after it, which
- * the engine asks for, takes the answers of and renders anew. */
+/** A hydrated page's server half (`serverHalf`) rendered by engine.js's renderToString: its markup
+ * and its answers' script; `hydratedPage`, the same as a document, its answers and start.js after it,
+ * which the engine asks for, takes the answers of and renders anew. */
 async function serverRendered(wasm) {
-	const { Runtime } = await import(join(reference, "web", "runtime.js"));
+	const { Runtime } = await import(join(root, "web", "engine.js"));
 	const server = await Runtime.load(readFileSync(wasm));
 	const { html, answers } = server.renderToString({ path: "/" });
 	return { html, answers: Runtime.answersScript(answers) };
@@ -347,9 +349,9 @@ async function hydratedPage(wasm) {
 	return `<!doctype html><html><head><meta charset="utf-8"></head><body>${html}${answers}<script type="module" data-rocx src="/rocx/start.js"></script></body></html>`;
 }
 
-/** The nav app's server half in Node (runtime.js's renderToString, the tree's), as navigation.test.mjs renders its documents. */
-async function serverRender(tree, wasm) {
-	const { Runtime } = await import(join(tree, "web", "runtime.js"));
+/** The nav app's server half in Node (engine.js's renderToString), as navigation.test.mjs renders its documents. */
+async function serverRender(wasm) {
+	const { Runtime } = await import(join(root, "web", "engine.js"));
 	const server = await Runtime.load(readFileSync(wasm));
 	const said = (word) => JSON.stringify({ status: 200, body: JSON.stringify(`Said: ${word}`) });
 	const words = ["home", "a", "notes", ...Array.from({ length: 10 }, (_, n) => String(n)), "books", "games", "color-none", "color-red", "color-blue"];
@@ -361,14 +363,15 @@ async function serverRender(tree, wasm) {
 	};
 }
 
-/** rocx-engine through the Mac runner: one process per page, driven a step at a time (`--stdin`). */
+/** rocx-engine through the phones' runner (native/mac): one process per page, driven a step at a
+ * time (`--stdin`). */
 function engineTarget() {
 	return {
 		name: "engine",
-		available: () => process.platform === "darwin" && spawnSync("cargo", ["--version"]).status === 0,
+		available: () => canRunEngine,
 		async start() {},
 		async stop() {},
-		build: (page) => build(page, { mac: true }),
+		build: (page) => build(page, { native: true }),
 		async open(page, built) {
 			const dir = join(built.dir, "site-engine");
 			rmSync(dir, { recursive: true, force: true });
@@ -376,7 +379,7 @@ function engineTarget() {
 			let server;
 			if (page.mode === "document") {
 				writeFileSync(join(dir, "nav.css"), "nav { font-size: 8px } .tall { height: 40px }");
-				const render = await serverRender(reference, built.server);
+				const render = await serverRender(built.server);
 				server = await listen(PORT, dir, navAnswers(render));
 			} else if (page.mode === "hydrate") {
 				const page_ = await hydratedPage(built.server);
@@ -471,13 +474,14 @@ function engineTarget() {
 	};
 }
 
+/** The reference: each page's recorded documents (reference.mjs), in the common form already. */
+const RECORDED = { name: "recorded", available: () => true, async start() {}, async stop() {} };
+
 const TARGETS = {
-	runtime: () => browserTarget("runtime"),
-	"runtime-gecko": () => browserTarget("runtime-gecko", { gecko: true }),
+	recorded: () => RECORDED,
 	engine: () => engineTarget(),
-	"web-engine": () => {
-		return browserTarget("web-engine", { tree: webTree, engine: true, beforeScript: webFlag });
-	},
+	"web-engine": () => browserTarget("web-engine", { tree: webTree, beforeScript: webFlag }),
+	"web-engine-gecko": () => browserTarget("web-engine-gecko", { gecko: true, tree: webTree, beforeScript: webFlag }),
 };
 
 // ---- Running and comparing ----
@@ -491,14 +495,16 @@ const targets = targetNames.map((name) => {
 	return TARGETS[name]();
 });
 for (const target of targets) if (!target.available()) throw new Error(`target ${target.name} can't run here (no browser, cargo, or tree)`);
+if (targets.slice(1).some((target) => target === RECORDED)) throw new Error("the recorded reference is the first target, or none");
+const record = flag("record") || flag("record-own");
+if (record && targets[0] === RECORDED) throw new Error("--record records the first target's documents: name the targets (--targets web-engine)");
 
 mkdirSync(out, { recursive: true });
 writeFileSync(join(out, ".gitignore"), "*\n");
 if (!flag("no-build")) {
 	console.log("building: the test apps through rocx, the host");
 	prepare(root);
-	if (reference !== root) prepare(reference);
-	if (webTree && webTree !== root && webTree !== reference) prepare(webTree);
+	if (webTree !== root) prepare(webTree);
 }
 
 const results = [];
@@ -508,7 +514,24 @@ try {
 		const steps = [{ load: true }, ...page.steps];
 		const documents = {};
 		const problems = {};
+		/** Each target's own reference (`<page>@<target>.txt`), where it has one. */
+		const owns = {};
 		for (const target of targets) {
+			if (target === RECORDED) {
+				const recorded = readReference(page.name);
+				problems.recorded = [];
+				if (!recorded) problems.recorded.push(`failed: no reference recorded (--record --pages ${page.name} --targets web-engine)`);
+				else if (recorded.steps.map((each) => each.did).join("\n") !== steps.map(describe).join("\n")) problems.recorded.push(`failed: the reference was recorded for other steps (${recorded.steps.length - 1} of them): record it again`);
+				else documents.recorded = recorded.steps.map((each) => each.lines);
+				// A target's own reference, where it differs from the others by design.
+				for (const other of targets.slice(1)) {
+					const own = readReference(page.name, other.name);
+					if (!own) continue;
+					if (own.steps.map((each) => each.did).join("\n") !== steps.map(describe).join("\n")) problems.recorded.push(`failed: ${other.name}'s own reference was recorded for other steps: record it again`);
+					else owns[other.name] = own.steps.map((each) => each.lines);
+				}
+				continue;
+			}
 			const started = Date.now();
 			process.stdout.write(`${page.name} on ${target.name}: `);
 			let session;
@@ -541,18 +564,19 @@ try {
 		const differences = [];
 		for (const other of others) {
 			for (const [at, step] of steps.entries()) {
-				const expectedDoc = documents[first]?.[at];
+				const expectedDoc = (owns[other] ?? documents[first])?.[at];
 				const actualDoc = documents[other]?.[at];
 				if (!expectedDoc || !actualDoc) continue;
-				const form = (doc, comments) => lines(normalize(doc, { comments, skip: hostElement, mask: page.mask ?? [], noHydration: known(other) }));
+				// The recorded reference is in the common form already (comments and <NoHydration> kept).
+				const form = (doc, comments) => (first === "recorded" && doc === expectedDoc ? reduce(doc, { comments, noHydration: known(other) }) : lines(normalize(doc, { comments, skip: hostElement, mask: page.mask ?? [], noHydration: known(other) })));
 				const hunks = diff(form(expectedDoc, withComments), form(actualDoc, withComments));
 				if (hunks.length === 0) continue;
 				const markersOnly = withComments && diff(form(expectedDoc, false), form(actualDoc, false)).length === 0;
-				differences.push({ target: other, step: at, did: describe(step), markersOnly, hunks });
+				differences.push({ target: other, step: at, did: describe(step), markersOnly, hunks, own: Boolean(owns[other]) });
 			}
 		}
 		const failed = targets.filter((target) => (documents[target.name]?.length ?? 0) < steps.length).map((target) => target.name);
-		results.push({ page: page.name, steps: steps.map(describe), failed, problems, differences, documents: Object.fromEntries(Object.entries(documents).map(([name, docs]) => [name, docs.map((doc) => lines(normalize(doc, { skip: hostElement, mask: page.mask ?? [] })))])) });
+		results.push({ page: page.name, steps: steps.map(describe), failed, problems, differences, owns: Object.keys(owns), documents: Object.fromEntries(Object.entries(documents).map(([name, docs]) => [name, name === "recorded" ? docs : docs.map((doc) => lines(normalize(doc, { skip: hostElement, mask: page.mask ?? [] })))])) });
 		const count = differences.length;
 		const said = count === 0 ? "the same after every step" : `${count} step(s) differ${differences.every((each) => each.markersOnly) ? " (comments alone)" : ""}`;
 		console.log(`  ${failed.length ? `${failed.join(", ")} failed; ` : ""}${failed.length && count === 0 ? "nothing compared after that" : said}`);
@@ -566,14 +590,15 @@ try {
 writeFileSync(join(out, "report.json"), JSON.stringify({ when: new Date().toISOString(), targets: targetNames, results }, null, 1));
 const md = [];
 md.push(`# Conformance: ${targetNames.join(" against ")}`, "");
-md.push(`Run ${new Date().toISOString()}, ${pages.length} pages; the reference is ${targetNames[0]}. A step's settle: ${settleMs} ms. Comments ${withComments ? "compared (their labels; never a text hole's x, nor runtime.mount's app)" : "left out"}.${targetNames.includes("engine") ? " On the engine, a <NoHydration>'s range is left out of both documents (a phone has no server render: it shows it empty, by design)." : ""} Masked (timers' counts): ${pages.filter((page) => page.mask).map((page) => `${page.name} ${page.mask.join(", ")}`).join("; ") || "nothing"}.`, "");
+md.push(`Run ${new Date().toISOString()}, ${pages.length} pages; the reference is ${targetNames[0]}. A step's settle: ${settleMs} ms. Comments ${withComments ? "compared (their labels; never a text hole's x, nor a mount's app)" : "left out"}.${targetNames.includes("engine") ? " On the engine, a <NoHydration>'s range is left out of both documents (a phone has no server render: it shows it empty, by design)." : ""} Masked (timers' counts): ${pages.filter((page) => page.mask).map((page) => `${page.name} ${page.mask.join(", ")}`).join("; ") || "nothing"}.`, "");
 md.push("| Page | Steps | Differ | Comments alone | Failed | Problems |", "|---|---|---|---|---|---|");
 for (const result of results) {
 	const differ = new Set(result.differences.map((each) => `${each.target}:${each.step}`)).size;
 	const markers = result.differences.filter((each) => each.markersOnly).length;
 	const problems = Object.entries(result.problems).map(([name, list]) => (list.length ? `${name}: ${list.length}` : "")).filter(Boolean).join(", ");
-	md.push(`| ${result.page} | ${result.steps.length} | ${differ} | ${markers} | ${result.failed.join(", ") || "-"} | ${problems || "-"} |`);
+	md.push(`| ${result.page}${result.owns?.length ? ` (${result.owns.join(", ")}: its own reference)` : ""} | ${result.steps.length} | ${differ} | ${markers} | ${result.failed.join(", ") || "-"} | ${problems || "-"} |`);
 }
+const tableEnd = md.length;
 md.push("");
 for (const result of results) {
 	if (result.differences.length === 0 && Object.values(result.problems).every((list) => list.length === 0)) continue;
@@ -589,7 +614,31 @@ for (const result of results) {
 	}
 }
 writeFileSync(report, md.join("\n"));
+// --record: the first target's documents as each page's reference (test/conformance/reference/).
+if (record) {
+	const commit = spawnSync("git", ["rev-parse", "--short=10", "HEAD"], { cwd: webTree, encoding: "utf8" }).stdout.trim() || "?";
+	const dirty = spawnSync("git", ["status", "--porcelain"], { cwd: webTree, encoding: "utf8" }).stdout.trim() ? " and changes" : "";
+	for (const result of results) {
+		if (result.failed.includes(targetNames[0])) {
+			console.log(`${result.page}: not recorded, as ${targetNames[0]} failed`);
+			continue;
+		}
+		const own = flag("record-own") ? targetNames[0] : null;
+		const why = own ? `, its own (${option("why") ?? "a difference by design"})` : "";
+		writeReference(result.page, { from: `${targetNames[0]} at ${commit}${dirty}${why}`, steps: result.steps.map((did, at) => ({ did, lines: result.documents[targetNames[0]][at] })) }, own);
+		console.log(`${result.page}: recorded from ${targetNames[0]}${own ? `, as ${own}'s own reference` : ""}`);
+	}
+}
 const total = results.reduce((sum, result) => sum + result.differences.length, 0);
-console.log(`\n${total} differing step(s) over ${results.length} page(s); the report: ${report}`);
-// Whatever a failed page left open (a server, a socket) doesn't keep the run from ending.
-process.exit(0);
+const failedPages = results.filter((result) => result.failed.length > 0).map((result) => `${result.page} (${result.failed.join(", ")})`);
+const verdict = `${total} differing step(s) over ${results.length} page(s)${failedPages.length ? `; failed: ${failedPages.join(", ")}` : ""}`;
+console.log(`\n${verdict}; the report: ${report}`);
+// In CI, the report's table in the job's summary, and the report itself when something differs.
+if (process.env.GITHUB_STEP_SUMMARY) {
+	const table = md.slice(0, tableEnd).join("\n");
+	appendFileSync(process.env.GITHUB_STEP_SUMMARY, `${table}\n\n${verdict}.\n`);
+	if (total > 0 || failedPages.length) appendFileSync(process.env.GITHUB_STEP_SUMMARY, `\n<details><summary>The differences</summary>\n\n${md.slice(tableEnd).join("\n").slice(0, 60_000)}\n\n</details>\n`);
+}
+// Whatever a failed page left open (a server, a socket) doesn't keep the run from ending. With
+// --check, a difference or a page that failed fails the run.
+process.exit(flag("check") && (total > 0 || failedPages.length > 0) ? 1 : 0);

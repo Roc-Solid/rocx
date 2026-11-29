@@ -1,0 +1,9 @@
+# Recorded from runtime (web/runtime.js in Chromium) at c3ac2a0, master's last commit before D-158
+## load
+<section class="names">
+  <p class="kept" data-ok="1" data-said="alert(2)">
+    "plain"
+  <custom-el xml:lang="en">
+    "after"
+  <button class="say">
+    "Say"

@@ -1,0 +1,185 @@
+# Recorded from runtime (web/runtime.js in Chromium) at c3ac2a0, master's last commit before D-158
+## load
+<div class="shortcuts">
+  <input :value="" class="field" id="field">
+  " "
+  <p class="said">
+  " "
+  <p class="last">
+  " "
+  <button class="focus">
+    "Focus"
+  " "
+  <button class="nowhere">
+    "Nowhere"
+  " "
+  <button class="open">
+    "Open"
+  " "
+  <!--show-->
+  <!--/show-->
+  " "
+  <button class="listen">
+    "Listen"
+  " "
+  <!--show-->
+  <!--/show-->
+  " "
+  <p class="heard">
+  "  "
+  <p class="resized">
+    "0"
+## click button.open
+<div class="shortcuts">
+  <input :value="" class="field" id="field">
+  " "
+  <p class="said">
+  " "
+  <p class="last">
+  " "
+  <button class="focus">
+    "Focus"
+  " "
+  <button class="nowhere">
+    "Nowhere"
+  " "
+  <button class="open">
+    "Open"
+  " "
+  <!--show-->
+  <input :focused="" :value="" class="opened" id="opened">
+  <!--/show-->
+  " "
+  <button class="listen">
+    "Listen"
+  " "
+  <!--show-->
+  <!--/show-->
+  " "
+  <p class="heard">
+  "  "
+  <p class="resized">
+    "0"
+## click button.focus
+<div class="shortcuts">
+  <input :focused="" :value="" class="field" id="field">
+  " "
+  <p class="said">
+  " "
+  <p class="last">
+  " "
+  <button class="focus">
+    "Focus"
+  " "
+  <button class="nowhere">
+    "Nowhere"
+  " "
+  <button class="open">
+    "Open"
+  " "
+  <!--show-->
+  <input :value="" class="opened" id="opened">
+  <!--/show-->
+  " "
+  <button class="listen">
+    "Listen"
+  " "
+  <!--show-->
+  <!--/show-->
+  " "
+  <p class="heard">
+  "  "
+  <p class="resized">
+    "0"
+## click button.nowhere
+<div class="shortcuts">
+  <input :focused="" :value="" class="field" id="field">
+  " "
+  <p class="said">
+  " "
+  <p class="last">
+  " "
+  <button class="focus">
+    "Focus"
+  " "
+  <button class="nowhere">
+    "Nowhere"
+  " "
+  <button class="open">
+    "Open"
+  " "
+  <!--show-->
+  <input :value="" class="opened" id="opened">
+  <!--/show-->
+  " "
+  <button class="listen">
+    "Listen"
+  " "
+  <!--show-->
+  <!--/show-->
+  " "
+  <p class="heard">
+  "  "
+  <p class="resized">
+    "0"
+## click button.listen
+<div class="shortcuts">
+  <input :focused="" :value="" class="field" id="field">
+  " "
+  <p class="said">
+  " "
+  <p class="last">
+  " "
+  <button class="focus">
+    "Focus"
+  " "
+  <button class="nowhere">
+    "Nowhere"
+  " "
+  <button class="open">
+    "Open"
+  " "
+  <!--show-->
+  <input :value="" class="opened" id="opened">
+  <!--/show-->
+  " "
+  <button class="listen">
+    "Listen"
+  " "
+  <!--show-->
+  <!--/show-->
+  " "
+  <p class="heard">
+  "  "
+  <p class="resized">
+    "0"
+## click button.open
+<div class="shortcuts">
+  <input :focused="" :value="" class="field" id="field">
+  " "
+  <p class="said">
+  " "
+  <p class="last">
+  " "
+  <button class="focus">
+    "Focus"
+  " "
+  <button class="nowhere">
+    "Nowhere"
+  " "
+  <button class="open">
+    "Open"
+  " "
+  <!--show-->
+  <!--/show-->
+  " "
+  <button class="listen">
+    "Listen"
+  " "
+  <!--show-->
+  <!--/show-->
+  " "
+  <p class="heard">
+  "  "
+  <p class="resized">
+    "0"

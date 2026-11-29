@@ -1,15 +1,17 @@
 // The conformance suite's pages: web/test/app's components and web/test/nav's routes, each with
 // scripted steps. After loading and after each step, every target's document is taken and compared
-// with the first target's (runtime.js in Chromium, master's behaviour).
+// with the page's recorded reference (reference/<page>.txt: runtime.js's documents from before
+// D-158, or the engine's for a page changed since). A page's steps changed: its reference is
+// recorded again (`--record`), as it was recorded for the old ones.
 //
 // A page: `name`; `app`, the Roc app (from the repository's root) the browser and the engine run;
-// `mode`: "mount" (a page that mounts the app into `<div id="app">`, as runtime.mount does, its
+// `mode`: "mount" (a page that mounts the app into `<div id="app">`, as engine.js's mount does, its
 // reads answered by `appAnswers`; the engine asks for `/` and mounts it, a document that isn't an
-// app's), "hydrate" (the app rendered by runtime.js's renderToString, hydrated in `<div id="app">`
-// by runtime.hydrate in a browser, as platform.test.mjs does, and by engine.js's hydrate on
-// web-engine; the engine is sent it as a document, takes its answers and renders anew) or
-// "document" (the nav app: each page a whole document its server half renders, hydrated by start.js
-// in a browser; the engine asks for it, takes its answers and mounts the app);
+// app's), "hydrate" (the app rendered by its server half, the engine's server mode in Node
+// (engine.js's renderToString), hydrated in `<div id="app">` by engine.js's hydrate in a browser,
+// as platform.test.mjs does; the engine is sent it as a document, takes its answers and renders
+// anew) or "document" (the nav app: each page a whole document its server half renders, hydrated by
+// start.js in a browser; the engine asks for it, takes its answers and mounts the app);
 // `settle`: how long after a step the documents are taken (ms; 400 by default, 800 after loading);
 // `mask`: selectors whose text isn't compared (a timer's count, which says when the document was
 // taken rather than what was rendered).
@@ -83,8 +85,8 @@ export const PAGES = [
 	},
 	{ name: "shortcuts", app: "web/test/app/shortcuts_app.roc", mode: "mount", steps: buttons("open", "focus", "nowhere", "listen", "open") },
 	{ name: "pending", app: "web/test/app/pending_app.roc", mode: "mount", steps: buttons("next", "refresh", "upstream-toggle", "next") },
-	// Hydrated: the server's render of the page (runtime.js's renderToString), which runtime.js hydrates
-	// and the engine renders anew from its answers.
+	// Hydrated: the server's render of the page (engine.js's renderToString), which the browser
+	// hydrates and the engine renders anew from its answers.
 	{ name: "picks-hydrated", app: "web/test/app/picks_app.roc", mode: "hydrate", steps: buttons("reverse", "add", "shout", "clear", "add") },
 	{ name: "nested-hydrated", app: "web/test/app/nested_app.roc", mode: "hydrate", steps: buttons("add", "swap") },
 	{ name: "props-hydrated", app: "web/test/app/props_app.roc", mode: "hydrate", steps: buttons("set", "rename", "toggle", "fill") },

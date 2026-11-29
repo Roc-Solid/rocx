@@ -2,11 +2,11 @@
 // fresh (so what one target did, a rename say, is not what the next one starts from), on the
 // conformance workstream's ports (8740-8749).
 //
-// `appServer`: web/test/app's endpoints as web/test/platform.test.mjs scripts them (the profile's,
-// the reads', the echo's), after a short delay, and `/` a page that mounts the app with runtime.js
-// (target a), or whatever page the target serves (`page`). `navServer`: web/test/nav's documents,
-// rendered per request by its server half (runtime.js's `renderToString`, as
-// web/test/navigation.test.mjs does), with start.js, the runtime and the browser's wasm at /rocx/.
+// `appAnswers`: web/test/app's endpoints as web/test/platform.test.mjs scripts them (the profile's,
+// the reads', the echo's), after a short delay, beside whatever page the target serves.
+// `navAnswers`: web/test/nav's documents, rendered per request by its server half (engine.js's
+// `renderToString`, as web/test/navigation.test.mjs does), with start.js, the engine and the
+// browser's wasm at /rocx/.
 import { readFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import { extname, join, normalize, sep } from "node:path";

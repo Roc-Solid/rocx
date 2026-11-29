@@ -1,0 +1,167 @@
+# Recorded from runtime (web/runtime.js in Chromium) at c3ac2a0, master's last commit before D-158
+## load
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    " "
+    <title>
+      "0 effects"
+  " "
+  <body>
+    <p class="log">
+      "ran 0"
+    " "
+    <button class="more">
+      "More"
+    " "
+    <button class="toggle">
+      "Toggle"
+    " "
+    <button class="pace">
+      "Pace"
+    " "
+    <p class="ticks">
+      "(masked)"
+    " "
+    <p class="heard">
+      "0"
+    " "
+    <p class="beats">
+      "0"
+    " "
+    <!--show-->
+    <p class="mine">
+      "(masked)"
+    <!--/show-->
+## click button.more
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    " "
+    <title>
+      "1 effects"
+  " "
+  <body>
+    <p class="log">
+      "ran 0, cleaned 0, ran 1"
+    " "
+    <button class="more">
+      "More"
+    " "
+    <button class="toggle">
+      "Toggle"
+    " "
+    <button class="pace">
+      "Pace"
+    " "
+    <p class="ticks">
+      "(masked)"
+    " "
+    <p class="heard">
+      "0"
+    " "
+    <p class="beats">
+      "0"
+    " "
+    <!--show-->
+    <p class="mine">
+      "(masked)"
+    <!--/show-->
+## click button.toggle
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    " "
+    <title>
+      "1 effects"
+  " "
+  <body>
+    <p class="log">
+      "ran 0, cleaned 0, ran 1, ticker gone"
+    " "
+    <button class="more">
+      "More"
+    " "
+    <button class="toggle">
+      "Toggle"
+    " "
+    <button class="pace">
+      "Pace"
+    " "
+    <p class="ticks">
+      "(masked)"
+    " "
+    <p class="heard">
+      "0"
+    " "
+    <p class="beats">
+      "0"
+    " "
+    <!--show-->
+    <!--/show-->
+## click button.more
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    " "
+    <title>
+      "2 effects"
+  " "
+  <body>
+    <p class="log">
+      "ran 0, cleaned 0, ran 1, ticker gone, cleaned 1, ran 2"
+    " "
+    <button class="more">
+      "More"
+    " "
+    <button class="toggle">
+      "Toggle"
+    " "
+    <button class="pace">
+      "Pace"
+    " "
+    <p class="ticks">
+      "(masked)"
+    " "
+    <p class="heard">
+      "0"
+    " "
+    <p class="beats">
+      "0"
+    " "
+    <!--show-->
+    <!--/show-->
+## click button.toggle
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    " "
+    <title>
+      "2 effects"
+  " "
+  <body>
+    <p class="log">
+      "ran 0, cleaned 0, ran 1, ticker gone, cleaned 1, ran 2"
+    " "
+    <button class="more">
+      "More"
+    " "
+    <button class="toggle">
+      "Toggle"
+    " "
+    <button class="pace">
+      "Pace"
+    " "
+    <p class="ticks">
+      "(masked)"
+    " "
+    <p class="heard">
+      "0"
+    " "
+    <p class="beats">
+      "0"
+    " "
+    <!--show-->
+    <p class="mine">
+      "(masked)"
+    <!--/show-->

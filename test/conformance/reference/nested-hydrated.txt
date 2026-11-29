@@ -1,0 +1,177 @@
+# Recorded from runtime (web/runtime.js in Chromium) at c3ac2a0, master's last commit before D-158
+## load
+<section class="nested">
+  <button class="add">
+    "Add"
+  " "
+  <button class="swap">
+    "Swap"
+  " "
+  <ul class="shelves">
+    <!--for-->
+    <!--row-->
+    <li>
+      <h3>
+        "Fruit"
+      " "
+      <ol>
+        <!--for-->
+        <!--row-->
+        <li>
+          "0: apple"
+        <!--/row-->
+        <!--row-->
+        <li>
+          "1: pear"
+        <!--/row-->
+        <!--/for-->
+    <!--/row-->
+    <!--row-->
+    <li>
+      <h3>
+        "Bread"
+      " "
+      <ol>
+        <!--for-->
+        <!--row-->
+        <li>
+          "0: rye"
+        <!--/row-->
+        <!--/for-->
+    <!--/row-->
+    <!--/for-->
+  " "
+  <!--show-->
+  <p class="first">
+    "First: Fruit "
+    <!--for-->
+    <!--row-->
+    <span class="item">
+      "apple"
+    <!--/row-->
+    <!--row-->
+    <span class="item">
+      "pear"
+    <!--/row-->
+    <!--/for-->
+  <!--/show-->
+## click button.add
+<section class="nested">
+  <button class="add">
+    "Add"
+  " "
+  <button class="swap">
+    "Swap"
+  " "
+  <ul class="shelves">
+    <!--for-->
+    <!--row-->
+    <li>
+      <h3>
+        "Fruit"
+      " "
+      <ol>
+        <!--for-->
+        <!--row-->
+        <li>
+          "0: apple"
+        <!--/row-->
+        <!--row-->
+        <li>
+          "1: pear"
+        <!--/row-->
+        <!--/for-->
+    <!--/row-->
+    <!--row-->
+    <li>
+      <h3>
+        "Bread"
+      " "
+      <ol>
+        <!--for-->
+        <!--row-->
+        <li>
+          "0: rye"
+        <!--/row-->
+        <!--row-->
+        <li>
+          "1: spelt"
+        <!--/row-->
+        <!--/for-->
+    <!--/row-->
+    <!--/for-->
+  " "
+  <!--show-->
+  <p class="first">
+    "First: Fruit "
+    <!--for-->
+    <!--row-->
+    <span class="item">
+      "apple"
+    <!--/row-->
+    <!--row-->
+    <span class="item">
+      "pear"
+    <!--/row-->
+    <!--/for-->
+  <!--/show-->
+## click button.swap
+<section class="nested">
+  <button class="add">
+    "Add"
+  " "
+  <button class="swap">
+    "Swap"
+  " "
+  <ul class="shelves">
+    <!--for-->
+    <!--row-->
+    <li>
+      <h3>
+        "Bread"
+      " "
+      <ol>
+        <!--for-->
+        <!--row-->
+        <li>
+          "0: rye"
+        <!--/row-->
+        <!--row-->
+        <li>
+          "1: spelt"
+        <!--/row-->
+        <!--/for-->
+    <!--/row-->
+    <!--row-->
+    <li>
+      <h3>
+        "Fruit"
+      " "
+      <ol>
+        <!--for-->
+        <!--row-->
+        <li>
+          "0: apple"
+        <!--/row-->
+        <!--row-->
+        <li>
+          "1: pear"
+        <!--/row-->
+        <!--/for-->
+    <!--/row-->
+    <!--/for-->
+  " "
+  <!--show-->
+  <p class="first">
+    "First: Bread "
+    <!--for-->
+    <!--row-->
+    <span class="item">
+      "rye"
+    <!--/row-->
+    <!--row-->
+    <span class="item">
+      "spelt"
+    <!--/row-->
+    <!--/for-->
+  <!--/show-->

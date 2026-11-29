@@ -1,0 +1,1233 @@
+# Recorded from runtime (web/runtime.js in Chromium) at c3ac2a0, master's last commit before D-158
+## load
+<html class="home" lang="en">
+  <head>
+    <meta charset="utf-8">
+    " "
+    <title>
+      "Home · Nav"
+    " "
+    <meta content="Home" name="description">
+    " "
+    <link href="/nav.css" rel="stylesheet">
+  " "
+  <body class="home">
+    <a class="skip" href="#main">
+      "Skip to the page"
+    " "
+    <div class="progress">
+    " "
+    <nav>
+      <a aria-current="page" class="to-home" href="/">
+        "Home"
+      " "
+      <a class="to-a" href="/a">
+        "A"
+      " "
+      <a class="to-item" href="/items/7">
+        "Item 7"
+      " "
+      <a class="to-item-hash" href="/items/8#deep">
+        "Item 8, deep"
+      " "
+      <a class="to-a-replace" href="/a" replace>
+        "A, replacing"
+      " "
+      <a class="to-a-noscroll" href="/a" noscroll>
+        "A, kept scroll"
+      " "
+      <a class="to-a-off" data-rocx-preload="off" href="/a">
+        "A, never prefetched"
+      " "
+      <a class="to-a-reload" data-rocx-reload href="/a">
+        "A, loaded"
+      " "
+      <a class="to-guarded" href="/guarded">
+        "Guarded"
+      " "
+      <a class="to-editor" href="/editor">
+        "Editor"
+      " "
+      <a class="to-blank" href="/a" target="_blank">
+        "A, new tab"
+      " "
+      <a class="to-download" download href="/a">
+        "A, downloaded"
+      " "
+      <a class="to-external" href="/a" rel="external">
+        "A, external"
+      " "
+      <a class="to-elsewhere" href="http://localhost:9/elsewhere">
+        "Elsewhere"
+      " "
+      <a class="to-nowhere" href="/nowhere">
+        "Nowhere"
+      " "
+      <a class="to-file" href="/nav.css">
+        "A file"
+      " "
+      <a class="to-below" href="#below">
+        "Below"
+      " "
+      <a class="to-top" href="#">
+        "Top"
+    " "
+    <p class="who">
+      "Said: who is nobody"
+    " "
+    <!--nohydration-->
+    <p class="note">
+      "The layout's note, for Home"
+    <!--/nohydration-->
+    " "
+    <main id="main">
+      <!--errored-->
+      <!--show-->
+      <section class="home">
+        <h1>
+          "Home"
+        " "
+        <p class="said">
+          "Said: home"
+        " "
+        <button class="count">
+          "Clicked 0"
+        " "
+        <button class="go">
+          "To A, once the server says"
+        " "
+        <button class="leave">
+          "Leave, where the server says"
+        " "
+        <button class="poke">
+          "Poke the server"
+        " "
+        <!--nohydration-->
+        <p class="prose">
+          "Home's prose, the server's alone"
+        <!--/nohydration-->
+        " "
+        <div class="tall">
+        " "
+        <p id="below">
+          "Below the fold"
+        " "
+        <a class="to-seen" data-rocx-preload="viewport" href="/items/5">
+          "Item 5, prefetched once seen"
+      <!--/show-->
+      <!--/errored-->
+    " "
+    <footer class="at">
+      "/"
+## click button.count
+<html class="home" lang="en">
+  <head>
+    <meta charset="utf-8">
+    " "
+    <title>
+      "Home · Nav"
+    " "
+    <meta content="Home" name="description">
+    " "
+    <link href="/nav.css" rel="stylesheet">
+  " "
+  <body class="home">
+    <a class="skip" href="#main">
+      "Skip to the page"
+    " "
+    <div class="progress">
+    " "
+    <nav>
+      <a aria-current="page" class="to-home" href="/">
+        "Home"
+      " "
+      <a class="to-a" href="/a">
+        "A"
+      " "
+      <a class="to-item" href="/items/7">
+        "Item 7"
+      " "
+      <a class="to-item-hash" href="/items/8#deep">
+        "Item 8, deep"
+      " "
+      <a class="to-a-replace" href="/a" replace>
+        "A, replacing"
+      " "
+      <a class="to-a-noscroll" href="/a" noscroll>
+        "A, kept scroll"
+      " "
+      <a class="to-a-off" data-rocx-preload="off" href="/a">
+        "A, never prefetched"
+      " "
+      <a class="to-a-reload" data-rocx-reload href="/a">
+        "A, loaded"
+      " "
+      <a class="to-guarded" href="/guarded">
+        "Guarded"
+      " "
+      <a class="to-editor" href="/editor">
+        "Editor"
+      " "
+      <a class="to-blank" href="/a" target="_blank">
+        "A, new tab"
+      " "
+      <a class="to-download" download href="/a">
+        "A, downloaded"
+      " "
+      <a class="to-external" href="/a" rel="external">
+        "A, external"
+      " "
+      <a class="to-elsewhere" href="http://localhost:9/elsewhere">
+        "Elsewhere"
+      " "
+      <a class="to-nowhere" href="/nowhere">
+        "Nowhere"
+      " "
+      <a class="to-file" href="/nav.css">
+        "A file"
+      " "
+      <a class="to-below" href="#below">
+        "Below"
+      " "
+      <a class="to-top" href="#">
+        "Top"
+    " "
+    <p class="who">
+      "Said: who is nobody"
+    " "
+    <!--nohydration-->
+    <p class="note">
+      "The layout's note, for Home"
+    <!--/nohydration-->
+    " "
+    <main id="main">
+      <!--errored-->
+      <!--show-->
+      <section class="home">
+        <h1>
+          "Home"
+        " "
+        <p class="said">
+          "Said: home"
+        " "
+        <button class="count">
+          "Clicked 1"
+        " "
+        <button class="go">
+          "To A, once the server says"
+        " "
+        <button class="leave">
+          "Leave, where the server says"
+        " "
+        <button class="poke">
+          "Poke the server"
+        " "
+        <!--nohydration-->
+        <p class="prose">
+          "Home's prose, the server's alone"
+        <!--/nohydration-->
+        " "
+        <div class="tall">
+        " "
+        <p id="below">
+          "Below the fold"
+        " "
+        <a class="to-seen" data-rocx-preload="viewport" href="/items/5">
+          "Item 5, prefetched once seen"
+      <!--/show-->
+      <!--/errored-->
+    " "
+    <footer class="at">
+      "/"
+## click a.to-a
+<html class="a" lang="en">
+  <head>
+    <meta charset="utf-8">
+    " "
+    <title>
+      "A · Nav"
+    " "
+    <meta content="A" name="description">
+    " "
+    <link href="/nav.css" rel="stylesheet">
+  " "
+  <body :focused="" class="a">
+    <a class="skip" href="#main">
+      "Skip to the page"
+    " "
+    <div class="progress">
+    " "
+    <nav>
+      <a class="to-home" href="/">
+        "Home"
+      " "
+      <a aria-current="page" class="to-a" href="/a">
+        "A"
+      " "
+      <a class="to-item" href="/items/7">
+        "Item 7"
+      " "
+      <a class="to-item-hash" href="/items/8#deep">
+        "Item 8, deep"
+      " "
+      <a aria-current="page" class="to-a-replace" href="/a" replace>
+        "A, replacing"
+      " "
+      <a aria-current="page" class="to-a-noscroll" href="/a" noscroll>
+        "A, kept scroll"
+      " "
+      <a aria-current="page" class="to-a-off" data-rocx-preload="off" href="/a">
+        "A, never prefetched"
+      " "
+      <a aria-current="page" class="to-a-reload" data-rocx-reload href="/a">
+        "A, loaded"
+      " "
+      <a class="to-guarded" href="/guarded">
+        "Guarded"
+      " "
+      <a class="to-editor" href="/editor">
+        "Editor"
+      " "
+      <a aria-current="page" class="to-blank" href="/a" target="_blank">
+        "A, new tab"
+      " "
+      <a aria-current="page" class="to-download" download href="/a">
+        "A, downloaded"
+      " "
+      <a aria-current="page" class="to-external" href="/a" rel="external">
+        "A, external"
+      " "
+      <a class="to-elsewhere" href="http://localhost:9/elsewhere">
+        "Elsewhere"
+      " "
+      <a class="to-nowhere" href="/nowhere">
+        "Nowhere"
+      " "
+      <a class="to-file" href="/nav.css">
+        "A file"
+      " "
+      <a class="to-below" href="#below">
+        "Below"
+      " "
+      <a class="to-top" href="#">
+        "Top"
+    " "
+    <p class="who">
+      "Said: who is nobody"
+    " "
+    <!--nohydration-->
+    <p class="note">
+      "The layout's note, for A"
+    <!--/nohydration-->
+    " "
+    <main id="main">
+      <!--errored-->
+      <!--show-->
+      <section class="a">
+        " "
+        <h1>
+          "A"
+        " "
+        <p class="said">
+          "Said: a"
+        " "
+        <p class="ticks">
+          "(masked)"
+        " "
+        <p class="heard">
+        " "
+        <button class="home-replacing">
+          "Home, in this entry"
+        " "
+        <div class="tall">
+      <!--/show-->
+      <!--/errored-->
+    " "
+    <footer class="at">
+      "/a"
+## click a.to-item
+<html class="item" lang="en">
+  <head>
+    <meta charset="utf-8">
+    " "
+    <title>
+      "An item · Nav"
+    " "
+    <meta content="An item" name="description">
+    " "
+    <link href="/nav.css" rel="stylesheet">
+  " "
+  <body :focused="" class="item">
+    <a class="skip" href="#main">
+      "Skip to the page"
+    " "
+    <div class="progress">
+    " "
+    <nav>
+      <a class="to-home" href="/">
+        "Home"
+      " "
+      <a class="to-a" href="/a">
+        "A"
+      " "
+      <a aria-current="page" class="to-item" href="/items/7">
+        "Item 7"
+      " "
+      <a class="to-item-hash" href="/items/8#deep">
+        "Item 8, deep"
+      " "
+      <a class="to-a-replace" href="/a" replace>
+        "A, replacing"
+      " "
+      <a class="to-a-noscroll" href="/a" noscroll>
+        "A, kept scroll"
+      " "
+      <a class="to-a-off" data-rocx-preload="off" href="/a">
+        "A, never prefetched"
+      " "
+      <a class="to-a-reload" data-rocx-reload href="/a">
+        "A, loaded"
+      " "
+      <a class="to-guarded" href="/guarded">
+        "Guarded"
+      " "
+      <a class="to-editor" href="/editor">
+        "Editor"
+      " "
+      <a class="to-blank" href="/a" target="_blank">
+        "A, new tab"
+      " "
+      <a class="to-download" download href="/a">
+        "A, downloaded"
+      " "
+      <a class="to-external" href="/a" rel="external">
+        "A, external"
+      " "
+      <a class="to-elsewhere" href="http://localhost:9/elsewhere">
+        "Elsewhere"
+      " "
+      <a class="to-nowhere" href="/nowhere">
+        "Nowhere"
+      " "
+      <a class="to-file" href="/nav.css">
+        "A file"
+      " "
+      <a class="to-below" href="#below">
+        "Below"
+      " "
+      <a class="to-top" href="#">
+        "Top"
+    " "
+    <p class="who">
+      "Said: who is nobody"
+    " "
+    <!--nohydration-->
+    <p class="note">
+      "The layout's note, for An item"
+    <!--/nohydration-->
+    " "
+    <main id="main">
+      <!--errored-->
+      <!--show-->
+      <article class="item">
+        <h1>
+          "Item 7"
+        " "
+        <p class="said">
+          "Said: 7"
+        " "
+        <!--nohydration-->
+        <p class="prose">
+          "Item 7's prose"
+        <!--/nohydration-->
+        " "
+        <div class="tall">
+        " "
+        <p id="deep">
+          "Deep in item 7"
+      <!--/show-->
+      <!--/errored-->
+    " "
+    <footer class="at">
+      "/items/7"
+## back
+<html class="a" lang="en">
+  <head>
+    <meta charset="utf-8">
+    " "
+    <title>
+      "A · Nav"
+    " "
+    <meta content="A" name="description">
+    " "
+    <link href="/nav.css" rel="stylesheet">
+  " "
+  <body :focused="" class="a">
+    <a class="skip" href="#main">
+      "Skip to the page"
+    " "
+    <div class="progress">
+    " "
+    <nav>
+      <a class="to-home" href="/">
+        "Home"
+      " "
+      <a aria-current="page" class="to-a" href="/a">
+        "A"
+      " "
+      <a class="to-item" href="/items/7">
+        "Item 7"
+      " "
+      <a class="to-item-hash" href="/items/8#deep">
+        "Item 8, deep"
+      " "
+      <a aria-current="page" class="to-a-replace" href="/a" replace>
+        "A, replacing"
+      " "
+      <a aria-current="page" class="to-a-noscroll" href="/a" noscroll>
+        "A, kept scroll"
+      " "
+      <a aria-current="page" class="to-a-off" data-rocx-preload="off" href="/a">
+        "A, never prefetched"
+      " "
+      <a aria-current="page" class="to-a-reload" data-rocx-reload href="/a">
+        "A, loaded"
+      " "
+      <a class="to-guarded" href="/guarded">
+        "Guarded"
+      " "
+      <a class="to-editor" href="/editor">
+        "Editor"
+      " "
+      <a aria-current="page" class="to-blank" href="/a" target="_blank">
+        "A, new tab"
+      " "
+      <a aria-current="page" class="to-download" download href="/a">
+        "A, downloaded"
+      " "
+      <a aria-current="page" class="to-external" href="/a" rel="external">
+        "A, external"
+      " "
+      <a class="to-elsewhere" href="http://localhost:9/elsewhere">
+        "Elsewhere"
+      " "
+      <a class="to-nowhere" href="/nowhere">
+        "Nowhere"
+      " "
+      <a class="to-file" href="/nav.css">
+        "A file"
+      " "
+      <a class="to-below" href="#below">
+        "Below"
+      " "
+      <a class="to-top" href="#">
+        "Top"
+    " "
+    <p class="who">
+      "Said: who is nobody"
+    " "
+    <!--nohydration-->
+    <p class="note">
+      "The layout's note, for A"
+    <!--/nohydration-->
+    " "
+    <main id="main">
+      <!--errored-->
+      <!--show-->
+      <section class="a">
+        " "
+        <h1>
+          "A"
+        " "
+        <p class="said">
+          "Said: a"
+        " "
+        <p class="ticks">
+          "(masked)"
+        " "
+        <p class="heard">
+        " "
+        <button class="home-replacing">
+          "Home, in this entry"
+        " "
+        <div class="tall">
+      <!--/show-->
+      <!--/errored-->
+    " "
+    <footer class="at">
+      "/a"
+## click button.home-replacing
+<html class="home" lang="en">
+  <head>
+    <meta charset="utf-8">
+    " "
+    <title>
+      "Home · Nav"
+    " "
+    <meta content="Home" name="description">
+    " "
+    <link href="/nav.css" rel="stylesheet">
+  " "
+  <body :focused="" class="home">
+    <a class="skip" href="#main">
+      "Skip to the page"
+    " "
+    <div class="progress">
+    " "
+    <nav>
+      <a aria-current="page" class="to-home" href="/">
+        "Home"
+      " "
+      <a class="to-a" href="/a">
+        "A"
+      " "
+      <a class="to-item" href="/items/7">
+        "Item 7"
+      " "
+      <a class="to-item-hash" href="/items/8#deep">
+        "Item 8, deep"
+      " "
+      <a class="to-a-replace" href="/a" replace>
+        "A, replacing"
+      " "
+      <a class="to-a-noscroll" href="/a" noscroll>
+        "A, kept scroll"
+      " "
+      <a class="to-a-off" data-rocx-preload="off" href="/a">
+        "A, never prefetched"
+      " "
+      <a class="to-a-reload" data-rocx-reload href="/a">
+        "A, loaded"
+      " "
+      <a class="to-guarded" href="/guarded">
+        "Guarded"
+      " "
+      <a class="to-editor" href="/editor">
+        "Editor"
+      " "
+      <a class="to-blank" href="/a" target="_blank">
+        "A, new tab"
+      " "
+      <a class="to-download" download href="/a">
+        "A, downloaded"
+      " "
+      <a class="to-external" href="/a" rel="external">
+        "A, external"
+      " "
+      <a class="to-elsewhere" href="http://localhost:9/elsewhere">
+        "Elsewhere"
+      " "
+      <a class="to-nowhere" href="/nowhere">
+        "Nowhere"
+      " "
+      <a class="to-file" href="/nav.css">
+        "A file"
+      " "
+      <a class="to-below" href="#below">
+        "Below"
+      " "
+      <a class="to-top" href="#">
+        "Top"
+    " "
+    <p class="who">
+      "Said: who is nobody"
+    " "
+    <!--nohydration-->
+    <p class="note">
+      "The layout's note, for Home"
+    <!--/nohydration-->
+    " "
+    <main id="main">
+      <!--errored-->
+      <!--show-->
+      <section class="home">
+        <h1>
+          "Home"
+        " "
+        <p class="said">
+          "Said: home"
+        " "
+        <button class="count">
+          "Clicked 0"
+        " "
+        <button class="go">
+          "To A, once the server says"
+        " "
+        <button class="leave">
+          "Leave, where the server says"
+        " "
+        <button class="poke">
+          "Poke the server"
+        " "
+        <!--nohydration-->
+        <p class="prose">
+          "Home's prose, the server's alone"
+        <!--/nohydration-->
+        " "
+        <div class="tall">
+        " "
+        <p id="below">
+          "Below the fold"
+        " "
+        <a class="to-seen" data-rocx-preload="viewport" href="/items/5">
+          "Item 5, prefetched once seen"
+      <!--/show-->
+      <!--/errored-->
+    " "
+    <footer class="at">
+      "/"
+## click a.to-item-hash
+<html class="item" lang="en">
+  <head>
+    <meta charset="utf-8">
+    " "
+    <title>
+      "An item · Nav"
+    " "
+    <meta content="An item" name="description">
+    " "
+    <link href="/nav.css" rel="stylesheet">
+  " "
+  <body :focused="" class="item">
+    <a class="skip" href="#main">
+      "Skip to the page"
+    " "
+    <div class="progress">
+    " "
+    <nav>
+      <a class="to-home" href="/">
+        "Home"
+      " "
+      <a class="to-a" href="/a">
+        "A"
+      " "
+      <a class="to-item" href="/items/7">
+        "Item 7"
+      " "
+      <a aria-current="page" class="to-item-hash" href="/items/8#deep">
+        "Item 8, deep"
+      " "
+      <a class="to-a-replace" href="/a" replace>
+        "A, replacing"
+      " "
+      <a class="to-a-noscroll" href="/a" noscroll>
+        "A, kept scroll"
+      " "
+      <a class="to-a-off" data-rocx-preload="off" href="/a">
+        "A, never prefetched"
+      " "
+      <a class="to-a-reload" data-rocx-reload href="/a">
+        "A, loaded"
+      " "
+      <a class="to-guarded" href="/guarded">
+        "Guarded"
+      " "
+      <a class="to-editor" href="/editor">
+        "Editor"
+      " "
+      <a class="to-blank" href="/a" target="_blank">
+        "A, new tab"
+      " "
+      <a class="to-download" download href="/a">
+        "A, downloaded"
+      " "
+      <a class="to-external" href="/a" rel="external">
+        "A, external"
+      " "
+      <a class="to-elsewhere" href="http://localhost:9/elsewhere">
+        "Elsewhere"
+      " "
+      <a class="to-nowhere" href="/nowhere">
+        "Nowhere"
+      " "
+      <a class="to-file" href="/nav.css">
+        "A file"
+      " "
+      <a class="to-below" href="#below">
+        "Below"
+      " "
+      <a class="to-top" href="#">
+        "Top"
+    " "
+    <p class="who">
+      "Said: who is nobody"
+    " "
+    <!--nohydration-->
+    <p class="note">
+      "The layout's note, for An item"
+    <!--/nohydration-->
+    " "
+    <main id="main">
+      <!--errored-->
+      <!--show-->
+      <article class="item">
+        <h1>
+          "Item 8"
+        " "
+        <p class="said">
+          "Said: 8"
+        " "
+        <!--nohydration-->
+        <p class="prose">
+          "Item 8's prose"
+        <!--/nohydration-->
+        " "
+        <div class="tall">
+        " "
+        <p id="deep">
+          "Deep in item 8"
+      <!--/show-->
+      <!--/errored-->
+    " "
+    <footer class="at">
+      "/items/8"
+## click a.to-home
+<html class="home" lang="en">
+  <head>
+    <meta charset="utf-8">
+    " "
+    <title>
+      "Home · Nav"
+    " "
+    <meta content="Home" name="description">
+    " "
+    <link href="/nav.css" rel="stylesheet">
+  " "
+  <body :focused="" class="home">
+    <a class="skip" href="#main">
+      "Skip to the page"
+    " "
+    <div class="progress">
+    " "
+    <nav>
+      <a aria-current="page" class="to-home" href="/">
+        "Home"
+      " "
+      <a class="to-a" href="/a">
+        "A"
+      " "
+      <a class="to-item" href="/items/7">
+        "Item 7"
+      " "
+      <a class="to-item-hash" href="/items/8#deep">
+        "Item 8, deep"
+      " "
+      <a class="to-a-replace" href="/a" replace>
+        "A, replacing"
+      " "
+      <a class="to-a-noscroll" href="/a" noscroll>
+        "A, kept scroll"
+      " "
+      <a class="to-a-off" data-rocx-preload="off" href="/a">
+        "A, never prefetched"
+      " "
+      <a class="to-a-reload" data-rocx-reload href="/a">
+        "A, loaded"
+      " "
+      <a class="to-guarded" href="/guarded">
+        "Guarded"
+      " "
+      <a class="to-editor" href="/editor">
+        "Editor"
+      " "
+      <a class="to-blank" href="/a" target="_blank">
+        "A, new tab"
+      " "
+      <a class="to-download" download href="/a">
+        "A, downloaded"
+      " "
+      <a class="to-external" href="/a" rel="external">
+        "A, external"
+      " "
+      <a class="to-elsewhere" href="http://localhost:9/elsewhere">
+        "Elsewhere"
+      " "
+      <a class="to-nowhere" href="/nowhere">
+        "Nowhere"
+      " "
+      <a class="to-file" href="/nav.css">
+        "A file"
+      " "
+      <a class="to-below" href="#below">
+        "Below"
+      " "
+      <a class="to-top" href="#">
+        "Top"
+    " "
+    <p class="who">
+      "Said: who is nobody"
+    " "
+    <!--nohydration-->
+    <p class="note">
+      "The layout's note, for Home"
+    <!--/nohydration-->
+    " "
+    <main id="main">
+      <!--errored-->
+      <!--show-->
+      <section class="home">
+        <h1>
+          "Home"
+        " "
+        <p class="said">
+          "Said: home"
+        " "
+        <button class="count">
+          "Clicked 0"
+        " "
+        <button class="go">
+          "To A, once the server says"
+        " "
+        <button class="leave">
+          "Leave, where the server says"
+        " "
+        <button class="poke">
+          "Poke the server"
+        " "
+        <!--nohydration-->
+        <p class="prose">
+          "Home's prose, the server's alone"
+        <!--/nohydration-->
+        " "
+        <div class="tall">
+        " "
+        <p id="below">
+          "Below the fold"
+        " "
+        <a class="to-seen" data-rocx-preload="viewport" href="/items/5">
+          "Item 5, prefetched once seen"
+      <!--/show-->
+      <!--/errored-->
+    " "
+    <footer class="at">
+      "/"
+## click button.poke
+<html class="home" lang="en">
+  <head>
+    <meta charset="utf-8">
+    " "
+    <title>
+      "Home · Nav"
+    " "
+    <meta content="Home" name="description">
+    " "
+    <link href="/nav.css" rel="stylesheet">
+  " "
+  <body :focused="" class="home">
+    <a class="skip" href="#main">
+      "Skip to the page"
+    " "
+    <div class="progress">
+    " "
+    <nav>
+      <a aria-current="page" class="to-home" href="/">
+        "Home"
+      " "
+      <a class="to-a" href="/a">
+        "A"
+      " "
+      <a class="to-item" href="/items/7">
+        "Item 7"
+      " "
+      <a class="to-item-hash" href="/items/8#deep">
+        "Item 8, deep"
+      " "
+      <a class="to-a-replace" href="/a" replace>
+        "A, replacing"
+      " "
+      <a class="to-a-noscroll" href="/a" noscroll>
+        "A, kept scroll"
+      " "
+      <a class="to-a-off" data-rocx-preload="off" href="/a">
+        "A, never prefetched"
+      " "
+      <a class="to-a-reload" data-rocx-reload href="/a">
+        "A, loaded"
+      " "
+      <a class="to-guarded" href="/guarded">
+        "Guarded"
+      " "
+      <a class="to-editor" href="/editor">
+        "Editor"
+      " "
+      <a class="to-blank" href="/a" target="_blank">
+        "A, new tab"
+      " "
+      <a class="to-download" download href="/a">
+        "A, downloaded"
+      " "
+      <a class="to-external" href="/a" rel="external">
+        "A, external"
+      " "
+      <a class="to-elsewhere" href="http://localhost:9/elsewhere">
+        "Elsewhere"
+      " "
+      <a class="to-nowhere" href="/nowhere">
+        "Nowhere"
+      " "
+      <a class="to-file" href="/nav.css">
+        "A file"
+      " "
+      <a class="to-below" href="#below">
+        "Below"
+      " "
+      <a class="to-top" href="#">
+        "Top"
+    " "
+    <p class="who">
+      "Said: who is nobody"
+    " "
+    <!--nohydration-->
+    <p class="note">
+      "The layout's note, for Home"
+    <!--/nohydration-->
+    " "
+    <main id="main">
+      <!--errored-->
+      <!--show-->
+      <section class="home">
+        <h1>
+          "Home"
+        " "
+        <p class="said">
+          "Said: home"
+        " "
+        <button class="count">
+          "Clicked 0"
+        " "
+        <button class="go">
+          "To A, once the server says"
+        " "
+        <button class="leave">
+          "Leave, where the server says"
+        " "
+        <button class="poke">
+          "Poke the server"
+        " "
+        <!--nohydration-->
+        <p class="prose">
+          "Home's prose, the server's alone"
+        <!--/nohydration-->
+        " "
+        <div class="tall">
+        " "
+        <p id="below">
+          "Below the fold"
+        " "
+        <a class="to-seen" data-rocx-preload="viewport" href="/items/5">
+          "Item 5, prefetched once seen"
+      <!--/show-->
+      <!--/errored-->
+    " "
+    <footer class="at">
+      "/"
+## click button.leave
+<html class="item" lang="en">
+  <head>
+    <meta charset="utf-8">
+    " "
+    <title>
+      "An item · Nav"
+    " "
+    <meta content="An item" name="description">
+    " "
+    <link href="/nav.css" rel="stylesheet">
+  " "
+  <body :focused="" class="item">
+    <a class="skip" href="#main">
+      "Skip to the page"
+    " "
+    <div class="progress">
+    " "
+    <nav>
+      <a class="to-home" href="/">
+        "Home"
+      " "
+      <a class="to-a" href="/a">
+        "A"
+      " "
+      <a class="to-item" href="/items/7">
+        "Item 7"
+      " "
+      <a class="to-item-hash" href="/items/8#deep">
+        "Item 8, deep"
+      " "
+      <a class="to-a-replace" href="/a" replace>
+        "A, replacing"
+      " "
+      <a class="to-a-noscroll" href="/a" noscroll>
+        "A, kept scroll"
+      " "
+      <a class="to-a-off" data-rocx-preload="off" href="/a">
+        "A, never prefetched"
+      " "
+      <a class="to-a-reload" data-rocx-reload href="/a">
+        "A, loaded"
+      " "
+      <a class="to-guarded" href="/guarded">
+        "Guarded"
+      " "
+      <a class="to-editor" href="/editor">
+        "Editor"
+      " "
+      <a class="to-blank" href="/a" target="_blank">
+        "A, new tab"
+      " "
+      <a class="to-download" download href="/a">
+        "A, downloaded"
+      " "
+      <a class="to-external" href="/a" rel="external">
+        "A, external"
+      " "
+      <a class="to-elsewhere" href="http://localhost:9/elsewhere">
+        "Elsewhere"
+      " "
+      <a class="to-nowhere" href="/nowhere">
+        "Nowhere"
+      " "
+      <a class="to-file" href="/nav.css">
+        "A file"
+      " "
+      <a class="to-below" href="#below">
+        "Below"
+      " "
+      <a class="to-top" href="#">
+        "Top"
+    " "
+    <p class="who">
+      "Said: who is Ada"
+    " "
+    <!--nohydration-->
+    <p class="note">
+      "The layout's note, for An item"
+    <!--/nohydration-->
+    " "
+    <main id="main">
+      <!--errored-->
+      <!--show-->
+      <article class="item">
+        <h1>
+          "Item 3"
+        " "
+        <p class="said">
+          "Said: 3"
+        " "
+        <!--nohydration-->
+        <p class="prose">
+          "Item 3's prose"
+        <!--/nohydration-->
+        " "
+        <div class="tall">
+        " "
+        <p id="deep">
+          "Deep in item 3"
+      <!--/show-->
+      <!--/errored-->
+    " "
+    <footer class="at">
+      "/items/3"
+## wait 300 ms
+<html class="item" lang="en">
+  <head>
+    <meta charset="utf-8">
+    " "
+    <title>
+      "An item · Nav"
+    " "
+    <meta content="An item" name="description">
+    " "
+    <link href="/nav.css" rel="stylesheet">
+  " "
+  <body :focused="" class="item">
+    <a class="skip" href="#main">
+      "Skip to the page"
+    " "
+    <div class="progress">
+    " "
+    <nav>
+      <a class="to-home" href="/">
+        "Home"
+      " "
+      <a class="to-a" href="/a">
+        "A"
+      " "
+      <a class="to-item" href="/items/7">
+        "Item 7"
+      " "
+      <a class="to-item-hash" href="/items/8#deep">
+        "Item 8, deep"
+      " "
+      <a class="to-a-replace" href="/a" replace>
+        "A, replacing"
+      " "
+      <a class="to-a-noscroll" href="/a" noscroll>
+        "A, kept scroll"
+      " "
+      <a class="to-a-off" data-rocx-preload="off" href="/a">
+        "A, never prefetched"
+      " "
+      <a class="to-a-reload" data-rocx-reload href="/a">
+        "A, loaded"
+      " "
+      <a class="to-guarded" href="/guarded">
+        "Guarded"
+      " "
+      <a class="to-editor" href="/editor">
+        "Editor"
+      " "
+      <a class="to-blank" href="/a" target="_blank">
+        "A, new tab"
+      " "
+      <a class="to-download" download href="/a">
+        "A, downloaded"
+      " "
+      <a class="to-external" href="/a" rel="external">
+        "A, external"
+      " "
+      <a class="to-elsewhere" href="http://localhost:9/elsewhere">
+        "Elsewhere"
+      " "
+      <a class="to-nowhere" href="/nowhere">
+        "Nowhere"
+      " "
+      <a class="to-file" href="/nav.css">
+        "A file"
+      " "
+      <a class="to-below" href="#below">
+        "Below"
+      " "
+      <a class="to-top" href="#">
+        "Top"
+    " "
+    <p class="who">
+      "Said: who is Ada"
+    " "
+    <!--nohydration-->
+    <p class="note">
+      "The layout's note, for An item"
+    <!--/nohydration-->
+    " "
+    <main id="main">
+      <!--errored-->
+      <!--show-->
+      <article class="item">
+        <h1>
+          "Item 3"
+        " "
+        <p class="said">
+          "Said: 3"
+        " "
+        <!--nohydration-->
+        <p class="prose">
+          "Item 3's prose"
+        <!--/nohydration-->
+        " "
+        <div class="tall">
+        " "
+        <p id="deep">
+          "Deep in item 3"
+      <!--/show-->
+      <!--/errored-->
+    " "
+    <footer class="at">
+      "/items/3"

@@ -1,0 +1,76 @@
+# Recorded from web-engine (the browser on the engine) on the ci-green branch, 2026-11-29: the page changed with an effect's error passed on to its <Errored> (the Pass on button); runtime.js's documents before it
+## load
+<div>
+  <button class="more">
+    "More"
+  " "
+  <button class="break">
+    "Break"
+  " "
+  <p class="log">
+    "render 0 | effect 0 | applied 0"
+  " "
+  <!--errored-->
+  <button class="pass">
+    "Pass on"
+  <!--/errored-->
+## click button.more
+<div>
+  <button class="more">
+    "More"
+  " "
+  <button class="break">
+    "Break"
+  " "
+  <p class="log">
+    "render 0 | effect 0 | applied 0 | render 1 | effect 1 | applied 1"
+  " "
+  <!--errored-->
+  <button class="pass">
+    "Pass on"
+  <!--/errored-->
+## click button.break
+<div>
+  <button class="more">
+    "More"
+  " "
+  <button class="break">
+    "Break"
+  " "
+  <p class="log">
+    "render 0 | effect 0 | applied 0 | render 1 | effect 1 | applied 1 | failed: nothing above provides RenderEffects.missing: render this under its provider"
+  " "
+  <!--errored-->
+  <button class="pass">
+    "Pass on"
+  <!--/errored-->
+## click button.more
+<div>
+  <button class="more">
+    "More"
+  " "
+  <button class="break">
+    "Break"
+  " "
+  <p class="log">
+    "render 0 | effect 0 | applied 0 | render 1 | effect 1 | applied 1 | failed: nothing above provides RenderEffects.missing: render this under its provider | render 2 | effect 2"
+  " "
+  <!--errored-->
+  <button class="pass">
+    "Pass on"
+  <!--/errored-->
+## click button.break
+<div>
+  <button class="more">
+    "More"
+  " "
+  <button class="break">
+    "Break"
+  " "
+  <p class="log">
+    "render 0 | effect 0 | applied 0 | render 1 | effect 1 | applied 1 | failed: nothing above provides RenderEffects.missing: render this under its provider | render 2 | effect 2 | applied 2"
+  " "
+  <!--errored-->
+  <button class="pass">
+    "Pass on"
+  <!--/errored-->

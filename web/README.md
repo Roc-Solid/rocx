@@ -1577,10 +1577,11 @@ Node as the server does and runs it in Chromium.
 
 The engine's own tests are Rust: `cargo test --features dynamic` and `cargo test --features
 server` in `engine/` (the writer, labels, the markup's order, take and put, which forms the engine
-sends). A few of the suites' checks read the engine's accounting rather than the DOM (an observer
+sends), which `just test-engine` runs with rocx-native's. A few of the suites' checks read the engine's accounting rather than the DOM (an observer
 op for a markup hole made anew, templates refused, the counts in `runtime.stats`), where they read
 runtime.js's before D-158. `just conformance` runs web/test's pages on the browser's engine and on
-the phone's, step by step (README.md, "Tests").
+the phone's, step by step, against documents recorded from runtime.js before D-158 (README.md,
+"Tests"); CI runs it.
 
 ### `test/platform.test.mjs`
 
