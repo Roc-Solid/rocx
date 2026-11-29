@@ -47,6 +47,11 @@ class RocxActivity : Activity() {
         // back by, `<package>:<path>/back` (the intent filter's scheme).
         val handoff = meta?.getString("rocx.handoff") ?: "/auth/app"
         Rocx.ask("handoff", "$handoff\n$packageName:${handoff.trimEnd('/')}/back")
+        // Signing in with Google's own account sheet (D-150): the app's sign-in with Google (the
+        // manifest's `rocx.google`, build.sh's from the app's android/app.properties; empty: none),
+        // when the APK has the sheet's part and the phone Credential Manager (Android 14 and later).
+        val google = meta?.getString("rocx.google") ?: ""
+        if (google.isNotEmpty() && Rocx.hasGoogle()) Rocx.ask("google", google)
         if (Build.VERSION.SDK_INT >= 33) {
             onBackInvokedDispatcher.registerOnBackInvokedCallback(OnBackInvokedDispatcher.PRIORITY_DEFAULT) {
                 // An app's page half first (D-141: an open menu closed, as Escape closes it).

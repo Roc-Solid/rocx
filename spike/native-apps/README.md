@@ -126,7 +126,9 @@ the page (tag, class, x, y, w, h: what a browser's `getBoundingClientRect` says,
 with nothing changed); signing in through a browser tab's (D-144): `--handoff <path>` and `--back
 <uri>` (the manifest's), `tab-to:<file>` (the URL the last tab opened at, for a script to play the
 tab), `return:<uri>` and `return-from:<file>` (the app opened at its URI, the second once a script
-wrote it).
+wrote it); Google's account sheet's (D-150): `--google <path>` (the manifest's), `google-to:<file>`
+(the client id and nonce the sheet was shown with, for a script to make a token), `google:<token>`
+and `google-from:<file>` (the sheet gave that ID token), `google-cancel`, `google-fail:<why>`.
 The emulator reaches a server on the Mac at `10.0.2.2`; with `adb reverse tcp:<port> tcp:<port>` it
 reaches it at `http://localhost:<port>`, the same origin a browser on the Mac has, so cookies, a
 server's cross-site form check and its redirects to its own origin agree (`--origin
@@ -135,10 +137,31 @@ http://localhost:<port>`). `adb shell am start … --es path /login` opens the a
 `build.sh` runs, in order: `rocx build --client`; `roc build --target=arm64musl` (an archive);
 `cargo build --release --target aarch64-linux-android -p rocx-android` (a static library); one link
 by the NDK's clang into `lib/arm64-v8a/libapp.so` (exporting only `JNI_OnLoad` and the two JNI
-functions, 16 KB pages); kotlinc and R8 for the shell (again only when it changed); `aapt2 link`,
-the dex and the library zipped in (the library stored, `extractNativeLibs="false"`), `zipalign -P
-16`, `apksigner` with a key of the spike's own (`native/android/build/spike.keystore`); then the app
-built for the Mac and mounted once by `native/mac`, whose warnings are printed as `phone: …`.
+functions, 16 KB pages); the Kotlin as dex parts (below); `aapt2 link`, the dex files and the
+library zipped in (the library stored, `extractNativeLibs="false"`), `zipalign -P 16`, `apksigner`
+with Android's debug key (below); then the app built for the Mac and mounted once by `native/mac`,
+whose warnings are printed as `phone: …`.
+
+**The app's identity and key (D-150).** An app's own Android settings are `android/app.properties`
+in its folder, `name=value` lines: `id` (its application id, the package Google's Android OAuth
+client and a store know it by: `dev.acme.app`; without one, `dev.rocx.example.<the folder>`),
+`label` (its name on the launcher) and `google` (below, Google's account sheet). `--id`, `--label`
+and `--google` say otherwise for one build. Every APK is signed with Android's debug key,
+`~/.android/debug.keystore` (alias `androiddebugkey`, password `android`: Android Studio's; made as it
+makes it if there is none), so the signing certificate's SHA-1, which an Android OAuth client names
+with the package, is the same in every checkout and on every build. `build.sh` prints the package,
+the SHA-1 and the URI to list in `AUTH_APPS`. A release key is the release's (gap 10).
+
+**The Kotlin as dex parts (D-150).** The shell (native/android/app), Kotlin's library (whole) and
+Google's account sheet (native/android/google) are each compiled once, by kotlinc and d8 (nothing
+shrunk), and kept in `native/android/build/parts/<part>-<hash>/`, named by a hash of their sources
+and the tools; an app's phone halves are compiled alone against the shell's classes (`halves.jar`,
+their list as `dev.rocx.apphalves.AppHalves`, which the shell finds by name), into the app's build
+folder, again only when they changed. Each part is a dex of the APK's (`classes.dex`,
+`classes2.dex`, …; Android 5 and later load them all), the sheet's only for an app that asks for it.
+`--shrink` runs R8 over them all into one dex (Kotlin's library cut to what is used), for an APK to
+ship. d8 says it can't read the Kotlin metadata of a kotlinc newer than itself for every class: one
+line says how many (only Kotlin's reflection reads it, which nothing uses).
 
 ## Dev mode: `rocx dev --android`
 
@@ -177,7 +200,8 @@ Protect's offer to scan it (choose "Install without scanning" to keep the build 
 The computer's address is `ipconfig getifaddr en0` (en1, en2; Linux's `hostname -I`), or
 `$ROCX_LAN_IP`.
 
-- **The dev client** (`build.sh --dev-client`: `rocx-dev.apk`, `dev.rocx.devclient`, 808 KB) is the
+- **The dev client** (`build.sh --dev-client`: `rocx-dev.apk`, `dev.rocx.devclient`, 2.8 MB since
+  D-150: the shell's dex and Kotlin's library's, whole) is the
   Kotlin shell with the host as `libhost.so` (`native/android-dev`: native/android's `dev` feature
   and native/core's `dynamic` one), which exports the 63 hosted functions and Roc's memory
   functions, and no app. Every 150 ms it asks the server for `/rocx/android/latest.json`; a new
@@ -381,7 +405,8 @@ a ticket (RFC 8252's pattern; native/core's `handoff.rs`, packages/auth's `app_r
 The server's half is packages/auth's (its README, Phone apps): a route file
 (`routes/auth/app/[step]/+server.roc`), `Auth.back_to_app({})` around every request, and the app's
 URI in the plugin's `apps` or `AUTH_APPS`; `build.sh` prints the URI to list
-(`dev.rocx.example.<folder>:/auth/app/back`), and `--handoff <path>` moves the server's path (`""`
+(`<the app's id>:/auth/app/back`: its android/app.properties' `id`, D-150, else
+`dev.rocx.example.<folder>`), and `--handoff <path>` moves the server's path (`""`
 turns the tab off). The dev client's URI is `dev.rocx.devclient:/auth/app/back`.
 
 Tried on the emulator (Chrome 158.0.8127.42, the Google Play image) against a large app's dev server, with
@@ -398,6 +423,58 @@ while the tab was open, the return
 started the app, which traded the ticket with the verifier from its files and opened on the board.
 The Mac runner plays the same with a script as the tab (`--handoff`, `--back`, `tab-to:`,
 `return-from:`).
+
+## Signing in with Google's own account sheet (D-150)
+
+On Android 14 and later, an app built with it signs in with Google with no tab: Google's account
+sheet over the app (Android's Credential Manager, Google Play services its provider), and an ID token
+from it that the server checks (packages/auth, Phone apps). The tab (above) stays for everything
+else: a phone without the sheet, without a Google account on it, a server without the steps, and
+every account connected at a platform.
+
+1. The app opts in: `google=/auth/google` in its `android/app.properties` (the path of its sign-in
+   with Google; `build.sh --google` says otherwise). `build.sh` adds the sheet's dex
+   (native/android/google, `dev.rocx.google.Google`) and the manifest's `rocx.google`; at start the
+   shell tells the host (`ask("google", …)`) when the phone has Credential Manager. An app without
+   it gets nothing added.
+2. A navigation of that path whose redirects leave for Google (the app's "Sign in with Google") goes
+   to `handoff::begin` as before (D-144); for that path the host asks `POST <handoff>/nonce`
+   (`provider=google`) instead of a transfer ticket: the web client's id and a nonce (its cookie in
+   the jar). A 404 (a server without the step): the tab.
+3. The shell shows the sheet (`Platform::google`, `Rocx.google`, `Google.signIn`): the framework's
+   `android.credentials.CredentialManager.getCredential` with one `CredentialOption` of Google's
+   type, `com.google.android.libraries.identity.googleid.TYPE_GOOGLE_ID_TOKEN_CREDENTIAL`, and the
+   bundle Google's `googleid` library (1.2.1) makes for its `GetGoogleIdOption` (read from its
+   classes: `BUNDLE_KEY_SERVER_CLIENT_ID`, `BUNDLE_KEY_NONCE`, `BUNDLE_KEY_FILTER_BY_AUTHORIZED_ACCOUNTS`
+   off, `BUNDLE_KEY_AUTO_SELECT_ENABLED` off, androidx's `BUNDLE_KEY_IS_AUTO_SELECT_ALLOWED` and
+   `BUNDLE_KEY_TYPE_PRIORITY_VALUE` 500), a system provider required: what androidx's Credential
+   Manager hands the framework on Android 14 and later, with no library in the APK.
+4. Its outcome comes back (`ask("google-signed", …)`): a token (`BUNDLE_KEY_ID_TOKEN`) is posted to
+   `<handoff>/id-token` (`provider`, `credential`, `then`: the `then` of the path that left) as a
+   navigation, whose redirect, with the session cookie, is the page the app goes to (a refusal: the
+   sign-in page saying why); the person closing the sheet (`TYPE_USER_CANCELED`) leaves the app where
+   it was; anything else (`TYPE_NO_CREDENTIAL`: no Google account on the phone; Google refusing an
+   app whose package and key no Android OAuth client names) opens the tab.
+
+Google's setup is two OAuth clients in one Google Cloud project: the web one the server has
+(`GOOGLE_CLIENT_ID`: the token's audience) and an Android one naming the app's package and its
+signing key's SHA-1, which `build.sh` prints (Android's debug key's, above). The Android client's id
+and secret are never used. The dev client has no sheet (its package, `dev.rocx.devclient`, is no
+app's): it signs in through the tab.
+
+The sheet's alternative, `GetSignInWithGoogleOption` ("Sign in with Google" in Google's own words),
+was tried too: on a phone with no account it shows Google's "add an account to this device" screens
+instead of failing, where this falls back to the tab, which signs in without adding the account.
+
+Tried on the emulator (the Google Play image, no Google account on it) against a large app's dev
+server: the "Sign in with Google" tap asked the server for the nonce, showed the sheet (Play
+services' `GetGoogleIdOperation` ran) and, with no account, fell back to the tab 88 ms after the tap,
+which (with the stand-in provider of D-144's checks) brought the app back signed in; with the app's
+real Google client, the same up to the tab at accounts.google.com. A token from the sheet can't be
+had without a Google account, so the rest ran on the Mac runner against the same server with a
+stand-in's keys (`google-to:`, a script minting the token, `google-from:`): the token posted, the
+server's check and sign-up in 7.4 ms (the keys' fetch in it), and the app on its board signed in;
+`google-cancel` left it on `/login`, `google-fail:` opened the tab.
 
 ## Controls, media and custom elements' phone halves (D-139)
 
@@ -832,6 +909,19 @@ D-142's, the same app (its dev server, load average 4–6):
 | A still page | no frames drawn (Choreographer asked for none) |
 | `on:frame` (the uptime example's sparklines gliding after a live check, in the dev client) | a render a frame, the host's tick 2.6 ms on average (at most 5–11 ms: unoptimised Roc), each frame resending the redrawn `<svg>`s whole (about 23 KB of ops for four) |
 
+D-150's build, the same app (`build.sh --host-only`, its Roc as last built; load average 8–50),
+against the old step (kotlinc and R8 over the shell, the halves and Kotlin's library):
+
+| | Before (one dex, R8 each time) | Dex parts |
+|---|---|---|
+| The Kotlin, nothing built yet | 16 s | 17 s (the shell 7, Kotlin's library 4, the sheet 3, the halves 3), once per checkout |
+| The Kotlin, the app's halves changed | 9 s | 3 s (the halves alone) |
+| The Kotlin, nothing changed | skipped | skipped (the parts' hashes) |
+| APK | 11,284 KB, `classes.dex` 210 KB | 11,924 KB, 4 dex (Kotlin's library whole: 2.1 MB, about 640 KB compressed) |
+| `--shrink` | | R8 4 s; 11,284 KB, one dex of 216 KB (the sheet's in it) |
+| phone-hello (no halves, no sheet) | | 3,096 KB, 2 dex |
+| The dev client | | 2,864 KB, 2 dex |
+
 ## Gaps and next steps
 
 1. **Phase 0's conformance suite.** The engine is a port of runtime.js, checked only on this screen
@@ -869,8 +959,9 @@ D-142's, the same app (its dev server, load average 4–6):
    the app closes. A provider's sign-in and a connected account come back through a browser tab
    (D-144); a form's post that leaves the site (a payment's checkout) still opens in the system's
    browser, without the app's session, and so does a download link. The tab's way back is a custom
-   scheme; an https App Link (assetlinks.json) is production's upgrade, and native Google sign-in
-   (Credential Manager) would skip the tab for Google.
+   scheme; an https App Link (assetlinks.json) is production's upgrade. Google's own account sheet
+   (D-150) skips the tab for Google on Android 14 and later; below 14, the tab (androidx's Play
+   services path for older phones would need its libraries: not done).
 7. **`rocx build --android`, and the dev mode's next steps.** `build.sh` is the spike's. The dev mode
    (above) reloads in about a second, on USB and Wi-Fi, each a fresh start; next: the server's
    restart off the reload's path, and the page's APK
@@ -887,7 +978,9 @@ D-142's, the same app (its dev server, load average 4–6):
 9. **Typing.** Once, `adb shell input text` typed while the keyboard was still starting gave a
    doubled first letter ("hhello"); with the keyboard up it never did. Whether that is adb and
    Gboard or the applier isn't settled (a plain `EditText` app would tell).
-10. **Release.** A real key and signing, other ABIs (`x86_64` emulators), a launcher icon.
+10. **Release.** A real key and signing (Android's debug key signs every build since D-150; a
+    release key, and its SHA-1 added to the Android OAuth client), other ABIs (`x86_64` emulators), a
+    launcher icon. `--shrink` makes the release's one small dex.
 11. **iOS**: the same `native/core`, an objc2 applier, and a fork target for Xcode's link.
 12. **The dev backend on the Mac.** Built with `--opt=dev` for `arm64mac`, the app crashed in
     Roc's refcounting: a long string literal sat at an address that isn't a multiple of 8, Roc's

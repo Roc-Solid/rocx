@@ -331,7 +331,9 @@ the phone build instead.
 > sign-in, an account connected at another site) goes to a browser tab (Android's Custom Tab), not
 > the system's browser: the tab runs the flow through the app's own routes and comes back to the app
 > by its URI with a one-time ticket bound to a PKCE challenge, which the app trades for a session
-> (README.md, Signing in through a browser tab).
+> (README.md, Signing in through a browser tab). On Android 14 and later an app built with it signs in with
+> Google with no tab (D-150): Google's own account sheet (Credential Manager) gives an ID token that
+> the server checks (README.md, Signing in with Google's own account sheet).
 
 There is no server rendering and no hydration on a phone: every page is in the binary (as it is
 in the wasm today) and is mounted from nothing.

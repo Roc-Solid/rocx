@@ -548,6 +548,9 @@ pub enum Asked {
     /// A transfer ticket, before a browser tab is opened to sign in through (D-144:
     /// `handoff::transferred`).
     Handoff,
+    /// The client id and a nonce, before Google's own account sheet is shown (D-150:
+    /// `handoff::nonced`).
+    Google,
 }
 
 /// A linked stylesheet: on its way, in (its text), or not to be had.
@@ -3739,6 +3742,7 @@ pub fn answered(id: u64, result: Result<crate::http::Answered, String>) {
         Some(Asked::Navigation(navigation)) => crate::nav::answered(navigation, result),
         Some(Asked::LiveSend(items, stream)) => crate::live::sent(items, stream, result),
         Some(Asked::Handoff) => crate::handoff::transferred(id, result),
+        Some(Asked::Google) => crate::handoff::nonced(id, result),
         Some(Asked::Sheet(href)) => with(|engine| {
             let sheet = match result {
                 // A browser takes a stylesheet only as CSS (a redirect to a sign-in page isn't one).

@@ -2,6 +2,7 @@
 # Builds an app's Android APK (D-063's spike): native views, no JavaScript, no WebView.
 #
 #   native/android/build.sh spike/native-apps/phone-hello [--origin http://10.0.2.2:8095] [--label "Phone hello"] [--opt dev] [--stories] [--handoff /auth/app]
+#                           [--id dev.acme.app] [--google /auth/google] [--shrink]
 #   native/android/build.sh --dev-client
 #   native/android/build.sh <app dir> --host-only   (the host and shell again, the app's last Roc kept)
 #   native/android/build.sh <app dir> --halves <out.dex>   (the app's phone halves for the dev client)
@@ -20,11 +21,26 @@
 #    Android target; its static Linux objects for arm64 are Android's ELF too).
 # 3. The native host for Android (native/android with native/core), a Rust static library.
 # 4. One library, lib/arm64-v8a/libapp.so: the two linked by the NDK's clang, exporting only JNI.
-# 5. The Kotlin shell (native/android/app), with the app's phone halves of its custom elements and
-#    of its page scripts (the Kotlin in its android/ folder, D-139, D-141): kotlinc, then R8
-#    (Kotlin's library shrunk to what is used).
-# 6. The APK: aapt2 (the manifest), the dex and the library, zipalign, apksigner (a key of the spike's
-#    own, made once in native/android/build/).
+# 5. The Kotlin, as dex parts (D-150): the shell (native/android/app), Kotlin's library, Google's
+#    account sheet (native/android/google, for an app that asks for it) and the app's phone halves
+#    of its custom elements and page scripts (the Kotlin in its android/ folder, D-139, D-141). The
+#    first three are made once (kotlinc, d8) and kept in native/android/build/parts/ by a hash of
+#    what they are made of; an app's build compiles its own halves alone, against the shell's
+#    classes, and only when they changed. Each part is a dex of the APK's (classes.dex,
+#    classes2.dex, …: Android 5 and later load them all). `--shrink` makes one dex of them instead
+#    (R8: Kotlin's library and the rest cut to what is used), for an APK to ship.
+# 6. The APK: aapt2 (the manifest), the dex and the library, zipalign, apksigner with Android's debug
+#    key (~/.android/debug.keystore, as Android Studio signs a debug build: made as it makes it if
+#    there is none), so the APK's signing certificate is the same on every build and in every
+#    checkout (what a Google Android OAuth client names, with the package).
+#
+# The app's own Android settings are android/app.properties in its folder (D-150), `name=value`
+# lines (`#` comments): `id` (the application id, its package: what Google's Android OAuth client
+# and a store know it by; without one, dev.rocx.example.<the folder's name>), `label` (its name on
+# the launcher) and `google` (the path of its sign-in with Google, packages/auth's `/auth/google`,
+# which the phone does with Google's own account sheet: Credential Manager, Android 14 and later;
+# without it, none, and the sheet's part isn't in the APK). `--id`, `--label` and `--google` (""
+# turns it off) say otherwise for a build.
 # 7. The app mounted once on the Mac (native/mac), which says what a phone ignores (CSS, tags).
 #
 # Tools: the Android SDK ($ANDROID_HOME, else ~/Library/Android/sdk: build-tools, platforms/android-36),
@@ -49,9 +65,17 @@ generate_dev=""
 # --handoff: the app's server's path for signing in through a browser tab (D-144: packages/auth's
 # `/auth/app`, under its `at`); "" turns it off (a provider's sign-in opens in the system's browser).
 handoff="/auth/app"
+# --id, --google: the app's application id and its sign-in with Google (D-150), over its
+# android/app.properties'. --shrink: one dex, R8's (Kotlin's library cut to what is used).
+id=""
+google="-"
+shrink=""
 while [ $# -gt 0 ]; do
     case "$1" in
         --origin) origin="$2"; shift 2 ;;
+        --id) id="$2"; shift 2 ;;
+        --google) google="$2"; shift 2 ;;
+        --shrink) shrink=1; shift ;;
         --label) label="$2"; shift 2 ;;
         --opt) opt="$2"; shift 2 ;;
         --dev-client) dev_client=1; shift ;;
@@ -72,9 +96,16 @@ else
     [ -n "$app" ] || { echo "usage: native/android/build.sh <app dir> [--origin http://10.0.2.2:8080] [--label name] [--opt dev], or --dev-client" >&2; exit 2; }
     app="$(cd "$app" && pwd)"
     name="$(basename "$app")"
+    # The app's own settings (D-150): android/app.properties, `name=value` lines.
+    setting() { [ -f "$app/android/app.properties" ] && sed -n "s/^[[:space:]]*$1[[:space:]]*=[[:space:]]*\(.*[^[:space:]]\)[[:space:]]*\$/\1/p" "$app/android/app.properties" | tail -1 || true; }
+    [ -n "$id" ] || id="$(setting id)"
+    [ -n "$label" ] || label="$(setting label)"
+    [ "$google" != "-" ] || google="$(setting google)"
     [ -n "$label" ] || label="$name"
-    package="dev.rocx.example.$(echo "$name" | tr -cd 'a-zA-Z0-9' | tr 'A-Z' 'a-z')"
+    package="${id:-dev.rocx.example.$(echo "$name" | tr -cd 'a-zA-Z0-9' | tr 'A-Z' 'a-z')}"
+    echo "$package" | grep -Eq '^[a-zA-Z][a-zA-Z0-9_]*(\.[a-zA-Z][a-zA-Z0-9_]*)+$' || { echo "build.sh: \"$package\" isn't an application id (two or more names, dots between: dev.acme.app)" >&2; exit 2; }
 fi
+[ "$google" != "-" ] || google=
 out="$here/build/$name"
 started=$(date +%s)
 step() { echo "build.sh: $*" >&2; }
@@ -105,31 +136,128 @@ if ! [ -d "$(rustc --print sysroot 2>/dev/null)/lib/rustlib/aarch64-linux-androi
 fi
 mkdir -p "$out"
 
-# ---- The app's phone halves for the dev client (--halves) ----
-if [ -n "$halves_out" ]; then
-    shell_jar="$here/build/dev-client/classes/shell.jar"
-    [ -f "$shell_jar" ] || { echo "build.sh: --halves needs the dev client built first (build.sh --dev-client)" >&2; exit 1; }
-    work="$out/halves"
-    rm -rf "$work"
-    mkdir -p "$work/gen" "$work/dex"
-    kt=()
-    while IFS= read -r file; do kt+=("$file"); done < <(find "$app/android" -name '*.kt' | sort)
-    [ ${#kt[@]} -gt 0 ] || { echo "build.sh: $app/android has no Kotlin" >&2; exit 1; }
-    elements=""
-    pages=""
+# ---- The Kotlin's dex parts (D-150) ----
+# The shell, Kotlin's library and Google's account sheet are each compiled once (kotlinc, then d8,
+# which shrinks nothing) and kept in native/android/build/parts/<part>-<hash>/, named by a hash of
+# their sources (paths and contents) and of the tools; an app's halves are compiled alone against the
+# shell's classes, into the app's build folder, again only when they changed.
+parts="$here/build/parts"
+kotlin_stdlib="$kotlin_lib/kotlin-stdlib.jar"
+# A part's name: a hash of its files (each path, from the repo or the app, and its bytes) and of the
+# tools that compile it.
+digest() {
+    {
+        for file in "$@"; do printf '%s\n' "${file#"$repo"/}"; cat "$file"; done
+        printf '%s\n' "$(basename "$build_tools")" "$(basename "$(dirname "$android_jar")")"
+        cat "$kotlin_stdlib"
+    } | shasum -a 256 | cut -c1-16
+}
+# d8: classes to dex (min API 29, nothing shrunk), into a folder. d8 can't read the Kotlin metadata
+# of a kotlinc newer than itself and says so for every class, with a stack: one line for them all
+# (the metadata is for Kotlin's reflection, which nothing here uses).
+dex() {
+    local into="$1"; shift
+    mkdir -p "$into"
+    "$java_home/bin/java" -cp "$build_tools/lib/d8.jar" com.android.tools.r8.D8 --release --min-api 29 --lib "$android_jar" --output "$into" "$@" 2>&1 \
+        | awk '/^Warning: .*[Kk]otlin metadata/ { skipping = 1; count++; next }
+               /^Info: Class .* malformed kotlin\.Metadata/ { next }
+               skipping && (/^[ \t]/ || /^$/ || /^(com\.android|java\.|kotlin\.|Caused by)/) { next }
+               { skipping = 0; print }
+               END { if (count) print "build.sh: d8 couldn'"'"'t read Kotlin'"'"'s metadata of " count " classes (a kotlinc newer than d8; only Kotlin'"'"'s reflection reads it)" }' >&2
+    [ -f "$into/classes.dex" ]
+}
+# A part's older builds (its folder's name but another hash) gone, as a new one takes their place.
+superseded() {
+    local each
+    for each in "${1%-*}"-*; do
+        case "$each" in *.tmp) ;; *) rm -rf "$each" ;; esac
+    done
+}
+# kotlinc: Kotlin sources to a jar, against the given classpath.
+kotlin_jar() {
+    local jar="$1" classpath="$2"; shift 2
+    JAVA_HOME="$java_home" "$kotlinc" -nowarn -no-reflect -jvm-target 1.8 -classpath "$classpath" -d "$jar" "$@" 2>&1 | grep -v "^warning: unable to find kotlin-stdlib" >&2 || true
+    [ -f "$jar" ]
+}
+# Each part's folder, made if missing: the shell's (shell.jar, classes.dex).
+shell_part() {
+    local sources=() file dir
+    while IFS= read -r file; do sources+=("$file"); done < <(find "$here/app/src" -name '*.kt' | sort)
+    dir="$parts/shell-$(digest "${sources[@]}")"
+    if [ ! -f "$dir/classes.dex" ]; then
+        step "kotlinc + d8: the shell's dex (native/android/app), once for its sources"
+        rm -rf "$dir.tmp" && mkdir -p "$dir.tmp"
+        kotlin_jar "$dir.tmp/shell.jar" "$android_jar" "${sources[@]}" || { echo "build.sh: kotlinc failed on the shell" >&2; exit 1; }
+        dex "$dir.tmp" "$dir.tmp/shell.jar" --classpath "$kotlin_stdlib"
+        superseded "$dir" && mv "$dir.tmp" "$dir"
+    fi
+    echo "$dir"
+}
+# Kotlin's library, whole (classes.dex): what the shell, the sheet and any app's halves call.
+kotlin_part() {
+    local dir
+    dir="$parts/kotlin-$(digest)"
+    if [ ! -f "$dir/classes.dex" ]; then
+        step "d8: Kotlin's library's dex, once"
+        rm -rf "$dir.tmp"
+        dex "$dir.tmp" "$kotlin_stdlib"
+        superseded "$dir" && mv "$dir.tmp" "$dir"
+    fi
+    echo "$dir"
+}
+# Google's account sheet (native/android/google: google.jar, classes.dex), against the shell's classes.
+google_part() {
+    local shell="$1" sources=() file dir
+    while IFS= read -r file; do sources+=("$file"); done < <(find "$here/google/src" -name '*.kt' | sort)
+    dir="$parts/google-$(digest "${sources[@]}" "$shell/shell.jar")"
+    if [ ! -f "$dir/classes.dex" ]; then
+        step "kotlinc + d8: Google's account sheet's dex (native/android/google), once for its sources"
+        rm -rf "$dir.tmp" && mkdir -p "$dir.tmp"
+        kotlin_jar "$dir.tmp/google.jar" "$android_jar:$shell/shell.jar" "${sources[@]}" || { echo "build.sh: kotlinc failed on Google's sheet" >&2; exit 1; }
+        dex "$dir.tmp" "$dir.tmp/google.jar" --classpath "$shell/shell.jar" --classpath "$kotlin_stdlib"
+        superseded "$dir" && mv "$dir.tmp" "$dir"
+    fi
+    echo "$dir"
+}
+# The app's phone halves (D-139, D-141): the Kotlin in its android/ folder and their list, class
+# `$2` (`object <name> { elements, pages }`, from each `object <Name> : ElementHalf("<tag>")` and
+# `object <Name> : PageHalf()`), against the shell's classes, in the app's build folder (halves.jar,
+# classes.dex); none for an app without any.
+halves_part() {
+    local shell="$1" listed="$2" kt=() file pkg half elements="" pages="" dir work
+    if [ -d "$app/android" ]; then
+        while IFS= read -r file; do kt+=("$file"); done < <(find "$app/android" -name '*.kt' | sort)
+    fi
+    [ ${#kt[@]} -gt 0 ] || return 0
     for file in "${kt[@]}"; do
         pkg="$(sed -n 's/^package[[:space:]]\{1,\}\([A-Za-z0-9_.]*\).*/\1/p' "$file" | head -1)"
         for half in $(sed -n 's/^[[:space:]]*object[[:space:]]\{1,\}\([A-Za-z0-9_]*\)[[:space:]]*:[[:space:]]*ElementHalf(.*/\1/p' "$file"); do elements="$elements${elements:+, }${pkg:+$pkg.}$half"; done
         for half in $(sed -n 's/^[[:space:]]*object[[:space:]]\{1,\}\([A-Za-z0-9_]*\)[[:space:]]*:[[:space:]]*PageHalf(.*/\1/p' "$file"); do pages="$pages${pages:+, }${pkg:+$pkg.}$half"; done
     done
-    printf 'package dev.rocx.devhalves\n\nimport dev.rocx.phone.ElementHalf\nimport dev.rocx.phone.PageHalf\n\n// Written by native/android/build.sh --halves: the app'"'"'s phone halves, for the dev client (D-141).\nobject DevHalves {\n    @JvmField val elements: List<ElementHalf> = listOf(%s)\n    @JvmField val pages: List<PageHalf> = listOf(%s)\n}\n' "$elements" "$pages" > "$work/gen/DevHalves.kt"
-    step "the app's phone halves for the dev client: ${elements}${elements:+${pages:+, }}${pages}"
-    JAVA_HOME="$java_home" "$kotlinc" -nowarn -no-reflect -jvm-target 1.8 -classpath "$android_jar:$shell_jar" -d "$work/halves.jar" \
-        "${kt[@]}" "$work/gen/DevHalves.kt" 2>&1 | grep -v "^warning: unable to find kotlin-stdlib" >&2 || true
-    [ -f "$work/halves.jar" ] || { echo "build.sh: kotlinc failed on the app's halves" >&2; exit 1; }
-    "$java_home/bin/java" -cp "$build_tools/lib/d8.jar" com.android.tools.r8.D8 --release --min-api 29 \
-        --lib "$android_jar" --classpath "$shell_jar" --classpath "$kotlin_lib/kotlin-stdlib.jar" --output "$work/dex" "$work/halves.jar" >&2
-    cp "$work/dex/classes.dex" "$halves_out.part" && mv "$halves_out.part" "$halves_out"
+    work="$out/halves-gen"
+    mkdir -p "$work"
+    printf 'package %s\n\nimport dev.rocx.phone.ElementHalf\nimport dev.rocx.phone.PageHalf\n\n// Written by native/android/build.sh: the app'"'"'s phone halves (D-139, D-141), from its android/ folder.\nobject %s {\n    @JvmField val elements: List<ElementHalf> = listOf(%s)\n    @JvmField val pages: List<PageHalf> = listOf(%s)\n}\n' "${listed%.*}" "${listed##*.}" "$elements" "$pages" > "$work/${listed##*.}.kt"
+    # The APK's and the dev client's (their lists' names differ) kept side by side, each its last.
+    local kind
+    kind="$(echo "${listed##*.}" | tr 'A-Z' 'a-z')"
+    dir="$out/$kind-$(digest "${kt[@]}" "$work/${listed##*.}.kt" "$shell/shell.jar")"
+    if [ ! -f "$dir/classes.dex" ]; then
+        step "kotlinc + d8: the app's phone halves (${elements}${elements:+${pages:+, }}${pages})"
+        rm -rf "$dir.tmp" && mkdir -p "$dir.tmp"
+        kotlin_jar "$dir.tmp/halves.jar" "$android_jar:$shell/shell.jar" "${kt[@]}" "$work/${listed##*.}.kt" || { echo "build.sh: kotlinc failed on the app's halves" >&2; exit 1; }
+        dex "$dir.tmp" "$dir.tmp/halves.jar" --classpath "$shell/shell.jar" --classpath "$kotlin_stdlib"
+        superseded "$dir" && mv "$dir.tmp" "$dir"
+    fi
+    echo "$dir"
+}
+
+# ---- The app's phone halves for the dev client (--halves) ----
+if [ -n "$halves_out" ]; then
+    # Against the shell's classes, which the dev client's dex is made of (the same sources).
+    shell="$(shell_part)"
+    halves="$(halves_part "$shell" dev.rocx.devhalves.DevHalves)"
+    [ -n "$halves" ] || { echo "build.sh: $app/android has no Kotlin" >&2; exit 1; }
+    cp "$halves/classes.dex" "$halves_out.part" && mv "$halves_out.part" "$halves_out"
     echo "$halves_out"
     exit 0
 fi
@@ -182,53 +310,46 @@ EOF
     -Wl,--gc-sections -Wl,--version-script="$out/exports.map" -Wl,-z,max-page-size=16384 -Wl,--no-undefined -Wl,--build-id=none -s
 fi
 
-# ---- 5. The Kotlin shell ----
-# The app's phone halves of its custom elements (D-139): the Kotlin in its android/ folder, built
-# with the shell, and their list (each `object <Name> : ElementHalf("<tag>")`), written as
-# AppHalves.kt (an empty list for an app with none, and for the dev client).
-gen="$out/gen"
-mkdir -p "$gen"
-app_kt=()
-if [ -z "$dev_client" ] && [ -d "$app/android" ]; then
-    while IFS= read -r file; do app_kt+=("$file"); done < <(find "$app/android" -name '*.kt' | sort)
+# ---- 5. The Kotlin, as dex parts (D-150) ----
+shell="$(shell_part)"
+kotlin="$(kotlin_part)"
+jars=("$shell/shell.jar")
+dexes=("$shell/classes.dex")
+google_dir=""
+if [ -z "$dev_client" ] && [ -n "$google" ]; then
+    google_dir="$(google_part "$shell")"
+    jars+=("$google_dir/google.jar")
+    dexes+=("$google_dir/classes.dex")
+    step "Google's account sheet for $google (D-150)"
 fi
-# Its page-wide halves (D-141: `object <Name> : PageHalf()`, for page scripts that aren't an
-# element's) are listed beside them, as appPageHalves.
 halves=""
-page_halves=""
-for file in ${app_kt[@]+"${app_kt[@]}"}; do
-    pkg="$(sed -n 's/^package[[:space:]]\{1,\}\([A-Za-z0-9_.]*\).*/\1/p' "$file" | head -1)"
-    for half in $(sed -n 's/^[[:space:]]*object[[:space:]]\{1,\}\([A-Za-z0-9_]*\)[[:space:]]*:[[:space:]]*ElementHalf(.*/\1/p' "$file"); do
-        halves="$halves${halves:+, }${pkg:+$pkg.}$half"
-    done
-    for half in $(sed -n 's/^[[:space:]]*object[[:space:]]\{1,\}\([A-Za-z0-9_]*\)[[:space:]]*:[[:space:]]*PageHalf(.*/\1/p' "$file"); do
-        page_halves="$page_halves${page_halves:+, }${pkg:+$pkg.}$half"
-    done
-done
-printf 'package dev.rocx.phone\n\n// Written by native/android/build.sh: the app'"'"'s phone halves (D-139, D-141), from its android/ folder.\ninternal val appHalves: List<ElementHalf> = listOf(%s)\ninternal val appPageHalves: List<PageHalf> = listOf(%s)\n' "$halves" "$page_halves" > "$gen/AppHalves.kt.new"
-if cmp -s "$gen/AppHalves.kt.new" "$gen/AppHalves.kt"; then rm "$gen/AppHalves.kt.new"; else mv "$gen/AppHalves.kt.new" "$gen/AppHalves.kt"; fi
-[ -z "$halves" ] || step "the app's phone halves: $halves"
-[ -z "$page_halves" ] || step "the app's page halves: $page_halves"
-# Built again only when its sources, the app's halves or R8's rules changed (kotlinc's start is most
-# of a rebuild).
-if [ ! -f "$out/dex/classes.dex" ] || [ -n "$(find "$here/app/src" "$here/app/rules.pro" "$gen/AppHalves.kt" ${app_kt[@]+"${app_kt[@]}"} -newer "$out/dex/classes.dex" -print -quit)" ]; then
-    step "kotlinc + R8 (native/android/app)"
-    rm -rf "$out/classes" "$out/dex"
-    mkdir -p "$out/classes" "$out/dex"
-    JAVA_HOME="$java_home" "$kotlinc" -nowarn -no-reflect -jvm-target 1.8 -classpath "$android_jar" -d "$out/classes/shell.jar" \
-        $(find "$here/app/src" -name '*.kt') "$gen/AppHalves.kt" ${app_kt[@]+"${app_kt[@]}"} 2>&1 | grep -v "^warning: unable to find kotlin-stdlib" >&2 || true
-    [ -f "$out/classes/shell.jar" ] || { echo "build.sh: kotlinc failed" >&2; exit 1; }
-    # The dev client keeps Kotlin's library whole: the app's halves it loads use what the shell doesn't.
-    keep_kotlin=()
-    if [ -n "$dev_client" ]; then
-        printf -- '-keep class kotlin.** { *; }\n' > "$out/dev-client.pro"
-        keep_kotlin=(--pg-conf "$out/dev-client.pro")
-    fi
-    "$java_home/bin/java" -cp "$build_tools/lib/d8.jar" com.android.tools.r8.R8 --release --min-api 29 \
-        --lib "$android_jar" --pg-conf "$here/app/rules.pro" ${keep_kotlin[@]+"${keep_kotlin[@]}"} --output "$out/dex" \
-        "$out/classes/shell.jar" "$kotlin_lib/kotlin-stdlib.jar" >&2
+[ -n "$dev_client" ] || halves="$(halves_part "$shell" dev.rocx.apphalves.AppHalves)"
+if [ -n "$halves" ]; then
+    jars+=("$halves/halves.jar")
+    dexes+=("$halves/classes.dex")
 fi
-cp "$out/dex/classes.dex" "$stage/classes.dex"
+# Kotlin's library last (whole: the dev client loads app halves that use what the shell doesn't).
+for each in "$kotlin"/classes*.dex; do dexes+=("$each"); done
+if [ -n "$shrink" ]; then
+    # One dex (R8: Kotlin's library and the rest cut to what is used), for an APK to ship; again only
+    # when a part changed.
+    printf -- '-keep class dev.rocx.google.Google { *; }\n-keep class dev.rocx.apphalves.** { *; }\n' > "$out/shrink.pro"
+    shrunk="$out/shrunk-$(digest "${jars[@]}" "$here/app/rules.pro" "$out/shrink.pro")"
+    if [ ! -f "$shrunk/classes.dex" ]; then
+        step "R8: one dex of the parts (--shrink)"
+        rm -rf "$out"/shrunk-* && mkdir -p "$shrunk"
+        "$java_home/bin/java" -cp "$build_tools/lib/d8.jar" com.android.tools.r8.R8 --release --min-api 29 \
+            --lib "$android_jar" --pg-conf "$here/app/rules.pro" --pg-conf "$out/shrink.pro" --output "$shrunk" \
+            "${jars[@]}" "$kotlin_stdlib" >&2
+    fi
+    dexes=("$shrunk"/classes*.dex)
+fi
+rm -f "$stage"/classes*.dex
+number=1
+for each in "${dexes[@]}"; do
+    if [ $number -eq 1 ]; then cp "$each" "$stage/classes.dex"; else cp "$each" "$stage/classes$number.dex"; fi
+    number=$((number + 1))
+done
 
 # ---- 6. The APK ----
 step "aapt2 + zipalign + apksigner"
@@ -237,17 +358,22 @@ dev_link=""
 if [ -n "$dev_client" ]; then
     dev_link='<intent-filter><action android:name="android.intent.action.VIEW" /><category android:name="android.intent.category.DEFAULT" /><category android:name="android.intent.category.BROWSABLE" /><data android:scheme="rocx-dev" android:host="connect" /></intent-filter>'
 fi
-sed -e "s|@PACKAGE@|$package|g" -e "s|@LABEL@|$label|" -e "s|@ORIGIN@|$origin|" -e "s|@HANDOFF@|$handoff|" -e "s|@DEV_LINK@|$dev_link|" "$here/app/AndroidManifest.xml" > "$out/AndroidManifest.xml"
+sed -e "s|@PACKAGE@|$package|g" -e "s|@LABEL@|$label|" -e "s|@ORIGIN@|$origin|" -e "s|@HANDOFF@|$handoff|" -e "s|@GOOGLE@|$google|" -e "s|@DEV_LINK@|$dev_link|" "$here/app/AndroidManifest.xml" > "$out/AndroidManifest.xml"
 "$build_tools/aapt2" link -o "$out/base.apk" -I "$android_jar" --manifest "$out/AndroidManifest.xml" >&2
-(cd "$stage" && zip -q -D "$out/base.apk" classes.dex && zip -q -D -0 "$out/base.apk" lib/arm64-v8a/*.so)
+(cd "$stage" && zip -q -D "$out/base.apk" classes*.dex && zip -q -D -0 "$out/base.apk" lib/arm64-v8a/*.so)
 "$build_tools/zipalign" -f -P 16 4 "$out/base.apk" "$out/aligned.apk"
-key="$here/build/spike.keystore"
+# Android's debug key, as Android Studio signs a debug build (D-150): the same certificate on every
+# build, so a Google Android OAuth client (its package and this SHA-1) keeps working.
+key="$HOME/.android/debug.keystore"
 if [ ! -f "$key" ]; then
-    "$java_home/bin/keytool" -genkeypair -keystore "$key" -storepass rocx-spike -keypass rocx-spike -alias spike \
-        -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=rocx spike" >/dev/null 2>&1
+    step "making Android's debug key, $key (as Android Studio makes it)"
+    mkdir -p "$(dirname "$key")"
+    "$java_home/bin/keytool" -genkeypair -keystore "$key" -storetype PKCS12 -storepass android -keypass android -alias androiddebugkey \
+        -keyalg RSA -keysize 2048 -validity 10950 -dname "CN=Android Debug,O=Android,C=US" >/dev/null 2>&1
 fi
-"$java_home/bin/java" --enable-native-access=ALL-UNNAMED -jar "$build_tools/lib/apksigner.jar" sign --ks "$key" --ks-pass pass:rocx-spike --key-pass pass:rocx-spike --ks-key-alias spike \
+"$java_home/bin/java" --enable-native-access=ALL-UNNAMED -jar "$build_tools/lib/apksigner.jar" sign --ks "$key" --ks-pass pass:android --key-pass pass:android --ks-key-alias androiddebugkey \
     --out "$out/$name.apk" "$out/aligned.apk"
+sha1="$("$java_home/bin/keytool" -list -v -keystore "$key" -storepass android -alias androiddebugkey 2>/dev/null | sed -n 's/^[[:space:]]*SHA1:[[:space:]]*//p' | head -1)"
 rm -f "$out/base.apk" "$out/aligned.apk" "$out/$name.apk.idsig"
 
 if [ -n "$dev_client" ]; then
@@ -268,6 +394,8 @@ step "the app on the native host, on the Mac (what a phone ignores)"
 "$repo/native/target/debug/rocx-native-mac" --origin http://127.0.0.1:9 2>&1 | grep '\[Warn\]' | sed 's/^\[Warn\] /build.sh: phone: /' >&2 || true
 
 size=$(stat -f %z "$out/$name.apk" 2>/dev/null || stat -c %s "$out/$name.apk")
-echo "build.sh: $out/$name.apk ($((size / 1024)) KB, $package, server $origin) in $(( $(date +%s) - started )) s" >&2
-[ -z "$handoff" ] || echo "build.sh: signing in through a browser tab (D-144): the server lists $package:${handoff%/}/back in packages/auth's \`apps\`" >&2
+echo "build.sh: $out/$name.apk ($((size / 1024)) KB, ${#dexes[@]} dex, $package, server $origin) in $(( $(date +%s) - started )) s" >&2
+echo "build.sh: application id $package, signed by $key (SHA-1 $sha1): what a Google Android OAuth client names" >&2
+[ -z "$handoff" ] || echo "build.sh: signing in through a browser tab (D-144): the server lists $package:${handoff%/}/back in packages/auth's \`apps\` (AUTH_APPS)" >&2
+[ -z "$google" ] || echo "build.sh: $google signs in with Google's own account sheet (D-150) on Android 14 and later: the server's provider has a keys_url and its client id (packages/auth)" >&2
 echo "$out/$name.apk"

@@ -833,8 +833,17 @@ Dev := [].{
 			}
 		if built or !installed {
 			say!("installing the dev client")
-			_ = Cmd.new(phone.adb).args(["install", "-r", apk]).output!()
-			{}
+			match Cmd.new(phone.adb).args(["install", "-r", apk]).output!() {
+				# One signed by another key (D-150: build.sh signs with Android's debug key since; a
+				# key of a checkout's own before): Android takes no update from another key.
+				Ok(ran) if "${ran.stdout}${ran.stderr}".contains("INSTALL_FAILED_UPDATE_INCOMPATIBLE") => {
+					say!("the dev client on the phone was signed by another key: installing it afresh")
+					_ = Cmd.new(phone.adb).args(["uninstall", "dev.rocx.devclient"]).output!()
+					_ = Cmd.new(phone.adb).args(["install", apk]).output!()
+					{}
+				}
+				_ => {}
+			}
 		}
 		_ = Cmd.new(phone.adb).args(["shell", "am", "start", "-n", "dev.rocx.devclient/dev.rocx.phone.RocxActivity", "--es", "origin", "http://127.0.0.1:${port}"]).output!()
 		say!("the dev client is open at http://127.0.0.1:${port}; each build reloads it")

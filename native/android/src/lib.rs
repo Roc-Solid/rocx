@@ -305,6 +305,23 @@ impl Platform for Android {
         })
     }
 
+    /// Google's own account sheet (D-150): `Rocx.google`, which shows it when the app was built with
+    /// it (its Kotlin, a dex of its own) on Android 14 and later.
+    fn google(&self, client_id: &str, nonce: &str) -> bool {
+        let (Some(vm), Some(rocx)) = (VM.get(), ROCX.get()) else { return false };
+        let Ok(mut env) = vm.get_env() else { return false };
+        let shown = (|| -> jni::errors::Result<bool> {
+            let class = JClass::from(env.new_local_ref(rocx.as_obj())?);
+            let client_id = env.new_string(client_id)?;
+            let nonce = env.new_string(nonce)?;
+            env.call_static_method(&class, "google", "(Ljava/lang/String;Ljava/lang/String;)Z", &[JValue::Object(&client_id), JValue::Object(&nonce)])?.z()
+        })();
+        shown.unwrap_or_else(|_| {
+            let _ = env.exception_clear();
+            false
+        })
+    }
+
     fn focus(&self, views: &[u64]) -> bool {
         self.views_call("focus", views)
     }

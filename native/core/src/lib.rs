@@ -84,6 +84,13 @@ pub trait Platform: Send + Sync {
     fn tab(&self, url: &str) -> bool {
         self.open(url)
     }
+    /// On the main thread (D-150): Google's own account sheet shown (Android's Credential Manager),
+    /// asking for an ID token for the app's client id (`client_id`, the server's web client) that
+    /// carries `nonce`; its outcome comes back by `ask("google-signed", …)`. Whether it could be
+    /// shown (false: the caller signs in through a tab).
+    fn google(&self, _client_id: &str, _nonce: &str) -> bool {
+        false
+    }
     /// On the main thread: the first of these views there is takes the focus (`Browser.call!`'s
     /// `focus`, `calls.rs`): an element's view, then those above it.
     fn focus(&self, _views: &[u64]) -> bool {
@@ -358,6 +365,12 @@ pub(crate) fn tab(url: &str) -> bool {
     PLATFORM.get().is_some_and(|platform| platform.tab(url))
 }
 
+/// Google's own account sheet (`Platform::google`, D-150).
+pub(crate) fn google(client_id: &str, nonce: &str) -> bool {
+    log(Level::Info, "rocx: showing Google's account sheet");
+    PLATFORM.get().is_some_and(|platform| platform.google(client_id, nonce))
+}
+
 /// `url` opened by the system (`Platform::open`).
 pub(crate) fn open(url: &str) -> bool {
     let shown = url.split(['?', '#']).next().unwrap_or(url);
@@ -388,7 +401,10 @@ pub fn restart(platform: Box<dyn Platform>, origin: &str, path: &str) {
 /// as `=<value>`, "" when it has none, for an element's phone half), `tag` (`<view id>`: its tag),
 /// `reload` (the page asked for again where it is, a half's `location.reload()`), `handoff`
 /// (`<path>\n<the app's URI>`, before the start: signing in through a browser tab, D-144),
-/// `returned` (the app opened at its URI: the tab sent it back; "1" when it was the app's); a page half's
+/// `returned` (the app opened at its URI: the tab sent it back; "1" when it was the app's), `google`
+/// (the path of the app's sign-in with Google, before the start, when the phone has Google's own
+/// account sheet, D-150) and `google-signed` (`<token|cancel|failed>\n<the ID token, or why>`: what
+/// the sheet came to; "1" when a sign-in waited for it); a page half's
 /// (D-141, `pages::ask`): `page-events`, `path`, `cookie.read`, `cookie.write`, `query`, `closest`,
 /// `matches`, `contains`, `set`, `resume`, `drop`. "" for nothing.
 pub fn ask(what: &str, arg: &str) -> String {
@@ -421,6 +437,21 @@ pub fn ask(what: &str, arg: &str) -> String {
         "handoff" => {
             handoff::configure(arg);
             String::new()
+        }
+        // Google's own account sheet (D-150): the path of the app's sign-in with Google, before the
+        // start, when the phone has the sheet; and what the sheet came to (`<outcome>\n<value>`:
+        // `token`, `cancel`, `failed`). "1" when a sign-in was waiting for it.
+        "google" => {
+            handoff::configure_google(arg);
+            String::new()
+        }
+        "google-signed" => {
+            let (outcome, value) = arg.split_once('\n').unwrap_or((arg, ""));
+            let waited = handoff::signed(outcome, value);
+            if engine::started() {
+                pump();
+            }
+            if waited { "1".into() } else { String::new() }
         }
         "returned" => {
             let ours = handoff::returned(arg);

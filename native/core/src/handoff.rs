@@ -23,6 +23,17 @@
 //! The handoff's path (`/auth/app`, packages/auth's) and the app's URI are the shell's to say
 //! (`ask("handoff", …)`, from the manifest); without them, a navigation that leaves the site opens
 //! in the system's browser, as before.
+//!
+//! **Google's own account sheet (D-150).** On a phone that has it (Android 14 and later with Google
+//! Play services: Credential Manager; the shell says so with `ask("google", "<the app's Google
+//! sign-in path>")`), the app's "Sign in with Google" (a navigation of `/auth/google?then=…` that
+//! leaves for Google) needs no tab: the host asks the server for the client id and a nonce
+//! (`POST <handoff>/nonce`, `provider=google`; its cookie in the jar), the shell shows Google's
+//! sheet (`Platform::google`), and the ID token it gives is posted as a navigation
+//! (`<handoff>/id-token`: `provider`, `credential`, `then`), whose redirect, with the session cookie,
+//! is the page the app goes to. The person closing the sheet leaves the app where it was; a server
+//! without the step (404), a phone with no Google account on it, or any other failure: the tab, as
+//! above.
 
 use crate::url::Url;
 use crate::{Level, engine, json, log, nav};
@@ -46,6 +57,20 @@ struct State {
     asked: Option<(u64, String, String)>,
     /// A return that came before the app's first page was in (the app started by it).
     early: Option<String>,
+    /// The path of the app's sign-in with Google (`/auth/google`) when the phone has Google's own
+    /// account sheet (D-150); "" without.
+    google: String,
+    /// A sign-in at Google's sheet on its way: the nonce's request while it is asked for, and the
+    /// navigation it stands in for (the path that left, where it left for), for the tab if the
+    /// sheet can't do it.
+    sheet: Option<Sheet>,
+}
+
+/// A sign-in at Google's own account sheet (D-150), on its way.
+struct Sheet {
+    asked: Option<u64>,
+    from: Url,
+    elsewhere: Url,
 }
 
 thread_local! {
@@ -74,11 +99,33 @@ pub fn on() -> bool {
     STATE.with(|state| !state.borrow().path.is_empty())
 }
 
+/// The shell's (`ask("google", "<path>")`, D-150), before the app starts: the path of the app's
+/// sign-in with Google, when the phone has Google's own account sheet; "" turns it off.
+pub fn configure_google(path: &str) {
+    let path = path.trim().trim_end_matches('/').to_string();
+    STATE.with(|state| state.borrow_mut().google = path);
+}
+
 /// A navigation to `from` (one of the app's paths) whose redirects left the site for `elsewhere`:
-/// handed to a tab (its transfer ticket asked for first). False when the app has no handoff: the
-/// caller opens `elsewhere` in the system's browser.
+/// handed to Google's own account sheet when it is the app's sign-in with Google and the phone has
+/// the sheet (D-150: the nonce asked for first), else to a tab (its transfer ticket asked for
+/// first). False when the app has no handoff: the caller opens `elsewhere` in the system's browser.
 pub fn begin(from: &Url, elsewhere: &Url) -> bool {
     let Some(path) = STATE.with(|state| Some(state.borrow().path.clone()).filter(|path| !path.is_empty())) else { return false };
+    let google = STATE.with(|state| state.borrow().google.clone());
+    if !google.is_empty() && from.path == google {
+        let provider = google.rsplit('/').next().unwrap_or("google").to_string();
+        let headers = vec![("accept".into(), "application/json".into()), ("content-type".into(), "application/x-www-form-urlencoded".into())];
+        let id = engine::with(|engine| engine.ask(engine::Asked::Google, "POST", format!("{}{path}/nonce", from.origin), headers, format!("provider={}", encode(&provider))));
+        STATE.with(|state| state.borrow_mut().sheet = Some(Sheet { asked: Some(id), from: from.clone(), elsewhere: elsewhere.clone() }));
+        log(Level::Info, &format!("rocx: {} signs in with Google's own account sheet (D-150)", from.path));
+        return true;
+    }
+    in_tab(from, elsewhere, &path)
+}
+
+/// `begin`'s tab (D-144): the transfer ticket asked for, the tab opened once it is in.
+fn in_tab(from: &Url, elsewhere: &Url, path: &str) -> bool {
     let verifier = base64url(&random_bytes());
     keep_verifier(&verifier);
     let id = engine::with(|engine| engine.ask(engine::Asked::Handoff, "POST", format!("{}{path}/transfer", from.origin), vec![("accept".into(), "application/json".into())], String::new()));
@@ -130,6 +177,76 @@ pub fn transferred(id: u64, result: Result<crate::http::Answered, String>) {
     if !crate::tab(&start) {
         forget_verifier();
         crate::open(&elsewhere);
+    }
+}
+
+/// The nonce's answer (D-150: `POST <handoff>/nonce`): Google's sheet shown with the client id and
+/// the nonce (`Platform::google`); a server without the step (404), or a sheet that can't be shown:
+/// the tab.
+pub fn nonced(id: u64, result: Result<crate::http::Answered, String>) {
+    let waiting = STATE.with(|state| {
+        let mut state = state.borrow_mut();
+        match &mut state.sheet {
+            Some(sheet) if sheet.asked == Some(id) => {
+                sheet.asked = None;
+                Some((sheet.from.clone(), sheet.elsewhere.clone()))
+            }
+            _ => None,
+        }
+    });
+    let Some((from, elsewhere)) = waiting else { return };
+    let asked = match &result {
+        Ok(answer) if answer.status == 200 => json::parse(&answer.body).and_then(|value| {
+            let client = value.get("client_id")?.as_str()?.to_string();
+            let nonce = value.get("nonce")?.as_str()?.to_string();
+            Some((client, nonce))
+        }),
+        _ => None,
+    };
+    match asked {
+        Some((client, nonce)) if !client.is_empty() && !nonce.is_empty() && crate::google(&client, &nonce) => {}
+        _ => {
+            let why = match &result {
+                Ok(answer) if answer.status == 200 => "the sheet couldn't be shown".to_string(),
+                Ok(answer) => format!("{} answered {}", answer.url, answer.status),
+                Err(why) => why.clone(),
+            };
+            log(Level::Warn, &format!("rocx: no Google sheet to sign in with ({why}): a browser tab instead"));
+            fall_back(&from, &elsewhere);
+        }
+    }
+}
+
+/// What Google's sheet came to (D-150), from the shell: `token` (its ID token, posted to the server
+/// as a navigation, which goes where the server sends it), `cancel` (the person closed it: the app
+/// stays where it was), or `failed` (no Google account on the phone, Google refusing the app: the
+/// tab, D-144). Whether a sign-in was waiting for it.
+pub fn signed(outcome: &str, value: &str) -> bool {
+    let Some(sheet) = STATE.with(|state| state.borrow_mut().sheet.take()) else { return false };
+    match outcome {
+        "token" if !value.is_empty() => {
+            let path = STATE.with(|state| state.borrow().path.clone());
+            let provider = STATE.with(|state| state.borrow().google.rsplit('/').next().unwrap_or("google").to_string());
+            let then = field(sheet.from.query.as_deref().unwrap_or(""), "then");
+            log(Level::Info, "rocx: Google's sheet gave an ID token: posted to the server (D-150)");
+            let body = format!("provider={}&credential={}&then={}", encode(&provider), encode(value), encode(&then));
+            nav::returned(&format!("{path}/id-token"), nav::Form { method: "POST".into(), body, content_type: "application/x-www-form-urlencoded".into() });
+        }
+        "cancel" => log(Level::Info, "rocx: Google's sheet was closed: the app stays where it was"),
+        _ => {
+            log(Level::Warn, &format!("rocx: Google's sheet didn't sign in ({value}): a browser tab instead"));
+            fall_back(&sheet.from, &sheet.elsewhere);
+        }
+    }
+    true
+}
+
+/// The tab, for a sign-in Google's sheet couldn't do; the system's browser without one.
+fn fall_back(from: &Url, elsewhere: &Url) {
+    STATE.with(|state| state.borrow_mut().sheet = None);
+    let path = STATE.with(|state| state.borrow().path.clone());
+    if path.is_empty() || !in_tab(from, elsewhere, &path) {
+        crate::open(&elsewhere.href());
     }
 }
 
@@ -376,6 +493,21 @@ mod tests {
         assert_eq!(field("tickets=1", "ticket"), "");
         configure("\ndev.acme.app:/back");
         assert!(!on(), "no path: no handoff");
+    }
+
+    #[test]
+    fn googles_sheet_is_the_shells_to_turn_on_and_answers_only_a_sign_in_waiting_for_it() {
+        configure_google("/auth/google/");
+        assert_eq!(STATE.with(|state| state.borrow().google.clone()), "/auth/google");
+        // Nothing waits for a sheet: its outcome, whatever it is, changes nothing.
+        assert!(!signed("token", "header.claims.signature"));
+        assert!(!signed("cancel", ""));
+        assert!(!signed("failed", "no account"));
+        // A nonce's answer for no sign-in on its way is dropped.
+        nonced(7, Err("offline".into()));
+        assert!(STATE.with(|state| state.borrow().sheet.is_none()));
+        configure_google("");
+        assert_eq!(STATE.with(|state| state.borrow().google.clone()), "");
     }
 
     #[test]

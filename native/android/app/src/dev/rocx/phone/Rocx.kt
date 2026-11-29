@@ -190,6 +190,38 @@ object Rocx {
         }
     }
 
+    /**
+     * Google's own account sheet (D-150), when the app was built with it (`dev.rocx.google.Google`,
+     * a dex of its own, found by name) on a phone that has Credential Manager (Android 14 and
+     * later): the class, else none.
+     */
+    private val googleSheet: Class<*>? by lazy {
+        try {
+            Class.forName("dev.rocx.google.Google").takeIf { it.getMethod("available").invoke(null) == true }
+        } catch (_: Throwable) {
+            null
+        }
+    }
+
+    /** Whether the app can sign in with Google's own account sheet on this phone (D-150). */
+    @JvmStatic fun hasGoogle(): Boolean = googleSheet != null
+
+    /**
+     * Google's account sheet shown (D-150), asking for an ID token for `clientId` with `nonce`; its
+     * outcome comes back to the host (`ask("google-signed", …)`). Whether it could be shown (false:
+     * the host signs in through a tab).
+     */
+    @JvmStatic fun google(clientId: String, nonce: String): Boolean {
+        val activity = applier?.activity ?: return false
+        val sheet = googleSheet ?: return false
+        return try {
+            sheet.getMethod("signIn", android.app.Activity::class.java, String::class.java, String::class.java).invoke(null, activity, clientId, nonce) == true
+        } catch (failure: Throwable) {
+            say(Log.WARN, "Google's sheet failed: ${failure.message}")
+            false
+        }
+    }
+
     /** The browser that shows Custom Tabs: the default one if it does, else the first that does. */
     private fun tabsBrowser(activity: android.app.Activity): String? {
         val packages = activity.packageManager

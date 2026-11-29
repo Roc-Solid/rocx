@@ -161,11 +161,19 @@ object Host {
 
 /**
  * The app's phone halves (D-139, D-141): its APK's, which build.sh lists from its android/ folder
- * (`appHalves`, `appPageHalves`), or the dev client's, loaded with a build rocx dev serves (`DevHalves`).
+ * (`dev.rocx.apphalves.AppHalves`, in the halves' own dex since D-150, found by name: none for an
+ * app without any), or the dev client's, loaded with a build rocx dev serves (`DevHalves`).
  */
 object Halves {
-    var elements: List<ElementHalf> = appHalves
-    var pages: List<PageHalf> = appPageHalves
+    var elements: List<ElementHalf> = listed("elements")
+    var pages: List<PageHalf> = listed("pages")
+
+    @Suppress("UNCHECKED_CAST")
+    private fun <T> listed(field: String): List<T> = try {
+        Class.forName("dev.rocx.apphalves.AppHalves").getField(field).get(null) as List<T>
+    } catch (_: Throwable) {
+        emptyList()
+    }
 }
 
 /** The app's halves, by tag ([Halves.elements]). */

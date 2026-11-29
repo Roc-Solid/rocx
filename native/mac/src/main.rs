@@ -24,11 +24,16 @@
 //! anything still moves); signing in through a browser tab's (D-144): `tab-to:<file>` (the URL the
 //! last tab was opened at, written to the file, for a script to play the tab), `return:<uri>` (the
 //! app opened at its URI: the tab sent it back), `return-from:<file>` (the same, the URI read from
-//! the file once a script wrote it, waiting up to a minute).
+//! the file once a script wrote it, waiting up to a minute); Google's own account sheet's (D-150):
+//! `google-to:<file>` (the client id and the nonce the last sheet was shown with, a line each, for a
+//! script to make a token), `google:<token>` and `google-from:<file>` (the sheet gave that ID token;
+//! the second waits up to a minute for a script to write it), `google-cancel` (the person closed
+//! it), `google-fail:<why>` (it couldn't sign in).
 //!
 //! Options: `--origin <url>`, `--path <start path>`, `--files <dir>` (where the cookie jar is kept,
 //! as an app's files dir), `--handoff <path>` and `--back <uri>` (the server's handoff path and the
-//! URI the tab sends the app back by: a phone's manifest's, D-144).
+//! URI the tab sends the app back by: a phone's manifest's, D-144), `--google <path>` (the app's
+//! sign-in with Google, which the phone signs in at with Google's own sheet, D-150: the shell's).
 
 use rocx_native_core::{self as core, Level, Platform};
 use std::sync::Mutex;
@@ -47,6 +52,8 @@ static FRAMES: AtomicBool = AtomicBool::new(false);
 static WARNINGS: Mutex<Vec<String>> = Mutex::new(Vec::new());
 /// The URL the last browser tab was opened at (D-144).
 static TAB: Mutex<String> = Mutex::new(String::new());
+/// The client id and the nonce Google's sheet was last shown with (D-150).
+static SHEET: Mutex<String> = Mutex::new(String::new());
 
 impl Platform for Mac {
     fn wake(&self) {
@@ -85,6 +92,11 @@ impl Platform for Mac {
     fn tab(&self, url: &str) -> bool {
         println!("  tab {url}");
         *TAB.lock().unwrap() = url.to_string();
+        true
+    }
+    fn google(&self, client_id: &str, nonce: &str) -> bool {
+        println!("  google sheet for {client_id}");
+        *SHEET.lock().unwrap() = format!("{client_id}\n{nonce}");
         true
     }
     fn log(&self, level: Level, text: &str) {
@@ -167,6 +179,10 @@ fn main() {
         args.drain(at..(at + 2).min(args.len()));
     }
     core::ask("handoff", &format!("{handoff}\n{back}"));
+    if let Some(at) = args.iter().position(|arg| arg == "--google") {
+        core::ask("google", args.get(at + 1).map(String::as_str).unwrap_or(""));
+        args.drain(at..(at + 2).min(args.len()));
+    }
     let (sender, woken) = channel();
     let started = Instant::now();
     core::start(Box::new(Mac { wake: Mutex::new(sender) }), &origin, &path);
@@ -384,6 +400,33 @@ fn main() {
                 let ours = core::ask("returned", &uri) == "1";
                 println!("returned {}: {}", uri.split('?').next().unwrap_or(""), if ours { "the app's" } else { "not the app's" });
             }
+            // D-150: Google's sheet, played by the runner (or a script, by files).
+            "google-to" => {
+                let _ = std::fs::write(value, SHEET.lock().unwrap().as_str());
+                println!("google sheet written to {value}");
+            }
+            "google" | "google-from" => {
+                let token = if name == "google" {
+                    value.to_string()
+                } else {
+                    let until = Instant::now() + Duration::from_secs(60);
+                    loop {
+                        if let Ok(text) = std::fs::read_to_string(value)
+                            && !text.trim().is_empty()
+                        {
+                            break text.trim().to_string();
+                        }
+                        if Instant::now() > until {
+                            break String::new();
+                        }
+                        settle(&woken, 100);
+                    }
+                };
+                let waited = core::ask("google-signed", &format!("token\n{token}")) == "1";
+                println!("google gave a token: {}", if waited { "posted" } else { "no sign-in waited for it" });
+            }
+            "google-cancel" => println!("google sheet closed: {}", if core::ask("google-signed", "cancel\n") == "1" { "the app stays" } else { "no sign-in waited" }),
+            "google-fail" => println!("google sheet failed: {}", if core::ask("google-signed", &format!("failed\n{value}")) == "1" { "a tab instead" } else { "no sign-in waited" }),
             "where" => println!("{}", core::nav::describe()),
             "cookies" => {
                 for cookie in core::cookies::JAR.lock().unwrap().as_ref().map(|jar| jar.cookies().to_vec()).unwrap_or_default() {

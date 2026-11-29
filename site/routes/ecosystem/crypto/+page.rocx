@@ -75,6 +75,8 @@ view! = |_|
 						<tr><td><code>Base32</code></td><td><code>encode</code> (padded), <code>encode_unpadded</code>, <code>decode</code> (either case, padded or not): how an authenticator app's secret is written</td></tr>
 						<tr><td><code>Hex</code></td><td><code>encode</code> (lowercase), <code>decode</code> (either case)</td></tr>
 						<tr><td><code>Uuid</code></td><td><code>v7(millis, random)</code>, a version 7 UUID that leads with its time; <code>v4(random)</code>, all random; <code>is_uuid</code>, whether text is one</td></tr>
+						<tr><td><code>Rsa</code></td><td><code>verify_pkcs1_sha256(key, message, signature)</code>: whether an RSA signature (PKCS#1 v1.5 with SHA-256, 2048 to 8192 bits) is the message's under the public key</td></tr>
+						<tr><td><code>Jwt</code></td><td><code>verify_rs256(token, keys)</code>: a JSON Web Token's claims, if one of a JSON Web Key Set's keys (<code>keys</code>, from its JSON) signed it with RS256; <code>parse</code>, its parts unchecked</td></tr>
 					</tbody>
 				</table>
 			</TableWrap>
@@ -98,12 +100,20 @@ view! = |_|
 				SHA-1 is broken for collisions, so don't sign with it or store a token's digest in it. HMAC-SHA1
 				doesn't rest on collisions, but use HMAC-SHA256 for anything new.
 			</p>
+			<p>
+				<code>Rsa</code> and <code>Jwt</code> check what an OpenID Connect provider signs: an ID token Google
+				gives a phone's account sheet, which <a href={"${Paths.ecosystem_auth}#phone"}>the auth package</a>
+				checks against Google's keys. They only check: no signing, and a token is taken only if its header
+				says <code>RS256</code> (never <code>none</code> or <code>HS256</code>). What its claims must say
+				(issuer, audience, expiry, nonce) is the caller's to check.
+			</p>
 
 			<Heading id="checked">How it is tested</Heading>
 			<p>
 				Each module's <code>expect</code>s check it against published test vectors: NIST's SHA-256 and SHA-1
 				examples, every test case of RFC 4231 (HMAC-SHA256) and RFC 2202 (HMAC-SHA1), RFC 5869's SHA-256
-				cases (HKDF), RFC 4648's (Base64, Base32 and hex), and RFC 9562's UUID examples.
+				cases (HKDF), RFC 4648's (Base64, Base32 and hex), RFC 9562's UUID examples, and RFC 7515's RS256
+				example (<code>Rsa</code>, <code>Jwt</code>), with keys of the tests' own whose signatures Node made.
 				<code>Sha256</code> wraps Roc's builtin <code>Crypto.SHA256</code>; <code>Sha1</code> is the package's
 				own Roc. The server platform's tests
 				also compare SHA-256, HMAC, HKDF, Base64 and hex with Node's <code>crypto</code> through a running
@@ -116,8 +126,8 @@ view! = |_|
 				<li>Password hashing (bcrypt, scrypt, Argon2): not yet. SHA-256 and HKDF are too fast to protect passwords.</li>
 				<li>
 					Public-key cryptography: the server platform's <code>P256</code> has what Web Push needs (ES256
-					signatures, ECDH with a key pair made for one call, and a new key pair). Verifying a signature,
-					other curves and RSA: not yet.
+					signatures, ECDH with a key pair made for one call, and a new key pair); here, RSA signatures
+					checked. RSA signing, PSS, ES256 tokens checked and other curves: not yet.
 				</li>
 			</ul>
 		</NoHydration>
