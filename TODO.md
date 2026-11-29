@@ -14,9 +14,6 @@ and what is parked, with why.
 
 ## Bugs
 
-- **Found by the docs audit of 2026-11-26, to check:**
-  - A checked body sent as JSON (D-093) may not read back through a `Form.choice` field whose
-    option's text differs from its tag (`"lunch"` read as `Lunch`): worth a test in examples/plate.
 - **packages/headless `Tab.press!("a")`** sends `code: "a"` (not `KeyA`) and no text, so a letter
   types nothing (Tab.roc's `key_of`); documented, not fixed.
 
@@ -34,6 +31,14 @@ and what is parked, with why.
   rocx builds every app on the whole host (its bundle has no web/host Rust): objects per feature set
   in the bundle, the engine's crates built when cargo is there, or the engine split into objects
   that link together.
+- **A checked endpoint sent its arg as JSON (D-093):** its JSON is read as its form's fields (their
+  names, a choice's option text), so `send!(arg)` or `use_action!` of an arg whose record's names or
+  tags differ from its form's is refused with a 422 (examples/plate's amount: `count` and `Lunch`
+  where the form reads `amount` and `lunch`; its test "a checked body sent as JSON" says so). Options:
+  the browser's copy writes a checked endpoint's arg as its form's fields (a `Form` that writes a value
+  back, an inverse per `Value`); the server reads the arg's own JSON and checks the typed value (a
+  `Form`'s checks on a record, which it can't run today); or the contract gives a checked endpoint's
+  `send!` the fields' type, so a typed arg doesn't compile.
 - **Who signs in when `Auth.user_for!` can't make a row (D-134):** a returning user known by an
   app's own id from before, with no address or one another user has, gets no row, so
   `Auth.user!` answers `NotFound` and the example's middleware signs them out right after they sign

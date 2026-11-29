@@ -162,6 +162,21 @@ test("an amount the form refuses comes back with why, and nothing is logged", { 
 	assert.deepEqual(await db.sql`select id from entries where day = ${day}`, []);
 });
 
+test("a checked body sent as JSON is read as the form's fields (D-093): their names and the choices' texts, not the record's own JSON", { skip }, async () => {
+	const person = app.client();
+	const banana = await found(person, "bananas raw");
+	const day = shifted(await today(person), -41);
+	// The form's fields as a JSON object: `amount`, and the meal's option text, `lunch`.
+	const fields = await person.json(`/api/foods/${banana.id}`, { amount: 1.5, unit: "g", meal: "lunch", day });
+	assert.equal(fields.status, 303, fields.text);
+	assert.deepEqual(await db.sql`select meal, grams from entries where day = ${day}`, [{ meal: "lunch", grams: 1.5 }]);
+	// The arg's own JSON (`PlateForm.Amount`: `count`, and the tag `Lunch`), as a typed send! would
+	// write it, isn't the form's: refused, each field said (TODO.md: a checked endpoint sent its arg).
+	const typed = await person.json(`/api/foods/${banana.id}`, { count: 1.5, unit: "g", meal: "Lunch", day });
+	assert.equal(typed.status, 422);
+	assert.deepEqual(JSON.parse(typed.text).map((issue) => issue.field).sort(), ["amount", "meal"]);
+});
+
 test("a day: its meals and totals, the days either side, and an entry taken off", { skip }, async () => {
 	const person = app.client();
 	const day = shifted(await today(person), -5);
