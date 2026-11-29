@@ -15,7 +15,6 @@ and what is parked, with why.
 ## Bugs
 
 - **Bugs the docs pass found (2026-11-24):**
-  - packages/posthog: `sent!` drops a batch that is `TooLarge` without a log line.
   - packages/storage: directory and memory buckets keep multipart parts under `.uploads/`, and an
     app's key starting with `.uploads` isn't refused.
 - **Found by the docs audit of 2026-11-26, to check:**

@@ -329,7 +329,8 @@ script = |{}|
 	)
 
 ## Sends what was kept, oldest first. PostHog not answering (or answering 5xx) puts it back for the
-## next time; refusing it (4xx: a wrong key) drops it, said on the log.
+## next time; refusing it (4xx: a wrong key) drops it, said on the log; an answer too large to read
+## (over 64 KiB: not PostHog's) drops it too, said, since it may have been taken.
 sent! : Settings => {}
 sent! = |settings| {
 	taken : Try(List(Event.Problem), [NotFound, BadValue(Str)])
@@ -363,7 +364,7 @@ sent! = |settings| {
 						Log.warn!("posthog: the errors couldn't be sent, sent again next time", { count: count, error: "timed out" })
 						put_back!(newest_first)
 					}
-					Err(TooLarge) => {}
+					Err(TooLarge) => Log.warn!("posthog: the answer to the errors sent was too large to read, so they may not have been taken, and go", { count: count, host: settings.host })
 				}
 			}
 	}

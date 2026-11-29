@@ -11,9 +11,10 @@ import { buildForTests, launchBrowser, startServer, testDatabase, until } from "
 
 const dir = join(dirname(fileURLToPath(import.meta.url)), "..", "example");
 
-/** A fake PostHog: `POST /batch/` kept in `batches` (each body, parsed), answered `status`. */
+/** A fake PostHog: `POST /batch/` kept in `batches` (each body, parsed), answered `status`; with
+ * `huge`, its 200 answer is 100 KB long. */
 async function fakePostHog() {
-	const fake = { status: 200, batches: [], url: "", close: () => {} };
+	const fake = { status: 200, huge: false, batches: [], url: "", close: () => {} };
 	const server = createServer((request, response) => {
 		let body = "";
 		request.on("data", (chunk) => (body += chunk));
@@ -21,7 +22,7 @@ async function fakePostHog() {
 			if (request.method === "POST" && request.url === "/batch/") {
 				const status = fake.status;
 				if (status === 200) fake.batches.push(JSON.parse(body));
-				response.writeHead(status, { "content-type": "application/json" }).end(status === 200 ? '{"status":"Ok"}' : "{}");
+				response.writeHead(status, { "content-type": "application/json" }).end(status !== 200 ? "{}" : fake.huge ? JSON.stringify({ status: "Ok", padding: "x".repeat(100_000) }) : '{"status":"Ok"}');
 				return;
 			}
 			response.writeHead(404).end();
@@ -160,6 +161,16 @@ test("what PostHog didn't take is sent again", async () => {
 	fake.status = 200;
 	const after = await arrived(fake, "the payment provider refused a refund", before + 1);
 	assert.equal(after.length, before + 1);
+});
+
+test("an answer too large to read drops the batch, and says so", async () => {
+	fake.huge = true;
+	try {
+		await app.client().get("/refund");
+		await until(() => app.logs().some((line) => line.msg === "posthog: the answer to the errors sent was too large to read, so they may not have been taken, and go"), { ms: 5000 });
+	} finally {
+		fake.huge = false;
+	}
 });
 
 test("a job that failed for good arrives as a JobFailed", { skip: !process.env.DATABASE_URL && "needs DATABASE_URL" }, async () => {
