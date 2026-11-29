@@ -57,7 +57,7 @@ function missing(browser, get) {
 
 /** The engines, by the names tests and `ROCX_ENGINES` give them: how each is found and started. */
 const ENGINES = {
-	chromium: { name: "Chromium", find: () => findChrome(), launch: (options) => launch(findChrome(), options) },
+	chromium: { name: "Chromium", find: () => findChrome(), launch: () => launch(findChrome()) },
 	gecko: { name: "Gecko", find: () => findGecko(), launch: (options) => launchGecko(findGecko(), options) },
 };
 
@@ -84,7 +84,7 @@ export function findEngine(engine) {
 	return ENGINES[engine].find();
 }
 
-/** The browser of `engine`, started: `launch` or `launchGecko`, with their `options`. */
+/** The browser of `engine`, started: `launch`, or `launchGecko` with its `options` (`prefs`). */
 export function launchEngine(engine, options = {}) {
 	if (!ENGINES[engine]) throw new Error(`no browser engine ${JSON.stringify(engine)}: "chromium" or "gecko"`);
 	return ENGINES[engine].launch(options);
@@ -132,7 +132,7 @@ export function findChrome() {
  * and scrollbars that take no room (a Mac with a mouse, and the runners, show classic ones, 15 px
  * wide, which a box's width then loses). On Linux, without Chromium's sandbox, as Playwright runs
  * it: Ubuntu 24.04 keeps the namespaces it needs from users, and a container's root may not have it. */
-export async function launch(binary = findChrome(), {} = {}) {
+export async function launch(binary = findChrome()) {
 	const profile = mkdtempSync(join(tmpdir(), "rocx-chrome-"));
 	const linux = process.platform === "linux" ? ["--no-sandbox"] : [];
 	const child = spawn(binary, ["--headless", "--remote-debugging-port=0", `--user-data-dir=${profile}`, "--no-first-run", "--force-prefers-no-reduced-motion", "--hide-scrollbars", ...linux, "about:blank"], { stdio: ["ignore", "ignore", "pipe"] });
