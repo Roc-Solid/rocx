@@ -1,12 +1,12 @@
 {
 	"measured": "2026-11-29",
-	"commit": "f6db9c4",
+	"commit": "74eec5b",
 	"roc": "rocx-fork-a6628342f1",
 	"machine": "Apple M5, 10 cores",
 	"runtime": {
-		"bytes": 99261,
-		"gzip": 26856,
-		"brotli": 23278
+		"bytes": 99472,
+		"gzip": 26906,
+		"brotli": 23299
 	},
 	"examples": [
 		{
@@ -14,7 +14,7 @@
 			"title": "Board",
 			"pages": 3,
 			"endpoints": 20,
-			"lines": 3532,
+			"lines": 3525,
 			"expects": 83,
 			"tests": 21,
 			"packages": [
@@ -24,9 +24,9 @@
 			],
 			"database": "SQLite",
 			"wasm": {
-				"bytes": 771814,
-				"gzip": 273253,
-				"brotli": 207675
+				"bytes": 1350845,
+				"gzip": 505701,
+				"brotli": 383943
 			}
 		},
 		{
@@ -34,7 +34,7 @@
 			"title": "Million",
 			"pages": 1,
 			"endpoints": 2,
-			"lines": 533,
+			"lines": 514,
 			"expects": 19,
 			"tests": 5,
 			"packages": [
@@ -42,9 +42,9 @@
 			],
 			"database": "",
 			"wasm": {
-				"bytes": 269760,
-				"gzip": 97166,
-				"brotli": 78295
+				"bytes": 790632,
+				"gzip": 308693,
+				"brotli": 240746
 			}
 		},
 		{
@@ -70,9 +70,9 @@
 			"packages": [],
 			"database": "",
 			"wasm": {
-				"bytes": 123972,
-				"gzip": 48136,
-				"brotli": 39728
+				"bytes": 674696,
+				"gzip": 267180,
+				"brotli": 209907
 			}
 		},
 		{
@@ -91,9 +91,9 @@
 			],
 			"database": "",
 			"wasm": {
-				"bytes": 471589,
-				"gzip": 177994,
-				"brotli": 140525
+				"bytes": 1008400,
+				"gzip": 391782,
+				"brotli": 305161
 			}
 		},
 		{
@@ -101,7 +101,7 @@
 			"title": "Notes",
 			"pages": 7,
 			"endpoints": 22,
-			"lines": 3157,
+			"lines": 3154,
 			"expects": 75,
 			"tests": 28,
 			"packages": [
@@ -116,9 +116,9 @@
 			],
 			"database": "SQLite",
 			"wasm": {
-				"bytes": 582539,
-				"gzip": 215304,
-				"brotli": 168063
+				"bytes": 1140017,
+				"gzip": 440823,
+				"brotli": 338726
 			}
 		},
 		{
@@ -126,9 +126,9 @@
 			"title": "Plate",
 			"pages": 11,
 			"endpoints": 19,
-			"lines": 4049,
+			"lines": 4047,
 			"expects": 91,
-			"tests": 13,
+			"tests": 14,
 			"packages": [
 				"auth",
 				"charts",
@@ -139,9 +139,9 @@
 			],
 			"database": "SQLite",
 			"wasm": {
-				"bytes": 977351,
-				"gzip": 341259,
-				"brotli": 253936
+				"bytes": 1629021,
+				"gzip": 594899,
+				"brotli": 443909
 			}
 		},
 		{
@@ -149,7 +149,7 @@
 			"title": "Pomodoro",
 			"pages": 1,
 			"endpoints": 2,
-			"lines": 409,
+			"lines": 414,
 			"expects": 15,
 			"tests": 6,
 			"packages": [
@@ -158,9 +158,9 @@
 			],
 			"database": "SQLite",
 			"wasm": {
-				"bytes": 262934,
-				"gzip": 105443,
-				"brotli": 86561
+				"bytes": 768838,
+				"gzip": 310928,
+				"brotli": 245461
 			}
 		},
 		{
@@ -168,7 +168,7 @@
 			"title": "Pinwheel",
 			"pages": 5,
 			"endpoints": 7,
-			"lines": 3634,
+			"lines": 3629,
 			"expects": 92,
 			"tests": 8,
 			"packages": [
@@ -179,9 +179,9 @@
 			],
 			"database": "SQLite",
 			"wasm": {
-				"bytes": 811814,
-				"gzip": 288092,
-				"brotli": 219267
+				"bytes": 1408680,
+				"gzip": 522996,
+				"brotli": 396827
 			}
 		},
 		{
@@ -189,17 +189,18 @@
 			"title": "Rack",
 			"pages": 2,
 			"endpoints": 0,
-			"lines": 2249,
-			"expects": 41,
-			"tests": 5,
+			"lines": 3128,
+			"expects": 62,
+			"tests": 10,
 			"packages": [
+				"intl",
 				"local"
 			],
 			"database": "",
 			"wasm": {
-				"bytes": 1069074,
-				"gzip": 418152,
-				"brotli": 321281
+				"bytes": 1250659,
+				"gzip": 478805,
+				"brotli": 367165
 			}
 		},
 		{
@@ -207,7 +208,7 @@
 			"title": "sqlite-vs-turso",
 			"pages": 0,
 			"endpoints": 2,
-			"lines": 838,
+			"lines": 839,
 			"expects": 6,
 			"tests": 1,
 			"packages": [
@@ -221,7 +222,7 @@
 			"title": "Tasks",
 			"pages": 4,
 			"endpoints": 10,
-			"lines": 2306,
+			"lines": 2302,
 			"expects": 49,
 			"tests": 20,
 			"packages": [
@@ -231,9 +232,9 @@
 			],
 			"database": "SQLite",
 			"wasm": {
-				"bytes": 709959,
-				"gzip": 258649,
-				"brotli": 197952
+				"bytes": 1313504,
+				"gzip": 495702,
+				"brotli": 377301
 			}
 		},
 		{
@@ -241,7 +242,7 @@
 			"title": "Status",
 			"pages": 6,
 			"endpoints": 14,
-			"lines": 3327,
+			"lines": 3308,
 			"expects": 102,
 			"tests": 13,
 			"packages": [
@@ -256,9 +257,9 @@
 			],
 			"database": "SQLite",
 			"wasm": {
-				"bytes": 631843,
-				"gzip": 218360,
-				"brotli": 163183
+				"bytes": 1199368,
+				"gzip": 445691,
+				"brotli": 336158
 			}
 		}
 	],

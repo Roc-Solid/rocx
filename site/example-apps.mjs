@@ -23,7 +23,7 @@ import { cpus, loadavg, tmpdir } from "node:os";
 import { basename, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { brotliCompressSync, constants, gzipSync } from "node:zlib";
-import { buildApp, roc, rocxBinary } from "../server/build.mjs";
+import { buildApp, buildWebHost, roc, rocxBinary } from "../server/build.mjs";
 import { machine } from "./machine.mjs";
 
 export const root = join(import.meta.dirname, "..");
@@ -233,6 +233,9 @@ async function main(args) {
 	for (const name of wanted) if (!names.includes(name)) throw new Error(`no example ${name} (there are ${names.join(", ")})`);
 	const before = existsSync(factsFile) ? JSON.parse(readFileSync(factsFile, "utf8")) : { examples: [] };
 	const rocx = rocxBinary();
+	// An app's browser half links web/platform's host, which a fresh clone or worktree doesn't have
+	// until something builds it (as site/build.mjs does since 1940b0c).
+	if (!args.includes("--counts")) buildWebHost();
 	const examples = [];
 	for (const name of names) {
 		const kept = before.examples.find((e) => e.name === name);
