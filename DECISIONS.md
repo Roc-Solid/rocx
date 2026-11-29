@@ -2620,6 +2620,19 @@ Kv.swap! : Str, was, value, Kv.Opts => Try({}, [Changed])   # was and value: Jso
 steps instead of a message and a write. **Reversible:** yes; `swap!` stays useful to anything that
 reads and writes back.
 
+**Later (2026-11-29): `Kv.update!`, the loop around `swap!`, so no writer starves.** Every caller
+wrote its own read, change, swap and try-again, and under contention a writer could keep losing
+(examples/checkboxes waited a millisecond after three lost tries and gave up after a thousand).
+`Kv.update!(key, start, change, opts) : Try({ was, now }, [Busy, BadValue(Str)])` reads the value
+(`start` when there is none), changes it with a pure function, and swaps it back (`add!` for a first
+one); after three lost tries each waits up to 4 ms, chosen at random, so writers that collide
+spread out instead of trying again in step; after a thousand it answers `Busy`; nothing is written
+when the change gives back what was there. A fair lock in the host (a queue per key) was the other
+way: it would need a hosted call that waits for its turn across Roc's coroutines and a lease for a
+holder that never comes back, for a store whose operations take microseconds. examples/checkboxes
+uses it; server/test sends 300 updates of one key at once (every one counts, each sees the one
+before, none `Busy`).
+
 
 ## D-045 The database is pluggable: Postgres or SQLite, as the app chooses
 

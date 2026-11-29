@@ -2809,6 +2809,15 @@ kept! = |request| {
 				Ok(now) => text(200, now.to_str())
 				Err(NotAnInteger(why)) => text(409, "NotAnInteger ${why}")
 			}
+		"/kv/update" => {
+			# A count changed by `by` (1 unless said), from 0: `by=0` changes nothing, so nothing is written.
+			by = I64.from_str(param(request.query, "by")) ?? 1
+			match Kv.update!(key, 0.I64, |count| count + by, opts) {
+				Ok({ was, now }) => text(200, "${was.to_str()} ${now.to_str()}")
+				Err(Busy) => text(503, "Busy")
+				Err(BadValue(why)) => text(500, "BadValue ${why}")
+			}
+		}
 		"/kv/push" => {
 			Kv.push!(key, value, { keep: number(request.query, "keep"), ttl_ms: number(request.query, "ttl") })
 			text(200, "pushed")

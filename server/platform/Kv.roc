@@ -59,9 +59,59 @@ Kv := [].{
 	## (compared as JSON, as this module writes it): `Changed` otherwise, or when nothing is there
 	## (`add!` puts a first one). A change that reads a value and writes the next one (a tally, a
 	## list of overrides) swaps, and on `Changed` reads again: of two at once, one wins and the other
-	## tries again with what it wrote, so none is lost (D-043).
+	## tries again with what it wrote, so none is lost (D-043). `update!` is that loop, done so that no
+	## writer starves.
 	swap! : Str, was, value, Opts => Try({}, [Changed]) where [was.Json.Encodable([]), value.Json.Encodable([])]
 	swap! = |key, was, value, opts| if (Host.kv_swap!(key, Json.to_str(was), Json.to_str(value), opts.ttl_ms)) Ok({}) else Err(Changed)
+
+	## Changes the value under `key` with `change`, as one step as far as anyone else can tell: what
+	## is there (`start` when nothing is, or it has expired) is read, changed, and kept for as long as
+	## `opts` says only if nothing changed it meanwhile (`swap!`, or `add!` for a first one); if
+	## something did, it is read and changed again, so `change` may run more than once. It answers
+	## what was there and what is now; when `change` gives back what was there, nothing is written.
+	##
+	##     Kv.update!("visits", 0, |count| count + 1, {})?        # { was: 41, now: 42 }
+	##
+	## A change that keeps losing to others isn't starved: after three lost tries each waits a moment
+	## first, up to 4 ms chosen at random, so writers that keep colliding spread out instead of trying
+	## again in step; after a thousand lost tries it gives up, `Busy`, nothing written.
+	## `BadValue` when what is there isn't the type (nothing written). Prefer it to a loop of your own
+	## around `swap!`.
+	update! : Str, value, (value -> value), Opts => Try({ was : value, now : value }, [Busy, BadValue(Str)]) where [value.Json.Encodable([]), value.Json.Parseable([InvalidJson(Str)])]
+	update! = |key, start, change, opts| {
+		var $tries = 0
+		while $tries < update_tries {
+			if $tries >= 3 {
+				Host.sleep!(spread!(4))
+			}
+			read = Host.kv_get!(key)
+			(was, text) =
+				match read {
+					Ok(found) =>
+						match parsed(key, found) {
+							Ok(value) => (value, found)
+							Err(NotFound) => (start, "")
+							Err(BadValue(why)) => return Err(BadValue(why))
+						}
+					Err(_) => (start, "")
+				}
+			now = change(was)
+			written = Json.to_str(now)
+			kept =
+				if read.is_ok() and written == text {
+					Bool.True
+				} else if read.is_ok() {
+					Host.kv_swap!(key, text, written, opts.ttl_ms)
+				} else {
+					Host.kv_add!(key, written, opts.ttl_ms)
+				}
+			if kept {
+				return Ok({ was, now })
+			}
+			$tries = $tries + 1
+		}
+		Err(Busy)
+	}
 
 	## Adds `by` to the integer under `key`, starting from 0 when there is none: the new value. A
 	## new counter's time to live starts then and isn't moved by later increments, so
@@ -95,6 +145,19 @@ Kv := [].{
 				}
 		}
 }
+
+## How many times `update!` reads and changes a value that others keep changing before it gives up.
+update_tries : U64
+update_tries = 1000
+
+## A wait of 0 to `most` milliseconds, chosen at random: `update!`'s, so writers that collide
+## don't try again in step.
+spread! : U64 => U64
+spread! = |most|
+	match Host.random_bytes!(1) {
+		[byte] => byte.to_u64() % (most + 1)
+		_ => most
+	}
 
 ## What is under `key`, as the type its reader asks for.
 parsed : Str, Str -> Try(value, [NotFound, BadValue(Str)]) where [value.Json.Parseable([InvalidJson(Str)])]

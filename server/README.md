@@ -1035,6 +1035,7 @@ Kv.set!("cache:${url}", page, { ttl_ms: 60_000 })                  # any type JS
 page = Kv.get!("cache:${url}")?                                     # Try(value, [NotFound, BadValue(Str)])
 tries = Kv.increment!("login:${address}", 1, { ttl_ms: 60_000 })?   # a window a minute long
 Kv.add!("seen:${request_id}", {}, { ttl_ms: 86_400_000 })?          # Err(Exists): one request gets in
+Kv.update!("visits:${page}", 0, |count| count + 1, {})?             # { was, now }: read, changed, swapped back
 Kv.swap!("guard:login/7", was, next, {})?                           # Err(Changed): another changed it; read again
 state = Kv.take!("oauth:${given}")?                                 # good once
 Kv.push!("email:mailbox", message, { keep: 100 })                    # a capped list, newest first
@@ -1047,6 +1048,13 @@ every request: rate limits, caches, one-time tokens, the dev mailbox. A value is
 read back as the type its reader asks for. Each operation is atomic. A new counter's or list's
 time to live starts when it is made; later increments and pushes don't extend it. By convention a
 key starts with its owner (`email:mailbox`).
+
+`update!` changes a value from what it was: it reads it (its `start` when there is none), changes it
+with a pure function, and swaps it back only if nothing changed it meanwhile, else reads and changes
+it again. It answers what was there and what is now, and writes nothing when the change gives back
+what was. A change that keeps losing to others isn't starved: after three lost tries each waits up
+to 4 ms, chosen at random, so colliding writers spread out; after a thousand it gives up (`Busy`).
+`swap!` is the step it is made of, for a loop that does something else between tries.
 
 The host keeps one map behind one lock (`host/src/kv.rs`), and nothing is awaited while the lock
 is held. Expired entries go at the next operation. Past `--kv-max-mb` (64 MiB by default) the

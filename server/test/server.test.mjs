@@ -3235,6 +3235,26 @@ test("kv: 200 increments at once all count, and each gets its own number", { ski
 	assert.equal(claims.filter(([status]) => status === 200).length, 1, "one add gets in");
 });
 
+test("kv: update! reads, changes and swaps back as one step: 300 at once on one key all count, each its own step, none gives up; one that changes nothing writes nothing; a value of another type is refused", { skip }, async () => {
+	const key = `${run}-kv-update`;
+	const answers = await Promise.all(Array.from({ length: 300 }, () => kv(`update?key=${key}`)));
+	assert.deepEqual(answers.filter(([status]) => status !== 200), [], "none Busy");
+	assert.deepEqual(
+		answers.map(([, said]) => said.split(" ").map(Number)).sort((a, b) => a[1] - b[1]),
+		Array.from({ length: 300 }, (_, at) => [at, at + 1]),
+		"each saw the one before it",
+	);
+	assert.deepEqual(await kv(`count?key=${key}`), [200, "300"]);
+	// Nothing written when nothing changes: the value keeps its time to live, and goes with it.
+	assert.deepEqual(await kv(`update?key=${key}-ttl&by=5&ttl=150`), [200, "0 5"], "from 0 when nothing is there");
+	assert.deepEqual(await kv(`update?key=${key}-ttl&by=0`), [200, "5 5"]);
+	await sleep(250);
+	assert.deepEqual(await kv(`get?key=${key}-ttl`), [404, "NotFound"], "not written again with no time to live");
+	await kv(`set?key=${key}-text&value=seven`);
+	assert.match((await kv(`update?key=${key}-text`))[1], /^BadValue /);
+	assert.deepEqual(await kv(`get?key=${key}-text`), [200, "seven"], "left as it was");
+});
+
 test("samples: what the docs show of Kv runs as they say: five tries a minute, a sign-in's state good once", { skip }, async () => {
 	const address = `${run}-203.0.113.7`;
 	const tries = [];

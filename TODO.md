@@ -14,8 +14,6 @@ and what is parked, with why.
 
 ## Bugs
 
-- **`Kv.swap!` can starve a writer under contention:** examples/checkboxes waits 1 ms after three
-  lost tries and gives up after a thousand (`Store.written!`).
 - **packages/storage's signed links go to one fixed path** (D-116): its route is the app's file,
   `routes/_storage/+server.roc` calling `Storage.signed_route!`, but `Storage.signed_url!` builds
   its links to `/_storage` whatever the app does, so the file can't move. Making it movable needs
@@ -300,7 +298,10 @@ and what is parked, with why.
   own day.
 - **Small cleanups:** packages/video's Player.rocx and Sequence.rocx still write the older `{=if …}`
   hole (D-070); packages/presence's `Wire.topic` is unused but for its own expect; packages/mcp's
-  McpHttp calls `Endpoint.send!(api(params), arg)` rather than the method form (D-102).
+  McpHttp calls `Endpoint.send!(api(params), arg)` rather than the method form (D-102);
+  packages/guard's `Kept` and `FlagStore`, packages/presence's rooms and examples/board's `Lease`
+  still loop around `Kv.swap!` themselves, where `Kv.update!` would do (guard's lets a request
+  through after 50 lost tries: `Busy` would say when).
 
 ### Phones
 

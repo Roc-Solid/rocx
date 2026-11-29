@@ -67,9 +67,10 @@ Then open http://localhost:18160. `rocx build --image` makes a container image i
   `""` for a chunk with none checked. Each chunk has a version that goes up with each change. A page
   that hears a chunk takes it only if it is newer than the one it has, so a box never goes back.
 - **The server** keeps each chunk under a key of its own in `Kv` (`Store.roc`), with its version
-  beside it. A box is written with a compare-and-swap (`Kv.swap!`): read the chunk, set the bit, and
-  swap it in only if the chunk is still what was read. If another write came first, read it again
-  and retry. Two boxes in different chunks never wait on each other.
+  beside it. A box is written with `Kv.update!`: read the chunk, set the bit, and swap it in only if
+  the chunk is still what was read. If another write came first, it is read and set again, and
+  writes that keep colliding spread out, so none is starved. Two boxes in different chunks never
+  wait on each other.
 - **The channel** (`routes/boxes/+server.roc`) is public. Each chunk that changes is published
   latest-first (`Endpoint.publish_latest!`, keyed by the chunk), so a page that falls behind gets
   the newest version of each chunk, not every change in between. The channel's hooks count the
