@@ -5,7 +5,9 @@ score sheet do beside the board. Each move is laid on Rack's own board as it is 
 Rack scores it:
 
 - **A new game** picks its tiles (Polish or English: each letter's points, and how many tiles have
-  it) and 2 to 4 players, from those played with before or new ones, in the order they play.
+  it) and 2 to 4 players, from those played with before or new ones, in the order they play; a ×
+  in the order takes a player out (a name mistyped), and a × on a name played with before forgets
+  it.
 - **A move** is laid where it is on the table: tap the square its word starts on (again, to go down
   instead of across), and type the word, the board's letters in it too: each letter lands on the
   board's next square, the one after it marked. Rack shows what it scores as it is typed: every

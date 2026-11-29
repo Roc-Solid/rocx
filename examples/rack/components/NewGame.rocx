@@ -4,7 +4,8 @@ import ../Rack
 
 ## A new game: whose letters (Polish or English tiles), and who plays, in the order they play. The
 ## players played with before are a row of names to tap, in order (tapped again, one is left out;
-## ×, one is forgotten); a new one is typed in, and Enter adds it. Two to four players start it.
+## ×, one is forgotten); a new one is typed in, and Enter adds it. The order below has a × on each
+## name, taking that player out of this game (a name mistyped, say). Two to four players start it.
 NewGame := [].{
 	view! : { known : List(Str), start! : List(Str), Rack.Language => {}, forget! : Str => {} } => Html
 	view! = |{ known, start!, forget! }| {
@@ -24,6 +25,11 @@ NewGame := [].{
 				set_chosen!(chosen.append(name))
 				set_problem!("")
 			}
+		}
+		# A player taken out of this game (the order's ×): remembered still, if they were.
+		take_out! = |name| {
+			set_chosen!(chosen!().drop_if(|each| each == name))
+			set_problem!("")
 		}
 		add! = || {
 			match Rack.read_name(typed!(), chosen!()) {
@@ -70,7 +76,13 @@ NewGame := [].{
 				<button type="submit">Add</button>
 			</form>
 			<ol class="order" aria-label="Playing, in order">
-				{...chosen!().map_with_index(|name, at| <li key={at}><span class="place">{(at + 1).to_str()}</span>{name}</li>)}
+				{...chosen!().map_with_index(|name, at|
+					<li key={at}>
+						<span class="place">{(at + 1).to_str()}</span>
+						{name}
+						<button type="button" class="out" aria-label={"Take ${name} out of the game"} on:click={|| take_out!(name)}>×</button>
+					</li>
+				)}
 			</ol>
 			<p class="problem" role="alert">{problem!()}</p>
 			<button type="button" class="start" disabled?={chosen!().len() < Rack.fewest} on:click={begin!}>Start the game</button>
@@ -233,6 +245,21 @@ NewGame := [].{
 		.order .place {
 			background: var(--board);
 			color: #ffffff;
+		}
+
+		.out {
+			display: flex;
+			align-items: center;
+			justify-content: center;
+			width: 1.6rem;
+			height: 1.6rem;
+			padding: 0;
+			border: 1px solid var(--line);
+			border-radius: 999px;
+			background: #ffffff;
+			color: var(--ink-soft);
+			font: inherit;
+			line-height: 1;
 		}
 
 		.problem {

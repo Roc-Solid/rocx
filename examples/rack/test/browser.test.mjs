@@ -37,7 +37,7 @@ async function newGame(tab, names) {
 		const field = await tab.findByLabelText("A new player's name");
 		await field.fill(name);
 		await field.press("Enter");
-		await tab.waitFor(async (dom) => dom.scope.text.includes(`${names.indexOf(name) + 1}${name}`));
+		await button(tab, `Take ${name} out of the game`);
 	}
 	await (await button(tab, "Start the game")).click();
 }
@@ -170,7 +170,7 @@ test("the board by keyboard: the arrow keys move along it, Enter starts a word t
 	}
 });
 
-test("a new game asks for two to four players, each once", async (t) => {
+test("a new game asks for two to four players, each once; one is taken out of the order", async (t) => {
 	if (!browser) return t.skip("no browser");
 	const tab = await browser.open(`${app.url}/`);
 	try {
@@ -193,6 +193,14 @@ test("a new game asks for two to four players, each once", async (t) => {
 			await field.press("Enter");
 		}
 		await tab.findByText("A game has at most 4 players.");
+		// A player taken out of the order (a name mistyped, say): there is room for another.
+		await (await button(tab, "Take Dee out of the game")).click();
+		assert.equal(await tab.queryByRole("button", { name: "Take Dee out of the game" }), null);
+		const field = await tab.findByLabelText("A new player's name");
+		await field.fill("Eve");
+		await field.press("Enter");
+		await button(tab, "Take Eve out of the game");
+		assert.deepEqual(await tab.page.eval(`[...document.querySelectorAll(".order li")].map((li) => li.textContent.replace("×", "").trim())`), ["1 Ada", "2 Bo", "3 Cy", "4 Eve"]);
 		assert.deepEqual(tab.errors, []);
 	} finally {
 		tab.close();
