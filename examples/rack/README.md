@@ -17,7 +17,8 @@ Rack scores it:
   instead of across), and type the word, the board's letters in it too: each letter lands on the
   board's next square, the one after it marked. Rack shows what it scores once it can go there:
   every word it makes, the bonus squares under its new tiles (2L, 3L, 2W, 3W, the centre's double
-  word; 2S and 3S for words in Polish), 50 for all seven tiles. A blank is marked by tapping its
+  word; 2S and 3S for words in Polish), 50 for all seven tiles. A move lays seven tiles at most, a
+  rack's: the letter that would be an eighth new tile isn't typed. A blank is marked by tapping its
   letter. A word is checked when it is played, not on its way: Enter (or Play) plays it, or says
   why it can't go there (not in one line, a gap, touching nothing, the first not over the centre, a
   letter the set has no more of) until it changes. Backspace takes a letter back, Escape lets the

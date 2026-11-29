@@ -392,3 +392,23 @@ test("a past move changed: a word mistyped, retyped on the board as it was befor
 		tab.close();
 	}
 });
+
+test("a move lays seven tiles at most: the eighth letter isn't typed, and the board marks no square after the seventh", async (t) => {
+	if (!browser) return t.skip("no browser");
+	const tab = await browser.open(`${app.url}/`);
+	try {
+		await fresh(tab);
+		await tab.findByText("New game");
+		await (await button(tab, "Polski")).click();
+		await newGame(tab, ["Ada", "Bo"]);
+		await lay(tab, "F8", "dawidekx");
+		assert.equal(await (await tab.findByLabelText(WORD)).value(), "dawidek", "the field reaches seven empty squares");
+		await tab.findByRole("button", { name: "L8, K, 2 points, being laid" });
+		await tab.findByRole("button", { name: "M8, empty" });
+		// All seven: 50 more (K on L8, a double letter: 12 × 2 for H8).
+		await tab.findByText("DAWIDEK 24 · all seven 50");
+		assert.deepEqual(tab.errors, []);
+	} finally {
+		tab.close();
+	}
+});

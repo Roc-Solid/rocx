@@ -58,7 +58,7 @@ Rack := [].{
 	Turn : { player : U64, play : Rack.Play, words : List(Rack.Word), points : U64 }
 
 	## Why a word can't be laid there.
-	Problem : [NoTiles, OffBoard, Taken(Str, Str), NotInLine, Gap, NotTouching, NotOnCentre, OneLetter, UnknownLetter(Str), TooMany(Str)]
+	Problem : [NoTiles, MoreThanRack, OffBoard, Taken(Str, Str), NotInLine, Gap, NotTouching, NotOnCentre, OneLetter, UnknownLetter(Str), TooMany(Str)]
 
 	## Why a past move can't be changed so: a later move (`at`) would no longer fit, a tile of its on a
 	## square the changed move now takes, or its tiles unplayable on the board before it.
@@ -290,8 +290,9 @@ Rack := [].{
 	}
 
 	## The tiles a word typed so far puts down, as far as it can go: a letter that isn't the set's
-	## passed over, the word stopped at the board's edge or at a square whose tile has another letter.
-	## What the board shows while the word is typed, before it is checked (`put`).
+	## passed over, the word stopped at the board's edge, at a square whose tile has another letter, or
+	## after a rack's seven new tiles. What the board shows while the word is typed, before it is
+	## checked (`put`).
 	laid_so_far : List(Rack.Tile), Rack.Language, Rack.Place, Str, List((U64, U64)) -> List(Rack.Tile)
 	laid_so_far = |board, language, place, typed, blanks| {
 		walked = Rack.typed_letters(language, typed).fold_with_index(
@@ -304,7 +305,12 @@ Rack := [].{
 				} else {
 					match Rack.tile_at(board, row, col) {
 						Ok(there) => if (there.letter == written) so_far else { ..so_far, stopped: Bool.True }
-						Err(Empty) => { ..so_far, tiles: so_far.tiles.append({ row: row, col: col, letter: written, blank: blanks.contains((row, col)) }) }
+						Err(Empty) =>
+							if so_far.tiles.len() >= Rack.rack_size {
+								{ ..so_far, stopped: Bool.True }
+							} else {
+								{ ..so_far, tiles: so_far.tiles.append({ row: row, col: col, letter: written, blank: blanks.contains((row, col)) }) }
+							}
 					}
 				}
 			},
@@ -312,9 +318,15 @@ Rack := [].{
 		walked.tiles
 	}
 
+	## How many letters a word typed from `place` can have: the squares from it the way it goes, up to
+	## the board's edge or the last before an eighth empty one (a move lays a rack's seven tiles at
+	## most; the board's letters in the word don't count).
+	reach : List(Rack.Tile), Rack.Place -> U64
+	reach = |board, place| reach_from(board, place, 0, 0)
+
 	## What new tiles put on `board` score, or why they can't go there: in one row or one column,
 	## with no empty square between them, touching a tile already there (the first word over the
-	## centre, of two letters at least), no more of a letter than the set has. Each word they make
+	## centre, of two letters at least), no more of a letter than the set has, a rack's seven at most. Each word they make
 	## scores: its letters' points (a blank's none), a letter's doubled or tripled where a new tile
 	## is on that bonus, the whole word doubled or tripled for each new tile on a word bonus; all
 	## seven tiles add 50.
@@ -323,6 +335,9 @@ Rack := [].{
 		first = match tiles.first() {
 			Ok(tile) => tile
 			Err(_) => return Err(NoTiles)
+		}
+		if tiles.len() > Rack.rack_size {
+			return Err(MoreThanRack)
 		}
 		across = tiles.all(|tile| tile.row == first.row)
 		down = tiles.all(|tile| tile.col == first.col)
@@ -660,6 +675,22 @@ first_character = |text| {
 	Str.from_utf8_lossy(bytes.take_first(width))
 }
 
+## The squares a word from `place` can reach from its `step`-th, `empty` of those before it empty.
+reach_from : List(Rack.Tile), Rack.Place, U64, U64 -> U64
+reach_from = |board, place, step, empty| {
+	row = if (place.direction == Down) place.row + step else place.row
+	col = if (place.direction == Across) place.col + step else place.col
+	if row >= Rack.size or col >= Rack.size {
+		step
+	} else if Rack.tile_at(board, row, col).is_ok() {
+		reach_from(board, place, step + 1, empty)
+	} else if empty >= Rack.rack_size {
+		step
+	} else {
+		reach_from(board, place, step + 1, empty + 1)
+	}
+}
+
 ## Whether a tile has a tile of `board` beside it (above, below, left or right).
 touches : List(Rack.Tile), Rack.Tile -> Bool
 touches = |board, tile|
@@ -933,4 +964,19 @@ expect {
 		and Rack.edit(game, 0, Word(elsewhere)).is_ok()
 		and Rack.edit(game, 0, Pass) == Err({ at: 1, why: Unplayable(NotOnCentre) })
 		and Rack.edit(game, 1, Pass).map_ok(|changed| Rack.scores(Polish, changed.players, changed.moves)) == Ok([10, 0])
+}
+
+# A move lays seven tiles at most: eight refused; typing stops laying at the seventh; the field
+# reaches seven empty squares, with the board's letters between them besides, or the board's edge.
+expect {
+	eight = List.repeat(0, 8).map_with_index(|_, at| { row: 7, col: at, letter: "A", blank: Bool.False })
+	Rack.score_of([], eight, Polish) == Err(MoreThanRack)
+		and Rack.laid_so_far([], Polish, { row: 7, col: 1, direction: Across }, "dawidekxy", []).len() == 7
+}
+expect {
+	kot = test_lay([], Polish, 7, 6, Across, "kot")
+	Rack.reach([], { row: 7, col: 5, direction: Across }) == 7
+		and Rack.reach(kot, { row: 7, col: 0, direction: Across }) == 10
+		and Rack.reach([], { row: 7, col: 12, direction: Across }) == 3
+		and Rack.reach(kot, { row: 7, col: 5, direction: Across }) == 10
 }

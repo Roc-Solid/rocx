@@ -49,7 +49,7 @@ Board := [].{
 		board! = create_memo!(|| Board.played_on(game.moves, stage!()))
 		now! = create_memo!(|| Rack.board_of(game.moves))
 		attempt! = create_memo!(|| Board.attempt(game.language, board!(), place!(), draft!(), blanks!()))
-		cells! = create_memo!(|| Grid.cells(game.language, board!(), Board.laid(attempt!()), Board.last_shown(game.moves, stage!()), place!(), Board.caret(game.language, place!(), draft!())))
+		cells! = create_memo!(|| Grid.cells(game.language, board!(), Board.laid(attempt!()), Board.last_shown(game.moves, stage!()), place!(), Board.caret(game.language, board!(), place!(), draft!())))
 		turns! = create_memo!(|| Rack.history(game.language, game.moves))
 		clear! = || {
 			set_place!(NoStart)
@@ -194,7 +194,7 @@ Board := [].{
 						{if (stage!() == Playing and Rack.picking(game)) <p class="draw">{if (game.moves.is_empty()) intl!().t("board.first", []) else intl!().t("board.next", [])}</p>}
 						{if (stage!() != Playing) <p class="draw">{intl!().t("board.editing.hint", [])}</p>}
 						<p class="from">{Board.from(intl!(), place!())}</p>
-						<input id="word" class="typing" type="text" autocomplete="off" autocapitalize="characters" spellcheck="false" enterkeyhint="done" value={draft!()} disabled?={place!() == NoStart} aria-label={Board.typing(intl!(), place!())} aria-describedby="said" on:input.value={type!} on:keydown.Escape={drop!} />
+						<input id="word" class="typing" type="text" autocomplete="off" autocapitalize="characters" spellcheck="false" enterkeyhint="done" value={draft!()} maxlength??={Board.longest(board!(), place!())} disabled?={place!() == NoStart} aria-label={Board.typing(intl!(), place!())} aria-describedby="said" on:input.value={type!} on:keydown.Escape={drop!} />
 						{if (Board.laid(attempt!()).len() > 0) {
 							<div class="blanks">
 								<span id="blanks-label">{intl!().t("board.blanks", [])}</span>
@@ -429,12 +429,21 @@ Board := [].{
 			}
 		}
 
-	## The square the next letter goes on, while a word is being typed.
-	caret : Rack.Language, [NoStart, Start(Rack.Place)], Str -> List((U64, U64))
-	caret = |language, place, typed|
+	## The square the next letter goes on, while a word is being typed: none once it has a rack's
+	## seven new tiles.
+	caret : Rack.Language, List(Rack.Tile), [NoStart, Start(Rack.Place)], Str -> List((U64, U64))
+	caret = |language, board, place, typed|
 		match place {
-			Start(start) => Rack.caret(language, start, typed)
+			Start(start) => if (Rack.typed_letters(language, typed).len() >= Rack.reach(board, start)) [] else Rack.caret(language, start, typed)
 			NoStart => []
+		}
+
+	## The field's `maxlength`: as many letters as the word can reach from its square (`Rack.reach`).
+	longest : List(Rack.Tile), [NoStart, Start(Rack.Place)] -> Str
+	longest = |board, place|
+		match place {
+			Start(start) => Rack.reach(board, start).to_str()
+			NoStart => ""
 		}
 
 	## The last move's tiles.

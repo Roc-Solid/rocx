@@ -35,6 +35,7 @@ I18n := [].{
 	problem = |intl, why|
 		match why {
 			NoTiles => intl.t("problem.no_tiles", [])
+			MoreThanRack => intl.t("problem.more_than_rack", [("count", Int(Rack.rack_size.to_i64_wrap()))])
 			OffBoard => intl.t("problem.off_board", [])
 			Taken(square, letter) => intl.t("problem.taken", [("square", Text(square)), ("letter", Text(letter))])
 			NotInLine => intl.t("problem.not_in_line", [])
@@ -116,6 +117,7 @@ english = [
 	("problem.unknown", "{letter} isn't a letter of this set."),
 	("problem.too_many", "The set has no more {letter}: tap it, it must be a blank."),
 	("problem.blanks", "There are only two blanks."),
+	("problem.more_than_rack", "A move lays {count} tiles at most: a rack holds no more."),
 	("end.title", "The end"),
 	("end.hint", "The letters left on each rack (? for a blank). Whoever has none went out, and gets everyone else's."),
 	("end.none", "none"),
@@ -241,6 +243,7 @@ polish = [
 	("problem.unknown", "Litery {letter} nie ma w tym zestawie."),
 	("problem.too_many", "W zestawie nie ma więcej płytek {letter}: stuknij ją, to musi być blank."),
 	("problem.blanks", "Są tylko dwa blanki."),
+	("problem.more_than_rack", "W jednym ruchu kładzie się najwyżej {count} płytek: tyle mieści stojak."),
 	("end.title", "Koniec gry"),
 	("end.hint", "Litery, które zostały na stojakach (? to blank). Kto nie ma żadnej, skończył grę i dostaje punkty pozostałych."),
 	("end.none", "brak"),
