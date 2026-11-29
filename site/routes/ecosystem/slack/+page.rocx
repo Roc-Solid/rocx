@@ -1,0 +1,128 @@
+import pf.Html
+import ../../../Ui/Code
+import ../../../Ui/Heading
+import ../../../Ui/PageHero
+import ../../../Ui/TableWrap
+import ../../../Generated/Sources
+import ../../../Generated/Paths
+
+## The slack package, a plugin: a Slack bot whose messages reach the app's handler with a client
+## that has packages/chat's methods. Installing it, a Slack app from a manifest, how events arrive
+## (Socket Mode, or the Events API), what reaches the handler, the client, and the example. Static.
+meta = {
+	title: "Slack",
+	description: "packages/slack, a plugin for Roc Solid's server: a Slack bot over Socket Mode or the Events API, answering with a handler written for packages/chat, in plain Roc.",
+	toc: [
+		{ id: "install", label: "Installing it" },
+		{ id: "app", label: "A Slack app" },
+		{ id: "events", label: "How events arrive" },
+		{ id: "handler", label: "What reaches the handler" },
+		{ id: "client", label: "The client" },
+		{ id: "example", label: "The example app" },
+	],
+}
+
+view! = |_|
+	<>
+		<NoHydration>
+			<PageHero
+				kicker={[<>{"The ecosystem · "}</>, <code>packages/slack</code>]}
+				title="A Slack bot, answered by a handler of your own"
+			>
+				A mention or a direct message reaches your handler with a client that has
+				<a href={Paths.ecosystem_chat}>packages/chat</a>'s methods, so the same handler answers on every chat
+				platform. Plain Roc on the server's HTTP client and <a href={Paths.ecosystem_websocket}>WebSocket</a>:
+				no SDK.
+			</PageHero>
+
+			<Heading id="install">Installing it</Heading>
+			<p>
+				Name the package in the app's header with the four it uses (<code>chat</code>, <code>crypto</code>,
+				<code>tools</code>, <code>websocket</code>), and list its <a href={"${Paths.platform_server}#plugins"}>plugin</a> with your
+				handler. The example's <code>main.roc</code>:
+			</p>
+			<Code title={Sources.slack_example_main.file} source={Sources.slack_example_main.rocx} />
+			<p>
+				Then set <code>SLACK_BOT_TOKEN</code>, and <code>SLACK_APP_TOKEN</code> for Socket Mode or
+				<code>SLACK_SIGNING_SECRET</code> for the Events API, in the environment or the <code>.env</code>
+				that <code>rocx dev</code> reads. Without a bot token the server doesn't start, except under
+				<code>--dev</code>, where it logs <code>Slack off</code>. Once started it says who the bot is:
+			</p>
+			<Code source={"Slack bot @helpdesk (U0123ABC), hearing events over Socket Mode"} plain numbers={Bool.False} />
+
+			<Heading id="app">A Slack app</Heading>
+			<p>
+				At <a href="https://api.slack.com/apps">api.slack.com/apps</a>, create an app <strong>from a
+				manifest</strong>:
+			</p>
+			<Code
+				source={"display_information:\n  name: Acme Helpdesk\nfeatures:\n  bot_user:\n    display_name: helpdesk\n    always_online: true\n  app_home:\n    messages_tab_enabled: true\n    messages_tab_read_only_enabled: false\noauth_config:\n  scopes:\n    bot: [app_mentions:read, chat:write, channels:history, groups:history, im:history, reactions:write, users:read, files:read]\nsettings:\n  event_subscriptions:\n    bot_events: [app_mention, message.im]\n  socket_mode_enabled: true"}
+				plain
+				numbers={Bool.False}
+			/>
+			<p>
+				Install it (the bot token, <code>xoxb-…</code>), make an app-level token with
+				<code>connections:write</code> under Basic Information (<code>xapp-…</code>), and invite the bot into a
+				channel. It answers whoever writes to it where it is invited, so where it is invited decides who may
+				reach it.
+			</p>
+
+			<Heading id="events">How events arrive</Heading>
+			<ul>
+				<li>
+					<strong>Socket Mode</strong> (<code>SLACK_APP_TOKEN</code>): the plugin keeps a WebSocket open to
+					Slack, acknowledges each envelope at once, and connects again when Slack asks or the connection
+					breaks. No public URL: it works on a laptop.
+				</li>
+				<li>
+					<strong>The Events API</strong> (<code>SLACK_SIGNING_SECRET</code>): Slack POSTs each event to a route
+					of yours, which checks its signature and its age (five minutes at most), answers the URL's challenge,
+					and acknowledges at once:
+				</li>
+			</ul>
+			<Code title={Sources.slack_example_route.file} source={Sources.slack_example_route.rocx} />
+			<p>
+				Either way the event waits in a queue in the server's memory, and the plugin's worker hands messages to
+				your handler one at a time, in order, so a long answer never keeps Slack waiting past its three seconds.
+				An event Slack sends again is handled once.
+			</p>
+
+			<Heading id="handler">What reaches the handler</Heading>
+			<p>
+				A mention in a channel, answered in its own thread, and a direct message, answered where it was written.
+				The bot's own messages, other bots', edits and joins don't reach it. The text comes as Markdown, the
+				mention taken out; the writer's name is looked up and kept a day. The example's handler, which knows
+				nothing of Slack:
+			</p>
+			<Code title={Sources.slack_example_helpdesk.file} source={Sources.slack_example_helpdesk.rocx} />
+			<p>A handler's <code>Err</code> is logged, and the next message goes on.</p>
+
+			<Heading id="client">The client</Heading>
+			<TableWrap>
+				<table>
+					<thead><tr><th>Method</th><th>What it calls</th></tr></thead>
+					<tbody>
+						<tr><td><code>reply!</code></td><td><code>chat.postMessage</code> in the thread, the Markdown written as Slack's mrkdwn, links not unfurled</td></tr>
+						<tr><td><code>edit!</code>, <code>react!</code></td><td><code>chat.update</code>; <code>reactions.add</code> (<code>"👀"</code> or Slack's name)</td></tr>
+						<tr><td><code>working!</code></td><td>👀 on the message while the bot works, taken off after</td></tr>
+						<tr><td><code>history!</code></td><td><code>conversations.replies</code>, or a direct conversation's <code>conversations.history</code></td></tr>
+						<tr><td><code>download!</code></td><td>a file's private URL, with the bot's token</td></tr>
+						<tr><td><code>{"call!(method, fields)"}</code></td><td>any Web API method; a rate limit is waited out as <code>retry-after</code> says</td></tr>
+					</tbody>
+				</table>
+			</TableWrap>
+			<p>
+				<code>{"Slack.client!({})"}</code> is the client for a message the app sends on its own, a reminder or a
+				report.
+			</p>
+
+			<Heading id="example">The example app</Heading>
+			<p>
+				<code>packages/slack/example</code> is Acme's helpdesk: <code>help</code>, <code>history</code> (the
+				thread's messages, counted), <code>long</code> (an answer in pieces), and anything else said back. Its
+				tests run it against a stand-in for Slack and check what it asked of Slack; they never call Slack. The
+				package's <code>README.md</code> is the reference, and its <code>PROPOSALS.md</code> what is next:
+				buttons, slash commands, a thread's replies without a mention, a workspace installing the app.
+			</p>
+		</NoHydration>
+	</>

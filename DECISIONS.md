@@ -9006,3 +9006,65 @@ the host that Roc can carry, against D-025.
 - **Docs:** server/README.md (`Tcp`, the tests), the platform's `Tcp` and `Host` comments, the docs
   site's Server page and its new WebSocket page, packages/websocket's README and PROPOSALS,
   README.md (the layout, the tests), TODO.md.
+
+## D-153 Chat platforms behind one interface (packages/chat), and Slack as the first (packages/slack)
+
+**Status.** Built (2026-11-29).
+
+**Context.** An assistant studied for its gaps lives in a team's chat (Slack), and the maintainer
+wanted rocx apps to be such bots, starting with a read-only one over the private app's MCP tools,
+to see how it does. Slack is first, Telegram and Discord later, so an app's handler shouldn't be
+written for one platform. The maintainer asked for each platform as a package of its own, and one
+package with the interface an app codes against.
+
+**Options.**
+1. A value with methods: packages/chat defines a nominal `Chat` each platform's package builds,
+   holding the platform's functions.
+2. Static dispatch: each platform's package gives its own client type the same methods, and a
+   handler is written for any type that has the ones it calls (`where [c.reply! : …]`).
+3. A tag union in packages/chat of every platform's client: a closed set, chat depending on every
+   platform's package.
+
+**Decision.** 2 (the maintainer's choice), checked first on the pinned compiler with effectful
+methods: one generic handler driving two client types, passed where a plugin wants its own type,
+at `--opt=dev` and `--opt=speed`.
+
+- **packages/chat** (no platform): `Chat.Message` (`id`, `space`, `thread`, `user`, `text` as
+  Markdown, `direct`, `mentioned`, `bot`, `files`, `raw`), `Chat.Sent`, `Chat.File`. The methods
+  every client has (`name`, `max_length`, `reply!`, `edit!`, `react!`, `working!`, `history!`,
+  `download!`), and helpers written against them: `reply_long!` and `split` (pieces within a
+  platform's limit, a code block cut in two closed and opened again), and `key`.
+- **packages/slack** (server platform): `Slack.plugin({ on_message! })` takes the app's handler for
+  Slack's client type. Events come by the Events API, to a route of the app's
+  (`Slack.events_route!`: the signing secret's HMAC checked in constant time, five minutes at most
+  old, the URL's challenge answered), or over Socket Mode with an app-level token (loop
+  `slack.socket`, on packages/websocket, D-152: each envelope acknowledged at once, a new
+  connection when Slack asks or the old one breaks). Either way an event is queued in `Kv`, once
+  per event id, and loop `slack.worker` hands messages to the handler one at a time, in order. A
+  mention is answered in its own thread, a direct message where it was written; the bot's own
+  messages, other bots', edits and joins are left out. The client's methods are Slack's Web API
+  (`chat.postMessage`, `chat.update`, `reactions.add`/`remove`, `conversations.replies`/`history`,
+  a file's private URL), Markdown written as mrkdwn (`Mrkdwn`), a 429 waited out; `call!` is any
+  method, `client!` the bot's client for a message the app sends on its own.
+- **rocx generate**: a `Routes.respond!` whose routes are all `respond!` no longer declares an
+  unused `method` (a warning, which `buildForTests` refuses).
+- **Tests:** packages/chat's expects (`split`), packages/slack's (mrkdwn, signatures, envelopes,
+  events as messages); packages/slack/test against a stand-in Slack (its Web API and a Socket Mode
+  WebSocket): the challenge, refused requests, a mention answered in its thread, a retry answered
+  once, a direct message, history, a long answer in pieces, a rate limit waited out, a failing
+  handler logged, Socket Mode's acknowledgements and reconnections.
+- **Docs:** packages/chat's and packages/slack's README.md and PROPOSALS.md, the docs site's Chat
+  and Slack pages and their place in the Server group.
+
+**Why.** Static dispatch keeps a handler a plain function, typed by what it uses, with no record of
+functions to build or carry, and a platform's package free to add methods of its own beside the
+shared ones. Acknowledging first and answering in a loop of the plugin's own is what both of
+Slack's transports need (three seconds), and a queue in `Kv` keeps the order of a thread's messages
+without a database.
+
+**Costs.** No shared value for "a platform": an app can't keep its platforms in one list (each
+plugin is listed with the handler). An annotated handler names each method it uses, in a `where`.
+One message is answered at a time (packages/slack's PROPOSALS.md, 4). Buttons, slash commands and
+a thread's replies without a mention wait (the PROPOSALS of both packages).
+
+**Reversible:** yes: both packages go; the generator's change stays.

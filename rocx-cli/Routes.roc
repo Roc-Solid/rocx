@@ -2109,6 +2109,8 @@ Routes := [].{
 		branches = [asked].concat(table.paths.keep_if(answers).map(branch)).concat(if (storied) [story_branch] else [])
 		uses_middleware = !guarding.is_empty()
 		context_name = if (branches.any(|each| Routes.has_word(each, "context"))) "context" else "_context"
+		# An app whose routes are all `respond!` never asks the method: no unused `method` (a warning).
+		uses_method = branches.any(|each| Routes.has_word(each, "method")) or Routes.has_word(missing, "method")
 		chained = if (branches.is_empty()) "\t\t${missing}" else "\t\t${Str.join_with(branches, " else ")} else {\n\t\t\t${missing.replace_each("\n", "\n\t")}\n\t\t}"
 		wants_html = branches.any(|each| each.contains("wants_html")) or missing.contains("wants_html")
 		wants_events = branches.any(|each| each.contains("wants_events"))
@@ -2139,8 +2141,8 @@ Routes := [].{
 					"\t## or what its directories' middleware hands on.",
 					"\trespond! = |request, ${context_name}| {",
 					"\t\tsegments = request.path.split_on(\"/\").keep_if(|segment| !segment.is_empty()).map(Server.decode_segment)",
-					"\t\tmethod = if (request.method == \"HEAD\") \"GET\" else request.method",
 				])
+				.concat(if (uses_method) ["\t\tmethod = if (request.method == \"HEAD\") \"GET\" else request.method"] else [])
 				.concat(if (wants_html) ["\t\twants_html = (Server.header(request, \"accept\") ?? \"\").contains(\"text/html\")"] else [])
 				.concat(if (wants_events) ["\t\twants_events = (Server.header(request, \"accept\") ?? \"\").contains(\"text/event-stream\")"] else [])
 				.concat([chained, "\t}", ""])

@@ -35,6 +35,10 @@ When an item lands, delete its line here in the same commit.
     script (on load and on each `rocx:navigated`; not from middleware, which prefetches would
     count), anonymous ids joined to the user at sign-in. Open: cookieless by default or a cookie;
     our small script or posthog-js.
+- **Chat bots (D-153).** Telegram and Discord as packages with packages/chat's methods (Discord's
+  slash commands need Ed25519, which packages/crypto doesn't check yet); buttons for an approval
+  card; replies in a thread without a mention; more than one message answered at once (the
+  PROPOSALS.md of packages/chat and packages/slack).
 - **packages/ai's next users (D-085).** examples/notes' assistant on its MCP tools (`Ai.run!` over
   `Agents.server.tools`, one tool for both), and Plate's meal from words or a photo (`Ai.extract!`,
   `files`: D-146).

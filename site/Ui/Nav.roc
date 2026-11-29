@@ -106,6 +106,8 @@ Nav := [].{
 					{ path: Paths.ecosystem_auth, label: "Auth", blurb: "Sign-in by a mailed link or at a provider, sessions, two-factor codes, roles and your users: a plugin" },
 					{ path: Paths.ecosystem_stripe, label: "Stripe", blurb: "Subscriptions through Stripe's Checkout, kept in step by its webhooks, and a billing page of your own: a plugin" },
 					{ path: Paths.ecosystem_ai, label: "AI", blurb: "Claude from the server: answers streamed to a page, typed answers, tools, and teams of agents: a plugin" },
+					{ path: Paths.ecosystem_chat, label: "Chat", blurb: "Chat platforms behind one interface: a bot's handler written once" },
+					{ path: Paths.ecosystem_slack, label: "Slack", blurb: "A Slack bot over Socket Mode or the Events API, answered by your handler: a plugin" },
 					{ path: Paths.ecosystem_jobs, label: "Jobs and cron", blurb: "Work that runs later, and again, on a schedule too: a plugin" },
 					{ path: Paths.ecosystem_email, label: "Email", blurb: "Email over SMTP, or a dev mailbox while you develop: a plugin" },
 					{ path: Paths.ecosystem_push, label: "Push", blurb: "Web Push notifications: a button that subscribes, and jobs that send: a plugin" },

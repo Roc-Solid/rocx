@@ -390,7 +390,7 @@ test-web: server-host
 test-server: server-host web-host
     if command -v cargo >/dev/null; then cargo test -q --lib --manifest-path server/host/Cargo.toml; else RUSTUP_HOME=$PWD/.tools/rust/rustup CARGO_HOME=$PWD/.tools/rust/cargo .tools/rust/cargo/bin/cargo test -q --lib --manifest-path server/host/Cargo.toml; fi
     ROC={{ roc }} node --test 'server/test/*.test.mjs'
-    ROC={{ roc }} node --test 'packages/testing/test/*.test.mjs' 'packages/posthog/test/*.test.mjs' 'packages/guard/example/test/*.test.mjs' 'packages/push/example/test/*.test.mjs' 'packages/auth/example/test/*.test.mjs' 'packages/stripe/example/test/*.test.mjs' 'packages/ai/example/test/*.test.mjs' 'packages/video/example/test/*.test.mjs' 'packages/websocket/example/test/*.test.mjs' 'packages/headless/test/*.test.mjs'
+    ROC={{ roc }} node --test 'packages/testing/test/*.test.mjs' 'packages/posthog/test/*.test.mjs' 'packages/guard/example/test/*.test.mjs' 'packages/push/example/test/*.test.mjs' 'packages/auth/example/test/*.test.mjs' 'packages/stripe/example/test/*.test.mjs' 'packages/ai/example/test/*.test.mjs' 'packages/slack/test/*.test.mjs' 'packages/video/example/test/*.test.mjs' 'packages/websocket/example/test/*.test.mjs' 'packages/headless/test/*.test.mjs'
     ROC={{ roc }} node --test 'templates/test/*.test.mjs'
 
 # Type-checks the site, both programs, with reports pointed into .rocx files, and lints its markup:
