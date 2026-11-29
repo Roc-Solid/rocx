@@ -145,7 +145,7 @@ pub struct Nav {
     pub flash: String,
     /// The stylesheets the last document's `<head>` links (D-156): what the server's render put
     /// there, which the phone's own document lacks when it is in a `<NoHydration>`.
-    pub sheets: Vec<String>,
+    pub sheets: Vec<HeadSheet>,
     pub flash_readers: Vec<u64>,
     /// Levels that read the location once (`readOnce`), and whether the root did.
     pub once_levels: Vec<u64>,
@@ -337,7 +337,7 @@ pub fn fill_regions(document: &str) {
 
 /// The stylesheets a document's `<head>` links (`<link rel="stylesheet" href>`), in order, read
 /// from its text as `seeds` reads its answers (D-156).
-pub fn sheets(html: &str) -> Vec<String> {
+pub fn sheets(html: &str) -> Vec<HeadSheet> {
     let head = &html[..html.find("</head>").unwrap_or(html.len())];
     let mut out = Vec::new();
     let mut rest = head;
@@ -367,11 +367,26 @@ pub fn sheets(html: &str) -> Vec<String> {
         if attr("rel").is_some_and(|rel| rel.split_whitespace().any(|word| word.eq_ignore_ascii_case("stylesheet")))
             && let Some(href) = attr("href").filter(|href| !href.is_empty())
         {
-            out.push(href);
+            out.push(HeadSheet { href, media: attr("media") });
         }
         rest = &rest[end..];
     }
     out
+}
+
+/// A stylesheet a document's `<head>` links (`sheets`): its `href`, and its `media` if it names
+/// one (a phone reads only those for its screen, as a browser does: `media="print"` is not).
+#[derive(Clone, Debug, PartialEq)]
+pub struct HeadSheet {
+    pub href: String,
+    pub media: Option<String>,
+}
+
+/// A sheet for every medium, by its `href`.
+impl From<&str> for HeadSheet {
+    fn from(href: &str) -> Self {
+        HeadSheet { href: href.to_string(), media: None }
+    }
 }
 
 /// Whether an answer is one of the app's documents (`appDocument`): HTML, with rocx's start script.
@@ -1176,7 +1191,11 @@ mod tests {
         assert_eq!(flash.as_deref(), Some("{\"status\":422}"));
         assert_eq!(seeds("<html></html>"), (Vec::new(), None));
         let html = r#"<html><head><meta charset="utf-8"><link rel="icon" href="/favicon.ico"><link rel="stylesheet" href="/rocx/styles-00ff.css"><link href='/a.css?x=1&amp;y=2' rel='preload stylesheet'></head><body><link rel="stylesheet" href="/late.css"></body></html>"#;
-        assert_eq!(sheets(html), vec!["/rocx/styles-00ff.css".to_string(), "/a.css?x=1&y=2".to_string()], "the head's, in order");
+        let hrefs: Vec<String> = sheets(html).into_iter().map(|sheet| sheet.href).collect();
+        assert_eq!(hrefs, vec!["/rocx/styles-00ff.css".to_string(), "/a.css?x=1&y=2".to_string()], "the head's, in order");
+        let html = r#"<html><head><link rel="stylesheet" href="/app.css"><link rel="stylesheet" href="/print.css" media="print"></head></html>"#;
+        let media: Vec<Option<String>> = sheets(html).into_iter().map(|sheet| sheet.media).collect();
+        assert_eq!(media, vec![None, Some("print".to_string())], "each with its medium, for the phone to judge");
     }
 
     #[test]

@@ -602,8 +602,17 @@ fn stylesheet(engine: &mut Engine) -> (Option<std::sync::Arc<[u8]>>, String, boo
         }
     }
     let mut found = Found { table: None, text: String::new(), loading: false, seen: Vec::new() };
-    for href in engine.nav.sheets.clone() {
-        link(href, engine, &mut found);
+    // A sheet for another medium (`media="print"`) isn't the screen's, as a browser has it: the
+    // head's as the document's below.
+    let screen = SCREEN.with(|screen| {
+        let screen = screen.borrow();
+        css::Media { width: screen.width, height: screen.height, dark: screen.dark, reduced: screen.reduced }
+    });
+    for sheet in engine.nav.sheets.clone() {
+        if sheet.media.as_deref().is_some_and(|media| !css::media_applies(media, screen)) {
+            continue;
+        }
+        link(sheet.href, engine, &mut found);
     }
     let mut stack = vec![engine.dom.root];
     while let Some(node) = stack.pop() {
@@ -4015,6 +4024,12 @@ mod tests {
         engine::with(|engine| engine.nav.sheets = vec!["/rocx/styles-other.css".into()]);
         render();
         assert_eq!(engine::with(|engine| engine.sheets_asked()), vec!["/rocx/styles-other.css".to_string()]);
+        // One for another medium (`media="print"`, as examples/journal's head links) isn't the
+        // screen's: neither fetched nor applied.
+        screen("", page());
+        engine::with(|engine| engine.nav.sheets = vec![crate::nav::HeadSheet { href: "/print.css".into(), media: Some("print".into()) }]);
+        render();
+        assert!(!engine::with(|engine| engine.sheets_asked()).contains(&"/print.css".to_string()), "not the screen's");
     }
 
     /// A page of about a thousand views: how long a render (the projection and its layout) takes.
