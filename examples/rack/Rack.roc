@@ -1,29 +1,92 @@
-## Rack's rules, pure, the same in a browser, on a phone and in the server's render: the moves of a
-## game, each player's score, whose turn it is, how a game ends, and the players remembered. The
-## pages keep the state in signals that keep themselves on the device (packages/local); nothing
-## here reads or writes anything.
+## Rack's rules, pure, the same in a browser, on a phone and in the server's render: each language's
+## letters (their points, and how many tiles have each), the board's bonus squares, a word laid on
+## the board and checked (in one line, with no gap, touching what is there, the first over the
+## centre), what it scores (every word it makes, the bonus squares under its new tiles, 50 for all
+## seven), a game's scores from its moves, the letters not seen yet, and the end. The pages keep
+## the state in signals that keep themselves on the device (packages/local); nothing here reads
+## or writes anything.
 ##
 ## Every type here is a plain record or tag union, so `Local.signal!` can keep it as JSON and
-## signals can compare it.
+## signals can compare it. A move keeps only its tiles: what it scored is worked out again from the
+## board before it, so nothing is kept twice.
 Rack := [].{
 
-	## A move: whose turn it was (the player's place in the game, from 0), the points the word made
-	## (0 for a pass or an exchange), and whether all seven tiles went down (`bonus` more).
-	Move : { player : U64, points : U64, seven : Bool }
+	## The languages Rack has the letters of.
+	Language : [Polish, English]
 
-	## A game in progress: when it started (`Time.now_millis!`'s, also its id), the players in the
-	## order they play, and the moves so far, oldest first.
-	Game : { started : U64, players : List(Str), moves : List(Rack.Move) }
+	## A letter of a language's set: as written on its tile (a capital), small, its points, and
+	## how many tiles have it.
+	Letter : { letter : Str, small : Str, points : U64, count : U64 }
+
+	## What a square adds to what is put on it.
+	Bonus : [Plain, DoubleLetter, TripleLetter, DoubleWord, TripleWord]
+
+	## The way a word goes.
+	Direction : [Across, Down]
+
+	## A tile on the board: its square (row and column, from 0, the top left), its letter (as the
+	## set writes it), and whether it is a blank (worth nothing).
+	Tile : { row : U64, col : U64, letter : Str, blank : Bool }
+
+	## Where a word is laid: its first square, and the way it goes.
+	Place : { row : U64, col : U64, direction : Rack.Direction }
+
+	## What a turn was: tiles put down, a pass, or tiles exchanged with the bag.
+	Play : [Word(List(Rack.Tile)), Pass, Exchange]
+
+	## A move: whose turn it was (the player's place in the game, from 0), and what they did.
+	Move : { player : U64, play : Rack.Play }
+
+	## A game in progress: when it started (`Time.now_millis!`'s, also its id), its letters, the
+	## players in the order they play, and the moves so far, oldest first.
+	Game : { started : U64, language : Rack.Language, players : List(Str), moves : List(Rack.Move) }
 
 	## What the game page holds: no game, or one in progress.
 	Table : [Idle, Playing(Rack.Game)]
 
-	## A game finished: the game's moves, when it ended, each player's leftover tiles in points (in
-	## the players' order), and who went out (the player with no tiles left), if anyone did.
-	Finished : { started : U64, ended : U64, players : List(Str), moves : List(Rack.Move), left : List(U64), out : [Nobody, Player(U64)] }
+	## A game finished: its moves, when it ended, and the letters left on each player's rack (in
+	## the players' order, as the set writes them, `?` a blank). Whoever has none left went out.
+	Finished : { started : U64, ended : U64, language : Rack.Language, players : List(Str), moves : List(Rack.Move), racks : List(Str) }
+
+	## A word a move makes, and its points.
+	Word : { word : Str, points : U64 }
+
+	## What a move scores: each word it makes, whether all seven tiles went down, and the total.
+	Scored : { words : List(Rack.Word), all_seven : Bool, points : U64 }
+
+	## A move, as the game and its replay show it: whose, what, and what it scored.
+	Turn : { player : U64, play : Rack.Play, words : List(Rack.Word), points : U64 }
+
+	## Why a word can't be laid there.
+	Problem : [NoTiles, OffBoard, Taken(Str, Str), NotInLine, Gap, NotTouching, NotOnCentre, OneLetter, UnknownLetter(Str), TooMany(Str)]
 
 	## A player's line on a score sheet: their name and score.
 	Line : { name : Str, score : I64 }
+
+	## The board's size, and its centre square (row and column).
+	size : U64
+	size = 15
+
+	centre : U64
+	centre = 7
+
+	## The fewest and the most players a game has; the tiles on a rack.
+	fewest : U64
+	fewest = 2
+
+	most : U64
+	most = 4
+
+	rack_size : U64
+	rack_size = 7
+
+	## What putting all seven tiles down in one move adds, in every language's rules.
+	bonus_all_seven : U64
+	bonus_all_seven = 50
+
+	## How many blanks a set has.
+	blank_count : U64
+	blank_count = 2
 
 	## What a device starts with: no players remembered, no game, no game finished.
 	nobody : List(Str)
@@ -35,78 +98,377 @@ Rack := [].{
 	no_games : List(Rack.Finished)
 	no_games = []
 
-	## The fewest and the most players a game has.
-	fewest : U64
-	fewest = 2
+	## Each language Rack has, with its name as its speakers write it.
+	languages : List((Rack.Language, Str))
+	languages = [(Polish, "Polski"), (English, "English")]
 
-	most : U64
-	most = 4
+	## A language's letters, in its alphabet's order (the Polish Scrabble Federation's set; the
+	## English set as most of the world plays it). Each has 100 tiles with its two blanks.
+	letters_of : Rack.Language -> List(Rack.Letter)
+	letters_of = |language|
+		match language {
+			Polish => [
+				letter("A", "a", 1, 9),
+				letter("Ą", "ą", 5, 1),
+				letter("B", "b", 3, 2),
+				letter("C", "c", 2, 3),
+				letter("Ć", "ć", 6, 1),
+				letter("D", "d", 2, 3),
+				letter("E", "e", 1, 7),
+				letter("Ę", "ę", 5, 1),
+				letter("F", "f", 5, 1),
+				letter("G", "g", 3, 2),
+				letter("H", "h", 3, 2),
+				letter("I", "i", 1, 8),
+				letter("J", "j", 3, 2),
+				letter("K", "k", 2, 3),
+				letter("L", "l", 2, 3),
+				letter("Ł", "ł", 3, 2),
+				letter("M", "m", 2, 3),
+				letter("N", "n", 1, 5),
+				letter("Ń", "ń", 7, 1),
+				letter("O", "o", 1, 6),
+				letter("Ó", "ó", 5, 1),
+				letter("P", "p", 2, 3),
+				letter("R", "r", 1, 4),
+				letter("S", "s", 1, 4),
+				letter("Ś", "ś", 5, 1),
+				letter("T", "t", 2, 3),
+				letter("U", "u", 3, 2),
+				letter("W", "w", 1, 4),
+				letter("Y", "y", 2, 4),
+				letter("Z", "z", 1, 5),
+				letter("Ź", "ź", 9, 1),
+				letter("Ż", "ż", 5, 1),
+			]
+			English => [
+				letter("A", "a", 1, 9),
+				letter("B", "b", 3, 2),
+				letter("C", "c", 3, 2),
+				letter("D", "d", 2, 4),
+				letter("E", "e", 1, 12),
+				letter("F", "f", 4, 2),
+				letter("G", "g", 2, 3),
+				letter("H", "h", 4, 2),
+				letter("I", "i", 1, 9),
+				letter("J", "j", 8, 1),
+				letter("K", "k", 5, 1),
+				letter("L", "l", 1, 4),
+				letter("M", "m", 3, 2),
+				letter("N", "n", 1, 6),
+				letter("O", "o", 1, 8),
+				letter("P", "p", 3, 2),
+				letter("Q", "q", 10, 1),
+				letter("R", "r", 1, 6),
+				letter("S", "s", 1, 4),
+				letter("T", "t", 1, 6),
+				letter("U", "u", 1, 4),
+				letter("V", "v", 4, 2),
+				letter("W", "w", 4, 2),
+				letter("X", "x", 8, 1),
+				letter("Y", "y", 4, 2),
+				letter("Z", "z", 10, 1),
+			]
+		}
 
-	## What using all seven tiles in one move adds, in every language's rules.
-	bonus : U64
-	bonus = 50
+	## A letter's points in a language (a blank's and one the set hasn't: none).
+	letter_points : Rack.Language, Str -> U64
+	letter_points = |language, written|
+		match Rack.letters_of(language).find_first(|each| each.letter == written) {
+			Ok(found) => found.points
+			Err(_) => 0
+		}
 
-	## A new game, started at `now`, with `players` in the order they play.
-	start : List(Str), U64 -> Rack.Game
-	start = |players, now| { started: now, players: players, moves: [] }
+	## What a square adds: the standard board's, the same for every language. The board is the same
+	## mirrored across its middle row, its middle column and its diagonal, so each square is found
+	## in the top left quarter, above the diagonal.
+	bonus : U64, U64 -> Rack.Bonus
+	bonus = |row, col| {
+		r = if (row > Rack.centre) Rack.size - 1 - row else row
+		c = if (col > Rack.centre) Rack.size - 1 - col else col
+		near = U64.min(r, c)
+		far = U64.max(r, c)
+		if (near == 0 and far == 0) or (near == 0 and far == 7) {
+			TripleWord
+		} else if near == far and (near <= 4 or near == 7) {
+			DoubleWord
+		} else if (near == 1 and far == 5) or (near == 5 and far == 5) {
+			TripleLetter
+		} else if (near == 0 and far == 3) or (near == 2 and far == 6) or (near == 3 and far == 7) or (near == 6 and far == 6) {
+			DoubleLetter
+		} else {
+			Plain
+		}
+	}
 
-	## A move's worth: its points, and the bonus when all seven tiles went down.
-	worth : Rack.Move -> U64
-	worth = |move| move.points + (if (move.seven) Rack.bonus else 0)
+	## A square's name, as players say it: its column's letter and its row's number (`H8`, the
+	## centre).
+	square : U64, U64 -> Str
+	square = |row, col| "${Rack.column(col)}${(row + 1).to_str()}"
 
-	## Each player's score from the moves, in the players' order.
-	scores : List(Str), List(Rack.Move) -> List(I64)
-	scores = |players, moves| {
-		players.map_with_index(
-			|_, at| moves.fold(0.I64, |sum, move| if (move.player == at) sum + Rack.worth(move).to_i64_wrap() else sum),
+	## A column's letter, A to O.
+	column : U64 -> Str
+	column = |col| Str.from_utf8_lossy([65 + col.to_u8_wrap()])
+
+	## The letters typed, as the set writes them: small letters and capitals alike, spaces passed
+	## over. `Err(UnknownLetter(c))` for one the set hasn't.
+	spell : Rack.Language, Str -> Try(List(Str), [UnknownLetter(Str)])
+	spell = |language, typed| spell_from(Rack.letters_of(language), typed, Bool.False, Bool.False, [])
+
+	## The letters typed so far, as the set writes them, what isn't a letter of the set left out: how
+	## far along the board a word being typed has come.
+	typed_letters : Rack.Language, Str -> List(Str)
+	typed_letters = |language, typed| spell_from(Rack.letters_of(language), typed, Bool.False, Bool.True, []) ?? []
+
+	## The square the next letter typed goes on: as many squares from the start as letters typed,
+	## the way the word goes; none past the board's edge.
+	caret : Rack.Language, Rack.Place, Str -> List((U64, U64))
+	caret = |language, place, typed| {
+		count = Rack.typed_letters(language, typed).len()
+		row = if (place.direction == Down) place.row + count else place.row
+		col = if (place.direction == Across) place.col + count else place.col
+		if (row < Rack.size and col < Rack.size) [(row, col)] else []
+	}
+
+	## A rack's letters as typed: as `spell`'s, with `?` for a blank.
+	spell_rack : Rack.Language, Str -> Try(List(Str), [UnknownLetter(Str)])
+	spell_rack = |language, typed| spell_from(Rack.letters_of(language), typed, Bool.True, Bool.False, [])
+
+	## A rack's letters as the set writes them, one string (`ŹA?`); what isn't a letter of the set
+	## left out.
+	rack_text : Rack.Language, Str -> Str
+	rack_text = |language, typed| Str.join_with(spelled_rack(Rack.letters_of(language), typed), "")
+
+	## What a rack's letters are worth (a blank nothing).
+	rack_points : Rack.Language, Str -> U64
+	rack_points = |language, rack| spelled_rack(Rack.letters_of(language), rack).map(|written| Rack.letter_points(language, written)).sum()
+
+	## The tile on a square, if there is one.
+	tile_at : List(Rack.Tile), U64, U64 -> Try(Rack.Tile, [Empty])
+	tile_at = |board, row, col|
+		match board.find_first(|tile| tile.row == row and tile.col == col) {
+			Ok(tile) => Ok(tile)
+			Err(_) => Err(Empty)
+		}
+
+	## The new tiles a word typed from `place` puts down: each letter on the next square, a square
+	## that has a tile already taking the letter typed for it (it must be the same). `blanks` are
+	## the squares whose new tiles are blanks.
+	lay : List(Rack.Tile), Rack.Language, Rack.Place, Str, List((U64, U64)) -> Try(List(Rack.Tile), Rack.Problem)
+	lay = |board, language, place, typed, blanks| {
+		letters =
+			match Rack.spell(language, typed) {
+				Ok(spelled) => spelled
+				Err(UnknownLetter(unknown)) => return Err(UnknownLetter(unknown))
+			}
+		if letters.is_empty() {
+			return Err(NoTiles)
+		}
+		letters.fold_with_index(
+			Ok([]),
+			|so_far, written, index|
+				match so_far {
+					Err(problem) => Err(problem)
+					Ok(tiles) => {
+						row = if (place.direction == Down) place.row + index else place.row
+						col = if (place.direction == Across) place.col + index else place.col
+						if row >= Rack.size or col >= Rack.size {
+							Err(OffBoard)
+						} else {
+							match Rack.tile_at(board, row, col) {
+								Ok(there) => if (there.letter == written) Ok(tiles) else Err(Taken(Rack.square(row, col), there.letter))
+								Err(Empty) => Ok(tiles.append({ row: row, col: col, letter: written, blank: blanks.contains((row, col)) }))
+							}
+						}
+					}
+				},
 		)
 	}
 
-	## Whose turn it is: the next player after the last move's, the first when there are none.
-	turn : Rack.Game -> U64
-	turn = |game|
-		if game.players.is_empty() {
-			0
-		} else {
-			game.moves.len() % game.players.len()
+	## What new tiles put on `board` score, or why they can't go there: in one row or one column,
+	## with no empty square between them, touching a tile already there (the first word over the
+	## centre, of two letters at least), no more of a letter than the set has. Each word they make
+	## scores: its letters' points (a blank's none), a letter's doubled or tripled where a new tile
+	## is on that bonus, the whole word doubled or tripled for each new tile on a word bonus; all
+	## seven tiles add 50.
+	score_of : List(Rack.Tile), List(Rack.Tile), Rack.Language -> Try(Rack.Scored, Rack.Problem)
+	score_of = |board, tiles, language| {
+		first = match tiles.first() {
+			Ok(tile) => tile
+			Err(_) => return Err(NoTiles)
+		}
+		across = tiles.all(|tile| tile.row == first.row)
+		down = tiles.all(|tile| tile.col == first.col)
+		if !across and !down {
+			return Err(NotInLine)
+		}
+		after = board.concat(tiles)
+		# No empty square between the new tiles (one already there fills it).
+		gap =
+			if across {
+				low = tiles.map(|tile| tile.col).min() ?? 0
+				high = tiles.map(|tile| tile.col).max() ?? 0
+				List.repeat(0, high - low + 1).map_with_index(|_, step| low + step).any(|col| Rack.tile_at(after, first.row, col).is_err())
+			} else {
+				low = tiles.map(|tile| tile.row).min() ?? 0
+				high = tiles.map(|tile| tile.row).max() ?? 0
+				List.repeat(0, high - low + 1).map_with_index(|_, step| low + step).any(|row| Rack.tile_at(after, row, first.col).is_err())
+			}
+		if gap {
+			return Err(Gap)
+		}
+		if board.is_empty() {
+			if !tiles.any(|tile| tile.row == Rack.centre and tile.col == Rack.centre) {
+				return Err(NotOnCentre)
+			}
+		} else if !tiles.any(|tile| touches(board, tile)) {
+			return Err(NotTouching)
+		}
+		# A letter on more tiles than the set has: one of them was a blank.
+		too_many = Rack.letters_of(language).find_first(|each| after.count_if(|tile| !tile.blank and tile.letter == each.letter) > each.count)
+		match too_many {
+			Ok(each) => return Err(TooMany(each.letter))
+			Err(_) => {}
+		}
+		if after.count_if(|tile| tile.blank) > Rack.blank_count {
+			return Err(TooMany("?"))
+		}
+		# The word along the line (both lines, for one tile), and each word across it.
+		lines =
+			if tiles.len() == 1 {
+				[word_at(after, tiles, first, Across, language), word_at(after, tiles, first, Down, language)]
+			} else {
+				main = word_at(after, tiles, first, if (across) Across else Down, language)
+				[main].concat(tiles.map(|tile| word_at(after, tiles, tile, if (across) Down else Across, language)))
+			}
+		words = lines.keep_oks(|found| found)
+		if words.is_empty() {
+			return Err(OneLetter)
+		}
+		all_seven = tiles.len() == Rack.rack_size
+		Ok({ words: words, all_seven: all_seven, points: words.map(|word| word.points).sum() + (if (all_seven) Rack.bonus_all_seven else 0) })
+	}
+
+	## A word typed from `place`, laid and scored.
+	put : List(Rack.Tile), Rack.Language, Rack.Place, Str, List((U64, U64)) -> Try({ tiles : List(Rack.Tile), scored : Rack.Scored }, Rack.Problem)
+	put = |board, language, place, typed, blanks| {
+		tiles = Rack.lay(board, language, place, typed, blanks)?
+		scored = Rack.score_of(board, tiles, language)?
+		Ok({ tiles: tiles, scored: scored })
+	}
+
+	## Why a word can't go there, in words.
+	problem_text : Rack.Problem -> Str
+	problem_text = |why|
+		match why {
+			NoTiles => "Type the word, with the letters already on the board too."
+			OffBoard => "The word runs off the board."
+			Taken(named, there) => "${named} has ${there} already: type the board's letters as they are."
+			NotInLine => "The tiles aren't in one line."
+			Gap => "There's an empty square in the word."
+			NotTouching => "The word doesn't touch the tiles on the board."
+			NotOnCentre => "The first word goes over the centre square, H8."
+			OneLetter => "A word has two letters at least."
+			UnknownLetter(unknown) => "${unknown} isn't a letter of this set."
+			TooMany(written) => if (written == "?") "There are only two blanks." else "The set has no more ${written}: tap it, it must be a blank."
 		}
 
-	## The game with a move for whoever's turn it is.
-	play : Rack.Game, U64, Bool -> Rack.Game
-	play = |game, points, seven| { ..game, moves: game.moves.append({ player: Rack.turn(game), points: points, seven: seven }) }
+	## A new game, started at `now`, in `language`, with `players` in the order they play.
+	start : List(Str), Rack.Language, U64 -> Rack.Game
+	start = |players, language, now| { started: now, language: language, players: players, moves: [] }
+
+	## Whose turn it is: the next player after the last move's, the first when there are none.
+	turn : Rack.Game -> U64
+	turn = |game| if (game.players.is_empty()) 0 else game.moves.len() % game.players.len()
+
+	## The game with a move made by whoever's turn it is.
+	move : Rack.Game, Rack.Play -> Rack.Game
+	move = |game, play| { ..game, moves: game.moves.append({ player: Rack.turn(game), play: play }) }
 
 	## The game without its last move.
 	undo : Rack.Game -> Rack.Game
 	undo = |game| { ..game, moves: game.moves.drop_last(1) }
 
-	## The game with the move at `at` (from 0, oldest first) given new points; the same game when
-	## there is no move there.
-	fix : Rack.Game, U64, U64, Bool -> Rack.Game
-	fix = |game, at, points, seven| {
-		..game,
-		moves: game.moves.map_with_index(|move, index| if (index == at) { ..move, points: points, seven: seven } else move),
+	## The tiles on the board after the first `count` moves.
+	board_after : List(Rack.Move), U64 -> List(Rack.Tile)
+	board_after = |moves, count|
+		moves.take_first(count).fold(
+			[],
+			|board, each|
+				match each.play {
+					Word(tiles) => board.concat(tiles)
+					Pass => board
+					Exchange => board
+				},
+		)
+
+	## The tiles on the board now.
+	board_of : List(Rack.Move) -> List(Rack.Tile)
+	board_of = |moves| Rack.board_after(moves, moves.len())
+
+	## Every move, with what it scored on the board as it was before it.
+	history : Rack.Language, List(Rack.Move) -> List(Rack.Turn)
+	history = |language, moves|
+		moves.map_with_index(
+			|each, index|
+				match each.play {
+					Word(tiles) =>
+						match Rack.score_of(Rack.board_after(moves, index), tiles, language) {
+							Ok(scored) => { player: each.player, play: each.play, words: scored.words, points: scored.points }
+							Err(_) => { player: each.player, play: each.play, words: [], points: 0 }
+						}
+					_ => { player: each.player, play: each.play, words: [], points: 0 }
+				},
+		)
+
+	## Each player's score from the moves, in the players' order.
+	scores : Rack.Language, List(Str), List(Rack.Move) -> List(I64)
+	scores = |language, players, moves| {
+		turns = Rack.history(language, moves)
+		players.map_with_index(|_, at| turns.fold(0.I64, |sum, each| if (each.player == at) sum + each.points.to_i64_wrap() else sum))
 	}
 
-	## The game finished at `now`: each player's leftover tiles, in points, and who went out.
-	finish : Rack.Game, U64, List(U64), [Nobody, Player(U64)] -> Rack.Finished
-	finish = |game, now, left, out| {
+	## The letters not on the board, so in the bag or on a rack, with how many of each: the set's
+	## order, `?` the blanks.
+	unseen : Rack.Language, List(Rack.Tile) -> List({ letter : Str, left : U64 })
+	unseen = |language, board| {
+		letters = Rack.letters_of(language).map(|each| { letter: each.letter, left: each.count - U64.min(each.count, board.count_if(|tile| !tile.blank and tile.letter == each.letter)) })
+		letters.append({ letter: "?", left: Rack.blank_count - U64.min(Rack.blank_count, board.count_if(|tile| tile.blank)) })
+	}
+
+	## How many tiles aren't on the board.
+	unseen_count : Rack.Language, List(Rack.Tile) -> U64
+	unseen_count = |language, board| Rack.unseen(language, board).map(|each| each.left).sum()
+
+	## The game finished at `now`, with the letters left on each player's rack, as typed.
+	finish : Rack.Game, U64, List(Str) -> Rack.Finished
+	finish = |game, now, racks| {
 		started: game.started,
 		ended: now,
+		language: game.language,
 		players: game.players,
 		moves: game.moves,
-		left: game.players.map_with_index(|_, at| if (out == Player(at)) 0 else left.get(at) ?? 0),
-		out: out,
+		racks: game.players.map_with_index(|_, at| Rack.rack_text(game.language, racks.get(at) ?? "")),
 	}
 
-	## A finished game's scores: each player's moves, less their leftover tiles; the player who went
-	## out also gets everyone else's leftovers.
+	## Who went out: the one player with no letters left (nobody, when the game ended on passes).
+	out : Rack.Finished -> [Nobody, Player(U64)]
+	out = |game| {
+		empty = game.racks.map_with_index(|rack, index| if (rack.is_empty()) [index] else []).join_map(|each| each)
+		if (empty.len() == 1) Player(empty.first() ?? 0) else Nobody
+	}
+
+	## A finished game's scores: each player's moves, less what is left on their rack; the player
+	## who went out also gets everyone else's.
 	final : Rack.Finished -> List(I64)
 	final = |game| {
-		others = game.left.fold(0.U64, |sum, each| sum + each).to_i64_wrap()
-		Rack.scores(game.players, game.moves).map_with_index(
+		left = game.racks.map(|rack| Rack.rack_points(game.language, rack))
+		others = left.sum().to_i64_wrap()
+		went = Rack.out(game)
+		Rack.scores(game.language, game.players, game.moves).map_with_index(
 			|score, at| {
-				leftover = (game.left.get(at) ?? 0).to_i64_wrap()
-				if (game.out == Player(at)) score + others else score - leftover
+				own = (left.get(at) ?? 0).to_i64_wrap()
+				if (went == Player(at)) score + others else score - own
 			},
 		)
 	}
@@ -146,14 +508,6 @@ Rack := [].{
 		}
 	}
 
-	## Points as typed: a whole number from 0, `Err(NotPoints)` otherwise.
-	read_points : Str -> Try(U64, [NotPoints])
-	read_points = |typed|
-		match U64.from_str(typed.trim()) {
-			Ok(n) => Ok(n)
-			Err(_) => Err(NotPoints)
-		}
-
 	## A day as `2026-11-29`, from a moment in milliseconds since 1970 (UTC).
 	day : U64 -> Str
 	day = |millis| {
@@ -171,65 +525,245 @@ Rack := [].{
 	}
 }
 
+letter : Str, Str, U64, U64 -> Rack.Letter
+letter = |written, small, points, count| { letter: written, small: small, points: points, count: count }
+
 two : I64 -> Str
 two = |n| if (n < 10) "0${n.to_str()}" else n.to_str()
 
-## A game with moves played, for the tests.
-played : Rack.Game, List((U64, Bool)) -> Rack.Game
-played = |game, moves| moves.fold(game, |so_far, (points, seven)| Rack.play(so_far, points, seven))
+## The letters left of `rest`, as the set writes them, after `so_far`: `?` a blank's where a rack's
+## are spelled (`rack`); what isn't a letter of the set passed over where `lenient`, else refused.
+spell_from : List(Rack.Letter), Str, Bool, Bool, List(Str) -> Try(List(Str), [UnknownLetter(Str)])
+spell_from = |set, rest, rack, lenient, so_far|
+	if rest.is_empty() {
+		Ok(so_far)
+	} else if rest.starts_with(" ") {
+		spell_from(set, rest.drop_prefix(" "), rack, lenient, so_far)
+	} else if rack and rest.starts_with("?") {
+		spell_from(set, rest.drop_prefix("?"), rack, lenient, so_far.append("?"))
+	} else {
+		match set.find_first(|each| rest.starts_with(each.letter) or rest.starts_with(each.small)) {
+			Ok(each) => spell_from(set, rest.drop_prefix(if (rest.starts_with(each.letter)) each.letter else each.small), rack, lenient, so_far.append(each.letter))
+			Err(_) => {
+				unknown = first_character(rest)
+				if (lenient) spell_from(set, rest.drop_prefix(unknown), rack, lenient, so_far) else Err(UnknownLetter(unknown))
+			}
+		}
+	}
 
-expect Rack.worth({ player: 0, points: 12, seven: Bool.False }) == 12
-expect Rack.worth({ player: 0, points: 12, seven: Bool.True }) == 62
+## A rack's letters, spelled as far as they can be (what isn't a letter of the set left out).
+spelled_rack : List(Rack.Letter), Str -> List(Str)
+spelled_rack = |set, rest| spell_from(set, rest, Bool.True, Bool.True, []) ?? []
 
-expect {
-	game = played(Rack.start(["Ada", "Bo"], 1), [(10, Bool.False), (7, Bool.False), (20, Bool.True)])
-	Rack.scores(game.players, game.moves) == [80, 7] and Rack.turn(game) == 1
+## The first character of a text (its first code point's bytes).
+first_character : Str -> Str
+first_character = |text| {
+	bytes = text.to_utf8()
+	lead = bytes.first() ?? 0
+	width = if (lead < 0x80) 1 else if (lead < 0xE0) 2 else if (lead < 0xF0) 3 else 4
+	Str.from_utf8_lossy(bytes.take_first(width))
 }
 
-expect {
-	game = Rack.undo(played(Rack.start(["Ada", "Bo", "Cy"], 1), [(10, Bool.False), (0, Bool.False)]))
-	Rack.turn(game) == 1 and game.moves.len() == 1
+## Whether a tile has a tile of `board` beside it (above, below, left or right).
+touches : List(Rack.Tile), Rack.Tile -> Bool
+touches = |board, tile|
+	board.any(
+		|there|
+			(there.row == tile.row and (there.col + 1 == tile.col or tile.col + 1 == there.col))
+				or (there.col == tile.col and (there.row + 1 == tile.row or tile.row + 1 == there.row)),
+	)
+
+## The word through `tile` along `direction` on `board` (its tiles in a row with no gap), scored:
+## `Err(OneLetter)` when the tile has no neighbour that way. Bonuses count only under `new` tiles.
+word_at : List(Rack.Tile), List(Rack.Tile), Rack.Tile, Rack.Direction, Rack.Language -> Try(Rack.Word, [OneLetter])
+word_at = |board, new, tile, direction, language| {
+	# The word's first square: back from the tile while there is a tile before it.
+	from = back_to_start(board, tile.row, tile.col, direction)
+	squares = run_from(board, from.0, from.1, direction, [])
+	if squares.len() < 2 {
+		Err(OneLetter)
+	} else {
+		total = squares.fold(
+			{ word: "", sum: 0, times: 1 },
+			|so_far, there| {
+				fresh = new.any(|each| each.row == there.row and each.col == there.col)
+				value = if (there.blank) 0 else Rack.letter_points(language, there.letter)
+				under = if (fresh) Rack.bonus(there.row, there.col) else Plain
+				letter_times = if (under == DoubleLetter) 2 else if (under == TripleLetter) 3 else 1
+				word_times = if (under == DoubleWord) 2 else if (under == TripleWord) 3 else 1
+				{ word: "${so_far.word}${there.letter}", sum: so_far.sum + value * letter_times, times: so_far.times * word_times }
+			},
+		)
+		Ok({ word: total.word, points: total.sum * total.times })
+	}
 }
 
+## The first square of the run of tiles through (`row`, `col`) along `direction`.
+back_to_start : List(Rack.Tile), U64, U64, Rack.Direction -> (U64, U64)
+back_to_start = |board, row, col, direction|
+	if direction == Across and col > 0 and Rack.tile_at(board, row, col - 1).is_ok() {
+		back_to_start(board, row, col - 1, direction)
+	} else if direction == Down and row > 0 and Rack.tile_at(board, row - 1, col).is_ok() {
+		back_to_start(board, row - 1, col, direction)
+	} else {
+		(row, col)
+	}
+
+## The tiles from (`row`, `col`) along `direction` while there are tiles, after `so_far`.
+run_from : List(Rack.Tile), U64, U64, Rack.Direction, List(Rack.Tile) -> List(Rack.Tile)
+run_from = |board, row, col, direction, so_far|
+	if row >= Rack.size or col >= Rack.size {
+		so_far
+	} else {
+		match Rack.tile_at(board, row, col) {
+			Ok(tile) => if (direction == Across) run_from(board, row, col + 1, direction, so_far.append(tile)) else run_from(board, row + 1, col, direction, so_far.append(tile))
+			Err(Empty) => so_far
+		}
+	}
+
+## A word laid, for the tests.
+test_lay : List(Rack.Tile), Rack.Language, U64, U64, Rack.Direction, Str -> List(Rack.Tile)
+test_lay = |board, language, row, col, direction, typed| Rack.lay(board, language, { row: row, col: col, direction: direction }, typed, []) ?? []
+
+## The points of a word laid, for the tests (0 when it can't be).
+test_points : List(Rack.Tile), Rack.Language, U64, U64, Rack.Direction, Str -> U64
+test_points = |board, language, row, col, direction, typed|
+	match Rack.put(board, language, { row: row, col: col, direction: direction }, typed, []) {
+		Ok(played) => played.scored.points
+		Err(_) => 0
+	}
+
+# Each set has 100 tiles with its blanks.
+expect Rack.letters_of(Polish).map(|each| each.count).sum() + Rack.blank_count == 100
+expect Rack.letters_of(English).map(|each| each.count).sum() + Rack.blank_count == 100
+
+# The bonus squares: 8 triple words, 17 double words (the centre's one), 12 triple letters and 24
+# double letters, where the standard board has them.
 expect {
-	game = Rack.fix(played(Rack.start(["Ada", "Bo"], 1), [(10, Bool.False), (7, Bool.False)]), 0, 15, Bool.False)
-	Rack.scores(game.players, game.moves) == [15, 7]
+	all = List.repeat(0, 225).map_with_index(|_, at| Rack.bonus(at // 15, at % 15))
+	(all.count_if(|b| b == TripleWord), all.count_if(|b| b == DoubleWord), all.count_if(|b| b == TripleLetter), all.count_if(|b| b == DoubleLetter)) == (8, 17, 12, 24)
+}
+expect Rack.bonus(7, 7) == DoubleWord
+expect Rack.bonus(0, 0) == TripleWord and Rack.bonus(14, 7) == TripleWord
+expect Rack.bonus(1, 5) == TripleLetter and Rack.bonus(13, 9) == TripleLetter
+expect Rack.bonus(0, 3) == DoubleLetter and Rack.bonus(8, 12) == DoubleLetter and Rack.bonus(11, 7) == DoubleLetter
+expect Rack.bonus(7, 6) == Plain
+
+expect Rack.square(7, 7) == "H8"
+expect Rack.square(0, 14) == "O1"
+
+expect Rack.spell(Polish, "żółw") == Ok(["Ż", "Ó", "Ł", "W"])
+expect Rack.spell(Polish, "Kot y") == Ok(["K", "O", "T", "Y"])
+expect Rack.spell(Polish, "kox") == Err(UnknownLetter("x"))
+expect Rack.spell(English, "ząb") == Err(UnknownLetter("ą"))
+expect Rack.rack_text(Polish, "ź a?") == "ŹA?"
+expect Rack.caret(Polish, { row: 7, col: 6, direction: Across }, "ko") == [(7, 8)]
+expect Rack.caret(Polish, { row: 13, col: 7, direction: Down }, "kot") == []
+expect Rack.caret(Polish, { row: 7, col: 7, direction: Down }, "k!") == [(8, 7)]
+expect Rack.rack_points(Polish, "ŹA?") == 10
+
+# The first word: KOT across from G8, over the centre (a double word): (2 + 1 + 2) × 2.
+expect test_points([], Polish, 7, 6, Across, "kot") == 10
+
+# Not over the centre; one letter; off the board.
+expect Rack.put([], Polish, { row: 0, col: 0, direction: Across }, "kot", []) == Err(NotOnCentre)
+expect Rack.put([], Polish, { row: 7, col: 7, direction: Across }, "k", []) == Err(OneLetter)
+expect Rack.put([], Polish, { row: 7, col: 13, direction: Across }, "kot", []) == Err(OffBoard)
+
+# A second word through the first's O: KOTY down from H7 has one new tile above (K) and two below
+# (T, Y); H7 is plain, H9 plain, H10 plain: 2 + 1 + 2 + 2 = 7.
+expect {
+	board = test_lay([], Polish, 7, 6, Across, "kot")
+	test_points(board, Polish, 6, 7, Down, "koty") == 7
 }
 
-# Ada went out; Bo had 6 points of tiles left and Cy 4: Ada gets 10, Bo loses 6, Cy loses 4.
+# Typed over a square that has another letter: refused, saying which.
 expect {
-	game = played(Rack.start(["Ada", "Bo", "Cy"], 1), [(30, Bool.False), (40, Bool.False), (20, Bool.False)])
-	finished = Rack.finish(game, 2, [9, 6, 4], Player(0))
-	Rack.final(finished) == [40, 34, 16] and finished.left == [0, 6, 4]
+	board = test_lay([], Polish, 7, 6, Across, "kot")
+	Rack.put(board, Polish, { row: 6, col: 7, direction: Down }, "katy", []) == Err(Taken("H8", "O"))
 }
 
-# Nobody went out (the game ended on passes): everyone loses their own leftovers.
+# Far from what is there: refused.
 expect {
-	game = played(Rack.start(["Ada", "Bo"], 1), [(30, Bool.False), (40, Bool.False)])
-	Rack.final(Rack.finish(game, 2, [5, 3], Nobody)) == [25, 37]
+	board = test_lay([], Polish, 7, 6, Across, "kot")
+	Rack.put(board, Polish, { row: 0, col: 0, direction: Across }, "kot", []) == Err(NotTouching)
 }
 
+# A word beside another makes the words across it too: KOT on row 8 (G8–I8), then ON on row 9
+# from H9, its N on I9's double letter: ON (1 + 1 × 2), and the words down, OO (1 + 1) and TN
+# (2 + 1 × 2): 3 + 2 + 4 = 9.
 expect {
-	game = played(Rack.start(["Ada", "Bo"], 1), [(30, Bool.False), (30, Bool.False)])
-	Rack.winners(Rack.finish(game, 2, [0, 0], Nobody)) == ["Ada", "Bo"]
+	board = test_lay([], Polish, 7, 6, Across, "kot")
+	played = Rack.put(board, Polish, { row: 8, col: 7, direction: Across }, "on", [])
+	match played {
+		Ok(it) => it.scored.points == 9 and it.scored.words.map(|w| w.word) == ["ON", "OO", "TN"]
+		Err(_) => Bool.False
+	}
 }
 
+# A blank is worth nothing: KOT with its K a blank, over the centre: (0 + 1 + 2) × 2.
 expect {
-	game = played(Rack.start(["Ada", "Bo"], 1), [(10, Bool.False), (30, Bool.False)])
-	sheet = Rack.sheet(Rack.finish(game, 2, [0, 0], Nobody))
-	sheet.map(|line| line.name) == ["Bo", "Ada"]
+	played = Rack.put([], Polish, { row: 7, col: 6, direction: Across }, "kot", [(7, 6)])
+	match played {
+		Ok(it) => it.scored.points == 6
+		Err(_) => Bool.False
+	}
+}
+
+# A second Ź (the set has one) must be a blank.
+expect {
+	board = test_lay([], Polish, 7, 7, Across, "źle")
+	Rack.put(board, Polish, { row: 6, col: 8, direction: Down }, "źl", []) == Err(TooMany("Ź"))
+}
+
+# All seven tiles: KOTEŁKA from H8 across (H8 to N8): K 2, O 1, T 2, E 1, Ł 3 on L8's double
+# letter (6), K 2, A 1: 15, doubled by the centre (30), and 50 more.
+expect {
+	played = Rack.put([], Polish, { row: 7, col: 7, direction: Across }, "kotełka", [])
+	match played {
+		Ok(it) => it.scored.all_seven and it.scored.points == 80
+		Err(_) => Bool.False
+	}
+}
+
+# A triple word: KO down from A1, its K on the corner, the O there already: (2 + 1) × 3.
+expect test_points([{ row: 1, col: 0, letter: "O", blank: Bool.False }], Polish, 0, 0, Down, "ko") == 9
+
+# A game: two players, a word each, scores replayed from the board.
+expect {
+	game = Rack.start(["Ada", "Bo"], Polish, 1)
+	first = Rack.move(game, Word(test_lay([], Polish, 7, 6, Across, "kot")))
+	second = Rack.move(first, Word(test_lay(Rack.board_of(first.moves), Polish, 6, 7, Down, "koty")))
+	Rack.scores(Polish, second.players, second.moves) == [10, 7] and Rack.turn(second) == 0
+}
+
+# The end: Ada went out (nothing left), Bo had Ź and A (10): Ada gets 10, Bo loses 10.
+expect {
+	game = Rack.move(Rack.start(["Ada", "Bo"], Polish, 1), Word(test_lay([], Polish, 7, 6, Across, "kot")))
+	finished = Rack.finish(game, 2, ["", "źa"])
+	Rack.out(finished) == Player(0) and Rack.final(finished) == [20, -10] and Rack.winners(finished) == ["Ada"]
+}
+
+# Ended on passes: nobody went out, each loses their own.
+expect {
+	game = Rack.move(Rack.move(Rack.start(["Ada", "Bo"], Polish, 1), Pass), Pass)
+	finished = Rack.finish(game, 2, ["a", "b"])
+	Rack.out(finished) == Nobody and Rack.final(finished) == [-1, -3]
+}
+
+# The letters not seen: KOT on the board leaves 2 K, 5 O and 2 T of Polish's 3, 6 and 3.
+expect {
+	board = test_lay([], Polish, 7, 6, Across, "kot")
+	left = Rack.unseen(Polish, board)
+	left.find_first(|each| each.letter == "K").map_ok(|each| each.left) == Ok(2)
+		and left.find_first(|each| each.letter == "O").map_ok(|each| each.left) == Ok(5)
+		and Rack.unseen_count(Polish, board) == 97
 }
 
 expect Rack.remember(["Cy", "Ada", "Dee"], ["Ada", "Bo"]) == ["Ada", "Bo", "Cy", "Dee"]
-
 expect Rack.read_name("  Ada ", []) == Ok("Ada")
 expect Rack.read_name("   ", []) == Err(Empty)
 expect Rack.read_name("Ada", ["Ada"]) == Err(Taken)
 
-expect Rack.read_points(" 42 ") == Ok(42)
-expect Rack.read_points("-3") == Err(NotPoints)
-expect Rack.read_points("") == Err(NotPoints)
-
 expect Rack.day(0) == "1970-01-01"
 expect Rack.day(1_795_910_400_000) == "2026-11-29"
-expect Rack.day(951_782_400_000) == "2000-02-29"

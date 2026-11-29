@@ -53,16 +53,19 @@ test("served as plain files: a game kept through a reload, and the games played 
 	try {
 		await tab.findByText("New game");
 		for (const name of ["Ada", "Bo"]) {
-			await (await tab.findByLabelText("A new player's name")).fill(name);
-			await (await tab.findByRole("button", { name: "Add" })).click();
+			const field = await tab.findByLabelText("A new player's name");
+			await field.fill(name);
+			await field.press("Enter");
 		}
 		await (await tab.findByRole("button", { name: "Start the game" })).click();
-		await (await tab.findByLabelText("Ada's move")).fill("21");
-		await (await tab.findByRole("button", { name: "Add the move" })).click();
+		await (await tab.findByRole("button", { name: /^G8,/ })).click();
+		const word = await tab.findByLabelText("The word from G8, across");
+		await word.type("kot");
+		await word.press("Enter");
 		await tab.findByText("Bo's move");
 		await tab.goto(`${site.url}/rack/`);
 		await tab.findByText("Bo's move");
-		await tab.findByText("+21");
+		await tab.findByText("+10");
 		await (await tab.findByRole("link", { name: "Games played" })).click();
 		await tab.findByText("None yet: a game shows here once it is finished.");
 		assert.equal(await tab.page.eval("location.pathname"), "/rack/games");

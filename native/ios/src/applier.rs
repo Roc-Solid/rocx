@@ -495,6 +495,12 @@ impl Applier {
                 }
             }
             "alt" => view.setAccessibilityLabel(Some(&NSString::from_str(value)), self.mtm),
+            // D-161: an element's `aria-label`, what VoiceOver says of the view, which it reaches.
+            "label" => {
+                let label = (!value.is_empty()).then(|| NSString::from_str(value));
+                view.setAccessibilityLabel(label.as_deref(), self.mtm);
+                view.setIsAccessibilityElement(!value.is_empty(), self.mtm);
+            }
             "type" => {
                 self.field_types.insert(id, value.to_string());
                 if let Some(field) = view.downcast_ref::<UITextField>() {

@@ -15,7 +15,7 @@ view! = |{ meta, children, .. }| {
 				<meta charset="utf-8" />
 				<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
 				<title>{meta.title}</title>
-				<meta name="description" content="Rack: a score keeper for letter-tile word games, kept on your device. In a browser, on Android and on iOS, with no server." />
+				<meta name="description" content="Rack: a score keeper for letter-tile word games. Lay each word on the board and Rack scores it, kept on your device. In a browser, on Android and on iOS, with no server." />
 				<meta name="theme-color" content="#1f5f4f" />
 				{Styles.style}
 			</head>
@@ -54,6 +54,14 @@ Shell := [].{
 		--ink-soft: #6b645a;
 		--line: #e6dcc8;
 		--danger: #a83a2c;
+		--plain: #efe6d2;
+		--dl: #cfe3d6;
+		--tl: #8fc2a4;
+		--dw: #f3d3a3;
+		--tw: #e0a458;
+		--fresh: #fff4cc;
+		--accent: #c2410c;
+		--focus: #2563eb;
 	}
 
 	:global(body) {
@@ -114,6 +122,11 @@ Shell := [].{
 		color: var(--ink-soft);
 		font-weight: 600;
 		text-decoration: none;
+	}
+
+	.places a:focus-visible, .brand:focus-visible {
+		outline: 3px solid var(--focus);
+		outline-offset: 2px;
 	}
 
 	.places a[aria-current="page"] {

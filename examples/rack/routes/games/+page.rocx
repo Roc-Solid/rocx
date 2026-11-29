@@ -1,12 +1,15 @@
 import pf.Html
 import pf.Search
+import pf.Solid exposing [create_effect!, create_memo!, create_signal!]
 import local.Local
 import ../../Rack
 import ../../Generated/Paths
+import ../../components/Grid
 
 ## The games played, kept on the device: each with its day, its winner and every player's score, the
-## newest first. One opens (`?game=<its start>`, so its address can be kept) to its score sheet
-## (the leftovers taken off, and who went out) and its moves, round by round.
+## newest first. One opens (`?game=<its start>`, so its address can be kept) to its score sheet (what
+## was left on each rack, and who went out), its board replayed move by move, and its moves, round
+## by round.
 meta = { title: "Games played · Rack" }
 
 view! = |_| {
@@ -18,7 +21,11 @@ view! = |_| {
 	<main class="played">
 		{match screen!() {
 			Reading => <p class="hint" aria-busy="true">Reading the games…</p>
-			Nothing => <><h1>Games played</h1><p class="hint">None yet: a game shows here once it is finished.</p></>
+			Nothing =>
+				<>
+					<h1>Games played</h1>
+					<p class="hint">None yet: a game shows here once it is finished.</p>
+				</>
 			All(games) =>
 				<>
 					<h1>Games played</h1>
@@ -34,50 +41,94 @@ view! = |_| {
 						)}
 					</ul>
 				</>
-			One(game) =>
-				<>
-					<p><a href={Paths.games}>All games played</a></p>
-					<h1>{"The game of ${Rack.day(game.started)}"}</h1>
-					<table class="sheet">
-						<thead>
-							<tr><th>Player</th><th>Tiles left</th><th>Score</th></tr>
-						</thead>
-						<tbody>
-							{...game.players.map_with_index(|name, at|
-								<tr key={at}>
-									<td>{Played.named(game, at, name)}</td>
-									<td>{Played.left(game, at)}</td>
-									<td class="score">{Played.score(game, at)}</td>
-								</tr>
-							)}
-						</tbody>
-					</table>
-					<p class="won">{Played.won(game)}</p>
-					<h2>Moves</h2>
-					<table class="rounds">
-						<thead>
-							<tr>
-								<th>Round</th>
-								{...game.players.map_with_index(|name, at| <th key={at}>{name}</th>)}
-							</tr>
-						</thead>
-						<tbody>
-							{...Played.rounds(game).map_with_index(|round, at|
-								<tr key={at}>
-									<td>{(at + 1).to_str()}</td>
-									{...round.map_with_index(|made, each| <td key={each}>{made}</td>)}
-								</tr>
-							)}
-						</tbody>
-					</table>
-					<button class="forget" on:click={|| forget!(game.started)}>Forget this game</button>
-				</>
+			One(game) => <Replay game={game} forget!={forget!} />
 		}}
 	</main>
 }
 
+## One game played: its score sheet, its board move by move, its moves by round.
+Replay := [].{
+	view! : { game : Rack.Finished, forget! : U64 => {} } => Html
+	view! = |{ game, forget! }| {
+		# The move the board shows: the last until a button picks another; another game opened, the last again.
+		(step!, set_step!) = create_signal!(Played.at_end)
+		create_effect!(|| game.started, |_| set_step!(End))
+		shown! = || Played.shown(step!(), game.moves.len())
+		turns! = create_memo!(|| Rack.history(game.language, game.moves))
+		cells! = create_memo!(
+			|| {
+				shown = shown!()
+				board = Rack.board_after(game.moves, shown)
+				last = if (shown == 0) [] else Played.tiles(Rack.board_after(game.moves, shown), Rack.board_after(game.moves, shown - 1))
+				Grid.cells(game.language, board, [], last, NoStart, [])
+			},
+		)
+		go! = |to| set_step!(At(U64.min(to, game.moves.len())))
+		<>
+			<p><a href={Paths.games}>All games played</a></p>
+			<h1>{"The game of ${Rack.day(game.started)}"}</h1>
+			<table class="sheet">
+				<thead>
+					<tr><th scope="col">Player</th><th scope="col">Left on the rack</th><th scope="col">Score</th></tr>
+				</thead>
+				<tbody>
+					{...game.players.map_with_index(|name, at|
+						<tr key={at}>
+							<th scope="row">{Played.named(game, at, name)}</th>
+							<td>{Played.left(game, at)}</td>
+							<td class="score">{Played.score(game, at)}</td>
+						</tr>
+					)}
+				</tbody>
+			</table>
+			<p class="won">{Played.won(game)}</p>
+			<h2 id="replay-title">The board, move by move</h2>
+			<Grid cells!={cells!} cursor!={|| (0, 0)} playing={Bool.False} pick!={|_, _| {}} move!={|_| {}} />
+			<p class="step" aria-live="polite">{Played.step_said(game, turns!(), shown!())}</p>
+			<div class="steps" role="group" aria-labelledby="replay-title">
+				<button type="button" disabled?={shown!() == 0} on:click={|| go!(0)}>First</button>
+				<button type="button" disabled?={shown!() == 0} on:click={|| go!(shown!() - 1)}>Back</button>
+				<button type="button" disabled?={shown!() >= game.moves.len()} on:click={|| go!(shown!() + 1)}>Next</button>
+				<button type="button" disabled?={shown!() >= game.moves.len()} on:click={|| go!(game.moves.len())}>Last</button>
+			</div>
+			<h2>Moves</h2>
+			<table class="rounds">
+				<thead>
+					<tr>
+						<th scope="col">Round</th>
+						{...game.players.map_with_index(|name, at| <th key={at} scope="col">{name}</th>)}
+					</tr>
+				</thead>
+				<tbody>
+					{...Played.rounds(game, turns!()).map_with_index(|round, at|
+						<tr key={at}>
+							<th scope="row">{(at + 1).to_str()}</th>
+							{...round.map_with_index(|made, each| <td key={each}>{made}</td>)}
+						</tr>
+					)}
+				</tbody>
+			</table>
+			<button type="button" class="forget" on:click={|| forget!(game.started)}>Forget this game</button>
+		</>
+	}
+}
+
 ## What the page shows.
 Played := [].{
+
+	## Where the replay is: at the end (the board as the game ended), or after a move.
+	Step : [End, At(U64)]
+
+	at_end : Played.Step
+	at_end = End
+
+	## The number of moves the board shows, of `count`.
+	shown : Played.Step, U64 -> U64
+	shown = |step, count|
+		match step {
+			End => count
+			At(moves) => U64.min(moves, count)
+		}
 
 	## Nothing kept yet, every game, or the one asked for (`?game=`; every game when it isn't kept).
 	screen : List(Rack.Finished), Str -> [Reading, Nothing, All(List(Rack.Finished)), One(Rack.Finished)]
@@ -105,37 +156,74 @@ Played := [].{
 
 	## A player's name, marked when they went out.
 	named : Rack.Finished, U64, Str -> Str
-	named = |game, at, name| if (game.out == Player(at)) "${name} (went out)" else name
+	named = |game, at, name| if (Rack.out(game) == Player(at)) "${name} (went out)" else name
 
-	## A player's leftover tiles, in points: `−6`, or what the one who went out got: `+10`.
+	## What was left on a player's rack and its worth (`ŹA, −10`), or what the one who went out got
+	## (`+10`).
 	left : Rack.Finished, U64 -> Str
-	left = |game, at|
-		if game.out == Player(at) {
-			"+${game.left.sum().to_str()}"
+	left = |game, at| {
+		rack = game.racks.get(at) ?? ""
+		if Rack.out(game) == Player(at) {
+			others = game.racks.map(|each| Rack.rack_points(game.language, each)).sum()
+			"+${others.to_str()}"
+		} else if rack.is_empty() {
+			"none"
 		} else {
-			match game.left.get(at) {
-				Ok(0) => "0"
-				Ok(points) => "−${points.to_str()}"
-				Err(_) => "0"
-			}
+			"${rack}, −${Rack.rack_points(game.language, rack).to_str()}"
 		}
+	}
 
 	## A player's final score.
 	score : Rack.Finished, U64 -> Str
 	score = |game, at| (Rack.final(game).get(at) ?? 0).to_str()
 
-	## The moves by round: each player's in a column, what it made (`23`, `73*` with all seven
-	## tiles, `–` for a pass), and nothing where the game ended before their turn.
-	rounds : Rack.Finished -> List(List(Str))
-	rounds = |game| {
+	## The tiles on `after` that aren't on `before`: the move between them.
+	tiles : List(Rack.Tile), List(Rack.Tile) -> List(Rack.Tile)
+	tiles = |after, before| after.drop_if(|tile| Rack.tile_at(before, tile.row, tile.col).is_ok())
+
+	## What the replay shows: the board before any move, or the move it is at.
+	step_said : Rack.Finished, List(Rack.Turn), U64 -> Str
+	step_said = |game, turns, step|
+		if step == 0 {
+			"Before the first move"
+		} else {
+			match turns.get(step - 1) {
+				Ok(turn) => "Move ${step.to_str()} of ${turns.len().to_str()}: ${game.players.get(turn.player) ?? ""}, ${Played.made(turn)}"
+				Err(_) => ""
+			}
+		}
+
+	## What a move made: `KOTY 20 (and KOT)`, `pass`, `exchange`.
+	made : Rack.Turn -> Str
+	made = |turn|
+		match turn.play {
+			Word(_) => {
+				main = (turn.words.first() ?? { word: "", points: 0 }).word
+				also = turn.words.drop_first(1).map(|word| word.word)
+				more = if (also.is_empty()) "" else " (and ${Str.join_with(also, ", ")})"
+				"${main} ${turn.points.to_str()}${more}"
+			}
+			Pass => "pass"
+			Exchange => "exchange"
+		}
+
+	## The moves by round: each player's in a column (its main word and points, a pass, an
+	## exchange), and nothing where the game ended before their turn.
+	rounds : Rack.Finished, List(Rack.Turn) -> List(List(Str))
+	rounds = |game, turns| {
 		players = game.players.len()
-		count = if (players == 0) 0 else (game.moves.len() + players - 1) // players
+		count = if (players == 0) 0 else (turns.len() + players - 1) // players
 		List.repeat(0, count).map_with_index(
 			|_, round|
 				List.repeat(0, players).map_with_index(
 					|_, seat|
-						match game.moves.get(round * players + seat) {
-							Ok(move) => if (move.points == 0 and !move.seven) "–" else if (move.seven) "${Rack.worth(move).to_str()}*" else move.points.to_str()
+						match turns.get(round * players + seat) {
+							Ok(turn) =>
+								match turn.play {
+									Word(_) => "${(turn.words.first() ?? { word: "", points: 0 }).word} ${turn.points.to_str()}"
+									Pass => "pass"
+									Exchange => "exchange"
+								}
 							Err(_) => ""
 						},
 				),
@@ -145,19 +233,26 @@ Played := [].{
 
 <style>
 	.played {
+		display: flex;
+		flex-direction: column;
+		gap: 0.6rem;
 		max-width: 34rem;
 		margin: 0 auto;
 		padding: 0.5rem 1rem 2rem;
 	}
 
 	h1 {
-		margin: 0.5rem 0 0.75rem;
+		margin: 0.5rem 0 0.25rem;
 		font-size: 1.4rem;
 	}
 
 	h2 {
-		margin: 1.25rem 0 0.5rem;
+		margin: 1rem 0 0;
 		font-size: 1.05rem;
+	}
+
+	p {
+		margin: 0;
 	}
 
 	.hint {
@@ -167,6 +262,11 @@ Played := [].{
 	a {
 		color: var(--board);
 		font-weight: 600;
+	}
+
+	a:focus-visible, button:focus-visible {
+		outline: 3px solid var(--focus);
+		outline-offset: 2px;
 	}
 
 	.list {
@@ -218,9 +318,13 @@ Played := [].{
 		font-variant-numeric: tabular-nums;
 	}
 
-	th {
+	thead th {
 		color: var(--ink-soft);
 		font-size: 0.85rem;
+		font-weight: 600;
+	}
+
+	tbody th {
 		font-weight: 600;
 	}
 
@@ -228,8 +332,33 @@ Played := [].{
 		font-weight: 800;
 	}
 
+	.step {
+		font-weight: 600;
+	}
+
+	.steps {
+		display: flex;
+		gap: 0.4rem;
+	}
+
+	.steps button {
+		flex: 1;
+		padding: 0.5rem 0.6rem;
+		border: 1px solid var(--line);
+		border-radius: 0.6rem;
+		background: #ffffff;
+		color: var(--ink);
+		font: inherit;
+		font-weight: 600;
+	}
+
+	.steps button:disabled {
+		opacity: 0.45;
+	}
+
 	.forget {
-		margin-top: 1.5rem;
+		align-self: flex-start;
+		margin-top: 1rem;
 		padding: 0.5rem 0.9rem;
 		border: 1px solid var(--line);
 		border-radius: 0.6rem;

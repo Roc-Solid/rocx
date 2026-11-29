@@ -1,197 +1,332 @@
 import pf.Html
-import pf.Solid exposing [create_signal!]
+import pf.Browser
+import pf.Solid exposing [create_memo!, create_signal!]
 import ../Rack
+import Grid
 
-## The game in progress: each player's score, whose turn it is, the move to enter (its points, and
-## whether all seven tiles went down), the moves so far (the newest first, each one fixable), and
-## the way out: the last move undone, the game ended (each player's leftover tiles, and who went
-## out) or thrown away.
+## The game in progress: each player's score and whose turn it is, the board, and the move to make.
+## A move is laid as it is on the table: tap the square its word starts on (again, to go down
+## instead of across), and type the word, the board's letters in it too: each letter lands on the
+## board's next square, and what the word scores shows as it is typed, every word it makes. Mark a
+## blank by tapping its letter; Enter plays it, Escape lets it go. Or pass, or exchange. The typing
+## goes to a field nobody sees (`#word`), the one thing that brings a phone's keyboard up; a screen
+## reader reads it as where the word starts. Then the moves so far (the last one undone if it was wrong), the letters not seen yet,
+## and the way out: the game ended (the letters left on each rack) or thrown away.
 Board := [].{
 	Stage : [Playing, Ending, Quitting]
 
-	Fixing : [NotFixing, Fixing(U64)]
+	## The word as typed, laid: nothing to lay yet, why it can't go there, or its tiles and score.
+	Attempt : [Nothing, Problem(Str), Ready({ tiles : List(Rack.Tile), scored : Rack.Scored })]
 
-	## A move as the list shows it: its place in the game (from 0), whose it was, and what it made.
-	Shown : { at : U64, name : Str, points : U64, seven : Bool }
-
-	view! : { game : Rack.Game, change! : Rack.Game => {}, finish! : Rack.Game, List(U64), [Nobody, Player(U64)] => {}, quit! : () => {} } => Html
+	view! : { game : Rack.Game, change! : Rack.Game => {}, finish! : Rack.Game, List(Str) => {}, quit! : () => {} } => Html
 	view! = |{ game, change!, finish!, quit! }| {
+		(place!, set_place!) = create_signal!(Board.no_start)
+		(cursor!, set_cursor!) = create_signal!((Rack.centre, Rack.centre))
 		(draft!, set_draft!) = create_signal!("")
-		(seven!, set_seven!) = create_signal!(Bool.False)
-		(fixing!, set_fixing!) = create_signal!(Board.not_fixing)
+		(blanks!, set_blanks!) = create_signal!(Board.no_blanks)
 		(stage!, set_stage!) = create_signal!(Board.playing)
-		(problem!, set_problem!) = create_signal!("")
-		(left!, set_left!) = create_signal!(Rack.nobody)
-		(out!, set_out!) = create_signal!(Board.nobody_out)
+		(racks!, set_racks!) = create_signal!(Rack.nobody)
+		board! = create_memo!(|| Rack.board_of(game.moves))
+		attempt! = create_memo!(|| Board.attempt(game.language, board!(), place!(), draft!(), blanks!()))
+		cells! = create_memo!(|| Grid.cells(game.language, board!(), Board.laid(attempt!()), Board.last(game.moves), place!(), Board.caret(game.language, place!(), draft!())))
+		turns! = create_memo!(|| Rack.history(game.language, game.moves))
 		clear! = || {
+			set_place!(NoStart)
 			set_draft!("")
-			set_seven!(Bool.False)
-			set_fixing!(NotFixing)
-			set_problem!("")
+			set_blanks!([])
 		}
-		enter! = || {
-			match Rack.read_points(draft!()) {
-				Ok(points) => {
-					match fixing!() {
-						Fixing(at) => change!(Rack.fix(game, at, points, seven!()))
-						NotFixing => change!(Rack.play(game, points, seven!()))
-					}
-					clear!()
+		# A square tapped: the word starts there, across; tapped again, down; the field takes the typing.
+		pick! = |row, col| {
+			set_cursor!((row, col))
+			next =
+				match place!() {
+					Start(start) => if (start.row == row and start.col == col) Start({ ..start, direction: if (start.direction == Across) Down else Across }) else Start({ row: row, col: col, direction: Across })
+					NoStart => Start({ row: row, col: col, direction: Across })
 				}
-				Err(NotPoints) => set_problem!("Points are a whole number: 0 for a pass.")
+			set_place!(next)
+			Browser.focus!("word")
+		}
+		move! = |key| {
+			next = Grid.step(cursor!(), key)
+			if next != cursor!() {
+				set_cursor!(next)
+				Browser.focus!("square-${Rack.square(next.0, next.1)}")
+			} else {
+				{}
+			}
+		}
+		# The word let go of (Escape), the board's square focused again.
+		drop! = || {
+			clear!()
+			Browser.focus!("square-${Rack.square(cursor!().0, cursor!().1)}")
+		}
+		blank! = |tile| {
+			square = (tile.row, tile.col)
+			set_blanks!(if (blanks!().contains(square)) blanks!().drop_if(|each| each == square) else blanks!().append(square))
+		}
+		play! = || {
+			match attempt!() {
+				Ready(it) => {
+					change!(Rack.move(game, Word(it.tiles)))
+					clear!()
+					# Back to the board, at the square the word started on, for the next move.
+					Browser.focus!("square-${Rack.square(cursor!().0, cursor!().1)}")
+				}
+				_ => {}
 			}
 		}
 		pass! = || {
-			change!(Rack.play(game, 0, Bool.False))
+			change!(Rack.move(game, Pass))
 			clear!()
 		}
-		fix! = |move| {
-			set_fixing!(Fixing(move.at))
-			set_draft!(move.points.to_str())
-			set_seven!(move.seven)
-			set_problem!("")
+		exchange! = || {
+			change!(Rack.move(game, Exchange))
+			clear!()
 		}
 		undo! = || {
 			change!(Rack.undo(game))
 			clear!()
 		}
 		end! = || {
-			set_left!(game.players.map(|_| ""))
-			set_out!(Nobody)
+			set_racks!(game.players.map(|_| ""))
 			set_stage!(Ending)
 		}
-		done! = || finish!(game, Board.lefts(left!()), out!())
-		<section class="board" aria-label="The game">
-			<ol class="players">
+		<section class="game-board" aria-label="The game">
+			<ol class="players" aria-label="Scores">
 				{...game.players.map_with_index(|name, at|
-					<li key={at} class:turn={stage!() == Playing and Rack.turn(game) == at}>
+					<li key={at} class:turn={stage!() == Playing and Rack.turn(game) == at} aria-current={if (stage!() == Playing and Rack.turn(game) == at) "true" else "false"}>
 						<span class="name">{name}</span>
-						<span class="score">{Board.score(game, at)}</span>
+						<span class="score">{Board.score(turns!(), at)}</span>
 					</li>
 				)}
 			</ol>
+			<Grid cells!={cells!} cursor!={cursor!} playing={Bool.True} pick!={pick!} move!={move!} />
 			{match stage!() {
 				Playing =>
-					<div class="enter">
-						<label for="points">{Board.asking(game, fixing!())}</label>
-						<div class="row">
-							<input id="points" type="number" inputmode="numeric" min="0" placeholder="Points" value={draft!()} on:input.value={set_draft!} />
-							<button class="seven" class:on={seven!()} aria-pressed={if (seven!()) "true" else "false"} on:click={|| set_seven!(!seven!())}>All 7 · +50</button>
-						</div>
-						<p class="problem" role="alert">{problem!()}</p>
-						{if (fixing!() == NotFixing) {
-							<div class="actions">
-								<button class="primary" on:click={enter!}>Add the move</button>
-								<button on:click={pass!}>Pass</button>
-							</div>
-						} else {
-							<div class="actions">
-								<button class="primary" on:click={enter!}>Save the fix</button>
-								<button on:click={clear!}>Cancel</button>
+					<form class="enter" on:submit={play!} aria-label="The move">
+						<p class="whose">{Board.whose(game)}</p>
+						<p class="from">{Board.from(place!())}</p>
+						<input id="word" class="typing" type="text" autocomplete="off" autocapitalize="characters" spellcheck="false" enterkeyhint="done" value={draft!()} disabled?={place!() == NoStart} aria-label={Board.typing(place!())} aria-describedby="said" on:input.value={set_draft!} on:keydown.Escape={drop!} />
+						{if (Board.laid(attempt!()).len() > 0) {
+							<div class="blanks">
+								<span id="blanks-label">A blank? Tap its letter:</span>
+								<div class="letters" role="group" aria-labelledby="blanks-label">
+									{...Board.laid(attempt!()).map(|tile|
+										<button key={Rack.square(tile.row, tile.col)} type="button" class="letter-tile" class:blank={tile.blank} aria-pressed={if (tile.blank) "true" else "false"} aria-label={"${tile.letter} on ${Rack.square(tile.row, tile.col)}, a blank"} on:click={|| blank!(tile)}>{tile.letter}</button>
+									)}
+								</div>
 							</div>
 						}}
-					</div>
+						<p id="said" class="said" class:problem={Board.is_problem(attempt!())} aria-live="polite">{Board.said(attempt!())}</p>
+						<div class="actions">
+							<button type="submit" class="primary" disabled?={!Board.ready(attempt!())}>{Board.play_label(attempt!())}</button>
+							<button type="button" on:click={pass!}>Pass</button>
+							<button type="button" on:click={exchange!}>Exchange</button>
+						</div>
+					</form>
 				Ending =>
-					<div class="ending">
-						<h2>The end</h2>
-						<p class="hint">Each player's tiles left on their rack, in points, and who went out.</p>
-						<ul class="lefts">
+					<form class="enter" on:submit={|| finish!(game, racks!())} aria-labelledby="end-title">
+						<h2 id="end-title">The end</h2>
+						<p class="hint">The letters left on each rack (? for a blank). Whoever has none went out, and gets everyone else's.</p>
+						<ul class="racks">
 							{...game.players.map_with_index(|name, at|
 								<li key={at}>
-									<label for={"left-${at.to_str()}"}>{name}</label>
-									<input id={"left-${at.to_str()}"} type="number" inputmode="numeric" min="0" placeholder="0" value={left!().get(at) ?? ""} disabled?={out!() == Player(at)} on:input.value={|typed| set_left!(left!().set(at, typed) ?? left!())} />
-									<button class="out" class:on={out!() == Player(at)} aria-pressed={if (out!() == Player(at)) "true" else "false"} on:click={|| set_out!(if (out!() == Player(at)) Nobody else Player(at))}>Went out</button>
+									<label for={"rack-${at.to_str()}"}>{name}</label>
+									<input id={"rack-${at.to_str()}"} type="text" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="none" value={racks!().get(at) ?? ""} on:input.value={|typed| set_racks!(racks!().set(at, typed) ?? racks!())} />
+									<span class="worth">{Board.rack_worth(game.language, racks!().get(at) ?? "")}</span>
 								</li>
 							)}
 						</ul>
-						<p class="final">{Board.preview(game, left!(), out!())}</p>
+						<p class="final" aria-live="polite">{Board.preview(game, racks!())}</p>
 						<div class="actions">
-							<button class="primary" on:click={done!}>Finish the game</button>
-							<button on:click={|| set_stage!(Playing)}>Back to the game</button>
+							<button type="submit" class="primary">Finish the game</button>
+							<button type="button" on:click={|| set_stage!(Playing)}>Back to the game</button>
 						</div>
-					</div>
+					</form>
 				Quitting =>
-					<div class="ending">
+					<div class="enter">
 						<p>Throw this game away? It won't be kept with the games played.</p>
 						<div class="actions">
-							<button class="danger" on:click={quit!}>Throw it away</button>
-							<button on:click={|| set_stage!(Playing)}>Keep playing</button>
+							<button type="button" class="danger" on:click={quit!}>Throw it away</button>
+							<button type="button" on:click={|| set_stage!(Playing)}>Keep playing</button>
 						</div>
 					</div>
 			}}
+			<details class="unseen">
+				<summary>{"Letters not seen yet: ${Rack.unseen_count(game.language, board!()).to_str()}"}</summary>
+				<ul aria-label="Letters not seen yet, with how many of each">
+					{...Rack.unseen(game.language, board!()).map(|each|
+						<li key={each.letter} class:gone={each.left == 0}>
+							<span class="letter">{if (each.letter == "?") "blank" else each.letter}</span>
+							<span class="count">{each.left.to_str()}</span>
+						</li>
+					)}
+				</ul>
+			</details>
 			<h2>Moves</h2>
 			{if (game.moves.is_empty()) <p class="hint">No moves yet.</p>}
-			<ol class="moves">
-				{...Board.recent(game).map(|move|
-					<li key={move.at} class:fixing={fixing!() == Fixing(move.at)}>
-						<span class="number">{(move.at + 1).to_str()}</span>
-						<span class="who">{move.name}</span>
-						<span class="made">{Board.made(move)}</span>
-						<button class="fix" aria-label={"Fix move ${(move.at + 1).to_str()}"} on:click={|| fix!(move)}>Fix</button>
+			<ol class="moves" aria-label="Moves, the newest first">
+				{...Board.recent(game, turns!()).map(|shown|
+					<li key={shown.at}>
+						<span class="number">{(shown.at + 1).to_str()}</span>
+						<span class="who">{shown.name}</span>
+						<span class="what">{shown.what}</span>
+						<span class="made">{shown.made}</span>
 					</li>
 				)}
 			</ol>
 			<div class="way-out">
-				<button on:click={undo!} disabled?={game.moves.is_empty()}>Undo the last move</button>
-				<button on:click={end!}>End the game</button>
-				<button class="quiet" on:click={|| set_stage!(Quitting)}>Throw it away</button>
+				<button type="button" on:click={undo!} disabled?={game.moves.is_empty()}>Undo the last move</button>
+				<button type="button" on:click={end!}>End the game</button>
+				<button type="button" class="quiet" on:click={|| set_stage!(Quitting)}>Throw it away</button>
 			</div>
 		</section>
 	}
 
-	not_fixing : Board.Fixing
-	not_fixing = NotFixing
+	no_start : [NoStart, Start(Rack.Place)]
+	no_start = NoStart
+
+	no_blanks : List((U64, U64))
+	no_blanks = []
 
 	playing : Board.Stage
 	playing = Playing
 
-	nobody_out : [Nobody, Player(U64)]
-	nobody_out = Nobody
+	## The word as typed, laid from where it starts, and scored.
+	attempt : Rack.Language, List(Rack.Tile), [NoStart, Start(Rack.Place)], Str, List((U64, U64)) -> Board.Attempt
+	attempt = |language, board, place, typed, blanks|
+		match place {
+			NoStart => Nothing
+			Start(start) =>
+				if typed.trim().is_empty() {
+					Nothing
+				} else {
+					match Rack.put(board, language, start, typed, blanks) {
+						Ok(it) => Ready(it)
+						Err(why) => Problem(Rack.problem_text(why))
+					}
+				}
+		}
+
+	## The new tiles of a word that can be laid (none of one that can't).
+	laid : Board.Attempt -> List(Rack.Tile)
+	laid = |tried|
+		match tried {
+			Ready(it) => it.tiles
+			_ => []
+		}
+
+	ready : Board.Attempt -> Bool
+	ready = |tried|
+		match tried {
+			Ready(_) => Bool.True
+			_ => Bool.False
+		}
+
+	is_problem : Board.Attempt -> Bool
+	is_problem = |tried|
+		match tried {
+			Problem(_) => Bool.True
+			_ => Bool.False
+		}
+
+	## What the field says of the word: what it scores, word by word, or why it can't go there.
+	said : Board.Attempt -> Str
+	said = |tried|
+		match tried {
+			Nothing => ""
+			Problem(why) => why
+			Ready(it) => {
+				words = Str.join_with(it.scored.words.map(|word| "${word.word} ${word.points.to_str()}"), " · ")
+				seven = if (it.scored.all_seven) " · all seven ${Rack.bonus_all_seven.to_str()}" else ""
+				"${words}${seven}"
+			}
+		}
+
+	## The play button's words: what the word scores.
+	play_label : Board.Attempt -> Str
+	play_label = |tried|
+		match tried {
+			Ready(it) => "Play for ${it.scored.points.to_str()}"
+			_ => "Play"
+		}
+
+	## Whose turn it is.
+	whose : Rack.Game -> Str
+	whose = |game| "${game.players.get(Rack.turn(game)) ?? ""}'s move"
+
+	## What to do next: pick the square, or type, and how to turn the word.
+	from : [NoStart, Start(Rack.Place)] -> Str
+	from = |place|
+		match place {
+			NoStart => "Tap the square the word starts on, then type the word, the board's letters too."
+			Start(start) => {
+				named = Rack.square(start.row, start.col)
+				if (start.direction == Across) "From ${named}, across: type the word. Tap ${named} again to go down." else "From ${named}, down: type the word. Tap ${named} again to go across."
+			}
+		}
+
+	## The typing field's name, as a screen reader says it: where the word starts.
+	typing : [NoStart, Start(Rack.Place)] -> Str
+	typing = |place|
+		match place {
+			NoStart => "The word: pick its first square on the board"
+			Start(start) => "The word from ${Rack.square(start.row, start.col)}, ${if (start.direction == Across) "across" else "down"}"
+		}
+
+	## The square the next letter goes on, while a word is being typed.
+	caret : Rack.Language, [NoStart, Start(Rack.Place)], Str -> List((U64, U64))
+	caret = |language, place, typed|
+		match place {
+			Start(start) => Rack.caret(language, start, typed)
+			NoStart => []
+		}
+
+	## The last move's tiles.
+	last : List(Rack.Move) -> List(Rack.Tile)
+	last = |moves|
+		match moves.last() {
+			Ok(each) =>
+				match each.play {
+					Word(tiles) => tiles
+					_ => []
+				}
+			Err(_) => []
+		}
 
 	## A player's score so far, as shown.
-	score : Rack.Game, U64 -> Str
-	score = |game, at| (Rack.scores(game.players, game.moves).get(at) ?? 0).to_str()
+	score : List(Rack.Turn), U64 -> Str
+	score = |turns, at| turns.fold(0.U64, |sum, each| if (each.player == at) sum + each.points else sum).to_str()
 
-	## What the field asks for: whose move it is, or which move is being fixed.
-	asking : Rack.Game, Board.Fixing -> Str
-	asking = |game, fixing|
-		match fixing {
-			Fixing(at) => "Fixing move ${(at + 1).to_str()}"
-			NotFixing => "${game.players.get(Rack.turn(game)) ?? ""}'s move"
-		}
-
-	## The moves, the newest first.
-	recent : Rack.Game -> List(Board.Shown)
-	recent = |game|
-		game.moves
-			.map_with_index(|move, at| { at: at, name: game.players.get(move.player) ?? "", points: move.points, seven: move.seven })
+	## The moves, the newest first, as the list shows them.
+	recent : Rack.Game, List(Rack.Turn) -> List({ at : U64, name : Str, what : Str, made : Str })
+	recent = |game, turns|
+		turns
+			.map_with_index(|each, at| { at: at, name: game.players.get(each.player) ?? "", what: Board.what(each), made: if (each.points == 0) "" else "+${each.points.to_str()}" })
 			.rev()
 
-	## What a move made: `+23`, `+73 (all 7)`, `pass`.
-	made : Board.Shown -> Str
-	made = |move|
-		if move.points == 0 and !move.seven {
-			"pass"
-		} else if move.seven {
-			"+${(move.points + Rack.bonus).to_str()} (all 7)"
-		} else {
-			"+${move.points.to_str()}"
+	## What a move was: its words (the main one first), a pass, an exchange.
+	what : Rack.Turn -> Str
+	what = |turn|
+		match turn.play {
+			Word(_) => Str.join_with(turn.words.map(|word| word.word), ", ")
+			Pass => "pass"
+			Exchange => "exchange"
 		}
 
-	## The leftover tiles as typed, in points (nothing typed: none).
-	lefts : List(Str) -> List(U64)
-	lefts = |typed| typed.map(|each| Rack.read_points(each) ?? 0)
-
-	## The final scores as they would be with these leftovers: `Ada 312 · Bo 287`.
-	preview : Rack.Game, List(Str), [Nobody, Player(U64)] -> Str
-	preview = |game, left, out| {
-		finished = Rack.finish(game, 0, Board.lefts(left), out)
-		lines = Rack.sheet(finished).map(|line| "${line.name} ${line.score.to_str()}")
-		Str.join_with(lines, " · ")
+	## A rack's letters' worth, as typed: `−10`, or nothing for none.
+	rack_worth : Rack.Language, Str -> Str
+	rack_worth = |language, typed| {
+		points = Rack.rack_points(language, typed)
+		if (points == 0) "" else "−${points.to_str()}"
 	}
 
+	## The final scores with these racks: `Ada 312 · Bo 287`.
+	preview : Rack.Game, List(Str) -> Str
+	preview = |game, racks| Str.join_with(Rack.sheet(Rack.finish(game, 0, racks)).map(|line| "${line.name} ${line.score.to_str()}"), " · ")
+
 	<style>
-		.board {
+		.game-board {
 			display: flex;
 			flex-direction: column;
 			gap: 0.75rem;
@@ -200,7 +335,7 @@ Board := [].{
 		.players {
 			display: flex;
 			gap: 0.5rem;
-			margin: 0.5rem 0 0;
+			margin: 0.25rem 0 0;
 			padding: 0;
 			list-style: none;
 		}
@@ -210,9 +345,9 @@ Board := [].{
 			flex: 1;
 			flex-direction: column;
 			align-items: center;
-			gap: 0.15rem;
+			gap: 0.1rem;
 			min-width: 0;
-			padding: 0.6rem 0.3rem;
+			padding: 0.45rem 0.3rem;
 			text-align: center;
 			border: 2px solid var(--line);
 			border-radius: 0.8rem;
@@ -228,19 +363,19 @@ Board := [].{
 			overflow: hidden;
 			max-width: 100%;
 			color: var(--ink-soft);
-			font-size: 0.9rem;
+			font-size: 0.85rem;
 			font-weight: 600;
 			text-overflow: ellipsis;
 			white-space: nowrap;
 		}
 
 		.score {
-			font-size: 1.7rem;
+			font-size: 1.5rem;
 			font-weight: 800;
 			font-variant-numeric: tabular-nums;
 		}
 
-		.enter, .ending {
+		.enter {
 			display: flex;
 			flex-direction: column;
 			gap: 0.5rem;
@@ -249,17 +384,34 @@ Board := [].{
 			background: var(--wood);
 		}
 
+		.whose {
+			margin: 0;
+			font-size: 1.1rem;
+			font-weight: 800;
+		}
+
+		.from {
+			margin: 0;
+			font-weight: 600;
+		}
+
+		/* The field that takes the typing: there, focusable, and seen by nobody but a screen reader. */
+		.typing {
+			position: fixed;
+			top: 0;
+			left: 0;
+			width: 1px;
+			height: 1px;
+			padding: 0;
+			border: 0;
+			opacity: 0;
+		}
+
 		label {
 			font-weight: 700;
 		}
 
-		.row {
-			display: flex;
-			gap: 0.5rem;
-		}
-
 		input {
-			flex: 1;
 			min-width: 0;
 			padding: 0.6rem 0.7rem;
 			border: 1px solid var(--wood-edge);
@@ -268,10 +420,17 @@ Board := [].{
 			color: var(--ink);
 			font: inherit;
 			font-size: 1.2rem;
+			letter-spacing: 0.08em;
+			text-transform: uppercase;
+		}
+
+		input:focus-visible, button:focus-visible, summary:focus-visible {
+			outline: 3px solid var(--focus);
+			outline-offset: 2px;
 		}
 
 		button {
-			padding: 0.6rem 0.9rem;
+			padding: 0.55rem 0.85rem;
 			border: 1px solid var(--wood-edge);
 			border-radius: 0.6rem;
 			background: #ffffff;
@@ -284,10 +443,49 @@ Board := [].{
 			opacity: 0.45;
 		}
 
-		.seven.on, .out.on {
-			border-color: var(--board);
-			background: var(--board);
-			color: #ffffff;
+		.blanks {
+			display: flex;
+			flex-wrap: wrap;
+			align-items: center;
+			gap: 0.4rem;
+			color: var(--ink-soft);
+			font-size: 0.9rem;
+		}
+
+		.letters {
+			display: flex;
+			flex-wrap: wrap;
+			gap: 0.3rem;
+		}
+
+		.letter-tile {
+			min-width: 2.2rem;
+			padding: 0.35rem 0.5rem;
+			background: var(--fresh);
+			font-weight: 800;
+		}
+
+		.letter-tile.blank {
+			border-style: dashed;
+			background: #ffffff;
+			color: var(--ink-soft);
+		}
+
+		.said {
+			min-height: 1.3rem;
+			margin: 0;
+			font-weight: 700;
+		}
+
+		.said.problem {
+			color: var(--danger);
+			font-weight: 600;
+		}
+
+		.actions, .way-out {
+			display: flex;
+			flex-wrap: wrap;
+			gap: 0.5rem;
 		}
 
 		.primary {
@@ -305,20 +503,14 @@ Board := [].{
 			color: #ffffff;
 		}
 
-		.actions, .way-out {
-			display: flex;
-			flex-wrap: wrap;
-			gap: 0.5rem;
-		}
-
-		.problem {
-			min-height: 1.2rem;
-			margin: 0;
-			color: var(--danger);
+		.quiet {
+			border-color: transparent;
+			background: transparent;
+			color: var(--ink-soft);
 		}
 
 		h2 {
-			margin: 0.5rem 0 0;
+			margin: 0.25rem 0 0;
 			font-size: 1.05rem;
 		}
 
@@ -327,7 +519,7 @@ Board := [].{
 			color: var(--ink-soft);
 		}
 
-		.lefts {
+		.racks {
 			display: flex;
 			flex-direction: column;
 			gap: 0.4rem;
@@ -336,22 +528,66 @@ Board := [].{
 			list-style: none;
 		}
 
-		.lefts li {
+		.racks li {
 			display: flex;
 			align-items: center;
 			gap: 0.5rem;
 		}
 
-		.lefts label {
+		.racks label {
 			width: 5.5rem;
 			overflow: hidden;
 			text-overflow: ellipsis;
 			white-space: nowrap;
 		}
 
+		.racks input {
+			flex: 1;
+		}
+
+		.worth {
+			width: 2.5rem;
+			color: var(--danger);
+			font-weight: 700;
+			text-align: right;
+		}
+
 		.final {
 			margin: 0;
 			font-weight: 700;
+		}
+
+		.unseen summary {
+			color: var(--ink-soft);
+			font-weight: 600;
+			cursor: pointer;
+		}
+
+		.unseen ul {
+			display: flex;
+			flex-wrap: wrap;
+			gap: 0.3rem;
+			margin: 0.5rem 0 0;
+			padding: 0;
+			list-style: none;
+		}
+
+		.unseen li {
+			display: flex;
+			align-items: center;
+			gap: 0.25rem;
+			padding: 0.2rem 0.45rem;
+			border-radius: 0.4rem;
+			background: var(--wood);
+			font-size: 0.85rem;
+		}
+
+		.unseen li.gone {
+			opacity: 0.4;
+		}
+
+		.unseen .letter {
+			font-weight: 800;
 		}
 
 		.moves {
@@ -370,10 +606,6 @@ Board := [].{
 			border-bottom: 1px solid var(--line);
 		}
 
-		.moves li.fixing {
-			background: var(--board-soft);
-		}
-
 		.number {
 			width: 1.8rem;
 			color: var(--ink-soft);
@@ -382,23 +614,23 @@ Board := [].{
 		}
 
 		.who {
-			flex: 1;
+			width: 5rem;
+			overflow: hidden;
 			font-weight: 600;
+			text-overflow: ellipsis;
+			white-space: nowrap;
+		}
+
+		.what {
+			flex: 1;
+			overflow: hidden;
+			text-overflow: ellipsis;
+			white-space: nowrap;
 		}
 
 		.made {
+			font-weight: 700;
 			font-variant-numeric: tabular-nums;
-		}
-
-		.fix {
-			padding: 0.25rem 0.6rem;
-			font-size: 0.85rem;
-		}
-
-		.quiet {
-			border-color: transparent;
-			background: transparent;
-			color: var(--ink-soft);
 		}
 	</style>
 }

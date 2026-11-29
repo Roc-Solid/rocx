@@ -1132,6 +1132,14 @@ impl<'a> Projection<'a> {
         self.paint(&mut view, &computed);
         self.moves(node, &mut view, &computed);
         view.named = computed.get("view-transition-name").is_some_and(|name| name != "none");
+        // A screen reader's name for the view (D-161: TalkBack's `contentDescription`, VoiceOver's
+        // `accessibilityLabel`): its element's `aria-label`, on what a person reaches (a tap, the
+        // keyboard, a control, an image, `role="img"`). A box that only lays out stays flat (D-155).
+        if let Some(label) = attr("aria-label").filter(|label| !label.trim().is_empty())
+            && (view.props.contains_key("click") || view.props.contains_key("focusable") || !matches!(view.kind, "box" | "text") || attr("role").as_deref() == Some("img"))
+        {
+            view.props.insert("label".into(), label);
+        }
         // A tappable view's feedback while pressed (D-142): the platform's ripple, unless the page
         // gives one of its own.
         if view.props.get("click").is_some_and(|click| click == "true")

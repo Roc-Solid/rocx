@@ -2,12 +2,13 @@ import pf.Html
 import pf.Solid exposing [create_signal!]
 import ../Rack
 
-## A new game: who plays, in the order they play. The players played with before are a row of names
-## to tap, in order (tapped again, one is left out; ×, one is forgotten); a new one is typed in.
-## Two to four players start it.
+## A new game: whose letters (Polish or English tiles), and who plays, in the order they play. The
+## players played with before are a row of names to tap, in order (tapped again, one is left out;
+## ×, one is forgotten); a new one is typed in, and Enter adds it. Two to four players start it.
 NewGame := [].{
-	view! : { known : List(Str), start! : List(Str) => {}, forget! : Str => {} } => Html
+	view! : { known : List(Str), start! : List(Str), Rack.Language => {}, forget! : Str => {} } => Html
 	view! = |{ known, start!, forget! }| {
+		(language!, set_language!) = create_signal!(NewGame.polish)
 		(chosen!, set_chosen!) = create_signal!(Rack.nobody)
 		(typed!, set_typed!) = create_signal!("")
 		(problem!, set_problem!) = create_signal!("")
@@ -42,34 +43,42 @@ NewGame := [].{
 			if chosen!().len() < Rack.fewest {
 				set_problem!("A game needs at least ${Rack.fewest.to_str()} players.")
 			} else {
-				start!(chosen!())
+				start!(chosen!(), language!())
 			}
 		}
 		<section class="new" aria-labelledby="new-title">
 			<h1 id="new-title">New game</h1>
-			<p class="hint">{if (known.is_empty()) "Add the players, in the order you'll play." else "Tap the players in the order you'll play, or add someone new."}</p>
+			<div class="languages" role="group" aria-label="The tiles">
+				{...Rack.languages.map(|choice|
+					<button key={choice.1} type="button" class="language" aria-pressed={if (language!() == choice.0) "true" else "false"} on:click={|| set_language!(choice.0)}>{choice.1}</button>
+				)}
+			</div>
+			<p class="hint" id="players-hint">{if (known.is_empty()) "Add the players, in the order you'll play." else "Tap the players in the order you'll play, or add someone new."}</p>
 			<ul class="known" aria-label="Players played with">
 				{...known.map(|name|
 					<li key={name}>
-						<button class="pick" class:chosen={chosen!().contains(name)} aria-pressed={if (chosen!().contains(name)) "true" else "false"} on:click={|| pick!(name)}>
+						<button type="button" class="pick" class:chosen={chosen!().contains(name)} aria-pressed={if (chosen!().contains(name)) "true" else "false"} on:click={|| pick!(name)}>
 							<span class="place">{NewGame.place(chosen!(), name)}</span>
 							{name}
 						</button>
-						<button class="forget" aria-label={"Forget ${name}"} on:click={|| forget!(name)}>×</button>
+						<button type="button" class="forget" aria-label={"Forget ${name}"} on:click={|| forget!(name)}>×</button>
 					</li>
 				)}
 			</ul>
-			<div class="add">
-				<input id="new-name" type="text" autocomplete="off" placeholder="A new player's name" aria-label="A new player's name" value={typed!()} on:input.value={set_typed!} />
-				<button on:click={add!}>Add</button>
-			</div>
+			<form class="add" on:submit={add!}>
+				<input id="new-name" type="text" autocomplete="off" placeholder="A new player's name" aria-label="A new player's name" aria-describedby="players-hint" enterkeyhint="done" value={typed!()} on:input.value={set_typed!} />
+				<button type="submit">Add</button>
+			</form>
 			<ol class="order" aria-label="Playing, in order">
 				{...chosen!().map_with_index(|name, at| <li key={at}><span class="place">{(at + 1).to_str()}</span>{name}</li>)}
 			</ol>
 			<p class="problem" role="alert">{problem!()}</p>
-			<button class="start" disabled?={chosen!().len() < Rack.fewest} on:click={begin!}>Start the game</button>
+			<button type="button" class="start" disabled?={chosen!().len() < Rack.fewest} on:click={begin!}>Start the game</button>
 		</section>
 	}
+
+	polish : Rack.Language
+	polish = Polish
 
 	## A chosen player's place in the order, from 1, on their name; nothing for one not chosen.
 	place : List(Str), Str -> Str
@@ -94,6 +103,31 @@ NewGame := [].{
 		.hint {
 			margin: 0;
 			color: var(--ink-soft);
+		}
+
+		.languages {
+			display: flex;
+			gap: 0.4rem;
+		}
+
+		.language {
+			padding: 0.45rem 0.9rem;
+			border: 1px solid var(--line);
+			border-radius: 999px;
+			background: #ffffff;
+			color: var(--ink-soft);
+			font-weight: 700;
+		}
+
+		.language[aria-pressed="true"] {
+			border-color: var(--board);
+			background: var(--board);
+			color: #ffffff;
+		}
+
+		button:focus-visible, input:focus-visible {
+			outline: 3px solid var(--focus);
+			outline-offset: 2px;
 		}
 
 		.known {

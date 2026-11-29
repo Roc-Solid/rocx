@@ -23,6 +23,7 @@ use objc2::{ClassType, MainThreadMarker, msg_send, sel};
 use objc2_core_foundation::{CGPoint, CGRect, CGSize};
 use objc2_foundation::{NSDictionary, NSNotification, NSNotificationCenter, NSRunLoop, NSRunLoopCommonModes, NSSet, NSString, NSURL, NSUserDefaults, NSValue};
 use objc2_quartz_core::CADisplayLink;
+use objc2_ui_kit::NSObjectUIAccessibility;
 use objc2_ui_kit::{NSValueUIGeometryExtensions, 
     UIAlertAction, UIAlertActionStyle, UIAlertController, UIAlertControllerStyle, UIApplication, UIGestureRecognizer, UIGestureRecognizerState, UIKeyModifierFlags, UIKeyboardFrameEndUserInfoKey, UIKeyboardWillChangeFrameNotification, UIPasteboard, UIPress, UIScene, UIScrollView, UITapGestureRecognizer, UITextField, UITextView,
     UIView, UIWindow, UIWindowScene, UIScrollViewContentInsetAdjustmentBehavior,
@@ -668,7 +669,9 @@ fn tap_text(text: &str) {
         if view.window().is_none() || view.isHidden() {
             continue;
         }
-        let Some(said) = applier::said(id) else { continue };
+        // What the view says, or what VoiceOver says of it (D-161: an `aria-label`).
+        let labelled = MainThreadMarker::new().and_then(|mtm| view.accessibilityLabel(mtm)).map(|label| label.to_string());
+        let Some(said) = applier::said(id).filter(|said| !said.trim().is_empty()).or(labelled) else { continue };
         let said = said.replace('\u{fffc}', "");
         let said = said.trim();
         if said != text && !said.contains(text) {

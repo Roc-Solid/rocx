@@ -1,6 +1,6 @@
 {
 	"measured": "2026-11-29",
-	"commit": "ee9a203",
+	"commit": "f6db9c4",
 	"roc": "rocx-fork-a6628342f1",
 	"machine": "Apple M5, 10 cores",
 	"runtime": {
@@ -189,17 +189,17 @@
 			"title": "Rack",
 			"pages": 2,
 			"endpoints": 0,
-			"lines": 1177,
-			"expects": 19,
-			"tests": 4,
+			"lines": 2249,
+			"expects": 41,
+			"tests": 5,
 			"packages": [
 				"local"
 			],
 			"database": "",
 			"wasm": {
-				"bytes": 961965,
-				"gzip": 379398,
-				"brotli": 295164
+				"bytes": 1069074,
+				"gzip": 418152,
+				"brotli": 321281
 			}
 		},
 		{

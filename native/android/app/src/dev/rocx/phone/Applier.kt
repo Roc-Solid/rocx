@@ -314,6 +314,8 @@ class Applier(val activity: Activity, private val screen: ViewGroup) {
                 drawable.invalidateSelf()
             }
             "alt" -> view.contentDescription = value
+            // D-161: an element's `aria-label`, what TalkBack says of the view.
+            "label" -> view.contentDescription = value.ifEmpty { null }
             "press" -> Press.on(view, value)
             "src", "fit", "position", "natural", "poster", "controls", "muted", "loop", "autoplay" -> when (view) {
                 is ImageBox -> view.set(key, value)

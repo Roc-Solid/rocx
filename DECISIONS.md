@@ -9605,6 +9605,46 @@ its pages need their data behind their endpoints' middleware (the docs' advice a
 
 **Reversible:** yes: `spa()` in nav.rs decides it.
 
+## D-161 A phone's views are named for screen readers by their elements' `aria-label`
+
+**Status.** Built (2026-11-29), found by examples/rack's board, after the maintainer asked for
+Rack to be accessible.
+
+**Context.** Rack's board is fifteen rows of fifteen buttons, most of them empty squares: in a
+browser each is named by its `aria-label` (`G8, empty`; `H8, K, 2 points`), so a screen reader
+says where it is and what is on it. On a phone the projection sent a view's text and an image's
+`alt`, and nothing else a screen reader reads: TalkBack and VoiceOver had nothing to say of an
+empty square, nor of any button that shows an icon or a symbol (a ×, an arrow), in any app.
+
+**Options.**
+1. The projection sends an element's `aria-label` as its view's `label`, which the shells give their
+   screen readers (Android's `contentDescription`, iOS's `accessibilityLabel`).
+2. Also `aria-labelledby`, `role` and `aria-pressed` as the platforms' own (TalkBack's state and
+   class names, VoiceOver's traits).
+3. Nothing: an app gives its phone halves the labels.
+
+**Decision.** 1, for now.
+
+- **Which views.** What a person reaches: a view that is tapped (`click`) or reached by the keyboard
+  (`focusable`), a control, an image, or an element with `role="img"`. A box that only lays out
+  stays flat (D-155): a label alone makes no view of it.
+- **Android:** `"label"` sets the view's `contentDescription` (none for an empty one).
+- **iOS:** `"label"` sets its `accessibilityLabel` and makes it an accessibility element.
+- **The iOS steps** (`native/ios/run.sh`'s `tap:<text>`) find a view by what VoiceOver says of it
+  when it shows no text, so a test can tap `G8, empty`.
+
+**Tests:** rocx-native's suite (82); Rack on Android's emulator (uiautomator lists each square's
+`content-desc`, and a game is played by tapping them) and on iOS's simulator (squares tapped by
+their labels).
+
+**Why.** The name a browser's screen reader says is already in the page; reading it is the smallest
+change that makes a phone app as usable by ear, in every app at once, and the web is unchanged.
+
+**Costs.** Not yet the rest of what a screen reader says (option 2): a button's pressed state, a
+`role`'s kind, an `aria-labelledby`'s text, a live region read out as it changes. TODO.md.
+
+**Reversible:** yes: the projection's one property and two lines in the shells.
+
 ## D-162 An `<img>` of an SVG file on a phone: drawn by the host as an `svg` view, as a document of its own
 
 **Status.** Built (2026-11-29).

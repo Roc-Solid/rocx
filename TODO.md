@@ -128,11 +128,13 @@ When an item lands, delete its line here in the same commit.
 
 ## Framework work, decided but not built
 
-- **examples/rack's next version** (`examples/rack/README.md`, "Later"): words entered letter by
-  letter, each tapped for its square, scored from a table of the language's letter values (Polish
-  first, then English); then checking a word against a list kept on the device, under an open
-  licence. Its phone apps in the stores wait on the phones' release builds (Android's release key
-  and AAB, iOS's device build and signing: the D-063 line below).
+- **examples/rack's next version** (`examples/rack/README.md`, "Later"): checking a word against a
+  list kept on the device, under an open licence (the official Polish one has a licence of its
+  own). Its phone apps in the stores wait on the phones' release builds (Android's release key and AAB, iOS's device build
+  and signing: the D-063 line below).
+- **What a screen reader says of a phone's views (D-161):** an element's `aria-label` names its view;
+  not yet a button's pressed state (`aria-pressed`, `aria-checked`), a `role`'s kind, an
+  `aria-labelledby`'s text, nor a live region (`aria-live`) read out as it changes.
 - **packages/local** (`packages/local/PROPOSALS.md`): two tabs of an app in step (the browser's
   `storage` event; waits on a browser call that answers later, packages/push's PROPOSALS.md §5).
 - **The one engine's gaps (D-158; `spike/one-runtime/REPORT.md`, "The gaps"):**

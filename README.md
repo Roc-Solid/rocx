@@ -228,10 +228,11 @@ else installed.
 - [`plate`](examples/plate): Plate, a food diary for a phone. The USDA's 7,500 foods seeded into
   SQLite, packets looked up by barcode in Open Food Facts, recipes, targets worked out from a
   profile, and trends charted.
-- [`rack`](examples/rack): Rack, a score keeper for letter-tile word games, with no server. The
-  players, the game in progress and the games played kept on the device (packages/local), so it runs
-  as a static copy in a browser (`rocx build --static`) and as an app on Android and iOS built with
-  no server address.
+- [`rack`](examples/rack): Rack, a score keeper for letter-tile word games, with no server. Each
+  move typed onto its own board and scored as it is typed, in Polish or English tiles, usable by
+  keyboard and screen reader; the players, the game in progress and the games played kept on the
+  device (packages/local), so it runs as a static copy in a browser (`rocx build --static`) and as
+  an app on Android and iOS built with no server address.
 - [`checkboxes`](examples/checkboxes): Million, a million checkboxes that everyone with the page
   open shares, live. A virtual list that renders only the rows that show, the boxes kept in the
   server's memory (`Kv`), and a channel that sends each chunk that changes.

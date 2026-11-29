@@ -568,6 +568,10 @@ custom elements is the app's own Kotlin, its "phone halves".
   into the app's cache and given to the page as a browser gives it (`input` and `change`,
   `Html.File`s whose `url` is a `file://` one), or `cancel`. The photo picker names a file by its id
   (`22.mp4`), where a browser has its own name.
+- **Screen readers** (D-161): an element's `aria-label` names its view for TalkBack
+  (`contentDescription`) and VoiceOver (`accessibilityLabel`), on what a person reaches: a view
+  tapped or reached by the keyboard, a control, an image, `role="img"`. A box that only lays out
+  stays flat. `native/ios/run.sh`'s `tap:<text>` finds a view by its label too, when it shows no text.
 - **Double taps** are `dblclick` after their two clicks, on an element that listens for it;
   long-press is nothing of its own, as on the web. Drags (D-029, D-055) wait.
 - **Custom elements' phone halves** (`Elements.kt`): an app whose page scripts give its custom
