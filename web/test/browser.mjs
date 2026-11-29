@@ -348,11 +348,14 @@ export function findGecko() {
 /**
  * Gecko, headless, in a profile of its own, driven over WebDriver BiDi (Node's WebSocket, no
  * geckodriver). Its first page is the tab it opens with, the others new tabs. Motion with nothing
- * asked for and overlay scrollbars, whatever the machine's settings, as `launch`'s.
+ * asked for and overlay scrollbars, whatever the machine's settings, as `launch`'s. `prefs`: more of
+ * the profile's preferences (`{ "layout.css.prefers-color-scheme.content-override": 1 }`: pages in
+ * light, as Chromium's headless shell shows them, whatever the machine's).
  */
-export async function launchGecko(binary = findGecko()) {
+export async function launchGecko(binary = findGecko(), { prefs = {} } = {}) {
 	const profile = mkdtempSync(join(tmpdir(), "rocx-gecko-"));
-	writeFileSync(join(profile, "user.js"), 'user_pref("ui.prefersReducedMotion", 0);\nuser_pref("ui.useOverlayScrollbars", 1);\n');
+	const more = Object.entries(prefs).map(([name, value]) => `user_pref(${JSON.stringify(name)}, ${JSON.stringify(value)});\n`).join("");
+	writeFileSync(join(profile, "user.js"), `user_pref("ui.prefersReducedMotion", 0);\nuser_pref("ui.useOverlayScrollbars", 1);\n${more}`);
 	const child = spawn(binary, ["--headless", "--no-remote", "--profile", profile, "--remote-debugging-port=0", "about:blank"], { stdio: ["ignore", "ignore", "pipe"] });
 	const endpoint = await new Promise((resolve, reject) => {
 		let seen = "";

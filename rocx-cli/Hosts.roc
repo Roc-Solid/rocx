@@ -197,9 +197,11 @@ Hosts := [].{
 		triple = Hosts.rust_target(target)
 		musl = target.ends_with("musl")
 		dir = Fs.join([rocx, "server", "platform", "targets", target])
-		# Nothing under server/host newer than the library Roc links: cargo would do nothing, and
-		# takes a tenth of a second to say so, on every build.
-		if !musl and Hosts.not_newer!(host_dir, File.modified!(Fs.join([dir, "libhost.a"]))) {
+		# Nothing under server/host, or the engine it renders with (engine/, spike/one-runtime), newer
+		# than the library Roc links: cargo would do nothing, and takes a tenth of a second to say so,
+		# on every build.
+		library_time = File.modified!(Fs.join([dir, "libhost.a"]))
+		if !musl and Hosts.not_newer!(host_dir, library_time) and Hosts.not_newer!(Fs.join([rocx, "engine"]), library_time) {
 			return Ok({})
 		}
 		Hosts.cargo_host!(rocx, target, [])?
@@ -433,9 +435,10 @@ Hosts := [].{
 			}
 			return Err(Failed("no browser host in ${rocx}: no web/host, and no web/platform/targets/wasm32/host.wasm"))
 		}
-		# Its Rust, and rocx-memory's (web/memory), which it shares with the phone's host.
+		# Its Rust, rocx-memory's (web/memory) and rocx-engine's (engine/: the browser's host is the
+		# engine for wasm32, spike/one-runtime), which it shares with the phone's host.
 		built = File.modified!(object)
-		if Hosts.not_newer!(host_dir, built) and Hosts.not_newer!(Fs.join([rocx, "web", "memory"]), built) {
+		if Hosts.not_newer!(host_dir, built) and Hosts.not_newer!(Fs.join([rocx, "web", "memory"]), built) and Hosts.not_newer!(Fs.join([rocx, "engine"]), built) {
 			return Ok({})
 		}
 		triple = "wasm32-unknown-unknown"

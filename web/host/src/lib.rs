@@ -1,890 +1,1268 @@
-//! The browser's host for an app's components: Roc's memory, strings in and out, and the hosted
-//! functions, each passed through to the JS runtime (web/runtime.js), which keeps the boxes Roc
-//! gives it (computations, handlers, values) by their pointers. A JS import may throw (an async
-//! read that isn't in yet): the wasm frames above it unwind, so nothing here holds a borrow of the
-//! host's state across a call out to JavaScript.
+//! The browser's host: rocx-engine (engine/) for wasm32, linked into the app's wasm
+//! (spike/one-runtime). Roc's hosted calls are the engine's (its `hosted` feature, as a phone's), so
+//! a hole, a signal or a row costs no call out to JavaScript; the page is the engine's platform
+//! (`Page`): its JavaScript (web/engine.js) applies the document's changes to the DOM (`Dom::ops`, a
+//! batch a flush), hydrates the server's DOM by claiming its nodes for the engine's (`rocx_describe`),
+//! passes events in and gets a verdict back at once (`rocx_event`, `rocx_submit`, `rocx_link`), and
+//! does what only a browser can: fetch and streams, timers, the clock, history, focus and scroll,
+//! `Browser.call!`'s page functions, transitions and glides (the engine says what enters, leaves or
+//! moves; JavaScript animates).
 //!
-//! No std: what the host needs of memory is rocx-memory's (web/memory, shared with the phone's host):
-//! its allocator (Zig's for wasm, ported), and the tracking of what Roc gets of it.
+//! A call into Roc is guarded by a `try` in JavaScript (`js_guarded`), as web/runtime.js guarded
+//! one: wasm has no setjmp, and a crash or a read that waits ends the call with a throw through the
+//! wasm frames (`js_escape`), the shadow stack put back.
+//!
+//! Text in from the page is written in the scratch (`rocx_scratch`) as fields, each its length in
+//! bytes (u32, little-endian) then its UTF-8; text out goes as such fields too (`Out`), or as the
+//! document's ops (strings' lengths in UTF-16 units, their bytes after the ops, decoded at once).
 
 #![no_std]
 
 extern crate alloc;
 
-#[allow(clippy::all, unsafe_op_in_unsafe_fn)]
-#[path = "roc_platform_abi.rs"]
-mod abi;
-
-use rocx_memory as track;
-
-use abi::{RocErasedCallable as Callable, RocHost, RocStr};
+use alloc::format;
+use alloc::rc::Rc;
+use alloc::string::{String, ToString};
+use alloc::vec;
+use alloc::vec::Vec;
 use core::cell::UnsafeCell;
 use core::ffi::c_void;
-use core::ptr::NonNull;
+use rocx_engine::dom::{Kind, NodeId};
+use rocx_engine::json::{self, Value};
+use rocx_engine::forms::Picked;
+use rocx_engine::{Answered, Heard, History, Level, Platform, Request, engine, live, nav};
 
+// Roc's memory and the engine's: rocx-memory's allocator (Zig's for wasm, ported).
 #[global_allocator]
 static MEMORY: rocx_memory::brk::Memory = rocx_memory::brk::Memory;
 
-/// The host's state, one of each: the wasm is single-threaded, and a call into it runs to its end
-/// or throws (no state is borrowed across a call out).
-pub(crate) struct Global<T>(UnsafeCell<T>);
+#[panic_handler]
+fn panicked(info: &core::panic::PanicInfo) -> ! {
+    let text = format!("rocx: the browser's engine panicked: {info}");
+    unsafe { js_log(3, text.as_ptr(), text.len()) };
+    core::arch::wasm32::unreachable()
+}
+
+#[link(wasm_import_module = "env")]
+unsafe extern "C" {
+    fn js_log(level: u32, ptr: *const u8, len: usize);
+    /// A flush's batch (`pump`): its ops, their strings, then what else the page is to do (JSON).
+    fn js_apply(ptr: *const u8, len: usize);
+    fn js_guarded(call: usize, data: usize) -> i32;
+    fn js_escape() -> !;
+    /// A request: its fields (method, url, body, retry, then each header's name and value).
+    fn js_request(id: f64, ptr: *const u8, len: usize);
+    fn js_stream(id: f64, ptr: *const u8, len: usize);
+    fn js_stop_stream(id: f64);
+    fn js_timer(id: f64, ms: f64, repeat: u32);
+    fn js_clear_timer(id: f64);
+    /// `performance.now()`; `Date.now()`; `performance.timeOrigin + performance.now()`; `Math.random()`.
+    fn js_now() -> f64;
+    fn js_epoch() -> f64;
+    fn js_epoch_precise() -> f64;
+    fn js_random() -> f64;
+    /// `Browser.call!`'s page function (its name and argument): whether there was one.
+    fn js_call(ptr: *const u8, len: usize) -> u32;
+    fn js_open(ptr: *const u8, len: usize) -> u32;
+    /// A history entry: pushed (0), replaced (1) or gone back to (2), its index and address.
+    fn js_history(kind: u32, index: u32, ptr: *const u8, len: usize);
+    fn js_page_transition();
+    /// Where the page is scrolled to, written as two f32s at `into`.
+    fn js_scroll(into: *mut f32);
+    fn js_focus(node: u32) -> u32;
+    /// `form.reset()` (D-122: a form the engine sent, emptied once it succeeded).
+    fn js_reset(node: u32);
+    fn js_files(node: u32) -> u32;
+    fn js_file(ptr: *const u8, len: usize) -> u32;
+    fn js_reveal(node: u32) -> u32;
+    /// sessionStorage: a key's value into the result (`rocx_result`), its length + 1 (0: none); a
+    /// key set (`value` given) or removed.
+    fn js_stored(ptr: *const u8, len: usize) -> u32;
+    fn js_store(ptr: *const u8, len: usize, remove: u32);
+    /// An element's box (x, y, width, height: four f32s at `into`), if it is on the page.
+    fn js_measure(node: u32, into: *mut f32) -> u32;
+}
+
+/// The host's state, one of each: the wasm is one thread, and a call into it runs to its end or
+/// throws (nothing here is borrowed across a call out).
+struct Global<T>(UnsafeCell<T>);
 
 unsafe impl<T> Sync for Global<T> {}
 
 impl<T> Global<T> {
-    pub(crate) const fn new(value: T) -> Self {
+    const fn new(value: T) -> Self {
         Self(UnsafeCell::new(value))
     }
 
     #[allow(clippy::mut_from_ref)]
-    pub(crate) fn get(&self) -> &mut T {
+    fn get(&self) -> &mut T {
         unsafe { &mut *self.0.get() }
     }
 }
 
-#[cfg_attr(target_arch = "wasm32", link(wasm_import_module = "env"))]
-unsafe extern "C" {
-    fn js_log(ptr: *const u8, len: usize);
-    fn js_crashed(ptr: *const u8, len: usize);
-    /// The bytes of the text the last import answered with, its length then: `js_take`.
-    fn js_take(dest: *mut u8);
-    fn js_keep(callable: usize) -> u32;
-    fn js_signal_new(value: usize) -> u32;
-    fn js_signal_get(id: u32) -> usize;
-    fn js_signal_set(id: u32, value: usize);
-    fn js_memo_new(run: usize) -> u32;
-    fn js_memo_done(value: usize, same: u32);
-    fn js_memo_get(id: u32) -> usize;
-    fn js_selector_new(run: usize) -> u32;
-    fn js_selector_is(id: u32, ptr: *const u8, len: usize) -> u32;
-    fn js_template(ptr: *const u8, len: usize) -> u32;
-    fn js_refresh(probe: usize);
-    fn js_is_pending(probe: usize) -> u32;
-    fn js_fail(ptr: *const u8, len: usize);
-    fn js_event_value() -> usize;
-    fn js_boundary() -> u32;
-    fn js_problem() -> usize;
-    fn js_retry(id: u32);
-    fn js_request() -> usize;
-    fn js_for_new() -> u32;
-    fn js_row_index(id: u32, key_ptr: *const u8, key_len: usize) -> u32;
-    fn js_row_set(id: u32, key_ptr: *const u8, key_len: usize, value: usize, same: u32) -> u32;
-    fn js_row_last(id: u32, key_ptr: *const u8, key_len: usize) -> usize;
-    fn js_row_get(id: u32, key_ptr: *const u8, key_len: usize) -> usize;
-    fn js_context_value(value: usize) -> u32;
-    fn js_context_find(name_ptr: *const u8, name_len: usize) -> u32;
-    fn js_context_get(id: u32) -> usize;
-    #[allow(clippy::too_many_arguments)]
-    fn js_fetch(
-        method_ptr: *const u8,
-        method_len: usize,
-        url_ptr: *const u8,
-        url_len: usize,
-        headers_ptr: *const u8,
-        headers_len: usize,
-        body_ptr: *const u8,
-        body_len: usize,
-    ) -> usize;
-    /// Throws what the last `js_fetch` that answered `WAITS` would have: its caller waits, or fails.
-    fn js_waits();
-    fn js_listen(url_ptr: *const u8, url_len: usize, handler: usize);
-    fn js_subscribe(url_ptr: *const u8, url_len: usize, handler: usize);
-    fn js_say(url_ptr: *const u8, url_len: usize, said_ptr: *const u8, said_len: usize);
-    fn js_resync(url_ptr: *const u8, url_len: usize);
-    fn js_live_publish(topic_ptr: *const u8, topic_len: usize, message_ptr: *const u8, message_len: usize);
-    fn js_timer(ms: u32, repeat: u32, handler: usize) -> u32;
-    fn js_clear_timer(id: u32);
-    fn js_browser_call(name_ptr: *const u8, name_len: usize, arg_ptr: *const u8, arg_len: usize);
-    fn js_location() -> usize;
-    fn js_app(build_ptr: *const u8, build_len: usize, dev: u32, routes_ptr: *const u8, routes_len: usize);
-    fn js_navigate(to_ptr: *const u8, to_len: usize, replace: u32, scroll: u32);
-    fn js_is_routing() -> u32;
-    fn js_before_leave(callable: usize);
-    fn js_leave_prevent(id: u32);
-    fn js_leave_retry(id: u32, force: u32);
-    fn js_status(code: u32);
-    fn js_effect_new(callable: usize);
-    fn js_cleanup(callable: usize);
-    fn js_flash(ptr: *const u8, len: usize) -> usize;
-    fn js_action(ptr: *const u8, len: usize);
-    fn js_submission(ptr: *const u8, len: usize) -> usize;
-    fn js_submission_clear(ptr: *const u8, len: usize);
-    fn js_submissions(ptr: *const u8, len: usize) -> usize;
-    #[allow(clippy::too_many_arguments)]
-    fn js_submit(
-        method_ptr: *const u8,
-        method_len: usize,
-        url_ptr: *const u8,
-        url_len: usize,
-        body_ptr: *const u8,
-        body_len: usize,
-        input_ptr: *const u8,
-        input_len: usize,
-    );
-    fn js_submission_drop(ptr: *const u8, len: usize, id: u32);
-    fn js_title(ptr: *const u8, len: usize);
-    fn js_head(key_ptr: *const u8, key_len: usize, markup_ptr: *const u8, markup_len: usize);
-    fn js_revalidate(ptr: *const u8, len: usize);
-    fn js_submission_retry(ptr: *const u8, len: usize, id: u32);
-    fn js_optimistic_set(id: u32, value: usize);
-    fn js_untrack(on: u32);
-    fn js_effect_options(render: u32, error_box: u32);
-    fn js_read_at(ptr: *const u8, len: usize) -> usize;
-    fn js_tracking() -> u32;
-    fn js_memo_last() -> usize;
-    fn js_signal_latest(id: u32) -> usize;
-    fn js_own_writes(on: u32);
-    /// `Date.now()`, and `performance.timeOrigin + performance.now()`: milliseconds, as JS has them.
-    fn js_now_millis() -> f64;
-    fn js_now_precise() -> f64;
+// ---- Guarded calls into Roc ----
+
+/// Calls into Roc being run, guarded (nested).
+static DEPTH: Global<i32> = Global::new(0);
+
+#[unsafe(no_mangle)]
+pub extern "C" fn rocx_guarded(call: extern "C" fn(*mut c_void), data: *mut c_void) -> i32 {
+    *DEPTH.get() += 1;
+    let ended = unsafe { js_guarded(call as usize, data as usize) };
+    *DEPTH.get() -= 1;
+    ended
 }
 
-/// What the glue's helpers (a string's `decref`, a box's) call for memory: the host's own, tracked.
-fn host() -> RocHost {
-    RocHost {
-        env: core::ptr::null_mut(),
-        roc_alloc: host_alloc,
-        roc_dealloc: host_dealloc,
-        roc_realloc: host_realloc,
-        roc_dbg: host_log,
-        roc_expect_failed: host_log,
-        roc_crashed: host_crashed,
+#[unsafe(no_mangle)]
+pub extern "C" fn rocx_guard_active() -> i32 {
+    (*DEPTH.get() > 0) as i32
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn rocx_guard_escape() -> ! {
+    unsafe { js_escape() }
+}
+
+/// JavaScript's side of a guard (`js_guarded`): runs `call(data)` inside its `try`.
+#[unsafe(no_mangle)]
+pub extern "C" fn rocx_call(call: usize, data: usize) {
+    let call: extern "C" fn(*mut c_void) = unsafe { core::mem::transmute(call) };
+    call(data as *mut c_void);
+}
+
+// ---- Text in and out ----
+
+static SCRATCH: Global<Vec<u8>> = Global::new(Vec::new());
+static RESULT: Global<Vec<u8>> = Global::new(Vec::new());
+
+/// Room for `len` bytes from the page: where to write them.
+#[unsafe(no_mangle)]
+pub extern "C" fn rocx_scratch(len: usize) -> *mut u8 {
+    let scratch = SCRATCH.get();
+    scratch.clear();
+    scratch.resize(len, 0);
+    scratch.as_mut_ptr()
+}
+
+/// Room for the page's answer to a question the engine asked it (`js_stored`): the result buffer,
+/// its length first.
+#[unsafe(no_mangle)]
+pub extern "C" fn rocx_result_room(len: usize) -> *mut u8 {
+    let result = RESULT.get();
+    result.clear();
+    result.extend_from_slice(&(len as u32).to_le_bytes());
+    result.resize(4 + len, 0);
+    unsafe { result.as_mut_ptr().add(4) }
+}
+
+/// The last answer that had text (`rocx_describe`, `rocx_document_request`): its length (u32), then it.
+#[unsafe(no_mangle)]
+pub extern "C" fn rocx_result() -> *const u8 {
+    RESULT.get().as_ptr()
+}
+
+/// The fields the page answered a question with (`js_files`, `js_file`), in the result buffer.
+fn result_fields() -> Vec<String> {
+    split_fields(RESULT.get().get(4..).unwrap_or_default())
+}
+
+/// Files the page answered as name, type, size and URL each.
+fn picked(fields: &[String]) -> Vec<Picked> {
+    fields.chunks_exact(4).map(|file| Picked { name: file[0].clone(), kind: file[1].clone(), size: file[2].parse().unwrap_or(0), path: file[3].clone() }).collect()
+}
+
+/// The scratch's fields, in order.
+fn fields() -> Vec<String> {
+    split_fields(SCRATCH.get())
+}
+
+/// Fields as the page writes them: each a u32 byte length, then its UTF-8.
+fn split_fields(bytes: &[u8]) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut at = 0;
+    while at + 4 <= bytes.len() {
+        let len = u32::from_le_bytes([bytes[at], bytes[at + 1], bytes[at + 2], bytes[at + 3]]) as usize;
+        at += 4;
+        let end = (at + len).min(bytes.len());
+        out.push(String::from_utf8_lossy(&bytes[at..end]).into_owned());
+        at = end;
+    }
+    out
+}
+
+/// Fields for the page, each its byte length (u32) then its UTF-8.
+#[derive(Default)]
+struct Out(Vec<u8>);
+
+impl Out {
+    fn str(&mut self, text: &str) -> &mut Self {
+        self.0.extend_from_slice(&(text.len() as u32).to_le_bytes());
+        self.0.extend_from_slice(text.as_bytes());
+        self
     }
 }
 
-extern "C" fn host_alloc(_: *mut RocHost, length: usize, alignment: usize) -> NonNull<c_void> {
-    roc_alloc(length, alignment)
+/// Sets the result (`rocx_result`): its length first.
+fn set_result(bytes: &[u8]) -> u32 {
+    let result = RESULT.get();
+    result.clear();
+    result.extend_from_slice(&(bytes.len() as u32).to_le_bytes());
+    result.extend_from_slice(bytes);
+    bytes.len() as u32
 }
 
-extern "C" fn host_dealloc(_: *mut RocHost, ptr: *mut c_void, alignment: usize) {
-    roc_dealloc(ptr, alignment)
+fn log(level: Level, text: &str) {
+    let level = match level {
+        Level::Debug => 0,
+        Level::Info => 1,
+        Level::Warn => 2,
+        Level::Error => 3,
+    };
+    unsafe { js_log(level, text.as_ptr(), text.len()) }
 }
 
-extern "C" fn host_realloc(_: *mut RocHost, ptr: *mut c_void, new_length: usize, alignment: usize) -> NonNull<c_void> {
-    roc_realloc(ptr, new_length, alignment)
-}
+// ---- The page, as the engine's platform ----
 
-extern "C" fn host_log(_: *mut RocHost, bytes: *const u8, len: usize) {
-    roc_dbg(bytes, len)
-}
+struct Page;
 
-extern "C" fn host_crashed(_: *mut RocHost, bytes: *const u8, len: usize) {
-    roc_crashed(bytes, len)
-}
+/// What `js_scroll` and `js_measure` write.
+static FLOATS: Global<[f32; 4]> = Global::new([0.0; 4]);
 
-/// A crash: the runtime is told (it throws), and the wasm stops if it didn't.
-pub(crate) fn crashed(why: &[u8]) -> ! {
-    unsafe { js_crashed(why.as_ptr(), why.len()) };
-    trap()
-}
-
-fn trap() -> ! {
-    #[cfg(target_arch = "wasm32")]
-    core::arch::wasm32::unreachable();
-    #[cfg(not(target_arch = "wasm32"))]
-    loop {}
-}
-
-#[cfg(not(test))]
-#[panic_handler]
-fn panic(info: &core::panic::PanicInfo) -> ! {
-    crashed(info.message().as_str().unwrap_or("the host panicked").as_bytes())
-}
-
-// ---- Roc's memory, and what it reports ----
-
-#[unsafe(no_mangle)]
-pub extern "C" fn roc_alloc(length: usize, alignment: usize) -> NonNull<c_void> {
-    allocated(track::alloc_for_roc(length, alignment))
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn roc_dealloc(ptr: *mut c_void, alignment: usize) {
-    track::dealloc_for_roc(ptr.cast(), alignment)
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn roc_realloc(ptr: *mut c_void, new_length: usize, alignment: usize) -> NonNull<c_void> {
-    allocated(track::realloc_for_roc(ptr.cast(), new_length, alignment))
-}
-
-/// What Roc asked for, or the end: Roc writes through it unchecked.
-fn allocated(ptr: *mut u8) -> NonNull<c_void> {
-    match NonNull::new(ptr.cast()) {
-        Some(ptr) => ptr,
-        None => crashed(b"roc_alloc: out of memory"),
+impl Platform for Page {
+    fn ops(&self) -> bool {
+        true
     }
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn roc_dbg(bytes: *const u8, len: usize) {
-    unsafe { js_log(bytes, len) }
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn roc_expect_failed(bytes: *const u8, len: usize) {
-    unsafe { js_log(bytes, len) }
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn roc_crashed(bytes: *const u8, len: usize) {
-    crashed(unsafe { core::slice::from_raw_parts(bytes, len) })
-}
-
-// ---- The runtime's calls: runs, frames, and the last run's answer ----
-
-/// The last run's answer, held until the next replaces it, for the runtime to read.
-static RESULT: Global<Option<RocStr>> = Global::new(None);
-
-fn set_result(text: RocStr) {
-    if let Some(old) = RESULT.get().take() {
-        unsafe { old.decref(&host()) };
+    /// The browser does what follows an event's handlers itself (a link's navigation, a form's
+    /// submit), asking the engine where the app has a say (`rocx_link`, `rocx_submit`).
+    fn defaults(&self) -> bool {
+        false
     }
-    if !text.is_small_str() {
-        track::held(string_allocation(&text));
+    /// What a navigation can't render in place is loaded, as runtime.js's `load` did.
+    fn loads_documents(&self) -> bool {
+        true
     }
-    *RESULT.get() = Some(text);
-}
-
-/// Where a (big) string's allocation starts, if it has one: Roc puts a string's bytes a word after
-/// its allocation's start (the reference count is between), and a seamless slice names the bytes
-/// of the allocation it is in. A string in the module's data has none (track.rs's `marked` says
-/// no).
-fn string_allocation(text: &RocStr) -> usize {
-    let bytes = if text.is_seamless_slice() { text.capacity_or_alloc_ptr & !1 } else { text.bytes as usize };
-    bytes.wrapping_sub(size_of::<usize>())
-}
-
-/// The app's markup, as JSON: the result.
-#[unsafe(no_mangle)]
-pub extern "C" fn mount() {
-    set_result(unsafe { abi::roc_mount() })
-}
-
-/// Runs a box the runtime keeps (it keeps its own reference); the answer is the result.
-#[unsafe(no_mangle)]
-pub extern "C" fn run(at: usize) {
-    let boxed = at as Callable;
-    unsafe { abi::incref_erased_callable(boxed, 1) };
-    set_result(unsafe { abi::roc_run(boxed) })
-}
-
-/// The runtime lets go of a box: Roc releases what it holds when nothing else does.
-#[unsafe(no_mangle)]
-pub extern "C" fn release(at: usize) {
-    unsafe { abi::decref_erased_callable(at as Callable, &host()) }
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn result_ptr() -> u32 {
-    match RESULT.get() {
-        Some(text) if !text.is_empty() => text.as_slice().as_ptr() as u32,
-        _ => 0,
+    fn epoch_ms(&self) -> u64 {
+        unsafe { js_epoch() as u64 }
     }
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn result_len() -> u32 {
-    RESULT.get().as_ref().map_or(0, |text| text.len() as u32)
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn live_allocations() -> i64 {
-    // The last run's answer, which the host holds until the next run replaces it, isn't one: what a
-    // run answers is JSON, small or not as what it shows is (an `if`'s part's markup, D-070), and a
-    // count of what is left over shouldn't change with which run came last.
-    let held = RESULT.get().as_ref().is_some_and(|text| !text.is_small_str());
-    track::live() - held as i64
-}
-
-/// For the tests: the host's notes of what runs allocate, as counts that don't vary with the
-/// machine: how many it keeps (0 between runs, unless an unwound run waits for `reclaim`), and the
-/// room it keeps for them (a big run's given back when it is done).
-#[unsafe(no_mangle)]
-pub extern "C" fn notes_kept() -> u32 {
-    track::notes_kept()
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn notes_room() -> u32 {
-    track::notes_room()
-}
-
-/// How many allocations Roc has made since the module started: the tests' measure of what a change
-/// allocates.
-#[unsafe(no_mangle)]
-pub extern "C" fn allocations() -> i64 {
-    track::allocated()
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn frame_begin() -> u32 {
-    track::frame_begin()
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn frame_end(id: u32) {
-    track::frame_end(id)
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn frame_unwound(id: u32) {
-    track::frame_unwound(id)
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn reclaim(id: u32) {
-    track::reclaim(id)
-}
-
-// ---- Strings and boxes across ----
-
-/// The text the last import answered with, `len` bytes, as a Roc string: written by the runtime
-/// straight into the string's own bytes.
-fn taken(len: usize) -> RocStr {
-    const SMALL: usize = size_of::<RocStr>();
-    if len < SMALL {
-        let mut text = RocStr::empty();
-        let bytes = &mut text as *mut RocStr as *mut u8;
-        unsafe {
-            if len > 0 {
-                js_take(bytes);
-            }
-            *bytes.add(SMALL - 1) = len as u8 | 0x80;
+    fn epoch_nanos(&self) -> u64 {
+        (unsafe { js_epoch_precise() } * 1_000_000.0) as u64
+    }
+    fn now(&self) -> f64 {
+        unsafe { js_now() }
+    }
+    fn random(&self) -> u64 {
+        (unsafe { js_random() } * 9_007_199_254_740_991.0) as u64
+    }
+    fn log(&self, level: Level, text: &str) {
+        log(level, text);
+    }
+    fn request(&self, request: Request) {
+        let mut out = Out::default();
+        out.str(&request.method).str(&request.url).str(&request.body).str(if request.retry { "1" } else { "" });
+        for (name, value) in &request.headers {
+            out.str(name).str(value);
         }
-        return text;
+        unsafe { js_request(request.id as f64, out.0.as_ptr(), out.0.len()) }
     }
-    // A big string: its reference count (1), then its bytes.
-    let word = size_of::<usize>();
-    let base = allocated(track::alloc_for_roc(word + len, align_of::<usize>())).as_ptr().cast::<u8>();
-    unsafe {
-        let bytes = base.add(word);
-        *(base as *mut isize) = 1;
-        js_take(bytes);
-        RocStr { bytes, capacity_or_alloc_ptr: len << 1, length: len }
+    fn stream(&self, id: u64, url: &str, headers: &[(String, String)]) {
+        let mut out = Out::default();
+        out.str(url);
+        for (name, value) in headers {
+            out.str(name).str(value);
+        }
+        unsafe { js_stream(id as f64, out.0.as_ptr(), out.0.len()) }
     }
-}
-
-/// A box handed to the runtime: noted in the innermost frame open (track.rs's `reclaim`).
-fn address(boxed: Callable) -> usize {
-    let at = boxed as usize;
-    if at != 0 {
-        track::hand(at);
+    fn stop_stream(&self, id: u64) {
+        unsafe { js_stop_stream(id as f64) }
     }
-    at
-}
-
-/// A box the runtime keeps, given to Roc: a new reference.
-fn given(at: usize) -> Callable {
-    let value = at as Callable;
-    unsafe { abi::incref_erased_callable(value, 1) };
-    value
-}
-
-/// A string Roc gave the host, let go of.
-fn drop_str(text: RocStr) {
-    unsafe { text.decref(&host()) }
-}
-
-/// A string's bytes, for a call out.
-fn parts(text: &RocStr) -> (*const u8, usize) {
-    let bytes = text.as_slice();
-    (bytes.as_ptr(), bytes.len())
-}
-
-// ---- Hosted: each passes to the runtime. A box given to the runtime is the runtime's reference;
-// a box given back to Roc is a new one. A string argument is let go of once the call out returns
-// (one that throws skips it, as Zig's defers were skipped). ----
-
-#[unsafe(no_mangle)]
-pub extern "C" fn roc_keep(run_it: Callable) -> u64 {
-    unsafe { js_keep(address(run_it)) as u64 }
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn roc_signal_new(value: Callable) -> u64 {
-    unsafe { js_signal_new(address(value)) as u64 }
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn roc_signal_get(id: u64) -> Callable {
-    given(unsafe { js_signal_get(id as u32) })
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn roc_signal_set(id: u64, value: Callable) {
-    unsafe { js_signal_set(id as u32, address(value)) }
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn roc_memo_new(run_it: Callable) -> u64 {
-    unsafe { js_memo_new(address(run_it)) as u64 }
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn roc_memo_done(value: Callable, same: bool) {
-    unsafe { js_memo_done(address(value), same as u32) }
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn roc_memo_get(id: u64) -> Callable {
-    given(unsafe { js_memo_get(id as u32) })
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn roc_selector_new(run_it: Callable) -> u64 {
-    unsafe { js_selector_new(address(run_it)) as u64 }
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn roc_selector_is(id: u64, key: RocStr) -> bool {
-    let (ptr, len) = parts(&key);
-    let is = unsafe { js_selector_is(id as u32, ptr, len) } != 0;
-    drop_str(key);
-    is
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn roc_template(site: RocStr) -> u32 {
-    let (ptr, len) = parts(&site);
-    let id = unsafe { js_template(ptr, len) };
-    drop_str(site);
-    id
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn roc_refresh(probe: Callable) {
-    unsafe { js_refresh(address(probe)) }
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn roc_is_pending(probe: Callable) -> bool {
-    unsafe { js_is_pending(address(probe)) != 0 }
-}
-
-/// Fails the running read: the runtime throws, so `why` is never let go of here.
-#[unsafe(no_mangle)]
-pub extern "C" fn roc_fail(why: RocStr) {
-    let (ptr, len) = parts(&why);
-    unsafe { js_fail(ptr, len) }
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn roc_event_value() -> RocStr {
-    taken(unsafe { js_event_value() })
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn roc_boundary() -> u64 {
-    unsafe { js_boundary() as u64 }
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn roc_problem() -> RocStr {
-    taken(unsafe { js_problem() })
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn roc_retry(id: u64) {
-    unsafe { js_retry(id as u32) }
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn roc_request() -> RocStr {
-    taken(unsafe { js_request() })
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn roc_for_new() -> u64 {
-    unsafe { js_for_new() as u64 }
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn roc_row_index(id: u64, key: RocStr) -> u64 {
-    let (ptr, len) = parts(&key);
-    let index = unsafe { js_row_index(id as u32, ptr, len) };
-    drop_str(key);
-    index as u64
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn roc_row_set(id: u64, key: RocStr, value: Callable, same: bool) -> bool {
-    let (ptr, len) = parts(&key);
-    let changed = unsafe { js_row_set(id as u32, ptr, len, address(value), same as u32) } != 0;
-    drop_str(key);
-    changed
-}
-
-/// A row's item, a new reference, or `fallback` (given back) for a row not there yet (D-053).
-#[unsafe(no_mangle)]
-pub extern "C" fn roc_row_last(id: u64, key: RocStr, fallback: Callable) -> Callable {
-    let (ptr, len) = parts(&key);
-    let at = unsafe { js_row_last(id as u32, ptr, len) };
-    drop_str(key);
-    or_fallback(at, fallback)
-}
-
-/// The runtime's value at `at` (a new reference), or `fallback` when it has none (0).
-fn or_fallback(at: usize, fallback: Callable) -> Callable {
-    if at == 0 {
-        return fallback;
+    fn timer(&self, id: u64, ms: u64, repeat: bool) {
+        unsafe { js_timer(id as f64, ms as f64, repeat as u32) }
     }
-    unsafe { abi::decref_erased_callable(fallback, &host()) };
-    given(at)
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn roc_row_get(id: u64, key: RocStr) -> Callable {
-    let (ptr, len) = parts(&key);
-    let at = unsafe { js_row_get(id as u32, ptr, len) };
-    drop_str(key);
-    given(at)
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn roc_context_value(value: Callable) -> u64 {
-    unsafe { js_context_value(address(value)) as u64 }
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn roc_context_find(name: RocStr) -> u64 {
-    let (ptr, len) = parts(&name);
-    let id = unsafe { js_context_find(ptr, len) };
-    drop_str(name);
-    id as u64
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn roc_context_get(id: u64) -> Callable {
-    given(unsafe { js_context_get(id as u32) })
-}
-
-/// What `js_fetch` answers for a request that unwinds its caller (`js_waits` throws why).
-const WAITS: usize = usize::MAX;
-
-/// A request's answer. One that isn't in yet (or failed) unwinds the caller, by a JS throw: the
-/// runtime answers `WAITS`, and throws (`js_waits`) only once the arguments are let go of.
-#[unsafe(no_mangle)]
-pub extern "C" fn roc_fetch(method: RocStr, url: RocStr, headers: RocStr, body: RocStr) -> RocStr {
-    let (m, m_len) = parts(&method);
-    let (u, u_len) = parts(&url);
-    let (h, h_len) = parts(&headers);
-    let (b, b_len) = parts(&body);
-    let length = unsafe { js_fetch(m, m_len, u, u_len, h, h_len, b, b_len) };
-    for text in [method, url, headers, body] {
-        drop_str(text);
+    fn clear_timer(&self, id: u64) {
+        unsafe { js_clear_timer(id as f64) }
     }
-    if length == WAITS {
-        unsafe { js_waits() };
+    fn call(&self, name: &str, arg: &str) -> bool {
+        let mut out = Out::default();
+        out.str(name).str(arg);
+        unsafe { js_call(out.0.as_ptr(), out.0.len()) != 0 }
     }
-    taken(length)
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn roc_listen(url: RocStr, handler: Callable) {
-    let (ptr, len) = parts(&url);
-    unsafe { js_listen(ptr, len, address(handler)) };
-    drop_str(url);
-}
-
-// Channels: the runtime's hub, one stream for the tab (`/rocx/live`), keeps each subscription's
-// handler until its owner is cleaned up; what is said goes with the frame's other sayings.
-// Publishing is the server's: the runtime fails it.
-
-#[unsafe(no_mangle)]
-pub extern "C" fn roc_subscribe(url: RocStr, handler: Callable) {
-    let (ptr, len) = parts(&url);
-    unsafe { js_subscribe(ptr, len, address(handler)) };
-    drop_str(url);
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn roc_say(url: RocStr, said: RocStr) {
-    let (u, u_len) = parts(&url);
-    let (s, s_len) = parts(&said);
-    unsafe { js_say(u, u_len, s, s_len) };
-    drop_str(url);
-    drop_str(said);
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn roc_resync(url: RocStr) {
-    let (ptr, len) = parts(&url);
-    unsafe { js_resync(ptr, len) };
-    drop_str(url);
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn roc_host_live_publish(topic: RocStr, message: RocStr) {
-    let (t, t_len) = parts(&topic);
-    let (m, m_len) = parts(&message);
-    unsafe { js_live_publish(t, t_len, m, m_len) };
-    drop_str(topic);
-    drop_str(message);
-}
-
-// A component's timers: the browser's (setTimeout, setInterval), its handler kept by the runtime
-// until it is cleared, done, or what made it goes. A wait longer than the browser's (2^31 - 1 ms,
-// some 24 days) is that long.
-
-fn timer_ms(ms: u64) -> u32 {
-    ms.min(i32::MAX as u64) as u32
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn roc_timeout(ms: u64, handler: Callable) -> u64 {
-    unsafe { js_timer(timer_ms(ms), 0, address(handler)) as u64 }
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn roc_interval(ms: u64, handler: Callable) -> u64 {
-    unsafe { js_timer(timer_ms(ms), 1, address(handler)) as u64 }
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn roc_clear_timer(id: u64) {
-    unsafe { js_clear_timer(id as u32) }
-}
-
-/// A call of the page's own function (`Browser.call!`): the runtime queues it on the handler
-/// running, and calls it once the page is patched; anywhere else it throws, and the frames above
-/// unwind.
-#[unsafe(no_mangle)]
-pub extern "C" fn roc_browser_call(name: RocStr, arg: RocStr) {
-    let (n, n_len) = parts(&name);
-    let (a, a_len) = parts(&arg);
-    unsafe { js_browser_call(n, n_len, a, a_len) };
-    drop_str(name);
-    drop_str(arg);
-}
-
-// The page's location and status: the runtime's, which keeps them while it renders as a server
-// would (in Node), and gives the browser's location.
-
-#[unsafe(no_mangle)]
-pub extern "C" fn roc_location() -> RocStr {
-    taken(unsafe { js_location() })
-}
-
-/// The app, as its root renders (`Router.app!`, D-040): its build's id, whether it is a dev build,
-/// and its route table, the runtime's to keep.
-#[unsafe(no_mangle)]
-pub extern "C" fn roc_app(build: RocStr, dev: bool, routes: RocStr) {
-    let (b, b_len) = parts(&build);
-    let (r, r_len) = parts(&routes);
-    unsafe { js_app(b, b_len, dev as u32, r, r_len) };
-    drop_str(build);
-    drop_str(routes);
-}
-
-/// `Router.navigate!`: queued on the handler running, as a `Browser.call!` is; anywhere else it
-/// throws, and the frames above unwind.
-#[unsafe(no_mangle)]
-pub extern "C" fn roc_navigate(to: RocStr, replace: bool, scroll: bool) {
-    let (ptr, len) = parts(&to);
-    unsafe { js_navigate(ptr, len, replace as u32, scroll as u32) };
-    drop_str(to);
-}
-
-/// `Router.is_routing!`: whether a navigation in place is on its way (tracked).
-#[unsafe(no_mangle)]
-pub extern "C" fn roc_is_routing() -> bool {
-    unsafe { js_is_routing() != 0 }
-}
-
-/// `Router.use_before_leave!`: the runtime keeps the listener, owned by what is running; a leave
-/// stopped while its listeners are asked, or navigated to after all, by its id.
-#[unsafe(no_mangle)]
-pub extern "C" fn roc_before_leave(listener: Callable) {
-    unsafe { js_before_leave(address(listener)) }
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn roc_leave_prevent(id: u64) {
-    unsafe { js_leave_prevent(id as u32) }
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn roc_leave_retry(id: u64, force: bool) {
-    unsafe { js_leave_retry(id as u32, force as u32) }
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn roc_status(code: u16) {
-    unsafe { js_status(code as u32) }
-}
-
-// Effects and cleanups: the runtime keeps their boxes, owned by what is running.
-
-#[unsafe(no_mangle)]
-pub extern "C" fn roc_effect_new(run_it: Callable) {
-    unsafe { js_effect_new(address(run_it)) }
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn roc_cleanup(run_it: Callable) {
-    unsafe { js_cleanup(address(run_it)) }
-}
-
-// A plain form's flash, and the runtime's form submissions.
-
-#[unsafe(no_mangle)]
-pub extern "C" fn roc_flash(found: RocStr) -> RocStr {
-    let (ptr, len) = parts(&found);
-    let length = unsafe { js_flash(ptr, len) };
-    drop_str(found);
-    taken(length)
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn roc_action(url: RocStr) {
-    let (ptr, len) = parts(&url);
-    unsafe { js_action(ptr, len) };
-    drop_str(url);
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn roc_submission(url: RocStr) -> RocStr {
-    let (ptr, len) = parts(&url);
-    let length = unsafe { js_submission(ptr, len) };
-    drop_str(url);
-    taken(length)
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn roc_submission_clear(url: RocStr) {
-    let (ptr, len) = parts(&url);
-    unsafe { js_submission_clear(ptr, len) };
-    drop_str(url);
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn roc_submissions(url: RocStr) -> RocStr {
-    let (ptr, len) = parts(&url);
-    let length = unsafe { js_submissions(ptr, len) };
-    drop_str(url);
-    taken(length)
-}
-
-/// An action (`Router.use_action!`): its method, URL, body, and what it sent, as JSON.
-#[unsafe(no_mangle)]
-pub extern "C" fn roc_submit(method: RocStr, url: RocStr, body: RocStr, input: RocStr) {
-    let (m, m_len) = parts(&method);
-    let (u, u_len) = parts(&url);
-    let (b, b_len) = parts(&body);
-    let (i, i_len) = parts(&input);
-    unsafe { js_submit(m, m_len, u, u_len, b, b_len, i, i_len) };
-    for text in [method, url, body, input] {
-        drop_str(text);
+    fn open(&self, url: &str) -> bool {
+        unsafe { js_open(url.as_ptr(), url.len()) != 0 }
+    }
+    fn page_transition(&self) {
+        unsafe { js_page_transition() }
+    }
+    fn history(&self, change: History<'_>) {
+        // Outside the engine's borrow: the entry the history is on now.
+        let index = engine::with(|engine| engine.nav.index) as u32;
+        let (kind, href) = match change {
+            History::Push(href) => (0, href),
+            History::Replace(href) => (1, href),
+            History::Back => (2, ""),
+        };
+        unsafe { js_history(kind, index, href.as_ptr(), href.len()) }
+    }
+    fn scroll(&self) -> (f32, f32) {
+        let floats = FLOATS.get();
+        unsafe { js_scroll(floats.as_mut_ptr()) };
+        (floats[0], floats[1])
+    }
+    fn focus(&self, node: NodeId) -> bool {
+        unsafe { js_focus(node as u32) != 0 }
+    }
+    fn stored(&self, key: &str) -> Option<String> {
+        let found = unsafe { js_stored(key.as_ptr(), key.len()) };
+        if found == 0 {
+            return None;
+        }
+        let result = RESULT.get();
+        Some(String::from_utf8_lossy(result.get(4..).unwrap_or_default()).into_owned())
+    }
+    fn store(&self, key: &str, value: Option<&str>) {
+        let mut out = Out::default();
+        out.str(key).str(value.unwrap_or(""));
+        unsafe { js_store(out.0.as_ptr(), out.0.len(), value.is_none() as u32) }
+    }
+    fn reset_form(&self, form: NodeId) {
+        unsafe { js_reset(form as u32) }
+    }
+    /// A file input's files, as the page keeps them: each by its `blob:` URL (`path`), which a
+    /// form's body names and the page puts the bytes in place of as it sends it.
+    fn files(&self, node: NodeId) -> Vec<Picked> {
+        if unsafe { js_files(node as u32) } == 0 {
+            return Vec::new();
+        }
+        picked(&result_fields())
+    }
+    /// The file a handler was given by its `blob:` URL, while the page keeps it.
+    fn file(&self, url: &str) -> Option<Picked> {
+        if unsafe { js_file(url.as_ptr(), url.len()) } == 0 {
+            return None;
+        }
+        picked(&result_fields()).into_iter().next()
+    }
+    fn reveal(&self, node: NodeId) -> bool {
+        unsafe { js_reveal(node as u32) != 0 }
+    }
+    fn measure(&self, node: NodeId) -> Option<[f32; 4]> {
+        let floats = FLOATS.get();
+        (unsafe { js_measure(node as u32, floats.as_mut_ptr()) } != 0).then(|| *floats)
     }
 }
 
+// ---- Starting ----
+
+/// Whether the batch being made is the first, which hydrating doesn't apply (its nodes are the
+/// server's, claimed: `rocx_describe`).
+static CLAIMING: Global<bool> = Global::new(false);
+
+/// Whether the batch being made is the first since the app started.
+static FIRST: Global<bool> = Global::new(false);
+
+/// Starts the app, with the scratch's fields: the origin, the path, the answers the document
+/// carries (its `rocx-answers` script's JSON: `[[name, input, answer]]`), its flash (its
+/// `rocx-flash` script's JSON, or nothing). `claim` (1): the document is the server's, and the first
+/// batch's nodes are claimed from it (`rocx_describe`) rather than made.
 #[unsafe(no_mangle)]
-pub extern "C" fn roc_submission_drop(url: RocStr, id: u64) {
-    let (ptr, len) = parts(&url);
-    unsafe { js_submission_drop(ptr, len, id as u32) };
-    drop_str(url);
+pub extern "C" fn rocx_start(claim: u32) {
+    let mut given = fields().into_iter();
+    let origin = given.next().unwrap_or_default();
+    let path = given.next().unwrap_or_else(|| "/".into());
+    let answers = given
+        .next()
+        .and_then(|text| json::parse(&text))
+        .and_then(Value::into_array)
+        .map(|list| {
+            list.into_iter()
+                .filter_map(|each| {
+                    let each = each.into_array()?;
+                    let (name, input, answer) = (each.first()?.as_str()?, each.get(1)?.as_str()?, each.get(2)?.as_str()?);
+                    Some((format!("{name}\n{input}"), answer.to_string()))
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    let flash = given.next().filter(|text| !text.is_empty()).and_then(|text| json::parse(&text)).and_then(|value| value.as_str().map(str::to_string));
+    engine::init(Rc::new(Page), origin, path.clone());
+    // Hydrating: the effects' applies wait until the page is the engine's (`rocx_hydrated`), and
+    // the first render's text holes are between the `x` comments the server wrote, for the page to
+    // claim (`Engine::claiming`).
+    engine::with(|engine| {
+        engine.holding_effects = claim == 1;
+        engine.claiming = claim == 1;
+    });
+    // 2: rendering as the server would, in Node (`renderToString`): <NoHydration>'s children built.
+    engine::render_regions(claim == 2);
+    *CLAIMING.get() = claim == 1;
+    *FIRST.get() = true;
+    nav::start_here(&path, answers, flash);
+    pump();
+    engine::with(|engine| engine.claiming = false);
+    *CLAIMING.get() = false;
+    *FIRST.get() = false;
 }
 
-/// The document's title, as a `<Title>`'s hole says it: the runtime's, which keeps the last one
-/// rendered that is still there as `document.title` (or, rendering as a server would, the page's).
+/// Templates refused from now on (runtime.js's `templates[id] = false`): rows are built node by
+/// node, as an element is (the tests compare the two, D-084).
 #[unsafe(no_mangle)]
-pub extern "C" fn roc_title(title: RocStr) {
-    let (ptr, len) = parts(&title);
-    unsafe { js_title(ptr, len) };
-    drop_str(title);
+pub extern "C" fn rocx_refuse_templates() {
+    if engine::started() {
+        engine::refuse_templates();
+    }
 }
 
-/// A `<Meta>`, `<Link>` or `<Style>`'s hole: its key and markup, the runtime's to keep in `<head>`
-/// while the hole is there (or, rendering as a server would, the page's).
-#[unsafe(no_mangle)]
-pub extern "C" fn roc_head(key: RocStr, markup: RocStr) {
-    let (k, k_len) = parts(&key);
-    let (m, m_len) = parts(&markup);
-    unsafe { js_head(k, k_len, m, m_len) };
-    drop_str(key);
-    drop_str(markup);
+// ---- A page rendered as the server does (the `render` feature: the tests' renderer in Node) ----
+
+/// The platform of a page rendered as the server does: its reads answered from the answers the
+/// server gave them (a page's answers script's: `GET <url>`, input, `{"status":…,"body":…}`), as
+/// web/runtime.js's `renderToString` answered them; any other a failure, as the server platform
+/// answers a read it has no route for. The clock and the log are the page's.
+#[cfg(feature = "render")]
+struct Rendering {
+    answers: Vec<(String, String, String)>,
+    request: String,
 }
 
-/// `Router.revalidate!`: the reads to read again (JSON), once the handler is done.
-#[unsafe(no_mangle)]
-pub extern "C" fn roc_revalidate(keys: RocStr) {
-    let (ptr, len) = parts(&keys);
-    unsafe { js_revalidate(ptr, len) };
-    drop_str(keys);
+#[cfg(feature = "render")]
+impl Platform for Rendering {
+    fn epoch_ms(&self) -> u64 {
+        unsafe { js_epoch() as u64 }
+    }
+    fn now(&self) -> f64 {
+        unsafe { js_now() }
+    }
+    fn random(&self) -> u64 {
+        (unsafe { js_random() } * 9_007_199_254_740_991.0) as u64
+    }
+    fn log(&self, level: Level, text: &str) {
+        log(level, text)
+    }
+    fn request(&self, _request: Request) {}
+    fn stream(&self, _id: u64, _url: &str, _headers: &[(String, String)]) {}
+    fn stop_stream(&self, _id: u64) {}
+    fn timer(&self, _id: u64, _ms: u64, _repeat: bool) {}
+    fn clear_timer(&self, _id: u64) {}
+    fn read(&self, url: &str) -> Result<rocx_engine::platform::Read, String> {
+        let label = format!("GET {url}");
+        let Some((_, _, answer)) = self.answers.iter().find(|(name, input, _)| *name == label && input.is_empty()) else {
+            return Err(format!("599: GET {url} wasn't answered as the server rendered the page"));
+        };
+        let answer = json::parse(answer).unwrap_or_default();
+        let status = answer.get("status").and_then(Value::as_u64).unwrap_or(200) as u16;
+        let text = answer.get("body").and_then(Value::as_str).unwrap_or("").to_string();
+        Ok(rocx_engine::platform::Read { status, text, redirect: None })
+    }
+    fn asked(&self) -> String {
+        self.request.clone()
+    }
 }
 
-/// `Submission.retry!`, `Submissions.retry!`: a submission sent again, by its id (0, the latest).
-#[unsafe(no_mangle)]
-pub extern "C" fn roc_submission_retry(url: RocStr, id: u64) {
-    let (ptr, len) = parts(&url);
-    unsafe { js_submission_retry(ptr, len, id as u32) };
-    drop_str(url);
+/// Whether markup is a whole document (`<html>` after any comments and a doctype), as runtime.js's
+/// `DOCUMENT` asks: one is written as the server answers a page, anything else between `<!--app-->`
+/// and `<!--/app-->` (a component app, hydrated in a container).
+#[cfg(feature = "render")]
+fn is_document(markup: &str) -> bool {
+    let mut rest = markup.trim_start();
+    loop {
+        if let Some(after) = rest.strip_prefix("<!--") {
+            let Some(end) = after.find("-->") else { return false };
+            rest = after[end + 3..].trim_start();
+        } else if rest.len() >= 9 && rest[..9].eq_ignore_ascii_case("<!doctype") {
+            let Some(end) = rest.find('>') else { return false };
+            rest = rest[end + 1..].trim_start();
+        } else {
+            break;
+        }
+    }
+    rest.len() >= 6 && rest[..5].eq_ignore_ascii_case("<html") && matches!(rest.as_bytes()[5], b' ' | b'\t' | b'\n' | b'\r' | b'\x0c' | b'>')
 }
 
-/// `create_optimistic!`'s write: a signal's, held until its handler's submissions are done.
-#[unsafe(no_mangle)]
-pub extern "C" fn roc_optimistic_set(id: u64, value: Callable) {
-    unsafe { js_optimistic_set(id as u32, address(value)) }
+/// The flash's JSON without the fields typed in the page's password inputs (server/host's
+/// `without_secrets`): its `input` form body without them, the object's keys in order as serde_json
+/// writes them.
+#[cfg(feature = "render")]
+fn without_secrets(flash: &str, secrets: &[String]) -> String {
+    if secrets.is_empty() {
+        return flash.to_string();
+    }
+    let Some(Value::Object(entries)) = json::parse(flash) else { return flash.to_string() };
+    let Some(input) = entries.iter().find(|(key, _)| key == "input").and_then(|(_, value)| value.as_str()) else { return flash.to_string() };
+    let fields: Vec<&str> = input.split('&').filter(|field| !field.is_empty()).collect();
+    let left: Vec<&str> = fields.iter().copied().filter(|field| !secrets.contains(&form_decoded(field.split('=').next().unwrap_or("")))).collect();
+    if left.len() == fields.len() {
+        return flash.to_string();
+    }
+    let mut sorted: Vec<(String, Value)> = entries.iter().map(|(key, value)| (key.to_string(), value.clone())).collect();
+    sorted.sort_by(|a, b| a.0.cmp(&b.0));
+    let mut out = String::from("{");
+    for (at, (key, value)) in sorted.iter().enumerate() {
+        if at > 0 {
+            out.push(',');
+        }
+        json::quote(key, &mut out);
+        out.push(':');
+        if key == "input" {
+            json::quote(&left.join("&"), &mut out);
+        } else {
+            written_json(value, &mut out);
+        }
+    }
+    out.push('}');
+    out
 }
 
-/// `Solid.untrack!`: the running computation's reads untracked from on to off.
-#[unsafe(no_mangle)]
-pub extern "C" fn roc_untrack(on: bool) {
-    unsafe { js_untrack(on as u32) }
+/// A JSON value written compactly (serde_json's way, objects' keys sorted).
+#[cfg(feature = "render")]
+fn written_json(value: &Value, out: &mut String) {
+    match value {
+        Value::Null => out.push_str("null"),
+        Value::Bool(yes) => out.push_str(if *yes { "true" } else { "false" }),
+        Value::Number(json::Number::Whole(number)) => out.push_str(&format!("{number}")),
+        Value::Number(json::Number::Negative(number)) => out.push_str(&format!("{number}")),
+        Value::Number(json::Number::Fraction(number)) => out.push_str(&format!("{number}")),
+        Value::String(text) => json::quote(text, out),
+        Value::Array(items) => {
+            out.push('[');
+            for (at, item) in items.iter().enumerate() {
+                if at > 0 {
+                    out.push(',');
+                }
+                written_json(item, out);
+            }
+            out.push(']');
+        }
+        Value::Object(entries) => {
+            let mut sorted: Vec<&(json::Text, Value)> = entries.iter().collect();
+            sorted.sort_by(|a, b| a.0.cmp(&b.0));
+            out.push('{');
+            for (at, (key, value)) in sorted.iter().enumerate() {
+                if at > 0 {
+                    out.push(',');
+                }
+                json::quote(key, out);
+                out.push(':');
+                written_json(value, out);
+            }
+            out.push('}');
+        }
+    }
 }
 
-/// An effect's options (`create_render_effect!`, `create_effect_with!`), told by its compute.
-#[unsafe(no_mangle)]
-pub extern "C" fn roc_effect_options(render: bool, error_box: u64) {
-    unsafe { js_effect_options(render as u32, error_box as u32) }
+/// A form's field name as a browser encodes it, decoded: `+` a space, `%XX` a byte.
+#[cfg(feature = "render")]
+fn form_decoded(text: &str) -> String {
+    let bytes = text.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut at = 0;
+    while at < bytes.len() {
+        let hex = |index: usize| bytes.get(index).and_then(|byte| (*byte as char).to_digit(16));
+        match (bytes[at], hex(at + 1), hex(at + 2)) {
+            (b'%', Some(high), Some(low)) => {
+                out.push((high * 16 + low) as u8);
+                at += 3;
+            }
+            (b'+', _, _) => {
+                out.push(b' ');
+                at += 1;
+            }
+            (byte, _, _) => {
+                out.push(byte);
+                at += 1;
+            }
+        }
+    }
+    String::from_utf8_lossy(&out).into_owned()
 }
 
-/// Whether the running computation tracks its reads: a store's selection is made only then (D-053).
+/// Renders a page as the server does (the engine's server mode, `rocx_engine::server`), with the
+/// scratch's fields: its path (and query), the request `request!` gives (`GET <path>`, headers'
+/// lines, an empty line, the body), the answers its reads get (a page's answers script's JSON), the
+/// plugins' scripts (tags, written), D-148's version of the page's files ("" for none). The result's
+/// fields (`rocx_result`): what came of it (`page`: a document; `app`: a component app's markup
+/// between `<!--app-->` and `<!--/app-->`; `redirect`: its status and headers; `failed`: why), then
+/// the HTML (or the redirect's headers, or why), the answers the page noted (JSON), the status the
+/// page said ("" for none), the names refused (D-079, one a line).
+#[cfg(feature = "render")]
 #[unsafe(no_mangle)]
-pub extern "C" fn roc_tracking() -> bool {
-    unsafe { js_tracking() != 0 }
+pub extern "C" fn rocx_render() -> u32 {
+    let mut given = fields().into_iter();
+    let path = given.next().unwrap_or_else(|| "/".into());
+    let request = given.next().unwrap_or_default();
+    let answers = given
+        .next()
+        .and_then(|text| json::parse(&text))
+        .and_then(Value::into_array)
+        .map(|list| list.into_iter().filter_map(|each| each.into_strings()).filter(|each| each.len() == 3).map(|each| (each[0].clone(), each[1].clone(), each[2].clone())).collect())
+        .unwrap_or_default();
+    let scripts = given.next().unwrap_or_default();
+    let version = given.next().filter(|version| !version.is_empty());
+    let platform = Rc::new(Rendering { answers, request });
+    let mut out = Out::default();
+    match rocx_engine::server::render_markup(platform, path, core::ptr::null_mut()) {
+        Err(why) => {
+            out.str("failed").str(&why).str("[]").str("").str("");
+        }
+        Ok(Err((redirect, refused))) => {
+            out.str("redirect").str(&redirect.headers).str("[]").str(&format!("{}", redirect.status)).str(&refused.join("\n"));
+        }
+        Ok(Ok(made)) => {
+            let mut recorded = String::from("[");
+            for (at, answer) in made.notes.recorded.iter().enumerate() {
+                if at > 0 {
+                    recorded.push(',');
+                }
+                recorded.push('[');
+                for (index, part) in answer.iter().enumerate() {
+                    if index > 0 {
+                        recorded.push(',');
+                    }
+                    json::quote(part, &mut recorded);
+                }
+                recorded.push(']');
+            }
+            recorded.push(']');
+            let status = made.notes.status.map(|status| format!("{status}")).unwrap_or_default();
+            let (outcome, html) = if is_document(&made.markup) {
+                let around = rocx_engine::server::Around { scripts: &scripts, version: version.as_deref(), without_secrets: &without_secrets };
+                ("page", rocx_engine::server::document_of(&made, &around))
+            } else {
+                ("app", format!("<!--app-->{}<!--/app-->", made.markup))
+            };
+            out.str(outcome).str(&html).str(&recorded).str(&status).str(&made.refused.join("\n"));
+        }
+    }
+    set_result(&out.0)
 }
 
-/// The running memo's value, a new reference, or `fallback` (given back) when it has none yet.
+/// The key of the row whose range opens with the engine's comment `node` (the result: the key; 0
+/// when it opens no row), for an observer's row events.
 #[unsafe(no_mangle)]
-pub extern "C" fn roc_memo_last(fallback: Callable) -> Callable {
-    or_fallback(unsafe { js_memo_last() }, fallback)
+pub extern "C" fn rocx_row_key(node: u32) -> u32 {
+    if !engine::started() {
+        return 0;
+    }
+    match engine::with(|engine| engine.row_key(node as usize)) {
+        Some(key) => {
+            let mut out = Out::default();
+            out.str(&key);
+            set_result(&out.0)
+        }
+        None => 0,
+    }
 }
 
-/// A signal's value with the running handler's own write, not yet applied, if it made one.
+/// The first wait after the channels' stream drops, in ms (runtime.js's `hub.first`), for the tests.
 #[unsafe(no_mangle)]
-pub extern "C" fn roc_signal_latest(id: u64) -> Callable {
-    given(unsafe { js_signal_latest(id as u32) })
+pub extern "C" fn rocx_live_wait(ms: u32) {
+    if engine::started() {
+        engine::with(|engine| live::set_first_wait(engine, ms as u64));
+    }
 }
 
-/// `Solid.update!` (D-094): the running handler's reads of signals give its own writes, from on to off.
+/// The submissions' states by their endpoint's URL, and whether a navigation is on its way, for the
+/// tests (runtime.js's `submissions` and `navigation`): the result's fields, "1" or "0", then each
+/// URL and its states joined by commas.
 #[unsafe(no_mangle)]
-pub extern "C" fn roc_own_writes(on: bool) {
-    unsafe { js_own_writes(on as u32) }
+pub extern "C" fn rocx_pending() -> u32 {
+    if !engine::started() {
+        return 0;
+    }
+    let (navigating, states) = engine::with(|engine| (engine.nav.navigating(), engine.submission_states()));
+    let mut out = Out::default();
+    out.str(if navigating { "1" } else { "0" });
+    for (url, list) in states {
+        out.str(&url).str(&list.join(","));
+    }
+    set_result(&out.0)
 }
 
-/// A dev build's `Html.read_at!`: where a component's body reads, for the runtime's warning; the
-/// place before, to put back.
+/// What the engine has done and holds, for the tests (runtime.js's `stats.runs`, `stats.aborts`,
+/// `stats.selections`, `kept.size`, `timers.size`, `leaving.size`, `leaveListeners.size`): seven
+/// numbers, as fields.
 #[unsafe(no_mangle)]
-pub extern "C" fn roc_read_at(place: RocStr) -> RocStr {
-    let (ptr, len) = parts(&place);
-    let length = unsafe { js_read_at(ptr, len) };
-    drop_str(place);
-    taken(length)
+pub extern "C" fn rocx_counts() -> u32 {
+    if !engine::started() {
+        return 0;
+    }
+    let (counts, kept, timers, leaving, listeners) = engine::with(|engine| (engine.counts, engine.kept_count(), engine.timer_count(), engine.leaving.len(), engine.nav.listeners.len()));
+    let mut out = Out::default();
+    for number in [counts.runs, counts.aborts, counts.selections, kept as u64, timers as u64, leaving as u64, listeners as u64] {
+        out.str(&format!("{number}"));
+    }
+    set_result(&out.0)
 }
 
-// The browser's clock (`Time`): JS's milliseconds, a float, as Roc's whole numbers (`as` truncates
-// toward zero, which for a time after 1970 is down).
-
+/// The page is the engine's (hydrated: its nodes claimed): the effects held since it started run, in
+/// a flush of their own, and their batch is applied (Solid's effects run after hydrating).
 #[unsafe(no_mangle)]
-pub extern "C" fn roc_now_millis() -> u64 {
-    unsafe { js_now_millis() }.max(0.0) as u64
+pub extern "C" fn rocx_hydrated() {
+    if !engine::started() {
+        return;
+    }
+    engine::hydrated();
+    pump();
+}
+
+/// The engine's document, for the page to claim the server's nodes for (hydrating) or to make
+/// (rendering `<body>` again): each tree from its root, a node at a time, depth first, then the
+/// trees not on the page (kept for later), as items and their strings (`ops`' format):
+///
+/// ```text
+/// trees (u32), then each node: kind (u8) id (u32), then
+///   1 element: tag, attributes (u32), each name, flag (u8: 1 bare), value; children (u32)
+///   2 text: data   3 comment: label   4 fragment: children (u32)
+/// ```
+///
+/// Its length is the result (`rocx_result`: the items' length (u32), the items, then the strings).
+#[unsafe(no_mangle)]
+pub extern "C" fn rocx_describe() -> u32 {
+    let (items, texts) = engine::with(|engine| {
+        let dom = &engine.dom;
+        let mut items: Vec<u8> = Vec::new();
+        let mut texts: Vec<u8> = Vec::new();
+        let str = |items: &mut Vec<u8>, texts: &mut Vec<u8>, text: &str| {
+            let units = if text.is_ascii() { text.len() } else { text.encode_utf16().count() };
+            items.extend_from_slice(&(units as u32).to_le_bytes());
+            texts.extend_from_slice(text.as_bytes());
+        };
+        let mut roots = vec![dom.root];
+        for (id, node) in dom.nodes.iter().enumerate() {
+            if id != dom.root && node.parent.is_none() && !dom.is_gone(id) {
+                roots.push(id);
+            }
+        }
+        items.extend_from_slice(&(roots.len() as u32).to_le_bytes());
+        for root in roots {
+            let mut stack = vec![root];
+            while let Some(node) = stack.pop() {
+                let children: Vec<NodeId> = dom.children(node).collect();
+                match &dom.nodes[node].kind {
+                    Kind::Element { tag, .. } => {
+                        items.push(1);
+                        items.extend_from_slice(&(node as u32).to_le_bytes());
+                        str(&mut items, &mut texts, tag);
+                        let attributes = dom.attributes(node);
+                        items.extend_from_slice(&(attributes.len() as u32).to_le_bytes());
+                        for (name, value) in &attributes {
+                            str(&mut items, &mut texts, name);
+                            items.push(value.is_none() as u8);
+                            str(&mut items, &mut texts, value.as_deref().unwrap_or(""));
+                        }
+                        items.extend_from_slice(&(children.len() as u32).to_le_bytes());
+                    }
+                    Kind::Text(data) => {
+                        items.push(2);
+                        items.extend_from_slice(&(node as u32).to_le_bytes());
+                        str(&mut items, &mut texts, data);
+                    }
+                    Kind::Comment(label) => {
+                        items.push(3);
+                        items.extend_from_slice(&(node as u32).to_le_bytes());
+                        str(&mut items, &mut texts, label);
+                    }
+                    Kind::Fragment => {
+                        items.push(4);
+                        items.extend_from_slice(&(node as u32).to_le_bytes());
+                        items.extend_from_slice(&(children.len() as u32).to_le_bytes());
+                    }
+                }
+                stack.extend(children.into_iter().rev());
+            }
+        }
+        (items, texts)
+    });
+    let mut all = Vec::with_capacity(4 + items.len() + texts.len());
+    all.extend_from_slice(&(items.len() as u32).to_le_bytes());
+    all.extend_from_slice(&items);
+    all.extend_from_slice(&texts);
+    set_result(&all)
+}
+
+// ---- Events ----
+
+/// An event on the engine's node `node` (the scratch: its name, its value), as the DOM has it: from
+/// that node up (`bubbles` 1), or on it alone. Then a flush, and its batch. Whether a handler took
+/// what the browser would do (`.prevent`, a key's handler, a submit's): 1, and the page prevents it.
+#[unsafe(no_mangle)]
+pub extern "C" fn rocx_event(node: u32, bubbles: u32) -> u32 {
+    if !engine::started() {
+        return 0;
+    }
+    let given = fields();
+    let (name, value) = (given.first().map(String::as_str).unwrap_or(""), given.get(1).map(String::as_str).unwrap_or(""));
+    // After the name and value, what `.files` and `.data` handlers are given (`(".files", JSON)`).
+    let carried: Vec<(String, String)> = given.get(2..).unwrap_or_default().chunks_exact(2).map(|pair| (pair[0].clone(), pair[1].clone())).collect();
+    let prevented = if bubbles != 0 {
+        engine::dispatch_given(node as usize, name, value, carried)
+    } else {
+        engine::fire(node as usize, name, value);
+        false
+    };
+    pump();
+    prevented as u32
+}
+
+/// Whether the engine's node `node` has a handler for the event the scratch names (a drag's zone: a
+/// drop target, an element whose dragenter and dragleave are its own; one that starts drags).
+#[unsafe(no_mangle)]
+pub extern "C" fn rocx_listens(node: u32) -> u32 {
+    if !engine::started() {
+        return 0;
+    }
+    let name = fields().into_iter().next().unwrap_or_default();
+    engine::with(|engine| engine.listens(node as usize, &name)) as u32
+}
+
+/// What a drag of the engine's node carries and shows (`drag:data`, `drag:image`): the result's two
+/// fields, its data (`[[type, value], …]` as JSON, "" for none) and its image (an element's id, ""
+/// for none); 0 when it has neither.
+#[unsafe(no_mangle)]
+pub extern "C" fn rocx_drag_of(node: u32) -> u32 {
+    if !engine::started() {
+        return 0;
+    }
+    let Some(own) = engine::with(|engine| engine.drags.get(&(node as usize)).cloned()) else { return 0 };
+    let mut out = Out::default();
+    out.str(&own.data).str(&own.image);
+    set_result(&out.0)
+}
+
+/// What a field holds now (the scratch: its value; a checkbox's or radio's `true` or `false`), as
+/// the browser has it: what the engine sends of a form (before a submit, the page tells it each).
+#[unsafe(no_mangle)]
+pub extern "C" fn rocx_value(node: u32) {
+    if !engine::started() {
+        return;
+    }
+    let value = fields().into_iter().next().unwrap_or_default();
+    engine::with(|engine| {
+        engine.values.insert(node as usize, value);
+    });
+}
+
+/// A form's `submit` (its button: `submitter`, its node + 1, or 0): its handlers, then sent by the
+/// engine (an endpoint's submission, a GET in place). 1: the browser's own submit is stopped; 0: the
+/// browser sends it (a document's post, a form that reloads).
+#[unsafe(no_mangle)]
+pub extern "C" fn rocx_submit(form: u32, submitter: u32) -> u32 {
+    if !engine::started() {
+        return 0;
+    }
+    let submitter = submitter.checked_sub(1).map(|node| node as usize);
+    let taken = engine::submit_event(form as usize, submitter);
+    pump();
+    taken as u32
+}
+
+/// A click on a link the page's handlers left alone (the scratch: its `href`; `replace` and
+/// `noscroll` its attributes): 1 when it is one of the app's pages, navigated to in place (the
+/// browser's navigation is stopped); 0 for anything the browser loads itself.
+#[unsafe(no_mangle)]
+pub extern "C" fn rocx_link(replace: u32, noscroll: u32) -> u32 {
+    if !engine::started() {
+        return 0;
+    }
+    let href = fields().into_iter().next().unwrap_or_default();
+    let taken = nav::link(&href, replace != 0, noscroll != 0);
+    pump();
+    taken as u32
+}
+
+/// `Router.navigate!` from the page (the scratch: where to; `replace`, `scroll`): navigated to as a
+/// link is, in place if it is one of the app's pages, else loaded by the browser (`Platform::open`).
+#[unsafe(no_mangle)]
+pub extern "C" fn rocx_navigate(replace: u32, scroll: u32) {
+    if !engine::started() {
+        return;
+    }
+    let to = fields().into_iter().next().unwrap_or_default();
+    nav::navigate(&to, nav::Options { replace: replace != 0, scroll: scroll != 0, ..nav::Options::default() });
+    pump();
+}
+
+/// The browser's back or forward, to the app's history entry `index`: 1 when it is navigated to
+/// (or is where the app is); 0 when its leave listeners stopped it (the page goes back where it was).
+#[unsafe(no_mangle)]
+pub extern "C" fn rocx_popped(index: u32) -> u32 {
+    if !engine::started() {
+        return 1;
+    }
+    let went = nav::popped(index as usize);
+    pump();
+    went as u32
+}
+
+/// The browser's `beforeunload`: 1 when a leave listener would stop a load now (the browser asks
+/// first), each asked as a handler whose writes are let go of.
+#[unsafe(no_mangle)]
+pub extern "C" fn rocx_would_stop() -> u32 {
+    if !engine::started() {
+        return 0;
+    }
+    nav::would_stop() as u32
+}
+
+/// A page to prefetch (the scratch: a link's `href`): its document's address and headers as a
+/// navigation asks for them (the result's fields: the address, then each header's name and value),
+/// or nothing (0) when it isn't one of the app's pages.
+#[unsafe(no_mangle)]
+pub extern "C" fn rocx_document_request() -> u32 {
+    let href = fields().into_iter().next().unwrap_or_default();
+    if !engine::started() || !nav::is_ours(&href) {
+        return 0;
+    }
+    let Some((url, headers)) = nav::document_request(&href) else { return 0 };
+    let mut out = Out::default();
+    out.str(&url);
+    for (name, value) in &headers {
+        out.str(name).str(value);
+    }
+    set_result(&out.0)
+}
+
+// ---- What the page did ----
+
+/// A request's answer (the scratch: the address it ended at, its headers as `name: value` lines, its
+/// body).
+#[unsafe(no_mangle)]
+pub extern "C" fn rocx_answered(id: f64, status: u32, redirected: u32) {
+    let mut given = fields().into_iter();
+    let url = given.next().unwrap_or_default();
+    let headers = given.next().unwrap_or_default();
+    let body = given.next().unwrap_or_default();
+    let headers = headers.lines().filter_map(|line| line.split_once(": ").map(|(name, value)| (name.to_ascii_lowercase(), value.to_string()))).collect();
+    engine::answered(id as u64, Ok(Answered { status: status as u16, headers, body, url, redirected: redirected != 0 }));
+    pump();
+}
+
+/// A request that couldn't be made (the scratch: why).
+#[unsafe(no_mangle)]
+pub extern "C" fn rocx_failed(id: f64) {
+    let why = fields().into_iter().next().unwrap_or_default();
+    engine::answered(id as u64, Err(why));
+    pump();
+}
+
+/// A stream's news: opened (0: its status, whether it is server-sent events, the scratch its body
+/// if it isn't), an event (1: the scratch its name and data), closed (2: the scratch why, if it
+/// failed).
+#[unsafe(no_mangle)]
+pub extern "C" fn rocx_heard(id: f64, kind: u32, status: u32, events: u32) {
+    let mut given = fields().into_iter();
+    let heard = match kind {
+        0 => Heard::Opened { status: status as u16, events: events != 0, body: given.next().unwrap_or_default() },
+        1 => Heard::Event { name: given.next().unwrap_or_default(), data: given.next().unwrap_or_default() },
+        _ => Heard::Closed(given.next().filter(|why| !why.is_empty())),
+    };
+    live::heard(id as u64, heard);
+    pump();
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn roc_now_nanos() -> u64 {
-    let ms = unsafe { js_now_precise() }.max(0.0);
-    let whole = ms as u64;
-    whole * 1_000_000 + ((ms - whole as f64) * 1_000_000.0 + 0.5) as u64
+pub extern "C" fn rocx_fired(id: f64) {
+    engine::fired(id as u64);
+    pump();
+}
+
+/// A frame of the display (`requestAnimationFrame`), at `now`: `on:frame`'s handlers.
+/// The elements whose handlers ran are the result's (u32 each), their count the answer.
+#[unsafe(no_mangle)]
+pub extern "C" fn rocx_frame(now: f64) -> u32 {
+    if !engine::started() {
+        return 0;
+    }
+    let elements = engine::frame_elements();
+    let (ran, _) = engine::frame(now);
+    if ran {
+        pump();
+    } else {
+        // Whether frames are still wanted is the batch's to say.
+        send(Vec::new());
+    }
+    let bytes: Vec<u8> = elements.iter().flat_map(|node| (*node as u32).to_le_bytes()).collect();
+    set_result(&bytes);
+    elements.len() as u32
+}
+
+/// A leaving part's transitions are over: it is taken away.
+#[unsafe(no_mangle)]
+pub extern "C" fn rocx_left(token: f64) {
+    engine::left(token as u64);
+    pump();
+}
+
+// ---- The batch ----
+
+/// A flush, its requests sent, and its batch applied to the page: the document's ops, then what
+/// else the page is to do.
+/// Whether a leave listener would stop a load now (asked ahead, its writes dropped: `nav::would_stop`),
+/// for the batch's `guard`: the page listens for `beforeunload` only then (runtime.js's `guardUnload`).
+static WOULD_STOP: Global<bool> = Global::new(false);
+
+fn pump() {
+    engine::flush();
+    engine::with(nav::mark_links);
+    engine::send_requests();
+    *WOULD_STOP.get() = nav::would_stop();
+    send(take_ops());
+    // What the channels told their subscribers, and what was said (one post a flush): sent now, not
+    // at the next event, with what telling them changed.
+    live::reconcile();
+    engine::flush();
+    engine::send_requests();
+    if engine::with(|engine| !engine.dom.ops.is_empty()) {
+        engine::with(nav::mark_links);
+        send(take_ops());
+    }
+}
+
+/// The document's ops since the last batch: their length, their strings' length, them, their strings.
+fn take_ops() -> Vec<u8> {
+    engine::with(|engine| {
+        let dom = &mut engine.dom;
+        let mut ops = Vec::with_capacity(8 + dom.ops.len() + dom.texts.len());
+        ops.extend_from_slice(&(dom.ops.len() as u32).to_le_bytes());
+        ops.extend_from_slice(&(dom.texts.len() as u32).to_le_bytes());
+        ops.append(&mut dom.ops);
+        ops.append(&mut dom.texts);
+        ops
+    })
+}
+
+/// Sends a batch (its ops, or none), with what else the page is to do as JSON after them: the
+/// events to listen for, the title, the head's elements, where to scroll, what plays a transition
+/// in or out or glides, the calls of `Browser.call!` made meanwhile, and whether frames are wanted.
+fn send(mut ops: Vec<u8>) {
+    if ops.is_empty() {
+        ops.extend_from_slice(&0u32.to_le_bytes());
+        ops.extend_from_slice(&0u32.to_le_bytes());
+    }
+    let claiming = *CLAIMING.get();
+    let extras = engine::with(|engine| {
+        let mut out = String::from("{");
+        let mut first = true;
+        let mut field = |out: &mut String, name: &str| {
+            if !first {
+                out.push(',');
+            }
+            first = false;
+            json::quote(name, out);
+            out.push(':');
+        };
+        if !engine.new_events.is_empty() {
+            field(&mut out, "events");
+            out.push('[');
+            for (at, event) in core::mem::take(&mut engine.new_events).iter().enumerate() {
+                if at > 0 {
+                    out.push(',');
+                }
+                json::quote(event, &mut out);
+            }
+            out.push(']');
+        }
+        // Elements with an `on:viewport` handler, new since the last batch: the page watches them.
+        if !engine.new_views.is_empty() {
+            field(&mut out, "views");
+            let views: Vec<String> = core::mem::take(&mut engine.new_views).iter().map(|node| node.to_string()).collect();
+            out.push('[');
+            out.push_str(&views.join(","));
+            out.push(']');
+        }
+        // Elements with an `on:<event>.point` handler: the page tells where the pointer is over them.
+        if !engine.new_points.is_empty() {
+            field(&mut out, "points");
+            out.push('[');
+            for (at, (node, event)) in core::mem::take(&mut engine.new_points).iter().enumerate() {
+                if at > 0 {
+                    out.push(',');
+                }
+                out.push_str(&format!("[{node},"));
+                json::quote(event, &mut out);
+                out.push(']');
+            }
+            out.push(']');
+        }
+        field(&mut out, "title");
+        match &engine.title {
+            Some(title) => json::quote(title, &mut out),
+            None => out.push_str("null"),
+        }
+        if let Some(heads) = engine::head_tags(engine) {
+            field(&mut out, "heads");
+            out.push('[');
+            for (at, (key, markup)) in heads.iter().enumerate() {
+                if at > 0 {
+                    out.push(',');
+                }
+                out.push('[');
+                json::quote(key, &mut out);
+                out.push(',');
+                json::quote(markup, &mut out);
+                out.push(']');
+            }
+            out.push(']');
+        }
+        // The levels made anew for having read the location once (D-040 §4.3), for the observer.
+        let remade = core::mem::take(&mut engine.remade);
+        if !remade.is_empty() {
+            field(&mut out, "remade");
+            out.push('[');
+            for (at, name) in remade.iter().enumerate() {
+                if at > 0 {
+                    out.push(',');
+                }
+                json::quote(name, &mut out);
+            }
+            out.push(']');
+        }
+        // Whether a leave listener would stop a load now (`use_before_leave!`, asked ahead with its
+        // writes dropped as each batch is sent): the page listens for `beforeunload` only then.
+        field(&mut out, "guard");
+        out.push_str(if *WOULD_STOP.get() { "true" } else { "false" });
+        if let Some((x, y)) = engine.nav.scroll_to.take() {
+            field(&mut out, "scroll");
+            out.push_str(&format!("[{x},{y}]"));
+        }
+        // Transitions in: each element's, once its part is on the page (not hydrating: the server's
+        // page is shown as it is).
+        let entering = core::mem::take(&mut engine.entering);
+        if !claiming && !entering.is_empty() {
+            let specs: Vec<(NodeId, String)> = entering.iter().filter_map(|&node| Some((node, spec_json(engine.motions.get(&node)?.enter.as_ref()?)))).collect();
+            if !specs.is_empty() {
+                field(&mut out, "enter");
+                out.push('[');
+                for (at, (node, spec)) in specs.iter().enumerate() {
+                    if at > 0 {
+                        out.push(',');
+                    }
+                    out.push_str(&format!("[{node},{spec}]"));
+                }
+                out.push(']');
+            }
+        }
+        // What glides once this batch is applied: each element with a `transition:move` that is on
+        // the page, measured before and after by the page (D-031).
+        let moved = core::mem::take(&mut engine.moved);
+        let first = *FIRST.get();
+        if (moved && !claiming) || first {
+            let gliding: Vec<(NodeId, String)> = engine.motions.iter().filter_map(|(&node, own)| Some((node, spec_json(own.glide.as_ref()?)))).filter(|(node, _)| !engine.dom.is_gone(*node)).collect();
+            if !gliding.is_empty() && !claiming {
+                field(&mut out, "glide");
+                out.push('[');
+                for (at, (node, spec)) in gliding.iter().enumerate() {
+                    if at > 0 {
+                        out.push(',');
+                    }
+                    out.push_str(&format!("[{node},{spec},"));
+                    match engine.keys.get(node) {
+                        Some(key) => json::quote(key, &mut out),
+                        None => out.push_str("null"),
+                    }
+                    out.push(']');
+                }
+                out.push(']');
+            }
+            // The elements that glide by a key (`key={…}`, D-031), for the page to find one in another
+            // list next time: the one that left, by the one that came.
+            field(&mut out, "keyed");
+            out.push('[');
+            let mut any = false;
+            for (node, _) in &gliding {
+                if let Some(key) = engine.keys.get(node) {
+                    if any {
+                        out.push(',');
+                    }
+                    any = true;
+                    out.push_str(&format!("[{node},"));
+                    json::quote(key, &mut out);
+                    out.push(']');
+                }
+            }
+            out.push(']');
+        }
+        out.push('}');
+        out
+    });
+    // Parts on their way out: each element's transition out, played; the part taken away once all
+    // are over (`rocx_left`).
+    let leaving = engine::leaving_now();
+    let mut extras = extras;
+    if !leaving.is_empty() {
+        let parts: Vec<String> = leaving
+            .iter()
+            .map(|(token, outs)| {
+                let outs: Vec<String> = engine::with(|engine| outs.iter().filter_map(|&node| Some(format!("[{node},{}]", spec_json(engine.motions.get(&node)?.leave.as_ref()?)))).collect());
+                format!("[{token},[{}]]", outs.join(","))
+            })
+            .collect();
+        extras.pop();
+        if extras.len() > 1 {
+            extras.push(',');
+        }
+        extras.push_str(&format!("\"leave\":[{}]}}", parts.join(",")));
+    }
+    if engine::wants_frames() {
+        extras.pop();
+        if extras.len() > 1 {
+            extras.push(',');
+        }
+        extras.push_str("\"frames\":true}");
+    }
+    engine::with(|engine| engine.dom.recycle());
+    ops.extend_from_slice(extras.as_bytes());
+    unsafe { js_apply(ops.as_ptr(), ops.len()) }
+}
+
+/// A transition as the page plays it: its hidden style's declarations, its length, delay, easing and
+/// origin.
+fn spec_json(spec: &rocx_engine::engine::Spec) -> String {
+    let mut out = String::from("{\"h\":[");
+    for (at, (name, value)) in spec.declarations().iter().enumerate() {
+        if at > 0 {
+            out.push(',');
+        }
+        out.push('[');
+        json::quote(name, &mut out);
+        out.push(',');
+        json::quote(value, &mut out);
+        out.push(']');
+    }
+    out.push_str(&format!("],\"ms\":{},\"delay\":{},\"easing\":", spec.ms, spec.delay));
+    json::quote(&spec.easing, &mut out);
+    // Its transform's origin, if it says one (runtime.js's `play` sets it on both keyframes).
+    if !spec.origin.is_empty() {
+        out.push_str(",\"origin\":");
+        json::quote(&spec.origin, &mut out);
+    }
+    out.push('}');
+    out
+}
+
+// ---- For the tests ----
+
+/// How many allocations Roc holds now.
+#[unsafe(no_mangle)]
+pub extern "C" fn rocx_live() -> f64 {
+    rocx_memory::live() as f64
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn rocx_allocations() -> f64 {
+    rocx_memory::allocated() as f64
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn rocx_notes_kept() -> u32 {
+    rocx_memory::notes_kept()
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn rocx_notes_room() -> u32 {
+    rocx_memory::notes_room()
+}
+
+/// How many answers the engine keeps (the page's, and the requests' since), for a test.
+#[unsafe(no_mangle)]
+pub extern "C" fn rocx_answers_kept() -> u32 {
+    engine::with(|engine| engine.answers_kept()) as u32
 }

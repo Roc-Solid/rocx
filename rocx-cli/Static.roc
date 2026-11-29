@@ -295,34 +295,11 @@ Static := [].{
 	compiler_crashed = |said|
 		["in the Roc compiler", "Segmentation fault", "panicked", "internal compiler error", "overflowed its stack"].any(|words| said.contains(words))
 
-	## The runtime with only what the app's wasm reaches (`Shake`, D-087), minified, in place of the
-	## one `rocx build` wrote; that one, said why, if the runtime can't be read so.
+	## The runtime with only what the app's wasm reaches (`Shake`, D-087). On the spike/one-runtime
+	## branch the page loads the engine's side (web/engine.js, in start.js), which isn't shaken yet:
+	## start.js ships as rocx build wrote it (minified there).
 	shake! : Str, Str, Str => Try({}, [Failed(Str)])
-	shake! = |rocx, home, client| {
-		dir = Fs.join([client, "static", "rocx"])
-		source =
-			match File.read!(Fs.join([rocx, "web", "runtime.js"])) {
-				Ok(text) => text
-				Err(CantRead(why)) => return Err(Failed(why))
-			}
-		wasm =
-			match File.read_bytes!(Fs.join([dir, "app.wasm"])) {
-				Ok(bytes) => bytes
-				Err(CantRead(why)) => return Err(Failed(why))
-			}
-		imported = Shake.wasm_imports(wasm)
-		match Shake.runtime(source, imported, Static.features!(home, client, imported)) {
-			Ok(shaken) =>
-				match File.write!(Fs.join([dir, "runtime.js"]), Minify.js(shaken)) {
-					Ok({}) => Ok({})
-					Err(CantWrite(why)) => Err(Failed(why))
-				}
-			Err(Unshaped(why)) => {
-				Term.note!("  rocx: runtime.js ships whole, as it can't be read to leave out what the app doesn't use: ${why}")
-				Ok({})
-			}
-		}
-	}
+	shake! = |_rocx, _home, _client| Ok({})
 
 	## The runtime's features (`Shake.features`) the app uses: navigating in place, when it has more
 	## than one page or its wasm calls what navigates (`navigate!`, `use_before_leave!`,

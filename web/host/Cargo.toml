@@ -3,17 +3,27 @@ name = "rocx-web-host"
 version = "0.1.0"
 edition = "2024"
 publish = false
-description = "The browser's host: Roc's memory and web/platform's hosted functions, each passed through to web/runtime.js"
+description = "The browser's host: rocx-engine (engine/) for wasm32, linked into an app's wasm, with the page as its platform (web/engine.js applies its document's changes and does what only a browser can)"
 
 [lib]
 path = "src/lib.rs"
 # A static library, which `zig wasm-ld -r` makes the relocatable object Roc links an app's wasm
-# with (web/platform/targets/wasm32/host.wasm): web/build.mjs.
+# with (web/platform/targets/wasm32/host.wasm): Hosts.roc's web_host!, server/build.mjs's
+# buildWebHost.
 crate-type = ["staticlib"]
 
 [dependencies]
-# Roc's memory, shared with the phone's host (native/core): the tracking, and Zig's allocator for wasm.
+# The engine: web/platform's hosted functions (`hosted`: the symbols an app's Roc calls), the
+# reactive engine, the document, navigation, actions, channels. No std: one thread, no OS calls.
+rocx-engine = { path = "../../engine", default-features = false, features = ["hosted"] }
+# Roc's memory, shared with the engine and the phone's host: the tracking, and Zig's allocator for wasm.
 rocx-memory = { path = "../memory" }
+
+[features]
+# A page rendered as the server does, to HTML (the engine's server mode, `rocx_render`): for the
+# tests, which render the app's pages in Node with its wasm (web/engine.js's `renderToString`). Not
+# in an app's build: rocx build links the host without it (spike/one-runtime/notes/browser.md).
+render = ["rocx-engine/render"]
 
 [profile.release]
 opt-level = "s"

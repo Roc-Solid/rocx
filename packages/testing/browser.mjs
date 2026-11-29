@@ -48,8 +48,9 @@ export async function browsersRequired() {
  * browsers are required (in CI, or with `ROCX_BROWSERS=required`: `browsersRequired`) an error
  * instead, so a broken browser install fails the run rather than skipping its browser tests. Its
  * tabs share their cookies, as one person's browser does: for two people at once, launch twice.
+ * `ROCX_TEST_ENGINE=gecko` makes Gecko the default, to run a suite written for Chromium in Gecko.
  */
-export async function launchBrowser({ engine = "chromium" } = {}) {
+export async function launchBrowser({ engine = process.env.ROCX_TEST_ENGINE || "chromium" } = {}) {
 	const { findChrome: chrome, launch, findGecko: gecko, launchGecko } = await driver();
 	if (engine !== "chromium" && engine !== "gecko") throw new Error(`no browser engine ${JSON.stringify(engine)}: "chromium" or "gecko"`);
 	const binary = engine === "gecko" ? gecko() : chrome();

@@ -139,7 +139,8 @@ tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 {
 	echo web/start.js
-	echo web/runtime.js
+	# The engine's page side, which rocx build puts in an app's start.js (D-158).
+	echo web/engine.js
 	git ls-files web/platform | grep '\.roc$'
 	git ls-files server/platform | grep '\.roc$'
 	git ls-files packages | grep -v -E '^packages/[^/]+/(example|test)/' | grep -v '\.mjs$'

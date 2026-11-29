@@ -1112,7 +1112,7 @@ static_attributes = |tag, attrs| {
 void_elements : List(Str)
 void_elements = ["area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "source", "track", "wbr"]
 
-## Whether an element is written (D-079), as the server's renderer (signals.rs) and the runtime say:
+## Whether an element is written (D-079), as the server's renderer (the engine's server mode) and the runtime say:
 ## its tag a plain name, and a `<script>` only as a `.rocx` file has it, its text as written
 ## (`Html.source_text`). One built by hand from data never is.
 written : Str, List(Html) -> Bool

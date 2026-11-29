@@ -117,12 +117,13 @@ function browserHalf(name, rocx) {
 	return sizes(readFileSync(wasm));
 }
 
-/** The runtime as an app's pages load it: rocx build writes it, minified, beside start.js. */
+/** The runtime as an app's pages load it: rocx build writes it, minified, beside start.js (on the
+ * spike/one-runtime branch, start.js itself: the engine's page side and the bootstrap). */
 function shippedRuntime(rocx) {
 	const client = join(tmpdir(), "rocx-example-apps", "runtime");
 	rmSync(client, { recursive: true, force: true });
 	run(rocx, ["generate", "examples/hello", "--client", client], { env: { ...process.env, ROC: roc() } });
-	return readFileSync(join(client, "static", "rocx", "runtime.js"));
+	return readFileSync(join(client, "static", "rocx", "start.js"));
 }
 
 /** The machine, as the page says it: "Apple M5, 10 cores". */

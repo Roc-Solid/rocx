@@ -39,7 +39,7 @@ import { fileURLToPath } from "node:url";
 import { brotliCompressSync, constants, gzipSync } from "node:zlib";
 import { definitionsOf, findRouteFiles, routeTable } from "../rocx-cli/rocx.mjs";
 import { machine } from "./machine.mjs";
-import { Runtime } from "../web/runtime.js";
+import { Engine } from "../web/engine.js";
 import { buildApp, buildHost, buildWebHost, rocxBinary, start } from "../server/build.mjs";
 
 export const root = join(dirname(fileURLToPath(import.meta.url)), "..");
@@ -240,32 +240,35 @@ export async function nativePage(url, path, headers = {}) {
 	const scripts = [...html.matchAll(/<script type="module" data-rocx src="([^"]*)"><\/script>/g)]
 		.map((tag) => tag[1].replace(/&quot;/g, '"').replace(/&amp;/g, "&"))
 		.filter((src) => !/^\/rocx\/start\.js(\?|$)/.test(src));
-	return { path, status: answered.status, html, answers: script ? JSON.parse(script[1]) : [], regions: Runtime.regionsOf(html), scripts, version: Runtime.versionOf(html) };
+	return { path, status: answered.status, html, answers: script ? JSON.parse(script[1]) : [], regions: Engine.regionsOf(html), scripts, version: Engine.versionOf(html) };
 }
 
 /** Sizes and timings of the browser's wasm, under `prefix`: rendering a page (`page`, as the
  * server answered it), as the server would, with the answers it recorded, runs every component and
  * every hole outside its `<NoHydration>`s once. */
 async function measureClient(wasm, prefix, page) {
+	// spike/one-runtime: the wasm is rocx-engine linked with the site, which renders no HTML in Node
+	// (runtime.js's renderToString was the parity check; the server's render is the server
+	// workstream's). Timed: the engine's render of the page from its answers, with no DOM.
 	const loading = performance.now();
-	const runtime = await Runtime.load(wasm);
+	const module = await WebAssembly.compile(wasm);
 	const compiled = performance.now() - loading;
-	const render = () => runtime.renderToString({ path: page.path, answers: page.answers, regions: page.regions, scripts: page.scripts, version: page.version });
-	if (render().html !== page.html) throw new Error(`the browser's build renders ${page.path} other than the server does`);
+	const rendered = await Engine.renderTime(module, { path: page.path, answers: page.answers });
 	return {
 		[`${prefix}bytes`]: kb(wasm.length),
 		[`${prefix}gzip`]: kb(gzipSync(wasm, { level: 9 }).length),
 		[`${prefix}brotli`]: kb(brotli(wasm)),
 		[`${prefix}compile_ms`]: compiled.toFixed(1),
-		[`${prefix}render_us`]: time(200, render).toFixed(0),
+		[`${prefix}render_us`]: rendered.toFixed(0),
 	};
 }
 
 /** The build's facts; with `compare`, the client built other ways too, for the internals page. */
 async function measure({ compare }) {
 	const browser = readFileSync(appWasm);
-	// The runtime as pages load it: minified by rocx build (not under --dev).
-	const runtime = readFileSync(join(clientStatic, "rocx", "runtime.js"));
+	// The JavaScript pages load: start.js, the engine's page side in it (spike/one-runtime), minified
+	// by rocx build (not under --dev).
+	const runtime = readFileSync(join(clientStatic, "rocx", "start.js"));
 	// The page the wasm renders, as the server answers it (started with the facts it had last).
 	if (!existsSync(context)) writeFileSync(context, lastFacts());
 	const running = await startServer();

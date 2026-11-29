@@ -835,6 +835,14 @@ Build := [].{
 		)
 	}
 
+	## start.js as a page loads it (spike/one-runtime): the engine's page side (web/engine.js), then
+	## the bootstrap (web/start.js) without its import of it.
+	start_js : Str, Str -> Str
+	start_js = |engine, bootstrap| {
+		lines = bootstrap.split_on("\n").keep_if(|line| !line.starts_with("import { Engine } from"))
+		Str.concat(engine, Str.concat("\n", Str.join_with(lines, "\n")))
+	}
+
 	## Relative paths in an app's, a package's or a platform's header, made relative to `to` instead of `from`.
 	move_header : Str, Str, Str -> Str
 	move_header = |code, from, to| {
@@ -980,10 +988,11 @@ Build := [].{
 			Some(shown_dir) => {
 				main_module = Routes.client_main_module({ web: Build.web_platform!(target, rocx), package_lines: Build.header_packages!(dir, target), dir: shown_dir })
 				_ = Build.write!(Fs.join([target, "main.roc"]), main_module)
-				for name in ["start.js", "runtime.js"] {
-					source = Fs.read_or_empty!(Fs.join([rocx, "web", name]))
-					_ = Build.write!(Fs.join([target, "static", "rocx", name]), if (wrote.minify and name == "runtime.js") Minify.js(source) else source)
-				}
+				# The engine's page side (web/engine.js) and the bootstrap in one file, start.js (the
+				# spike/one-runtime branch: runtime.js unused): one request, kept a year by D-148's
+				# version as start.js is.
+				bootstrap = Build.start_js(Fs.read_or_empty!(Fs.join([rocx, "web", "engine.js"])), Fs.read_or_empty!(Fs.join([rocx, "web", "start.js"])))
+				_ = Build.write!(Fs.join([target, "static", "rocx", "start.js"]), if (wrote.minify) Minify.js(bootstrap) else bootstrap)
 				match sheet {
 					Some(file) => {
 						_ = Build.write!(Fs.join([target, "static", "rocx", file.name]), file.css)
@@ -1355,7 +1364,7 @@ Build := [].{
 			$named = $named.concat(Fs.files!(root, ".rocx", skip)).concat(Fs.files!(root, ".roc", skip))
 		}
 		named = $named
-		runtime = [Fs.join([rocx, "web", "runtime.js"]), Fs.join([rocx, "web", "start.js"])]
+		runtime = [Fs.join([rocx, "web", "engine.js"]), Fs.join([rocx, "web", "start.js"])]
 		start : U32
 		start = 0x811c9dc5
 		prime : U32

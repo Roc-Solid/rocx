@@ -10,9 +10,10 @@ import { createHash, randomBytes } from "node:crypto";
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { buildApp, buildHost, buildWebHost, hasRust, roc as findRoc, rocxBinary, start, syncShared, zig } from "../server/build.mjs";
+import { buildApp, buildHost, buildWebHost, hasRust, renderBuildFlags, roc as findRoc, rocxBinary, start, syncShared, zig } from "../server/build.mjs";
 import { findChrome, launch } from "../web/test/browser.mjs";
-import { Runtime } from "../web/runtime.js";
+// spike/one-runtime: the engine's page side (its name as runtime.js's alias): runtime.js isn't shipped.
+import { Runtime } from "../web/engine.js";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const rocx = rocxBinary();
@@ -223,11 +224,15 @@ test("an app of components: rocx build writes its Root, Routes and App, its serv
 		const app = readFileSync(join(dir, "Generated", "App.roc"), "utf8");
 		assert.match(app, /^\tjobs = \[Job\.handler\(Jobs\.welcome\)\]$/m, "the job, found in Jobs.roc: App.jobs, for the jobs plugin");
 		assert.match(app, /\t\tmigrations: \[\{ name: "0001_e2e_notes\.sql", sql: m0001_e2e_notes \}, \{ name: "0002_e2e_note_index\.sql", sql: m0002_e2e_note_index \}\],/, "the migrations, in order");
-		assert.ok(existsSync(join(client, "static", "rocx", "start.js")) && existsSync(join(client, "static", "rocx", "runtime.js")), "what a page loads, beside where the wasm goes");
+		assert.ok(existsSync(join(client, "static", "rocx", "start.js")) && !existsSync(join(client, "static", "rocx", "runtime.js")), "what a page loads, beside where the wasm goes: start.js, the engine's page side in it (spike/one-runtime)");
 		// The browser's half, from the main.roc rocx wrote; the server's, natively (optimized, as it ships).
 		buildWebHost();
 		const wasm = spawnSync(roc, ["build", "--target=wasm32", "--opt=size", `--output=${join(client, "static", "rocx", "app.wasm")}`, join(client, "main.roc")], { encoding: "utf8" });
 		assert.equal(wasm.status, 0, `${wasm.stdout}${wasm.stderr}`);
+		// The same half on the tests' platform (the host with its `render` feature: the engine's server
+		// mode), to render its pages in Node as the server does, below.
+		const rendering = spawnSync(roc, ["build", "--target=wasm32", "--opt=size", `--output=${join(dir, "build", "render.wasm")}`, ...renderBuildFlags(join(client, "main.roc")), join(client, "main.roc")], { encoding: "utf8" });
+		assert.equal(rendering.status, 0, `${rendering.stdout}${rendering.stderr}`);
 		buildHost();
 		buildApp(join(dir, "main.roc"), join(dir, "build", "server"), { opt: "speed" });
 		writeFileSync(join(dir, "build", "started.txt"), "e2e");
@@ -271,7 +276,7 @@ test("an app of components: rocx build writes its Root, Routes and App, its serv
 		const version = /<script type="module" data-rocx(?: data-build="[0-9a-f]+")? src="\/rocx\/start\.js\?v=([0-9a-f]{16})"><\/script><\/body>/.exec(home.html)?.[1];
 		assert.ok(version, home.html.slice(-300));
 		for (const page of [post, local]) assert.ok(page.html.includes(`src="/rocx/start.js?v=${version}"`), "one version for every page");
-		for (const file of ["start.js", "runtime.js", "app.wasm"]) {
+		for (const file of ["start.js", "app.wasm"]) {
 			const kept = await fetch(`${server.url}/rocx/${file}?v=${version}`);
 			assert.deepEqual([kept.status, kept.headers.get("cache-control")], [200, "public, max-age=31536000, immutable"], file);
 			assert.equal((await fetch(`${server.url}/rocx/${file}?v=0123456789abcdef`)).headers.get("cache-control"), null, `${file}, another version`);
@@ -336,7 +341,9 @@ test("an app of components: rocx build writes its Root, Routes and App, its serv
 		// The same pages, rendered by the browser's half in Node, from the answers the native page
 		// recorded (nothing is answered that the page didn't record): byte for byte outside each
 		// <NoHydration>, and inside it the native page's own, which only the server renders.
-		const runtime = await Runtime.load(wasmBytes);
+		// spike/one-runtime: the browser's half on the tests' platform renders in the engine's server
+		// mode, the server's writer (runtime.js's renderer can't load the engine's wasm).
+		const runtime = await Runtime.load(readFileSync(join(dir, "build", "render.wasm")));
 		for (const [path, headers, native, regions] of [["/", [], home, 1], ["/posts/hello", [], post, 0], ["/local", [], local, 0], ["/nope", [], missing, 0], ["/broken", [], broken, 0], ["/things/gone", [], gone, 0], ["/things/down", [], down, 0], ["/members", [["cookie", "member=Ada"]], member, 1], ["/__rocx/stories/Counter/at-ten", [], story, 0]]) {
 			const answers = JSON.parse(/<script type="application\/json" class="rocx-answers">(.*?)<\/script>/.exec(native.html)[1]);
 			assert.equal(Runtime.regionsOf(native.html).length, regions, `${path}'s <NoHydration>s`);
@@ -347,7 +354,7 @@ test("an app of components: rocx build writes its Root, Routes and App, its serv
 		// In Chromium, strictly: each page hydrates from what came with it, asking for nothing but
 		// start.js, the runtime and the wasm, all under /rocx/; a click is the app's.
 		browser = await launch();
-		const loads = ["/rocx/start.js", "/rocx/app.wasm", "/rocx/runtime.js", `/rocx/${sheet}`];
+		const loads = ["/rocx/start.js", "/rocx/app.wasm", `/rocx/${sheet}`];
 		for (const [path, check] of [
 			["/", "document.querySelector('.home .badge').textContent === 'pure' && document.title === 'Home' && document.querySelector('.home .note').textContent === 'Prose the browser never hydrates, with a badge in it.'"],
 			["/posts/hello", "document.querySelector('.post h1').textContent === 'Post hello' && document.querySelector('.posts').dataset.slug === 'hello' && document.title === 'Post hello'"],
@@ -384,7 +391,12 @@ test("an app of components: rocx build writes its Root, Routes and App, its serv
 				await tab.click(".bump");
 				await tab.wait("document.querySelector('.local .board').textContent === '1' && document.title === 'Local 1'");
 				assert.equal(await tab.eval("[...document.head.querySelectorAll('title')].map((title) => title.textContent).join(' | ')"), "Local 1 | Local", "the page's <Title>, kept by the browser, before the layout's own");
-			} else assert.equal(await tab.eval("window.ready.runtime.stats.patches"), path === "/broken" || path === "/things/gone" ? 4 : 0, "a boundary that failed on the server is built again: its inside runs again (the page's level, a keyed part, D-040), and fails again, and the error page's two holes that read its props (getters, D-039) are made with it");
+			} else
+				// spike/one-runtime: the engine renders a boundary that failed on the server as it renders any
+				// page (its inside runs again, a keyed part, D-040, and fails again; the error page's two holes
+				// read its props, D-039), and what it makes is the server's markup: claimed strictly, nothing
+				// patched. runtime.js built such a boundary again in the page (4 patches).
+				assert.equal(await tab.eval("window.ready.runtime.stats.patches"), 0, "a boundary that failed on the server fails again in the browser, its error page the server's nodes");
 		}
 		const tab = await strictTab(browser);
 		await tab.goto(`${server.url}/`);

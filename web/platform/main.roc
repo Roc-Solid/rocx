@@ -1,5 +1,5 @@
 ## The browser's platform: an app's page, Solid 2.0-style components, in one wasm module the
-## browser loads (web/start.js and web/runtime.js run it). A component runs once; its markup's holes
+## browser loads (web/start.js and web/engine.js run it: the wasm holds rocx-engine, web/host). A component runs once; its markup's holes
 ## are computations the runtime runs again when what they read changes; an async read (an
 ## endpoint's answer, a memo waiting for one) aborts its computation until it is in, and the
 ## nearest <Loading> or <Errored> shows instead.
@@ -97,7 +97,7 @@ platform ""
 		wasm32: {
 			inputs: ["host.wasm", app],
 			output: Shared,
-			exports: ["mount", "run", "release", "result_ptr", "result_len", "live_allocations", "allocations", "frame_begin", "frame_end", "frame_unwound", "reclaim", "notes_kept", "notes_room"],
+			exports: ["rocx_start", "rocx_hydrated", "rocx_describe", "rocx_event", "rocx_listens", "rocx_drag_of", "rocx_value", "rocx_submit", "rocx_link", "rocx_popped", "rocx_navigate", "rocx_would_stop", "rocx_document_request", "rocx_answered", "rocx_failed", "rocx_heard", "rocx_fired", "rocx_frame", "rocx_left", "rocx_scratch", "rocx_result", "rocx_result_room", "rocx_call", "rocx_live", "rocx_allocations", "rocx_counts", "rocx_row_key", "rocx_live_wait", "rocx_pending", "rocx_notes_kept", "rocx_notes_room", "rocx_answers_kept"],
 			initial_stack_size: 1048576,
 		},
 		# The phone (D-063's spike): the app alone, as an archive that native/android/build.sh links

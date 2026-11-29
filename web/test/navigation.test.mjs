@@ -13,10 +13,10 @@ import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } f
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { roc as findRoc, rocxBinary, buildWebHost } from "../../server/build.mjs";
+import { roc as findRoc, rocxBinary, renderPlatform, renderBuildFlags } from "../../server/build.mjs";
 import { findChrome, launch } from "./browser.mjs";
 import { serve } from "./serve.mjs";
-import { Runtime } from "../runtime.js";
+import { Runtime } from "../engine.js";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const web = join(here, "..");
@@ -40,9 +40,11 @@ function run(command, args) {
  * each <NoHydration>) and the browser's wasm. */
 if (!skip) {
 	run(rocxBinary(), ["generate", join(here, "nav"), "--client", join(out, "nav-client")]);
-	buildWebHost();
-	run(roc, ["build", "--target=wasm32", "--opt=dev", `--output=${join(out, "nav-server.wasm")}`, join(here, "nav", "nav_server.roc")]);
-	run(roc, ["build", "--target=wasm32", "--opt=size", `--output=${join(out, "nav.wasm")}`, join(out, "nav-client", "main.roc")]);
+	// On the tests' platform: the host with its `render` feature, so the server half renders each
+	// document as the server does (the engine's server mode, `renderToString`).
+	const platform = renderPlatform();
+	run(roc, ["build", "--target=wasm32", "--opt=dev", `--output=${join(out, "nav-server.wasm")}`, ...renderBuildFlags(join(here, "nav", "nav_server.roc"), platform), join(here, "nav", "nav_server.roc")]);
+	run(roc, ["build", "--target=wasm32", "--opt=size", `--output=${join(out, "nav.wasm")}`, ...renderBuildFlags(join(out, "nav-client", "main.roc"), platform), join(out, "nav-client", "main.roc")]);
 }
 
 /** A machine slower than the ones these are measured on says so by ROCX_TIME_SCALE (CI sets 3):
@@ -123,7 +125,8 @@ async function navSite({ base = "/" } = {}) {
 	const files = join(dir, base, "rocx");
 	mkdirSync(files, { recursive: true });
 	cpSync(join(web, "start.js"), join(files, "start.js"));
-	cpSync(join(web, "runtime.js"), join(files, "runtime.js"));
+	cpSync(join(web, "engine.js"), join(files, "engine.js"));
+	cpSync(join(web, "engine.js"), join(files, "runtime.js"));
 	cpSync(join(out, "nav.wasm"), join(files, "app.wasm"));
 	// The links stay where they are as the page scrolls, so a click on one doesn't scroll it.
 	writeFileSync(join(dir, base, "nav.css"), "nav { position: fixed; top: 0; right: 0; width: 12em; font-size: 8px } .tall { height: 3000px } .progress.on { height: 2px; background: blue }");
@@ -194,7 +197,8 @@ async function navSite({ base = "/" } = {}) {
 	};
 	/** The documents asked for (not files or reads), as a navigation (`x-rocx-navigate: 1`), a
 	 * prefetch (`preload`) or a load. */
-	site.documents = () => site.asked.filter(({ url }) => !/\/rocx\/(start\.js|runtime\.js|app\.wasm|live)|\/api\/|\.css$/.test(url)).map(({ url, navigate }) => `${navigate === "preload" ? "preload" : navigate ? "navigate" : "load"} ${url}`);
+	// spike/one-runtime: start.js loads engine.js beside it here (rocx build joins them into one file).
+	site.documents = () => site.asked.filter(({ url }) => !/\/rocx\/(start\.js|engine\.js|runtime\.js|app\.wasm|live)|\/api\/|\.css$/.test(url)).map(({ url, navigate }) => `${navigate === "preload" ? "preload" : navigate ? "navigate" : "load"} ${url}`);
 	return site;
 }
 
@@ -993,33 +997,8 @@ test("<Navigate> sends the visitor elsewhere as the page renders: in the browser
 	}
 });
 
-test("which forms the runtime sends (D-095): one posting to a path the route table lists an endpoint at (a [param] any one segment), kept by its path; one an asked endpoint's, fields after it; under the site's base only; no other", () => {
-	const runtime = Object.create(Runtime.prototype);
-	Object.assign(runtime, { app: Runtime.routeTable(JSON.stringify({ pages: [], error: null, posts: ["/notes", "/items/[id]", "/"] })), actions: new Map([["/asked", 1]]), base: "/" });
-	const saved = globalThis.location;
-	globalThis.location = new URL("http://site.test/notes");
-	try {
-		const key = (href) => runtime.formKey(new URL(href, location.href));
-		assert.equal(key("/notes"), "/notes");
-		assert.equal(key(""), "/notes", "no action: the page's own URL, an endpoint's here");
-		assert.equal(key("/items/3?star=yes"), "/items/3", "kept by its path: its query is fields (with_fields')");
-		assert.equal(key("/items/3/more"), null);
-		assert.equal(key("/"), "/");
-		assert.equal(key("/asked?id=7"), "/asked", "an endpoint a component asks for, with fields after its URL");
-		assert.equal(key("/nowhere"), null, "no endpoint there: the browser's");
-		assert.equal(key("http://elsewhere.test/notes"), null, "another site's");
-		assert.equal(key("/items/%E0%A4%A"), null, "a path that can't be decoded");
-		runtime.base = "/rocx/";
-		assert.equal(key("/rocx/notes"), "/notes", "under the site's base");
-		assert.equal(key("/rocx"), "/", "the base itself");
-		assert.equal(key("/notes"), null, "outside it");
-		runtime.app = null;
-		assert.equal(key("/rocx/notes"), null, "no route table (an app with no routes/): only what is asked for");
-		assert.deepEqual(Runtime.routeTable('{"pages":[],"error":null}').posts, [], "a table written before D-095: no endpoints");
-	} finally {
-		globalThis.location = saved;
-	}
-});
+// Which forms the runtime sends (D-095): runtime.js's `formKey` unit test, on the engine's now (its
+// nav decides in Rust): engine/src/engine.rs's `which_forms_the_engine_sends`, the same cases (spike/one-runtime).
 
 test("a form to one of the app's endpoints that nothing on the page reads is posted as the browser would, answered as a plain form, and followed in place (D-095, D-118): its result and its refusal back to the page it came from, kept, reading the server's document (D-119), its redirect to where it goes; a path with a param and fields in its query too; a form into a frame, and one to a path no endpoint has, are the browser's", { skip }, async () => {
 	const site = await navSite();

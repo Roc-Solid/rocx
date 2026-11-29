@@ -1,6 +1,7 @@
 // An app outside the repo, on an installed rocx (D-078): its `.rocx` links to a version of rocx (a
 // release folder, read-only, made here from this clone as a release lays it out: VERSION, bin/rocx,
-// bin/roc, web/, server/platform/ with its built host, packages/), its headers say `./.rocx/…`, and
+// bin/roc, web/ (start.js, engine.js, the platform with its built host), server/platform/ with its
+// built host, packages/), its headers say `./.rocx/…`, and
 // its `.rocx-version` names the version. With nothing on PATH but /usr/bin and /bin, and no ROC,
 // that rocx checks it, tests it and builds it to deploy (`--release`: a server that starts and
 // answers). `rocx --version` says which rocx it is; an app that wants another version is run by
@@ -39,7 +40,7 @@ function makeRelease(dir, version) {
 	copyFileSync(rocxBinary(), join(dir, "bin", "rocx"));
 	spawnSync("chmod", ["+x", join(dir, "bin", "rocx")]);
 	symlinkSync(compiler, join(dir, "bin", "roc"));
-	const files = spawnSync("git", ["ls-files", "web/start.js", "web/runtime.js", "web/platform", "server/platform", "packages", "templates/app"], { cwd: root, encoding: "utf8" }).stdout.split("\n");
+	const files = spawnSync("git", ["ls-files", "web/start.js", "web/engine.js", "web/platform", "server/platform", "packages", "templates/app"], { cwd: root, encoding: "utf8" }).stdout.split("\n");
 	for (const file of files.filter((file) => file && !/\/(example|test)\/|\.mjs$/.test(file))) {
 		mkdirSync(dirname(join(dir, file)), { recursive: true });
 		copyFileSync(join(root, file), join(dir, file));
