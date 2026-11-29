@@ -1,0 +1,263 @@
+# How Roc Solid works
+
+This is the map: the pieces of Roc Solid, how a request and a page go through them, what the build
+makes, where to look in the tree, and which decisions are the current word on each part. It is for
+a newcomer or a coding agent about to change Roc Solid itself. For how to *use* it, start with
+`README.md` and the docs site; for how each piece works inside, follow the pointers here.
+
+`DECISIONS.md` is history: D-001 onward, in the order things were decided, and later entries
+change earlier ones. "Which decisions hold", at the end, names the entries that are still the
+current word. Where any document disagrees with the code, the code is right.
+
+## The pieces
+
+```
+  an app: routes/, components (.rocx), modules (.roc), main.roc, migrations/, static/
+     │  rocx generate | dev | check | build        (rocx-cli/*.roc, on the CLI platform, cli/)
+     ▼
+  each .rocx as a .roc beside it, line for line; Generated/ (Routes, Paths, Api, Handlers,
+  App, Root, Styles); the browser's copy (main.roc, static/rocx/start.js, the stylesheet)
+     │                               │                               │
+     │ roc build, native             │ roc build, wasm32             │ roc build, an archive
+     ▼                               ▼                               ▼
+  the server                      app.wasm                        a phone app
+  the app + server/platform       the app + web/platform          the app + rocx-engine
+  + server/host (Rust: HTTP,      + web/host (rocx-engine         + native/core (rocx-native)
+  databases, live) + rocx-engine  for wasm32) + web/memory        + a shell (Android, iOS)
+  in its server mode                 ▲  run by start.js              ▲
+     │                               │  (web/engine.js,              │
+     │                               │  web/start.js)                │
+     └───────────────────────────────┴───────────────────────────────┘
+                HTTP: pages as HTML, endpoints as JSON, /rocx/live streams
+```
+
+**rocx, the command** (`rocx-cli/`, built into `bin/rocx`). Written in Roc on a small platform of
+its own, `cli/` (files, commands, a watched tree, a local GET, a WebSocket; its host is Rust,
+`cli/host`). `main.roc` reads the command; `Build.roc` writes an app's generated code;
+`Transpile.roc` is the `.rocx` transpiler; `Routes.roc` turns `routes/` into modules; `Dev.roc`
+is `rocx dev` and `rocx check` (`CheckSql.roc` its `--sql`); `Release.roc`, `Static.roc` and
+`Image.roc` are `rocx build`'s three outputs; `Hosts.roc` builds the hosts and finds the compiler.
+In a clone, `rocx self-build` rebuilds `bin/rocx` when its Roc changed. An app made by `rocx new`
+names its version of rocx through `.rocx/`, a link (to an installed version, or a clone), never by
+a path written into its files.
+
+**`.rocx` files and the transpiler** (`rocx-cli/Transpile.roc`). A `.rocx` file is Roc in which
+markup may stand wherever an expression can. rocx writes it as plain Roc that calls the platform's
+`Html`, keeping each line on its line, so the compiler's errors point into the `.rocx` file
+(`rocx check` points each report at its `.rocx` line: `Remap.roc`). A hole `{…}` is one
+computation; an `if` or `match` in a hole is control flow, and `.map` in a hole makes a list's
+rows. A component's `<style>` is scoped (`Styles.roc`), and every one goes into one stylesheet,
+`Generated/Styles.roc`.
+
+**Routes from files** (`rocx-cli/Routes.roc`). Under `routes/`: `+page.rocx` (a page),
+`+layout.rocx` (wraps the pages below it), `+error.rocx`, `+server.roc` (the endpoints at that
+path), `+middleware.roc` (runs around everything in its folder and below), and `(group)/` folders
+that add nothing to the path. A path is a page or an endpoint: a page's endpoints live under `api/`
+at its path. rocx writes, in the app's `Generated/`: each route file as a module; `Routes.roc`, the
+router; `Paths.roc`, a function per page's path; `Api.roc`, the app's contract (each endpoint's
+method, URL and types, the same in both programs); `Handlers.roc`, each endpoint bound to its
+handler (the server's alone); `Root.roc`, the page in its layouts (both programs); `App.roc`, the
+server's program. README.md's "Routing" says it all with examples.
+
+**Endpoints** (`web/platform/Endpoint.roc`). An endpoint is a typed value: `Api.x(params).read!()`
+reads it, `.send!(arg)` sends it, `.listen!` and `.subscribe!` follow it. A handler answers with
+`Try(value, Endpoint.Refusal)`; its body is read and checked by the types or rules its route file
+names. Pages read their data through endpoints, so a page's render, the browser and any other
+client meet the same handler behind the same middleware.
+
+**The server platform** (`server/`, `server/README.md`). Its Roc modules (`server/platform`) and a
+Rust host (`server/host`): tokio and hyper for HTTP; Postgres, or SQLite in the process on SQLite's
+engine or Turso's (`db/`); `Kv`, values in memory (`kv.rs`); channels (`channels.rs`, on
+`live.rs`'s topics); actors (`actors.rs`); background loops and intervals (`timers.rs`); images and
+blobs. Each call into Roc runs as a coroutine on one of a few Roc threads (one a core,
+or `--roc-threads`): it pauses while an effect waits, so it holds no thread (`coroutine.rs`), and a
+crash ends only that call. An app gives the platform a record, `program`, which
+`Generated/App.roc`'s `App.program` makes from the app's `main.roc`: `init!` (the app's context,
+made once), `respond!`, the database, migrations, actors, the log's format, plugins and routes.
+
+**The browser platform** (`web/`, `web/README.md`). The modules components are written with
+(`Html`, `Solid`, `Store`, `Router`, `Endpoint`, `Browser`…), most of them shared: each build
+copies them into `server/platform` (`Hosts.roc`'s `shared_modules`), so edit them in
+`web/platform`. An app's page is one wasm module: the app's Roc linked with `web/host`, which is
+rocx-engine built for wasm32 with no std, its memory `web/memory` (rocx-memory). On the page,
+`web/engine.js` applies the engine's changes to the DOM, hydrates the server's HTML and does what
+only a browser can (requests, streams, timers, history, focus); `web/start.js` loads the wasm.
+rocx's build puts both in one file, `/rocx/start.js`.
+
+**rocx-engine** (`engine/`, D-158). One engine runs an app's components everywhere: in the
+browser, on the phones, and in the server's render. It keeps the signals, memos, effects and
+boundaries, and a document of its own (`dom.rs`), built from the JSON that `Html.serialize!`
+writes (`json.rs`), with navigation (`nav.rs`), live updates (`live.rs`), forms and actions. Each of
+web/platform's hosted functions (`Host.roc`, 68) is written once, in `engine/src/hosted.rs`; the
+server gives its own for what only it has (the request, its status, a read while rendering:
+`server/host`). What
+the engine can't do itself it asks of its front end's `Platform` (`engine/src/platform.rs`: a
+request, a stream, a timer, the clock, a log line, focus and scroll, `Browser.call!` and
+`Browser.ask!`); an answer comes back later as a call into the engine (the clock's and
+`Browser.ask!`'s at once). Each target has one:
+
+| Target | Its `Platform` | Where the engine's document goes |
+|---|---|---|
+| The browser | `Page`, `web/host/src/lib.rs`, with `web/engine.js` | ops, applied to the DOM by engine.js |
+| A phone | `Phone`, `native/core/src/lib.rs` | projected onto native views (`native/core/src/native.rs`) |
+| The server's render | `Server`, `server/host/src/render.rs` | written as HTML (`engine/src/server.rs`, its server mode) |
+
+The engine's optional parts are cargo features (`nav`, `live`, `motion`, `drag`, `point`,
+`frames`, `forms`, `files`, `templates`): a release's wasm is linked with only those the app's code
+uses, and start.js keeps only the page code they reach (`rocx-cli/Static.roc`, `Shake.roc`).
+
+**Phones** (`native/`, an experiment; `spike/native-apps/README.md`). The app's browser program,
+built as an archive, linked with rocx-engine and rocx-native (`native/core`: CSS, layout by Taffy,
+motion, SVG, HTTP with cookies, the phone's `Platform`), under a shell: Android's (`native/android`,
+Rust and Kotlin; `native/android-dev`, the dev client) or iOS's (`native/ios`, Rust and objc2, the
+simulator). `native/mac` runs an app as a phone would, without drawing, for tests. Phone work never
+changes what a browser gets.
+
+**Packages and plugins** (`packages/`). A package is Roc modules with a `main.roc`; one that needs
+the server names the server platform there and lists what the browser may import in a
+`browser.roc` beside it. An app names packages in its header; nothing is copied in by hand
+(`test/no-copies.test.mjs`), but a package's `components/*.rocx` the app uses are built into
+`Generated/<package>/`. A **plugin** is what a package adds to an app's program
+(`plugins: [Email.plugin(…)]`): tables, loops, settings it needs, files and page scripts,
+development paths under `/__rocx/`. A plugin adds no routes: a package exports `*_route!` handlers,
+and the app's own route files call them, so every URL is a route file behind its folder's
+middleware. Something goes into a platform only if it needs the host or the transpiler.
+
+## A request on the server
+
+```
+TCP ─► server/host/src/http.rs, answer()
+        ├─ under --dev: /__reload and the dev log
+        ├─ a plugin's files and page scripts (D-050)
+        ├─ /rocx/live, /rocx/live/send ──────────► channels.rs (one event stream per tab)
+        ├─ GET: /rocx/images/, then --static files (start.js and app.wasm among them)
+        └─ anything else: from_roc() ─► a coroutine on a Roc thread ─► the platform's respond
+             server/platform/main.roc, respond_for_host!
+               ├─ /__rocx/… a plugin's early paths (under --dev or --debug)
+               └─ program.respond!  (Generated/App.roc)
+                    ├─ another site's write refused (unless cross_site: Allowed)
+                    ├─ routes/+middleware.roc
+                    └─ Generated/Routes.roc: the path matched, its params read as their types
+                         ├─ each +middleware.roc above it, outermost first (they may answer,
+                         │  or add to the context the handlers get)
+                         ├─ an endpoint: its handler (Handlers.x(params)) ─► JSON, a refusal,
+                         │  its events, or an answer of its own (D-106)
+                         └─ a page (a browser's GET): Page(Root.view!)
+        ◄── a Page answer, rendered in the same call: render.rs ─► the engine's server mode ─► HTML
+```
+
+The router answers a method the path doesn't have with a 405 (unless its `+server.roc` has a
+`respond!` of its own for the rest), and a path nothing answers with a 404: the error page for a
+browser, plain text for anything else. A page's render runs each hole once, tracks nothing and runs
+no effect. A read (`Endpoint.read!`) while it renders is answered in-process: the engine asks the
+server's `Platform::read`, which calls `respond` again with the page's cookies, so the endpoint's
+middleware runs as for any client. Before `</body>` the HTML gets the flash the page read
+(`<script class="rocx-flash">`), the answers its reads got (`<script class="rocx-answers">`), the
+plugins' scripts, and `<script type="module" data-rocx src="/rocx/start.js?v=…">`. A redirect a
+read meets, or a `<Navigate>`, makes the whole page that redirect.
+
+## A page's life in the browser
+
+1. **Load.** `start.js` fetches `app.wasm` with its own `?v=` (both kept a year by the browser) and
+   calls `Engine.load`, then `hydrateDocument`.
+2. **Mount.** engine.js reads the answers and the flash out of the page and calls the wasm's
+   `rocx_start`. The engine runs the browser's `main!` (`Root.view!`) and builds its document; each
+   read finds its answer in what the server sent, so nothing is asked for again.
+3. **Hydrate.** The engine's first render isn't applied: engine.js walks the engine's document
+   beside the server's DOM and claims each node for the engine's id (`rocx_describe`). A mismatch
+   renders `<body>` again with a warning that names the node (or throws, when strict); an
+   extension's elements are passed over. The effects the render made run once it is done.
+4. **Use.** An event goes in (`rocx_event`); its handler runs; the signals it wrote mark what read
+   them; a flush runs those computations, and the engine sends one batch of ops (`js_apply`), which
+   engine.js applies. A read whose answer isn't in yet ends its computation early: the nearest
+   `<Loading>` shows its fallback, and the computation runs again when engine.js brings the answer.
+5. **Forms and actions.** A form to an endpoint is sent with `fetch` (the engine's `forms`
+   feature; without it, the browser sends it); one nothing on the page reads is answered as a plain
+   form, in place. Submissions say their state (`use_submission!`).
+6. **Navigate.** A click on a link to one of the app's pages, `navigate!`, back and forward fetch
+   the new page's document (`x-rocx-navigate: 1`, so its middleware runs on the server) and read
+   only its answers and flash, not its HTML. The levels (layouts, page) whose file and params stay
+   the same are kept, with their state; a change of the query alone is made in place. (A release of
+   an app with one page that never navigates is built without this, the engine's `nav` feature.)
+7. **Live.** `listen!` follows an endpoint's events; channels (`subscribe!`, `say!`) share one
+   server-sent-events stream a tab, `GET /rocx/live`, and say things with `POST /rocx/live/send`.
+   A dropped stream comes back after a wait that doubles.
+
+On a phone the same engine runs the same `main!`, but nothing is hydrated: the phone draws each of
+the app's pages itself, at once, its reads asking their endpoints (D-160). It asks for a page's
+document only where the server has what the app hasn't: a read refused for who is asking, a form's
+post, a `<NoHydration>`'s parts, a page that reads a value outside its markup.
+
+## The build and what it makes
+
+- **`rocx generate`**: the code alone. Each `.rocx` file's `.roc`, `Generated/`, and with
+  `--client <out>` the browser's copy: `<out>/main.roc`, `<out>/static/rocx/start.js` and the
+  stylesheet `styles-<hash>.css`. In the copy a `<NoHydration>` has no children, the names only it
+  used are gone, and an import of what only the server has is warned of.
+- **`rocx dev`**: on each save, the code, then both programs with Roc's dev backend
+  (`build/server`, `build/client/static/rocx/app.wasm`), the server restarted with `--dev`, open
+  pages reloaded, and `rocx check --sql`'s checks of the app's SQL. `--android` builds the phone's
+  too.
+- **`rocx check`**: the code, then `roc check` of both programs, with every report pointed at its
+  `.rocx` line. It compiles nothing, so a bug only an optimized build meets shows in
+  `rocx build` alone (`just examples-release`).
+- **`rocx build`**: the build to deploy. `dist/server`, built `--opt=speed --specialize=no` on a
+  host with the database engine the program names alone, and `dist/static`, with the wasm built
+  `--opt=size --specialize=yes` (boxy if the compiler fails to specialize it) on the engine's
+  features the app uses, and start.js minified and shaken to match. `--opt` sets both levels.
+  `--image` writes a container image (no Dockerfile), `--static` every page as a file (the server
+  started only to render them), `--target` another machine.
+- **The hosts**, which rocx builds when their Rust changed (`rocx-cli/Hosts.roc`):
+  `server/host` as `server/platform/targets/<target>/libhost.a`; `web/host` as the relocatable
+  object Roc links into the wasm (`web/platform/targets/wasm32/host.wasm`, by `zig wasm-ld -r`),
+  once per feature set for a release; `cli/host` for rocx itself.
+- **Phones**: `native/android/build.sh` and `native/ios/build.sh` build the browser's copy as an
+  archive (`arm64musl` for Android, `arm64mac` relabelled for the simulator) and link it with the
+  native crates; `--no-server` builds an app that has none.
+- **The compiler** is a fork of Roc, pinned in the Justfile and linked as `.tools/roc-active`
+  (AGENTS.md, "Toolchain"; `test/compiler-bugs/`).
+
+## Where to look
+
+| To change | Start at |
+|---|---|
+| The `.rocx` syntax | `rocx-cli/Transpile.roc` (and `Flow.roc`, `Getters.roc`, `Styles.roc`); `test/` |
+| What routes become | `rocx-cli/Routes.roc`, `Build.roc`; README.md's "Routing" |
+| A component API (signals, stores, the router) | `web/platform/*.roc`, then `engine/src/engine.rs` and `hosted.rs` |
+| How the page changes the DOM, hydrates, navigates | `web/engine.js`, `engine/src/nav.rs`, `web/host/src/lib.rs` |
+| The server's HTTP, databases, channels, actors | `server/host/src/`, `server/platform/`; `server/README.md` |
+| A page's HTML on the server | `engine/src/server.rs`, `server/host/src/render.rs` |
+| A phone | `native/core/src/`, `native/android/`, `native/ios/`; `spike/native-apps/README.md` |
+| A package | `packages/<name>/`: its README, PROPOSALS.md and docs page |
+| `rocx` commands, builds, hosts | `rocx-cli/main.roc`, `Dev.roc`, `Release.roc`, `Static.roc`, `Hosts.roc`; `cli/` |
+| The docs site | `site/`; README.md's "The docs site" |
+| Tests | README.md's "Tests" says which suite covers what |
+
+## Which decisions hold
+
+The entries that are the current word, by part. An entry not named here may still hold in its
+details; one marked superseded doesn't.
+
+- **The engine and every front end:** D-158 (one engine, its `Platform`; supersedes D-087's
+  runtime.js shaking, D-090 and D-091's host split, and D-063's two engines), D-159
+  (`Browser.ask!`), D-148 (start.js's version), D-112 (hydrating). The spike's record:
+  `spike/one-runtime/REPORT.md` and `MERGE.md`.
+- **Components and signals (Solid 2.0):** D-039, D-052, D-053, D-083, D-094, D-109, D-145; holes
+  and rows: D-070, D-071, D-084; motion and drags: D-029, D-031, D-055.
+- **Navigation and forms:** D-040 (built; its later notes), D-086, D-095, D-117 to D-122, D-124;
+  actions: D-030, D-054.
+- **Routes, endpoints and middleware:** D-023 and D-037 (endpoints and the contract), D-092, D-093,
+  D-100, D-101, D-102, D-103, D-106, D-116 (which replaces D-114 in part).
+- **The server:** D-027 (coroutines), D-065 (the app's context), D-041, D-056, D-057, D-151;
+  databases: D-045, D-046, D-049, D-058, D-076, D-096, D-104, D-105; `Kv`: D-028; channels: D-020,
+  D-057; actors: D-021, D-066 to D-068; settings: D-098 (after D-088); logs: D-113, D-143; safety:
+  D-079, D-123.
+- **Packages and plugins:** D-025 (what goes in a platform), D-033 and D-050 (plugins), D-116 (no
+  routes); most packages' READMEs name their own entries (packages/auth's: D-072, D-077, D-081,
+  D-127, D-132, D-134, D-147).
+- **rocx and the build:** D-062 (rocx on its own platform, after D-032), D-107 (the commands),
+  D-042 (content), D-044 (the browser's copy), D-064, D-073, D-075, D-078, D-099, D-104, D-108 (the
+  agents' files), D-111; the compiler's pin:
+  D-157, and CI: D-069.
+- **Phones:** D-063 (in part), D-137 to D-142 (D-138's page documents replaced by D-160's pages
+  drawn from the app), D-144, D-150, D-154 to D-156, D-160 to D-162.

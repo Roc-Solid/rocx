@@ -992,6 +992,9 @@ The render, hydration and later reads all meet the same handler.
 **Changed from SolidStart.** No `query` wrapper or cache key: the endpoint's URL is the key, and a
 memo is the cache. **Reversible:** reads, yes; server functions only by bringing them back.
 
+**Later:** an endpoint is read and sent by its own methods, `Api.x(params).read!()` and
+`.send!(arg)` (D-102); a page's endpoints live under `api/` at its path (D-100).
+
 ## D-024 Http as fetch
 
 **Context.** D-003's client is a request record and builders around it:
@@ -1734,6 +1737,10 @@ either. `just check` runs test/no-copies.test.mjs: no package has a `server/` fo
 copy, and no tracked file outside packages/ is a word-for-word copy of a package's module. A
 package that can't be imported is a gap in the platform or `rocx build` to fix, not a copy.
 
+**Later (2026-11-27):** a plugin adds no routes (D-116, after D-114): a package exports `*_route!`
+handlers (`Auth.link_route!`, `Storage.signed_route!`), and the app's route files call them, so
+every URL is a route file behind its folder's middleware.
+
 ## D-034 Jobs and cron are a package, and a plugin
 
 **Context.** D-025's rule: a platform module stays only if it needs the host or the transpiler.
@@ -1841,6 +1848,9 @@ the server's tests, which age rows past keeps of an hour and two, swept twice a 
 often rather than the sweep working it out from the keeps. The keeps are kept at start with the
 kinds (`Job.keeps!`), so the jobs page says them ("Done jobs are kept for 1 h, …") rather than "a
 week".
+
+**Later (2026-11-27):** the jobs page is a route file of the app's, which calls
+`JobsPage.respond!(request, { mount })` (D-116); the plugin mounts nothing.
 
 ## D-035 Email is a package, and a plugin
 
@@ -2447,6 +2457,10 @@ the stylesheet as a cached file, a JSON payload, wasm splitting.
 **Later (2026-11-26):** §9.1's rule (a post form is the browser's unless a component asks for its
 endpoint's submission) is gone: the route table lists the app's endpoints that take a POST, and the
 runtime sends every form to one with `fetch` (D-095).
+
+**Later:** built on 2026-11-23 (its phases 1 to 3 and the stylesheet's file); what a navigation keeps
+follows its document since D-119. Since D-158 it is rocx-engine's (`engine/src/nav.rs`) in the
+browser and on the phones, where a phone draws the app's pages without their document (D-160).
 
 **Reversible:** yes, until apps rely on kept layouts and `use_search_params!`.
 

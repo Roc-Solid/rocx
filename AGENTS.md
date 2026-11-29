@@ -15,6 +15,9 @@ first.
 - `README.md`: what Roc Solid is. For contributors, see "From a clone" (setup), "Working on this
   repository" (every `just` recipe), "Repository layout", and "Tests" (what each suite covers, CI,
   releases).
+- `ARCHITECTURE.md`: how Roc Solid works now: the pieces, how a request and a page go through
+  them, what the build makes, where to look, and which DECISIONS entries still hold. A change to how
+  the pieces fit updates it.
 - `DECISIONS.md`: every platform decision from D-001 on, each with its context, options, choice,
   API and reasons. Where it disagrees with the code, the code is right. A change of direction gets
   a new entry.
@@ -220,7 +223,7 @@ simulator so far). On each one it should either work or say clearly what it does
   - the package's README and PROPOSALS;
   - the platforms' `##` comments (the platform reference is generated from them, and its test fails
     on an undocumented effect);
-  - DECISIONS.md and TODO.md;
+  - DECISIONS.md and TODO.md, and ARCHITECTURE.md when how the pieces fit changes;
   - `agents/`, when the code an app writes changes.
 - Prose is short and plain, complete enough for a newcomer, with small examples. Write "Roc Solid"
   in prose, and `rocx` for the command, `.rocx` files and code names. In `.rocx` files write `<></>`,

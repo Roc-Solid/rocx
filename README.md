@@ -169,6 +169,8 @@ another directory.
 ## Working on this repository
 
 Coding agents (and people) working here: read [AGENTS.md](AGENTS.md) first.
+[ARCHITECTURE.md](ARCHITECTURE.md) is the map: the pieces, how a request and a page go through
+them, what the build makes, and which decisions still hold.
 
 | Command | What it does |
 |---|---|
@@ -1221,7 +1223,7 @@ as Android's own views, with no WebView and no JavaScript: the same engine, unde
 | `native/` | The phones' hosts, an experiment: rocx-native (`core`: the renderer and services under rocx-engine: CSS, layout, motion, SVG, HTTP), Android's shell (`android`, `android-dev`), iOS's (`ios`, Rust and objc2, on the simulator), and a Mac runner (`mac`) that renders without drawing, for tests |
 | `test/`, `web/test/`, `site/test/`, `server/test/` | Tests: the transpiler, routing and `rocx` commands; the browser platform; the docs site in a browser; the server platform |
 | `spike/` | Experiments and designs, each with a `README.md` or `DESIGN.md` |
-| `DECISIONS.md`, `TODO.md` | Why things are as they are (D-001 onward), and work still to do |
+| `ARCHITECTURE.md`, `DECISIONS.md`, `TODO.md` | How the pieces fit now, why things are as they are (D-001 onward), and work still to do |
 
 ## The docs site
 
