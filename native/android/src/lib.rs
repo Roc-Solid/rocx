@@ -652,11 +652,37 @@ pub extern "system" fn Java_dev_rocx_phone_Rocx_viewport(_env: JNIEnv, _class: J
 }
 
 /// `Rocx.files(dir)`, on the main thread before the app starts: where what outlives the process is
-/// kept (the app's files dir: the cookie jar, D-138).
+/// kept (the app's files dir: the cookie jar, D-138), and the app's context, for Android's
+/// certificate check (D-165: rustls-platform-verifier's JNI half, whose Kotlin the context's class
+/// loader finds in the APK).
 #[unsafe(no_mangle)]
-pub extern "system" fn Java_dev_rocx_phone_Rocx_files(mut env: JNIEnv, _class: JClass, dir: JString) {
+pub extern "system" fn Java_dev_rocx_phone_Rocx_files(mut env: JNIEnv, _class: JClass, dir: JString, context: JObject) {
     let dir = text(&mut env, &dir);
     core::files(&dir);
+    #[cfg(target_os = "android")]
+    if !core::tls::android::context(&mut env, context) {
+        Android.log(Level::Error, "rocx: Android's certificate check couldn't be set up: https:// requests will fail");
+    }
+    #[cfg(not(target_os = "android"))]
+    let _ = context;
+}
+
+/// `Rocx.trust(pem)`, on the main thread before the app starts: the certificate authorities the app
+/// was built to trust beside the phone's (D-165: build.sh's `--trust`, the APK's
+/// `assets/rocx/trust.pem`). False when it holds none.
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_dev_rocx_phone_Rocx_trust(env: JNIEnv, _class: JClass, pem: jni::objects::JByteArray) -> jni::sys::jboolean {
+    let pem = if pem.is_null() { Vec::new() } else { env.convert_byte_array(&pem).unwrap_or_default() };
+    match core::tls::trust(&pem) {
+        Ok(count) => {
+            Android.log(Level::Info, &format!("rocx: trusting {count} certificate authorit{} of the app's own beside the phone's", if count == 1 { "y" } else { "ies" }));
+            1
+        }
+        Err(why) => {
+            Android.log(Level::Error, &format!("rocx: the app's trust.pem: {why}"));
+            0
+        }
+    }
 }
 
 /// `Rocx.sheet(name, table)`, on the main thread before the app starts: one of the app's stylesheets

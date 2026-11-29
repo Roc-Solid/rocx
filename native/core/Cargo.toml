@@ -26,3 +26,20 @@ rocx-engine = { path = "../../engine" }
 # Layout (D-137): block, flex and grid, absolute and fixed boxes, as CSS has them; its parser reads a
 # grid's tracks.
 taffy = { version = "0.16", default-features = false, features = ["std", "flexbox", "grid", "block_layout", "calc", "content_size", "detailed_layout_info", "parse"] }
+# TLS for an https:// server (D-165): rustls with ring (the server's host's choice too; ring builds
+# with the NDK's clang and Xcode's), each certificate checked by the platform's own verifier
+# (rustls-platform-verifier: Android's trust manager through JNI, Apple's Security framework, the
+# system's roots elsewhere). 0.6, as it speaks jni 0.21, native/android's; 0.7 speaks jni 0.22.
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+rustls-platform-verifier = "0.6"
+# gzip (D-165): an answer a server compressed (every request but a stream's asks for it), unpacked
+# by miniz_oxide, flate2's pure-Rust backend.
+flate2 = { version = "1", default-features = false, features = ["rust_backend"] }
+
+# Android: the verifier's context, given by the shell through JNI (`tls::android_context`).
+[target.'cfg(target_os = "android")'.dependencies]
+jni = { version = "0.21", default-features = false }
+
+[dev-dependencies]
+# The tests' certificate authorities and servers' certificates (http.rs's TLS tests).
+rcgen = { version = "0.14", default-features = false, features = ["crypto", "pem", "ring"] }

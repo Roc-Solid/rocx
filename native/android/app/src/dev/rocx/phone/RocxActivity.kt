@@ -40,11 +40,14 @@ class RocxActivity : Activity() {
         Rocx.screen = screen
         val loaded = SystemClock.uptimeMillis()
         // Navigation (D-138): the cookie jar in the app's files, and back through the app's history
-        // before the app closes (Android 13's back callback; onBackPressed before it).
-        Rocx.files(filesDir.path)
-        // The app's stylesheets compiled at build time (D-156): read, not fetched and parsed.
+        // before the app closes (Android 13's back callback; onBackPressed before it). HTTPS
+        // (D-165): the app's context, for Android's certificate check.
+        Rocx.files(filesDir.path, applicationContext)
+        // The app's stylesheets compiled at build time (D-156): read, not fetched and parsed. The
+        // certificate authorities it was built to trust beside the phone's (`--trust`, D-165).
         for (name in assets.list("rocx").orEmpty()) {
             if (name.endsWith(".rcss")) Rocx.sheet(name.removeSuffix(".rcss"), assets.open("rocx/$name").use { it.readBytes() })
+            if (name == "trust.pem" && !Rocx.trust(assets.open("rocx/$name").use { it.readBytes() })) Log.e("rocx", "assets/rocx/trust.pem holds no certificate")
         }
         // Signing in through a browser tab (D-144): the server's handoff path (the manifest's
         // `rocx.handoff`, packages/auth's `/auth/app`; empty: none), and the URI the tab sends the app

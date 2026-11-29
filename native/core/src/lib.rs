@@ -6,10 +6,10 @@
 //! - **The native renderer**: the app's screen as native views (`native.rs`: the CSS cascade,
 //!   Taffy's layout, motion, SVG), sent to the phone as one batch of ops a flush.
 //! - **The phone's services**, the engine's `Platform` on a phone (`Phone`): requests and streams
-//!   over HTTP with cookies (`http.rs`, `cookies.rs`), timers, the clock, what a browser does by
-//!   itself on a page (`controls.rs`: a label's tap, constraint validation, picked files), the app's
-//!   page and element halves (`pages.rs`), `Browser.call!`'s page functions (`calls.rs`), images
-//!   (`media.rs`), signing in through a browser tab (`handoff.rs`).
+//!   over HTTP and HTTPS with cookies (`http.rs`, `tls.rs`, `cookies.rs`), timers, the clock, what a
+//!   browser does by itself on a page (`controls.rs`: a label's tap, constraint validation, picked
+//!   files), the app's page and element halves (`pages.rs`), `Browser.call!`'s page functions
+//!   (`calls.rs`), images (`media.rs`), signing in through a browser tab (`handoff.rs`).
 //!
 //! The phone's shell (native/android, the Mac runner, iOS) gives it a `Platform` of its own (this
 //! crate's, below): how to wake the main thread, how to apply a batch, where logs go, its text's
@@ -33,6 +33,7 @@ pub mod media;
 pub mod motion;
 mod pages;
 pub mod svg;
+pub mod tls;
 
 // The engine's modules, by the names this crate has always used for them.
 pub use rocx_engine::{abi, dom, engine, forms, fx, json, live, nav, roc, url};

@@ -33,7 +33,9 @@
 //! Options: `--origin <url>`, `--path <start path>`, `--files <dir>` (where the cookie jar is kept,
 //! as an app's files dir), `--handoff <path>` and `--back <uri>` (the server's handoff path and the
 //! URI the tab sends the app back by: a phone's manifest's, D-144), `--google <path>` (the app's
-//! sign-in with Google, which the phone signs in at with Google's own sheet, D-150: the shell's).
+//! sign-in with Google, which the phone signs in at with Google's own sheet, D-150: the shell's),
+//! `--trust <ca.pem>` (certificate authorities trusted beside the Mac's, for an `https://` origin:
+//! a phone's `build.sh --trust`, D-165).
 //!
 //! The conformance harness's (test/conformance, document.rs): `dom` (the engine's
 //! document as one line of JSON, `<<dom …`), `fire:<kind>|<node>|<value>` (an event on a node of it),
@@ -200,6 +202,14 @@ fn main() {
     if let Some(at) = args.iter().position(|arg| arg == "--files") {
         if let Some(dir) = args.get(at + 1) {
             core::files(dir);
+        }
+        args.drain(at..(at + 2).min(args.len()));
+    }
+    if let Some(at) = args.iter().position(|arg| arg == "--trust") {
+        let file = args.get(at + 1).cloned().unwrap_or_default();
+        match std::fs::read(&file).map_err(|why| why.to_string()).and_then(|pem| core::tls::trust(&pem)) {
+            Ok(count) => println!("  trusting {count} certificate authorit{} of {file}", if count == 1 { "y" } else { "ies" }),
+            Err(why) => println!("  --trust {file}: {why}"),
         }
         args.drain(at..(at + 2).min(args.len()));
     }

@@ -2,7 +2,7 @@
 # Builds an app for the iOS simulator (D-158): native UIKit views, no JavaScript, no
 # WebView, no Xcode project.
 #
-#   native/ios/build.sh examples/hello [--origin http://127.0.0.1:8730] [--label Hello] [--opt dev] [--stories] [--release]
+#   native/ios/build.sh examples/hello [--origin http://127.0.0.1:8730] [--label Hello] [--opt dev] [--stories] [--release] [--trust ca.pem]
 #   native/ios/build.sh <app dir> --host-only        (the shell again, the app's last Roc kept)
 #
 # 1. The app's browser copy (rocx generate --client), whose main.roc is the app on web/platform.
@@ -13,6 +13,13 @@
 #    objects into one executable, by cargo for aarch64-apple-ios-sim (Apple's clang links it).
 # 4. The bundle, build/<name>/<Name>.app: the executable and its Info.plist, signed ad hoc
 #    (`codesign -s -`, which the simulator takes).
+#
+# The server (`--origin`, or the launch's `--origin`) is http:// or https:// (D-165): a release
+# points at its deployment (`--origin https://app.acme.example`), whose certificate Apple's own
+# check verifies (the system's roots, and any the phone's owner installed; on a simulator,
+# `xcrun simctl keychain <udid> add-root-cert ca.pem`). `--trust ca.pem` makes the app trust that
+# file's certificate authorities beside the phone's (a test server's, a company's own: the bundle's
+# rocx/trust.pem).
 #
 # Run it on a simulator (`xcrun simctl`: boot, install, launch with the server's origin, screenshot):
 #   xcrun simctl install <udid> native/ios/build/hello/Hello.app
@@ -35,6 +42,7 @@ generate_dev=""
 host_only=""
 profile="debug"
 target="aarch64-apple-ios-sim"
+trust=""
 while [ $# -gt 0 ]; do
     case "$1" in
         --origin) origin="$2"; shift 2 ;;
@@ -46,11 +54,15 @@ while [ $# -gt 0 ]; do
         --stories) generate_dev="--dev"; shift ;;
         --host-only) host_only=1; shift ;;
         --release) profile="release"; shift ;;
+        --trust) trust="$2"; shift 2 ;;
         -*) echo "build.sh: unknown option $1" >&2; exit 2 ;;
         *) app="$1"; shift ;;
     esac
 done
-[ -n "$app" ] || { echo "usage: native/ios/build.sh <app dir> [--origin http://127.0.0.1:8730 | --no-server] [--label name] [--opt dev] [--stories] [--release]" >&2; exit 2; }
+[ -n "$app" ] || { echo "usage: native/ios/build.sh <app dir> [--origin http://127.0.0.1:8730 | --no-server] [--label name] [--opt dev] [--stories] [--release] [--trust ca.pem]" >&2; exit 2; }
+if [ -n "$trust" ]; then
+    grep -q -- '-----BEGIN CERTIFICATE-----' "$trust" 2>/dev/null || { echo "build.sh: --trust $trust: not a PEM file of certificates (-----BEGIN CERTIFICATE-----)" >&2; exit 2; }
+fi
 app="$(cd "$app" && pwd)"
 name="$(basename "$app")"
 [ -n "$label" ] || label="$(echo "${name:0:1}" | tr 'a-z' 'A-Z')${name:1}"
@@ -116,6 +128,13 @@ if [ ${#sheets[@]} -gt 0 ]; then
     for sheet in "${sheets[@]}"; do
         "$repo/native/target/release/rocx-css" "$sheet" "$bundle/rocx/$(basename "$sheet").rcss" | sed 's/^/build.sh: phone: /' >&2
     done
+fi
+# The certificate authorities the app trusts beside the phone's (--trust, D-165), read by the shell
+# at start (the bundle's rocx/trust.pem).
+if [ -n "$trust" ]; then
+    step "--trust: $(basename "$trust")'s certificates ($(grep -c -- '-----BEGIN CERTIFICATE-----' "$trust")) as rocx/trust.pem"
+    mkdir -p "$bundle/rocx"
+    cp "$trust" "$bundle/rocx/trust.pem"
 fi
 codesign --force --sign - --timestamp=none "$bundle" >&2
 size=$(stat -f %z "$bundle/$executable")

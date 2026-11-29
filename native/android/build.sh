@@ -2,7 +2,12 @@
 # Builds an app's Android APK (D-063's spike): native views, no JavaScript, no WebView.
 #
 #   native/android/build.sh spike/native-apps/phone-hello [--origin http://10.0.2.2:8095 | --no-server] [--label "Phone hello"] [--opt dev] [--stories] [--handoff /auth/app]
-#                           [--id dev.acme.app] [--google /auth/google] [--shrink]
+#                           [--id dev.acme.app] [--google /auth/google] [--shrink] [--trust ca.pem]
+#
+# The server (`--origin`) is http:// or https:// (D-165): a release points at its deployment
+# (`--origin https://app.acme.example`), whose certificate Android's own check verifies, as its
+# browser does. `--trust ca.pem` makes the app trust that file's certificate authorities beside the
+# phone's (a test server's, a company's own: the APK's assets/rocx/trust.pem).
 #   native/android/build.sh --dev-client
 #   native/android/build.sh <app dir> --host-only   (the host and shell again, the app's last Roc kept)
 #   native/android/build.sh <app dir> --halves <out.dex>   (the app's phone halves for the dev client)
@@ -21,7 +26,8 @@
 #    Android target; its static Linux objects for arm64 are Android's ELF too).
 # 3. The native host for Android (native/android with native/core), a Rust static library.
 # 4. One library, lib/arm64-v8a/libapp.so: the two linked by the NDK's clang, exporting only JNI.
-# 5. The Kotlin, as dex parts (D-150): the shell (native/android/app), Kotlin's library, Google's
+# 5. The Kotlin, as dex parts (D-150): the shell (native/android/app), Kotlin's library, the
+#    certificate check's Kotlin half (rustls-platform-verifier's, D-165), Google's
 #    account sheet (native/android/google, for an app that asks for it) and the app's phone halves
 #    of its custom elements and page scripts (the Kotlin in its android/ folder, D-139, D-141). The
 #    first three are made once (kotlinc, d8) and kept in native/android/build/parts/ by a hash of
@@ -73,6 +79,8 @@ handoff="/auth/app"
 id=""
 google="-"
 shrink=""
+# --trust: a PEM file of certificate authorities the app trusts beside the phone's (D-165).
+trust=""
 while [ $# -gt 0 ]; do
     case "$1" in
         --origin) origin="$2"; shift 2 ;;
@@ -82,6 +90,7 @@ while [ $# -gt 0 ]; do
         --id) id="$2"; shift 2 ;;
         --google) google="$2"; shift 2 ;;
         --shrink) shrink=1; shift ;;
+        --trust) trust="$2"; shift 2 ;;
         --label) label="$2"; shift 2 ;;
         --opt) opt="$2"; shift 2 ;;
         --dev-client) dev_client=1; shift ;;
@@ -112,6 +121,11 @@ else
     echo "$package" | grep -Eq '^[a-zA-Z][a-zA-Z0-9_]*(\.[a-zA-Z][a-zA-Z0-9_]*)+$' || { echo "build.sh: \"$package\" isn't an application id (two or more names, dots between: dev.acme.app)" >&2; exit 2; }
 fi
 [ "$google" != "-" ] || google=
+if [ -n "$trust" ]; then
+    [ -z "$dev_client" ] || { echo "build.sh: --trust is an app's, not the dev client's" >&2; exit 2; }
+    grep -q -- '-----BEGIN CERTIFICATE-----' "$trust" 2>/dev/null || { echo "build.sh: --trust $trust: not a PEM file of certificates (-----BEGIN CERTIFICATE-----)" >&2; exit 2; }
+    trust="$(cd "$(dirname "$trust")" && pwd)/$(basename "$trust")"
+fi
 out="$here/build/$name"
 started=$(date +%s)
 step() { echo "build.sh: $*" >&2; }
@@ -225,6 +239,25 @@ google_part() {
     fi
     echo "$dir"
 }
+# The certificate check's Kotlin half (D-165: verifier.jar, classes.dex): rustls-platform-verifier's
+# classes, which Android's check of an https:// server's certificate calls through JNI, from the AAR
+# its crate (rustls-platform-verifier-android, in cargo's registry) carries; once for its version.
+verifier_part() {
+    local manifest aar dir
+    manifest="$(cd "$repo/native" && env "${rust_env[@]}" cargo metadata --format-version 1 --filter-platform aarch64-linux-android 2>/dev/null \
+        | grep -o '"manifest_path":"[^"]*/rustls-platform-verifier-android-[^"]*/Cargo.toml"' | head -1 | sed -e 's/^"manifest_path":"//' -e 's/"$//')"
+    aar="$(ls "$(dirname "${manifest:-.}")"/maven/rustls/rustls-platform-verifier/*/rustls-platform-verifier-*.aar 2>/dev/null | head -1)"
+    [ -f "$aar" ] || { echo "build.sh: no rustls-platform-verifier-android AAR in cargo's registry (cargo metadata in native/)" >&2; exit 1; }
+    dir="$parts/verifier-$(digest "$aar")"
+    if [ ! -f "$dir/classes.dex" ]; then
+        step "d8: the certificate check's Kotlin half ($(basename "$aar" .aar)), once"
+        rm -rf "$dir.tmp" && mkdir -p "$dir.tmp"
+        unzip -q -p "$aar" classes.jar > "$dir.tmp/verifier.jar"
+        dex "$dir.tmp" "$dir.tmp/verifier.jar" --classpath "$kotlin_stdlib"
+        superseded "$dir" && mv "$dir.tmp" "$dir"
+    fi
+    echo "$dir"
+}
 # The app's phone halves (D-139, D-141): the Kotlin in its android/ folder and their list, class
 # `$2` (`object <name> { elements, pages }`, from each `object <Name> : ElementHalf("<tag>")` and
 # `object <Name> : PageHalf()`), against the shell's classes, in the app's build folder (halves.jar,
@@ -319,8 +352,9 @@ fi
 # ---- 5. The Kotlin, as dex parts (D-150) ----
 shell="$(shell_part)"
 kotlin="$(kotlin_part)"
-jars=("$shell/shell.jar")
-dexes=("$shell/classes.dex")
+verifier="$(verifier_part)"
+jars=("$shell/shell.jar" "$verifier/verifier.jar")
+dexes=("$shell/classes.dex" "$verifier/classes.dex")
 google_dir=""
 if [ -z "$dev_client" ] && [ -n "$google" ]; then
     google_dir="$(google_part "$shell")"
@@ -373,6 +407,18 @@ if [ ${#sheets[@]} -gt 0 ]; then
     for sheet in "${sheets[@]}"; do
         "$repo/native/target/release/rocx-css" "$sheet" "$assets/rocx/$(basename "$sheet").rcss" | sed 's/^/build.sh: phone: /' >&2
     done
+fi
+
+# The certificate authorities the app trusts beside the phone's (--trust, D-165), read by the shell
+# at start (assets/rocx/trust.pem).
+if [ -n "$trust" ]; then
+    if [ -z "$assets" ]; then
+        assets="$out/assets"
+        rm -rf "$assets"
+        mkdir -p "$assets/rocx"
+    fi
+    step "--trust: $(basename "$trust")'s certificates ($(grep -c -- '-----BEGIN CERTIFICATE-----' "$trust")) as assets/rocx/trust.pem"
+    cp "$trust" "$assets/rocx/trust.pem"
 fi
 
 # ---- 7. The APK ----

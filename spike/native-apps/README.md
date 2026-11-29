@@ -117,6 +117,10 @@ spike/native-apps/evidence/run.sh
 # The same .rocx in a browser (Chromium's headless shell)
 node spike/native-apps/evidence/web-check.mjs
 
+# A release at its deployment, over HTTPS (D-165): the phone checks its certificate itself
+native/android/build.sh examples/board --origin https://board.acme.example
+native/ios/build.sh examples/board --origin https://board.acme.example
+
 # An app with no server (D-160): its pages and data on the phone, no address at all
 native/android/build.sh examples/rack --no-server --label Rack
 native/ios/build.sh examples/rack --no-server --label Rack     # the simulator's, its stylesheet compiled in too
@@ -165,7 +169,8 @@ makes it if there is none), so the signing certificate's SHA-1, which an Android
 with the package, is the same in every checkout and on every build. `build.sh` prints the package,
 the SHA-1 and the URI to list in `AUTH_APPS`. A release key is the release's (gap 10).
 
-**The Kotlin as dex parts (D-150).** The shell (native/android/app), Kotlin's library (whole) and
+**The Kotlin as dex parts (D-150).** The shell (native/android/app), Kotlin's library (whole),
+the certificate check's Kotlin half (rustls-platform-verifier's, from its crate's AAR, D-165) and
 Google's account sheet (native/android/google) are each compiled once, by kotlinc and d8 (nothing
 shrunk), and kept in `native/android/build/parts/<part>-<hash>/`, named by a hash of their sources
 and the tools; an app's phone halves are compiled alone against the shell's classes (`halves.jar`,
@@ -400,7 +405,8 @@ The app's pages are all in its library; a navigation goes where the browser's wo
   POST, as a GET; a 307 or 308 as it was; another site's handed back, as where the answer ended),
   keeps connections alive (a small pool per host; one the server closed is replaced), times out (10
   s to connect, 30 s for an answer), and sends `Origin` with what isn't a GET, as a page does (a
-  server's cross-site form check wants it). Plain `http://` only.
+  server's cross-site form check wants it). It speaks `http://` and `https://` (below, D-165), and
+  unpacks a gzip'd answer.
 - **Live (D-140)**: `listen!` reads an endpoint's server-sent events as they come, its handler run
   for each, and stops when what started it goes (the page left). Channels (`subscribe!`, `say!`,
   `resync!`) share one stream, `GET /rocx/live?tab=…&c=…`, as runtime.js's `Hub`: its `hello`, the set
@@ -408,6 +414,54 @@ The app's pages are all in its library; a navigation goes where the browser's wo
   flush, a dropped stream opened again after a doubling wait (0.5–30 s). Checked: a large app's board
   heard a post made in a browser tab and read itself again; the checkboxes example's channel
   resynced, heard what others said, and what the phone said reached them.
+
+## HTTPS and gzip (D-165)
+
+An app's server is `http://` or `https://`: `build.sh --origin https://board.acme.example` (Android's
+and iOS's), or an `origin` at launch. Every request goes over it, the streams and images too.
+
+- **TLS** is rustls with ring (the server's host's stack): TLS 1.3 and 1.2, the host asked for by
+  SNI, ALPN's `http/1.1`, connections kept per scheme and host, the handshake done as the connection
+  opens. `http.rs` has the client, `tls.rs` the check.
+- **The certificate is checked by the phone**, as its browser checks it (rustls-platform-verifier):
+  Android's trust manager, through JNI (the system's authorities and any the owner installed,
+  revocation as Android checks it), which needs the app's context (`Rocx.files`) and the crate's
+  Kotlin half (a dex part of the APK); Apple's Security framework on iOS and the Mac.
+- **A refused certificate** fails the request, with nothing sent, in plain words: "localhost's
+  certificate was refused: no certificate authority this phone trusts signed it (a self-signed
+  certificate, or a private authority's)", or "it has expired", or "it is for another name
+  (acme.example)". The app shows it where it shows a failed read (its error page), and the log says
+  what to do. Nothing accepts one anyway.
+- **A private authority** (a test server's, a company's): install it on the phone, or build the app
+  to trust it beside the phone's, `build.sh --trust ca.pem` (a PEM file of certificates: the APK's
+  `assets/rocx/trust.pem`, the iOS bundle's `rocx/trust.pem`; the Mac runner's `--trust`). On the
+  simulator, `xcrun simctl keychain <udid> add-root-cert ca.pem` installs one with no rebuild.
+- **gzip**: every request but a stream's asks for it, and a compressed answer (a proxy's or a CDN's:
+  the rocx server compresses nothing) is unpacked; a stream's events come as they are written.
+- **Behind TLS**, the server wants `PUBLIC_URL=https://…`, so its cookies are `Secure` (D-123), and the
+  phone's jar sends those over HTTPS alone. Dev stays plain `http://` to the Mac.
+
+Trying it on the Mac, with a test authority, a server behind Caddy (any proxy that speaks TLS) and
+the emulator (`adb reverse` makes the Mac's port the phone's `localhost`):
+
+```sh
+# A test authority, and a certificate it signed for localhost
+openssl req -x509 -newkey rsa:2048 -nodes -keyout ca.key -out ca.pem -days 30 -subj "/CN=Acme Test CA" \
+    -addext basicConstraints=critical,CA:TRUE -addext keyUsage=critical,keyCertSign
+openssl req -newkey rsa:2048 -nodes -keyout leaf.key -out leaf.csr -subj /CN=localhost
+printf 'subjectAltName=DNS:localhost\nextendedKeyUsage=serverAuth\n' > leaf.ext
+openssl x509 -req -in leaf.csr -CA ca.pem -CAkey ca.key -CAcreateserial -days 20 -extfile leaf.ext -out leaf.pem
+cat leaf.pem ca.pem > chain.pem
+
+# The app's server (`bin/rocx build examples/board` first), and Caddy in front of it, with that
+# certificate (add `encode gzip` to try gzip)
+(cd examples/board && PUBLIC_URL=https://localhost:8141 dist/server --port 8140 --static dist/static) &
+printf 'localhost:8141 {\n\ttls chain.pem leaf.key\n\treverse_proxy 127.0.0.1:8140\n}\n' > Caddyfile
+caddy run --config Caddyfile --adapter caddyfile &
+
+native/android/build.sh examples/board --origin https://localhost:8141 --trust ca.pem
+adb reverse tcp:8141 tcp:8141
+```
 
 ## Signing in through a browser tab (D-144)
 
@@ -1021,9 +1075,11 @@ against the old step (kotlinc and R8 over the shell, the halves and Kotlin's lib
    at build time by file and component. Not yet: the line in the `.rocx` file (the stylesheet marks
    each file's `<style>`s, not their lines), `rocx check --android`, and the dev client's builds
    (the dev client fetches and parses the stylesheet, once for its text).
-5. **The server over HTTP.** Plain `http://` only (keep-alive, cookies, redirects and streams are
-   there since D-138 and D-140). Next: rustls with the platform's roots; gzip (a rocx server sends
-   nothing compressed, so it waits for one that does). Requests don't say the app's build yet (§9).
+5. **The server over HTTP and HTTPS** (keep-alive, cookies, redirects and streams since D-138 and
+   D-140; TLS with the phone's own certificate check and gzip since D-165). Not yet: HTTP/2,
+   brotli, certificate pinning, an app's own authorities scoped to one host (`--trust` trusts them
+   for every server), and rustls-platform-verifier 0.7 (it speaks jni 0.22; the shell speaks 0.21).
+   Requests don't say the app's build yet (§9).
 6. **Pages.** Since D-138, as the browser's (above); requests say their page (`Referer`, D-141). Not yet: prefetching (a link's page fetched on
    touch), a hash's element scrolled to (the top instead), the focus moved to a new page and the new
    page said to a screen reader, deep links (an Android App Link opening the app at a path: the
@@ -1054,8 +1110,9 @@ against the old step (kotlinc and R8 over the shell, the halves and Kotlin's lib
     release key, and its SHA-1 added to the Android OAuth client), other ABIs (`x86_64` emulators), a
     launcher icon. `--shrink` makes the release's one small dex.
 11. **iOS**: a shell in Rust and objc2 over the same `native/core` runs the four examples in the
-    simulator since D-158 (`native/ios`, the Mac's arm64 Roc relabelled for it). Still to do: a fork
-    target, signing and a device, HTTPS, `rocx build/dev --ios`, and the gaps TODO.md lists.
+    simulator since D-158 (`native/ios`, the Mac's arm64 Roc relabelled for it), over HTTPS too
+    since D-165. Still to do: a fork target, signing and a device, `rocx build/dev --ios`, and the
+    gaps TODO.md lists.
 12. **The dev backend on the Mac** (fixed in the pin, `rocx-fixes-7`, D-157). Built with
     `--opt=dev` for `arm64mac`, the app crashed in Roc's refcounting: a long string literal sat at
     an address that isn't a multiple of 8, because Roc's Mach-O writer put the read-only data where

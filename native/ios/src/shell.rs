@@ -130,6 +130,19 @@ fn sheets() {
     }
 }
 
+/// The certificate authorities the app was built to trust beside the phone's (D-165: build.sh's
+/// `--trust`, the bundle's `rocx/trust.pem`), handed to the host before the app starts. An
+/// authority installed on the phone (a simulator's `xcrun simctl keychain … add-root-cert`) needs
+/// none: Apple's own check trusts it.
+fn trusted() {
+    let Some(file) = std::env::current_exe().ok().and_then(|exe| exe.parent().map(|bundle| bundle.join("rocx/trust.pem"))) else { return };
+    let Ok(pem) = std::fs::read(&file) else { return };
+    match rocx_native::tls::trust(&pem) {
+        Ok(count) => log(Level::Info, &format!("rocx ios: trusting {count} certificate authorit{} of the app's own beside the phone's", if count == 1 { "y" } else { "ies" })),
+        Err(why) => log(Level::Error, &format!("rocx ios: the app's rocx/trust.pem: {why}")),
+    }
+}
+
 /// The stage was laid out: the screen and the layer fill its safe area, and the viewport follows
 /// (a rotation, the bars). The app starts at the first.
 pub fn laid_out() {
@@ -164,6 +177,7 @@ pub fn laid_out() {
         let _ = std::fs::create_dir_all(&files);
         rocx_native::files(&files);
         sheets();
+        trusted();
         log(Level::Info, &format!("rocx ios: starting at {origin}{path} ({}x{} pt, scale {})", size.0, size.1, density()));
         let started = std::time::Instant::now();
         rocx_native::start(Box::new(Ios), &origin, &path);

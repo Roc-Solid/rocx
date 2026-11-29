@@ -102,8 +102,18 @@ object Rocx {
     /** Where files the app may lose are kept (D-139: images, picked files). */
     @JvmStatic fun cacheDir(): String = applier?.activity?.cacheDir?.path ?: ""
 
-    /** Where what outlives the process is kept (the app's files: the cookie jar), before `start`. */
-    @JvmStatic external fun files(dir: String)
+    /**
+     * Where what outlives the process is kept (the app's files: the cookie jar), and the app's
+     * context, whose class loader finds the certificate check's Kotlin half (rustls-platform-verifier's,
+     * for `https://`), before `start`.
+     */
+    @JvmStatic external fun files(dir: String, context: android.content.Context)
+
+    /**
+     * Certificate authorities the app trusts beside the phone's (build.sh's `--trust ca.pem`, the
+     * APK's `assets/rocx/trust.pem`), before `start`. False when it holds no certificate.
+     */
+    @JvmStatic external fun trust(pem: ByteArray): Boolean
 
     /**
      * One of the app's stylesheets compiled at build time (D-156: the APK's `assets/rocx/<name>.rcss`),

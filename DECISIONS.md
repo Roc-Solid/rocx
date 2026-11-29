@@ -9885,3 +9885,102 @@ nothing about the region's formats beyond the tag.
 
 **Reversible:** yes: drop `languages!` and the four `languages()`; an app asks its own plugin
 instead.
+
+## D-165 The phones speak HTTPS (rustls, the phone's own certificate check) and gzip
+
+**Status.** Built (2026-11-29).
+
+**Context.** rocx-native's HTTP client (D-138, `native/core/src/http.rs`) spoke plain `http://`
+only. That reaches a dev server (the emulator's `10.0.2.2`, `adb reverse`'s `localhost`, the
+simulator's `127.0.0.1`), but not a deployment, which is always `https://`: a phone app couldn't be
+pointed at a real server. Every request goes through that client: reads and submissions, page
+documents, the channels' and `listen!`'s streams (D-140), images (D-139), the shell's own fetches
+and the tab handoff's posts (D-144). Separately, a proxy or a CDN in front of a server compresses
+for a client that asks (`accept-encoding: gzip`); the phone never asked, and the rocx server
+compresses nothing itself.
+
+**Options.**
+1. *The TLS stack.* (a) rustls with ring, as the server's host has it: pure Rust and C that the
+   NDK's clang and Xcode's build, no cmake. (b) rustls with aws-lc-rs: cmake for the NDK, and
+   larger. (c) Each phone's own TLS (Android's `SSLSocket` through JNI, Apple's Network framework):
+   two clients to keep alike, and a stream's every read through JNI.
+2. *Whose certificate authorities.* (a) webpki-roots: Mozilla's list compiled in, one path on every
+   target; but frozen at the build (a distrusted authority stays trusted until the app is rebuilt,
+   a new one is unknown), blind to what the phone's owner or a company installed, and no revocation.
+   (b) rustls-platform-verifier: each phone checks the certificate itself, as its browser does
+   (Android's trust manager through JNI, with a Kotlin half of the crate's in the APK; Apple's
+   `SecTrust`; the system's roots on Linux). On Android it needs the app's context first.
+3. *A test server's or a company's own authority.* (a) Installed on the phone, the platform's way:
+   on Android that is Settings and a screen lock (no script, and a shared emulator's lock changed),
+   and a Play Store image has no root for a system authority. (b) Trusted by the app, named at its
+   build, as Android's network security config lets an app trust certificates of its own.
+
+**Decision.** 1a, 2b and 3b, with gzip.
+
+- **The client** (`http.rs`): a connection is plain TCP or TLS over it (`Conn`), kept and pooled
+  per scheme and address as before. TLS's handshake is done at connect (10 s at most), so a refused
+  certificate fails before anything is sent. The host is asked for by SNI, ALPN says `http/1.1`,
+  TLS 1.3 and 1.2 (rustls's defaults), sessions resumed. A stream's `Stopper` shuts the socket
+  under TLS, so a stop ends a handshake too. A server that closes without TLS's close_notify: a kept
+  connection is replaced, and a body that runs to the close is what came, as browsers take it.
+- **The check** (`tls.rs`): rustls-platform-verifier 0.6 (it speaks jni 0.21, as native/android
+  does; 0.7 speaks 0.22). The app's own authorities, if any, are tried first (no call into the
+  platform for a certificate the app names), then the phone's. A refused certificate fails the
+  request in plain words (`acme.example's certificate was refused: it has expired`; "no certificate
+  authority this phone trusts signed it" for an unknown issuer, Apple's `errSecNotTrusted` too), which
+  the app shows where it shows a failed read (its `<Errored>`, its error page), and the log says it
+  with what to do. There is no way to accept a certificate anyway.
+- **Android:** `Rocx.files(dir, context)` gives the verifier the app's context
+  (`init_with_env`); without it an `https://` request fails, saying so, instead of the crate's
+  panic. Its trust manager reads `AndroidCAStore` (the system's authorities and those the owner
+  installed) and checks revocation as Android does (stapled OCSP). `build.sh` puts the crate's
+  Kotlin half (its AAR's `classes.jar`, found through `cargo metadata`) in the APK as a dex part,
+  kept by R8's rules under `--shrink`; the dev client has it too.
+- **iOS and the Mac:** Apple's Security framework, so an authority in a simulator's keychain
+  (`xcrun simctl keychain <udid> add-root-cert ca.pem`) is trusted with no build option.
+- **`--trust ca.pem`** (Android's and iOS's `build.sh`, the Mac runner): that file's authorities are
+  trusted beside the phone's, for any server (the APK's `assets/rocx/trust.pem`, the bundle's
+  `rocx/trust.pem`, read by the shell before the app starts: `rocx_native::tls::trust`).
+- **gzip:** every request but a stream's says `accept-encoding: gzip`; a compressed answer is
+  unpacked (flate2 over miniz_oxide, pure Rust), and its `content-encoding` and `content-length`
+  go, as `fetch` gives a body. A stream asks for nothing, so its events come as they are written.
+  Another encoding is an error (none is asked for).
+- **Dev** is as it was: `http://` to the Mac. A release points at its deployment:
+  `native/android/build.sh <app> --origin https://app.acme.example`, the same for `native/ios/build.sh`.
+  Behind TLS the server wants `PUBLIC_URL=https://…`, so its cookies are `Secure` (D-123), which the
+  jar sends over HTTPS.
+- **Tests:** rocx-native's cargo tests run a rustls server of their own, with authorities made by
+  rcgen: a POST over TLS and its 303 kept on one connection (SNI's name and ALPN's `http/1.1` as
+  the server saw them, the `Secure` cookie sent back), a kept TLS connection the server closed
+  replaced, an event stream over TLS, an unknown authority's certificate refused with nothing sent
+  and nothing kept, one for another name, an expired one, a plain server asked for TLS, bad PEM for
+  `trust`, gzip unpacked and a stream asking for none; by hand (`--ignored`), roc-solid.github.io
+  through the Mac's own check. On the emulator, examples/board built with `--origin
+  https://localhost:8141 --trust ca.pem` behind Caddy with a test authority's certificate: the join
+  page, the sign-in form's post (its `Secure` session), the board, its channel's stream hearing a
+  card another person added, a card added from the phone; the same APK at a port whose certificate
+  another authority signed shows "localhost's certificate was refused: no certificate authority this
+  phone trusts signed it …" on the app's error page; at `https://roc-solid.github.io`, Android's own
+  trust manager took GitHub's certificate (its 404 page came back); behind Caddy's `encode gzip`, the
+  board's read and the page's document came compressed and were read, the stream as before. On the
+  iOS simulator, the same app over TLS: the sign-in post, the board, its stream hearing a card;
+  without `--trust` refused, then trusted once the authority was in the simulator's keychain.
+- **Sizes** (examples/board's APK, arm64): `libapp.so` 4.70 → 5.76 MiB (+1.06 MiB: ring about
+  460 KB, rustls 340 KB, webpki 70 KB, flate2 60 KB, the verifier 14 KB), the APK 5.43 → 6.49 MiB
+  (the library is stored), the dex +13 KB.
+- **Docs:** spike/native-apps/README.md (building and running, the server, gaps), the two
+  `build.sh` headers (iOS has no README of its own), native/mac's options, TODO.md.
+
+**Why.** The phone's own check is what its browser does: the system's authorities as the system
+updates them, what the owner or a company installed, revocation. A list compiled into the app would
+go stale with no rebuild to notice it, and would trust differently from the phone's browser for the
+same site. rustls with ring is the server's stack already, builds for both phones with the tools
+they have, and keeps one client in Rust.
+
+**Costs.** About a megabyte of the library. Android needs the context before the first request,
+and the APK the crate's Kotlin half; the verifier's 0.7 waits for the shell's jni 0.22. An app's own
+authorities are trusted for every server it asks, not one (Android's config can scope them to a
+domain). No certificate pinning, no HTTP/2 (ALPN offers `http/1.1` alone), no brotli.
+
+**Reversible:** yes: `Conn`'s TLS arm and `tls.rs` go, `place` refuses `https://` again, and the
+shells' `trust` and context with them.

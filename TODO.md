@@ -304,8 +304,9 @@ None known now (2026-11-29).
   SVG file is drawn since D-162), the ring of examples/board's selected colour, an APK that reads
   from the address it was started with (not the one it was built with), a person's check of the
   four examples (adb's taps drove them), the line in its `.rocx` file for each CSS warning a phone
-  build prints and the dev client's builds with their stylesheet compiled (D-156), HTTPS (plain
-  http only) and gzip, `rocx build --android` (signing, other ABIs, an icon), D-144's https App
+  build prints and the dev client's builds with their stylesheet compiled (D-156), HTTPS's gaps
+  (D-165: HTTP/2, `--trust` scoped to one host, rustls-platform-verifier 0.7 with the shell's move
+  to jni 0.22), `rocx build --android` (signing, other ABIs, an icon), D-144's https App
   Link in place of its custom scheme (`build.sh` taking the URI, the manifest's `autoVerify`
   filter, assetlinks.json; checked on a phone with the release key), Google's sheet below Android
   14 (androidx's Play services path: its libraries), a form's post that leaves the site (a
@@ -316,9 +317,9 @@ None known now (2026-11-29).
   and one that opens with its item in an inverted box (the same app's header's More menu: a bottom
   above its top).
 - **iOS (D-158, an experiment like Android's):** the shell (`native/ios`, Rust and objc2) runs on the
-  simulator, with taps through its own hit test, not real touches yet. Not built: a device build
-  (signing, HTTPS by rustls, as Android needs too, and the fork's own iOS targets in place of the
-  relabelled `arm64mac` objects), `rocx build --ios` and `rocx dev --ios`, video, the file picker,
+  simulator, with taps through its own hit test, not real touches yet (HTTPS since D-165). Not
+  built: a device build (signing, and the fork's own iOS targets in place of the relabelled
+  `arm64mac` objects), `rocx build --ios` and `rocx dev --ios`, video, the file picker,
   date fields, element and page halves, `Browser.call!` halves but `clipboard.write` (and
   `Browser.ask!`'s but packages/local's, D-159), SVG's gradients, CSS `filter`, sticky, `on:scroll`,
   double-click, `:active`, sign-in through a browser tab, the focused field scrolled into view above
