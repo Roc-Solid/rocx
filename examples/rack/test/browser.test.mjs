@@ -510,6 +510,7 @@ eachEngine("Rack in a browser", { parallel: true }, (engine) => {
 		try {
 			await fresh(tab);
 			await tab.findByText("None yet");
+			assert.match(await tab.page.eval(`document.querySelector('link[rel="icon"]')?.getAttribute("href") ?? ""`), /^data:image\/svg\+xml,.*%3ER%3C/, "the tab's icon: the R tile, in the page");
 			await toNewGame(tab);
 			assert.equal(await tab.page.eval("location.pathname"), "/new");
 			await tab.findByRole("heading", { name: "Players" });
