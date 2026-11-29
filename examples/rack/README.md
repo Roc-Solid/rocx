@@ -4,57 +4,65 @@ Nothing is built yet. This README is the plan, written 2026-11-29. The work star
 progress lands, the one-runtime merge first ([TODO.md](../../TODO.md)).
 
 Rack keeps the score of a crossword board game played with letter tiles, the job a pencil and a
-score sheet do beside the board. It starts with Polish, and other languages are tables of letter
-values. In prose it is "Rack", never "Acme Rack". No name of the app, its pages or its code uses the
-board game's trademarked name.
+score sheet do beside the board. The first version counts points typed in, so it suits any language.
+Each language's letter values come later, with words entered letter by letter. Polish is first. In
+prose it is "Rack", never "Acme Rack". No name of the app, its pages or its code uses the board
+game's trademarked name.
 
 It is the first example with no server. The web gets a static copy (`rocx build --static`, D-073),
-and the phone app gets no server address at all. Every example so far has had a server, so Rack
+and the phone apps get no server address at all. Every example so far has had a server, so Rack
 pushes Roc Solid where it hasn't been: data kept on the device, a phone app that asks no server for
 anything, and iOS.
 
 ## What the first version does
 
-- 2 to 4 players, with their names and the order they play in.
-- A move is either the points typed in, or the word typed in with its letters tapped for the
-  squares they landed on: 2× or 3× a letter, 2× or 3× the word, a blank (0 points). Using all seven
-  tiles adds 50.
-- A move can be undone, and an earlier one fixed.
-- At the end, each player's leftover tiles are taken from their score, and the sum goes to the player
-  who went out.
-- Each language is a table in plain Roc: each letter's value and the bonus for seven tiles. Polish
-  first, then English.
-- The game in progress is kept on the device, so a reload or a closed app loses nothing.
-- No accounts, no server, no network.
+- **Players are remembered.** A new game picks 2 to 4 of the players played with before, or adds
+  new ones, in the order they play in.
+- **A move is its points, typed in**, with a switch that adds 50 for using all seven tiles. A pass
+  is a move of 0. A move can be undone, and an earlier one fixed.
+- **The end of a game:** each player's leftover tiles, typed in as points, are taken from their
+  score, and the sum goes to the player who went out.
+- **Past games:** every finished game, with its date, players, scores and winner. Each opens to
+  its moves.
+- **Everything is kept on the device:** the players, the game in progress and the past games. A
+  reload or a closed app loses nothing.
+- **It runs in a browser, on Android and on iOS.** No accounts, no server, no network. In the
+  browser it is a web page: no web manifest or service worker that would make it an installed app.
 
-Later: checking a word. The word list would be a static file, looked up on the device, so this
-still needs no server. It needs a list under an open licence, since the official Polish one has a
-licence of its own.
+Later:
+
+- **Words entered letter by letter**, each tapped for the square it landed on (2× or 3× a letter,
+  2× or 3× the word, a blank for 0), scored from a table of the language's letter values: Polish
+  first, then English.
+- **Checking a word.** The word list would be a static file, looked up on the device, so this still
+  needs no server. It needs a list under an open licence, since the official Polish one has a licence
+  of its own.
 
 ## What Roc Solid needs for it
 
 1. **Data kept on the device, on every target.** A package can't read a value back today:
-   `Browser.call!` answers `{}`. Proposed (option A): `Browser.ask!(name, arg)`, a call that answers
-   JSON, with a half on each target (the package's script in the browser, `Calls.kt` on Android, iOS
-   later). On top of it, a package of signals that keep themselves, modelled on solid-primitives'
-   `makePersisted` (to check against its docs first):
+   `Browser.call!` answers `{}`. The plan is `Browser.ask!(name, arg)`, a call that answers JSON,
+   with a half on each target: the package's script in the browser, `Calls.kt` on Android, and the
+   same name answered on iOS. On top of it goes a package of signals that keep themselves, modelled
+   on solid-primitives' `makePersisted` (to check against its docs first):
 
    ```roc
-   (game!, set_game!) = Local.signal!("game", new_game)   # read once, written on each change
+   (games!, set_games!) = Local.signal!("games", [])   # read once, written on each change
    ```
 
-   Option B is a `Local` module in the platform (`Local.get!(key)`, `Local.set!(key, value)`),
-   simpler for this app but a platform module for one feature. A is recommended: one primitive any
-   package can use (the clipboard, settings, location), with storage as a package (D-025).
-   Still open: the static page is rendered with an empty game at build time. Reading the kept game
-   before hydration can clash with that HTML; reading it after shows the empty game for a moment.
+   That gives Roc Solid one primitive any package can use (the clipboard, settings, location), with
+   storage as a package (D-025). The alternative was a `Local` module in the platform
+   (`Local.get!(key)`, `Local.set!(key, value)`).
+   Still open, for when the package is built: the static page is rendered with no data at build
+   time. Reading the kept data before hydration can clash with that HTML. Reading it after shows
+   the empty page for a moment.
 
 2. **The phone as a pure SPA.** The phone already draws every page itself from the APK. It fetches
    a page's HTML from the server only to read four things out of it: the answers to the page's
    reads, where a guard's redirect ended, the stylesheet link and the flash
    (`native/core/src/nav.rs`). Without a server, each start and page change first waits for a
    request that fails (up to a 10-second connect timeout on a real phone), and an app whose styles
-   sit in a `<NoHydration>` gets no styles. Proposed: the phone never fetches a page's HTML.
+   sit in a `<NoHydration>` gets no styles. The plan: the phone never fetches a page's HTML.
    - A page's reads go to their endpoints, in parallel. The page shows at once, with its
      `<Loading>` placeholders.
    - A read that middleware redirects takes the app to that address. That is the rule the server
@@ -74,8 +82,9 @@ licence of its own.
    `<NoHydration>` part exists only in the server's render, and one request carries every read's
    answer.
 
-4. **iOS** after the one-runtime merge, which brings it (in the simulator only so far). A real
-   device and the App Store need an Apple developer account.
+4. **iOS**, in the first version. The one-runtime merge brings it (in the simulator only so far).
+   Rack needs its no-server build and the iOS half of `Browser.ask!`. A real device and the App
+   Store need an Apple developer account.
 
 5. **An Android release build**, signed with a release key, as an AAB for the Play Store. Today
    `build.sh` signs with the debug key. Not needed for the first version.
@@ -87,20 +96,19 @@ licence of its own.
 ## Order
 
 1. Wait for the work in progress to land, the one-runtime merge first.
-2. The app with its game in memory: the pages, the scoring, the letter tables, and `roc test` for
-   the scoring. In the browser under `rocx dev`, then as a static copy.
+2. The app with its data in memory: the pages (a game, a new game, past games), the scoring, and
+   `roc test` for the scoring. In the browser under `rocx dev`, then as a static copy.
 3. The phone as a pure SPA, and the build with no server address: Rack on Android.
-4. `Browser.ask!` and the package of kept signals: the game survives a reload on the web and on
-   Android.
-5. The docs page and the live demo. iOS once it is on master.
-6. Later: checking words.
+4. `Browser.ask!` and the package of kept signals: players and games survive a reload on the web
+   and on Android.
+5. Rack on iOS, with the package's iOS half.
+6. The docs page and the live demo.
+7. Later: words entered letter by letter, then checking words.
 
-## Open questions, for the maintainer
+## Decided (2026-11-29, the maintainer)
 
-1. What the first version covers: points only, or also words with their squares? A clock for each
-   player? A list of past games?
-2. Data on the device: option A (`Browser.ask!` and a package) or B (a `Local` module in the
-   platform)?
-3. Should the web copy install and work offline (a web manifest and a service worker, as a package)
-   in the first version?
-4. iOS in the first version, or the second?
+1. The first version counts points typed in, keeps a list of past games, and remembers players.
+   Words entered letter by letter come later. There's no clock per player.
+2. Data on the device: `Browser.ask!` and a package (above), not a platform module.
+3. The web is a web page. No web manifest or service worker.
+4. iOS is in the first version, after the one-runtime merge lands.

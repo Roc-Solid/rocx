@@ -72,12 +72,6 @@ When an item lands, delete its line here in the same commit.
   nothing until the app is opened again): a time the system keeps (AlarmManager, or a
   notification scheduled for the deadline), a native half the page asks for when the timer starts
   and cancels when it stops.
-- **examples/rack** (`examples/rack/README.md`, 2026-11-29): a score keeper for letter-tile word
-  games with no server, as a static copy on the web, on Android, and on iOS once it is on master.
-  It is picked up once the work in progress lands (the one-runtime merge first). It needs data kept
-  on the device on every target (`Browser.ask!` and a package of signals that keep themselves,
-  proposed), the phone as a pure SPA with no server address, and middleware's rule in the routing
-  docs. The README's four open questions wait on the user.
 - **packages/markdown:** open questions 1, 2, 4 and 5 in its `PROPOSALS.md`:
   - trusted HTML;
   - `<Markdown>` server-only by default;
@@ -132,6 +126,12 @@ When an item lands, delete its line here in the same commit.
 
 ## Framework work, decided but not built
 
+- **examples/rack** (`examples/rack/README.md`, decided 2026-11-29): a score keeper for letter-tile
+  word games with no server, as a static copy on the web, on Android and on iOS. The first version
+  counts points typed in, remembers players and keeps past games, all on the device. It is picked up
+  once the work in progress lands (the one-runtime merge first). It needs `Browser.ask!` with a half
+  on each target and a package of signals that keep themselves, the phone as a pure SPA with no
+  server address, and middleware's rule in the routing docs.
 - **packages/websocket's next steps (D-152, its `PROPOSALS.md`):** compression (Discord's
   `zlib-stream`, `permessage-deflate`: DEFLATE in Roc or a host function); a background loop that
   waits on its socket and its mailbox at once, so a request can send through a socket the loop holds
