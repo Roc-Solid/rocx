@@ -1,7 +1,7 @@
 //! The server platform's host (`server/platform`): Roc compiled to native code, linked with this
 //! library into one executable. It answers HTTP with tokio and hyper (`http`), keeps Roc's memory
 //! and catches its crashes (`roc`), and gives Roc general effects (`hosted`): the app's database,
-//! Postgres or SQLite (`db`), live topics and rooms (`live`), actors' mailboxes and timers (`actors`), named values (`memory`), TCP
+//! Postgres, or SQLite on SQLite's engine or Turso's (`db`), live topics and rooms (`live`), actors' mailboxes and timers (`actors`), named values (`memory`), TCP
 //! and TLS (`tcp`, `tls`), HTTP requests to other servers on connections kept alive, through a proxy
 //! when there is one (`client`, `proxy`), the settings it was started
 //! with (`settings`), values by key in memory (`kv`, for `Kv`); and it renders a page of components

@@ -1,6 +1,6 @@
-## `rocx build <dir> --release <out> [--target arm64mac|x64mac|arm64musl|x64musl]` (D-078): the app
-## built to deploy, with no Node and no `roc` of the app's own. rocx builds the app (rocx build, with
-## the browser's copy in build/release/client), the server's host when it changed (an installed
+## `rocx build [dir] [--out dist] [--target arm64mac|x64mac|arm64musl|x64musl] [--opt L]` (D-078,
+## D-107): the app built to deploy, with no Node and no `roc` of the app's own. rocx builds the app
+## (its code generated, with the browser's copy in build/release/client), the server's host when it changed (an installed
 ## version has it built) with the database engine the app's program names alone (D-104:
 ## `Hosts.release_platform!`), the server optimized for speed with boxy lowering (`--specialize=no`,
 ## D-064; `ROCX_SPECIALIZE=yes` asks for specialization) for the target (this machine's by

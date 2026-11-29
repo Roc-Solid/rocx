@@ -1,10 +1,10 @@
-## `rocx build <dir> --image <file.tar> [--tag name:tag] [--target arm64musl|x64musl]` (D-099): the
-## app's release (`Release`, a static Linux executable and the files it serves) as a container
+## `rocx build [dir] --image [--out <name>.tar] [--tag name:tag] [--target arm64musl|x64musl]`
+## (D-099, D-107): the app's release (`Release`, a static Linux executable and the files it serves) as a container
 ## image, written by rocx itself: no Dockerfile, and no Docker to build it. The server is static
 ## (musl, its TLS roots inside it; its host has the database engine the app's program names alone,
 ## and no debug info, D-104), so the image has no base: one layer with
 ##
-## - `/app/server` and `/app/static/`, as `--release` makes them;
+## - `/app/server` and `/app/static/`, as `rocx build` makes them;
 ## - `/app/data/`, the working directory's `data/` (a SQLite or Turso app's file, `data/app.db`),
 ##   owned by the user it runs as, for a volume to be mounted there;
 ## - `/etc/passwd` and `/etc/group` naming that user (`nonroot`, 65532, as distroless's), and `/tmp`.

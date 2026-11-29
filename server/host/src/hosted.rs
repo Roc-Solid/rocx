@@ -1,5 +1,5 @@
 //! What the host does for Roc: the functions `server/platform/Host.roc` declares, each exported
-//! under the name the platform's `hosted` section gives it. They are general: Postgres, time, live
+//! under the name the platform's `hosted` section gives it. They are general: databases, time, live
 //! topics and rooms, settings and the environment, calls run in isolation, actors' mailboxes and
 //! timers (`actors`), named values, TCP and TLS, HTTP requests, random numbers, AES-GCM. Jobs,
 //! cron, migrations, actors' state and email are Roc, built on them (`server/platform`).

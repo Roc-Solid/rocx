@@ -358,7 +358,7 @@ drop_feed_for_host : Box(Feed) -> {}
 drop_feed_for_host = |_| {}
 
 ## The server is starting, in three calls the host makes one after another (`server/host`'s
-## `roc::start`). First this one, the platform's: the log takes the app's format (before anything is
+## `run`: `roc::init`, `roc::make_context`, `roc::started`). First this one, the platform's: the log takes the app's format (before anything is
 ## logged: a migration, a plugin's problem); the app's database is opened, where its program and
 ## `--database-url` say; the plugins are checked (any problem stops it here, with every one); the
 ## host is told the kinds of actor, and handed the plugins' files and their scripts' URLs; then the

@@ -1,7 +1,7 @@
-## `rocx build <dir> --static <out> [--base /path/] [--route <path>]… [--built <build>] [-- server
-## options…]` (D-073): the app as static files, for a host with no server (GitHub Pages, a CDN, a
-## benchmark's folder). rocx builds the app as for production (rocx build, the server from Roc's dev
-## backend, the browser's wasm optimized for size), starts its server on a free port, and asks it
+## `rocx build [dir] --static [--out dist] [--base /path/] [--route <path>]… [--built <build>] [--
+## server options…]` (D-073, D-107): the app as static files, for a host with no server (GitHub
+## Pages, a CDN, a benchmark's folder). rocx builds the app as for production (its code generated,
+## the server from Roc's dev backend, the browser's wasm optimized for size), starts its server on a free port, and asks it
 ## for every page: `/`, each page whose path has no params, each `--route`, and every page those
 ## link to (`<a href>` on this site), each written as `<path>/index.html` with its URLs under
 ## `--base`; what a `--route` or a link answers that isn't a page (`/openapi.json`) is written at its
