@@ -299,7 +299,7 @@ test("ROCX_LOG=json: the server's lines and an app's events, with their fields b
 	assert.deepEqual(without(all.at(-1)), { time: undefined, level: "info", msg: "rocx server: stopping" });
 });
 
-test("the log leaves out debug's lines unless asked for (D-143): a server, under --dev too, writes info and above; ROCX_LOG=debug (or json,debug) writes debug's too, as --debug does", { skip }, async () => {
+test("the log leaves out debug's lines unless asked for (D-143): a server, under --dev too, writes info and above; ROCX_LOG=debug (or json,debug) writes debug's too, as --debug does", { skip: skipDb }, async () => {
 	const logged = async (flags, environment) => {
 		const one = await start(flags, app, { SMTP_URL: "smtp://127.0.0.1:9", ...environment }, { debug: false });
 		assert.equal(await one.text("/log/fields?run=r2"), "logged");

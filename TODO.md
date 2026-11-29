@@ -240,24 +240,16 @@ When an item lands, delete its line here in the same commit.
 
 ## The Roc compiler (the fork in `~/roc-fork`)
 
-- **The pin is `rocx-fixes-5`** (2dd60e319d, D-115): upstream's main at bec95b9f4a, not a nightly
+- **The pin is `rocx-fixes-7`** (a6628342f1, D-157): upstream's main at f79ae91d2f, not a nightly
   (the fixes go upstream as PRs against main), with the fork's fixes, each a two-commit branch (a
   failing test, then the fix) with a repro and a plain-words README in `test/compiler-bugs/` (the
-  index is its README.md). Basing on main brought upstream PR #13549's polymorphic constants, and
-  six regressions of it that rocx's tests met (servers built `--opt=dev`, the push example, the
-  testing app, `--specialize=yes`); each is fixed in the fork, repro and README beside the others.
-  Upstream's main still has fifteen of the nineteen bugs the folder keeps. `nested-site-evidence-scope`
-  matters most: before it, a component call that leaves out a closure-defaulted prop, inside a local
-  function that captures something and is generalized, crashed a `--specialize=yes` build or **built
-  a wrong program without a word**, and the browser's wasm is built `--specialize=yes` (D-064).
-  `Static.browser_build!`'s fallback to a boxy wasm can be reconsidered
-  (`lambda-solve-specialize-wasm`, fixed upstream, was what it caught).
+  index is its README.md). Upstream's main still has seventeen of the twenty-one bugs the pin fixes
+  (its #13568 among them); seven are regressions of PR #13549's polymorphic constants that rocx met
+  on main, and one of them (`recursive-constant-generic-member`) was partly the fork's own: its
+  nested-lambda-literal-default fix exposed a gap a follow-up closes. `Static.browser_build!`'s
+  fallback to a boxy wasm can be reconsidered (`lambda-solve-specialize-wasm`, fixed upstream, was
+  what it caught).
 - **Still open in the compiler:**
-  - A constant and an unannotated function in one recursive group fail at run time on the pin,
-    "dispatch on a value that can never exist" (`recursive-constant-generic-member`): in boxy builds
-    a seventh #13549 regression the fork's fixes made a run-time failure, and with a literal passed
-    into the group in every build, which the fork's own nested-lambda-literal-default fix brought.
-    Annotating the function avoids both.
   - With `--specialize=yes`, a debug compiler stops in Monotype on a constant read into a Model the
     platform passes unboxed (`unboxed-model-constant-specialize`); a release compiler builds it
     without a word. rocx's platforms box it.

@@ -532,7 +532,7 @@ describe("in Chromium, behind a guard that refuses every script the app would an
 			assert.equal(got.headers.get("content-type"), "text/javascript");
 		}
 		const tab = await browser.open(`${server.url}/`, { script: standIn(made) });
-		assert.equal(await tab.page.eval(`document.querySelector('script[src="/rocx/plugins/push/push.js"]')?.nextElementSibling?.getAttribute("src")`), "/rocx/start.js", "the page loads the plugin's script, just before start.js");
+		assert.match(await tab.page.eval(`document.querySelector('script[src="/rocx/plugins/push/push.js"]')?.nextElementSibling?.getAttribute("src")`), /^\/rocx\/start\.js(\?v=\w+)?$/, "the page loads the plugin's script, just before start.js (named with its version outside --dev, D-148)");
 		const button = await tab.findByRole("button", { name: "Turn notifications on" });
 		await tab.page.wait("document.querySelector('[data-push-state]').value === 'off'", 5000);
 		await button.click();

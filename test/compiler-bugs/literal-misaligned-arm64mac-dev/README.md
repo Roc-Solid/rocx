@@ -1,9 +1,9 @@
 # A `--opt=dev` archive for arm64mac puts its read-only data 4 bytes off, and a long string literal crashes the program
 
-**Status: open.** A bug in Roc (its dev backend's Mach-O object writer), not in rocx. Seen on the pin
-(rocx-fixes-5, 2dd60e319d), the nightly (890d6c8) and the old pin (4674b5973d), as of 2026-11-29.
-Upstream's main has the same code (bec95b9f4a, and f79ae91d2f of 2026-11-27); not run there. Not
-tried on rocx-fixes-7 (dfdafcb65c), which leaves the files the bug is in as the pin has them.
+**Status: fixed in the fork since `rocx-fixes-7`** (D-157, fork branch `fix-macho-const-alignment`).
+A bug in Roc (its dev backend's Mach-O object writer), not in rocx, reported upstream as
+roc-lang/roc#13568 (open, no fix there yet). It was on the pin before (rocx-fixes-5, 2dd60e319d), the
+nightly (890d6c8) and the old pin (4674b5973d); upstream's main (f79ae91d2f) has the same code.
 
 ## In one sentence
 
@@ -99,14 +99,15 @@ the same writer; not run here.
 
 ## The fix
 
-Not made. In `write` (macho.zig): give `__const` the address `text_size` rounded up to its
-alignment, with zero bytes between the two sections in the file, and count its symbols (line 724)
-and local relocations (`localRelocationValue`, line 942) from that address. `__bss` gets
-`zero_fill_addr` (line 570), which isn't rounded either. Or pad the code to 16 bytes before laying
-anything out. The test: an object whose code is 4 past a multiple of 8, whose `__const` must start
-at a multiple of its alignment.
+In `MachOWriter` (macho.zig), one `Layout` says where each section starts: `__const` at `text_size`
+rounded up to its alignment (16), with zero bytes between the two sections in the file so offsets
+still mirror addresses; the debug sections after it as before; `__bss` at the end of the debug data,
+rounded up too. Symbol values, the segment's `vmsize`, local relocations and `imageObject` read the
+same layout. ELF and COFF had no such gap. The fork's test builds an object whose code is 12 bytes
+and checks that `__const` and `__bss` start at a multiple of their alignment. With it, App prints 66:
+`__const` at 0x250, the literals at …008 and …028.
 
-## Meanwhile
+## Meanwhile (on a compiler without the fix)
 
 Build the Mac's archive with `--opt=speed`: native/android/build.sh's Mac run does (`--opt`, speed by
 default). A dev build whose code happens to end on a multiple of 8 runs, which is why only some of

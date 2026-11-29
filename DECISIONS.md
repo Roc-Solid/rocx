@@ -9235,3 +9235,64 @@ compressed in the APK). A web deploy that changes the CSS makes the APK's table 
 is rebuilt (the stylesheet fetched and parsed meanwhile, as before). The dev client fetches and
 parses (once per text). A warning names the file and component, not the line. A page's `<style>`s
 are read after the app's stylesheet even if one came before its `<link>`.
+
+
+## D-157 The pin moves to `rocx-fixes-7`: three more fixes, on upstream's newest main
+
+**Status.** Built (2026-11-29), the user's go to fix what the pin still got wrong.
+
+**Context.** `rocx-fixes-5` (D-115) was the pin. Three bugs were found in it after it landed, each
+with a repro in test/compiler-bugs/:
+
+- `recursive-constant-generic-member`: a top-level constant and an unannotated function that read
+  each other compiled, then failed at run time ("dispatch on a value that can never exist"). One
+  cause was a seventh regression of upstream PR #13549's polymorphic constants. The other was the
+  fork's own nested-lambda-literal-default fix (D-115), which exposed a gap plain upstream already
+  had.
+- `literal-misaligned-arm64mac-dev`: a `--opt=dev` archive for arm64mac put its string literals 4
+  bytes off, and the program died of SIGBUS. This is upstream's roc-lang/roc#13568, which has no fix
+  there.
+- `rocx-fixes-6`, a rebase of `rocx-fixes-5` onto upstream's newer main (f79ae91d2f, 12 commits past
+  bec95b9f4a, still the newest), was left unpinned and unmerged.
+
+**Decision.**
+
+- **The pin is `rocx-fixes-7`**, a6628342f1: `rocx-fixes-6` (upstream's main f79ae91d2f and the
+  fork's fixes, with one design.md word the fork's tidy check refused) plus three fixes, each a
+  failing test and then the fix:
+  - `fix-recursive-constant-generic-member`: Boxy hands each instance of a constant its own thunk
+    for its own value, where it used to hand it a crash. A constant's read of itself uses its own
+    requirements. Monotype fills a row default when it looks an instance up.
+  - `fix-literal-into-recursive-group`: a recursive group's members' literals are judged by the type
+    of the member whose body holds them. A literal only another member's type shows defaults to
+    `Dec`. So in `holder = { run: |input| again(input, 0) }` with `again` unannotated, `again` is
+    `a, Dec -> a`, as the nightly already gave in that order. A caller passing a `U8` there now gets
+    a type mismatch instead of a program that fails at run time. Annotating `again` lets the caller
+    choose the type.
+  - `fix-macho-const-alignment`: the Mach-O writer starts `__const` and `__bss` at a multiple of
+    their alignment.
+- **`roc_commit` is f79ae91d2f.** Its glue spec is unchanged, and so is the glue `just glue` writes.
+- **The compilers are published** as roc-fork-a6628342f1 (macOS on Apple silicon, Linux arm64 and
+  x86_64) and pinned by SHA-256.
+
+**Tests.**
+
+- **On the fork:** each branch's test fails before its fix and passes after it. On the whole branch,
+  none failing: the module check (2,774), the LLVM backend (41), the wiring check, snapshots and the
+  snapshot tool (16), tidy, eval (2,681) and the CLI suite (2,349).
+- **In rocx, with the new compiler:** `just check`; `just test-rocx` (169, one skipped);
+  `just test-web` (132 of 133: the dev build's timing test failed under load and passes alone);
+  `just test-server` (207, 49 skipped); `just examples` (12); `just examples-release`; and
+  `just compiler-bugs`, where only the two open bugs and the expected refusals fail. The private
+  app's two programs check, and its browser's wasm builds at `--opt=size --specialize=yes`.
+- **Two tests were stale; the compiler didn't break them:**
+  - D-143's log test starts a server with neither `--dev` nor `--debug`, which won't start without
+    a database, so it failed on the old pin too. It now skips without `DATABASE_URL`, as its
+    Postgres siblings do, and passes with one.
+  - packages/push's example expected `/rocx/start.js`, but outside `--dev` a page names
+    `start.js?v=<version>` (D-148). It now takes either, and passes as deployed.
+- **Upstream's main, f79ae91d2f, built as it is:** every repro does what it did on bec95b9f4a. It
+  still has seventeen of the twenty-one bugs the pin fixes, and the arm64mac literal crash, now
+  measured there, is one of them.
+
+**Reversible:** yes. The pin goes back to 2dd60e319d.
