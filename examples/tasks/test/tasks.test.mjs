@@ -388,13 +388,19 @@ test("in a browser: adding, moving and deleting tasks without leaving the page",
 	await tab.findByRole("button", { name: "Add" });
 	await (await tab.getByLabelText("New task")).fill("Return the books");
 	// Sent with Enter from the title field: the task is added, and the form starts afresh where it
-	// is (LiveForm's reset!), the field empty, no issue shown, and focus still in it for the next.
+	// is (the runtime empties it, and the LiveForm starts afresh with it: D-122), the field empty, no
+	// issue shown, and focus still in it for the next.
 	await (await tab.getByLabelText("New task")).press("Enter");
 	await tab.findByRole("link", { name: "Return the books" });
 	await until(async () => (await (await tab.getByLabelText("New task")).value()) === "", { what: "the title field emptied" });
 	await until(async () => !(await tab.dom()).queryByText("Fill this in"), { what: "the issue gone" });
 	assert.equal((await tab.getByLabelText("New task")).attr("aria-invalid"), "false");
 	assert.equal(await tab.page.eval("document.activeElement?.id ?? null"), "field-title", "the title field keeps focus");
+	// What the live form says is typed is what the field shows: left empty now, it says so at once,
+	// with nothing sent (it would see the sent title if it had kept it).
+	await tab.page.eval("document.activeElement.blur()");
+	await tab.findByText("Fill this in");
+	assert.equal((await tab.getByLabelText("New task")).attr("aria-invalid"), "true");
 	await until(async () => (await db.sql`select count(*) as n from tasks where list_id = ${Number(id)}`)[0].n === 2, { what: "the task in the database" });
 	await still(tab);
 	await (await tab.findByRole("button", { name: "Move up: Return the books" })).click();

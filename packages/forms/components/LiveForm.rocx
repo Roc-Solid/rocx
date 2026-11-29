@@ -23,7 +23,10 @@ import forms.Issues
 ## what was typed and the endpoint's issues come back with the page.
 ##
 ## An edit form starts filled in (`filled!`, with the record's values), and any form can start
-## afresh (`reset!`): an add form does once the endpoint has accepted what it sent (`accepted!`).
+## afresh (`reset!`). Once the endpoint has accepted what the runtime sent, the runtime empties the
+## form's inputs (D-122), and the live form starts afresh with them (`Submission.emptied!`), so an
+## add form is ready for the next; a form that says `data-rocx-keep` (an edit form that stays on
+## its page) keeps what was typed, in its inputs and here alike.
 LiveForm := {
 	url : Str,
 	check : List({ name : Str, value : Str }) -> List(Issues.Issue),
@@ -72,6 +75,20 @@ LiveForm := {
 				},
 		)
 		waiting! = || submission.pending!()
+		# Emptied by the runtime once the endpoint accepted it (D-122): afresh, as its inputs are, the
+		# answer kept (`accepted!`). One that keeps what was typed (`data-rocx-keep`) keeps it here too.
+		create_effect!(
+			|| submission.emptied!(),
+			|emptied|
+				if emptied {
+					set_typed!(start.typed)
+					set_left!([])
+					set_sent!(Bool.False)
+					set_edited!([])
+				} else {
+					{}
+				},
+		)
 		# Sent with the runtime: every issue shows, and the endpoint's answer is the latest word.
 		create_effect!(
 			waiting!,
@@ -176,10 +193,11 @@ LiveForm := {
 	}
 
 	## Whether the endpoint accepted what the runtime last sent (answered with its result, not a
-	## refusal), until the form starts afresh. The runtime empties the form's inputs then (D-122), so
-	## an add form resets too; an edit form that stays on its page says `data-rocx-keep` instead.
+	## refusal), until the form starts afresh with `reset!`: a "Saved" to show. The runtime empties
+	## the form's inputs then, and the live form starts afresh with them, keeping this (D-122); an
+	## edit form that stays on its page says `data-rocx-keep`, and keeps what was typed.
 	##
-	##     create_effect!(|| live.accepted!(), |accepted| if (accepted) live.reset!() else {})
+	##     <p aria-live="polite">{if (live.accepted!()) "Saved." else ""}</p>
 	accepted! : LiveForm => Bool
 	accepted! = |live| {
 		was_accepted! = live.accepted

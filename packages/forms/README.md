@@ -295,7 +295,7 @@ Call it once, where the component makes its signals.
 | `LiveForm.filled!(form, endpoint, values)` | the same, starting with `values` typed in, field by field: an edit form's record as it is now, `[("title", task.title), ("notes", task.notes)]`. A ticked box is `("done", "on")`; leave out one that isn't |
 | `LiveForm.local!(form)`, `local_filled!(form, values)` | a live form that posts nowhere, for an `on:submit` handler that shows every issue (`show_all!`) and reads the form (`form.parse(live.fields!())`), then sends it itself (`Api.x(params).send!(arg)`) or keeps it in the browser |
 | `live.reset!()` | from a handler: starts afresh where it is. What it started with is typed in again, no field is left, nothing is sent, and the endpoint's answer is forgotten, so no issue shows. The inputs stay, and so does focus |
-| `live.accepted!()` | whether the endpoint accepted what the runtime last sent (answered with its result, not a refusal), until the form starts afresh. An add form resets then (below) |
+| `live.accepted!()` | whether the endpoint accepted what the runtime last sent (answered with its result, not a refusal), until `reset!`: a "Saved" to show. The live form starts afresh as the runtime empties the form then (below) |
 | `live.url()` | the endpoint's URL, for the form's `action` (`""` for a local form) |
 | `live.value!(name)`, `values!(name)`, `checked!(name, value)` | what is typed in a field; all of a list's values; whether a box is ticked |
 | `live.input!(name, value)` | from `on:input.value`: what a field holds now |
@@ -318,11 +318,12 @@ When an issue shows:
 With the runtime, a `LiveForm`'s form is sent with `fetch`, since the live form reads its
 endpoint's submission (D-118 posts only a form nothing reads as the browser would). The page stays,
 unless the endpoint redirects. A send that succeeded empties the form (D-122): its inputs go back to
-what the page wrote in them. `LiveForm` keeps what was typed until `reset!`. So:
+what the page wrote in them, and the live form starts afresh with them (`Submission.emptied!`),
+keeping `accepted!()` for a "Saved" to show. So:
 
-- An add form resets once the endpoint accepts it: `create_effect!(|| live.accepted!(), |accepted| if (accepted) live.reset!() else {})`.
+- An add form is ready for the next once the endpoint accepts it, with nothing written for it.
 - An edit form that stays on its page after a save says `data-rocx-keep` on its `<form>`, so its
-  inputs keep what was saved.
+  inputs, and the live form, keep what was saved.
 - An edit form whose endpoint redirects (examples/tasks' task page goes back to its list) needs
   neither.
 

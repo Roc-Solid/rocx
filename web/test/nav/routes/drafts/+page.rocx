@@ -1,0 +1,26 @@
+import pf.Html
+import pf.Router exposing [use_submission!]
+import ../../Api
+
+meta = { title: "Drafts", look: "drafts" }
+
+## Two forms whose submissions the page reads (`use_submission!`), each to an endpoint of its own,
+## each input bound to what was typed (`field!`): one emptied once it succeeds, one that keeps what
+## was typed (`data-rocx-keep`, D-122). Each says which (`emptied!`).
+view! = |_| {
+	emptying = use_submission!(Api.draft({}))
+	keeping = use_submission!(Api.kept({}))
+	<section class="drafts">
+		<h1>Drafts</h1>
+		<form class="emptying" method="post" action="/drafts">
+			<input name="note" value={emptying.field!("note")} />
+			<button type="submit">Save</button>
+			<p class="state">{if (emptying.emptied!()) "emptied" else "as typed"}</p>
+		</form>
+		<form class="keeping" method="post" action="/drafts/kept" data-rocx-keep>
+			<input name="note" value={keeping.field!("note")} />
+			<button type="submit">Save, keeping it</button>
+			<p class="state">{if (keeping.emptied!()) "emptied" else "as typed"}</p>
+		</form>
+	</section>
+}

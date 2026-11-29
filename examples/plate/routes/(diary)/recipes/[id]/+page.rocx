@@ -121,7 +121,7 @@ Kitchen := [].{
 			</section>
 			<section class="card" aria-labelledby="about">
 				<h2 id="about">About it</h2>
-				<form class="about" method="post" action={edit.url()} novalidate>
+				<form class="about" method="post" action={edit.url()} novalidate data-rocx-keep>
 					<TextField live={edit} name="name" label="Name" autocomplete="off" />
 					<TextField live={edit} name="servings" label="Servings" hint="How many it makes." />
 					<TextField live={edit} name="notes" label="Notes" hint="How it's made, or where it's from." autocomplete="off" />

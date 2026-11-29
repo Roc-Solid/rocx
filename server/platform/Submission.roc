@@ -46,9 +46,10 @@ Submission(arg, result) :: { url : Str, form : List({ name : Str, value : Str })
 		}
 
 	## A field as it was typed (`FormData.get`), to put back in its input after a refusal: "" after a
-	## result (D-122: the form starts empty again, as the page a plain post comes back to has it, and
-	## as SvelteKit's does; `input!` still says what was sent), with no submission, no such field, or
-	## for an action's (its arg isn't a form's fields: `input!` reads it).
+	## result that emptied its form (D-122: the form starts empty again, as the page a plain post
+	## comes back to has it, and as SvelteKit's does; `input!` still says what was sent; a form marked
+	## `data-rocx-keep` keeps it: `emptied!`), with no submission, no such field, or for an action's
+	## (its arg isn't a form's fields: `input!` reads it).
 	field! : Submission(arg, result), Str => Str
 	field! = |submission, name| {
 		state = latest!(submission)
@@ -57,7 +58,7 @@ Submission(arg, result) :: { url : Str, form : List({ name : Str, value : Str })
 				Done(_, 200, _) => Bool.True
 				_ => Bool.False
 			}
-		if succeeded {
+		if succeeded and Submission.emptied!(submission) {
 			return ""
 		}
 		match sent_of(state) {
@@ -70,6 +71,15 @@ Submission(arg, result) :: { url : Str, form : List({ name : Str, value : Str })
 			Err(NoInput) => ""
 		}
 	}
+
+	## Whether its form was emptied once the endpoint accepted it (D-122): its inputs show what the
+	## page wrote in them again. The form the runtime sent succeeded (a result, or a redirect), is
+	## still on the screen, and neither it nor what is around it says `data-rocx-keep`; or a plain
+	## post succeeded, and the page came back with the form as it writes it. `Bool.False` while it is
+	## on its way, after a refusal, with no submission, and for a form that keeps what was typed. What
+	## a page keeps of the form's fields follows it: packages/forms' `LiveForm` starts afresh then.
+	emptied! : Submission(arg, result) => Bool
+	emptied! = |submission| was_emptied!(Submission.url_of(submission))
 
 	## The endpoint's result, once it is in. `Err(NoResult)` before, without one, or after a refusal.
 	result! : Submission(arg, result) => Try(result, [NoResult]) where [result.Json.Parseable([InvalidJson(Str)])]
@@ -158,8 +168,26 @@ latest! = |submission| {
 	}
 }
 
+## Whether the latest submission to the endpoint at `url` emptied its form (`emptied!`): the
+## runtime's says so; a plain post's flash, when it is the endpoint's and succeeded.
+was_emptied! : Str => Bool
+was_emptied! = |url| {
+	live = Host.submission!(url)
+	if live.is_empty() {
+		match Server.flash!({}) {
+			Ok(flash) => flash.url == url and flash.status == 200
+			Err(NoFlash) => Bool.False
+		}
+	} else {
+		match parsed(live) {
+			Ok(found) => found.state == "done" and found.emptied
+			Err(_) => Bool.False
+		}
+	}
+}
+
 ## The runtime's submission, as it gives it.
-parsed : Str -> Try({ state : Str, input : Str, json : Bool, status : U16, body : Str }, [InvalidJson(Str)])
+parsed : Str -> Try({ state : Str, input : Str, json : Bool, status : U16, body : Str, emptied : Bool }, [InvalidJson(Str)])
 parsed = |live| Json.parse(live)
 
 ## What a submission sent.
@@ -173,4 +201,5 @@ sent_of = |latest|
 
 expect Submission.form_body([{ name: "name", value: "Ada L" }, { name: "plan", value: "a&b" }]) == "name=Ada%20L&plan=a%26b"
 expect Server.form_fields(Submission.form_body([{ name: "name", value: "Ada L" }, { name: "plan", value: "a&b" }])) == [{ name: "name", value: "Ada L" }, { name: "plan", value: "a&b" }]
-expect parsed("{\"state\":\"done\",\"input\":\"name=\",\"json\":false,\"status\":400,\"body\":\"no\"}") == Ok({ state: "done", input: "name=", json: Bool.False, status: 400, body: "no" })
+expect parsed("{\"state\":\"done\",\"input\":\"name=\",\"json\":false,\"status\":400,\"body\":\"no\",\"emptied\":false}") == Ok({ state: "done", input: "name=", json: Bool.False, status: 400, body: "no", emptied: Bool.False })
+expect parsed("{\"body\":\"\\\"7\\\"\",\"emptied\":true,\"input\":\"title=Tea\",\"json\":false,\"state\":\"done\",\"status\":200}").map_ok(|found| found.emptied) == Ok(Bool.True)

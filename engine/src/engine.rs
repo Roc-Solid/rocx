@@ -578,6 +578,9 @@ struct Submission {
     /// came from (emptied once it succeeds, D-122; its failure shown around it, D-121).
     plain: bool,
     form: Option<NodeId>,
+    /// Whether its form was emptied once it succeeded (D-122): `Submission.emptied!`, so what a page
+    /// keeps of the form's fields (packages/forms' `LiveForm`, `field!`) follows its inputs.
+    emptied: bool,
     /// How many navigations were committed when it was sent: its redirect is followed only if none
     /// was since (D-138).
     navigations: u64,
@@ -5073,6 +5076,7 @@ fn submission_json(entry: &Submission, listed: bool) -> String {
     // serde_json's order: its keys sorted.
     let mut out = String::from("{\"body\":");
     json::quote(&entry.body, &mut out);
+    out.push_str(&format!(",\"emptied\":{}", entry.emptied));
     if listed {
         out.push_str(&format!(",\"id\":{}", entry.id));
     }
@@ -5106,7 +5110,7 @@ pub fn submission(url: String, all: bool) -> String {
             return format!("{{\"cleared\":{},\"list\":[{}]}}", source.cleared, list.join(","));
         }
         if source.cleared {
-            return submission_json(&Submission { id: 0, state: "cleared", input: String::new(), json: false, status: 0, body: String::new(), sent: Sent::default(), transition: None, plain: false, form: None, navigations: 0 }, false);
+            return submission_json(&Submission { id: 0, state: "cleared", input: String::new(), json: false, status: 0, body: String::new(), emptied: false, sent: Sent::default(), transition: None, plain: false, form: None, navigations: 0 }, false);
         }
         source.list.last().map(|entry| submission_json(entry, false)).unwrap_or_default()
     })
@@ -5375,7 +5379,7 @@ fn send_submission(key: &str, url: Option<String>, method: &str, mut headers: Ve
         let transition = engine.join_transition();
         let navigations = engine.nav.navigations;
         let source = engine.submissions.entry(key.to_string()).or_default();
-        source.list.push(Submission { id: entry, state: "pending", input: input.to_string(), json, status: 0, body: String::new(), sent: sent.clone(), transition, plain, form, navigations });
+        source.list.push(Submission { id: entry, state: "pending", input: input.to_string(), json, status: 0, body: String::new(), sent: sent.clone(), transition, plain, form, emptied: false, navigations });
         source.cleared = false;
         engine.submissions_changed(key);
         engine.send(key, entry, sent);
@@ -5397,6 +5401,7 @@ fn retry_submission(key: &str, id: u64) {
         entry.state = "pending";
         entry.status = 0;
         entry.body.clear();
+        entry.emptied = false;
         let (entry, sent) = (entry.id, entry.sent.clone());
         let navigations = engine.nav.navigations;
         if let Some(found) = engine.submissions.get_mut(key).and_then(|source| source.list.iter_mut().find(|each| each.id == entry)) {
@@ -5415,12 +5420,19 @@ fn retry_submission(key: &str, id: u64) {
 }
 
 fn submission_done(key: &str, id: u64, status: u16, body: String) {
+    submission_ended(key, id, status, body, false);
+}
+
+/// As `submission_done`, saying whether its form is emptied (`emptied`, D-122) as it ends, so what
+/// reads it hears both at once.
+fn submission_ended(key: &str, id: u64, status: u16, body: String, emptied: bool) {
     let ended = with(|engine| {
         let source = engine.submissions.get_mut(key)?;
         let entry = source.list.iter_mut().find(|entry| entry.id == id)?;
         entry.state = "done";
         entry.status = status;
         entry.body = body;
+        entry.emptied = emptied;
         let transition = entry.transition.take();
         engine.submissions_changed(key);
         // The last of its transition's submissions: its optimistic writes are undone.
@@ -5475,15 +5487,19 @@ fn finished(then: Finish) {
         Finish::Nothing => {}
         Finish::Result { key, entry, status, body } => {
             let form = with(|engine| engine.submissions.get(&key).and_then(|source| source.list.iter().find(|each| each.id == entry)).and_then(|each| each.form));
-            submission_done(&key, entry, status, body);
-            emptied(form);
+            let empties = empties(form);
+            submission_ended(&key, entry, status, body, empties);
+            if empties {
+                emptied(form);
+            }
         }
         Finish::Redirected { key, entry, plain } => {
             let form = with(|engine| engine.submissions.get(&key).and_then(|source| source.list.iter().find(|each| each.id == entry)).and_then(|each| each.form));
-            submission_done(&key, entry, 200, String::new());
             // Succeeded: its form empty again, unless the page it came back to says it was refused.
             let refused = plain && with(|engine| json::parse(&engine.nav.flash).and_then(|flash| flash.get("status").and_then(Value::as_u64)).unwrap_or(0) >= 400);
-            if !refused {
+            let empties = !refused && empties(form);
+            submission_ended(&key, entry, 200, String::new(), empties);
+            if empties {
                 emptied(form);
             }
             if plain {
@@ -5498,12 +5514,11 @@ fn finished(then: Finish) {
     }
 }
 
-/// A form the host sent, emptied once it succeeded (D-122), as `form.reset()` does: what was typed
-/// in its fields forgotten, so each shows its `value` again. Not one marked `data-rocx-keep` (on it
-/// or above it), nor one gone from the screen.
-fn emptied(form: Option<NodeId>) {
-    let Some(form) = form else { return };
-    let reset = with(|engine| {
+/// Whether a form the host sent is emptied once it succeeded (D-122): one on the screen, not marked
+/// `data-rocx-keep` (on it or above it).
+fn empties(form: Option<NodeId>) -> bool {
+    let Some(form) = form else { return false };
+    with(|engine| {
         if !engine.dom.connected(form) {
             return false;
         }
@@ -5514,6 +5529,15 @@ fn emptied(form: Option<NodeId>) {
             }
             at = engine.dom.nodes.get(node).and_then(|node| node.parent);
         }
+        true
+    })
+}
+
+/// A form the host sent, emptied once it succeeded (`empties`, D-122), as `form.reset()` does: what
+/// was typed in its fields forgotten, so each shows its `value` again.
+fn emptied(form: Option<NodeId>) {
+    let Some(form) = form else { return };
+    with(|engine| {
         let mut stack = vec![form];
         while let Some(node) = stack.pop() {
             if matches!(engine.dom.tag(node), Some("input" | "textarea" | "select")) {
@@ -5521,12 +5545,9 @@ fn emptied(form: Option<NodeId>) {
             }
             stack.extend(engine.dom.children(node));
         }
-        true
     });
     // A front end whose fields hold what was typed (a browser's): `form.reset()`.
-    if reset {
-        platform().reset_form(form);
-    }
+    platform().reset_form(form);
 }
 
 /// What failed, shown where `node` is (`failAround`, D-121): the nearest `<Errored>` around it

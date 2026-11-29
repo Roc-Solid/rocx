@@ -20,7 +20,8 @@ view! = |_| {
 	<Profile goals!={goals!()} />
 }
 
-## The profile's form, once it has been read.
+## The profile's form, once it has been read. It keeps what was saved in its fields
+## (`data-rocx-keep`, D-122), as the profile is now.
 Profile := [].{
 	view! : { goals! : () => Plate.Goals } => Html
 	view! = |{ goals! }| {
@@ -57,7 +58,7 @@ Profile := [].{
 					<li class="fat"><strong>{Plate.grams_label(aim!().fat)}</strong> fat</li>
 				</ul>
 			</section>
-			<form class="card" method="post" action={live.url()} novalidate>
+			<form class="card" method="post" action={live.url()} novalidate data-rocx-keep>
 				<div class="grid">
 					<Choice live={live} name="sex" label="Sex" options={Plate.sexes.map(|each| (each.id, each.label))} />
 					<TextField live={live} name="birth_year" label="Born in" hint="The year." />

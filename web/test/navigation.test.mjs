@@ -162,7 +162,7 @@ async function navSite({ base = "/" } = {}) {
 			await sleep(150);
 			return { status: 200, headers: { "content-type": "application/json" }, body: JSON.stringify("now") };
 		}
-		if (method === "POST" && (at === "/notes" || at.startsWith("/items/") || at === "/nowhere")) {
+		if (method === "POST" && (at === "/notes" || at.startsWith("/items/") || at === "/nowhere" || at.startsWith("/drafts"))) {
 			const inPlace = request.headers["x-rocx-in-place"] ?? null;
 			site.posted.push({ url: `${at}${new URL(url, "http://x").search}`, body, submission: request.headers["x-rocx-submission"] ?? null, inPlace });
 			if (at === "/nowhere") return { status: 303, headers: { location: `${base}a` }, body: "" };
@@ -1094,6 +1094,35 @@ test("a form the server fails on shows it where the form is, in the page's <Erro
 		assert.deepEqual(tab.errors, []);
 		await other.close();
 		await linked.close();
+		await tab.close();
+	} finally {
+		await site.close();
+	}
+});
+
+test("a form whose submission the page reads: emptied once it succeeds, which emptied!() says, its input bound to field!() empty; one marked data-rocx-keep keeps what was typed, field!() too (D-122)", { skip }, async () => {
+	const site = await navSite();
+	try {
+		const tab = await open(site, "/drafts");
+		// Typed as a person types: the engine hears the input.
+		const type = (form, text) => tab.eval(`(() => { const input = document.querySelector(".${form} input"); input.value = ${JSON.stringify(text)}; input.dispatchEvent(new Event("input", { bubbles: true })); })()`);
+		const state = (form) => tab.eval(`document.querySelector(".${form} .state").textContent`);
+		const value = (form) => tab.eval(`document.querySelector(".${form} input").value`);
+		assert.deepEqual([await state("emptying"), await state("keeping")], ["as typed", "as typed"]);
+		await type("emptying", "typed");
+		await tab.click(".emptying button");
+		await tab.wait(`document.querySelector(".emptying .state").textContent === "emptied"`);
+		assert.equal(await value("emptying"), "");
+		assert.deepEqual(site.posted.map((each) => [each.url, each.body, each.submission]), [["/drafts", "note=typed", "1"]], "sent by the runtime, for the page that reads it");
+		// Kept: what was typed stays in the input, and field!() gives it, so the hole bound to it doesn't take it away.
+		await type("keeping", "still typed");
+		await tab.click(".keeping button");
+		await until(() => site.posted.length === 2);
+		await tab.wait("[...window.ready.runtime.submissions.values()].every((source) => source.list.every((entry) => entry.state !== 'pending'))");
+		await sleep(50);
+		assert.deepEqual([await state("keeping"), await value("keeping")], ["as typed", "still typed"]);
+		assert.deepEqual([await state("emptying"), await value("emptying")], ["emptied", ""]);
+		assert.deepEqual(tab.errors, []);
 		await tab.close();
 	} finally {
 		await site.close();

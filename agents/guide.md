@@ -161,11 +161,12 @@ post! : { request : Server.Request, params : {}, context : Gate.Member, body : {
   the page's reads are read again, and an endpoint's own redirect is followed.
 - `use_submission!(endpoint)` gives the latest submission: `input!()` (what was sent, as the
   endpoint reads it), `field!(name)` (a field as typed), `result!()`, `error!()` (a refusal),
-  `pending!()`, `clear!()` and `retry!()`. Show refusals where the form is: one nobody reads shows
+  `pending!()`, `emptied!()`, `clear!()` and `retry!()`. Show refusals where the form is: one nobody reads shows
   nothing. A form nothing reads that fails (a 500) shows it in the nearest `<Errored>`.
-- A form that succeeded is reset (`data-rocx-keep` on it keeps what was typed); `field!` is ""
-  after a success and what was typed after a refusal, so `value={submission.field!("name")}` puts
-  it back.
+- A form that succeeded is reset (`data-rocx-keep` on it keeps what was typed), and
+  `emptied!()` says so; `field!` is "" after a success that emptied it and what was typed after a
+  refusal, so `value={submission.field!("name")}` puts it back. A `LiveForm` starts afresh with
+  its emptied form by itself.
 - `use_action!(endpoint)` sends from code (a drag, a toggle); `create_optimistic!` shows the
   change before the server answers.
 

@@ -162,11 +162,11 @@ view! = |_|
 				issue, keeping the inputs and focus (Start again, in the demo).
 			</p>
 			<p>
-				The runtime empties a form whose send succeeded: its inputs go back to what the page wrote in them.
-				<code>LiveForm</code> keeps what was typed until <code>reset!</code>, so an add form resets then:
-				<code>{"create_effect!(|| live.accepted!(), |accepted| if (accepted) live.reset!() else {})"}</code>.
-				An edit form that stays on its page after a save says <code>data-rocx-keep</code> on its
-				<code>{"<form>"}</code> instead, to keep what was saved.
+				The runtime empties a form whose send succeeded: its inputs go back to what the page wrote in them,
+				and the <code>LiveForm</code> starts afresh with them, so an add form is ready for the next, and
+				<code>accepted!()</code> stays true for a "Saved" to show. An edit form that stays on its page
+				after a save says <code>data-rocx-keep</code> on its <code>{"<form>"}</code>, to keep what was
+				saved, in its inputs and in the live form alike.
 				<a href={Paths.examples_tasks}>examples/tasks</a> has an add form and an edit form.
 			</p>
 
@@ -305,7 +305,7 @@ view! = |_|
 						<tr><td><code>LiveForm.of!(form, endpoint)</code></td><td>a form that posts to <code>endpoint</code> (through <code>Router.use_submission!</code>): the endpoint's issues show at their fields</td></tr>
 						<tr><td><code>LiveForm.filled!(form, endpoint, values)</code></td><td>the same, starting with <code>values</code> typed in, field by field (<code>[("title", task.title)]</code>; a ticked box is <code>("done", "on")</code>)</td></tr>
 						<tr><td><code>LiveForm.local!(form)</code>, <code>local_filled!(form, values)</code></td><td>a form that posts nowhere, checked as it is typed, for an <code>on:submit</code> handler to read</td></tr>
-						<tr><td><code>live.reset!()</code>, <code>accepted!()</code></td><td>from a handler, start afresh where it is, issues forgotten; whether the endpoint accepted what was last sent</td></tr>
+						<tr><td><code>live.reset!()</code>, <code>accepted!()</code></td><td>from a handler, start afresh where it is, issues forgotten; whether the endpoint accepted what was last sent (the live form starts afresh as the runtime empties the form then)</td></tr>
 						<tr><td><code>live.value!(name)</code>, <code>input!(name, value)</code>, <code>leave!(name)</code></td><td>what a field holds; for <code>on:input.value</code>; for <code>on:blur</code></td></tr>
 						<tr><td><code>live.issues!(name)</code>, <code>invalid!(name)</code>, <code>all_issues!()</code></td><td>the issues to show now: a field's once it is left, every field's once the form is sent</td></tr>
 						<tr><td><code>live.show_all!()</code>, <code>fields!()</code>, <code>url()</code></td><td>show every issue from now on; what is typed, for <code>form.parse</code>; the form's <code>action</code></td></tr>

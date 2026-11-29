@@ -14,11 +14,6 @@ and what is parked, with why.
 
 ## Bugs
 
-- **LiveForm after a successful send (probable bug, D-122):** the engine's `emptied` resets a form's
-  inputs to the page's first values, but `LiveForm` keeps its typed values until `reset!`, so the
-  inputs and `live.value!`/`fields!` disagree on a form that stays on its page with neither
-  `reset!` nor `data-rocx-keep` (examples/plate's goals page, `recipes/[id]`, the trends weigh
-  form). Check in a browser; fix by LiveForm resetting itself on success, or `data-rocx-keep` there.
 - **`Kv.swap!` can starve a writer under contention:** examples/checkboxes waits 1 ms after three
   lost tries and gives up after a thousand (`Store.written!`).
 - **packages/storage's signed links go to one fixed path** (D-116): its route is the app's file,

@@ -127,3 +127,5 @@ parsed : Str -> Try({ cleared : Bool, list : List({ id : U64, state : Str, input
 parsed = |live| Json.parse(live)
 
 expect parsed("{\"cleared\":false,\"list\":[{\"id\":3,\"state\":\"pending\",\"input\":\"{}\",\"json\":true,\"status\":0,\"body\":\"\"}]}") == Ok({ cleared: Bool.False, list: [{ id: 3, state: "pending", input: "{}", json: Bool.True, status: 0, body: "" }] })
+# The runtime's entries say whether each emptied its form too (`Submission.emptied!`): read past.
+expect parsed("{\"cleared\":false,\"list\":[{\"body\":\"\",\"emptied\":false,\"id\":3,\"input\":\"{}\",\"json\":true,\"state\":\"pending\",\"status\":0}]}").is_ok()

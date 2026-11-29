@@ -7038,6 +7038,20 @@ to put it back. `input!` still says what was sent.
 
 **Why.** The form after a success is the form before one, with JavaScript or without it.
 
+**Later (2026-11-29): the submission says whether its form was emptied.** What a page kept of a
+form's fields in signals of its own didn't follow its inputs: packages/forms' `LiveForm` kept what
+was typed until `reset!` while the runtime emptied the inputs (examples/plate's goals page, a
+recipe's form and the weigh form showed the old values with the new ones' targets), and `field!`
+was "" after every result, so an input bound to it lost what was typed in a form marked
+`data-rocx-keep`, against what this decision said. Now the engine sets a submission's `emptied` as
+it ends (one on the screen, not kept), and `Submission.emptied!()` reads it (a plain post that
+succeeded: emptied too); `field!` is "" only after a result that emptied its form; `LiveForm` starts
+afresh with its emptied form by itself (`accepted!()` kept, for a "Saved"), so an add form needs no
+`reset!` of its own (examples/tasks' `AddTask` dropped its); plate's three edit forms say
+`data-rocx-keep`. Tests: web/test's navigation ("a form whose submission the page reads": emptied,
+`emptied!`, and a kept one's `field!`), examples/tasks' browser test (the emptied title field left
+says it is empty at once: the live form follows it).
+
 **Reversible:** yes.
 
 ## D-123 Behind HTTPS, every cookie is `Secure`

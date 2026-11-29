@@ -149,7 +149,7 @@ platform's own, under the same name.
 | `Navigate` | no | `<Navigate href>`: here, a navigation that replaces the history entry; the server's is a 303. |
 | `Call` | yes | `fetch!` (a request) and `listen!` (a stream of server-sent events). |
 | `Endpoint` | yes | An endpoint as a typed value, its methods called on it (D-102): read it (`read!`, `with_query`), send it (`send!`), listen to it (`listen!`), subscribe to a channel (`subscribe!`, `say!`, `resync!`, and on the server `publish!`, `publish_latest!`), bind a form (`url_of`, `with_fields`), check its body by the app's rules (`checked`, D-093), and, on the server, bind and answer it (`bind`, `respond!`, `for_runtime`, `posted_by`). |
-| `Submission`, `Submissions` | yes | A form's or an action's submissions: `pending!`, `input!`, `field!`, `result!`, `error!`, `clear!`, `retry!`; `all!`, `pending_inputs!`. |
+| `Submission`, `Submissions` | yes | A form's or an action's submissions: `pending!`, `input!`, `field!`, `result!`, `error!`, `emptied!`, `clear!`, `retry!`; `all!`, `pending_inputs!`. |
 | `FormBody` | yes | Reads a form's fields as the endpoint's body type (D-038). |
 | `Channel` | yes | What a route's `channel!` answers (`Channel.allow(who)`) and what a subscriber hears. |
 | `Server`, `Middleware`, `Events`, `OpenApi` | yes | HTTP's: requests and responses, cookies, the flash, uploads; middleware; event streams; the OpenAPI document. Only the server runs most of them; Roc compiles only what a program reaches, so they cost the wasm nothing. |
@@ -801,8 +801,10 @@ it goes does (D-118):
 - **Succeeded** (a result, or a redirect that isn't a refusal coming back in a plain form's flash):
   the form is reset, its fields their own values again, as the page a plain post comes back to has
   it and SvelteKit's are (D-122: the engine's `emptied` asks engine.js to reset it), unless it, or
-  what is around it, says `data-rocx-keep`.
-  `field!` is "" after a result, so an input bound to it starts empty too.
+  what is around it, says `data-rocx-keep`. The submission says which (`emptied!()`, its entry's
+  `emptied`, set as it ends, so a reader hears both at once): `field!` is "" after a result that
+  emptied its form, so an input bound to it starts empty too, and what was typed after one that
+  kept it; packages/forms' `LiveForm` starts afresh with its emptied form.
 
 A submission is kept under its endpoint's path (its query is fields, `with_fields`').
 
