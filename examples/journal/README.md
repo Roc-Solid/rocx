@@ -37,9 +37,10 @@ optimized for size here, as the docs' examples page measures it:
 
 ```sh
 just web-host     # the browser platform's host, once (rocx dev builds it too)
+just server-host  # the server platform's host, once
 bin/rocx generate examples/journal --client examples/journal/build/client
 .tools/roc-active build --target=wasm32 --opt=size --output=examples/journal/build/client/static/rocx/app.wasm examples/journal/build/client/main.roc
-node server/build.mjs examples/journal/main.roc examples/journal/build/journal
+.tools/roc-active build --output=examples/journal/build/journal examples/journal/main.roc
 cd examples/journal && build/journal --port 18140 --static build/client/static --static static
 ```
 

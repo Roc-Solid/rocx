@@ -1,4 +1,4 @@
-//! web/platform's hosted functions (`Host.roc`, 63 of them), as the phone does them: each is the
+//! web/platform's hosted functions (`Host.roc`, 68 of them), as every front end does them: each is the
 //! symbol the app's Roc calls (`roc_<name>`), with the glue's C signature
 //! (`roc_platform_abi.rs`), and does what web/runtime.js's `js_<name>` import does, through the
 //! engine. One that ends the running computation (a read that waits, a failure) lets go of what

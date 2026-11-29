@@ -65,9 +65,7 @@ When an item lands, delete its line here in the same commit.
   glide's lift above what clips it and view transitions' named groups (D-142's gaps), a dropdown
   wider than the room to its right (a large app's Connect menu runs off the screen's edge: the
   browser at the same width keeps it on screen) and one that opens with its item in an inverted box
-  (the same app's header's More menu: a bottom above its top). The fork's dev backend puts some
-  `arm64mac` string literals where Roc's refcounting misreads them (README.md's gaps; the repro, and the
-  fix to make in the fork's Mach-O writer: test/compiler-bugs/literal-misaligned-arm64mac-dev). Open
+  (the same app's header's More menu: a bottom above its top). Open
   questions: 3 and 9 in DESIGN.md §15. examples/pomodoro's next gap, left for later by the user:
   **an alert while the app is in the background** (a session that ends with the screen off says
   nothing until the app is opened again): a time the system keeps (AlarmManager, or a
@@ -305,8 +303,6 @@ When an item lands, delete its line here in the same commit.
   started and the front page, and redeploy the docs site.
 - **Link-time optimization of the server's host (D-104)**, measured: `lto = "fat"`, one codegen unit:
   12 MB less on disk and 2.6 MB less to send on the full host, for minutes more per host build.
-- **The examples' READMEs build with `node server/build.mjs`**: `rocx build <dir> --release <out>`
-  does it now (D-078).
 - **rocx on Linux** (D-062, D-069, D-078): on arm64 it runs (CI's), its watching polls (inotify is
   the next step). x86_64: the release builds its host and rocx (cross-built by Zig on the Mac), and its
   fork compiler is published (D-115); neither has run on x86_64 here.
@@ -432,8 +428,6 @@ When an item lands, delete its line here in the same commit.
   pomodoro, quiz, sqlite-vs-turso, packages/auth's and packages/stripe's stores (and their
   examples) and `rocx new`'s template (`Accounts.roc`) still read one row with `Db.all!` and
   `.first()` or `.get(0)`.
-- **Stale proposals:** `packages/testing/PROPOSALS.md` (`src/routes.mjs`, `outbox.rs`, `<For>`; item
-  11 is done); `packages/forms/PROPOSALS.md` 1 and 5 speak of `bin/rocx.mjs` and a cookie flash.
 - **sqlite-vs-turso's sale workloads aren't measured yet:** `sale`, `sale-job`, `concurrent-sale`
   and `concurrent-sale-job` (a sale in one transaction, with its receipt job and without) aren't in
   `site/sqlite-vs-turso.json`, so the docs page doesn't show them. `just db-bench`, when the user
@@ -445,5 +439,3 @@ When an item lands, delete its line here in the same commit.
 - packages/video's Player.rocx and Sequence.rocx still write the older `{=if …}` hole (D-070);
   packages/presence's `Wire.topic` is unused but for its own expect; packages/mcp's McpHttp calls
   `Endpoint.send!(api(params), arg)` rather than the method form (D-102).
-- examples/echo's `bench.sh` (and its README's by-hand steps) start the server from the
-  repository's root, so it writes `data/app.db` there (D-105).

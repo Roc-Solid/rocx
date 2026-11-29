@@ -1,11 +1,13 @@
-//! Navigation on a phone (D-138): D-040's, as web/runtime.js does it, with a history of the app's
-//! own in place of the browser's. Each function says which of runtime.js's it follows.
+//! Navigation (D-040), in the browser and on a phone since D-158: written for the phone (D-138) as
+//! web/runtime.js did it, where a phone keeps a history of the app's own in place of the browser's.
+//! Each function says which of runtime.js's it follows.
 //!
 //! - **Where the app is** (`Router.location!`) is a source: what reads it in markup or a memo runs
 //!   again when it changes (the generated `Root`'s route memo, a layout's header), and a level that
 //!   read it once (a component's body) is made anew (`read_once`, `remake_root`).
-//! - **A navigation fetches the page's document** (`accept: text/html`, `x-rocx-navigate: 1`), as the
-//!   browser's does, so the server runs the page's middleware: a guard's redirect (to `/login`) or a
+//! - **A navigation in the browser fetches the page's document** (`accept: text/html`,
+//!   `x-rocx-navigate: 1`), so the server runs the page's middleware (a phone draws one of the app's
+//!   pages itself, with no document, D-160: below): a guard's redirect (to `/login`) or a
 //!   sign-in's (home) is followed by the HTTP client, and where it ended is where the app goes. Only
 //!   what the document seeds is read of it, not its HTML: the answers its reads got (`rocx-answers`)
 //!   and its flash (`rocx-flash`), so the new page's first frame asks the server for nothing.

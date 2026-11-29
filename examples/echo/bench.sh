@@ -13,7 +13,8 @@ cd "$root"
 rocx=$(node --input-type=module -e "import { rocxBinary } from './server/build.mjs'; console.log(rocxBinary())")
 "$rocx" generate examples/echo
 node server/build.mjs examples/echo/main.roc "$out/echo" --opt=speed
-"$out/echo" --port "$port" --host 127.0.0.1 > "$out/server.log" 2>&1 &
+# Started in $out, where it keeps SQLite's data/app.db (D-105), not in the repository.
+(cd "$out" && exec ./echo --port "$port" --host 127.0.0.1 > server.log 2>&1) &
 server=$!
 trap 'kill $server 2>/dev/null' EXIT INT TERM
 until curl -s -o /dev/null "http://127.0.0.1:$port/"; do sleep 0.1; done

@@ -1359,8 +1359,9 @@ The answer is the whole document (`engine/src/server.rs`'s `document`, `titled` 
   `</head>`, a later one with an earlier one's key taking its place;
 - just before `</body>`: the flash the page read (`class="rocx-flash"`), the answers its reads
   got (`<script type="application/json" class="rocx-answers">`), each plugin's script, and
-  `<script type="module" data-rocx src="/rocx/start.js">` (with the build's id when the root told
-  it, `Router.app!`), which hydrates the page in the browser.
+  `<script type="module" data-rocx src="/rocx/start.js?v=…">` (its version, D-148, but under
+  `--dev`; with the build's id when the root told it, `Router.app!`), which hydrates the page in the
+  browser.
 
 It is `text/html; charset=utf-8` unless the answer says otherwise. Its status is the answer's, or
 the one the page set while rendering. A HEAD isn't rendered: it gets the answer's status and

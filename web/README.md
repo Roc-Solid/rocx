@@ -9,8 +9,9 @@ script, `engine.js`, applies the engine's changes to the DOM and does what only 
 The server platform (`server/`) renders the same components to HTML, with the same engine. This
 platform then **hydrates** that HTML: it takes over the nodes the server sent, without building
 them again, and keeps the page live from then on. The two platforms share most of their Roc
-modules. Those modules are written here, in `web/platform`, and `server/build.mjs` copies them into
-`server/platform`, so the same component code compiles on both.
+modules. Those modules are written here, in `web/platform`, and each build copies them into
+`server/platform` (`rocx-cli/Hosts.roc`'s `shared_modules`; `server/build.mjs`'s `SHARED_MODULES`
+for the tests), so the same component code compiles on both.
 
 Read this before you change `web/platform/*.roc`, `engine.js`, `start.js`, `host/` or `engine/`.
 It explains how the pieces fit, how each feature works inside, and which tests cover it. For how to
@@ -83,7 +84,7 @@ node --test --test-concurrency=1 --test-name-pattern="stores" web/test/platform.
 | Platform modules | `platform/*.roc` | What components are written with: `Html`, `Solid`, `Router`, `Endpoint`… ([the modules](#the-modules)). |
 | Host interface | `platform/Host.roc` | Every hosted function, each a call into the engine: signals, memos, rows, contexts, fetches, timers, submissions, navigation. Its `##` comments say what each does. |
 | Engine | `../engine/` | rocx-engine (D-158), the same crate on every target: every hosted function (`hosted.rs`), boxes, signals, memos and computations; what reads what; the flush; a document of its own (`dom.rs`) and the ops that change it; hydration's render; navigation, actions, submissions and channels (`nav.rs`, `live.rs`); what a form sends (`forms.rs`); events' dispatch; transitions' and glides' decisions; head tags; and its server mode (`server.rs`). What it can't do itself it asks of a `Platform` (`platform.rs`). |
-| Host | `host/` | rocx-engine built for wasm32 with no std (its `hosted` feature), linked into the app's wasm, with the page as its `Platform` (`Page`, `host/src/lib.rs`): its `js_*` imports (a flush's batch, a request, a stream, a timer, the clock, history, focus, `Browser.call!`) and `rocx_*` exports (start, an event, an answer, a timer fired, a link's click, a submit, the document described for hydrating). Roc's memory is rocx-memory's, the next row's. `just web-host` builds it with cargo for wasm32 and makes the relocatable object Roc links (`zig wasm-ld -r`): `platform/targets/wasm32/host.wasm`. Its glue is the engine's, `engine/src/roc_platform_abi.rs` (`just glue`). Its `render` feature, in the tests' builds alone, adds the engine's server mode (`rocx_render`). |
+| Host | `host/` | rocx-engine built for wasm32 with no std (its `hosted` and `browser` features), linked into the app's wasm, with the page as its `Platform` (`Page`, `host/src/lib.rs`): its `js_*` imports (a flush's batch, a request, a stream, a timer, the clock, history, focus, `Browser.call!`) and `rocx_*` exports (start, an event, an answer, a timer fired, a link's click, a submit, the document described for hydrating). Roc's memory is rocx-memory's, the next row's. `just web-host` builds it with cargo for wasm32 and makes the relocatable object Roc links (`zig wasm-ld -r`): `platform/targets/wasm32/host.wasm`. Its glue is the engine's, `engine/src/roc_platform_abi.rs` (`just glue`). Its `render` feature, in the tests' builds alone, adds the engine's server mode (`rocx_render`). |
 | Memory | `memory/` | rocx-memory (D-091), a Rust crate with no std that the engine uses in the browser and on a phone: the allocator (`memory/src/brk.rs`, slots of a power of two, as Zig's allocator for wasm has them), and each run's allocations noted, so a run that unwinds can be freed (`memory/src/lib.rs`; [Waiting](#waiting-reads-that-arent-in-yet)). The server keeps its own lists per call. `just test-web` runs its `cargo test`. |
 | Page side | `engine.js` | What only a browser can do, and nothing that decides: applies each batch of ops to the DOM; hydrates by claiming the server's nodes for the engine's; listens for events and passes them in (the engine answers at once whether a handler took the default); fetches, reads event streams, runs timers, keeps history, scroll and focus; plays transitions, glides and View Transitions; drags by touch; the document cache and prefetch; tells the observer. About 3,000 lines. |
 | Bootstrap | `start.js` | The script the server puts before `</body>`. `rocx build` writes `engine.js` and it into one file, `/rocx/start.js`, which loads `app.wasm` from beside itself and hydrates the document. |
@@ -102,7 +103,8 @@ node --test --test-concurrency=1 --test-name-pattern="stores" web/test/platform.
    `engine/src/server.rs`, through `server/host/src/render.rs`). Every hole runs once. Comments mark
    where each computed hole, part and row is (`<!--x-->…<!--/x-->`). Before `</body>` it writes the
    flash (if the page read one), the answers, the plugins' scripts and
-   `<script type="module" data-rocx src="/rocx/start.js">`.
+   `<script type="module" data-rocx src="/rocx/start.js?v=…">` (its version, D-148; none under
+   `--dev`).
 3. **Bootstrap.** `start.js` fetches `app.wasm` from beside itself and calls
    `Engine.load(wasm, { base })`. The base is the directory above `start.js`, so a site
    served under a path of its own works: at `example.github.io/rocx/`, `start.js` is
@@ -126,8 +128,9 @@ node --test --test-concurrency=1 --test-name-pattern="stores" web/test/platform.
 
 ### The modules
 
-Most modules are **shared**: written here and copied into `server/platform` by
-`server/build.mjs` (`SHARED_MODULES`). A few are each platform's own, under the same name.
+Most modules are **shared**: written here and copied into `server/platform` by each build
+(`rocx-cli/Hosts.roc`'s `shared_modules`, `server/build.mjs`'s `SHARED_MODULES`). A few are each
+platform's own, under the same name.
 
 | Module | Shared | What it is for |
 | --- | --- | --- |
@@ -140,7 +143,7 @@ Most modules are **shared**: written here and copied into `server/platform` by
 | `Transition` | yes | What `transition`, `transition:in`, `transition:out` and `transition:move` play: `fade`, `fly`, `scale`, `grow`, `glide`, `style`, adjusted with `ms`, `delay`, `easing`, `origin`, `plus`. |
 | `Title` | yes | `<Title>`. (`<Meta>`, `<Link>` and `<Style>` are rocx's own tags, D-054.) |
 | `HttpStatusCode` | yes | `<HttpStatusCode code={404} />`: the status the server answers the page with. |
-| `Browser` | yes | `call!`: the page's own JavaScript, from a handler; `focus!`. |
+| `Browser` | yes | `call!`: the page's own JavaScript, from a handler; `ask!`: a page's function that answers at once, anywhere (D-159); `focus!`. |
 | `Router` | yes | `location!`, `navigate!`, `navigate_with!`, `is_routing!`, `use_search_params!`, `use_before_leave!`, `use_submission!`, `use_submissions!`, `use_action!`, `revalidate!`, and `app!` (what `Generated/Root` tells the runtime about the app). |
 | `Search`, `Leave` | yes | The query (`get!`, `all!`, `set!`, `set_with!`); a navigation about to leave (`to`, `from`, `options`, `delta`, `default_prevented`, `prevent!`, `retry!`). |
 | `Navigate` | no | `<Navigate href>`: here, a navigation that replaces the history entry; the server's is a 303. |

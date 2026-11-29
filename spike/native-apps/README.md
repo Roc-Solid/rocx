@@ -27,7 +27,7 @@ spike/native-apps/phone-hello/routes/+page.rocx
 
 ## What it is
 
-- **`native/core`** (Rust, no Android code), with the engine now in **`engine/`**: web/platform's 63
+- **`native/core`** (Rust, no Android code), with the engine now in **`engine/`**: web/platform's 68
   hosted functions (`engine/src/hosted.rs`), and the reactive engine they drive, a port of
   `web/runtime.js` without the DOM when this was written, every target's since D-158
   (`engine/src/engine.rs`): computations, signals, memos and their waits, `<Loading>`, `<Errored>`,
@@ -216,7 +216,7 @@ The computer's address is `ipconfig getifaddr en0` (en1, en2; Linux's `hostname 
 - **The dev client** (`build.sh --dev-client`: `rocx-dev.apk`, `dev.rocx.devclient`, 2.8 MB since
   D-150: the shell's dex and Kotlin's library's, whole) is the
   Kotlin shell with the host as `libhost.so` (`native/android-dev`: native/android's `dev` feature
-  and native/core's `dynamic` one, the engine's), which exports the 63 hosted functions and Roc's memory
+  and native/core's `dynamic` one, the engine's), which exports the 68 hosted functions and Roc's memory
   functions, and no app. Every 150 ms it asks the server for `/rocx/android/latest.json`; a new
   build's library is downloaded into the app's files and loaded in place of the last
   (`Rocx.reload`: `dlopen`, `roc_mount` and `roc_run` from `dlsym`).
@@ -749,8 +749,9 @@ All of it in [evidence/](evidence/), made by `evidence/run.sh` and `evidence/web
 
 ## The hosted functions
 
-All 63 are there: 49 when the spike was built, and 14 that master's D-040, D-053 and D-054 brought,
-added when it landed (2026-11-24). 47 do what runtime.js's imports do: `keep!`, `signal_new!`, `signal_get!`,
+All 63 were there when it landed (2026-11-24): 49 when the spike was built, and 14 that master's
+D-040, D-053 and D-054 brought. web/platform has 68 now (`Host.roc`), each written once in
+`engine/src/hosted.rs` for every front end since D-158. 47 do what runtime.js's imports do: `keep!`, `signal_new!`, `signal_get!`,
 `signal_set!`, `memo_new!`, `memo_done!`, `memo_get!`, `refresh!`, `is_pending!`, `fail!`,
 `event_value!`, `boundary!`, `problem!`, `retry!`, `for_new!`, `row_index!`, `row_set!`,
 `row_get!`, `context_value!`, `context_find!`, `context_get!`, `location!` (tracked, D-138),
@@ -993,9 +994,10 @@ against the old step (kotlinc and R8 over the shell, the halves and Kotlin's lib
 
 ## Gaps and next steps
 
-1. **Phase 0's conformance suite.** The engine is a port of runtime.js, checked only on this screen
-   (and its paths on the Mac). `web/test/app` run on both engines, the native tree compared with
-   Chromium's DOM after each step, is what makes the other half of the hosted functions trusted.
+1. **The conformance suite** (D-158, `just conformance`, `test/conformance/`): web/test's pages,
+   step by step, on the browser's engine and on the phone's (the Mac runner), their documents
+   compared after each step with runtime.js's from before D-158. What it doesn't cover yet is in
+   TODO.md ("Tests").
 2. **What a run that waits leaves behind.** Freed since D-091: the jump past Roc's frames used to
    leak what they held; each call now runs in a frame of rocx-memory's (`web/memory`, the browser's
    host's too), and the engine reclaims one that ended early once it has let go of what the run
@@ -1053,11 +1055,9 @@ against the old step (kotlinc and R8 over the shell, the halves and Kotlin's lib
 11. **iOS**: a shell in Rust and objc2 over the same `native/core` runs the four examples in the
     simulator since D-158 (`native/ios`, the Mac's arm64 Roc relabelled for it). Still to do: a fork
     target, signing and a device, HTTPS, `rocx build/dev --ios`, and the gaps TODO.md lists.
-12. **The dev backend on the Mac.** Built with `--opt=dev` for `arm64mac`, the app crashed in
-    Roc's refcounting: a long string literal sat at an address that isn't a multiple of 8, Roc's
-    `incref` looked for its count in the word before the address rounded down, found a 1, and
-    wrote to read-only memory (seen after the rebase onto master). `--opt=speed` doesn't, nor
-    does the dev backend's `arm64musl` code on the phone (the dev mode's). `build.sh`'s Mac run
-    builds as the APK does; the fork's fix is the user's. The cause is Roc's Mach-O writer, which
-    puts the read-only data where the code ends, often 4 bytes past a multiple of 8
-    (test/compiler-bugs/literal-misaligned-arm64mac-dev).
+12. **The dev backend on the Mac** (fixed in the pin, `rocx-fixes-7`, D-157). Built with
+    `--opt=dev` for `arm64mac`, the app crashed in Roc's refcounting: a long string literal sat at
+    an address that isn't a multiple of 8, because Roc's Mach-O writer put the read-only data where
+    the code ended, often 4 bytes past a multiple of 8
+    (test/compiler-bugs/literal-misaligned-arm64mac-dev). The fork's writer now starts it at its
+    alignment.

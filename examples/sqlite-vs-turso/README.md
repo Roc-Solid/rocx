@@ -55,8 +55,9 @@ comparing, build it as `just db-bench` does (below).
 build it as `just db-bench` does, with every engine in the host. From the repository's root:
 
 ```sh
+just server-host  # the server platform's host, with every database engine
 bin/rocx generate examples/sqlite-vs-turso
-node server/build.mjs examples/sqlite-vs-turso/main.roc /tmp/bench/app --opt=speed
+.tools/roc-active build --opt=speed --specialize=no --output=/tmp/bench/app examples/sqlite-vs-turso/main.roc
 /tmp/bench/app --port 8080 --database-url turso:/tmp/bench/turso.db &
 curl -s -X POST http://127.0.0.1:8080/bench -H 'content-type: application/json' -d '{"size":10}'
 ```

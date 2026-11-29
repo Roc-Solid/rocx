@@ -1,6 +1,7 @@
-//! Live updates on a phone (D-140): streams of events (`Endpoint.listen!`) and channels
-//! (`Endpoint.subscribe!`, `say!`, `resync!`) over the server's `/rocx/live`, as web/runtime.js's
-//! `listenTo` and `Hub` do them, on the platform's streams (`Platform::stream`, server-sent events).
+//! Live updates, in the browser and on a phone (D-140; every front end's since D-158): streams of
+//! events (`Endpoint.listen!`) and channels (`Endpoint.subscribe!`, `say!`, `resync!`) over the
+//! server's `/rocx/live`, as web/runtime.js's `listenTo` and `Hub` did them, on the platform's
+//! streams (`Platform::stream`, server-sent events).
 //!
 //! - **`listen!`** reads an endpoint's events (`accept: text/event-stream`); its handler runs for each
 //!   event's data (`{"Event":…}`), then once at the end (`"Ended"`, or `{"Failed":…}` when it was cut

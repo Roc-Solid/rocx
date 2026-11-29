@@ -572,15 +572,19 @@ beside them:
   for a client that isn't a browser).
 - `Generated/Paths.roc`: a function for every page's path (`Paths.blog_slug({ slug })`), so a link
   to a page that doesn't exist doesn't compile. A name Roc reserves gets a `_` (`Paths.platform_`).
-- `Generated/Api.roc`: the app's contract. A function for every endpoint and channel, with its
-  method, its URL and the types its handler's annotation gives
-  (`get_api_blog_slug : { slug : Str } -> Endpoint(context, {}, Post)`). The browser's copy has the same
-  contract and imports no route file, so any module may import `Api`: a store, a job, an actor that
-  publishes on a channel.
-- `Generated/Handlers.roc`, on the server only: each endpoint bound to its handler, which the
-  router answers with. Code that calls an endpoint sends `Api`'s (below).
+- `Generated/Api.roc`, for an app with endpoints: the app's contract. A function for every endpoint
+  and channel, with its method, its URL and the types its handler's annotation gives
+  (`get_api_blog_slug : { slug : Str } -> Endpoint(context, {}, Post)`). The browser's copy has the
+  same contract and imports no route file, so any module may import `Api`: a store, a job, an actor
+  that publishes on a channel.
+- `Generated/Handlers.roc`, beside `Api`, on the server only: each endpoint bound to its handler,
+  which the router answers with. Code that calls an endpoint sends `Api`'s (below).
 - `Generated/App.roc`: the app's server program ([The server's program](#the-servers-program)).
 - For an app with pages, `Generated/Root.roc` ([How a page is put together](#how-a-page-is-put-together)).
+- `Generated/Styles.roc`, the app's stylesheet ([Styles](#styles)); in a dev build,
+  `Generated/Stories.roc` ([Stories](#stories)); each package's components the app uses, as
+  `Generated/<package>/<Component>.roc`; and each folder under `content/` as
+  `Generated/Content/<Name>.roc`.
 
 Every handler must be annotated, for example
 `get! : { request : Server.Request, params : { slug : Str }, context : c } => Try(Post, Endpoint.Refusal)`.
@@ -955,7 +959,8 @@ read it with `Api.get_…(params).read!()` where you would have called it.
   `<script>` is written only with its text as a `.rocx` file has it. What isn't is left out, never
   a failed page: the server logs the page's path and the names, and the browser warns on the
   console.
-- The browser's runtime builds elements with `createElement` and sets text and attributes as such.
+- The browser's page side (`web/engine.js`) builds elements with `createElement` and sets text and
+  attributes as such.
 - `rocx lint` refuses `Html.source_text` (raw HTML) in hand-written `.roc` files.
 - The platform refuses a change (a POST, a PUT…) that another site's page sends, before any
   middleware, unless the app says `cross_site: Allowed` (then `Middleware.same_origin` puts the
@@ -1012,8 +1017,9 @@ rocx build [dir] --static  # the app as static files in dist/, for a host with n
   -- <server options>    # given to the app's server while it answers
 rocx generate [dir]…     # what rocx build and rocx dev do first, and nothing else: each .rocx file
                          # under the directories becomes the .roc file beside it; an app's routes/
-                         # become Generated/ (Routes, Paths, Api, Handlers, App, and Root for an app
-                         # with pages); each folder under content/ becomes Generated/Content/<Name>.roc
+                         # become Generated/ (Routes, Paths, Styles, App; Api and Handlers for an app
+                         # with endpoints, Root for one with pages); each folder under content/
+                         # becomes Generated/Content/<Name>.roc
                          # (its Markdown files: packages/markdown's README)
   --client <out>         # and the browser's copy of the app in <out> (main.roc, static/rocx/)
   --dev                  # and the stories, served at /__rocx/stories
