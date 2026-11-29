@@ -222,15 +222,25 @@ and what is parked, with why.
   The private app (its own repository under examples/) writes many `{=x}` holes: tell its sessions
   before rocx refuses them.
 - **`rocx check --sql`'s blind spots** (D-058, built; `spike/db-checked/DESIGN.md`, §12, phase 5;
-  `server/README.md`, "Not yet"):
-  - a column of an outer join's other side read as nullable, from the statement's plan (SQLite's
-    `EXPLAIN`, Postgres's `EXPLAIN (VERBOSE)`), as sqlx does;
+  `server/README.md`, "Not yet"), looked at again on 2026-11-29:
+  - a column of an outer join's other side read as nullable: the hosts' `describe`
+    (`server/host/src/db/{sqlite,turso,postgres}.rs`) would mark it from the statement's plan
+    (SQLite's `EXPLAIN`, Postgres's `EXPLAIN (VERBOSE)`), as sqlx does, and `db::check`'s `Column`
+    carry it; today its table's `not null` says (tasks' `lists!` reads a `left join`'s counts only);
   - SQLite's expressions typed (Turso's `get_column_inferred_type`), where SQLite gives none;
-  - interpolated SQL checked when each piece is a string constant of its module;
+  - interpolated SQL: the examples' seven interpolations are calls, not constants (uptime's
+    `iso("at")` and `day_ms.to_str()`, notes' `token_columns`, itself made of calls), so checking
+    string constants alone would check none of them (only packages/auth's `user_columns`, which no
+    app's check reads). Checking them needs each statement as it runs: the server noting each new
+    one under `--debug`, for `rocx check --sql` to describe;
+  - Postgres parameter types: the host's `describe` answers `param_types` already, which rocx reads
+    nowhere. A call gives each parameter as a tag (`Int`, `Text`, `Bool`, `Null`, `Db.array`):
+    a `Bool` where an integer is wanted, or an `Int` for a `uuid` or `jsonb`, fails every time and
+    could be said; a `Text` can't be (the examples pass ids as text, which Postgres reads);
   - a description cache (sqlx's `.sqlx/`), for a Postgres app's CI without a database;
-  - Postgres parameter types; packages' SQL checked per backend (packages/jobs, packages/push,
-    packages/admin: their SQL is in no app's sources); the checks in the app's own compile; a check
-    at run time (blocked by `test/compiler-bugs/two-formats-one-where`).
+  - packages' SQL checked per backend (packages/jobs, packages/push, packages/admin, packages/auth:
+    their SQL is in no app's sources); the checks in the app's own compile; a check at run time
+    (blocked by `test/compiler-bugs/two-formats-one-where`).
 - **`rocx check` checks the dev build**, whose `Html.read_at!` reads kept
   `effectful-closure-dec-default` from showing; a failure only the release program meets shows in
   `rocx build` alone. rocx could also check the release build's program.
