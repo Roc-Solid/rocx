@@ -3188,7 +3188,12 @@ build's STRICT_READ_UNTRACKED).
   apply's place, as a handler, the last apply's cleanups first; if `compute` answers again before
   then, `apply` runs instead, as Solid's sees only settled failures. A failure in `apply` or `error`
   is a handler's, logged (Solid sends an effect-phase throw to the boundary; rocx's handlers never
-  did, and a rethrow from `error` isn't there: leave `error` out for the boundary).
+  did, and a rethrow from `error` isn't there: leave `error` out for the boundary). **Later
+  (2026-11-29):** `error : Str => Try({}, Str)`: `Ok({})` has dealt with it, `Err(why)` passes it on
+  to the nearest `<Errored>` around the effect (Solid's rethrow), and so does anything else that
+  fails in `error`; a failure in `apply` is still a handler's, logged. The Roc side fails the
+  handler with why; the engine tells an effect's error handler from its other handlers by its box
+  (`on_error`). A handler written `|why| set_problem!(why)` answers `Ok({})` after it now.
 - **One hosted function for both, `Host.effect_options!(render, error_box)`**, which such an
   effect's `compute` calls first each run (the error handler a box kept as its maker runs, given
   why through `Host.event_value!`). The runtime notes them on the effect: a failure can come before

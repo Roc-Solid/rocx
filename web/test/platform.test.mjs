@@ -610,7 +610,7 @@ window.hydrated = true;
 	}
 });
 
-test("render effects and an effect's error handler (D-052): a render effect's apply runs as soon as its compute has, before the effects' (made in a component, before its markup); an effect with an error handler is told why its compute failed, after the flush, and no <Errored> shows; when it answers again, its apply runs; on the server none runs", { skip }, async () => {
+test("render effects and an effect's error handler (D-052): a render effect's apply runs as soon as its compute has, before the effects' (made in a component, before its markup); an effect with an error handler is told why its compute failed, after the flush, and no <Errored> shows; when it answers again, its apply runs; one whose handler answers Err passes it on to the <Errored> around it; on the server none runs", { skip }, async () => {
 	const wasm = readFileSync(join(out, "render-effects.wasm"));
 	const server = await Runtime.load(wasm);
 	assert.ok(server.renderToString({ path: "/" }).html.includes(`<p class="log"><!--x--><!--/x--></p>`), "on the server, no effect runs: the log is empty");
@@ -641,6 +641,12 @@ window.mounted = true;
 		await tab.click(".break");
 		await tab.wait(`document.querySelector("p.log").textContent.endsWith("applied 1")`);
 		assert.deepEqual(tab.console, [], "no <Errored> needed, nothing said on the console");
+		// An error handler that answers Err passes it on: the <Errored> around the effect shows it.
+		await tab.click(".pass");
+		await tab.wait(`document.querySelector("p.passed") !== null`);
+		assert.match(await tab.eval(`document.querySelector("p.passed").textContent`), /^passed on: nothing above provides RenderEffects\.missing/);
+		assert.equal(await tab.eval(`document.querySelector(".pass")`), null, "the boundary's fallback in its place");
+		assert.match(await log(), /applied 1$/, "the other effects as they were");
 		assert.deepEqual(tab.errors, []);
 	} finally {
 		await site.close();

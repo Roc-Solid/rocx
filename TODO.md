@@ -183,9 +183,6 @@ and what is parked, with why.
   arguments, and one at the top of a `.map`'s row or a function child, aren't marked, so they don't
   warn. The proposal: wrap any `!` call with arguments too, closing the extra `)` through the
   transpiler's open-bracket stack, and mark function children's top level as view bodies are.
-- **An effect's `error` handler can't pass the error on** to the nearest `<Errored>` (D-052's
-  `create_effect_with!`). Leaving `error` out keeps the boundary; a rethrow would let a handler
-  log and still show the boundary.
 - **`engine/src/web.rs`** (the engine's `web` feature) is spike/wasm-engine's browser half, built
   only by `spike/wasm-engine/build.sh`; the browser's is `web/host` (D-158). Delete it with the
   spike's build, or say in its comment that it is the spike's record.
@@ -349,8 +346,9 @@ and what is parked, with why.
 
 - **The conformance suite's reference predates D-159's and D-160's test pages:** `test/conformance/run.mjs`
   compares with runtime.js at `REFERENCE` (c3ac2a0), whose web/test/app has no `Browser.ask!` on the
-  timers page (D-159) and the nav page before D-160's read-filled text, so master shows 28 timers
-  steps and 11 nav steps differing that are the pages' changes, not the engine's (49 in all, 19 at
+  timers page (D-159) and the nav page before D-160's read-filled text, nor the render effects
+  page's effect that passes its error on (D-052's later note), so 28 timers steps, 11 nav steps and
+  10 render-effects steps differ that are the pages' changes, not the engine's (59 in all, 19 at
   D-158's landing). Compare a changed page against the engine's own previous run, or keep the
   reference's pages as they were, so a real difference isn't lost among them.
 

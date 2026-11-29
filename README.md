@@ -452,7 +452,7 @@ of these run on the server.
 |---|---|
 | `create_effect!(\|\| room!(), \|room\| …)` | Solid 2.0's split effect: the first function is tracked, and the second runs with its result once the page shows it, and again after each change |
 | `create_render_effect!(\|\| query!(), \|_\| set_page!(1))` | A render effect (Solid 2.0's `createRenderEffect`): its second function runs as soon as the first has, during rendering, not after the page is updated |
-| `create_effect_with!(\|\| room!(), { apply, error })` | An effect whose failed first half calls `error` with why, instead of the nearest `<Errored>` |
+| `create_effect_with!(\|\| room!(), { apply, error })` | An effect whose failed first half calls `error` with why, instead of the nearest `<Errored>`; `error` answers `Ok({})`, or `Err(why)` to pass it on to the `<Errored>` after all |
 | `on_cleanup!(\|\| …)` | Runs before the computation it is in runs again (an effect's next run), and when that computation or its component goes |
 | `on_settled!(\|\| …)` | Runs once, in the browser, once the component is on the page (Solid 2.0's `onSettled`) |
 | `stop! = set_interval!(1000, \|\| set_seconds!(seconds!() + 1))` | The browser's timer, run as a handler; `set_timeout!(ms, done!)` runs once. Each returns a function that stops it. It also stops by itself when what started it is cleaned up: its component goes, or its effect runs again |

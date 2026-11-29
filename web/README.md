@@ -430,7 +430,10 @@ options (`Host.effect_options!`):
 - `create_effect_with!(compute, { apply, error })` (`createEffect(compute, { effect, error })`)
   keeps a box for `error`. A `compute` that fails calls `error` with why (`Host.event_value!`),
   in the apply's place (after the flush, as a handler, the last apply's cleanups first), and no
-  `<Errored>` shows. If `compute` answers again before then, `apply` runs instead.
+  `<Errored>` shows. If `compute` answers again before then, `apply` runs instead. `error` answers
+  `Ok({})`, or `Err(why)` to pass it on (Solid's rethrow): the Roc side fails the handler with why,
+  and the engine shows the nearest `<Errored>` around the effect, where any other handler's
+  failure is only logged.
 
 On the server, neither half of any effect runs. (Solid's server runs both halves of a render
 effect.) What a render effect's first apply writes is patched in as the page hydrates.

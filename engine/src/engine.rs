@@ -2415,7 +2415,19 @@ fn go(id: u64) {
                     engine.waiters.entry(wait).or_default().push(Waiter::Handler(id))
                 }),
                 Abort::Failed(why, _) | Abort::Crash(why) => {
-                    log(Level::Error, &format!("rocx: a handler failed: {why}"));
+                    // An effect's error handler that fails (its `Err(why)`) passes it on to the
+                    // nearest <Errored> around the effect, as Solid's rethrow does (D-052); any other
+                    // handler's failure is its own, said on the log.
+                    let passed = with(|engine| {
+                        let handler = engine.handlers.get(&id)?;
+                        let effect = engine.comps.get(&handler.cleanups_of?)?;
+                        (effect.on_error != 0 && effect.on_error == handler.runner).then(|| handler.scope.errored)
+                    });
+                    match passed {
+                        Some(Some(boundary)) => errored_fail(boundary, why, None),
+                        Some(None) => log(Level::Error, &format!("rocx: {why} (passed on by an effect's error handler, with no <Errored> around it)")),
+                        None => log(Level::Error, &format!("rocx: a handler failed: {why}")),
+                    }
                     let release = with(|engine| engine.end_handler(id).and_then(|handler| handler.release));
                     if let Some(kept) = release {
                         with(|engine| engine.release_kept(kept));

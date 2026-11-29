@@ -808,7 +808,9 @@ view! = |_|
 					<code>{"create_effect_with!(compute, { apply, error })"}</code> is Solid 2.0's
 					<code>{"createEffect(compute, { effect, error })"}</code>. When <code>compute</code> fails (a failed
 					read, a missing context), <code>error</code> gets why after the update, instead of an
-					<code>{"<Errored>"}</code> showing. When <code>compute</code> succeeds again, <code>apply</code> runs.
+					<code>{"<Errored>"}</code> showing. It answers <code>{"Ok({})"}</code>, or <code>Err(why)</code> to pass it
+					on to the nearest <code>{"<Errored>"}</code> after all (Solid's rethrow: log it, or note it, and still
+					show the boundary). When <code>compute</code> succeeds again, <code>apply</code> runs.
 				</li>
 				<li>
 					<strong>On the server, no effect runs.</strong> The browser hydrates the page as it was before any
