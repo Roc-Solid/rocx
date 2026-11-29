@@ -271,7 +271,10 @@ else
 	fail "--no-modify-path: $(ls -A "$tmp/home2" | tr '\n' ' ')"
 fi
 
-# --no-current, as rocx installs a version an app names: beside current, which stays.
+# --no-current, as rocx installs a version an app names: beside current, which stays. The
+# installed version is read-only (install.sh), and CI's macOS refused to rename it ("Permission
+# denied"; Linux and a newer macOS don't mind), so the test makes it writable before moving it aside.
+chmod u+w "$rocx_home/versions" "$rocx_home/versions/$version"
 mv "$rocx_home/versions/$version" "$rocx_home/versions/0.0.0-current"
 ln -sfn versions/0.0.0-current "$rocx_home/current"
 if run_install "$home" "$rocx_home" "$base" --no-modify-path --no-current > "$tmp/beside.log" 2>&1 \
