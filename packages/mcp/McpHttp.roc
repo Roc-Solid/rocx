@@ -163,3 +163,12 @@ expect {
 	server = { name: "notes", version: "1", tools: [McpHttp.endpoint(appended, { name: "append", description: "" }, McpHttp.openapi({})), McpHttp.endpoint(retitled, { name: "retitle", description: "" }, McpHttp.openapi({}))] }
 	Mcp.problems(server) == ["The tool retitle's arguments name id both as its endpoint's path params and in its body: one object can't fill both (rename the body's field)"]
 }
+
+# A tool made for the app's own model (its context `{}`) served here too, through `Tool.with_context`.
+expect {
+	plain : Tool({})
+	plain = Tool.typed("shout", "Shouts the text given", "{\"type\":\"object\"}", |{ text }, {}| Ok(Str.with_ascii_uppercased(text)))
+	server : Mcp.Server(McpHttp.Caller({}))
+	server = { name: "notes", version: "1", tools: [plain].map(|tool| Tool.with_context(tool, |_caller| {})) }
+	Mcp.problems(server) == []
+}

@@ -62,6 +62,31 @@ Tool(ctx) := {
 	listener_of : Tool(ctx) -> Try((JsonValue, ctx, Listener => Ran), [Plain])
 	listener_of = |tool| tool.listening
 
+	## The tool, for a caller whose context is another: `from` makes the tool's own from its caller's.
+	## So one list of tools serves the app's own model (`{}`) and its MCP server, which gives its tools
+	## a `McpHttp.Caller(c)` (the request, its context, `progress!`):
+	##
+	##     server = { name: "notes", version: "1.0.0", tools: tools.map(|tool| Tool.with_context(tool, |_caller| {})) }
+	with_context : Tool(inner), (outer -> inner) -> Tool(outer)
+	with_context = |tool, from| {
+		name: tool.name,
+		title: tool.title,
+		description: tool.description,
+		input: tool.input,
+		output: tool.output,
+		hints: tool.hints,
+		reports: tool.reports,
+		prepare: |arguments| {
+			prepare = tool.prepare
+			prepare(arguments).map_ok(|run!| |outer| run!(from(outer)))
+		},
+		doing: tool.doing,
+		listening: match tool.listening {
+			Ok(listen!) => Ok(|arguments, outer, listener| listen!(arguments, from(outer), listener))
+			Err(Plain) => Err(Plain)
+		},
+	}
+
 	## A tool: its name, what it does, the JSON Schema of its arguments (`""` takes any object), and
 	## what it does with them, given as any JSON.
 	new : Str, Str, Str, (JsonValue, ctx => Outcome) -> Tool(ctx)
@@ -390,3 +415,11 @@ expect Tool.outcome_json(Failed("the disk")) == Err(Failed("the disk"))
 expect
 	Tool.outcome_json(Tool.structured(Object([("sum", Number("3"))]))).map_ok(|fields| JsonValue.to_str(Object(fields)))
 		== Ok("{\"content\":[{\"type\":\"text\",\"text\":\"{\\\"sum\\\":3}\"}],\"structuredContent\":{\"sum\":3}}")
+
+expect {
+	plain : Tool({})
+	plain = Tool.read_only(Tool.typed("add", "Adds", "{\"type\":\"object\"}", |{ text }, {}| Ok(Str.concat(text, "!"))))
+	called : Tool({ request : Str })
+	called = Tool.with_context(plain, |_caller| {})
+	JsonValue.to_str(Tool.to_json(called)) == JsonValue.to_str(Tool.to_json(plain))
+}

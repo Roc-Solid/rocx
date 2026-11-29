@@ -166,7 +166,8 @@ model writes and `Calling(name)` as it is about to use a tool; with `updates`, `
 call it was writing isn't run, and isn't in `messages`, so the conversation can be sent again.
 
 A tool is packages/tools' `Tool`, which packages/mcp serves too, so one tool serves the app's own
-model and its MCP server alike.
+model and its MCP server alike: an MCP server behind `McpHttp.respond!` gives its tools a
+`McpHttp.Caller(c)`, so it is given them through `Tool.with_context(tool, |_caller| {})`.
 `Ai.tool` makes one from a function of the app's, its arguments' schema the platform's:
 
 ```roc
