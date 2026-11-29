@@ -704,7 +704,10 @@ Sql := [].{
 				Err(NotFound) => return { text: "", entries: [] }
 			}
 		shown = Fs.dotted(dbcheck)
-		header = Build.move_header("app [program] { ${deps}, dbcheck: ${Text.roc_string(shown)} }", main_path, check_path)
+		# Moved between absolute paths: from inside the app (`rocx dev` there, `dir` is `.`) a relative
+		# `../../packages/…` can't be moved by two relative ones.
+		here = Fs.cwd!()
+		header = Build.move_header("app [program] { ${deps}, dbcheck: ${Text.roc_string(shown)} }", Fs.resolve(here, [main_path]), Fs.resolve(here, [check_path]))
 		engine = Value.str(Value.field(described, "engine"))
 		answers = Value.items(Value.field(described, "statements"))
 		var $index = 0

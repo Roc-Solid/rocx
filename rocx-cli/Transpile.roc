@@ -996,7 +996,7 @@ Transpile := [].{
 	}
 
 	## Every lambda a read opened, closed, the innermost first.
-	close_all : Cfg, St, Str, List({ out_at : U64, brackets : U64, line_indent : U64, at : U64 }) -> { st : St, out : Str }
+	close_all : Cfg, St, Str, List({ out_at : U64, brackets : U64, line_indent : U64, at : U64, ifs : U64 }) -> { st : St, out : Str }
 	close_all = |cfg, st, out, lambdas|
 		lambdas.fold_rev(
 			{ st, out },
@@ -1004,8 +1004,10 @@ Transpile := [].{
 		)
 
 	## Whether the lambda ends at `pos`, `brackets` being open: at a `,` or a closer of the brackets it
-	## is in, at `else`, or at a line break before a line indented no deeper than the line it began on.
-	lambda_ends : List(U8), U64, U64, { out_at : U64, brackets : U64, line_indent : U64, at : U64 } -> Bool
+	## is in, at an `else` that isn't one of its own body's (`ifs`: the `if`s its body opened at its
+	## own brackets and hasn't met an `else` of; `|x| if a {…} else {…}` goes on past its `else`), or
+	## at a line break before a line indented no deeper than the line it began on.
+	lambda_ends : List(U8), U64, U64, { out_at : U64, brackets : U64, line_indent : U64, at : U64, ifs : U64 } -> Bool
 	lambda_ends = |src, pos, brackets, lambda| {
 		if brackets != lambda.brackets {
 			return Bool.False
@@ -1015,7 +1017,7 @@ Transpile := [].{
 			return Bool.True
 		}
 		if Text.starts_with_at(src, "else".to_utf8(), pos) and !Transpile.is_ident_part(Text.at(src, pos + 4)) and (pos == 0 or !Transpile.is_ident_part(Text.at(src, pos - 1))) {
-			return Bool.True
+			return lambda.ifs == 0
 		}
 		if c != '\n' {
 			return Bool.False
@@ -1236,7 +1238,7 @@ Transpile := [].{
 				)
 				named = ($last == "=" or $last == ":") and $prev.ends_with("!")
 				effectful = params_end == pos + 2 or $st.effectful_at.contains(pos) or bang_arg or named
-				$lambdas = $lambdas.append({ out_at: $out.to_utf8().len(), brackets: $open.len(), line_indent: Text.run_end(src, Text.line_start(src, pos), Transpile.is_space_or_tab) - Text.line_start(src, pos), at: pos })
+				$lambdas = $lambdas.append({ out_at: $out.to_utf8().len(), brackets: $open.len(), line_indent: Text.run_end(src, Text.line_start(src, pos), Transpile.is_space_or_tab) - Text.line_start(src, pos), at: pos, ifs: 0 })
 				$st = Transpile.opened({ ..$st, pos: params_end }, !effectful)
 				$out = $out.concat(Str.from_utf8_lossy(params))
 				$last = "|"
@@ -1325,6 +1327,17 @@ Transpile := [].{
 						NotRead => {
 							if Text.is_upper(c) and Transpile.declares_type(src, end) {
 								$declared = Some(word)
+							}
+							# An `if` the innermost lambda's body opens at its own brackets, and the `else` that
+							# answers it (`lambda_ends`).
+							if word == "if" or word == "else" {
+								match $lambdas.last() {
+									Ok(lambda) if lambda.brackets == $open.len() => {
+										ifs = if (word == "if") lambda.ifs + 1 else if (lambda.ifs > 0) lambda.ifs - 1 else 0
+										$lambdas = $lambdas.set($lambdas.len() - 1, { ..lambda, ifs }) ?? $lambdas
+									}
+									_ => {}
+								}
 							}
 							if word.ends_with("!") {
 								$st = { ..$st, effects: $st.effects + 1 }

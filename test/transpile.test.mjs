@@ -441,6 +441,9 @@ test("components: a prop read in a lambda that may be pure is read where that la
 	assert.equal(line("rows = xs.map(|x| (x, me, <b on:click={|| f!(xs.keep_if(|y| y == me))} />))"), `\t\trows = xs.map((|me| |x| (x, me, Html.element("b", [Html.on("click", || f!(xs.keep_if((|me_2| |y| y == me_2)(me!())))),], [])))(me!()))`, "a root inside another's run: its own names, read where it is made");
 	assert.equal(line("x = { id: day.id, me }"), "\t\tx = { id: day!().id, me: me!() }", "a record's label is no read; a punned field is");
 	assert.equal(line("x = card.me"), "\t\tx = card.me", "a field of something else");
+	assert.equal(line("x = xs.map(|y| if y == me { 1 } else { 2 })"), "\t\tx = xs.map((|me| |y| if y == me { 1 } else { 2 })(me!()))", "a body that is an if: its own else doesn't end it");
+	assert.equal(line("x = xs.map(|y| if y == me { 1 } else if y == day { 2 } else { 3 })"), "\t\tx = xs.map((|me, day| |y| if y == me { 1 } else if y == day { 2 } else { 3 })(me!(), day!()))", "nor an else if's");
+	assert.equal(line("x = if (me == 1) |y| y + day else |y| y"), "\t\tx = if (me!() == 1) (|day| |y| y + day )(day!())else |y| y", "a lambda that is an if's branch still ends at its else");
 });
 
 test("components: a dev build says where a component's body calls an accessor, for the browser's warning of a read made once (D-052)", () => {
