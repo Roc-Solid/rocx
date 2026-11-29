@@ -369,7 +369,8 @@ None known now (2026-11-29).
 - **The channels backlog test failed once on CI** (`just test-server`, "channels: a subscriber behind
   its channel's backlog hears resync (and on_open!'s) instead of what it missed; latest-wins messages
   replace each other…", on master 427df38, 2026-11-29; it passed on the next run, e5a53b0): find what it
-  waits on by time, as the other channels tests were made to wait on what they check.- **The channels "an open stream holds no thread" test hangs under load**
+  waits on by time, as the other channels tests were made to wait on what they check.
+- **The channels "an open stream holds no thread" test hangs under load**
   (`server/test/server.test.mjs`, 40 streams on `--roc-threads 2`): twice on 2026-11-25 it never
   finished (12 minutes, the server idle), once in a full run just after `just check` (load 11 to
   14), once alone beside the site's tests (load about 4); alone on a quiet machine it passes in 1.5
