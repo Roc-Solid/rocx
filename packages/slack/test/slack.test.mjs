@@ -58,6 +58,18 @@ test("the start asks Slack who the bot is, and says it", async () => {
 	assert.equal(slack.of("auth.test")[0].headers.authorization, `Bearer ${TOKEN}`);
 });
 
+test("outside --dev, a server whose bot is required (the default) doesn't start without a bot token, and says why", async () => {
+	const lonely = testSqlite({ prefix: "rocx-slack-none-" });
+	try {
+		await assert.rejects(
+			startServer(built.server, { database: lonely.url, env: { SLACK_BOT_TOKEN: "", SLACK_APP_TOKEN: "", SLACK_SIGNING_SECRET: "", SLACK_API_URL: `${slack.url}/api` } }),
+			/no SLACK_BOT_TOKEN: the Slack plugin needs its bot's token/,
+		);
+	} finally {
+		await lonely.drop();
+	}
+});
+
 test("the URL's check, when the app is set up, is answered with its challenge", async () => {
 	const answer = await send({ type: "url_verification", token: "unused", challenge: "3eZbrw1aBm2rZgRNFdxV2595E9CY3gmdALWMmHkvFXO7tYXAYM8P" });
 	assert.equal(answer.status, 200);

@@ -41,17 +41,19 @@ Slack := { token : Str, api : Str, bot_user : Str, bot_id : Str }.{
 		app_token : Str ?? "",
 		signing_secret : Str ?? "",
 		api_url : Str ?? "",
+		required : Bool ?? Bool.True,
 	}
 
 	## The Slack plugin: its settings kept when the server starts (the bot's own id asked of Slack,
 	## so its messages and mentions are told apart), the worker that hands each message to
 	## `on_message!`, the Socket Mode connection when there is an app-level token (`slack.socket`),
 	## and a look once started (`slack.bot`: who the bot is, or that it's off). Outside `--dev` the
-	## server doesn't start without a bot token; under it, it starts, off.
+	## server doesn't start without a bot token; under it, it starts, off. An app whose bot is
+	## optional says `required: Bool.False`: without a token it starts with the bot off everywhere.
 	plugin : Slack.Options -> Plugin.Value(context)
 	plugin = |options| {
 		given : Given
-		given = { bot_token: options.bot_token, app_token: options.app_token, signing_secret: options.signing_secret, api_url: options.api_url }
+		given = { bot_token: options.bot_token, app_token: options.app_token, signing_secret: options.signing_secret, api_url: options.api_url, required: options.required }
 		handler! = options.on_message!
 		{
 			name: "slack",
@@ -253,7 +255,7 @@ Slack := { token : Str, api : Str, bot_user : Str, bot_id : Str }.{
 
 ## What the plugin was given; what it keeps (the environment's in for what was left out, and the
 ## bot's own ids).
-Given : { bot_token : Str, app_token : Str, signing_secret : Str, api_url : Str }
+Given : { bot_token : Str, app_token : Str, signing_secret : Str, api_url : Str, required : Bool }
 
 Settings : { bot_token : Str, app_token : Str, signing_secret : Str, api : Str, bot_user : Str, bot_id : Str, bot_name : Str }
 
@@ -270,8 +272,8 @@ topic = "slack:events"
 ## An event waiting: its id (for retries) and its JSON.
 Queued : { id : Str, event : Str }
 
-## The plugin's start: its settings kept, the bot's ids asked of Slack (`auth.test`); outside
-## `--dev`, none without a bot token.
+## The plugin's start: its settings kept, the bot's ids asked of Slack (`auth.test`); without a
+## bot token, the bot off, or the server stopped (`refused`).
 keep! : Given => Try({}, Str)
 keep! = |given| {
 	from_env! = |value, variable| (if (value.is_empty()) (Env.var!(variable) ?? "") else value).trim()
@@ -287,11 +289,11 @@ keep! = |given| {
 		bot_name: "",
 	}
 	if resolved.bot_token.is_empty() {
-		if Env.dev!({}) {
+		if refused({ token: resolved.bot_token, dev: Env.dev!({}), required: given.required }) {
+			Err("no SLACK_BOT_TOKEN: the Slack plugin needs its bot's token (xoxb-…), in the environment or as its bot_token (or `required: Bool.False`, for an app whose bot is optional)")
+		} else {
 			Plugin.keep!(settings_key, Json.to_str(resolved))
 			Ok({})
-		} else {
-			Err("no SLACK_BOT_TOKEN: the Slack plugin needs its bot's token (xoxb-…), in the environment or as its bot_token")
 		}
 	} else {
 		known =
@@ -306,6 +308,10 @@ keep! = |given| {
 		Ok({})
 	}
 }
+
+## Whether the server mustn't start: no bot token, outside `--dev`, for a bot the app requires.
+refused : { token : Str, dev : Bool, required : Bool } -> Bool
+refused = |start| start.token.is_empty() and !start.dev and start.required
 
 ## The settings the start kept; none (off) without the plugin.
 settings! : {} => Settings
@@ -531,3 +537,8 @@ reversed = |items| {
 }
 
 expect emoji_name("👀") == "eyes" and emoji_name(":tada:") == "tada" and emoji_name("rocket") == "rocket"
+
+# Without a token: off under --dev, or when the app's bot is optional; refused otherwise.
+expect refused({ token: "", dev: Bool.False, required: Bool.True })
+expect !refused({ token: "", dev: Bool.True, required: Bool.True }) and !refused({ token: "", dev: Bool.False, required: Bool.False })
+expect !refused({ token: "xoxb-1", dev: Bool.False, required: Bool.True })

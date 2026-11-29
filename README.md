@@ -1267,13 +1267,14 @@ just test
   graceful stop. `server/test/sqlite.test.mjs` does the same database, jobs and cron tests on SQLite
   and on Turso, which need no database server. Beside them: the app's context
   (`context.test.mjs`), `--env-file` (`envfile.test.mjs`), and the host's entries from Roc
-  (`host-entries.test.mjs`). Before them, `cargo test` runs the server host's own Rust tests
-  (`server/host`: a socket's read given up on losing no bytes, plain and over TLS, and the proxy,
-  log, `Kv`, `.env`, photo and static file modules' own).
-- `packages/testing/test/` tests that package's helpers against an app it builds; posthog, and the
-  guard, push, auth, stripe, ai, video and websocket packages' examples, have tests of their own
-  (stripe's against a stand-in for Stripe's API, ai's against one for Anthropic's Messages API,
-  video's running `rocx render`, websocket's against a WebSocket server written in the test);
+  (`host-entries.test.mjs`). The server host's own Rust tests (`server/host`: a socket's read given
+  up on losing no bytes, plain and over TLS, and the proxy, log, `Kv`, `.env`, photo and static file
+  modules' own) aren't part of it: `cargo test --lib` in `server/host` runs them.
+- `packages/testing/test/` tests that package's helpers against an app it builds; posthog, slack,
+  and the guard, push, auth, stripe, ai, video and websocket packages' examples, have tests of their
+  own (stripe's against a stand-in for Stripe's API, ai's against one for Anthropic's Messages API,
+  slack's against one for Slack's Web API and Socket Mode, video's running `rocx render`,
+  websocket's against a WebSocket server written in the test);
   packages/headless's drive Chromium from a Roc program.
 - `templates/test/template.test.mjs` makes an app from `templates/app` as `rocx new` would, for
   each database (SQLite, Turso, and Postgres with `DATABASE_URL`), checks it (`rocx check`,

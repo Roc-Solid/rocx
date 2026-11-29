@@ -9001,8 +9001,9 @@ the host that Roc can carry, against D-025.
   and a masked frame refused, a wrong accept key, a 401, a heartbeat loop); `server.test.mjs`
   (`read_within!` timing out on a quiet connection that carries on, then reading 200 bytes that
   trickle in while reads keep timing out, all of them in order; with Postgres, a job's time limit
-  ending a `read_within!` given a minute); `tcp.rs`'s unit tests, which `just test-server` now runs
-  with the host's others (`cargo test --lib`).
+  ending a `read_within!` given a minute); `tcp.rs`'s unit tests, with the host's others
+  (`cargo test --lib` in `server/host`, run by hand: the maintainer kept them out of
+  `just test-server`).
 - **Docs:** server/README.md (`Tcp`, the tests), the platform's `Tcp` and `Host` comments, the docs
   site's Server page and its new WebSocket page, packages/websocket's README and PROPOSALS,
   README.md (the layout, the tests), TODO.md.
@@ -9035,7 +9036,9 @@ at `--opt=dev` and `--opt=speed`.
   `download!`), and helpers written against them: `reply_long!` and `split` (pieces within a
   platform's limit, a code block cut in two closed and opened again), and `key`.
 - **packages/slack** (server platform): `Slack.plugin({ on_message! })` takes the app's handler for
-  Slack's client type. Events come by the Events API, to a route of the app's
+  Slack's client type. Without a bot token the server doesn't start outside `--dev`; an app whose
+  bot is optional says `required: Bool.False` and starts with it off (added for the private app,
+  whose production has no token). Events come by the Events API, to a route of the app's
   (`Slack.events_route!`: the signing secret's HMAC checked in constant time, five minutes at most
   old, the URL's challenge answered), or over Socket Mode with an app-level token (loop
   `slack.socket`, on packages/websocket, D-152: each envelope acknowledged at once, a new

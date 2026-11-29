@@ -46,7 +46,8 @@ view! = |_|
 				Then set <code>SLACK_BOT_TOKEN</code>, and <code>SLACK_APP_TOKEN</code> for Socket Mode or
 				<code>SLACK_SIGNING_SECRET</code> for the Events API, in the environment or the <code>.env</code>
 				that <code>rocx dev</code> reads. Without a bot token the server doesn't start, except under
-				<code>--dev</code>, where it logs <code>Slack off</code>. Once started it says who the bot is:
+				<code>--dev</code>, where it logs <code>Slack off</code>; an app whose bot is optional says
+				<code>{"required: Bool.False"}</code>, and starts with the bot off. Once started it says who the bot is:
 			</p>
 			<Code source={"Slack bot @helpdesk (U0123ABC), hearing events over Socket Mode"} plain numbers={Bool.False} />
 

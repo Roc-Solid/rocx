@@ -30,7 +30,9 @@ helpdesk. Its handler names no platform. Its tests (`test/`) run it against a st
 2. Make a Slack app (below), and give the server its credentials: `SLACK_BOT_TOKEN` (`xoxb-…`),
    plus `SLACK_APP_TOKEN` (`xapp-…`) for Socket Mode, or `SLACK_SIGNING_SECRET` for the Events
    API. They go in the environment, or in the `.env` that `rocx dev` reads. Outside `--dev` the
-   server doesn't start without a bot token. Under it, it starts and logs `Slack off`.
+   server doesn't start without a bot token. Under it, it starts and logs `Slack off`. An app
+   whose bot is optional (a feature, not the app's purpose) says `required: Bool.False`: without a
+   token it starts with the bot off, outside `--dev` too.
 
 3. For the Events API, a route file the URL points at:
 
@@ -45,9 +47,9 @@ Once started, the server logs who the bot is and how it hears events:
 Slack bot @helpdesk (U0123ABC), hearing events over Socket Mode
 ```
 
-`Slack.plugin({ on_message!, bot_token, app_token, signing_secret, api_url })` takes each setting
-instead of the environment's (`SLACK_API_URL` is where the Web API is; the tests point it at their
-stand-in).
+`Slack.plugin({ on_message!, bot_token, app_token, signing_secret, api_url, required })` takes each
+setting instead of the environment's (`SLACK_API_URL` is where the Web API is; the tests point it at
+their stand-in), and `required` (above).
 
 ## A Slack app
 
