@@ -9068,3 +9068,58 @@ One message is answered at a time (packages/slack's PROPOSALS.md, 4). Buttons, s
 a thread's replies without a mention wait (the PROPOSALS of both packages).
 
 **Reversible:** yes: both packages go; the generator's change stays.
+## D-154 The phone's render costs what changed, not the page
+
+**Status.** Built (2026-11-29).
+
+**Context.** Asked how the phone's host compares with React Native and plain Kotlin, the maintainer
+picked three ways to make its layers cheaper; this is the first: a render's cost should follow
+the change. The projection (D-137) already took again what nothing changed in, but by copying
+every such view into a new map, then compared every view with the one sent last, gave Taffy every
+view's style to compare, and worked out every view's frame, inset and transform. On a page of
+1,204 views a render with nothing changed took 1.9–2.1 ms and one text changed 2.4–2.9 ms. And the
+first change inside a subtree taken again projected all of it anew: taking an element again kept
+its own entry but dropped those of the elements inside it, so on that page the first text changed
+after any other render computed every element's styles (10–15 ms), the next ones six.
+
+**Options.**
+1. Keep one persistent tree of views and send what each change marks, no projection map at all.
+2. Share the views taken again (`Rc<View>`): the same view sent last time means nothing changed in
+   it, so every pass after the projection can pass over it.
+3. Leave it: a few milliseconds is within a frame.
+
+**Decision.** 2, with the dropped entries kept.
+
+- **Shared views.** The projection's views are `Rc<View>`; a view taken again is the very one sent
+  last time, and what is written after the projection (paint order, a hoisted view's containing
+  block, a subgrid's tracks, a `z-index`) is written only when it differs (`Rc::make_mut`). A view
+  taken again draws what it drew then (its subtree is the same, and what is hoisted into it comes
+  from that subtree alone), so the paint order passes over it.
+- **The render** passes over a view that is the one sent last time: no comparison of its
+  properties or children; Taffy's tree is told it is the same (`Want::same`) and compares nothing.
+  When the layout changed nothing (no node's style, content or children, no node made or let go
+  of, the same screen: `Tree::touched`), only the views that changed have their frames, insets and
+  transforms worked out. Insets are kept as numbers and formatted when they change. The view maps
+  use FxHash.
+- **Entries kept.** Taking an element again brings the entries of the elements inside it along, so
+  a later change in one takes the rest again.
+- **Tests:** `an_update_leaves_the_screen_as_a_fresh_render_would` applies each batch to a model of
+  the phone's screen through ten changes (a text, a menu opened into its header's stacking context,
+  an ancestor of a kept box made its absolute child's containing block, a sibling's selector, a
+  transform, a size that moves what follows, a card taken out…) and compares it, view by view,
+  with a fresh render of the page changed as far (it fails when the frames pass skips too much, or
+  the paint order passes over a view made anew); the benchmark page has a round of one text
+  changed.
+
+**Why.** Sharing is the smallest change that makes each pass skip what didn't change, without a
+second way of building views: the projection stays the one place that decides what the phone
+shows, and a fresh render (a new activity) is the same code. A persistent tree would make every
+pass incremental but needs a second account of what each change touches, which the projection's
+reuse already keeps.
+
+**Costs.** The projection still walks the levels above a change and visits each child of an
+element it projects anew (a list of 200 cards re-projected when one card changes: the other 199
+taken again whole). A forced render of an unchanged page of 1,204 views is now 0.14–0.22 ms, one
+text changed 0.45–0.59 ms, the first change too (from 1.9–2.1, 2.4–2.9 and 10–15 ms), measured with
+`cargo test --release -p rocx-native-core thousand -- --ignored --nocapture` against master's on
+the same machine, under the same load.

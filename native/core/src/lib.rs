@@ -150,6 +150,14 @@ pub(crate) fn apply_now(ops: &[u8]) {
     if let Some(platform) = PLATFORM.get() {
         platform.apply(ops);
     }
+    #[cfg(test)]
+    APPLIED.with(|applied| applied.borrow_mut().push(ops.to_vec()));
+}
+
+#[cfg(test)]
+thread_local! {
+    /// The batches applied on this thread (the tests' screen: no platform takes them).
+    pub(crate) static APPLIED: std::cell::RefCell<Vec<Vec<u8>>> = const { std::cell::RefCell::new(Vec::new()) };
 }
 
 /// Text measured by the platform (rough without one: the tests').

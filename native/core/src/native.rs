@@ -17,7 +17,9 @@
 //!
 //! The projection is compared with the last one sent (`render`): what changed is sent (one batch),
 //! then the views are laid out (layout.rs: Taffy, text measured by the platform), and their frames
-//! are sent (a second batch):
+//! are sent (a second batch). What nothing changed in is taken again from the last projection: the
+//! very views sent then, shared (`Rc`), which the comparison, the layout's tree and the frames pass
+//! over, so a render costs what changed, not the page (D-154).
 //!
 //! ```text
 //! 1 CREATE   id:u64 kind:str tag:str      a view (kind: box, scroll, text, input, textarea, checkbox, image, svg, layer)
@@ -52,7 +54,8 @@ use crate::motion::{self, Animation, Easing, Fill, Keyframe, Kind as Moving, Mot
 use crate::svg;
 use crate::values::{self, Ctx, Length};
 use std::cell::RefCell;
-use std::collections::{BTreeMap, HashMap};
+use crate::fx::HashMap;
+use std::collections::BTreeMap;
 use std::hash::{Hash, Hasher};
 use std::rc::Rc;
 
@@ -211,9 +214,9 @@ thread_local! {
     /// What is moving (D-142), and the parts on their way out with how many of their elements'
     /// animations are still playing.
     static MOTION: RefCell<Motion> = RefCell::new(Motion::default());
-    static OUTS: RefCell<HashMap<u64, usize>> = RefCell::new(HashMap::new());
+    static OUTS: RefCell<HashMap<u64, usize>> = RefCell::new(HashMap::default());
     /// Where each view that glides was after the last render, on the page, by its id and its key.
-    static GLIDERS: RefCell<(HashMap<u64, [f32; 4]>, HashMap<String, (u64, [f32; 4])>)> = RefCell::new((HashMap::new(), HashMap::new()));
+    static GLIDERS: RefCell<(HashMap<u64, [f32; 4]>, HashMap<String, (u64, [f32; 4])>)> = RefCell::new((HashMap::default(), HashMap::default()));
     /// A navigation's view transition (D-142): asked for (`page_transition`), the animations its
     /// rules give the page left and the page coming, and whether the picture of the one left is up.
     static PAGE_WANTED: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
@@ -233,11 +236,11 @@ thread_local! {
 
 struct Shown {
     root: u64,
-    views: HashMap<u64, View>,
+    views: HashMap<u64, Rc<View>>,
     title: Option<String>,
     frames: HashMap<u64, ([f32; 4], [f32; 2])>,
     transforms: HashMap<u64, String>,
-    insets: HashMap<u64, String>,
+    insets: HashMap<u64, [f32; 4]>,
 }
 
 /// The screen's size in dp, as the phone says it (`viewport`), and its colour scheme.
@@ -453,7 +456,7 @@ impl<'a> css::Elem<'a> for El<'a> {
 
 /// The views the screen shows now (`project`), as the engine's document says; and whether a
 /// stylesheet a `<link>` names is still on its way.
-pub fn project(engine: &mut Engine) -> (u64, HashMap<u64, View>, bool) {
+pub fn project(engine: &mut Engine) -> (u64, HashMap<u64, Rc<View>>, bool) {
     let (text, loading) = stylesheet(engine);
     let screen = SCREEN.with(|screen| *screen.borrow());
     let sheet = css::Sheet::of(&text, css::Media { width: screen.width, height: screen.height, dark: screen.dark, reduced: screen.reduced });
@@ -491,9 +494,9 @@ pub fn project(engine: &mut Engine) -> (u64, HashMap<u64, View>, bool) {
         let may_reuse = !containers_moved && last_sheet.as_ref().is_some_and(|last| Rc::ptr_eq(last, &sheet)) && SHOWN.with(|shown| shown.borrow().is_some());
         (std::mem::take(entries), *last, may_reuse)
     });
-    let mut views = HashMap::new();
+    let mut views = HashMap::default();
     let mut warnings = Vec::new();
-    let empty = HashMap::new();
+    let empty = HashMap::default();
     let old_views = SHOWN.with(|shown| shown.borrow_mut().as_mut().map(|shown| std::mem::take(&mut shown.views)));
     let kept_now;
     let root = {
@@ -507,7 +510,7 @@ pub fn project(engine: &mut Engine) -> (u64, HashMap<u64, View>, bool) {
             values: &values,
             focus,
             warnings: &mut warnings,
-            parents: HashMap::new(),
+            parents: HashMap::default(),
             last,
             old: old_views.as_ref().unwrap_or(&empty),
             old_kept,
@@ -623,7 +626,7 @@ struct Projection<'a> {
     engine: &'a Engine,
     dom: &'a Dom,
     sheet: &'a css::Sheet,
-    views: &'a mut HashMap<u64, View>,
+    views: &'a mut HashMap<u64, Rc<View>>,
     values: &'a crate::fx::HashMap<NodeId, String>,
     focus: (Option<NodeId>, Option<NodeId>),
     warnings: &'a mut Vec<String>,
@@ -633,7 +636,7 @@ struct Projection<'a> {
     /// version then, its views, its elements' entries; this projection's entries; the views made
     /// so far, in order; whether the element being projected may take its children's again.
     last: u64,
-    old: &'a HashMap<u64, View>,
+    old: &'a HashMap<u64, Rc<View>>,
     old_kept: crate::fx::HashMap<NodeId, Kept>,
     kept: crate::fx::HashMap<NodeId, Kept>,
     made: Vec<u64>,
@@ -652,9 +655,11 @@ impl Projection<'_> {
             let Some(from) = self.views.get(&parent) else { continue };
             let (columns, names, gap) = (from.style.grid_template_columns.clone(), from.style.grid_template_column_names.clone(), from.style.gap.width);
             if let Some(view) = self.views.get_mut(&id) {
-                view.style.grid_template_columns = columns;
-                view.style.grid_template_column_names = names;
-                if !own_gap {
+                let gap = if own_gap { view.style.gap.width } else { gap };
+                if view.style.grid_template_columns != columns || view.style.grid_template_column_names != names || view.style.gap.width != gap {
+                    let view = Rc::make_mut(view);
+                    view.style.grid_template_columns = columns;
+                    view.style.grid_template_column_names = names;
                     view.style.gap.width = gap;
                 }
             }
@@ -679,7 +684,7 @@ thread_local! {
 impl<'a> Projection<'a> {
     /// A view made in this projection.
     fn put(&mut self, id: u64, view: View) {
-        self.views.insert(id, view);
+        self.views.insert(id, Rc::new(view));
         self.made.push(id);
     }
 
@@ -692,6 +697,16 @@ impl<'a> Projection<'a> {
         }
         for (child, parent) in &kept.parents {
             self.parents.insert(*child, *parent);
+        }
+        // The entries of the elements inside it come along: a later change in one of them takes
+        // the rest again too (without them, everything in it would be projected anew).
+        for id in &kept.ids {
+            if *id & !LOW == 0
+                && let Some(node) = node_of(*id)
+                && let Some(entry) = self.old_kept.remove(&node)
+            {
+                self.kept.insert(node, entry);
+            }
         }
         true
     }
@@ -723,10 +738,11 @@ impl<'a> Projection<'a> {
         let id = self.element(node, computed.clone(), true).unwrap_or(native_id(node));
         self.keep(node, false, (id, true, false), 0, computed);
         // The canvas: the root element's background, or else the body's, under the whole screen.
-        let background = |views: &HashMap<u64, View>, id: u64| views.get(&id).and_then(|view| view.props.get("style.background")).cloned();
+        let background = |views: &HashMap<u64, Rc<View>>, id: u64| views.get(&id).and_then(|view| view.props.get("style.background")).cloned();
         let body = self.views.get(&id).and_then(|view| view.flow.iter().copied().find(|child| self.views.get(child).is_some_and(|child| child.tag == "body")));
         let canvas = background(self.views, id).or_else(|| body.and_then(|body| background(self.views, body)));
         if let Some(view) = self.views.get_mut(&id) {
+            let view = Rc::make_mut(view);
             view.props.insert("canvas".into(), canvas.unwrap_or_else(|| "#ffffffff".into()));
             view.props.remove("style.background");
         }
@@ -1177,7 +1193,10 @@ impl<'a> Projection<'a> {
             if let Some(id) = self.element(child, child_computed.clone(), block_level) {
                 out.push(if positioned { Item::Out(id) } else { Item::Box(id, block_level) });
                 if let Some(view) = self.views.get_mut(&id) {
-                    view.z = z_of(&child_computed);
+                    let z = z_of(&child_computed);
+                    if view.z != z {
+                        Rc::make_mut(view).z = z;
+                    }
                 }
                 self.keep(child, items, (id, block_level, positioned), start, child_computed);
             }
@@ -1832,7 +1851,7 @@ impl<'a> Projection<'a> {
     /// it, or the page) is in, a fixed one to the screen's layer; siblings are ordered by `z-index`,
     /// positioned ones over the rest.
     fn paint_tree(&mut self, root: u64) {
-        let mut hoisted: HashMap<u64, Vec<u64>> = HashMap::new();
+        let mut hoisted: HashMap<u64, Vec<u64>> = HashMap::default();
         let mut layer: Vec<u64> = Vec::new();
         let ids: Vec<u64> = self.views.keys().copied().collect();
         for &id in &ids {
@@ -1868,12 +1887,20 @@ impl<'a> Projection<'a> {
                 }
             }
             if let Some(view) = self.views.get_mut(&id) {
-                view.hoisted_from = (stack != block).then_some(block);
+                let from = (stack != block).then_some(block);
+                if view.hoisted_from != from {
+                    Rc::make_mut(view).hoisted_from = from;
+                }
             }
             hoisted.entry(stack).or_default().push(id);
         }
         for &id in &ids {
             let view = &self.views[&id];
+            // A view taken again from the last projection draws what it drew then: its subtree is
+            // the same, and what is hoisted into it comes from that subtree alone.
+            if self.old.get(&id).is_some_and(|old| Rc::ptr_eq(old, view)) {
+                continue;
+            }
             let mut children: Vec<u64> = view.flow.iter().copied().filter(|child| self.views.get(child).is_some_and(|child| !child.style.position.is_out_of_flow())).collect();
             if let Some(more) = hoisted.get(&id) {
                 let mut more = more.clone();
@@ -1881,13 +1908,16 @@ impl<'a> Projection<'a> {
                 children.extend(more);
             }
             self.order(&mut children);
-            self.views.get_mut(&id).expect("a view").children = children;
+            let view = self.views.get_mut(&id).expect("a view");
+            if view.children != children {
+                Rc::make_mut(view).children = children;
+            }
         }
         layer.sort();
         self.order(&mut layer);
         let mut screen = View::new("layer", "layer");
         screen.children = layer;
-        self.views.insert(LAYER, screen);
+        self.views.insert(LAYER, Rc::new(screen));
     }
 
     /// Siblings in drawing order: negative `z-index` first, then the rest as they come, then
@@ -2256,6 +2286,8 @@ pub fn render() -> Vec<u8> {
     let mut starts: Vec<(u64, String, String, Timing)> = Vec::new();
     let mut restyled: std::collections::HashSet<(u64, &'static str)> = std::collections::HashSet::new();
     let settling = SETTLING.with(|settling| settling.get()) || !WHOLE.with(|whole| whole.get());
+    // The views sent last time and taken again unchanged (the layout's tree has them already).
+    let mut same: crate::fx::HashSet<u64> = Default::default();
     let first = SHOWN.with(|shown| {
         let mut shown = shown.borrow_mut();
         // Nothing shown yet and a stylesheet still on its way: the first frame waits for it, as a
@@ -2265,7 +2297,7 @@ pub fn render() -> Vec<u8> {
             return None;
         }
         let mut ops = Ops::default();
-        let empty = HashMap::new();
+        let empty = HashMap::default();
         let (old_root, old, old_title) = match shown.as_ref() {
             Some(last) => (Some(last.root), &last.views, last.title.clone()),
             None => (None, &empty, None),
@@ -2300,6 +2332,11 @@ pub fn render() -> Vec<u8> {
         for &id in &ids {
             let view = &views[id];
             let was = was(id, view);
+            // The very view sent last time (taken again by the projection): nothing to say of it.
+            if was.is_some_and(|was| Rc::ptr_eq(was, view)) {
+                same.insert(*id);
+                continue;
+            }
             // A key that moves (D-142): a change to it with a transition starts one, from what is
             // shown; one an animation moves is the animation's to send.
             let mut changed = |key: &String, value: &str, ops: &mut Ops| {
@@ -2347,6 +2384,9 @@ pub fn render() -> Vec<u8> {
             let view = &views[id];
             let was = was(id, view);
             let moved = !remade.is_empty() && view.children.iter().any(|child| remade.contains(child));
+            if !moved && was.is_some_and(|was| Rc::ptr_eq(was, view)) {
+                continue;
+            }
             if (moved || was.map(|was| &was.children) != Some(&view.children)) && (matches!(view.kind, "box" | "scrollx" | "scrolly" | "scrollxy" | "layer") || was.is_some_and(|was| !was.children.is_empty())) {
                 ops.children(*id, &view.children);
             }
@@ -2375,14 +2415,14 @@ pub fn render() -> Vec<u8> {
         let remade: Vec<u64> = views.iter().filter(|(id, view)| was(id, view).is_none()).map(|(id, _)| *id).collect();
         let (mut frames, mut transforms, mut insets) = match shown.take() {
             Some(last) => (last.frames, last.transforms, last.insets),
-            None => (HashMap::new(), HashMap::new(), HashMap::new()),
+            None => (HashMap::default(), HashMap::default(), HashMap::default()),
         };
         for id in remade {
             frames.remove(&id);
             transforms.remove(&id);
             insets.remove(&id);
         }
-        *shown = Some(Shown { root, views: HashMap::new(), title, frames, transforms, insets });
+        *shown = Some(Shown { root, views: HashMap::default(), title, frames, transforms, insets });
         Some(ops.bytes)
     });
     let Some(first) = first else { return Vec::new() };
@@ -2395,7 +2435,7 @@ pub fn render() -> Vec<u8> {
     let started = std::time::Instant::now();
     TREE.with(|tree| {
         let mut tree = tree.borrow_mut();
-        tree.sync(root, views.iter().filter(|(id, _)| **id != LAYER).map(|(id, view)| (*id, layout::Want { style: &view.style, children: &view.flow, content: &view.content })));
+        tree.sync(root, views.iter().filter(|(id, _)| **id != LAYER).map(|(id, view)| (*id, layout::Want { style: &view.style, children: &view.flow, content: &view.content, same: same.contains(id) })));
         tree.compute(root, screen.width, screen.height, &mut crate::PlatformMeasurer);
     });
     let laid_out = started.elapsed();
@@ -2405,18 +2445,22 @@ pub fn render() -> Vec<u8> {
         let Some(shown) = shown.as_mut() else { return };
         TREE.with(|tree| {
             let tree = tree.borrow();
-            let mut ids: Vec<u64> = views.keys().copied().collect();
+            // Nothing laid out moved: only the views that changed can have a new frame, inset or
+            // transform.
+            let mut ids: Vec<u64> = if tree.touched() { views.keys().copied().collect() } else { views.keys().copied().filter(|id| !same.contains(id)).collect() };
             ids.sort();
             // Each view's parent as drawn, for a hoisted view's frame (moved from its containing
             // block into the stacking context it is drawn in).
-            let mut drawn_in: HashMap<u64, u64> = HashMap::new();
-            for (id, view) in views.iter() {
-                for child in &view.children {
-                    drawn_in.insert(*child, *id);
+            let mut drawn_in: HashMap<u64, u64> = HashMap::default();
+            if ids.iter().any(|id| views.get(id).is_some_and(|view| view.hoisted_from.is_some())) {
+                for (id, view) in views.iter() {
+                    for child in &view.children {
+                        drawn_in.insert(*child, *id);
+                    }
                 }
             }
-            let mut placed: HashMap<u64, [f32; 2]> = HashMap::new();
-            fn place(id: u64, views: &HashMap<u64, View>, drawn_in: &HashMap<u64, u64>, tree: &layout::Tree, placed: &mut HashMap<u64, [f32; 2]>, depth: u32) -> [f32; 2] {
+            let mut placed: HashMap<u64, [f32; 2]> = HashMap::default();
+            fn place(id: u64, views: &HashMap<u64, Rc<View>>, drawn_in: &HashMap<u64, u64>, tree: &layout::Tree, placed: &mut HashMap<u64, [f32; 2]>, depth: u32) -> [f32; 2] {
                 if let Some(at) = placed.get(&id) {
                     return *at;
                 }
@@ -2473,9 +2517,8 @@ pub fn render() -> Vec<u8> {
                 if matches!(view.kind, "text" | "input" | "textarea" | "image" | "video" | "select")
                     && let Some(inset) = tree.inset(id)
                 {
-                    let inset = format!("{} {} {} {}", inset[0], inset[1], inset[2], inset[3]);
                     if shown.insets.get(&id) != Some(&inset) {
-                        ops.set(id, "style.inset", &inset);
+                        ops.set(id, "style.inset", &format!("{} {} {} {}", inset[0], inset[1], inset[2], inset[3]));
                         shown.insets.insert(id, inset);
                     }
                 }
@@ -2505,7 +2548,7 @@ pub fn render() -> Vec<u8> {
             }
             // `@container`: each size container's content width; one that changed has the screen
             // projected again (`take_rerender`), its queries answered by it.
-            let mut widths: HashMap<NodeId, f32> = HashMap::new();
+            let mut widths: HashMap<NodeId, f32> = HashMap::default();
             for (id, _) in views.iter().filter(|(_, view)| view.container) {
                 if let (Some(node), Some((frame, _)), Some(inset)) = (node_of(*id), tree.frame(*id), tree.inset(*id)) {
                     widths.insert(node, (frame[2] - inset[1] - inset[3]).max(0.0));
@@ -2725,7 +2768,7 @@ fn play_page(shown: &Shown, motion: &mut Motion, old: &[CssAnimation], new: &[Cs
         motion.play(PAGE, as_page(animation, [0.0, 0.0, screen.width, screen.height]));
     }
     // What holds a named view: walked into; what doesn't: animated whole.
-    let mut parents: HashMap<u64, u64> = HashMap::new();
+    let mut parents: HashMap<u64, u64> = HashMap::default();
     for (id, view) in shown.views.iter() {
         for child in &view.children {
             parents.insert(*child, *id);
@@ -2784,7 +2827,7 @@ fn glide(shown: &Shown, motion: &mut Motion, moved: bool) {
             return;
         }
         // Each view's parent as drawn, for its place on the page.
-        let mut parents: HashMap<u64, u64> = HashMap::new();
+        let mut parents: HashMap<u64, u64> = HashMap::default();
         for (id, view) in shown.views.iter() {
             for child in &view.children {
                 parents.insert(*child, *id);
@@ -2913,13 +2956,13 @@ thread_local! {
     static LAST_KEY: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
     /// Each size container's content width as last laid out (`@container` queries), and whether a
     /// change to one wants the screen projected again, whole.
-    static CONTAINERS: RefCell<HashMap<NodeId, f32>> = RefCell::new(HashMap::new());
+    static CONTAINERS: RefCell<HashMap<NodeId, f32>> = RefCell::new(HashMap::default());
     static CONTAINERS_MOVED: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
     /// `on:viewport`'s: what each element was last told (`top,left,width,height`), and what it is
     /// to be told after this render.
-    static VIEWPORTS: RefCell<(HashMap<NodeId, String>, Vec<(NodeId, String)>)> = RefCell::new((HashMap::new(), Vec::new()));
+    static VIEWPORTS: RefCell<(HashMap<NodeId, String>, Vec<(NodeId, String)>)> = RefCell::new((HashMap::default(), Vec::new()));
     /// How far each scrolling view is scrolled (its `scroll` events'), `top,left` in dp.
-    static SCROLLS: RefCell<HashMap<NodeId, (f32, f32)>> = RefCell::new(HashMap::new());
+    static SCROLLS: RefCell<HashMap<NodeId, (f32, f32)>> = RefCell::new(HashMap::default());
 }
 
 /// A scrolling view's scroll (its `scroll` event's value, `top,left`).
@@ -3142,8 +3185,8 @@ pub fn boxes() -> String {
 }
 
 /// The views shown now, by id (the Mac runner's, to find one to tap).
-pub fn shown_views() -> HashMap<u64, View> {
-    SHOWN.with(|shown| shown.borrow().as_ref().map(|shown| shown.views.clone()).unwrap_or_default())
+pub fn shown_views() -> std::collections::HashMap<u64, Rc<View>> {
+    SHOWN.with(|shown| shown.borrow().as_ref().map(|shown| shown.views.iter().map(|(id, view)| (*id, view.clone())).collect()).unwrap_or_default())
 }
 
 /// A view's frame as last sent (the Mac runner's and tests').
@@ -3182,7 +3225,7 @@ mod tests {
     }
 
     /// The screen a document shows, with `css`, laid out on a 400 dp wide screen.
-    fn screen(css: &str, body: Vec<Make>) -> HashMap<u64, View> {
+    fn screen(css: &str, body: Vec<Make>) -> std::collections::HashMap<u64, Rc<View>> {
         engine::init("http://localhost:1".into(), "/".into());
         forget_shown();
         set_viewport(400.0, 800.0);
@@ -3195,7 +3238,7 @@ mod tests {
         shown_views()
     }
 
-    fn find<'a>(views: &'a HashMap<u64, View>, kind: &str, text: &str) -> (u64, &'a View) {
+    fn find<'a>(views: &'a std::collections::HashMap<u64, Rc<View>>, kind: &str, text: &str) -> (u64, &'a View) {
         let mut ids: Vec<&u64> = views.keys().collect();
         ids.sort();
         let id = **ids.iter().find(|id| views[id].kind == kind && views[id].props.get("text").is_some_and(|said| said == text)).unwrap_or_else(|| panic!("no {kind} says {text:?}"));
@@ -3454,6 +3497,201 @@ mod tests {
         assert_eq!(frame_of(bar), Some([0.0, 750.0, 400.0, 50.0]), "at the screen's bottom, not the page's");
     }
 
+    /// The screen as the phone has it: what the ops sent so far made (the applier's model).
+    #[derive(Default, Debug, PartialEq, Clone)]
+    struct Model {
+        views: BTreeMap<u64, Shape>,
+        root: Option<u64>,
+        title: Option<String>,
+    }
+
+    #[derive(Default, Debug, PartialEq, Clone)]
+    struct Shape {
+        kind: String,
+        tag: String,
+        props: BTreeMap<String, String>,
+        children: Vec<u64>,
+        frame: Option<[f32; 4]>,
+        extent: Option<[f32; 2]>,
+    }
+
+    impl Model {
+        fn apply(&mut self, ops: &[u8]) {
+            let mut at = 0;
+            let id = |at: &mut usize| {
+                *at += 8;
+                u64::from_le_bytes(ops[*at - 8..*at].try_into().unwrap())
+            };
+            let float = |at: &mut usize| {
+                *at += 4;
+                f32::from_le_bytes(ops[*at - 4..*at].try_into().unwrap())
+            };
+            let count = |at: &mut usize| {
+                *at += 4;
+                u32::from_le_bytes(ops[*at - 4..*at].try_into().unwrap()) as usize
+            };
+            let text = |at: &mut usize| {
+                let len = count(at);
+                *at += len;
+                String::from_utf8(ops[*at - len..*at].to_vec()).unwrap()
+            };
+            while at < ops.len() {
+                let code = ops[at];
+                at += 1;
+                match code {
+                    1 => {
+                        let view = id(&mut at);
+                        let (kind, tag) = (text(&mut at), text(&mut at));
+                        self.views.insert(view, Shape { kind, tag, ..Default::default() });
+                    }
+                    2 => {
+                        let view = id(&mut at);
+                        let (key, value) = (text(&mut at), text(&mut at));
+                        let shape = self.views.get_mut(&view).unwrap_or_else(|| panic!("SET {key} on a view never made: {view:#x}"));
+                        if value.is_empty() {
+                            shape.props.remove(&key);
+                        } else {
+                            shape.props.insert(key, value);
+                        }
+                    }
+                    3 => {
+                        let view = id(&mut at);
+                        let n = count(&mut at);
+                        let children = (0..n).map(|_| id(&mut at)).collect();
+                        self.views.get_mut(&view).unwrap_or_else(|| panic!("CHILDREN of a view never made: {view:#x}")).children = children;
+                    }
+                    4 => {
+                        let view = id(&mut at);
+                        self.views.remove(&view);
+                    }
+                    5 => self.root = Some(id(&mut at)),
+                    6 => self.title = Some(text(&mut at)),
+                    7 | 9 => {
+                        let view = id(&mut at);
+                        let frame = [float(&mut at), float(&mut at), float(&mut at), float(&mut at)];
+                        self.views.get_mut(&view).unwrap_or_else(|| panic!("FRAME of a view never made: {view:#x}")).frame = Some(frame);
+                    }
+                    8 => {
+                        let view = id(&mut at);
+                        let size = [float(&mut at), float(&mut at)];
+                        self.views.get_mut(&view).unwrap_or_else(|| panic!("EXTENT of a view never made: {view:#x}")).extent = Some(size);
+                    }
+                    10 => {
+                        id(&mut at);
+                        let n = count(&mut at);
+                        at += 8 * n;
+                    }
+                    other => panic!("op {other}"),
+                }
+            }
+        }
+
+        /// What can be seen: the views reachable from the root and the screen's layer.
+        fn seen(&self) -> BTreeMap<u64, Shape> {
+            let mut out = BTreeMap::new();
+            let mut stack: Vec<u64> = self.root.into_iter().chain([LAYER]).collect();
+            while let Some(view) = stack.pop() {
+                if let Some(shape) = self.views.get(&view) {
+                    if out.insert(view, shape.clone()).is_none() {
+                        stack.extend(shape.children.iter().copied());
+                    }
+                }
+            }
+            out
+        }
+    }
+
+    /// A render's batches, applied to the model.
+    fn render_into(model: &mut Model) {
+        crate::APPLIED.with(|applied| applied.borrow_mut().clear());
+        let frames = render();
+        for batch in crate::APPLIED.with(|applied| std::mem::take(&mut *applied.borrow_mut())) {
+            model.apply(&batch);
+        }
+        model.apply(&frames);
+    }
+
+    /// The same document rendered from nothing, on a fresh screen.
+    fn fresh() -> Model {
+        forget_shown();
+        let mut model = Model::default();
+        render_into(&mut model);
+        model
+    }
+
+    /// The page `an_update_leaves_the_screen_as_a_fresh_render_would` changes, step by step.
+    fn changing_page() -> Vec<(&'static str, Box<dyn Fn()>)> {
+        use Make::*;
+        let css = "body { margin: 0; } .head { position: relative; z-index: 1; display: flex; gap: 8px; padding: 8px; }
+            .menu { position: absolute; top: 100%; left: 0; width: 120px; background: #fff; } .closed { display: none; }
+            .wrap { padding: 4px; } .wrap.anchor { position: relative; } .abs { position: absolute; right: 0; top: 0; width: 20px; height: 20px; }
+            .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; } .card { padding: 4px; } .on { background: #00ff00; } .on + .card { color: #ff0000; }
+            .moved { transform: translateX(10px); } .tall { height: 80px; }";
+        let cards: Vec<Make> = (0..6).map(|_| El("div", &[("class", "card")], vec![El("span", &[], vec![Text("card")])])).collect();
+        screen(css, vec![
+            El("header", &[("class", "head")], vec![El("a", &[("href", "/")], vec![Text("Home")]), El("div", &[("class", "menu closed")], vec![El("p", &[], vec![Text("menu item")])])]),
+            El("div", &[("class", "wrap")], vec![El("div", &[("class", "box")], vec![Text("box"), El("i", &[("class", "abs")], vec![])])]),
+            El("div", &[("class", "grid")], cards),
+            El("p", &[("class", "foot")], vec![Text("foot")]),
+        ]);
+        let node = |tag: &'static str, class: Option<&'static str>| {
+            engine::with(|engine| {
+                let dom = &engine.dom;
+                let mut stack = vec![dom.root];
+                while let Some(at) = stack.pop() {
+                    if dom.tag(at) == Some(tag) && class.is_none_or(|class| dom.attr(at, "class").is_some_and(|have| have.split(' ').any(|c| c == class))) {
+                        return at;
+                    }
+                    stack.extend(dom.children(at));
+                }
+                panic!("no {tag}");
+            })
+        };
+        let grid = node("div", Some("grid"));
+        let cards: Vec<NodeId> = engine::with(|engine| engine.dom.children(grid).collect());
+        let (c0, c1, c3, c4) = (cards[0], cards[1], cards[3], cards[4]);
+        let foot = node("p", Some("foot"));
+        let foot = engine::with(|engine| engine.dom.first_child(foot).unwrap());
+        let (menu, wrap) = (node("div", Some("menu")), node("div", Some("wrap")));
+        vec![
+            ("a text far from everything", Box::new(move || engine::with(|engine| engine.dom.set_text(foot, "foot, changed")))),
+            ("the menu opened (hoisted into the header's stacking context)", Box::new(move || engine::with(|engine| engine.dom.set_attr(menu, "class", "menu")))),
+            ("a text outside the header, the menu staying open", Box::new(move || engine::with(|engine| engine.dom.set_text(foot, "foot, again")))),
+            ("an ancestor of a kept box made positioned (its absolute child's containing block)", Box::new(move || engine::with(|engine| engine.dom.set_attr(wrap, "class", "wrap anchor")))),
+            ("a sibling's selector", Box::new(move || engine::with(|engine| engine.dom.set_attr(c1, "class", "card on")))),
+            ("a transform", Box::new(move || engine::with(|engine| engine.dom.set_attr(c3, "class", "card moved")))),
+            ("a size that moves what follows", Box::new(move || engine::with(|engine| engine.dom.set_attr(c0, "class", "card tall")))),
+            ("a card taken out", Box::new(move || engine::with(|engine| engine.dom.detach(c4)))),
+            ("the menu closed again", Box::new(move || engine::with(|engine| engine.dom.set_attr(menu, "class", "menu closed")))),
+            ("nothing", Box::new(invalidate)),
+        ]
+    }
+
+    #[test]
+    fn an_update_leaves_the_screen_as_a_fresh_render_would() {
+        // Each step rendered after the last, as the phone gets them...
+        let steps = changing_page();
+        let mut model = fresh();
+        let mut seen = Vec::new();
+        for (what, step) in &steps {
+            step();
+            render_into(&mut model);
+            seen.push((*what, model.seen()));
+        }
+        // ...is what a fresh render of the page, changed as far, shows.
+        for (k, (what, now)) in seen.iter().enumerate() {
+            let steps = changing_page();
+            for (_, step) in &steps[..=k] {
+                step();
+            }
+            let whole = fresh().seen();
+            for (id, shape) in &whole {
+                assert_eq!(now.get(id), Some(shape), "after {what}: view {id:#x}");
+            }
+            assert_eq!(now.len(), whole.len(), "after {what}: the views seen");
+        }
+    }
+
     /// A page of about a thousand views: how long a render (the projection and its layout) takes.
     /// `cargo test --release -p rocx-native-core thousand -- --ignored --nocapture`
     #[test]
@@ -3479,7 +3717,25 @@ mod tests {
             render();
             again += at.elapsed();
         }
-        eprintln!("{} views: first render {:.2} ms, again {:.2} ms each, last layout {:.2} ms", views.len(), first.as_secs_f64() * 1000.0, again.as_secs_f64() * 1000.0 / rounds as f64, last_layout_ms());
+        // One text in the middle of the page changed each round: a tap's render.
+        let text = engine::with(|engine| {
+            let dom = &engine.dom;
+            let html = dom.children(dom.root).find(|&child| dom.tag(child) == Some("html")).unwrap_or(dom.root);
+            let body = dom.children(html).find(|&child| dom.tag(child) == Some("body")).unwrap();
+            let main = dom.first_child(body).unwrap();
+            let card = dom.children(main).nth(100).unwrap();
+            let h3 = dom.first_child(card).unwrap();
+            dom.first_child(h3).unwrap()
+        });
+        let mut changed = std::time::Duration::ZERO;
+        for round in 0..rounds {
+            engine::with(|engine| engine.dom.set_text(text, if round % 2 == 0 { "A post's new title" } else { "A post's title" }));
+            let at = std::time::Instant::now();
+            render();
+            changed += at.elapsed();
+        }
+        eprintln!("{} views: first render {:.2} ms, again {:.2} ms each, one text changed {:.2} ms each, last layout {:.2} ms", views.len(), first.as_secs_f64() * 1000.0, again.as_secs_f64() * 1000.0 / rounds as f64, changed.as_secs_f64() * 1000.0 / rounds as f64, last_layout_ms());
         assert!(views.len() > 1000);
     }
 }
+

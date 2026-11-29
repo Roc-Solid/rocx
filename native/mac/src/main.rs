@@ -121,13 +121,13 @@ fn settle(woken: &Receiver<()>, ms: u64) {
 }
 
 fn find(kind: &str, text: Option<&str>) -> Option<u64> {
-    let mut views: Vec<(u64, core::native::View)> = core::native::shown_views().into_iter().collect();
+    let mut views: Vec<(u64, std::rc::Rc<core::native::View>)> = core::native::shown_views().into_iter().collect();
     views.sort_by_key(|(id, _)| *id);
     views.into_iter().find(|(_, view)| view.kind == kind && text.is_none_or(|text| view.props.get("text").map(String::as_str) == Some(text))).map(|(id, _)| id)
 }
 
 /// The text a view shows, its children's too.
-fn said(views: &std::collections::HashMap<u64, core::native::View>, id: u64) -> String {
+fn said(views: &std::collections::HashMap<u64, std::rc::Rc<core::native::View>>, id: u64) -> String {
     let Some(view) = views.get(&id) else { return String::new() };
     let mut out = view.props.get("text").cloned().unwrap_or_default();
     for child in &view.children {

@@ -304,7 +304,9 @@ The user's choice (2026-11-23): native code for the app's Roc, no over-the-air u
   their frames: `FRAME id x y w h` and, for what scrolls, `EXTENT id w h` (dp). A block of inline
   content is one text view of styled runs; text beside blocks gets an anonymous one (below, CSS and
   layout). A render with nothing changed since the last is skipped, and one with changes takes
-  again the views of what didn't change.
+  again the views of what didn't change (D-154): the very views sent last time, shared rather than
+  copied, so the comparison, Taffy's tree and the frames pass over them, and its cost follows the
+  change, not the page (one text changed on a page of 1,204 views: 0.5 ms, from 2.4–2.9 ms).
 - **Events** come back as `(id, name, value)`: a tap is `click` (two soon after each other a
   `dblclick` too, where it is listened for), typing is `input` with the field's text, `change` when
   it loses the focus changed, the keyboard's done key `keydown Enter`, `focus` and `blur`, a

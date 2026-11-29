@@ -97,6 +97,10 @@ pub struct Tree {
     nodes: Vec<Node>,
     free: Vec<usize>,
     by_view: HashMap<u64, usize>,
+    /// Whether the last sync or layout changed anything (a node's style, content or children, a
+    /// node made or let go of, the screen's size): if not, every frame is as it was.
+    touched: bool,
+    size: (f32, f32),
 }
 
 /// What a view's node should be now.
@@ -104,6 +108,8 @@ pub struct Want<'a> {
     pub style: &'a Style,
     pub children: &'a [u64],
     pub content: &'a Content,
+    /// The view is the one given last time, unchanged: its node is as it wants.
+    pub same: bool,
 }
 
 impl Tree {
@@ -117,6 +123,7 @@ impl Tree {
 
     /// A node's cache cleared, and its ancestors' (what they measured of it is stale).
     fn dirty(&mut self, at: usize) {
+        self.touched = true;
         let mut at = Some(at);
         while let Some(node) = at {
             self.nodes[node].cache.clear();
@@ -127,11 +134,14 @@ impl Tree {
     /// The tree brought to what the views are now: nodes made for new views, let go of for gone
     /// ones, styles, children and contents changed where they did (and those nodes dirtied).
     pub fn sync<'a>(&mut self, _root: u64, views: impl Iterator<Item = (u64, Want<'a>)>) {
+        self.touched = false;
         let mut seen: HashMap<u64, ()> = HashMap::default();
         let mut wanted: Vec<(usize, Vec<u64>)> = Vec::new();
         for (view, want) in views {
             seen.insert(view, ());
             let at = match self.by_view.get(&view) {
+                // The view given last time, unchanged: its node, and its children's, are as it wants.
+                Some(_) if want.same => continue,
                 Some(&at) => at,
                 None => {
                     let node = Node {
@@ -158,6 +168,7 @@ impl Tree {
                         }
                     };
                     self.by_view.insert(view, at);
+                    self.touched = true;
                     at
                 }
             };
@@ -176,6 +187,7 @@ impl Tree {
         let gone: Vec<u64> = self.by_view.keys().filter(|view| !seen.contains_key(view)).copied().collect();
         for view in gone {
             if let Some(at) = self.by_view.remove(&view) {
+                self.touched = true;
                 if let Some(parent) = self.nodes[at].parent {
                     self.dirty(parent);
                 }
@@ -206,9 +218,18 @@ impl Tree {
         }
     }
 
+    /// Whether the last sync and layout changed anything: if not, every node's frame is as it was.
+    pub fn touched(&self) -> bool {
+        self.touched
+    }
+
     /// Lays the tree out from `root` on a screen of `width` by `height`, with `measurer` for text.
     pub fn compute(&mut self, root: u64, width: f32, height: f32, measurer: &mut dyn Measurer) {
         let Some(&at) = self.by_view.get(&root) else { return };
+        if self.size != (width, height) {
+            self.size = (width, height);
+            self.touched = true;
+        }
         let mut view = View { tree: self, measurer };
         taffy::compute_root_layout(&mut view, NodeId::from(at), Size { width: AvailableSpace::Definite(width), height: AvailableSpace::Definite(height) });
         taffy::round_layout(&mut view, NodeId::from(at));
@@ -1035,15 +1056,15 @@ mod tests {
         let plain = style(&computed("display: block;"), Role::Element, None);
         let none = Content::None;
         let wants: Vec<(u64, Want)> = vec![
-            (1, Want { style: &root_style, children: &[2, 5, 8, 9], content: &none }),
-            (2, Want { style: &row, children: &[3, 4], content: &none }),
-            (3, Want { style: &item, children: &[], content: &none }),
-            (4, Want { style: &item, children: &[], content: &none }),
-            (5, Want { style: &grid, children: &[6, 7], content: &none }),
-            (6, Want { style: &cell, children: &[], content: &none }),
-            (7, Want { style: &cell, children: &[], content: &none }),
-            (8, Want { style: &badge, children: &[], content: &none }),
-            (9, Want { style: &plain, children: &[], content: &text }),
+            (1, Want { style: &root_style, children: &[2, 5, 8, 9], content: &none, same: false }),
+            (2, Want { style: &row, children: &[3, 4], content: &none, same: false }),
+            (3, Want { style: &item, children: &[], content: &none, same: false }),
+            (4, Want { style: &item, children: &[], content: &none, same: false }),
+            (5, Want { style: &grid, children: &[6, 7], content: &none, same: false }),
+            (6, Want { style: &cell, children: &[], content: &none, same: false }),
+            (7, Want { style: &cell, children: &[], content: &none, same: false }),
+            (8, Want { style: &badge, children: &[], content: &none, same: false }),
+            (9, Want { style: &plain, children: &[], content: &text, same: false }),
         ];
         tree.sync(1, wants.into_iter());
         tree.compute(1, 200.0, 400.0, &mut Rough);
@@ -1069,11 +1090,11 @@ mod tests {
         let label = style(&computed("display: block;"), Role::Element, None);
         let (field, none, text) = (Content::Fixed { width: 160.0, height: 17.0 }, Content::None, Content::Fixed { width: 70.0, height: 20.0 });
         let wants: Vec<(u64, Want)> = vec![
-            (1, Want { style: &row, children: &[2, 4], content: &none }),
-            (2, Want { style: &grow, children: &[3], content: &none }),
-            (3, Want { style: &input, children: &[], content: &field }),
-            (4, Want { style: &button, children: &[5], content: &none }),
-            (5, Want { style: &label, children: &[], content: &text }),
+            (1, Want { style: &row, children: &[2, 4], content: &none, same: false }),
+            (2, Want { style: &grow, children: &[3], content: &none, same: false }),
+            (3, Want { style: &input, children: &[], content: &field, same: false }),
+            (4, Want { style: &button, children: &[5], content: &none, same: false }),
+            (5, Want { style: &label, children: &[], content: &text, same: false }),
         ];
         tree.sync(1, wants.into_iter());
         tree.compute(1, 412.0, 800.0, &mut Rough);
@@ -1090,10 +1111,10 @@ mod tests {
         let text = Content::Text { version: 1, chars: vec![9, 5, 5, 4, 2, 4, 8, 4, 3, 2, 5], font_size: 16.0, line_height: 20.0, nowrap: false };
         let none = Content::None;
         let wants: Vec<(u64, Want)> = vec![
-            (1, Want { style: &column, children: &[2], content: &none }),
-            (2, Want { style: &alert, children: &[3, 4], content: &none }),
-            (3, Want { style: &icon, children: &[], content: &none }),
-            (4, Want { style: &block, children: &[], content: &text }),
+            (1, Want { style: &column, children: &[2], content: &none, same: false }),
+            (2, Want { style: &alert, children: &[3, 4], content: &none, same: false }),
+            (3, Want { style: &icon, children: &[], content: &none, same: false }),
+            (4, Want { style: &block, children: &[], content: &text, same: false }),
         ];
         tree.sync(1, wants.into_iter());
         tree.compute(1, 412.0, 800.0, &mut Rough);
@@ -1112,10 +1133,10 @@ mod tests {
         let play = style(&computed("width: 52px; height: 52px;"), Role::Element, None);
         let none = Content::None;
         let wants: Vec<(u64, Want)> = vec![
-            (1, Want { style: &root, children: &[2, 4], content: &none }),
-            (2, Want { style: &grid, children: &[3], content: &none }),
-            (3, Want { style: &play, children: &[], content: &none }),
-            (4, Want { style: &block, children: &[], content: &none }),
+            (1, Want { style: &root, children: &[2, 4], content: &none, same: false }),
+            (2, Want { style: &grid, children: &[3], content: &none, same: false }),
+            (3, Want { style: &play, children: &[], content: &none, same: false }),
+            (4, Want { style: &block, children: &[], content: &none, same: false }),
         ];
         tree.sync(1, wants.into_iter());
         tree.compute(1, 400.0, 800.0, &mut Rough);
