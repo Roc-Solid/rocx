@@ -2,9 +2,11 @@
 
 Hashes, MACs, key derivation and the encodings their bytes travel in, for Roc Solid apps: SHA-256,
 HMAC-SHA256, HKDF-SHA256, Base64 and hexadecimal; SHA-1, HMAC-SHA1 and Base32, for authenticator
-apps' codes (TOTP, which packages/auth's two-factor sign-in uses); and UUIDs, version 7 and version
-4, as text. It is plain Roc on no platform, so the server, a page in the browser and an `expect` all
-run the same code.
+apps' codes (TOTP, which packages/auth's two-factor sign-in uses); UUIDs, version 7 and version 4,
+as text; and RSA signatures checked (RSASSA-PKCS1-v1_5 with SHA-256) with JSON Web Tokens signed so
+(`RS256`) read against a JSON Web Key Set, as OpenID Connect providers sign their ID tokens
+(packages/auth's native sign-in with Google, D-150). It is plain Roc on no platform, so the server,
+a page in the browser and an `expect` all run the same code.
 
 The user guide is the docs site's [Crypto page](https://roc-solid.github.io/ecosystem/crypto); the
 server platform's [crypto page](https://roc-solid.github.io/platform/crypto) shows it with the
@@ -66,6 +68,11 @@ Hmac.verify_sha256(key, message, Base64.url_decode(given) ?? [])    # compared i
 | `Uuid` | `v7 : U64, List(U8) -> Str` | A version 7 UUID (RFC 9562) of a time (milliseconds since 1970, its low 48 bits) and the first 10 of the random bytes, in lowercase: ids made later sort after earlier ones. |
 | | `v4 : List(U8) -> Str` | A version 4 UUID of the first 16 of the random bytes. |
 | | `is_uuid : Str -> Bool` | Whether text is a UUID: hex digits (either case) in groups of 8, 4, 4, 4 and 12, with hyphens between. |
+| `Rsa` | `verify_pkcs1_sha256 : Rsa.PublicKey, List(U8), List(U8) -> Bool` | Whether a signature (third) is the message (second) signed under the key with RSASSA-PKCS1-v1_5 and SHA-256 (RFC 8017, 8.2.2): the signature raised to `e` modulo `n` must be byte for byte the padding a signer makes of the digest, compared whole, never parsed. A modulus of 2048 to 8192 bits, odd; an exponent of at most 8 bytes, odd, at least 3; a signature of the modulus's length, below it. Anything else is `Bool.False`. |
+| | `PublicKey : { n : List(U8), e : List(U8) }` | The modulus and the public exponent, big-endian bytes (a JSON Web Key's `n` and `e`, Base64url-decoded); leading zeros don't matter. |
+| `Jwt` | `verify_rs256 : Str, List(Jwt.Key) -> Try(Str, [BadJwt, NotRs256, UnknownKey, BadSignature])` | A token's claims (their JSON text), if its header says `RS256` and one of the keys signed it: the key its `kid` names, or each key when the token or the key has no `kid`. `NotRs256` for any other `alg` (`none`, `HS256`: a token never chooses how it is checked); `UnknownKey` when no key has its `kid` (fetch the set again: the provider may have changed keys); `BadSignature` when none signed it. What the claims must say (issuer, audience, expiry, nonce) is the caller's to check. |
+| | `keys : Str -> Try(List(Jwt.Key), [BadKeys])` | The RSA keys of a JSON Web Key Set's JSON (`{"keys":[{"kty":"RSA","kid":…,"n":…,"e":…}]}`, RFC 7517). A set with a key of another kind in it (an elliptic curve's) isn't read. |
+| | `parse : Str -> Try(Jwt.Token, [BadJwt])` | A token's parts, unchecked: `alg`, `kid` ("" for none), the header and claims as JSON text, the bytes the signature covers, the signature. |
 
 **Constant time.** `Hmac.equal` compares two lists of the same length to the end, whatever their
 first difference, so the time it takes doesn't tell a forger how much of a signature was right.
@@ -88,8 +95,12 @@ Base32 and hex take either case, as people type them.
 
 Each module's `expect`s check it against published test vectors: NIST's SHA-256 and SHA-1 examples
 (FIPS 180-4), every test case of RFC 4231 (HMAC-SHA256) and RFC 2202 (HMAC-SHA1), RFC 5869's
-SHA-256 cases (HKDF), RFC 4648's (Base64, Base32, hex), and RFC 9562's version 7 and version 4
-examples (UUIDs). `roc test packages/crypto/main.roc` runs them (`just test-rocx` runs every
+SHA-256 cases (HKDF), RFC 4648's (Base64, Base32, hex), RFC 9562's version 7 and version 4
+examples (UUIDs), and RFC 7515's RS256 example (appendix A.2: `Rsa` and `Jwt`), with keys of the tests'
+own of 2048, 3072 and 4096 bits (and one with `e` = 3) whose signatures and tokens Node's crypto made:
+each checks, and a changed message, a bit of the signature flipped, a signature of another key or
+length, a token naming another key, `alg` `none` or `HS256`, and a set with an elliptic curve's key
+don't. `roc test packages/crypto/main.roc` runs them (`just test-rocx` runs every
 package's). The server platform's tests
 (`server/test/server.test.mjs`) also compare SHA-256, HMAC-SHA256, HKDF, Base64 and hex with Node's
 `crypto`, through a running server, and packages/auth's example compares the authenticator codes
@@ -100,7 +111,8 @@ made of `Sha1`, `Hmac.sha1` and `Base32` with codes Node makes. `Sha256` wraps R
 
 `packages/storage` (S3's signatures, and the app's signed URLs), `packages/push` (Web Push's HKDF
 and base64url keys), `packages/auth` (tokens' SHA-256, PKCE, two-factor sign-in's TOTP on
-HMAC-SHA1, Base32 secrets and HKDF's sealing key, and its users' version 7 ids),
+HMAC-SHA1, Base32 secrets and HKDF's sealing key, its users' version 7 ids, and the Google ID
+tokens a phone app posts, checked with `Jwt`),
 `packages/stripe` (webhook signatures checked with HMAC-SHA256, idempotency keys), `packages/email`
 (Base64 for SMTP sign-in and MIME bodies), `packages/headless` (Chromium's screenshots, sent as
 Base64), and `packages/mcp`, `packages/tools` and `packages/ai` (images, audio and blobs as
@@ -114,5 +126,6 @@ name this one too.
   for `AesGcm` comes from `Random.bytes!(32)`, or from the app's secret through `Hkdf`.
 - Password hashing (bcrypt, scrypt, Argon2): not yet. SHA-256 and HKDF are too fast for passwords.
 - Public-key cryptography is the server platform's too, as much as Web Push needs: `P256` (ES256
-  signatures, ECDH with a key pair made for one call, D-080; and a new key pair, D-097). Verifying a
-  signature, other curves and RSA: not yet.
+  signatures, ECDH with a key pair made for one call, D-080; and a new key pair, D-097). Here, in
+  plain Roc: RSA signatures checked (`Rsa`, `Jwt`'s RS256). Not yet: RSA signing or encryption, PSS,
+  ES256 tokens checked (`Jwt` reads RS256 alone), other curves.
