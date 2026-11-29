@@ -39,6 +39,13 @@ and what is parked, with why.
   back, an inverse per `Value`); the server reads the arg's own JSON and checks the typed value (a
   `Form`'s checks on a record, which it can't run today); or the contract gives a checked endpoint's
   `send!` the fields' type, so a typed arg doesn't compile.
+- **A row that may be absent, as a value (D-096):** with every single row read by `Db.one!`, a
+  read whose missing row is an answer (`Missing`, a default) and whose errors go on takes a match of
+  four arms; packages/auth and packages/stripe each have a `found` helper for it (`NotFound` as
+  `Missing`), and uptime's `record!`, sqlite-vs-turso's `Workers` and the template's `Accounts`
+  match `Err(NotFound)` by hand (tasks, board and plate keep `Db.all!` with `.first() ?? default`
+  for theirs). D-096 made an absent row an error on purpose; a `Db.maybe!` answering
+  `Try([Found(row), Missing], …)` would be the platform's own `found`.
 - **Who signs in when `Auth.user_for!` can't make a row (D-134):** a returning user known by an
   app's own id from before, with no address or one another user has, gets no row, so
   `Auth.user!` answers `NotFound` and the example's middleware signs them out right after they sign
@@ -248,10 +255,6 @@ and what is parked, with why.
   table and `made!`), examples/notes (`Store.person_for!`) and packages/stripe's example
   (`Accounts.made!`) onto `Auth.user_for!`; drop `crypto` from packages/auth/example's header if it
   builds without it.
-- **Single rows read as lists** (`Db.one!`, D-096): tasks, plate, board and notes use it; uptime,
-  pomodoro, quiz, sqlite-vs-turso, packages/auth's and packages/stripe's stores (and their
-  examples) and `rocx new`'s template (`Accounts.roc`) still read one row with `Db.all!` and
-  `.first()` or `.get(0)`.
 - **packages/local** (`packages/local/PROPOSALS.md`): two tabs of an app in step (the browser's
   `storage` event; waits on a browser call that answers later, packages/push's PROPOSALS.md §5).
 - **packages/presence's stores could compose (D-094).** Each store writes its signal from a read

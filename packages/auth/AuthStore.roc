@@ -46,14 +46,7 @@ AuthStore := [].{
 
 	## The session kept by `id`, if it hasn't expired by `now`.
 	find! : Str, I64 => Try([Found(AuthStore.Row), Missing], [DbErr(Str), BadRow(Str), ..others])
-	find! = |id, now| {
-		rows : List(AuthStore.Row)
-		rows = Db.all!("select id, user_id, created_at, expires_at, acting_as, acting_until from auth_sessions where id = $1 and expires_at > $2", [Text(id), Int(now)])?
-		match rows.get(0) {
-			Ok(row) => Ok(Found(row))
-			Err(_) => Ok(Missing)
-		}
-	}
+	find! = |id, now| found(Db.one!("select id, user_id, created_at, expires_at, acting_as, acting_until from auth_sessions where id = $1 and expires_at > $2", [Text(id), Int(now)]))
 
 	## Keeps the session kept by `id` until `expires`, unless it was made short (lasting no more than
 	## `short` from its start: a phone app's browser tab's, D-144), which ends when it was to: how
@@ -97,49 +90,32 @@ AuthStore := [].{
 	## The link kept by `id`, if it hasn't expired by `now`, left as it is: what a page that asks
 	## first shows.
 	peek_link! : Str, I64 => Try([Found({ email : Str, return_to : Str }), Missing], [DbErr(Str), BadRow(Str), ..others])
-	peek_link! = |id, now| {
-		rows : List({ email : Str, return_to : Str })
-		rows = Db.all!("select email, return_to from auth_links where id = $1 and expires_at > $2", [Text(id), Int(now)])?
-		match rows.get(0) {
-			Ok(row) => Ok(Found(row))
-			Err(_) => Ok(Missing)
-		}
-	}
+	peek_link! = |id, now| found(Db.one!("select email, return_to from auth_links where id = $1 and expires_at > $2", [Text(id), Int(now)]))
 
 	## Where the link kept by `id` was going, expired or not (a link that has gone by keeps its row
 	## until the next sweep): for the sign-in page a failed link goes to.
 	return_to! : Str => Try([Found(Str), Missing], [DbErr(Str), BadRow(Str), ..others])
 	return_to! = |id| {
-		rows : List({ return_to : Str })
-		rows = Db.all!("select return_to from auth_links where id = $1", [Text(id)])?
-		match rows.get(0) {
-			Ok(row) => Ok(Found(row.return_to))
-			Err(_) => Ok(Missing)
-		}
+		row : Try({ return_to : Str }, [NotFound, DbErr(Str), BadRow(Str)])
+		row = Db.one!("select return_to from auth_links where id = $1", [Text(id)])
+		found(row.map_ok(|link| link.return_to))
 	}
 
 	## Uses the link kept by `id`, if it hasn't expired by `now`: the address it signs in and where
 	## it goes, and it is gone, in one statement, so two clicks at once can't both use it.
 	use_link! : Str, I64 => Try([Found({ email : Str, return_to : Str }), Missing], [DbErr(Str), BadRow(Str), ..others])
-	use_link! = |id, now| {
-		rows : List({ email : Str, return_to : Str })
-		rows = Db.all!("delete from auth_links where id = $1 and expires_at > $2 returning email, return_to", [Text(id), Int(now)])?
-		match rows.get(0) {
-			Ok(row) => Ok(Found(row))
-			Err(_) => Ok(Missing)
-		}
-	}
+	use_link! = |id, now| found(Db.one!("delete from auth_links where id = $1 and expires_at > $2 returning email, return_to", [Text(id), Int(now)]))
 
 	## A user as their row has it (`auth_users`).
 	UserRow : { id : Str, email : Str, created_at : I64, last_signed_in_at : I64, last_seen_at : I64 }
 
 	## The user with id `id`, if there is one.
 	user! : Str => Try([Found(AuthStore.UserRow), Missing], [DbErr(Str), BadRow(Str), ..others])
-	user! = |id| one_user(Db.all!("select ${user_columns} from auth_users where id = $1", [Text(id)]))
+	user! = |id| found(Db.one!("select ${user_columns} from auth_users where id = $1", [Text(id)]))
 
 	## The user with address `email` (as kept: lower-cased), if there is one.
 	user_by_email! : Str => Try([Found(AuthStore.UserRow), Missing], [DbErr(Str), BadRow(Str), ..others])
-	user_by_email! = |email| one_user(Db.all!("select ${user_columns} from auth_users where email = $1", [Text(email)]))
+	user_by_email! = |email| found(Db.one!("select ${user_columns} from auth_users where email = $1", [Text(email)]))
 
 	## Keeps a user with id `id` and address `email`, unless one of the two is kept already: how
 	## many were made (0 or 1). One statement, so two sign-ins of a new address at once make one
@@ -182,11 +158,11 @@ AuthStore := [].{
 	## The user an identity (`provider`, `subject`) signed in as before, if it has.
 	known! : Str, Str => Try([Known(Str), New], [DbErr(Str), BadRow(Str), ..others])
 	known! = |provider, subject| {
-		rows : List({ user_id : Str })
-		rows = Db.all!("select user_id from auth_identities where provider = $1 and subject = $2", [Text(provider), Text(subject)])?
-		match rows.get(0) {
-			Ok(row) => Ok(Known(row.user_id))
-			Err(_) => Ok(New)
+		row : Try({ user_id : Str }, [NotFound, DbErr(Str), BadRow(Str)])
+		row = Db.one!("select user_id from auth_identities where provider = $1 and subject = $2", [Text(provider), Text(subject)])
+		match found(row)? {
+			Found(identity) => Ok(Known(identity.user_id))
+			Missing => Ok(New)
 		}
 	}
 
@@ -211,14 +187,7 @@ AuthStore := [].{
 
 	## `user`'s authenticator, on or waiting, if they have one.
 	authenticator! : Str => Try([Found(AuthStore.Authenticator), Missing], [DbErr(Str), BadRow(Str), ..others])
-	authenticator! = |user| {
-		rows : List(AuthStore.Authenticator)
-		rows = Db.all!("select secret, enabled_at, last_step, misses, missed_at from auth_two_factor where user_id = $1", [Text(user)])?
-		match rows.get(0) {
-			Ok(row) => Ok(Found(row))
-			Err(_) => Ok(Missing)
-		}
-	}
+	authenticator! = |user| found(Db.one!("select secret, enabled_at, last_step, misses, missed_at from auth_two_factor where user_id = $1", [Text(user)]))
 
 	## Whether `user`'s two-factor sign-in is on (a row read wrongly is a database error, so a
 	## sign-in's errors stay `DbErr`).
@@ -236,9 +205,12 @@ AuthStore := [].{
 	## How many unused recovery codes `user` has.
 	recovery_left! : Str => Try(U64, [DbErr(Str), BadRow(Str), ..others])
 	recovery_left! = |user| {
-		rows : List({ n : I64 })
-		rows = Db.all!("select count(*) as n from auth_recovery_codes where user_id = $1", [Text(user)])?
-		Ok((rows.get(0).map_ok(|row| row.n) ?? 0).to_u64_wrap())
+		row : Try({ n : I64 }, [NotFound, DbErr(Str), BadRow(Str)])
+		row = Db.one!("select count(*) as n from auth_recovery_codes where user_id = $1", [Text(user)])
+		match found(row)? {
+			Found(counted) => Ok(counted.n.to_u64_wrap())
+			Missing => Ok(0)
+		}
 	}
 
 	## Keeps a new authenticator for `user`, waiting for its first code, in place of one that was
@@ -313,34 +285,23 @@ AuthStore := [].{
 
 	## The sign-in waiting by `id`, if it hasn't expired by `now`.
 	waiting! : Str, I64 => Try([Found(AuthStore.Waiting), Missing], [DbErr(Str), BadRow(Str), ..others])
-	waiting! = |id, now| {
-		rows : List(AuthStore.Waiting)
-		rows = Db.all!("select user_id, return_to, attempts from auth_waiting where id = $1 and expires_at > $2", [Text(id), Int(now)])?
-		match rows.get(0) {
-			Ok(row) => Ok(Found(row))
-			Err(_) => Ok(Missing)
-		}
-	}
+	waiting! = |id, now| found(Db.one!("select user_id, return_to, attempts from auth_waiting where id = $1 and expires_at > $2", [Text(id), Int(now)]))
 
 	## A wrong code for the sign-in waiting by `id`: how many it has had now.
 	missed! : Str => Try(I64, [DbErr(Str), BadRow(Str), ..others])
 	missed! = |id| {
-		rows : List({ attempts : I64 })
-		rows = Db.all!("update auth_waiting set attempts = attempts + 1 where id = $1 returning attempts", [Text(id)])?
-		Ok(rows.get(0).map_ok(|row| row.attempts) ?? 0)
+		row : Try({ attempts : I64 }, [NotFound, DbErr(Str), BadRow(Str)])
+		row = Db.one!("update auth_waiting set attempts = attempts + 1 where id = $1 returning attempts", [Text(id)])
+		match found(row)? {
+			Found(waiting) => Ok(waiting.attempts)
+			Missing => Ok(0)
+		}
 	}
 
 	## Takes the sign-in waiting by `id` (a right code came), in one statement, so two posts at
 	## once can't both make a session: whose it was, and where it goes.
 	done_waiting! : Str => Try([Found({ user_id : Str, return_to : Str }), Missing], [DbErr(Str), BadRow(Str), ..others])
-	done_waiting! = |id| {
-		rows : List({ user_id : Str, return_to : Str })
-		rows = Db.all!("delete from auth_waiting where id = $1 returning user_id, return_to", [Text(id)])?
-		match rows.get(0) {
-			Ok(row) => Ok(Found(row))
-			Err(_) => Ok(Missing)
-		}
-	}
+	done_waiting! = |id| found(Db.one!("delete from auth_waiting where id = $1 returning user_id, return_to", [Text(id)]))
 
 	## Ends the sign-in waiting by `id`: how many ended (0 or 1).
 	end_waiting! : Str => Try(U64, [DbErr(Str), ..others])
@@ -363,14 +324,7 @@ AuthStore := [].{
 	## Uses the ticket of `kind` kept by `id`, if it hasn't expired by `now`: what it holds, and it
 	## is gone, in one statement, so it works once, however many ask at once.
 	take_handoff! : Str, Str, I64 => Try([Found(AuthStore.HandoffRow), Missing], [DbErr(Str), BadRow(Str), ..others])
-	take_handoff! = |id, kind, now| {
-		rows : List(AuthStore.HandoffRow)
-		rows = Db.all!("delete from auth_handoffs where id = $1 and kind = $2 and expires_at > $3 returning user_id, challenge, return_to", [Text(id), Text(kind), Int(now)])?
-		match rows.get(0) {
-			Ok(row) => Ok(Found(row))
-			Err(_) => Ok(Missing)
-		}
-	}
+	take_handoff! = |id, kind, now| found(Db.one!("delete from auth_handoffs where id = $1 and kind = $2 and expires_at > $3 returning user_id, challenge, return_to", [Text(id), Text(kind), Int(now)]))
 
 	# ---- Roles (D-127, `Roles`): the app's tags kept as their JSON ----
 
@@ -424,15 +378,14 @@ AuthStore := [].{
 	forget_roles! = |user| Db.run!("delete from auth_roles where user_id = $1", [Text(user)])
 }
 
-one_user : Try(List(AuthStore.UserRow), [DbErr(Str), BadRow(Str), ..others]) -> Try([Found(AuthStore.UserRow), Missing], [DbErr(Str), BadRow(Str), ..others])
-one_user = |rows|
-	match rows {
-		Ok(found) =>
-			match found.get(0) {
-				Ok(row) => Ok(Found(row))
-				Err(_) => Ok(Missing)
-			}
-		Err(why) => Err(why)
+## The row a statement read (`Db.one!`) as `Found`, or `Missing` when it read none.
+found : Try(row, [NotFound, DbErr(Str), BadRow(Str)]) -> Try([Found(row), Missing], [DbErr(Str), BadRow(Str), ..others])
+found = |read|
+	match read {
+		Ok(row) => Ok(Found(row))
+		Err(NotFound) => Ok(Missing)
+		Err(DbErr(why)) => Err(DbErr(why))
+		Err(BadRow(why)) => Err(BadRow(why))
 	}
 
 ## A user's columns, as `UserRow` has them (a time they never had, 0).

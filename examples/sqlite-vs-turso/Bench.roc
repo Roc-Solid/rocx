@@ -101,11 +101,11 @@ Bench := [].{
 		$done = $done.append(logged!(measured("concurrent-sale-job", "a sale and its receipt job in one transaction, eight at once", 8 * each, 8, runs!({}) - before_sales_job, took_sales_job)))
 		sales_checked!({ sales: 2 * sold + 16 * each, receipts: sold + 8 * each })?
 
-		version : List({ version : Str })
-		version = said(Db.all!("select sqlite_version() as version", []))?
+		sqlite : { version : Str }
+		sqlite = said(Db.one!("select sqlite_version() as version", []))?
 		Ok({
 			engine: engine!({}),
-			version: version.get(0).map_ok(|row| row.version) ?? "",
+			version: sqlite.version,
 			size: size.to_u64_wrap(),
 			rows: rows.to_u64_wrap(),
 			workloads: $done,
@@ -181,13 +181,14 @@ timed! = |work!| {
 	Ok(Time.now_nanos!({}) - started)
 }
 
-## A database error, as the report says it.
-said : Try(a, [DbErr(Str), BadRow(Str)]) -> Try(a, Str)
+## A database error, as the report says it; `no row` for `Db.one!`'s `NotFound`.
+said : Try(a, [DbErr(Str), BadRow(Str), ..others]) -> Try(a, Str)
 said = |tried|
 	match tried {
 		Ok(value) => Ok(value)
 		Err(DbErr(why)) => Err(why)
 		Err(BadRow(why)) => Err(why)
+		Err(_) => Err("no row")
 	}
 
 ## A statement that writes, its error as text.
@@ -440,10 +441,10 @@ load! = |customers, orders| {
 			.map_err(|why| "load orders: ${why}")?
 		$from = to + 1
 	}
-	got : List({ n : I64 })
-	got = said(Db.all!(Db.unchecked("select count(*) as n from orders"), []))?
-	if (got.get(0).map_ok(|row| row.n) ?? 0) != orders {
-		return Err("load: ${(got.get(0).map_ok(|row| row.n) ?? 0).to_str()} orders, not ${orders.to_str()}")
+	got : { n : I64 }
+	got = said(Db.one!(Db.unchecked("select count(*) as n from orders"), []))?
+	if got.n != orders {
+		return Err("load: ${got.n.to_str()} orders, not ${orders.to_str()}")
 	}
 	Ok({})
 }
@@ -560,10 +561,10 @@ order_scans! = |count, orders| {
 	var $i = 0
 	while $i < count {
 		$i = $i + 1
-		found : Try(List({ n : I64, total : I64 }), [DbErr(Str), BadRow(Str)])
-		found = Db.all!(Db.unchecked("select count(*) as n, sum(amount) as total from orders"), [])
-		rows = said(found).map_err(|why| "scan-orders: ${why}")?
-		if (rows.get(0).map_ok(|row| row.n) ?? 0) != orders {
+		found : Try({ n : I64, total : I64 }, [NotFound, DbErr(Str), BadRow(Str)])
+		found = Db.one!(Db.unchecked("select count(*) as n, sum(amount) as total from orders"), [])
+		row = said(found).map_err(|why| "scan-orders: ${why}")?
+		if row.n != orders {
 			return Err("scan-orders: not every order counted")
 		}
 	}
@@ -618,17 +619,15 @@ checked! = |expected| {
 			return Err("check: counter ${counter.id.to_str()} is ${counter.value.to_str()}, not ${wanted.to_str()}: a transaction's write was lost")
 		}
 	}
-	events : List({ n : I64 })
-	events = said(Db.all!("select count(*) as n from events", []))?
-	got_events = events.get(0).map_ok(|row| row.n) ?? 0
-	if got_events != expected.events {
-		return Err("check: ${got_events.to_str()} events, not ${expected.events.to_str()}")
+	events : { n : I64 }
+	events = said(Db.one!("select count(*) as n from events", []))?
+	if events.n != expected.events {
+		return Err("check: ${events.n.to_str()} events, not ${expected.events.to_str()}")
 	}
-	items : List({ n : I64 })
-	items = said(Db.all!("select count(*) as n from items", []))?
-	got_items = items.get(0).map_ok(|row| row.n) ?? 0
-	if got_items != expected.rows {
-		return Err("check: ${got_items.to_str()} items, not ${expected.rows.to_str()}")
+	items : { n : I64 }
+	items = said(Db.one!("select count(*) as n from items", []))?
+	if items.n != expected.rows {
+		return Err("check: ${items.n.to_str()} items, not ${expected.rows.to_str()}")
 	}
 	Ok({})
 }
@@ -638,20 +637,18 @@ checked! = |expected| {
 ## (queued in the transaction that wrote it).
 sales_checked! : { sales : I64, receipts : I64 } => Try({}, Str)
 sales_checked! = |expected| {
-	counts : List({ sales : I64, lines : I64, payments : I64, ledger : I64 })
-	counts = said(Db.all!("select (select count(*) from sales) as sales, (select count(*) from sale_lines) as lines, (select count(*) from payments) as payments, (select count(*) from ledger) as ledger", []))?
-	got = counts.get(0) ?? { sales: 0, lines: 0, payments: 0, ledger: 0 }
+	got : { sales : I64, lines : I64, payments : I64, ledger : I64 }
+	got = said(Db.one!("select (select count(*) from sales) as sales, (select count(*) from sale_lines) as lines, (select count(*) from payments) as payments, (select count(*) from ledger) as ledger", []))?
 	if got != { sales: expected.sales, lines: 3 * expected.sales, payments: expected.sales, ledger: expected.sales } {
 		return Err("check: ${got.sales.to_str()} sales, ${got.lines.to_str()} lines, ${got.payments.to_str()} payments, ${got.ledger.to_str()} ledger entries; not ${expected.sales.to_str()} sales, three lines and one of each other a sale")
 	}
-	jobs : List({ queued : I64, sales : I64, missing : I64 })
-	jobs = said(
-		Db.all!(
+	receipts : { queued : I64, sales : I64, missing : I64 }
+	receipts = said(
+		Db.one!(
 			"select count(*) as queued, count(distinct json_extract(input, '$.sale')) as sales, coalesce(sum(case when json_extract(input, '$.sale') in (select id from sales) then 0 else 1 end), 0) as missing from rocx_jobs where kind = 'receipt' and state = 'queued'",
 			[],
 		),
 	)?
-	receipts = jobs.get(0) ?? { queued: 0, sales: 0, missing: 0 }
 	if receipts != { queued: expected.receipts, sales: expected.receipts, missing: 0 } {
 		return Err("check: ${receipts.queued.to_str()} receipts queued for ${receipts.sales.to_str()} sales, ${receipts.missing.to_str()} of them not there; not ${expected.receipts.to_str()}, each its own sale's")
 	}

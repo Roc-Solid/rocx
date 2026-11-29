@@ -17,17 +17,17 @@ Store := [].{
 	## Today's count.
 	today! : {} => Try(Pomodoro.Today, Endpoint.Refusal)
 	today! = |{}| {
-		rows : List({ done : I64 })
-		rows = Db.all!("select count(*) as done from sessions where day = date('now', 'localtime')", []).map_err(failed)?
-		done = rows.first().map_ok(|row| row.done.to_u64_wrap()) ?? 0
-		Ok({ done, goal: Pomodoro.daily_goal })
+		row : { done : I64 }
+		row = Db.one!("select count(*) as done from sessions where day = date('now', 'localtime')", []).map_err(failed)?
+		Ok({ done: row.done.to_u64_wrap(), goal: Pomodoro.daily_goal })
 	}
 }
 
 ## A query that failed: why goes on the server's log (the platform's), and the client gets a
-## plain 500 (`Failed`).
-failed : [DbErr(Str), BadRow(Str)] -> Endpoint.Refusal
+## plain 500 (`Failed`); a row that isn't there (`Db.one!`'s `NotFound`), a 404.
+failed : [NotFound, DbErr(Str), BadRow(Str)] -> Endpoint.Refusal
 failed = |problem|
 	match problem {
+		NotFound => NotFound
 		DbErr(why) | BadRow(why) => Failed(why)
 	}

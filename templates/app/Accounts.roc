@@ -41,11 +41,13 @@ Accounts := [].{
 	## The user with id `id`, if there is one.
 	user! : Str => Try([Found(Accounts.User), Missing], [DbErr(Str), BadRow(Str)])
 	user! = |id| {
-		rows : List(Accounts.User)
-		rows = Db.all!("select id, email, name from users where id = $1", [Text(id)])?
-		match rows.get(0) {
-			Ok(found) => Ok(Found(found))
-			Err(_) => Ok(Missing)
+		found : Try(Accounts.User, [NotFound, DbErr(Str), BadRow(Str)])
+		found = Db.one!("select id, email, name from users where id = $1", [Text(id)])
+		match found {
+			Ok(row) => Ok(Found(row))
+			Err(NotFound) => Ok(Missing)
+			Err(DbErr(why)) => Err(DbErr(why))
+			Err(BadRow(why)) => Err(BadRow(why))
 		}
 	}
 
@@ -67,15 +69,17 @@ Accounts := [].{
 ## serves SQLite, Postgres and Turso.
 made! : Str, Str => Try(Str, [DbErr(Str), BadRow(Str)])
 made! = |email, name| {
-	rows : List({ id : Str })
-	rows = Db.all!("select id from users where email = $1", [Text(email)])?
-	match rows.get(0) {
-		Ok(found) => Ok(found.id)
-		Err(_) => {
+	found : Try({ id : Str }, [NotFound, DbErr(Str), BadRow(Str)])
+	found = Db.one!("select id from users where email = $1", [Text(email)])
+	match found {
+		Ok(user) => Ok(user.id)
+		Err(NotFound) => {
 			id = Base64.url_encode(Random.bytes!(12))
 			_ = Db.run!("insert into users (id, email, name, created_at) values ($1, $2, $3, $4)", [Text(id), Text(email), Text(name), Int(Time.now_millis!({}).to_i64_wrap())])?
 			Ok(id)
 		}
+		Err(DbErr(why)) => Err(DbErr(why))
+		Err(BadRow(why)) => Err(BadRow(why))
 	}
 }
 

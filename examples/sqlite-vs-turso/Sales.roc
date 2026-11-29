@@ -19,11 +19,11 @@ Sales := [].{
 	receipt = Job.define(
 		"receipt",
 		|_context, { sale }| {
-			found : Try(List({ total : I64 }), [DbErr(Str), BadRow(Str)])
-			found = Db.all!("select total from sales where id = $1", [Int(sale)])
+			found : Try({ total : I64 }, [NotFound, DbErr(Str), BadRow(Str)])
+			found = Db.one!("select total from sales where id = $1", [Int(sale)])
 			match found {
-				Ok([_]) => Ok({})
-				Ok(_) => Err("receipt: no sale ${sale.to_str()}")
+				Ok(_) => Ok({})
+				Err(NotFound) => Err("receipt: no sale ${sale.to_str()}")
 				Err(DbErr(why)) => Err("receipt: ${why}")
 				Err(BadRow(why)) => Err("receipt: ${why}")
 			}
@@ -42,13 +42,9 @@ Sales := [].{
 		sold = Db.transaction!(
 			|{}| {
 				_ = Kv.increment!("bench:runs", 1, { ttl_ms: 0 })
-				made : List({ id : I64 })
-				made = Db.all!("insert into sales (customer, total, created) values ($1, $2, $3) returning id", [Int(customer), Int(total), Int(at)])?
-				sale =
-					match made.get(0) {
-						Ok(row) => row.id
-						Err(_) => return Err(NoSale)
-					}
+				made : { id : I64 }
+				made = Db.one!("insert into sales (customer, total, created) values ($1, $2, $3) returning id", [Int(customer), Int(total), Int(at)])?
+				sale = made.id
 				for line in bought {
 					_ = Db.run!("insert into sale_lines (sale, product, quantity, price) values ($1, $2, $3, $4)", [Int(sale), Int(line.product), Int(line.quantity), Int(line.price)])?
 				}
@@ -65,7 +61,7 @@ Sales := [].{
 			Err(DbErr(why)) => Err("sale: ${why}")
 			Err(BadRow(why)) => Err("sale: ${why}")
 			Err(JobErr(why)) => Err("sale: ${why}")
-			Err(NoSale) => Err("sale: the insert returned no id")
+			Err(NotFound) => Err("sale: the insert returned no id")
 		}
 	}
 

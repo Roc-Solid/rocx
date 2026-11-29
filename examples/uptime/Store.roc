@@ -5,10 +5,11 @@ import Incident
 
 ## The app in SQLite (D-045): every query it makes, in one place. The tables are
 ## migrations/0001_uptime.sql. A row comes back as the record its query is annotated with, by column
-## name (`Db.all!`); a column that may be null is a `Db.Nullable`. A moment is kept as milliseconds
-## since the epoch, now given from here (`Time.now_millis!`), and read as text in UTC (`iso`, SQLite's
-## strftime); a day as `2026-11-22` (`day`, SQLite's date). A day, an hour or a slot back from now is
-## integer arithmetic on milliseconds. A boolean worked out in a statement (`exists (…)`) is 0 or 1.
+## name (`Db.all!`, or `Db.one!` for the one row a query reads, `NotFound` when there is none); a
+## column that may be null is a `Db.Nullable`. A moment is kept as milliseconds since the epoch, now
+## given from here (`Time.now_millis!`), and read as text in UTC (`iso`, SQLite's strftime); a day as
+## `2026-11-22` (`day`, SQLite's date). A day, an hour or a slot back from now is integer arithmetic
+## on milliseconds. A boolean worked out in a statement (`exists (…)`) is 0 or 1.
 Store := [].{
 
 	## What a query can fail with: no such row, or the database's own error.
@@ -68,11 +69,7 @@ Store := [].{
 
 	## A monitor, as a check needs it.
 	monitor! : I64 => Try(Store.Monitor, Store.Problem)
-	monitor! = |id| {
-		rows : Try(List(Store.Monitor), [DbErr(Str), BadRow(Str)])
-		rows = Db.all!("select id, name, url, method, expected_status, timeout_ms, threshold, paused from monitors where id = $1", [Int(id)])
-		first(rows?)
-	}
+	monitor! = |id| Db.one!("select id, name, url, method, expected_status, timeout_ms, threshold, paused from monitors where id = $1", [Int(id)])
 
 	## Stores what a check of `monitor` found, in one transaction: the check, the monitor's streak of
 	## failures, and the incident `Incident.decide` says to open or close, with its update and the
@@ -89,45 +86,61 @@ Store := [].{
 					"insert into checks (monitor_id, at, up, status, latency_ms, error) values ($1, $2, $3, $4, $5, $6)",
 					[Int(monitor.id), Int(now_ms), Bool(found.up), status, Int(found.latency_ms.to_i64_wrap()), Text(found.error)],
 				)?
-				streaks : Try(List({ streak : U64 }), [DbErr(Str), BadRow(Str)])
-				streaks = Db.all!("update monitors set streak = case when $2 then 0 else streak + 1 end where id = $1 returning streak", [Int(monitor.id), Bool(found.up)])
-				streak = streaks?.first().map_ok(|row| row.streak) ?? 0
-				opens : Try(List({ id : I64, minutes : U64 }), [DbErr(Str), BadRow(Str)])
-				opens = Db.all!(
+				streaks : Try({ streak : U64 }, [NotFound, DbErr(Str), BadRow(Str)])
+				streaks = Db.one!("update monitors set streak = case when $2 then 0 else streak + 1 end where id = $1 returning streak", [Int(monitor.id), Bool(found.up)])
+				streak =
+					match streaks {
+						Ok(row) => row.streak
+						Err(NotFound) => 0
+						Err(DbErr(why)) => return Err(DbErr(why))
+						Err(BadRow(why)) => return Err(BadRow(why))
+					}
+				# The incident open now, if there is one: how many minutes it has lasted.
+				opens : Try({ id : I64, minutes : U64 }, [NotFound, DbErr(Str), BadRow(Str)])
+				opens = Db.one!(
 					"select id, max(0, ($2 - opened_at) / 60000) as minutes from incidents where monitor_id = $1 and closed_at is null",
 					[Int(monitor.id), Int(now_ms)],
 				)
-				open = opens?.first()
+				open =
+					match opens {
+						Ok(row) => Ok(row.minutes)
+						Err(NotFound) => Err(NotFound)
+						Err(DbErr(why)) => return Err(DbErr(why))
+						Err(BadRow(why)) => return Err(BadRow(why))
+					}
 				decision = Incident.decide({ up: found.up, streak, threshold: monitor.threshold, open: open.is_ok() })
 				match decision {
 					Open => {
-						made : Try(List({ id : I64 }), [DbErr(Str), BadRow(Str)])
-						made = Db.all!(
+						made : Try({ id : I64 }, [NotFound, DbErr(Str), BadRow(Str)])
+						made = Db.one!(
 							"insert into incidents (monitor_id, title, opened_at) values ($1, $2, $3) on conflict (monitor_id) where closed_at is null do nothing returning id",
 							[Int(monitor.id), Text(Incident.title(monitor.name)), Int(now_ms)],
 						)
-						match made?.first() {
+						match made {
 							Ok({ id }) => {
 								said = Incident.opened({ name: monitor.name, failures: streak, problem: found.error })
 								_ = Db.run!("insert into incident_updates (incident_id, at, state, body) values ($1, $2, 'investigating', $3)", [Int(id), Int(now_ms), Text(said)])?
 								alert!(id, Opened)?
 								Ok({ decision: Open, incident: id })
 							}
-							Err(_) => Ok({ decision: Keep, incident: 0 })
+							Err(NotFound) => Ok({ decision: Keep, incident: 0 })
+							Err(DbErr(why)) => Err(DbErr(why))
+							Err(BadRow(why)) => Err(BadRow(why))
 						}
 					}
 					Close => {
-						closed : Try(List({ id : I64 }), [DbErr(Str), BadRow(Str)])
-						closed = Db.all!("update incidents set closed_at = $2 where monitor_id = $1 and closed_at is null returning id", [Int(monitor.id), Int(now_ms)])
-						match closed?.first() {
+						closed : Try({ id : I64 }, [NotFound, DbErr(Str), BadRow(Str)])
+						closed = Db.one!("update incidents set closed_at = $2 where monitor_id = $1 and closed_at is null returning id", [Int(monitor.id), Int(now_ms)])
+						match closed {
 							Ok({ id }) => {
-								minutes = open.map_ok(|row| row.minutes) ?? 0
-								said = Incident.closed({ name: monitor.name, minutes, status: found.status, latency_ms: found.latency_ms })
+								said = Incident.closed({ name: monitor.name, minutes: open ?? 0, status: found.status, latency_ms: found.latency_ms })
 								_ = Db.run!("insert into incident_updates (incident_id, at, state, body) values ($1, $2, 'resolved', $3)", [Int(id), Int(now_ms), Text(said)])?
 								alert!(id, Closed)?
 								Ok({ decision: Close, incident: id })
 							}
-							Err(_) => Ok({ decision: Keep, incident: 0 })
+							Err(NotFound) => Ok({ decision: Keep, incident: 0 })
+							Err(DbErr(why)) => Err(DbErr(why))
+							Err(BadRow(why)) => Err(BadRow(why))
 						}
 					}
 					Keep => Ok({ decision: Keep, incident: 0 })
@@ -160,12 +173,8 @@ Store := [].{
 	# ---- The status page ----
 
 	## The days since the epoch today (UTC), and the moment now.
-	now! : {} => Try({ today : U64, now : Str }, [DbErr(Str), BadRow(Str)])
-	now! = |{}| {
-		rows : Try(List({ today : U64, now : Str }), [DbErr(Str), BadRow(Str)])
-		rows = Db.all!("select $1 / ${day_ms.to_str()} as today, ${iso("$1")} as now", [Int(clock_ms!({}))])
-		Ok(rows?.first() ?? { today: 0, now: "" })
-	}
+	now! : {} => Try({ today : U64, now : Str }, Store.Problem)
+	now! = |{}| Db.one!("select $1 / ${day_ms.to_str()} as today, ${iso("$1")} as now", [Int(clock_ms!({}))])
 
 	## Every monitor, by group and then as they were added, with its last check and whether it has
 	## an open incident.
@@ -226,9 +235,8 @@ Store := [].{
 	## One incident, with its updates, newest first.
 	incident! : I64 => Try({ incident : Store.IncidentRow, updates : List(Store.UpdateRow) }, Store.Problem)
 	incident! = |id| {
-		incidents : Try(List(Store.IncidentRow), [DbErr(Str), BadRow(Str)])
-		incidents = Db.all!("${incident_columns} where i.id = $1", [Int(id), Int(clock_ms!({}))])
-		incident = first(incidents?)?
+		incident : Store.IncidentRow
+		incident = Db.one!("${incident_columns} where i.id = $1", [Int(id), Int(clock_ms!({}))])?
 		updates : Try(List(Store.UpdateRow), [DbErr(Str), BadRow(Str)])
 		updates = Db.all!("select incident_id as incident, ${iso("at")} as at, state, body, author from incident_updates where incident_id = $1 order by incident_updates.at desc, id desc", [Int(id)])
 		Ok({ incident, updates: updates? })
@@ -238,11 +246,7 @@ Store := [].{
 
 	## A monitor as its public page shows it: no URL, which may be an address inside the company.
 	about! : I64 => Try({ id : I64, name : Str, group_name : Str, interval_s : U64, expected_status : U64, threshold : U64 }, Store.Problem)
-	about! = |id| {
-		rows : Try(List({ id : I64, name : Str, group_name : Str, interval_s : U64, expected_status : U64, threshold : U64 }), [DbErr(Str), BadRow(Str)])
-		rows = Db.all!("select id, name, group_name, interval_s, expected_status, threshold from monitors where id = $1", [Int(id)])
-		first(rows?)
-	}
+	about! = |id| Db.one!("select id, name, group_name, interval_s, expected_status, threshold from monitors where id = $1", [Int(id)])
 
 	## A monitor's average latency of passing checks, half an hour at a time over the last 24 hours
 	## (`slot` 0 is the last half hour).
@@ -277,9 +281,9 @@ Store := [].{
 	## Unsubscribes the subscriber whose link has `token`: their address.
 	unsubscribe! : Str => Try(Str, Store.Problem)
 	unsubscribe! = |token| {
-		rows : Try(List({ email : Str }), [DbErr(Str), BadRow(Str)])
-		rows = Db.all!("delete from subscribers where token = $1 returning email", [Text(token)])
-		first(rows?).map_ok(|row| row.email)
+		row : { email : Str }
+		row = Db.one!("delete from subscribers where token = $1 returning email", [Text(token)])?
+		Ok(row.email)
 	}
 
 	## Every subscriber's address and unsubscribe token.
@@ -288,11 +292,7 @@ Store := [].{
 
 	## The subscriber with `id`, still subscribed.
 	subscriber! : I64 => Try({ email : Str, token : Str }, Store.Problem)
-	subscriber! = |id| {
-		rows : Try(List({ email : Str, token : Str }), [DbErr(Str), BadRow(Str)])
-		rows = Db.all!("select email, token from subscribers where id = $1", [Int(id)])
-		first(rows?)
-	}
+	subscriber! = |id| Db.one!("select email, token from subscribers where id = $1", [Int(id)])
 
 	# ---- The admin's ----
 
@@ -308,19 +308,19 @@ Store := [].{
 	}
 
 	## How many subscribers there are.
-	subscriber_count! : {} => Try(U64, [DbErr(Str), BadRow(Str)])
+	subscriber_count! : {} => Try(U64, Store.Problem)
 	subscriber_count! = |{}| {
-		rows : Try(List({ count : U64 }), [DbErr(Str), BadRow(Str)])
-		rows = Db.all!("select count(*) as count from subscribers", [])
-		Ok(rows?.first().map_ok(|row| row.count) ?? 0)
+		row : { count : U64 }
+		row = Db.one!("select count(*) as count from subscribers", [])?
+		Ok(row.count)
 	}
 
 	## Pauses a running monitor, or runs a paused one again (due at once): whether it is paused now.
 	toggle_pause! : I64 => Try(Bool, Store.Problem)
 	toggle_pause! = |id| {
-		rows : Try(List({ paused : Bool }), [DbErr(Str), BadRow(Str)])
-		rows = Db.all!("update monitors set paused = not paused, next_check_at = $2 where id = $1 returning paused", [Int(id), Int(clock_ms!({}))])
-		first(rows?).map_ok(|row| row.paused)
+		row : { paused : Bool }
+		row = Db.one!("update monitors set paused = not paused, next_check_at = $2 where id = $1 returning paused", [Int(id), Int(clock_ms!({}))])?
+		Ok(row.paused)
 	}
 
 	## Adds an update to an open incident, by `author`; a `resolved` one closes it, and queues the
@@ -331,9 +331,8 @@ Store := [].{
 		Db.transaction!(
 			|{}| {
 				now_ms = clock_ms!({})
-				rows : Try(List({ id : I64 }), [DbErr(Str), BadRow(Str)])
-				rows = Db.all!("select id from incidents where id = $1 and closed_at is null", [Int(id)])
-				_ = first(rows?)?
+				_open : { id : I64 }
+				_open = Db.one!("select id from incidents where id = $1 and closed_at is null", [Int(id)])?
 				_ = Db.run!("insert into incident_updates (incident_id, at, state, body, author) values ($1, $2, $3, $4, $5)", [Int(id), Int(now_ms), Text(Incident.stage_name(stage)), Text(body), Text(author)])?
 				if stage == Resolved {
 					_ = Db.run!("update incidents set closed_at = $2 where id = $1", [Int(id), Int(now_ms)])?
@@ -373,11 +372,3 @@ incident_columns : Str
 incident_columns = "select i.id, i.monitor_id as monitor, m.name as monitor_name, i.title, ${iso("i.opened_at")} as opened_at, ${iso("i.closed_at")} as closed_at, max(0, (coalesce(i.closed_at, $2) - i.opened_at) / 60000) as minutes from incidents i join monitors m on m.id = i.monitor_id"
 
 expect iso("at") == "strftime('%Y-%m-%dT%H:%M:%SZ', at / 1000, 'unixepoch')"
-
-## The first row, or `NotFound`.
-first : List(a) -> Try(a, [NotFound])
-first = |rows|
-	match rows.first() {
-		Ok(row) => Ok(row)
-		Err(_) => Err(NotFound)
-	}
