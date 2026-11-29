@@ -771,6 +771,11 @@ pub struct Engine {
     /// (`drag:image`: an element's id), by element: a browser puts them on its drag as it starts
     /// (runtime.js's `dragged`). An element with either starts drags.
     pub drags: HashMap<NodeId, Dragged>,
+    /// Each `<img enhanced:src>` (D-125): which of what the server may write beside its markup
+    /// (`ENHANCED`: its copies' `srcset`, the `sizes`, `width` and `height`) its markup doesn't write,
+    /// as bits. Another photo takes them off (`photo_changed`); a page reached in place gets them from
+    /// its document (`Engine::enhanced_of`, engine.js's `enhancedFrom`).
+    pub enhanced: HashMap<NodeId, u8>,
     /// Elements whose transition in plays once this flush is on the screen.
     pub entering: Vec<NodeId>,
     /// Parts on their way out, by token.
@@ -946,6 +951,7 @@ pub fn new(platform: Rc<dyn Platform>, origin: String, path: String) -> Engine {
             animates: false,
             keys: HashMap::default(),
             drags: HashMap::default(),
+            enhanced: HashMap::default(),
             holding_effects: false,
             claiming: false,
             templates_refused: false,
@@ -1036,6 +1042,12 @@ impl Engine {
     /// row events (runtime.js's `key`).
     pub fn row_key(&self, start: NodeId) -> Option<String> {
         self.lists.values().find_map(|list| list.rows.iter().find(|(_, row)| row.range.start == start).map(|(key, _)| key.clone()))
+    }
+
+    /// Which of an `<img enhanced:src>`'s server-written attributes (`ENHANCED`, as bits) its markup
+    /// doesn't write: 0 for an element that isn't one (engine.js's `enhancedFrom`).
+    pub fn enhanced_of(&self, node: NodeId) -> u8 {
+        self.enhanced.get(&node).copied().unwrap_or(0)
     }
 
     /// How many boxes of Roc's it keeps (runtime.js's `kept.size`, for the tests).
@@ -1811,12 +1823,16 @@ fn patch(engine: &mut Engine, kind: CompKind, node: NodeId, name: &str, value: &
                     engine.values.insert(node, text);
                 }
             } else if engine.dom.attr(node, name) != Some(text.as_str()) {
+                photo_changed(engine, node, name);
                 engine.dom.set_attr(node, name, &text);
             }
         }
         CompKind::Optional => {
             if name == "style" {
                 engine.dom.set_style_part(node, &text);
+            }
+            if engine.dom.attr(node, name) != Some(text.as_str()) {
+                photo_changed(engine, node, name);
             }
             if text.is_empty() {
                 engine.dom.remove_attr(node, name);
@@ -2939,10 +2955,33 @@ fn forget_node(engine: &mut Engine, node: NodeId) {
     if !engine.drags.is_empty() {
         engine.drags.remove(&node);
     }
+    if !engine.enhanced.is_empty() {
+        engine.enhanced.remove(&node);
+    }
     if !engine.parts.is_empty() && engine.parts.remove(&node).is_some() && !engine.leaving.is_empty() {
         // A part on its way out that went with what it was in: nothing waits for its end (its ids
         // name other nodes once this render is over).
         engine.leaving.retain(|_, leaving| leaving.range.start != node);
+    }
+}
+
+/// What the server may write on an `<img enhanced:src>` beside its markup (D-125), by bit: its
+/// photo's copies and the size the markup doesn't say (`Engine::enhanced`).
+pub const ENHANCED: [&str; 4] = ["srcset", "sizes", "width", "height"];
+
+/// Another photo in an `<img enhanced:src>` (its `src` changing from one it had): the copies and
+/// size the server wrote are the last one's (runtime.js's patch of `src`). The new photo shows from
+/// its `src`; a page the server renders has its own. The page is told even where the engine's
+/// document never had them (the server's, kept as the page was claimed).
+fn photo_changed(engine: &mut Engine, node: NodeId, name: &str) {
+    if name != "src" || engine.enhanced.is_empty() || engine.dom.attr(node, "src").is_none() {
+        return;
+    }
+    let mask = engine.enhanced_of(node);
+    for (bit, added) in ENHANCED.iter().enumerate() {
+        if mask & (1 << bit) != 0 {
+            engine.dom.remove_attr(node, added);
+        }
     }
 }
 
@@ -4095,6 +4134,16 @@ fn fill_unordered(element: NodeId, all: &[&Vec<Value>], own: &[&Vec<Value>], own
                 engine.dom.name_node(element);
                 engine.keys.insert(element, name.to_string());
             }),
+            // An `<img enhanced:src>` (D-125): what the server may write beside its markup that the
+            // markup doesn't (runtime.js's `enhancedImages`).
+            "e" => {
+                let written = |added: &str| all.iter().any(|attr| matches!(text_at(attr, 0), "v" | "o" | "vo" | "oo" | "f" | "fo") && text_at(attr, 1) == added);
+                let mask = ENHANCED.iter().enumerate().filter(|(_, added)| !written(added)).fold(0u8, |mask, (bit, _)| mask | (1 << bit));
+                with(|engine| {
+                    engine.dom.name_node(element);
+                    engine.enhanced.insert(element, mask);
+                });
+            }
             // What its drag carries or shows (runtime.js's `setDrag`): a browser reads them at
             // dragstart (`Engine::drags`); a phone's drags carry nothing to other programs.
             "dd" => with(|engine| set_drag(engine, element, name, text_at(attr, 2))),

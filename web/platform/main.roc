@@ -97,7 +97,7 @@ platform ""
 		wasm32: {
 			inputs: ["host.wasm", app],
 			output: Shared,
-			exports: ["rocx_start", "rocx_hydrated", "rocx_describe", "rocx_event", "rocx_listens", "rocx_drag_of", "rocx_value", "rocx_submit", "rocx_link", "rocx_popped", "rocx_navigate", "rocx_would_stop", "rocx_document_request", "rocx_answered", "rocx_failed", "rocx_heard", "rocx_fired", "rocx_frame", "rocx_left", "rocx_scratch", "rocx_result", "rocx_result_room", "rocx_call", "rocx_live", "rocx_allocations", "rocx_counts", "rocx_row_key", "rocx_live_wait", "rocx_pending", "rocx_notes_kept", "rocx_notes_room", "rocx_answers_kept"],
+			exports: ["rocx_start", "rocx_hydrated", "rocx_describe", "rocx_event", "rocx_listens", "rocx_drag_of", "rocx_value", "rocx_submit", "rocx_link", "rocx_popped", "rocx_navigate", "rocx_would_stop", "rocx_document_request", "rocx_answered", "rocx_failed", "rocx_heard", "rocx_fired", "rocx_frame", "rocx_left", "rocx_scratch", "rocx_result", "rocx_result_room", "rocx_call", "rocx_live", "rocx_allocations", "rocx_counts", "rocx_row_key", "rocx_enhanced", "rocx_live_wait", "rocx_pending", "rocx_notes_kept", "rocx_notes_room", "rocx_answers_kept"],
 			initial_stack_size: 1048576,
 		},
 		# The phone (D-063's spike): the app alone, as an archive that native/android/build.sh links

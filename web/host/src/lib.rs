@@ -695,6 +695,17 @@ pub extern "C" fn rocx_row_key(node: u32) -> u32 {
     }
 }
 
+/// Which of an `<img enhanced:src>`'s server-written attributes (rocx-engine's `ENHANCED`:
+/// `srcset`, `sizes`, `width`, `height`, as bits) the element `node`'s markup doesn't write; 0 when it
+/// isn't one (D-125): engine.js's `enhancedFrom`, after a navigation in place.
+#[unsafe(no_mangle)]
+pub extern "C" fn rocx_enhanced(node: u32) -> u32 {
+    if !engine::started() {
+        return 0;
+    }
+    engine::with(|engine| engine.enhanced_of(node as usize)) as u32
+}
+
 /// The first wait after the channels' stream drops, in ms (runtime.js's `hub.first`), for the tests.
 #[unsafe(no_mangle)]
 pub extern "C" fn rocx_live_wait(ms: u32) {

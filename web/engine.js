@@ -2685,9 +2685,43 @@ export class Engine {
 	arrived(text) {
 		this.stats.arrived = (this.stats.arrived ?? 0) + 1;
 		const doc = new DOMParser().parseFromString(text, "text/html");
+		this.enhancedFrom(doc);
 		if (doc.head && this.page.head) this.reconcileHead(this.page.head, doc.head);
 		this.refreshRegions(doc);
 		this.watchSight();
+	}
+
+	/**
+	 * The page's `<img enhanced:src>`s, given what the server wrote for each in the document (D-125,
+	 * runtime.js's `enhancedFrom`): one a level made in this navigation has its `src` alone. The page
+	 * and the document render the same markup, and a photo's copies are made, or not, for every
+	 * `<img>` that shows it, so the page's of one `src` and the document's of that `src` with a
+	 * `srcset` match one for one, in order. Each gets what its markup doesn't write (the engine's
+	 * `rocx_enhanced`: `srcset`, `sizes`, `width`, `height`, as bits).
+	 */
+	enhancedFrom(doc) {
+		const made = new Map();
+		for (const image of doc.querySelectorAll("img[srcset]")) {
+			const src = image.getAttribute("src");
+			if (!made.has(src)) made.set(src, []);
+			made.get(src).push(image);
+		}
+		if (!made.size || !this.ex.rocx_enhanced) return;
+		const counted = new Map();
+		for (const image of this.page.querySelectorAll("img")) {
+			const id = this.ids.get(image);
+			const mask = id === undefined ? 0 : this.ex.rocx_enhanced(id);
+			if (!mask) continue;
+			const src = image.getAttribute("src");
+			const at = counted.get(src) ?? 0;
+			counted.set(src, at + 1);
+			const from = made.get(src)?.[at];
+			if (!from) continue;
+			["srcset", "sizes", "width", "height"].forEach((name, bit) => {
+				const value = from.getAttribute(name);
+				if (mask & (1 << bit) && value !== null && image.getAttribute(name) !== value) image.setAttribute(name, value);
+			});
+		}
 	}
 
 	/**
