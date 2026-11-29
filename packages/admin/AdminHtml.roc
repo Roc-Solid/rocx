@@ -289,8 +289,12 @@ indent = |depth| [10].concat(List.repeat(' ', depth * 2))
 ## A page goes to the top and its heading has the focus; a drawer keeps the scroll and has the
 ## focus, and closed, the link to it does. The stream follows the page (`connect`). Any other
 ## answer (another path, a guard's sign-in page) is loaded whole; a form whose fetch failed is sent
-## as it would have been. A refresh that started before a navigation is dropped (`seq`). A form's
-## attributes are read as attributes: its hidden `action` field hides `form.action`.
+## as it would have been. A refresh (the stream's) never lands during a navigation, from its fetch
+## until its swap is in (`navigating`): it would put another page's markup in before the View
+## Transition took the old page's picture (a drawer closing would have none to slide out), or a
+## page from before the navigation after it. One that ends then is fetched again after the swap,
+## and one that started before the swap and ends after it, at once (`gen`). A form's attributes are
+## read as attributes: its hidden `action` field hides `form.action`.
 script : Str
 script =
 	Str.join_with(
@@ -303,17 +307,17 @@ script =
 			"const here=()=>location.href.split('#')[0];",
 			"const bare=u=>{const x=new URL(u);x.hash='';x.searchParams.delete('id');return x.href};",
 			"const own=u=>u.origin===location.origin&&u.pathname===location.pathname;",
-			"let seq=0,shown=here(),source=null,stream='',busy=false,again=false,posting=false;",
+			"let seq=0,shown=here(),source=null,stream='',busy=false,again=false,posting=false,navigating=false,gen=0,later=false;",
 			"const focusOn=to=>{if(!to)return;if(!to.hasAttribute('tabindex')&&to.tabIndex<0)to.tabIndex=-1;to.focus({preventScroll:true})};",
 			"const twin=(had,fresh)=>had.matches('.drawer')?fresh.querySelector('.drawer'):had.matches('main h1')?fresh.querySelector('main h1'):had.matches('a[href]')?[...fresh.querySelectorAll('a[href]')].find(a=>a.getAttribute('href')===had.getAttribute('href')):null;",
-			"const refresh=async()=>{if(busy){again=true;return}busy=true;const mine=seq;try{const answer=await fetch(location.href,{headers:{accept:'text/html'}});const text=answer.ok?await answer.text():'';const fresh=text&&new DOMParser().parseFromString(text,'text/html').querySelector('[data-events]');const now=document.querySelector('[data-events]');if(fresh&&now&&mine===seq){const drawer=now.querySelector('.drawer'),top=drawer?drawer.scrollTop:0,had=document.activeElement,inside=had&&now.contains(had);now.replaceWith(fresh);const kept=fresh.querySelector('.drawer');if(kept)kept.scrollTop=top;if(inside)focusOn(twin(had,fresh));sync();tick()}}catch{}finally{busy=false;if(again){again=false;refresh()}}};",
+			"const refresh=async()=>{if(busy){again=true;return}busy=true;const mine=gen;try{const answer=await fetch(location.href,{headers:{accept:'text/html'}});const text=answer.ok?await answer.text():'';const fresh=text&&new DOMParser().parseFromString(text,'text/html').querySelector('[data-events]');const now=document.querySelector('[data-events]');if(fresh&&now&&mine===gen&&!navigating){const drawer=now.querySelector('.drawer'),top=drawer?drawer.scrollTop:0,had=document.activeElement,inside=had&&now.contains(had);now.replaceWith(fresh);const kept=fresh.querySelector('.drawer');if(kept)kept.scrollTop=top;if(inside)focusOn(twin(had,fresh));sync();tick()}else if(fresh&&now){if(navigating)later=true;else again=true}}catch{}finally{busy=false;if(again){again=false;refresh()}}};",
 			"const connect=()=>{const live=document.querySelector('[data-events]'),want=live&&window.EventSource?new URL(live.dataset.events,location.href).href:'';if(want===stream)return;if(source)source.close();source=null;stream=want;delete root.dataset.live;if(want){source=new EventSource(want);source.onopen=()=>{root.dataset.live='on'};source.onerror=()=>{root.dataset.live='off'};source.onmessage=()=>{root.dataset.live='on';refresh()}}};",
 			"const settle=(mode,was)=>{const drawer=document.querySelector('.drawer');focusOn(mode==='page'?document.querySelector('main h1'):drawer?drawer:mode==='drawer'?[...document.querySelectorAll('a[href]')].find(a=>a.href===was):null)};",
-			"const go=async(to,how,init,fallback)=>{const mine=++seq;root.dataset.going='';let answer,doc,fresh;try{answer=await fetch(to,{...init,headers:{accept:'text/html'}});doc=new DOMParser().parseFromString(await answer.text(),'text/html');fresh=doc.querySelector('.shell')}catch{}if(mine!==seq)return;delete root.dataset.going;",
+			"const go=async(to,how,init,fallback)=>{const mine=++seq;navigating=true;root.dataset.going='';let answer,doc,fresh;try{answer=await fetch(to,{...init,headers:{accept:'text/html'}});doc=new DOMParser().parseFromString(await answer.text(),'text/html');fresh=doc.querySelector('.shell')}catch{}if(mine!==seq)return;delete root.dataset.going;",
 			"if(!answer)return(fallback||(()=>location.assign(to)))();const at=answer.url;if(!fresh||!own(new URL(at)))return location.assign(at);",
 			"const was=here(),mode=at===was?'same':bare(at)===bare(was)&&(document.querySelector('.drawer')||fresh.querySelector('.drawer'))?'drawer':'page';const y=how==='pop'?(history.state&&history.state.y)||0:mode==='page'?0:scrollY;",
 			"if(how==='pop'){if(at!==was)history.replaceState(history.state,'',at)}else{history.replaceState({...history.state,y:scrollY},'');if(at===was)history.replaceState(history.state,'',at);else history.pushState({y:0},'',at)}shown=at;",
-			"const swap=()=>{try{const now=document.querySelector('.shell');if(now)now.replaceWith(fresh);document.title=doc.title;scrollTo(0,y);sync();tick();connect();settle(mode,was)}catch{location.assign(at)}};",
+			"const swap=()=>{try{const now=document.querySelector('.shell');if(now)now.replaceWith(fresh);document.title=doc.title;scrollTo(0,y);sync();tick();connect();settle(mode,was)}catch{location.assign(at)}finally{gen++;navigating=false;if(later){later=false;refresh()}}};",
 			"if(document.hidden||!document.startViewTransition||matchMedia('(prefers-reduced-motion: reduce)').matches)return swap();root.dataset.moving=mode;const t=document.startViewTransition(swap);t.ready.catch(()=>{});t.finished.catch(()=>{}).then(()=>{if(mine===seq)delete root.dataset.moving})};",
 			"document.addEventListener('click',e=>{const a=e.target.closest&&e.target.closest('a[href]');if(!a||e.defaultPrevented||e.button||e.metaKey||e.ctrlKey||e.shiftKey||e.altKey||(a.target&&a.target!=='_self')||a.hasAttribute('download'))return;const to=new URL(a.getAttribute('href'),location.href);if(!own(to)||(to.hash&&to.search===location.search))return;e.preventDefault();go(to.href,'push')});",
 			"document.addEventListener('submit',e=>{const f=e.target,target=f.getAttribute('target');if(e.defaultPrevented||(f.getAttribute('method')||'').toLowerCase()!=='post'||(target&&target!=='_self'))return;const to=new URL(f.getAttribute('action')||'',location.href);if(!own(to))return;e.preventDefault();if(posting)return;posting=true;go(to.href,'push',{method:'POST',body:new URLSearchParams(new FormData(f))},()=>HTMLFormElement.prototype.submit.call(f)).finally(()=>{posting=false})});",

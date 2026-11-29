@@ -3,34 +3,38 @@
 // protocol, and WebDriver BiDi for Gecko). A tab hydrates strictly (a page that isn't what the
 // browser's half renders throws, instead of being rendered again), is found in by role and name as
 // dom.mjs finds (it reads the live document), and is used with real clicks and keys, and drags (a
-// mouse's, and a finger's).
+// mouse's, and a finger's). A test is written once and runs in both engines (`eachEngine`).
 //
-//   const browser = await launchBrowser();          // null without Chromium: skip (in CI: an error)
-//   const tab = await browser.open(`${app.url}/`);   // hydrated
-//   await (await tab.getByRole("button", { name: "Add one" })).click();
-//   assert.equal((await tab.findByText("2")).tag, "output");
-//   await tab.drag(await tab.getByText("Card"), await tab.getByRole("list", { name: "Done" }));
-//   await tab.touchDrag(await tab.getByText("Card"), await tab.getByRole("list", { name: "Done" }));   // by touch
-//   assert.deepEqual(tab.errors, []);
-//
-//   const gecko = await launchBrowser({ engine: "gecko" });   // null without Zen or Firefox
+//   eachEngine("the counter", (engine) => {
+//     let browser;
+//     before(async () => (browser = await launchBrowser({ engine })));
+//     after(() => browser?.close());
+//     test("counts", async () => {
+//       const tab = await browser.open(`${app.url}/`);   // hydrated
+//       await (await tab.getByRole("button", { name: "Add one" })).click();
+//       assert.equal((await tab.findByText("2")).tag, "output");
+//       await tab.drag(await tab.getByText("Card"), await tab.getByRole("list", { name: "Done" }));
+//       await tab.touchDrag(await tab.getByText("Card"), await tab.getByRole("list", { name: "Done" }));   // by touch
+//       assert.deepEqual(tab.errors, []);
+//     });
+//   });
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { repo } from "./build.mjs";
 import { QueryError, parse, within } from "./dom.mjs";
 
-/** The driver: web/test/browser.mjs (`findChrome`, `launch`, `findGecko`, `launchGecko`). */
-const driver = () => import(pathToFileURL(join(repo, "web", "test", "browser.mjs")).href);
+/** The driver: web/test/browser.mjs (`findChrome`, `launch`, `findGecko`, `launchGecko`, `eachEngine`). */
+const driver = await import(pathToFileURL(join(repo, "web", "test", "browser.mjs")).href);
 
 /** Chromium's headless shell: `$CHROME`, or Playwright's cached one; when there is none, null (said
  * once on the console), or an error where browsers are required (`browsersRequired`). */
 export async function findChrome() {
-	return (await driver()).findChrome();
+	return driver.findChrome();
 }
 
 /** A Gecko browser (`$GECKO`, Zen, Firefox, or Playwright's Firefox); when there is none, as `findChrome`. */
 export async function findGecko() {
-	return (await driver()).findGecko();
+	return driver.findGecko();
 }
 
 /**
@@ -39,7 +43,27 @@ export async function findGecko() {
  * `ROCX_BROWSERS=optional`.
  */
 export async function browsersRequired() {
-	return (await driver()).browsersRequired();
+	return driver.browsersRequired();
+}
+
+/**
+ * The engines the browser tests run in (`"chromium"`, `"gecko"`): `ROCX_ENGINES`, comma-separated,
+ * both when it is unset.
+ */
+export function engines() {
+	return driver.engines();
+}
+
+/**
+ * A test written once, run in each engine: `suite(engine)` is called in a suite of its own for each
+ * (`in Chromium`, `in Gecko`), under one named `title`, to define its tests and hooks: its browser,
+ * `launchBrowser({ engine })`, and its own server when its tests change what a server holds. An
+ * engine `ROCX_ENGINES` leaves out, or whose browser isn't there (outside CI), is a skipped suite
+ * that says why. `options` are node:test's (`skip`, `timeout`); `parallel` runs the engines' suites
+ * side by side (each one's tests still in order), for suites that share nothing.
+ */
+export function eachEngine(title, options, suite) {
+	return driver.eachEngine(title, options, suite);
 }
 
 /**
@@ -48,13 +72,10 @@ export async function browsersRequired() {
  * browsers are required (in CI, or with `ROCX_BROWSERS=required`: `browsersRequired`) an error
  * instead, so a broken browser install fails the run rather than skipping its browser tests. Its
  * tabs share their cookies, as one person's browser does: for two people at once, launch twice.
- * `ROCX_TEST_ENGINE=gecko` makes Gecko the default, to run a suite written for Chromium in Gecko.
  */
-export async function launchBrowser({ engine = process.env.ROCX_TEST_ENGINE || "chromium" } = {}) {
-	const { findChrome: chrome, launch, findGecko: gecko, launchGecko } = await driver();
+export async function launchBrowser({ engine = "chromium" } = {}) {
 	if (engine !== "chromium" && engine !== "gecko") throw new Error(`no browser engine ${JSON.stringify(engine)}: "chromium" or "gecko"`);
-	const binary = engine === "gecko" ? gecko() : chrome();
-	return binary ? new Browser(engine === "gecko" ? await launchGecko(binary) : await launch(binary), engine) : null;
+	return driver.findEngine(engine) ? new Browser(await driver.launchEngine(engine), engine) : null;
 }
 
 /** What every tab runs before the page does: strict hydration (when asked), and `rocx:ready` noted. */
@@ -295,10 +316,11 @@ export class Element {
 		else await this.tab.page.press("Backspace");
 	}
 
-	/** A key, pressed and released, with it focused (`"Enter"`, `"Escape"`, `"ArrowUp"`, `" "`). */
-	async press(key) {
+	/** A key, pressed and released, with it focused (`"Enter"`, `"Escape"`, `"ArrowUp"`, `" "`, `"k"`),
+	 * with `modifiers` held (`["Shift"]`: names from "Alt", "Control", "Meta" and "Shift"). */
+	async press(key, { modifiers = [] } = {}) {
 		await this.focus();
-		await this.tab.page.press(key);
+		await this.tab.page.press(key, { modifiers });
 	}
 
 	/** Its value now (a field's, as typed), not as it was found. */

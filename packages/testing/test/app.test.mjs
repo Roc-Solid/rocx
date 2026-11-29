@@ -1,8 +1,8 @@
 // The helpers against a real app (fixture.mjs), built as a deploy builds it (buildForTests) and
 // served by its server (startServer): a page found in by role and name, a form's post and its
 // flash, an endpoint the page reads, JSON, events, the dev mailbox; with DATABASE_URL, a database of the
-// test's own and jobs run to their end; with Chromium, and again with Gecko (Zen or Firefox) when
-// there is one, a page hydrated strictly, clicked, typed in, and a component's story. Needs the
+// test's own and jobs run to their end; in each browser engine (Chromium, and Gecko: Zen or
+// Firefox), a page hydrated strictly, clicked, typed in, and a component's story. Needs the
 // toolchain (`just setup`, and the platforms' hosts built, as `just test` builds them).
 import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
@@ -10,7 +10,7 @@ import { existsSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { buildForTests, repo, serverBuild } from "../build.mjs";
-import { launchBrowser } from "../browser.mjs";
+import { eachEngine, launchBrowser } from "../browser.mjs";
 import { testDatabase } from "../postgres.mjs";
 import { links, startServer, storyPath } from "../server.mjs";
 import { writeFixture } from "./fixture.mjs";
@@ -31,8 +31,6 @@ const skipDb = skip || (!process.env.DATABASE_URL && "no DATABASE_URL (`just db`
 let dir;
 let app;
 let db;
-/** The browsers there are, by engine (null for one there isn't). */
-const browsers = {};
 
 before(async () => {
 	if (skip) return;
@@ -40,11 +38,9 @@ before(async () => {
 	const built = await buildForTests(dir, { dev: true });
 	if (!skipDb) db = await testDatabase();
 	app = await startServer(built.server, { statics: built.statics, database: db?.url, env: { MAIL_FROM: "Notes <notes@example.com>" } });
-	for (const engine of ["chromium", "gecko"]) browsers[engine] = await launchBrowser({ engine });
 });
 
 after(async () => {
-	for (const browser of Object.values(browsers)) await browser?.close();
 	await app?.stop();
 	await db?.drop();
 	if (dir) rmSync(dir, { recursive: true, force: true });
@@ -129,10 +125,12 @@ test("jobs: queued by an endpoint, or as a cron would, run to their end, with th
 	assert.deepEqual((await db.jobs({ kind: "welcome" })).map((job) => job.state), ["done", "done", "failed"]);
 });
 
-for (const engine of ["chromium", "gecko"]) {
-	test(`in ${engine}: the page hydrates strictly, a click and typing change it, and a story is a page`, { skip }, async (t) => {
-		const browser = browsers[engine];
-		if (!browser) return t.skip(`no ${engine} browser (set ${engine === "gecko" ? "GECKO" : "CHROME"})`);
+eachEngine("in a browser", { skip }, (engine) => {
+	let browser;
+	before(async () => (browser = await launchBrowser({ engine })));
+	after(() => browser?.close());
+
+	test("the page hydrates strictly, a click and typing change it, and a story is a page", async () => {
 		const tab = await browser.open(`${app.url}/`);
 		try {
 			assert.deepEqual(tab.errors, []);
@@ -160,4 +158,4 @@ for (const engine of ["chromium", "gecko"]) {
 			await story.close();
 		}
 	});
-}
+});

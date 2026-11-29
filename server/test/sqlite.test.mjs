@@ -20,7 +20,7 @@ import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, 
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { buildApp, buildHost, hasRust, roc, root } from "../build.mjs";
-import { findChrome, findGecko, launch, launchGecko } from "../../web/test/browser.mjs";
+import { eachEngine, launchEngine } from "../../web/test/browser.mjs";
 import { adminWorks } from "./admin-checks.mjs";
 import { nestedTests } from "./nested-checks.mjs";
 
@@ -421,17 +421,13 @@ function suite({ engine, name, tag, run, server, home }) {
 		assert.match(page, new RegExp(`The queue, in ${name}`));
 	});
 
-	// The jobs page's script (packages/admin's AdminHtml), in a browser: once, on SQLite, in
-	// Chromium and in Gecko (Zen or Firefox).
-	for (const [browserName, find, open] of [
-		["Chromium", findChrome, launch],
-		["Gecko", findGecko, launchGecko],
-	]) {
-		const browserSkip = skip || (engine !== "sqlite" && "once, on SQLite") || (!find() && `no ${browserName}`);
-		test(`the jobs page answers its own links and forms in place, as View Transitions, in ${browserName}: the sidebar held, a page fading through, a drawer sliding in and out; Back and Forward; its stream kept open; none with less motion asked for; a link elsewhere loads its page`, { skip: browserSkip }, async () => {
-			await inPlace(open, server());
+	// The jobs page's script (packages/admin's AdminHtml), in a browser: once, on SQLite, in each
+	// browser engine.
+	eachEngine("the jobs page in a browser", { skip: skip || (engine !== "sqlite" && "once, on SQLite") }, (browserEngine) => {
+		test("it answers its own links and forms in place, as View Transitions: the sidebar held, a page fading through, a drawer sliding in and out, each with the stream's refresh landing as it starts; Back and Forward; its stream kept open; none with less motion asked for; a link elsewhere loads its page", async () => {
+			await inPlace(browserEngine, server());
 		});
-	}
+	});
 
 	test("jobs: finished ones are swept once older than the plugin keeps them (done an hour, failed and canceled two), every half second; queued ones never", { skip }, async () => {
 		const minutes = 60_000;
@@ -515,28 +511,49 @@ function suite({ engine, name, tag, run, server, home }) {
 	});
 }
 
-/** The jobs page of `server` in a browser `open` launches (`launch`, `launchGecko`): its links, a
- * job's drawer, Escape, Back and Forward, and a form, each answered in place as a View Transition of
- * its kind (AdminHtml's script and stylesheet); with less motion asked for, none (where the browser
- * can be asked: Chromium); and a link to another path loaded whole. */
-async function inPlace(open, server) {
-	const browser = await open();
+/** The jobs page of `server` in `browserEngine`'s browser: its links, a job's drawer, Escape, Back
+ * and Forward, and a form, each answered in place as a View Transition of its kind (AdminHtml's
+ * script and stylesheet); with less motion asked for, none; and a link to another path loaded
+ * whole. Each transition starts only once a refresh of the page's own (as a message on its stream
+ * makes) has landed, after the navigation's history change and before the old page's picture: the
+ * script holds it until the swap is in, or a drawer closing would have nothing to slide out (a
+ * refresh in that window once put the closed page's markup in, about once in a dozen runs on CI). */
+async function inPlace(browserEngine, server) {
+	const browser = await launchEngine(browserEngine);
 	try {
 		const tab = await browser.page();
 		// A desktop's width: on a narrow screen the sidebar is above the page and changes with it.
-		if (tab.send) await tab.send("Emulation.setDeviceMetricsOverride", { width: 1280, height: 900, deviceScaleFactor: 1, mobile: false });
-		else await tab.bidi("browsingContext.setViewport", { context: tab.context, viewport: { width: 1280, height: 900 } });
+		await tab.setViewport({ width: 1280, height: 900 });
 		// Before the page's own script: each stream it opens, each form it posts, and each transition,
-		// its kind (`html[data-moving]`) and what it animates once its pseudo-elements are there.
+		// its kind (`html[data-moving]`) and what it animates once its pseudo-elements are there. A
+		// transition starts once a message on the stream, sent as it is asked for, has had its refresh
+		// fetched and landed (`landed`: the page's reads of its own address, each counted once its text
+		// is read and the script has done what it does with it).
 		await tab.beforeEachDocument(`
-			window.streams = 0; const Source = window.EventSource; window.EventSource = class extends Source { constructor(...args) { super(...args); window.streams++; } };
-			window.posts = []; const fetched = window.fetch; window.fetch = (url, init = {}) => { if (init.method === "POST") window.posts.push(String(init.body)); return fetched(url, init); };
-			window.transitions = []; window.playing = 0; const original = document.startViewTransition.bind(document);
+			window.streams = 0; window.sources = []; const Source = window.EventSource; window.EventSource = class extends Source { constructor(...args) { super(...args); window.streams++; window.sources.push(this); } };
+			window.posts = []; window.landed = 0; const fetched = window.fetch;
+			window.fetch = (url, init = {}) => {
+				if (init.method === "POST") window.posts.push(String(init.body));
+				const answer = fetched(url, init);
+				if (init.method === "POST") return answer;
+				return answer.then((response) => { const text = response.text.bind(response); response.text = () => text().finally(() => setTimeout(() => window.landed++)); return response; });
+			};
+			window.transitions = []; window.raced = 0; window.playing = 0; const original = document.startViewTransition.bind(document);
+			const landing = async () => {
+				const before = window.landed;
+				window.sources.at(-1).onmessage(new MessageEvent("message", { data: "raced" }));
+				while (window.landed === before) await new Promise((resolve) => setTimeout(resolve, 5));
+				window.raced++;
+			};
 			document.startViewTransition = (update) => {
-				const transition = original(update), kind = document.documentElement.dataset.moving;
-				window.playing++; const done = () => window.playing--; transition.finished.then(done, done);
-				transition.ready.then(() => window.transitions.push({ kind, animated: document.getAnimations().map((animation) => animation.effect.pseudoElement + " " + animation.animationName).sort() }), () => window.transitions.push({ kind, skipped: true }));
-				return transition;
+				const kind = document.documentElement.dataset.moving;
+				window.playing++;
+				const started = landing().then(() => original(update));
+				const done = () => window.playing--;
+				const ready = started.then((transition) => transition.ready), finished = started.then((transition) => transition.finished);
+				finished.then(done, done);
+				ready.then(() => window.transitions.push({ kind, animated: document.getAnimations().map((animation) => animation.effect.pseudoElement + " " + animation.animationName).sort() }), () => window.transitions.push({ kind, skipped: true }));
+				return { ready, finished, updateCallbackDone: started.then((transition) => transition.updateCallbackDone), skipTransition: () => started.then((transition) => transition.skipTransition()) };
 			};`);
 		await tab.goto(`${server.url}/admin/jobs`);
 		await tab.eval("window.marker = 'kept'");
@@ -619,19 +636,20 @@ async function inPlace(open, server) {
 		assert.equal(await tab.eval("window.marker"), "kept", "every step in place");
 		assert.equal(await tab.eval("window.streams"), 1, "one stream, open all along");
 		assert.equal(await tab.eval("document.documentElement.dataset.live"), "on");
-
-		// Less motion asked for (Chromium's DevTools protocol emulates it): still in place, with no transition.
-		if (tab.send) await tab.send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "reduce" }] });
 		const transitions = await tab.eval("window.transitions.length");
+		assert.equal(await tab.eval("window.raced"), transitions, "a refresh landed as each transition started");
+
+		// Less motion asked for: still in place, with no transition.
+		await tab.emulateMedia({ reducedMotion: "reduce" });
 		await tab.click('.side-nav a[href="/admin/jobs?state=failed"]');
 		await tab.wait("location.search === '?state=failed' && document.querySelector('main h1').textContent === 'Failed jobs'");
-		if (tab.send) assert.equal(await tab.eval("window.transitions.length"), transitions, "none");
+		assert.equal(await tab.eval("window.transitions.length"), transitions, "none");
 		assert.equal(await tab.eval("window.marker"), "kept");
+		await tab.emulateMedia({ reducedMotion: null });
 
 		// On a narrow screen the sidebar is above the page, scrolling away with it: not held, so it changes with it.
 		assert.equal(await tab.eval("getComputedStyle(document.querySelector('.side')).viewTransitionName"), "admin-side");
-		if (tab.send) await tab.send("Emulation.setDeviceMetricsOverride", { width: 600, height: 900, deviceScaleFactor: 1, mobile: false });
-		else await tab.bidi("browsingContext.setViewport", { context: tab.context, viewport: { width: 600, height: 900 } });
+		await tab.setViewport({ width: 600, height: 900 });
 		await tab.wait("getComputedStyle(document.querySelector('.side')).viewTransitionName === 'none'");
 
 		// The link back to the app is another page's: loaded whole, as it was.

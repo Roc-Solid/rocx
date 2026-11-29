@@ -259,11 +259,19 @@ view! = |_|
 
 		<Heading id="browser">In a browser</Heading>
 		<p>
-			<code>launchBrowser()</code> starts Chromium's headless shell (<code>$CHROME</code>, or Playwright's
-			cached one). With none, it answers <code>null</code> so the test can skip, and the run says so once.
-			In CI (<code>CI</code> set, as GitHub Actions does) or with <code>ROCX_BROWSERS=required</code>, a
-			missing browser is an error, so a broken browser install fails CI instead of skipping its browser
-			tests. <code>ROCX_BROWSERS=optional</code> lets them skip in CI too.
+			A browser test is written once and runs in Chromium and in Gecko (Firefox, Zen).
+			<code>{"eachEngine(title, options, suite)"}</code> calls <code>suite(engine)</code> in a suite of its
+			own for each engine; the suite starts that engine's browser with <code>{"launchBrowser({ engine })"}</code>,
+			and its own server when its tests change what a server holds. <code>ROCX_ENGINES=chromium</code> (or
+			<code>gecko</code>) runs one of them; both run when it is unset.
+		</p>
+		<p>
+			Chromium is the headless shell (<code>$CHROME</code>, or Playwright's cached one), Gecko a headless
+			Zen or Firefox (<code>$GECKO</code>, or Playwright's), driven over WebDriver BiDi. With no such
+			browser, its suite is skipped, and the run says so once. In CI (<code>CI</code> set, as GitHub
+			Actions does) or with <code>ROCX_BROWSERS=required</code>, a missing browser is an error, so a broken
+			browser install fails CI instead of skipping its browser tests. <code>ROCX_BROWSERS=optional</code>
+			lets them skip in CI too.
 		</p>
 		<p>
 			<code>browser.open(url)</code> opens a tab and waits until the page hydrates, strictly: if the server's
@@ -272,11 +280,6 @@ view! = |_|
 			looking until the page shows what it asks for.
 		</p>
 		<Code title={Sources.testing_node_browser.file} source={Sources.testing_node_browser.rocx} numbers={Bool.False} />
-		<p>
-			<code>{"launchBrowser({ engine: \"gecko\" })"}</code> starts a Gecko browser instead, headless
-			(<code>$GECKO</code>, Zen or Firefox), driven over WebDriver BiDi. Its tabs do what Chromium's do,
-			except take a screenshot in dark mode.
-		</p>
 		<p>
 			<code>{"tab.drag(source, target)"}</code> drags one element onto another as a mouse does, firing
 			dragstart, drag, dragenter, dragover, drop (if the target accepts it) and dragend, each with its
@@ -340,7 +343,7 @@ view! = |_|
 					<tr>
 						<td><code>browser.mjs</code></td>
 						<td>
-							<code>{"launchBrowser({ engine })"}</code>, <code>{"browser.open(url, { strict, cookies, script })"}</code>: a tab with the
+							<code>{"eachEngine(title, options, suite)"}</code>, <code>{"launchBrowser({ engine })"}</code>, <code>{"browser.open(url, { strict, cookies, script })"}</code>: a tab with the
 							queries, <code>findBy…</code>, <code>waitFor</code>, <code>errors</code>, <code>console</code>,
 							<code>screenshot</code>, <code>drag</code> and <code>touchDrag</code>; elements with
 							<code>click</code>, <code>fill</code>, <code>type</code>, <code>press</code> and <code>value</code>

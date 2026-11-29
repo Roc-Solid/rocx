@@ -1,15 +1,16 @@
-// A tab's drag (browser.mjs, `Tab.drag`), in each browser there is: Chromium, through its own drag
+// A tab's drag (browser.mjs, `Tab.drag`), in each browser engine: Chromium, through its own drag
 // and drop, and Gecko (Zen or Firefox), through the DOM's drag events. One page, no app: a card
 // that can be dragged, a list that takes it, and a tray that doesn't. Each skips without its browser.
-// And a browser that isn't there: a skip said once on the console, or, in CI, an error.
+// And a browser that isn't there: a skip said once on the console, or, in CI, an error; and the
+// engines `ROCX_ENGINES` names, each a suite of its own (`eachEngine`).
 import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { findChrome, findGecko, launchBrowser } from "../browser.mjs";
+import { eachEngine, launchBrowser } from "../browser.mjs";
 
 const PAGE = `<!doctype html><html><body style="margin: 0; font: 16px sans-serif">
 <ul class="from"><li id="card" draggable="true">Card</li><li id="plain">Plain</li></ul>
@@ -38,11 +39,8 @@ after(() => site?.close());
 /** The drag's events, `drag` and `dragover` (fired again and again while it moves) left out. */
 const steps = (log) => log.filter((event) => event.type !== "drag" && event.type !== "dragover").map((event) => `${event.type}@${event.at}`);
 
-for (const [engine, find] of [
-	["chromium", findChrome],
-	["gecko", findGecko],
-]) {
-	test(`in ${engine}: a drag, dropped where it is taken, carries its data; one that isn't taken, or is called off, ends without a drop`, { skip: !(await find()) && `no ${engine} browser` }, async () => {
+eachEngine("a tab's drag", { parallel: true }, (engine) => {
+	test("dropped where it is taken, it carries its data; one that isn't taken, or is called off, ends without a drop", async () => {
 		const browser = await launchBrowser({ engine });
 		try {
 			const tab = await browser.open(`http://127.0.0.1:${site.address().port}/`);
@@ -87,7 +85,7 @@ for (const [engine, find] of [
 			await browser.close();
 		}
 	});
-}
+});
 
 test("no browser: outside CI, null and one line saying so; in CI or with ROCX_BROWSERS=required, an error, so a broken install fails the run", () => {
 	// A home with no Playwright cache, and none of this run's variables: no Chromium to find.
@@ -106,5 +104,31 @@ try { console.log(JSON.stringify([await findChrome(), await findChrome(), await 
 		assert.match(run({ ROCX_BROWSERS: "yes" }).stdout, /^threw: ROCX_BROWSERS is "yes": "required" .* or "optional"/);
 	} finally {
 		rmSync(home, { recursive: true, force: true });
+	}
+});
+
+test("ROCX_ENGINES: each engine a suite of its own, the one it leaves out skipped, saying so; a name it doesn't know, an error", () => {
+	const dir = mkdtempSync(join(tmpdir(), "rocx-engines-"));
+	const file = join(dir, "engines.test.mjs");
+	writeFileSync(file, `import { test } from "node:test";
+import { eachEngine } from ${JSON.stringify(new URL("../browser.mjs", import.meta.url).href)};
+eachEngine("a page", (engine) => test("is " + engine, () => {}));`);
+	// A browser for each, which nothing launches: the suites only need it found.
+	// (Without NODE_TEST_CONTEXT, which would have the run report to this one instead of printing.)
+	const { NODE_TEST_CONTEXT, ...env } = process.env;
+	const run = (engines) => spawnSync(process.execPath, ["--test", "--test-reporter=spec", file], { env: { ...env, ROCX_ENGINES: engines, CHROME: process.execPath, GECKO: process.execPath }, encoding: "utf8" });
+	try {
+		const both = run("chromium,gecko");
+		assert.equal(both.status, 0, both.stdout);
+		assert.match(both.stdout, /▶ a page\n {2}▶ in Chromium\n {4}✔ is chromium .*\n {2}✔ in Chromium .*\n {2}▶ in Gecko\n {4}✔ is gecko /);
+		const gecko = run("gecko");
+		assert.match(gecko.stdout, /﹣ in Chromium .*# ROCX_ENGINES=gecko\n/);
+		assert.match(gecko.stdout, /✔ is gecko /);
+		assert.doesNotMatch(gecko.stdout, /is chromium/);
+		const wrong = run("webkit");
+		assert.notEqual(wrong.status, 0);
+		assert.match(wrong.stdout + wrong.stderr, /ROCX_ENGINES names "webkit": "chromium", "gecko", or both/);
+	} finally {
+		rmSync(dir, { recursive: true, force: true });
 	}
 });

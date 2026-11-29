@@ -1,16 +1,23 @@
 // A real browser for tests, with no dependencies: Chromium's headless shell, driven over the
-// DevTools protocol with Node's own WebSocket. $CHROME names the binary; otherwise the one
-// Playwright keeps in its cache is used. Without one, the tests that need it skip, and the run says
-// so once; where browsers are required (`browsersRequired`: in CI, or ROCX_BROWSERS=required), a
-// missing one is an error instead, so a browser install that broke fails the run, not passes it.
+// DevTools protocol with Node's own WebSocket, and Gecko (Zen, or Firefox), headless, over WebDriver
+// BiDi. $CHROME and $GECKO name the binaries; otherwise the ones Playwright keeps in its cache are
+// used (and Zen or Firefox where they are installed). Without one, the tests that need it skip, and
+// the run says so once; where browsers are required (`browsersRequired`: in CI, or
+// ROCX_BROWSERS=required), a missing one is an error instead, so a browser install that broke fails
+// the run, not passes it.
 //
-// Gecko too (Zen, or Firefox: `launchGecko`), headless, over WebDriver BiDi, for what only it
-// shows: its page has the same methods (`goto`, `eval`, `wait`, `click`, `type`, `press`, `drag`, `touchDrag`,
-// `screenshot`, and those packages/testing uses), but no `send` of the DevTools protocol.
+// A test is written once and runs in both engines: `eachEngine(title, options, (engine) => …)`
+// makes a suite of it for each, and `launchEngine(engine)` starts that engine's browser.
+// `ROCX_ENGINES=chromium` (or `gecko`) runs one of them. Both engines' pages have the same methods
+// (`goto`, `reload`, `eval`, `wait`, `click`, `clickAt`, `moveTo`, `tap`, `type`, `press`, `drag`,
+// `touchDrag`, `setViewport`, `emulateMedia`, `nextDialog`, `answerDialog`, `screenshot`, and those
+// packages/testing uses); Chromium's has `send` too, the DevTools protocol itself, for what only it
+// can do.
 import { spawn } from "node:child_process";
 import { existsSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir, homedir } from "node:os";
 import { join } from "node:path";
+import { describe } from "node:test";
 
 /** Where Playwright keeps the browsers it downloads. */
 const playwrightCache = () => join(homedir(), process.platform === "darwin" ? "Library/Caches/ms-playwright" : ".cache/ms-playwright");
@@ -48,6 +55,63 @@ function missing(browser, get) {
 	return null;
 }
 
+/** The engines, by the names tests and `ROCX_ENGINES` give them: how each is found and started. */
+const ENGINES = {
+	chromium: { name: "Chromium", find: () => findChrome(), launch: (options) => launch(findChrome(), options) },
+	gecko: { name: "Gecko", find: () => findGecko(), launch: (options) => launchGecko(findGecko(), options) },
+};
+
+/**
+ * The engines the browser tests run in: `ROCX_ENGINES`, a comma-separated list of `chromium` and
+ * `gecko`; both when it is unset (CI's runs, and a laptop's). Any other name is an error.
+ */
+export function engines(env = process.env) {
+	const asked = (env.ROCX_ENGINES ?? "chromium,gecko")
+		.split(",")
+		.map((each) => each.trim())
+		.filter(Boolean);
+	for (const engine of asked) if (!ENGINES[engine]) throw new Error(`ROCX_ENGINES names ${JSON.stringify(engine)}: "chromium", "gecko", or both ("chromium,gecko", the default)`);
+	if (!asked.length) throw new Error(`ROCX_ENGINES is empty: "chromium", "gecko", or both ("chromium,gecko", the default)`);
+	return asked;
+}
+
+/** An engine's name as people say it: "Chromium", "Gecko". */
+export const engineName = (engine) => ENGINES[engine]?.name ?? engine;
+
+/** The browser of `engine` ("chromium" or "gecko"): `findChrome` or `findGecko`. */
+export function findEngine(engine) {
+	if (!ENGINES[engine]) throw new Error(`no browser engine ${JSON.stringify(engine)}: "chromium" or "gecko"`);
+	return ENGINES[engine].find();
+}
+
+/** The browser of `engine`, started: `launch` or `launchGecko`, with their `options`. */
+export function launchEngine(engine, options = {}) {
+	if (!ENGINES[engine]) throw new Error(`no browser engine ${JSON.stringify(engine)}: "chromium" or "gecko"`);
+	return ENGINES[engine].launch(options);
+}
+
+/**
+ * A test written once, run in each engine: `suite(engine)` is called inside a suite of its own for
+ * each (`in Chromium`, `in Gecko`), under one named `title`, and defines its tests and hooks there
+ * (its own browser, `launchEngine(engine)`; its own server, when its tests change what one holds).
+ * An engine that `ROCX_ENGINES` leaves out, or whose browser isn't there (outside CI: `missing`),
+ * is a skipped suite that says why. `options` are node:test's for the suite (`skip`, `timeout`);
+ * with `parallel`, the engines' suites run side by side (each one's tests still in order), which
+ * only suites that share nothing may do. A tab shows one page at a time in either engine, so tests
+ * of one engine never run side by side.
+ */
+export function eachEngine(title, options, suite) {
+	if (typeof options === "function") [options, suite] = [{}, options];
+	const { parallel = false, ...rest } = options;
+	const chosen = engines();
+	describe(title, { ...rest, concurrency: parallel ? chosen.length : 1 }, () => {
+		for (const engine of Object.keys(ENGINES)) {
+			const skip = !chosen.includes(engine) ? `ROCX_ENGINES=${chosen.join(",")}` : !rest.skip && !ENGINES[engine].find() && `no ${ENGINES[engine].name} browser`;
+			describe(`in ${ENGINES[engine].name}`, { skip, concurrency: 1 }, () => suite(engine));
+		}
+	});
+}
+
 /** Chromium's headless shell: `$CHROME`, or Playwright's newest; else `missing` (null, or an error where browsers are required). */
 export function findChrome() {
 	if (process.env.CHROME) return process.env.CHROME;
@@ -68,7 +132,7 @@ export function findChrome() {
  * and scrollbars that take no room (a Mac with a mouse, and the runners, show classic ones, 15 px
  * wide, which a box's width then loses). On Linux, without Chromium's sandbox, as Playwright runs
  * it: Ubuntu 24.04 keeps the namespaces it needs from users, and a container's root may not have it. */
-export async function launch(binary = findChrome()) {
+export async function launch(binary = findChrome(), {} = {}) {
 	const profile = mkdtempSync(join(tmpdir(), "rocx-chrome-"));
 	const linux = process.platform === "linux" ? ["--no-sandbox"] : [];
 	const child = spawn(binary, ["--headless", "--remote-debugging-port=0", `--user-data-dir=${profile}`, "--no-first-run", "--force-prefers-no-reduced-motion", "--hide-scrollbars", ...linux, "about:blank"], { stdio: ["ignore", "ignore", "pipe"] });
@@ -105,6 +169,7 @@ export async function launch(binary = findChrome()) {
 			socket.send(JSON.stringify({ id, method, params, sessionId }));
 		});
 	return {
+		engine: "chromium",
 		async page() {
 			const { targetId } = await send("Target.createTarget", { url: "about:blank" });
 			const { sessionId } = await send("Target.attachToTarget", { targetId, flatten: true });
@@ -265,6 +330,46 @@ class Page {
 		await this.wait("document.readyState === 'complete'");
 	}
 
+	/** Loads the page again, as the browser's reload does, and waits for its load (or, with a
+	 * beforeunload prompt that is answered "stay", waits until `timeout` and fails). */
+	async reload({ timeout = 10_000 } = {}) {
+		const loaded = this.once("Page.loadEventFired", timeout);
+		await this.send("Page.reload");
+		await loaded;
+	}
+
+	/** The viewport's size, in CSS pixels, as a window of that size has it. */
+	async setViewport({ width, height }) {
+		await this.send("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 1, mobile: false });
+	}
+
+	/**
+	 * What the page's media queries see: `reducedMotion` ("reduce" or "no-preference") and
+	 * `colorScheme` ("dark" or "light"); `null` puts back the browser's own (motion with nothing
+	 * asked for, and light). Each is kept until it is changed again. Chromium's DevTools protocol
+	 * emulates them for this tab alone.
+	 */
+	async emulateMedia(media) {
+		this.media = { ...this.media, ...media };
+		const features = Object.entries({ "prefers-reduced-motion": this.media.reducedMotion, "prefers-color-scheme": this.media.colorScheme })
+			.filter(([, value]) => value)
+			.map(([name, value]) => ({ name, value }));
+		await this.send("Emulation.setEmulatedMedia", { features });
+	}
+
+	/** The next dialog the page opens (`alert`, `confirm`, `prompt`, `beforeunload`): `{ type,
+	 * message }`. It stays open, holding the page, until `answerDialog`. */
+	async nextDialog(timeout = 5000) {
+		const { type, message } = await this.once("Page.javascriptDialogOpening", timeout);
+		return { type, message };
+	}
+
+	/** Answers the dialog that is open: OK (`accept`, and for a prompt, `text`) or Cancel ("stay"
+	 * for a beforeunload one). */
+	async answerDialog({ accept, text } = {}) {
+		await this.send("Page.handleJavaScriptDialog", { accept, promptText: text });
+	}
+
 	/** The value of `expression` (awaited when it is a promise). */
 	async eval(expression) {
 		const { result, exceptionDetails } = await this.send("Runtime.evaluate", { expression, awaitPromise: true, returnByValue: true });
@@ -287,9 +392,23 @@ class Page {
 		await this.clickAt(x, y);
 	}
 
-	/** A real click at a point of the page (CSS pixels from the viewport's top left). */
-	async clickAt(x, y) {
-		for (const type of ["mousePressed", "mouseReleased"]) await this.send("Input.dispatchMouseEvent", { type, x, y, button: "left", clickCount: 1 });
+	/** A real click at a point of the page (CSS pixels from the viewport's top left), with
+	 * `modifiers` held (`["Shift"]`: names from "Alt", "Control", "Meta" and "Shift"). */
+	async clickAt(x, y, { modifiers = [] } = {}) {
+		const held = modifierBits(modifiers);
+		for (const type of ["mousePressed", "mouseReleased"]) await this.send("Input.dispatchMouseEvent", { type, x, y, button: "left", clickCount: 1, modifiers: held });
+	}
+
+	/** The mouse moved to a point of the page, and left resting there (a hover). */
+	async moveTo(x, y) {
+		await this.send("Input.dispatchMouseEvent", { type: "mouseMoved", x, y });
+	}
+
+	/** A finger put down at a point of the page and lifted at once: a tap (touch events, the pointer
+	 * events the browser makes of them, then a click). */
+	async tap(x, y) {
+		await this.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x, y, id: 1 }] });
+		await this.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
 	}
 
 	/** Typing, as a keyboard would: focus, then text inserted where the caret is. */
@@ -305,7 +424,7 @@ class Page {
 
 	/** A PNG of the page at `width` (the whole page when `full`), in light or dark. */
 	async screenshot({ width = 1280, height = 900, full = false, dark = false } = {}) {
-		await this.send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: dark ? "dark" : "light" }] });
+		await this.emulateMedia({ colorScheme: dark ? "dark" : "light" });
 		await this.send("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 1, mobile: false });
 		const pageHeight = full ? await this.eval("document.documentElement.scrollHeight") : height;
 		if (full) await this.send("Emulation.setDeviceMetricsOverride", { width, height: pageHeight, deviceScaleFactor: 1, mobile: false });
@@ -314,15 +433,41 @@ class Page {
 	}
 
 	/**
-	 * A key, pressed and released, by its `key` as the browser reports it (`" "` is the space bar).
-	 * Enter and Space carry their text, as a keyboard's do, so Enter submits forms.
+	 * A key, pressed and released, by its `key` as the browser reports it (`" "` is the space bar,
+	 * `"k"` a letter), with `modifiers` held (names from "Alt", "Control", "Meta" and "Shift"). A
+	 * letter, a digit, Enter and Space carry their text, as a keyboard's do (so Enter submits forms),
+	 * unless Alt, Control or Meta is held: then they type nothing, as a shortcut doesn't.
 	 */
-	async press(key) {
-		const keys = { Enter: [13, "Enter", "\r"], Escape: [27, "Escape"], Backspace: [8, "Backspace"], Tab: [9, "Tab"], " ": [32, "Space", " "], ArrowUp: [38, "ArrowUp"], ArrowDown: [40, "ArrowDown"], ArrowLeft: [37, "ArrowLeft"], ArrowRight: [39, "ArrowRight"] };
-		const [windowsVirtualKeyCode = 0, code = key, text] = keys[key] ?? [];
-		await this.send("Input.dispatchKeyEvent", { type: text ? "keyDown" : "rawKeyDown", key, code, windowsVirtualKeyCode, text });
-		await this.send("Input.dispatchKeyEvent", { type: "keyUp", key, code, windowsVirtualKeyCode });
+	async press(key, { modifiers = [] } = {}) {
+		const { code, keyCode, text } = keyOf(key);
+		const held = modifierBits(modifiers);
+		const typed = held & 0b0111 ? undefined : text;
+		await this.send("Input.dispatchKeyEvent", { type: typed ? "keyDown" : "rawKeyDown", key, code, windowsVirtualKeyCode: keyCode, text: typed, modifiers: held });
+		await this.send("Input.dispatchKeyEvent", { type: "keyUp", key, code, windowsVirtualKeyCode: keyCode, modifiers: held });
 	}
+}
+
+/** The modifier keys, as the DevTools protocol's bits and WebDriver's key values. */
+const MODIFIERS = { Alt: [1, ""], Control: [2, ""], Meta: [4, ""], Shift: [8, ""] };
+
+/** `modifiers` (names), checked, as the DevTools protocol's bits. */
+function modifierBits(modifiers) {
+	return modifiers.reduce((bits, name) => {
+		if (!MODIFIERS[name]) throw new Error(`no modifier key ${JSON.stringify(name)}: "Alt", "Control", "Meta" or "Shift"`);
+		return bits | MODIFIERS[name][0];
+	}, 0);
+}
+
+/** A key, by its `key`, as a keyboard sends it: its `code`, its Windows key code, and its text. */
+function keyOf(key) {
+	const named = { Enter: [13, "Enter", "\r"], Escape: [27, "Escape"], Backspace: [8, "Backspace"], Tab: [9, "Tab"], " ": [32, "Space", " "], ArrowUp: [38, "ArrowUp"], ArrowDown: [40, "ArrowDown"], ArrowLeft: [37, "ArrowLeft"], ArrowRight: [39, "ArrowRight"], Delete: [46, "Delete"], Home: [36, "Home"], End: [35, "End"] };
+	if (named[key]) {
+		const [keyCode, code, text] = named[key];
+		return { keyCode, code, text };
+	}
+	if (/^[a-z]$/i.test(key)) return { keyCode: key.toUpperCase().charCodeAt(0), code: `Key${key.toUpperCase()}`, text: key };
+	if (/^[0-9]$/.test(key)) return { keyCode: key.charCodeAt(0), code: `Digit${key}`, text: key };
+	return { keyCode: 0, code: key, text: undefined };
 }
 
 // ---- Gecko: Zen or Firefox, over WebDriver BiDi ----
@@ -345,18 +490,28 @@ export function findGecko() {
 	return missing("Gecko browser (Zen or Firefox)", "set GECKO to one, install Zen or Firefox, or run `npx playwright install firefox`");
 }
 
+/** The preferences each Gecko profile starts with: motion with nothing asked for, overlay
+ * scrollbars, and pages in light, as Chromium's headless shell shows them, whatever the machine's
+ * settings. `emulateMedia` changes the first and the last while the browser runs. */
+const GECKO_PREFS = { "ui.prefersReducedMotion": 0, "ui.useOverlayScrollbars": 1, "layout.css.prefers-color-scheme.content-override": 1 };
+
 /**
  * Gecko, headless, in a profile of its own, driven over WebDriver BiDi (Node's WebSocket, no
- * geckodriver). Its first page is the tab it opens with, the others new tabs. Motion with nothing
- * asked for and overlay scrollbars, whatever the machine's settings, as `launch`'s. `prefs`: more of
- * the profile's preferences (`{ "layout.css.prefers-color-scheme.content-override": 1 }`: pages in
- * light, as Chromium's headless shell shows them, whatever the machine's).
+ * geckodriver). Its first page is the tab it opens with, the others new tabs. `GECKO_PREFS`, and
+ * `prefs`: more of the profile's preferences. Started with system access for this session
+ * (`--remote-allow-system-access`), so the driver can change a preference while it runs
+ * (`emulateMedia`), as Chromium's DevTools protocol emulates media; its port is the loopback's, and
+ * the profile and the browser are the test's alone. A beforeunload prompt stays open until
+ * `answerDialog`, as Chromium's does under the DevTools protocol; other prompts are dismissed.
  */
 export async function launchGecko(binary = findGecko(), { prefs = {} } = {}) {
 	const profile = mkdtempSync(join(tmpdir(), "rocx-gecko-"));
-	const more = Object.entries(prefs).map(([name, value]) => `user_pref(${JSON.stringify(name)}, ${JSON.stringify(value)});\n`).join("");
-	writeFileSync(join(profile, "user.js"), `user_pref("ui.prefersReducedMotion", 0);\nuser_pref("ui.useOverlayScrollbars", 1);\n${more}`);
-	const child = spawn(binary, ["--headless", "--no-remote", "--profile", profile, "--remote-debugging-port=0", "about:blank"], { stdio: ["ignore", "ignore", "pipe"] });
+	const lines = Object.entries({ ...GECKO_PREFS, ...prefs }).map(([name, value]) => `user_pref(${JSON.stringify(name)}, ${JSON.stringify(value)});\n`);
+	writeFileSync(join(profile, "user.js"), lines.join(""));
+	const child = spawn(binary, ["--headless", "--no-remote", "--profile", profile, "--remote-debugging-port=0", "--remote-allow-system-access", "about:blank"], {
+		stdio: ["ignore", "ignore", "pipe"],
+		env: { ...process.env, MOZ_REMOTE_ALLOW_SYSTEM_ACCESS: "1" },
+	});
 	const endpoint = await new Promise((resolve, reject) => {
 		let seen = "";
 		child.stderr.on("data", (chunk) => {
@@ -397,10 +552,24 @@ export async function launchGecko(binary = findGecko(), { prefs = {} } = {}) {
 			waiting.set(id, { resolve, reject });
 			socket.send(JSON.stringify({ id, method, params }));
 		});
-	await send("session.new", { capabilities: {} });
-	await send("session.subscribe", { events: ["log.entryAdded"] });
+	await send("session.new", { capabilities: { alwaysMatch: { unhandledPromptBehavior: { beforeUnload: "ignore", default: "dismiss" } } } });
+	await send("session.subscribe", { events: ["log.entryAdded", "browsingContext.userPromptOpened"] });
 	let first = (await send("browsingContext.getTree", { maxDepth: 0 })).contexts[0]?.context;
+	/** The browser's own window, where a script may read and change preferences (system access). */
+	let chrome = null;
+	const browser = {
+		/** Sets preferences while the browser runs, for every page of it; `{ name: value }`. */
+		async setPrefs(values) {
+			chrome ??= (await send("browsingContext.getTree", { maxDepth: 0, "moz:scope": "chrome" }).catch((error) => {
+				throw new Error(`this Gecko can't change preferences as it runs (${error.message}): it needs system access for the remote agent (Firefox 138 or newer)`);
+			})).contexts[0].context;
+			const set = Object.entries(values).map(([name, value]) => `Services.prefs.${typeof value === "boolean" ? "setBoolPref" : typeof value === "number" ? "setIntPref" : "setStringPref"}(${JSON.stringify(name)}, ${JSON.stringify(value)});`);
+			const result = await send("script.evaluate", { expression: set.join("\n"), target: { context: chrome }, awaitPromise: false });
+			if (result.type === "exception") throw new Error(`setting ${Object.keys(values).join(", ")}: ${result.exceptionDetails.text}`);
+		},
+	};
 	return {
+		engine: "gecko",
 		async page() {
 			// Each page after the first in a window of its own (a profile's windows share its cookies as
 			// its tabs do): on Linux, headless, a new tab never became active (asked for in front, it
@@ -410,7 +579,7 @@ export async function launchGecko(binary = findGecko(), { prefs = {} } = {}) {
 				first ??
 				(await send("browsingContext.create", { type: "window" }).catch(() => send("browsingContext.create", { type: "tab" }))).context;
 			first = null;
-			return new GeckoPage(send, context, listeners);
+			return new GeckoPage(send, context, listeners, browser);
 		},
 		async close() {
 			await send("session.end").catch(() => {});
@@ -423,7 +592,7 @@ export async function launchGecko(binary = findGecko(), { prefs = {} } = {}) {
 }
 
 /** WebDriver's codes for the keys `press` knows by name. */
-const GECKO_KEYS = { Enter: "\uE007", Escape: "\uE00C", Backspace: "\uE003", Tab: "\uE004", ArrowUp: "\uE013", ArrowDown: "\uE015", ArrowLeft: "\uE012", ArrowRight: "\uE014" };
+const GECKO_KEYS = { Enter: "\uE006", Escape: "\uE00C", Backspace: "\uE003", Tab: "\uE004", ArrowUp: "\uE013", ArrowDown: "\uE015", ArrowLeft: "\uE012", ArrowRight: "\uE014", Delete: "\uE017", Home: "\uE011", End: "\uE010" };
 
 /** A value BiDi serialized, as `Runtime.evaluate`'s `returnByValue` gives it. */
 function fromBidi(value) {
@@ -507,18 +676,80 @@ const DOM_DRAG = String.raw`({
 
 /** A tab of Gecko's: what `Page` has, over WebDriver BiDi. */
 class GeckoPage {
-	constructor(send, context, listeners) {
+	constructor(send, context, listeners, browser) {
 		this.bidi = send;
 		this.context = context;
+		this.browser = browser;
 		/** What the page logged and threw, for assertions: `{ type, text }` as Chromium's are. */
 		this.console = [];
 		this.errors = [];
+		/** Who waits for the next dialog (`nextDialog`), and the one that opened with no one waiting. */
+		this.dialogs = [];
+		this.dialog = null;
 		listeners.push((message) => {
+			if (message.method === "browsingContext.userPromptOpened" && message.params.context === context) {
+				const { type, message: text } = message.params;
+				const waiter = this.dialogs.shift();
+				if (waiter) waiter({ type, message: text });
+				else this.dialog = { type, message: text };
+				return;
+			}
 			if (message.method !== "log.entryAdded" || message.params.source?.context !== context) return;
 			const entry = message.params;
 			if (entry.type === "console") this.console.push({ type: entry.method === "warn" ? "warning" : entry.method, text: entry.args?.map((arg) => fromBidi(arg) ?? "").join(" ") ?? entry.text });
 			else if (entry.type === "javascript" && entry.level === "error") this.errors.push(entry.text);
 		});
+	}
+
+	async reload({ timeout = 10_000 } = {}) {
+		await Promise.race([
+			this.bidi("browsingContext.reload", { context: this.context, wait: "complete" }),
+			new Promise((resolve, reject) => setTimeout(() => reject(new Error(`the reload didn't load in ${timeout} ms`)), timeout)),
+		]);
+	}
+
+	async setViewport({ width, height }) {
+		await this.bidi("browsingContext.setViewport", { context: this.context, viewport: { width, height } });
+	}
+
+	/**
+	 * `Page.emulateMedia`, through Gecko's own preferences (WebDriver BiDi emulates no media
+	 * features): `ui.prefersReducedMotion` and `layout.css.prefers-color-scheme.content-override`.
+	 * They are the browser's, so every tab of it sees them, until they are changed again. Waits until
+	 * this page's media queries see them (a preference reaches pages a moment after it is set).
+	 */
+	async emulateMedia(media) {
+		const prefs = {};
+		if ("reducedMotion" in media) prefs["ui.prefersReducedMotion"] = media.reducedMotion === "reduce" ? 1 : GECKO_PREFS["ui.prefersReducedMotion"];
+		if ("colorScheme" in media) prefs["layout.css.prefers-color-scheme.content-override"] = media.colorScheme === "dark" ? 0 : media.colorScheme === "light" ? 1 : GECKO_PREFS["layout.css.prefers-color-scheme.content-override"];
+		await this.browser.setPrefs(prefs);
+		const checks = [];
+		if ("reducedMotion" in media) checks.push(`matchMedia("(prefers-reduced-motion: reduce)").matches === ${media.reducedMotion === "reduce"}`);
+		if ("colorScheme" in media) checks.push(`matchMedia("(prefers-color-scheme: dark)").matches === ${media.colorScheme === "dark"}`);
+		if (checks.length) await this.wait(checks.join(" && "), 2000);
+	}
+
+	async nextDialog(timeout = 5000) {
+		if (this.dialog) {
+			const dialog = this.dialog;
+			this.dialog = null;
+			return dialog;
+		}
+		return new Promise((resolve, reject) => {
+			const waiter = (dialog) => {
+				clearTimeout(timer);
+				resolve(dialog);
+			};
+			const timer = setTimeout(() => {
+				this.dialogs.splice(this.dialogs.indexOf(waiter), 1);
+				reject(new Error(`no dialog in ${timeout} ms`));
+			}, timeout);
+			this.dialogs.push(waiter);
+		});
+	}
+
+	async answerDialog({ accept, text } = {}) {
+		await this.bidi("browsingContext.handleUserPrompt", { context: this.context, accept, ...(text === undefined ? {} : { userText: text }) });
 	}
 
 	async beforeEachDocument(source) {
@@ -578,9 +809,29 @@ class GeckoPage {
 		await this.clickAt(x, y);
 	}
 
-	async clickAt(x, y) {
+	/** `Page.clickAt`: WebDriver's pointer actions, with its key actions holding `modifiers` around them. */
+	async clickAt(x, y, { modifiers = [] } = {}) {
+		modifierBits(modifiers);
 		const at = { x: Math.round(x), y: Math.round(y) };
-		await this.actions([{ type: "pointer", id: "mouse", parameters: { pointerType: "mouse" }, actions: [{ type: "pointerMove", ...at }, { type: "pointerDown", button: 0 }, { type: "pointerUp", button: 0 }] }]);
+		const pointer = [{ type: "pointerMove", ...at }, { type: "pointerDown", button: 0 }, { type: "pointerUp", button: 0 }];
+		const pause = { type: "pause" };
+		if (!modifiers.length) return this.actions([{ type: "pointer", id: "mouse", parameters: { pointerType: "mouse" }, actions: pointer }]);
+		// One tick at a time across the sources: the keys go down, the pointer clicks, the keys come up.
+		const keys = modifiers.map((name) => MODIFIERS[name][1]);
+		await this.actions([
+			{ type: "key", id: "keyboard", actions: [...keys.map((value) => ({ type: "keyDown", value })), ...pointer.map(() => pause), ...keys.map((value) => ({ type: "keyUp", value }))] },
+			{ type: "pointer", id: "mouse", parameters: { pointerType: "mouse" }, actions: [...keys.map(() => pause), ...pointer, ...keys.map(() => pause)] },
+		]);
+	}
+
+	async moveTo(x, y) {
+		await this.actions([{ type: "pointer", id: "mouse", parameters: { pointerType: "mouse" }, actions: [{ type: "pointerMove", x: Math.round(x), y: Math.round(y) }] }]);
+	}
+
+	/** `Page.tap`, with WebDriver's touch actions. */
+	async tap(x, y) {
+		const at = { x: Math.round(x), y: Math.round(y) };
+		await this.actions([{ type: "pointer", id: "finger", parameters: { pointerType: "touch" }, actions: [{ type: "pointerMove", ...at }, { type: "pointerDown", button: 0 }, { type: "pointerUp", button: 0 }] }]);
 	}
 
 	async type(selector, text) {
@@ -593,10 +844,19 @@ class GeckoPage {
 		return this.actions([{ type: "key", id: "keyboard", actions: [...text].flatMap((value) => [{ type: "keyDown", value }, { type: "keyUp", value }]) }]);
 	}
 
-	/** A key, pressed and released, by its `key` as the browser reports it (`" "` is the space bar). */
-	press(key) {
+	/** A key, pressed and released, by its `key` as the browser reports it (`" "` is the space bar),
+	 * with `modifiers` held around it ("Alt", "Control", "Meta", "Shift"). */
+	press(key, { modifiers = [] } = {}) {
+		modifierBits(modifiers);
 		const value = GECKO_KEYS[key] ?? key;
-		return this.actions([{ type: "key", id: "keyboard", actions: [{ type: "keyDown", value }, { type: "keyUp", value }] }]);
+		const keys = modifiers.map((name) => MODIFIERS[name][1]);
+		return this.actions([
+			{
+				type: "key",
+				id: "keyboard",
+				actions: [...keys.map((each) => ({ type: "keyDown", value: each })), { type: "keyDown", value }, { type: "keyUp", value }, ...keys.map((each) => ({ type: "keyUp", value: each }))],
+			},
+		]);
 	}
 
 	/**
@@ -644,9 +904,9 @@ class GeckoPage {
 		await this.actions([{ type: "pointer", id: "finger", parameters: { pointerType: "touch" }, actions: [{ type: "pointerUp", button: 0 }] }]);
 	}
 
-	/** A PNG of the page at `width` (the whole page when `full`). Gecko's BiDi can't emulate dark. */
+	/** A PNG of the page at `width` (the whole page when `full`), in light or dark. */
 	async screenshot({ width = 1280, height = 900, full = false, dark = false } = {}) {
-		if (dark) throw new Error("Gecko over BiDi can't emulate prefers-color-scheme: take dark screenshots in Chromium");
+		await this.emulateMedia({ colorScheme: dark ? "dark" : "light" });
 		await this.bidi("browsingContext.setViewport", { context: this.context, viewport: { width, height } });
 		const { data } = await this.bidi("browsingContext.captureScreenshot", { context: this.context, origin: full ? "document" : "viewport" });
 		return Buffer.from(data, "base64");

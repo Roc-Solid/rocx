@@ -198,34 +198,54 @@ await db.drop();
 
 ### 4. In a browser
 
-`launchBrowser()` starts Chromium's headless shell: `$CHROME`, or the one Playwright keeps in its
-cache. It answers `null` when there is none, so the test can skip, and the run says so once on the
-console (`rocx tests: no Chromium headless shell, so the tests that need it skip …`). In CI (`CI`
-set, as GitHub Actions sets it), or with `ROCX_BROWSERS=required`, a missing browser is an error
-instead, so a CI whose browser install broke fails rather than passing with its browser tests
-skipped. Install the browsers in CI (`npx playwright install --with-deps --only-shell chromium
-firefox`), or set `ROCX_BROWSERS=optional` where the browser tests may skip. `browser.open(url)`
-opens a tab and waits for the page to hydrate, strictly: a page that isn't what the browser's half
-renders throws. The tab has the same queries, and its elements are used with real clicks and keys.
-`findBy…` looks again until the page shows what it asks for.
+A browser test is written once and runs in both engines a person may browse with: Chromium, and
+Gecko (Firefox, Zen). `eachEngine(title, options, suite)` calls `suite(engine)` inside a suite of
+its own for each, `in Chromium` and `in Gecko`, under `title`; the suite launches that engine's
+browser, `launchBrowser({ engine })`, in its own `before`, and starts its own server there when its
+tests change what a server holds. `options` are node:test's for the suite (`skip`, `timeout`), and
+`parallel: true` runs the two engines' suites side by side, each one's tests still in order, for
+suites that share nothing (each test of one engine waits for the one before: a browser shows one
+tab at a time).
+
+```js
+import { after, before, test } from "node:test";
+import { eachEngine, launchBrowser } from "../packages/testing/index.mjs";
+
+eachEngine("the counter", { skip: noDatabase }, (engine) => {
+	let browser;
+	before(async () => (browser = await launchBrowser({ engine })));
+	after(() => browser?.close());
+
+	test("a click counts", async () => {
+		const tab = await browser.open(`${app.url}/`);
+		await (await tab.getByRole("button", { name: "Add one" })).click();
+		await tab.findByText("2");
+		await (await tab.getByLabelText("New note")).fill("milk");
+		await tab.drag(await tab.getByText("Milk"), await tab.getByRole("list", { name: "Done" }));
+		assert.deepEqual(tab.errors, []);
+	});
+});
+```
+
+`ROCX_ENGINES` says which engines run: `chromium`, `gecko`, or both, comma-separated (both when it
+is unset). The engine it leaves out is a skipped suite that says so. `launchBrowser({ engine })`
+starts Chromium's headless shell (`$CHROME`, or the one Playwright keeps in its cache) or a Gecko
+browser, headless (`$GECKO`, Zen, Firefox, or the Firefox Playwright keeps). When there is none,
+`launchBrowser` answers `null` and `eachEngine` skips that engine's suite, and the run says so once
+on the console (`rocx tests: no Gecko browser (Zen or Firefox), so the tests that need it skip …`).
+In CI (`CI` set, as GitHub Actions sets it), or with `ROCX_BROWSERS=required`, a missing browser is
+an error instead, so a CI whose browser install broke fails rather than passing with its browser
+tests skipped. Install the browsers in CI (`npx playwright install --with-deps --only-shell chromium
+firefox`), or set `ROCX_BROWSERS=optional` where the browser tests may skip.
+
+`browser.open(url)` opens a tab and waits for the page to hydrate, strictly: a page that isn't what
+the browser's half renders throws. The tab has the same queries, and its elements are used with real
+clicks and keys. `findBy…` looks again until the page shows what it asks for. Gecko is driven over
+WebDriver BiDi, and its tabs do everything Chromium's do. Each tab it goes to is made the shown
+one, so its transitions run (a hidden headless tab gets about one frame a second).
 
 The tabs of one browser share their cookies, as one person's browser does. To test two people at
 once (two players, two editors of one board), launch two browsers, as examples/board's tests do.
-
-```js
-const browser = await launchBrowser();
-const tab = await browser.open(`${app.url}/`);
-await (await tab.getByRole("button", { name: "Add one" })).click();
-await tab.findByText("2");
-await (await tab.getByLabelText("New note")).fill("milk");
-await tab.drag(await tab.getByText("Milk"), await tab.getByRole("list", { name: "Done" }));
-assert.deepEqual(tab.errors, []);
-```
-
-`launchBrowser({ engine: "gecko" })` starts a Gecko browser instead, headless: `$GECKO`, Zen,
-Firefox, or the Firefox Playwright keeps (`null` when there is none). It is driven over WebDriver
-BiDi, and its tabs do everything Chromium's do except take a dark screenshot. Each tab it goes to is
-made the shown one, so its transitions run (a hidden headless tab gets about one frame a second).
 
 `tab.drag(source, target)` presses `source`'s middle and drops it on `target`'s (each an element the
 tab found, or a CSS selector). It fires dragstart, drag, dragenter and dragover; then drop if the
@@ -301,7 +321,7 @@ compare with `==`: their tags, their attributes in order, their text and their c
 | `server.mjs` | `startServer(executable, options)`: the server on a free port, resolved once it listens. Options: `statics` (directories it serves), `database` (a URL, or a test's own database: its `url`, and the database then knows the server), `dev` (`--dev`), `debug` (`--debug`, on by default), `context` (`--context-file`), `flags`, `env` (added to the environment; `ROCX_LOG` is `json` unless it says otherwise), `cwd`. A `Server` has `url`, `client()`, `mail()` (each message's `to`, `cc`, `bcc`, `reply_to`, `headers`, …), `waitForMail(match, { after, ms })` (a list's field matches when one item does), `logs()` (the JSON log, parsed) and `stop()`. A `Client` is one person's cookie jar: `get` (a page), `post` (a plain form, from the last page), `submit` (as the runtime sends a form), `json(path, value, method)`, `put(path, bytes)`, `read(path)` (a GET endpoint, as a page reads it; a `ReadError` unless 200), `events(path)` (an `Events` stream: `next()`, `take(n)`, `close()`, or `for await`), `request(path, { method, headers, body })`, `cookies` and `flash`. Each `Answer` has `status`, `headers`, `location`, `text`, `bytes`, `json()`, `dom` and `follow()`. Also `links(message)`, `until(check, { ms })` and `storyPath(module, name)`. |
 | `postgres.mjs` | `testDatabase(url = DATABASE_URL, { template, prefix })`: a database of the test's own (with `template`, a copy of that database), with `url`, `name`, `query(text)`, `` sql`…${value}` `` (values written as literals), `jobs({ kind, state })`, `enqueue(kind, input, { key, attempts })`, `settleJobs({ later, ms })`, `close()` and `drop()`. `connect(url)` opens one connection with the same methods. A client of its own, over Node's sockets: the simple query protocol; SCRAM-SHA-256, MD5 or a clear-text password; rows as objects of numbers, booleans, JSON and text. |
 | `sqlite.mjs` | `testSqlite({ prefix })`: a SQLite file of the test's own, with `url`, `path`, `query(sql, params)`, `` sql`…${value}` `` (values as parameters: a boolean as 1 or 0, a date as ISO text, an object as JSON), `jobs`, `enqueue`, `settleJobs` (the workers woken through the server), `close()` and `drop()`, over `node:sqlite`. |
-| `browser.mjs` | `launchBrowser({ engine })` (`"chromium"` or `"gecko"`; `null` when there is none, said once on the console; an error where browsers are required), `findChrome()`, `findGecko()` (the same), `browsersRequired()` (`ROCX_BROWSERS=required`, or `CI` set unless `ROCX_BROWSERS=optional`). `browser.open(url, { strict, cookies, script, timeout })` and `browser.close()`. A `Tab` has the queries (async), `findBy…` and `findAllBy…` (`(query, options, { ms })`), `waitFor(check, { ms })`, `goto(url)`, `dom()`, `text()`, `requested()`, `errors`, `console`, `screenshot({ width, height, full, dark })`, `drag(source, target, { drop })`, `finish({ cancel })`, `touchDrag(source, target, { hold, lift })`, `lift()` and `close()`. Each `Element` has `tag`, `text`, `role`, `name`, `attr(name)`, `click()`, `focus()`, `fill(text)`, `type(text)`, `press(key)`, `value()`, `checked()` and `selector()`. |
+| `browser.mjs` | `eachEngine(title, { skip, timeout, parallel }, suite)` (a suite for each engine, `suite(engine)`), `engines()` (`ROCX_ENGINES`'s, both by default), `launchBrowser({ engine })` (`"chromium"` by default, or `"gecko"`; `null` when there is none, said once on the console; an error where browsers are required), `findChrome()`, `findGecko()` (the same), `browsersRequired()` (`ROCX_BROWSERS=required`, or `CI` set unless `ROCX_BROWSERS=optional`). `browser.open(url, { strict, cookies, script, timeout })` and `browser.close()`. A `Tab` has the queries (async), `findBy…` and `findAllBy…` (`(query, options, { ms })`), `waitFor(check, { ms })`, `goto(url)`, `dom()`, `text()`, `requested()`, `errors`, `console`, `screenshot({ width, height, full, dark })`, `drag(source, target, { drop })`, `finish({ cancel })`, `touchDrag(source, target, { hold, lift })`, `lift()`, `close()`, and `page`, the driver's page (web/test/browser.mjs: `eval`, `wait`, `reload`, `setViewport`, `emulateMedia`, `moveTo`, `tap`, `nextDialog`, `answerDialog`, the same in both engines). Each `Element` has `tag`, `text`, `role`, `name`, `attr(name)`, `click()`, `focus()`, `fill(text)`, `type(text)`, `press(key, { modifiers })`, `value()`, `checked()` and `selector()`. |
 | `build.mjs` | `buildForTests(dir, { out, client, dev, opt, specialize })`: `rocx generate`, the browser's wasm and the server, into `out` (`<dir>/build/test`); answers `{ server, statics }`. `client: false` skips the browser's half; `dev: true` adds the stories; `opt` is the server's optimization (`"dev"`, or `"speed"`, built without lambda-set specialization unless `specialize` or `ROCX_SPECIALIZE=yes`), by default `ROCX_TEST_OPT`, else `"dev"`. Built once for all the files of a `node --test` run, under the app's build lock. `withBuildLock(dir, fn)`: `fn()` while this process holds that lock (`<dir>/build/.building`), for a test that writes the app's Generated/ some other way (`rocx build --static`). Also `repo`, the repository it uses. |
 | `index.mjs` | everything above |
 

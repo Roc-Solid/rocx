@@ -358,16 +358,10 @@ None known now (2026-11-29).
   those has no runtime.js documents to start from: record it from the engine, and check it by hand
   in a browser first.
 
-- **The jobs page's View Transitions test in Gecko failed once on CI** (`server/test/sqlite.test.mjs`,
-  "the jobs page answers its own links and forms in place, as View Transitions, in Gecko", on
-  2026-11-29): as the drawer closed, the animations at the transition's `ready` were the page's fade
-  (`admin-fade-in`, `admin-fade-out`), not `admin-drawer-out`, as if the drawer's old view had no
-  `view-transition-name` by then. Once in the dozen runs looked at; not reproduced.
 - **The channels backlog test failed once on CI** (`just test-server`, "channels: a subscriber behind
   its channel's backlog hears resync (and on_open!'s) instead of what it missed; latest-wins messages
   replace each other…", on master 427df38, 2026-11-29; it passed on the next run, e5a53b0): find what it
-  waits on by time, as the other channels tests were made to wait on what they check.
-- **The channels "an open stream holds no thread" test hangs under load**
+  waits on by time, as the other channels tests were made to wait on what they check.- **The channels "an open stream holds no thread" test hangs under load**
   (`server/test/server.test.mjs`, 40 streams on `--roc-threads 2`): twice on 2026-11-25 it never
   finished (12 minutes, the server idle), once in a full run just after `just check` (load 11 to
   14), once alone beside the site's tests (load about 4); alone on a quiet machine it passes in 1.5
