@@ -238,7 +238,7 @@ SiteSources := [].{
 		Pick("local_install", "examples/rack/main.roc", ["import local.LocalStore", "program = App.program({", "plugins: [LocalStore.plugin({})],", "})"]),
 		Defined("local_module", "packages/local/Local.roc", ["signal!", "loaded!"]),
 		Whole("local_script", "packages/local/static/local.js"),
-		Pick("local_use", "examples/rack/routes/+page.rocx", ["import local.Local", "view! = |_| {", "(known!, set_known!) = Local.signal!(", "(table!, set_table!) = Local.signal!(", "(games!, set_games!) = Local.signal!(", "ready! = Local.loaded!({})", "screen! = ||", "<main", "{match screen!() {", "Reading =>"]),
+		Pick("local_use", "examples/rack/routes/+page.rocx", ["import local.Local", "view! = |_| {", "(table!, set_table!) = Local.signal!(", "(games!, set_games!) = Local.signal!(", "ready! = Local.loaded!({})", "screen! = ||", "<main", "{match screen!() {", "Reading =>"]),
 		First("testing_inbox", "site/Demos/TestingInbox.rocx", 24),
 		Lines("testing_inbox_expects", "site/Demos/TestingInbox.rocx", InboxExpects),
 		Whole("testing_answers", "site/Demos/TestingAnswers.rocx"),

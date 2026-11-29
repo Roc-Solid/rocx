@@ -5,7 +5,8 @@ import intl.Language
 import ../I18n
 import ../Rack
 
-## A new game: whose letters (Polish or English tiles, the app's language's at first), and who plays.
+## A new game, in two parts: who plays, then whose letters (Polish or English tiles, the app's
+## language's at first).
 ## The players played with before are a row of names to tap (tapped again, one is left out; ×, one
 ## is forgotten); a new one is typed in, and Enter adds it. Those playing are listed below, each with
 ## a × that takes them out of this game (a name mistyped, say). Who goes first is picked on the
@@ -72,36 +73,55 @@ NewGame := [].{
 		}
 		<section class="new" aria-labelledby="new-title">
 			<h1 id="new-title">{intl!().t("new.title", [])}</h1>
-			<div class="languages" role="group" aria-label={intl!().t("new.tiles", [])}>
-				{...Rack.languages.map(|choice|
-					<button key={choice.1} type="button" class="language" aria-pressed={if (language!() == choice.0) "true" else "false"} on:click={|| set_tiles!(Picked(choice.0))}>{choice.1}</button>
-				)}
-			</div>
-			<p class="hint" id="players-hint">{if (known.is_empty()) intl!().t("new.hint.first", []) else intl!().t("new.hint", [])}</p>
-			<ul class="known" aria-label={intl!().t("new.known", [])}>
-				{...known.map(|name|
-					<li key={name}>
-						<button type="button" class="pick" class:chosen={chosen!().contains(name)} aria-pressed={if (chosen!().contains(name)) "true" else "false"} on:click={|| pick!(name)}>
-							<span class="place" aria-hidden="true">{if (chosen!().contains(name)) "✓" else ""}</span>
-							{name}
-						</button>
-						<button type="button" class="forget" aria-label={intl!().t("new.forget", [("name", Text(name))])} on:click={|| forget!(name)}>×</button>
-					</li>
-				)}
-			</ul>
-			<form class="add" on:submit={add!}>
-				<input id="new-name" type="text" autocomplete="off" placeholder={intl!().t("new.name", [])} aria-label={intl!().t("new.name", [])} aria-describedby="players-hint" enterkeyhint="done" value={typed!()} on:input.value={set_typed!} />
-				<button type="submit">{intl!().t("new.add", [])}</button>
-			</form>
-			<ul class="order" aria-label={intl!().t("new.order", [])}>
-				{...chosen!().map_with_index(|name, at|
-					<li key={at}>
-						<span class="name">{name}</span>
-						<button type="button" class="out" aria-label={intl!().t("new.out", [("name", Text(name))])} on:click={|| take_out!(name)}>×</button>
-					</li>
-				)}
-			</ul>
-			<p class="problem" role="alert">{NewGame.said(intl!(), problem!())}</p>
+			<section class="part" aria-labelledby="players-title">
+				<div class="part-head">
+					<h2 id="players-title">{intl!().t("new.players", [])}</h2>
+					<span class="count">{intl!().t("new.players.count", [])}</span>
+				</div>
+				<p class="hint" id="players-hint">{if (known.is_empty()) intl!().t("new.hint.first", []) else intl!().t("new.hint", [])}</p>
+				{if (!known.is_empty()) {
+					<ul class="known" aria-label={intl!().t("new.known", [])}>
+						{...known.map(|name|
+							<li key={name} class:chosen={chosen!().contains(name)}>
+								<button type="button" class="pick" aria-pressed={if (chosen!().contains(name)) "true" else "false"} on:click={|| pick!(name)}>
+									<span class="place" aria-hidden="true">{if (chosen!().contains(name)) "✓" else ""}</span>
+									{name}
+								</button>
+								<button type="button" class="forget" aria-label={intl!().t("new.forget", [("name", Text(name))])} on:click={|| forget!(name)}>×</button>
+							</li>
+						)}
+					</ul>
+				}}
+				<form class="add" on:submit={add!}>
+					<input id="new-name" type="text" autocomplete="off" placeholder={intl!().t("new.name", [])} aria-label={intl!().t("new.name", [])} aria-describedby="players-hint" enterkeyhint="done" value={typed!()} on:input.value={set_typed!} />
+					<button type="submit">{intl!().t("new.add", [])}</button>
+				</form>
+				<p class="problem" role="alert">{NewGame.said(intl!(), problem!())}</p>
+				{if (!chosen!().is_empty()) {
+					<div class="playing">
+						<span class="playing-label" id="playing-label">{intl!().t("new.order", [])}</span>
+						<ul class="order" aria-labelledby="playing-label">
+							{...chosen!().map_with_index(|name, at|
+								<li key={at}>
+									<span class="name">{name}</span>
+									<button type="button" class="out" aria-label={intl!().t("new.out", [("name", Text(name))])} on:click={|| take_out!(name)}>×</button>
+								</li>
+							)}
+						</ul>
+					</div>
+				}}
+			</section>
+			<section class="part" aria-labelledby="tiles-title">
+				<div class="part-head">
+					<h2 id="tiles-title">{intl!().t("new.tiles", [])}</h2>
+				</div>
+				<div class="languages" role="group" aria-labelledby="tiles-title">
+					{...Rack.languages.map(|choice|
+						<button key={choice.1} type="button" class="language" aria-pressed={if (language!() == choice.0) "true" else "false"} on:click={|| set_tiles!(Picked(choice.0))}>{choice.1}</button>
+					)}
+				</div>
+				<p class="hint">{intl!().t("new.tiles.hint", [])}</p>
+			</section>
 			<button type="button" class="start" disabled?={chosen!().len() < Rack.fewest} on:click={begin!}>{intl!().t("new.start", [])}</button>
 		</section>
 	}
@@ -127,37 +147,51 @@ NewGame := [].{
 		.new {
 			display: flex;
 			flex-direction: column;
-			gap: 0.75rem;
+			gap: 1rem;
+			padding-top: 0.5rem;
 		}
 
 		h1 {
-			margin: 0.5rem 0 0;
-			font-size: 1.4rem;
+			margin: 0.25rem 0 0;
+			font-size: 1.6rem;
+		}
+
+		/* Each part a card of its own: its heading, its hint, its controls. */
+		.part {
+			display: flex;
+			flex-direction: column;
+			gap: 0.7rem;
+			padding: 1rem;
+			border: 1px solid var(--line);
+			border-radius: 1rem;
+			background: #ffffff;
+		}
+
+		.part-head {
+			display: flex;
+			align-items: baseline;
+			justify-content: space-between;
+			gap: 0.5rem;
+		}
+
+		h2 {
+			margin: 0;
+			font-size: 1.1rem;
+		}
+
+		.count {
+			color: var(--ink-soft);
+			font-size: 0.9rem;
 		}
 
 		.hint {
 			margin: 0;
 			color: var(--ink-soft);
+			font-size: 0.95rem;
 		}
 
-		.languages {
-			display: flex;
-			gap: 0.4rem;
-		}
-
-		.language {
-			padding: 0.45rem 0.9rem;
-			border: 1px solid var(--line);
-			border-radius: 999px;
-			background: #ffffff;
-			color: var(--ink-soft);
-			font-weight: 700;
-		}
-
-		.language[aria-pressed="true"] {
-			border-color: var(--board);
-			background: var(--board);
-			color: #ffffff;
+		button {
+			font: inherit;
 		}
 
 		button:focus-visible, input:focus-visible {
@@ -179,19 +213,23 @@ NewGame := [].{
 			align-items: center;
 			border: 1px solid var(--line);
 			border-radius: 999px;
-			background: #ffffff;
+			background: var(--paper);
+		}
+
+		.known li.chosen {
+			border-color: var(--board);
+			background: var(--board-soft);
 		}
 
 		.pick {
 			display: flex;
 			align-items: center;
-			gap: 0.4rem;
-			padding: 0.45rem 0.4rem 0.45rem 0.6rem;
+			gap: 0.45rem;
+			padding: 0.45rem 0.3rem 0.45rem 0.5rem;
 			border: 0;
 			border-radius: 999px;
 			background: transparent;
 			color: var(--ink);
-			font: inherit;
 			font-weight: 600;
 		}
 
@@ -199,25 +237,31 @@ NewGame := [].{
 			display: flex;
 			align-items: center;
 			justify-content: center;
-			width: 1.4rem;
-			height: 1.4rem;
+			width: 1.3rem;
+			height: 1.3rem;
+			border: 2px solid var(--line);
 			border-radius: 999px;
-			background: var(--line);
-			color: var(--ink-soft);
-			font-size: 0.8rem;
+			background: #ffffff;
+			color: #ffffff;
+			font-size: 0.75rem;
+			box-sizing: border-box;
 		}
 
 		.chosen .place {
+			border-color: var(--board);
 			background: var(--board);
-			color: #ffffff;
 		}
 
+		/* Forgetting a name is quieter than picking it: a small × past a line. */
 		.forget {
-			padding: 0.45rem 0.7rem 0.45rem 0.3rem;
+			margin-left: 0.15rem;
+			padding: 0.45rem 0.65rem 0.45rem 0.45rem;
 			border: 0;
+			border-left: 1px solid var(--line);
+			border-radius: 0 999px 999px 0;
 			background: transparent;
 			color: var(--ink-soft);
-			font: inherit;
+			font-size: 0.9rem;
 		}
 
 		.add {
@@ -228,31 +272,53 @@ NewGame := [].{
 		input {
 			flex: 1;
 			min-width: 0;
-			padding: 0.6rem 0.7rem;
+			padding: 0.65rem 0.75rem;
 			border: 1px solid var(--line);
-			border-radius: 0.6rem;
-			background: #ffffff;
+			border-radius: 0.7rem;
+			background: var(--paper);
 			color: var(--ink);
 			font: inherit;
 		}
 
-		button {
-			font: inherit;
-		}
-
 		.add button {
-			padding: 0.6rem 1rem;
+			padding: 0.65rem 1rem;
 			border: 1px solid var(--board);
-			border-radius: 0.6rem;
+			border-radius: 0.7rem;
 			background: #ffffff;
 			color: var(--board);
 			font-weight: 700;
 		}
 
+		.problem {
+			margin: 0;
+			color: var(--danger);
+			font-weight: 600;
+		}
+
+		.problem:empty {
+			display: none;
+		}
+
+		.playing {
+			display: flex;
+			flex-direction: column;
+			gap: 0.4rem;
+			padding-top: 0.7rem;
+			border-top: 1px solid var(--line);
+		}
+
+		.playing-label {
+			color: var(--ink-soft);
+			font-size: 0.85rem;
+			font-weight: 700;
+			letter-spacing: 0.03em;
+			text-transform: uppercase;
+		}
+
 		.order {
 			display: flex;
 			flex-wrap: wrap;
-			gap: 0.4rem 0.9rem;
+			gap: 0.5rem;
 			margin: 0;
 			padding: 0;
 			list-style: none;
@@ -261,12 +327,11 @@ NewGame := [].{
 		.order li {
 			display: flex;
 			align-items: center;
-			gap: 0.35rem;
-			font-weight: 600;
-		}
-
-		.order .name {
-			font-weight: 600;
+			gap: 0.3rem;
+			padding: 0.3rem 0.3rem 0.3rem 0.75rem;
+			border-radius: 999px;
+			background: var(--wood);
+			font-weight: 700;
 		}
 
 		.out {
@@ -276,28 +341,44 @@ NewGame := [].{
 			width: 1.6rem;
 			height: 1.6rem;
 			padding: 0;
-			border: 1px solid var(--line);
+			border: 0;
 			border-radius: 999px;
-			background: #ffffff;
-			color: var(--ink-soft);
-			font: inherit;
-			line-height: 1;
+			background: rgb(0 0 0 / 0.08);
+			color: var(--ink);
 		}
 
-		.problem {
-			min-height: 1.2rem;
-			margin: 0;
-			color: var(--danger);
+		/* The tiles: a segmented control, one of two. */
+		.languages {
+			display: flex;
+			padding: 0.25rem;
+			border-radius: 0.8rem;
+			background: var(--plain);
+		}
+
+		.language {
+			flex: 1;
+			padding: 0.55rem 0.9rem;
+			border: 0;
+			border-radius: 0.6rem;
+			background: transparent;
+			color: var(--ink-soft);
+			font-weight: 700;
+		}
+
+		.language[aria-pressed="true"] {
+			background: #ffffff;
+			box-shadow: 0 1px 3px rgb(0 0 0 / 0.15);
+			color: var(--board);
 		}
 
 		.start {
-			padding: 0.8rem 1rem;
+			padding: 0.95rem 1rem;
 			border: 0;
-			border-radius: 0.7rem;
+			border-radius: 0.9rem;
 			background: var(--board);
 			color: #ffffff;
-			font-size: 1.05rem;
-			font-weight: 700;
+			font-size: 1.1rem;
+			font-weight: 800;
 		}
 
 		.start:disabled {

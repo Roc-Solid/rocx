@@ -6,7 +6,9 @@ Rack scores it:
 
 - **In Polish or English**, the device's language at first, or the one picked in the header (kept
   on the device).
-- **A new game** picks its tiles (Polish or English: each letter's points, and how many tiles have
+- **A start screen** when no game is in progress: a new game, the games played (how many, and the
+  last one's result). With a game in progress, Rack opens on its board.
+- **A new game** (`/new`) picks its players and its tiles (Polish or English: each letter's points, and how many tiles have
   it; the page's language's at first) and 2 to 4 players, from those played with before or new
   ones; a × beside a player takes them out (a name mistyped), and a × on a name played with before
   forgets it.
@@ -114,10 +116,13 @@ screenshots in `screens/` were taken so: the docs' example page shows them
 | `I18n.roc` | Rack's two languages (packages/intl): every word in English and in Polish (with Polish's three plurals), the language a page starts in, a new game's tiles, a problem in words. |
 | `main.roc` | The program: no database, one plugin, `LocalStore.plugin({})`, the browser's half of packages/local. |
 | `routes/+layout.rocx` | The document around every page: the name as tiles, the two places, the language and its picker (a store of its own, given as intl's `Language` context: English as rendered, then the one picked before or the device's), the colours, the styles (a link outside `<NoHydration>`). |
-| `routes/+page.rocx` | The game: three signals kept on the device (`Local.signal!`: the players, the game in progress, the games played), a placeholder until they are read (`Local.loaded!`), then a new game or the board. |
-| `components/NewGame.rocx` | Whose tiles, who plays. |
+| `routes/+page.rocx` | The start: two signals kept on the device (`Local.signal!`: the game in progress, the games played), a placeholder until they are read (`Local.loaded!`), then the game's board, or the start screen. |
+| `routes/new/+page.rocx` | A new game: the players played with (kept on the device) and the form; with a game in progress, the way back to it instead. |
+| `components/Intro.rocx` | The start screen: the name as tiles, a new game, the games played, the last game's result. |
+| `components/NewGame.rocx` | The new game's form, in two parts: who plays, and whose tiles. |
 | `components/Grid.rocx` | The board: its squares, what each shows and is named, and the arrow keys. Played on or replayed. |
 | `components/Board.rocx` | The game in progress: the move's panel first (whose move, what to do, what the word scores, the buttons), then the scores (in the first round, who plays next), the board, the word being typed onto it and what it scores, the moves (each one changed in place), the letters not seen yet, the end. |
+| `stories/Intros.rocx` | The start screen as the app shows it and a plainer draft, for the dev build's catalog; one will be picked and the file removed. |
 | `stories/Bonuses.rocx` | Three drafts of the bonus squares in the moves, for the dev build's catalog; one will be picked and the file removed. |
 | `components/Spelled.rocx` | A word a move made, as small tiles with each letter's points, and its score: in the moves and the games played's rounds. |
 | `routes/games/+page.rocx` | The games played; `?game=<start>` opens one (a query, so one static page serves them all) to its sheet and its replay. |

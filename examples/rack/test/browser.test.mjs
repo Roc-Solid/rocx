@@ -43,9 +43,16 @@ async function fresh(tab, language = "en") {
 	await tab.goto(`${app.url}/`);
 }
 
-/** Players added by name, each with Enter, then the game started. */
+/** The start screen's way to a new game (`/new`), taken: its form there. */
+async function toNewGame(tab, link = /^New game/) {
+	await (await tab.findByRole("link", { name: link })).click();
+	await tab.findByRole("textbox", { name: /^(A new player's name|Imię nowego gracza)$/ });
+}
+
+/** Players added by name, each with Enter, then the game started (from the start screen, or the
+ * new game's form already open). */
 async function newGame(tab, names) {
-	await tab.findByText("New game");
+	if (!(await tab.queryByRole("textbox", { name: "A new player's name" }))) await toNewGame(tab);
 	for (const name of names) {
 		const field = await tab.findByLabelText("A new player's name");
 		await field.fill(name);
@@ -77,7 +84,7 @@ eachEngine("Rack in a browser", { parallel: true }, (engine) => {
 		const tab = await browser.open(`${app.url}/`);
 		try {
 			await fresh(tab);
-			await tab.findByText("New game");
+			await toNewGame(tab);
 			assert.equal((await button(tab, "English")).attr("aria-pressed"), "true", "the page's language's tiles unless picked otherwise");
 			await (await button(tab, "Polski")).click();
 			assert.equal((await button(tab, "Polski")).attr("aria-pressed"), "true");
@@ -142,6 +149,7 @@ eachEngine("Rack in a browser", { parallel: true }, (engine) => {
 			await (await tab.findByLabelText("Bo")).fill("źa");
 			await tab.findByText("Ada 20 · Bo -3");
 			await (await button(tab, "Finish the game")).click();
+			await tab.waitFor(async () => /^\?game=\d+$/.test(await tab.page.eval("location.search")));
 			await tab.findByText("Ada won with 20");
 			assert.match(await tab.page.eval("location.search"), /^\?game=\d+$/);
 			await tab.findByText("Ada (went out)");
@@ -159,7 +167,8 @@ eachEngine("Rack in a browser", { parallel: true }, (engine) => {
 
 			// The game page offers the players again.
 			await (await tab.findByRole("link", { name: "Game" })).click();
-			await tab.findByText("New game");
+			await tab.findByText(/^Last game/);
+			await toNewGame(tab);
 			await button(tab, "Forget Ada");
 			await (await tab.findByRole("button", { name: "Bo" })).click();
 			await (await tab.findByRole("button", { name: "Ada" })).click();
@@ -206,7 +215,7 @@ eachEngine("Rack in a browser", { parallel: true }, (engine) => {
 		const tab = await browser.open(`${app.url}/`);
 		try {
 			await fresh(tab);
-			await tab.findByText("New game");
+			await toNewGame(tab);
 			const start = await button(tab, "Start the game");
 			assert.equal(start.attr("disabled"), "", "no players: it can't start");
 			await (await tab.findByLabelText("A new player's name")).press("Enter");
@@ -285,7 +294,7 @@ eachEngine("Rack in a browser", { parallel: true }, (engine) => {
 		const tab = await browser.open(`${app.url}/`);
 		try {
 			await fresh(tab);
-			await tab.findByText("New game");
+			await toNewGame(tab);
 			await (await tab.findByLabelText("Language")).focus();
 			await tab.page.eval(`(() => { const select = document.querySelector("select.language"); select.value = "pl"; select.dispatchEvent(new Event("input", { bubbles: true })); })()`);
 			await tab.findByText("Nowa gra");
@@ -295,7 +304,7 @@ eachEngine("Rack in a browser", { parallel: true }, (engine) => {
 
 			// A reload: rendered in English, as the static copy's HTML is, then in Polish once drawn.
 			await tab.goto(`${app.url}/`);
-			await tab.findByText("Nowa gra");
+			await toNewGame(tab, /^Nowa gra/);
 			for (const name of ["Ada", "Bo"]) {
 				const field = await tab.findByLabelText("Imię nowego gracza");
 				await field.fill(name);
@@ -329,6 +338,7 @@ eachEngine("Rack in a browser", { parallel: true }, (engine) => {
 			await polish.goto(`${app.url}/`);
 			await polish.findByText("Nowa gra");
 			assert.equal(await polish.page.eval("document.documentElement.lang"), "pl");
+			await toNewGame(polish, /^Nowa gra/);
 			assert.equal((await polish.findByRole("button", { name: "Polski" })).attr("aria-pressed"), "true");
 			assert.equal(await polish.page.eval(`localStorage.getItem("rack.language")`), null, "the device's language isn't kept: it follows the device");
 			assert.deepEqual(polish.errors, []);
@@ -353,7 +363,7 @@ eachEngine("Rack in a browser", { parallel: true }, (engine) => {
 		const tab = await browser.open(`${app.url}/`);
 		try {
 			await fresh(tab);
-			await tab.findByText("New game");
+			await toNewGame(tab);
 			await (await button(tab, "Polski")).click();
 			await newGame(tab, ["Ada", "Bo"]);
 			// KOR, mistyped for KOT: 4 × 2; then ON from H9, across R's square's neighbour: ON 3 · OO 2 · RN 3.
@@ -402,7 +412,7 @@ eachEngine("Rack in a browser", { parallel: true }, (engine) => {
 		const tab = await browser.open(`${app.url}/`);
 		try {
 			await fresh(tab);
-			await tab.findByText("New game");
+			await toNewGame(tab);
 			await (await button(tab, "Polski")).click();
 			await newGame(tab, ["Ada", "Bo"]);
 			await lay(tab, "F8", "dawidekx");
@@ -421,7 +431,7 @@ eachEngine("Rack in a browser", { parallel: true }, (engine) => {
 		const tab = await browser.open(`${app.url}/`);
 		try {
 			await fresh(tab);
-			await tab.findByText("New game");
+			await toNewGame(tab);
 			await (await button(tab, "Polski")).click();
 			await newGame(tab, ["Ada", "Bo"]);
 			await tab.findByText("Ada's move");
@@ -489,6 +499,30 @@ eachEngine("Rack in a browser", { parallel: true }, (engine) => {
 			await (await button(tab, "Keep playing")).click();
 			await tab.findByText("Ada's move");
 			assert.equal(await tab.queryByRole("button", { name: "Throw it away" }), null, "the menu closed after its action");
+			assert.deepEqual(tab.errors, []);
+		} finally {
+			tab.close();
+		}
+	});
+
+	test("the start screen: a new game and the games played, the last game's result; the new game's form at /new, its players and tiles in two parts; a game in progress isn't replaced from there", async () => {
+		const tab = await browser.open(`${app.url}/`);
+		try {
+			await fresh(tab);
+			await tab.findByText("None yet");
+			await toNewGame(tab);
+			assert.equal(await tab.page.eval("location.pathname"), "/new");
+			await tab.findByRole("heading", { name: "Players" });
+			await tab.findByRole("heading", { name: "The tiles" });
+			await newGame(tab, ["Ada", "Bo"]);
+			await tab.findByText("Ada's move");
+			assert.equal(await tab.page.eval("location.pathname"), "/", "the board, at the start");
+			// /new with a game in progress: the way back to it, not a form.
+			await tab.goto(`${app.url}/new`);
+			await tab.findByText(/^A game is in progress/);
+			assert.equal(await tab.queryByRole("textbox", { name: "A new player's name" }), null);
+			await (await tab.findByRole("link", { name: "Back to the game" })).click();
+			await tab.findByText("Ada's move");
 			assert.deepEqual(tab.errors, []);
 		} finally {
 			tab.close();

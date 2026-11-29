@@ -667,6 +667,10 @@ Board := [].{
 			text-transform: uppercase;
 		}
 
+		.racks input::placeholder {
+			text-transform: none;
+		}
+
 		input:focus-visible, button:focus-visible, summary:focus-visible {
 			outline: 3px solid var(--focus);
 			outline-offset: 2px;
@@ -835,6 +839,7 @@ Board := [].{
 
 		/* The moves keep one height, however many there are; more scroll, the newest at the top. */
 		.moves-box {
+			position: relative;
 			height: 16rem;
 			overflow-y: auto;
 			border: 1px solid var(--line);

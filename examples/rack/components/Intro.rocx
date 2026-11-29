@@ -1,0 +1,208 @@
+import pf.Html
+import pf.Solid exposing [use_context!]
+import intl.Language
+import ../I18n
+import ../Rack
+import ../Generated/Paths
+
+## Rack's start, when no game is in progress: its name as tiles, what it does, and two ways on: a
+## new game (its players and tiles, `/new`), and the games played (how many; the last one's day,
+## winner and scores, a tap from its sheet). It says that everything stays on the device.
+Intro := [].{
+	view! : { games : List(Rack.Finished) } => Html
+	view! = |{ games }| {
+		{ intl!, .. } = use_context!(Language.language_context)
+		<section class="intro">
+			<div class="hero">
+				<div class="word" aria-hidden="true">
+					{...Intro.tiles.map(|(letter, points)| <span key={letter} class="tile">{letter}<sub>{points}</sub></span>)}
+				</div>
+				<h1 class="name">Rack</h1>
+				<p class="tagline">{intl!().t("intro.tagline", [])}</p>
+			</div>
+			<div class="choices">
+				<a class="choice main" href={Paths.new}>
+					<span class="title">{intl!().t("intro.new", [])}</span>
+					<span class="detail">{intl!().t("intro.new.hint", [])}</span>
+				</a>
+				<a class="choice" href={Paths.games}>
+					<span class="title">{intl!().t("intro.games", [])}</span>
+					<span class="detail">{if (games.is_empty()) intl!().t("intro.games.none", []) else intl!().t("intro.games.count", [("count", Int(games.len().to_i64_wrap()))])}</span>
+				</a>
+			</div>
+			{match games.first() {
+				Ok(last) =>
+					<a class="last" href={"${Paths.games}?game=${last.started.to_str()}"}>
+						<span class="when">{intl!().t("intro.last", [("day", Text(I18n.day(intl!(), last)))])}</span>
+						<span class="won">{I18n.won(intl!(), last)}</span>
+						<span class="all">{I18n.line(last)}</span>
+					</a>
+				Err(_) => <></>
+			}}
+			<p class="kept">{intl!().t("intro.kept", [])}</p>
+		</section>
+	}
+
+	## R, A, C and K as tiles, each with its points in English's set.
+	tiles : List((Str, Str))
+	tiles = [("R", "1"), ("A", "1"), ("C", "3"), ("K", "5")]
+
+	## A game played, for the stories: Ada's KOT, Bo's ON, and the end.
+	sample : List(Rack.Finished)
+	sample = {
+		kot = Rack.lay([], Polish, { row: 7, col: 6, direction: Across }, "kot", []) ?? []
+		on = Rack.lay(kot, Polish, { row: 8, col: 7, direction: Across }, "on", []) ?? []
+		game = Rack.move(Rack.move(Rack.start(["Ada", "Bo"], Polish, 1_795_910_400_000), Word(kot)), Word(on))
+		[Rack.finish(game, 1_795_914_000_000, ["", "źa"])]
+	}
+
+	<story name="No games yet">
+		<Intro games={[]} />
+	</story>
+
+	<story name="After a game">
+		<Intro games={Intro.sample} />
+	</story>
+
+	<style>
+		.intro {
+			display: flex;
+			flex-direction: column;
+			gap: 1.25rem;
+			padding: 1.5rem 0 1rem;
+		}
+
+		.hero {
+			display: flex;
+			flex-direction: column;
+			align-items: center;
+			gap: 0.6rem;
+			text-align: center;
+		}
+
+		.word {
+			display: flex;
+			gap: 0.4rem;
+		}
+
+		.tile {
+			position: relative;
+			display: flex;
+			align-items: center;
+			justify-content: center;
+			width: 3.4rem;
+			height: 3.4rem;
+			border: 1px solid var(--wood-edge);
+			border-radius: 0.5rem;
+			background: var(--wood);
+			box-shadow: inset 0 -4px 0 var(--wood-edge);
+			color: var(--ink);
+			font-size: 2rem;
+			font-weight: 800;
+		}
+
+		.tile sub {
+			position: absolute;
+			right: 0.3rem;
+			bottom: 0.3rem;
+			font-size: 0.8rem;
+			font-weight: 800;
+			line-height: 1;
+			vertical-align: baseline;
+		}
+
+		/* The name is the tiles: written once more for a screen reader and the tab's outline. */
+		.name {
+			position: absolute;
+			width: 1px;
+			height: 1px;
+			overflow: hidden;
+			clip-path: inset(50%);
+			white-space: nowrap;
+		}
+
+		.tagline {
+			max-width: 24rem;
+			margin: 0;
+			color: var(--ink-soft);
+			font-size: 1.05rem;
+			line-height: 1.4;
+		}
+
+		.choices {
+			display: flex;
+			flex-direction: column;
+			gap: 0.75rem;
+		}
+
+		.choice {
+			display: flex;
+			flex-direction: column;
+			gap: 0.2rem;
+			padding: 1rem 1.2rem;
+			border: 1px solid var(--line);
+			border-radius: 1rem;
+			background: #ffffff;
+			color: var(--ink);
+			text-decoration: none;
+		}
+
+		.choice.main {
+			border-color: var(--board);
+			background: var(--board);
+			color: #ffffff;
+		}
+
+		.choice .title {
+			font-size: 1.25rem;
+			font-weight: 800;
+		}
+
+		.choice .detail {
+			color: var(--ink-soft);
+			font-size: 0.95rem;
+		}
+
+		.choice.main .detail {
+			color: var(--board-soft);
+		}
+
+		.choice:focus-visible, .last:focus-visible {
+			outline: 3px solid var(--focus);
+			outline-offset: 2px;
+		}
+
+		.last {
+			display: flex;
+			flex-direction: column;
+			gap: 0.15rem;
+			padding: 0.8rem 1rem;
+			border-left: 4px solid var(--wood-edge);
+			border-radius: 0.4rem;
+			background: var(--plain);
+			color: var(--ink);
+			text-decoration: none;
+		}
+
+		.when {
+			color: var(--ink-soft);
+			font-size: 0.85rem;
+		}
+
+		.won {
+			font-weight: 700;
+		}
+
+		.all {
+			color: var(--ink-soft);
+			font-size: 0.9rem;
+		}
+
+		.kept {
+			margin: 0;
+			color: var(--ink-soft);
+			font-size: 0.85rem;
+			text-align: center;
+		}
+	</style>
+}

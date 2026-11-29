@@ -80,7 +80,7 @@ view! = |_|
 			</p>
 			<p>
 				<code>Local.loaded!</code> says when the kept values are in. A page shows a placeholder until then, not
-				its defaults, so a game in progress doesn't flash a new-game form on the way. Rack's game page:
+				its defaults, so a game in progress doesn't flash the start screen on the way. Rack's start page:
 			</p>
 			<Code title={"${Sources.local_use.file}, in part"} source={Sources.local_use.rocx} numbers={Bool.False} />
 

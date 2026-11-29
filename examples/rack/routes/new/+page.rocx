@@ -1,0 +1,97 @@
+import pf.Html
+import pf.Router
+import pf.Time
+import pf.Title
+import pf.Solid exposing [create_signal!, use_context!]
+import intl.Language
+import local.Local
+import ../../Rack
+import ../../Generated/Paths
+import ../../components/NewGame
+
+## A new game: its players and its tiles (components/NewGame.rocx). Started, it is kept on the device
+## and its board is shown (`/`). While a game is in progress this page says so and leads back to it,
+## rather than throwing it away: the game's own menu does that, and asks first.
+meta = { title: "New game · Rack" }
+
+view! = |_| {
+	{ intl!, .. } = use_context!(Language.language_context)
+	(known!, set_known!) = Local.signal!("rack.players", Rack.nobody)
+	(table!, set_table!) = Local.signal!("rack.table", Rack.idle)
+	ready! = Local.loaded!({})
+	# Started here: the board is on its way, so this page shows nothing more meanwhile.
+	(started!, set_started!) = create_signal!(Bool.False)
+	start! = |players, language| {
+		set_known!(Rack.remember(known!(), players))
+		set_table!(Playing(Rack.start(players, language, Time.now_millis!({}))))
+		set_started!(Bool.True)
+		Router.navigate!(Paths.root)
+	}
+	forget! = |name| set_known!(known!().drop_if(|each| each == name))
+	<main class="setup">
+		<Title>{intl!().t("title.new", [])}</Title>
+		{match Setup.screen(ready!() and !started!(), table!()) {
+			Reading => <p class="reading" aria-busy="true"></p>
+			Busy =>
+				<section class="busy">
+					<p>{intl!().t("new.busy", [])}</p>
+					<a class="back" href={Paths.root}>{intl!().t("new.busy.back", [])}</a>
+				</section>
+			Form => <NewGame known={known!()} start!={start!} forget!={forget!} />
+		}}
+	</main>
+}
+
+## What the page shows.
+Setup := [].{
+
+	## Nothing till what the device keeps is read; then the form, or, with a game in progress, the
+	## way back to it.
+	screen : Bool, Rack.Table -> [Reading, Busy, Form]
+	screen = |ready, table|
+		if !ready {
+			Reading
+		} else {
+			match table {
+				Idle => Form
+				Playing(_) => Busy
+			}
+		}
+}
+
+<style>
+	.setup {
+		max-width: 34rem;
+		margin: 0 auto;
+		padding: 0.5rem 1rem 2rem;
+	}
+
+	.reading {
+		color: var(--ink-soft);
+	}
+
+	.busy {
+		display: flex;
+		flex-direction: column;
+		align-items: flex-start;
+		gap: 0.8rem;
+		margin-top: 1.5rem;
+		padding: 1rem 1.2rem;
+		border-radius: 1rem;
+		background: var(--wood);
+	}
+
+	.busy p {
+		margin: 0;
+		font-weight: 600;
+	}
+
+	.back {
+		padding: 0.6rem 1.1rem;
+		border-radius: 0.7rem;
+		background: var(--board);
+		color: #ffffff;
+		font-weight: 700;
+		text-decoration: none;
+	}
+</style>

@@ -1,0 +1,107 @@
+import pf.Html
+import pf.Solid exposing [use_context!]
+import intl.Language
+import ../components/Intro
+import ../Generated/Paths
+
+## Two ways Rack's start screen could look, for the dev build's catalog (`rocx dev`, then
+## /__rocx/stories), side by side: "Cards" is components/Intro.rocx, which the app shows (a card for
+## each way on, with what it holds, and the last game's result); "Plain" is a quieter draft (the
+## name, its line, two buttons). Once one is picked, the app shows it and this file goes.
+Intros := [].{
+	<story name="Cards (the app's)">
+		<Intro games={Intro.sample} />
+	</story>
+
+	<story name="Plain">
+		<Plain />
+	</story>
+}
+
+## Draft: the name as tiles, its line, and two buttons side by side, nothing more.
+Plain := [].{
+	view! : {} => Html
+	view! = |{}| {
+		{ intl!, .. } = use_context!(Language.language_context)
+		<section class="plain">
+			<div class="word" aria-hidden="true">
+				{...Intro.tiles.map(|(letter, points)| <span key={letter} class="tile">{letter}<sub>{points}</sub></span>)}
+			</div>
+			<p class="tagline">{intl!().t("intro.tagline", [])}</p>
+			<div class="buttons">
+				<a class="button main" href={Paths.new}>{intl!().t("intro.new", [])}</a>
+				<a class="button" href={Paths.games}>{intl!().t("intro.games", [])}</a>
+			</div>
+		</section>
+	}
+
+	<style>
+		.plain {
+			display: flex;
+			flex-direction: column;
+			align-items: center;
+			gap: 1.2rem;
+			max-width: 34rem;
+			margin: 3rem auto;
+			padding: 0 1rem;
+			text-align: center;
+		}
+
+		.word {
+			display: flex;
+			gap: 0.4rem;
+		}
+
+		.tile {
+			position: relative;
+			display: flex;
+			align-items: center;
+			justify-content: center;
+			width: 3.4rem;
+			height: 3.4rem;
+			border: 1px solid var(--wood-edge);
+			border-radius: 0.5rem;
+			background: var(--wood);
+			box-shadow: inset 0 -4px 0 var(--wood-edge);
+			font-size: 2rem;
+			font-weight: 800;
+		}
+
+		.tile sub {
+			position: absolute;
+			right: 0.3rem;
+			bottom: 0.3rem;
+			font-size: 0.8rem;
+			line-height: 1;
+			vertical-align: baseline;
+		}
+
+		.tagline {
+			margin: 0;
+			color: var(--ink-soft);
+		}
+
+		.buttons {
+			display: flex;
+			gap: 0.6rem;
+			width: 100%;
+		}
+
+		.button {
+			flex: 1;
+			padding: 0.9rem 1rem;
+			border: 1px solid var(--line);
+			border-radius: 0.9rem;
+			background: #ffffff;
+			color: var(--ink);
+			font-weight: 800;
+			text-decoration: none;
+		}
+
+		.button.main {
+			border-color: var(--board);
+			background: var(--board);
+			color: #ffffff;
+		}
+	</style>
+}

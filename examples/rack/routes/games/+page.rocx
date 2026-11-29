@@ -6,6 +6,7 @@ import intl.Intl
 import intl.Language
 import local.Local
 import ../../Rack
+import ../../I18n
 import ../../Generated/Paths
 import ../../components/Grid
 import ../../components/Spelled
@@ -31,6 +32,7 @@ view! = |_| {
 				<>
 					<h1>{intl!().t("games.title", [])}</h1>
 					<p class="hint">{intl!().t("games.none", [])}</p>
+					<a class="cta" href={Paths.new}>{intl!().t("intro.new", [])}</a>
 				</>
 			All(games) =>
 				<>
@@ -39,9 +41,9 @@ view! = |_| {
 						{...games.map(|game|
 							<li key={game.started}>
 								<a href={"${Paths.games}?game=${game.started.to_str()}"}>
-									<span class="day">{Played.day(intl!(), game)}</span>
-									<span class="won">{Played.won(intl!(), game)}</span>
-									<span class="all">{Played.line(game)}</span>
+									<span class="day">{I18n.day(intl!(), game)}</span>
+									<span class="won">{I18n.won(intl!(), game)}</span>
+									<span class="all">{I18n.line(game)}</span>
 								</a>
 							</li>
 						)}
@@ -73,7 +75,7 @@ Replay := [].{
 		go! = |to| set_step!(At(U64.min(to, game.moves.len())))
 		<>
 			<p><a href={Paths.games}>{intl!().t("games.all", [])}</a></p>
-			<h1>{intl!().t("games.of", [("day", Text(Played.day(intl!(), game)))])}</h1>
+			<h1>{intl!().t("games.of", [("day", Text(I18n.day(intl!(), game)))])}</h1>
 			<table class="sheet">
 				<thead>
 					<tr><th scope="col">{intl!().t("games.player", [])}</th><th scope="col">{intl!().t("games.left", [])}</th><th scope="col">{intl!().t("games.score", [])}</th></tr>
@@ -88,7 +90,7 @@ Replay := [].{
 					)}
 				</tbody>
 			</table>
-			<p class="won">{Played.won(intl!(), game)}</p>
+			<p class="won">{I18n.won(intl!(), game)}</p>
 			<h2 id="replay-title">{intl!().t("games.replay", [])}</h2>
 			<Grid cells!={cells!} cursor!={|| (0, 0)} playing={Bool.False} pick!={|_, _| {}} move!={|_| {}} />
 			<p class="step" aria-live="polite">{Played.step_said(intl!(), game, turns!(), shown!())}</p>
@@ -151,26 +153,6 @@ Played := [].{
 			Ok(game) => One(game)
 			Err(_) => if (games.is_empty()) Nothing else All(games)
 		}
-
-	## The day a game started, as the language writes it: `November 29, 2026`, `29 listopada 2026`.
-	day : Intl, Rack.Finished -> Str
-	day = |intl, game| intl.date(game.started.to_i64_wrap(), Long)
-
-	## Who won: `Ada won with 312`, `Ada and Bo tied on 280`.
-	won : Intl, Rack.Finished -> Str
-	won = |intl, game| {
-		winners = Rack.winners(game)
-		top = Int((Rack.sheet(game).first() ?? { name: "", score: 0 }).score.to_i64_wrap())
-		if winners.len() == 1 {
-			intl.t("games.won", [("name", Text(Str.join_with(winners, ""))), ("score", top)])
-		} else {
-			intl.t("games.tied", [("names", Text(Str.join_with(winners, intl.t("games.and", [])))), ("score", top)])
-		}
-	}
-
-	## Every player's final score: `Ada 312 · Bo 287`.
-	line : Rack.Finished -> Str
-	line = |game| Str.join_with(Rack.sheet(game).map(|each| "${each.name} ${each.score.to_str()}"), " · ")
 
 	## A player's name, marked when they went out.
 	named : Intl, Rack.Finished, U64, Str -> Str
@@ -383,5 +365,15 @@ Played := [].{
 		background: transparent;
 		color: var(--danger);
 		font: inherit;
+	}
+
+	.cta {
+		align-self: flex-start;
+		padding: 0.7rem 1.2rem;
+		border-radius: 0.8rem;
+		background: var(--board);
+		color: #ffffff;
+		font-weight: 800;
+		text-decoration: none;
 	}
 </style>

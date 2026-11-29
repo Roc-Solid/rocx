@@ -57,7 +57,7 @@ view! = |{ meta, children, .. }| {
 						{if ready!() {
 							<div class="right">
 								<nav class="places" aria-label="Rack">
-									<a href={Paths.root} aria-current??={if (path!() == Paths.root) "page" else ""}>{intl!().t("nav.game", [])}</a>
+									<a href={Paths.root} aria-current??={if (path!() == Paths.root or path!() == Paths.new) "page" else ""}>{intl!().t("nav.game", [])}</a>
 									<a href={Paths.games} aria-current??={if (path!() == Paths.games) "page" else ""}>{intl!().t("nav.games", [])}</a>
 								</nav>
 								<Language label={intl!().t("language", [])} />
@@ -102,6 +102,11 @@ Shell := [].{
 		--fresh: #fff4cc;
 		--accent: #c2410c;
 		--focus: #2563eb;
+	}
+
+	:global(a) {
+		color: var(--board);
+		text-underline-offset: 0.15em;
 	}
 
 	:global(body) {

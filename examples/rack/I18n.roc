@@ -30,6 +30,26 @@ I18n := [].{
 	tiles : Intl -> Rack.Language
 	tiles = |intl| if (intl.tag() == "pl") Polish else English
 
+	## The day a game started, as the language writes it: `November 29, 2026`, `29 listopada 2026`.
+	day : Intl, Rack.Finished -> Str
+	day = |intl, game| intl.date(game.started.to_i64_wrap(), Long)
+
+	## Who won a game: `Ada won with 312`, `Ada and Bo tied on 280`.
+	won : Intl, Rack.Finished -> Str
+	won = |intl, game| {
+		winners = Rack.winners(game)
+		top = Int((Rack.sheet(game).first() ?? { name: "", score: 0 }).score.to_i64_wrap())
+		if winners.len() == 1 {
+			intl.t("games.won", [("name", Text(Str.join_with(winners, ""))), ("score", top)])
+		} else {
+			intl.t("games.tied", [("names", Text(Str.join_with(winners, intl.t("games.and", [])))), ("score", top)])
+		}
+	}
+
+	## Every player's final score: `Ada 312 · Bo 287`.
+	line : Rack.Finished -> Str
+	line = |game| Str.join_with(Rack.sheet(game).map(|each| "${each.name} ${each.score.to_str()}"), " · ")
+
 	## Why a word can't go there, in words.
 	problem : Intl, Rack.Problem -> Str
 	problem = |intl, why|
@@ -66,6 +86,20 @@ english = [
 	("language", "Language"),
 	("title.game", "Rack"),
 	("title.games", "Games played · Rack"),
+	("title.new", "New game · Rack"),
+	("intro.tagline", "The score of a word game on its board: lay each word on Rack's board, and it counts the points."),
+	("intro.new", "New game"),
+	("intro.new.hint", "2 to 4 players, Polish or English tiles"),
+	("intro.games", "Games played"),
+	("intro.games.none", "None yet"),
+	("intro.games.count", "{count, plural, one {# game} other {# games}}"),
+	("intro.last", "Last game, {day}"),
+	("intro.kept", "Everything stays on this device."),
+	("new.players", "Players"),
+	("new.players.count", "2 to 4"),
+	("new.tiles.hint", "Each letter's points, and how many tiles it has."),
+	("new.busy", "A game is in progress. Finish it, or throw it away from its menu (⋯), before starting another."),
+	("new.busy.back", "Back to the game"),
 	("reading", "Reading what this device keeps…"),
 	("new.title", "New game"),
 	("new.tiles", "The tiles"),
@@ -193,6 +227,20 @@ polish = [
 	("language", "Język"),
 	("title.game", "Rack"),
 	("title.games", "Rozegrane gry · Rack"),
+	("title.new", "Nowa gra · Rack"),
+	("intro.tagline", "Wynik gry w słowa na planszy: układaj słowa na planszy Racka, a on policzy punkty."),
+	("intro.new", "Nowa gra"),
+	("intro.new.hint", "2–4 graczy, polskie albo angielskie płytki"),
+	("intro.games", "Rozegrane gry"),
+	("intro.games.none", "Jeszcze żadnej"),
+	("intro.games.count", "{count, plural, one {# gra} few {# gry} many {# gier} other {# gry}}"),
+	("intro.last", "Ostatnia gra, {day}"),
+	("intro.kept", "Wszystko zostaje na tym urządzeniu."),
+	("new.players", "Gracze"),
+	("new.players.count", "od 2 do 4"),
+	("new.tiles.hint", "Punkty każdej litery i liczba jej płytek."),
+	("new.busy", "Trwa gra. Zakończ ją albo porzuć w jej menu (⋯), zanim zaczniesz następną."),
+	("new.busy.back", "Wróć do gry"),
 	("reading", "Wczytuję to, co zapisano na urządzeniu…"),
 	("new.title", "Nowa gra"),
 	("new.tiles", "Płytki"),
@@ -324,3 +372,12 @@ expect I18n.start(Ok("pl"), ["en-US"]) == "pl"
 expect I18n.start(Err(Missing), ["pl-PL", "en"]) == "pl"
 expect I18n.start(Err(Missing), ["de-DE"]) == "en"
 expect I18n.start(Ok("xx"), ["en-GB"]) == "en"
+
+# How many games, in each language's plural.
+expect {
+	in_english = Intl.for_tag(I18n.supported, "en").with_catalog(I18n.catalog)
+	in_polish = Intl.for_tag(I18n.supported, "pl").with_catalog(I18n.catalog)
+	in_english.t("intro.games.count", [("count", Int(1))]) == "1 game"
+		and in_polish.t("intro.games.count", [("count", Int(3))]) == "3 gry"
+		and in_polish.t("intro.games.count", [("count", Int(5))]) == "5 gier"
+}

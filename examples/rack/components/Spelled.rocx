@@ -18,7 +18,10 @@ Spelled := [].{
 		</span>
 
 	<style>
+		/* Positioned, so the word read out (absolute) is placed and clipped inside it, not on the page:
+		   a list that scrolls would otherwise leave each row's 1 px of it far below the page. */
 		.spelled {
+			position: relative;
 			display: inline-flex;
 			align-items: center;
 			gap: 0.3rem;

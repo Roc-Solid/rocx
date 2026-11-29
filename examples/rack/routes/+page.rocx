@@ -2,48 +2,46 @@ import pf.Html
 import pf.Router
 import pf.Time
 import pf.Title
-import pf.Solid exposing [use_context!]
+import pf.Solid exposing [create_signal!, use_context!]
 import intl.Language
 import local.Local
 import ../Rack
 import ../Generated/Paths
-import ../components/NewGame
+import ../components/Intro
 import ../components/Board
 
-## The game: a new one (whose tiles, who plays), or the one in progress on its board (each player's
-## score, whose turn it is, the word being typed onto it, the moves so far, and its end). Everything
-## is kept on the device (packages/local): the players played with, the game in progress and the
+## Rack's start: the game in progress on its board (each player's score, whose turn it is, the word
+## being typed onto it, the moves so far, and its end), or, with none, the start screen (a new game,
+## the games played). Everything is kept on the device (packages/local): the game in progress and the
 ## games played, each a signal that keeps itself. The page shows none of it until what the device
 ## keeps is read (`Local.loaded!`): the static copy's HTML is rendered with nothing kept, so a game in
-## progress doesn't flash the new-game form by on the way.
+## progress doesn't flash the start screen by on the way. A new game is set up at `/new`.
 meta = { title: "Rack" }
 
 view! = |_| {
 	{ intl!, .. } = use_context!(Language.language_context)
-	(known!, set_known!) = Local.signal!("rack.players", Rack.nobody)
 	(table!, set_table!) = Local.signal!("rack.table", Rack.idle)
 	(games!, set_games!) = Local.signal!("rack.games", Rack.no_games)
 	ready! = Local.loaded!({})
-	start! = |players, language| {
-		set_known!(Rack.remember(known!(), players))
-		set_table!(Playing(Rack.start(players, language, Time.now_millis!({}))))
-	}
-	forget! = |name| set_known!(known!().drop_if(|each| each == name))
+	# Finished here: its sheet is on its way, so this page shows nothing more meanwhile (not the
+	# start screen, which the game, ended, would bring).
+	(leaving!, set_leaving!) = create_signal!(Bool.False)
 	change! = |game| set_table!(Playing(game))
 	# The game over: kept with the games played (the newest first), and shown there.
 	finish! = |game, racks| {
 		finished = Rack.finish(game, Time.now_millis!({}), racks)
 		set_games!(games!().prepend(finished))
 		set_table!(Idle)
+		set_leaving!(Bool.True)
 		Router.navigate!("${Paths.games}?game=${finished.started.to_str()}")
 	}
 	quit! = || set_table!(Idle)
-	screen! = || if (ready!()) Game.screen(table!()) else Reading
+	screen! = || if (ready!() and !leaving!()) Game.screen(table!()) else Reading
 	<main class="game">
 		<Title>{intl!().t("title.game", [])}</Title>
 		{match screen!() {
 			Reading => <p class="reading" aria-busy="true"></p>
-			New => <NewGame known={known!()} start!={start!} forget!={forget!} />
+			Start => <Intro games={games!()} />
 			Board(game) => <Board game={game} change!={change!} finish!={finish!} quit!={quit!} />
 		}}
 	</main>
@@ -52,11 +50,11 @@ view! = |_| {
 ## What the page shows.
 Game := [].{
 
-	## The new-game form, or the board of the game in progress.
-	screen : Rack.Table -> [Reading, New, Board(Rack.Game)]
+	## The start screen, or the board of the game in progress.
+	screen : Rack.Table -> [Reading, Start, Board(Rack.Game)]
 	screen = |table|
 		match table {
-			Idle => New
+			Idle => Start
 			Playing(game) => Board(game)
 		}
 }

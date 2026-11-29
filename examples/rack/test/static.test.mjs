@@ -38,7 +38,7 @@ after(async () => {
 
 test("the static copy: both pages and the local plugin's script, and nothing only a server answers", () => {
 	assert.equal(built.status, 0, built.err);
-	for (const file of ["index.html", "games/index.html", "404.html", "rocx/start.js", "rocx/app.wasm", "rocx/plugins/local/local.js"]) {
+	for (const file of ["index.html", "new/index.html", "games/index.html", "404.html", "rocx/start.js", "rocx/app.wasm", "rocx/plugins/local/local.js"]) {
 		assert.ok(existsSync(join(host, "rack", file)), `${file} in the copy`);
 	}
 	assert.doesNotMatch(`${built.out}${built.err}`, /only a server answers|guarded|no page of/, "nothing left out");
@@ -56,7 +56,7 @@ eachEngine("the static copy in a browser", { parallel: true }, (engine) => {
 	test("served as plain files: a game kept through a reload, and the games played in place", async () => {
 		const tab = await browser.open(`${site.url}/rack/`);
 		try {
-			await tab.findByText("New game");
+			await (await tab.findByRole("link", { name: /^New game/ })).click();
 			for (const name of ["Ada", "Bo"]) {
 				const field = await tab.findByLabelText("A new player's name");
 				await field.fill(name);
