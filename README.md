@@ -1343,7 +1343,7 @@ keeps in its cache (and Zen or Firefox where they are installed). `ROCX_ENGINES=
 the run says so once. In CI (`CI` set), or with `ROCX_BROWSERS=required`, a missing browser fails
 the tests instead (`ROCX_BROWSERS=optional` lets them skip), so a browser install that broke can't
 leave CI green. A tab is 800 by 600 in both, its pages in light with motion, and a click waits for
-its element to hold still.
+its element to hold still and presses the middle of its first box that is it (a link may wrap).
 
 **CI** (`.github/workflows/ci.yml`) runs six jobs side by side on every push to master and every
 pull request, on GitHub's Linux runners on arm64, with the fork's compiler prebuilt for them:

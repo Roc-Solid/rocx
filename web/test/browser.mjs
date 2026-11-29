@@ -185,29 +185,51 @@ export async function launch(binary = findChrome()) {
 }
 
 /**
- * The middle of the element `selector` finds on `page`, scrolled into view at once (`Page.center`),
- * once it holds still: its box the same in two frames running, half a second at most, as
- * Playwright waits before a click. A scroll already under way (Gecko scrolls a field typed in to
- * its caret smoothly) or a glide would move it after it was measured, and the click would land on
- * what is there instead. A frame waits 100 ms at most, for a tab that is drawn seldom.
+ * Where to press the element `selector` finds on `page` (`HOLD_STILL`: its first box's middle that
+ * is the element), scrolled into view at once (`Page.center`), once it holds still: the point the
+ * same in two frames running, half a second at most, as Playwright waits before a click. A scroll
+ * already under way (Gecko scrolls a field typed in to its caret smoothly) or a glide would move it
+ * after it was measured, and the click would land on what is there instead. A frame waits 100 ms at
+ * most, for a tab that is drawn seldom.
  */
-function centerOf(page, selector) {
+function centerOf(page, selector, { still = true } = {}) {
 	return page.eval(`(async () => {
 		const element = document.querySelector(${JSON.stringify(selector)});
 		element.scrollIntoView({ block: "center", behavior: "instant" });
-		${HOLD_STILL}
+		${still ? HOLD_STILL : `${PRESS_POINT}
+return point();`}
 	})()`);
 }
 
-/** Script that waits, in an async function where `element` is the element, for it to hold still
- * (`centerOf`), and returns its middle: packages/testing's clicks use it too. */
+/** Script that defines `point()`, where a person would press `element` now: `HOLD_STILL`'s point. */
+const PRESS_POINT = `const point = () => {
+			for (const r of element.getClientRects()) {
+				if (!r.width || !r.height) continue;
+				const at = { x: r.x + r.width / 2, y: r.y + r.height / 2 };
+				const hit = document.elementFromPoint(at.x, at.y);
+				if (hit && (hit === element || element.contains(hit))) return at;
+			}
+			const r = element.getBoundingClientRect();
+			return { x: r.x + r.width / 2, y: r.y + r.height / 2 };
+		};`;
+
+/**
+ * Script that waits, in an async function where `element` is the element, for it to hold still
+ * (`centerOf`), and returns where a person would press it: packages/testing's clicks use it too.
+ * That is the middle of its first box whose middle is the element (or what is inside it), as
+ * Playwright picks a point: a link that wraps onto two lines has two boxes, and the middle of the
+ * box around both may be another link's (the nav test's "Item 8, deep", 8 px text in a box 12em
+ * wide, wraps in Gecko with Linux's fonts). If no box's middle is it (it is covered, or out of
+ * view), the middle of its box.
+ */
 export const HOLD_STILL = `const frame = () => new Promise((resolve) => { requestAnimationFrame(resolve); setTimeout(resolve, 100); });
+		${PRESS_POINT}
 		const until = performance.now() + 500;
 		let last = "";
 		for (;;) {
-			const r = element.getBoundingClientRect();
-			const now = [r.x, r.y, r.width, r.height].join();
-			if (now === last || performance.now() > until) return { x: r.x + r.width / 2, y: r.y + r.height / 2 };
+			const at = point();
+			const now = at.x + "," + at.y;
+			if (now === last || performance.now() > until) return at;
 			last = now;
 			await frame();
 		}`;
@@ -283,7 +305,7 @@ class Page {
 	 */
 	async drag(from, over, { drop = true } = {}) {
 		await this.send("Input.setInterceptDrags", { enabled: true });
-		const start = typeof from === "string" ? await this.center(from) : from;
+		const start = typeof from === "string" ? await centerOf(this, from, { still: false }) : from;
 		const intercepted = this.once("Input.dragIntercepted");
 		await this.send("Input.dispatchMouseEvent", { type: "mousePressed", x: start.x, y: start.y, button: "left", buttons: 1, clickCount: 1 });
 		await this.send("Input.dispatchMouseEvent", { type: "mouseMoved", x: start.x + 12, y: start.y + 12, button: "left", buttons: 1 });
@@ -292,7 +314,9 @@ class Page {
 		});
 		let at = start;
 		for (const target of [].concat(over)) {
-			at = typeof target === "string" ? await this.center(target) : target;
+			// Measured at once, as the source is: the drag's timing as it was before the clicks waited for
+			// stillness, which changed what the planner's page did after (TODO.md).
+			at = typeof target === "string" ? await centerOf(this, target, { still: false }) : target;
 			await this.send("Input.dispatchDragEvent", { type: "dragEnter", x: at.x, y: at.y, data });
 			await this.send("Input.dispatchDragEvent", { type: "dragOver", x: at.x, y: at.y, data });
 		}
@@ -322,7 +346,8 @@ class Page {
 		await this.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x: at.x, y: at.y, id: 1 }] });
 		if (hold) await new Promise((resolve) => setTimeout(resolve, hold));
 		for (const target of [].concat(over)) {
-			const to = typeof target === "string" ? await this.center(target) : target;
+			// Measured at once, the finger down, as `drag`'s targets are.
+			const to = typeof target === "string" ? await centerOf(this, target, { still: false }) : target;
 			for (let step = 1; step <= steps; step++) {
 				const point = { x: at.x + ((to.x - at.x) * step) / steps, y: at.y + ((to.y - at.y) * step) / steps, id: 1 };
 				await this.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [point] });

@@ -241,7 +241,8 @@ firefox`), or set `ROCX_BROWSERS=optional` where the browser tests may skip.
 `browser.open(url)` opens a tab and waits for the page to hydrate, strictly: a page that isn't what
 the browser's half renders throws. The tab has the same queries, and its elements are used with real
 clicks and keys; a click waits for its element to hold still first (a scroll or a glide under way
-would move it). `findBy…` looks again until the page shows what it asks for. A tab is 800 by 600
+would move it), and presses the middle of its first box that is it (a link that wraps onto two lines
+has two, and the middle of the box around both may be another link). `findBy…` looks again until the page shows what it asks for. A tab is 800 by 600
 CSS pixels in both engines unless `open`'s `viewport` says otherwise. Gecko is driven over
 WebDriver BiDi, and its tabs do everything Chromium's do. Each tab it goes to is made the shown
 one, so its transitions run (a hidden headless tab gets about one frame a second).

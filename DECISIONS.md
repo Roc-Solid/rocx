@@ -10042,6 +10042,20 @@ engine's automation can't do keeps a branch for it.
 **Reversible:** yes: `ROCX_ENGINES=chromium` runs what ran before; each file's suite is a
 `describe` again without it.
 
+**Later (2026-11-29): CI's first run in both engines failed four Gecko tests on Linux.** Two were
+clicks and touches landing on the wrong link: the nav test's links are 8 px text in a box 12em
+wide, and in Gecko with Linux's fonts "Item 8, deep" wraps onto two lines, so the middle of the box
+around both lines is the next link's. A tab's click (and the driver's `center`) now presses the
+middle of the element's first box that is the element, as Playwright picks a point, falling back to
+the box's middle. Chromium's drags, and a finger's moves once it is down, measure their points at
+once again, without waiting for them to hold still: with the wait, the platform test's planner
+missed a refused card's glide back, a timing its page has (TODO.md). The other two were the site's frame-driven demos
+on CI's slower runner, where Gecko draws in software beside Chromium's suite: the flock's frames are
+counted over a span that grows with `ROCX_TIME_SCALE`, and the charts' line and donut are recorded
+as they change (a MutationObserver) instead of looked at a few round trips after the click, by
+which time a glide whose frames take 80 ms or more (`Ease.share`) has already ended. The dev
+build's rebuild moved into its suite's `before`, so a slow one fails only its own test.
+
 ## D-167 A package's pages are a route tree the app mounts (`+mount.roc`), in a document of its own
 
 **Status.** Built (2026-11-29), the maintainer's call: the shape of the mount was theirs, the files

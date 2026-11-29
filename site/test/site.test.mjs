@@ -31,6 +31,11 @@ try {
 }
 const skip = (!hasRoc && "no roc (run `just setup`, or set ROC)") || (!hasRust() && "no Rust (run `just setup`)");
 
+/** A machine slower than the ones these are measured on says so by ROCX_TIME_SCALE (CI sets 3): the
+ * spans the frame counts are taken over grow by as much (a demo draws fewer frames a second there,
+ * Gecko's software rendering fewest). */
+const SCALE = Number(process.env.ROCX_TIME_SCALE) || 1;
+
 let dir;
 /** The site's server, for the tests that ask it over HTTP; each engine's browser tests start one of their own. */
 let site;
@@ -613,9 +618,10 @@ eachEngine("the site in a browser", { skip, parallel: true }, (engine) => {
 		assert.equal(await birds(), 4);
 		assert.equal(await field(), "4");
 		const before = await page.eval("[...document.querySelectorAll('.bird')].map((b) => b.getAttribute('style'))");
-		const flying = await frames(page, "birds", 300);
-		assert.ok(flying > 5, "a frame at a time");
-		assert.ok(flying < 100, `one run a frame, not more (${flying} in 300 ms)`);
+		const span = 300 * SCALE;
+		const flying = await frames(page, "birds", span);
+		assert.ok(flying > 5, `a frame at a time (${flying} in ${span} ms)`);
+		assert.ok(flying < span / 3, `one run a frame, not more (${flying} in ${span} ms)`);
 		const after = await page.eval("[...document.querySelectorAll('.bird')].map((b) => b.getAttribute('style'))");
 		assert.ok(before.every((style, i) => style !== after[i]), "every bird moved");
 		await page.eval("window.first = document.querySelector('.bird')");
@@ -670,6 +676,18 @@ eachEngine("the site in a browser", { skip, parallel: true }, (engine) => {
 			await page.click(`[data-demo="${demo}"] .roll`);
 			assert.ok((await frames(page, demo, 150)) > 3, `${demo}: frames while it glides`);
 		};
+		/** What `snapshot` (an expression) is each time the demo changes from now on (a
+		 * MutationObserver: each change, before the next frame draws): `seen()` reads them. A look a
+		 * few round trips after a click may come after the glide, or before its first frame, on a
+		 * slower machine (CI's Gecko); this sees each step. */
+		const watch = async (demo, snapshot) => {
+			await page.eval(`(() => {
+				window.watched?.observer.disconnect();
+				window.watched = { seen: [], observer: new MutationObserver(() => window.watched.seen.push(${snapshot})) };
+				window.watched.observer.observe(document.querySelector('[data-demo="${demo}"]'), { subtree: true, childList: true, attributes: true, characterData: true });
+			})()`);
+			return () => page.eval("window.watched.seen");
+		};
 
 		// Auto is on from the start; pressed, it stops, and the charts stay where they are.
 		assert.deepEqual(await page.eval(`${all(".auto")}.map((button) => button.getAttribute("aria-pressed"))`), demos.map(() => "true"));
@@ -699,15 +717,17 @@ eachEngine("the site in a browser", { skip, parallel: true }, (engine) => {
 		assert.deepEqual(xs, [...xs].sort((a, b) => a - b), "each bar slid to its place, left to right");
 		assert.equal(await page.eval(`${all("[data-demo=chart-bar] .bar rect")}.every((rect) => rect instanceof SVGRectElement && rect.getBBox().height > 0)`), true, "a bar made in the browser is SVG, and drawn");
 
-		// The line glides to another day's values, through the frames between.
-		const line = () => page.eval(`document.querySelector("[data-demo=chart-line] path.line").getAttribute("d")`);
+		// The line glides to another day's values, through the frames between: its shapes on the way.
+		const shape = `document.querySelector("[data-demo=chart-line] path.line").getAttribute("d")`;
+		const line = () => page.eval(shape);
 		const day = await line();
+		const shapes = await watch("chart-line", shape);
 		await page.click("[data-demo=chart-line] .roll");
-		await new Promise((resolve) => setTimeout(resolve, 50));
-		const between = await line();
 		await settled("chart-line");
-		assert.notEqual(between, day, "the line moves");
-		assert.notEqual(await line(), between, "a frame at a time");
+		const drawn = [...new Set(await shapes())].filter((each) => each !== day);
+		assert.ok(drawn.length > 0, "the line moves");
+		assert.ok(drawn.length > 1, `a frame at a time: ${drawn.length} shapes on its way`);
+		assert.equal(drawn.at(-1), await line(), "and stops at the last");
 		// The hours along the bottom, one apart (LineChart.evenly), as the demo writes them; pointed at,
 		// the hour nearest the pointer: its value over the plot, its hour on the axis, in the ticks' place.
 		const across = `${all("[data-demo=chart-line] .ticks .across")}.map((tick) => tick.textContent)`;
@@ -725,12 +745,19 @@ eachEngine("the site in a browser", { skip, parallel: true }, (engine) => {
 		const slices = () => page.eval(`Object.fromEntries(${all("[data-demo=chart-donut] .slice")}.map((slice) => [slice.getAttribute("aria-label").split(":")[0], slice.dataset.slot]))`);
 		const colours = await slices();
 		assert.deepEqual(Object.keys(colours), ["Roc", "Zig", "Rust", "JavaScript", "CSS"], "a slice a language, from the server");
+		// The legend's names and the slices drawn, at each change: when a name leaves the legend, its
+		// slice is still drawn, to shrink from over the frames that follow (in one, on a machine whose
+		// frames take 80 ms or more: Ease.share).
+		const names = `${all("[data-demo=chart-donut] .legend li:not([inert]) .name")}.map((name) => name.textContent)`;
+		const ring = `({ legend: ${names}, slices: ${all("[data-demo=chart-donut] .slice")}.length })`;
 		let shrank = false;
 		for (let i = 0; i < 8 && !shrank; i++) {
+			const rings = await watch("chart-donut", ring);
 			await roll("chart-donut");
-			const legend = await page.eval(`${all("[data-demo=chart-donut] .legend li:not([inert]) .name")}.map((name) => name.textContent)`);
+			const legend = await page.eval(names);
 			if (!legend.includes("CSS")) {
-				assert.equal(await page.eval(`${all("[data-demo=chart-donut] .slice")}.length`), 5, "the slice going is still there, shrinking");
+				const left = (await rings()).find((each) => !each.legend.includes("CSS"));
+				assert.equal(left.slices, 5, "the slice going is still there as its name leaves the legend, to shrink");
 				await settled("chart-donut");
 				assert.equal(await page.eval(`${all("[data-demo=chart-donut] .slice")}.length`), 4, "and then it is gone");
 				shrank = true;
@@ -1820,7 +1847,21 @@ describe("the dev build (`just dev`)", { skip }, () => {
 		if (devDir) rmSync(devDir, { recursive: true, force: true });
 	});
 
-	test("rebuilds fast", async (t) => {
+	/** The rebuild, timed: how long it took, and how busy the machine was before and after it. */
+	let rebuilt;
+	before(async () => {
+		const cores = cpus().length;
+		const busy = () => loadavg()[0] / cores;
+		const busyBefore = busy();
+		const started = performance.now();
+		const facts = await build({ dev: true, log: () => {} });
+		rebuilt = { facts, took: performance.now() - started, busyBefore, busyAfter: busy(), cores };
+		devDir = mkdtempSync(join(tmpdir(), "rocx-site-dev-"));
+		await prerender(devDir);
+		devSite = await serve(devDir);
+	});
+
+	test("rebuilds fast", (t) => {
 		// Two seconds, on a machine with a core for each thing it runs. On a busier one (other builds,
 		// other tests) each process gets a share of a core and the build takes longer by as much, and by
 		// how much can't be read: the load average is a minute's, and lags a burst of builds (a run took
@@ -1829,23 +1870,15 @@ describe("the dev build (`just dev`)", { skip }, () => {
 		// it, with half as much again for what load there is; on a busier one it is said, not checked.
 		// (The build blocks this process, so the load can't be read while it runs.) A machine slower than
 		// the ones this is measured on says so by ROCX_TIME_SCALE, which multiplies the limit: CI sets it
-		// (.github/workflows/ci.yml; its runners' Roc caches start cold, in a VM: 4.4 s there).
-		const cores = cpus().length;
-		const busy = () => loadavg()[0] / cores;
-		const busyBefore = busy();
-		const started = performance.now();
-		const facts = await build({ dev: true, log: () => {} });
-		const took = performance.now() - started;
-		const busyAfter = busy();
+		// (.github/workflows/ci.yml; its runners' Roc caches start cold, in a VM: 4.4 s there). The
+		// rebuild is the describe's `before`, so its pages are there for the browsers whatever it took.
+		const { facts, took, busyBefore, busyAfter, cores } = rebuilt;
 		const scale = Number(process.env.ROCX_TIME_SCALE) || 1;
 		const limit = 2000 * scale * Math.max(1, 1.5 * busyBefore, 1.5 * busyAfter);
 		const quiet = Math.max(busyBefore, busyAfter) < 0.75;
-		t.diagnostic(`a dev rebuild took ${Math.round(took)} ms; load average ${loadavg()[0].toFixed(1)} on ${cores} cores; ${quiet ? `the limit ${Math.round(limit)} ms${scale === 1 ? "" : ` (ROCX_TIME_SCALE=${scale})`}` : "not checked: the machine is busy"}`);
+		t.diagnostic(`a dev rebuild took ${Math.round(took)} ms; load average ${(busyAfter * cores).toFixed(1)} on ${cores} cores; ${quiet ? `the limit ${Math.round(limit)} ms${scale === 1 ? "" : ` (ROCX_TIME_SCALE=${scale})`}` : "not checked: the machine is busy"}`);
 		if (quiet) assert.ok(took < limit, `a rebuild while editing takes well under two seconds (${Math.round(limit)} ms on a machine this busy): it took ${Math.round(took)} ms`);
 		assert.match(facts, /^dev=yes$/m);
-		devDir = mkdtempSync(join(tmpdir(), "rocx-site-dev-"));
-		await prerender(devDir);
-		devSite = await serve(devDir);
 	});
 
 	eachEngine("in a browser", { parallel: true }, (engine) => {

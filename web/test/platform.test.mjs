@@ -1884,6 +1884,9 @@ window.started = true;
 			const tab = await browser.page();
 			await tab.goto(`${site.url}/`);
 			await tab.wait("window.started === true", 3000);
+			// The page's own read in first: its answer moves the buttons down, and a click measured
+			// before it landed on what took their place (in Gecko, whose clicks take longer to send).
+			await tab.wait("document.querySelector('.derived')?.textContent === 'derived settled'", 3000);
 			await tab.click(".upstream-toggle");
 			await tab.wait("document.querySelector('.upstream-problem') !== null", 3000);
 			assert.equal(await textOf(tab, ".upstream-problem"), "GET /api/flaky: 500: the upstream is down Again");
@@ -2828,7 +2831,8 @@ window.hydrated = true;
 			assert.deepEqual(reads, [], "nothing asked");
 			const day = (name) => tab.eval(`[...document.querySelectorAll('.day[data-day=${name}] .card:not([inert])')].map((card) => card.textContent)`);
 			const card = (title) => `[...document.querySelectorAll('.card')].find((card) => card.textContent === ${JSON.stringify(title)} && !card.closest('[inert]'))`;
-			const gliding = (title) => tab.eval(`(${card(title)})?.getAnimations().filter((animation) => animation.effect.getKeyframes()[0]?.translate).length ?? -1`);
+			const glidingNow = (title) => `((${card(title)})?.getAnimations().filter((animation) => animation.effect.getKeyframes()[0]?.translate).length ?? -1)`;
+			const gliding = (title) => tab.eval(glidingNow(title));
 			const centerOf = (title) => tab.eval(`(() => { const r = (${card(title)}).getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; })()`);
 
 			// A drag from Monday, over Tuesday's card (a child of Tuesday's list), and Tuesday itself.
@@ -2886,11 +2890,14 @@ window.hydrated = true;
 			await tab.wait("document.querySelector('.pending').textContent === '1 on their way'", 2000);
 			assert.deepEqual(await day("wed"), ["Beta", "Gamma", "Delta"], "Gamma, still on its way, still shown on the server's board");
 			posted[2].release();
-			await tab.wait("document.querySelector('.refused .why')?.textContent === 'wed is full'", 2000);
+			// Refused: Gamma glides back, seen while it does (600 ms) as the refusal shows, not a few
+			// round trips after, which a busy machine's take longer than the glide.
+			await tab.wait(`document.querySelector('.refused .why')?.textContent === 'wed is full' && ${glidingNow("Gamma")} === 1`, 2000).catch(async (error) => {
+				throw new Error(`refused, Gamma glides back: ${await textOf(tab, ".refused")}, ${await gliding("Gamma")} glides (${error.message})`);
+			});
 			assert.deepEqual(await day("wed"), ["Beta", "Delta"], "refused: back where the server has it");
 			assert.deepEqual(await day("tue"), ["Alpha", "Gamma"]);
 			assert.equal(await textOf(tab, ".pending"), "0 on their way");
-			assert.equal(await gliding("Gamma"), 1, "and it glides back");
 			await tab.click(".dismiss");
 			await tab.wait("document.querySelector('.refused') === null");
 

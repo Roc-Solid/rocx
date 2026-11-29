@@ -15,7 +15,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { roc as findRoc, rocxBinary, renderPlatform, renderBuildFlags } from "../../server/build.mjs";
-import { eachEngine, launchEngine } from "./browser.mjs";
+import { HOLD_STILL, eachEngine, launchEngine } from "./browser.mjs";
 import { serve } from "./serve.mjs";
 import { Runtime } from "../engine.js";
 
@@ -694,8 +694,10 @@ eachEngine("navigation in place", { skip, parallel: true }, (engine) => {
 
 	// ---- Phase 3: prefetch and View Transitions ----
 
-	/** The middle of the element `selector` finds, where the pointer goes. */
-	const middle = (tab, selector) => tab.eval(`(() => { const r = document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; })()`);
+	/** Where the pointer goes on the element `selector` finds: its first box's middle that is it, once
+	 * it holds still (browser.mjs's `HOLD_STILL`; a link that wraps has two boxes, and the middle of
+	 * the box around both may be another link's). */
+	const middle = (tab, selector) => tab.eval(`(async () => { const element = document.querySelector(${JSON.stringify(selector)}); ${HOLD_STILL} })()`);
 
 	/** The pointer moved over the element `selector` finds, and left resting there. */
 	async function hover(tab, selector) {

@@ -292,7 +292,8 @@ export class Element {
 	}
 
 	/**
-	 * A real click, at its middle, through the browser's input (after scrolling it into view). The
+	 * A real click, at its middle (its first box's, if it wraps onto two lines: the driver's
+	 * `HOLD_STILL`), through the browser's input (after scrolling it into view). The
 	 * scroll is instant whatever the page's CSS says: with `scroll-behavior: smooth` the element
 	 * would still be on its way when it is measured, and the click would land where it was. And it
 	 * waits for the element to hold still, its box the same in two frames running (half a second at
