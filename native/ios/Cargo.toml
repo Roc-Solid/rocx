@@ -1,0 +1,29 @@
+[package]
+name = "rocx-ios"
+version = "0.1.0"
+edition = "2024"
+publish = false
+description = "The native host's iOS half (spike/one-runtime): rocx-native's view ops applied to UIKit views through objc2, text measured and drawn by CoreText, CADisplayLink's frames, touches and keys as the page's events"
+
+[[bin]]
+# native/ios/build.sh puts it in the app's bundle (`<App>.app/<App>`), linked with the app's Roc
+# (ROCX_APP_ARCHIVE: web/platform's arm64mac archive, its objects re-tagged for the simulator by
+# build.rs).
+name = "rocx-ios"
+path = "src/main.rs"
+
+[dependencies]
+rocx-native = { path = "../core" }
+
+# UIKit, CoreText, Core Animation and GCD, only when built for iOS: on the Mac the crate builds to a
+# binary that says it is iOS's (so `cargo build` in native/ builds the workspace as before).
+[target.'cfg(target_os = "ios")'.dependencies]
+objc2 = "0.6"
+objc2-foundation = "0.3"
+objc2-ui-kit = "0.3"
+objc2-quartz-core = "0.3"
+objc2-core-foundation = "0.3"
+objc2-core-graphics = "0.3"
+objc2-core-text = "0.3"
+dispatch2 = "0.3"
+block2 = "0.6"

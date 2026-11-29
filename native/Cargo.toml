@@ -4,7 +4,7 @@
 # the phone does, for tests; native/android-dev the dev client's library (rocx dev --android).
 [workspace]
 resolver = "3"
-members = ["core", "android", "android-dev", "mac"]
+members = ["core", "android", "android-dev", "mac", "ios"]
 
 [profile.release]
 opt-level = 3
@@ -16,3 +16,9 @@ strip = "symbols"
 
 [profile.dev]
 panic = "abort"
+
+# native/ios: objc2's debug check of each message send (that the class has the method) can't see
+# methods UIKit answers by forwarding, as UITextField does its text input traits
+# (`setAutocapitalizationType:`): the sends are right, the check is off for objc2 alone.
+[profile.dev.package.objc2]
+debug-assertions = false

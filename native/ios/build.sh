@@ -1,0 +1,105 @@
+#!/usr/bin/env bash
+# Builds an app for the iOS simulator (spike/one-runtime): native UIKit views, no JavaScript, no
+# WebView, no Xcode project.
+#
+#   native/ios/build.sh examples/hello [--origin http://127.0.0.1:8730] [--label Hello] [--opt dev] [--stories] [--release]
+#   native/ios/build.sh <app dir> --host-only        (the shell again, the app's last Roc kept)
+#
+# 1. The app's browser copy (rocx generate --client), whose main.roc is the app on web/platform.
+# 2. Its Roc: web/platform's arm64mac target, the app alone as an archive. Roc has no iOS target;
+#    the Mac's arm64 objects are the simulator's code (Apple's arm64 calling convention is one), and
+#    native/ios/build.rs re-tags their platform for the simulator as it links them.
+# 3. The shell (native/ios: Rust with objc2, over native/core and engine/), linked with the app's
+#    objects into one executable, by cargo for aarch64-apple-ios-sim (Apple's clang links it).
+# 4. The bundle, build/<name>/<Name>.app: the executable and its Info.plist, signed ad hoc
+#    (`codesign -s -`, which the simulator takes).
+#
+# Run it on a simulator (`xcrun simctl`: boot, install, launch with the server's origin, screenshot):
+#   xcrun simctl install <udid> native/ios/build/hello/Hello.app
+#   xcrun simctl launch --stderr=/tmp/hello.log <udid> dev.rocx.example.hello --origin http://127.0.0.1:8730
+#   xcrun simctl io <udid> screenshot hello.png
+# The simulator shares the Mac's network: 127.0.0.1 is the Mac.
+#
+# Tools: Xcode (its iOS simulator SDK, clang, codesign), Rust with the aarch64-apple-ios-sim std (the
+# repo's rustup toolchain in .tools/rust: `rustup target add aarch64-apple-ios-sim`), Roc
+# (.tools/roc-active, or ROC).
+set -euo pipefail
+
+here="$(cd "$(dirname "$0")" && pwd)"
+repo="$(cd "$here/../.." && pwd)"
+app=""
+origin="http://127.0.0.1:8730"
+label=""
+opt="speed"
+generate_dev=""
+host_only=""
+profile="debug"
+target="aarch64-apple-ios-sim"
+while [ $# -gt 0 ]; do
+    case "$1" in
+        --origin) origin="$2"; shift 2 ;;
+        --label) label="$2"; shift 2 ;;
+        --opt) opt="$2"; shift 2 ;;
+        --stories) generate_dev="--dev"; shift ;;
+        --host-only) host_only=1; shift ;;
+        --release) profile="release"; shift ;;
+        -*) echo "build.sh: unknown option $1" >&2; exit 2 ;;
+        *) app="$1"; shift ;;
+    esac
+done
+[ -n "$app" ] || { echo "usage: native/ios/build.sh <app dir> [--origin http://127.0.0.1:8730] [--label name] [--opt dev] [--stories] [--release]" >&2; exit 2; }
+app="$(cd "$app" && pwd)"
+name="$(basename "$app")"
+[ -n "$label" ] || label="$(echo "${name:0:1}" | tr 'a-z' 'A-Z')${name:1}"
+bundle_id="dev.rocx.example.$(echo "$name" | tr -cd 'a-zA-Z0-9' | tr 'A-Z' 'a-z')"
+executable="$(echo "$label" | tr -cd 'a-zA-Z0-9')"
+out="$here/build/$name"
+started=$(date +%s)
+step() { echo "build.sh: $*" >&2; }
+
+roc="${ROC:-$(readlink -f "$repo/.tools/roc-active" 2>/dev/null || true)}"
+[ -x "$roc" ] || { echo "build.sh: no Roc compiler: run \`just setup\` (or set ROC)" >&2; exit 1; }
+# Rust with the simulator's std: the system's if it has it, else the repo's rustup toolchain.
+rust_env=()
+if ! [ -d "$(rustc --print sysroot 2>/dev/null)/lib/rustlib/$target" ]; then
+    rust_env=(RUSTUP_HOME="$repo/.tools/rust/rustup" CARGO_HOME="$repo/.tools/rust/cargo" PATH="$repo/.tools/rust/cargo/bin:$PATH")
+fi
+mkdir -p "$out"
+
+if [ -n "$host_only" ] && [ -f "$out/libapp-roc.a" ]; then
+    step "the app's Roc as last built (--host-only)"
+else
+    # ---- 1. The app's browser copy ----
+    step "rocx generate --client ($name)"
+    "$repo/bin/rocx" generate --client "$out/client" $generate_dev "$app" >&2
+
+    # ---- 2. Its Roc, as the Mac's objects ----
+    step "roc build --target=arm64mac --opt=$opt (an archive: the app alone)"
+    "$roc" build --target=arm64mac --opt="$opt" --output="$out/libapp-roc.a" "$out/client/main.roc" >&2 || [ $? -eq 2 ]
+fi
+
+# ---- 3. The shell, linked with the app ----
+step "cargo build (rocx-ios, $target, $profile)"
+release=()
+[ "$profile" = "release" ] && release=(--release)
+(
+    cd "$repo/native"
+    env ${rust_env[@]+"${rust_env[@]}"} \
+        ROCX_APP_ARCHIVE="$out/libapp-roc.a" \
+        IPHONEOS_DEPLOYMENT_TARGET=17.0 \
+        SDKROOT="$(xcrun --sdk iphonesimulator --show-sdk-path)" \
+        cargo build ${release[@]+"${release[@]}"} --target "$target" -p rocx-ios >&2
+)
+
+# ---- 4. The bundle ----
+bundle="$out/$executable.app"
+step "the bundle: $bundle"
+rm -rf "$bundle"
+mkdir -p "$bundle"
+cp "$repo/native/target/$target/$profile/rocx-ios" "$bundle/$executable"
+sed -e "s|@EXECUTABLE@|$executable|" -e "s|@BUNDLE_ID@|$bundle_id|" -e "s|@LABEL@|$label|" -e "s|@ORIGIN@|$origin|" -e "s|@PLATFORM@|iPhoneSimulator|" "$here/Info.plist" > "$bundle/Info.plist"
+plutil -lint "$bundle/Info.plist" >/dev/null
+codesign --force --sign - --timestamp=none "$bundle" >&2
+size=$(stat -f %z "$bundle/$executable")
+echo "build.sh: $bundle ($((size / 1024)) KB executable, $bundle_id) in $(( $(date +%s) - started )) s" >&2
+echo "$bundle"
