@@ -120,6 +120,9 @@ from a `.env` into the repository either.
 - Then run the suites your change touches: `just test-rocx`, `just test-web`, `just test-server`,
   `just examples <name>`, and for a change in `engine/` or `native/` `just test-engine` (their
   cargo tests) and `just conformance`. README's "Tests" says what each covers.
+- A change to a page in `web/test/app` or `web/test/nav` records that page's conformance reference
+  again (`just conformance --record --pages <page> --targets web-engine`), and you review its diff.
+  CI runs `just conformance --check` and fails on any difference.
 - A change to the API or the syntax moves everything to the new form in the same change: every
   example, the site, `templates/app`, the docs and `agents/`. The private app has its own
   repository, so tell its sessions what moved. Old code should fail `rocx check`, with a message
