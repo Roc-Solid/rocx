@@ -417,12 +417,15 @@ view! = |_|
 				<code>Tcp.connect!</code> (or <code>connect_tls!</code>, or <code>start_tls!</code> on an open
 				socket) opens a socket for the call. <code>write_bytes!</code>, <code>read_exactly!</code>,
 				<code>read_up_to!</code> and <code>read_until!</code> pause the call while they wait;
-				<code>close!</code> closes it, and the call's end closes any left open. TLS is rustls, checked
-				against the web's certificate authorities. <code>Random.bytes!</code> and
+				<code>close!</code> closes it, and the call's end closes any left open.
+				<code>read_within!(tcp, max, ms)</code> waits <code>ms</code> milliseconds at most and answers
+				<code>TimedOut</code> if nothing came, the connection still open and nothing lost, so a loop can
+				send a heartbeat and read on (<a href={Paths.ecosystem_websocket}>the WebSocket package</a> does).
+				TLS is rustls, checked against the web's certificate authorities. <code>Random.bytes!</code> and
 				<code>Random.seed_u64!</code> are the OS's secure randomness
-				(<a href={Paths.platform_crypto}>crypto</a>). The email package's SMTP client and
-				<a href={"${Paths.platform_database}#roc-pg"}>roc-pg</a>, a Postgres client in Roc, are built on
-				these.
+				(<a href={Paths.platform_crypto}>crypto</a>). The email package's SMTP client, the WebSocket
+				package's client and <a href={"${Paths.platform_database}#roc-pg"}>roc-pg</a>, a Postgres client in
+				Roc, are built on these.
 			</p>
 
 			<Heading id="limits">Not yet</Heading>

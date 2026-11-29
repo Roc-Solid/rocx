@@ -1184,7 +1184,7 @@ browser runtime's engine. See `spike/native-apps/DESIGN.md` and `examples/pomodo
 | `packages/auth`, `stripe`, `jobs`, `email`, `push`, `audio`, `vibrate` | Plugins: sign-in by mailed links and at providers, with sessions, middleware, two-factor sign-in, the app's users and their roles (`Auth.plugin`), payments and subscriptions through Stripe's Checkout and Customer Portal or the app's own billing page, its webhook kept in step (`Stripe.plugin`), jobs and cron in the app's database (`Job.plugin`), email over SMTP or the dev mailbox (`Email.plugin`), Web Push (`Push.plugin`, `<PushButton>`), sound files from a handler (`AudioPlayer.plugin`), the phone's vibration (`Vibrator.plugin`) |
 | `packages/ai` | Claude from the server, through Anthropic's Messages API: an answer whole (`Ai.ask!`), streamed to a page as it is written (`Ai.stream!`), read into a Roc type (`Ai.extract!`), a model that uses the app's functions as tools, packages/tools' `Tool`s (`Ai.run!`), and agents, each usable as another's tool (`Agent`); conversations kept exactly (`Message`), each turn's tokens on the log (`Ai.plugin`) |
 | `packages/tools` | What a tool is, for a model to use (`Tool`, what it answers, `Content`, and any JSON, `JsonValue`), on no platform: packages/ai gives tools to Claude and packages/mcp serves the same tools over MCP |
-| `packages/storage`, `crypto`, `qr` | Files in a bucket whose URL says where (S3, a directory, memory) with signed URLs; SHA-256, HMAC, HKDF, Base64, hex and UUIDs (version 7 and 4) in plain Roc (and SHA-1 and Base32, for authenticator codes); QR codes and `<QrCode>` |
+| `packages/storage`, `crypto`, `qr`, `websocket` | Files in a bucket whose URL says where (S3, a directory, memory) with signed URLs; SHA-256, HMAC, HKDF, Base64, hex and UUIDs (version 7 and 4) in plain Roc (and SHA-1 and Base32, for authenticator codes); QR codes and `<QrCode>`; a WebSocket client (`ws://`, `wss://`) on the server's `Tcp` |
 | `packages/admin`, `guard`, `intl`, `markdown`, `mcp`, `otel`, `posthog`, `presence`, `testing`, `video`, `virtual` | A Django-style admin for the app's tables (and the jobs page); rate limits, feature flags and request guards; formatting and translations; Markdown with typed frontmatter; an MCP server; OpenTelemetry metrics and logs; PostHog error tracking; who is here; test helpers; videos made of components, played live or rendered to MP4 and WebM; virtual lists |
 | `packages/dbcheck` | What `rocx check --sql` checks rows with; apps don't import it |
 | `packages/headless` | Chromium's headless shell driven from Roc, on the CLI platform: what `rocx render` films videos with; apps don't import it |
@@ -1267,11 +1267,14 @@ just test
   graceful stop. `server/test/sqlite.test.mjs` does the same database, jobs and cron tests on SQLite
   and on Turso, which need no database server. Beside them: the app's context
   (`context.test.mjs`), `--env-file` (`envfile.test.mjs`), and the host's entries from Roc
-  (`host-entries.test.mjs`).
+  (`host-entries.test.mjs`). Before them, `cargo test` runs the server host's own Rust tests
+  (`server/host`: a socket's read given up on losing no bytes, plain and over TLS, and the proxy,
+  log, `Kv`, `.env`, photo and static file modules' own).
 - `packages/testing/test/` tests that package's helpers against an app it builds; posthog, and the
-  guard, push, auth, stripe, ai and video packages' examples, have tests of their own (stripe's
-  against a stand-in for Stripe's API, ai's against one for Anthropic's Messages API, video's
-  running `rocx render`); packages/headless's drive Chromium from a Roc program.
+  guard, push, auth, stripe, ai, video and websocket packages' examples, have tests of their own
+  (stripe's against a stand-in for Stripe's API, ai's against one for Anthropic's Messages API,
+  video's running `rocx render`, websocket's against a WebSocket server written in the test);
+  packages/headless's drive Chromium from a Roc program.
 - `templates/test/template.test.mjs` makes an app from `templates/app` as `rocx new` would, for
   each database (SQLite, Turso, and Postgres with `DATABASE_URL`), checks it (`rocx check`,
   `rocx lint`, `rocx check --sql`, its expects), then builds and starts it and signs in as people

@@ -1052,6 +1052,11 @@ route! = |request, context| {
 				Ok(said) => text(200, said)
 				Err(why) => text(500, why)
 			}
+		("POST", "/tcp-within") =>
+			match tcp_within!(U16.from_str(param(request.query, "port")) ?? 0) {
+				Ok(said) => text(200, said)
+				Err(why) => text(500, why)
+			}
 		("POST", "/tcp-left-open") =>
 		# Connects and writes, and never closes: the host closes it when this call ends.
 			match Tcp.connect!("127.0.0.1", U16.from_str(param(request.query, "port")) ?? 0) {
@@ -1430,6 +1435,49 @@ tcp_round! = |port, said|
 		}
 	}
 
+## `Tcp.read_within!` against the test's server, which says nothing until it is sent `go`, then
+## `late` 300 ms after, then the bytes 0 to 199 a few milliseconds apart, then closes: a read with
+## nothing to read times out and the connection carries on; bytes that come while reads keep timing
+## out are all read, in order; a closed connection reads nothing.
+tcp_within! : U16 => Try(Str, Str)
+tcp_within! = |port|
+	match Tcp.connect!("127.0.0.1", port) {
+		Err(TcpErr(why)) => Err(why)
+		Ok(tcp) => {
+			said = |read|
+				match read {
+					Ok([]) => "ended"
+					Ok(bytes) => Str.from_utf8_lossy(bytes)
+					Err(TimedOut) => "timed out"
+					Err(TcpErr(why)) => "failed: ${why}"
+				}
+			first = said(tcp.read_within!(100, 150))
+			_ = tcp.write_utf8!("go\n")
+			second = said(tcp.read_within!(100, 50))
+			late = said(tcp.read_within!(4, 3000))
+			started = Time.now_millis!({})
+			var $bytes = []
+			var $quiet = 0.U64
+			while $bytes.len() < 200 and Time.now_millis!({}) - started < 5000 {
+				match tcp.read_within!(64, 2) {
+					Ok(more) => {
+						$bytes = $bytes.concat(more)
+					}
+					Err(TimedOut) => {
+						$quiet = $quiet + 1
+					}
+					Err(TcpErr(_)) => {
+						$quiet = $quiet + 1000000
+					}
+				}
+			}
+			order = if ($bytes.map_with_index(|byte, at| byte.to_u64() == at).all(|same| same)) "in order" else "NOT in order"
+			last = said(tcp.read_within!(64, 1000))
+			tcp.close!()
+			Ok("${first}, ${second}, ${late}, ${$bytes.len().to_str()} ${order} after ${$quiet.to_str()} timeouts, ${last}")
+		}
+	}
+
 ## What another server answered `Http.fetch!` (its status, its `location` and `x-from`, its body), or
 ## why there was no answer.
 answered_fetch : Try(HttpResponse, [HttpErr(Str), TimedOut, TooLarge]) -> Server.Response
@@ -1773,10 +1821,11 @@ env_job = Job.define(
 twice_job : Job.Kind(_, { run : Str })
 twice_job = Job.define_with("twice", { attempts: 2, timeout_ms: 0 }, |_context, { run }| Err("fails every time (${run})"))
 
-## Waits on Postgres, another server or a socket (`on`) longer than its limit (300 ms), and ignores
-## what it is told: the limit cuts it off anyway, and it never writes to the job log. `spin` and
-## `grow` never wait: Roc that loops forever, the first on numbers alone, the second making and
-## dropping text; the limit cuts them off too (D-057). `on: "none"` is done in time.
+## Waits on Postgres, another server or a socket (`on`: `tcp`, or `within` for `Tcp.read_within!`
+## given a minute) longer than its limit (300 ms), and ignores what it is told: the limit cuts it
+## off anyway, and it never writes to the job log. `spin` and `grow` never wait: Roc that loops
+## forever, the first on numbers alone, the second making and dropping text; the limit cuts them
+## off too (D-057). `on: "none"` is done in time.
 slow_job : Job.Kind(_, { run : Str, on : Str, url : Str })
 slow_job = Job.define_with(
 	"slow",
@@ -1794,6 +1843,15 @@ slow_job = Job.define_with(
 			match Tcp.connect!("127.0.0.1", U16.from_str(url) ?? 0) {
 				Ok(tcp) => {
 					_ = tcp.read_until!('\n')
+					{}
+				}
+				Err(_) => {}
+			}
+		} else if on == "within" {
+			# A wait it asks for itself (a minute), which the limit ends all the same.
+			match Tcp.connect!("127.0.0.1", U16.from_str(url) ?? 0) {
+				Ok(tcp) => {
+					_ = tcp.read_within!(100, 60000)
 					{}
 				}
 				Err(_) => {}

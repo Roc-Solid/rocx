@@ -1164,7 +1164,7 @@ test("jobs: a kind says how many times its jobs are tried: one tried twice fails
 	await logsEvent({ msg: "rocx jobs: a job failed for good", kind: "twice", attempts: 2 });
 });
 
-test("jobs: a time limit cuts a run off at its next wait (Postgres, another server, a socket), whatever it does with the error; tried again, then failed; nothing left held", { skip: skipDb }, async () => {
+test("jobs: a time limit cuts a run off at its next wait (Postgres, another server, a socket, a socket's read_within! given a minute), whatever it does with the error; tried again, then failed; nothing left held", { skip: skipDb }, async () => {
 	const before = await settled();
 	// Another server that answers in 3 s, and one that never says anything.
 	const node = await httpServer();
@@ -1173,7 +1173,7 @@ test("jobs: a time limit cuts a run off at its next wait (Postgres, another serv
 	await new Promise((resolve) => silent.listen(0, "127.0.0.1", resolve));
 	try {
 		const started = performance.now();
-		const ways = { db: "", http: `${node.url}/slow`, tcp: String(silent.address().port) };
+		const ways = { db: "", http: `${node.url}/slow`, tcp: String(silent.address().port), within: String(silent.address().port) };
 		for (const [on, url] of Object.entries(ways)) {
 			assert.equal(await post(`/jobs/slow?run=${run}slow${on}&on=${on}&url=${encodeURIComponent(url)}`), "queued");
 		}
@@ -1182,7 +1182,7 @@ test("jobs: a time limit cuts a run off at its next wait (Postgres, another serv
 			assert.equal(await text(`/jobs/log?run=${run}slow${on}`), "", `${on}: cut off, it never went on to write`);
 		}
 		const took = performance.now() - started;
-		assert.ok(took < 3000, `three jobs, two runs of 300 ms each, at once: ${took.toFixed(0)} ms`);
+		assert.ok(took < 3000, `four jobs, two runs of 300 ms each, at once: ${took.toFixed(0)} ms`);
 		await logsEvent({ msg: "rocx jobs: a job failed, and runs again", kind: "slow", attempt: 1, of: 2, again_in_ms: 20, error: "timed out after 300 ms" });
 		await logsEvent({ msg: "rocx jobs: a job failed for good", kind: "slow", attempts: 2, error: "timed out after 300 ms" });
 		// In time, it is done.
@@ -1989,6 +1989,37 @@ test("tcp: a connection to another server, a line and exactly so many bytes each
 		const refused = await get("/tcp?port=9", { method: "POST", body: "x" });
 		assert.equal(refused.status, 500);
 		assert.match(await refused.text(), /^127\.0\.0\.1:9: /, "a server that isn't there is an error");
+	} finally {
+		await new Promise((resolve) => tcpServer.close(resolve));
+	}
+});
+
+test("tcp: read_within! times out on a quiet connection, which carries on; bytes that come while reads keep timing out are all read, in order; a closed one reads nothing", { skip }, async () => {
+	const tcpServer = createServer((socket) => {
+		socket.on("error", () => {});
+		socket.once("data", () => {
+			// Sent `go`: `late` after 300 ms, then the bytes 0 to 199, 3 ms apart, then the end.
+			setTimeout(() => {
+				socket.write("late");
+				let next = 0;
+				const timer = setInterval(() => {
+					if (socket.destroyed) return clearInterval(timer);
+					socket.write(Buffer.from([next]));
+					next += 1;
+					if (next === 200) {
+						clearInterval(timer);
+						socket.end();
+					}
+				}, 3);
+			}, 300);
+		});
+	});
+	await new Promise((resolve) => tcpServer.listen(0, "127.0.0.1", resolve));
+	try {
+		const said = await post(`/tcp-within?port=${tcpServer.address().port}`);
+		const [, timeouts] = /^timed out, timed out, late, 200 in order after (\d+) timeouts, ended$/.exec(said) ?? [];
+		assert.ok(timeouts, said);
+		assert.ok(Number(timeouts) > 0, "reads timed out between the bytes");
 	} finally {
 		await new Promise((resolve) => tcpServer.close(resolve));
 	}

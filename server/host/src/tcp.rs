@@ -3,7 +3,9 @@
 //! and write waits through `hosted::wait`, so the call that asked pauses meanwhile, and its thread
 //! runs other calls. A connection belongs to the call that opened it: the host closes what a call
 //! left open when it ends. A connection, a read or a write waits `CONNECT` or `IO` at most, and a
-//! call with a deadline (a job's time limit) no longer than that.
+//! call with a deadline (a job's time limit) no longer than that. `read_within` waits as long as
+//! it is told instead, and nothing coming in that time isn't a failure: the connection is left as
+//! it was, nothing read lost (`Connection::fill_within`).
 //!
 //! Nothing here is locked or shared: a call runs on one thread from its start to its end (and the
 //! calls it runs inside it, too), so the connections it opens are kept in that thread's own table,
@@ -77,6 +79,12 @@ struct Connection {
     buffered: Vec<u8>,
 }
 
+/// Why `fill_within` read nothing: nothing came in its time, or the read failed.
+enum Unfilled {
+    Quiet,
+    Failed(String),
+}
+
 impl Connection {
     /// Reads more into the buffer: false once the other end has closed.
     async fn fill(&mut self, deadline: Option<Instant>) -> Result<bool, String> {
@@ -84,6 +92,25 @@ impl Connection {
         let read = in_time(deadline, self.stream.read(&mut chunk)).await?;
         self.buffered.extend_from_slice(&chunk[..read]);
         Ok(read > 0)
+    }
+
+    /// Reads more into the buffer, waiting `limit` at most (or until `deadline`): `Quiet` if
+    /// nothing came by then. Giving up loses nothing, as both reads are cancel-safe: tokio's
+    /// `TcpStream::read` takes bytes off the socket only in the poll that returns them, and
+    /// tokio-rustls's `TlsStream::poll_read` keeps what it has read off the socket in rustls's
+    /// session (a record not yet whole, plaintext not yet handed out) and returns `Pending` only
+    /// when it has put nothing in `chunk`. So the read dropped at the timeout leaves every byte
+    /// for the next one.
+    async fn fill_within(&mut self, limit: Duration, deadline: Option<Instant>) -> Result<bool, Unfilled> {
+        let mut chunk = [0u8; 8192];
+        match tokio::time::timeout(bounded(limit, deadline), self.stream.read(&mut chunk)).await {
+            Ok(Ok(read)) => {
+                self.buffered.extend_from_slice(&chunk[..read]);
+                Ok(read > 0)
+            }
+            Ok(Err(error)) => Err(Unfilled::Failed(error.to_string())),
+            Err(_) => Err(Unfilled::Quiet),
+        }
     }
 }
 
@@ -199,6 +226,25 @@ pub fn read_up_to(id: u64, count: usize, deadline: Option<Instant>) -> Result<Ve
     })
 }
 
+/// What there is, up to `count` bytes, as soon as there is some, waiting `ms` milliseconds at most
+/// (and no longer than `deadline`): `Err("timeout")` when nothing came in that time, the connection
+/// as it was (`fill_within`); nothing once the connection has ended. Unlike the other reads, a
+/// quiet connection isn't an error here: a loop that must send something every so often (a
+/// heartbeat) waits with this, and reads on after.
+pub fn read_within(id: u64, count: usize, ms: u64, deadline: Option<Instant>) -> Result<Vec<u8>, String> {
+    with(id, async |connection| {
+        if connection.buffered.is_empty() {
+            match connection.fill_within(Duration::from_millis(ms), deadline).await {
+                Ok(_) => {}
+                Err(Unfilled::Quiet) => return Err("timeout".into()),
+                Err(Unfilled::Failed(why)) => return Err(why),
+            }
+        }
+        let take = count.min(connection.buffered.len());
+        Ok(connection.buffered.drain(..take).collect())
+    })
+}
+
 /// Up to and including the next `byte`; `Err("eof")` if the connection ends first.
 pub fn read_until(id: u64, byte: u8, deadline: Option<Instant>) -> Result<Vec<u8>, String> {
     with(id, async |connection| {
@@ -219,4 +265,126 @@ pub fn read_until(id: u64, byte: u8, deadline: Option<Instant>) -> Result<Vec<u8
 pub fn close(id: u64) {
     let closed = CONNECTIONS.with(|connections| connections.borrow_mut().remove(&id));
     drop(closed);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Connection, Stream, Unfilled};
+    use std::sync::Arc;
+    use std::time::{Duration, Instant};
+    use tokio::io::{AsyncWrite, AsyncWriteExt};
+    use tokio::net::{TcpListener, TcpStream};
+
+    fn runtime() -> tokio::runtime::Runtime {
+        tokio::runtime::Builder::new_current_thread().enable_all().build().expect("a runtime")
+    }
+
+    /// Writes the bytes 0 to 199 one at a time (over TLS, a record each), a write every 1.5 ms.
+    async fn trickle(stream: &mut (impl AsyncWrite + Unpin)) {
+        for byte in 0..200u8 {
+            stream.write_all(&[byte]).await.expect("written");
+            stream.flush().await.expect("flushed");
+            tokio::time::sleep(Duration::from_micros(1500)).await;
+        }
+    }
+
+    /// Reads with `fill_within`, a millisecond at a time, until 200 bytes have come: what came, and
+    /// how many reads were given up on (each dropped while the other end was writing).
+    async fn gathered(connection: &mut Connection) -> (Vec<u8>, usize) {
+        let mut quiet = 0;
+        let until = Instant::now() + Duration::from_secs(10);
+        while connection.buffered.len() < 200 && Instant::now() < until {
+            match connection.fill_within(Duration::from_millis(1), None).await {
+                Ok(true) => {}
+                Ok(false) => break,
+                Err(Unfilled::Quiet) => quiet += 1,
+                Err(Unfilled::Failed(why)) => panic!("the read failed: {why}"),
+            }
+        }
+        (std::mem::take(&mut connection.buffered), quiet)
+    }
+
+    /// A first read with nothing to read is `Quiet`, not an error; then many reads given up on while
+    /// bytes trickle in lose none of them, in order.
+    async fn checked(connection: &mut Connection) {
+        assert!(matches!(connection.fill_within(Duration::from_millis(20), None).await, Err(Unfilled::Quiet)), "nothing came: quiet");
+        let (bytes, quiet) = gathered(connection).await;
+        assert_eq!(bytes, (0..200).collect::<Vec<u8>>(), "every byte, in order, after {quiet} reads given up on");
+        assert!(quiet > 0, "some reads were given up on");
+    }
+
+    #[test]
+    fn a_plain_read_given_up_on_loses_nothing() {
+        runtime().block_on(async {
+            let listener = TcpListener::bind("127.0.0.1:0").await.expect("a port");
+            let address = listener.local_addr().expect("its address");
+            let writer = tokio::spawn(async move {
+                let (mut stream, _) = listener.accept().await.expect("accepted");
+                tokio::time::sleep(Duration::from_millis(60)).await;
+                trickle(&mut stream).await;
+            });
+            let stream = TcpStream::connect(address).await.expect("connected");
+            let mut connection = Connection { stream: Stream::Plain(stream), buffered: Vec::new() };
+            checked(&mut connection).await;
+            writer.await.expect("the writer ended");
+        });
+    }
+
+    /// The same over TLS (tokio-rustls), against a certificate made by openssl for the test (none
+    /// made, as on a machine without openssl: not tested).
+    #[test]
+    fn a_tls_read_given_up_on_loses_nothing() {
+        use rustls::pki_types::pem::PemObject;
+        use rustls::pki_types::{CertificateDer, PrivateKeyDer, ServerName};
+        let dir = std::env::temp_dir().join(format!("rocx-tcp-tls-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).expect("a directory");
+        let (key, cert, config) = (dir.join("key.pem"), dir.join("cert.pem"), dir.join("tls.cnf"));
+        std::fs::write(&config, "[req]\ndistinguished_name = dn\nx509_extensions = server\nprompt = no\n[dn]\nCN = localhost\n[server]\nsubjectAltName = DNS:localhost\n").expect("written");
+        let made = std::process::Command::new("openssl")
+            .args(["req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "1", "-keyout"])
+            .arg(&key)
+            .arg("-out")
+            .arg(&cert)
+            .arg("-config")
+            .arg(&config)
+            .output();
+        if !made.is_ok_and(|done| done.status.success()) {
+            eprintln!("no openssl: TLS not tested");
+            return;
+        }
+        let certificate = CertificateDer::from_pem_file(&cert).expect("the certificate");
+        let private = PrivateKeyDer::from_pem_file(&key).expect("the key");
+        std::fs::remove_dir_all(&dir).ok();
+        let provider = || Arc::new(rustls::crypto::ring::default_provider());
+        let server = rustls::ServerConfig::builder_with_provider(provider())
+            .with_safe_default_protocol_versions()
+            .expect("versions")
+            .with_no_client_auth()
+            .with_single_cert(vec![certificate.clone()], private)
+            .expect("a server's configuration");
+        let mut roots = rustls::RootCertStore::empty();
+        roots.add(certificate).expect("trusted");
+        let client = rustls::ClientConfig::builder_with_provider(provider())
+            .with_safe_default_protocol_versions()
+            .expect("versions")
+            .with_root_certificates(roots)
+            .with_no_client_auth();
+        runtime().block_on(async {
+            let listener = TcpListener::bind("127.0.0.1:0").await.expect("a port");
+            let address = listener.local_addr().expect("its address");
+            let acceptor = tokio_rustls::TlsAcceptor::from(Arc::new(server));
+            let writer = tokio::spawn(async move {
+                let (stream, _) = listener.accept().await.expect("accepted");
+                let mut tls = acceptor.accept(stream).await.expect("TLS");
+                tokio::time::sleep(Duration::from_millis(60)).await;
+                trickle(&mut tls).await;
+            });
+            let stream = TcpStream::connect(address).await.expect("connected");
+            let name = ServerName::try_from("localhost").expect("a name");
+            let tls = tokio_rustls::TlsConnector::from(Arc::new(client)).connect(name, stream).await.expect("TLS");
+            let mut connection = Connection { stream: Stream::Tls(Box::new(tls)), buffered: Vec::new() };
+            checked(&mut connection).await;
+            writer.await.expect("the writer ended");
+        });
+    }
 }

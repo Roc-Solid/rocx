@@ -1355,6 +1355,15 @@ pub extern "C" fn roc_host_tcp_read_until(id: u64, byte: u8) -> BytesResult {
     bytes_or_error(in_time(waited))
 }
 
+/// `Err("timeout")` when nothing came within `ms`: the connection stays as it was. Past the call's
+/// deadline it is cut off, as the other reads are.
+#[unsafe(no_mangle)]
+pub extern "C" fn roc_host_tcp_read_within(id: u64, count: u64, ms: u64) -> BytesResult {
+    let _host = preempt::host();
+    let waited = socket_in_time(guarded(|| tcp::read_within(id, count as usize, ms, deadline())));
+    bytes_or_error(in_time(waited))
+}
+
 #[unsafe(no_mangle)]
 pub extern "C" fn roc_host_tcp_close(id: u64) {
     let _host = preempt::host();

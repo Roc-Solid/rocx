@@ -1,0 +1,146 @@
+import pf.Html
+import ../../../Ui/Heading
+import ../../../Ui/Callout
+import ../../../Ui/Code
+import ../../../Generated/Sources
+import ../../../Generated/Paths
+import ../../../Ui/PageHero
+import ../../../Ui/TableWrap
+
+## The websocket package: installing it, connecting, sending and receiving, a heartbeat loop (the
+## example's Feed.roc, which its tests run), what it refuses, how it works, and what it doesn't do
+## yet. Static.
+meta = {
+	title: "WebSocket",
+	description: "packages/websocket, a WebSocket client for Roc Solid's server in plain Roc on the platform's Tcp: ws:// and wss://, text and binary messages, messages in parts joined, pings answered, a wait that ends in Quiet so a loop can send its heartbeat, and a limit on a message's size.",
+	toc: [
+		{ id: "install", label: "Installing it" },
+		{ id: "use", label: "Connecting, sending, receiving" },
+		{ id: "heartbeat", label: "A heartbeat while it waits" },
+		{ id: "refused", label: "What it refuses" },
+		{ id: "inside", label: "How it works" },
+		{ id: "limits", label: "Not yet" },
+	],
+}
+
+view! = |_|
+	<>
+		<NoHydration>
+			<PageHero
+				kicker={[<>{"The ecosystem · "}</>, <code>packages/websocket</code>]}
+				title="A WebSocket client for your server, in Roc"
+			>
+				Slack's Socket Mode, Discord's Gateway, a market's price feed: a connection to another server that
+				stays open for hours, with messages both ways. <code>WebSocket.connect!</code> opens one,
+				<code>send!</code> and <code>receive!</code> carry the messages, and a wait that ends in
+				<code>Quiet</code> lets a loop send its heartbeat on time.
+			</PageHero>
+			<p>
+				The package runs on the server only, in plain Roc on the platform's
+				<a href={"${Paths.platform_server}#tcp"}>Tcp</a>: <code>ws://</code> over TCP, <code>wss://</code>
+				over TLS.
+			</p>
+
+			<Heading id="install">Installing it</Heading>
+			<p>Name the package in your app's header, beside the platform:</p>
+			<Code
+				title="main.roc's header"
+				source={"app [program] { pf: platform \"../server/platform/main.roc\", websocket: \"../packages/websocket/main.roc\" }"}
+				numbers={Bool.False}
+			/>
+			<p>Then <code>import websocket.WebSocket</code> where you use it.</p>
+
+			<Heading id="use">Connecting, sending, receiving</Heading>
+			<Code
+				title="A session"
+				source={"socket = WebSocket.connect!(\"wss://feed.example.com/v1\", [{ name: \"Authorization\", value: \"Bearer \${token}\" }])?\nsocket.send!(\"{\\\"subscribe\\\":\\\"prices\\\"}\")?\nreceived = socket.receive!(30000)?\nmatch received.got {\n\tText(text) => …\n\tBinary(bytes) => …\n\tQuiet => …\n\tClosed({ code, reason }) => …\n}\nreceived.socket.close!(1000, \"done\")"}
+				numbers={Bool.False}
+			/>
+			<p>
+				<code>connect!</code> takes the URL and the headers for the upgrade request (a token, say). It waits
+				10 s at most for the server to agree, and anything but <code>101 Switching Protocols</code> is a
+				<code>WsErr</code> that names the status the server gave. <code>send!</code> sends text,
+				<code>send_binary!</code> bytes, <code>ping!</code> a ping.
+			</p>
+			<p>
+				<code>receive!(socket, ms)</code> waits <code>ms</code> milliseconds at most for the next message.
+				It answers pings on the way and joins a message sent in parts. What it got:
+			</p>
+			<TableWrap>
+				<table>
+					<thead><tr><th>Got</th><th>What it means</th></tr></thead>
+					<tbody>
+						<tr><td><code>Text(Str)</code>, <code>Binary(List(U8))</code></td><td>a whole message</td></tr>
+						<tr><td><code>Quiet</code></td><td>no whole message came in the time given; the socket is still open, and part of a message that came stays in it</td></tr>
+						<tr><td><code>{"Closed({ code, reason })"}</code></td><td>the server closed it, and was answered with the same code; 1006 when the connection just ended</td></tr>
+					</tbody>
+				</table>
+			</TableWrap>
+			<Callout kind="note" title="Read on with the socket it gives back">
+				<p>
+					Roc values don't change, so <code>receive!</code> answers <code>{"{ socket, got }"}</code>: the
+					socket holds the bytes read past the message. The next <code>receive!</code> takes that one, not
+					the one you passed in.
+				</p>
+			</Callout>
+			<p>
+				A socket belongs to the call that opened it, like any <code>Tcp</code> connection, and closes when
+				that call ends. To keep one open for hours, open it in a background loop (a plugin's
+				<code>loops</code>), which runs as long as the server does.
+			</p>
+
+			<Heading id="heartbeat">A heartbeat while it waits</Heading>
+			<p>
+				Discord's Gateway wants a heartbeat every so many seconds, whether messages come or not, and drops a
+				client that misses them. The loop waits for the next message only until the next heartbeat is due:
+				then <code>receive!</code> answers <code>Quiet</code>, and the loop sends it. From the package's
+				example, which its tests run against a WebSocket server of their own:
+			</p>
+			<Code title={Sources.websocket_feed.file} source={Sources.websocket_feed.rocx} numbers={Bool.False} />
+
+			<Heading id="refused">What it refuses</Heading>
+			<p>
+				A server that breaks the protocol is sent a close frame that says why, the connection is closed, and
+				<code>receive!</code> answers <code>WsErr</code>:
+			</p>
+			<TableWrap>
+				<table>
+					<thead><tr><th>Code</th><th>When</th></tr></thead>
+					<tbody>
+						<tr><td>1009</td><td>a message longer than 16 MiB (<code>WebSocket.max_message</code>), refused as soon as its header says so, before the rest is read</td></tr>
+						<tr><td>1002</td><td>a masked frame, reserved bits set, an unknown opcode, a control frame split or longer than 125 bytes, a part with no message to continue, a message begun before the last one ended</td></tr>
+						<tr><td>1007</td><td>a text message that isn't UTF-8</td></tr>
+					</tbody>
+				</table>
+			</TableWrap>
+			<p>
+				<code>connect!</code> refuses, before it connects, a URL with a <code>#fragment</code> or a user in
+				it (send credentials in a header), a header with a line break, and the headers the handshake writes
+				itself. After connecting, it refuses an answer whose <code>Sec-WebSocket-Accept</code> isn't the one
+				for the key it sent, and an extension nobody asked for.
+			</p>
+
+			<Heading id="inside">How it works</Heading>
+			<p>
+				The package is plain Roc. <code>Handshake</code> writes the upgrade request, with a key of 16 random
+				bytes, and checks the answer (SHA-1 and Base64 from <a href={Paths.ecosystem_crypto}>packages/crypto</a>).
+				<code>Frame</code> writes and reads frames: lengths in 7, 16 or 64 bits, and every frame the client
+				sends masked with four new random bytes, as RFC 6455 requires. Both are pure, and their
+				<code>expect</code>s check them against the RFC's own examples.
+			</p>
+			<p>
+				<code>receive!</code> reads with the platform's <code>Tcp.read_within!</code>, which waits only as long
+				as it is told and then answers <code>TimedOut</code>, losing nothing. That is how a quiet socket
+				(<code>Quiet</code>) is told from a broken one (<code>WsErr</code>, or <code>Closed</code> with 1006).
+			</p>
+
+			<Heading id="limits">Not yet</Heading>
+			<ul>
+				<li>Compression (<code>permessage-deflate</code>, Discord's <code>zlib-stream</code>): ask the server for plain messages.</li>
+				<li>Sending from another call while one reads: the call that opened the socket does both. Hand it messages through <code>Kv</code> or an actor.</li>
+				<li>A server side: browsers reach an app over its <a href={Paths.platform_live}>channels</a>.</li>
+				<li><code>wss://</code> through an HTTP proxy.</li>
+			</ul>
+			<p>The package's <code>PROPOSALS.md</code> says what each would take.</p>
+		</NoHydration>
+	</>

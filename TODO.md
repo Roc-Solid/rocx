@@ -121,6 +121,11 @@ When an item lands, delete its line here in the same commit.
 
 ## Framework work, decided but not built
 
+- **packages/websocket's next steps (D-152, its `PROPOSALS.md`):** compression (Discord's
+  `zlib-stream`, `permessage-deflate`: DEFLATE in Roc or a host function); a background loop that
+  waits on its socket and its mailbox at once, so a request can send through a socket the loop holds
+  (packages/slack's replies from a handler) without waiting for the loop's next `Quiet`; `wss://`
+  through a proxy.
 - **packages/video's next steps (D-126):** a player that rests on its poster under
   `prefers-reduced-motion` (one host function reading the runtime's `reducedMotion()`; a gap for
   any app today); one that starts as it scrolls into view (an event for an element coming into view); real input

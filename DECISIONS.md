@@ -8952,3 +8952,57 @@ loop (it carries sums from one export to the next).
 - **Docs:** server/README.md (the start and the stop, `Process`, the host's files), the platform's
   `Process` and `Plugin`'s loops, the docs site's Server page and reference, packages/auth's and
   packages/posthog's READMEs.
+
+## D-152 A WebSocket client as a package, on `Tcp.read_within!`
+
+**Status.** Built (2026-11-29; the user chose a package in Roc with one small host addition over a
+whole client in the Rust host).
+
+**Context.** packages/slack needs Slack's Socket Mode, a `wss://` connection that stays open for
+hours and is mostly quiet; Discord's Gateway, next, wants a heartbeat every ~41 s while the client
+waits for messages. `Tcp` had everything a client needs but one thing: every read waits up to 60 s
+(`IO`) and then fails with `TcpErr("timed out")`, so a loop can't wake up to send a heartbeat, and
+can't tell a quiet connection from a broken one.
+
+**Options.**
+1. A client in the Rust host (tokio-tungstenite), with hosted functions for connect, send and
+   receive.
+2. A package in plain Roc over `Tcp`, plus `Tcp.read_within!(tcp, max, ms)`: a read that waits as
+   long as it is told and answers `TimedOut`, the connection left as it was.
+3. A package over `Tcp` as it is, reading with `read_up_to!` and treating its `timed out` as quiet.
+
+**Decision.** 2. `Tcp.read_within! : Tcp, U64, U64 => Try(List(U8), [TimedOut, TcpErr(Str)])`
+(`Host.tcp_read_within!`, `tcp.rs`'s `read_within`): what is buffered first, else one read of the
+socket given `ms` (no longer than the call's deadline, which still cuts a job off), nothing when the
+other end has closed. A read given up on loses nothing: tokio's `TcpStream` read and
+tokio-rustls's `TlsStream` read are cancel-safe (the TLS stream keeps what it read off the socket
+in rustls's session, and returns `Pending` only when it handed out nothing), which `tcp.rs`'s own
+tests check with a peer writing a byte every 1.5 ms while reads of 1 ms are given up on, plain and
+over TLS. `packages/websocket` is RFC 6455's client: `WebSocket.connect!(url, headers)`, `send!`,
+`send_binary!`, `ping!`, `receive!(socket, ms)` answering `{ socket, got }` (Roc values don't
+change, so the socket it gives back holds the bytes read past the message and the parts of one not
+yet whole), and `close!(socket, code, reason)`. Its pure parts (`Frame`: encoding, decoding,
+masking, close payloads; `Handshake`: the URL, the request, the accept key, the answer) have
+`expect`s against the RFC's examples. 3 was out: `read_up_to!`'s timeout is 60 s and its error a
+string, and a read that fails is no promise that nothing was lost. 1 would have put a protocol in
+the host that Roc can carry, against D-025.
+
+- **What it refuses:** a message past 16 MiB (`max_message`), from its header, before the rest is
+  read (1009); a masked frame, reserved bits, unknown opcodes, control frames split or past 125
+  bytes, continuations out of place (1002); text that isn't UTF-8 (1007); an accept key that isn't
+  the one for the key sent; an extension nobody asked for; header injection in the caller's headers.
+- **Not done:** compression (permessage-deflate, Discord's zlib-stream); sending from another call
+  while one reads (a socket is its call's, as any `Tcp` connection is); a server side; `wss://`
+  through a proxy (packages/websocket's PROPOSALS.md).
+- **Tests:** `roc test packages/websocket/main.roc`; the example app (Acme Ticker) against a
+  WebSocket server written in the test with `node:http`'s `upgrade` event (a header checked, text
+  both ways, a message in parts with a ping between, 100,000 bytes each way, pings, a quiet socket
+  answering `Quiet` then working, the server's close and a dropped connection, a frame past 16 MiB
+  and a masked frame refused, a wrong accept key, a 401, a heartbeat loop); `server.test.mjs`
+  (`read_within!` timing out on a quiet connection that carries on, then reading 200 bytes that
+  trickle in while reads keep timing out, all of them in order; with Postgres, a job's time limit
+  ending a `read_within!` given a minute); `tcp.rs`'s unit tests, which `just test-server` now runs
+  with the host's others (`cargo test --lib`).
+- **Docs:** server/README.md (`Tcp`, the tests), the platform's `Tcp` and `Host` comments, the docs
+  site's Server page and its new WebSocket page, packages/websocket's README and PROPOSALS,
+  README.md (the layout, the tests), TODO.md.

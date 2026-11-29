@@ -381,15 +381,16 @@ test-web: server-host
     if command -v cargo >/dev/null; then cargo test -q --manifest-path web/memory/Cargo.toml; else RUSTUP_HOME=$PWD/.tools/rust/rustup CARGO_HOME=$PWD/.tools/rust/cargo .tools/rust/cargo/bin/cargo test -q --manifest-path web/memory/Cargo.toml; fi
     ROC={{ roc }} node --test --test-concurrency=1 'web/test/*.test.mjs' 'site/test/*.test.mjs'
 
-# `just test`'s third part: the server platform, and packages/testing's, packages/posthog's and
-# the guard, push, auth, stripe, ai and video examples' tests against an app each builds,
-# packages/headless's (a Roc program driving Chromium), and `rocx new`'s template's
-# (an app made from templates/app/ for each database: DATABASE_URL for their Postgres), its
-# browser's half too (the web platform's host first: `test-web`'s tests build it, but this part
-# may run alone, as CI runs it).
+# `just test`'s third part: the server host's own Rust tests (`cargo test`), the server platform,
+# and packages/testing's, packages/posthog's and the guard, push, auth, stripe, ai, video and
+# websocket examples' tests against an app each builds, packages/headless's (a Roc program driving
+# Chromium), and `rocx new`'s template's (an app made from templates/app/ for each database:
+# DATABASE_URL for their Postgres), its browser's half too (the web platform's host first:
+# `test-web`'s tests build it, but this part may run alone, as CI runs it).
 test-server: server-host web-host
+    if command -v cargo >/dev/null; then cargo test -q --lib --manifest-path server/host/Cargo.toml; else RUSTUP_HOME=$PWD/.tools/rust/rustup CARGO_HOME=$PWD/.tools/rust/cargo .tools/rust/cargo/bin/cargo test -q --lib --manifest-path server/host/Cargo.toml; fi
     ROC={{ roc }} node --test 'server/test/*.test.mjs'
-    ROC={{ roc }} node --test 'packages/testing/test/*.test.mjs' 'packages/posthog/test/*.test.mjs' 'packages/guard/example/test/*.test.mjs' 'packages/push/example/test/*.test.mjs' 'packages/auth/example/test/*.test.mjs' 'packages/stripe/example/test/*.test.mjs' 'packages/ai/example/test/*.test.mjs' 'packages/video/example/test/*.test.mjs' 'packages/headless/test/*.test.mjs'
+    ROC={{ roc }} node --test 'packages/testing/test/*.test.mjs' 'packages/posthog/test/*.test.mjs' 'packages/guard/example/test/*.test.mjs' 'packages/push/example/test/*.test.mjs' 'packages/auth/example/test/*.test.mjs' 'packages/stripe/example/test/*.test.mjs' 'packages/ai/example/test/*.test.mjs' 'packages/video/example/test/*.test.mjs' 'packages/websocket/example/test/*.test.mjs' 'packages/headless/test/*.test.mjs'
     ROC={{ roc }} node --test 'templates/test/*.test.mjs'
 
 # Type-checks the site, both programs, with reports pointed into .rocx files, and lints its markup:

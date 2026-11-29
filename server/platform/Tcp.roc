@@ -1,12 +1,14 @@
 import Host
 
 ## A TCP connection, plain or over TLS: what a client of another server is built on (an SMTP
-## server: packages/email's `Smtp`; Postgres: roc-pg). Shaped as basic-cli's, so packages written
-## for it take a connection from here as they are: `connect!`, then `write_bytes!` and
-## `read_exactly!`.
+## server: packages/email's `Smtp`; Postgres: roc-pg; a WebSocket: packages/websocket). Shaped as
+## basic-cli's, so packages written for it take a connection from here as they are: `connect!`,
+## then `write_bytes!` and `read_exactly!`.
 ##
-## Each effect blocks the call's own thread until it is done, as the platform's others do. A
-## connection belongs to the call that made it, and is closed when that call ends, if not before.
+## Each effect pauses the call until it is done, as the platform's others do, and its thread runs
+## other calls meanwhile. A read or a write waits 60 s at most; `read_within!` waits as long as it
+## is told. A connection belongs to the call that made it, and is closed when that call ends, if
+## not before.
 Tcp :: [Connection(U64)].{
 
 	## A connection to `host` at `port`.
@@ -61,6 +63,18 @@ Tcp :: [Connection(U64)].{
 		match Host.tcp_read_until!(id_of(tcp), byte) {
 			Ok(bytes) => Ok(bytes)
 			Err("eof") => Err(EndOfInput)
+			Err(why) => Err(TcpErr(why))
+		}
+
+	## Up to `max` bytes, as soon as any arrive, waiting `ms` milliseconds at most: `TimedOut`
+	## when none came in that time, the connection still open and nothing lost, so a loop can send
+	## a heartbeat and read again; none once the other end has closed. A job's time limit still
+	## ends the wait.
+	read_within! : Tcp, U64, U64 => Try(List(U8), [TimedOut, TcpErr(Str)])
+	read_within! = |tcp, max, ms|
+		match Host.tcp_read_within!(id_of(tcp), max, ms) {
+			Ok(bytes) => Ok(bytes)
+			Err("timeout") => Err(TimedOut)
 			Err(why) => Err(TcpErr(why))
 		}
 

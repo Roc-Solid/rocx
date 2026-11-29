@@ -185,6 +185,7 @@ platform ""
 		"roc_host_tcp_read_exactly": Host.tcp_read_exactly!,
 		"roc_host_tcp_read_until": Host.tcp_read_until!,
 		"roc_host_tcp_read_up_to": Host.tcp_read_up_to!,
+		"roc_host_tcp_read_within": Host.tcp_read_within!,
 		"roc_host_tcp_start_tls": Host.tcp_start_tls!,
 		"roc_host_tcp_write": Host.tcp_write!,
 		"roc_host_zone_offset": Host.zone_offset!,

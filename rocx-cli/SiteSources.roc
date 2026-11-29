@@ -135,6 +135,7 @@ SiteSources := [].{
 		Whole("forms_live_form", "packages/forms/components/LiveForm.rocx"),
 		Whole("forms_text_field", "packages/forms/components/TextField.rocx"),
 		Whole("guard_middlewares", "packages/guard/example/Middlewares.roc"),
+		Whole("websocket_feed", "packages/websocket/example/Feed.roc"),
 		Whole("guard_route", "packages/guard/example/routes/login/+middleware.roc"),
 		Whole("guard_api_middleware", "packages/guard/example/routes/api/+middleware.roc"),
 		Picks("guard_limits", "site/Demos/GuardLimits.rocx", [["## A login form's limit", "login : RateLimit", "login = "], ["## The same 5 a minute", "strict : RateLimit", "strict = "], ["## What each request is answered", "answers : ", "answers = ", "var $state", "var $said", "for second in seconds {", "{ decision, state } = ", "$state = state", "$said = ", "}", "$said", "}"]]),

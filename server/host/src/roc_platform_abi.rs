@@ -3967,6 +3967,17 @@ pub struct HostTcpReadUpToArgs {
     pub arg1: u64,
 }
 
+/// Arguments for Host.tcp_read_within!
+/// Roc signature: U64, U64, U64 => Try(List(U8), Str)
+/// Refcounted fields are owned by the hosted function.
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct HostTcpReadWithinArgs {
+    pub arg0: u64,
+    pub arg1: u64,
+    pub arg2: u64,
+}
+
 /// Arguments for Host.tcp_start_tls!
 /// Roc signature: U64, Str => Try({}, Str)
 /// Refcounted fields are owned by the hosted function.
@@ -4484,6 +4495,9 @@ pub type HostTcpReadUntilResultTag = HostAesGcmOpenResultTag;
 pub type HostTcpReadUpToResult = HostAesGcmOpenResult;
 pub type HostTcpReadUpToResultPayload = HostAesGcmOpenResultPayload;
 pub type HostTcpReadUpToResultTag = HostAesGcmOpenResultTag;
+pub type HostTcpReadWithinResult = HostAesGcmOpenResult;
+pub type HostTcpReadWithinResultPayload = HostAesGcmOpenResultPayload;
+pub type HostTcpReadWithinResultTag = HostAesGcmOpenResultTag;
 pub type HostTcpStartTlsResult = HostBlobCheckResult;
 pub type HostTcpStartTlsResultPayload = HostBlobCheckResultPayload;
 pub type HostTcpStartTlsResultTag = HostBlobCheckResultTag;
@@ -6188,6 +6202,11 @@ unsafe extern "C" {
     /// Roc signature: U64, U64 => Try(List(U8), Str)
     /// The result is owned by Roc: return exactly one owned reference.
     pub fn roc_host_tcp_read_up_to(arg0: u64, arg1: u64) -> HostAesGcmOpenResult;
+
+    /// Hosted symbol for Host.tcp_read_within!
+    /// Roc signature: U64, U64, U64 => Try(List(U8), Str)
+    /// The result is owned by Roc: return exactly one owned reference.
+    pub fn roc_host_tcp_read_within(arg0: u64, arg1: u64, arg2: u64) -> HostAesGcmOpenResult;
 
     /// Hosted symbol for Host.tcp_start_tls!
     /// Roc signature: U64, Str => Try({}, Str)

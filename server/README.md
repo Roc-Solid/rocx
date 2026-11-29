@@ -958,6 +958,14 @@ for the call. `write_bytes!`, `read_exactly!`, `read_up_to!` and `read_until!` u
 pauses while each waits: 10 s at most to connect, 60 s for each read or write. The host uses
 tokio's sockets, and tokio-rustls for TLS, checked against `webpki-roots`.
 
+`Tcp.read_within!(tcp, max, ms)` (D-152) waits as long as it is told: up to `max` bytes as soon as
+any come, or `TimedOut` after `ms` milliseconds with none, the connection still open and nothing
+lost. A loop that must send something every so often while it waits (a WebSocket's heartbeat:
+packages/websocket) reads with it, and can tell a quiet connection from a broken one. A read given
+up on takes no bytes: tokio's `TcpStream` read and tokio-rustls's are both cancel-safe (the host's
+own tests check both, and `server/test` the plain one through Roc). A job's time limit still ends
+the wait.
+
 A socket belongs to its call. The host keeps it in a table of the thread the call runs on, taken
 out while the call is paused, so nothing about it is locked or shared, and its id means nothing
 to another call. A socket the call leaves open is closed when the call ends.
@@ -1943,16 +1951,19 @@ it over HTTP:
   saying where they went.
 - **Jobs and cron** through packages/jobs's plugin: at once, later, retried, failing for good,
   queued in a transaction, another app's left alone, attempts per kind, time limits cutting a run
-  off (at Postgres, a socket and another server, and in Roc that never waits, with SIGURG kept to
-  the server's thread), keys unique while pending, cancel and move, listing, a database migrated
-  before jobs were a package; the jobs page (behind a guard, its forms, its stream); cron.
+  off (at Postgres, a socket, a socket's `read_within!` given a minute and another server, and in
+  Roc that never waits, with SIGURG kept to the server's thread), keys unique while pending, cancel
+  and move, listing, a database migrated before jobs were a package; the jobs page (behind a guard,
+  its forms, its stream); cron.
 - **Email** through packages/email's plugin: the outbox, the dev mailbox (in memory, only under
   `--dev`), a server with no `SMTP_URL` refused at start without `--dev` or `--debug` (D-079), and
   SMTP to a server the test runs.
 - **`Tcp`, `Http`, `Env`, crypto, random:** sockets; `Http.fetch!` against servers the test runs
   (redirects, timeouts, size limits, failing TLS, kept connections, a kept connection closed under
   a GET and under a POST, proxies named and from the environment, `fetch_chunks!`, the deprecated
-  API), `proxy.rs`'s own unit tests; `Env` from a request and a job, the public URL; AES-GCM and
+  API), `proxy.rs`'s own unit tests; `Tcp.read_within!` timing out on a quiet connection that
+  carries on, and losing no bytes while reads keep timing out (and, in `tcp.rs`'s own unit tests,
+  over TLS too); `Env` from a request and a job, the public URL; AES-GCM and
   packages/crypto against Node's; AES-GCM with the caller's nonce against RFC 8291's and RFC 8188's
   records; P-256's new pairs, ES256 signatures and ECDH, which Node checks; random bytes.
 - **The log:** debug's lines left out but under `--debug` or with `ROCX_LOG=debug` (beside a format

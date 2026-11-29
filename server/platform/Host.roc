@@ -298,6 +298,11 @@ Host := [].{
 	## Up to and including the next `byte`; `Err("eof")` if the connection ends first.
 	tcp_read_until! : U64, U8 => Try(List(U8), Str)
 
+	## What has come, up to so many bytes, as soon as any comes, waiting so many milliseconds at
+	## most: `Err("timeout")` when none came in that time (the connection still open, nothing lost);
+	## none once the connection has ended.
+	tcp_read_within! : U64, U64, U64 => Try(List(U8), Str)
+
 	tcp_close! : U64 => {}
 
 	# ---- Signals: what the signals modules (Html, Solid, Show, For, Context, Server, Call, copied
