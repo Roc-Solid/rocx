@@ -14,9 +14,6 @@ and what is parked, with why.
 
 ## Bugs
 
-- **Bugs the docs pass found (2026-11-24):**
-  - packages/storage: directory and memory buckets keep multipart parts under `.uploads/`, and an
-    app's key starting with `.uploads` isn't refused.
 - **Found by the docs audit of 2026-11-26, to check:**
   - The tools page's "the same tools, twice" example types an AI tool list `Tool({})`, but McpHttp
     serves only an `Mcp.Server(McpHttp.Caller(c))`: such a list may not be servable over MCP without

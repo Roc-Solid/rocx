@@ -119,7 +119,9 @@ Types: `Bucket` (`[S3(S3.Bucket), Kept({ root, secret })]`), `Refusal` (`{ statu
   `StorageErr` what S3 would say in an `S3Err` (`InvalidPart: part 2 of … isn't one sent with that
   ETag`).
 - **Keys on a directory or memory.** A key is segments between `/`s, none empty, `.` or `..`, and
-  the first not `.storage`. Anything else is refused, so a key never reaches outside its directory.
+  the first not `.storage` or `.uploads` (the bucket's own: what it knows of each file, and its
+  uploads' parts). Anything else is refused, so a key never reaches outside its directory or into
+  the bucket's own; `serve!` answers such a key 404.
 - **ETags.** A file put whole has its MD5 for an ETag, on every backend. A multipart file's ETag is
   the MD5 of its parts' MD5s and how many there are (`…-3`), as S3 makes one.
 - **Deleting twice is fine.** `delete!` and `abort_upload!` of what isn't there are `Ok`, so a

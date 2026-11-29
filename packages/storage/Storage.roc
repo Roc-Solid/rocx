@@ -215,7 +215,7 @@ Storage := [].{
 				}
 			}
 			Kept(kept) =>
-				if key.is_empty() {
+				if key.is_empty() or is_own(key) {
 					Server.response(404, [{ name: "content-type", value: "text/plain; charset=utf-8" }], "Not found.")
 				} else {
 					given = [{ name: "content-type", value: opts.content_type }, { name: "cache-control", value: opts.cache_control }]
@@ -240,9 +240,8 @@ Storage := [].{
 			Kept(kept) =>
 				if opts.expires_s < 1 or opts.expires_s > 604_800 {
 					Err(BadExpiry)
-				} else if key.is_empty() {
-					Err(StorageErr("an object's key can't be empty"))
 				} else {
+					located(key)?
 					expires = Time.now_millis!({}) // 1000 + opts.expires_s
 					method = opts.method.with_ascii_uppercased()
 					signature = signed(secret!(kept), method, key, expires)
@@ -317,9 +316,25 @@ secret! = |kept| if (kept.secret.is_empty()) Blobs.secret!(kept.root) else kept.
 signed : Str, Str, Str, U64 -> Str
 signed = |secret, method, key, expires| Hex.encode(Hmac.sha256(secret.to_utf8(), "${method}\n${key}\n${expires.to_str()}".to_utf8()))
 
-## A key a bucket the host keeps can have: not empty (the host refuses the rest, saying why).
+## A key a bucket the host keeps can have: not empty, and not under `.uploads/`, where the bucket
+## keeps its uploads' parts (the host refuses the rest, saying why).
 located : Str -> Try({}, [StorageErr(Str), ..others])
-located = |key| if (key.is_empty()) Err(StorageErr("an object's key can't be empty")) else Ok({})
+located = |key|
+	if key.is_empty() {
+		Err(StorageErr("an object's key can't be empty"))
+	} else if is_own(key) {
+		Err(StorageErr("`${key}` isn't a key: ${uploads}/ is where the bucket keeps its uploads' parts"))
+	} else {
+		Ok({})
+	}
+
+## Where a bucket the host keeps puts its uploads' parts: a key's first segment that isn't the app's.
+uploads : Str
+uploads = ".uploads"
+
+## Whether a key is under the bucket's own `.uploads/`.
+is_own : Str -> Bool
+is_own = |key| key == uploads or key.starts_with("${uploads}/")
 
 ## A host's answer as the bucket's: why it failed as a `StorageErr`.
 blob : Try(a, [BlobErr(Str)]) -> Try(a, [StorageErr(Str), ..others])
@@ -341,7 +356,7 @@ found = |result|
 ## Where an upload's part `number` is kept (0: what the upload is of), out of the way of the app's
 ## keys.
 part_key : Str, U64 -> Str
-part_key = |upload, number| ".uploads/${upload}/${number.to_str()}"
+part_key = |upload, number| "${uploads}/${upload}/${number.to_str()}"
 
 ## The upload `upload` of `key`, if it is one: its content type. `NotFound` if there is no such
 ## upload, or it is of another key.
@@ -357,7 +372,7 @@ started! = |root, upload, key| {
 ## An upload's parts and what it is of, gone.
 forgotten! : Str, Str => Try({}, [StorageErr(Str), ..others])
 forgotten! = |root, upload| {
-	for part in blob(Blobs.keys!(root, ".uploads/${upload}/"))? {
+	for part in blob(Blobs.keys!(root, "${uploads}/${upload}/"))? {
 		blob(Blobs.delete!(root, part))?
 	}
 	Ok({})
@@ -411,3 +426,6 @@ expect kept_of(Storage.from_url("file:data/uploads?secret=abc")) == Ok({ root: "
 expect Storage.from_url("file:").is_err()
 expect Storage.from_url("ftp://x").is_err()
 expect Storage.from_url("").is_err()
+
+expect located(".uploads/7/1") == Err(StorageErr("`.uploads/7/1` isn't a key: .uploads/ is where the bucket keeps its uploads' parts"))
+expect located(".uploads").is_err() and located(".uploadsx/a") == Ok({}) and located("photos/.uploads/a") == Ok({})

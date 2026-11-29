@@ -3082,7 +3082,7 @@ for (const backend of backends) {
 	});
 }
 
-test("storage (file): objects are files beside the server, written whole, kept across a restart; a key that would leave the directory is refused", { skip }, async () => {
+test("storage (file): objects are files beside the server, written whole, kept across a restart; a key that would leave the directory, or reach the bucket's own (its uploads' parts), is refused", { skip }, async () => {
 	const bucket = join(dir, "kept-bucket");
 	const url = `file:${bucket}`;
 	const first = await start([], app, { ...mailEnv(), DATABASE_URL: "", STORAGE_URL: url });
@@ -3093,7 +3093,7 @@ test("storage (file): objects are files beside the server, written whole, kept a
 	try {
 		assert.deepEqual(await ask(first, "/storage/put?key=docs%2Fa.txt&type=text/plain", { method: "POST", body: "kept" }), [200, "stored"]);
 		assert.equal(readFileSync(join(bucket, "docs", "a.txt"), "utf8"), "kept", "the object is a file at its key");
-		for (const key of ["..%2Fout.txt", "%2Fabs", "a%2F..%2F..%2Fb", ".storage%2Fmeta%2Fx", "a%2F%2Fb"]) {
+		for (const key of ["..%2Fout.txt", "%2Fabs", "a%2F..%2F..%2Fb", ".storage%2Fmeta%2Fx", "a%2F%2Fb", ".uploads%2Fu1%2F1", ".uploads"]) {
 			const [status, said] = await ask(first, `/storage/put?key=${key}&type=text/plain`, { method: "POST", body: "no" });
 			assert.equal(status, 503, key);
 			assert.match(said, /^StorageErr `.*` isn't a key: /, key);
