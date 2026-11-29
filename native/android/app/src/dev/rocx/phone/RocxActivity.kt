@@ -42,6 +42,10 @@ class RocxActivity : Activity() {
         // Navigation (D-138): the cookie jar in the app's files, and back through the app's history
         // before the app closes (Android 13's back callback; onBackPressed before it).
         Rocx.files(filesDir.path)
+        // The app's stylesheets compiled at build time (D-156): read, not fetched and parsed.
+        for (name in assets.list("rocx").orEmpty()) {
+            if (name.endsWith(".rcss")) Rocx.sheet(name.removeSuffix(".rcss"), assets.open("rocx/$name").use { it.readBytes() })
+        }
         // Signing in through a browser tab (D-144): the server's handoff path (the manifest's
         // `rocx.handoff`, packages/auth's `/auth/app`; empty: none), and the URI the tab sends the app
         // back by, `<package>:<path>/back` (the intent filter's scheme).

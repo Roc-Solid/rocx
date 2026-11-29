@@ -820,6 +820,12 @@ impl Engine {
         self.listeners.get(&node).is_some_and(|listeners| listeners.iter().any(|listener| listener.event == event))
     }
 
+    /// The stylesheets asked of the server so far (the tests').
+    #[cfg(test)]
+    pub(crate) fn sheets_asked(&self) -> Vec<String> {
+        self.sheets.keys().cloned().collect()
+    }
+
     /// Whether anything listens on the element at all.
     pub fn listens_any(&self, node: NodeId) -> bool {
         self.listeners.get(&node).is_some_and(|listeners| !listeners.is_empty())

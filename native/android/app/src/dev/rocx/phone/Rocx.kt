@@ -105,6 +105,13 @@ object Rocx {
     /** Where what outlives the process is kept (the app's files: the cookie jar), before `start`. */
     @JvmStatic external fun files(dir: String)
 
+    /**
+     * One of the app's stylesheets compiled at build time (D-156: the APK's `assets/rocx/<name>.rcss`),
+     * before `start`: a page's `<link>` to `<name>` is read from it, not fetched and parsed. False
+     * when the host can't read it (it fetches that stylesheet instead).
+     */
+    @JvmStatic external fun sheet(name: String, table: ByteArray): Boolean
+
     /** Android's back: the app's history's entry before (D-138); false at the first. */
     @JvmStatic external fun back(): Boolean
 

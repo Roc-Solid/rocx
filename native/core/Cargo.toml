@@ -8,6 +8,12 @@ description = "The native host's engine: web/platform's hosted functions, the re
 [lib]
 path = "src/lib.rs"
 
+# An app's stylesheet compiled for the phone at build time (D-156, `native/android/build.sh`).
+[[bin]]
+name = "rocx-css"
+path = "src/bin/rocx-css.rs"
+required-features = ["dynamic"]
+
 [features]
 # The app's Roc in a library of its own, loaded at run time (`roc::set_entries`): the dev client's
 # (`rocx dev --android`). Without it, the app is linked in (`roc_mount`, `roc_run`).

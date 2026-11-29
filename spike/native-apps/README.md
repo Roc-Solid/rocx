@@ -775,11 +775,21 @@ masks, `<image>` and `<foreignObject>` warn once and are left out.
 
 ## CSS and layout (D-137)
 
-The design compiles CSS at build time; the phone reads the stylesheets the page carries (rocx's
-scoped `Generated/Styles`, a `<link>` to its file since D-040, and an app's own `<link>`s, which the
-host asks the server for as a browser does, its first frame waiting for them), after a phone
-user-agent sheet close to the HTML spec's (`native/core/src/css.rs`: displays, headings, paragraphs,
-lists and their markers, `button`, `input` and `textarea` as Chromium draws them unstyled, `details`).
+The phone reads the stylesheets the page carries, after a phone user-agent sheet close to the HTML
+spec's (`native/core/src/css.rs`: displays, headings, paragraphs, lists and their markers, `button`,
+`input` and `textarea` as Chromium draws them unstyled, `details`): those the page's document links
+in its `<head>` as the server rendered it (D-156: rocx's scoped `Generated/Styles` is a `<link>` to
+its file since D-040, which most layouts put in a `<NoHydration>`, empty in the phone's own
+document), then the `<style>`s and `<link>`s in the phone's document. **The app's stylesheet is
+compiled at build time** (D-156): `build.sh` makes its file into a table (native/core's `rocx-css`:
+the rules, selectors and declarations as `parse` makes them, in a binary layout of its own), which
+the APK carries in `assets/rocx/` and the shell hands the host at start; a `<link>` to that file is
+read from the table, with nothing fetched or parsed, and the first frame doesn't wait for it. Any
+other stylesheet (an app's own `<link>`s, the dev client's, a server's newer than the APK's) is
+asked of the server as a browser asks for it, its first frame waiting, and parsed once for its
+text. `@media` is kept with its rules and answered for the screen at hand, so a rotation, the dark
+scheme or the phone's "remove animations" parse nothing again. What a phone ignores of the
+stylesheet is printed at build time, by the `.rocx` file (and component) its rule is in.
 
 **Selectors**: type, class, id, `*`, attributes (`[x]`, `=`, `~=`, `|=`, `^=`, `$=`, `*=`, ` i`), all
 four combinators, `:not()`, `:is()`, `:where()`, `:has()`, `:root`, `:empty`, `:first-child`,
@@ -967,11 +977,11 @@ against the old step (kotlinc and R8 over the shell, the halves and Kotlin's lib
    `clip-path` but `inset(50%)`, `background-image: url()`, more than one outer `box-shadow` (the
    first is drawn), `text-shadow`, `text-indent`, `hyphens`, `overflow-wrap: normal` (Android breaks
    a word that doesn't fit) and a `:has()` left of a rule's subject reprojecting all its element
-   holds. The projection is incremental, the CSS still
-   parsed on the phone (a 150 KB sheet of 1,491 rules in 7.5 ms on the Mac, about twice that on
-   the emulator; again on a rotation).
-4. **CSS at build time.** Parsed on the phone now; the design's build-time table (and `rocx check
-   --android`) gives file and line to each warning.
+   holds.
+4. **CSS at build time** (D-156). The app's stylesheet is a table in the APK, its warnings printed
+   at build time by file and component. Not yet: the line in the `.rocx` file (the stylesheet marks
+   each file's `<style>`s, not their lines), `rocx check --android`, and the dev client's builds
+   (the dev client fetches and parses the stylesheet, once for its text).
 5. **The server over HTTP.** Plain `http://` only (keep-alive, cookies, redirects and streams are
    there since D-138 and D-140). Next: rustls with the platform's roots; gzip (a rocx server sends
    nothing compressed, so it waits for one that does). Requests don't say the app's build yet (§9).

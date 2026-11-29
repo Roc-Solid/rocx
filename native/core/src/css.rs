@@ -20,6 +20,7 @@
 
 use crate::values::{self, Argb, Ctx};
 use crate::fx::HashMap;
+use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
 /// The phone's user-agent stylesheet: what a browser shows unstyled HTML with (the HTML spec's
@@ -206,7 +207,14 @@ struct Rule {
     /// The `@container` query it is in: evaluated against the nearest container above the element
     /// (its width as last laid out), or the screen before that is known.
     container: Option<Rc<String>>,
+    /// The `@media` queries it is in (`Sheet::queries`' indexes), all of which must hold for the
+    /// screen now: kept, not decided while parsing, so one sheet serves every screen (D-156).
+    media: Within,
 }
+
+/// The `@media` queries a rule (or a keyframe, a view transition's rule) is in, by their indexes in
+/// `Sheet::queries`; none when it is in none.
+type Within = Option<Rc<Vec<u32>>>;
 
 /// What `@media` asks about: the screen.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -233,7 +241,12 @@ pub struct Sheet {
     /// Rules for `::before`, `::after`, `::placeholder` and `::marker`.
     pseudos: Vec<usize>,
     warnings: Vec<String>,
-    media: Media,
+    /// The screen `@media` is answered for now (`set_media`), and each query's answer for it.
+    media: Cell<Media>,
+    queries: Vec<String>,
+    answers: RefCell<Vec<bool>>,
+    /// While parsing: the `@media` queries the rules being read are in.
+    within: Within,
     /// Compounds with a `:has()` left of a rule's subject (`.list:has(.on) .card`): an element
     /// matching one makes what is in it depend on its descendants (`has_context`).
     has_contexts: Vec<Compound>,
@@ -241,10 +254,10 @@ pub struct Sheet {
     container: Option<Rc<String>>,
     /// `@keyframes`, by name (D-142): each keyframe's places (0 to 1) and declarations; the last
     /// one of a name wins, as in a browser.
-    keyframes: HashMap<String, Rc<Vec<KeyframeRule>>>,
+    keyframes: HashMap<String, Vec<(Within, Rc<Vec<KeyframeRule>>)>>,
     /// The page's view transitions' rules (D-142, D-040's: `::view-transition-old(root)`,
     /// `::view-transition-new(root)`): what each pseudo-element of each name is given.
-    view_transitions: Vec<(String, String, Rc<Vec<Declaration>>)>,
+    view_transitions: Vec<(String, String, Rc<Vec<Declaration>>, Within)>,
     /// The rules whose subject is styled while pressed (`:active` in its compound, D-142).
     active_rules: Vec<usize>,
 }
@@ -258,18 +271,40 @@ pub struct KeyframeRule {
 }
 
 thread_local! {
-    /// The sheets parsed last (a few: a rotation's two screens), each by its text and screen.
-    static CACHE: std::cell::RefCell<Vec<(String, Media, Rc<Sheet>)>> = const { std::cell::RefCell::new(Vec::new()) };
+    /// The sheets parsed last (a few), each by its text: one serves every screen (`set_media`).
+    static CACHE: RefCell<Vec<(String, Rc<Sheet>)>> = const { RefCell::new(Vec::new()) };
 }
 
 impl Sheet {
-    /// The UA stylesheet, then the page's `css`, for a screen: parsed once for each text and screen.
+    fn blank() -> Sheet {
+        Sheet {
+            rules: Vec::new(),
+            by_id: HashMap::default(),
+            by_class: HashMap::default(),
+            by_tag: HashMap::default(),
+            others: Vec::new(),
+            pseudos: Vec::new(),
+            warnings: Vec::new(),
+            media: Cell::new(Media::default()),
+            queries: Vec::new(),
+            answers: RefCell::new(Vec::new()),
+            within: None,
+            has_contexts: Vec::new(),
+            container: None,
+            keyframes: HashMap::default(),
+            view_transitions: Vec::new(),
+            active_rules: Vec::new(),
+        }
+    }
+
+    /// The UA stylesheet, then the page's `css`, parsed once for each text (a rotation parses
+    /// nothing again), with `@media` answered for `media`.
     pub fn of(css: &str, media: Media) -> Rc<Sheet> {
-        CACHE.with(|cache| {
-            if let Some((_, _, sheet)) = cache.borrow().iter().find(|(text, seen, _)| *seen == media && text == css) {
+        let sheet = CACHE.with(|cache| {
+            if let Some((_, sheet)) = cache.borrow().iter().find(|(text, _)| text == css) {
                 return sheet.clone();
             }
-            let mut sheet = Sheet { rules: Vec::new(), by_id: HashMap::default(), by_class: HashMap::default(), by_tag: HashMap::default(), others: Vec::new(), pseudos: Vec::new(), warnings: Vec::new(), media, has_contexts: Vec::new(), container: None, keyframes: HashMap::default(), view_transitions: Vec::new(), active_rules: Vec::new() };
+            let mut sheet = Sheet::blank();
             sheet.parse(UA, false);
             sheet.parse(css, true);
             sheet.index();
@@ -278,26 +313,58 @@ impl Sheet {
             if cache.len() >= 3 {
                 cache.remove(0);
             }
-            cache.push((css.to_string(), media, sheet.clone()));
+            cache.push((css.to_string(), sheet.clone()));
             sheet
-        })
+        });
+        sheet.set_media(media);
+        sheet
+    }
+
+    /// The screen `@media` is answered for (each query asked once for it).
+    pub fn set_media(&self, media: Media) {
+        if self.media.get() != media || self.answers.borrow().len() != self.queries.len() {
+            self.media.set(media);
+            *self.answers.borrow_mut() = self.queries.iter().map(|query| media_applies(query, media)).collect();
+        }
+    }
+
+    /// Whether every `@media` query a rule is in holds for the screen now.
+    fn holds(&self, within: &Within) -> bool {
+        match within {
+            None => true,
+            Some(queries) => {
+                let answers = self.answers.borrow();
+                queries.iter().all(|query| answers.get(*query as usize).copied().unwrap_or(false))
+            }
+        }
+    }
+
+    /// A `@media` query's index (each text kept once).
+    fn query(&mut self, text: &str) -> u32 {
+        match self.queries.iter().position(|each| each == text) {
+            Some(at) => at as u32,
+            None => {
+                self.queries.push(text.to_string());
+                (self.queries.len() - 1) as u32
+            }
+        }
     }
 
     pub fn warnings(&self) -> &[String] {
         &self.warnings
     }
 
-    /// The `@keyframes` of a name (D-142).
+    /// The `@keyframes` of a name (D-142): the last of that name whose `@media` holds.
     pub fn keyframes(&self, name: &str) -> Option<&Rc<Vec<KeyframeRule>>> {
-        self.keyframes.get(name)
+        self.keyframes.get(name)?.iter().rev().find(|(within, _)| self.holds(within)).map(|(_, rules)| rules)
     }
 
     /// What `::view-transition-<part>(<name>)` (`part`: old, new, group, image-pair) is given, in
     /// order (D-142): the declarations of each rule for it.
     pub fn view_transition(&self, part: &str, name: &str) -> Vec<(String, String)> {
         let mut out = Vec::new();
-        for (each, named, declarations) in &self.view_transitions {
-            if each == part && (named == name || named == "*") {
+        for (each, named, declarations, within) in &self.view_transitions {
+            if each == part && (named == name || named == "*") && self.holds(within) {
                 for declaration in declarations.iter() {
                     expand_into(&declaration.name, &declaration.value, &mut out);
                 }
@@ -311,7 +378,7 @@ impl Sheet {
     pub fn styles_active<'a, E: Elem<'a>>(&self, pressed: E) -> bool {
         self.active_rules.iter().any(|&at| {
             let rule = &self.rules[at];
-            rule.selector.pseudo.is_none() && Matcher.complex(&rule.selector.complex, pressed) && self.container_holds(rule, pressed)
+            rule.selector.pseudo.is_none() && self.holds(&rule.media) && Matcher.complex(&rule.selector.complex, pressed) && self.container_holds(rule, pressed)
         })
     }
 
@@ -338,11 +405,11 @@ impl Sheet {
         let mut at = element.parent();
         while let Some(up) = at {
             if let Some(width) = up.container_width() {
-                return media_applies(query, Media { width, ..self.media });
+                return media_applies(query, Media { width, ..self.media.get() });
             }
             at = up.parent();
         }
-        media_applies(query, self.media)
+        media_applies(query, self.media.get())
     }
 
     /// Whether an element matches a compound with a `:has()` left of a rule's subject: what it holds
@@ -413,9 +480,14 @@ impl Sheet {
                 let condition = rule[name.len()..].trim();
                 match name.as_str() {
                     "media" => {
-                        if media_applies(condition, self.media) {
-                            self.parse(body, page);
-                        }
+                        // Its rules kept with their query, answered for each screen (`holds`).
+                        let query = self.query(condition);
+                        let outer = self.within.clone();
+                        let mut queries = outer.as_deref().cloned().unwrap_or_default();
+                        queries.push(query);
+                        self.within = Some(Rc::new(queries));
+                        self.parse(body, page);
+                        self.within = outer;
                     }
                     "container" => {
                         // Its rules hold where their element's nearest container answers the query
@@ -434,7 +506,7 @@ impl Sheet {
                     "keyframes" | "-webkit-keyframes" => {
                         let named = condition.trim().trim_matches(|c| c == '"' || c == '\'').to_string();
                         if !named.is_empty() {
-                            self.keyframes.insert(named, Rc::new(keyframe_rules(body)));
+                            self.keyframes.entry(named).or_default().push((self.within.clone(), Rc::new(keyframe_rules(body))));
                         }
                     }
                     "font-face" | "page" | "property" | "counter-style" | "view-transition" | "starting-style" | "scope" | "font-feature-values" => {
@@ -457,13 +529,13 @@ impl Sheet {
                 if let Some(rest) = selector.trim().strip_prefix("::view-transition-")
                     && let Some((part, name)) = rest.split_once('(')
                 {
-                    self.view_transitions.push((part.trim().to_string(), name.trim_end_matches(')').trim().to_string(), declarations.clone()));
+                    self.view_transitions.push((part.trim().to_string(), name.trim_end_matches(')').trim().to_string(), declarations.clone(), self.within.clone()));
                     continue;
                 }
                 match parse_selector(&selector) {
                     Ok(Some(selector)) => {
                         let order = self.rules.len();
-                        self.rules.push(Rule { selector, declarations: declarations.clone(), order, container: self.container.clone() });
+                        self.rules.push(Rule { selector, declarations: declarations.clone(), order, container: self.container.clone(), media: self.within.clone() });
                     }
                     Ok(None) => {}
                     Err(why) => {
@@ -493,7 +565,7 @@ impl Sheet {
             Some(wanted) => {
                 for &at in &self.pseudos {
                     let rule = &self.rules[at];
-                    if rule.selector.pseudo == Some(wanted) && state.complex(&rule.selector.complex, element) && self.container_holds(rule, element) {
+                    if rule.selector.pseudo == Some(wanted) && self.holds(&rule.media) && state.complex(&rule.selector.complex, element) && self.container_holds(rule, element) {
                         matched.push(rule);
                     }
                 }
@@ -520,7 +592,7 @@ impl Sheet {
                 candidates.dedup();
                 for at in candidates {
                     let rule = &self.rules[at];
-                    if state.complex(&rule.selector.complex, element) && self.container_holds(rule, element) {
+                    if self.holds(&rule.media) && state.complex(&rule.selector.complex, element) && self.container_holds(rule, element) {
                         matched.push(rule);
                     }
                 }
@@ -2009,6 +2081,491 @@ pub(crate) fn colour(value: &str) -> Option<String> {
     values::colour(value, 0xff000000).map(values::argb)
 }
 
+// ---- The compiled table (D-156) ----
+
+/// What a compiled table starts with, and the version of its layout: a table of another version
+/// isn't read (the stylesheet is fetched and parsed instead).
+const TABLE: &[u8; 4] = b"RCSS";
+const TABLE_VERSION: u32 = 1;
+
+/// The page's stylesheet compiled (D-156): what `parse` makes of it, as bytes a phone reads back
+/// (`Sheet::with_table`) instead of parsing it; and the warnings parsing it gave.
+pub fn compile(css: &str) -> (Vec<u8>, Vec<String>) {
+    let mut sheet = Sheet::blank();
+    sheet.parse(css, true);
+    let mut out = Out::default();
+    out.bytes.extend_from_slice(TABLE);
+    out.u32(TABLE_VERSION);
+    out.len(sheet.queries.len());
+    for query in &sheet.queries {
+        out.str(query);
+    }
+    // Each rule's declarations, once (a selector list's rules share them).
+    let mut blocks: Vec<Rc<Vec<Declaration>>> = Vec::new();
+    let block_of = |declarations: &Rc<Vec<Declaration>>, blocks: &mut Vec<Rc<Vec<Declaration>>>| -> u32 {
+        match blocks.iter().position(|each| Rc::ptr_eq(each, declarations)) {
+            Some(at) => at as u32,
+            None => {
+                blocks.push(declarations.clone());
+                (blocks.len() - 1) as u32
+            }
+        }
+    };
+    let rule_blocks: Vec<u32> = sheet.rules.iter().map(|rule| block_of(&rule.declarations, &mut blocks)).collect();
+    let transition_blocks: Vec<u32> = sheet.view_transitions.iter().map(|(_, _, declarations, _)| block_of(declarations, &mut blocks)).collect();
+    out.len(blocks.len());
+    for block in &blocks {
+        out.len(block.len());
+        for declaration in block.iter() {
+            out.str(&declaration.name);
+            out.str(&declaration.value);
+            out.bool(declaration.important);
+        }
+    }
+    out.len(sheet.rules.len());
+    for (rule, block) in sheet.rules.iter().zip(rule_blocks) {
+        out.complex(&rule.selector.complex);
+        let (a, b, c) = rule.selector.specificity;
+        out.u32(a);
+        out.u32(b);
+        out.u32(c);
+        out.u8(match rule.selector.pseudo {
+            None => 0,
+            Some(Pseudo::Before) => 1,
+            Some(Pseudo::After) => 2,
+            Some(Pseudo::Placeholder) => 3,
+            Some(Pseudo::Marker) => 4,
+        });
+        out.u32(block);
+        out.opt_str(rule.container.as_deref().map(String::as_str));
+        out.within(&rule.media);
+    }
+    let mut named: Vec<(&String, &Vec<(Within, Rc<Vec<KeyframeRule>>)>)> = sheet.keyframes.iter().collect();
+    named.sort_by(|a, b| a.0.cmp(b.0));
+    out.len(named.iter().map(|(_, each)| each.len()).sum());
+    for (name, each) in named {
+        for (within, frames) in each {
+            out.str(name);
+            out.within(within);
+            out.len(frames.len());
+            for frame in frames.iter() {
+                out.len(frame.at.len());
+                for at in &frame.at {
+                    out.bytes.extend_from_slice(&at.to_le_bytes());
+                }
+                out.len(frame.declarations.len());
+                for (property, value) in &frame.declarations {
+                    out.str(property);
+                    out.str(value);
+                }
+            }
+        }
+    }
+    out.len(sheet.view_transitions.len());
+    for ((part, name, _, within), block) in sheet.view_transitions.iter().zip(transition_blocks) {
+        out.str(part);
+        out.str(name);
+        out.u32(block);
+        out.within(within);
+    }
+    out.len(sheet.warnings.len());
+    for warning in &sheet.warnings {
+        out.str(warning);
+    }
+    (out.bytes, sheet.warnings)
+}
+
+/// Whether bytes are a compiled table this host reads (its start and version).
+pub fn readable(table: &[u8]) -> bool {
+    table.len() >= 8 && &table[..4] == TABLE && table[4..8] == TABLE_VERSION.to_le_bytes()
+}
+
+thread_local! {
+    /// The sheets made of tables last, each by its table (where its bytes are) and the text read
+    /// after it.
+    static FROM_TABLES: RefCell<Vec<(usize, usize, String, Rc<Sheet>)>> = const { RefCell::new(Vec::new()) };
+}
+
+impl Sheet {
+    /// The UA stylesheet, then a page's stylesheet as its compiled `table` has it (nothing parsed),
+    /// then `css` (the page's `<style>`s, parsed), with `@media` answered for `media`; none for a
+    /// table this host can't read.
+    pub fn with_table(table: &[u8], css: &str, media: Media) -> Option<Rc<Sheet>> {
+        let key = (table.as_ptr() as usize, table.len());
+        let found = FROM_TABLES.with(|made| made.borrow().iter().find(|(at, len, text, _)| (*at, *len) == key && text == css).map(|(_, _, _, sheet)| sheet.clone()));
+        let sheet = match found {
+            Some(sheet) => sheet,
+            None => {
+                let mut sheet = Sheet::blank();
+                sheet.parse(UA, false);
+                sheet.read_table(table)?;
+                sheet.parse(css, true);
+                sheet.index();
+                let sheet = Rc::new(sheet);
+                FROM_TABLES.with(|made| {
+                    let mut made = made.borrow_mut();
+                    if made.len() >= 3 {
+                        made.remove(0);
+                    }
+                    made.push((key.0, key.1, css.to_string(), sheet.clone()));
+                });
+                sheet
+            }
+        };
+        sheet.set_media(media);
+        Some(sheet)
+    }
+
+    /// A compiled table's rules and the rest, after what the sheet has.
+    fn read_table(&mut self, table: &[u8]) -> Option<()> {
+        if !readable(table) {
+            return None;
+        }
+        let mut input = In { bytes: table, at: 8 };
+        let first_query = self.queries.len() as u32;
+        for _ in 0..input.len()? {
+            let query = input.str()?;
+            self.queries.push(query);
+        }
+        let within = |input: &mut In| -> Option<Within> { Some(input.within()?.map(|queries| Rc::new(queries.iter().map(|query| query + first_query).collect()))) };
+        let mut blocks: Vec<Rc<Vec<Declaration>>> = Vec::new();
+        for _ in 0..input.len()? {
+            let mut block = Vec::new();
+            for _ in 0..input.len()? {
+                block.push(Declaration { name: input.str()?, value: input.str()?, important: input.bool()? });
+            }
+            blocks.push(Rc::new(block));
+        }
+        for _ in 0..input.len()? {
+            let complex = input.complex()?;
+            let specificity = (input.u32()?, input.u32()?, input.u32()?);
+            let pseudo = match input.u8()? {
+                0 => None,
+                1 => Some(Pseudo::Before),
+                2 => Some(Pseudo::After),
+                3 => Some(Pseudo::Placeholder),
+                4 => Some(Pseudo::Marker),
+                _ => return None,
+            };
+            let declarations = blocks.get(input.u32()? as usize)?.clone();
+            let container = input.opt_str()?.map(Rc::new);
+            let media = within(&mut input)?;
+            let order = self.rules.len();
+            self.rules.push(Rule { selector: Selector { complex, specificity, pseudo }, declarations, order, container, media });
+        }
+        for _ in 0..input.len()? {
+            let name = input.str()?;
+            let media = within(&mut input)?;
+            let mut frames = Vec::new();
+            for _ in 0..input.len()? {
+                let mut at = Vec::new();
+                for _ in 0..input.len()? {
+                    at.push(f64::from_le_bytes(input.take(8)?.try_into().ok()?));
+                }
+                let mut declarations = Vec::new();
+                for _ in 0..input.len()? {
+                    declarations.push((input.str()?, input.str()?));
+                }
+                frames.push(KeyframeRule { at, declarations });
+            }
+            self.keyframes.entry(name).or_default().push((media, Rc::new(frames)));
+        }
+        for _ in 0..input.len()? {
+            let (part, name) = (input.str()?, input.str()?);
+            let declarations = blocks.get(input.u32()? as usize)?.clone();
+            let media = within(&mut input)?;
+            self.view_transitions.push((part, name, declarations, media));
+        }
+        for _ in 0..input.len()? {
+            let warning = input.str()?;
+            self.warnings.push(warning);
+        }
+        (input.at == table.len()).then_some(())
+    }
+}
+
+#[derive(Default)]
+struct Out {
+    bytes: Vec<u8>,
+}
+
+impl Out {
+    fn u8(&mut self, value: u8) {
+        self.bytes.push(value);
+    }
+    fn u32(&mut self, value: u32) {
+        self.bytes.extend_from_slice(&value.to_le_bytes());
+    }
+    fn i32(&mut self, value: i32) {
+        self.bytes.extend_from_slice(&value.to_le_bytes());
+    }
+    fn bool(&mut self, value: bool) {
+        self.u8(value as u8);
+    }
+    fn len(&mut self, count: usize) {
+        self.u32(count as u32);
+    }
+    fn str(&mut self, text: &str) {
+        self.len(text.len());
+        self.bytes.extend_from_slice(text.as_bytes());
+    }
+    fn opt_str(&mut self, text: Option<&str>) {
+        match text {
+            Some(text) => {
+                self.u8(1);
+                self.str(text);
+            }
+            None => self.u8(0),
+        }
+    }
+    fn within(&mut self, within: &Within) {
+        let queries = within.as_deref().map(Vec::as_slice).unwrap_or(&[]);
+        self.len(queries.len());
+        for query in queries {
+            self.u32(*query);
+        }
+    }
+    fn complexes(&mut self, list: &[Complex]) {
+        self.len(list.len());
+        for complex in list {
+            self.complex(complex);
+        }
+    }
+    fn complex(&mut self, complex: &Complex) {
+        self.len(complex.parts.len());
+        for (compound, combinator) in &complex.parts {
+            self.compound(compound);
+            self.u8(*combinator as u8);
+        }
+    }
+    fn compound(&mut self, compound: &Compound) {
+        self.opt_str(compound.tag.as_deref());
+        self.opt_str(compound.id.as_deref());
+        self.len(compound.classes.len());
+        for class in &compound.classes {
+            self.str(class);
+        }
+        self.len(compound.attrs.len());
+        for attr in &compound.attrs {
+            self.str(&attr.name);
+            let (kind, value) = match &attr.op {
+                AttrOp::Exists => (0, ""),
+                AttrOp::Equals(value) => (1, value.as_str()),
+                AttrOp::Includes(value) => (2, value.as_str()),
+                AttrOp::Dash(value) => (3, value.as_str()),
+                AttrOp::Prefix(value) => (4, value.as_str()),
+                AttrOp::Suffix(value) => (5, value.as_str()),
+                AttrOp::Contains(value) => (6, value.as_str()),
+            };
+            self.u8(kind);
+            self.str(value);
+            self.bool(attr.insensitive);
+        }
+        self.len(compound.pseudos.len());
+        for pseudo in &compound.pseudos {
+            self.class(pseudo);
+        }
+    }
+    fn class(&mut self, class: &Class) {
+        let plain = |class: &Class| -> Option<u8> {
+            Some(match class {
+                Class::Root => 0,
+                Class::Empty => 1,
+                Class::Disabled => 7,
+                Class::Enabled => 8,
+                Class::Checked => 9,
+                Class::Focus => 10,
+                Class::FocusVisible => 11,
+                Class::FocusWithin => 12,
+                Class::Active => 13,
+                Class::Link => 14,
+                Class::Open => 15,
+                Class::PlaceholderShown => 16,
+                Class::Required => 17,
+                Class::Optional => 18,
+                Class::ReadOnly => 19,
+                Class::ReadWrite => 20,
+                Class::Always => 21,
+                Class::Never => 22,
+                _ => return None,
+            })
+        };
+        if let Some(code) = plain(class) {
+            self.u8(code);
+            return;
+        }
+        match class {
+            Class::Not(list) => {
+                self.u8(2);
+                self.complexes(list);
+            }
+            Class::Is(list) => {
+                self.u8(3);
+                self.complexes(list);
+            }
+            Class::Has(list) => {
+                self.u8(4);
+                self.len(list.len());
+                for (combinator, complex) in list {
+                    self.u8(*combinator as u8);
+                    self.complex(complex);
+                }
+            }
+            Class::Nth { a, b, last, of_type, of } => {
+                self.u8(5);
+                self.i32(*a);
+                self.i32(*b);
+                self.bool(*last);
+                self.bool(*of_type);
+                match of {
+                    Some(list) => {
+                        self.u8(1);
+                        self.complexes(list);
+                    }
+                    None => self.u8(0),
+                }
+            }
+            Class::Only { of_type } => {
+                self.u8(6);
+                self.bool(*of_type);
+            }
+            _ => unreachable!("a plain class is written above"),
+        }
+    }
+}
+
+struct In<'a> {
+    bytes: &'a [u8],
+    at: usize,
+}
+
+impl In<'_> {
+    fn take(&mut self, count: usize) -> Option<&[u8]> {
+        let slice = self.bytes.get(self.at..self.at.checked_add(count)?)?;
+        self.at += count;
+        Some(slice)
+    }
+    fn u8(&mut self) -> Option<u8> {
+        Some(self.take(1)?[0])
+    }
+    fn u32(&mut self) -> Option<u32> {
+        Some(u32::from_le_bytes(self.take(4)?.try_into().ok()?))
+    }
+    fn i32(&mut self) -> Option<i32> {
+        Some(i32::from_le_bytes(self.take(4)?.try_into().ok()?))
+    }
+    fn bool(&mut self) -> Option<bool> {
+        Some(self.u8()? != 0)
+    }
+    /// A count, no more than the bytes left could hold (a broken table isn't read on).
+    fn len(&mut self) -> Option<usize> {
+        let count = self.u32()? as usize;
+        (count <= self.bytes.len() - self.at).then_some(count)
+    }
+    fn str(&mut self) -> Option<String> {
+        let count = self.len()?;
+        String::from_utf8(self.take(count)?.to_vec()).ok()
+    }
+    fn opt_str(&mut self) -> Option<Option<String>> {
+        match self.u8()? {
+            0 => Some(None),
+            _ => Some(Some(self.str()?)),
+        }
+    }
+    fn within(&mut self) -> Option<Option<Vec<u32>>> {
+        let count = self.len()?;
+        if count == 0 {
+            return Some(None);
+        }
+        (0..count).map(|_| self.u32()).collect::<Option<Vec<u32>>>().map(Some)
+    }
+    fn combinator(&mut self) -> Option<Combinator> {
+        Some(match self.u8()? {
+            0 => Combinator::Descendant,
+            1 => Combinator::Child,
+            2 => Combinator::Next,
+            3 => Combinator::Later,
+            _ => return None,
+        })
+    }
+    fn complexes(&mut self) -> Option<Vec<Complex>> {
+        (0..self.len()?).map(|_| self.complex()).collect()
+    }
+    fn complex(&mut self) -> Option<Complex> {
+        let mut parts = Vec::new();
+        for _ in 0..self.len()? {
+            let compound = self.compound()?;
+            parts.push((compound, self.combinator()?));
+        }
+        Some(Complex { parts })
+    }
+    fn compound(&mut self) -> Option<Compound> {
+        let tag = self.opt_str()?;
+        let id = self.opt_str()?;
+        let classes = (0..self.len()?).map(|_| self.str()).collect::<Option<Vec<String>>>()?;
+        let mut attrs = Vec::new();
+        for _ in 0..self.len()? {
+            let name = self.str()?;
+            let (kind, value) = (self.u8()?, self.str()?);
+            let op = match kind {
+                0 => AttrOp::Exists,
+                1 => AttrOp::Equals(value),
+                2 => AttrOp::Includes(value),
+                3 => AttrOp::Dash(value),
+                4 => AttrOp::Prefix(value),
+                5 => AttrOp::Suffix(value),
+                6 => AttrOp::Contains(value),
+                _ => return None,
+            };
+            attrs.push(AttrSel { name, op, insensitive: self.bool()? });
+        }
+        let pseudos = (0..self.len()?).map(|_| self.class()).collect::<Option<Vec<Class>>>()?;
+        Some(Compound { tag, id, classes, attrs, pseudos })
+    }
+    fn class(&mut self) -> Option<Class> {
+        Some(match self.u8()? {
+            0 => Class::Root,
+            1 => Class::Empty,
+            2 => Class::Not(self.complexes()?),
+            3 => Class::Is(self.complexes()?),
+            4 => {
+                let mut list = Vec::new();
+                for _ in 0..self.len()? {
+                    let combinator = self.combinator()?;
+                    list.push((combinator, self.complex()?));
+                }
+                Class::Has(list)
+            }
+            5 => {
+                let (a, b, last, of_type) = (self.i32()?, self.i32()?, self.bool()?, self.bool()?);
+                let of = match self.u8()? {
+                    0 => None,
+                    _ => Some(self.complexes()?),
+                };
+                Class::Nth { a, b, last, of_type, of }
+            }
+            6 => Class::Only { of_type: self.bool()? },
+            7 => Class::Disabled,
+            8 => Class::Enabled,
+            9 => Class::Checked,
+            10 => Class::Focus,
+            11 => Class::FocusVisible,
+            12 => Class::FocusWithin,
+            13 => Class::Active,
+            14 => Class::Link,
+            15 => Class::Open,
+            16 => Class::PlaceholderShown,
+            17 => Class::Required,
+            18 => Class::Optional,
+            19 => Class::ReadOnly,
+            20 => Class::ReadWrite,
+            21 => Class::Always,
+            22 => Class::Never,
+            _ => return None,
+        })
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -2171,6 +2728,74 @@ mod tests {
         let body2 = doc2.add(0, "body", &[]);
         let only_a = doc2.add(body2, "div", &[("class", "a")]);
         assert_eq!(color_of(&wide, El(&doc2, only_a)).as_deref(), Some("blue"));
+    }
+
+    #[test]
+    fn one_sheet_serves_every_screen() {
+        let css = "@media (max-width: 600px) { .a { color: red; } } @media (min-width: 601px) { .a { color: blue; } @media (prefers-color-scheme: dark) { .a { color: white; } } }";
+        let narrow = Sheet::of(css, Media { width: 400.0, ..Media::default() });
+        let mut doc = Doc::new();
+        let body = doc.add(0, "body", &[]);
+        let a = doc.add(body, "div", &[("class", "a")]);
+        assert_eq!(color_of(&narrow, El(&doc, a)).as_deref(), Some("red"));
+        let wide = Sheet::of(css, Media { width: 800.0, ..Media::default() });
+        assert!(Rc::ptr_eq(&narrow, &wide), "parsed once: a rotation parses nothing again");
+        assert_eq!(color_of(&wide, El(&doc, a)).as_deref(), Some("blue"));
+        let dark = Sheet::of(css, Media { width: 800.0, dark: true, ..Media::default() });
+        assert_eq!(color_of(&dark, El(&doc, a)).as_deref(), Some("white"), "nested @media: both hold");
+    }
+
+    #[test]
+    fn a_compiled_table_reads_back_as_parsed() {
+        let css = "/* routes/+page.rocx */ :root { --gap: 4px; } .card.rx-1 > h3:where(.rx-1) { color: red !important; } .list li:nth-child(2n+1 of .on) { color: blue; }
+            li:not(.last, :first-child) { font-size: 20px; } ul:has(> .last, + p) { color: teal; } a[href^='/' i], a[data-x$=end], a[data-y*=mid], a[lang|=en], a[rel~=next], a[download] { color: olive; }
+            #main .x::before { content: '★'; color: gold; } input::placeholder { color: gray; } li::marker { color: pink; } input:focus-visible:not(:disabled) { color: lime; }
+            p:empty, p:only-of-type, p:last-of-type { margin: 0; } details[open] summary:active { color: black; } .grid { display: grid; gap: var(--gap); }
+            @media (min-width: 600px) { .card { padding: 20px; } @keyframes pulse { from { opacity: 1; } to { opacity: 0.5; } } }
+            @container (min-width: 300px) { .card h3 { font-size: 30px; } } @keyframes pulse { 0%, 50% { opacity: 0; } 100% { opacity: 1; } }
+            ::view-transition-old(root), ::view-transition-new(root) { animation: none; } @media (prefers-reduced-motion: reduce) { ::view-transition-group(*) { animation: none; } }
+            .x:frobnicate { color: red; } .y { frobnicate: 1; }";
+        let (table, warnings) = compile(css);
+        assert!(readable(&table));
+        assert_eq!(warnings.len(), 2, "{warnings:?}");
+        let mut doc = Doc::new();
+        let body = doc.add(0, "body", &[]);
+        let main = doc.add(body, "main", &[("id", "main")]);
+        let card = doc.add(main, "article", &[("class", "card rx-1")]);
+        let h3 = doc.add(card, "h3", &[("class", "rx-1")]);
+        let x = doc.add(main, "div", &[("class", "x grid")]);
+        let ul = doc.add(main, "ul", &[("class", "list")]);
+        let items: Vec<usize> = (0..4).map(|n| doc.add(ul, "li", &[("class", if n == 3 { "last on" } else if n % 2 == 0 { "on" } else { "" })])).collect();
+        let p = doc.add(main, "p", &[]);
+        let links: Vec<usize> = [("href", "/HOME"), ("data-x", "the-end"), ("data-y", "a-mid-b"), ("lang", "en-GB"), ("rel", "prev next"), ("download", "")].iter().map(|attr| doc.add(main, "a", &[*attr])).collect();
+        let field = doc.add(main, "input", &[]);
+        let mut all = vec![main, card, h3, x, ul, p, field];
+        all.extend(items);
+        all.extend(links);
+        for media in [Media::default(), Media { width: 800.0, reduced: true, ..Media::default() }] {
+            let parsed = Sheet::of(css, media);
+            let read = Sheet::with_table(&table, "", media).expect("read back");
+            let root = Computed::root(Ctx::default());
+            for &at in &all {
+                for pseudo in [None, Some(Pseudo::Before), Some(Pseudo::Placeholder), Some(Pseudo::Marker)] {
+                    let (a, b) = (parsed.compute(El(&doc, at), &root, &[], pseudo), read.compute(El(&doc, at), &root, &[], pseudo));
+                    assert_eq!(format!("{a:?}"), format!("{b:?}"), "element {at} {pseudo:?} at {media:?}");
+                }
+            }
+            assert_eq!(format!("{:?}", parsed.keyframes("pulse")), format!("{:?}", read.keyframes("pulse")));
+            for part in ["old", "new", "group"] {
+                assert_eq!(parsed.view_transition(part, "root"), read.view_transition(part, "root"), "{part}");
+            }
+            assert_eq!(parsed.warnings(), read.warnings());
+        }
+        // A broken table, or another version's, isn't read.
+        assert!(Sheet::with_table(&table[..table.len() - 3], "", Media::default()).is_none());
+        let mut other = table.clone();
+        other[4] = 99;
+        assert!(!readable(&other) && Sheet::with_table(&other, "", Media::default()).is_none());
+        // The page's `<style>`s after it.
+        let with_style = Sheet::with_table(&table, ".x { color: maroon; }", Media::default()).expect("read back");
+        assert_eq!(color_of(&with_style, El(&doc, x)).as_deref(), Some("maroon"));
     }
 
     #[test]

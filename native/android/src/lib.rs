@@ -601,6 +601,16 @@ pub extern "system" fn Java_dev_rocx_phone_Rocx_files(mut env: JNIEnv, _class: J
     core::files(&dir);
 }
 
+/// `Rocx.sheet(name, table)`, on the main thread before the app starts: one of the app's stylesheets
+/// compiled at build time (D-156, the APK's `assets/rocx/<name>.rcss`), read from then on in place
+/// of fetching and parsing `<name>`. False for a table this host can't read.
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_dev_rocx_phone_Rocx_sheet(mut env: JNIEnv, _class: JClass, name: JString, table: jni::objects::JByteArray) -> jni::sys::jboolean {
+    let name = text(&mut env, &name);
+    let table = if table.is_null() { Vec::new() } else { env.convert_byte_array(&table).unwrap_or_default() };
+    core::native::add_table(&name, table) as jni::sys::jboolean
+}
+
 /// `Rocx.back()`, on the main thread: Android's back (the button, the gesture), the app's history's
 /// entry before (D-138). False at the first: the activity finishes.
 #[unsafe(no_mangle)]

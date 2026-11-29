@@ -521,8 +521,9 @@ Where the Android spike (README.md) went otherwise than this design, and why:
   ViewGroup places as they say.)*
 - **CSS read on the phone.** The page carries its stylesheet (`Generated/Styles`, in a `<style>`),
   so the spike resolves it there, after a phone user-agent sheet, and warns once of what it ignores;
-  `build.sh` mounts the app on the Mac to print those warnings at build time. The build-time table
-  (file and line for each warning, nothing parsed on the phone) is still the plan.
+  `build.sh` mounts the app on the Mac to print those warnings at build time. *(D-156: the app's
+  stylesheet is compiled at build time into a table the APK carries, nothing parsed or fetched on
+  the phone, its warnings printed by file and component; their lines are still to come.)*
 - **No Gradle.** `native/android/build.sh` uses the SDK's tools (aapt2, kotlinc, R8, zipalign,
   apksigner): a changed `.rocx` rebuilds the APK in about 4.5 s. A Gradle shell is for when an app
   needs Android libraries.

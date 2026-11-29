@@ -29,7 +29,10 @@
 #    classes, and only when they changed. Each part is a dex of the APK's (classes.dex,
 #    classes2.dex, …: Android 5 and later load them all). `--shrink` makes one dex of them instead
 #    (R8: Kotlin's library and the rest cut to what is used), for an APK to ship.
-# 6. The APK: aapt2 (the manifest), the dex and the library, zipalign, apksigner with Android's debug
+# 6. The app's stylesheet compiled (D-156): native/core's rocx-css makes the browser's stylesheet file
+#    into the table the phone reads instead of fetching and parsing it (assets/rocx/), and prints what
+#    a phone ignores of it, by the .rocx file each rule is in.
+# 7. The APK: aapt2 (the manifest, the assets), the dex and the library, zipalign, apksigner with Android's debug
 #    key (~/.android/debug.keystore, as Android Studio signs a debug build: made as it makes it if
 #    there is none), so the APK's signing certificate is the same on every build and in every
 #    checkout (what a Google Android OAuth client names, with the package).
@@ -41,7 +44,7 @@
 # which the phone does with Google's own account sheet: Credential Manager, Android 14 and later;
 # without it, none, and the sheet's part isn't in the APK). `--id`, `--label` and `--google` (""
 # turns it off) say otherwise for a build.
-# 7. The app mounted once on the Mac (native/mac), which says what a phone ignores (CSS, tags).
+# 8. The app mounted once on the Mac (native/mac), which says what a phone ignores (tags, the CSS of its <style>s).
 #
 # Tools: the Android SDK ($ANDROID_HOME, else ~/Library/Android/sdk: build-tools, platforms/android-36),
 # the NDK ($ANDROID_NDK, else the repo's .tools/android-ndk from Nix, else the SDK's ndk/), Rust with
@@ -351,7 +354,25 @@ for each in "${dexes[@]}"; do
     number=$((number + 1))
 done
 
-# ---- 6. The APK ----
+# ---- 6. The app's stylesheet, compiled (D-156) ----
+# The browser's stylesheet file `rocx generate` wrote (`static/rocx/styles-<hash>.css`), compiled into
+# the table the phone reads in place of fetching and parsing it (assets/rocx/<file>.rcss, which the
+# shell hands the host at start), and what a phone ignores of it, by the .rocx file each rule is in.
+assets=""
+sheets=()
+[ -n "$dev_client" ] || for sheet in "$out"/client/static/rocx/styles-*.css; do [ -f "$sheet" ] && sheets+=("$sheet"); done
+if [ ${#sheets[@]} -gt 0 ]; then
+    step "the stylesheet compiled for the phone ($(basename "${sheets[0]}"))"
+    (cd "$repo/native" && env "${rust_env[@]}" cargo build -q --release -p rocx-native-core --features dynamic --bin rocx-css >&2)
+    assets="$out/assets"
+    rm -rf "$assets"
+    mkdir -p "$assets/rocx"
+    for sheet in "${sheets[@]}"; do
+        "$repo/native/target/release/rocx-css" "$sheet" "$assets/rocx/$(basename "$sheet").rcss" | sed 's/^/build.sh: phone: /' >&2
+    done
+fi
+
+# ---- 7. The APK ----
 step "aapt2 + zipalign + apksigner"
 # The dev client opens from rocx dev's page (`rocx-dev://connect?origin=…`, `rocx dev --android --lan`).
 dev_link=""
@@ -359,7 +380,11 @@ if [ -n "$dev_client" ]; then
     dev_link='<intent-filter><action android:name="android.intent.action.VIEW" /><category android:name="android.intent.category.DEFAULT" /><category android:name="android.intent.category.BROWSABLE" /><data android:scheme="rocx-dev" android:host="connect" /></intent-filter>'
 fi
 sed -e "s|@PACKAGE@|$package|g" -e "s|@LABEL@|$label|" -e "s|@ORIGIN@|$origin|" -e "s|@HANDOFF@|$handoff|" -e "s|@GOOGLE@|$google|" -e "s|@DEV_LINK@|$dev_link|" "$here/app/AndroidManifest.xml" > "$out/AndroidManifest.xml"
-"$build_tools/aapt2" link -o "$out/base.apk" -I "$android_jar" --manifest "$out/AndroidManifest.xml" >&2
+if [ -n "$assets" ]; then
+    "$build_tools/aapt2" link -o "$out/base.apk" -I "$android_jar" --manifest "$out/AndroidManifest.xml" -A "$assets" >&2
+else
+    "$build_tools/aapt2" link -o "$out/base.apk" -I "$android_jar" --manifest "$out/AndroidManifest.xml" >&2
+fi
 (cd "$stage" && zip -q -D "$out/base.apk" classes*.dex && zip -q -D -0 "$out/base.apk" lib/arm64-v8a/*.so)
 "$build_tools/zipalign" -f -P 16 4 "$out/base.apk" "$out/aligned.apk"
 # Android's debug key, as Android Studio signs a debug build (D-150): the same certificate on every
@@ -384,7 +409,7 @@ if [ -n "$dev_client" ]; then
     exit 0
 fi
 
-# ---- 7. What a phone ignores ----
+# ---- 8. What a phone ignores ----
 step "the app on the native host, on the Mac (what a phone ignores)"
 # Built as the APK's is (`--opt`, speed by default): the dev backend's arm64mac code can put a long
 # string literal at an address that isn't a multiple of 8, where Roc's refcounting looks for its

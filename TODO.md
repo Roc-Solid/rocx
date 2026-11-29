@@ -54,9 +54,9 @@ When an item lands, delete its line here in the same commit.
   Android 14 and later (D-150: an app's id and Android's debug key from its android/app.properties,
   the Kotlin as dex parts); a dev mode (`rocx dev --android [--lan]`).
   Next: phase 0's conformance suite (the engine on
-  `web/test/app` against Chromium), CSS at build time (it's parsed on the phone: about 15 ms for
-  1,500 rules on the emulator), HTTPS (plain http only) and gzip, `rocx build --android` (signing,
-  other ABIs, an icon), D-144's https App Link in place of its custom scheme (`build.sh` taking the
+  `web/test/app` against Chromium), the line in its `.rocx` file for each CSS warning a phone build
+  prints and the dev client's builds with their stylesheet compiled (D-156), HTTPS (plain http
+  only) and gzip, `rocx build --android` (signing, other ABIs, an icon), D-144's https App Link in place of its custom scheme (`build.sh` taking the
   URI, the manifest's `autoVerify` filter, assetlinks.json; checked on a phone with the release key),
   Google's sheet below Android 14 (androidx's Play services path: its libraries), a form's post
   that leaves the site (a payment's checkout) in the tab too, `popover` with light

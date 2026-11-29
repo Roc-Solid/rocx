@@ -464,9 +464,14 @@ impl<'a> css::Elem<'a> for El<'a> {
 /// The views the screen shows now (`project`), as the engine's document says; and whether a
 /// stylesheet a `<link>` names is still on its way.
 pub fn project(engine: &mut Engine) -> (u64, HashMap<u64, Rc<View>>, bool) {
-    let (text, loading) = stylesheet(engine);
+    let (table, text, loading) = stylesheet(engine);
     let screen = SCREEN.with(|screen| *screen.borrow());
-    let sheet = css::Sheet::of(&text, css::Media { width: screen.width, height: screen.height, dark: screen.dark, reduced: screen.reduced });
+    let media = css::Media { width: screen.width, height: screen.height, dark: screen.dark, reduced: screen.reduced };
+    // The app's stylesheet from its compiled table (D-156), the page's `<style>`s parsed after it.
+    let sheet = match &table {
+        Some(table) => css::Sheet::with_table(table, &text, media).unwrap_or_else(|| css::Sheet::of(&text, media)),
+        None => css::Sheet::of(&text, media),
+    };
     HAS_ACTIVE.with(|has| has.set(sheet.has_active()));
     for warning in sheet.warnings() {
         engine.warn_once(warning, &format!("rocx native: {warning}"));
@@ -477,7 +482,7 @@ pub fn project(engine: &mut Engine) -> (u64, HashMap<u64, Rc<View>>, bool) {
     // marked on the document, and the last one's entries taken.
     let (old_kept, last, may_reuse) = KEPT.with(|kept| {
         let mut kept = kept.borrow_mut();
-        let (entries, last, last_sheet, last_values, last_focus) = &mut *kept;
+        let (entries, last, last_sheet, last_values, last_focus, last_media) = &mut *kept;
         for (node, value) in values.iter() {
             if last_values.get(node) != Some(value) && *node < engine.dom.nodes.len() {
                 engine.dom.touch(*node);
@@ -498,7 +503,8 @@ pub fn project(engine: &mut Engine) -> (u64, HashMap<u64, Rc<View>>, bool) {
             }
         }
         let containers_moved = CONTAINERS_MOVED.with(|moved| moved.replace(false));
-        let may_reuse = !containers_moved && last_sheet.as_ref().is_some_and(|last| Rc::ptr_eq(last, &sheet)) && SHOWN.with(|shown| shown.borrow().is_some());
+        // A sheet serves every screen (D-156): one whose `@media` answers changed takes nothing again.
+        let may_reuse = !containers_moved && last_sheet.as_ref().is_some_and(|last| Rc::ptr_eq(last, &sheet)) && *last_media == Some(media) && SHOWN.with(|shown| shown.borrow().is_some());
         (std::mem::take(entries), *last, may_reuse)
     });
     let mut views = HashMap::default();
@@ -555,40 +561,64 @@ pub fn project(engine: &mut Engine) -> (u64, HashMap<u64, Rc<View>>, bool) {
         });
     }
     let version = engine.dom.version;
-    KEPT.with(|kept| *kept.borrow_mut() = (kept_now, version, Some(sheet.clone()), values.clone(), focus));
+    KEPT.with(|kept| *kept.borrow_mut() = (kept_now, version, Some(sheet.clone()), values.clone(), focus, Some(media)));
     for warning in warnings {
         engine.warn_once(&warning, &format!("rocx native: {warning}"));
     }
     (root, views, loading)
 }
 
-/// Every `<style>`'s text in the document, and every stylesheet a `<link rel="stylesheet">` names
-/// (the app's own is a file since D-040: `Styles.href`), in order; and whether one of those is
-/// still on its way (`Engine::sheet` asks the server for it).
-fn stylesheet(engine: &mut Engine) -> (String, bool) {
-    let mut out = String::new();
-    let mut loading = false;
+/// Every stylesheet the page has, in order: those its document's `<head>` linked (D-156: what the
+/// server's render put there, which the phone's own document lacks when it is in a
+/// `<NoHydration>`), then each `<style>`'s text and each `<link rel="stylesheet">` in the document
+/// (the app's own is a file since D-040: `Styles.href`). A stylesheet the app has compiled
+/// (`add_table`) comes as its table, nothing fetched or parsed; the rest as their text. And whether
+/// one is still on its way (`Engine::sheet` asks the server for it).
+fn stylesheet(engine: &mut Engine) -> (Option<std::sync::Arc<[u8]>>, String, bool) {
+    struct Found {
+        table: Option<std::sync::Arc<[u8]>>,
+        text: String,
+        loading: bool,
+        seen: Vec<String>,
+    }
+    fn link(href: String, engine: &mut Engine, found: &mut Found) {
+        if found.seen.contains(&href) {
+            return;
+        }
+        found.seen.push(href.clone());
+        if found.table.is_none()
+            && let Some(table) = table_for(&href)
+        {
+            found.table = Some(table);
+            return;
+        }
+        match engine.sheet(&href) {
+            engine::Sheet::Loaded(text) => {
+                found.text.push_str(&text);
+                found.text.push('\n');
+            }
+            engine::Sheet::Loading => found.loading = true,
+            engine::Sheet::Failed => {}
+        }
+    }
+    let mut found = Found { table: None, text: String::new(), loading: false, seen: Vec::new() };
+    for href in engine.nav.sheets.clone() {
+        link(href, engine, &mut found);
+    }
     let mut stack = vec![engine.dom.root];
     while let Some(node) = stack.pop() {
         let dom = &engine.dom;
         match dom.tag(node) {
             Some("style") => {
                 for child in dom.children(node) {
-                    out.push_str(dom.text_of(child));
-                    out.push('\n');
+                    found.text.push_str(dom.text_of(child));
+                    found.text.push('\n');
                 }
                 continue;
             }
             Some("link") if dom.attr(node, "rel").is_some_and(|rel| rel.split_whitespace().any(|each| each.eq_ignore_ascii_case("stylesheet"))) => {
                 if let Some(href) = dom.attr(node, "href").map(str::to_string) {
-                    match engine.sheet(&href) {
-                        engine::Sheet::Loaded(text) => {
-                            out.push_str(&text);
-                            out.push('\n');
-                        }
-                        engine::Sheet::Loading => loading = true,
-                        engine::Sheet::Failed => {}
-                    }
+                    link(href, engine, &mut found);
                 }
                 continue;
             }
@@ -599,7 +629,30 @@ fn stylesheet(engine: &mut Engine) -> (String, bool) {
         stack.extend(engine.dom.children(node));
         stack[at..].reverse();
     }
-    (out, loading)
+    (found.table, found.text, found.loading)
+}
+
+/// The app's compiled stylesheets (D-156), by file name (`styles-<hash>.css`): the APK's, which the
+/// shell gives the host at start (`add_table`).
+static TABLES: std::sync::Mutex<BTreeMap<String, std::sync::Arc<[u8]>>> = std::sync::Mutex::new(BTreeMap::new());
+
+/// A compiled stylesheet of the app's (D-156), by its file's name: a `<link>` to that file is read
+/// from it from now on, not fetched and parsed. False (and nothing kept) for a table this host
+/// can't read (another version's): that stylesheet is fetched as before.
+pub fn add_table(name: &str, table: Vec<u8>) -> bool {
+    if !css::readable(&table) {
+        return false;
+    }
+    if let Ok(mut tables) = TABLES.lock() {
+        tables.insert(name.to_string(), std::sync::Arc::from(table));
+    }
+    true
+}
+
+/// The compiled table for a stylesheet's URL, by its file's name.
+fn table_for(href: &str) -> Option<std::sync::Arc<[u8]>> {
+    let file = href.split(['?', '#']).next()?.rsplit('/').next()?;
+    TABLES.lock().ok()?.get(file).cloned()
 }
 
 /// Tags whose element is replaced by what the phone shows (an inline box of its own).
@@ -721,7 +774,7 @@ thread_local! {
 thread_local! {
     /// The last projection's entries, the document's version then, its stylesheet, what fields
     /// held and where the focus was.
-    static KEPT: RefCell<(crate::fx::HashMap<NodeId, Kept>, u64, Option<Rc<css::Sheet>>, crate::fx::HashMap<NodeId, String>, (Option<NodeId>, Option<NodeId>))> = RefCell::new(Default::default());
+    static KEPT: RefCell<(crate::fx::HashMap<NodeId, Kept>, u64, Option<Rc<css::Sheet>>, crate::fx::HashMap<NodeId, String>, (Option<NodeId>, Option<NodeId>), Option<css::Media>)> = RefCell::new(Default::default());
 }
 
 impl<'a> Projection<'a> {
@@ -2293,8 +2346,9 @@ pub fn render() -> Vec<u8> {
     // Nothing that the views come from changed since the last render (the document, what fields
     // hold, the title, the focus, the screen, the stylesheets): nothing to send.
     let unchanged = engine::with(|engine| {
-        let (css, loading) = stylesheet(engine);
+        let (table, css, loading) = stylesheet(engine);
         let mut hasher = std::collections::hash_map::DefaultHasher::new();
+        table.as_ref().map(|table| table.as_ptr() as usize).hash(&mut hasher);
         engine.dom.version.hash(&mut hasher);
         let mut values: Vec<(&NodeId, &String)> = engine.values.iter().collect();
         values.sort();
@@ -3922,6 +3976,37 @@ mod tests {
             Make::El(tag, attrs, children) => Make::El(tag, attrs, children.iter().map(copy_make).collect()),
             Make::Text(text) => Make::Text(text),
         }
+    }
+
+    #[test]
+    fn a_compiled_stylesheet_is_read_not_fetched() {
+        use Make::*;
+        let css = "body { margin: 0; } .card { padding: 12px; background: #eee; border-radius: 8px; } .card h3 { margin: 0; color: #c00; } @media (min-width: 600px) { .card { padding: 30px; } }";
+        let page = || vec![El("div", &[("class", "card")], vec![El("h3", &[], vec![Text("title")]), El("p", &[], vec![Text("body")])])];
+        // Parsed from a <style>, as before.
+        screen(css, page());
+        let parsed = fresh();
+        // The app's stylesheet compiled, linked by the server's document (in a <NoHydration> the
+        // phone's own document lacks): read from its table, nothing asked of the server.
+        assert!(add_table("styles-test0001.css", css::compile(css).0));
+        screen("", page());
+        engine::with(|engine| engine.nav.sheets = vec!["/rocx/styles-test0001.css".into()]);
+        let read = fresh();
+        assert_eq!(read.seen(), parsed.seen());
+        assert!(engine::with(|engine| engine.sheets_asked()).is_empty(), "nothing fetched");
+        // A rotation answers `@media` again, with nothing parsed or fetched.
+        let card = |model: &Model| model.seen().into_iter().find(|(_, shape)| shape.tag == "div" && shape.props.contains_key("style.background")).and_then(|(_, shape)| shape.frame).expect("the card");
+        let narrow = card(&read);
+        set_viewport(800.0, 400.0);
+        let mut turned = read.clone();
+        render_into(&mut turned);
+        assert_eq!(card(&turned)[3], narrow[3] + 2.0 * (30.0 - 12.0), "its padding 30px on a wide screen");
+        assert!(engine::with(|engine| engine.sheets_asked()).is_empty());
+        // A stylesheet with no table is fetched, as before.
+        screen("", page());
+        engine::with(|engine| engine.nav.sheets = vec!["/rocx/styles-other.css".into()]);
+        render();
+        assert_eq!(engine::with(|engine| engine.sheets_asked()), vec!["/rocx/styles-other.css".to_string()]);
     }
 
     /// A page of about a thousand views: how long a render (the projection and its layout) takes.

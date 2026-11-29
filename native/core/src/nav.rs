@@ -130,6 +130,9 @@ pub struct Nav {
     pub answers: HashMap<String, String>,
     /// The flash the page came with (`Server.flash!`'s JSON), and what read it.
     pub flash: String,
+    /// The stylesheets the last document's `<head>` links (D-156): what the server's render put
+    /// there, which the phone's own document lacks when it is in a `<NoHydration>`.
+    pub sheets: Vec<String>,
     pub flash_readers: Vec<u64>,
     /// Levels that read the location once (`readOnce`), and whether the root did.
     pub once_levels: Vec<u64>,
@@ -268,6 +271,45 @@ pub fn seeds(html: &str) -> (Vec<(String, String)>, Option<String>) {
     (answers, flash)
 }
 
+/// The stylesheets a document's `<head>` links (`<link rel="stylesheet" href>`), in order, read
+/// from its text as `seeds` reads its answers (D-156).
+pub fn sheets(html: &str) -> Vec<String> {
+    let head = &html[..html.find("</head>").unwrap_or(html.len())];
+    let mut out = Vec::new();
+    let mut rest = head;
+    while let Some(at) = rest.find("<link") {
+        let end = rest[at..].find('>').map(|end| at + end).unwrap_or(rest.len());
+        let tag = &rest[at..end];
+        let attr = |name: &str| -> Option<String> {
+            let mut from = 0;
+            while let Some(found) = tag[from..].find(name) {
+                let start = from + found;
+                from = start + name.len();
+                let before = tag[..start].chars().last();
+                let after = tag[from..].trim_start();
+                if !before.is_some_and(char::is_whitespace) || !after.starts_with('=') {
+                    continue;
+                }
+                let value = after[1..].trim_start();
+                let quote = value.chars().next()?;
+                return if quote == '"' || quote == '\'' {
+                    value[1..].find(quote).map(|close| value[1..1 + close].replace("&amp;", "&"))
+                } else {
+                    Some(value.split(|c: char| c.is_whitespace() || c == '/').next().unwrap_or("").to_string())
+                };
+            }
+            None
+        };
+        if attr("rel").is_some_and(|rel| rel.split_whitespace().any(|word| word.eq_ignore_ascii_case("stylesheet")))
+            && let Some(href) = attr("href").filter(|href| !href.is_empty())
+        {
+            out.push(href);
+        }
+        rest = &rest[end..];
+    }
+    out
+}
+
 /// Whether an answer is one of the app's documents (`appDocument`): HTML, with rocx's start script.
 /// Its build may be another than the app's (a server rebuilt since): the phone's code is what it
 /// is, so that is only said.
@@ -311,6 +353,7 @@ fn mount_first(answer: Option<Answered>, url: &Url) {
             let (answers, flash) = seeds(&answer.body);
             engine.nav.answers = answers.into_iter().collect();
             engine.nav.flash = flash.unwrap_or_default();
+            engine.nav.sheets = sheets(&answer.body);
         }
     });
     engine::mount();
@@ -540,6 +583,9 @@ fn commit(document: Option<&str>, to: &str, refresh: bool) {
         let flash_before = std::mem::take(&mut engine.nav.flash);
         engine.nav.answers = answers.into_iter().collect();
         engine.nav.flash = flash.unwrap_or_default();
+        if let Some(document) = document {
+            engine.nav.sheets = sheets(document);
+        }
         engine.nav.refreshing = refresh;
         (flash_before, engine.readers_now())
     });
@@ -891,6 +937,8 @@ mod tests {
         assert_eq!(answers, vec![("GET /api/viewer\n".to_string(), "{\"status\":200,\"body\":\"{}\"}".to_string()), ("GET /api/posts?from=x\n".to_string(), "{\"status\":200,\"body\":\"[1]\"}".to_string())]);
         assert_eq!(flash.as_deref(), Some("{\"status\":422}"));
         assert_eq!(seeds("<html></html>"), (Vec::new(), None));
+        let html = r#"<html><head><meta charset="utf-8"><link rel="icon" href="/favicon.ico"><link rel="stylesheet" href="/rocx/styles-00ff.css"><link href='/a.css?x=1&amp;y=2' rel='preload stylesheet'></head><body><link rel="stylesheet" href="/late.css"></body></html>"#;
+        assert_eq!(sheets(html), vec!["/rocx/styles-00ff.css".to_string(), "/a.css?x=1&y=2".to_string()], "the head's, in order");
     }
 
     #[test]

@@ -9173,3 +9173,62 @@ reach the box's ancestors, as before, with the box itself not the target (a page
 touches is told the view above). A script asking for a plain box's Android view now gets none
 (`box` instead). On the benchmark page 202 of 1,204 boxes are flat; on examples/pomodoro the
 screen is pixel for pixel master's, before and after a tap, on the emulator.
+
+## D-156 The app's stylesheet compiled at build time for the phone
+
+**Status.** Built (2026-11-29).
+
+**Context.** The third of the maintainer's three picks (the design's §6.2: "the build, not the
+phone, parses the CSS"). The phone fetched the app's stylesheet on every cold start, its first
+frame waiting for it, then parsed it (a 150 KB sheet of 1,491 rules: 7.5 ms on the Mac, about
+twice that on the emulator), and again on each rotation, as `@media` was decided while parsing.
+What a phone ignores of the CSS was printed by nobody once the stylesheet became a file (D-040):
+`build.sh`'s Mac run has no server to fetch it from. And the phone read only the stylesheets in its
+own document: the `rocx new` template, six examples and the docs site put `Styles.style` in a
+`<NoHydration>`, which a phone renders empty, so those apps had no styles on a phone at all.
+
+**Options.**
+1. A table in the APK: `build.sh` compiles the stylesheet file `rocx generate` wrote, the APK
+   carries it, and the host reads a `<link>` to that file from it.
+2. The server compiles it and serves the table beside the stylesheet (a request still, but no
+   parse; every server carries the parser).
+3. Parse on the phone, off the main thread, once per text.
+
+**Decision.** 1, with `@media` answered per screen and the document's own links read.
+
+- **One sheet for every screen.** A rule keeps the `@media` queries it is in (as `@container`'s
+  already were), each query answered once for the screen at hand (`Sheet::set_media`); keyframes and
+  view transitions' rules too. A rotation, the dark scheme, "remove animations" parse nothing
+  again; the projection takes nothing again when the answers changed.
+- **The table** (`css::compile`, `Sheet::with_table`): the page's rules as `parse` makes them
+  (selectors, specificity, pseudo-elements, declarations once per block, `@container` and
+  `@media`), keyframes, view transitions' rules and the warnings, in a binary layout with a version;
+  read after the UA sheet, the page's `<style>`s parsed after it. A table of another version, or a
+  broken one, isn't read: that stylesheet is fetched and parsed as before.
+- **The build.** `build.sh` builds native/core's `rocx-css` and runs it on each
+  `static/rocx/styles-<hash>.css` of the app's browser copy: `assets/rocx/<file>.rcss` in the APK,
+  and what a phone ignores, printed by the file (and component) of each rule, from the
+  `/* routes/x.rocx, Component */` marks `rocx generate` writes before each file's `<style>`s.
+- **The phone.** The shell hands each table to the host before the app starts (`Rocx.sheet`); a
+  stylesheet whose file name has a table is read from it, nothing fetched (the file's name is its
+  content's hash, so a server whose stylesheet changed since the APK names another file, which is
+  fetched). The stylesheets the page's document links in its `<head>`, as the server rendered it
+  (`nav::sheets`, read from the text as its seeded answers are), come first, then the phone's own
+  document's: an app whose layout puts its styles in a `<NoHydration>` is styled on a phone now.
+- **Tests:** a table reads back as parsed (every element and pseudo-element of a page computed
+  alike from both, on two screens; keyframes, view transitions, warnings; a broken table and another
+  version's refused; a page's `<style>` after the table); one sheet serving three screens, nested
+  `@media`; a page styled from a table linked by its document's head, nothing asked of the server,
+  and the same after a rotation; a stylesheet with no table fetched; the head's links read from a
+  document.
+
+**Why.** The APK and its stylesheet are built together, so the table is there before the first
+frame with no request at all; a server-side table would still be a request on every cold start and
+put the parser in every server. Keeping `@media` with its rules is what lets one table serve every
+screen, and it ends the parse on rotation for the fetched stylesheets too.
+
+**Costs.** The table is about half again the stylesheet's size (40 KB for examples/board's 27 KB,
+compressed in the APK). A web deploy that changes the CSS makes the APK's table unused until the app
+is rebuilt (the stylesheet fetched and parsed meanwhile, as before). The dev client fetches and
+parses (once per text). A warning names the file and component, not the line. A page's `<style>`s
+are read after the app's stylesheet even if one came before its `<link>`.
