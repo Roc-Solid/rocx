@@ -10,12 +10,12 @@ D-069). Each fix there is a branch of two commits: a test that fails, then the f
 
 ## Where each one stands
 
-The compilers: upstream's nightly-2026-11-18-a520eed (the nightly rocx pins); the fork at the pin,
-4674b5973d (`rocx-fixes-2`); upstream's main at bec95b9f4a (2026-11-27, 93 commits past the latest
+The compilers: upstream's nightly-2026-11-18-a520eed (the nightly rocx pinned until D-115); the fork
+at the old pin, 4674b5973d (`rocx-fixes-2`); upstream's main at bec95b9f4a (2026-11-27, 93 commits past the latest
 nightly, 890d6c8); and `rocx-fixes-5`, the fork rebased onto that main: the fork's earlier fixes
-and this folder's of 2026-11-27, each two commits (2dd60e319d).
+and this folder's of 2026-11-27, each two commits (2dd60e319d, the pin since D-115).
 
-| Bug | In short | nightly | 4674b59 (pin) | upstream main | rocx-fixes-5 |
+| Bug | In short | nightly | 4674b59 (old pin) | upstream main | rocx-fixes-5 (pin) |
 |---|---|---|---|---|---|
 | [effectful-closure-dec-default](effectful-closure-dec-default/) | a closure checked against `() => T` makes a number it captured a `Dec` | ✗ | ✗ | ✗ | ✓ |
 | [nested-lambda-literal-default](nested-lambda-literal-default/) | a number a local closure passes to a captured function becomes a `Dec` | ✗ | ✗ | ✗ | ✓ |
@@ -29,6 +29,9 @@ and this folder's of 2026-11-27, each two commits (2dd60e319d).
 | [recursive-constant-field-kind](recursive-constant-field-kind/) | an unannotated constant in a recursive group: its record field's slot is built from the field's kind, not its type: a crash (#13549) | ✓ | ✓ | crash | ✓ |
 | [constant-forwarded-field-kinds](constant-forwarded-field-kinds/) | such a constant read inside a generic function: Monotype finds no instance under `--specialize=yes` (#13549) | ✓ | ✓ | crash | ✓ |
 | [recursive-constant-literal](recursive-constant-literal/) | a constant in a recursive group makes its number literal's type generic: a crash in both strategies (#13549; the nightly refused it) | refused | refused | crash | ✓ |
+| [recursive-constant-generic-member](recursive-constant-generic-member/) | **open:** a constant and an unannotated function in one recursive group fail at run time (#13549, and the fork's nested-literal fix) | ✓ | ✓ | crash | **wrong** |
+| [unboxed-model-constant-specialize](unboxed-model-constant-specialize/) | **open:** a constant read into a Model the platform passes unboxed has no instance under `--specialize=yes` (a debug compiler stops; a release one builds) | – | – | – | debug stops |
+| [rigid-row-rematch](rigid-row-rematch/) | **open:** handing on a rigid row's error by hand (`Err(e) => Err(e)`) is refused; `?` works | ✗ | ✗ | ✗ | ✗ |
 | [lambda-solve-specialize-wasm](lambda-solve-specialize-wasm/) | specializing crashes when a function's closure is reached from two binding groups | crash | crash | ✓ | ✓ |
 | [huge-frame-opt-speed](huge-frame-opt-speed/) | specialized stack frames grow with the page (`./repro.sh`'s largest frame) | – | 41,744 B | **276,192 B** | 28,672 B |
 | [json-to-str-try-nominal](json-to-str-try-nominal/) | writing a record holding a nominal type to JSON crashes the compiler | crash | ✓ | crash | ✓ |
@@ -39,10 +42,12 @@ and this folder's of 2026-11-27, each two commits (2dd60e319d).
 
 ✗ is a wrong answer (a type error that shouldn't be, or a wrong result); crash is the compiler or
 the built program crashing; wrong is a program built without a word that computes the wrong thing.
+– is not measured (the bug shows only with a debug build of that compiler, or didn't exist yet).
+**open** is a bug the pin still has: three, each with its workaround in its README.
 On the nightly, the `--opt=speed` server repros now crash while compiling (`lambda_solve`), before
 they can show their own bug.
 
-So upstream's main still has fifteen of them, six of which it brought with PR #13549's
+So upstream's main still has fifteen of the nineteen the pin fixes, six of which it brought with PR #13549's
 polymorphic constants (the `constant-*`, `recursive-constant-*` and `weak-value-*` folders): every
 fix of the fork is still needed there. Its slot-lifetime change (d48d0123aa) marks only slots passed
 to a call, which is why its frames are about ten times the pin's (huge-frame-opt-speed). The pin

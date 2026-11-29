@@ -235,18 +235,19 @@ When an item lands, delete its line here in the same commit.
   `Static.browser_build!`'s fallback to a boxy wasm can be reconsidered
   (`lambda-solve-specialize-wasm`, fixed upstream, was what it caught).
 - **Still open in the compiler:**
-  - A literal in a recursive group's constant at a type only a function member's type mentions
-    (`holder = { run: |input| again(input, 0) }` with `again` doing `extra + extra`): "dispatch on a
-    value that can never exist" at run time, on the nightly too (`recursive-constant-literal`'s
-    README).
-  - With `--specialize=yes`, a debug compiler stops in Monotype on a constant read in a function an
-    app value holds when the platform passes the app's model unboxed (`weak-value-constant-instance`'s
-    README); rocx's platforms box it.
+  - A constant and an unannotated function in one recursive group fail at run time on the pin,
+    "dispatch on a value that can never exist" (`recursive-constant-generic-member`): in boxy builds
+    a seventh #13549 regression the fork's fixes made a run-time failure, and with a literal passed
+    into the group in every build, which the fork's own nested-lambda-literal-default fix brought.
+    Annotating the function avoids both.
+  - With `--specialize=yes`, a debug compiler stops in Monotype on a constant read into a Model the
+    platform passes unboxed (`unboxed-model-constant-specialize`); a release compiler builds it
+    without a word. rocx's platforms box it.
   - `huge-frame-opt-speed`, what is left: a list literal's elements all hold a slot until the list
     is made (the site's 400 KB is a list of 161 `Html` values of 2,304 bytes each). Options in its
     README: build the elements in place, box large closure captures, or capture less.
   - Re-raising a rigid row's error by hand (`match … { Err(e) => Err(e) }`) is still refused
-    (`rigid-others-row`'s README); `?` works.
+    (`rigid-row-rematch`); `?` works.
 - **`rocx check` checks the dev build**, whose `Html.read_at!` reads kept
   `effectful-closure-dec-default` from showing; a failure only the release program meets shows in
   `rocx build` alone. rocx could also check the release build's program.

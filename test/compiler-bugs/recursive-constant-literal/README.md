@@ -104,14 +104,10 @@ Debug builds.
 - More shapes: a function member doing arithmetic on the constant's type and a literal list field
   crash on the base and pass with the fix; the literal used at two types is a type mismatch.
 
-## Not this bug (older, on the nightly too)
+## Not this bug
 
-```roc
-holder = { run: |input| again(input, 0) }
-again = |input, extra| { _ = holder; _ = extra + extra; input }
-expect (holder.run)(5.U64) == 5
-```
-
-A literal in the constant's body sits at a type its own type doesn't mention but a function member's
-does: it fails at run time with "dispatch on a value that can never exist" on rocx-fixes-4 and on
-rocx-fixes-5 with these fixes, so it isn't a #13549 regression. Not fixed.
+A literal the constant's closure passes to a function member (`holder = { run: |input| again(input,
+0) }`, `again` unannotated) still fails at run time on the pin, "dispatch on a value that can never
+exist". It isn't on the nightly: the fork's own nested-lambda-literal-default fix brought it, and an
+unannotated function member fails on the pin even without a literal. See
+[recursive-constant-generic-member](../recursive-constant-generic-member/).
