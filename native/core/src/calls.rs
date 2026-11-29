@@ -10,7 +10,9 @@
 //!   "nearest" })`);
 //! - `go { url }`: a navigation to a path of the app's, as a link's;
 //! - `replace_query { drop }`: the field taken out of the history entry's query
-//!   (`history.replaceState`): back and forward come to it without, and the page stays as it is.
+//!   (`history.replaceState`): back and forward come to it without, and the page stays as it is;
+//! - `rocx:focus "id"`: `Browser.focus!(id)`, rocx's own (runtime.js's and engine.js's builtin): the
+//!   element whose `id` it is takes the focus, as `getElementById(id).focus()`.
 //!
 //! A platform's own handler by the name comes first (`Platform::call`); any other name is logged as
 //! one with no native half. Selectors: compounds of a tag, `#id`, `.class`es and `[attribute]`,
@@ -40,6 +42,13 @@ pub fn call(name: &str, arg: &str) -> bool {
             });
             true
         }
+        "rocx:focus" => {
+            let Some(id) = arg.as_str() else { return false };
+            if let Some(found) = engine::with(|engine| by_id(&engine.dom, id)) {
+                crate::focus(&crate::views_up(found));
+            }
+            true
+        }
         "focus" | "click" | "reveal" => {
             let Some(selector) = field("selector") else { return false };
             let Some(found) = engine::with(|engine| first(&engine.dom, &selector)) else { return true };
@@ -47,29 +56,31 @@ pub fn call(name: &str, arg: &str) -> bool {
                 "click" => {
                     engine::dispatch(found, "click", "");
                 }
-                // The element's view, or the nearest above it that has one (inline content is part of
-                // its block's text).
+                "focus" => {
+                    crate::focus(&crate::views_up(found));
+                }
                 _ => {
-                    let views = engine::with(|engine| {
-                        let mut chain = Vec::new();
-                        let mut at = Some(found);
-                        while let Some(node) = at {
-                            chain.push(node as u64 + 1);
-                            at = engine.dom.nodes.get(node).and_then(|each| each.parent);
-                        }
-                        chain
-                    });
-                    if name == "focus" {
-                        crate::focus(&views);
-                    } else {
-                        crate::reveal(&views);
-                    }
+                    crate::reveal(&crate::views_up(found));
                 }
             }
             true
         }
         _ => false,
     }
+}
+
+/// The element on the page whose `id` is `id` (`getElementById`).
+fn by_id(dom: &Dom, id: &str) -> Option<NodeId> {
+    let mut stack = vec![dom.root];
+    while let Some(node) = stack.pop() {
+        if dom.attr(node, "id") == Some(id) && dom.connected(node) {
+            return Some(node);
+        }
+        let end = stack.len();
+        stack.extend(dom.children(node));
+        stack[end..].reverse();
+    }
+    None
 }
 
 /// A target (`/path?a=1&b=2`) without the query's field `drop`.
@@ -223,7 +234,7 @@ mod tests {
 
     #[test]
     fn elements_are_found_as_query_selector_finds_them() {
-        let mut dom = Dom::new();
+        let mut dom = Dom::new(false);
         let list = dom.element("ul");
         dom.set_attr(list, "class", "palette-list");
         let one = dom.element("li");

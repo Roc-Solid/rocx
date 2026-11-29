@@ -13,9 +13,9 @@ path = "src/lib.rs"
 
 [features]
 # The dev client's: the app's Roc loaded at run time from a library rocx dev serves (`Rocx.reload`).
-dev = ["rocx-native-core/dynamic"]
+dev = ["rocx-native/dynamic"]
 
 [dependencies]
-rocx-native-core = { path = "../core" }
+rocx-native = { path = "../core" }
 jni = { version = "0.21", default-features = false }
 libc = "0.2"

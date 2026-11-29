@@ -3,7 +3,7 @@
 //! what a phone ignores of it, by the file each rule is in (the `/* routes/x.rocx, Component */`
 //! that `rocx generate` puts before each file's `<style>`s).
 
-use rocx_native_core::css;
+use rocx_native::css;
 
 fn main() {
     let args: Vec<String> = std::env::args().collect();

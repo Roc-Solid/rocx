@@ -25,14 +25,9 @@ use crate::engine;
 use crate::fx::HashMap;
 use std::cell::RefCell;
 
-/// What the halves did with an event on its way (`before`).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Said {
-    Go,
-    Stopped,
-    /// Stopped until a half sends it on (`resume`) or lets it go (`drop`).
-    Held,
-}
+/// What the halves did with an event on its way (`before`): the engine's `Said` (held: until a half
+/// sends it on, `resume`, or lets it go, `drop`).
+pub use rocx_engine::Said;
 
 /// A held event, as it was on its way.
 struct Held {
@@ -50,8 +45,6 @@ struct Pages {
     tokens: u64,
     /// The next event asked about is a held one sent on: the halves had it already.
     resuming: bool,
-    /// The button a `submit` being dispatched was sent by (`submitter`).
-    submitter: Option<NodeId>,
     /// The navigation the halves were last told of (the engine's count of them).
     told: Option<u64>,
 }
@@ -75,15 +68,16 @@ fn wants(event: &str) -> bool {
     PAGES.with(|pages| pages.borrow().wanted.iter().any(|each| each == event))
 }
 
-/// An event on its way to `target` (the engine's `dispatch`, before the page's handlers).
-pub(crate) fn before(event: &str, target: NodeId, value: &str) -> Said {
+/// An event on its way to `target` (the engine's `dispatch`, before the page's handlers;
+/// `submitter`, a `submit`'s button: `Platform::before`).
+pub(crate) fn before(event: &str, target: NodeId, value: &str, submitter: Option<NodeId>) -> Said {
     if !wants(event) {
         return Said::Go;
     }
-    let (resuming, submitter, token) = PAGES.with(|pages| {
+    let (resuming, token) = PAGES.with(|pages| {
         let mut pages = pages.borrow_mut();
         pages.tokens += 1;
-        (std::mem::take(&mut pages.resuming), if event == "submit" { pages.submitter } else { None }, pages.tokens)
+        (std::mem::take(&mut pages.resuming), pages.tokens)
     });
     if resuming {
         return Said::Go;
@@ -100,20 +94,11 @@ pub(crate) fn before(event: &str, target: NodeId, value: &str) -> Said {
 }
 
 /// An event after the page's handlers had it, before its default action.
-pub(crate) fn after(event: &str, target: NodeId, value: &str) {
+pub(crate) fn after(event: &str, target: NodeId, value: &str, submitter: Option<NodeId>) {
     if !wants(event) {
         return;
     }
-    let submitter = if event == "submit" { PAGES.with(|pages| pages.borrow().submitter) } else { None };
     crate::page_hook("after", event, target as u64 + 1, value, submitter.map(|node| node as u64 + 1).unwrap_or(0), 0);
-}
-
-/// `f` (a form's `submit` dispatched) with the button that sent it known to the halves.
-pub(crate) fn with_submitter<R>(submitter: Option<NodeId>, f: impl FnOnce() -> R) -> R {
-    let before = PAGES.with(|pages| std::mem::replace(&mut pages.borrow_mut().submitter, submitter));
-    let out = f();
-    PAGES.with(|pages| pages.borrow_mut().submitter = before);
-    out
 }
 
 /// After a flush (`pump`): the halves told of a navigation the app made since they last were.
@@ -423,7 +408,7 @@ mod tests {
 
     /// The header's menus: two `<details data-menu>`, one open, with a link and a form's button.
     fn menus() -> (Dom, [NodeId; 6]) {
-        let mut dom = Dom::new();
+        let mut dom = Dom::new(false);
         let root = dom.root;
         let body = add(&mut dom, root, "body", &[]);
         let header = add(&mut dom, body, "header", &[]);

@@ -11,12 +11,22 @@
 //! What the skipped Roc frames held is freed as the browser's host frees it (rocx-memory, shared):
 //! each call runs in a frame, and one that ends early answers its frame (`Unwound`), which its
 //! caller reclaims once it has let go of what the run made.
+//!
+//! On the server (the `server` feature) Roc's memory, its guard and its calls are the server's own
+//! (server/host's `roc.rs`: a list of allocations per call, freed whole when a call crashes, a
+//! page's freed when it has been written; spike/one-runtime/notes/server.md says why that and not
+//! rocx-memory's frames there): the host hands them over once (`set_hooks`), and none of the
+//! symbols Roc links against is defined here.
 
 use crate::abi::{self, RocErasedCallable as Callable, RocHost, RocStr};
+use crate::prelude::*;
+#[cfg(not(feature = "server"))]
+use core::cell::RefCell;
+#[cfg(not(feature = "server"))]
+use core::ffi::c_void;
+#[cfg(not(feature = "server"))]
+use core::ptr::NonNull;
 use rocx_memory as memory;
-use std::cell::RefCell;
-use std::ffi::c_void;
-use std::ptr::NonNull;
 
 // ---- Memory ----
 //
@@ -35,25 +45,29 @@ pub fn memory_notes() -> (u32, i64) {
     (memory::notes_kept(), memory::allocated())
 }
 
+#[cfg(not(feature = "server"))]
 fn out_of_memory() -> ! {
-    crate::log(crate::Level::Error, "rocx native: out of memory");
-    std::process::abort()
+    crate::die("rocx native: out of memory")
 }
 
+#[cfg(not(feature = "server"))]
 fn allocated(ptr: *mut u8) -> NonNull<c_void> {
     NonNull::new(ptr.cast()).unwrap_or_else(|| out_of_memory())
 }
 
+#[cfg(not(feature = "server"))]
 fn allocate(length: usize, alignment: usize) -> NonNull<c_void> {
     allocated(memory::alloc_for_roc(length, alignment))
 }
 
+#[cfg(not(feature = "server"))]
 fn deallocate(user: *mut c_void, alignment: usize) {
     if !user.is_null() {
         memory::dealloc_for_roc(user.cast(), alignment);
     }
 }
 
+#[cfg(not(feature = "server"))]
 fn resize(user: *mut c_void, length: usize, alignment: usize) -> NonNull<c_void> {
     if user.is_null() {
         return allocate(length, alignment);
@@ -61,26 +75,31 @@ fn resize(user: *mut c_void, length: usize, alignment: usize) -> NonNull<c_void>
     allocated(memory::realloc_for_roc(user.cast(), length, alignment))
 }
 
+#[cfg(not(feature = "server"))]
 #[unsafe(no_mangle)]
 pub extern "C" fn roc_alloc(length: usize, alignment: usize) -> NonNull<c_void> {
     allocate(length, alignment)
 }
 
+#[cfg(not(feature = "server"))]
 #[unsafe(no_mangle)]
 pub extern "C" fn roc_dealloc(ptr: *mut c_void, alignment: usize) {
     deallocate(ptr, alignment)
 }
 
+#[cfg(not(feature = "server"))]
 #[unsafe(no_mangle)]
 pub extern "C" fn roc_realloc(ptr: *mut c_void, length: usize, alignment: usize) -> NonNull<c_void> {
     resize(ptr, length, alignment)
 }
 
+#[cfg(not(feature = "server"))]
 #[unsafe(no_mangle)]
 pub extern "C" fn roc_dbg(bytes: *const u8, len: usize) {
     crate::log(crate::Level::Debug, &format!("dbg: {}", text(bytes, len)));
 }
 
+#[cfg(not(feature = "server"))]
 #[unsafe(no_mangle)]
 pub extern "C" fn roc_expect_failed(bytes: *const u8, len: usize) {
     crate::log(crate::Level::Error, &format!("expect failed: {}", text(bytes, len)));
@@ -88,39 +107,55 @@ pub extern "C" fn roc_expect_failed(bytes: *const u8, len: usize) {
 
 /// A crash ends the call it happened in: it jumps back to the guard, as Roc's ABI asks (it never
 /// returns).
+#[cfg(not(feature = "server"))]
 #[unsafe(no_mangle)]
 pub extern "C" fn roc_crashed(bytes: *const u8, len: usize) {
     let message = text(bytes, len);
     abort(Abort::Crash(message))
 }
 
+#[cfg(not(feature = "server"))]
 fn text(bytes: *const u8, len: usize) -> String {
-    String::from_utf8_lossy(unsafe { std::slice::from_raw_parts(bytes, len) }).into_owned()
+    String::from_utf8_lossy(unsafe { core::slice::from_raw_parts(bytes, len) }).into_owned()
 }
 
+#[cfg(not(feature = "server"))]
 extern "C" fn host_alloc(_: *mut RocHost, length: usize, alignment: usize) -> NonNull<c_void> {
     allocate(length, alignment)
 }
+#[cfg(not(feature = "server"))]
 extern "C" fn host_dealloc(_: *mut RocHost, ptr: *mut c_void, alignment: usize) {
     deallocate(ptr, alignment)
 }
+#[cfg(not(feature = "server"))]
 extern "C" fn host_realloc(_: *mut RocHost, ptr: *mut c_void, length: usize, alignment: usize) -> NonNull<c_void> {
     resize(ptr, length, alignment)
 }
+#[cfg(not(feature = "server"))]
 extern "C" fn host_dbg(_: *mut RocHost, bytes: *const u8, len: usize) {
     roc_dbg(bytes, len)
 }
+#[cfg(not(feature = "server"))]
 extern "C" fn host_expect_failed(_: *mut RocHost, bytes: *const u8, len: usize) {
     roc_expect_failed(bytes, len)
 }
+#[cfg(not(feature = "server"))]
 extern "C" fn host_crashed(_: *mut RocHost, bytes: *const u8, len: usize) {
     roc_crashed(bytes, len)
 }
 
+/// The context the glue's helpers take (`RocStr::from_str`, `decref`): the same allocator; on the
+/// server, the server's (`Hooks::host`).
+#[cfg(feature = "server")]
+pub fn host() -> RocHost {
+    (hooks().host)()
+}
+
 /// The context the glue's helpers take (`RocStr::from_str`, `decref`): the same allocator.
+#[cfg(not(feature = "server"))]
 pub fn host() -> RocHost {
     RocHost {
-        env: std::ptr::null_mut(),
+        env: core::ptr::null_mut(),
         roc_alloc: host_alloc,
         roc_dealloc: host_dealloc,
         roc_realloc: host_realloc,
@@ -152,7 +187,7 @@ fn in_read_only_data(text: &RocStr) -> bool {
     let small = (text.length as isize) < 0;
     let slice = !small && text.capacity_or_alloc_ptr & 1 != 0;
     let allocation = if slice { text.capacity_or_alloc_ptr & !1 } else { text.bytes as usize };
-    !small && allocation != 0 && !allocation.is_multiple_of(std::mem::align_of::<usize>())
+    !small && allocation != 0 && !allocation.is_multiple_of(core::mem::align_of::<usize>())
 }
 
 /// Lets go of a reference to a box Roc gave the host.
@@ -186,23 +221,38 @@ pub enum Abort {
     Crash(String),
 }
 
+#[cfg(not(feature = "server"))]
 unsafe extern "C" {
     fn rocx_guarded(call: extern "C" fn(*mut c_void), data: *mut c_void) -> i32;
     fn rocx_guard_active() -> i32;
     fn rocx_guard_escape() -> !;
 }
 
-thread_local! {
+#[cfg(not(feature = "server"))]
+local! {
     /// Why the call running on this thread is ending, for its guard.
-    static ABORT: RefCell<Option<Abort>> = const { RefCell::new(None) };
+    static ABORT: RefCell<Option<Abort>> = RefCell::new(None);
+}
+
+/// Ends the running call into Roc, with why: jumps back to its guard, the server's (`Hooks::fail`,
+/// `Hooks::crash`), whose caller tells a failure from a crash. On the server nothing waits: a read
+/// is answered as it is made, so a wait is a failure there.
+#[cfg(feature = "server")]
+pub fn abort(why: Abort) -> ! {
+    match why {
+        Abort::Failed(why, _) => (hooks().fail)(why),
+        Abort::Crash(why) => (hooks().crash)(why),
+        Abort::Wait(Wait::Memo(_)) => (hooks().fail)("rocx: a memo was read before its value was in".into()),
+        Abort::Wait(Wait::Request(_)) => (hooks().fail)("rocx: a read waited on the server, where nothing waits".into()),
+    }
 }
 
 /// Ends the running call into Roc, with why: jumps back to its guard. The calling frame must hold
 /// nothing to drop (and no borrow of the engine).
+#[cfg(not(feature = "server"))]
 pub fn abort(why: Abort) -> ! {
     if unsafe { rocx_guard_active() } == 0 {
-        crate::log(crate::Level::Error, &format!("rocx native: Roc ended outside a call the host guards: {why:?}"));
-        std::process::abort();
+        crate::die(&format!("rocx native: Roc ended outside a call the host guards: {why:?}"));
     }
     ABORT.with(|slot| *slot.borrow_mut() = Some(why));
     unsafe { rocx_guard_escape() }
@@ -213,16 +263,19 @@ pub fn abort(why: Abort) -> ! {
 /// One never reclaimed (a crash) is a leak, never a use after free.
 #[must_use]
 #[derive(Debug)]
-pub struct Unwound(u32);
+pub struct Unwound(#[cfg_attr(feature = "server", allow(dead_code))] u32);
 
 impl Unwound {
     pub fn reclaim(self) {
+        // On the server what a failed run made is the page's, freed with it (`Hooks::run`).
+        #[cfg(not(feature = "server"))]
         memory::reclaim(self.0)
     }
 }
 
 /// Runs `call`, which calls into Roc, guarded and in a frame of its own: its result, or why it
 /// ended and its frame.
+#[cfg(not(feature = "server"))]
 fn guarded<F: FnOnce() -> R, R>(call: F) -> Result<R, (Abort, Unwound)> {
     struct Slot<F, R> {
         call: Option<F>,
@@ -265,10 +318,11 @@ fn entries() -> (usize, usize) {
     }
 }
 
+#[cfg(not(feature = "server"))]
 fn call_mount() -> RocStr {
     #[cfg(feature = "dynamic")]
     {
-        let mount: extern "C" fn() -> RocStr = unsafe { std::mem::transmute(entries().0) };
+        let mount: extern "C" fn() -> RocStr = unsafe { core::mem::transmute(entries().0) };
         mount()
     }
     #[cfg(not(feature = "dynamic"))]
@@ -277,10 +331,11 @@ fn call_mount() -> RocStr {
     }
 }
 
+#[cfg(not(feature = "server"))]
 fn call_run(callable: Callable) -> RocStr {
     #[cfg(feature = "dynamic")]
     {
-        let run: extern "C" fn(Callable) -> RocStr = unsafe { std::mem::transmute(entries().1) };
+        let run: extern "C" fn(Callable) -> RocStr = unsafe { core::mem::transmute(entries().1) };
         run(callable)
     }
     #[cfg(not(feature = "dynamic"))]
@@ -290,15 +345,87 @@ fn call_run(callable: Callable) -> RocStr {
 }
 
 /// The app's markup (`main!`'s), as JSON, its holes kept by the host.
+#[cfg(not(feature = "server"))]
 pub fn mount() -> Result<String, (Abort, Unwound)> {
     let json = guarded(call_mount)?;
     Ok(taken(json))
 }
 
 /// Runs a box the host keeps (a computation, a handler, a fallback): its answer, as JSON.
+#[cfg(not(feature = "server"))]
 pub fn run(callable: Callable) -> Result<String, (Abort, Unwound)> {
     // `run_for_host!` takes a reference: the host keeps its own.
     retain(callable);
     let json = guarded(|| call_run(callable))?;
     Ok(taken(json))
+}
+
+// ---- The server's Roc (the `server` feature) ----
+
+/// What the server hands the engine of its own Roc, once, before any call (`set_hooks`): its
+/// allocator (the glue's helpers' context), its guarded call (what the run allocated joins the
+/// page's list, a failed run's too, so nothing the engine was handed is freed before the page is),
+/// its two ways to end a call (a failure, a crash: back to the call's guard, as `fail` and
+/// `crash_outward` do there), and the flag each function Roc calls sets while the host's code runs
+/// (`preempt::host`, D-057: an interrupt for a call past its deadline lands only in Roc's code).
+#[cfg(feature = "server")]
+pub struct Hooks {
+    pub host: fn() -> RocHost,
+    pub run: fn(Callable) -> Result<String, Abort>,
+    pub fail: fn(String) -> !,
+    pub crash: fn(String) -> !,
+    pub enter: fn() -> bool,
+    pub leave: fn(bool),
+}
+
+#[cfg(feature = "server")]
+static HOOKS: core::sync::atomic::AtomicPtr<Hooks> = core::sync::atomic::AtomicPtr::new(core::ptr::null_mut());
+
+/// The server's Roc, for every engine on every thread after it.
+#[cfg(feature = "server")]
+pub fn set_hooks(hooks: &'static Hooks) {
+    HOOKS.store(hooks as *const Hooks as *mut Hooks, core::sync::atomic::Ordering::Release);
+}
+
+#[cfg(feature = "server")]
+fn hooks() -> &'static Hooks {
+    let hooks = HOOKS.load(core::sync::atomic::Ordering::Acquire);
+    if hooks.is_null() {
+        crate::die("rocx engine: the server's Roc wasn't handed over (roc::set_hooks)");
+    }
+    unsafe { &*hooks }
+}
+
+/// Runs a box the host keeps (a computation, a page's mount, a fallback), in the server's guarded
+/// call: its answer, as JSON, or why it ended (its frame is nothing: the server frees what it made
+/// with the page).
+#[cfg(feature = "server")]
+pub fn run(callable: Callable) -> Result<String, (Abort, Unwound)> {
+    (hooks().run)(callable).map_err(|why| (why, Unwound(0)))
+}
+
+/// The app's markup: on the server a page's mount is a box the engine runs (`run`).
+#[cfg(feature = "server")]
+pub fn mount() -> Result<String, (Abort, Unwound)> {
+    Err((Abort::Crash("rocx engine: a server's render mounts its page's box (server::render)".into()), Unwound(0)))
+}
+
+/// The host's code runs from here until this is dropped: the first line of every function Roc
+/// calls in the engine (`let _host = roc::entered();`). On the server, its preemption flag
+/// (`Hooks::enter`); elsewhere, nothing.
+pub struct Entered(#[allow(dead_code)] bool);
+
+#[inline(always)]
+pub fn entered() -> Entered {
+    #[cfg(feature = "server")]
+    return Entered((hooks().enter)());
+    #[cfg(not(feature = "server"))]
+    Entered(false)
+}
+
+#[cfg(feature = "server")]
+impl Drop for Entered {
+    fn drop(&mut self) {
+        (hooks().leave)(self.0)
+    }
 }

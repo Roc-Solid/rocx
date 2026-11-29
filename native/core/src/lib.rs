@@ -1,58 +1,49 @@
-//! The native host's core (D-063's spike): web/platform's hosted functions done natively, the
-//! reactive engine (web/runtime.js's, without the DOM), and the app's screen as native views,
-//! sent to the phone as one batch of ops a flush (`native.rs`). The phone's half (native/android)
-//! gives it a `Platform`: how to wake the main thread, how to apply a batch, where logs go.
+//! rocx-native (D-063's spike, split from rocx-engine by spike/one-engine/PLAN.md's phase 1): the
+//! phones' half under the engine. The engine (`rocx_engine`, engine/) runs the app: web/platform's
+//! hosted functions, signals, memos, effects, the document, navigation, actions and channels. This
+//! crate is what a phone has beside it:
+//!
+//! - **The native renderer**: the app's screen as native views (`native.rs`: the CSS cascade,
+//!   Taffy's layout, motion, SVG), sent to the phone as one batch of ops a flush.
+//! - **The phone's services**, the engine's `Platform` on a phone (`Phone`): requests and streams
+//!   over HTTP with cookies (`http.rs`, `cookies.rs`), timers, the clock, what a browser does by
+//!   itself on a page (`controls.rs`: a label's tap, constraint validation, picked files), the app's
+//!   page and element halves (`pages.rs`), `Browser.call!`'s page functions (`calls.rs`), images
+//!   (`media.rs`), signing in through a browser tab (`handoff.rs`).
+//!
+//! The phone's shell (native/android, the Mac runner, iOS) gives it a `Platform` of its own (this
+//! crate's, below): how to wake the main thread, how to apply a batch, where logs go, its text's
+//! measures.
 //!
 //! Everything runs on one thread, the phone's main (UI) thread, as the browser runs the wasm and
 //! runtime.js on its main thread: `start`, `event` and `pump` are called there. Requests and timers
-//! wait on threads of their own and post what happened (`post`), then wake the main thread, which
-//! calls `pump`.
+//! wait on threads of their own (the engine has none) and post what happened (`post`), then wake the
+//! main thread, which calls `pump`, which gives it to the engine.
 
-#[allow(clippy::all, unsafe_op_in_unsafe_fn)]
-#[path = "roc_platform_abi.rs"]
-pub mod abi;
 mod calls;
 pub mod controls;
 pub mod cookies;
 pub mod css;
-mod dom;
 pub mod layout;
 pub mod values;
-pub mod engine;
-mod hosted;
-mod fx;
 pub mod handoff;
 pub mod http;
-mod json;
 pub mod native;
-pub mod live;
 pub mod media;
 pub mod motion;
-pub mod nav;
 mod pages;
-pub mod roc;
 pub mod svg;
-pub mod url;
-#[cfg(target_arch = "wasm32")]
-mod web;
-// In a browser (spike/wasm-engine), the browser's host's allocator (rocx-memory's, Zig's for wasm
-// ported): fast and small, where Rust's default for wasm is dlmalloc.
-#[cfg(target_arch = "wasm32")]
-#[global_allocator]
-static MEMORY: rocx_memory::brk::Memory = rocx_memory::brk::Memory;
 
+// The engine's modules, by the names this crate has always used for them.
+pub use rocx_engine::{abi, dom, engine, forms, fx, json, live, nav, roc, url};
+pub use rocx_engine::Level;
+
+use std::rc::Rc;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Level {
-    Debug,
-    Info,
-    Warn,
-    Error,
-}
-
-/// The phone's half.
+/// The phone's shell (Android's, iOS's, the Mac runner's): what only it can do. rocx-native turns it
+/// and its own services into the engine's platform (`Phone`).
 pub trait Platform: Send + Sync {
     /// From any thread: call `pump` on the main thread soon.
     fn wake(&self);
@@ -186,11 +177,11 @@ static PLATFORM: OnceLock<Box<dyn Platform>> = OnceLock::new();
 /// for (`generation`): one for a build a dev client replaced is dropped.
 pub enum Message {
     Answer(u64, u64, Result<http::Answered, String>),
+    /// A timer's time came: a component's, or the engine's own (the wait after the channels' stream
+    /// dropped, D-140).
     Fired(u64, u64),
     /// What a stream heard (`http::stream`, D-140).
     Heard(u64, u64, http::Heard),
-    /// The wait after the channels' stream dropped is over (D-140).
-    Retry(u64),
     /// An image's file is in, or not (D-139).
     Media(u64, media::Loaded),
     /// The answer to a request of the shell's (D-139, `fetch`).
@@ -251,11 +242,7 @@ pub fn start(platform: Box<dyn Platform>, origin: &str, path: &str) {
         pump();
         return;
     }
-    engine::init(origin.to_string(), path.to_string());
-    // In a browser (spike/wasm-engine), the page is the document already.
-    #[cfg(target_arch = "wasm32")]
-    engine::mount();
-    #[cfg(not(target_arch = "wasm32"))]
+    engine::init(Rc::new(Phone), origin.to_string(), path.to_string());
     nav::start(path);
     pump();
 }
@@ -269,6 +256,141 @@ pub fn files(dir: &str) {
 
 fn now_millis() -> u64 {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|since| since.as_millis() as u64).unwrap_or(0)
+}
+
+/// The phone as the engine's platform (`rocx_engine::Platform`): its shell (`PLATFORM`) for what only
+/// it can do, threads for requests, streams and timers, and this crate's services for what a browser
+/// does by itself.
+pub struct Phone;
+
+/// When the process started, for the engine's clock that only goes forward (`Platform::now`).
+fn process_start() -> std::time::Instant {
+    static START: OnceLock<std::time::Instant> = OnceLock::new();
+    *START.get_or_init(std::time::Instant::now)
+}
+
+/// The timers on their threads (`Platform::timer`), and the streams (`Platform::stream`), by id: how
+/// to stop each.
+static TIMERS: Mutex<Vec<(u64, Arc<AtomicBool>)>> = Mutex::new(Vec::new());
+static STREAMS: Mutex<Vec<(u64, http::Stopper)>> = Mutex::new(Vec::new());
+
+impl rocx_engine::Platform for Phone {
+    fn epoch_ms(&self) -> u64 {
+        now_millis()
+    }
+    fn epoch_nanos(&self) -> u64 {
+        std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|since| since.as_nanos() as u64).unwrap_or(0)
+    }
+    fn now(&self) -> f64 {
+        process_start().elapsed().as_secs_f64() * 1000.0
+    }
+    fn random(&self) -> u64 {
+        use std::hash::{BuildHasher, Hasher};
+        let mut hasher = std::collections::hash_map::RandomState::new().build_hasher();
+        hasher.write_u64(self.epoch_nanos());
+        hasher.finish()
+    }
+    fn log(&self, level: Level, text: &str) {
+        log(level, text);
+    }
+    fn request(&self, request: rocx_engine::Request) {
+        http::send(request.id, request.method, request.url, request.headers, request.body, request.retry);
+    }
+    fn stream(&self, id: u64, url: &str, headers: &[(String, String)]) {
+        let stopper = http::Stopper::default();
+        STREAMS.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).push((id, stopper.clone()));
+        http::stream(id, url.to_string(), headers.to_vec(), stopper);
+    }
+    fn stop_stream(&self, id: u64) {
+        let mut streams = STREAMS.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        streams.retain(|(each, stopper)| {
+            if *each == id {
+                stopper.stop();
+            }
+            *each != id
+        });
+    }
+    fn timer(&self, id: u64, ms: u64, repeat: bool) {
+        let stop = Arc::new(AtomicBool::new(false));
+        TIMERS.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).push((id, stop.clone()));
+        timer(id, ms, repeat, stop);
+    }
+    fn clear_timer(&self, id: u64) {
+        let mut timers = TIMERS.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        timers.retain(|(each, stop)| {
+            if *each == id {
+                stop.store(true, Ordering::Relaxed);
+            }
+            *each != id
+        });
+    }
+    fn call(&self, name: &str, arg: &str) -> bool {
+        call_native(name, arg)
+    }
+    fn open(&self, url: &str) -> bool {
+        open(url)
+    }
+    fn leave_site(&self, from: &url::Url, to: &url::Url) -> bool {
+        handoff::begin(from, to)
+    }
+    fn started(&self) {
+        handoff::after_start();
+    }
+    fn page_transition(&self) {
+        native::page_transition();
+    }
+    fn scroll(&self) -> (f32, f32) {
+        scrolled()
+    }
+    fn focus(&self, node: dom::NodeId) -> bool {
+        focus(&views_up(node))
+    }
+    fn reveal(&self, node: dom::NodeId) -> bool {
+        reveal(&views_up(node))
+    }
+    fn before(&self, event: &str, target: dom::NodeId, value: &str, submitter: Option<dom::NodeId>) -> rocx_engine::Said {
+        pages::before(event, target, value, submitter)
+    }
+    fn after(&self, event: &str, target: dom::NodeId, value: &str, submitter: Option<dom::NodeId>) {
+        pages::after(event, target, value, submitter);
+    }
+    fn element(&self, element: dom::NodeId, tag: &str, event: &str, target: dom::NodeId, value: &str) {
+        element_event(element as u64 + 1, tag, event, target as u64 + 1, value);
+    }
+    fn activation(&self, dom: &dom::Dom, path: &[dom::NodeId]) -> Option<forms::Activation> {
+        controls::activation(dom, path)
+    }
+    fn invalid(&self, dom: &dom::Dom, values: &fx::HashMap<dom::NodeId, String>, form: dom::NodeId, submitter: Option<dom::NodeId>) -> Option<(dom::NodeId, String)> {
+        controls::invalid(dom, values, form, submitter)
+    }
+    fn set_invalid(&self, node: dom::NodeId, said: Option<String>) {
+        controls::set_invalid(node, said);
+    }
+    fn files(&self, node: dom::NodeId) -> Vec<forms::Picked> {
+        controls::files_of(node)
+    }
+    fn file(&self, url: &str) -> Option<forms::Picked> {
+        controls::file_of(url)
+    }
+    fn pick(&self, node: dom::NodeId, accept: &str, multiple: bool) -> bool {
+        pick(node as u64 + 1, accept, multiple)
+    }
+    fn answered(&self, id: u64, result: Result<http::Answered, String>) {
+        handoff::answered(id, result);
+    }
+}
+
+/// A node's view, then those of the elements above it (the first that has one is the one shown).
+fn views_up(node: dom::NodeId) -> Vec<u64> {
+    engine::with(|engine| {
+        let mut chain = Vec::new();
+        let mut at = Some(node);
+        while let Some(each) = at {
+            chain.push(each as u64 + 1);
+            at = engine.dom.nodes.get(each).and_then(|each| each.parent);
+        }
+        chain
+    })
 }
 
 /// Android's back (the button, the gesture), on the main thread: the history's entry before
@@ -399,7 +521,7 @@ pub fn restart(platform: Box<dyn Platform>, origin: &str, path: &str) {
     pages::reset();
     GENERATION.fetch_add(1, Ordering::Relaxed);
     INBOX.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).clear();
-    engine::init(origin.to_string(), path.to_string());
+    engine::init(Rc::new(Phone), origin.to_string(), path.to_string());
     nav::start(path);
     pump();
 }
@@ -579,7 +701,6 @@ pub fn pump() {
             Message::Answer(made, id, result) if made == now => engine::answered(id, result),
             Message::Fired(made, id) if made == now => engine::fired(id),
             Message::Heard(made, id, heard) if made == now => live::heard(id, heard),
-            Message::Retry(made) if made == now => live::retry(),
             Message::Media(made, loaded) if made == now => media::loaded(loaded),
             Message::Page(made, work) if made == now => pages::work(work),
             Message::Fetched(made, token, answer) if made == now => {
@@ -599,11 +720,7 @@ pub fn pump() {
     engine::flush();
     engine::with(nav::mark_links);
     engine::send_requests();
-    // A page's DOM is changed as the engine's document was (spike/wasm-engine); a phone's views are
-    // its projection.
-    #[cfg(target_arch = "wasm32")]
-    let ops = web::ops();
-    #[cfg(not(target_arch = "wasm32"))]
+    // A phone's views are the engine's document's projection.
     let ops = native::render();
     // Nodes let go of in this flush are in no render from now on: their ids may be used again.
     engine::with(|engine| engine.dom.recycle());
@@ -675,7 +792,7 @@ pub fn pump() {
 static VIEWPORT_ROUNDS: AtomicU64 = AtomicU64::new(0);
 
 /// A timer's thread: posts `Fired(id)` after `ms`, or every `ms`, until `stop`.
-pub(crate) fn timer(id: u64, ms: u64, repeat: bool, stop: Arc<AtomicBool>) {
+fn timer(id: u64, ms: u64, repeat: bool, stop: Arc<AtomicBool>) {
     let made = generation();
     std::thread::spawn(move || {
         loop {
@@ -685,6 +802,8 @@ pub(crate) fn timer(id: u64, ms: u64, repeat: bool, stop: Arc<AtomicBool>) {
             }
             post(Message::Fired(made, id));
             if !repeat {
+                // Done: nothing will clear it (the engine forgets a timeout once it fired).
+                TIMERS.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).retain(|(each, _)| *each != id);
                 return;
             }
         }
@@ -694,20 +813,12 @@ pub(crate) fn timer(id: u64, ms: u64, repeat: bool, stop: Arc<AtomicBool>) {
 /// `Browser.call!(name, arg)`, once the handler is done: the platform's native handler by that
 /// name (Android's: `audio.play`, `vibrate.pattern`; native/android/app's `Calls`), else one of the
 /// page functions apps commonly register (`calls.rs`: focus, click, reveal, go, replace_query).
-/// Any other is logged, as the browser logs an effect no script registered.
-pub(crate) fn call_native(name: &str, arg: &str) {
+/// Whether one did: the engine logs any other, as the browser logs an effect no script registered.
+fn call_native(name: &str, arg: &str) -> bool {
     let origin = engine::with(|engine| engine.origin.clone());
     if PLATFORM.get().is_some_and(|platform| platform.call(name, arg, &origin)) {
-        return;
+        return true;
     }
     // The page functions apps commonly register, done on the engine's document (D-138).
-    if calls::call(name, arg) {
-        return;
-    }
-    let plugin = name.split_once('.').map(|(plugin, _)| plugin);
-    let said = match plugin {
-        Some(plugin) => format!("the {plugin} plugin has no native half on this platform"),
-        None => "this platform has no native handler by that name".to_string(),
-    };
-    log(Level::Error, &format!("rocx native: no native handler is called {name}: {said}"));
+    calls::call(name, arg)
 }

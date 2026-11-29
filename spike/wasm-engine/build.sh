@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # spike/wasm-engine: the keyed js-framework-benchmark page twice, for spike/wasm-engine/time.mjs to
-# compare: on today's browser platform (web/host and runtime.js), and on native/core's engine as
-# the browser's host (web.rs, engine.js), rendered afresh.
+# compare: on today's browser platform (web/host and runtime.js), and on rocx-engine (engine/, no_std,
+# its `web` feature: web.rs, engine.js) as the browser's host, rendered afresh.
 #
 #   spike/wasm-engine/build.sh [out]     (default /tmp/wasm-engine: out/today, out/engine)
 #
@@ -21,14 +21,14 @@ client=benchmarks/jsframework/keyed/build/static/client/main.roc
 
 # OPT: the engine's optimization for the browser (default s: for size, as web/host's; the phone's
 # release is 3).
-(cd native && CARGO_PROFILE_RELEASE_OPT_LEVEL=${OPT:-s} cargo rustc -q -p rocx-native-core --target wasm32-unknown-unknown --release --crate-type staticlib)
+(cd engine && CARGO_PROFILE_RELEASE_OPT_LEVEL=${OPT:-s} cargo rustc -q --target wasm32-unknown-unknown --release --no-default-features --features hosted,web --crate-type staticlib)
 platform=web/platform/main.roc
 host=web/platform/targets/wasm32/host.wasm
 saved=$(mktemp -d)
 cp -p "$platform" "$saved/main.roc"
 cp -p "$host" "$saved/host.wasm"
 trap 'cp -p "$saved/main.roc" "$platform"; cp -p "$saved/host.wasm" "$host"; rm -rf "$saved"' EXIT
-zig wasm-ld -r --whole-archive native/target/wasm32-unknown-unknown/release/librocx_native_core.a -o "$host"
+zig wasm-ld -r --whole-archive engine/target/wasm32-unknown-unknown/release/librocx_engine.a -o "$host"
 sed -i '' -e 's/exports: \["mount", [^]]*\]/exports: ["rocx_start", "rocx_event", "rocx_scratch", "rocx_call"]/' "$platform"
 grep -q '"rocx_start"' "$platform"
 

@@ -184,7 +184,7 @@ impl Tree {
             wanted.push((at, want.children.to_vec()));
         }
         // Gone views' nodes let go of.
-        let gone: Vec<u64> = self.by_view.keys().filter(|view| !seen.contains_key(view)).copied().collect();
+        let gone: Vec<u64> = self.by_view.keys().filter(|view| !seen.contains_key(*view)).copied().collect();
         for view in gone {
             if let Some(at) = self.by_view.remove(&view) {
                 self.touched = true;

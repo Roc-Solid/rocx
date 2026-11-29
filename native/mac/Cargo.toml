@@ -10,4 +10,4 @@ name = "rocx-native-mac"
 path = "src/main.rs"
 
 [dependencies]
-rocx-native-core = { path = "../core" }
+rocx-native = { path = "../core" }

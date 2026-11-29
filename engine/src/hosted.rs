@@ -1,0 +1,848 @@
+//! web/platform's hosted functions (`Host.roc`, 63 of them), as the phone does them: each is the
+//! symbol the app's Roc calls (`roc_<name>`), with the glue's C signature
+//! (`roc_platform_abi.rs`), and does what web/runtime.js's `js_<name>` import does, through the
+//! engine. One that ends the running computation (a read that waits, a failure) lets go of what
+//! it holds first, then jumps (`roc::abort`).
+//!
+//! `live_publish!` fails, as the browser's does (it is the server's). `Browser.call!` goes to the
+//! platform (`Platform::call`), and so do the clock's reads (`Platform::epoch_ms`). `request!` and `status!` answer
+//! what the browser's do: nothing. Navigation (`navigate!`, `is_routing!`, leaving) is nav.rs's
+//! (D-138), live updates (`listen!`, channels) live.rs's (D-140).
+//!
+//! On the server (the `server` feature, spike/one-runtime) these are the server's symbols too, as
+//! server/host's signals.rs's were: each begins by saying the host's code runs (`roc::entered`, the
+//! server's preemption flag, D-057), and does what signals.rs did. While a page renders (an engine
+//! is current, in server mode: `server.rs`) nothing is tracked or waits, no effect, timer, cleanup,
+//! listen or subscription is made (their boxes let go of, the hole that made them not static), no
+//! template (0), and what only the browser does (a handler's writes, navigation, `Browser.call!`,
+//! submissions) is nothing or a failure, as before. Called while no page renders (a handler of the
+//! server's, a job), what needs a render fails, as signals.rs's did (`OUTSIDE`). The server's own
+//! (`request!`, `location!`, `status!`, `fetch!`, `revalidate!`, `publish!`, the clock) are
+//! server/host's, and left out here.
+//!
+//! With the `render` feature alone (a browser's wasm built for the tests: web/host's `render`), the
+//! same server semantics hold while a server render's engine is current (`serving`, run-time), and
+//! the browser's elsewhere; `request!`, `status!` and `fetch!` then answer as the server's would
+//! (`Platform::asked`, the render's notes, `server::fetch`).
+
+use crate::abi::{RocErasedCallable as Callable, RocStr};
+use crate::engine;
+use crate::prelude::*;
+use crate::roc::{self, Abort, given, taken};
+
+fn fail(why: String) -> ! {
+    roc::abort(Abort::Failed(why, None))
+}
+
+/// A box given to the engine to keep: noted in the running call's frame (rocx-memory's `hand`), so
+/// a call that ends early frees nothing the engine still holds. On the server, what a run made is
+/// the page's until it is written (`roc::Hooks::run`): nothing to note.
+fn handed(boxed: Callable) -> Callable {
+    #[cfg(not(feature = "server"))]
+    rocx_memory::hand(boxed as usize);
+    boxed
+}
+
+/// Why a hosted function that needs a page being rendered fails without one (a server's handler,
+/// a job): signals.rs's words.
+#[cfg(feature = "server")]
+const OUTSIDE: &str = "a signals effect outside a server render: components render in a page";
+
+/// On the server, whether no page is being rendered on this thread now (none at all elsewhere).
+#[inline(always)]
+fn outside() -> bool {
+    #[cfg(feature = "server")]
+    return !engine::started();
+    #[cfg(not(feature = "server"))]
+    false
+}
+
+/// Whether these answer as the server's: a page renders once, nothing is tracked. Always on the
+/// server (the `server` feature); with the `render` feature alone (a browser's wasm that can also
+/// render a page as the server does, for the tests in Node: `server::render`), while the current
+/// engine is a server render's; never elsewhere.
+#[inline(always)]
+fn serving() -> bool {
+    #[cfg(feature = "server")]
+    return true;
+    #[cfg(all(feature = "render", not(feature = "server")))]
+    return crate::server::rendering();
+    #[cfg(not(feature = "render"))]
+    false
+}
+
+/// Lets go of a box, then fails (a write or a registration while no page renders, on the server).
+fn release_and_fail(boxed: Callable, why: &str) -> ! {
+    roc::release(boxed);
+    fail(why.to_string())
+}
+
+/// On the server: the running computation made something that changes (or read it), and the box
+/// that would do it is let go of. A hole that did isn't static, as in the browser, where it is made.
+fn let_go(boxed: Callable, read: bool) {
+    engine::touch_now(read);
+    roc::release(boxed);
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn roc_keep(callable: Callable) -> u64 {
+    let _host = roc::entered();
+    #[cfg(feature = "server")]
+    if outside() {
+        release_and_fail(callable, OUTSIDE)
+    }
+    engine::keep(handed(callable))
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn roc_signal_new(value: Callable) -> u64 {
+    let _host = roc::entered();
+    #[cfg(feature = "server")]
+    if outside() {
+        release_and_fail(value, OUTSIDE)
+    }
+    engine::signal_new(handed(value))
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn roc_signal_get(id: u64) -> Callable {
+    let _host = roc::entered();
+    if outside() {
+        fail("rocx: a signal was read after the part that made it went away".into())
+    }
+    match engine::signal_get(id) {
+        Ok(value) => value,
+        Err(why) => fail(why),
+    }
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn roc_signal_set(id: u64, value: Callable) {
+    let _host = roc::entered();
+    if outside() {
+        release_and_fail(value, "a signal is written in a handler, not while computing")
+    }
+    if let Err(value) = engine::signal_set(id, handed(value)) {
+        roc::release(value);
+        fail("a signal is written in a handler, not while computing".into())
+    }
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn roc_memo_new(runner: Callable) -> u64 {
+    let _host = roc::entered();
+    #[cfg(feature = "server")]
+    if outside() {
+        release_and_fail(runner, OUTSIDE)
+    }
+    engine::memo_new(handed(runner))
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn roc_memo_done(value: Callable, same: bool) {
+    let _host = roc::entered();
+    if outside() {
+        release_and_fail(value, "rocx: a memo's value outside its computation")
+    }
+    engine::memo_done(handed(value), same)
+}
+
+/// On the server nothing runs again: a store's part is read once, and no selection is made for it.
+#[unsafe(no_mangle)]
+pub extern "C" fn roc_tracking() -> bool {
+    let _host = roc::entered();
+    if serving() {
+        return false;
+    }
+    engine::tracking()
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn roc_memo_last(fallback: Callable) -> Callable {
+    let _host = roc::entered();
+    if serving() {
+        return fallback;
+    }
+    engine::memo_last(fallback)
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn roc_signal_latest(id: u64) -> Callable {
+    let _host = roc::entered();
+    if outside() {
+        fail("rocx: a signal was read after the part that made it went away".into())
+    }
+    match engine::signal_latest(id) {
+        Ok(value) => value,
+        Err(why) => fail(why),
+    }
+}
+
+/// `Solid.update!` (D-094): the running handler's reads of signals give its own writes, from on to off.
+#[unsafe(no_mangle)]
+pub extern "C" fn roc_own_writes(on: bool) {
+    let _host = roc::entered();
+    if serving() {
+        return;
+    }
+    engine::own_writes(on)
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn roc_optimistic_set(id: u64, value: Callable) {
+    let _host = roc::entered();
+    if outside() {
+        release_and_fail(value, "an optimistic value is written in a handler, not while computing")
+    }
+    if let Err(value) = engine::optimistic_set(id, handed(value)) {
+        roc::release(value);
+        fail("an optimistic value is written in a handler, not while computing".into())
+    }
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn roc_memo_get(id: u64) -> Callable {
+    let _host = roc::entered();
+    if outside() {
+        fail("rocx: a memo was read before its value was in".into())
+    }
+    match engine::memo_get(id) {
+        Ok(value) => value,
+        Err(why) => roc::abort(why),
+    }
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn roc_selector_new(runner: Callable) -> u64 {
+    let _host = roc::entered();
+    #[cfg(feature = "server")]
+    if outside() {
+        release_and_fail(runner, OUTSIDE)
+    }
+    engine::selector_new(handed(runner))
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn roc_selector_is(id: u64, key: RocStr) -> bool {
+    let _host = roc::entered();
+    if outside() {
+        drop(taken(key));
+        fail("rocx: a selector was read after the part that made it went away".into())
+    }
+    match engine::selector_is(id, taken(key)) {
+        Ok(answer) => answer,
+        Err(why) => roc::abort(why),
+    }
+}
+
+/// A template (`Html.template`, D-084): its state, by its site (`engine::template`). None on the
+/// server, which renders a page's HTML once: the markup itself (0).
+#[unsafe(no_mangle)]
+pub extern "C" fn roc_template(site: RocStr) -> u32 {
+    let _host = roc::entered();
+    if serving() {
+        drop(taken(site));
+        return 0;
+    }
+    engine::template(taken(site))
+}
+
+/// On the server nothing is computed again: a refresh is for the browser.
+#[unsafe(no_mangle)]
+pub extern "C" fn roc_refresh(probe: Callable) {
+    let _host = roc::entered();
+    if serving() {
+        return roc::release(probe);
+    }
+    engine::refresh_probe(handed(probe))
+}
+
+/// On the server nothing is pending: it renders final values, so the browser, hydrating, sees false
+/// too.
+#[unsafe(no_mangle)]
+pub extern "C" fn roc_is_pending(probe: Callable) -> bool {
+    let _host = roc::entered();
+    if serving() {
+        let_go(probe, true);
+        return false;
+    }
+    engine::is_pending(handed(probe))
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn roc_fail(why: RocStr) {
+    let _host = roc::entered();
+    let why = taken(why);
+    fail(why)
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn roc_event_value() -> RocStr {
+    let _host = roc::entered();
+    if serving() {
+        return given("");
+    }
+    given(&engine::event_value())
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn roc_boundary() -> u64 {
+    let _host = roc::entered();
+    if serving() {
+        return 0;
+    }
+    engine::boundary()
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn roc_problem() -> RocStr {
+    let _host = roc::entered();
+    if outside() {
+        return given("");
+    }
+    given(&engine::problem())
+}
+
+/// A retry is a handler's: never on the server.
+#[unsafe(no_mangle)]
+pub extern "C" fn roc_retry(id: u64) {
+    let _host = roc::entered();
+    if serving() {
+        return;
+    }
+    engine::retry(id)
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn roc_for_new() -> u64 {
+    let _host = roc::entered();
+    #[cfg(feature = "server")]
+    if outside() {
+        fail(OUTSIDE.into())
+    }
+    engine::for_new()
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn roc_row_index(list: u64, key: RocStr) -> u64 {
+    let _host = roc::entered();
+    let key = taken(key);
+    if outside() {
+        let message = format!("rocx: no row {key} in its list");
+        drop(key);
+        fail(message)
+    }
+    engine::row_index(list, key)
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn roc_row_set(list: u64, key: RocStr, value: Callable, same: bool) -> bool {
+    let _host = roc::entered();
+    let key = taken(key);
+    if outside() {
+        drop(key);
+        release_and_fail(value, "rocx: a row of a list that isn't there")
+    }
+    engine::row_set(list, key, handed(value), same);
+    // The engine makes each row from its box: none is kept.
+    false
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn roc_row_last(list: u64, key: RocStr, fallback: Callable) -> Callable {
+    let _host = roc::entered();
+    let key = taken(key);
+    if outside() {
+        return fallback;
+    }
+    engine::row_last(list, key, fallback)
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn roc_row_get(list: u64, key: RocStr) -> Callable {
+    let _host = roc::entered();
+    let key = taken(key);
+    if outside() {
+        let message = format!("rocx: no item for row {key}");
+        drop(key);
+        fail(message)
+    }
+    match engine::row_get(list, key) {
+        Ok(value) => value,
+        Err(why) => fail(why),
+    }
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn roc_context_value(value: Callable) -> u64 {
+    let _host = roc::entered();
+    #[cfg(feature = "server")]
+    if outside() {
+        release_and_fail(value, OUTSIDE)
+    }
+    engine::context_value(handed(value))
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn roc_context_find(name: RocStr) -> u64 {
+    let _host = roc::entered();
+    let name = taken(name);
+    if outside() {
+        return 0;
+    }
+    engine::context_find(&name)
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn roc_context_get(id: u64) -> Callable {
+    let _host = roc::entered();
+    if outside() {
+        fail("rocx: a context's value that isn't kept".into())
+    }
+    match engine::context_get(id) {
+        Ok(value) => value,
+        Err(why) => fail(why),
+    }
+}
+
+/// The browser's: there is no request being answered. Rendering as the server does (the `render`
+/// feature), the request the page answers, as the server's `request!` gives it (`Platform::asked`).
+#[cfg(not(feature = "server"))]
+#[unsafe(no_mangle)]
+pub extern "C" fn roc_request() -> RocStr {
+    let _host = roc::entered();
+    #[cfg(feature = "render")]
+    if serving() {
+        return given(&engine::platform().asked());
+    }
+    given("")
+}
+
+#[cfg(not(feature = "server"))]
+#[unsafe(no_mangle)]
+pub extern "C" fn roc_location() -> RocStr {
+    let _host = roc::entered();
+    given(&engine::location())
+}
+
+/// The browser's: nothing (a status is the server's answer to a page). Rendering as the server
+/// does, the page's status is noted (the last one said).
+#[cfg(not(feature = "server"))]
+#[unsafe(no_mangle)]
+pub extern "C" fn roc_status(_code: u16) {
+    let _host = roc::entered();
+    #[cfg(feature = "render")]
+    if serving() {
+        crate::server::notes(|render| render.status = Some(_code));
+    }
+}
+
+#[cfg(not(feature = "server"))]
+#[unsafe(no_mangle)]
+pub extern "C" fn roc_fetch(method: RocStr, url: RocStr, headers: RocStr, body: RocStr) -> RocStr {
+    let _host = roc::entered();
+    let (method, url, headers, body) = (taken(method), taken(url), taken(headers), taken(body));
+    // Rendering as the server does: a read answered at once (`server::fetch`), as the server's
+    // `fetch!` answers it.
+    #[cfg(feature = "render")]
+    if serving() {
+        drop((headers, body));
+        return match crate::server::fetch(&method, &url) {
+            Ok(json) => given(&json),
+            Err(why) => fail(why),
+        };
+    }
+    let answer = engine::fetch_for(&method, &url, &headers, &body);
+    drop((method, url, headers, body));
+    match answer {
+        Ok(json) => given(&json),
+        Err(why) => roc::abort(why),
+    }
+}
+
+/// `Endpoint.listen!` (D-140): the endpoint's events, read as they come (`live::listen`). On the
+/// server, never while it renders.
+#[unsafe(no_mangle)]
+pub extern "C" fn roc_listen(url: RocStr, handler: Callable) {
+    let _host = roc::entered();
+    if serving() {
+        drop(taken(url));
+        let_go(handler, false);
+        fail("events are listened to from the browser (a handler's); the server renders without them".into())
+    }
+    crate::live::listen(taken(url), handed(handler))
+}
+
+/// `Endpoint.subscribe!` (D-140): a channel, on the app's one stream (`live::subscribe`). The
+/// browser's (from an effect, which the server never runs): rendering, the server subscribes to
+/// nothing, and lets its handler go.
+#[unsafe(no_mangle)]
+pub extern "C" fn roc_subscribe(url: RocStr, handler: Callable) {
+    let _host = roc::entered();
+    if serving() {
+        drop(taken(url));
+        return let_go(handler, false);
+    }
+    if let Err(why) = crate::live::subscribe(taken(url), handed(handler)) {
+        fail(why)
+    }
+}
+
+/// `Endpoint.say!` (D-140): what the app says on a channel, in the next post. The browser's.
+#[unsafe(no_mangle)]
+pub extern "C" fn roc_say(url: RocStr, said: RocStr) {
+    let _host = roc::entered();
+    if serving() {
+        return drop((taken(url), taken(said)));
+    }
+    crate::live::say(taken(url), taken(said))
+}
+
+/// `Endpoint.resync!` (D-140): a resync of a channel the app subscribes to. The browser's.
+#[unsafe(no_mangle)]
+pub extern "C" fn roc_resync(url: RocStr) {
+    let _host = roc::entered();
+    if serving() {
+        return drop(taken(url));
+    }
+    crate::live::resync(taken(url))
+}
+
+/// The server's, as in the browser.
+#[cfg(not(feature = "server"))]
+#[unsafe(no_mangle)]
+pub extern "C" fn roc_host_live_publish(topic: RocStr, message: RocStr) {
+    let _host = roc::entered();
+    drop((taken(topic), taken(message)));
+    fail("Endpoint.publish! is the server's: a page says things on a channel with Endpoint.say!".into())
+}
+
+/// A timer is the browser's: rendering, the server starts none. Its handler is let go of, its id is
+/// 0, and clearing it does nothing.
+#[unsafe(no_mangle)]
+pub extern "C" fn roc_timeout(ms: u64, handler: Callable) -> u64 {
+    let _host = roc::entered();
+    if serving() {
+        let_go(handler, false);
+        return 0;
+    }
+    engine::start_timer(ms, false, handed(handler))
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn roc_interval(ms: u64, handler: Callable) -> u64 {
+    let _host = roc::entered();
+    if serving() {
+        let_go(handler, false);
+        return 0;
+    }
+    engine::start_timer(ms, true, handed(handler))
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn roc_clear_timer(id: u64) {
+    let _host = roc::entered();
+    if serving() {
+        return;
+    }
+    engine::clear_timer(id)
+}
+
+#[cfg(not(feature = "server"))]
+#[unsafe(no_mangle)]
+pub extern "C" fn roc_now_millis() -> u64 {
+    let _host = roc::entered();
+    engine::platform().epoch_ms()
+}
+
+#[cfg(not(feature = "server"))]
+#[unsafe(no_mangle)]
+pub extern "C" fn roc_now_nanos() -> u64 {
+    let _host = roc::entered();
+    engine::platform().epoch_nanos()
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn roc_browser_call(name: RocStr, arg: RocStr) {
+    let _host = roc::entered();
+    let (name, arg) = (taken(name), taken(arg));
+    if serving() {
+        drop(arg);
+        let message = format!("Browser.call!(\"{name}\") is a handler's, in the browser; the server renders without it");
+        drop(name);
+        fail(message)
+    }
+    if let Err(why) = engine::browser_call(name, arg) {
+        fail(why)
+    }
+}
+
+/// Effects and cleanups are the browser's: on the server none runs, as in Solid's, since nothing
+/// they would undo started. Their boxes are let go of.
+#[unsafe(no_mangle)]
+pub extern "C" fn roc_effect_new(runner: Callable) {
+    let _host = roc::entered();
+    if serving() {
+        return let_go(runner, false);
+    }
+    if let Err(why) = engine::effect_new(handed(runner)) {
+        fail(why)
+    }
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn roc_effect_options(render: bool, error_box: u64) {
+    let _host = roc::entered();
+    if serving() {
+        return;
+    }
+    engine::effect_options(render, error_box)
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn roc_cleanup(runner: Callable) {
+    let _host = roc::entered();
+    if serving() {
+        return let_go(runner, false);
+    }
+    if let Err(why) = engine::cleanup(handed(runner)) {
+        fail(why)
+    }
+}
+
+/// The browser's: the flash the page came with (its document's, D-138). The server's: the flash
+/// Roc took from the store (`Server.flash!`), noted for the page being rendered and given back;
+/// given nothing, the flash this render noted already, if any (the store gives a flash once, and a
+/// page may read it in several places).
+#[unsafe(no_mangle)]
+pub extern "C" fn roc_flash(found: RocStr) -> RocStr {
+    let _host = roc::entered();
+    #[cfg(feature = "render")]
+    if serving() {
+        let found = taken(found);
+        if found.is_empty() {
+            return given(&crate::server::notes(|render| render.flash.clone()).flatten().unwrap_or_default());
+        }
+        crate::server::notes(|render| render.flash = Some(found.clone()));
+        return given(&found);
+    }
+    drop(taken(found));
+    given(&engine::flash())
+}
+
+/// The runtime's form submissions are the browser's: none on the server.
+#[unsafe(no_mangle)]
+pub extern "C" fn roc_action(url: RocStr) {
+    let _host = roc::entered();
+    if serving() {
+        drop(taken(url));
+        return engine::touch_now(false);
+    }
+    engine::action(taken(url))
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn roc_submission(url: RocStr) -> RocStr {
+    let _host = roc::entered();
+    if serving() {
+        drop(taken(url));
+        engine::touch_now(true);
+        return given("");
+    }
+    given(&engine::submission(taken(url), false))
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn roc_submissions(url: RocStr) -> RocStr {
+    let _host = roc::entered();
+    if serving() {
+        drop(taken(url));
+        engine::touch_now(true);
+        return given("");
+    }
+    given(&engine::submission(taken(url), true))
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn roc_submission_clear(url: RocStr) {
+    let _host = roc::entered();
+    if serving() {
+        return drop(taken(url));
+    }
+    engine::submission_clear(taken(url))
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn roc_submission_drop(url: RocStr, id: u64) {
+    let _host = roc::entered();
+    if serving() {
+        return drop(taken(url));
+    }
+    engine::submission_drop(taken(url), id)
+}
+
+/// An action (`Router.use_action!`) is sent from a handler, and no handler runs on the server.
+#[unsafe(no_mangle)]
+pub extern "C" fn roc_submit(method: RocStr, url: RocStr, body: RocStr, input: RocStr) {
+    let _host = roc::entered();
+    if serving() {
+        return drop((taken(method), taken(url), taken(body), taken(input)));
+    }
+    let sent = engine::submit(taken(method), taken(url), taken(body), taken(input));
+    if let Err(why) = sent {
+        fail(why)
+    }
+}
+
+/// The document's title, as a `<Title>` says it: on the server, the last one rendered is the page's.
+#[unsafe(no_mangle)]
+pub extern "C" fn roc_title(text: RocStr) {
+    let _host = roc::entered();
+    #[cfg(feature = "render")]
+    if serving() {
+        let title = taken(text);
+        engine::touch_now(false);
+        crate::server::notes(|render| render.title = Some(title));
+        return;
+    }
+    if let Err(why) = engine::title(taken(text)) {
+        fail(why)
+    }
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn roc_untrack(on: bool) {
+    let _host = roc::entered();
+    if outside() {
+        return;
+    }
+    engine::untrack(on)
+}
+
+/// A dev build's `Html.read_at!`, for the browser's warning: the server warns of nothing.
+#[unsafe(no_mangle)]
+pub extern "C" fn roc_read_at(place: RocStr) -> RocStr {
+    let _host = roc::entered();
+    if serving() {
+        drop(taken(place));
+        return given("");
+    }
+    given(&engine::read_at(taken(place)))
+}
+
+// ---- D-054's router actions ----
+
+#[cfg(not(feature = "server"))]
+#[unsafe(no_mangle)]
+pub extern "C" fn roc_revalidate(keys: RocStr) {
+    let _host = roc::entered();
+    if let Err(why) = engine::revalidate_keys(taken(keys)) {
+        fail(why)
+    }
+}
+
+/// A submission sent again is the browser's: nothing on the server.
+#[unsafe(no_mangle)]
+pub extern "C" fn roc_submission_retry(key: RocStr, id: u64) {
+    let _host = roc::entered();
+    if serving() {
+        return drop(taken(key));
+    }
+    engine::submission_retry(taken(key), id)
+}
+
+// ---- Navigation (D-040, D-138) and the page's <head> (D-054) ----
+//
+// As the browser's (nav.rs): the route table kept, `navigate!` once the handler is done, routing
+// tracked, leave listeners asked before each navigation and back. A <Meta>, <Link> or <Style> is
+// kept for a front end with a <head> (`engine::head_tags`). The server's: the build's id noted for
+// the page's bootstrap, nothing navigates, and a <Meta>, <Link> or <Style> is noted for the page's
+// <head>.
+
+#[unsafe(no_mangle)]
+pub extern "C" fn roc_app(build: RocStr, _dev: bool, routes: RocStr) {
+    let _host = roc::entered();
+    #[cfg(feature = "render")]
+    if serving() {
+        let build = taken(build);
+        drop(taken(routes));
+        crate::server::notes(|render| render.build = Some(build));
+        return;
+    }
+    let build = taken(build);
+    engine::app(&taken(routes));
+    engine::with(|engine| engine.nav.build = build);
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn roc_navigate(to: RocStr, replace: bool, scroll: bool) {
+    let _host = roc::entered();
+    let to = taken(to);
+    if serving() {
+        return drop(to);
+    }
+    if let Err(why) = engine::navigate(to, replace, scroll) {
+        fail(why)
+    }
+}
+
+/// `Router.is_routing!`: on the server no navigation is on its way. A source in the browser, so a
+/// hole that reads it isn't static.
+#[unsafe(no_mangle)]
+pub extern "C" fn roc_is_routing() -> bool {
+    let _host = roc::entered();
+    if outside() {
+        return false;
+    }
+    engine::is_routing()
+}
+
+/// `Router.use_before_leave!`: on the server no navigation happens, so the listener is let go of
+/// (what made it isn't static, as the browser's made it live).
+#[unsafe(no_mangle)]
+pub extern "C" fn roc_before_leave(listener: Callable) {
+    let _host = roc::entered();
+    if serving() {
+        return let_go(listener, false);
+    }
+    if let Err(listener) = engine::before_leave(handed(listener)) {
+        roc::release(listener);
+        fail("Router.use_before_leave! is called in a component or a computation, which its listener goes with: in a handler or an effect's apply, nothing would own it".into())
+    }
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn roc_leave_prevent(id: u64) {
+    let _host = roc::entered();
+    if serving() {
+        return;
+    }
+    crate::nav::prevent(id)
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn roc_leave_retry(id: u64, force: bool) {
+    let _host = roc::entered();
+    if serving() {
+        return;
+    }
+    if let Err(why) = engine::leave_retry(id, force) {
+        fail(why)
+    }
+}
+
+/// Kept for a front end with a `<head>` to show (a browser, `engine::head_tags`); a phone has none.
+#[unsafe(no_mangle)]
+pub extern "C" fn roc_head(key: RocStr, markup: RocStr) {
+    let _host = roc::entered();
+    #[cfg(feature = "render")]
+    if serving() {
+        let head = (taken(key), taken(markup));
+        engine::touch_now(false);
+        crate::server::notes(|render| render.heads.push(head));
+        return;
+    }
+    if let Err(why) = engine::head(taken(key), taken(markup)) {
+        fail(why)
+    }
+}

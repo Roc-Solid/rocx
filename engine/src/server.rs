@@ -1,0 +1,642 @@
+//! The engine's server mode (spike/one-engine/REPORT.md, "The server"): a page rendered once, to
+//! HTML, with the comments the browser hydrates by, as server/host's signals.rs rendered it before
+//! (byte for byte: the parity tests and the comparison with master's server check it).
+//!
+//! A render is an engine of its own (`render`): made for the page, the thread's current one while it
+//! runs, taken out and put back by the server whenever the request pauses (its coroutine waits for
+//! the database or the network, `engine::take`/`engine::put`), and let go of when the document is
+//! written. In server mode the engine runs each hole once and tracks nothing (no observers), runs no
+//! effect, timer or cleanup (their boxes are let go of: `hosted.rs`), and makes no template (one
+//! answers 0, so Roc gives the markup itself). Nothing waits: a memo is computed as it is made, and
+//! a read of one of the app's endpoints is answered at once, in the process (`fetch`, through the
+//! platform's `read`, which calls its route as the browser's request would, outside the engine's
+//! borrow, with the engine taken out). An `<Errored>` whose inside failed shows its fallback where it
+//! is, as the walk reaches its end (`errored_fallback` at once, not after the flush), and what is
+//! after the failure inside it doesn't run, as signals.rs's walk stopped there; a failure no
+//! `<Errored>` catches, or a crash, stops the render (`Stop`): the page is a 500.
+//!
+//! What only the server writes is noted here as the engine renders (`Render`): the reads' answers
+//! for the page's script (not those inside a `<NoHydration>`, whose region is marked
+//! `nohydration:read` instead, D-120), the flash a page read and the password fields its note leaves
+//! out, the last `<Title>`, the `<Meta>`/`<Link>`/`<Style>`s, the build's id (`data-build`), the
+//! first redirect (a `<Navigate>`, or a read its middleware redirected), the names markup may not
+//! have (D-079: never written, logged once), raw text (a `<script>`'s or `<style>`'s, the doctype)
+//! and each element's attributes after its style (D-125's `srcset`, D-086's `aria-current`). The
+//! writer (`write`) walks the document from its root: the engine's own comments (`""`) left out,
+//! attributes in the markup's order (`Dom::order`), text escaped, void elements without an end.
+
+use crate::abi::RocErasedCallable as Callable;
+use crate::dom::{ClassPart, Dom, Kind, NodeId, StylePart};
+use crate::engine::{self, Engine};
+use crate::fx::{HashMap, HashSet};
+use crate::json::Value;
+use crate::platform::Platform;
+use crate::prelude::*;
+
+/// Why a render stopped: a failure no `<Errored>` caught, or a crash (Roc's, or markup that makes
+/// no sense). The page is a 500 either way.
+#[derive(Clone, Debug)]
+pub enum Stop {
+    Failed(String),
+    Crashed(String),
+}
+
+/// A redirect the page answers with instead (a status from 300 to 399, its `location` and the cookies
+/// it sets, `name: value` lines): a `<Navigate>` rendered, or a read its middleware redirected.
+#[derive(Clone, Debug)]
+pub struct Redirect {
+    pub status: u16,
+    pub headers: String,
+}
+
+/// What a render notes beside the document (the engine's `server` field).
+#[derive(Default)]
+pub struct Render {
+    /// Where the page is (its path and query): a link there or above it is marked (D-086).
+    pub here: String,
+    /// The GETs of endpoints the page read (`GET <url>`, "", `{"status":…,"body":…}`), each once.
+    pub recorded: Vec<[String; 3]>,
+    /// How many GETs a `<NoHydration>` read so far (D-120).
+    pub region_reads: u64,
+    /// Each GET the page made, and its answer: asked again, answered from here.
+    pub fetched: HashMap<String, String>,
+    /// The flash a plain form's post came back with, if the page read it (`Server.flash!`).
+    pub flash: Option<String>,
+    /// The names of the page's `<input type="password">`s: fields the flash's note leaves out.
+    pub secrets: Vec<String>,
+    /// The title the last `<Title>` rendered said.
+    pub title: Option<String>,
+    /// The `<Meta>`s, `<Link>`s and `<Style>`s rendered (D-054), in order: each its key and markup.
+    pub heads: Vec<(String, String)>,
+    /// The first redirect the render met.
+    pub redirect: Option<Redirect>,
+    /// The build's id, if the page's root told it (`Router.app!`, D-040).
+    pub build: Option<String>,
+    /// The names markup had that it may not (D-079), each once: none of them was written.
+    pub refused: Vec<String>,
+    /// Text written as it is: a `<script>`'s or `<style>`'s, as the `.rocx` file had it; the doctype.
+    pub raw: HashSet<NodeId>,
+    /// What an element has after its style, each written already: D-125's, then D-086's.
+    pub extra: HashMap<NodeId, Vec<String>>,
+    /// Why the render stopped, if it did: nothing runs after.
+    pub stopped: Option<Stop>,
+    /// The status the page said (`<HttpStatusCode>`, the last one), where the render notes it (a
+    /// browser's wasm rendering as the server does; the server notes it for its request).
+    pub status: Option<u16>,
+}
+
+/// A page rendered: its document, or the redirect it answers with; and the names it had that it
+/// may not (D-079), for the server's log.
+pub struct Done {
+    pub page: Result<String, Redirect>,
+    pub refused: Vec<String>,
+}
+
+/// What the document needs of its server: its plugins' scripts (`<script>` tags, written as they
+/// are), this run's version of the page's own files (D-148), if it has one (not under --dev), and
+/// the flash's JSON without the fields the page has as `<input type="password">` (its secrets: what
+/// was typed in one never reaches the page, not even in its note for the browser), as the server's
+/// JSON writes it.
+pub struct Around<'a> {
+    pub scripts: &'a str,
+    pub version: Option<&'a str>,
+    pub without_secrets: &'a dyn Fn(&str, &[String]) -> String,
+}
+
+// ---- A render ----
+
+/// A page rendered for the request at `here` (its path and query), in an engine of its own: its
+/// mount (`page`, a box the host holds a reference to) run as the root, its markup built, the
+/// errored boundaries' fallbacks shown, and the document written around it. `Err`: the render
+/// stopped (a crash, or a failure no `<Errored>` caught), why. What the engine kept of Roc's is let
+/// go of before this returns (`release_all`); the page's own memory is the host's to free after.
+///
+/// The engine is the thread's current one while this runs: the server takes it out when the
+/// request pauses and puts it back when it resumes. Whatever engine was current before is current
+/// again after (none, on a server).
+pub fn render(platform: Rc<dyn Platform>, here: String, page: Callable, around: &Around) -> Result<Done, String> {
+    match render_markup(platform, here, page)? {
+        Err((redirect, refused)) => Ok(Done { page: Err(redirect), refused }),
+        Ok(made) => Ok(Done { page: Ok(document_of(&made, around)), refused: made.refused }),
+    }
+}
+
+/// A page rendered, before the document is written around it (`document_of`): its markup and what
+/// the render noted.
+pub struct Made {
+    pub markup: String,
+    pub notes: Render,
+    pub refused: Vec<String>,
+}
+
+/// `render`'s render without the document: the markup and the notes, or the redirect the page
+/// answers with (and the names refused); `Err`, why it stopped. A page that isn't a document (a
+/// browser's wasm rendering a component app, the tests' `renderToString`) is written as it is.
+pub fn render_markup(platform: Rc<dyn Platform>, here: String, page: Callable) -> Result<Result<Made, (Redirect, Vec<String>)>, String> {
+    let mut made = engine::new(platform, String::new(), here.clone());
+    made.server = Some(Box::new(Render { here, ..Render::default() }));
+    let before = engine::put(made);
+    engine::mount_page(page);
+    // What waits for after the walk (nothing, on a server, but a box let go of).
+    engine::flush();
+    let mut done = engine::take().expect("the render's engine is current at its end");
+    if let Some(before) = before {
+        let _ = engine::put(before);
+    }
+    let mut render = *done.server.take().expect("a server render's notes");
+    engine::release_all(&mut done);
+    let refused = core::mem::take(&mut render.refused);
+    match render.stopped.take() {
+        Some(Stop::Crashed(why)) => return Err(why),
+        _ if render.redirect.is_some() => return Ok(Err((render.redirect.take().unwrap_or(Redirect { status: 303, headers: String::new() }), refused))),
+        Some(Stop::Failed(why)) => return Err(format!("{why} (with no <Errored> around it)")),
+        None => {}
+    }
+    let mut markup = String::with_capacity(16 * 1024);
+    for child in done.dom.children(done.dom.root) {
+        write(&done.dom, &render, child, &mut markup);
+    }
+    Ok(Ok(Made { markup, notes: render, refused }))
+}
+
+/// The document the browser gets for a page rendered (`render_markup`): its title, head tags, the
+/// flash it read (without its secrets), its answers, the plugins' scripts and the bootstrap.
+pub fn document_of(made: &Made, around: &Around) -> String {
+    let render = &made.notes;
+    let flash = render.flash.as_deref().map(|flash| (around.without_secrets)(flash, &render.secrets));
+    document(&headed(&titled(&made.markup, render.title.as_deref()), &render.heads), &render.recorded, flash.as_deref(), render.build.as_deref(), around)
+}
+
+/// Whether the current engine renders for a server (an engine is current, in server mode).
+pub fn rendering() -> bool {
+    engine::started() && engine::with(|engine| engine.server.is_some())
+}
+
+/// The current render's notes, if the current engine is a server's.
+pub(crate) fn notes<R>(f: impl FnOnce(&mut Render) -> R) -> Option<R> {
+    if !engine::started() {
+        return None;
+    }
+    engine::with(|engine| engine.server.as_deref_mut().map(f))
+}
+
+/// Stops the render (the first reason stands): nothing runs after.
+pub(crate) fn stop(engine: &mut Engine, why: Stop) {
+    if let Some(render) = engine.server.as_deref_mut()
+        && render.stopped.is_none()
+    {
+        render.stopped = Some(why);
+    }
+}
+
+pub(crate) fn stop_crashed(engine: &mut Engine, why: String) {
+    stop(engine, Stop::Crashed(why))
+}
+
+pub(crate) fn stop_failed(engine: &mut Engine, why: String) {
+    stop(engine, Stop::Failed(why))
+}
+
+/// Notes a name markup had that it may not (D-079), once.
+pub(crate) fn refused(engine: &mut Engine, what: String) {
+    if let Some(render) = engine.server.as_deref_mut()
+        && !render.refused.contains(&what)
+    {
+        render.refused.push(what);
+    }
+}
+
+// ---- What a render asks of the server ----
+
+/// A request while the page renders (`Endpoint.read!`): a GET of one of the app's own endpoints (a
+/// path, `/…`), answered at once by its route in the process (`Platform::read`), whatever its
+/// status, as `{"status":…,"body":…}`, noted for the page under `GET <url>` (not inside a
+/// `<NoHydration>`, whose region is marked instead), each URL asked once a render. Any other request
+/// is a handler's, sent from the browser: the server renders without it (why, to fail with).
+pub fn fetch(method: &str, url: &str) -> Result<String, String> {
+    engine::with(|engine| engine.touch(true));
+    let own = url.starts_with('/') && !url.starts_with("//");
+    if !(method == "GET" && own) {
+        return Err(if method == "GET" {
+            format!("GET {url}: while the server renders, a page reads only the app's own endpoints (a path, /…)")
+        } else {
+            format!("{method} {url} is sent from the browser (a handler's); the server renders without it")
+        });
+    }
+    let label = format!("GET {url}");
+    let earlier = notes(|render| render.fetched.get(&label).cloned()).flatten();
+    let json = match earlier {
+        Some(json) => json,
+        None => {
+            // The in-process call re-enters Roc (the route, its middleware) and may pause: the
+            // engine is let go of meanwhile, and nothing it runs is the page's.
+            let platform = engine::platform();
+            let taken = engine::take();
+            let read = platform.read(url);
+            if let Some(taken) = taken {
+                let _ = engine::put(taken);
+            }
+            let read = read?;
+            if let Some((status, headers)) = read.redirect {
+                notes(|render| {
+                    render.redirect.get_or_insert(Redirect { status, headers });
+                });
+            }
+            format!("{{\"status\":{},\"body\":{}}}", read.status, quoted(&read.text))
+        }
+    };
+    engine::with(|engine| {
+        let region = engine.current_region();
+        let Some(render) = engine.server.as_deref_mut() else { return };
+        render.fetched.entry(label.clone()).or_insert_with(|| json.clone());
+        if region {
+            render.region_reads += 1;
+        } else if !render.recorded.iter().any(|[name, input, _]| *name == label && input.is_empty()) {
+            render.recorded.push([label, String::new(), json.clone()]);
+        }
+    });
+    Ok(json)
+}
+
+/// A `<Navigate href>` rendered (D-040): the page answers with a 303 to `href` instead (the first
+/// redirect the render met).
+pub fn redirect_page(href: String) {
+    notes(|render| {
+        render.redirect.get_or_insert(Redirect { status: 303, headers: format!("location: {href}") });
+    });
+}
+
+// ---- What markup may have (D-079): `names.rs`, every front end's ----
+
+pub(crate) use crate::names::{plain_attribute, written_element};
+
+/// Why a handler inside a `<NoHydration>` is refused: the browser never hydrates what is there.
+pub(crate) fn in_region(tag: &str, event: &str) -> String {
+    format!("rocx: <{tag} on:{event}> is inside <NoHydration>, which the browser never hydrates, so its handler would never run: render what has it outside <NoHydration>")
+}
+
+/// A same-app link's `aria-current` (D-086): `page` where the page is (`href`'s path, and its query
+/// if it has one, the page's), `true` above it (a path the page is under, never `/`), else none.
+pub(crate) fn current(href: &str, here: &str) -> Option<&'static str> {
+    if !href.starts_with('/') || href.starts_with("//") {
+        return None;
+    }
+    let split = |url: &str| -> (String, String) {
+        let url = url.split('#').next().unwrap_or("");
+        let (path, query) = url.split_once('?').unwrap_or((url, ""));
+        let trimmed = if path.len() > 1 { path.trim_end_matches('/') } else { path };
+        ((if trimmed.is_empty() { "/" } else { trimmed }).to_string(), query.to_string())
+    };
+    let (path, query) = split(href);
+    let (at, asked) = split(here);
+    if path == at {
+        return (query.is_empty() || query == asked).then_some("page");
+    }
+    (query.is_empty() && path != "/" && at.strip_prefix(path.as_str()).is_some_and(|rest| rest.starts_with('/'))).then_some("true")
+}
+
+// ---- Values as the server writes them ----
+
+/// `text` as a JSON string, as serde_json writes one (the server always wrote these with it): `"`
+/// and `\` escaped, `\b`, `\t`, `\n`, `\f` and `\r` short, any other control character
+/// `\u00XX` (lowercase), nothing else.
+pub(crate) fn quoted(text: &str) -> String {
+    let mut out = String::with_capacity(text.len() + 2);
+    out.push('"');
+    let mut start = 0;
+    for (at, byte) in text.bytes().enumerate() {
+        let short = match byte {
+            b'"' => "\\\"",
+            b'\\' => "\\\\",
+            0x08 => "\\b",
+            b'\t' => "\\t",
+            b'\n' => "\\n",
+            0x0c => "\\f",
+            b'\r' => "\\r",
+            0x00..=0x1f => "",
+            _ => continue,
+        };
+        out.push_str(&text[start..at]);
+        if short.is_empty() {
+            const HEX: &[u8; 16] = b"0123456789abcdef";
+            out.push_str("\\u00");
+            out.push(HEX[(byte >> 4) as usize] as char);
+            out.push(HEX[(byte & 15) as usize] as char);
+        } else {
+            out.push_str(short);
+        }
+        start = at + 1;
+    }
+    out.push_str(&text[start..]);
+    out.push('"');
+    out
+}
+
+/// A hole's answer (`json`, read as `value`) as text, as JS's `String(value)` prints it: a string
+/// as it is, anything else as the platform writes JSON (`Platform::shown`: serde_json's, on the
+/// server).
+pub(crate) fn shown(json: &str, value: &Value) -> String {
+    match value {
+        Value::String(text) => text.to_string(),
+        _ => engine::platform().shown(json),
+    }
+}
+
+/// JS's truthiness, for what a condition or a flag answers.
+pub(crate) fn truthy(value: &Value) -> bool {
+    match value {
+        Value::Bool(yes) => *yes,
+        Value::Null => false,
+        Value::Number(crate::json::Number::Whole(number)) => *number != 0,
+        Value::Number(crate::json::Number::Negative(number)) => *number != 0,
+        Value::Number(crate::json::Number::Fraction(number)) => *number != 0.0 && !number.is_nan(),
+        Value::String(text) => !text.is_empty(),
+        _ => true,
+    }
+}
+
+pub(crate) fn escape_into(text: &str, out: &mut String) {
+    let mut start = 0;
+    for (at, byte) in text.bytes().enumerate() {
+        let entity = match byte {
+            b'&' => "&amp;",
+            b'<' => "&lt;",
+            b'>' => "&gt;",
+            b'"' => "&quot;",
+            b'\'' => "&#39;",
+            _ => continue,
+        };
+        out.push_str(&text[start..at]);
+        out.push_str(entity);
+        start = at + 1;
+    }
+    out.push_str(&text[start..]);
+}
+
+
+// ---- The writer ----
+
+const VOID: &[&str] = &["area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "source", "track", "wbr"];
+
+/// A node of the document as HTML, appended to `out`: an element with its attributes as the server
+/// writes them (`attributes`), text escaped (raw text as it is), a comment with its label (the
+/// engine's own, `""`, left out), a fragment's children.
+pub fn write(dom: &Dom, render: &Render, node: NodeId, out: &mut String) {
+    match &dom.nodes[node].kind {
+        Kind::Element { tag, .. } => {
+            out.push('<');
+            out.push_str(tag);
+            attributes(dom, render, node, out);
+            out.push('>');
+            if VOID.contains(&&**tag) {
+                return;
+            }
+            for child in dom.children(node) {
+                write(dom, render, child, out);
+            }
+            out.push_str("</");
+            out.push_str(tag);
+            out.push('>');
+        }
+        Kind::Text(text) => {
+            if render.raw.contains(&node) {
+                out.push_str(text);
+            } else {
+                escape_into(text, out);
+            }
+        }
+        Kind::Comment("") => {}
+        Kind::Comment(label) => {
+            out.push_str("<!--");
+            out.push_str(label);
+            out.push_str("-->");
+        }
+        Kind::Fragment => {
+            for child in dom.children(node) {
+                write(dom, render, child, out);
+            }
+        }
+    }
+}
+
+/// An element's attributes, each ` name="value"` (a flag bare), as signals.rs wrote them: its class
+/// first (its parts in the markup's order, a space between), then the markup's attributes in its
+/// order, then its style (its parts in the markup's order, `; ` between: a written or computed
+/// `style` even when empty, as an own `style` that may be empty only when it isn't, a `style:name`
+/// as `name: value` when it has one), then what only the server adds (`Render::extra`).
+fn attributes(dom: &Dom, render: &Render, node: NodeId, out: &mut String) {
+    let Kind::Element { attrs, styles, order, .. } = &dom.nodes[node].kind else { return };
+    match order.as_deref() {
+        None => {
+            for (name, value) in attrs {
+                attribute(name, Some(value), out);
+            }
+        }
+        Some(order) => {
+            if order.classes.iter().any(|part: &ClassPart| part.on) {
+                out.push_str(" class=\"");
+                let mut first = true;
+                for part in order.classes.iter().filter(|part| part.on) {
+                    if !first {
+                        out.push(' ');
+                    }
+                    first = false;
+                    escape_into(&part.text, out);
+                }
+                out.push('"');
+            }
+            for (name, flag) in &order.attrs {
+                if &**name == "class" || &**name == "style" {
+                    continue;
+                }
+                if let Some((_, value)) = attrs.iter().find(|(each, _)| each == name) {
+                    attribute(name, if *flag { None } else { Some(value) }, out);
+                }
+            }
+            let mut parts: Vec<String> = Vec::new();
+            for part in &order.styles {
+                match part {
+                    StylePart::Whole { text, always, .. } => {
+                        if *always || !text.is_empty() {
+                            parts.push(text.clone());
+                        }
+                    }
+                    StylePart::Named(name) => {
+                        if let Some((_, value)) = styles.iter().find(|(each, _)| each == &**name)
+                            && !value.is_empty()
+                        {
+                            parts.push(format!("{name}: {value}"));
+                        }
+                    }
+                }
+            }
+            if !parts.is_empty() {
+                out.push_str(" style=\"");
+                escape_into(&parts.join("; "), out);
+                out.push('"');
+            }
+        }
+    }
+    if let Some(extra) = render.extra.get(&node) {
+        for each in extra {
+            out.push(' ');
+            out.push_str(each);
+        }
+    }
+}
+
+fn attribute(name: &str, value: Option<&str>, out: &mut String) {
+    out.push(' ');
+    out.push_str(name);
+    if let Some(value) = value {
+        out.push_str("=\"");
+        escape_into(value, out);
+        out.push('"');
+    }
+}
+
+// ---- The document around the markup ----
+
+/// The script that starts the browser's side of a page: with the build's id (`data-build`, D-040)
+/// before its `src`, which names this run's version of the page's own files (D-148), but under --dev.
+fn start(build: Option<&str>, version: Option<&str>) -> String {
+    let src = match version {
+        Some(version) => format!("/rocx/start.js?v={version}"),
+        None => "/rocx/start.js".to_string(),
+    };
+    match build {
+        Some(build) => format!(r#"<script type="module" data-rocx data-build="{}" src="{src}"></script>"#, build.replace('&', "&amp;").replace('"', "&quot;").replace('<', "&lt;")),
+        None => format!(r#"<script type="module" data-rocx src="{src}"></script>"#),
+    }
+}
+
+/// The markup with a `<Title>`'s title first in its `<head>` (a `<title data-rocx>` before the
+/// `<head>`'s first `<title>`, or before `</head>`); as it was with no title, or no `<head>`.
+fn titled(markup: &str, title: Option<&str>) -> String {
+    let (Some(title), Some(end)) = (title, markup.find("</head>")) else { return markup.to_string() };
+    let own = markup[..end].match_indices("<title").find(|(at, _)| matches!(markup.as_bytes().get(at + 6), Some(b'>' | b' ' | b'\t' | b'\n' | b'\r' | b'\x0c')));
+    let at = own.map(|(at, _)| at).unwrap_or(end);
+    format!("{}<title data-rocx>{}</title>{}", &markup[..at], title.replace('&', "&amp;").replace('<', "&lt;"), &markup[at..])
+}
+
+/// The markup with the `<Meta>`s, `<Link>`s and `<Style>`s the page rendered before its `</head>`,
+/// in the order they ran, one with a key only where it is the last with it.
+fn headed(markup: &str, heads: &[(String, String)]) -> String {
+    let Some(end) = markup.find("</head>") else { return markup.to_string() };
+    let shown: String = heads
+        .iter()
+        .enumerate()
+        .filter(|(at, (key, _))| key.is_empty() || !heads[at + 1..].iter().any(|(later, _)| later == key))
+        .map(|(_, (_, markup))| markup.as_str())
+        .collect();
+    if shown.is_empty() {
+        return markup.to_string();
+    }
+    format!("{}{shown}{}", &markup[..end], &markup[end..])
+}
+
+/// The markup as the document the browser gets: `<!doctype html>` first (unless it begins with
+/// one), and before `</body>` the flash the page read, the answers, the plugins' scripts and the
+/// bootstrap.
+fn document(markup: &str, answers: &[[String; 3]], flash: Option<&str>, build: Option<&str>, around: &Around) -> String {
+    let begun = markup.trim_start().get(..9).is_some_and(|start| start.eq_ignore_ascii_case("<!doctype"));
+    let doctype = if begun { "" } else { "<!doctype html>" };
+    let scripts = format!("{}{}{}{}", flash.map(flash_script).unwrap_or_default(), answers_script(answers), around.scripts, start(build, around.version));
+    match markup.rfind("</body>") {
+        Some(at) => format!("{doctype}{}{scripts}{}", &markup[..at], &markup[at..]),
+        None => format!("{doctype}{markup}{scripts}"),
+    }
+}
+
+/// The flash a page read, as a script: the cookie's JSON as a JSON string, nothing in it that could
+/// end the script.
+fn flash_script(flash: &str) -> String {
+    format!("<script type=\"application/json\" class=\"rocx-flash\">{}</script>", quoted(flash).replace('<', "\\u003c"))
+}
+
+/// The answers as a script for the page: JSON, nothing in it that could end the script.
+fn answers_script(answers: &[[String; 3]]) -> String {
+    let mut json = String::from("[");
+    for (at, answer) in answers.iter().enumerate() {
+        if at > 0 {
+            json.push(',');
+        }
+        json.push('[');
+        for (index, part) in answer.iter().enumerate() {
+            if index > 0 {
+                json.push(',');
+            }
+            json.push_str(&quoted(part));
+        }
+        json.push(']');
+    }
+    json.push(']');
+    format!("<script type=\"application/json\" class=\"rocx-answers\">{}</script>", json.replace('<', "\\u003c"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::dom::Order;
+
+    #[test]
+    fn json_strings_are_written_as_serde_json_writes_them() {
+        assert_eq!(quoted("a\"b\\c\u{8}\u{c}\n\r\t\u{1}\u{1f}\u{7f}é</script>"), "\"a\\\"b\\\\c\\b\\f\\n\\r\\t\\u0001\\u001f\u{7f}é</script>\"");
+        assert_eq!(answers_script(&[["GET /a".into(), String::new(), "{\"status\":200}".into()]]), "<script type=\"application/json\" class=\"rocx-answers\">[[\"GET /a\",\"\",\"{\\\"status\\\":200}\"]]</script>");
+    }
+
+    #[test]
+    fn an_element_is_written_as_signals_rs_wrote_it() {
+        let mut dom = Dom::new(false);
+        let mut render = Render::default();
+        // `<a class="link" class:on={…} href="/x" hidden style={""} style:color={…} title="t">`, its
+        // computed class off, its style empty: the class's parts on, the attributes in order, the
+        // flag bare, the style written even empty (`always`), then what only the server adds.
+        let a = dom.element("a");
+        let order = Order {
+            attrs: vec![(dom.name("href"), false), (dom.name("hidden"), true), (dom.name("title"), false)],
+            classes: vec![
+                ClassPart { name: None, computed: false, text: "link".into(), on: true, always: true },
+                ClassPart { name: Some(dom.name("on")), computed: true, text: "on".into(), on: false, always: false },
+            ],
+            styles: vec![StylePart::Whole { computed: true, text: String::new(), always: true }, StylePart::Named(dom.name("color"))],
+        };
+        dom.set_order(a, order);
+        dom.set_attr(a, "href", "/x?a&b");
+        dom.set_attr(a, "hidden", "");
+        dom.set_attr(a, "title", "\"t\"");
+        let text = dom.text("<1>");
+        dom.append(a, text);
+        let own = dom.comment("");
+        dom.append(a, own);
+        render.extra.insert(a, vec!["aria-current=\"page\"".into()]);
+        let mut out = String::new();
+        write(&dom, &render, a, &mut out);
+        assert_eq!(out, "<a class=\"link\" href=\"/x?a&amp;b\" hidden title=\"&quot;t&quot;\" style=\"\" aria-current=\"page\">&lt;1&gt;</a>");
+        // A style:name with a value joins the empty one: "; " between, as signals.rs joined them.
+        dom.set_style(a, "color", "red");
+        let mut out = String::new();
+        write(&dom, &render, a, &mut out);
+        assert!(out.contains(" style=\"; color: red\""), "{out}");
+        // A void element has no end; raw text is written as it is; a labelled comment is.
+        let input = dom.element("input");
+        let raw = dom.text("a<b");
+        render.raw.insert(raw);
+        let (range, fragment) = dom.make_range("x");
+        dom.insert_before(fragment, raw, Some(range.end));
+        let mut out = String::new();
+        write(&dom, &render, input, &mut out);
+        write(&dom, &render, fragment, &mut out);
+        assert_eq!(out, "<input><!--x-->a<b<!--/x-->");
+    }
+
+    #[test]
+    fn a_link_is_current_as_signals_rs_said() {
+        assert_eq!(current("/docs", "/docs"), Some("page"));
+        assert_eq!(current("/docs/", "/docs?x=1"), Some("page"));
+        assert_eq!(current("/docs?x=1", "/docs?x=2"), None);
+        assert_eq!(current("/docs", "/docs/intro"), Some("true"));
+        assert_eq!(current("/", "/docs"), None);
+        assert_eq!(current("//elsewhere", "/"), None);
+    }
+}

@@ -9,19 +9,27 @@
 //! differ, the browser is right.
 //!
 //! Navigation is nav.rs's (D-138) and live updates live.rs's (D-140), each reaching in through the
-//! `pub(crate)` functions here. Roc's transition directives, glides' keys, `on:frame` and the
+//! `pub(crate)` functions here. What isn't the engine's own is asked of its platform
+//! (`Engine::platform`, `platform.rs`): requests, timers, the clock, what a browser does by itself.
+//!
+//! The engine's state is one `Engine`, the thread's current one (`with`): made by `init` (or `new`
+//! and `put`), taken out and put back by `take` and `put` (a server's renders interleave on one
+//! thread, each its own engine, as signals.rs's `stash`/`unstash` do). Roc's transition directives, glides' keys, `on:frame` and the
 //! keyboard's keys (D-142) are here as runtime.js has them; what moves on the screen is motion.rs's.
 //! Not here yet (spike/native-apps/README.md): hydration (a phone mounts from nothing), drag and drop.
 
 use crate::abi::RocErasedCallable as Callable;
-use crate::dom::{Dom, NodeId, Range};
+use crate::dom::{Dom, Label, NodeId, Range};
+use crate::forms::{self, Activation, Part};
+use crate::fx::{HashMap, HashSet};
+use crate::json::{self, Value};
+use crate::names;
+use crate::platform::{Answered, Platform, Request, Said};
+use crate::prelude::*;
 use crate::roc::{self, Abort, Wait};
 use crate::{Level, log};
-use crate::json::{self, Value};
-use std::cell::RefCell;
-use crate::fx::{HashMap, HashSet};
-use std::collections::{BTreeSet, VecDeque};
-use std::rc::Rc;
+use alloc::collections::{BTreeSet, VecDeque};
+use core::cell::RefCell;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum CompKind {
@@ -45,6 +53,9 @@ pub enum CompKind {
     Motion,
     /// `key={…}` computed (`ko`): its run answers the element's name on the page.
     Key,
+    /// `drag:data={…}` or `drag:image={…}` computed (`ddo`): what the element's drag carries
+    /// (`[[type, value], …]` as JSON) or shows (an element's id).
+    Drag,
 }
 
 /// What a computation reads: a signal, a memo, a memo's pending state (`is_pending!`), a row's
@@ -73,6 +84,20 @@ pub struct Scope {
     /// The level it is in (D-040: a route's keyed part, made anew when a read of the location in it
     /// won't follow a navigation: `nav::read_once`).
     level: Option<u64>,
+    /// Inside an element whose text the HTML parser reads as text (RCDATA: `<title>`, `<textarea>`):
+    /// its ranges' comments are the engine's own (`""`), as the server writes none there.
+    rcdata: bool,
+    /// Inside a `<NoHydration>` (the server's render alone): no comments either, what is read isn't
+    /// noted for the page, and a handler is refused.
+    pub(crate) region: bool,
+}
+
+impl Scope {
+    /// What a range made here is labelled: `label`, or the engine's own (`""`) inside RCDATA or a
+    /// `<NoHydration>`.
+    fn label(&self, label: Label) -> Label {
+        if self.rcdata || self.region { "" } else { label }
+    }
 }
 
 /// What runs when an owner runs again or goes: a box Roc kept (`on_cleanup!`), or the engine's own.
@@ -80,6 +105,8 @@ enum Cleanup {
     Kept(u64),
     Timer(u64),
     Title(u64),
+    /// A `<Meta>`, `<Link>` or `<Style>`'s hole's element (D-054), gone with its owner.
+    Head(u64),
     Action(String),
     /// A `use_before_leave!` listener (D-138), gone with its owner.
     Leave(u64),
@@ -160,6 +187,9 @@ struct Comp {
     part: Option<u64>,
     list: Option<u64>,
     fallback_range: Option<Range>,
+    /// A D-070 hole showing text alone: the `x` range its text is in (made `html` if it turns into
+    /// markup).
+    text_range: Option<Range>,
     settled: bool,
     // A markup hole's first run (`peek`), before its place is known.
     peek: bool,
@@ -200,8 +230,8 @@ impl Comp {
             recheck: false,
             queries: Vec::new(),
             state: MemoState::Pending,
-            value: std::ptr::null_mut(),
-            next: std::ptr::null_mut(),
+            value: core::ptr::null_mut(),
+            next: core::ptr::null_mut(),
             error: String::new(),
             refreshing: false,
             stale: false,
@@ -211,6 +241,7 @@ impl Comp {
             part: None,
             list: None,
             fallback_range: None,
+            text_range: None,
             settled: false,
             peek: false,
             hole_text: false,
@@ -279,6 +310,8 @@ struct Handler {
     release: Option<u64>,
     /// How many `Solid.update!`s it is inside now, whose reads of signals give its writes (D-094).
     own: u32,
+    /// Its writes let go of, not applied (`handle_quietly`: a leave listener asked about a load).
+    quiet: bool,
 }
 
 struct Probe {
@@ -397,6 +430,9 @@ pub struct KeyPress {
     pub ctrl: bool,
     pub alt: bool,
     pub meta: bool,
+    /// The fifth flag, Mod: Meta on macOS, Ctrl elsewhere (a browser says which it held; a phone
+    /// sends its Ctrl).
+    pub modifier: bool,
     pub key: String,
     pub code: String,
 }
@@ -407,16 +443,16 @@ impl KeyPress {
         let flags: Vec<char> = head.chars().take(5).collect();
         if head.len() > 5 && flags.len() == 5 && flags.iter().all(|flag| matches!(flag, '0' | '1')) {
             let on = |at: usize| flags[at] == '1';
-            return KeyPress { shift: on(0), ctrl: on(1), alt: on(2), meta: on(3), key: head[5..].to_string(), code: code.to_string() };
+            return KeyPress { shift: on(0), ctrl: on(1), alt: on(2), meta: on(3), modifier: on(4), key: head[5..].to_string(), code: code.to_string() };
         }
-        KeyPress { shift: false, ctrl: false, alt: false, meta: false, key: head.to_string(), code: code.to_string() }
+        KeyPress { shift: false, ctrl: false, alt: false, meta: false, modifier: false, key: head.to_string(), code: code.to_string() }
     }
 
     /// As `.keys` gives it to Roc (`keysOf`): the flags, Mod (Ctrl on a phone, as on Linux and
     /// Windows) last, then the key.
     pub fn keys(&self) -> String {
         let flag = |on: bool| if on { '1' } else { '0' };
-        format!("{}{}{}{}{}{}", flag(self.shift), flag(self.ctrl), flag(self.alt), flag(self.meta), flag(self.ctrl), self.key)
+        format!("{}{}{}{}{}{}", flag(self.shift), flag(self.ctrl), flag(self.alt), flag(self.meta), flag(self.modifier), self.key)
     }
 
     /// Whether it is the key a handler is for (`Enter`, `Shift+Enter`, `Mod+K`), with exactly those
@@ -430,7 +466,13 @@ impl KeyPress {
         } else {
             parts.pop().unwrap_or("")
         };
-        let held: Vec<&str> = parts.iter().map(|name| if *name == "Mod" { "Ctrl" } else { *name }).collect();
+        // Mod is held when the front end says so (its fifth flag), and is then Meta where Meta is what
+        // is down (a browser on macOS), else Ctrl: Ctrl+K on a Mac isn't Mod+K.
+        if parts.contains(&"Mod") && !self.modifier {
+            return false;
+        }
+        let mod_key = if self.modifier && self.meta && !self.ctrl { "Meta" } else { "Ctrl" };
+        let held: Vec<&str> = parts.iter().map(|name| if *name == "Mod" { mod_key } else { *name }).collect();
         let single = key.len() == 1 && key.chars().all(|c| c.is_ascii_alphanumeric());
         let same_key = if single {
             if self.key.len() == 1 && self.key.chars().all(|c| c.is_ascii_alphanumeric()) {
@@ -480,7 +522,6 @@ struct Timer {
     repeat: bool,
     scope: Scope,
     owner: Option<u64>,
-    stop: std::sync::Arc<std::sync::atomic::AtomicBool>,
 }
 
 struct Submission {
@@ -545,12 +586,10 @@ pub enum Asked {
     /// What the app said on its channels, and asked of them (D-140: `live::sent`): the items, and
     /// the stream it named.
     LiveSend(Vec<(String, Option<u64>)>, Option<u64>),
-    /// A transfer ticket, before a browser tab is opened to sign in through (D-144:
-    /// `handoff::transferred`).
-    Handoff,
-    /// The client id and a nonce, before Google's own account sheet is shown (D-150:
-    /// `handoff::nonced`).
-    Google,
+    /// The platform's own (a phone's transfer ticket before a browser tab is opened to sign in
+    /// through, D-144; the client id and a nonce before Google's own account sheet is shown,
+    /// D-150): its answer goes back to it (`Platform::answered`).
+    Platform,
 }
 
 /// A linked stylesheet: on its way, in (its text), or not to be had.
@@ -593,6 +632,11 @@ enum Task {
 }
 
 pub struct Engine {
+    /// Which engine this is (one more for each made on this thread): a message for an engine taken
+    /// out (`take`) names it.
+    pub instance: u64,
+    /// What the engine asks of the front end it runs under (`platform.rs`).
+    pub platform: Rc<dyn Platform>,
     ids: u64,
     pub dom: Dom,
     /// What the app's server is: requests to a path go there (`http://10.0.2.2:8080`).
@@ -632,6 +676,12 @@ pub struct Engine {
     titles: HashMap<u64, (u64, String)>,
     title_seqs: u64,
     pub title: Option<String>,
+    /// The `<Meta>`, `<Link>` and `<Style>` elements the page's holes say (D-054, runtime.js's
+    /// `heads`), by the computation that said each: its place (the first run's), its key and its
+    /// markup; and whether they changed since a front end last showed them (`head_tags`).
+    heads: HashMap<u64, (u64, String, String)>,
+    head_seqs: u64,
+    pub head_changed: bool,
     calling: Vec<(String, String)>,
     place: String,
     actions: HashMap<String, u32>,
@@ -659,6 +709,28 @@ pub struct Engine {
     animates: bool,
     /// Each element's name on the page (`key={…}`), for a glide between two lists.
     pub keys: HashMap<NodeId, String>,
+    /// While a browser hydrates (claim mode): effects' applies wait until the page is the engine's
+    /// (`hydrated`), as Solid's and runtime.js's run in the flush after hydrating.
+    pub holding_effects: bool,
+    /// Whether a live text hole is made between `x` comments, as the server writes one: while a
+    /// browser claims the server's page (whose comments its cursor reads). A render no server wrote
+    /// (a mount, a phone, a part made once the page is up) makes the text alone, as runtime.js did:
+    /// two nodes fewer a hole, a row's holes too (`marks_holes`).
+    pub claiming: bool,
+    /// Templates refused (runtime.js's `templates[id] = false`): rows are built node by node, as
+    /// `element` builds them (`refuse_templates`).
+    templates_refused: bool,
+    /// How many runs computations and components made, how many of them (and of handlers') ended
+    /// waiting, and how many runs a store's selections made (`memo_last`): runtime.js's `stats`,
+    /// which the tests read.
+    pub counts: Counts,
+    /// The levels made anew since a front end last asked, for having read the location once (D-040
+    /// §4.3): each its name (its route file), which a browser tells its observer (`remade`).
+    pub remade: Vec<String>,
+    /// What an element's drag carries (`drag:data`: `[[type, value], …]` as JSON) and shows
+    /// (`drag:image`: an element's id), by element: a browser puts them on its drag as it starts
+    /// (runtime.js's `dragged`). An element with either starts drags.
+    pub drags: HashMap<NodeId, Dragged>,
     /// Elements whose transition in plays once this flush is on the screen.
     pub entering: Vec<NodeId>,
     /// Parts on their way out, by token.
@@ -673,10 +745,34 @@ pub struct Engine {
     pub moved: bool,
     frames: Vec<FrameListener>,
     documents: Vec<DocumentListener>,
+    /// The button a `submit` being dispatched was sent by (the platform's `before` is told it).
+    submitter: Option<NodeId>,
+    /// The events the page's handlers take, each named once (`note_event`), and those named since a
+    /// front end last asked (`new_events`): a browser listens for each on its document.
+    events: HashSet<String>,
+    pub new_events: Vec<String>,
+    /// Elements given an `on:viewport` handler since a front end last asked (D-137): a browser
+    /// watches each one's scroll and size (a phone's layout says them).
+    pub new_views: Vec<NodeId>,
+    /// Elements given an `on:<event>.point` handler since a front end last asked, with the event.
+    pub new_points: Vec<(NodeId, String)>,
+    /// A server's render (`server.rs`): what it notes beside the document. None elsewhere.
+    #[cfg(feature = "render")]
+    pub server: Option<Box<crate::server::Render>>,
 }
 
-thread_local! {
-    static ENGINE: RefCell<Option<Engine>> = const { RefCell::new(None) };
+local! {
+    /// The thread's current engine (`with`), and its platform, kept beside it so that saying
+    /// something (`log`) never borrows the engine.
+    static ENGINE: RefCell<Option<Engine>> = RefCell::new(None);
+}
+
+local! {
+    static PLATFORM: RefCell<Option<Rc<dyn Platform>>> = RefCell::new(None);
+}
+
+local! {
+    static INSTANCES: core::cell::Cell<u64> = core::cell::Cell::new(0);
 }
 
 /// Runs `f` with the engine. Never call Roc, or anything that does, inside: a hosted function
@@ -684,31 +780,81 @@ thread_local! {
 pub fn with<R>(f: impl FnOnce(&mut Engine) -> R) -> R {
     ENGINE.with(|engine| {
         let mut engine = engine.borrow_mut();
-        f(engine.as_mut().expect("rocx native: the engine isn't started"))
+        match engine.as_mut() {
+            Some(engine) => f(engine),
+            None => crate::die("rocx: the engine isn't started"),
+        }
     })
 }
 
-/// Lets go of the engine (a dev client's new build replaces it): its timers stopped, and nothing
-/// of Roc's released, since what releases it is the last build's code.
-pub fn reset() {
-    let engine = ENGINE.with(|engine| engine.borrow_mut().take());
-    if let Some(engine) = engine {
-        for timer in engine.timers.values() {
-            timer.stop.store(true, std::sync::atomic::Ordering::Relaxed);
-        }
-        crate::live::stop_all(&engine.live);
+/// The current engine's platform, without borrowing the engine (`Engine::platform` inside `with`).
+pub fn platform() -> Rc<dyn Platform> {
+    match platform_now() {
+        Some(platform) => platform,
+        None => crate::die("rocx: the engine isn't started"),
     }
+}
+
+/// The current engine's platform, if there is an engine.
+pub fn platform_now() -> Option<Rc<dyn Platform>> {
+    PLATFORM.with(|platform| platform.borrow().clone())
+}
+
+/// Lets go of the engine (a dev client's new build replaces it): its timers and streams stopped,
+/// and nothing of Roc's released, since what releases it is the last build's code.
+pub fn reset() {
+    let Some(engine) = take() else { return };
+    for id in engine.timers.keys() {
+        engine.platform.clear_timer(*id);
+    }
+    crate::live::stop_all(&engine.live, &*engine.platform);
 }
 
 pub fn started() -> bool {
     ENGINE.with(|engine| engine.borrow().is_some())
 }
 
-pub fn init(origin: String, path: String) {
-    ENGINE.with(|engine| {
-        *engine.borrow_mut() = Some(Engine {
+/// The thread's engine, taken out (a render that pauses, `stash`): `with` has none until one is put
+/// back. Its timers, requests and streams stay its own: what comes back for it waits until it is.
+pub fn take() -> Option<Engine> {
+    let engine = ENGINE.with(|engine| engine.borrow_mut().take());
+    PLATFORM.with(|platform| *platform.borrow_mut() = None);
+    engine
+}
+
+/// `engine` made the thread's current one (a render that resumes, `unstash`); the one it replaces,
+/// if any, is answered.
+pub fn put(engine: Engine) -> Option<Engine> {
+    let platform = engine.platform.clone();
+    let before = ENGINE.with(|slot| slot.borrow_mut().replace(engine));
+    PLATFORM.with(|slot| *slot.borrow_mut() = Some(platform));
+    before
+}
+
+/// Whether the current engine is `instance` (a message for another waits, or is dropped).
+pub fn is(instance: u64) -> bool {
+    ENGINE.with(|engine| engine.borrow().as_ref().is_some_and(|engine| engine.instance == instance))
+}
+
+/// A new engine, the thread's current one: the app's server at `origin` (a path's requests go there;
+/// "" in a browser, whose paths are the page's), the app at `path`, `platform` what it asks.
+pub fn init(platform: Rc<dyn Platform>, origin: String, path: String) {
+    let engine = new(platform, origin, path);
+    let _ = put(engine);
+}
+
+/// A new engine, not yet any thread's (`put` makes it current).
+pub fn new(platform: Rc<dyn Platform>, origin: String, path: String) -> Engine {
+    let instance = INSTANCES.with(|count| {
+        count.set(count.get() + 1);
+        count.get()
+    });
+    let recording = platform.ops();
+    Engine {
+            instance,
+            platform,
             ids: 0,
-            dom: Dom::new(),
+            dom: Dom::new(recording),
             origin,
             path,
             nav: crate::nav::Nav::default(),
@@ -755,6 +901,12 @@ pub fn init(origin: String, path: String) {
             motions: HashMap::default(),
             animates: false,
             keys: HashMap::default(),
+            drags: HashMap::default(),
+            holding_effects: false,
+            claiming: false,
+            templates_refused: false,
+            counts: Counts::default(),
+            remade: Vec::new(),
             entering: Vec::new(),
             leaving: HashMap::default(),
             parts: HashMap::default(),
@@ -762,11 +914,29 @@ pub fn init(origin: String, path: String) {
             moved: false,
             frames: Vec::new(),
             documents: Vec::new(),
-        })
-    });
+            submitter: None,
+            events: HashSet::default(),
+            new_events: Vec::new(),
+            new_views: Vec::new(),
+            new_points: Vec::new(),
+            heads: HashMap::default(),
+            head_seqs: 0,
+            head_changed: false,
+            #[cfg(feature = "render")]
+            server: None,
+    }
 }
 
 impl Engine {
+    /// A handler for `event` was bound: a front end that listens for events by name (a browser's
+    /// document) is told of one it hasn't seen (`new_events`).
+    pub fn note_event(&mut self, event: &str) {
+        if !self.events.contains(event) {
+            self.events.insert(event.to_string());
+            self.new_events.push(event.to_string());
+        }
+    }
+
     fn id(&mut self) -> u64 {
         self.ids += 1;
         self.ids
@@ -778,7 +948,7 @@ impl Engine {
 
     /// A request of the host's own (a navigation's document, a stream's), sent once the engine is
     /// let go of; its answer goes where `asked` says (`answered`). Its id.
-    pub(crate) fn ask(&mut self, asked: Asked, method: &str, url: String, headers: Vec<(String, String)>, body: String) -> u64 {
+    pub fn ask(&mut self, asked: Asked, method: &str, url: String, headers: Vec<(String, String)>, body: String) -> u64 {
         let request = self.id();
         self.asked.insert(request, asked);
         self.outbox.push((request, method.to_string(), url, headers, body));
@@ -811,24 +981,46 @@ impl Engine {
     }
 
     /// A path the app gives, as the phone asks for it (`under`): the server's.
-    pub(crate) fn full_url(&self, url: &str) -> String {
+    pub fn full_url(&self, url: &str) -> String {
         self.under(url)
     }
 
     /// Whether an element has a handler for `event` (a view to make tappable, D-138).
-    pub fn listens(&self, node: NodeId, event: &str) -> bool {
-        self.listeners.get(&node).is_some_and(|listeners| listeners.iter().any(|listener| listener.event == event))
+    /// The key of the row whose range opens with `start` (a `<!--row-->` comment), for an observer's
+    /// row events (runtime.js's `key`).
+    pub fn row_key(&self, start: NodeId) -> Option<String> {
+        self.lists.values().find_map(|list| list.rows.iter().find(|(_, row)| row.range.start == start).map(|(key, _)| key.clone()))
     }
 
-    /// The stylesheets asked of the server so far (the tests').
-    #[cfg(test)]
-    pub(crate) fn sheets_asked(&self) -> Vec<String> {
+    /// How many boxes of Roc's it keeps (runtime.js's `kept.size`, for the tests).
+    pub fn kept_count(&self) -> usize {
+        self.kept.len()
+    }
+
+    /// Each endpoint's submissions' states, by its URL (runtime.js's `submissions`, for the tests).
+    pub fn submission_states(&self) -> Vec<(String, Vec<&'static str>)> {
+        self.submissions.iter().map(|(url, source)| (url.clone(), source.list.iter().map(|entry| entry.state).collect())).collect()
+    }
+
+    /// How many timers run (runtime.js's `timers.size`, for the tests).
+    pub fn timer_count(&self) -> usize {
+        self.timers.len()
+    }
+
+    pub fn listens(&self, node: NodeId, event: &str) -> bool {
+        self.listeners.get(&node).is_some_and(|listeners| listeners.iter().any(|listener| listener.event == event)) || (event == "dragstart" && self.drags.contains_key(&node))
+    }
+
+    /// The stylesheets asked of the server so far (rocx-native's tests').
+    #[doc(hidden)]
+    pub fn sheets_asked(&self) -> Vec<String> {
         self.sheets.keys().cloned().collect()
     }
 
-    /// Whether anything listens on the element at all.
+    /// Whether anything listens on the element at all (D-155: a phone keeps its view); one whose
+    /// drag carries or shows something starts drags (`listens`).
     pub fn listens_any(&self, node: NodeId) -> bool {
-        self.listeners.get(&node).is_some_and(|listeners| !listeners.is_empty())
+        self.listeners.get(&node).is_some_and(|listeners| !listeners.is_empty()) || self.drags.contains_key(&node)
     }
 
     fn comp(&mut self, id: u64) -> Option<&mut Comp> {
@@ -860,13 +1052,24 @@ impl Engine {
         id
     }
 
-    /// A read in the running computation: it runs again when what it read changes (`track`).
+    /// A read in the running computation: it runs again when what it read changes (`track`). A dev
+    /// build says where a component's body reads one (`Html.read_at!`'s place), once a place, as
+    /// runtime.js's `warnRead` and Solid 2.0's dev build say it; `untrack!` silences it.
     fn track(&mut self, source: Source) {
-        if let Some(making) = self.making()
-            && making.untracked == 0
-            && !making.sources.contains(&source)
-        {
+        let Some(making) = self.making() else { return };
+        if making.untracked > 0 {
+            return;
+        }
+        if !making.sources.contains(&source) {
             making.sources.push(source);
+        }
+        let component = matches!(self.current, Some(Current::Comp(id)) if self.comps.get(&id).is_some_and(|comp| comp.kind == CompKind::Component));
+        if component && !self.place.is_empty() && !self.serving() {
+            let place = self.place.clone();
+            self.warn_once(
+                &format!("read {place}"),
+                &format!("rocx: {place} reads a value that changes (a signal, a memo or a prop) in a component's body, once, as the component runs: what it shows won't follow it. Read it where it is used (in markup, a memo, an effect's compute or a handler), or, if one read is what you want, say so: untrack!(|| …)"),
+            );
         }
     }
 
@@ -965,6 +1168,58 @@ impl Engine {
         }
     }
 
+    /// Whether what runs now is inside a `<NoHydration>` (a server's render).
+    #[cfg_attr(not(feature = "render"), allow(dead_code))]
+    pub(crate) fn current_region(&self) -> bool {
+        match self.current {
+            Some(Current::Comp(id)) => self.comps.get(&id).is_some_and(|comp| comp.scope.region),
+            _ => false,
+        }
+    }
+
+    /// Whether this engine renders for a server (`server.rs`).
+    #[inline]
+    pub(crate) fn serving(&self) -> bool {
+        #[cfg(feature = "render")]
+        return self.server.is_some();
+        #[cfg(not(feature = "render"))]
+        false
+    }
+
+    /// Whether a live text hole is made between `x` comments (`claiming`): what the server writes,
+    /// in a server's render, in the browser's build rendering as the server would (`render_regions`),
+    /// and while a browser claims the server's page.
+    pub(crate) fn marks_holes(&self) -> bool {
+        self.claiming || self.serving() || REGIONS.with(|on| on.get())
+    }
+
+    /// In a server's render, whether what is made in `scope` is not to run: the render stopped, or
+    /// an `<Errored>` around it failed (signals.rs's walk stopped at the failure, and what was after
+    /// it inside the boundary never ran).
+    pub(crate) fn halted(&self, scope: &Scope) -> bool {
+        #[cfg(feature = "render")]
+        {
+            let Some(render) = self.server.as_deref() else { return false };
+            if render.stopped.is_some() {
+                return true;
+            }
+            let mut at = scope.errored;
+            while let Some(boundary) = at {
+                let Some(errored) = self.boundaries.get(&boundary) else { return false };
+                if errored.failed.is_some() {
+                    return true;
+                }
+                at = errored.scope.errored;
+            }
+            false
+        }
+        #[cfg(not(feature = "render"))]
+        {
+            let _ = scope;
+            false
+        }
+    }
+
     /// What runs now belongs to (`owner()`): a computation, itself; a handler, the one that made it.
     fn owner(&self) -> Option<u64> {
         match self.current {
@@ -1039,16 +1294,19 @@ pub enum Outcome {
 /// fails keeps it. The last complete run's cleanups run first.
 pub fn run(id: u64) -> Option<Outcome> {
     let (recheck, kind, runner) = with(|engine| {
-        let comp = engine.comp(id)?;
-        if comp.disposed {
+        let comp = engine.comps.get(&id)?;
+        // A server's render: nothing runs once it stopped, or inside an <Errored> that failed.
+        if comp.disposed || engine.halted(&comp.scope) {
             return None;
         }
-        Some((std::mem::take(&mut comp.recheck), comp.kind, comp.runner))
+        let comp = engine.comp(id)?;
+        Some((core::mem::take(&mut comp.recheck), comp.kind, comp.runner))
     })?;
     if recheck && !answers_changed(id) {
         return None;
     }
-    let cleanups = with(|engine| engine.comp(id).map(|comp| std::mem::take(&mut comp.made.cleanups)).unwrap_or_default());
+    with(|engine| engine.counts.runs += 1);
+    let cleanups = with(|engine| engine.comp(id).map(|comp| core::mem::take(&mut comp.made.cleanups)).unwrap_or_default());
     clean_up(cleanups);
     let previous = with(|engine| {
         let comp = engine.comp(id)?;
@@ -1056,15 +1314,22 @@ pub fn run(id: u64) -> Option<Outcome> {
         comp.used = HashSet::default();
         Some(engine.current.replace(Current::Comp(id)))
     })?;
-    let result = if kind == CompKind::Root { roc::mount() } else { roc::run(runner) };
-    with(|engine| engine.current = previous);
+    // A phone's and a browser's root is the app's mount; a server's, its page's box (`mount_page`).
+    let result = if kind == CompKind::Root && runner.is_null() { roc::mount() } else { roc::run(runner) };
+    let serving = with(|engine| {
+        engine.current = previous;
+        engine.serving()
+    });
     // A run that waits or fails: its frame, reclaimed once what it made is let go of (a crash's
     // isn't, as the browser's isn't).
     let mut unwound = None;
     let (outcome, out, failure) = match result {
         Ok(out) => (Outcome::Ok, Some(out), None),
         Err((Abort::Wait(wait), frame)) => {
-            with(|engine| engine.waiters.entry(wait).or_default().push(Waiter::Comp(id)));
+            with(|engine| {
+                engine.counts.aborts += 1;
+                engine.waiters.entry(wait).or_default().push(Waiter::Comp(id))
+            });
             unwound = Some(frame);
             (Outcome::Pending, None, None)
         }
@@ -1072,16 +1337,24 @@ pub fn run(id: u64) -> Option<Outcome> {
             unwound = Some(frame);
             (Outcome::Failed, None, Some((why, memo)))
         }
+        // A server's render ends at a crash (a 500).
+        Err((Abort::Crash(why), _)) if serving => {
+            with(|engine| stop_render(engine, why, true));
+            (Outcome::Failed, None, None)
+        }
         Err((Abort::Crash(why), _)) => {
             log(Level::Error, &format!("rocx native: Roc crashed: {why}"));
             (Outcome::Failed, None, Some((format!("crashed: {why}"), None)))
         }
     };
     // What it reads now is what it depends on, whatever the outcome; an untracked run depends on
-    // nothing (a read that waits runs it again).
+    // nothing (a read that waits runs it again). A server's render tracks nothing: nothing runs again.
     with(|engine| {
+        if serving {
+            return;
+        }
         let Some(comp) = engine.comps.get_mut(&id) else { return };
-        let old = std::mem::take(&mut comp.sources);
+        let old = core::mem::take(&mut comp.sources);
         let sources = if comp.untracked { Vec::new() } else { comp.making.as_ref().map(|making| making.sources.clone()).unwrap_or_default() };
         comp.sources = sources.clone();
         for source in &old {
@@ -1096,9 +1369,9 @@ pub fn run(id: u64) -> Option<Outcome> {
         let old = with(|engine| {
             let comp = engine.comp(id)?;
             let making = comp.making.take().unwrap_or_default();
-            let old = std::mem::replace(&mut comp.made, making);
+            let old = core::mem::replace(&mut comp.made, making);
             comp.queries = comp.made.queries.clone();
-            let used = std::mem::take(&mut comp.used);
+            let used = core::mem::take(&mut comp.used);
             let dropped: Vec<u64> = comp.calls.iter().filter(|(key, _)| !used.contains(*key)).map(|(_, &request)| request).collect();
             comp.calls.retain(|key, _| used.contains(key));
             engine.forget_requests(&dropped);
@@ -1113,7 +1386,7 @@ pub fn run(id: u64) -> Option<Outcome> {
             let comp = engine.comp(id)?;
             let making = comp.making.take();
             if comp.kind == CompKind::Memo {
-                let next = std::mem::replace(&mut comp.next, std::ptr::null_mut());
+                let next = core::mem::replace(&mut comp.next, core::ptr::null_mut());
                 roc::release(next);
             }
             making
@@ -1237,6 +1510,18 @@ pub fn probe(callable: Callable) -> Vec<u64> {
     })
 }
 
+/// A server's render stops (`server::Stop`): a crash, or a failure nothing caught.
+fn stop_render(engine: &mut Engine, why: String, crashed: bool) {
+    #[cfg(feature = "render")]
+    if crashed {
+        crate::server::stop_crashed(engine, why)
+    } else {
+        crate::server::stop_failed(engine, why)
+    }
+    #[cfg(not(feature = "render"))]
+    let _ = (engine, why, crashed);
+}
+
 /// A complete run's answer, applied: the node patched, or the memo's value set (`settle`).
 fn settle(id: u64, out: String) {
     let Some((kind, target, name)) = with(|engine| engine.comps.get(&id).map(|comp| (comp.kind, comp.target, comp.name.clone()))) else { return };
@@ -1248,9 +1533,9 @@ fn settle(id: u64, out: String) {
                 // quiet: its readers aren't told. It keeps the newest value all the same.
                 let quiet = comp.same && comp.state == MemoState::Ok && !comp.value.is_null();
                 comp.same = false;
-                let old = std::mem::replace(&mut comp.value, std::ptr::null_mut());
+                let old = core::mem::replace(&mut comp.value, core::ptr::null_mut());
                 roc::release(old);
-                comp.value = std::mem::replace(&mut comp.next, std::ptr::null_mut());
+                comp.value = core::mem::replace(&mut comp.next, core::ptr::null_mut());
                 comp.state = MemoState::Ok;
                 if !quiet {
                     engine.schedule_observers(&Source::Memo(id));
@@ -1296,11 +1581,13 @@ fn settle(id: u64, out: String) {
             let entries = json::parse(&out).and_then(Value::into_array).unwrap_or_default();
             settle_for(id, entries)
         }
-        // D-142: a computed transition, or key.
-        CompKind::Motion | CompKind::Key => {
+        // D-142: a computed transition, or key; what a drag carries or shows.
+        CompKind::Motion | CompKind::Key | CompKind::Drag => {
             let Target::Node(node) = target else { return };
             let value = json::parse(&out).unwrap_or(Value::Null);
-            if kind == CompKind::Key {
+            if kind == CompKind::Drag {
+                with(|engine| set_drag(engine, node, &name, value.as_str().unwrap_or("")));
+            } else if kind == CompKind::Key {
                 with(|engine| engine.keys.insert(node, value.as_str().unwrap_or("").to_string()));
             } else {
                 let spec = value.as_str().and_then(json::parse).unwrap_or(value);
@@ -1310,7 +1597,19 @@ fn settle(id: u64, out: String) {
         CompKind::Text | CompKind::Attr | CompKind::Optional | CompKind::Style | CompKind::Flag | CompKind::Class => {
             let Target::Node(node) = target else { return };
             let value = json::parse(&out).unwrap_or(Value::Null);
-            with(|engine| patch(engine, kind, node, &name, &value));
+            with(|engine| {
+                // A server writes what JS's `String(value)` and truthiness make of any value, as
+                // signals.rs did; the engine elsewhere takes a string and a bool.
+                #[cfg(feature = "render")]
+                if engine.serving() {
+                    let value = match kind {
+                        CompKind::Flag | CompKind::Class => Value::Bool(crate::server::truthy(&value)),
+                        _ => Value::String(crate::server::shown(&out, &value).into()),
+                    };
+                    return patch(engine, kind, node, &name, &value);
+                }
+                patch(engine, kind, node, &name, &value)
+            });
         }
         CompKind::Html | CompKind::Root => {
             let parsed = json::parse(&out).unwrap_or(Value::Null);
@@ -1344,10 +1643,19 @@ fn settle(id: u64, out: String) {
                         return;
                     }
                     with(|engine| {
-                        let range = engine.dom.wrap_in_range(text);
+                        let (kept, label) = engine.comps.get(&id).map(|comp| (comp.text_range, comp.scope.label("html"))).unwrap_or((None, ""));
+                        // Its text's `x` range, a markup hole's from now on (`html`).
+                        let range = match kept {
+                            Some(range) => {
+                                engine.dom.relabel(range, label);
+                                range
+                            }
+                            None => engine.dom.wrap_in_range(text, label),
+                        };
                         if let Some(made) = engine.comp(id) {
                             made.target = Target::Range(range);
                             made.hole_text = false;
+                            made.text_range = None;
                         }
                         Target::Range(range)
                     })
@@ -1363,7 +1671,11 @@ fn settle(id: u64, out: String) {
                 let built = build(node, Some(id), &scope);
                 with(|engine| engine.dom.append(fragment, built));
             }
-            with(|engine| engine.dom.replace_range(range, fragment));
+            with(|engine| {
+                engine.dom.replace_range(range, fragment);
+                // A browser's observer is told a markup hole was made anew, as runtime.js told it.
+                engine.dom.remade_op(range.start);
+            });
         }
         _ => {}
     }
@@ -1387,7 +1699,9 @@ fn patch(engine: &mut Engine, kind: CompKind, node: NodeId, name: &str, value: &
                 engine.dom.set_text(node, &text);
             }
         }
-        // A computed `class`: the `class:name`s that are on beside it stay.
+        // A computed `class`: its part, in the markup's order (`Dom::set_class_part`); or, on an element
+        // with no order kept, the `class:name`s that are on beside it stay.
+        CompKind::Attr | CompKind::Optional if name == "class" && engine.dom.set_class_part(node, &text) => {}
         CompKind::Attr | CompKind::Optional if name == "class" => {
             let old = engine.classes.insert(node, text.clone()).unwrap_or_default();
             let now = engine.dom.attr(node, "class");
@@ -1401,6 +1715,9 @@ fn patch(engine: &mut Engine, kind: CompKind, node: NodeId, name: &str, value: &
             }
         }
         CompKind::Attr => {
+            if name == "style" {
+                engine.dom.set_style_part(node, &text);
+            }
             if name == "value" {
                 // What a field shows is its property once someone has typed in it.
                 let now = engine.values.get(&node).cloned().or_else(|| engine.dom.attr(node, "value").map(str::to_string));
@@ -1413,6 +1730,9 @@ fn patch(engine: &mut Engine, kind: CompKind, node: NodeId, name: &str, value: &
             }
         }
         CompKind::Optional => {
+            if name == "style" {
+                engine.dom.set_style_part(node, &text);
+            }
             if text.is_empty() {
                 engine.dom.remove_attr(node, name);
             } else {
@@ -1479,6 +1799,8 @@ fn failed(id: u64, why: String, memo: Option<u64>) {
     let memo = if kind == CompKind::Memo { Some(id) } else { memo };
     match errored {
         Some(boundary) => errored_fail(boundary, why, memo),
+        // A server's render: a failure nothing catches is the page's (a 500).
+        None if with(|engine| engine.serving()) => with(|engine| stop_render(engine, why, false)),
         None => log(Level::Error, &format!("rocx: {why} (no <Errored> around it)")),
     }
 }
@@ -1523,10 +1845,10 @@ pub fn dispose(id: u64) {
             return None;
         }
         comp.disposed = true;
-        let sources = std::mem::take(&mut comp.sources);
+        let sources = core::mem::take(&mut comp.sources);
         let kind = comp.kind;
-        let cleanups = if kind == CompKind::Reaction { std::mem::take(&mut comp.cleanups) } else { Vec::new() };
-        let made = std::mem::take(&mut comp.made);
+        let cleanups = if kind == CompKind::Reaction { core::mem::take(&mut comp.cleanups) } else { Vec::new() };
+        let made = core::mem::take(&mut comp.made);
         let part = comp.part.take();
         let list = comp.list;
         let requests: Vec<u64> = comp.calls.drain().map(|(_, request)| request).collect();
@@ -1584,6 +1906,11 @@ fn clean_up(cleanups: Vec<Cleanup>) {
                 engine.titles.remove(&owner);
                 show_title(engine);
             }),
+            Cleanup::Head(owner) => with(|engine| {
+                if engine.heads.remove(&owner).is_some() {
+                    engine.head_changed = true;
+                }
+            }),
             Cleanup::Live(id) => crate::live::cleanup(id),
             Cleanup::Leave(id) => with(|engine| {
                 if let Some(at) = engine.nav.listeners.iter().position(|listener| listener.id == id) {
@@ -1621,7 +1948,9 @@ pub fn flush() {
             if let Some(id) = engine.dirty.pop_first() {
                 return Some(Step::Run(id));
             }
-            if let Some(id) = engine.due.pop_first() {
+            if !engine.holding_effects
+                && let Some(id) = engine.due.pop_first()
+            {
                 return Some(Step::Apply(id));
             }
             engine.tasks.pop_front().map(Step::Task)
@@ -1655,9 +1984,9 @@ pub fn flush() {
             }
         }
     }
-    let calls = with(|engine| std::mem::take(&mut engine.calling));
+    let calls = with(|engine| core::mem::take(&mut engine.calling));
     for (name, arg) in calls {
-        crate::call_native(&name, &arg);
+        call(&name, &arg);
     }
 }
 
@@ -1665,6 +1994,13 @@ enum Step {
     Run(u64),
     Apply(u64),
     Task(Task),
+}
+
+/// The page is the engine's (a browser hydrated it): the effects' applies held since it started run
+/// now, in a flush of their own (`holding_effects`).
+pub fn hydrated() {
+    with(|engine| engine.holding_effects = false);
+    flush();
 }
 
 /// An effect's apply (`applyReaction`): its last apply's cleanups first, then the box its compute
@@ -1677,7 +2013,7 @@ fn apply_reaction(id: u64) {
         }
         let failure = comp.failure.take();
         let runner = if failure.is_some() { comp.on_error } else { comp.apply };
-        let cleanups = std::mem::take(&mut comp.cleanups);
+        let cleanups = core::mem::take(&mut comp.cleanups);
         let scope = comp.scope.clone();
         if !engine.kept.contains_key(&runner) {
             if let Some(comp) = engine.comp(id) {
@@ -1723,14 +2059,14 @@ fn apply(writes: Vec<Write>) {
             Write::Signal(id, value) => with(|engine| {
                 // Held by a transition: the value under its optimistic writes, shown once they end.
                 if let Some(held) = engine.held.get_mut(&id) {
-                    let old = std::mem::replace(&mut held.base, value);
+                    let old = core::mem::replace(&mut held.base, value);
                     roc::release(old);
                     return;
                 }
                 // Its part went away while the handler ran: nothing reads it.
                 match engine.signals.get_mut(&id) {
                     Some(slot) => {
-                        let old = std::mem::replace(slot, value);
+                        let old = core::mem::replace(slot, value);
                         roc::release(old);
                         engine.schedule_observers(&Source::Signal(id));
                     }
@@ -1780,10 +2116,26 @@ fn later(write: Write) {
 pub fn handle(runner: u64, event: String, scope: Scope, owner: Option<u64>, cleanups_of: Option<u64>, release: Option<u64>) {
     let id = with(|engine| {
         let id = engine.id();
-        engine.handlers.insert(id, Handler { runner, calls: HashMap::default(), writes: Vec::new(), event, scope, owner, cleanups_of, release, own: 0 });
+        engine.handlers.insert(id, Handler { runner, calls: HashMap::default(), writes: Vec::new(), event, scope, owner, cleanups_of, release, own: 0, quiet: false });
         id
     });
     go(id);
+}
+
+/// A handler run for what it says, its writes let go of rather than applied (runtime.js's
+/// `probeLeave`: a leave listener asked whether it would stop a load, the browser's `beforeunload`).
+/// One that waits is dropped.
+pub fn handle_quietly(runner: u64, event: String, scope: Scope, owner: Option<u64>) {
+    let id = with(|engine| {
+        let id = engine.id();
+        engine.handlers.insert(id, Handler { runner, calls: HashMap::default(), writes: Vec::new(), event, scope, owner, cleanups_of: None, release: None, own: 0, quiet: true });
+        id
+    });
+    go(id);
+    with(|engine| {
+        engine.handlers.remove(&id);
+        engine.waiters.values_mut().for_each(|waiters| waiters.retain(|waiter| !matches!(waiter, Waiter::Handler(each) if *each == id)));
+    });
 }
 
 fn go(id: u64) {
@@ -1805,7 +2157,15 @@ fn go(id: u64) {
     with(|engine| engine.current = previous);
     match result {
         Ok(_) => {
-            let (writes, release) = with(|engine| engine.end_handler(id).map(|handler| (handler.writes, handler.release)).unwrap_or_default());
+            let (writes, release, quiet) = with(|engine| engine.end_handler(id).map(|handler| (handler.writes, handler.release, handler.quiet)).unwrap_or_default());
+            if quiet {
+                for write in writes {
+                    if let Write::Signal(_, value) | Write::Optimistic(_, value) = write {
+                        roc::release(value);
+                    }
+                }
+                return;
+            }
             apply(writes);
             if let Some(kept) = release {
                 with(|engine| engine.release_kept(kept));
@@ -1813,7 +2173,7 @@ fn go(id: u64) {
         }
         Err((why, frame)) => {
             let dropped = with(|engine| {
-                let writes = engine.handlers.get_mut(&id).map(|handler| std::mem::take(&mut handler.writes)).unwrap_or_default();
+                let writes = engine.handlers.get_mut(&id).map(|handler| core::mem::take(&mut handler.writes)).unwrap_or_default();
                 for write in writes {
                     if let Write::Signal(_, value) | Write::Optimistic(_, value) = write {
                         roc::release(value);
@@ -1826,7 +2186,10 @@ fn go(id: u64) {
                 frame.reclaim();
             }
             match why {
-                Abort::Wait(wait) => with(|engine| engine.waiters.entry(wait).or_default().push(Waiter::Handler(id))),
+                Abort::Wait(wait) => with(|engine| {
+                    engine.counts.aborts += 1;
+                    engine.waiters.entry(wait).or_default().push(Waiter::Handler(id))
+                }),
                 Abort::Failed(why, _) | Abort::Crash(why) => {
                     log(Level::Error, &format!("rocx: a handler failed: {why}"));
                     let release = with(|engine| engine.end_handler(id).and_then(|handler| handler.release));
@@ -1878,7 +2241,7 @@ fn errored_build(boundary: u64) -> NodeId {
         let errored = engine.boundaries.get(&boundary).expect("an <Errored> it builds");
         let (owner, scope, nodes) = (errored.owner, errored.scope.clone(), errored.nodes.clone());
         let inner = Scope { errored: Some(boundary), ..scope };
-        let inside = engine.new_comp(CompKind::Boundary, std::ptr::null_mut(), owner, inner.clone(), Target::None, "");
+        let inside = engine.new_comp(CompKind::Boundary, core::ptr::null_mut(), owner, inner.clone(), Target::None, "");
         if let Some(errored) = engine.boundaries.get_mut(&boundary) {
             errored.inside = Some(inside);
         }
@@ -1905,7 +2268,11 @@ fn errored_fail(boundary: u64, problem: String, memo: Option<u64>) {
             return;
         }
         errored.failed = Some(problem);
-        engine.tasks.push_back(Task::Fallback(boundary));
+        // A server's render shows the fallback where the boundary is, once what is inside is built
+        // (`build`'s "errored"), as signals.rs's walk did.
+        if !engine.serving() {
+            engine.tasks.push_back(Task::Fallback(boundary));
+        }
     });
 }
 
@@ -1919,6 +2286,8 @@ fn errored_fallback(boundary: u64) {
     if let Some(inside) = inside {
         dispose(inside);
     }
+    // Its fallback shows: `<!--errored:failed-->`, as the server writes it.
+    with(|engine| engine.dom.relabel(range, scope.label("errored:failed")));
     let fallback = with(|engine| {
         let fallback = engine.new_comp(CompKind::Html, runner, owner, scope, Target::Range(range), "fallback");
         if let Some(comp) = engine.comp(fallback) {
@@ -1938,13 +2307,17 @@ fn errored_retry(boundary: u64) {
         let errored = engine.boundaries.get_mut(&boundary)?;
         errored.failed.as_ref()?;
         errored.failed = None;
-        let memos = std::mem::take(&mut errored.memos);
+        let memos = core::mem::take(&mut errored.memos);
         Some((errored.fallback.take(), memos, errored.range))
     });
     let Some((fallback, memos, range)) = found else { return };
     if let Some(fallback) = fallback {
         dispose(fallback);
     }
+    with(|engine| {
+        let label = if engine.dom.label(range.start).unwrap_or("").is_empty() { "" } else { "errored" };
+        engine.dom.relabel(range, label);
+    });
     let failed = with(|engine| {
         let mut failed = memos.clone();
         let mut at = 0;
@@ -1974,7 +2347,7 @@ fn errored_retry(boundary: u64) {
 
 /// A part of the markup, built in `range`, owned by a computation of its own (`part`).
 fn part(nodes: &[Value], scope: &Scope, range: Range) -> u64 {
-    let owner = with(|engine| engine.new_comp(CompKind::Boundary, std::ptr::null_mut(), None, scope.clone(), Target::None, ""));
+    let owner = with(|engine| engine.new_comp(CompKind::Boundary, core::ptr::null_mut(), None, scope.clone(), Target::None, ""));
     let fragment = with(|engine| engine.dom.fragment());
     for node in nodes {
         let built = build(node, Some(owner), scope);
@@ -1988,6 +2361,9 @@ fn part(nodes: &[Value], scope: &Scope, range: Range) -> u64 {
 /// whether it holds, or, keyed (a `<Switch>`, a keyed `<Show>`, a route's level: `Html.switched`,
 /// D-053, D-040), its case's name (`"#…"`), a new one making it anew.
 fn settle_show(id: u64, answer: String) {
+    #[cfg(feature = "render")]
+    let holds = if with(|engine| engine.serving()) { json::parse(&answer).is_some_and(|value| crate::server::truthy(&value)) } else { !matches!(answer.as_str(), "false" | "null" | "\"\"" | "0") };
+    #[cfg(not(feature = "render"))]
     let holds = !matches!(answer.as_str(), "false" | "null" | "\"\"" | "0");
     let found = with(|engine| {
         let comp = engine.comp(id)?;
@@ -2012,12 +2388,15 @@ fn settle_show(id: u64, answer: String) {
     let outs = if first { Vec::new() } else { transitioned(range, true) };
     if !outs.is_empty() {
         let going = with(|engine| {
-            let (end, start) = (engine.dom.comment(), engine.dom.comment());
+            // The leaving part's range is the engine's own; the <Show>'s goes on, labelled as it was.
+            let label = engine.dom.label(range.start).unwrap_or("");
+            let (end, start) = (engine.dom.comment(""), engine.dom.comment(label));
             if let Some(parent) = engine.dom.nodes[range.end].parent {
                 engine.dom.insert_before(parent, end, Some(range.end));
                 engine.dom.insert_before(parent, start, Some(range.end));
             }
             let going = Range { start: range.start, end };
+            engine.dom.relabel(going, "");
             range = Range { start, end: range.end };
             engine.parts.remove(&going.start);
             engine.parts.insert(range.start, range.end);
@@ -2041,7 +2420,7 @@ fn settle_show(id: u64, answer: String) {
     let made = if holds && let Some(with_box) = with_box {
         // A function child: made when it shows, by its own computation, once, untracked.
         let made = with(|engine| {
-            let runner = engine.kept.get(&with_box).copied().unwrap_or(std::ptr::null_mut());
+            let runner = engine.kept.get(&with_box).copied().unwrap_or(core::ptr::null_mut());
             let made = engine.new_comp(CompKind::Html, runner, None, scope.clone(), Target::Range(range), "");
             if let Some(comp) = engine.comp(made) {
                 comp.untracked = true;
@@ -2123,8 +2502,8 @@ fn settle_for(id: u64, entries: Vec<Value>) {
                 }
                 return None;
             }
-            let (row_range, fragment) = engine.dom.make_range();
-            let callable = engine.kept.get(&runner).copied().unwrap_or(std::ptr::null_mut());
+            let (row_range, fragment) = engine.dom.make_range(scope.label("row"));
+            let callable = engine.kept.get(&runner).copied().unwrap_or(core::ptr::null_mut());
             let comp = engine.new_comp(CompKind::Html, callable, None, scope.clone(), Target::Range(row_range), "");
             if let Some(row) = engine.comp(comp) {
                 row.untracked = true;
@@ -2175,7 +2554,7 @@ fn settle_for(id: u64, entries: Vec<Value>) {
         }
     }
     // The order the rows were in, for the moves below.
-    let was = with(|engine| engine.lists.get_mut(&list).map(|list| std::mem::replace(&mut list.order, order.clone()))).unwrap_or_default();
+    let was = with(|engine| engine.lists.get_mut(&list).map(|list| core::mem::replace(&mut list.order, order.clone()))).unwrap_or_default();
     // The fallback while there are no rows.
     let (part_now, fallback_range) = with(|engine| engine.comp(id).map(|comp| (comp.part, comp.fallback_range)).unwrap_or_default());
     if !order.is_empty() {
@@ -2192,7 +2571,7 @@ fn settle_for(id: u64, entries: Vec<Value>) {
         });
     } else if fallback_range.is_none() {
         let (fallback, fragment) = with(|engine| {
-            let (fallback, fragment) = engine.dom.make_range();
+            let (fallback, fragment) = engine.dom.make_range(scope.label("fallback"));
             if let Some(parent) = engine.dom.nodes[range.end].parent {
                 engine.dom.insert_before(parent, fragment, Some(range.end));
             }
@@ -2312,13 +2691,40 @@ fn forget_node(engine: &mut Engine, node: NodeId) {
     engine.classes.remove(&node);
     engine.motions.remove(&node);
     engine.keys.remove(&node);
+    engine.drags.remove(&node);
     engine.parts.remove(&node);
+}
+
+/// What an element's drag carries (`drag:data`, `name` "data": `[[type, value], …]` as JSON) or
+/// shows (`drag:image`, `name` "image": an element's id).
+fn set_drag(engine: &mut Engine, node: NodeId, name: &str, value: &str) {
+    let own = engine.drags.entry(node).or_default();
+    if name == "data" {
+        own.data = value.to_string();
+    } else {
+        own.image = value.to_string();
+    }
+}
+
+/// What the engine has done, counted (`Engine::counts`).
+#[derive(Clone, Copy, Default, Debug)]
+pub struct Counts {
+    pub runs: u64,
+    pub aborts: u64,
+    pub selections: u64,
+}
+
+/// What an element's drag carries and shows (`Engine::drags`).
+#[derive(Clone, Default, Debug)]
+pub struct Dragged {
+    pub data: String,
+    pub image: String,
 }
 
 /// Runs `release` (disposing a part that is leaving) with what is inside it kept on the page
 /// (runtime.js's `keep`).
 fn keeping_inside(release: impl FnOnce()) {
-    let was = with(|engine| std::mem::replace(&mut engine.keeping, true));
+    let was = with(|engine| core::mem::replace(&mut engine.keeping, true));
     release();
     with(|engine| engine.keeping = was);
 }
@@ -2393,6 +2799,8 @@ fn leave(range: Range, outs: Vec<NodeId>) {
         for node in engine.dom.inside(range) {
             if engine.dom.tag(node).is_some() {
                 engine.dom.set_attr(node, "inert", "");
+                // Hidden from assistive technology too, as runtime.js's leave has it.
+                engine.dom.set_attr(node, "aria-hidden", "true");
                 engine.dom.set_style(node, "pointer-events", "none");
             }
         }
@@ -2476,7 +2884,7 @@ pub fn frame(now: f64) -> (bool, bool) {
             listener.last = Some(now);
             if connected {
                 listener.shown = true;
-                due.push((listener.runner, format!("{}", (ms * 1000.0).round() as u64), listener.scope.clone(), listener.owner));
+                due.push((listener.runner, format!("{}", (ms * 1000.0 + 0.5) as u64), listener.scope.clone(), listener.owner));
             }
             true
         });
@@ -2487,6 +2895,13 @@ pub fn frame(now: f64) -> (bool, bool) {
         handle(runner, micros, scope, owner, None, None);
     }
     (ran, with(|engine| !engine.frames.is_empty()))
+}
+
+/// The elements whose `on:frame` handlers run each frame (a browser's observer is told which ran).
+/// Read before `frame` runs them: those whose handler is kept and whose element is on the page (one
+/// that left is let go of by `frame`, and isn't told).
+pub fn frame_elements() -> Vec<NodeId> {
+    with(|engine| engine.frames.iter().filter(|listener| engine.kept.contains_key(&listener.runner) && engine.dom.connected(listener.element)).map(|listener| listener.element).collect())
 }
 
 /// The page's `<body>` (a key with no element focused goes to it, D-142), or its root.
@@ -2541,7 +2956,7 @@ fn drop_list(list: u64) {
 // ---- Building ----
 
 fn kept_box(id: Option<u64>) -> Callable {
-    with(|engine| id.and_then(|id| engine.kept.get(&id).copied()).unwrap_or(std::ptr::null_mut()))
+    with(|engine| id.and_then(|id| engine.kept.get(&id).copied()).unwrap_or(core::ptr::null_mut()))
 }
 
 /// A static hole's computation, let go of: nothing will run it (`forget`).
@@ -2571,19 +2986,33 @@ fn is_static(id: u64, outcome: Option<Outcome>) -> bool {
 pub fn build(node: &Value, owner: Option<u64>, scope: &Scope) -> NodeId {
     let kind = node.get("t").and_then(Value::as_str).unwrap_or("");
     let reference = node.get("r").and_then(Value::as_u64);
+    #[cfg(feature = "render")]
+    if let Some(built) = server_build(node, kind, owner, scope) {
+        return built;
+    }
     match kind {
         "s" | "raw" => with(|engine| engine.dom.text(node.get("v").and_then(Value::as_str).unwrap_or(""))),
         "x" => {
             let (text, comp) = with(|engine| {
                 let text = engine.dom.text("");
-                let runner = reference.and_then(|id| engine.kept.get(&id).copied()).unwrap_or(std::ptr::null_mut());
+                let runner = reference.and_then(|id| engine.kept.get(&id).copied()).unwrap_or(core::ptr::null_mut());
                 (text, engine.new_comp(CompKind::Text, runner, owner, scope.clone(), Target::Node(text), ""))
             });
             let outcome = run(comp);
             if is_static(comp, outcome) {
                 forget(comp, owner);
+                return text;
             }
-            text
+            // A live text hole is its text between `x` comments, as the server writes it; where no
+            // server wrote the page, the text alone (`marks_holes`).
+            with(|engine| {
+                if !engine.marks_holes() {
+                    return text;
+                }
+                let (range, fragment) = engine.dom.make_range(scope.label("x"));
+                engine.dom.insert_before(fragment, text, Some(range.end));
+                fragment
+            })
         }
         "h" | "l" => {
             let runner = kept_box(reference);
@@ -2609,7 +3038,7 @@ pub fn build(node: &Value, owner: Option<u64>, scope: &Scope) -> NodeId {
                 return fragment;
             }
             let (range, fragment) = with(|engine| {
-                let (range, fragment) = engine.dom.make_range();
+                let (range, fragment) = engine.dom.make_range(scope.label(if kind == "h" { "html" } else { "list" }));
                 if let Some(made) = engine.comp(comp) {
                     made.target = Target::Range(range);
                 }
@@ -2649,17 +3078,30 @@ pub fn build(node: &Value, owner: Option<u64>, scope: &Scope) -> NodeId {
                 return fragment;
             }
             if let Some(value) = nodes.as_deref().and_then(lone_text) {
+                // Text alone, live: between `x` comments, as the server writes a text hole (where no
+                // server wrote the page, the text alone: its range made if it turns into markup).
                 return with(|engine| {
                     let text = engine.dom.text(&value);
+                    if !engine.marks_holes() {
+                        if let Some(made) = engine.comp(comp) {
+                            made.target = Target::Node(text);
+                            made.hole_text = true;
+                            made.text_range = None;
+                        }
+                        return text;
+                    }
+                    let (range, fragment) = engine.dom.make_range(scope.label("x"));
+                    engine.dom.insert_before(fragment, text, Some(range.end));
                     if let Some(made) = engine.comp(comp) {
                         made.target = Target::Node(text);
                         made.hole_text = true;
+                        made.text_range = Some(range);
                     }
-                    text
+                    fragment
                 });
             }
             let (range, fragment) = with(|engine| {
-                let (range, fragment) = engine.dom.make_range();
+                let (range, fragment) = engine.dom.make_range(scope.label("html"));
                 if let Some(made) = engine.comp(comp) {
                     made.target = Target::Range(range);
                 }
@@ -2709,7 +3151,7 @@ pub fn build(node: &Value, owner: Option<u64>, scope: &Scope) -> NodeId {
         "loading" => {
             let (at, range, fragment, inner) = with(|engine| {
                 let at = engine.id();
-                let (range, fragment) = engine.dom.make_range();
+                let (range, fragment) = engine.dom.make_range(scope.label("loading"));
                 let children = engine.dom.fragment();
                 engine.loadings.insert(at, Loading { waiting: HashSet::default(), revealed: false, built: false, range, children });
                 (at, range, fragment, Scope { loading: Some(at), ..scope.clone() })
@@ -2743,7 +3185,7 @@ pub fn build(node: &Value, owner: Option<u64>, scope: &Scope) -> NodeId {
             let runner = kept_box(reference);
             let shared = Rc::new(node.clone());
             let (comp, fragment) = with(|engine| {
-                let (range, fragment) = engine.dom.make_range();
+                let (range, fragment) = engine.dom.make_range(scope.label(if kind == "show" { "show" } else { "for" }));
                 let comp = engine.new_comp(if kind == "show" { CompKind::Show } else { CompKind::For }, runner, owner, scope.clone(), Target::Range(range), "");
                 let list = node.get("id").and_then(Value::as_u64);
                 if let Some(list) = list {
@@ -2757,19 +3199,33 @@ pub fn build(node: &Value, owner: Option<u64>, scope: &Scope) -> NodeId {
                 }
                 (comp, fragment)
             });
-            run(comp);
+            let outcome = run(comp);
+            // A <Show> whose case read nothing that changes is static (D-052, D-070): the server
+            // writes no comments around it, so its range is the engine's own.
+            if kind == "show" && is_static(comp, outcome) {
+                with(|engine| {
+                    if let Some(Target::Range(range)) = engine.comps.get(&comp).map(|comp| comp.target) {
+                        engine.dom.relabel(range, "");
+                    }
+                });
+            }
             fragment
         }
         "errored" => {
             let runner = kept_box(reference);
             let (boundary, range, fragment) = with(|engine| {
-                let (range, fragment) = engine.dom.make_range();
+                let (range, fragment) = engine.dom.make_range(scope.label("errored"));
                 let boundary = engine.id();
                 engine.boundaries.insert(boundary, Errored { runner, nodes: children(node).cloned().collect(), owner, scope: scope.clone(), range, failed: None, memos: Vec::new(), inside: None, fallback: None });
                 (boundary, range, fragment)
             });
             let built = errored_build(boundary);
             with(|engine| engine.dom.insert_before(fragment, built, Some(range.end)));
+            // A server's render: the fallback where the boundary is, now that what is inside is
+            // built (`errored_fail` queues nothing there).
+            if with(|engine| engine.serving() && engine.boundaries.get(&boundary).is_some_and(|errored| errored.failed.is_some())) {
+                errored_fallback(boundary);
+            }
             fragment
         }
         "c" => {
@@ -2795,9 +3251,31 @@ pub fn build(node: &Value, owner: Option<u64>, scope: &Scope) -> NodeId {
             fragment
         }
         "doctype" => with(|engine| engine.dom.fragment()),
+        // Rendering as the server would where there is no server (the browser's build in Node,
+        // `render_regions`): the region's children built between its comments, as the server writes
+        // them (the server's half of an app has them; the browser's copy has none).
+        "nh" if REGIONS.with(|on| on.get()) && !scope.rcdata => {
+            let (range, fragment) = with(|engine| engine.dom.make_range("nohydration"));
+            for child in children(node) {
+                let built = build(child, owner, scope);
+                with(|engine| engine.dom.insert_before(fragment, built, Some(range.end)));
+            }
+            fragment
+        }
+        // The server's alone (the browser's copy of the app has nothing inside it): a range labelled
+        // as the server writes it. A browser's document (one recording ops) keeps the server's
+        // markup between its comments (hydrating, rendering <body> again, a navigation's document);
+        // a phone fills it with the region the page's document has there (nav.rs's
+        // `fill_regions`). Inside RCDATA, nothing (a region in a region is its markup).
         "nh" => with(|engine| {
-            engine.warn_once("nh", "rocx native: a <NoHydration> is the server's, and a phone has no server render: it is empty here");
-            engine.dom.fragment()
+            if scope.rcdata {
+                return engine.dom.fragment();
+            }
+            let (range, fragment) = engine.dom.make_range("nohydration");
+            if !engine.dom.recording {
+                engine.nav.regions.push((range, String::new()));
+            }
+            fragment
         }),
         // `<Document on:keydown.Mod+K={…} />`, `<Window …>` (D-142, runtime.js's `listenOn`): handlers
         // for the events that reach the page, after its elements' own, while their owner lasts.
@@ -2809,6 +3287,7 @@ pub fn build(node: &Value, owner: Option<u64>, scope: &Scope) -> NodeId {
                 }
                 let runner = attr.get(2).and_then(Value::as_u64).unwrap_or(0);
                 let wanted = attr.get(3).and_then(Value::as_str).map(str::to_string);
+                engine.note_event(text_at(attr, 1));
                 engine.documents.push(DocumentListener { event: text_at(attr, 1).to_string(), kind: kind.to_string(), runner, wanted, scope: scope.clone(), owner });
             }
             engine.dom.fragment()
@@ -2824,13 +3303,210 @@ fn children(node: &Value) -> impl Iterator<Item = &Value> {
     node.get("c").and_then(Value::as_array).into_iter().flatten()
 }
 
+/// What a server's render builds its own way (`server.rs`), or `None` for what it builds as every
+/// front end does: nothing once the render stopped or an `<Errored>` around failed; a `<script>`'s
+/// or `<style>`'s text and the doctype written as they are; a `<NoHydration>`'s markers and what is
+/// inside without any; `<Document>`/`<Window>` as nothing (refused inside a `<NoHydration>`); an
+/// element as signals.rs wrote one (`server_element`).
+#[cfg(feature = "render")]
+fn server_build(node: &Value, kind: &str, owner: Option<u64>, scope: &Scope) -> Option<NodeId> {
+    use crate::server;
+    let (serving, halted) = with(|engine| (engine.serving(), engine.serving() && engine.halted(scope)));
+    if !serving {
+        return None;
+    }
+    if halted {
+        return Some(with(|engine| engine.dom.fragment()));
+    }
+    match kind {
+        "raw" | "doctype" => Some(with(|engine| {
+            let text = if kind == "doctype" { "<!doctype html>" } else { node.get("v").and_then(Value::as_str).unwrap_or("") };
+            let made = engine.dom.text(text);
+            if let Some(render) = engine.server.as_deref_mut() {
+                render.raw.insert(made);
+            }
+            made
+        })),
+        "nh" => {
+            if scope.region || scope.rcdata {
+                let fragment = with(|engine| engine.dom.fragment());
+                for child in children(node) {
+                    let built = build(child, owner, scope);
+                    with(|engine| engine.dom.append(fragment, built));
+                }
+                return Some(fragment);
+            }
+            let inner = Scope { region: true, ..scope.clone() };
+            let (range, fragment, before) = with(|engine| {
+                let (range, fragment) = engine.dom.make_range("nohydration");
+                (range, fragment, engine.server.as_deref().map_or(0, |render| render.region_reads))
+            });
+            for child in children(node) {
+                let built = build(child, owner, &inner);
+                with(|engine| engine.dom.insert_before(fragment, built, Some(range.end)));
+            }
+            // What is inside read an endpoint (D-120): the server's data, taken again by the browser
+            // from the page's document after a form's result.
+            with(|engine| {
+                if engine.server.as_deref().is_some_and(|render| render.region_reads > before) {
+                    engine.dom.relabel(range, "nohydration:read");
+                }
+            });
+            Some(fragment)
+        }
+        "listen" => Some(with(|engine| {
+            let first = node.get("a").and_then(Value::as_array).and_then(|handlers| handlers.first()).and_then(Value::as_array).and_then(|handler| handler.get(1)).and_then(Value::as_str);
+            if let Some(event) = first
+                && scope.region
+            {
+                let tag = if node.get("to").and_then(Value::as_str) == Some("window") { "Window" } else { "Document" };
+                server::stop_crashed(engine, server::in_region(tag, event));
+            }
+            engine.dom.fragment()
+        })),
+        "e" => Some(server_element(node, owner, scope)),
+        _ => None,
+    }
+}
+
+/// An element as signals.rs wrote one: a tag or attribute name markup may not have never written
+/// (D-079, noted for the log); its handlers, transitions and keys the browser's (refused inside a
+/// `<NoHydration>`, where nothing would run them); its attributes set and computed as every front
+/// end does, in the markup's order; a password field's name noted (the flash's note leaves it
+/// out); and after its style, a photo's copies (D-125) and a same-app link's `aria-current` (D-086).
+#[cfg(feature = "render")]
+fn server_element(node: &Value, owner: Option<u64>, scope: &Scope) -> NodeId {
+    use crate::server;
+    let tag = node.get("tag").and_then(Value::as_str).unwrap_or("");
+    if !server::written_element(tag, node) {
+        return with(|engine| {
+            server::refused(engine, format!("<{tag}>"));
+            engine.dom.fragment()
+        });
+    }
+    let mut kept: Vec<&Vec<Value>> = Vec::new();
+    let (mut secret, mut named, mut authored, mut enhanced) = (false, String::new(), false, false);
+    let mut refused: Vec<String> = Vec::new();
+    for attr in node.get("a").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_array) {
+        let (kind, name) = (text_at(attr, 0), text_at(attr, 1));
+        if name.eq_ignore_ascii_case("aria-current") {
+            authored = true;
+        }
+        if kind == "v" {
+            let value = attr.get(2).map(|value| server::shown("", value)).unwrap_or_default();
+            match name {
+                "type" => secret = value.eq_ignore_ascii_case("password"),
+                "name" => named = value,
+                _ => {}
+            }
+        }
+        if matches!(kind, "v" | "o" | "oo" | "vo" | "f" | "fo") && !server::plain_attribute(name) {
+            refused.push(format!("{name} on <{tag}>"));
+            continue;
+        }
+        match kind {
+            "on" | "onp" | "onk" | "frame" | "view" if scope.region => {
+                return with(|engine| {
+                    for each in refused {
+                        server::refused(engine, each);
+                    }
+                    server::stop_crashed(engine, server::in_region(tag, name));
+                    engine.dom.fragment()
+                });
+            }
+            "e" => enhanced = true,
+            "v" | "o" | "oo" | "vo" | "f" | "fo" | "ci" | "co" | "sv" | "so" => kept.push(attr),
+            _ => {}
+        }
+    }
+    if !refused.is_empty() {
+        with(|engine| {
+            for each in refused {
+                server::refused(engine, each);
+            }
+        });
+    }
+    let element = element_of(tag, &kept, owner, scope);
+    let (said, href, here) = with(|engine| {
+        if secret
+            && tag.eq_ignore_ascii_case("input")
+            && !named.is_empty()
+            && let Some(render) = engine.server.as_deref_mut()
+        {
+            render.secrets.push(core::mem::take(&mut named));
+        }
+        let said: Vec<(String, String)> = if enhanced && tag.eq_ignore_ascii_case("img") {
+            ["src", "width", "height", "sizes"].iter().filter_map(|name| engine.dom.attr(element, name).map(|value| (name.to_string(), value.to_string()))).collect()
+        } else {
+            Vec::new()
+        };
+        let href = (tag == "a" && !authored).then(|| engine.dom.attr(element, "href").map(str::to_string)).flatten();
+        (said, href, engine.server.as_deref().map(|render| render.here.clone()).unwrap_or_default())
+    });
+    let mut extra = Vec::new();
+    // A photo's copies, once made (D-125): asked of the server outside the engine's borrow (a static
+    // build's page waits for them, pausing the render).
+    if enhanced && tag.eq_ignore_ascii_case("img") && said.iter().any(|(name, _)| name == "src") {
+        extra.extend(platform().enhanced(&said));
+    }
+    if let Some(current) = href.as_deref().and_then(|href| server::current(href, &here)) {
+        extra.push(format!("aria-current=\"{current}\""));
+    }
+    if !extra.is_empty() {
+        with(|engine| {
+            if let Some(render) = engine.server.as_deref_mut() {
+                render.extra.insert(element, extra);
+            }
+        });
+    }
+    let rcdata = matches!(tag, "title" | "textarea");
+    let inner = if rcdata && !scope.rcdata { Scope { rcdata: true, ..scope.clone() } } else { scope.clone() };
+    for child in children(node) {
+        let built = build(child, owner, &inner);
+        with(|engine| engine.dom.append(element, built));
+    }
+    element
+}
+
 /// An element, its attributes set and its holes and handlers bound (`element`, `bind`).
 fn element(node: &Value, owner: Option<u64>, scope: &Scope) -> NodeId {
     let tag = node.get("tag").and_then(Value::as_str).unwrap_or("div");
-    let attrs: Vec<&Vec<Value>> = node.get("a").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_array).collect();
+    let mut attrs: Vec<&Vec<Value>> = node.get("a").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_array).collect();
+    // What markup may not name (D-079) is never made, as the server never writes it: an element
+    // (nothing in its place) or an attribute (a computed one's box let go of), each said once.
+    if !names::written_element(tag, node) {
+        return with(|engine| {
+            engine.warn_once(&format!("d079 <{tag}>"), &names::refusal(&format!("<{tag}>")));
+            for attr in &attrs {
+                if names::named_kind(text_at(attr, 0)) && text_at(attr, 0).len() == 2 {
+                    engine.release_kept(attr.get(2).and_then(Value::as_u64).unwrap_or(0));
+                }
+            }
+            engine.dom.fragment()
+        });
+    }
+    if attrs.iter().any(|attr| names::named_kind(text_at(attr, 0)) && !names::plain_attribute(text_at(attr, 1))) {
+        with(|engine| {
+            attrs.retain(|attr| {
+                let (kind, name) = (text_at(attr, 0), text_at(attr, 1));
+                if !names::named_kind(kind) || names::plain_attribute(name) {
+                    return true;
+                }
+                let what = format!("{name} on <{tag}>");
+                engine.warn_once(&format!("d079 {what}"), &names::refusal(&what));
+                if kind.len() == 2 {
+                    engine.release_kept(attr.get(2).and_then(Value::as_u64).unwrap_or(0));
+                }
+                false
+            });
+        });
+    }
     let element = element_of(tag, &attrs, owner, scope);
+    // RCDATA's text (a `<title>`'s, a `<textarea>`'s): the server writes no comments in it.
+    let rcdata = matches!(tag, "title" | "textarea");
+    let inner = if rcdata && !scope.rcdata { Scope { rcdata: true, ..scope.clone() } } else { scope.clone() };
     for child in children(node) {
-        let built = build(child, owner, scope);
+        let built = build(child, owner, &inner);
         with(|engine| engine.dom.append(element, built));
     }
     element
@@ -2903,7 +3579,7 @@ enum Slot<'a> {
 fn instantiate(id: usize, template: &Template, parts: &[Value], owner: Option<u64>, scope: &Scope) -> NodeId {
     let mut slots = Vec::new();
     let root = with(|engine| {
-        if cfg!(target_arch = "wasm32") && !engine.dom.template_sent(id) {
+        if engine.dom.recording && !engine.dom.template_sent(id) {
             engine.dom.template_op(id, &template.html);
         }
         let mut nodes = Vec::new();
@@ -2921,8 +3597,21 @@ fn instantiate(id: usize, template: &Template, parts: &[Value], owner: Option<u6
                         Some(written) => all.push(written),
                         None => {
                             if let Some(part) = parts.get(at).and_then(Value::as_array) {
-                                all.push(part);
-                                own.push(part);
+                                let (kind, name) = (text_at(part, 0), text_at(part, 1));
+                                // A part's name markup can't have (D-079) is left out, as `element`
+                                // leaves it out.
+                                if names::named_kind(kind) && !names::plain_attribute(name) {
+                                    with(|engine| {
+                                        let what = format!("{name} on <{}>", engine.dom.tag(element).unwrap_or(""));
+                                        engine.warn_once(&format!("d079 {what}"), &names::refusal(&what));
+                                        if kind.len() == 2 {
+                                            engine.release_kept(part.get(2).and_then(Value::as_u64).unwrap_or(0));
+                                        }
+                                    });
+                                } else {
+                                    all.push(part);
+                                    own.push(part);
+                                }
                             }
                             at += 1;
                         }
@@ -2975,7 +3664,7 @@ fn skeletal<'a>(dom: &mut Dom, node: &'a Skel, nodes: &mut Vec<NodeId>, slots: &
             Some(element)
         }
         Skel::Slot => {
-            let placeholder = dom.comment();
+            let placeholder = dom.comment("");
             nodes.push(placeholder);
             slots.push(Slot::Child(placeholder));
             Some(placeholder)
@@ -3043,24 +3732,20 @@ fn element_of(tag: &str, attrs: &[&Vec<Value>], owner: Option<u64>, scope: &Scop
 }
 
 /// An element given its attributes `own` (`all` of them, in the markup's order; the others are on
-/// it already, a template's written ones): set, bound and computed (runtime.js's `fill`).
+/// it already, a template's written ones): set, bound and computed (runtime.js's `fill`); for a
+/// browser's DOM, its attributes then in the server's order (`Dom::reorder`).
 fn fill(element: NodeId, all: &[&Vec<Value>], own: &[&Vec<Value>], owner: Option<u64>, scope: &Scope) {
+    fill_unordered(element, all, own, owner, scope);
+    with(|engine| engine.dom.reorder(element));
+}
+
+fn fill_unordered(element: NodeId, all: &[&Vec<Value>], own: &[&Vec<Value>], owner: Option<u64>, scope: &Scope) {
     with(|engine| {
-        if own.iter().any(|attr| text_at(attr, 0) == "ci" || (matches!(text_at(attr, 0), "v" | "o") && text_at(attr, 1) == "class")) {
-            let mut classes = Vec::new();
-            for attr in all {
-                let kind = text_at(attr, 0);
-                let name = text_at(attr, 1);
-                match kind {
-                    "v" if name == "class" => classes.push(text_at(attr, 2).to_string()),
-                    "o" if name == "class" && !text_at(attr, 2).is_empty() => classes.push(text_at(attr, 2).to_string()),
-                    "ci" if attr.get(2).and_then(Value::as_bool) == Some(true) => classes.push(name.to_string()),
-                    _ => {}
-                }
-            }
-            if !classes.is_empty() {
-                engine.dom.set_attr(element, "class", &classes.join(" "));
-            }
+        // The markup's order, kept beside the element where its storage's differs (computed
+        // attributes come after written ones, a flag is stored as "", the class and style have
+        // parts): what the server writes (`Dom::attributes`). The class is written from its parts.
+        if let Some(order) = markup_order(&mut engine.dom, all) {
+            engine.dom.set_order(element, order);
         }
         for attr in own {
             let kind = text_at(attr, 0);
@@ -3098,19 +3783,46 @@ fn fill(element: NodeId, all: &[&Vec<Value>], own: &[&Vec<Value>], owner: Option
             "on" | "onp" | "onk" => {
                 let runner = attr.get(2).and_then(Value::as_u64).unwrap_or(0);
                 let wanted = attr.get(3).and_then(Value::as_str).map(str::to_string);
-                with(|engine| engine.listeners.entry(element).or_default().push(Listener { event: name.to_string(), kind: kind.to_string(), runner, wanted, scope: scope.clone(), owner }));
+                with(|engine| {
+                    engine.note_event(name);
+                    engine.listeners.entry(element).or_default().push(Listener { event: name.to_string(), kind: kind.to_string(), runner, wanted, scope: scope.clone(), owner })
+                });
             }
             // `on:viewport` (D-137): its handler told the element's scroll and size once it is laid
             // out and each time they change (native::render's `viewports`, `fire`).
             "view" => {
                 let runner = attr.get(2).and_then(Value::as_u64).unwrap_or(0);
-                with(|engine| engine.listeners.entry(element).or_default().push(Listener { event: "viewport".to_string(), kind: kind.to_string(), runner, wanted: None, scope: scope.clone(), owner }));
+                with(|engine| {
+                    engine.new_views.push(element);
+                    engine.listeners.entry(element).or_default().push(Listener { event: "viewport".to_string(), kind: kind.to_string(), runner, wanted: None, scope: scope.clone(), owner })
+                });
+            }
+            // `on:pointermove.point` (runtime.js's `pointAt`): its handler given where the pointer is
+            // over the element, `x,y` in thousandths; a browser measures it and fires `pt:<event>` on
+            // the element alone (the batch's points). A phone has no pointer to say it.
+            "pt" => {
+                let runner = attr.get(2).and_then(Value::as_u64).unwrap_or(0);
+                with(|engine| {
+                    engine.new_points.push((element, name.to_string()));
+                    engine.listeners.entry(element).or_default().push(Listener { event: format!("pt:{name}"), kind: "on".to_string(), runner, wanted: None, scope: scope.clone(), owner })
+                });
             }
             // Roc's transition directives (D-142): kept by element, played as it comes, goes or moves.
             "tr" => set_transition(element, name, attr.get(2).unwrap_or(&Value::Null)),
             "k" => with(|engine| {
                 engine.keys.insert(element, name.to_string());
             }),
+            // What its drag carries or shows (runtime.js's `setDrag`): a browser reads them at
+            // dragstart (`Engine::drags`); a phone's drags carry nothing to other programs.
+            "dd" => with(|engine| set_drag(engine, element, name, text_at(attr, 2))),
+            "ddo" => {
+                let runner = kept_box(attr.get(2).and_then(Value::as_u64));
+                let comp = with(|engine| engine.new_comp(CompKind::Drag, runner, owner, scope.clone(), Target::Node(element), name));
+                let outcome = run(comp);
+                if is_static(comp, outcome) {
+                    forget(comp, owner);
+                }
+            }
             "tro" | "ko" => {
                 let runner = kept_box(attr.get(if kind == "ko" { 1 } else { 2 }).and_then(Value::as_u64));
                 let computed = if kind == "ko" { CompKind::Key } else { CompKind::Motion };
@@ -3131,6 +3843,40 @@ fn fill(element: NodeId, all: &[&Vec<Value>], own: &[&Vec<Value>], owner: Option
     }
 }
 
+/// An element's attributes, class and style in the markup's order (`dom::Order`), when its storage's
+/// order isn't the server's: none for one whose attributes are all written, none of them a flag, a
+/// class or a style.
+fn markup_order(dom: &mut Dom, all: &[&Vec<Value>]) -> Option<crate::dom::Order> {
+    let needed = all.iter().any(|attr| {
+        let (kind, name) = (text_at(attr, 0), text_at(attr, 1));
+        matches!(kind, "vo" | "oo" | "f" | "fo" | "ci" | "co" | "sv" | "so") || (matches!(kind, "v" | "o") && (name == "class" || name == "style"))
+    });
+    if !needed {
+        return None;
+    }
+    use crate::dom::{ClassPart, Order, StylePart};
+    let mut order = Order::default();
+    for attr in all {
+        let (kind, name) = (text_at(attr, 0), text_at(attr, 1));
+        let written = text_at(attr, 2);
+        match (kind, name) {
+            ("v", "class") => order.classes.push(ClassPart { name: None, computed: false, text: written.to_string(), on: true, always: true }),
+            ("o", "class") => order.classes.push(ClassPart { name: None, computed: false, text: written.to_string(), on: !written.is_empty(), always: false }),
+            ("vo", "class") => order.classes.push(ClassPart { name: None, computed: true, text: String::new(), on: true, always: true }),
+            ("oo", "class") => order.classes.push(ClassPart { name: None, computed: true, text: String::new(), on: false, always: false }),
+            ("ci", _) => order.classes.push(ClassPart { name: Some(dom.name(name)), computed: false, text: name.to_string(), on: attr.get(2).and_then(Value::as_bool) == Some(true), always: false }),
+            ("co", _) => order.classes.push(ClassPart { name: Some(dom.name(name)), computed: true, text: name.to_string(), on: false, always: false }),
+            ("v" | "o", "style") => order.styles.push(StylePart::Whole { computed: false, text: written.to_string(), always: kind == "v" }),
+            ("vo" | "oo", "style") => order.styles.push(StylePart::Whole { computed: true, text: String::new(), always: kind == "vo" }),
+            ("sv" | "so", _) => order.styles.push(StylePart::Named(dom.name(name))),
+            ("v" | "o" | "vo" | "oo", _) => order.attrs.push((dom.name(name), false)),
+            ("f" | "fo", _) => order.attrs.push((dom.name(name), true)),
+            _ => {}
+        }
+    }
+    Some(order)
+}
+
 /// An attribute's field `at` as text ("" when it isn't).
 fn text_at(attr: &[Value], at: usize) -> &str {
     attr.get(at).and_then(Value::as_str).unwrap_or("")
@@ -3140,12 +3886,16 @@ fn text_at(attr: &[Value], at: usize) -> &str {
 /// A component, run where it is rendered, once, its reads untracked (`component`).
 fn component(reference: Option<u64>, owner: Option<u64>, scope: &Scope) -> (Option<u64>, Vec<Value>) {
     let runner = kept_box(reference);
+    if with(|engine| engine.halted(scope)) {
+        return (None, Vec::new());
+    }
     let (comp, previous, place) = with(|engine| {
         let comp = engine.new_comp(CompKind::Component, runner, owner, scope.clone(), Target::None, "");
         if let Some(made) = engine.comp(comp) {
             made.making = Some(Made::default());
         }
-        (comp, engine.current.replace(Current::Comp(comp)), std::mem::take(&mut engine.place))
+        engine.counts.runs += 1;
+        (comp, engine.current.replace(Current::Comp(comp)), core::mem::take(&mut engine.place))
     });
     let result = roc::run(runner);
     with(|engine| {
@@ -3168,6 +3918,11 @@ fn component(reference: Option<u64>, owner: Option<u64>, scope: &Scope) -> (Opti
             (Some(comp), Vec::new())
         }
         Err((Abort::Crash(why), _)) => {
+            #[cfg(feature = "render")]
+            if with(|engine| engine.serving()) {
+                with(|engine| crate::server::stop_crashed(engine, why));
+                return (Some(comp), Vec::new());
+            }
             log(Level::Error, &format!("rocx native: Roc crashed in a component: {why}"));
             failed(comp, format!("crashed: {why}"), None);
             (Some(comp), Vec::new())
@@ -3178,14 +3933,70 @@ fn component(reference: Option<u64>, owner: Option<u64>, scope: &Scope) -> (Opti
 /// Mounts the app's markup on the screen (`mount`).
 pub fn mount() {
     let root = with(|engine| {
-        let (range, fragment) = engine.dom.make_range();
+        let (range, fragment) = engine.dom.make_range("");
         let root = engine.dom.root;
         engine.dom.append(root, fragment);
-        let id = engine.new_comp(CompKind::Root, std::ptr::null_mut(), None, Scope::default(), Target::Range(range), "");
+        let id = engine.new_comp(CompKind::Root, core::ptr::null_mut(), None, Scope::default(), Target::Range(range), "");
         engine.root = Some(id);
         id
     });
     run(root);
+}
+
+/// A server's render mounts its page (`server::render`): the page's box (one the host holds a
+/// reference to) run as the root, its markup built on the document.
+#[cfg(feature = "render")]
+pub fn mount_page(page: Callable) {
+    let root = with(|engine| {
+        let (range, fragment) = engine.dom.make_range("");
+        let root = engine.dom.root;
+        engine.dom.append(root, fragment);
+        let id = engine.new_comp(CompKind::Root, page, None, Scope::default(), Target::Range(range), "");
+        engine.root = Some(id);
+        id
+    });
+    run(root);
+}
+
+/// Lets go of every box a server's render's engine holds of Roc's, once each, without running
+/// anything (its cleanups never ran, nothing was disposed): its kept boxes, signals, memos',
+/// selectors' and effects' computations and values, rows' items, optimistic writes. What the
+/// render's failed runs made is still allocated (the page's, freed with it), so nothing here was
+/// freed before.
+#[cfg(feature = "render")]
+pub fn release_all(engine: &mut Engine) {
+    for (_, callable) in engine.kept.drain() {
+        roc::release(callable);
+    }
+    for (_, callable) in engine.signals.drain() {
+        roc::release(callable);
+    }
+    for (_, comp) in engine.comps.drain() {
+        if matches!(comp.kind, CompKind::Memo | CompKind::Selector | CompKind::Reaction) {
+            roc::release(comp.runner);
+        }
+        roc::release(comp.value);
+        roc::release(comp.next);
+    }
+    for (_, list) in engine.lists.drain() {
+        for (_, item) in list.items {
+            roc::release(item);
+        }
+    }
+    for (_, held) in engine.held.drain() {
+        roc::release(held.base);
+        for (write, _) in held.writes {
+            roc::release(write);
+        }
+    }
+}
+
+/// The running computation read (`read`) or made something that changes, from a hosted function
+/// outside the engine (the server's `Router.location!`): a hole that did isn't static.
+pub fn touch_now(read: bool) {
+    if started() {
+        with(|engine| engine.touch(read));
+    }
 }
 
 /// The root made anew in its place (D-040's `remakeRoot`, phase 1's way): everything the app shows,
@@ -3200,7 +4011,7 @@ pub(crate) fn remake_root() {
     };
     dispose(old);
     let root = with(|engine| {
-        let id = engine.new_comp(CompKind::Root, std::ptr::null_mut(), None, Scope::default(), Target::Range(range), "");
+        let id = engine.new_comp(CompKind::Root, core::ptr::null_mut(), None, Scope::default(), Target::Range(range), "");
         engine.root = Some(id);
         id
     });
@@ -3335,7 +4146,11 @@ pub(crate) fn remake_level(level: u64) {
             return;
         }
         if let Some(comp) = engine.comp(level) {
-            comp.holds = Some(REMADE.to_string());
+            // Its key (the level's case: its route file, after a marker), said once it is made anew.
+            let key = comp.holds.replace(REMADE.to_string());
+            // runtime.js's `key.slice(1)`: the marker before the name dropped.
+            let named = key.as_deref().map(|key| json::parse(key).and_then(|value| value.as_str().map(str::to_string)).unwrap_or_else(|| key.to_string())).map(|key| key.chars().skip(1).collect::<String>());
+            engine.remade.push(named.filter(|name| !name.is_empty()).unwrap_or_else(|| "a <Show>'s part".into()));
         }
         engine.schedule(level);
     });
@@ -3361,6 +4176,33 @@ pub fn fire(node: NodeId, event: &str, value: &str) {
     }
 }
 
+local! {
+    /// Whether a `<NoHydration>`'s children are built (`render_regions`).
+    static REGIONS: core::cell::Cell<bool> = core::cell::Cell::new(false);
+}
+
+/// A `<NoHydration>`'s children built between its comments from now on: the browser's build
+/// rendering a page as the server would, where no server is (its tests in Node).
+pub fn render_regions(on: bool) {
+    REGIONS.with(|regions| regions.set(on));
+}
+
+local! {
+    /// What a `.files` or `.data` handler is given for the event being dispatched (`dispatch_given`):
+    /// the browser's page reads them off the event, which exists only while it is heard.
+    static GIVEN: RefCell<Vec<(String, String)>> = RefCell::new(Vec::new());
+}
+
+/// `dispatch`, with what the event carries for handlers that ask for it rather than its value
+/// (`given`: `(".files", JSON)`, `(".data", JSON)`), as runtime.js's listeners read each off the
+/// event: a browser's drop, paste or file input.
+pub fn dispatch_given(node: NodeId, event: &str, value: &str, given: Vec<(String, String)>) -> bool {
+    GIVEN.with(|slot| *slot.borrow_mut() = given);
+    let prevented = dispatch(node, event, value);
+    GIVEN.with(|slot| slot.borrow_mut().clear());
+    prevented
+}
+
 pub fn dispatch(node: NodeId, event: &str, value: &str) -> bool {
     // A part on its way out takes nothing (runtime.js makes it inert).
     if with(|engine| engine.animates && is_leaving(engine, node)) {
@@ -3370,7 +4212,7 @@ pub fn dispatch(node: NodeId, event: &str, value: &str) -> bool {
         with(|engine| {
             engine.values.insert(node, value.to_string());
         });
-        crate::controls::set_invalid(node, None);
+        platform().set_invalid(node, None);
     }
     // A checkbox's or radio's tap (its view's `click`, with whether it is checked now): what it
     // holds, until the app sets its `checked` (a radio's group mates in its form unchecked).
@@ -3406,7 +4248,8 @@ pub fn dispatch(node: NodeId, event: &str, value: &str) -> bool {
     }
     // The app's page halves (D-141) see it first, as a script's capturing listener on `window`
     // does, and may stop it or hold it (a question asked first).
-    if crate::pages::before(event, node, value) != crate::pages::Said::Go {
+    let submitter = with(|engine| if event == "submit" { engine.submitter } else { None });
+    if platform().before(event, node, value, submitter) != Said::Go {
         return true;
     }
     let path = with(|engine| {
@@ -3448,7 +4291,8 @@ pub fn dispatch(node: NodeId, event: &str, value: &str) -> bool {
             let given = match &press {
                 Some(press) if kind == "onk" => if wanted.as_deref() == Some("keys") { press.keys() } else { press.key.clone() },
                 Some(_) => with(|engine| engine.values.get(&node).cloned().or_else(|| engine.dom.attr(node, "value").map(str::to_string)).unwrap_or_default()),
-                None => value.to_string(),
+                // `.files` and `.data`: what the event carries, where the front end gave it.
+                None => wanted.as_deref().filter(|wanted| wanted.starts_with('.')).and_then(|wanted| GIVEN.with(|given| given.borrow().iter().find(|(name, _)| name == wanted).map(|(_, value)| value.clone()))).unwrap_or_else(|| value.to_string()),
             };
             if with(|engine| engine.kept.contains_key(&runner)) {
                 handle(runner, given, scope, owner, None, None);
@@ -3463,7 +4307,7 @@ pub fn dispatch(node: NodeId, event: &str, value: &str) -> bool {
         // A custom element's phone half (D-139): told of what happens on it and inside it, as its
         // script's listeners on it are in a browser.
         if let Some(tag) = with(|engine| engine.dom.tag(*at).filter(|tag| tag.contains('-')).map(str::to_string)) {
-            crate::element_event(*at as u64 + 1, &tag, event, node as u64 + 1, value);
+            platform().element(*at, &tag, event, node, value);
         }
     }
     // The document's and the window's handlers (`<Document>`, `<Window>`, D-142), after the page's
@@ -3475,7 +4319,12 @@ pub fn dispatch(node: NodeId, event: &str, value: &str) -> bool {
     });
     heard(documents, &mut prevented);
     // Then a script's listener on `window` would have it (D-141), before what the browser does.
-    crate::pages::after(event, node, value);
+    platform().after(event, node, value, submitter);
+    // A browser does what follows itself (`Platform::defaults`), asking the engine where the app has
+    // a say (`submit_event`, `nav::link`).
+    if !platform().defaults() {
+        return prevented;
+    }
     if event == "click" && !prevented {
         let (form, link) = with(|engine| {
             let submits = engine.dom.tag(node) == Some("button") && !engine.dom.attr(node, "type").is_some_and(|kind| kind.eq_ignore_ascii_case("button") || kind.eq_ignore_ascii_case("reset"));
@@ -3491,7 +4340,7 @@ pub fn dispatch(node: NodeId, event: &str, value: &str) -> bool {
             submit_form(form, Some(node));
         } else if let Some((href, target, download, replace, noscroll)) = link {
             crate::nav::tapped_link(&href, target.as_deref(), download, replace, noscroll);
-        } else if let Some(activation) = with(|engine| crate::controls::activation(&engine.dom, &path)) {
+        } else if let Some(activation) = with(|engine| engine.platform.clone().activation(&engine.dom, &path)) {
             // D-139: a summary's, a label's, a file input's default action.
             activate(activation);
         }
@@ -3528,44 +4377,50 @@ pub fn dispatch(node: NodeId, event: &str, value: &str) -> bool {
 /// while a field keeps it back (`controls::invalid`: the field focused, its message beside it),
 /// then its `submit` event, then, unless a handler took it, sent.
 fn submit_form(form: NodeId, submitter: Option<NodeId>) {
-    if let Some((field, said)) = with(|engine| crate::controls::invalid(&engine.dom, &engine.values, form, submitter)) {
-        crate::controls::set_invalid(field, Some(said));
+    if let Some((field, said)) = with(|engine| engine.platform.clone().invalid(&engine.dom, &engine.values, form, submitter)) {
+        platform().set_invalid(field, Some(said));
         dispatch(field, "invalid", "");
-        crate::focus(&views_up(field));
+        platform().focus(field);
         return;
     }
-    if !crate::pages::with_submitter(submitter, || dispatch(form, "submit", "")) {
+    if !with_submitter(submitter, || dispatch(form, "submit", "")) {
         submitted(form, submitter);
     }
+}
+
+/// A form's `submit` in a browser (`Platform::defaults` false: the browser's own submit, by its
+/// button or Enter, after its checks): its handlers, then, unless one took it, sent as the engine
+/// sends one (an endpoint's submission, a GET navigated to in place). Whether the browser's own
+/// submission is to be stopped: false for one the browser sends itself (a document's post, a form
+/// that reloads, D-124).
+pub fn submit_event(form: NodeId, submitter: Option<NodeId>) -> bool {
+    if with_submitter(submitter, || dispatch(form, "submit", "")) {
+        return true;
+    }
+    submitted(form, submitter)
 }
 
 /// A submit a page half held (D-141: a question asked first), sent on: its `submit` event (the
 /// halves pass it, `pages::work`), then, unless a handler took it, sent. Its fields were checked
 /// before it was held.
-pub(crate) fn submit_held(form: NodeId, submitter: Option<NodeId>) {
-    if !crate::pages::with_submitter(submitter, || dispatch(form, "submit", "")) {
+pub fn submit_held(form: NodeId, submitter: Option<NodeId>) {
+    if !with_submitter(submitter, || dispatch(form, "submit", "")) {
         submitted(form, submitter);
     }
 }
 
-/// A node's view, then those of the elements above it (the first that has one is the one shown).
-fn views_up(node: NodeId) -> Vec<u64> {
-    with(|engine| {
-        let mut chain = Vec::new();
-        let mut at = Some(node);
-        while let Some(each) = at {
-            chain.push(each as u64 + 1);
-            at = engine.dom.nodes.get(each).and_then(|each| each.parent);
-        }
-        chain
-    })
+/// `f` (a form's `submit` dispatched) with the button that sent it known (`Platform::before`).
+fn with_submitter<R>(submitter: Option<NodeId>, f: impl FnOnce() -> R) -> R {
+    let before = with(|engine| core::mem::replace(&mut engine.submitter, submitter));
+    let out = f();
+    with(|engine| engine.submitter = before);
+    out
 }
 
 /// A tap's default action (D-139, `controls::activation`): a `<details>` opened or closed (its
 /// `toggle` fired), a label's control used (a checkbox or radio toggled as its own tap does, a file
 /// input's picker opened, a field focused), a file input's picker opened.
-fn activate(activation: crate::controls::Activation) {
-    use crate::controls::Activation;
+fn activate(activation: Activation) {
     match activation {
         Activation::Toggle(details) => {
             with(|engine| {
@@ -3605,7 +4460,7 @@ fn activate(activation: crate::controls::Activation) {
                     dispatch(control, "click", "");
                 }
                 _ => {
-                    crate::focus(&views_up(control));
+                    platform().focus(control);
                 }
             }
         }
@@ -3616,8 +4471,8 @@ fn activate(activation: crate::controls::Activation) {
 /// back as the input's `files` event (`crate::event`).
 fn pick(input: NodeId) {
     let (accept, multiple, disabled) = with(|engine| (engine.dom.attr(input, "accept").unwrap_or("").to_string(), engine.dom.attr(input, "multiple").is_some(), engine.dom.attr(input, "disabled").is_some()));
-    if !disabled && !crate::pick(input as u64 + 1, &accept, multiple) {
-        crate::log(crate::Level::Warn, "rocx native: this platform has no file picker");
+    if !disabled && !platform().pick(input, &accept, multiple) {
+        log(Level::Warn, "rocx: this platform has no file picker");
     }
 }
 
@@ -3714,7 +4569,7 @@ pub fn fetch_for(method: &str, url: &str, headers: &str, body: &str) -> Result<S
 /// Sends the requests made since the last time (`fetch_for` notes them while it holds the engine).
 pub fn send_requests() {
     let (outbox, origin, page) = with(|engine| {
-        let outbox = std::mem::take(&mut engine.outbox);
+        let outbox = core::mem::take(&mut engine.outbox);
         let origin = crate::url::Url::parse(&engine.origin).map(|url| url.origin);
         // The page the app is on, once it is on one (D-141): a request's `referer`.
         let page = origin.as_ref().filter(|_| engine.nav.started).map(|origin| format!("{origin}{}", engine.path));
@@ -3742,18 +4597,17 @@ pub fn send_requests() {
         // A stylesheet holds the first frame (`native::render`): one its server refuses is given up
         // on at once, as a browser shows the page unstyled when a stylesheet's connection is
         // refused, not after the 3 s a read waits for a server being restarted.
-        crate::http::send(id, method, url, headers, body, !sheet);
+        platform().request(Request { id, method, url, headers, body, retry: !sheet });
     }
 }
 
 /// A request's answer, in (on the main thread): what waited for it runs again.
-pub fn answered(id: u64, result: Result<crate::http::Answered, String>) {
+pub fn answered(id: u64, result: Result<Answered, String>) {
     let asked = with(|engine| engine.asked.remove(&id));
     match asked {
         Some(Asked::Navigation(navigation)) => crate::nav::answered(navigation, result),
         Some(Asked::LiveSend(items, stream)) => crate::live::sent(items, stream, result),
-        Some(Asked::Handoff) => crate::handoff::transferred(id, result),
-        Some(Asked::Google) => crate::handoff::nonced(id, result),
+        Some(Asked::Platform) => platform().answered(id, result),
         Some(Asked::Sheet(href)) => with(|engine| {
             let sheet = match result {
                 // A browser takes a stylesheet only as CSS (a redirect to a sign-in page isn't one).
@@ -3762,7 +4616,7 @@ pub fn answered(id: u64, result: Result<crate::http::Answered, String>) {
                     log(Level::Warn, &format!("rocx native: the stylesheet {href} wasn't had: {} answered {}", answer.url, answer.header("content-type").unwrap_or("")));
                     Sheet::Failed
                 }
-                Ok(crate::http::Answered { status, .. }) => {
+                Ok(Answered { status, .. }) => {
                     log(Level::Warn, &format!("rocx native: the stylesheet {href} wasn't had: {status}"));
                     Sheet::Failed
                 }
@@ -3778,7 +4632,7 @@ pub fn answered(id: u64, result: Result<crate::http::Answered, String>) {
                 Ok(answer) => {
                     let to = answer.header("x-rocx-redirect").map(str::to_string);
                     let revalidating = answer.header("x-rocx-revalidate").and_then(|value| json::parse(value).and_then(Value::into_strings));
-                    let crate::http::Answered { status, headers, body, url, redirected } = answer;
+                    let Answered { status, headers, body, url, redirected } = answer;
                     // A redirect of the endpoint's own (`x-rocx-redirect`), or one the client followed
                     // (a middleware's, a plain form's flash back): where the app goes (`sendSubmission`).
                     if to.is_some() || redirected {
@@ -3811,7 +4665,7 @@ pub fn answered(id: u64, result: Result<crate::http::Answered, String>) {
         _ => {
             let waiters = with(|engine| {
                 let answer = match result {
-                    Ok(crate::http::Answered { status, body, .. }) => {
+                    Ok(Answered { status, body, .. }) => {
                         let mut answer = format!("{{\"status\":{status},\"body\":");
                         json::quote(&body, &mut answer);
                         answer.push('}');
@@ -3922,7 +4776,8 @@ fn send_action(method: &str, url: &str, body: &str, input: &str) {
 fn files_form(json: &str) -> Option<(String, String)> {
     let arg = json::parse(json)?;
     let Value::Object(fields) = &arg else { return None };
-    let file = |value: &Value| value.as_str().and_then(crate::controls::file_of);
+    let platform = platform();
+    let file = |value: &Value| value.as_str().and_then(|url| platform.file(url));
     let holds = fields.iter().any(|(_, value)| file(value).is_some() || value.as_array().is_some_and(|items| !items.is_empty() && items.iter().all(|item| file(item).is_some())));
     if !holds {
         return None;
@@ -3935,7 +4790,7 @@ fn files_form(json: &str) -> Option<(String, String)> {
         };
         for item in items {
             if let Some(found) = file(item) {
-                parts.push((name.to_string(), crate::controls::Part::File(found)));
+                parts.push((name.to_string(), Part::File(found)));
             } else if item.is_null() {
                 continue;
             } else {
@@ -3947,11 +4802,11 @@ fn files_form(json: &str) -> Option<(String, String)> {
                     Value::Number(json::Number::Fraction(n)) => n.to_string(),
                     _ => return None,
                 };
-                parts.push((name.to_string(), crate::controls::Part::Text(text)));
+                parts.push((name.to_string(), Part::Text(text)));
             }
         }
     }
-    Some(crate::controls::multipart(&parts, &crate::controls::boundary()))
+    Some(forms::multipart(&parts, &forms::boundary(platform.epoch_nanos())))
 }
 
 /// `Router.app!`'s route table (D-040): its pages (which a link may navigate to, D-138), and the paths
@@ -3975,11 +4830,28 @@ fn posted_to(posts: &[String], action: &str) -> bool {
     if !path.starts_with('/') {
         return false;
     }
-    let segments: Vec<&str> = path.split('/').filter(|part| !part.is_empty()).collect();
+    // Its segments decoded (runtime.js's `segmentsOf`): a path that can't be is no endpoint's.
+    let Some(segments) = crate::nav::segments(path) else { return false };
     posts.iter().any(|post| {
         let parts: Vec<&str> = post.split('/').filter(|part| !part.is_empty()).collect();
-        parts.len() == segments.len() && parts.iter().zip(&segments).all(|(part, segment)| (part.starts_with('[') && part.ends_with(']')) || part == segment)
+        parts.len() == segments.len() && parts.iter().zip(&segments).all(|(part, segment)| (part.len() > 2 && part.starts_with('[') && part.ends_with(']')) || part == segment)
     })
+}
+
+/// The endpoint a form posting to `action` (a path from the app's root, with its query) is sent to
+/// (D-095, runtime.js's `formKey`): one a component asks for by that URL, or by its URL with fields
+/// after it (`with_fields`, the longest), or else one of the app's that takes a POST, kept by its
+/// path (its query is fields); `None` for the browser's.
+fn form_key(actions: &HashMap<String, u32>, posts: &[String], action: &str) -> Option<String> {
+    if actions.contains_key(action) {
+        return Some(action.to_string());
+    }
+    actions
+        .keys()
+        .filter(|known| action.starts_with(&format!("{known}?")) || action.starts_with(&format!("{known}&")))
+        .max_by_key(|known| known.len())
+        .cloned()
+        .or_else(|| posted_to(posts, action).then(|| action.split(['?', '#']).next().unwrap_or("").to_string()))
 }
 
 /// A form submitted (`submitted`): its named fields (and its button's, if it has a name),
@@ -3988,14 +4860,14 @@ fn posted_to(posts: &[String], action: &str) -> bool {
 /// it, else as a plain form (D-118). Any other is the browser's, which a phone does as a navigation
 /// (D-138): a GET form goes to its URL with its fields as the query, a POST's answer (its redirect
 /// followed) is the page the app goes to.
-fn submitted(form: NodeId, submitter: Option<NodeId>) {
+fn submitted(form: NodeId, submitter: Option<NodeId>) -> bool {
     let found = with(|engine| {
         let of = |name: &str, attribute: &str| submitter.and_then(|button| engine.dom.attr(button, attribute)).or_else(|| engine.dom.attr(form, name)).unwrap_or("").to_string();
         let method = of("method", "formmethod").to_ascii_lowercase();
         let action = of("action", "formaction");
         let action = if action.is_empty() { engine.path.clone() } else { action };
         // Each named field's value, in order (a file input's files, D-139).
-        let mut parts: Vec<(String, crate::controls::Part)> = Vec::new();
+        let mut parts: Vec<(String, Part)> = Vec::new();
         let mut stack = vec![form];
         while let Some(node) = stack.pop() {
             let tag = engine.dom.tag(node).unwrap_or("");
@@ -4007,12 +4879,12 @@ fn submitted(form: NodeId, submitter: Option<NodeId>) {
                 let checkable = matches!(kind.as_str(), "checkbox" | "radio");
                 let checked = engine.values.get(&node).map(|now| now == "true").unwrap_or_else(|| engine.dom.attr(node, "checked").is_some());
                 if kind == "file" {
-                    for file in crate::controls::files_of(node) {
-                        parts.push((name.to_string(), crate::controls::Part::File(file)));
+                    for file in engine.platform.files(node) {
+                        parts.push((name.to_string(), Part::File(file)));
                     }
                 } else if !(checkable && !checked) && !matches!(kind.as_str(), "submit" | "button" | "reset" | "image") {
-                    let value = if checkable { engine.dom.attr(node, "value").unwrap_or("on").to_string() } else { crate::controls::value_of(&engine.dom, &engine.values, node) };
-                    parts.push((name.to_string(), crate::controls::Part::Text(value)));
+                    let value = if checkable { engine.dom.attr(node, "value").unwrap_or("on").to_string() } else { forms::value_of(&engine.dom, &engine.values, node) };
+                    parts.push((name.to_string(), Part::Text(value)));
                 }
             }
             let at = stack.len();
@@ -4022,14 +4894,14 @@ fn submitted(form: NodeId, submitter: Option<NodeId>) {
         if let Some(button) = submitter
             && let Some(name) = engine.dom.attr(button, "name")
         {
-            parts.push((name.to_string(), crate::controls::Part::Text(engine.dom.attr(button, "value").unwrap_or("").to_string())));
+            parts.push((name.to_string(), Part::Text(engine.dom.attr(button, "value").unwrap_or("").to_string())));
         }
         // As URL-encoded fields (a file by its name, as a browser's URL-encoded form sends one).
         let fields = parts
             .iter()
             .map(|(name, part)| match part {
-                crate::controls::Part::Text(value) => format!("{}={}", encode(name), encode(value)),
-                crate::controls::Part::File(file) => format!("{}={}", encode(name), encode(&file.name)),
+                Part::Text(value) => format!("{}={}", encode(name), encode(value)),
+                Part::File(file) => format!("{}={}", encode(name), encode(&file.name)),
             })
             .collect::<Vec<_>>()
             .join("&");
@@ -4038,15 +4910,11 @@ fn submitted(form: NodeId, submitter: Option<NodeId>) {
         }
         // Its endpoint: one a component asks for (by its URL, or its URL with fields after it), or
         // one of the app's that takes a POST.
-        let key = if engine.actions.contains_key(&action) {
-            Some(action.clone())
-        } else {
-            engine.actions.keys().filter(|known| action.starts_with(&format!("{known}?")) || action.starts_with(&format!("{known}&"))).max_by_key(|known| known.len()).cloned().or_else(|| posted_to(&engine.posts, &action).then(|| action.split(['?', '#']).next().unwrap_or("").to_string()))
-        };
+        let key = form_key(&engine.actions, &engine.posts, &action);
         let reload = [submitter, Some(form)].into_iter().flatten().any(|node| reloads(&engine.dom, node));
         let enctype = of("enctype", "formenctype").to_ascii_lowercase();
         // A form with files (D-054, D-139): its fields and files as `multipart/form-data`.
-        let (content_type, body) = if enctype == "multipart/form-data" { crate::controls::multipart(&parts, &crate::controls::boundary()) } else { ("application/x-www-form-urlencoded".to_string(), fields.clone()) };
+        let (content_type, body) = if enctype == "multipart/form-data" { forms::multipart(&parts, &forms::boundary(engine.platform.epoch_nanos())) } else { ("application/x-www-form-urlencoded".to_string(), fields.clone()) };
         match key {
             Some(key) if !reload && enctype != "text/plain" => {
                 let query = action.split_once('?').map(|(_, query)| query.split('#').next().unwrap_or("").to_string()).unwrap_or_default();
@@ -4066,13 +4934,25 @@ fn submitted(form: NodeId, submitter: Option<NodeId>) {
         Some(Submitted::Endpoint { key, url, body, content_type, input, plain }) => {
             let url = (url != key).then_some(url);
             send_submission(&key, url, "POST", vec![("content-type".into(), content_type)], &body, &input, false, plain, Some(form));
+            true
         }
         Some(Submitted::Get(action, fields)) => {
             let path = action.split(['?', '#']).next().unwrap_or("");
-            crate::nav::navigate(&if fields.is_empty() { path.to_string() } else { format!("{path}?{fields}") }, crate::nav::Options { scroll: true, ..Default::default() });
+            let to = if fields.is_empty() { path.to_string() } else { format!("{path}?{fields}") };
+            // A browser loads a GET to elsewhere itself.
+            if !platform().defaults() && !crate::nav::is_ours(&to) {
+                return false;
+            }
+            crate::nav::navigate(&to, crate::nav::Options { scroll: true, ..Default::default() });
+            true
         }
-        Some(Submitted::Document(action, body, content_type)) => crate::nav::post(&action, crate::nav::Form { method: "POST".into(), body, content_type }),
-        None => {}
+        // A browser posts a document's form itself (its answer loaded as the page).
+        Some(Submitted::Document(..)) if !platform().defaults() => false,
+        Some(Submitted::Document(action, body, content_type)) => {
+            crate::nav::post(&action, crate::nav::Form { method: "POST".into(), body, content_type });
+            true
+        }
+        None => false,
     }
 }
 
@@ -4246,14 +5126,14 @@ fn finished(then: Finish) {
 /// or above it), nor one gone from the screen.
 fn emptied(form: Option<NodeId>) {
     let Some(form) = form else { return };
-    with(|engine| {
+    let reset = with(|engine| {
         if !engine.dom.connected(form) {
-            return;
+            return false;
         }
         let mut at = Some(form);
         while let Some(node) = at {
             if engine.dom.attr(node, "data-rocx-keep").is_some() {
-                return;
+                return false;
             }
             at = engine.dom.nodes.get(node).and_then(|node| node.parent);
         }
@@ -4264,7 +5144,12 @@ fn emptied(form: Option<NodeId>) {
             }
             stack.extend(engine.dom.children(node));
         }
+        true
     });
+    // A front end whose fields hold what was typed (a browser's): `form.reset()`.
+    if reset {
+        platform().reset_form(form);
+    }
 }
 
 /// What failed, shown where `node` is (`failAround`, D-121): the nearest `<Errored>` around it
@@ -4338,7 +5223,7 @@ fn hold(signal: u64, value: Callable) {
             roc::release(value);
             return;
         };
-        let shown = std::mem::replace(slot, value);
+        let shown = core::mem::replace(slot, value);
         match engine.held.get_mut(&signal) {
             // `shown` is the latest write, still held.
             Some(held) => held.writes.push((value, transition)),
@@ -4387,7 +5272,7 @@ fn end_transition(transition: u64) {
 
 fn revalidated(id: u64) {
     let done = with(|engine| {
-        let waiting = engine.comps.get_mut(&id).map(|comp| std::mem::take(&mut comp.revalidating)).unwrap_or_default();
+        let waiting = engine.comps.get_mut(&id).map(|comp| core::mem::take(&mut comp.revalidating)).unwrap_or_default();
         let mut done = Vec::new();
         for at in waiting {
             if let Some(revalidation) = engine.revalidations.get_mut(&at) {
@@ -4407,15 +5292,15 @@ fn revalidated(id: u64) {
 // ---- Timers ----
 
 fn stop_timer(engine: &mut Engine, id: u64) {
-    if let Some(timer) = engine.timers.remove(&id) {
-        timer.stop.store(true, std::sync::atomic::Ordering::Relaxed);
+    if engine.timers.remove(&id).is_some() {
+        engine.platform.clear_timer(id);
     }
 }
 
 /// A component's timer (`startTimer`): its handler runs after `ms`, or every `ms`, until it is
 /// cleared or what started it is cleaned up.
 pub fn start_timer(ms: u64, repeat: bool, callable: Callable) -> u64 {
-    let (id, stop) = with(|engine| {
+    with(|engine| {
         engine.touch(false);
         let id = engine.keep(callable);
         if engine.push_cleanup(Cleanup::Timer(id)).is_err() {
@@ -4424,17 +5309,19 @@ pub fn start_timer(ms: u64, repeat: bool, callable: Callable) -> u64 {
                 owner.made.kept.push(id);
             }
         }
-        let stop = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
         let (scope, owner) = (engine.current_scope(), engine.owner());
-        engine.timers.insert(id, Timer { repeat, scope, owner, stop: stop.clone() });
-        (id, stop)
-    });
-    crate::timer(id, ms, repeat, stop);
-    id
+        engine.timers.insert(id, Timer { repeat, scope, owner });
+        engine.platform.timer(id, ms, repeat);
+        id
+    })
 }
 
-/// A timer's time came (on the main thread).
+/// A timer's time came (on the engine's thread): a component's, or the engine's own (the wait after
+/// the channels' stream dropped).
 pub fn fired(id: u64) {
+    if crate::live::fired(id) {
+        return;
+    }
     let found = with(|engine| {
         if !engine.kept.contains_key(&id) {
             return None;
@@ -4488,6 +5375,49 @@ pub fn title(text: String) -> Result<(), String> {
     })
 }
 
+/// A `<Meta>`, `<Link>` or `<Style>`'s hole says its element (`js_head`, D-054): kept for its
+/// computation, until it runs again or goes, for a front end with a `<head>` to show (`head_tags`).
+pub fn head(key: String, markup: String) -> Result<(), String> {
+    with(|engine| {
+        engine.touch(false);
+        let Some(Current::Comp(owner)) = engine.current else { return Err("a <Meta>, <Link> or <Style> says its element in its own hole: Html.document_head is rocx's to write".into()) };
+        if engine.push_cleanup(Cleanup::Head(owner)).is_err() {
+            return Err("a <Meta>, <Link> or <Style> says its element in its own hole: Html.document_head is rocx's to write".into());
+        }
+        // Its place is the first run's, so running again doesn't move it.
+        let seq = match engine.heads.get(&owner) {
+            Some((seq, _, _)) => *seq,
+            None => {
+                engine.head_seqs += 1;
+                engine.head_seqs
+            }
+        };
+        engine.heads.insert(owner, (seq, key, markup));
+        engine.head_changed = true;
+        Ok(())
+    })
+}
+
+/// The head's elements the page's holes say, in their order (`showHead`): each one's key and
+/// markup, the last with a key winning; once they changed (`head_changed`), cleared.
+pub fn head_tags(engine: &mut Engine) -> Option<Vec<(String, String)>> {
+    if !core::mem::take(&mut engine.head_changed) {
+        return None;
+    }
+    let mut all: Vec<&(u64, String, String)> = engine.heads.values().collect();
+    all.sort_by_key(|(seq, _, _)| *seq);
+    let mut out: Vec<(String, String)> = Vec::new();
+    for (_, key, markup) in all {
+        if !key.is_empty()
+            && let Some(at) = out.iter().position(|(each, _)| each == key)
+        {
+            out.remove(at);
+        }
+        out.push((key.clone(), markup.clone()));
+    }
+    Some(out)
+}
+
 fn show_title(engine: &mut Engine) {
     engine.title = engine.titles.values().max_by_key(|(seq, _)| *seq).map(|(_, title)| title.clone());
 }
@@ -4503,8 +5433,17 @@ pub fn template(site: String) -> u32 {
         if id == engine.templates.len() {
             engine.templates.push(None);
         }
+        if engine.templates_refused {
+            return 0;
+        }
         (id * 2 + usize::from(engine.templates[id].is_some())) as u32
     })
+}
+
+/// Templates refused from now on (runtime.js's `templates[id] = false`, which its tests set): a
+/// row is built node by node, as `element` builds one, so the two can be compared.
+pub fn refuse_templates() {
+    with(|engine| engine.templates_refused = true);
 }
 
 pub fn keep(callable: Callable) -> u64 {
@@ -4620,7 +5559,7 @@ pub fn memo_done(value: Callable, same: bool) {
         if let Some(Current::Comp(id)) = engine.current
             && let Some(comp) = engine.comps.get_mut(&id)
         {
-            let old = std::mem::replace(&mut comp.next, value);
+            let old = core::mem::replace(&mut comp.next, value);
             roc::release(old);
             comp.same = same;
             return;
@@ -4642,6 +5581,7 @@ pub fn tracking() -> bool {
 /// when it has none yet (or failed) (`memo_last!`, D-053).
 pub fn memo_last(fallback: Callable) -> Callable {
     with(|engine| {
+        engine.counts.selections += 1;
         let last = match engine.current {
             Some(Current::Comp(id)) => engine.comps.get(&id).filter(|comp| comp.kind == CompKind::Memo && comp.state == MemoState::Ok && !comp.value.is_null()).map(|comp| comp.value),
             _ => None,
@@ -4939,6 +5879,21 @@ pub fn location() -> String {
     })
 }
 
+/// `Browser.call!(name, arg)`, once the handler is done: the platform's (a plugin's native half, a
+/// page function apps register). Any other is logged, as the browser logs an effect no script
+/// registered.
+fn call(name: &str, arg: &str) {
+    if platform().call(name, arg) {
+        return;
+    }
+    let plugin = name.split_once('.').map(|(plugin, _)| plugin);
+    let said = match plugin {
+        Some(plugin) => format!("the {plugin} plugin has no native half on this platform"),
+        None => "this platform has no native handler by that name".to_string(),
+    };
+    log(Level::Error, &format!("rocx native: no native handler is called {name}: {said}"));
+}
+
 pub fn browser_call(name: String, arg: String) -> Result<(), String> {
     with(|engine| match engine.handler() {
         Some(handler) => {
@@ -5011,7 +5966,7 @@ pub fn untrack(on: bool) {
 }
 
 pub fn read_at(place: String) -> String {
-    with(|engine| std::mem::replace(&mut engine.place, place))
+    with(|engine| core::mem::replace(&mut engine.place, place))
 }
 
 pub fn warn(key: &str, message: &str) {
@@ -5024,16 +5979,24 @@ mod tests {
 
     #[test]
     fn keys_match_as_runtime_js_matches_them() {
-        let k = KeyPress::of("01000k\tKeyK");
+        // Ctrl held, Mod with it (a phone's Keys.kt, a browser off macOS).
+        let k = KeyPress::of("01001k\tKeyK");
         assert!(k.matches("Mod+K") && k.matches("Ctrl+k") && !k.matches("K") && !k.matches("Meta+K"));
         assert_eq!(k.keys(), "01001k");
         let meta = KeyPress::of("00010k\tKeyK");
         assert!(meta.matches("Meta+K") && !meta.matches("Mod+K"));
+        // A browser on macOS: Mod is Meta (runtime.js's keysOf and keyCombo).
+        let mac = KeyPress::of("00011k\tKeyK");
+        assert!(mac.matches("Mod+K") && mac.matches("Meta+K") && !mac.matches("Ctrl+K"));
+        assert_eq!(mac.keys(), "00011k");
+        // Ctrl alone on a Mac (Mod not held): not Mod+K.
+        let ctrl_on_mac = KeyPress::of("01000k\tKeyK");
+        assert!(!ctrl_on_mac.matches("Mod+K") && ctrl_on_mac.matches("Ctrl+K"));
         let enter = KeyPress::of("Enter");
         assert!(enter.matches("Enter") && !enter.matches("Shift+Enter"));
         assert!(KeyPress::of("10000Enter\tEnter").matches("Shift+Enter"));
         // A layout that types something else there: the key in its place.
-        assert!(KeyPress::of("01000л\tKeyK").matches("Mod+K"));
+        assert!(KeyPress::of("01001л\tKeyK").matches("Mod+K"));
         assert!(KeyPress::of("00000/\tSlash").matches("/"));
         assert!(KeyPress::of("10000Shift\tShiftLeft").matches("Shift"), "a modifier's own key");
         assert!(KeyPress::of("00000ArrowDown\tArrowDown").matches("ArrowDown"));
@@ -5056,5 +6019,80 @@ mod tests {
             assert_eq!(posted_to(&posts, action), sent, "{action:?}");
         }
         assert!(!posted_to(&[], "/members/join"), "no route table: no endpoint");
+    }
+
+    /// web/test/navigation.test.mjs's "which forms the runtime sends (D-095)", which unit-tested
+    /// runtime.js's `formKey`: the same cases, on the engine's. The page's URL for a form with no
+    /// action, another site's URL and the site's base are the page side's (engine.js writes the app's
+    /// paths under the base and reads them back), so the engine sees a path from the app's root.
+    #[test]
+    fn which_forms_the_engine_sends() {
+        let posts = vec!["/notes".to_string(), "/items/[id]".to_string(), "/".to_string()];
+        let actions: HashMap<String, u32> = [("/asked".to_string(), 1)].into_iter().collect();
+        let key = |action: &str| form_key(&actions, &posts, action);
+        assert_eq!(key("/notes").as_deref(), Some("/notes"));
+        assert_eq!(key("/items/3?star=yes").as_deref(), Some("/items/3"), "kept by its path: its query is fields (with_fields')");
+        assert_eq!(key("/items/3/more"), None);
+        assert_eq!(key("/").as_deref(), Some("/"));
+        assert_eq!(key("/asked?id=7").as_deref(), Some("/asked"), "an endpoint a component asks for, with fields after its URL");
+        assert_eq!(key("/asked&more").as_deref(), Some("/asked"));
+        assert_eq!(key("/nowhere"), None, "no endpoint there: the browser's");
+        assert_eq!(key("http://elsewhere.test/notes"), None, "another site's");
+        assert_eq!(key("/items/%E0%A4%A"), None, "a path that can't be decoded");
+        assert_eq!(key("/items/caf%C3%A9").as_deref(), Some("/items/caf%C3%A9"), "decoded, a [param]'s segment");
+        assert_eq!(form_key(&actions, &[], "/notes"), None, "no route table (an app with no routes/): only what is asked for");
+        assert_eq!(form_key(&actions, &[], "/asked").as_deref(), Some("/asked"));
+        let old = json::parse(r#"{"pages":[],"error":null}"#).and_then(|table| table.get("posts").cloned()).and_then(Value::into_strings).unwrap_or_default();
+        assert!(old.is_empty(), "a table written before D-095: no endpoints");
+    }
+
+    /// A platform that counts what it was asked, for the tests below.
+    struct Counting(core::cell::Cell<u32>);
+
+    impl Platform for Counting {
+        fn epoch_ms(&self) -> u64 {
+            0
+        }
+        fn now(&self) -> f64 {
+            0.0
+        }
+        fn random(&self) -> u64 {
+            1
+        }
+        fn log(&self, _level: Level, _text: &str) {
+            self.0.set(self.0.get() + 1);
+        }
+        fn request(&self, _request: Request) {}
+        fn stream(&self, _id: u64, _url: &str, _headers: &[(String, String)]) {}
+        fn stop_stream(&self, _id: u64) {}
+        fn timer(&self, _id: u64, _ms: u64, _repeat: bool) {}
+        fn clear_timer(&self, _id: u64) {}
+    }
+
+    #[test]
+    fn an_engine_is_taken_out_and_put_back() {
+        let first = Rc::new(Counting(core::cell::Cell::new(0)));
+        let second = Rc::new(Counting(core::cell::Cell::new(0)));
+        init(first.clone(), "http://a.example".into(), "/".into());
+        let one = with(|engine| engine.instance);
+        with(|engine| engine.path = "/one".into());
+        // A render paused: its engine taken out, another made and run meanwhile.
+        let paused = take().expect("the engine just made");
+        assert!(!started(), "none while it is out");
+        assert!(platform_now().is_none());
+        init(second.clone(), "http://b.example".into(), "/two".into());
+        let two = with(|engine| engine.instance);
+        assert_ne!(one, two);
+        // Saying something reaches the current engine's platform, even inside its borrow.
+        with(|_| log(Level::Info, "said"));
+        assert_eq!((first.0.get(), second.0.get()), (0, 1));
+        // The first put back: the second is answered, to be put back later.
+        let other = put(paused).expect("the second was current");
+        assert!(is(one) && !is(two));
+        assert_eq!(with(|engine| engine.path.clone()), "/one");
+        log(Level::Info, "said again");
+        assert_eq!((first.0.get(), second.0.get()), (1, 1));
+        assert_eq!(other.instance, two);
+        let _ = take();
     }
 }

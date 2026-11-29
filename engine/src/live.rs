@@ -1,6 +1,6 @@
 //! Live updates on a phone (D-140): streams of events (`Endpoint.listen!`) and channels
 //! (`Endpoint.subscribe!`, `say!`, `resync!`) over the server's `/rocx/live`, as web/runtime.js's
-//! `listenTo` and `Hub` do them, on the HTTP client's streams (`http::stream`, server-sent events).
+//! `listenTo` and `Hub` do them, on the platform's streams (`Platform::stream`, server-sent events).
 //!
 //! - **`listen!`** reads an endpoint's events (`accept: text/event-stream`); its handler runs for each
 //!   event's data (`{"Event":…}`), then once at the end (`"Ended"`, or `{"Failed":…}` when it was cut
@@ -22,18 +22,17 @@
 
 use crate::engine::{self, Asked};
 use crate::fx::HashMap;
-use crate::http::{Heard, Stopper};
 use crate::json::{self, Value};
+use crate::platform::{Answered, Heard};
+use crate::prelude::*;
 use crate::{Level, log};
-use std::collections::{BTreeMap, BTreeSet, VecDeque};
-use std::time::{Duration, Instant};
+use alloc::collections::{BTreeMap, BTreeSet, VecDeque};
 
-/// A `listen!`: its handler's box, what it runs in, and how to stop its stream.
+/// A `listen!`: its handler's box, what it runs in, and its URL (its stream is its id's).
 struct Listening {
     kept: u64,
     scope: engine::Scope,
     owner: Option<u64>,
-    stopper: Stopper,
     url: String,
 }
 
@@ -54,13 +53,13 @@ struct Channel {
     ended: Option<String>,
 }
 
-/// The channels' stream: the URLs it carries (as the server was told), how to stop it, when it
-/// opened, its id once it said hello, or `legacy` once it spoke without one.
+/// The channels' stream: its id (the platform's stream's), the URLs it carries (as the server was
+/// told), when it opened (`Platform::now`), its id once it said hello, or `legacy` once it spoke
+/// without one.
 struct Stream {
     id: u64,
     urls: BTreeSet<String>,
-    stopper: Stopper,
-    opened: Instant,
+    opened: f64,
     said: Option<String>,
     legacy: bool,
 }
@@ -74,8 +73,9 @@ pub struct Live {
     stream: Option<Stream>,
     /// The set changed: the stream follows it after the flush (`reconcile`).
     changed: bool,
-    /// A wait before the stream is opened again is under way.
+    /// A wait before the stream is opened again is under way: its timer's id (`Platform::timer`).
     retrying: bool,
+    retry_timer: Option<u64>,
     drops: u32,
     unavailable: Option<(u64, String)>,
     /// What the next post carries: each item's JSON, and the stream it names (a change of what it
@@ -84,28 +84,38 @@ pub struct Live {
     /// Told after the run that subscribed (`queueMicrotask`'s): a subscriber, and what it hears.
     told: Vec<(u64, String)>,
     tab: String,
+    /// The first wait after a drop, if not `FIRST_WAIT` (runtime.js's `hub.first`, which the tests
+    /// shorten: `set_first_wait`).
+    first_wait: Option<u64>,
+}
+
+/// Sets the first wait after a drop (ms), which then doubles (runtime.js's `hub.first`): the tests'.
+pub fn set_first_wait(engine: &mut crate::engine::Engine, ms: u64) {
+    engine.live.first_wait = Some(ms);
 }
 
 const FIRST_WAIT: u64 = 500;
 const MOST_WAIT: u64 = 30_000;
-const STEADY: Duration = Duration::from_secs(10);
+/// How long a stream stays up before its next drop waits the first wait again (ms).
+const STEADY: f64 = 10_000.0;
 
-/// A random id (hex): the tab's, and a fresh one when another has it.
-fn random_id() -> String {
-    use std::hash::{BuildHasher, Hasher};
+/// A random id (hex, from the platform's chance): the tab's, and a fresh one when another has it.
+fn random_id(platform: &dyn crate::Platform) -> String {
     let mut out = String::new();
-    for round in 0..2u64 {
-        let mut hasher = std::collections::hash_map::RandomState::new().build_hasher();
-        hasher.write_u64(round);
-        hasher.write_u128(std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|since| since.as_nanos()).unwrap_or(0));
-        out.push_str(&format!("{:016x}", hasher.finish()));
+    for _ in 0..2 {
+        out.push_str(&format!("{:016x}", platform.random()));
     }
     out[..24].to_string()
 }
 
-fn tab(live: &mut Live) -> String {
+fn tab(live: &mut Live, platform: &dyn crate::Platform) -> String {
+    // A browser keeps it for the tab (sessionStorage: a reload keeps it, as runtime.js's `tab` did).
     if live.tab.is_empty() {
-        live.tab = random_id();
+        live.tab = platform.stored("rocx-tab").filter(|kept| !kept.is_empty()).unwrap_or_else(|| {
+            let id = random_id(platform);
+            platform.store("rocx-tab", Some(&id));
+            id
+        });
     }
     live.tab.clone()
 }
@@ -132,12 +142,11 @@ fn quoted(text: &str) -> String {
 /// `Endpoint.listen!(url, handler)` (`listenTo`): the stream read, its handler run for each event.
 pub fn listen(url: String, runner: crate::abi::RocErasedCallable) {
     let held = engine::live_keep(runner, false).unwrap_or_else(|_| unreachable!("a listen! is kept whether or not something owns it"));
-    let stopper = Stopper::default();
     let full = engine::with(|engine| engine.full_url(&url));
     engine::with(|engine| {
-        engine.live.listening.insert(held.id, Listening { kept: held.kept, scope: held.scope, owner: held.owner, stopper: stopper.clone(), url: url.clone() });
+        engine.live.listening.insert(held.id, Listening { kept: held.kept, scope: held.scope, owner: held.owner, url: url.clone() });
     });
-    crate::http::stream(held.id, full, vec![("accept".into(), "text/event-stream".into())], stopper);
+    engine::platform().stream(held.id, &full, &[("accept".into(), "text/event-stream".into())]);
 }
 
 fn listen_heard(id: u64, heard: Heard) {
@@ -173,7 +182,7 @@ fn stop_listening(id: u64) {
     let found = engine::with(|engine| engine.live.listening.remove(&id));
     if let Some(listening) = found {
         log(Level::Debug, &format!("rocx: {} stopped", listening.url));
-        listening.stopper.stop();
+        engine::platform().stop_stream(id);
         engine::release_later(listening.kept);
     }
 }
@@ -273,11 +282,11 @@ pub fn reconcile() {
     if !engine::started() {
         return;
     }
-    let told = engine::with(|engine| std::mem::take(&mut engine.live.told));
+    let told = engine::with(|engine| core::mem::take(&mut engine.live.told));
     for (subscriber, said) in told {
         deliver(subscriber, said);
     }
-    if engine::with(|engine| std::mem::take(&mut engine.live.changed)) {
+    if engine::with(|engine| core::mem::take(&mut engine.live.changed)) {
         follow();
     }
     send();
@@ -302,7 +311,7 @@ fn follow() {
             return None;
         }
         if stream.legacy {
-            stream.stopper.stop();
+            engine.platform.stop_stream(stream.id);
             live.stream = None;
             return (!urls.is_empty()).then_some(urls);
         }
@@ -331,9 +340,10 @@ fn follow() {
 }
 
 fn open(urls: BTreeSet<String>) {
-    let (id, url, stopper) = engine::with(|engine| {
+    let (id, url) = engine::with(|engine| {
         let id = engine.next_id();
-        let tab = tab(&mut engine.live);
+        let platform = engine.platform.clone();
+        let tab = tab(&mut engine.live, &*platform);
         let live = &mut engine.live;
         // What was waiting to be told the old stream: this one carries the set as it is.
         live.outbox.retain(|(_, stream)| stream.is_none());
@@ -342,13 +352,12 @@ fn open(urls: BTreeSet<String>) {
             channel.refused = None;
             channel.ended = None;
         }
-        let query: Vec<String> = std::iter::once(format!("tab={}", encode(&tab))).chain(urls.iter().map(|url| format!("c={}", encode(url)))).collect();
-        let stopper = Stopper::default();
-        live.stream = Some(Stream { id, urls, stopper: stopper.clone(), opened: Instant::now(), said: None, legacy: false });
-        (id, engine.full_url(&format!("/rocx/live?{}", query.join("&"))), stopper)
+        let query: Vec<String> = core::iter::once(format!("tab={}", encode(&tab))).chain(urls.iter().map(|url| format!("c={}", encode(url)))).collect();
+        live.stream = Some(Stream { id, urls, opened: platform.now(), said: None, legacy: false });
+        (id, engine.full_url(&format!("/rocx/live?{}", query.join("&"))))
     });
     log(Level::Info, "rocx: the channels' stream opened (/rocx/live)");
-    crate::http::stream(id, url, vec![("accept".into(), "text/event-stream".into()), ("cache-control".into(), "no-store".into())], stopper);
+    engine::platform().stream(id, &url, &[("accept".into(), "text/event-stream".into()), ("cache-control".into(), "no-store".into())]);
 }
 
 fn stream_heard(heard: Heard) {
@@ -396,22 +405,36 @@ fn stream_heard(heard: Heard) {
 /// The stream dropped: opened again after a wait (`connect`'s end).
 fn dropped(why: String) {
     let wait = engine::with(|engine| {
+        let platform = engine.platform.clone();
+        let timer = engine.next_id();
         let live = &mut engine.live;
         let stream = live.stream.take()?;
-        stream.stopper.stop();
-        live.drops = if stream.opened.elapsed() >= STEADY { 0 } else { live.drops + 1 };
-        let doubled = FIRST_WAIT.saturating_mul(1u64 << live.drops.saturating_sub(1).min(16));
-        let jitter = 1.0 + (random_id().as_bytes()[0] as f64 % 16.0) / 64.0;
+        platform.stop_stream(stream.id);
+        live.drops = if platform.now() - stream.opened >= STEADY { 0 } else { live.drops + 1 };
+        let doubled = live.first_wait.unwrap_or(FIRST_WAIT).saturating_mul(1u64 << live.drops.saturating_sub(1).min(16));
+        let jitter = 1.0 + (random_id(&*platform).as_bytes()[0] as f64 % 16.0) / 64.0;
         live.retrying = true;
-        Some(((doubled.min(MOST_WAIT)) as f64 * jitter) as u64)
+        live.retry_timer = Some(timer);
+        Some((timer, ((doubled.min(MOST_WAIT)) as f64 * jitter) as u64))
     });
-    let Some(wait) = wait else { return };
+    let Some((timer, wait)) = wait else { return };
     log(Level::Info, &format!("rocx: the channels' stream dropped ({why}): opened again in {wait} ms"));
-    let made = crate::generation();
-    std::thread::spawn(move || {
-        std::thread::sleep(Duration::from_millis(wait));
-        crate::post(crate::Message::Retry(made));
+    engine::platform().timer(timer, wait, false);
+}
+
+/// A timer of the platform's came (`engine::fired`): whether it was the wait after a drop, over.
+pub fn fired(id: u64) -> bool {
+    let ours = engine::with(|engine| {
+        let ours = engine.live.retry_timer == Some(id);
+        if ours {
+            engine.live.retry_timer = None;
+        }
+        ours
     });
+    if ours {
+        retry();
+    }
+    ours
 }
 
 /// The wait after a drop is over: the stream opened again with the set as it is.
@@ -426,7 +449,7 @@ fn give_up() {
     let subscribers = engine::with(|engine| {
         let live = &mut engine.live;
         if let Some(stream) = live.stream.take() {
-            stream.stopper.stop();
+            engine.platform.stop_stream(stream.id);
         }
         live.unavailable = Some((404, "no server answers channels here (a static copy of the site?)".into()));
         live.subscribers.keys().copied().collect::<Vec<u64>>()
@@ -440,7 +463,11 @@ fn give_up() {
 /// An event of the stream, for the channel at `url` (`Hub.dispatch`).
 fn dispatch(kind: &str, url: &str, said: &str) {
     if kind == "replaced" {
-        engine::with(|engine| engine.live.tab = random_id());
+        engine::with(|engine| {
+            let id = random_id(&*engine.platform);
+            engine.platform.store("rocx-tab", Some(&id));
+            engine.live.tab = id;
+        });
         return;
     }
     let found = engine::with(|engine| {
@@ -501,14 +528,15 @@ fn deliver(subscriber: u64, heard: String) {
 /// What was said and asked for, in one `POST /rocx/live/send` (`Hub.send`).
 fn send() {
     let found = engine::with(|engine| {
+        let platform = engine.platform.clone();
         let live = &mut engine.live;
         let current = live.stream.as_ref().map(|stream| stream.id);
-        let items: Vec<(String, Option<u64>)> = std::mem::take(&mut live.outbox).into_iter().filter(|(_, stream)| stream.is_none() || *stream == current).collect();
+        let items: Vec<(String, Option<u64>)> = core::mem::take(&mut live.outbox).into_iter().filter(|(_, stream)| stream.is_none() || *stream == current).collect();
         if items.is_empty() {
             return None;
         }
         let said = live.stream.as_ref().and_then(|stream| stream.said.clone());
-        let query = format!("tab={}{}", encode(&tab(live)), said.map(|said| format!("&stream={}", encode(&said))).unwrap_or_default());
+        let query = format!("tab={}{}", encode(&tab(live, &*platform)), said.map(|said| format!("&stream={}", encode(&said))).unwrap_or_default());
         let body = format!("[{}]", items.iter().map(|(item, _)| item.as_str()).collect::<Vec<_>>().join(","));
         let url = engine.full_url(&format!("/rocx/live/send?{query}"));
         engine.ask(Asked::LiveSend(items, current), "POST", url, vec![("content-type".into(), "application/json".into())], body);
@@ -519,7 +547,7 @@ fn send() {
 
 /// The post's answer (`Hub.send`'s): refusals said, a stream the server doesn't know replaced, and
 /// the stream closed once nothing is left to subscribe to.
-pub fn sent(items: Vec<(String, Option<u64>)>, stream: Option<u64>, result: Result<crate::http::Answered, String>) {
+pub fn sent(items: Vec<(String, Option<u64>)>, stream: Option<u64>, result: Result<Answered, String>) {
     match result {
         Ok(answer) if answer.status == 200 => {
             let refused = json::parse(&answer.body).and_then(|body| body.get("refused").cloned()).and_then(Value::into_array).unwrap_or_default();
@@ -534,7 +562,7 @@ pub fn sent(items: Vec<(String, Option<u64>)>, stream: Option<u64>, result: Resu
                     if current == stream && stream.is_some() {
                         engine::with(|engine| {
                             if let Some(old) = engine.live.stream.take() {
-                                old.stopper.stop();
+                                engine.platform.stop_stream(old.id);
                             }
                             engine.live.changed = true;
                         });
@@ -560,7 +588,7 @@ pub fn sent(items: Vec<(String, Option<u64>)>, stream: Option<u64>, result: Resu
             && Some(current.id) == stream
             && current.urls.is_empty()
         {
-            current.stopper.stop();
+            engine.platform.stop_stream(current.id);
             live.stream = None;
         }
     });
@@ -580,12 +608,15 @@ pub fn heard(id: u64, heard: Heard) {
     }
 }
 
-/// Every stream stopped (a dev client's new build replaces the engine).
-pub fn stop_all(live: &Live) {
-    for listening in live.listening.values() {
-        listening.stopper.stop();
+/// Every stream stopped, and the wait after a drop (a dev client's new build replaces the engine).
+pub fn stop_all(live: &Live, platform: &dyn crate::Platform) {
+    for id in live.listening.keys() {
+        platform.stop_stream(*id);
     }
     if let Some(stream) = &live.stream {
-        stream.stopper.stop();
+        platform.stop_stream(stream.id);
+    }
+    if let Some(timer) = live.retry_timer {
+        platform.clear_timer(timer);
     }
 }

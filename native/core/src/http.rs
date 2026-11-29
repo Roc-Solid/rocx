@@ -26,22 +26,9 @@ use std::time::{Duration, Instant};
 
 use crate::url::Url;
 
-/// An answer: its status, headers (names lowercase), body, where it ended, and whether a redirect
-/// took it there.
-#[derive(Clone, Debug, Default)]
-pub struct Answered {
-    pub status: u16,
-    pub headers: Vec<(String, String)>,
-    pub body: String,
-    pub url: String,
-    pub redirected: bool,
-}
-
-impl Answered {
-    pub fn header(&self, name: &str) -> Option<&str> {
-        self.headers.iter().find(|(each, _)| each.eq_ignore_ascii_case(name)).map(|(_, value)| value.as_str())
-    }
-}
+/// An answer (the engine's): its status, headers (names lowercase), body, where it ended, and
+/// whether a redirect took it there. What a stream heard (the engine's too).
+pub use rocx_engine::{Answered, Heard};
 
 const CONNECT: Duration = Duration::from_secs(10);
 const ANSWER: Duration = Duration::from_secs(30);
@@ -393,18 +380,6 @@ fn connect(address: &str, retry: bool) -> Result<TcpStream, String> {
 }
 
 // ---- Streams (D-140) ----
-
-/// What a stream says as it is read, posted to the main thread (`Message::Heard`).
-#[derive(Clone, Debug, PartialEq)]
-pub enum Heard {
-    /// Its answer began: the status, and whether it is a stream of events (`text/event-stream`);
-    /// an answer that isn't comes whole, with its body.
-    Opened { status: u16, events: bool, body: String },
-    /// An event: its name (`message` if it has none) and its data lines, joined by newlines.
-    Event { name: String, data: String },
-    /// It ended: the server closed it (none), or it failed (why).
-    Closed(Option<String>),
-}
 
 /// Stops a stream from another thread: its socket shut, so the read waiting on it ends.
 #[derive(Clone, Default)]

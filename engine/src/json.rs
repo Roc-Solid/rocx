@@ -6,7 +6,8 @@
 //! a number is an integer (Roc's ids), a fraction or exponent read roughly (markup has none). No
 //! float parsing, maps or error messages: in a browser this is code the page downloads.
 
-use std::borrow::Cow;
+use crate::prelude::*;
+use alloc::borrow::Cow;
 
 /// Text read from JSON: one markup always has (borrowed), or the text itself.
 pub type Text = Cow<'static, str>;
@@ -48,7 +49,7 @@ impl Value {
     pub fn as_u64(&self) -> Option<u64> {
         match self {
             Value::Number(Number::Whole(number)) => Some(*number),
-            Value::Number(Number::Fraction(number)) if *number >= 0.0 && number.fract() == 0.0 => Some(*number as u64),
+            Value::Number(Number::Fraction(number)) if *number >= 0.0 && (*number as u64) as f64 == *number => Some(*number as u64),
             _ => None,
         }
     }
@@ -366,9 +367,22 @@ impl Reader<'_> {
             }
             scale = scale.saturating_add(sign * exponent);
         }
-        let value = mantissa * 10f64.powi(scale);
+        let value = mantissa * pow10(scale);
         Some(Value::Number(Number::Fraction(if negative { -value } else { value })))
     }
+}
+
+/// 10 to the power `scale` (`f64::powi`, which core hasn't: no_std), by squaring.
+fn pow10(scale: i32) -> f64 {
+    let (mut base, mut left, mut out) = (10f64, scale.unsigned_abs(), 1f64);
+    while left > 0 {
+        if left & 1 == 1 {
+            out *= base;
+        }
+        base *= base;
+        left >>= 1;
+    }
+    if scale < 0 { 1.0 / out } else { out }
 }
 
 /// A short string markup always has: its keys, node kinds, attribute kinds, and common tags and

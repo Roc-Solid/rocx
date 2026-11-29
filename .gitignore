@@ -36,6 +36,7 @@ web/test/build/
 # the libraries Roc links apps against
 cli/host/target/
 web/host/target/
+web/host/target-render/
 web/memory/target/
 cli/platform/targets/
 server/host/target/
@@ -71,6 +72,7 @@ web/test/nav/Generated/
 
 # The native host's builds (D-063's spike): cargo's, and an app's APK and what it is made from
 native/target/
+engine/target/
 native/android/build/
 
 # The editor packages, put together by `just vscode-extension` and `just orca-plugin`
@@ -78,3 +80,6 @@ editors/build/
 
 # A release of rocx, made here (just release-hosts, release-pack): hosts, compilers, archives
 release/out/
+
+# The iOS shell's builds (native/ios/build.sh)
+native/ios/build/

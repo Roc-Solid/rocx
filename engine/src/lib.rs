@@ -1,0 +1,88 @@
+//! rocx-engine: one engine for every front end (spike/one-engine/PLAN.md). Roc's hosted calls
+//! (web/platform's `Host.roc`), the reactive engine (signals, memos, effects, owners, `<Loading>` and
+//! `<Errored>`, rows and templates; web/runtime.js's, in Rust), the markup's reader, the document it
+//! builds (`dom.rs`, with the comments' labels the server writes), navigation, actions, submissions
+//! and channels (`nav.rs`, `live.rs`), transitions' and glides' decisions, events' dispatch and head
+//! tags.
+//!
+//! It is one thread and makes no OS calls: what isn't its own (a request, a stream, a timer, the
+//! clock, a log line, focus and scroll, `Browser.call!`, what a browser does by itself) is asked of
+//! a `Platform` (`platform.rs`), and what happened comes back through its entry points
+//! (`engine::answered`, `engine::fired`, `live::heard`, `engine::dispatch`). Without the `std`
+//! feature it is no_std + alloc and builds for wasm32-unknown-unknown.
+//!
+//! Its state is one `engine::Engine` per render: the thread's current one, taken out and put back
+//! (`engine::take`, `engine::put`) as a server's interleaved renders need; a phone and a browser have
+//! one. Under it, each front end applies the document's changes its own way: rocx-native (native/core)
+//! makes a phone's views of it, the browser's JavaScript applies its ops (`Dom::ops`) to the DOM, the
+//! server writes it as HTML (`server.rs`, the `server` feature: the engine's server mode).
+
+#![cfg_attr(not(feature = "std"), no_std)]
+
+extern crate alloc;
+
+// First: its `local!` is every module's.
+#[macro_use]
+mod slot;
+#[allow(clippy::all, unsafe_op_in_unsafe_fn)]
+#[path = "roc_platform_abi.rs"]
+pub mod abi;
+pub mod dom;
+pub mod engine;
+pub mod forms;
+pub mod fx;
+#[cfg(feature = "hosted")]
+mod hosted;
+pub mod html;
+pub mod json;
+pub mod live;
+mod names;
+pub mod nav;
+pub mod platform;
+pub mod roc;
+#[cfg(feature = "render")]
+pub mod server;
+pub mod url;
+#[cfg(all(target_arch = "wasm32", feature = "web"))]
+mod web;
+
+pub use platform::{Answered, Heard, History, Level, Platform, Quiet, Request, Said};
+
+/// What every module uses that a no_std crate has no prelude for.
+pub(crate) mod prelude {
+    pub use alloc::borrow::ToOwned;
+    pub use alloc::boxed::Box;
+    pub use alloc::format;
+    pub use alloc::rc::Rc;
+    pub use alloc::string::{String, ToString};
+    pub use alloc::vec;
+    pub use alloc::vec::Vec;
+}
+
+
+/// A log line, said by the current engine's platform (`Platform::log`); before there is one (a
+/// test), on stderr with std, nowhere without. Never borrows the engine: callable anywhere.
+pub fn log(level: Level, text: &str) {
+    match engine::platform_now() {
+        Some(platform) => platform.log(level, text),
+        None => fallback_log(level, text),
+    }
+}
+
+/// Where a line goes with no platform to say it.
+pub fn fallback_log(level: Level, text: &str) {
+    #[cfg(feature = "std")]
+    std::eprintln!("{level:?}: {text}");
+    #[cfg(not(feature = "std"))]
+    let _ = (level, text);
+}
+
+/// A crash the engine can't go on from (out of memory, Roc ending outside a guarded call): with std,
+/// the process aborts; without, a panic, which a browser's panic handler turns into a trap.
+pub fn die(why: &str) -> ! {
+    log(Level::Error, why);
+    #[cfg(feature = "std")]
+    std::process::abort();
+    #[cfg(not(feature = "std"))]
+    panic!("{}", why)
+}

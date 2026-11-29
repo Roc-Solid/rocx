@@ -23,11 +23,12 @@
 
 use crate::engine::{self, Asked};
 use crate::fx::HashMap;
-use crate::http::Answered;
 use crate::json::{self, Value};
+use crate::platform::{Answered, History};
+use crate::prelude::*;
 use crate::url::Url;
 use crate::{Level, log};
-use std::collections::VecDeque;
+use alloc::collections::VecDeque;
 
 /// One of the app's pages, as the route table has it: its path's segments, a `[param]` one `None`.
 #[derive(Clone, Debug)]
@@ -92,7 +93,8 @@ struct Navigation {
     first: bool,
     /// A form's post (its answer, if not a page of the app's, isn't for the system's browser).
     posted: bool,
-    started: std::time::Instant,
+    /// When it started (`Platform::now`, ms).
+    started: f64,
 }
 
 /// A leave its listeners were asked about (`mayLeave`), kept a while for `Leave.retry!`.
@@ -126,6 +128,9 @@ pub struct Nav {
     /// since it was sent).
     pub navigations: u64,
     pub routing: bool,
+    /// The build's id (`Router.app!`, D-040 §10.3): a document of another build isn't rendered in
+    /// place.
+    pub build: String,
     /// The answers the document being committed carries, by `METHOD url\nbody`.
     pub answers: HashMap<String, String>,
     /// The flash the page came with (`Server.flash!`'s JSON), and what read it.
@@ -149,6 +154,16 @@ pub struct Nav {
     /// The `aria-current` the host set on each link it marks (`mark_links`).
     pub marked: HashMap<usize, Option<String>>,
     pub started: bool,
+    /// The `<NoHydration>` ranges made (engine.rs's `nh`), each with the HTML it shows: a phone
+    /// fills them from the page's document (`fill_regions`).
+    pub regions: Vec<(crate::dom::Range, String)>,
+}
+
+impl Nav {
+    /// Whether a navigation is on its way (runtime.js's `navigation`, for the tests).
+    pub fn navigating(&self) -> bool {
+        self.navigation.is_some()
+    }
 }
 
 /// How many leaves are kept for a `Leave.retry!` (runtime.js's `LEAVES`).
@@ -173,7 +188,7 @@ pub fn target(of: &str) -> String {
 }
 
 /// The segments of a path, decoded; none for one that can't be.
-fn segments(path: &str) -> Option<Vec<String>> {
+pub(crate) fn segments(path: &str) -> Option<Vec<String>> {
     path.split('/').filter(|part| !part.is_empty()).map(decode).collect()
 }
 
@@ -183,7 +198,7 @@ fn decode(text: &str) -> Option<String> {
     let mut at = 0;
     while at < bytes.len() {
         if bytes[at] == b'%' {
-            let hex = std::str::from_utf8(bytes.get(at + 1..at + 3)?).ok()?;
+            let hex = core::str::from_utf8(bytes.get(at + 1..at + 3)?).ok()?;
             out.push(u8::from_str_radix(hex, 16).ok()?);
             at += 3;
         } else {
@@ -271,6 +286,45 @@ pub fn seeds(html: &str) -> (Vec<(String, String)>, Option<String>) {
     (answers, flash)
 }
 
+/// The page's `<NoHydration>` ranges, in the document's order, given what the server's document
+/// has in its regions, in order (`html::regions`): the browser keeps the server's DOM there, a
+/// phone reads it in (`html::read`). A range already showing its region's HTML is left as it is; one
+/// off the page is forgotten. Only a phone's engine has ranges to fill: the browser's applier keeps
+/// the server's nodes (and a server's render writes the region itself).
+pub fn fill_regions(document: &str) {
+    if engine::with(|engine| engine.nav.regions.is_empty()) {
+        return;
+    }
+    let regions = crate::html::regions(document);
+    engine::with(|engine| {
+        let dom = &mut engine.dom;
+        engine.nav.regions.retain(|(range, _)| dom.connected(range.start));
+        if engine.nav.regions.is_empty() {
+            return;
+        }
+        // The ranges in the document's order: the page's nodes walked from the root.
+        let mut order: Vec<usize> = Vec::new();
+        let mut stack = vec![dom.root];
+        while let Some(node) = stack.pop() {
+            if let Some(at) = engine.nav.regions.iter().position(|(range, _)| range.start == node) {
+                order.push(at);
+            }
+            let at = stack.len();
+            stack.extend(dom.children(node));
+            stack[at..].reverse();
+        }
+        for (index, at) in order.into_iter().enumerate() {
+            let Some(html) = regions.get(index) else { break };
+            let (range, shown) = &mut engine.nav.regions[at];
+            if shown != html {
+                let content = crate::html::read(dom, html);
+                dom.replace_range(*range, content);
+                *shown = html.clone();
+            }
+        }
+    });
+}
+
 /// The stylesheets a document's `<head>` links (`<link rel="stylesheet" href>`), in order, read
 /// from its text as `seeds` reads its answers (D-156).
 pub fn sheets(html: &str) -> Vec<String> {
@@ -313,8 +367,14 @@ pub fn sheets(html: &str) -> Vec<String> {
 /// Whether an answer is one of the app's documents (`appDocument`): HTML, with rocx's start script.
 /// Its build may be another than the app's (a server rebuilt since): the phone's code is what it
 /// is, so that is only said.
-fn app_document(answer: &Answered) -> bool {
-    answer.header("content-type").is_some_and(|kind| kind.to_ascii_lowercase().starts_with("text/html")) && answer.body.contains("/rocx/start.js")
+fn app_document(answer: &Answered, build: &str) -> bool {
+    let html = answer.header("content-type").is_some_and(|kind| kind.to_ascii_lowercase().starts_with("text/html")) && answer.body.contains("/rocx/start.js");
+    // A browser renders in place only a document of this build (its bootstrap's `data-build`, where
+    // the app said its build), and loads another's, whose code may differ (D-040 §10.3).
+    if !html || !engine::platform().loads_documents() {
+        return html;
+    }
+    build.is_empty() || !answer.body.contains("data-build=\"") || answer.body.contains(&format!("data-build=\"{build}\""))
 }
 
 // ---- Starting ----
@@ -327,9 +387,74 @@ pub fn start(path: &str) {
     let url = Url::parse(&format!("{}{}", origin(), target(path))).unwrap_or_else(|| here());
     let id = engine::with(|engine| engine.next_id());
     engine::with(|engine| {
-        engine.nav.navigation = Some(Navigation { id, url: url.clone(), options: Options::default(), after: None, first: true, posted: false, started: std::time::Instant::now() });
+        engine.nav.navigation = Some(Navigation { id, url: url.clone(), options: Options::default(), after: None, first: true, posted: false, started: engine.platform.now() });
         engine.ask(Asked::Navigation(id), "GET", url.without_hash(), document_headers(), String::new());
     });
+}
+
+/// The browser's first page (`hydrateDocument`): the document is the page already, so it isn't
+/// asked for; the app mounts at `path` with what the document seeds (its answers and flash, read by
+/// the page's JavaScript), as `mount_first` mounts a phone's.
+pub fn start_here(path: &str, answers: Vec<(String, String)>, flash: Option<String>) {
+    let target = target(path);
+    engine::with(|engine| {
+        engine.path = target.clone();
+        engine.nav.history = vec![Entry { target: target.clone(), hash: None, scroll: (0.0, 0.0) }];
+        engine.nav.index = 0;
+        engine.nav.started = true;
+        engine.nav.answers = answers.into_iter().collect();
+        engine.nav.flash = flash.unwrap_or_default();
+    });
+    engine::mount();
+    engine::flush();
+    engine::with(|engine| engine.nav.answers.clear());
+}
+
+/// Whether `to` (a link's `href`, a form's GET) is one of the app's pages, at its own origin: a
+/// browser navigates to it in place (`ours`); anything else it loads itself.
+pub fn is_ours(to: &str) -> bool {
+    let base = here();
+    let Some(url) = base.join(to) else { return false };
+    url.origin == base.origin && engine::with(|engine| engine.nav.started && is_page(&engine.nav, &url.path))
+}
+
+/// A click on a link in a browser (`clicked`): one of the app's pages navigated to in place
+/// (`replace` and `noscroll` its attributes), and true: the browser's own navigation is stopped.
+/// False for anything the browser loads itself (another site, a file, a path no page has).
+pub fn link(href: &str, replace: bool, noscroll: bool) -> bool {
+    if !is_ours(href) {
+        return false;
+    }
+    navigate(href, Options { replace, scroll: !noscroll, ..Options::default() });
+    true
+}
+
+/// The browser's back or forward (`popped`): the history entry at `index`, which the browser is on
+/// now, navigated to in place, its leave listeners asked first. False when they stopped it (the
+/// browser is to go back where it was) or there is no such entry.
+pub fn popped(index: usize) -> bool {
+    let (now, entry) = engine::with(|engine| (engine.nav.index, engine.nav.history.get(index).cloned()));
+    let Some(entry) = entry else { return false };
+    if index == now {
+        return true;
+    }
+    let to = match &entry.hash {
+        Some(hash) => format!("{}#{hash}", entry.target),
+        None => entry.target.clone(),
+    };
+    let Some(url) = here().join(&to) else { return false };
+    if !may_leave(&url, false, true, index as i64 - now as i64) {
+        return false;
+    }
+    keep_scroll();
+    go(&to, Options { pop: Some(index), asked: true, scroll: true, ..Options::default() }, None, None);
+    true
+}
+
+/// Prefetching a page (`prefetch`): its document's address and headers, as a navigation asks for it.
+pub fn document_request(to: &str) -> Option<(String, Vec<(String, String)>)> {
+    let url = here().join(to)?;
+    Some((url.without_hash(), document_headers()))
 }
 
 fn document_headers() -> Vec<(String, String)> {
@@ -348,19 +473,25 @@ fn mount_first(answer: Option<Answered>, url: &Url) {
         engine.nav.index = 0;
         engine.nav.started = true;
         if let Some(answer) = &answer
-            && app_document(answer)
+            && app_document(answer, &engine.nav.build)
         {
             let (answers, flash) = seeds(&answer.body);
             engine.nav.answers = answers.into_iter().collect();
             engine.nav.flash = flash.unwrap_or_default();
-            engine.nav.sheets = sheets(&answer.body);
+            if !engine.dom.recording {
+                engine.nav.sheets = sheets(&answer.body);
+            }
         }
     });
     engine::mount();
     engine::flush();
+    let build = engine::with(|engine| engine.nav.build.clone());
+    if let Some(answer) = answer.as_ref().filter(|answer| app_document(answer, &build)) {
+        fill_regions(&answer.body);
+    }
     engine::with(|engine| engine.nav.answers.clear());
     // The app opened by a browser tab sending it back (D-144): its ticket traded now.
-    crate::handoff::after_start();
+    engine::platform().started();
 }
 
 // ---- Navigating ----
@@ -426,7 +557,7 @@ fn go(to: &str, options: Options, form: Option<Form>, after: Option<After>) {
     let id = engine::with(|engine| engine.next_id());
     let overtaken = engine::with(|engine| {
         let overtaken = engine.nav.navigation.take().and_then(|navigation| navigation.after);
-        engine.nav.navigation = Some(Navigation { id, url: url.clone(), options, after, first: false, posted: form.is_some(), started: std::time::Instant::now() });
+        engine.nav.navigation = Some(Navigation { id, url: url.clone(), options, after, first: false, posted: form.is_some(), started: engine.platform.now() });
         let mut headers = document_headers();
         let (method, body) = match form {
             Some(form) => {
@@ -458,7 +589,7 @@ fn in_place(url: &Url, options: &Options) -> bool {
     let overtaken = engine::with(|engine| engine.nav.navigation.take().and_then(|navigation| navigation.after));
     finish_after(overtaken);
     set_routing(false);
-    let started = std::time::Instant::now();
+    let started = engine::platform().now();
     if options.pop.is_none() {
         keep_scroll();
     }
@@ -467,28 +598,40 @@ fn in_place(url: &Url, options: &Options) -> bool {
     engine::flush();
     engine::with(|engine| engine.nav.navigations += 1);
     scrolled(options);
-    log(Level::Info, &format!("rocx: navigated to {to} in place in {:.1} ms", started.elapsed().as_secs_f64() * 1000.0));
+    log(Level::Info, &format!("rocx: navigated to {to} in place in {:.1} ms", engine::platform().now() - started));
     true
 }
 
 /// The history entry a navigation lands on: back's (its index), the one it is on (replaced), or a
 /// new one after it (those after it forgotten).
 fn enter(url: &Url, options: &Options) {
-    engine::with(|engine| {
+    let href = url.target_with_hash();
+    let change = engine::with(|engine| {
         let nav = &mut engine.nav;
         let entry = Entry { target: target(&url.target()), hash: url.hash.clone(), scroll: (0.0, 0.0) };
         match options.pop {
-            Some(at) if at < nav.history.len() => nav.index = at,
+            Some(at) if at < nav.history.len() => {
+                nav.index = at;
+                0
+            }
             _ if options.replace && !nav.history.is_empty() => {
                 let at = nav.index.min(nav.history.len() - 1);
                 nav.history[at] = entry;
+                1
             }
             _ => {
                 nav.history.truncate(nav.index + 1);
                 nav.history.push(entry);
                 nav.index = nav.history.len() - 1;
+                2
             }
         }
+    });
+    // A front end whose history is its own (the browser's) follows the engine's.
+    engine::platform().history(match change {
+        0 => History::Back,
+        1 => History::Replace(&href),
+        _ => History::Push(&href),
     });
 }
 
@@ -508,15 +651,22 @@ pub fn answered(id: u64, result: Result<Answered, String>) {
             }
         };
         mount_first(answer, &navigation.url);
-        log(Level::Info, &format!("rocx: the first page's document in and mounted in {:.1} ms", navigation.started.elapsed().as_secs_f64() * 1000.0));
+        log(Level::Info, &format!("rocx: the first page's document in and mounted in {:.1} ms", engine::platform().now() - navigation.started));
         return;
     }
     let Navigation { url, options, after, started, posted, .. } = navigation;
     let answer = match result {
         Ok(answer) => answer,
         Err(why) => {
-            // Offline, or the server down: the browser would show its error page. The app goes there
-            // all the same, its reads failing where it shows them (its <Errored>).
+            // Offline, or the server down: a browser loads the page, and shows what it gets.
+            if engine::platform().loads_documents() && !posted {
+                set_routing(false);
+                open(&url.href());
+                finish_after(after);
+                return;
+            }
+            // A phone: the app goes there all the same, its reads failing where it shows them (its
+            // <Errored>).
             log(Level::Error, &format!("rocx: navigating to {}: {why}", url.target()));
             set_routing(false);
             if engine::with(|engine| is_page(&engine.nav, &url.path)) {
@@ -538,14 +688,18 @@ pub fn answered(id: u64, result: Result<Answered, String>) {
         at = Url { hash: url.hash.clone(), ..ended };
     }
     let ours = at.origin == url.origin && engine::with(|engine| is_page(&engine.nav, &at.path));
-    if !ours || !app_document(&answer) {
+    let build = engine::with(|engine| engine.nav.build.clone());
+    if !ours || !app_document(&answer, &build) {
         set_routing(false);
         // Not one of the app's pages (another site's, a file, a page of a plugin's): the system's
         // browser has it, as the browser would load it.
-        if at.origin != url.origin || (answer.status < 400 && !(posted && !answer.redirected)) {
+        // A browser loads one of the app's own that isn't its page too (a text 401, a crash, another
+        // build's), so the visitor sees what the server said.
+        let loads = engine::platform().loads_documents() && !posted;
+        if at.origin != url.origin || (answer.status < 400 && !(posted && !answer.redirected)) || loads {
             // One of the app's paths that left the site as a GET (a provider's sign-in, an account
             // connected at another site): done in a browser tab, which comes back (D-144).
-            let handed = at.origin != url.origin && !posted && !options.returning && crate::handoff::begin(&url, &at);
+            let handed = at.origin != url.origin && !posted && !options.returning && engine::platform().leave_site(&url, &at);
             if !handed {
                 open(&at.href());
             }
@@ -563,13 +717,13 @@ pub fn answered(id: u64, result: Result<Answered, String>) {
     // A view transition, where the app asked for one (D-040 §5.3, D-142): the next render pictures
     // the page left before it changes.
     if !stays {
-        crate::native::page_transition();
+        engine::platform().page_transition();
     }
     commit(Some(&answer.body), &to, options.refresh);
     if !stays {
         scrolled(&options);
     }
-    log(Level::Info, &format!("rocx: navigated to {to} in {:.1} ms ({}{})", started.elapsed().as_secs_f64() * 1000.0, answer.status, if answer.redirected { ", redirected" } else { "" }));
+    log(Level::Info, &format!("rocx: navigated to {to} in {:.1} ms ({}{})", engine::platform().now() - started, answer.status, if answer.redirected { ", redirected" } else { "" }));
     finish_after(after);
 }
 
@@ -580,10 +734,13 @@ pub fn answered(id: u64, result: Result<Answered, String>) {
 fn commit(document: Option<&str>, to: &str, refresh: bool) {
     let (answers, flash) = document.map(seeds).unwrap_or_default();
     let (flash_before, before) = engine::with(|engine| {
-        let flash_before = std::mem::take(&mut engine.nav.flash);
+        let flash_before = core::mem::take(&mut engine.nav.flash);
         engine.nav.answers = answers.into_iter().collect();
         engine.nav.flash = flash.unwrap_or_default();
-        if let Some(document) = document {
+        // A phone's (a browser has the document's own `<head>`).
+        if let Some(document) = document
+            && !engine.dom.recording
+        {
             engine.nav.sheets = sheets(document);
         }
         engine.nav.refreshing = refresh;
@@ -599,6 +756,9 @@ fn commit(document: Option<&str>, to: &str, refresh: bool) {
         engine::remake_root();
     }
     engine::flush();
+    if let Some(document) = document {
+        fill_regions(document);
+    }
     refresh_kept(&before, &flash_before);
     engine::with(|engine| {
         engine.nav.refreshing = false;
@@ -623,7 +783,7 @@ fn remake_root(to: &str) -> bool {
         return true;
     }
     let failed = engine::failed_boundaries();
-    let levels = engine::with(|engine| std::mem::take(&mut engine.nav.once_levels));
+    let levels = engine::with(|engine| core::mem::take(&mut engine.nav.once_levels));
     for level in levels {
         engine::remake_level(level);
     }
@@ -668,7 +828,7 @@ fn refresh_kept(before: &[u64], flash_before: &str) {
         }
     }
     engine::with(|engine| {
-        let readers = std::mem::take(&mut engine.nav.flash_readers);
+        let readers = core::mem::take(&mut engine.nav.flash_readers);
         engine.nav.flash_readers = readers.into_iter().filter(|&reader| engine::alive(engine, reader)).collect();
         engine.nav.refreshed = Some(refreshed);
     });
@@ -709,7 +869,7 @@ fn finish_after(after: Option<After>) {
 
 /// Keeps where the screen is scrolled to, on the entry it is on (`keepScroll`).
 fn keep_scroll() {
-    let at = crate::scrolled();
+    let at = engine::platform().scroll();
     engine::with(|engine| {
         let index = engine.nav.index;
         if let Some(entry) = engine.nav.history.get_mut(index) {
@@ -794,6 +954,35 @@ fn may_leave(url: &Url, replace: bool, scroll: bool, delta: i64) -> bool {
     !engine::with(|engine| engine.nav.leaves.iter().find(|each| each.id == id).is_some_and(|each| each.prevented))
 }
 
+/// Whether a load would be stopped now (runtime.js's `probeLeave` and `guardUnload`: the browser's
+/// `beforeunload`): each leave listener asked about a leave to nowhere, as a handler whose writes
+/// are let go of. False with none.
+pub fn would_stop() -> bool {
+    let listeners: Vec<(u64, engine::Scope, Option<u64>)> = engine::with(|engine| engine.nav.listeners.iter().map(|listener| (listener.runner, listener.scope.clone(), listener.owner)).collect());
+    if listeners.is_empty() {
+        return false;
+    }
+    let id = engine::with(|engine| engine.next_id());
+    let url = here();
+    let (path, query) = engine::with(|engine| {
+        engine.nav.leaves.push_back(Leave { id, url, replace: false, scroll: true, delta: 0, prevented: false });
+        engine.path.split_once('?').map(|(path, query)| (path.to_string(), query.to_string())).unwrap_or((engine.path.clone(), String::new()))
+    });
+    let outer = engine::with(|engine| engine.nav.leave_asked.replace(id));
+    for (runner, scope, owner) in listeners {
+        let text = [id.to_string(), String::new(), path.clone(), query.clone(), "0".into(), "1".into(), "0".into(), "0".into()].join("\n");
+        if engine::with(|engine| engine.has_kept(runner)) {
+            engine::handle_quietly(runner, text, scope, owner);
+        }
+    }
+    engine::with(|engine| {
+        engine.nav.leave_asked = outer;
+        let prevented = engine.nav.leaves.iter().find(|each| each.id == id).is_some_and(|each| each.prevented);
+        engine.nav.leaves.retain(|each| each.id != id);
+        prevented
+    })
+}
+
 /// `Leave.prevent!(id)`: the leave being asked about, stopped.
 pub fn prevent(id: u64) {
     engine::with(|engine| {
@@ -843,7 +1032,7 @@ pub fn tapped_link(href: &str, target_attr: Option<&str>, download: bool, replac
 
 /// Opens `url` in the system's browser (or the app for `mailto:`, `tel:`): `Platform::open`.
 fn open(url: &str) {
-    if !crate::open(url) {
+    if !engine::platform().open(url) {
         log(Level::Warn, &format!("rocx: {url} is elsewhere, and this platform opens nothing: ignored"));
     }
 }
@@ -865,8 +1054,11 @@ pub fn mark_links(engine: &mut engine::Engine) {
     let mut marked = HashMap::default();
     for (node, href) in found {
         let now = engine.dom.attr(node, "aria-current").map(str::to_string);
-        // One the app wrote itself, or one this host didn't mark: its own.
-        if now.is_some() && engine.nav.marked.get(&node) != Some(&now) {
+        // One whose markup names `aria-current` (`aria-current??={…}` too, absent while empty: as
+        // runtime.js's `ownsCurrent` and the server's writer have it), or one this host didn't mark:
+        // its own.
+        let owns = engine.dom.order(node).is_some_and(|order| order.attrs.iter().any(|(name, _)| name.eq_ignore_ascii_case("aria-current")));
+        if owns || (now.is_some() && engine.nav.marked.get(&node) != Some(&now)) {
             continue;
         }
         let mark = link_mark(&href, &here).map(str::to_string);

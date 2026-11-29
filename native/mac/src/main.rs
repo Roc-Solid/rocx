@@ -34,8 +34,15 @@
 //! as an app's files dir), `--handoff <path>` and `--back <uri>` (the server's handoff path and the
 //! URI the tab sends the app back by: a phone's manifest's, D-144), `--google <path>` (the app's
 //! sign-in with Google, which the phone signs in at with Google's own sheet, D-150: the shell's).
+//!
+//! The conformance harness's (spike/one-runtime/conformance, document.rs): `dom` (the engine's
+//! document as one line of JSON, `<<dom …`), `fire:<kind>|<node>|<value>` (an event on a node of it),
+//! and `--stdin`: after the steps given, more read from standard input, a line each, each answered
+//! by `<<done>>` once it ran, so a script can look at the document before it picks the next.
 
-use rocx_native_core::{self as core, Level, Platform};
+mod document;
+
+use rocx_native::{self as core, Level, Platform};
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, Sender, channel};
@@ -68,7 +75,9 @@ impl Platform for Mac {
     }
     fn call(&self, name: &str, arg: &str, _origin: &str) -> bool {
         println!("  call {name} {arg}");
-        true
+        // rocx's own (`rocx:focus`) are rocx-native's, as on Android, whose shell has no handler for
+        // them: answered as taken here, they would never reach calls.rs.
+        !name.starts_with("rocx:")
     }
     fn pick(&self, view: u64, accept: &str, multiple: bool) -> bool {
         println!("  pick #{view} (accept {accept:?}{})", if multiple { ", several" } else { "" });
@@ -178,6 +187,13 @@ fn main() {
         back = args.get(at + 1).cloned().unwrap_or_default();
         args.drain(at..(at + 2).min(args.len()));
     }
+    let interactive = match args.iter().position(|arg| arg == "--stdin") {
+        Some(at) => {
+            args.remove(at);
+            true
+        }
+        None => false,
+    };
     core::ask("handoff", &format!("{handoff}\n{back}"));
     if let Some(at) = args.iter().position(|arg| arg == "--google") {
         core::ask("google", args.get(at + 1).map(String::as_str).unwrap_or(""));
@@ -187,10 +203,14 @@ fn main() {
     let started = Instant::now();
     core::start(Box::new(Mac { wake: Mutex::new(sender) }), &origin, &path);
     println!("mounted in {:.1} ms", started.elapsed().as_secs_f64() * 1000.0);
-    for step in args {
+    let more = interactive.then(|| std::io::stdin().lines().map_while(Result::ok)).into_iter().flatten();
+    for step in args.into_iter().chain(more) {
         let (name, value) = step.split_once(':').unwrap_or((step.as_str(), ""));
         match name {
             "show" => print!("{}", core::native::outline()),
+            "dom" => println!("<<dom {}", document::json()),
+            "fire" => document::fire(value),
+            "quit" => break,
             "ops" => SHOW_OPS.store(true, Ordering::Relaxed),
             "wait" => settle(&woken, value.parse().unwrap_or(1000)),
             "tap" => match tappable(value) {
@@ -441,6 +461,9 @@ fn main() {
             other => println!("unknown step {other}"),
         }
         settle(&woken, 0);
+        if interactive {
+            println!("<<done>>");
+        }
     }
     println!("live allocations: {}", core::roc::live_allocations());
     let (kept, made) = core::roc::memory_notes();

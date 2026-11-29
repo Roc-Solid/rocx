@@ -585,14 +585,13 @@ js-bench *args:
 example-shots *names:
     ROC={{ roc }} node site/example-shots.mjs {{ names }}
 
-# Regenerates the platforms' glue after a change to a header: web/host/src/roc_platform_abi.rs,
-# server/host/src/roc_platform_abi.rs, cli/host/src/roc_platform_abi.rs (rocx's platform) and
-# native/core/src/roc_platform_abi.rs (the web platform's native host, D-063).
+# Regenerates the platforms' glue after a change to a header: server/host/src/roc_platform_abi.rs,
+# cli/host/src/roc_platform_abi.rs (rocx's platform) and engine/src/roc_platform_abi.rs (rocx-engine:
+# the web platform's hosted functions in Rust, for the browser's host and the phones', D-158).
 glue:
-    {{ roc }} glue .tools/glue/src/RustGlue.roc web/host/src/ web/platform/main.roc
     {{ roc }} glue .tools/glue/src/RustGlue.roc server/host/src/ server/platform/main.roc
     {{ roc }} glue .tools/glue/src/RustGlue.roc cli/host/src/ cli/platform/main.roc
-    {{ roc }} glue .tools/glue/src/RustGlue.roc native/core/src/ web/platform/main.roc
+    {{ roc }} glue .tools/glue/src/RustGlue.roc engine/src/ web/platform/main.roc
 
 # A release of rocx (spike/install/DESIGN.md §3; .github/workflows/release.yml runs these), all in
 # release/out/ (gitignored): what is built per target (`release-hosts`), the fork's pinned

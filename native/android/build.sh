@@ -363,7 +363,7 @@ sheets=()
 [ -n "$dev_client" ] || for sheet in "$out"/client/static/rocx/styles-*.css; do [ -f "$sheet" ] && sheets+=("$sheet"); done
 if [ ${#sheets[@]} -gt 0 ]; then
     step "the stylesheet compiled for the phone ($(basename "${sheets[0]}"))"
-    (cd "$repo/native" && env "${rust_env[@]}" cargo build -q --release -p rocx-native-core --features dynamic --bin rocx-css >&2)
+    (cd "$repo/native" && env "${rust_env[@]}" cargo build -q --release -p rocx-native --features dynamic --bin rocx-css >&2)
     assets="$out/assets"
     rm -rf "$assets"
     mkdir -p "$assets/rocx"

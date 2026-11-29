@@ -617,6 +617,14 @@ fn stylesheet(engine: &mut Engine) -> (Option<std::sync::Arc<[u8]>>, String, boo
                 continue;
             }
             Some("link") if dom.attr(node, "rel").is_some_and(|rel| rel.split_whitespace().any(|each| each.eq_ignore_ascii_case("stylesheet"))) => {
+                // A sheet for another medium (`media="print"`) isn't the screen's, as a browser has it.
+                let screen = SCREEN.with(|screen| {
+                    let screen = screen.borrow();
+                    css::Media { width: screen.width, height: screen.height, dark: screen.dark, reduced: screen.reduced }
+                });
+                if dom.attr(node, "media").is_some_and(|media| !css::media_applies(media, screen)) {
+                    continue;
+                }
                 if let Some(href) = dom.attr(node, "href").map(str::to_string) {
                     link(href, engine, &mut found);
                 }
@@ -1224,7 +1232,7 @@ impl<'a> Projection<'a> {
                     self.children_items(child, computed, items, pieces, out);
                     continue;
                 }
-                Kind::Comment => continue,
+                Kind::Comment(_) => continue,
             }
             let tag = self.dom.tag(child).unwrap_or("").to_string();
             if tag == "br" {
@@ -1352,7 +1360,7 @@ impl<'a> Projection<'a> {
                         return false;
                     }
                 }
-                Kind::Comment => {}
+                Kind::Comment(_) => {}
                 Kind::Element { tag, .. } => {
                     if &**tag == "br" {
                         out.push(Piece { key: native_id(child), text: "\u{2028}".into(), style: computed.clone(), link: None, decoration: None, gap: 0.0 });
@@ -2483,7 +2491,7 @@ pub fn render() -> Vec<u8> {
         kinds_changed = views.iter().any(|(id, view)| old.get(id).is_some_and(|was| was.kind != view.kind));
         // A view made again (its kind changed) is put back in its parent: the parent's children are
         // sent again though their ids are the same.
-        let remade: std::collections::HashSet<u64> = ids.iter().filter(|id| old.get(id).is_some_and(|was| was.kind != views[id].kind)).map(|id| **id).collect();
+        let remade: std::collections::HashSet<u64> = ids.iter().filter(|id| old.get(**id).is_some_and(|was| was.kind != views[**id].kind)).map(|id| **id).collect();
         for &id in &ids {
             let view = &views[id];
             let was = was(id, view);
@@ -2498,7 +2506,7 @@ pub fn render() -> Vec<u8> {
                 ops.children(*id, &now);
             }
         }
-        let mut gone: Vec<&u64> = old.keys().filter(|id| !views.contains_key(id)).collect();
+        let mut gone: Vec<&u64> = old.keys().filter(|id| !views.contains_key(*id)).collect();
         gone.sort();
         for &id in gone {
             if old[&id].kind != "flat" {
@@ -3432,7 +3440,7 @@ mod tests {
 
     /// The screen a document shows, with `css`, laid out on a 400 dp wide screen.
     fn screen(css: &str, body: Vec<Make>) -> std::collections::HashMap<u64, Rc<View>> {
-        engine::init("http://localhost:1".into(), "/".into());
+        engine::init(std::rc::Rc::new(crate::Phone), "http://localhost:1".into(), "/".into());
         forget_shown();
         set_viewport(400.0, 800.0);
         engine::with(|engine| {
@@ -4010,7 +4018,7 @@ mod tests {
     }
 
     /// A page of about a thousand views: how long a render (the projection and its layout) takes.
-    /// `cargo test --release -p rocx-native-core thousand -- --ignored --nocapture`
+    /// `cargo test --release -p rocx-native thousand -- --ignored --nocapture`
     #[test]
     #[ignore]
     fn thousand_views() {

@@ -23,7 +23,7 @@ use jni::JNIEnv;
 use jni::JavaVM;
 use jni::objects::{GlobalRef, JClass, JObject, JString, JValue};
 use jni::sys::{JNI_VERSION_1_6, jint, jlong};
-use rocx_native_core::{self as core, Level, Platform};
+use rocx_native::{self as core, Level, Platform};
 use std::ffi::{CString, c_int, c_void};
 use std::sync::OnceLock;
 use std::sync::atomic::{AtomicI32, Ordering};
@@ -475,7 +475,7 @@ pub extern "system" fn Java_dev_rocx_phone_Rocx_log(mut env: JNIEnv, _class: JCl
 /// server from before the endpoint).
 #[cfg(feature = "dev")]
 mod ship {
-    use rocx_native_core::Level;
+    use rocx_native::Level;
     use std::io::{Read, Write};
     use std::net::TcpStream;
     use std::sync::{Mutex, Once};

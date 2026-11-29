@@ -3,6 +3,8 @@
 //! URL(reference, base)` does for HTTP URLs (RFC 3986 §5.2: dot segments removed), and an absolute
 //! URL taken apart into its origin, path, query and hash.
 
+use crate::prelude::*;
+
 /// An absolute HTTP(S) URL's parts: `origin` (`http://host:port`, its scheme and host lowercase),
 /// `path` (from `/`), `query` (after `?`, without it), `hash` (after `#`, without it).
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -83,6 +85,14 @@ impl Url {
     /// The whole URL, without its hash (a document's key: the browser's `documentKey`).
     pub fn without_hash(&self) -> String {
         format!("{}{}", self.origin, self.target())
+    }
+
+    /// The path, query and hash (`/a?b#c`): where in the app it is, as a history entry has it.
+    pub fn target_with_hash(&self) -> String {
+        match &self.hash {
+            Some(hash) => format!("{}#{hash}", self.target()),
+            None => self.target(),
+        }
     }
 
     pub fn href(&self) -> String {

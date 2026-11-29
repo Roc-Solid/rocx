@@ -1,0 +1,218 @@
+//! HTML the server wrote, read into the engine's document: what a `<NoHydration>` region of the page
+//! holds, which only the server renders (the browser's copy of the app has nothing inside one:
+//! `Html.no_hydration([])`). The browser keeps the server's DOM there; a phone, which renders the
+//! page itself, reads the region out of the page's document (nav.rs, `fill_regions`) with this.
+//!
+//! Not a general HTML parser: the markup is rocx's own (`Html.to_str`, well formed): elements with
+//! quoted attributes, void elements, text and character references, comments (passed over), and the
+//! raw text of `<script>`, `<style>`, `<textarea>` and `<title>`.
+
+use crate::dom::{Dom, NodeId};
+use crate::prelude::*;
+
+const VOID: [&str; 13] = ["area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "source", "track", "wbr"];
+const RAW: [&str; 4] = ["script", "style", "textarea", "title"];
+
+/// The regions a document's HTML has (`<!--nohydration-->…<!--/nohydration-->`), each one's HTML,
+/// in order.
+pub fn regions(html: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut rest = html;
+    while let Some(at) = rest.find("<!--nohydration-->") {
+        let inside = &rest[at + "<!--nohydration-->".len()..];
+        let end = inside.find("<!--/nohydration-->").unwrap_or(inside.len());
+        out.push(String::from(&inside[..end]));
+        rest = &inside[(end + "<!--/nohydration-->".len()).min(inside.len())..];
+    }
+    out
+}
+
+/// Text with its character references read (`&amp;`, `&lt;`, `&#39;`, `&#x2014;`, `&nbsp;`…).
+pub fn decode(text: &str) -> String {
+    if !text.contains('&') {
+        return String::from(text);
+    }
+    let mut out = String::with_capacity(text.len());
+    let mut rest = text;
+    while let Some(at) = rest.find('&') {
+        out.push_str(&rest[..at]);
+        let tail = &rest[at..];
+        let Some(end) = tail[..tail.len().min(12)].find(';') else {
+            out.push('&');
+            rest = &tail[1..];
+            continue;
+        };
+        let name = &tail[1..end];
+        let char = match name {
+            "amp" => Some('&'),
+            "lt" => Some('<'),
+            "gt" => Some('>'),
+            "quot" => Some('"'),
+            "apos" => Some('\''),
+            "nbsp" => Some('\u{a0}'),
+            _ if name.starts_with("#x") || name.starts_with("#X") => u32::from_str_radix(&name[2..], 16).ok().and_then(char::from_u32),
+            _ if name.starts_with('#') => name[1..].parse::<u32>().ok().and_then(char::from_u32),
+            _ => None,
+        };
+        match char {
+            Some(char) => {
+                out.push(char);
+                rest = &tail[end + 1..];
+            }
+            None => {
+                out.push('&');
+                rest = &tail[1..];
+            }
+        }
+    }
+    out.push_str(rest);
+    out
+}
+
+/// `html` read into nodes of `dom`, in a fragment.
+pub fn read(dom: &mut Dom, html: &str) -> NodeId {
+    let fragment = dom.fragment();
+    let mut open: Vec<(NodeId, String)> = Vec::new();
+    let bytes = html.as_bytes();
+    let mut at = 0;
+    let parent = |open: &Vec<(NodeId, String)>| open.last().map(|(node, _)| *node).unwrap_or(fragment);
+    while at < html.len() {
+        if bytes[at] != b'<' {
+            let end = html[at..].find('<').map(|end| at + end).unwrap_or(html.len());
+            let text = dom.text(&decode(&html[at..end]));
+            let into = parent(&open);
+            dom.append(into, text);
+            at = end;
+            continue;
+        }
+        let tail = &html[at..];
+        if tail.starts_with("<!--") {
+            at += tail.find("-->").map(|end| end + 3).unwrap_or(tail.len());
+            continue;
+        }
+        if tail.starts_with("<!") || tail.starts_with("<?") {
+            at += tail.find('>').map(|end| end + 1).unwrap_or(tail.len());
+            continue;
+        }
+        if let Some(closing) = tail.strip_prefix("</") {
+            let end = closing.find('>').unwrap_or(closing.len());
+            let tag = closing[..end].trim().to_ascii_lowercase();
+            if let Some(found) = open.iter().rposition(|(_, name)| *name == tag) {
+                open.truncate(found);
+            }
+            at += 2 + end + 1;
+            continue;
+        }
+        // An element: its tag, its attributes, then `>` or `/>`.
+        let mut cursor = at + 1;
+        let name_end = html[cursor..].find(|c: char| c.is_ascii_whitespace() || c == '>' || c == '/').map(|end| cursor + end).unwrap_or(html.len());
+        let tag = html[cursor..name_end].to_ascii_lowercase();
+        if tag.is_empty() {
+            let text = dom.text("<");
+            let into = parent(&open);
+            dom.append(into, text);
+            at += 1;
+            continue;
+        }
+        let element = dom.element(&tag);
+        cursor = name_end;
+        let mut self_closing = false;
+        loop {
+            while cursor < html.len() && bytes[cursor].is_ascii_whitespace() {
+                cursor += 1;
+            }
+            if cursor >= html.len() {
+                break;
+            }
+            match bytes[cursor] {
+                b'>' => {
+                    cursor += 1;
+                    break;
+                }
+                b'/' => {
+                    self_closing = true;
+                    cursor += 1;
+                    continue;
+                }
+                _ => {}
+            }
+            let name_end = html[cursor..].find(|c: char| c.is_ascii_whitespace() || c == '=' || c == '>' || c == '/').map(|end| cursor + end).unwrap_or(html.len());
+            let name = html[cursor..name_end].to_ascii_lowercase();
+            cursor = name_end;
+            let mut value = String::new();
+            if cursor < html.len() && bytes[cursor] == b'=' {
+                cursor += 1;
+                match bytes.get(cursor) {
+                    Some(&quote) if quote == b'"' || quote == b'\'' => {
+                        let end = html[cursor + 1..].find(quote as char).map(|end| cursor + 1 + end).unwrap_or(html.len());
+                        value = decode(&html[cursor + 1..end]);
+                        cursor = (end + 1).min(html.len());
+                    }
+                    _ => {
+                        let end = html[cursor..].find(|c: char| c.is_ascii_whitespace() || c == '>').map(|end| cursor + end).unwrap_or(html.len());
+                        value = decode(&html[cursor..end]);
+                        cursor = end;
+                    }
+                }
+            }
+            if !name.is_empty() {
+                dom.set_attr(element, &name, &value);
+            }
+        }
+        let into = parent(&open);
+        dom.append(into, element);
+        at = cursor;
+        if self_closing || VOID.contains(&tag.as_str()) {
+            continue;
+        }
+        if RAW.contains(&tag.as_str()) {
+            // Its text, as it is up to its end tag (read for `<textarea>` and `<title>`).
+            let close = alloc::format!("</{tag}");
+            let end = html[at..].to_ascii_lowercase().find(&close).map(|end| at + end).unwrap_or(html.len());
+            let raw = &html[at..end];
+            if !raw.is_empty() {
+                let text = if tag == "script" || tag == "style" { String::from(raw) } else { decode(raw) };
+                let text = dom.text(&text);
+                dom.append(element, text);
+            }
+            at = html[end..].find('>').map(|close| end + close + 1).unwrap_or(html.len());
+            continue;
+        }
+        open.push((element, tag));
+    }
+    fragment
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_documents_regions_are_found_in_order() {
+        let html = "<head><!--nohydration--><link rel=\"stylesheet\" href=\"/s.css\"><!--/nohydration--></head><body><!--show--><!--nohydration--><p>a</p><!--/nohydration--></body>";
+        assert_eq!(regions(html), vec![String::from("<link rel=\"stylesheet\" href=\"/s.css\">"), String::from("<p>a</p>")]);
+    }
+
+    #[test]
+    fn markup_is_read_into_the_document() {
+        let mut dom = Dom::new(false);
+        let fragment = read(&mut dom, "<header class=\"bar x\"><a href=\"/en?a=1&amp;b=2\" aria-current=\"page\">Home &amp; away</a><img src=\"/m.svg\" alt=\"\"> <br/><p>it&#39;s <em>here</em></p><style>a > b { color: red }</style></header>tail");
+        let children: Vec<NodeId> = dom.children(fragment).collect();
+        assert_eq!(children.len(), 2);
+        let header = children[0];
+        assert_eq!(dom.tag(header), Some("header"));
+        assert_eq!(dom.attr(header, "class"), Some("bar x"));
+        let inside: Vec<NodeId> = dom.children(header).collect();
+        let tags: Vec<Option<&str>> = inside.iter().map(|node| dom.tag(*node)).collect();
+        assert_eq!(tags, vec![Some("a"), Some("img"), None, Some("br"), Some("p"), Some("style")]);
+        assert_eq!(dom.attr(inside[0], "href"), Some("/en?a=1&b=2"));
+        let link_text = dom.children(inside[0]).next().unwrap();
+        assert_eq!(dom.text_of(link_text), "Home & away");
+        let style_text = dom.children(inside[5]).next().unwrap();
+        assert_eq!(dom.text_of(style_text), "a > b { color: red }");
+        let p: Vec<NodeId> = dom.children(inside[4]).collect();
+        assert_eq!(dom.text_of(p[0]), "it's ");
+        assert_eq!(dom.tag(p[1]), Some("em"));
+        assert_eq!(dom.text_of(children[1]), "tail");
+    }
+}

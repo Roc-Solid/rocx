@@ -1,0 +1,57 @@
+[package]
+name = "rocx-engine"
+version = "0.1.0"
+edition = "2024"
+publish = false
+description = "One engine for every front end (spike/one-engine/PLAN.md): web/platform's hosted functions, signals, memos, effects, the document, navigation, actions, channels; effects asked of a Platform trait. no_std + alloc, one thread, no OS calls."
+
+[lib]
+path = "src/lib.rs"
+
+[features]
+default = ["std", "hosted"]
+# The engine's state in a thread_local (a server renders on several threads, each its coroutines'
+# renders taken out and put back: `engine::take`/`engine::put`), and logs to stderr before a platform
+# is given. Without it, no_std + alloc: one slot, for one thread (a browser's wasm).
+std = []
+# web/platform's hosted functions (`roc_signal_new`, ...), the symbols an app's Roc calls. A host
+# with its own (the server's, until it renders with the engine) leaves them out.
+hosted = []
+# The app's Roc in a library of its own, loaded at run time (`roc::set_entries`): the dev client's
+# (`rocx dev --android`). Without it, the app is linked in (`roc_mount`, `roc_run`).
+dynamic = ["std"]
+# The server's render (`server.rs`, spike/one-runtime): the engine renders a page once to HTML, in
+# an engine of its own per render, its reads answered at once; Roc's memory, guard and calls are the
+# server's (`roc::set_hooks`), and the server's own hosted functions (`request!`, `location!`,
+# `status!`, `fetch!`, `revalidate!`, `publish!`, the clock) are left out here.
+server = ["std", "render"]
+# The engine's server mode alone (`server.rs`: a page rendered once to HTML, as the server writes
+# it), without the server's Roc: run-time, while a server render's engine is current, so a browser's
+# wasm built with it renders as the server does (web/host's `render` feature: the tests' renderer in
+# Node) and still runs in a browser. The server has it through `server`.
+render = []
+# The browser's half of spike/wasm-engine (`web.rs`): the page as the engine's platform, its
+# allocator and panic handler, for a wasm32 staticlib linked into an app's wasm.
+web = []
+
+[dependencies]
+# Roc's memory, shared with the browser's host (web/host): each allocation numbered by the call into
+# Roc that made it, so what a call that ends early held is freed; and, in a browser, Zig's
+# allocator for wasm.
+rocx-memory = { path = "../web/memory" }
+# The engine's maps without std (FxHash as their hasher, `fx.rs`).
+hashbrown = { version = "0.17", default-features = false }
+
+[build-dependencies]
+cc = "1"
+
+# Built alone (its tests, a browser's wasm in spike/wasm-engine/build.sh): as web/host is built, for
+# size. Inside native/'s workspace, the workspace's profiles hold.
+[profile.release]
+opt-level = "s"
+lto = true
+codegen-units = 1
+panic = "abort"
+
+[profile.dev]
+panic = "abort"

@@ -2,7 +2,7 @@
 //! strings the engine makes itself, which need no defence against chosen collisions, and Rust's
 //! default (SipHash) was a tenth of a list's settle.
 
-use std::hash::{BuildHasherDefault, Hasher};
+use core::hash::{BuildHasherDefault, Hasher};
 
 #[derive(Default, Clone, Copy)]
 pub struct FxHasher {
@@ -52,5 +52,5 @@ impl Hasher for FxHasher {
     }
 }
 
-pub type HashMap<K, V> = std::collections::HashMap<K, V, BuildHasherDefault<FxHasher>>;
-pub type HashSet<K> = std::collections::HashSet<K, BuildHasherDefault<FxHasher>>;
+pub type HashMap<K, V> = hashbrown::HashMap<K, V, BuildHasherDefault<FxHasher>>;
+pub type HashSet<K> = hashbrown::HashSet<K, BuildHasherDefault<FxHasher>>;

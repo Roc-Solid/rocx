@@ -19,21 +19,11 @@
 //!   `multipart/form-data`, each file a token in the body's text until the HTTP client's thread reads
 //!   it, so a submission's body stays text (sent again as it was by `retry!`).
 
-use crate::dom::{Dom, Kind, NodeId};
-use crate::fx::HashMap as Values;
+use rocx_engine::dom::{Dom, Kind, NodeId};
+use rocx_engine::fx::HashMap as Values;
+pub use rocx_engine::forms::{Activation, FILE, Part, Picked, descendants, is_email, multipart, option_value, options_of, text_of, value_of};
 use std::cell::RefCell;
 use std::collections::HashMap;
-
-/// A tap's default action.
-#[derive(Debug, PartialEq)]
-pub enum Activation {
-    /// A `<details>`' `open` toggled (its `<summary>` tapped).
-    Toggle(NodeId),
-    /// A label's control: a checkbox or radio toggled, a field focused, a file input's picker.
-    Label(NodeId),
-    /// A file input's picker opened.
-    Pick(NodeId),
-}
 
 /// What a tap on `path`'s first node (the path from it up) does by default, if it is one of the
 /// activations above (a link's and a submit button's are the engine's own).
@@ -77,21 +67,6 @@ fn parent_element(dom: &Dom, node: NodeId) -> Option<NodeId> {
     None
 }
 
-/// Elements under `node` (fragments looked through), in document order.
-fn descendants(dom: &Dom, node: NodeId) -> Vec<NodeId> {
-    let mut out = Vec::new();
-    let mut stack: Vec<NodeId> = dom.children(node).collect();
-    stack.reverse();
-    while let Some(at) = stack.pop() {
-        if dom.tag(at).is_some() {
-            out.push(at);
-        }
-        let at_children: Vec<NodeId> = dom.children(at).collect();
-        stack.extend(at_children.into_iter().rev());
-    }
-    out
-}
-
 /// A `<details>`' first `<summary>` child (fragments looked through).
 pub fn first_summary(dom: &Dom, details: NodeId) -> Option<NodeId> {
     let mut stack: Vec<NodeId> = dom.children(details).collect();
@@ -132,64 +107,7 @@ fn document_root(dom: &Dom, node: NodeId) -> NodeId {
     at
 }
 
-// ---- Values ----
-
-/// An `<option>`'s value: its `value`, else its text, its whitespace collapsed.
-pub fn option_value(dom: &Dom, option: NodeId) -> String {
-    match dom.attr(option, "value") {
-        Some(value) => value.to_string(),
-        None => text_of(dom, option).split_whitespace().collect::<Vec<_>>().join(" "),
-    }
-}
-
-/// An element's text (`textContent`).
-pub fn text_of(dom: &Dom, node: NodeId) -> String {
-    match &dom.nodes[node].kind {
-        Kind::Text(text) => text.clone(),
-        _ => dom.children(node).map(|child| text_of(dom, child)).collect(),
-    }
-}
-
-/// A `<select>`'s options (in `<optgroup>`s too), in order.
-pub fn options_of(dom: &Dom, select: NodeId) -> Vec<NodeId> {
-    descendants(dom, select).into_iter().filter(|&node| dom.tag(node) == Some("option")).collect()
-}
-
-/// What a field holds now, as a form sends it: what was typed or chosen (`values`), else its
-/// markup's: a `<select>`'s last `selected` option, else its first that isn't disabled; a
-/// `<textarea>`'s text; an `<input>`'s `value`.
-pub fn value_of(dom: &Dom, values: &Values<NodeId, String>, node: NodeId) -> String {
-    if let Some(now) = values.get(&node) {
-        return now.clone();
-    }
-    match dom.tag(node) {
-        Some("select") => {
-            let options = options_of(dom, node);
-            let chosen = options.iter().rev().find(|&&option| dom.attr(option, "selected").is_some()).or_else(|| options.iter().find(|&&option| dom.attr(option, "disabled").is_none()));
-            chosen.map(|&option| option_value(dom, option)).unwrap_or_default()
-        }
-        Some("textarea") => text_of(dom, node),
-        _ => dom.attr(node, "value").unwrap_or("").to_string(),
-    }
-}
-
 // ---- Picked files ----
-
-/// A file the system's picker gave a file input, in the app's cache.
-#[derive(Clone, Debug, PartialEq)]
-pub struct Picked {
-    pub name: String,
-    pub kind: String,
-    pub size: u64,
-    pub path: String,
-}
-
-impl Picked {
-    /// Its URL, as a handler is given it (`Html.File`'s `url`).
-    pub fn url(&self) -> String {
-        format!("file://{}", self.path.split('/').map(|part| part.replace('%', "%25").replace(' ', "%20").replace('#', "%23").replace('?', "%3F")).collect::<Vec<_>>().join("/"))
-    }
-}
 
 thread_local! {
     static PICKED: RefCell<HashMap<NodeId, Vec<Picked>>> = RefCell::new(HashMap::new());
@@ -200,13 +118,13 @@ thread_local! {
 /// The phone's list of picked files (`[{"name","type","size","path"}]`) for a file input: kept as
 /// what it holds, and the files as a handler is given them (`[{"name","type","size","url"}]`).
 pub fn picked(node: NodeId, json: &str) -> String {
-    let files: Vec<Picked> = crate::json::parse(json)
+    let files: Vec<Picked> = rocx_engine::json::parse(json)
         .and_then(|value| value.as_array().map(|items| items.to_vec()))
         .unwrap_or_default()
         .iter()
         .filter_map(|item| {
-            let text = |key: &str| item.get(key).and_then(crate::json::Value::as_str).map(str::to_string);
-            Some(Picked { name: text("name").unwrap_or_default(), kind: text("type").unwrap_or_default(), size: item.get("size").and_then(crate::json::Value::as_u64).unwrap_or(0), path: text("path")? })
+            let text = |key: &str| item.get(key).and_then(rocx_engine::json::Value::as_str).map(str::to_string);
+            Some(Picked { name: text("name").unwrap_or_default(), kind: text("type").unwrap_or_default(), size: item.get("size").and_then(rocx_engine::json::Value::as_u64).unwrap_or(0), path: text("path")? })
         })
         .collect();
     let out = files_json(&files);
@@ -297,12 +215,6 @@ pub fn invalid(dom: &Dom, values: &Values<NodeId, String>, form: NodeId, submitt
     None
 }
 
-/// An address as a browser's `type="email"` checks one: something, an `@`, a domain of labels.
-pub fn is_email(value: &str) -> bool {
-    let Some((local, domain)) = value.split_once('@') else { return false };
-    !local.is_empty() && !local.contains(char::is_whitespace) && !domain.is_empty() && domain.split('.').all(|label| !label.is_empty() && label.chars().all(|c| c.is_ascii_alphanumeric() || c == '-'))
-}
-
 /// A field's message beside it (`invalid`), until it changes.
 /// Called outside the engine's borrow (a dispatch's): the field is marked changed when its message
 /// does, so the screen shows it (D-137 projects again only what changed).
@@ -312,7 +224,7 @@ pub fn set_invalid(node: NodeId, said: Option<String>) {
         None => invalid.borrow_mut().remove(&node),
     });
     if was != said {
-        crate::engine::with(|engine| {
+        rocx_engine::engine::with(|engine| {
             if node < engine.dom.nodes.len() {
                 engine.dom.touch(node);
             }
@@ -325,44 +237,6 @@ pub fn invalid_message(node: NodeId) -> Option<String> {
 }
 
 // ---- Bodies with files ----
-
-/// A part of a form's body: a field's text, or a file.
-pub enum Part {
-    Text(String),
-    File(Picked),
-}
-
-/// Where a file's bytes go in a body's text, read when it is sent (`expand`).
-const FILE: char = '\u{0}';
-
-/// Fields and files as `multipart/form-data`: its content type (with its boundary) and its body,
-/// a file's bytes a token in it until the request's thread reads them (`expand`).
-pub fn multipart(parts: &[(String, Part)], boundary: &str) -> (String, String) {
-    let mut body = String::new();
-    for (name, part) in parts {
-        body.push_str(&format!("--{boundary}\r\n"));
-        match part {
-            Part::Text(text) => body.push_str(&format!("content-disposition: form-data; name=\"{}\"\r\n\r\n{text}\r\n", escape_name(name))),
-            Part::File(file) => {
-                let kind = if file.kind.is_empty() { "application/octet-stream" } else { &file.kind };
-                body.push_str(&format!("content-disposition: form-data; name=\"{}\"; filename=\"{}\"\r\ncontent-type: {kind}\r\n\r\n{FILE}{}{FILE}\r\n", escape_name(name), escape_name(&file.name), file.path));
-            }
-        }
-    }
-    body.push_str(&format!("--{boundary}--\r\n"));
-    (format!("multipart/form-data; boundary={boundary}"), body)
-}
-
-/// A boundary that no part holds (`----rocx` and a number from the clock).
-pub fn boundary() -> String {
-    let nanos = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|since| since.as_nanos()).unwrap_or(0);
-    format!("----rocx{nanos:x}")
-}
-
-/// A field's name in a part's header, as browsers write it (quotes and line breaks escaped).
-fn escape_name(name: &str) -> String {
-    name.replace('"', "%22").replace('\r', "%0D").replace('\n', "%0A")
-}
 
 /// A body's bytes: a multipart body's file tokens replaced by the files' bytes (read now, on the
 /// request's thread); any other body as it is.
@@ -390,7 +264,7 @@ mod tests {
     use super::*;
 
     fn doc() -> Dom {
-        Dom::new()
+        Dom::new(false)
     }
 
     fn add(dom: &mut Dom, parent: NodeId, tag: &str, attrs: &[(&str, &str)]) -> NodeId {

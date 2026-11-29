@@ -87,9 +87,13 @@ export async function start(source, path = location.pathname) {
 					nodes[id] = document.createTextNode(str());
 					break;
 				}
-				case 3:
-					nodes[u32()] = document.createComment("");
+				case 3: {
+					// Its label (dom.rs's: what the server writes) isn't needed to render afresh.
+					const id = u32();
+					str();
+					nodes[id] = document.createComment("");
 					break;
+				}
 				case 4:
 					nodes[u32()] = document.createDocumentFragment();
 					break;

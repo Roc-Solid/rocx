@@ -116,7 +116,7 @@ pub fn begin(from: &Url, elsewhere: &Url) -> bool {
     if !google.is_empty() && from.path == google {
         let provider = google.rsplit('/').next().unwrap_or("google").to_string();
         let headers = vec![("accept".into(), "application/json".into()), ("content-type".into(), "application/x-www-form-urlencoded".into())];
-        let id = engine::with(|engine| engine.ask(engine::Asked::Google, "POST", format!("{}{path}/nonce", from.origin), headers, format!("provider={}", encode(&provider))));
+        let id = engine::with(|engine| engine.ask(engine::Asked::Platform, "POST", format!("{}{path}/nonce", from.origin), headers, format!("provider={}", encode(&provider))));
         STATE.with(|state| state.borrow_mut().sheet = Some(Sheet { asked: Some(id), from: from.clone(), elsewhere: elsewhere.clone() }));
         log(Level::Info, &format!("rocx: {} signs in with Google's own account sheet (D-150)", from.path));
         return true;
@@ -128,10 +128,17 @@ pub fn begin(from: &Url, elsewhere: &Url) -> bool {
 fn in_tab(from: &Url, elsewhere: &Url, path: &str) -> bool {
     let verifier = base64url(&random_bytes());
     keep_verifier(&verifier);
-    let id = engine::with(|engine| engine.ask(engine::Asked::Handoff, "POST", format!("{}{path}/transfer", from.origin), vec![("accept".into(), "application/json".into())], String::new()));
+    let id = engine::with(|engine| engine.ask(engine::Asked::Platform, "POST", format!("{}{path}/transfer", from.origin), vec![("accept".into(), "application/json".into())], String::new()));
     STATE.with(|state| state.borrow_mut().asked = Some((id, from.target(), elsewhere.href())));
     log(Level::Info, &format!("rocx: {} leaves the site: signing in through a browser tab (D-144)", from.path));
     true
+}
+
+/// One of the handoff's requests answered (`Asked::Platform`, `Platform::answered`): the nonce
+/// Google's sheet waits for (D-150), or the transfer ticket a tab waits for (D-144).
+pub fn answered(id: u64, result: Result<crate::http::Answered, String>) {
+    let nonce = STATE.with(|state| state.borrow().sheet.as_ref().is_some_and(|sheet| sheet.asked == Some(id)));
+    if nonce { nonced(id, result) } else { transferred(id, result) }
 }
 
 /// The transfer ticket's answer (`POST <handoff>/transfer`): the tab opened at the handoff's start,

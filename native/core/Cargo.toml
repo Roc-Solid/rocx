@@ -1,9 +1,9 @@
 [package]
-name = "rocx-native-core"
+name = "rocx-native"
 version = "0.1.0"
 edition = "2024"
 publish = false
-description = "The native host's engine: web/platform's hosted functions, the reactive runtime, and the native views as op batches"
+description = "The phones' half under rocx-engine (spike/one-engine/PLAN.md): the native renderer (CSS, Taffy's layout, motion, SVG, the views' ops) and the phones' services (HTTP with cookies, timers, streams, controls, page halves, media, the handoff), the engine's Platform on a phone"
 
 [lib]
 path = "src/lib.rs"
@@ -17,16 +17,12 @@ required-features = ["dynamic"]
 [features]
 # The app's Roc in a library of its own, loaded at run time (`roc::set_entries`): the dev client's
 # (`rocx dev --android`). Without it, the app is linked in (`roc_mount`, `roc_run`).
-dynamic = []
+dynamic = ["rocx-engine/dynamic"]
 
 [dependencies]
-# Roc's memory, shared with the browser's host (web/host): each allocation numbered by the call into
-# Roc that made it, so what a call that ends early held is freed; and, in a browser, Zig's
-# allocator for wasm.
-rocx-memory = { path = "../../web/memory" }
+# The engine (engine/): signals, memos, effects, the document, navigation, actions, channels, and
+# web/platform's hosted functions, the symbols the app's Roc calls.
+rocx-engine = { path = "../../engine" }
 # Layout (D-137): block, flex and grid, absolute and fixed boxes, as CSS has them; its parser reads a
 # grid's tracks.
 taffy = { version = "0.16", default-features = false, features = ["std", "flexbox", "grid", "block_layout", "calc", "content_size", "detailed_layout_info", "parse"] }
-
-[build-dependencies]
-cc = "1"
