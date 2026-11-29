@@ -19,8 +19,9 @@ import Spelled
 ## typing goes to a field nobody sees (`#word`), the one thing that brings a phone's keyboard up; a
 ## screen reader reads it as where the word starts. A past move is changed from the moves' list (✎:
 ## a word mistyped, say): the board as it was before it, the word laid again to retype, kept with
-## Enter if every later move still fits. Every word is the page's language's (packages/intl's
-## context).
+## Enter if every later move still fits. The game's own actions (undo the last move, end the
+## game, throw it away) are in a menu at the panel's top (⋯), a disclosure that Escape closes.
+## Every word is the page's language's (packages/intl's context).
 Board := [].{
 
 	## The panel under the board: the next move, a past one changed (its index), the end, or a game
@@ -46,6 +47,8 @@ Board := [].{
 		# Whether the word as it is now was played and refused: its problem is said till it changes.
 		(tried!, set_tried!) = create_signal!(Bool.False)
 		(stage!, set_stage!) = create_signal!(Board.playing)
+		# Whether the game's menu (⋯: undo, end, throw away) is open.
+		(menu!, set_menu!) = create_signal!(Bool.False)
 		(fitting!, set_fitting!) = create_signal!(Board.fits)
 		(racks!, set_racks!) = create_signal!(Rack.nobody)
 		# The board a word is laid on: now's, or, while a past move is changed, the one before it.
@@ -166,16 +169,37 @@ Board := [].{
 			change!(Rack.undo(game))
 			clear!()
 			set_stage!(Playing)
+			set_menu!(Bool.False)
+		}
+		# The menu closed by Escape: the focus back on its button.
+		close_menu! = || {
+			set_menu!(Bool.False)
+			Browser.focus!("game-more")
+		}
+		throw_away! = || {
+			set_menu!(Bool.False)
+			set_stage!(Quitting)
 		}
 		end! = || {
 			set_racks!(game.players.map(|_| ""))
 			set_stage!(Ending)
+			set_menu!(Bool.False)
 		}
 		<section class="game-board" aria-label={intl!().t("board.scores", [])}>
 			{match Board.panel(stage!()) {
 				Entering =>
 					<form class="enter" class:editing={stage!() != Playing} on:submit={play!} aria-label={Board.heading(intl!(), game, stage!())}>
-						<p class="whose">{Board.heading(intl!(), game, stage!())}</p>
+						<div class="heading">
+							<p class="whose">{Board.heading(intl!(), game, stage!())}</p>
+							<button id="game-more" type="button" class="more" aria-expanded={if (menu!()) "true" else "false"} aria-controls="game-menu" aria-label={intl!().t("menu", [])} on:click={|| set_menu!(!menu!())} on:keydown.Escape={close_menu!}>⋯</button>
+						</div>
+						{if (menu!()) {
+							<div id="game-menu" class="menu" role="group" aria-label={intl!().t("menu", [])} on:keydown.Escape={close_menu!}>
+								<button type="button" on:click={undo!} disabled?={game.moves.is_empty()}>{intl!().t("undo", [])}</button>
+								<button type="button" on:click={end!}>{intl!().t("end", [])}</button>
+								<button type="button" class="quiet" on:click={throw_away!}>{intl!().t("quit", [])}</button>
+							</div>
+						}}
 						{if (stage!() == Playing and Rack.picking(game)) <p class="draw">{if (game.moves.is_empty()) intl!().t("board.first", []) else intl!().t("board.next", [])}</p>}
 						{if (stage!() != Playing) <p class="draw">{intl!().t("board.editing.hint", [])}</p>}
 						<p class="from">{Board.from(intl!(), place!())}</p>
@@ -281,11 +305,6 @@ Board := [].{
 					</li>
 				)}
 				</ol>
-			</div>
-			<div class="way-out">
-				<button type="button" on:click={undo!} disabled?={game.moves.is_empty()}>{intl!().t("undo", [])}</button>
-				<button type="button" on:click={end!}>{intl!().t("end", [])}</button>
-				<button type="button" class="quiet" on:click={|| set_stage!(Quitting)}>{intl!().t("quit", [])}</button>
 			</div>
 		</section>
 	}
@@ -585,6 +604,35 @@ Board := [].{
 			font-weight: 800;
 		}
 
+		/* The heading's row: whose move, and the game's menu (⋯) at its end. */
+		.heading {
+			display: flex;
+			align-items: center;
+			justify-content: space-between;
+			gap: 0.5rem;
+		}
+
+		.more {
+			flex: none;
+			width: 2.4rem;
+			height: 2.2rem;
+			padding: 0;
+			font-size: 1.3rem;
+			font-weight: 800;
+			line-height: 1;
+		}
+
+		.more[aria-expanded="true"] {
+			border-color: var(--board);
+			background: var(--board-soft);
+		}
+
+		/* The menu opens in the panel, under its heading, pushing the rest down. */
+		.menu {
+			padding-bottom: 0.6rem;
+			border-bottom: 1px solid var(--wood-edge);
+		}
+
 		.from {
 			margin: 0;
 			font-weight: 600;
@@ -677,7 +725,7 @@ Board := [].{
 			font-weight: 600;
 		}
 
-		.actions, .way-out {
+		.actions, .menu {
 			display: flex;
 			flex-wrap: wrap;
 			gap: 0.5rem;

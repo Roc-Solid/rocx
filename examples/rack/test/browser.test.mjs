@@ -30,6 +30,11 @@ after(async () => {
 const WORD = /^The word from /;
 const button = (tab, name) => tab.findByRole("button", { name });
 const scores = (tab) => tab.page.eval(`[...document.querySelectorAll(".players li")].map((li) => [li.querySelector(".name").textContent, li.querySelector(".score").textContent])`);
+/** One of the game's actions, from its menu (⋯). */
+async function fromMenu(tab, name) {
+	await (await button(tab, "Game options")).click();
+	await (await button(tab, name)).click();
+}
 const focused = (tab) => tab.page.eval(`document.activeElement?.getAttribute("aria-label") ?? document.activeElement?.id ?? ""`);
 
 /** Nothing kept on the device but the language Rack is in (`rack.language`), and the page again. */
@@ -113,7 +118,7 @@ eachEngine("Rack in a browser", { parallel: true }, (engine) => {
 			await tab.findByRole("button", { name: "D1, Y, 2 points, being laid" });
 			assert.equal(await tab.queryByText("The word doesn't touch the tiles on the board."), null, "typed on: said again only when played");
 			await (await tab.findByLabelText(WORD)).press("Escape");
-			await (await button(tab, "Undo the last move")).click();
+			await fromMenu(tab, "Undo the last move");
 			await tab.findByText("Bo's move");
 			assert.deepEqual(await scores(tab), [["Ada", "10"], ["Bo", "0"]]);
 
@@ -132,7 +137,7 @@ eachEngine("Rack in a browser", { parallel: true }, (engine) => {
 			await tab.findByText("Letters not seen yet: 95");
 
 			// The end: Ada went out; Bo had Ź and A left (10). Ada 10 + 10, Bo 7 − 10.
-			await (await button(tab, "End the game")).click();
+			await fromMenu(tab, "End the game");
 			await tab.findByText("The end");
 			await (await tab.findByLabelText("Bo")).fill("źa");
 			await tab.findByText("Ada 20 · Bo -3");
@@ -457,6 +462,33 @@ eachEngine("Rack in a browser", { parallel: true }, (engine) => {
 			assert.equal(await height(), empty, "the same height with twelve moves as with none");
 			assert.ok(await tab.page.eval(`(() => { const box = document.querySelector(".moves-box"); return box.scrollHeight > box.clientHeight; })()`), "more than it shows: it scrolls");
 			assert.equal(await tab.page.eval(`document.querySelector(".moves li .number").textContent`), "12", "the newest first");
+			assert.deepEqual(tab.errors, []);
+		} finally {
+			tab.close();
+		}
+	});
+
+	test("the game's menu at the panel's top: closed till ⋯ opens it, Escape closes it, each action closes it; throwing the game away asks first", async () => {
+		const tab = await browser.open(`${app.url}/`);
+		try {
+			await fresh(tab);
+			await newGame(tab, ["Ada", "Bo"]);
+			await tab.findByText("Ada's move");
+			const more = await button(tab, "Game options");
+			assert.equal(more.attr("aria-expanded"), "false");
+			assert.equal(await tab.queryByRole("button", { name: "End the game" }), null, "closed at first");
+			assert.equal(await tab.page.eval(`document.querySelector(".enter .heading #game-more") !== null`), true, "in the panel's heading");
+			await more.click();
+			assert.equal((await button(tab, "Game options")).attr("aria-expanded"), "true");
+			assert.equal((await button(tab, "Undo the last move")).attr("disabled"), "", "nothing to undo yet");
+			await (await button(tab, "End the game")).press("Escape");
+			await tab.waitFor(async () => (await tab.queryByRole("button", { name: "End the game" })) === null);
+			assert.equal(await focused(tab), "Game options", "the focus back on ⋯");
+			await fromMenu(tab, "Throw it away");
+			await tab.findByText("Throw this game away? It won't be kept with the games played.");
+			await (await button(tab, "Keep playing")).click();
+			await tab.findByText("Ada's move");
+			assert.equal(await tab.queryByRole("button", { name: "Throw it away" }), null, "the menu closed after its action");
 			assert.deepEqual(tab.errors, []);
 		} finally {
 			tab.close();

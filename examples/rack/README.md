@@ -24,7 +24,8 @@ Rack scores it:
   letter. A word is checked when it is played, not on its way: Enter (or Play) plays it, or says
   why it can't go there (not in one line, a gap, touching nothing, the first not over the centre, a
   letter the set has no more of) until it changes. Backspace takes a letter back, Escape lets the
-  word go. A turn can be a pass or an exchange, and the last move can be undone.
+  word go. A turn can be a pass or an exchange. The game's menu (⋯, at the top of the move's panel)
+  undoes the last move, ends the game or throws it away.
 - **A past move changed** (a word mistyped, say): ✎ beside it in the moves shows the board as it
   was before it, with its word laid again to retype (or another square tapped to lay it elsewhere,
   or Pass or Exchange to make it one). Enter keeps the change, and every later move is scored

@@ -6,5 +6,6 @@ build/
 dist/
 components/*.roc
 routes/**/*.roc
+stories/*.roc
 # The database file rocx dev and a run make (Rack keeps nothing there: its data is on the device).
 data/
