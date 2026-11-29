@@ -19,7 +19,11 @@
 //! then the views are laid out (layout.rs: Taffy, text measured by the platform), and their frames
 //! are sent (a second batch). What nothing changed in is taken again from the last projection: the
 //! very views sent then, shared (`Rc`), which the comparison, the layout's tree and the frames pass
-//! over, so a render costs what changed, not the page (D-154).
+//! over, so a render costs what changed, not the page (D-154). A box that only lays its children
+//! out (no paint or other property, no transform, nothing moving it, in the flow, nothing listening
+//! on it, no `:active` rule for it, not a custom element) is `flat` (D-155): the host keeps it, but
+//! the phone gets no view for it; its children are sent as its parent's, in its place, and their
+//! frames moved by where it is (`lifts_of`), on the screen's pixels as the applier rounds them.
 //!
 //! ```text
 //! 1 CREATE   id:u64 kind:str tag:str      a view (kind: box, scroll, text, input, textarea, checkbox, image, svg, layer)
@@ -241,6 +245,9 @@ struct Shown {
     frames: HashMap<u64, ([f32; 4], [f32; 2])>,
     transforms: HashMap<u64, String>,
     insets: HashMap<u64, [f32; 4]>,
+    /// For a view drawn in layout-only (flat) views: how far their places move it in the view the
+    /// phone has it in (its frame as sent is its frame here plus this).
+    lifts: HashMap<u64, [f32; 2]>,
 }
 
 /// The screen's size in dp, as the phone says it (`viewport`), and its colour scheme.
@@ -526,6 +533,7 @@ pub fn project(engine: &mut Engine) -> (u64, HashMap<u64, Rc<View>>, bool) {
         };
         projection.paint_tree(root);
         projection.subgrids();
+        projection.flatten(root);
         if PAGE_WANTED.with(|page| page.get()) {
             let c = match html {
                 Some(html) => projection.compute(html, &top),
@@ -647,6 +655,35 @@ struct Projection<'a> {
 /// layout parents, its computed styles. Taken again as it is when nothing it comes from changed: its
 /// subtree, its parent's styles and the context its selectors see (its siblings, its ancestors).
 impl Projection<'_> {
+    /// Boxes that only lay their children out made `flat`: the phone gets no view for them, their
+    /// children go to the view above in their place, moved by where they are (as React Native's
+    /// view flattening). A box keeps its view if anything of it is drawn or heard: a paint or any
+    /// other property, a transform, what moves it, a view transition's name, a place out of the
+    /// flow, a custom element's tag (its phone half draws in its view), a listener, or a rule that
+    /// styles it pressed (`:active`: a press on its bare part would land on the view above).
+    /// A view taken again from the last projection was decided then.
+    fn flatten(&mut self, root: u64) {
+        #[cfg(test)]
+        if !FLATTEN.with(|on| on.get()) {
+            return;
+        }
+        let ids: Vec<u64> = self.views.keys().copied().filter(|id| *id != root && *id & !LOW == 0).collect();
+        for id in ids {
+            let view = &self.views[&id];
+            if view.kind != "box" || self.old.get(&id).is_some_and(|old| Rc::ptr_eq(old, view)) {
+                continue;
+            }
+            if !view.props.is_empty() || view.transform.is_some() || view.motion.is_some() || view.named || view.style.position.is_out_of_flow() || view.tag.contains('-') {
+                continue;
+            }
+            let Some(node) = node_of(id) else { continue };
+            if self.engine.listens_any(node) || (self.sheet.has_active() && self.sheet.styles_active(El { focus: (self.focus.0, Some(node)), ..self.el(node) })) {
+                continue;
+            }
+            Rc::make_mut(self.views.get_mut(&id).expect("a view")).kind = "flat";
+        }
+    }
+
     /// Subgrids' columns (D-141): each takes its layout parent's tracks, their names, and its gap
     /// unless it has its own.
     fn subgrids(&mut self) {
@@ -673,6 +710,12 @@ struct Kept {
     ids: Vec<u64>,
     parents: Vec<(u64, u64)>,
     computed: Rc<Computed>,
+}
+
+#[cfg(test)]
+thread_local! {
+    /// Whether layout-only boxes are made flat (the tests compare with them kept).
+    static FLATTEN: std::cell::Cell<bool> = const { std::cell::Cell::new(true) };
 }
 
 thread_local! {
@@ -2288,6 +2331,8 @@ pub fn render() -> Vec<u8> {
     let settling = SETTLING.with(|settling| settling.get()) || !WHOLE.with(|whole| whole.get());
     // The views sent last time and taken again unchanged (the layout's tree has them already).
     let mut same: crate::fx::HashSet<u64> = Default::default();
+    // A view made flat or given its view again: what it holds moves between views.
+    let mut kinds_changed = false;
     let first = SHOWN.with(|shown| {
         let mut shown = shown.borrow_mut();
         // Nothing shown yet and a stylesheet still on its way: the first frame waits for it, as a
@@ -2317,6 +2362,7 @@ pub fn render() -> Vec<u8> {
         for &id in &ids {
             if let Some(was) = old.get(id)
                 && was.kind != views[id].kind
+                && was.kind != "flat"
             {
                 ops.destroy(*id);
             }
@@ -2325,7 +2371,7 @@ pub fn render() -> Vec<u8> {
         // may be newer than it.
         let was = |id: &u64, view: &View| old.get(id).filter(|was| was.kind == view.kind);
         for &id in &ids {
-            if was(id, &views[id]).is_none() {
+            if was(id, &views[id]).is_none() && views[id].kind != "flat" {
                 ops.create(*id, views[id].kind, &views[id].tag);
             }
         }
@@ -2335,6 +2381,9 @@ pub fn render() -> Vec<u8> {
             // The very view sent last time (taken again by the projection): nothing to say of it.
             if was.is_some_and(|was| Rc::ptr_eq(was, view)) {
                 same.insert(*id);
+                continue;
+            }
+            if view.kind == "flat" {
                 continue;
             }
             // A key that moves (D-142): a change to it with a transition starts one, from what is
@@ -2377,24 +2426,30 @@ pub fn render() -> Vec<u8> {
                 }
             }
         }
+        kinds_changed = views.iter().any(|(id, view)| old.get(id).is_some_and(|was| was.kind != view.kind));
         // A view made again (its kind changed) is put back in its parent: the parent's children are
         // sent again though their ids are the same.
         let remade: std::collections::HashSet<u64> = ids.iter().filter(|id| old.get(id).is_some_and(|was| was.kind != views[id].kind)).map(|id| **id).collect();
         for &id in &ids {
             let view = &views[id];
             let was = was(id, view);
-            let moved = !remade.is_empty() && view.children.iter().any(|child| remade.contains(child));
-            if !moved && was.is_some_and(|was| Rc::ptr_eq(was, view)) {
+            if view.kind == "flat" || was.is_some_and(|was| Rc::ptr_eq(was, view)) {
                 continue;
             }
-            if (moved || was.map(|was| &was.children) != Some(&view.children)) && (matches!(view.kind, "box" | "scrollx" | "scrolly" | "scrollxy" | "layer") || was.is_some_and(|was| !was.children.is_empty())) {
-                ops.children(*id, &view.children);
+            // Its children as the phone has them: a flat one's own in its place.
+            let now = drawn_children(&view.children, &views);
+            let then = was.map(|was| drawn_children(&was.children, old));
+            let moved = !remade.is_empty() && now.iter().any(|child| remade.contains(child));
+            if (moved || then.as_deref() != Some(&*now)) && (matches!(view.kind, "box" | "scrollx" | "scrolly" | "scrollxy" | "layer") || was.is_some_and(|was| !was.children.is_empty())) {
+                ops.children(*id, &now);
             }
         }
         let mut gone: Vec<&u64> = old.keys().filter(|id| !views.contains_key(id)).collect();
         gone.sort();
         for &id in gone {
-            ops.destroy(id);
+            if old[&id].kind != "flat" {
+                ops.destroy(id);
+            }
             // What moved it stops; a part on its way out it was in counts it gone.
             let ended = MOTION.with(|motion| motion.borrow_mut().forget(id));
             out_ended(ended);
@@ -2413,16 +2468,17 @@ pub fn render() -> Vec<u8> {
         }
         // A view made again is sent its frame and transform again.
         let remade: Vec<u64> = views.iter().filter(|(id, view)| was(id, view).is_none()).map(|(id, _)| *id).collect();
-        let (mut frames, mut transforms, mut insets) = match shown.take() {
-            Some(last) => (last.frames, last.transforms, last.insets),
-            None => (HashMap::default(), HashMap::default(), HashMap::default()),
+        let (mut frames, mut transforms, mut insets, mut lifts) = match shown.take() {
+            Some(last) => (last.frames, last.transforms, last.insets, last.lifts),
+            None => (HashMap::default(), HashMap::default(), HashMap::default(), HashMap::default()),
         };
         for id in remade {
             frames.remove(&id);
             transforms.remove(&id);
             insets.remove(&id);
+            lifts.remove(&id);
         }
-        *shown = Some(Shown { root, views: HashMap::default(), title, frames, transforms, insets });
+        *shown = Some(Shown { root, views: HashMap::default(), title, frames, transforms, insets, lifts });
         Some(ops.bytes)
     });
     let Some(first) = first else { return Vec::new() };
@@ -2445,10 +2501,13 @@ pub fn render() -> Vec<u8> {
         let Some(shown) = shown.as_mut() else { return };
         TREE.with(|tree| {
             let tree = tree.borrow();
-            // Nothing laid out moved: only the views that changed can have a new frame, inset or
-            // transform.
-            let mut ids: Vec<u64> = if tree.touched() { views.keys().copied().collect() } else { views.keys().copied().filter(|id| !same.contains(id)).collect() };
+            // Nothing laid out moved, and no view made flat or given its view again: only the views
+            // that changed can have a new frame, inset or transform.
+            let whole = tree.touched() || kinds_changed;
+            let mut ids: Vec<u64> = if whole { views.keys().copied().collect() } else { views.keys().copied().filter(|id| !same.contains(id)).collect() };
             ids.sort();
+            // Where flat views put what they hold, in the view the phone has it in.
+            let lifts = whole.then(|| lifts_of(root, &views, &tree));
             // Each view's parent as drawn, for a hoisted view's frame (moved from its containing
             // block into the stacking context it is drawn in).
             let mut drawn_in: HashMap<u64, u64> = HashMap::default();
@@ -2497,8 +2556,20 @@ pub fn render() -> Vec<u8> {
                     tree.frame(id)
                 };
                 let Some(frame) = frame else { continue };
+                // A flat view's frame is kept for what is placed in it; the phone has no view for it.
+                if views[&id].kind == "flat" {
+                    shown.frames.insert(id, frame);
+                    continue;
+                }
+                let lift = match &lifts {
+                    Some(lifts) => lifts.get(&id).copied(),
+                    None => shown.lifts.get(&id).copied(),
+                }
+                .unwrap_or([0.0, 0.0]);
+                let lifted = shown.lifts.get(&id).copied().unwrap_or([0.0, 0.0]) != lift;
                 let known = shown.frames.contains_key(&id);
-                if shown.frames.get(&id) != Some(&frame) {
+                let placed_anew = shown.frames.get(&id) != Some(&frame);
+                if placed_anew || lifted {
                     // A size or place its style changed, with a transition (D-142): the view moves
                     // there; what that moves around it goes at once.
                     let timed = shown.frames.get(&id).filter(|old| old.0 != frame.0 && restyled.contains(&(id, motion::FRAME))).and_then(|old| transition_of(&views[&id], motion::FRAME).map(|timing| (old.0, timing)));
@@ -2506,9 +2577,9 @@ pub fn render() -> Vec<u8> {
                         let from = MOTION.with(|motion| motion.borrow().shown(id, motion::FRAME).map(str::to_string)).unwrap_or_else(|| frame_text(old));
                         starts.push((id, motion::FRAME.to_string(), from, timing));
                     } else if !MOTION.with(|motion| motion.borrow().drives(id, motion::FRAME)) {
-                        ops.frame(id, frame.0);
+                        ops.frame(id, lifted_frame(frame.0, lift));
                     }
-                    if views[&id].kind.starts_with("scroll") || id == root {
+                    if placed_anew && (views[&id].kind.starts_with("scroll") || id == root) {
                         ops.extent(id, frame.1);
                     }
                     shown.frames.insert(id, frame);
@@ -2565,6 +2636,9 @@ pub fn render() -> Vec<u8> {
             });
             shown.frames.retain(|id, _| views.contains_key(id));
             shown.insets.retain(|id, _| views.contains_key(id));
+            if let Some(lifts) = lifts {
+                shown.lifts = lifts;
+            }
         });
         // `on:viewport`: an element's scroll and its padding box's size, as runtime.js tells it
         // (`scrollTop,scrollLeft,clientWidth,clientHeight`), when they changed.
@@ -2604,6 +2678,56 @@ pub fn render() -> Vec<u8> {
         crate::log(if n < 3 { crate::Level::Info } else { crate::Level::Debug }, &said);
     });
     ops.bytes
+}
+
+/// A view's children as the phone has them: a flat child's own in its place (and so on down).
+fn drawn_children<'a>(children: &'a [u64], views: &HashMap<u64, Rc<View>>) -> std::borrow::Cow<'a, [u64]> {
+    if !children.iter().any(|child| views.get(child).is_some_and(|view| view.kind == "flat")) {
+        return std::borrow::Cow::Borrowed(children);
+    }
+    fn walk(children: &[u64], views: &HashMap<u64, Rc<View>>, out: &mut Vec<u64>) {
+        for &child in children {
+            match views.get(&child) {
+                Some(view) if view.kind == "flat" => walk(&view.children, views, out),
+                _ => out.push(child),
+            }
+        }
+    }
+    let mut out = Vec::new();
+    walk(children, views, &mut out);
+    std::borrow::Cow::Owned(out)
+}
+
+/// For each view drawn in flat views: the sum of their places (a flat view is in the flow, so its
+/// frame is Taffy's in the view it is drawn in). Each place is on the screen's pixels, as the
+/// applier rounds a view's edges in its parent: the view lands on the very pixels it would have
+/// with a view for each box.
+fn lifts_of(root: u64, views: &HashMap<u64, Rc<View>>, tree: &layout::Tree) -> HashMap<u64, [f32; 2]> {
+    let mut lifts = HashMap::default();
+    if !views.values().any(|view| view.kind == "flat") {
+        return lifts;
+    }
+    let density = crate::density();
+    let snap = |dp: f32| ((dp * density + 0.5) as i32) as f32 / density;
+    let mut stack: Vec<(u64, [f32; 2])> = vec![(root, [0.0, 0.0]), (LAYER, [0.0, 0.0])];
+    while let Some((id, at)) = stack.pop() {
+        let Some(view) = views.get(&id) else { continue };
+        if view.kind == "flat" {
+            let own = tree.frame(id).map(|(frame, _)| [snap(frame[0]), snap(frame[1])]).unwrap_or([0.0, 0.0]);
+            let at = [at[0] + own[0], at[1] + own[1]];
+            stack.extend(view.children.iter().map(|child| (*child, at)));
+        } else {
+            if at != [0.0, 0.0] {
+                lifts.insert(id, at);
+            }
+            stack.extend(view.children.iter().map(|child| (*child, [0.0, 0.0])));
+        }
+    }
+    lifts
+}
+
+fn lifted_frame(frame: [f32; 4], lift: [f32; 2]) -> [f32; 4] {
+    [frame[0] + lift[0], frame[1] + lift[1], frame[2], frame[3]]
 }
 
 /// A key's transition on a view, if its style has one (D-142).
@@ -2745,7 +2869,7 @@ fn moves_after_layout(shown: &Shown, starts: Vec<(u64, String, String, Timing)>,
             if key == motion::FRAME {
                 let n: Vec<f32> = value.split_whitespace().filter_map(|word| word.parse().ok()).collect();
                 if n.len() == 4 {
-                    ops.moved(id, [n[0], n[1], n[2], n[3]]);
+                    ops.moved(id, lifted_frame([n[0], n[1], n[2], n[3]], shown.lifts.get(&id).copied().unwrap_or([0.0, 0.0])));
                 }
             } else {
                 ops.set(id, &key, &value);
@@ -2791,7 +2915,8 @@ fn play_page(shown: &Shown, motion: &mut Motion, old: &[CssAnimation], new: &[Cs
         if view.named || (id == LAYER && view.children.is_empty()) {
             continue;
         }
-        if holding.contains(&id) {
+        // A flat view has no view of its own to animate: what it holds is animated instead.
+        if holding.contains(&id) || view.kind == "flat" {
             stack.extend(view.children.iter().copied());
         } else {
             tops.push(id);
@@ -2931,7 +3056,8 @@ pub fn tick(now: f64) -> (Vec<u8>, Vec<(NodeId, &'static str, String)>) {
         if key == motion::FRAME {
             let n: Vec<f32> = value.split_whitespace().filter_map(|word| word.parse().ok()).collect();
             if n.len() == 4 {
-                ops.moved(id, [n[0], n[1], n[2], n[3]]);
+                let lift = SHOWN.with(|shown| shown.borrow().as_ref().and_then(|shown| shown.lifts.get(&id).copied())).unwrap_or([0.0, 0.0]);
+                ops.moved(id, lifted_frame([n[0], n[1], n[2], n[3]], lift));
             }
         } else {
             ops.set(id, &key, &value);
@@ -3181,6 +3307,32 @@ pub fn boxes() -> String {
         }
         walk(shown, shown.root, (0.0, 0.0), &mut out);
         out
+    })
+}
+
+/// A view's box on the page as laid out (`[x, y, w, h]`, dp, not scrolled): its frame and those of
+/// the views it is drawn in, flat ones too (`Element.box`, D-155).
+pub fn page_box(id: u64) -> Option<[f32; 4]> {
+    SHOWN.with(|shown| {
+        let shown = shown.borrow();
+        let shown = shown.as_ref()?;
+        let frame = shown.frames.get(&id)?.0;
+        let mut parents: HashMap<u64, u64> = HashMap::default();
+        for (parent, view) in shown.views.iter() {
+            for child in &view.children {
+                parents.insert(*child, *parent);
+            }
+        }
+        let (mut x, mut y) = (frame[0], frame[1]);
+        let mut at = parents.get(&id);
+        while let Some(parent) = at {
+            if let Some(up) = shown.frames.get(parent) {
+                x += up.0[0];
+                y += up.0[1];
+            }
+            at = parents.get(parent);
+        }
+        Some([x, y, frame[2], frame[3]])
     })
 }
 
@@ -3692,6 +3844,86 @@ mod tests {
         }
     }
 
+    /// Each view the phone has, where it is on the page, in drawing order (`[x, y, w, h]`).
+    fn on_page(model: &Model) -> Vec<(u64, [f32; 4])> {
+        // As the applier places a view: its edges on whole pixels in its parent (density 1 here).
+        fn walk(model: &Model, id: u64, at: [f32; 2], out: &mut Vec<(u64, [f32; 4])>) {
+            let Some(shape) = model.views.get(&id) else { return };
+            let frame = shape.frame.unwrap_or([0.0; 4]);
+            let px = |dp: f32| (dp + 0.5) as i32 as f32;
+            let (left, top) = (px(frame[0]), px(frame[1]));
+            let (width, height) = (px(frame[0] + frame[2]) - left, px(frame[1] + frame[3]) - top);
+            let here = [at[0] + left, at[1] + top];
+            out.push((id, [here[0], here[1], width, height]));
+            for &child in &shape.children {
+                walk(model, child, here, out);
+            }
+        }
+        let mut out = Vec::new();
+        if let Some(root) = model.root {
+            walk(model, root, [0.0, 0.0], &mut out);
+        }
+        walk(model, LAYER, [0.0, 0.0], &mut out);
+        out
+    }
+
+    #[test]
+    fn layout_only_boxes_get_no_view_and_nothing_moves() {
+        use Make::*;
+        let pages: Vec<(&str, Vec<Make>)> = vec![
+            (
+                "body { margin: 0; } .page { padding: 12px; } .row { display: flex; gap: 8px; margin-top: 10px; } .cell { padding: 4px; } .cell b { color: #f00; }
+                 .card { background: #eee; padding: 6px; } .tap:active { background: #ccc; } my-chip { display: block; padding: 2px; } .lifted { position: relative; top: 5px; }
+                 .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; } .menu-holder { position: relative; } .menu { position: absolute; top: 20px; left: 4px; width: 50px; height: 30px; background: #fff; }",
+                vec![El("div", &[("class", "page")], vec![
+                    El("div", &[("class", "row")], vec![El("div", &[("class", "cell")], vec![El("b", &[], vec![Text("one")])]), El("div", &[("class", "cell")], vec![Text("two")])]),
+                    El("div", &[("class", "card")], vec![El("div", &[("class", "row lifted")], vec![El("div", &[("class", "cell tap")], vec![El("div", &[], vec![Text("pressable")])]), El("my-chip", &[], vec![El("div", &[], vec![Text("chip")])])])]),
+                    El("div", &[("class", "grid")], vec![El("div", &[], vec![El("div", &[("class", "menu-holder")], vec![Text("holder"), El("div", &[("class", "menu")], vec![Text("menu")])])]), El("div", &[], vec![Text("b")])]),
+                ])],
+            ),
+        ];
+        for (css, page) in pages {
+            FLATTEN.with(|on| on.set(false));
+            screen(css, page.iter().map(|each| copy_make(each)).collect());
+            let kept = fresh();
+            FLATTEN.with(|on| on.set(true));
+            let flat = fresh();
+            FLATTEN.with(|on| on.set(true));
+            let (kept_boxes, flat_boxes) = (on_page(&kept), on_page(&flat));
+            let flattened: Vec<u64> = kept.views.keys().filter(|id| !flat.views.contains_key(id)).copied().collect();
+            assert!(!flattened.is_empty(), "some boxes only lay out");
+            // Each flattened one only laid out: a box with no properties.
+            for id in &flattened {
+                assert!(kept.views[id].props.is_empty() && kept.views[id].kind == "box", "{id:#x} drew something: {:?}", kept.views[id]);
+            }
+            // What stays is where it was on the page, and drawn in the same order.
+            let flat_order: Vec<(u64, [f32; 4])> = kept_boxes.iter().filter(|(id, _)| !flattened.contains(id)).copied().collect();
+            assert_eq!(flat_boxes, flat_order);
+            // A box styled while pressed and a custom element keep their views; plain boxes don't.
+            let element = |tag: &str, class: Option<&str>| {
+                engine::with(|engine| {
+                    let dom = &engine.dom;
+                    (0..dom.nodes.len()).find(|&at| dom.tag(at) == Some(tag) && class.is_none_or(|class| dom.attr(at, "class") == Some(class))).map(native_id).expect("the element")
+                })
+            };
+            assert!(flat.views.contains_key(&element("div", Some("cell tap"))), "styled while pressed");
+            assert!(flat.views.contains_key(&element("my-chip", None)), "a custom element");
+            assert!(!flat.views.contains_key(&element("div", Some("row"))), "a flex row that only lays out");
+            // A flat box still has its box on the page (`Element.box`), where its view was.
+            let row = element("div", Some("row lifted"));
+            let was = kept_boxes.iter().find(|(id, _)| *id == row).map(|(_, at)| *at).expect("its view, kept");
+            let now = page_box(row).expect("its box");
+            assert!(was.iter().zip(now.iter()).all(|(a, b)| (a - b).abs() <= 1.0), "{was:?} {now:?}");
+        }
+    }
+
+    fn copy_make<'a>(make: &Make<'a>) -> Make<'a> {
+        match make {
+            Make::El(tag, attrs, children) => Make::El(tag, attrs, children.iter().map(copy_make).collect()),
+            Make::Text(text) => Make::Text(text),
+        }
+    }
+
     /// A page of about a thousand views: how long a render (the projection and its layout) takes.
     /// `cargo test --release -p rocx-native-core thousand -- --ignored --nocapture`
     #[test]
@@ -3734,7 +3966,8 @@ mod tests {
             render();
             changed += at.elapsed();
         }
-        eprintln!("{} views: first render {:.2} ms, again {:.2} ms each, one text changed {:.2} ms each, last layout {:.2} ms", views.len(), first.as_secs_f64() * 1000.0, again.as_secs_f64() * 1000.0 / rounds as f64, changed.as_secs_f64() * 1000.0 / rounds as f64, last_layout_ms());
+        let flat = views.values().filter(|view| view.kind == "flat").count();
+        eprintln!("{} views ({flat} flat, no view on the phone): first render {:.2} ms, again {:.2} ms each, one text changed {:.2} ms each, last layout {:.2} ms", views.len(), first.as_secs_f64() * 1000.0, again.as_secs_f64() * 1000.0 / rounds as f64, changed.as_secs_f64() * 1000.0 / rounds as f64, last_layout_ms());
         assert!(views.len() > 1000);
     }
 }

@@ -219,6 +219,10 @@ pub(crate) fn ask(what: &str, arg: &str) -> Option<String> {
             let query = css::Query::parse(selector)?;
             query.matches(Page { dom, values, node }).then(|| "1".to_string())
         }),
+        // `element.box` (`<id>`): its box on the page as laid out (`x y w h`, dp, not scrolled),
+        // whether the phone has a view for it or not (a layout-only box has none, D-155); "" for
+        // an element with no box.
+        "box" => arg.parse::<u64>().ok().and_then(crate::native::page_box).map(|[x, y, w, h]| format!("{x} {y} {w} {h}")).unwrap_or_default(),
         // `a.contains(b)` (`<a>\n<b>`): "1" or "".
         "contains" => node_and(arg, |dom, _, node, other| {
             let other = other.parse::<u64>().ok().and_then(crate::native::node_of)?;

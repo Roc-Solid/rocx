@@ -307,6 +307,15 @@ The user's choice (2026-11-23): native code for the app's Roc, no over-the-air u
   again the views of what didn't change (D-154): the very views sent last time, shared rather than
   copied, so the comparison, Taffy's tree and the frames pass over them, and its cost follows the
   change, not the page (one text changed on a page of 1,204 views: 0.5 ms, from 2.4–2.9 ms).
+- **Boxes that only lay out get no view** (D-155, as React Native's view flattening): a `<div>` with
+  no paint, no other property, no transform, nothing moving it, no `view-transition-name`, in the
+  flow, not a custom element, nothing listening on it and no `:active` rule for it is `flat`. The
+  host keeps it (in its tree, its layout and its frames: what selectors, events, glides and `boxes`
+  see is the same), but the phone gets no view for it: its children are sent as its parent's, in
+  its place, their `FRAME`s and `MOVE`s moved by where it is. Fewer Android views (202 of 1,204 on
+  the benchmark page, every flex row, grid and wrapper that draws nothing), with every pixel where
+  it was. A box that turns flat, or back, is destroyed or made, and what it holds moves between
+  views by `CHILDREN`.
 - **Events** come back as `(id, name, value)`: a tap is `click` (two soon after each other a
   `dblclick` too, where it is listened for), typing is `input` with the field's text, `change` when
   it loses the focus changed, the keyboard's done key `keydown Enter`, `focus` and `blur`, a
@@ -599,8 +608,9 @@ object Confirm : PageHalf() {
   without its `HttpOnly` cookies; setting one keeps it in the jar for the requests after, a script's
   `HttpOnly` one ignored), `all`/`first` (`querySelectorAll` with the CSS selectors the phone reads);
   an `Element` also has `closest`, `matches`, `contains`, `all`/`first` inside it, `set` (an attribute
-  set or taken away: what the browser owns, a `<details>`' `open`, whose `toggle` follows) and `view`
-  (its Android view: a scroll view's scroll, a box's size). `Phone.confirm` is `confirm()`'s dialog.
+  set or taken away: what the browser owns, a `<details>`' `open`, whose `toggle` follows), `view`
+  (its Android view, when it has one: a scroll view's scroll; a box that only lays out has none,
+  D-155) and `box` (its place and size on the page as the host laid it out, view or not). `Phone.confirm` is `confirm()`'s dialog.
 - **Touches** (`Touches.kt`) go where they are drawn, as a browser's tap hits what is painted: the
   page's topmost view at a finger down is found (children before parents, the last drawn first, cut
   off only by a box that clips), and a gesture on a view hanging out of its box (a menu's items
@@ -910,6 +920,17 @@ D-142's, the same app (its dev server, load average 4–6):
 | A tap to the screen patched | 0.24–0.48 ms (a header link, before its navigation) |
 | A still page | no frames drawn (Choreographer asked for none) |
 | `on:frame` (the uptime example's sparklines gliding after a live check, in the dev client) | a render a frame, the host's tick 2.6 ms on average (at most 5–11 ms: unoptimised Roc), each frame resending the redrawn `<svg>`s whole (about 23 KB of ops for four) |
+
+D-154's and D-155's (the benchmark page on the Mac, `cargo test --release -p rocx-native-core thousand
+-- --ignored --nocapture`, against master's from the same commit under the same load; the emulator
+against examples' dev servers):
+
+| | |
+|---|---|
+| A render with nothing changed, 1,204 views | 0.14–0.22 ms (1.9–2.1 before) |
+| One text changed, 1,204 views | 0.45–0.59 ms (2.4–2.9 before), the first change after another render too (10–15 ms before: the whole page projected anew) |
+| Boxes with no view (flat), 1,204 views | 202: the flex rows and the list's grid |
+| examples/pomodoro, examples/board | each screen pixel for pixel master's (raw screenshots compared below the status bar): pomodoro at start and after a tap on Break, board's join page and its boards page after joining |
 
 D-150's build, the same app (`build.sh --host-only`, its Roc as last built; load average 8–50),
 against the old step (kotlinc and R8 over the shell, the halves and Kotlin's library):

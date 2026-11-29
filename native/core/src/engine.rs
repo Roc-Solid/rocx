@@ -820,6 +820,11 @@ impl Engine {
         self.listeners.get(&node).is_some_and(|listeners| listeners.iter().any(|listener| listener.event == event))
     }
 
+    /// Whether anything listens on the element at all.
+    pub fn listens_any(&self, node: NodeId) -> bool {
+        self.listeners.get(&node).is_some_and(|listeners| !listeners.is_empty())
+    }
+
     fn comp(&mut self, id: u64) -> Option<&mut Comp> {
         self.comps.get_mut(&id)
     }

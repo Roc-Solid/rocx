@@ -63,9 +63,21 @@ class Element(val id: Long, val activity: Activity) {
 
     /**
      * Its view on the screen, if it has one now (a box, a text, a scroll view: a scrolling element's
-     * is the scroll view), for what a script does with an element's box: its size, its scroll.
+     * is the scroll view), for what a script does with an element's view: its scroll, its drawing.
+     * A box that only lays out what it holds (no paint, no listener: D-155) has none; [box] has its
+     * size and place either way.
      */
     val view: android.view.View? get() = Rocx.applier?.view(id)
+
+    /**
+     * Its box on the page as the host laid it out (dp, not scrolled: `left`, `top`, `right`,
+     * `bottom`), whether it has a view or not; null when it has no box (not shown, or inline in a
+     * text).
+     */
+    val box: android.graphics.RectF? get() {
+        val parts = Rocx.ask("box", "$id").split(' ').mapNotNull { it.toFloatOrNull() }
+        return if (parts.size == 4) android.graphics.RectF(parts[0], parts[1], parts[0] + parts[2], parts[1] + parts[3]) else null
+    }
 
     /** Whether a selector matches it (`matches`). */
     fun matches(selector: String): Boolean = Rocx.ask("matches", "$id\n$selector") == "1"

@@ -9123,3 +9123,53 @@ taken again whole). A forced render of an unchanged page of 1,204 views is now 0
 text changed 0.45–0.59 ms, the first change too (from 1.9–2.1, 2.4–2.9 and 10–15 ms), measured with
 `cargo test --release -p rocx-native-core thousand -- --ignored --nocapture` against master's on
 the same machine, under the same load.
+
+## D-155 Boxes that only lay out get no view on the phone
+
+**Status.** Built (2026-11-29).
+
+**Context.** The second of the maintainer's three picks. Every element box was an Android view,
+and most of a page's `<div>`s (flex rows, grids, wrappers) draw nothing: each still cost a View
+object, its render node, its measure, layout and draw passes and an accessibility node. React
+Native's Fabric drops such views ("view flattening"); the web needs nothing of the kind (a box
+that paints nothing has no layer, and the DOM is the app's own document), so this is the phone's
+own, with no counterpart in runtime.js.
+
+**Options.**
+1. Flatten in the projection: no view in the host's tree for such a box, its children placed in its
+   parent by the layout.
+2. Keep the box in the host (its tree, its layout, its frames) and leave it out of what is sent:
+   its children sent as its parent's, in its place, their frames moved by where it is.
+3. Leave every box its view.
+
+**Decision.** 2.
+
+- **Which boxes.** An element's box with no property at all (no paint, clip, border, shadow,
+  opacity, click, focus…), no transform, nothing moving it (CSS transitions and animations,
+  `transition:*`, glides), no `view-transition-name`, in the flow, not a custom element (its phone
+  half draws in its view), nothing listening on it, and no `:active` rule for it is `flat`
+  (`Projection::flatten`). A press on a flat box's bare part lands on the view above, which is why
+  a box styled while pressed keeps its view; a listener on it would see another target, which is
+  why one with a listener does. The root keeps its view.
+- **What is sent.** No `CREATE`, `SET`, `FRAME` or `DESTROY` for a flat box; a view's `CHILDREN`
+  has a flat child's own in its place (`drawn_children`); a view's `FRAME` and `MOVE` are its
+  frame plus the places of the flat boxes it is drawn in (`lifts_of`), each on the screen's
+  pixels as the applier rounds a view's edges in its parent, so every pixel lands where it did
+  with a view for each box. A box that turns flat, or back, is destroyed or made, and what it
+  holds moves between views by `CHILDREN`, which the applier already re-parents.
+- **What stays.** The host's tree, layout and frames keep every box, so selectors, events
+  (bubbling through the document), glides, page transitions, `on:viewport`, the Mac runner's
+  `show` and `boxes` see what they did.
+- **Page halves.** `Element.view` is null for a flat box, as it is for an element in a line of
+  text; `Element.box` (new, `Rocx.ask("box", id)`) gives any element's place and size on the page
+  as the host laid it out, view or not.
+
+**Why.** Keeping the box in the host confines the change to what is sent: every consumer of the
+host's tree stays as it was, and a test can render a page both ways and compare. Rounding each
+flat box's place to the pixels keeps the screen pixel for pixel what it was.
+
+**Costs.** A tap on a flat box's bare part goes to the view above it: its click and `:active`
+reach the box's ancestors, as before, with the box itself not the target (a page half hearing
+touches is told the view above). A script asking for a plain box's Android view now gets none
+(`box` instead). On the benchmark page 202 of 1,204 boxes are flat; on examples/pomodoro the
+screen is pixel for pixel master's, before and after a tap, on the emulator.
