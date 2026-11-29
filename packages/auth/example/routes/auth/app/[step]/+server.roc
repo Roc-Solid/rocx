@@ -1,5 +1,8 @@
 import auth.Auth
+import ../../../../Accounts
 
-## A phone app's sign-in through a browser tab (`/auth/app/transfer`, `/auth/app/start`,
-## `/auth/app/exchange`, packages/auth's D-144), for the apps the plugin lists (`apps`).
-respond! = |{ request, params, .. }| Auth.app_route!(request, params.step)
+## A phone app's sign-in (packages/auth's), for the apps the plugin lists (`apps`): through a browser
+## tab (D-144: `/auth/app/transfer`, `/auth/app/start`, `/auth/app/exchange`), or with an ID token
+## from the phone's own account sheet (D-150: `/auth/app/nonce`, `/auth/app/id-token`), let in as
+## `Accounts.admit!` says.
+respond! = |{ request, params, .. }| Auth.app_route!(request, Accounts.providers, params.step, Accounts.admit!)

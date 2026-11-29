@@ -18,7 +18,7 @@
 //   node --test 'packages/auth/example/test/*.test.mjs'
 import { describe, test, before, after } from "node:test";
 import assert from "node:assert/strict";
-import { createHash, createHmac, randomBytes } from "node:crypto";
+import { createHash, createHmac, generateKeyPairSync, randomBytes, sign } from "node:crypto";
 import { createServer } from "node:http";
 import { cpSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -103,14 +103,25 @@ post! = |{ body, .. }|
 
 const base64url = (text) => Buffer.from(text).toString("base64url");
 
+/** An RSA key of the stand-in's (2048 bits), with the `kid` its set names it by. */
+function rsaKey(kid) {
+	const { privateKey, publicKey } = generateKeyPairSync("rsa", { modulusLength: 2048 });
+	return { kid, privateKey, jwk: { ...publicKey.export({ format: "jwk" }), kid, alg: "RS256", use: "sig" } };
+}
+
 /**
  * The stand-in for the providers: an OpenID Connect one (`/token`) and a GitHub-like one
  * (`/hub/token`, `/api/user`, `/api/user/emails`). A test hands it a code first (`grant`), with the
  * PKCE challenge, the nonce and the redirect URI the app sent the browser off with, and who signs
- * in; the token endpoints refuse anything else.
+ * in; the token endpoints refuse anything else. Its signing keys (D-150) are a JSON Web Key Set at
+ * `/certs`, kept an hour by its `cache-control`: `t1`, and `t2` once it changes keys (`rotate`);
+ * `idToken` signs a token as a phone's account sheet would get one.
  */
 async function provider() {
 	const codes = new Map();
+	const keys = { t1: rsaKey("t1"), t2: rsaKey("t2"), impostor: rsaKey("t1") };
+	let served = [keys.t1.jwk];
+	let fetched = 0;
 	const server = createServer(async (request, response) => {
 		let body = "";
 		for await (const chunk of request) body += chunk;
@@ -134,6 +145,11 @@ async function provider() {
 			const claims = { iss: origin, aud: "test-client", exp: Math.floor(Date.now() / 1000) + 300, sub: granted.who.sub, nonce: granted.nonce, email: granted.who.email, email_verified: granted.who.verified ?? true, name: granted.who.name ?? "" };
 			return reply(200, { access_token: "a", token_type: "Bearer", id_token: `${base64url('{"alg":"RS256"}')}.${base64url(JSON.stringify({ ...claims, ...granted.who.claims }))}.signature` });
 		}
+		if (url.pathname === "/certs") {
+			fetched += 1;
+			response.writeHead(200, { "content-type": "application/json", "cache-control": "public, max-age=3600, must-revalidate, no-transform" });
+			return response.end(JSON.stringify({ keys: served }));
+		}
 		const bearer = (request.headers.authorization ?? "").replace(/^Bearer hub-/, "");
 		if (url.pathname === "/api/user") return reply(200, { id: Number(bearer), login: `octo${bearer}`, name: null });
 		if (url.pathname === "/api/user/emails") return reply(200, [{ email: `octo${bearer}@example.com`, primary: true, verified: true }]);
@@ -150,6 +166,24 @@ async function provider() {
 			codes.set(code, { challenge: asked.get("code_challenge"), nonce: asked.get("nonce"), redirect: asked.get("redirect_uri"), who });
 			return { code, state: asked.get("state") };
 		},
+		/**
+		 * An ID token for the app's client (`test-client`), as Google's account sheet gives a phone
+		 * one (D-150): `claims` over good ones (`nonce` among them), signed by key `key` (`t1`,
+		 * `t2`, or `impostor`: another key that says it is `t1`), its header's `alg` and `kid` as
+		 * `header` says.
+		 */
+		idToken(claims, { key = "t1", header = {} } = {}) {
+			const now = Math.floor(Date.now() / 1000);
+			const head = Buffer.from(JSON.stringify({ alg: "RS256", kid: keys[key].kid, typ: "JWT", ...header })).toString("base64url");
+			const body = Buffer.from(JSON.stringify({ iss: origin, aud: "test-client", azp: "android-client", sub: "g-1", email: "gina@example.com", email_verified: true, name: "Gina", iat: now, exp: now + 3600, ...claims })).toString("base64url");
+			return `${head}.${body}.${sign("sha256", Buffer.from(`${head}.${body}`), keys[key].privateKey).toString("base64url")}`;
+		},
+		/** The provider changes keys: its set has `t2` beside `t1`. */
+		rotate() {
+			served = [keys.t1.jwk, keys.t2.jwk];
+		},
+		/** How many times its set was fetched. */
+		fetched: () => fetched,
 		close: () => new Promise((done) => server.close(done)),
 	};
 }
@@ -165,6 +199,8 @@ function app(database, fake) {
 		"Auth.github",
 		`Auth.oidc({ name: "test", label: "Test", issuer: "${fake}", authorize_url: "${fake}/authorize", token_url: "${fake}/token", client_id_env: "TEST_CLIENT_ID", client_secret_env: "TEST_CLIENT_SECRET" })`,
 		`{ ..Auth.github, name: "hub", label: "Hub", flow: GitHub("${fake}/api"), authorize_url: "${fake}/hub/authorize", token_url: "${fake}/hub/token", client_id_env: "HUB_CLIENT_ID", client_secret_env: "HUB_CLIENT_SECRET" }`,
+		// Google as a phone's account sheet signs in at it (D-150): its keys at the stand-in.
+		`{ ..Auth.google, name: "native", label: "Native", flow: Oidc(["${fake}"]), authorize_url: "${fake}/authorize", token_url: "${fake}/token", client_id_env: "TEST_CLIENT_ID", client_secret_env: "TEST_CLIENT_SECRET", keys_url: "${fake}/certs" }`,
 	];
 	// The providers are the app's list (Accounts.providers), which the plugin and the provider routes
 	// are both given (D-116).
@@ -652,7 +688,7 @@ for (const database of databases) {
 			const offered = await server.client().read("/api/sign-in");
 			assert.deepEqual(
 				offered.providers.map((each) => each.name),
-				["test", "hub"],
+				["test", "hub", "native"],
 			);
 			assert.equal(offered.dev, false);
 			const google = await server.client().get("/auth/google?then=/private");
@@ -1024,6 +1060,124 @@ for (const database of databases) {
 			await second.post("/auth/app/exchange", { ticket: nobody, verifier: refused.verifier });
 			assert.equal((await second.read("/me")).signed_in, false);
 			assert.equal((await tab.read("/me")).user, browser);
+		});
+
+		/** A phone's nonce for `provider` (D-150: `/auth/app/nonce`), its cookie in `phone`'s jar: the answer's JSON. */
+		async function nonceFor(phone, provider = "native") {
+			const answer = await phone.request("/auth/app/nonce", { method: "POST", headers: { "content-type": "application/x-www-form-urlencoded", accept: "application/json" }, body: new URLSearchParams({ provider }).toString() });
+			assert.equal(answer.status, 200, answer.text);
+			assert.equal(answer.headers.get("cache-control"), "no-store");
+			return answer.json();
+		}
+
+		/** A phone's ID token posted (`/auth/app/id-token`), as a form its navigation posts. */
+		function posted(phone, credential, then = "/private", provider = "native") {
+			return phone.post("/auth/app/id-token", { provider, credential, then });
+		}
+
+		/** Why the sign-in page says a phone's ID token was refused (`?error=provider&reason=…`). */
+		function refusal(answer) {
+			assert.equal(answer.status, 303, answer.text);
+			const to = new URL(answer.location, "http://x");
+			assert.equal(to.pathname, "/sign-in");
+			assert.equal(to.searchParams.get("error"), "provider", answer.location);
+			return to.searchParams.get("reason");
+		}
+
+		test("a phone signs in with its account sheet's ID token (D-150): a nonce and the client id asked for, the token checked by the provider's keys and posted once, the session in the phone's jar", async () => {
+			const phone = server.client();
+			const before = fake.fetched();
+			const { client_id, nonce } = await nonceFor(phone);
+			assert.equal(client_id, "test-client", "the client id the token must be for: the web's");
+			assert.ok(nonce.length >= 43, "a nonce of 32 random bytes");
+			assert.equal(phone.cookies.get("auth-nonce"), nonce, "and in the phone's cookie");
+			const credential = fake.idToken({ nonce });
+			const signed = await posted(phone, credential);
+			assert.equal(signed.status, 303, signed.text);
+			assert.equal(signed.location, "/private");
+			assert.ok(signed.headers.getSetCookie().some((line) => line.startsWith("auth-nonce=;")), "the nonce's cookie gone");
+			const me = await phone.read("/me");
+			assert.equal(me.email, "gina@example.com");
+			assert.deepEqual(me.identities, ["native:gina@example.com"]);
+			// Once: the same token again (its nonce's cookie put back) is refused.
+			const again = server.client();
+			again.cookies.set("auth-nonce", nonce);
+			assert.equal(refusal(await posted(again, credential)), "the ID token's nonce has been used, or has expired");
+			assert.equal((await again.read("/me")).signed_in, false);
+			// The provider's keys were fetched once, and kept (their cache-control's hour).
+			const second = server.client();
+			const { nonce: other } = await nonceFor(second);
+			assert.equal((await posted(second, fake.idToken({ nonce: other, sub: "g-2", email: "gil@example.com" }))).location, "/private");
+			assert.equal(fake.fetched() - before, 1, "one fetch of the keys for both");
+		});
+
+		test("a phone's ID token that doesn't pass is refused as a provider's refusal on the web: another key, another client or issuer, expired, issued ahead, no nonce or another's, unsigned", async () => {
+			const tried = async (claims, options = {}, cookie = true) => {
+				const phone = server.client();
+				const { nonce } = await nonceFor(phone);
+				if (!cookie) phone.cookies.delete("auth-nonce");
+				const answer = await posted(phone, fake.idToken({ nonce, ...claims }, options));
+				assert.equal((await phone.read("/me")).signed_in, false);
+				return refusal(answer);
+			};
+			assert.equal(await tried({}, { key: "impostor" }), "the ID token's signature isn't Native's");
+			assert.equal(await tried({ aud: "another-client" }), "the ID token isn't for this app");
+			assert.equal(await tried({ iss: "https://accounts.google.com" }), `the ID token is from https://accounts.google.com, not ${fake.origin}`);
+			const now = Math.floor(Date.now() / 1000);
+			assert.equal(await tried({ exp: now - 120, iat: now - 3720 }), "the ID token has expired");
+			assert.equal(await tried({ iat: now + 600, exp: now + 4200 }), "the ID token was issued in the future");
+			assert.equal(await tried({ nonce: "someone-elses" }), "the ID token's nonce isn't the one this browser was given");
+			assert.equal(await tried({}, {}, false), "the sign-in took too long, or wasn't started on this phone");
+			assert.equal(await tried({}, { header: { alg: "none" } }), "the ID token isn't signed as Native signs");
+			assert.equal(await tried({}, { header: { alg: "HS256" } }), "the ID token isn't signed as Native signs");
+			const phone = server.client();
+			await nonceFor(phone);
+			assert.equal(refusal(await posted(phone, "not-a-token")), "that isn't an ID token");
+		});
+
+		test("a phone's ID token: admit! says who gets in (an unverified address, a refused one), the nonce step only for a provider with keys and a client id, and a new key fetched once the provider changes keys", async () => {
+			// An address the provider doesn't say is verified: admit! has none to go by.
+			const unverified = server.client();
+			const first = await nonceFor(unverified);
+			const answer = await posted(unverified, fake.idToken({ nonce: first.nonce, sub: "g-3", email: "una@example.com", email_verified: false }));
+			assert.equal(answer.location, "/sign-in?error=refused&reason=native%20didn%27t%20give%20a%20verified%20address.&then=%2Fprivate");
+			// One admit! turns away.
+			const refused = server.client();
+			const second = await nonceFor(refused);
+			assert.equal((await posted(refused, fake.idToken({ nonce: second.nonce, sub: "g-4", email: "eve@refused.example" }))).location, "/sign-in?error=refused&reason=This%20address%20isn%27t%20allowed%20in.&email=eve%40refused.example&then=%2Fprivate");
+			assert.equal((await db.query("select count(*) as n from turned_away where email = 'eve@refused.example'"))[0].n >= 1, true, "what admit! wrote as it refused stays");
+			// The nonce step: 404 for a provider without keys (github, an OIDC one without keys_url),
+			// without a client id (google here), or none; POST only.
+			for (const provider of ["github", "test", "google", "nobody"]) {
+				const asked = await server.client().request("/auth/app/nonce", { method: "POST", headers: { "content-type": "application/x-www-form-urlencoded" }, body: `provider=${provider}` });
+				assert.equal(asked.status, 404, provider);
+			}
+			assert.equal((await server.client().request("/auth/app/nonce")).status, 405);
+			assert.equal((await server.client().post("/auth/app/id-token", { provider: "github", credential: "x" })).status, 404);
+			// The provider changes keys: a token signed by the new one, which the kept set hasn't,
+			// fetches the set again.
+			fake.rotate();
+			const rotated = server.client();
+			const { nonce } = await nonceFor(rotated);
+			const before = fake.fetched();
+			assert.equal((await posted(rotated, fake.idToken({ nonce, sub: "g-5", email: "rot@example.com" }, { key: "t2" }))).location, "/private");
+			assert.equal(fake.fetched() - before, 1, "fetched again for the key it didn't have");
+			assert.equal((await rotated.read("/me")).email, "rot@example.com");
+			// A key nobody has, again within the minute: refused, and not fetched for.
+			const unknown = server.client();
+			const asked = await nonceFor(unknown);
+			assert.equal(refusal(await posted(unknown, fake.idToken({ nonce: asked.nonce }, { header: { kid: "t9" } }))), "the ID token is signed by a key Native doesn't have");
+			assert.equal(fake.fetched() - before, 1, "no fetch for it");
+		});
+
+		test("a phone's ID token for a user with two-factor sign-in on waits for their code, as a provider's callback does", async () => {
+			const client = await signedIn("tf-native@example.com");
+			await enrolled(client);
+			// The same address at the provider: the same user.
+			const phone = server.client();
+			const { nonce } = await nonceFor(phone);
+			const signed = await posted(phone, fake.idToken({ nonce, sub: "g-6", email: "tf-native@example.com" }));
+			assert.equal(signed.location, "/sign-in/code?then=%2Fprivate");
 		});
 
 		test("the dev sign-in is there under --dev only; on HTTPS the cookies are __Host- and Secure", async () => {

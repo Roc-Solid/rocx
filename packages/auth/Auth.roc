@@ -11,6 +11,7 @@ import pf.Random
 import pf.Server
 import pf.Time
 import crypto.Base64
+import crypto.Jwt
 import crypto.Uuid
 import AuthStore
 import Rules
@@ -52,8 +53,9 @@ import "migrations/0008_seen.sql" as seen_table : Str
 ## respond! = |{ request, .. }| Auth.sign_out_route!(request)
 ## # routes/auth/dev/+server.roc: POST, any address, under --dev only (404 otherwise)
 ## respond! = |{ request, .. }| Auth.dev_route!(request, Accounts.admit!)
-## # routes/auth/app/[step]/+server.roc: a phone app's sign-in through a browser tab (D-144)
-## respond! = |{ request, params, .. }| Auth.app_route!(request, params.step)
+## # routes/auth/app/[step]/+server.roc: a phone app's sign-in, through a browser tab (D-144) or
+## # with an ID token from the phone's own account sheet (D-150)
+## respond! = |{ request, params, .. }| Auth.app_route!(request, Accounts.providers, params.step, Accounts.admit!)
 ## ```
 ##
 ## An app lists only the steps it uses. Each answers with a redirect: where the browser was going, or
@@ -83,9 +85,12 @@ Auth := [].{
 	## `<at>/<name>/callback`, the redirect URI to register with it), the label for the app's
 	## button, how it says who signed in (`Oidc`: an ID token from one of these issuers; `GitHub`:
 	## its API at this URL), its endpoints, the scopes asked for, more parameters for its
-	## authorization endpoint (`params`), and the environment variables that hold the app's client
-	## id and secret there. `Auth.google`, `Auth.github` and `Auth.oidc` make
-	## one; a record update changes any part (`{ ..Auth.google, client_id_env: "ACME_GOOGLE_ID" }`).
+	## authorization endpoint (`params`), the environment variables that hold the app's client id
+	## and secret there, and where its signing keys are (`keys_url`, a JSON Web Key Set: an OpenID
+	## Connect provider's `jwks_uri`), which a phone app's ID token from it is checked with (D-150,
+	## `app_route!`'s `id-token`); "" for none, and a phone signs in at it through a browser tab
+	## alone. `Auth.google`, `Auth.github` and `Auth.oidc` make one; a record update changes any
+	## part (`{ ..Auth.google, client_id_env: "ACME_GOOGLE_ID" }`).
 	Provider : {
 		name : Str,
 		label : Str,
@@ -96,6 +101,7 @@ Auth := [].{
 		params : List((Str, Str)),
 		client_id_env : Str,
 		client_secret_env : Str,
+		keys_url : Str,
 	}
 
 	## The plugin's options:
@@ -285,8 +291,9 @@ Auth := [].{
 	code_route! : Server.Request => Server.Response
 	code_route! = |request| taking!(request, ["POST"], |{}| coded!(settings!({}), request))
 
-	## A phone app's sign-in through a browser tab (D-144), `<at>/app/<step>`
-	## (`routes/auth/app/[step]/+server.roc`), for an app the plugin lists in `apps`. A provider
+	## A phone app's sign-in through a browser tab (D-144), or with an ID token from the phone's own
+	## account sheet (D-150), `<at>/app/<step>` (`routes/auth/app/[step]/+server.roc`), for an app the
+	## plugin lists in `apps`. A provider
 	## refuses to sign anyone in inside an app's own views, and a phone's browser doesn't share the
 	## app's cookies, so the app opens a tab (Android's Custom Tab) at `start`, the flow runs there
 	## as in any browser, and the tab sends the app a ticket back (`back_to_app`), which the app
@@ -307,9 +314,27 @@ Auth := [].{
 	##   session (if any) ended and a new one started for whoever the tab signed in as (none when no
 	##   one did: a sign-in turned away), and on to the page the tab came back to. Anything else: the
 	##   sign-in page, `?error=app`.
+	##
+	## A phone that has a provider's own account sheet (Android's Credential Manager for Google,
+	## D-150) signs in there instead, with no tab, by an ID token the provider gives it for the app's
+	## client id, at a provider of `providers` (the plugin's list) that has a `keys_url`:
+	## - `POST <at>/app/nonce` (`provider`): `{"client_id":"…","nonce":"…"}`, what the phone's sheet
+	##   asks the provider with: the client id the token must be for (the same as the web's), and a
+	##   nonce the token must carry, good once, for five minutes, in a cookie of the phone's too.
+	##   404 for a provider not in `providers`, without a `keys_url` or without a client id: the
+	##   phone signs in through a tab.
+	## - `POST <at>/app/id-token` (`provider`, `credential`, `then`), from the phone with the token,
+	##   as a form a page posts: the token checked (its `RS256` signature by the provider's key its
+	##   `kid` names, the keys fetched from `keys_url` and kept as long as their `cache-control`
+	##   says; its issuer, its audience the client id, its expiry and when it was issued, a minute's
+	##   leeway either way; its nonce the phone's cookie's, used up), who signed in given to
+	##   `admit!` as `callback_route!` gives them (their address only if the provider says it is
+	##   verified), then signed in (or asked for their second factor), on to `then`. A token that
+	##   doesn't pass: the sign-in page, `?error=provider` with why, as a provider's refusal on the
+	##   web; one `admit!` turns away, `?error=refused`.
 	## 404 for another step, and for every step while `apps` is empty; 405 for another method.
-	app_route! : Server.Request, Str => Server.Response
-	app_route! = |request, step| {
+	app_route! : Server.Request, List(Auth.Provider), Str, (Auth.Identity => Try(Str, Str)) => Server.Response
+	app_route! = |request, providers, step, admit!| {
 		settings = settings!({})
 		if settings.apps.is_empty() {
 			Server.refused(404, "Not found")
@@ -318,6 +343,8 @@ Auth := [].{
 				"transfer" => taking!(request, ["POST"], |{}| transfer!(request))
 				"start" => taking!(request, ["GET"], |{}| tab!(settings, request))
 				"exchange" => taking!(request, ["POST"], |{}| exchange!(settings, request))
+				"nonce" => taking!(request, ["POST"], |{}| nonced!(providers, request))
+				"id-token" => taking!(request, ["POST"], |{}| id_token!(settings, providers, admit!, request))
 				_ => Server.refused(404, "Not found")
 			}
 		}
@@ -350,7 +377,9 @@ Auth := [].{
 
 	## Google (OpenID Connect): `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET`, from an OAuth client
 	## of the "Web application" kind whose redirect URI is `<public URL>/auth/google/callback`. It
-	## asks which account (`prompt=select_account`), for someone signed in to several.
+	## asks which account (`prompt=select_account`), for someone signed in to several. A phone app
+	## signs in with Google's own account sheet (D-150): the ID token it gets is for the same client
+	## id, checked with Google's keys (`keys_url`).
 	google : Auth.Provider
 	google = {
 		name: "google",
@@ -362,6 +391,7 @@ Auth := [].{
 		params: [("prompt", "select_account")],
 		client_id_env: "GOOGLE_CLIENT_ID",
 		client_secret_env: "GOOGLE_CLIENT_SECRET",
+		keys_url: "https://www.googleapis.com/oauth2/v3/certs",
 	}
 
 	## GitHub (OAuth, then its API for the user and their verified primary address):
@@ -378,10 +408,13 @@ Auth := [].{
 		params: [],
 		client_id_env: "GITHUB_CLIENT_ID",
 		client_secret_env: "GITHUB_CLIENT_SECRET",
+		keys_url: "",
 	}
 
 	## Any OpenID Connect provider, by its issuer and endpoints (its
-	## `/.well-known/openid-configuration` lists them), asking for `openid email profile`.
+	## `/.well-known/openid-configuration` lists them), asking for `openid email profile`. With no
+	## `keys_url` (`{ ..Auth.oidc({ … }), keys_url: "<its jwks_uri>" }` adds it), a phone app signs
+	## in at it through a browser tab.
 	oidc : { name : Str, label : Str, issuer : Str, authorize_url : Str, token_url : Str, client_id_env : Str, client_secret_env : Str } -> Auth.Provider
 	oidc = |given| {
 		name: given.name,
@@ -393,6 +426,7 @@ Auth := [].{
 		params: [],
 		client_id_env: given.client_id_env,
 		client_secret_env: given.client_secret_env,
+		keys_url: "",
 	}
 
 	## A sign-in link for `email` that goes on to `then` (a path of this site, else `home`): the URL
@@ -1340,6 +1374,132 @@ handed! = |settings, request, user, then| {
 			with_session(Server.redirect(then), settings, https, token)
 		}
 		Err(DbErr(why)) => unavailable!(settings, why)
+	}
+}
+
+## The cookie a phone keeps the nonce of its ID token's sign-in in (D-150).
+nonce_cookie : Bool -> Str
+nonce_cookie = |https| Rules.cookie("auth-nonce", https)
+
+## Where the server keeps a nonce it gave a phone (its hash), until it is used or five minutes
+## pass.
+nonce_key : Str -> Str
+nonce_key = |nonce| "auth:nonce:${Rules.hash(nonce)}"
+
+## How long a nonce is good for: five minutes, for a phone's account sheet and the person at it.
+nonce_ms : I64
+nonce_ms = 300_000
+
+## A provider a phone may sign in at with an ID token (D-150): one of `providers` called `name`,
+## an OpenID Connect one with a `keys_url`, its issuers and the app's client id there (set).
+native! : List(Auth.Provider), Str => Try({ provider : Auth.Provider, issuers : List(Str), client_id : Str }, [NotFound])
+native! = |providers, name|
+	match providers.find_first(|provider| provider.name == name) {
+		Ok(provider) =>
+			match provider.flow {
+				Oidc(issuers) if !provider.keys_url.is_empty() => {
+					client_id = (Env.var!(provider.client_id_env) ?? "").trim()
+					if (client_id.is_empty()) Err(NotFound) else Ok({ provider: provider, issuers: issuers, client_id: client_id })
+				}
+				_ => Err(NotFound)
+			}
+		Err(_) => Err(NotFound)
+	}
+
+## `<at>/app/nonce` (D-150): the client id a phone's account sheet asks the provider for a token
+## for, and a nonce the token must carry: kept (its hash) for five minutes, and in the phone's
+## cookie, so a token is taken once, and only from the phone that asked.
+nonced! : List(Auth.Provider), Server.Request => Server.Response
+nonced! = |providers, request|
+	match native!(providers, Rules.query(Server.text_of(request), "provider")) {
+		Ok(found) => {
+			nonce = Rules.token(Random.bytes!(32))
+			Kv.set!(nonce_key(nonce), found.provider.name, { ttl_ms: nonce_ms.to_u64_wrap() })
+			https = https!({})
+			answer = Server.response(200, [{ name: "content-type", value: "application/json" }, { name: "cache-control", value: "no-store" }], Json.to_str({ client_id: found.client_id, nonce: nonce }))
+			Server.set_cookie(answer, nonce_cookie(https), nonce, cookie_opts(https, nonce_ms))
+		}
+		Err(NotFound) => Server.refused(404, "Not found")
+	}
+
+## `<at>/app/id-token` (D-150): a phone's ID token from a provider's account sheet, checked (the
+## provider's signature, the claims, the phone's nonce, used up), then signed in as a provider's
+## callback signs in; else the sign-in page saying why. The nonce's cookie goes, whatever happens.
+id_token! : Auth.Settings, List(Auth.Provider), (Auth.Identity => Try(Str, Str)), Server.Request => Server.Response
+id_token! = |settings, providers, admit!, request| {
+	body = Server.text_of(request)
+	then = Rules.query(body, "then")
+	https = https!({})
+	name = nonce_cookie(https)
+	answer =
+		match native!(providers, Rules.query(body, "provider")) {
+			Ok(found) => {
+				nonce = Server.cookie(request, name) ?? ""
+				match token_of!(found, Rules.query(body, "credential"), nonce) {
+					Ok(who) => signed_in!(settings, admit!, { provider: found.provider.name, subject: who.subject, email: who.email, name: who.name }, then)
+					Err(why) => {
+						Log.warn!("auth: a phone's ID token was refused", { provider: found.provider.name, error: why })
+						Server.redirect(Rules.failed(settings.sign_in, { code: "provider", reason: why, email: "", then: then }))
+					}
+				}
+			}
+			Err(NotFound) => Server.refused(404, "Not found")
+		}
+	Server.clear_cookie(answer, name, cookie_opts(https, 0))
+}
+
+## Who an ID token says signed in at `found`'s provider: signed by its key (`keys_url`), its claims
+## right for this app and `nonce` (the phone's cookie's), and that nonce used up, once.
+token_of! : { provider : Auth.Provider, issuers : List(Str), client_id : Str }, Str, Str => Try(Rules.Who, Str)
+token_of! = |found, credential, nonce| {
+	if nonce.is_empty() {
+		return Err("the sign-in took too long, or wasn't started on this phone")
+	}
+	keys = signing_keys!(found.provider.keys_url, Bool.False)?
+	claims =
+		match Jwt.verify_rs256(credential, keys) {
+			Err(UnknownKey) => Jwt.verify_rs256(credential, signing_keys!(found.provider.keys_url, Bool.True)?)
+			checked => checked
+		}
+	match claims {
+		Ok(_) => {}
+		Err(BadJwt) => return Err("that isn't an ID token")
+		Err(NotRs256) => return Err("the ID token isn't signed as ${found.provider.label} signs")
+		Err(UnknownKey) => return Err("the ID token is signed by a key ${found.provider.label} doesn't have")
+		Err(BadSignature) => return Err("the ID token's signature isn't ${found.provider.label}'s")
+	}
+	who = Rules.claims(credential, { issuers: found.issuers, client_id: found.client_id, nonce: nonce, now_s: now!({}) // 1000 })?
+	taken : Try(Str, _)
+	taken = Kv.take!(nonce_key(nonce))
+	match taken {
+		Ok(provider) if provider == found.provider.name => Ok(who)
+		_ => Err("the ID token's nonce has been used, or has expired")
+	}
+}
+
+## The keys at `url` (a JSON Web Key Set, D-150): kept in the server's Kv for as long as their
+## answer's `cache-control` says (`Rules.max_age`), so a sign-in doesn't fetch them. `again`, for a
+## token signed by a key the set didn't have (the provider changed keys), fetches them anew, at
+## most once a minute (a token naming a key nobody has can't make the server fetch at every
+## request).
+signing_keys! : Str, Bool => Try(List(Jwt.Key), Str)
+signing_keys! = |url, again| {
+	key = "auth:keys:${url}"
+	kept : Try({ text : Str }, _)
+	kept = Kv.get!(key)
+	anew = if (again) Kv.add!("auth:keys-again:${url}", Bool.True, { ttl_ms: 60_000 }).is_ok() else Bool.False
+	match kept {
+		Ok(set) if !anew => Jwt.keys(set.text).map_err(|_| "the provider's keys can't be read")
+		_ => {
+			answer = Http.fetch!(url, { headers: [("accept", "application/json")], timeout_ms: 15_000 }).map_err(unreached)?
+			if !answer.ok {
+				return Err("the provider's keys couldn't be fetched: ${answer.status.to_str()}")
+			}
+			text = answer.text()
+			keys = Jwt.keys(text).map_err(|_| "the provider's keys can't be read")?
+			Kv.set!(key, { text: text }, { ttl_ms: Rules.max_age(answer.header("cache-control") ?? "") })
+			Ok(keys)
+		}
 	}
 }
 

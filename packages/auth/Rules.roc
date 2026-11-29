@@ -131,16 +131,20 @@ Rules := [].{
 	Who : { subject : Str, email : Str, name : Str }
 
 	## Who an ID token says signed in (OpenID Connect Core 1.0, 3.1.3.7), given the issuers it may
-	## name (Google's tokens say either of two) and the client it must be for, the nonce the browser kept, and now (seconds). The token came straight
-	## from the provider's token endpoint over TLS, which the spec accepts in place of checking its
-	## signature; its issuer, audience, expiry and nonce are checked, and its address is taken only
-	## when the provider says it is verified.
+	## name (Google's tokens say either of two) and the client it must be for, the nonce the browser
+	## (or the phone) kept, and now (seconds). Its issuer, audience, expiry and nonce are checked, and
+	## when it was issued (`iat`, if it says), with `leeway_s` either way for clocks that differ; its
+	## address is taken only when the provider says it is verified. Its signature is the caller's: a
+	## token straight from the provider's token endpoint over TLS needs none checked (the spec accepts
+	## that in its place); one a phone posts (D-150) is checked first (`Jwt.verify_rs256`).
 	claims : Str, { issuers : List(Str), client_id : Str, nonce : Str, now_s : I64 } -> Try(Rules.Who, Str)
 	claims = |jwt, expected| {
 		payload = payload_of(jwt)?
 		core : Try({ iss : Str, sub : Str, exp : I64 }, _)
 		core = Json.parse(payload)
 		{ iss, sub, exp } = core.map_err(|_| "the ID token has no issuer, subject or expiry")?
+		issued : Try({ iat : I64 }, _)
+		issued = Json.parse(payload)
 		one : Try({ aud : Str }, _)
 		one = Json.parse(payload)
 		many : Try({ aud : List(Str) }, _)
@@ -161,8 +165,10 @@ Rules := [].{
 			Err("the ID token is from ${iss}, not ${Str.join_with(expected.issuers, " or ")}")
 		} else if !audiences.contains(expected.client_id) {
 			Err("the ID token isn't for this app")
-		} else if exp <= expected.now_s {
+		} else if exp <= expected.now_s - Rules.leeway_s {
 			Err("the ID token has expired")
+		} else if (issued.map_ok(|each| each.iat) ?? 0) > expected.now_s + Rules.leeway_s {
+			Err("the ID token was issued in the future")
 		} else if !(nonce.map_ok(|n| Rules.same_state(expected.nonce, n.nonce)) ?? Bool.False) {
 			Err("the ID token's nonce isn't the one this browser was given")
 		} else if sub.is_empty() {
@@ -174,6 +180,28 @@ Rules := [].{
 					_ => ""
 				}
 			Ok({ subject: sub, email: email, name: named.map_ok(|n| n.name) ?? "" })
+		}
+	}
+
+	## The leeway an ID token's expiry and issue time get (seconds), for a provider's clock and the
+	## server's that differ a little.
+	leeway_s : I64
+	leeway_s = 60
+
+	## How long to keep what an answer's `cache-control` lets a cache keep (milliseconds): its
+	## `max-age`, at least a minute and at most a day; an hour when it says none (or `no-cache`,
+	## `no-store`: a minute). A provider's keys (D-150) are kept that long.
+	max_age : Str -> U64
+	max_age = |cache_control| {
+		directives = cache_control.split_on(",").map(|each| each.trim().with_ascii_lowercased())
+		seconds = directives.keep_oks(|each| if (each.starts_with("max-age=")) U64.from_str(each.drop_prefix("max-age=")) else Err(BadNumStr)).first()
+		if directives.any(|each| each == "no-store" or each == "no-cache") {
+			60_000
+		} else {
+			match seconds {
+				Ok(given) => given.max(60).min(86_400) * 1000
+				Err(_) => 3_600_000
+			}
 		}
 	}
 
@@ -457,11 +485,12 @@ expect {
 encode : Str -> Str
 encode = |json| Base64.url_encode(json.to_utf8())
 
-## An ID token with good claims, each in `changed` (a name and its JSON) in place of its own.
+## An ID token with good claims, each in `changed` (a name and its JSON, "" to leave it out) in
+## place of its own.
 id_token : List((Str, Str)) -> Str
 id_token = |changed| {
-	base = [("iss", "\"https://issuer\""), ("aud", "\"client\""), ("exp", "2000"), ("sub", "\"123\""), ("nonce", "\"n1\""), ("email", "\"Ada@Example.com\""), ("email_verified", "true"), ("name", "\"Ada\"")]
-	fields = base.map(|(name, json)| (name, changed.find_first(|(n, _)| n == name).map_ok(|(_, j)| j) ?? json))
+	base = [("iss", "\"https://issuer\""), ("aud", "\"client\""), ("exp", "2000"), ("iat", "900"), ("sub", "\"123\""), ("nonce", "\"n1\""), ("email", "\"Ada@Example.com\""), ("email_verified", "true"), ("name", "\"Ada\"")]
+	fields = base.map(|(name, json)| (name, changed.find_first(|(n, _)| n == name).map_ok(|(_, j)| j) ?? json)).keep_if(|(_, json)| !json.is_empty())
 	body = Str.join_with(fields.map(|(name, json)| "\"${name}\":${json}"), ",")
 	"${encode("{\"alg\":\"RS256\"}")}.${encode("{${body}}")}.signature"
 }
@@ -473,9 +502,23 @@ expect Rules.claims(id_token([("aud", "[\"other\",\"client\"]")]), expected) == 
 expect Rules.claims(id_token([("email_verified", "false")]), expected) == Ok({ subject: "123", email: "", name: "Ada" })
 expect Rules.claims(id_token([("aud", "\"other\"")]), expected).is_err()
 expect Rules.claims(id_token([("iss", "\"https://evil\"")]), expected).is_err()
-expect Rules.claims(id_token([("exp", "999")]), expected).is_err()
+expect Rules.claims(id_token([("exp", "900")]), expected).is_err()
 expect Rules.claims(id_token([("nonce", "\"n2\"")]), expected).is_err()
 expect Rules.claims("nonsense", expected).is_err()
+# A minute's leeway either way: expired 30 seconds ago, issued 30 seconds ahead, still good.
+expect Rules.claims(id_token([("exp", "970")]), expected).is_ok()
+expect Rules.claims(id_token([("exp", "940")]), expected).is_err()
+expect Rules.claims(id_token([("iat", "1030")]), expected).is_ok()
+expect Rules.claims(id_token([("iat", "1061")]), expected) == Err("the ID token was issued in the future")
+expect Rules.claims(id_token([("iat", "")]), expected).is_ok()
+
+# ---- Cache-Control ----
+expect Rules.max_age("public, max-age=19863, must-revalidate, no-transform") == 19_863_000
+expect Rules.max_age("max-age=5") == 60_000
+expect Rules.max_age("Max-Age=999999") == 86_400_000
+expect Rules.max_age("") == 3_600_000
+expect Rules.max_age("no-store") == 60_000
+expect Rules.max_age("max-age=600, no-cache") == 60_000
 
 # ---- GitHub, token answers ----
 expect Rules.github("{\"id\":42,\"login\":\"ada\",\"name\":\"Ada L\"}", "[{\"email\":\"old@x.io\",\"primary\":false,\"verified\":true},{\"email\":\"Ada@X.io\",\"primary\":true,\"verified\":true}]") == Ok({ subject: "42", email: "ada@x.io", name: "Ada L" })

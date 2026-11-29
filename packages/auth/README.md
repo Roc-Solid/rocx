@@ -476,14 +476,15 @@ Auth.Provider : {
     params : List((Str, Str)),                  # more for its authorization endpoint
     client_id_env : Str,                        # the environment variables with the client's id
     client_secret_env : Str,                    # and secret
+    keys_url : Str,                             # its signing keys (a JWK Set): a phone's ID tokens checked by them; "" none
 }
 ```
 
 | Provider | Environment | Redirect URI to register |
 | --- | --- | --- |
-| `Auth.google` (asks which account: `prompt=select_account`) | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | `<public URL>/auth/google/callback` |
+| `Auth.google` (asks which account: `prompt=select_account`; its keys at `https://www.googleapis.com/oauth2/v3/certs`, for a phone's ID token) | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | `<public URL>/auth/google/callback` |
 | `Auth.github` | `GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET` | `<public URL>/auth/github/callback` |
-| `Auth.oidc({ name, label, issuer, authorize_url, token_url, client_id_env, client_secret_env })` | as given | `<public URL>/auth/<name>/callback` |
+| `Auth.oidc({ name, label, issuer, authorize_url, token_url, client_id_env, client_secret_env })` (no `keys_url`: `{ ..Auth.oidc({ … }), keys_url: "<its jwks_uri>" }` gives it one) | as given | `<public URL>/auth/<name>/callback` |
 
 The public URL is the server's (`--public-url`, `PUBLIC_URL`), never a request's `Host`. A record
 update changes any part: `{ ..Auth.google, client_id_env: "ACME_GOOGLE_ID" }`. A provider whose client
@@ -505,7 +506,7 @@ Auth.link_route! : Server.Request, (Auth.Identity => Try(Str, Str)) => Server.Re
 Auth.dev_route! : Server.Request, (Auth.Identity => Try(Str, Str)) => Server.Response
 Auth.code_route! : Server.Request => Server.Response
 Auth.sign_out_route! : Server.Request => Server.Response
-Auth.app_route! : Server.Request, Str => Server.Response
+Auth.app_route! : Server.Request, List(Auth.Provider), Str, (Auth.Identity => Try(Str, Str)) => Server.Response
 ```
 
 | Route file: `respond! = \|{ request, .. }\| …` | Answers |
@@ -516,7 +517,7 @@ Auth.app_route! : Server.Request, Str => Server.Response
 | `routes/auth/sign-out/+server.roc`: `Auth.sign_out_route!(request)` | `POST /auth/sign-out` (`then`): the session ended, its cookie gone, on to `then` (else `home`) |
 | `routes/auth/dev/+server.roc`: `Auth.dev_route!(request, Accounts.admit!)` | `POST /auth/dev` (`email`, `then`): under `--dev` only (404 otherwise): that address signed in |
 | `routes/auth/code/+server.roc`: `Auth.code_route!(request)` | `POST /auth/code` (`code`, `then`): a sign-in's second factor: signed in, on to `then`; or back to the code page |
-| `routes/auth/app/[step]/+server.roc`: `Auth.app_route!(request, params.step)` | `POST /auth/app/transfer`, `GET /auth/app/start`, `POST /auth/app/exchange`: a phone app's sign-in through a browser tab ([Phone apps](#phone-apps)) |
+| `routes/auth/app/[step]/+server.roc`: `Auth.app_route!(request, Accounts.providers, params.step, Accounts.admit!)` | `POST /auth/app/transfer`, `GET /auth/app/start`, `POST /auth/app/exchange`: a phone app's sign-in through a browser tab; `POST /auth/app/nonce`, `POST /auth/app/id-token`: with Google's own account sheet on the phone ([Phone apps](#phone-apps)) |
 
 The provider routes read the path's `params` too (`respond! = |{ request, params, .. }| …`). Each
 file imports `auth.Auth` and the app's module (`import ../../../Accounts` from
@@ -529,7 +530,7 @@ A sign-in that fails goes to the app's sign-in page with why, and where it was g
 | --- | --- |
 | `link` | the link has been used, has expired, or isn't one |
 | `refused` | `admit!` said no; `&reason=` is what it said, `&email=` the address it turned away |
-| `provider` | the provider refused, couldn't be reached, or isn't set up; `&reason=` says which |
+| `provider` | the provider refused, couldn't be reached, or isn't set up, or a phone's ID token didn't pass; `&reason=` says which |
 | `state` | back from a provider without the state this browser kept: too late, or another browser |
 | `unavailable` | the database couldn't take it (on the log) |
 | `attempts` | the fifth wrong code ended a sign-in waiting for its code |
@@ -619,7 +620,9 @@ Expired sessions, links, waiting sign-ins and phone apps' tickets are swept as s
 - **OAuth**: the state is compared in constant time and the state cookie goes whatever happens. PKCE
   (S256) binds the code to this browser, and the nonce binds the ID token to it. The ID token comes
   straight from the provider's token endpoint over TLS, which OpenID Connect accepts in place of
-  checking its signature (Core 1.0, 3.1.3.7). Its issuer, audience, expiry and nonce are checked.
+  checking its signature (Core 1.0, 3.1.3.7). Its issuer, audience, expiry and nonce are checked,
+  and when it was issued, with a minute's leeway for clocks. A phone's ID token (posted, not from
+  the token endpoint) has its RS256 signature checked first ([Phone apps](#phone-apps)).
 - **Rate limits** are the app's: packages/guard on the sign-in page's endpoint, per address and per
   client (`Guard.rate_limit`), so nobody mails an address a hundred links. `rocx new`'s app has them:
   5 a minute from each client, 5 an hour to each address.
@@ -650,8 +653,9 @@ a navigation of the app's whose redirects leave the site goes to a tab, not to t
 ```roc
 # routes/auth/app/[step]/+server.roc
 import auth.Auth
+import ../../../../Accounts
 
-respond! = |{ request, params, .. }| Auth.app_route!(request, params.step)
+respond! = |{ request, params, .. }| Auth.app_route!(request, Accounts.providers, params.step, Accounts.admit!)
 
 # routes/+middleware.roc: around every request (or `.then` it into the app's own)
 middleware = Auth.back_to_app({})
@@ -661,7 +665,7 @@ Auth.plugin({ providers: Accounts.providers, apps: ["dev.acme.app:/auth/app/back
 ```
 
 An app with a gate of its own that turns signed-out requests away lets `/auth/app/transfer`,
-`/auth/app/start` and `/auth/app/exchange` through. The app's URI is `<its package>:/auth/app/back`
+`/auth/app/start`, `/auth/app/exchange`, `/auth/app/nonce` and `/auth/app/id-token` through. The app's URI is `<its package>:/auth/app/back`
 (a custom scheme its manifest registers; rocx's `build.sh` says it as it builds the APK). With no app
 listed, the route answers 404 and the phone opens a provider in the system's browser, as before.
 
@@ -700,6 +704,33 @@ why.
   the app's scheme may open a tab of its own and catch where it comes back. An App Link (below)
   closes that.
 
+**Google's own account sheet (D-150).** A phone that has it (Android 14 and later with Google Play
+services: Credential Manager; an APK built with the sheet's part, rocx's android/app.properties
+`google`) signs in with Google with no tab at all: Google's account sheet over the app, and an ID
+token from it. The same `admit!`, the same users and sessions; connecting an account at a platform
+keeps the tab (platforms have no such sheet).
+
+| Step | Who | What |
+| --- | --- | --- |
+| 1 | the app | `POST /auth/app/nonce` (`provider=google`): `{"client_id":"…","nonce":"…"}`: the provider's client id (the web's, `GOOGLE_CLIENT_ID`: the token's audience) and a nonce (32 random bytes, kept by its hash in the server's Kv for five minutes, and in the phone's `auth-nonce` cookie). 404 for a provider not in the list, without a `keys_url` or a client id: the phone goes through the tab |
+| 2 | the phone | shows Google's sheet for that client id and nonce; Google gives an ID token signed by its key |
+| 3 | the app | posts `POST /auth/app/id-token` (`provider`, `credential`, `then`) as a navigation: the token checked, who signed in given to `admit!` as the callback gives them, signed in (or the code page, with two-factor), on to `then`; else the sign-in page, `?error=provider` with why (`?error=refused` for `admit!`'s no) |
+
+What is checked: the RS256 signature (packages/crypto's `Jwt`; `none` or `HS256` never taken), by the
+key its `kid` names among the provider's (fetched from `keys_url`, kept in Kv for as long as their
+`cache-control` says, an hour without one; a `kid` the kept set hasn't fetches them anew, at most
+once a minute); the issuer (`accounts.google.com`, with or without `https://`); the audience, the
+app's client id; the expiry and when it was issued, a minute's leeway either way; the nonce, the
+phone's cookie's, then used up in Kv (a token is taken once, and only from the phone that asked); the
+address only if `email_verified`. The person closing the sheet leaves the app where it was; no Google
+account on the phone, Google refusing the app (its package and key not registered), or a server
+without the step: the tab, as above.
+
+Google's setup: the web OAuth client the server has (`GOOGLE_CLIENT_ID`) is the token's audience,
+and an **Android** OAuth client in the same Google Cloud project names the app's package and its
+signing key's SHA-1 (rocx's `build.sh` prints both): Google gives a token only to that app. The
+Android client's id and secret are never used.
+
 **Production: an App Link.** A custom scheme is what any app may register (PKCE is why that is
 safe). An https App Link (`https://acme.example/auth/app/back`, the app's own origin, listed in
 `apps`) opens only the app that `/.well-known/assetlinks.json` names (its package and its signing
@@ -709,9 +740,9 @@ it one ("open the app"). Check it on a phone with the release key. The PKCE bind
 
 ## Status
 
-Built and tested (D-072, D-077, D-081, D-127, D-132, D-134, D-144): links, the link page, Google,
+Built and tested (D-072, D-077, D-081, D-127, D-132, D-134, D-144, D-150): links, the link page, Google,
 GitHub, OpenID Connect, the dev sign-in, sessions, the middleware, impersonation, two-factor sign-in
 with an authenticator app and recovery codes, roles, users, phone apps signing in through a browser
-tab. Not yet: passwords (they need a slow hash,
+tab and with Google's own account sheet (D-150). Not yet: passwords (they need a slow hash,
 Argon2, from the host), passkeys (a P-256 signature verified, by the host), discovery of a
 provider's endpoints from its issuer. PROPOSALS.md has them.

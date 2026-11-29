@@ -376,7 +376,7 @@ view! = |_|
 					<tbody>
 						<tr>
 							<td><code>Auth.google</code></td>
-							<td><code>GOOGLE_CLIENT_ID</code>, <code>GOOGLE_CLIENT_SECRET</code>; redirect URI <code>/auth/google/callback</code></td>
+							<td><code>GOOGLE_CLIENT_ID</code>, <code>GOOGLE_CLIENT_SECRET</code>; redirect URI <code>/auth/google/callback</code>; for a phone's account sheet, an Android client too (below)</td>
 						</tr>
 						<tr>
 							<td><code>Auth.github</code></td>
@@ -400,7 +400,7 @@ view! = |_|
 				as RFC 8252 has native apps do. The phone does its half by itself: a navigation whose redirects leave
 				your site opens a tab. Your server needs one route file, one middleware, and the app's URI:
 			</p>
-			<Code title="routes/auth/app/[step]/, routes/+middleware.roc, main.roc" source={"# routes/auth/app/[step]/+server.roc\nrespond! = |{ request, params, .. }| Auth.app_route!(request, params.step)\n# routes/+middleware.roc\nmiddleware = Auth.back_to_app({})\n# main.roc (or AUTH_APPS where the server runs)\nAuth.plugin({ providers: Accounts.providers, apps: [\"dev.acme.app:/auth/app/back\"] })"} numbers={Bool.False} />
+			<Code title="routes/auth/app/[step]/, routes/+middleware.roc, main.roc" source={"# routes/auth/app/[step]/+server.roc\nrespond! = |{ request, params, .. }| Auth.app_route!(request, Accounts.providers, params.step, Accounts.admit!)\n# routes/+middleware.roc\nmiddleware = Auth.back_to_app({})\n# main.roc (or AUTH_APPS where the server runs)\nAuth.plugin({ providers: Accounts.providers, apps: [\"dev.acme.app:/auth/app/back\"] })"} numbers={Bool.False} />
 			<ol>
 				<li>
 					The app keeps a PKCE verifier and, if it is signed in, asks <code>POST /auth/app/transfer</code> for
@@ -424,6 +424,17 @@ view! = |_|
 				A transfer ticket is taken only in a tab an app opened (Chrome's <code>android-app://</code>
 				referrer, which no web page can send). The browser's own session is never handed over. Your provider and connect routes don't change, and
 				neither do the pages a browser gets.
+			</p>
+			<p>
+				<strong>Google's own account sheet.</strong> On Android 14 and later, an app built with it
+				(<code>google=/auth/google</code> in its <code>android/app.properties</code>) signs in with Google
+				with no tab: Google's account sheet over the app. The phone asks <code>POST /auth/app/nonce</code>
+				for your client id and a nonce, the sheet gives it an ID token, and it posts the token to
+				<code>POST /auth/app/id-token</code>. The server checks the token's RS256 signature by Google's keys
+				(fetched once and kept), its issuer, audience, expiry and nonce (used once), then signs in through
+				the same <code>admit!</code>. A phone with no Google account, or anything else that fails, goes
+				through the tab instead; closing the sheet stays put. In Google Cloud, beside your web client, add an
+				<em>Android</em> OAuth client with the app's package and signing key's SHA-1 (the build prints both).
 			</p>
 
 			<Heading id="failed">When it fails</Heading>
