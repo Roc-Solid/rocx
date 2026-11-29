@@ -50,6 +50,9 @@ function watch(runtime) {
 		if (["fetched", "heard", "unlisten"].includes(kind)) return asking.get(keyOf(detail)) ?? last;
 		return last;
 	};
+	// Every notification the runtime makes reaches the demo's watcher by its kind (`patch`, `fetched`,
+	// `navigated`…), so what the page itself calls on a watcher has names the runtime doesn't use:
+	// `hydrated` and `inPlace`.
 	runtime.observer = new Proxy({}, { get: (_, kind) => (detail) => watchers.get(demoFor(kind, detail))?.[kind]?.(detail) });
 	return watchers;
 }
@@ -74,7 +77,7 @@ document.addEventListener("rocx:navigate", () => {
 document.addEventListener("rocx:navigated", ({ detail: { ms } }) => {
 	if (!started) return;
 	last = null;
-	for (const watcher of watch(started).values()) watcher.navigated(ms);
+	for (const watcher of watch(started).values()) watcher.inPlace(ms);
 	awake(ms, { navigated: true });
 });
 
@@ -250,8 +253,9 @@ function watchDemo(element) {
 			line(`<Show> switched to ${holds ? "what is inside" : "its fallback"}`);
 			if (flashing) for (const node of nodes) flash(node, "show");
 		},
-		/** Rendered in place by a navigation (D-040), `ms` after the click, from the page's document. */
-		navigated(ms) {
+		/** Rendered in place by a navigation (D-040), `ms` after the click, from the page's document. Not
+		 * `navigated`: the runtime's own notification of that kind (`{ url, ms }`) would reach it. */
+		inPlace(ms) {
 			awake = true;
 			if (!list) return;
 			begin(`rendered in place, ${ms.toFixed(1)} ms after the click`, name);

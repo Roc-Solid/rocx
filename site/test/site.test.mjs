@@ -1420,6 +1420,19 @@ test("navigation in place (D-040): every page reached from the one before, from 
 	await navigatesLikeLoads(site.url);
 });
 
+test("a demo used, then a navigation in place: the page's script says how long it took, and nothing throws (the runtime's own navigated notification reached a demo's watcher, ms.toFixed of an object)", { skip }, async () => {
+	const tab = await open("/");
+	const before = await tab.eval(`document.querySelector('[data-demo="counter"] output').textContent`);
+	await tab.click('[data-demo="counter"] button[aria-label="One more"]');
+	await tab.wait(`document.querySelector('[data-demo="counter"] output').textContent !== ${JSON.stringify(before)}`);
+	await tab.eval(`window.mark = "kept"`);
+	await tab.click('main a[href="/syntax"]');
+	await tab.wait(`location.pathname === "/syntax" && document.querySelector('[data-stat="ready"]')?.textContent.includes("in place")`);
+	assert.equal(await tab.eval("window.mark"), "kept", "in place, no load");
+	assert.deepEqual(tab.errors, []);
+	await tab.close();
+});
+
 test("page transitions: a navigation in place is a View Transition (<html data-rocx-transitions>, D-040), the bar and the sidebar held still (named) and the page fading out and in (site.css); on a narrow screen the sidebar, above the page, changes with it", { skip }, async () => {
 	const tab = await open("/components");
 	// A laptop's width: the sidebar beside the page, sticky.
