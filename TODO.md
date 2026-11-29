@@ -12,16 +12,14 @@ When an item lands, delete its line here in the same commit.
 
 ## Waiting on a decision by the user
 
-- **One Rust engine for every target** (`spike/one-engine/REPORT.md`, 2026-11-26; the order of the
-  work in `spike/one-engine/PLAN.md`, 2026-11-29): one engine shared by the browser, Android and iOS
-  (runtime.js retired, hydration by the engine, JavaScript kept to the DOM and browser APIs; the
-  phones sharing a native renderer), the server's render last and optional. Six phases, the first
-  (a conformance suite) and the second (native/core split into rocx-engine and rocx-native)
-  changing nothing either target does. PLAN.md's four open questions wait on the user.
-  **Order (the user, 2026-11-28): polish both targets first, the browser and Android,
-  then consolidate into one runtime**, when two finished engines show what can be shared and what
-  can't. Meanwhile, a phone decision (D-137 onwards) says what it ported from runtime.js and what is
-  the phone's own, so the consolidation starts from that list.
+- **The browser's download on the one engine** (D-158; spike/one-runtime/REPORT.md, 2026-11-29):
+  each app's wasm has only the engine's features its code uses and start.js only what that reaches;
+  hello downloads 135.0 KB with brotli (56.0 with runtime.js before D-158), tasks, board and journal
+  1.5x to 1.7x what they did, the docs site 1.34x. Open: opt-level z for the engine (16% less brotli
+  on the wasm, about 10% slower on js-framework-benchmark: not taken, speed first); an installed
+  rocx builds every app on the whole host (its bundle has no web/host Rust): objects per feature set
+  in the bundle, the engine's crates built when cargo is there, or the engine split into objects
+  that link together.
 
 - **Packages apps reach for, discussed 2026-11-27** (no UI components for now, the user's call):
   - **packages/teams:** teams, memberships with roles, invitations (auth's `then` already has room
@@ -42,7 +40,7 @@ When an item lands, delete its line here in the same commit.
 - **packages/ai's next users (D-085).** examples/notes' assistant on its MCP tools (`Ai.run!` over
   `Agents.server.tools`, one tool for both), and Plate's meal from words or a photo (`Ai.extract!`,
   `files`: D-146).
-- **iOS and Android apps (D-063, Proposed).** Background work; the web stays primary. On Android
+- **iOS and Android apps (D-063, D-158; experiments).** Background work; the web stays primary. On Android
   a large app's pages run as native views (`spike/native-apps/README.md`): CSS laid out by Taffy
   with text measured by the platform (D-137), navigation, guards, redirects, sessions in a cookie
   jar and form posts as the browser's (D-138), images, video, form controls, file uploads and an
@@ -52,9 +50,11 @@ When an item lands, delete its line here in the same commit.
   a hardware keyboard's keys and a press's ripple (D-142); signing in and connecting accounts
   through a browser tab that comes back with a ticket (D-144), and with Google's own account sheet on
   Android 14 and later (D-150: an app's id and Android's debug key from its android/app.properties,
-  the Kotlin as dex parts); a dev mode (`rocx dev --android [--lan]`).
-  Next: phase 0's conformance suite (the engine on
-  `web/test/app` against Chromium), the line in its `.rocx` file for each CSS warning a phone build
+  the Kotlin as dex parts); a dev mode (`rocx dev --android [--lan]`). Since D-158 the phones run the
+  browser's engine (rocx-engine) under rocx-native, and iOS has a shell (`native/ios`, the
+  simulator). Next on Android: SVG files as images (`<img src="x.svg">`: journal's logo), the ring
+  of examples/board's selected colour, an APK that reads from the address it was started with (not
+  the one it was built with), a person's check of the four examples (adb's taps drove them), the line in its `.rocx` file for each CSS warning a phone build
   prints and the dev client's builds with their stylesheet compiled (D-156), HTTPS (plain http
   only) and gzip, `rocx build --android` (signing, other ABIs, an icon), D-144's https App Link in place of its custom scheme (`build.sh` taking the
   URI, the manifest's `autoVerify` filter, assetlinks.json; checked on a phone with the release key),
@@ -64,7 +64,7 @@ When an item lands, delete its line here in the same commit.
   glide's lift above what clips it and view transitions' named groups (D-142's gaps), a dropdown
   wider than the room to its right (a large app's Connect menu runs off the screen's edge: the
   browser at the same width keeps it on screen) and one that opens with its item in an inverted box
-  (the same app's header's More menu: a bottom above its top); then iOS (a fork target for Xcode's link). The fork's dev backend puts some
+  (the same app's header's More menu: a bottom above its top). The fork's dev backend puts some
   `arm64mac` string literals where Roc's refcounting misreads them (README.md's gaps; the repro, and the
   fix to make in the fork's Mach-O writer: test/compiler-bugs/literal-misaligned-arm64mac-dev). Open
   questions: 3 and 9 in DESIGN.md §15. examples/pomodoro's next gap, left for later by the user:
@@ -102,9 +102,10 @@ When an item lands, delete its line here in the same commit.
   changes from the app, Connect, embedded Checkout) wait for an app that needs them.
 - **The other packages' `PROPOSALS.md`** (admin, forms, intl, mcp, otel, push, testing) have more
   ideas and questions waiting.
-- **The examples' and tests' wasm, specialized?** It is built `--opt=size` alone (packages/testing's
-  `buildForTests`, `just example-apps`, test/e2e, web/test, README's build line), which is boxy by
-  the compiler's default, while the site's is `--specialize=yes` (D-064). Specialized, journal's is
+- **The examples' and tests' wasm, specialized?** It is built `--opt=size` alone (`just
+  example-apps`, test/e2e, web/test, README's build line), which is boxy by the compiler's default,
+  while the site's, a release's and packages/testing's `buildForTests`' (as `rocx build` builds it,
+  since spike/one-runtime's size work) are `--specialize=yes` (D-064). Specialized, journal's is
   24% smaller with brotli (144.0 to 109.4 KB) and board's 8%, and both render faster; their builds
   take twice as long (board 5 to 11 s). Switching means measuring `just example-apps` again.
 - **echo's benchmark again:** the examples page's numbers (8f7abc5) are of its server built
@@ -116,7 +117,7 @@ When an item lands, delete its line here in the same commit.
   `Auth.user!` answers `NotFound` and the example's middleware signs them out right after they sign
   in (packages/auth's README says so). Sign them in anyway, or refuse at sign-in?
 - **A form with `use_action!` alone (D-118):** the decision counts such a form as read, but
-  web/runtime.js registers an endpoint only through `use_submission!`/`use_submissions!`, so the
+  the engine registers an endpoint only through `use_submission!`/`use_submissions!`, so the
   form goes as a plain form. The docs describe the code; change the code or the decision's wording?
 - **packages/testing's JS half in a release:** `release/pack.sh` ships no `.mjs`, so an installed
   Roc Solid has no `buildForTests`/`startServer` (open question 3 in its PROPOSALS.md).
@@ -125,6 +126,42 @@ When an item lands, delete its line here in the same commit.
   its choice (`color`, D-130).
 
 ## Framework work, decided but not built
+
+- **The one engine's gaps (D-158; `spike/one-runtime/REPORT.md`, "The gaps"):**
+  - The browser's download: 79 to 125 KB more with brotli per app than runtime.js after the size
+    work (hello 2.41x, the docs site 1.34x). What is left is the engine's core, the same in every
+    app (about 330 KB raw of hello's wasm): smaller only by writing it otherwise (maps per value
+    type, less inlining in `run` and `build`), each a speed question; opt-level z and an installed
+    rocx's hosts are above, under "Waiting on a decision".
+  - The browser's speed and memory after the clearing fix: updating every tenth row is 1.28x
+    runtime.js by its mean on js-framework-benchmark (2026-11-29), 3 of 10 samples at about 42 ms
+    where the rest take 15 (runtime.js 17): find what lands in those (the idle sweep, a GC, memory
+    growing) under the runner's 16x slowdown. Swapping and removing a row measured 1.09x and 1.05x in
+    one run and 0.78x and 0.97x in another (a small change to a long list runs the list again, and
+    `settle_for` hashes and copies each row's key: row keys interned as ids). The wasm's memory with
+    1,000 rows is 13.75 MB against runtime.js's 3.4 (a computation is 512 bytes, a node 96: 256 and
+    64 would save about 2.5 MB), never given back; a `<Loading>`'s fallback nodes stay once it
+    reveals (its computations live on).
+  - A file a handler or form is given is kept by its `blob:` URL, the newest 256, not let go of with
+    its owner.
+  - The server's render: the engine's server mode has no tests of its own beyond the writer's;
+    where it does otherwise than signals.rs did (a list that repeats a key renders that row once; a
+    selector whose computation fails fails its `<Errored>` at once; a memo already gone, and a
+    missing row's index, said otherwise) wants a test each against master's output; the release
+    server links the whole engine (832 KB bigger for examples/hello: 9.46 MB against 8.61).
+  - rocx-memory's frames are per thread, not per engine; a phone's messages carry rocx-native's
+    dev-client generation, not the engine's instance.
+  - After a navigation a phone focuses nothing (the browser focuses `<body>`'s start): the
+    maintainer kept it so (focusing a container makes Android's ScrollView follow it); an
+    accessibility focus is the other way.
+- **iOS (D-158, an experiment like Android's):** the shell (`native/ios`, Rust and objc2) runs on the
+  simulator, with taps through its own hit test, not real touches yet. Not built: a device build
+  (signing, HTTPS by rustls, as Android needs too, and the fork's own iOS targets in place of the
+  relabelled `arm64mac` objects), `rocx build --ios` and `rocx dev --ios`, video, the file picker,
+  date fields, element and page halves, `Browser.call!` halves but `clipboard.write`, SVG images,
+  CSS `filter`, sticky, `on:scroll`, double-click, `:active`, sign-in through a browser tab, the
+  stylesheet compiled at build time (D-156 is Android's), the focused field scrolled into view above
+  the keyboard, one emoji glyph.
 
 - **examples/rack** (`examples/rack/README.md`, decided 2026-11-29): a score keeper for letter-tile
   word games with no server, as a static copy on the web, on Android and on iOS. The first version
@@ -138,8 +175,8 @@ When an item lands, delete its line here in the same commit.
   (packages/slack's replies from a handler) without waiting for the loop's next `Quiet`; `wss://`
   through a proxy.
 - **packages/video's next steps (D-126):** a player that rests on its poster under
-  `prefers-reduced-motion` (one host function reading the runtime's `reducedMotion()`; a gap for
-  any app today); one that starts as it scrolls into view (an event for an element coming into view); real input
+  `prefers-reduced-motion` (a `Platform` method answered by engine.js's `reducedMotion()` and by
+  each phone's setting; a gap for any app today); one that starts as it scrolls into view (an event for an element coming into view); real input
   scripted at frames (a demo's clicks dispatched, replayed when scrubbed back); `rocx render`
   feeding ffmpeg as it films, not after (D-128: the CLI platform can't write to a child's stdin
   yet); an audio track mixed in by ffmpeg; rendering on the server
@@ -164,22 +201,6 @@ When an item lands, delete its line here in the same commit.
 
 - **A `+middleware.roc` that guards nothing (D-103):** one in a directory with no route file below
   it (a group emptied by a move) is written as a module nothing imports; `rocx build` could say so.
-- **The engine in the browser (spike/wasm-engine/REPORT.md, "Round 2").** native/core's engine is
-  within 0 to 5% of today's runtime on the benchmark's page (clear about 1.6x), but its wasm is
-  119 KB with brotli at opt-level s (markup read without serde_json since round 3) against today's
-  67 KB for wasm and runtime.js together. Neither wasm-opt (0.4% at best, measured) nor dropping
-  `format!` (kept: std's panics hold most of core::fmt anyway) would; what is left is the engine's
-  own code (41% of it) and opt-level z (about 13% smaller, 5 to 10% slower). Its nodes are freed only
-  when a list's row goes (a hole's replaced markup stays), and it lacks what the browser needs of
-  runtime.js (hydration, navigation, drags, transitions, actions, channels, head tags, SVG).
-- **More of the web platform's hosts shared (after D-091's rocx-memory).** The browser's host and
-  the phone's share Roc's memory now; the hosted functions themselves would be next if the
-  reactive graph moves into the wasm (`spike/wasm-engine/REPORT.md`): then web/host's would be the
-  engine's.
-- **D-079's names on the phone.** native/core's engine builds what hand-built markup names as it is.
-  It runs no script and hides `<script>`, so nothing runs from a name there, but for parity with the
-  web it could leave out the same names (and say so on its log).
-
 - **D-070's leftovers.** `{=x}` is the same hole as `{x}`, kept for old files: `rocx fmt` could drop
   the `=` and rocx then refuse it. `{...x}` is still a list's own hole: a `List` encodes through a
   container protocol (`encode_list`) that a hole's format could join, which would make it `{x}` too.
@@ -228,7 +249,7 @@ When an item lands, delete its line here in the same commit.
   table and `made!`), examples/notes (`Store.person_for!`) and packages/stripe's example
   (`Accounts.made!`) onto `Auth.user_for!`; drop `crypto` from packages/auth/example's header if it
   builds without it.
-- **LiveForm after a successful send (probable bug, D-122):** `Runtime.emptied` resets a form's
+- **LiveForm after a successful send (probable bug, D-122):** the engine's `emptied` resets a form's
   inputs to the page's first values, but `LiveForm` keeps its typed values until `reset!`, so the
   inputs and `live.value!`/`fields!` disagree on a form that stays on its page with neither
   `reset!` nor `data-rocx-keep` (examples/plate's goals page, `recipes/[id]`, the trends weigh
@@ -285,35 +306,27 @@ When an item lands, delete its line here in the same commit.
 - **rocx on Linux** (D-062, D-069, D-078): on arm64 it runs (CI's), its watching polls (inotify is
   the next step). x86_64: the release builds its host and rocx (cross-built by Zig on the Mac), and its
   fork compiler is published (D-115); neither has run on x86_64 here.
-- **What is still Node** (D-062): the tests, `just site`'s full build (it measures the wasm with
-  `web/runtime.js`; its static copy is `rocx build --static` since D-073), and the measuring
+- **What is still Node** (D-062): the tests, `just site`'s full build (it times the wasm's render
+  with `web/engine.js`; its static copy is `rocx build --static` since D-073), and the measuring
   scripts. All of `just site` in Roc would need a way to run the wasm, or to drop the measured
   rendering times. The video renderer is Roc since D-128 (`rocx render`, packages/headless);
   `site/example-shots.mjs` (screenshots of the examples) could move onto packages/headless next, and
   packages/testing's browser after it (packages/headless/PROPOSALS.md: Gecko over BiDi, drags and
   touch, `Dom` queries in a tab, an app's tests in Roc).
 - **js-framework-benchmark: what is still slower** (D-074; `just js-bench`, `benchmarks/jsframework/`).
-  The five steps of 2026-11-25/26 are in: `create_selector!` (D-083), the host's allocation notes
-  without a hash map, `.map` rows as templates (D-084), fewer calls per row (known rows
-  make no box, the wasm's imports called directly), and the runtime shaken to
-  what an app uses (D-087, with D-086's links). Then the browser's host in Rust (D-090, D-091), a
-  list whose rows all go emptied at once, and a computation keeping less (its sources a short array,
-  a run's lists and a finished run's record shared while empty). The runner's run of 2026-11-26 at
-  505b0e7 (2 rounds of 15, mains): CPU 1.68× the fastest (1.83× at b84a0b8, 2.06× before; React
-  1.70×), creating 1,000 rows 36.1 ms (39.3; vanillajs 18.5), 10,000 381 (448), selecting one 6.2
-  (7.7), clearing 15.0 (19.8: the old regression gone), the download 67.7 KB (66.2), first paint
-  30 ms (the best), run memory 4.5 MB (4.8), ready to use 262 ms (288; still the last, Leptos 230).
-  A row's holes run in one call, and rows without their comments, were measured and not taken
-  (about 4% and 3%, for their cost).
-  What is left, measured: each hole is a computation of its own, run by a call into wasm (about 4
-  calls a row, each with the runtime's bookkeeping: a computation, its sources' Sets, its frame);
-  a row is still a range between two comments; a list read again runs Roc over every item (its key
-  inspected, `row_last!` and `row_set!` with the key as text). Running a row's holes' first runs in
-  the row's own call (as Joy runs one call an update) would take most of the per-hole cost, but a
-  hole that waits would then make its row wait: not done. A binary command buffer in place of JSON
-  was not built: templates already send only a row's parts, and the JSON parse is a small cost now.
-  The wasm (133 KB raw, 40 with brotli) is the bigger half of what a page downloads.
-  The entries go upstream once the repository is public and its compiler can be downloaded.
+  `site/js-framework-benchmark.json` is the runner's run of 2026-11-26 at 505b0e7, on runtime.js:
+  CPU 1.68× the fastest (React 1.70×), ready to use 262 ms (the last; Leptos 230). Since D-158 the
+  browser runs on rocx-engine: measured beside runtime.js after the clearing fix (two rounds of 10,
+  2026-11-29), CPU 0.92× runtime.js's, clearing rows 0.84×, replacing 0.89×, updating every tenth
+  row 1.28× (above), memory after five create-and-clear cycles 1.0 MB against 1.9 (before it:
+  1.10×, 1.8×, 1.13×, 3.1 MB; `spike/one-runtime/REPORT.md`). The runner's full run,
+  beside the other frameworks, on the user's go on a quiet machine, then the site's page from it.
+  What is left, measured on runtime.js and likely the same on the engine: each hole is a computation
+  of its own; a list read again runs Roc over every item (its key inspected, `row_last!` and
+  `row_set!` with the key as text). Running a row's holes' first runs in the row's own call (as Joy
+  runs one call an update) would take most of the per-hole cost, but a hole that waits would then
+  make its row wait: not done. The wasm is the bigger part of what a page downloads. The entries go
+  upstream once the repository is public and its compiler can be downloaded.
 - **Errors in an editor, beyond a build's** (the user, 2026-11-24: `rocx check` is enough for now;
   the VS Code extension shows a `rocx dev` task's on each build, and a `rocx check` task's): `rocx
   lsp`, running `rocx check <dir>` on save, for every editor with a language-server client; then hover and completion by
@@ -330,6 +343,17 @@ When an item lands, delete its line here in the same commit.
   user's go.
 
 ## Tests
+
+- **The engine's and the phones' Rust tests aren't in `just test` or CI** (`cargo test --features
+  dynamic` and `--features server` in `engine/`, `cargo test -p rocx-native --features dynamic` in
+  `native/`): run by hand, as `server/host`'s are.
+- **The conformance suite (D-158, `just conformance`)** covers 26 pages; not yet channels, actions,
+  drags, glides, fades, scrolling, or a page that makes the engine focus something. Its reference is
+  still runtime.js, from a commit before D-158 (`--runtime-tree`): comparing the browser's engine
+  with the phone's alone, by default, would drop that. No CI run yet.
+- **navigation.test.mjs's "the focus at `<body>`'s start"** passes even when nothing focuses it: a
+  clicked link taken off the page leaves the focus at `<body>` too. Check where the focus went
+  before the click.
 
 - **The site's dev-rebuild timing test flakes under load** (`site/test`, "rebuilds fast"): it
   fails on most full runs while other builds run (2,015–3,600 ms against a limit of 2 s, scaled
@@ -371,6 +395,9 @@ When an item lands, delete its line here in the same commit.
 
 ## Housekeeping
 
+- **The docs' measured numbers from before D-158:** `site/example-apps.json` (each example's wasm
+  and "the JavaScript beside it", runtime.js's) wants `just example-apps` again after the size work,
+  and `site/js-framework-benchmark.json` the runner's run (above).
 - **Bugs the docs pass found (2026-11-24):**
   - examples/notes: `DELETE /api/notes/<id>` deletes a note that isn't archived; the archive-first
     rule is only in the page's route (`routes/notes/[id]/+server.roc`), not in `Notebook.delete!`.

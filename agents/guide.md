@@ -220,8 +220,8 @@ for a volume (a SQLite database lives there).
 
 ## On a phone
 
-Android can run the app's pages as native views, with no WebView (an experiment: "The native
-engine" in `.rocx/web/README.md`). The pages are the same on both: never change a page, its CSS or
+Android can run the app's pages as native views, with no WebView (an experiment: "Phones" in
+`.rocx/web/README.md`). The pages are the same on both: never change a page, its CSS or
 its scripts for the phone. A page script the phone can't run (a custom element's, or a listener on
 `window`) gets a Kotlin half in `android/`, `object Name : ElementHalf("tag")` or
 `object Name : PageHalf()`, which `rocx dev --android` builds with the app.

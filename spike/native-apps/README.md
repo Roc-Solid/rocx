@@ -8,36 +8,45 @@ the emulator, with no JavaScript and no WebView, and talks to the app's rocx ser
 typed endpoint calls the browser makes (`Api`, D-037). The same `.rocx` runs unchanged in a
 browser.
 
+Since D-158 (2026-11-29) the engine described below is rocx-engine (`engine/`), the one engine the
+browser, the phones and the server's render all run; `native/core` is rocx-native, the phones'
+renderer and services under it, and iOS has a shell (`native/ios`). The engine's files this report
+names under `native/core/src/` (`hosted.rs`, `engine.rs`, `dom.rs`, `nav.rs`, `live.rs`, `forms.rs`,
+`json.rs`, `url.rs`, `roc.rs`) are in `engine/src/` now; the rest stayed. `spike/one-runtime/` has
+how that came about.
+
 ```
 spike/native-apps/phone-hello/routes/+page.rocx
    │ rocx build --client                       (the browser's copy: main.roc on web/platform)
-   ├─roc --target=wasm32 ──► app.wasm + web/runtime.js                 the browser, as before
+   ├─roc --target=wasm32 ──► app.wasm (with engine/) + start.js       the browser
    └─roc --target=arm64musl ──► libapp-roc.a (the app alone, an archive)
-                                   │ NDK clang, with native/android + native/core (Rust)
+                                   │ NDK clang, with native/android + native/core + engine/ (Rust)
                                    ▼
                      lib/arm64-v8a/libapp.so ──JNI──► Kotlin applier ──► android.widget.*
 ```
 
 ## What it is
 
-- **`native/core`** (Rust, no Android code): web/platform's 63 hosted functions
-  (`src/hosted.rs`), and the reactive engine they drive, a port of `web/runtime.js` without the DOM
-  (`src/engine.rs`): computations, signals, memos and their waits, `<Loading>`, `<Errored>`,
+- **`native/core`** (Rust, no Android code), with the engine now in **`engine/`**: web/platform's 63
+  hosted functions (`engine/src/hosted.rs`), and the reactive engine they drive, a port of
+  `web/runtime.js` without the DOM when this was written, every target's since D-158
+  (`engine/src/engine.rs`): computations, signals, memos and their waits, `<Loading>`, `<Errored>`,
   `<Show>`, `<For>`, contexts, effects and render effects, cleanups, handlers that wait for the
-  server and run again, actions and submissions, timers, titles. It builds a document of its own,
-  as the browser builds the DOM (`src/dom.rs`: elements, text, the comment pairs that mark a hole's
-  range, fragments), so it can follow runtime.js step by step. After each flush the document is
-  projected onto native views and compared with what was sent last (`src/native.rs`), laid out by
+  server and run again, actions and submissions, timers, titles. It builds a document of its own, as
+  the browser builds the DOM (`engine/src/dom.rs`: elements, text, the comment pairs that mark a
+  hole's range, fragments), so it can follow runtime.js step by step. After each flush the document
+  is projected onto native views and compared with what was sent last (`src/native.rs`), laid out by
   Taffy (`src/layout.rs`, D-137), and what changed sent as ops. The page's CSS (`src/css.rs`,
   `src/values.rs`) is resolved as a browser resolves it, for the subset a phone does (below, CSS and
-  layout). An HTTP/1.1 client (`src/http.rs`) asks the server on threads of its own, with a
-  cookie jar (`src/cookies.rs`); navigation (`src/nav.rs`) and live updates (`src/live.rs`) are
-  runtime.js's, on a phone (below, Pages, sessions and the server). Images' files (`src/media.rs`)
-  and what a browser does with a page's controls (`src/controls.rs`: a tap's default action, a form's
-  validation and files) are D-139's (below, Controls, media and custom elements' phone halves); an
-  app's page halves' questions and hooks (`src/pages.rs`) are D-141's (below, Page halves); what moves
-  (`src/motion.rs`: CSS animations and transitions, Roc's transition directives, glides, page
-  transitions) and a keyboard's keys are D-142's (below, Motion, keys and presses).
+  layout). An HTTP/1.1 client (`src/http.rs`) asks the server on threads of its own, with a cookie
+  jar (`src/cookies.rs`); navigation (`engine/src/nav.rs`) and live updates (`engine/src/live.rs`)
+  are runtime.js's, on a phone (below, Pages, sessions and the server). Images' files
+  (`src/media.rs`) and what a browser does with a page's controls (`src/controls.rs`: a tap's
+  default action, a form's validation and files) are D-139's (below, Controls, media and custom
+  elements' phone halves); an app's page halves' questions and hooks (`src/pages.rs`) are D-141's
+  (below, Page halves); what moves (`src/motion.rs`: CSS animations and transitions, Roc's
+  transition directives, glides, page transitions) and a keyboard's keys are D-142's (below, Motion,
+  keys and presses).
 - **`native/android`**: the Android half in Rust (`src/lib.rs`: `JNI_OnLoad`, `Rocx.start` and
   `Rocx.send`, the main looper's wake pipe, logcat), and the Kotlin shell (`app/`): one activity, and
   an applier that walks a batch of ops into Android views (a box is a `Box`, a ViewGroup that puts
@@ -203,7 +212,7 @@ The computer's address is `ipconfig getifaddr en0` (en1, en2; Linux's `hostname 
 - **The dev client** (`build.sh --dev-client`: `rocx-dev.apk`, `dev.rocx.devclient`, 2.8 MB since
   D-150: the shell's dex and Kotlin's library's, whole) is the
   Kotlin shell with the host as `libhost.so` (`native/android-dev`: native/android's `dev` feature
-  and native/core's `dynamic` one), which exports the 63 hosted functions and Roc's memory
+  and native/core's `dynamic` one, the engine's), which exports the 63 hosted functions and Roc's memory
   functions, and no app. Every 150 ms it asks the server for `/rocx/android/latest.json`; a new
   build's library is downloaded into the app's files and loaded in place of the last
   (`Rocx.reload`: `dlopen`, `roc_mount` and `roc_run` from `dlsym`).
@@ -908,7 +917,7 @@ dev server:
 | A members page (the calendar, 182 views), cold start | its styled screen 32–35 ms after the process started (its document's render projected in 1.1 ms, laid out in 1.8 ms); `am start -W` 96–129 ms |
 | A tap to the screen patched | 1.8–3.8 ms (a segmented control's link on the analytics page: the handler, a render that projects the changed part, its layout); examples/pomodoro's Start 0.9 ms |
 | A render with nothing changed | skipped (0.01 ms) |
-| A page of 1,204 views (a test: `cargo test --release -p rocx-native-core thousand -- --ignored --nocapture`, on the Mac) | first render 25 ms (projection 20 ms, layout 3.3 ms), again with nothing it comes from changed about 1 ms |
+| A page of 1,204 views (a test: `cargo test --release -p rocx-native thousand -- --ignored --nocapture`, on the Mac) | first render 25 ms (projection 20 ms, layout 3.3 ms), again with nothing it comes from changed about 1 ms |
 
 D-141's, the same large app with its page halves, signed in (load average about 4):
 
@@ -931,7 +940,7 @@ D-142's, the same app (its dev server, load average 4–6):
 | A still page | no frames drawn (Choreographer asked for none) |
 | `on:frame` (the uptime example's sparklines gliding after a live check, in the dev client) | a render a frame, the host's tick 2.6 ms on average (at most 5–11 ms: unoptimised Roc), each frame resending the redrawn `<svg>`s whole (about 23 KB of ops for four) |
 
-D-154's and D-155's (the benchmark page on the Mac, `cargo test --release -p rocx-native-core thousand
+D-154's and D-155's (the benchmark page on the Mac, `cargo test --release -p rocx-native thousand
 -- --ignored --nocapture`, against master's from the same commit under the same load; the emulator
 against examples' dev servers):
 
@@ -1014,7 +1023,9 @@ against the old step (kotlinc and R8 over the shell, the halves and Kotlin's lib
 10. **Release.** A real key and signing (Android's debug key signs every build since D-150; a
     release key, and its SHA-1 added to the Android OAuth client), other ABIs (`x86_64` emulators), a
     launcher icon. `--shrink` makes the release's one small dex.
-11. **iOS**: the same `native/core`, an objc2 applier, and a fork target for Xcode's link.
+11. **iOS**: a shell in Rust and objc2 over the same `native/core` runs the four examples in the
+    simulator since D-158 (`native/ios`, the Mac's arm64 Roc relabelled for it). Still to do: a fork
+    target, signing and a device, HTTPS, `rocx build/dev --ios`, and the gaps TODO.md lists.
 12. **The dev backend on the Mac.** Built with `--opt=dev` for `arm64mac`, the app crashed in
     Roc's refcounting: a long string literal sat at an address that isn't a multiple of 8, Roc's
     `incref` looked for its count in the word before the address rounded down, found a 1, and

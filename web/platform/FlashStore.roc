@@ -10,8 +10,8 @@ FlashStore := [].{
 	keep! = |_| crash "a plain form's flash is kept by the server that answers its post (Server.flash_back!)"
 
 	## The flash the page came with, as JSON (the server noted it in a script), whatever the cookie
-	## says; "" with none. Rendered by web/runtime.js's renderToString (the tests'), the cookie's
-	## value is the flash itself, noted for the page.
+	## says; "" with none. Rendered as the server renders, in a test build of the browser's wasm (the
+	## tests'), the cookie's value is the flash itself, noted for the page.
 	read! : Str => Str
 	read! = |found| Host.flash!(found)
 }

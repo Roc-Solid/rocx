@@ -5,7 +5,8 @@ platform's Roc modules (`platform/*.roc`) to native code, and links them with a 
 (`host/`), which answers HTTP with tokio and hyper. The one process answers pages and endpoints,
 renders components, streams events, keeps live channels, actors and in-memory values, runs what
 plugins add (jobs and cron, email), and talks to the app's database: Postgres, or SQLite in the
-server's own process (D-045), optionally on Turso's engine (D-046).
+server's own process (D-045), optionally on Turso's engine (D-046). Pages are rendered with
+rocx-engine (`engine/`), the engine the browser and the phones run too (D-158).
 
 An app is two programs that talk over HTTP: this one, and the browser's (`web/`, Roc compiled to
 wasm). Both compile the same components. The modules components and endpoints are written with
@@ -43,11 +44,10 @@ The Rust host (`host/src/`):
 | `lib.rs` | The executable's `main`: reads the flags, starts tokio and Roc's threads, runs the start, serves, stops. Also `--describe-sql`. |
 | `http.rs` | The HTTP server: the flags (`Config`, `USAGE`), the paths the host answers itself, `--static` and `--file` files, the call into Roc, and sending each kind of answer (text, bytes, a stream, a forward, a stored object). |
 | `coroutine.rs` | Roc's threads. Every call into Roc is a stackful coroutine that pauses while an effect waits (D-027). |
-| `roc.rs` | Roc's memory (each call's list of allocations), crashes, and the calls into the app (`respond`, `stream`, `init`, `background`, `isolated`, `actor`, `run`). |
-| `guard.c` | The jump target around every call into Roc, which `roc_crashed` jumps back to. |
+| `roc.rs` | Roc's memory (each call's list of allocations), crashes, and the calls into the app (`respond`, `stream`, `init`, `background`, `isolated`, `actor`, `run_kept`). The jump target around every call into Roc, which `roc_crashed` jumps back to, is `engine/src/guard.c` (one copy, compiled by the engine's build). |
 | `preempt.rs` | The watchdog that cuts off Roc that runs past its deadline without ever waiting (D-057). |
 | `hosted.rs` | Every hosted function `platform/Host.roc` declares, and how a call waits on a future (`wait`). |
-| `signals.rs` | Renders a page of components; answers a page's endpoint reads in-process; writes the final document. |
+| `render.rs` | Renders a page of components with the one engine (`engine/`, rocx-engine's server mode, `engine/src/server.rs`, which writes the HTML and the document): hands it the server's Roc (`HOOKS`) and a platform per render that answers a page's endpoint reads in-process; `Host.fetch!` and `<Navigate>`'s redirect. The engine's `hosted.rs` is the server's symbols for web/platform's part of `Host.roc` (signals, memos, rows, contexts…). |
 | `db/` | The database: `mod.rs` (the shared interface), `postgres.rs`, `sqlite.rs`, `turso.rs`, and `check.rs` (`--describe-sql`, D-058). |
 | `client.rs` | `Http`: requests to other servers, kept-alive connections, redirects, and the body of a `Forward`. |
 | `proxy.rs` | Which proxy an outgoing request takes (plain Rust; its tests compile alone). |
@@ -117,7 +117,7 @@ contract) and `Generated/Handlers`. `site/main.roc` and `examples/*/main.roc` ar
 5. `Server.for_host` flattens the `Server.Response` for the host. Its `kind` says which body it
    has (table below).
 6. Back in the host, in the same call: a handler's `Router.revalidate!` keys become an
-   `x-rocx-revalidate` header. A `Page` is rendered there and then (`signals::render_page`), except
+   `x-rocx-revalidate` header. A `Page` is rendered there and then (`render::render_page`), except
    for HEAD. If a read the page made was redirected by its middleware, the page's answer becomes
    that redirect.
 7. A crash anywhere in the call is a 500 (`Something went wrong.`, or the message under `--dev`),
@@ -129,7 +129,7 @@ contract) and `Generated/Handlers`. `site/main.roc` and `examples/*/main.roc` ar
 | Body (`Server.Body`) | Made with | `kind` | What the host does |
 | --- | --- | --- | --- |
 | `Text(Str)` | `Server.response`, `refused`, `redirect`… | 0 | Sends it. |
-| `Page({} => Html)` | a route's page | 1 | Renders it in the same call (`signals.rs`). |
+| `Page({} => Html)` | a route's page | 1 | Renders it in the same call (`render.rs`, with the engine). |
 | `Events(Events(Str))` | `Server.events` | 2 | Runs the stream as a call of its own (`stream_for_host!`), writing each event as it comes. |
 | `Bytes(List(U8))` | `Server.bytes` | 3 | Sends them as they are. |
 | `Forward(Upstream)` | `Server.forward` | 4 | Fetches the body from elsewhere and sends it on as it arrives, never through Roc. |
@@ -1312,10 +1312,18 @@ Without a database, timers are in memory, and a restart loses them.
 ## Rendering pages of components
 
 A route that answers `{ status, headers, body: Page(view!) }` has the host render the page, in the
-same call that answered it (`render_page` in `host/src/signals.rs`). The page's box runs at the
-root (`roc_run`), under the answer's own list of allocations, and gives its markup as JSON
-(`Html.serialize!`). The host walks that markup exactly as the browser runtime's `renderToString`
-does (`web/runtime.js`), byte for byte; the site's tests compare the two.
+same call that answered it (`render_page` in `host/src/render.rs`), with the engine every target
+shares (rocx-engine, `engine/`, in its server mode: `engine/src/server.rs`, D-158). The render is an
+engine of its own, taken out of the thread and put back whenever the request pauses. The page's box
+runs as its root (`roc::run_kept`), under the answer's own list of allocations, and gives its markup
+as JSON (`Html.serialize!`); the engine builds its document from it, running each hole once, and
+writes it as HTML. Hydrating in the browser takes that HTML over as written, since the same engine
+renders it there: site/test and test/e2e compare the server's pages, byte for byte, with the app's
+browser half rendering them in Node (a test build of its wasm, in the same server mode). What each
+computation allocates joins the page's list, a failed one's too (the engine lets go of what such a
+run handed it, as in the browser), and the page frees it all when it is written. The browser and
+the phones keep rocx-memory (`web/memory`, D-091) instead: the server runs Roc on several threads,
+in coroutines, and frees a call's list whole.
 
 While rendering:
 
@@ -1338,9 +1346,10 @@ While rendering:
   aren't the text a `.rocx` file wrote (`Html.source_text`). What isn't plain is left out (an
   element with what is inside it, or the attribute), the page renders around it, and the render
   logs one warning, `rocx server: markup named what a page can't have, which wasn't written`, with
-  its `path` and the `names` (`plain_tag`, `plain_attribute`, `written_element` in `signals.rs`).
+  its `path` and the `names` (`plain_tag`, `plain_attribute`, `written_element` in
+  `engine/src/server.rs`).
 
-The answer is the whole document (`signals.rs`'s `document`, `titled` and `headed`):
+The answer is the whole document (`engine/src/server.rs`'s `document`, `titled` and `headed`):
 
 - `<!doctype html>` first, unless the markup begins with one (`Html.doctype`);
 - the last `<Title>` rendered (`Host.title!`) as `<title data-rocx>…</title>`, first in `<head>`
@@ -1363,7 +1372,7 @@ held are freed when it ends.
 
 A component reads a GET endpoint with `endpoint.read!()` (or `endpoint.send!({})`, which gives a
 refusal as a value; `endpoint.with_query(query)` adds a query). That asks the host (`Host.fetch!`, `roc_fetch` in
-`signals.rs`).
+`render.rs`; while a page renders, the engine's `server::fetch`, through its platform's `read`).
 
 While the host renders a page, a GET of one of the app's own paths (`/…`) is made in-process:
 `respond!` answers it as it would the browser's GET, behind the route's middleware. The request
@@ -1403,7 +1412,8 @@ browser's copy of the app, `Api` is the same contract, there are no handlers
 
 `<img enhanced:src={path} alt="…">` names a photo of this site that the server makes smaller copies
 of. rocx writes it as the `src` and a mark (`["e"]`), with `loading="lazy"` and `decoding="async"`
-unless the markup says otherwise; the host, writing the page (`signals.rs`), asks
+unless the markup says otherwise; the host, writing the page (the engine, through `render.rs`'s
+platform), asks
 `server/host/src/images.rs` whether the photo's copies are made:
 
 - **Made:** the page gets their `srcset`; `sizes`, unless written (`100vw`, or with a written
@@ -1799,7 +1809,8 @@ node server/build.mjs <app.roc> <output> [--opt=dev|speed] [--target=arm64mac|x6
   the `roc` on `PATH`, which may lack the fork's fixes.
 - **Targets:** `arm64mac` and `x64mac` link against the system. `arm64musl` and `x64musl` are
   static Linux executables, cross-compiled from macOS: Rust's musl target supplies `rcrt1.o`,
-  `libc.a` and `libunwind.a`, and Zig compiles the host's C (`guard.c`, and `ring`'s C for TLS).
+  `libc.a` and `libunwind.a`, and Zig compiles the host's C (the engine's `guard.c`, and `ring`'s C
+  for TLS).
   The test app built for `arm64musl` has run in a container against `just db`'s Postgres, and CI
   builds and tests every app for it, natively, on Linux arm64 runners (D-069).
 - **`--opt`:** `dev` (the default) or `speed`.
@@ -1870,10 +1881,10 @@ This is the host's own `--help` (`USAGE` in `http.rs`). Some details:
   and 16 hex digits before its extension is one rocx build named by its content (the app's
   stylesheet, `/rocx/styles-0123456789abcdef.css`, beside `start.js`). Another content gets another
   name, so it is answered with `cache-control: public, max-age=31536000, immutable` and the browser
-  never asks again (D-040). What a page loads to start, `/rocx/start.js`, `/rocx/runtime.js` and
-  `/rocx/app.wasm`, has fixed names: as it starts, the server hashes the three (FNV-1a, 64 bits,
-  their paths and bytes) into the version each page's bootstrap names start.js with
-  (`/rocx/start.js?v=<16 hex digits>`), and start.js asks for the other two with the same `?v=`. A
+  never asks again (D-040). What a page loads to start, `/rocx/start.js` (the engine's page side
+  in it, D-158) and `/rocx/app.wasm`, has fixed names: as it starts, the server hashes the two
+  (FNV-1a, 64 bits, their paths and bytes) into the version each page's bootstrap names start.js
+  with (`/rocx/start.js?v=<16 hex digits>`), and start.js asks for the wasm with the same `?v=`. A
   request for one of them with this run's version is answered as a file named by its content is,
   kept a year; without it, or with another (a page from before a deploy), it gets today's file, not
   kept (D-148). Under `--dev` there is no version. Other files say nothing about caching.
@@ -2015,10 +2026,12 @@ tests.
 
 **`server/test/host-entries.test.mjs`** builds nothing: it reads the host's sources and checks that
 every function Roc can call (the glue's runtime and hosted symbols, every exported function, the
-`RocHost` callbacks) begins with `let _host = preempt::host();` (D-057).
+`RocHost` callbacks) begins with `let _host = preempt::host();` (D-057), and every hosted function
+of the engine's (`engine/src/hosted.rs`, the server's symbols for web/platform's part of `Host.roc`)
+with `let _host = roc::entered();`, which sets the same flag through the server's hooks.
 
 Elsewhere: `site/test/site.test.mjs` runs the docs site on this platform, in Chromium, and compares
-its pages with the browser runtime's own render; `test/check-sql.test.mjs` covers
+its pages with the site's browser half rendering them in Node (the same engine, in wasm); `test/check-sql.test.mjs` covers
 `rocx check --sql`, `test/images.test.mjs` photos' copies (D-125), `test/image.test.mjs` the
 container image (D-099, D-104), and `test/dev.test.mjs` `rocx dev` naming its `.env` (D-098).
 
@@ -2039,6 +2052,14 @@ container image (D-099, D-104), and `test/dev.test.mjs` `rocx dev` naming its `.
   (a phone's Display P3, with its ICC profile) comes out slightly paler. No AVIF, no HEIC (an
   iPhone's own format), and no photos of other sites (a list of allowed hosts would let them in).
 - A stack overflow in Roc still ends the process.
+- The engine's server mode (D-158) is tested through the pages it writes (site/test, test/e2e, the
+  server's tests) and its writer's own cargo tests, not on its own. Reading the code found a few
+  cases where it does otherwise than signals.rs did, none met by the site or the examples: a list
+  whose entries repeat a key renders that row once; a selector whose computation fails fails its
+  `<Errored>` at once; a read of a memo already gone says so in other words; a missing row's index
+  is 0.
+- A release's server links the whole engine, navigation and channels included, which it never runs:
+  832 KB more than before D-158 (examples/hello's release server: 9.46 MB against 8.61).
 - The server speaks HTTP/1.1 only, with no TLS: put it behind a proxy.
 - `x64musl` hosts are built for a release, whose smoke test runs one in Alpine on x86_64, and
   `x64mac` is configured; neither has run here, D-057's x86_64 interrupt paths included.

@@ -16,17 +16,17 @@ Arch := [].{
 		<Arch
 			left={[<ArchBox kind="roc" name={[<code>server/</code>, <>: native</>]}><p>Roc compiled to machine code, in a Rust host.</p></ArchBox>]}
 			wire="HTTP"
-			right={[<ArchBox kind="wasm" name={[<code>web/</code>, <>: wasm</>]}><p>The components, compiled to WebAssembly with a Rust host.</p></ArchBox>]}
+			right={[<ArchBox kind="wasm" name={[<code>web/</code>, <>: wasm</>]}><p>The components, compiled to WebAssembly with the Rust engine.</p></ArchBox>]}
 		/>
 	</story>
 
 	<story name="One inside another">
 		<Arch
-			left={[<ArchBox kind="js" name={[<code>web/runtime.js</code>]}><p>JavaScript: hydrates, keeps the signals, patches.</p></ArchBox>]}
-			wire="ids and strings"
+			left={[<ArchBox kind="js" name={[<code>web/engine.js</code>]}><p>JavaScript: claims the server's nodes, applies the changes.</p></ArchBox>]}
+			wire="ops and events"
 			right={[
 				<ArchBox kind="wasm" label="One wasm module">
-					<ArchBox kind="rust" name={[<code>web/host</code>]}><p>Rust: Roc's memory, and the effects.</p></ArchBox>
+					<ArchBox kind="rust" name={[<code>engine/</code>]}><p>Rust: the signals, the document, Roc's memory.</p></ArchBox>
 					<ArchBox kind="roc" name={[<>The app</>]}><p>Roc: the components.</p></ArchBox>
 				</ArchBox>,
 			]}

@@ -94,8 +94,8 @@ URL-encoded and multipart.
 
 ## 4. Holding back a submit the browser knows is invalid
 
-**Problem.** `on:submit` always prevents the browser's default (runtime.js, `bind`), and the
-runtime only sends a submission no handler prevented. So a component can't say "not this time": a
+**Problem.** `on:submit` always prevents the browser's default (the engine's dispatch), and the
+engine only sends a submission no handler prevented. So a component can't say "not this time": a
 form with `on:submit` is never sent by the runtime, and one without is always sent. `LiveForm`
 lets every submit go, and the endpoint refuses it with the same issues: correct, but a round trip
 for what the browser already knew, and the page waits for it.
@@ -106,8 +106,8 @@ own go to the endpoint either way.)
 
 **Options.**
 
-1. The runtime holds back a submit of a form marked held: in `submitted(event)`, a form with
-   `data-rocx-hold` is prevented and not sent. An app writes `data-rocx-hold?={…}`, which rocx
+1. The engine holds back a submit of a form marked held: in `submitted` (engine/src/engine.rs), a
+   form with `data-rocx-hold` is prevented and not sent. An app writes `data-rocx-hold?={…}`, which rocx
    already writes as a computed boolean attribute. A `click` on the submit button still runs
    (pressing Enter in a field clicks the default button too), which is where a component learns
    that a submit was tried.
@@ -116,15 +116,15 @@ own go to the endpoint either way.)
 3. `setCustomValidity` on each input through `Browser.call!`, so the browser's constraint
    validation holds the submit: the browser's bubbles again, and a call per field per keystroke.
 
-**Recommended: 1**, a line in `web/runtime.js`:
+**Recommended: 1**, a few lines in the engine's `submitted` (`engine/src/engine.rs`), so a phone
+holds it back too: a form with `data-rocx-hold` is taken (the browser's default prevented) and not
+sent.
 
-```diff
- 	submitted(event) {
- 		if (event.defaultPrevented) return;
- 		const form = event.target;
- 		if (!form || form.localName !== "form") return;
-+		// A form a component holds back (it knows it is invalid): not sent, the page stays.
-+		if (form.hasAttribute("data-rocx-hold")) return event.preventDefault();
+```rust
+// engine/src/engine.rs, submitted(form, submitter): first
+if with(|engine| engine.dom.attr(form, "data-rocx-hold").is_some()) {
+    return true; // taken: not sent, the page stays
+}
 ```
 
 **What depends on it.** `LiveForm` would gain `tried!()` (from the submit button's `on:click`) and

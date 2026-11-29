@@ -137,8 +137,8 @@ Html :: [
 	## it), and `markup` is the row. In the browser, once the page is up, the first row made there tells
 	## the runtime its skeleton (its elements, the attributes and text written in the file) and each
 	## row after sends only its parts (its holes, handlers, keys, attributes from values), which the
-	## runtime puts into a copy of the skeleton. On the server, natively and while hydrating it is the
-	## markup itself. rocx writes this.
+	## runtime puts into a copy of the skeleton. On the server, on a phone and while hydrating it is
+	## the markup itself. rocx writes this.
 	template : Str, Html -> Html
 	template = |site, markup| Template(site, markup)
 
@@ -653,7 +653,7 @@ Html :: [
 }
 
 ## A template's markup for the runtime (`Html.template`, D-084): as it is (`serialize!`) where the
-## runtime makes no templates (the server, natively, while hydrating: `Host.template!` answers 0) or
+## runtime makes no templates (the server, a phone, while hydrating: `Host.template!` answers 0) or
 ## a skeleton can't hold it (`templatable`); else `{"t":"tpl","s":id,"p":[…]}`, its parts in its
 ## skeleton's slots' order, with its skeleton (`"k"`) the first time the runtime is told of it.
 template! : Str, Html => Str

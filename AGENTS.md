@@ -1,12 +1,14 @@
 # AGENTS.md
 
 Roc Solid (`rocx`) is a web framework in Roc. It has a server platform (native Roc in a Rust host)
-and a browser platform (Roc in wasm, with a Rust host and `web/runtime.js`). On top of those sit
-`.rocx` components, routes from files, ecosystem packages, and an experimental native host for
-phones. This file is for coding agents working on this repository. Apps built with Roc Solid get
-their own rules from `agents/block.md` and `agents/guide.md`, which `rocx agents` writes into an
-app. Keep those two up to date whenever what an app writes changes. A nested repository with an
-AGENTS.md of its own follows that file first.
+and a browser platform (Roc in wasm). One Rust engine, rocx-engine (`engine/`), runs an app's
+components in the browser (in the app's wasm, with `web/engine.js` applying its changes to the
+page), in the server's render, and on phones (an experimental native host). On top of those sit
+`.rocx` components, routes from files and ecosystem packages. This file is for coding agents
+working on this repository. Apps built with Roc Solid get their own rules from `agents/block.md`
+and `agents/guide.md`, which `rocx agents` writes into an app. Keep those two up to date whenever
+what an app writes changes. A nested repository with an AGENTS.md of its own follows that file
+first.
 
 ## Where things are
 
@@ -23,7 +25,10 @@ AGENTS.md of its own follows that file first.
   section.
 - `packages/<name>/`: each package has a `README.md`, a `PROPOSALS.md` (what it is waiting on), and
   a page on the docs site.
-- `native/`, `spike/native-apps/README.md`: the phone host (Android), an experiment.
+- `engine/`: rocx-engine, the one engine every target runs (D-158). Its crate's comments explain
+  each module; `web/README.md` says how the browser uses it, `server/README.md` the server.
+- `native/`, `spike/native-apps/README.md`: the phones' hosts (Android, and iOS on the simulator),
+  an experiment.
 - `test/compiler-bugs/`: every Roc compiler bug rocx has met, each as a small repro with a README
   (`just compiler-bugs`).
 - `site/`: the docs site, published at https://roc-solid.github.io/.
@@ -109,7 +114,8 @@ from a `.env` into the repository either.
 - Run `just check`. It checks formatting, checks that no package is copied into an app, type-checks
   the site and every example (with errors at their `.rocx` lines), and runs the lints.
 - Then run the suites your change touches: `just test-rocx`, `just test-web`, `just test-server`,
-  `just examples <name>`. README's "Tests" says what each covers.
+  `just examples <name>`, and for a change in `engine/` the engine's cargo tests and
+  `just conformance`. README's "Tests" says what each covers.
 - A change to the API or the syntax moves everything to the new form in the same change: every
   example, the site, `templates/app`, the docs and `agents/`. The private app has its own
   repository, so tell its sessions what moved. Old code should fail `rocx check`, with a message
@@ -162,22 +168,30 @@ from a `.env` into the repository either.
 
 ## Targets: web, Android, iOS
 
-The web is the primary target. Android runs an app's pages as native views through `native/`
-(`rocx dev --android`, an experiment). iOS is planned. The maintainer set the order: polish the
-browser and Android first, then merge their engines into one runtime (see TODO.md). Don't start
-that merge until the maintainer says so.
+The web is the primary target. One engine, rocx-engine (`engine/`, D-158), runs an app's pages on
+every target: in the browser, on Android and iOS, and in the server's render. Under it, each target
+shows the engine's document its own way: `web/engine.js` applies its ops to the DOM; rocx-native
+(`native/core`) makes a phone's views of it, with a shell for Android (`rocx dev --android`) and one
+for iOS (`native/ios`, the simulator), both experiments; the server writes it as HTML.
 
-- Phone work never changes web output. That means no changes to `web/`, `runtime.js`, or an app's
-  `.rocx`, CSS or page scripts. The phone reads what the app already has. Anything it can't read
-  either becomes Kotlin in the app's `android/` folder (element and page halves) or gets reported.
-  Server additions are fine, as long as what browsers get stays the same.
-- A hosted function added to `web/platform/Host.roc` needs a twin in `native/core/src/hosted.rs`.
-- Each phone decision says what it ported from `runtime.js` and what is the phone's own.
+- Phone work never changes what a browser gets: not `web/`, and not an app's `.rocx`, CSS or page
+  scripts. The phone reads what the app already has. Anything it can't read either becomes Kotlin
+  in the app's `android/` folder (element and page halves) or gets reported. Server additions are
+  fine, as long as what browsers get stays the same.
+- A change in `engine/` reaches every target. One made for a phone either does what the browser
+  already does or sits behind the phone's `Platform`. Run the browser's suites and the conformance
+  suite (`just conformance`), and look at a phone, or the Mac runner (`native/mac`) at least.
+- A hosted function is written once, in `engine/src/hosted.rs`; the browser, the phones and the
+  server's render all link it. What a target has to do for it is a `Platform` method
+  (`engine/src/platform.rs`), and each target implements it: web/host's `Page` with `web/engine.js`,
+  rocx-native's `Phone` with its shells, the server's in `server/host/src/render.rs`. When the
+  server's copies of the shared modules call it, `server/platform/Host.roc` declares it too.
+- Each phone decision says what is the phone's own: rocx-native's, or a shell's.
 
 ### Ecosystem packages on every target
 
-Ideally a package considers every target an app runs on: the browser, Android, and iOS once it
-exists. On each one it should either work or say clearly what it does.
+Ideally a package considers every target an app runs on: the browser, Android, and iOS (on the
+simulator so far). On each one it should either work or say clearly what it does.
 
 - Pure Roc and server-side code run the same everywhere, so prefer them.
 - Anything that reaches past Roc on the client needs a half for each target. That covers a
@@ -185,6 +199,8 @@ exists. On each one it should either work or say clearly what it does.
   - In the browser, the package's script handles it.
   - On Android, a native handler with the same name handles it: `native/android/…/Calls.kt` for
     calls, or an element or page half for scripts.
+  - On iOS, the shell answers only `clipboard.write` so far (rocx-native answers rocx's own calls,
+    such as `Browser.focus!`, on both phones), and has no element or page halves yet (TODO.md).
 - Keep that contract to a name and JSON arguments, with nothing only a browser has, so an iOS half
   can answer it the same way.
 - Where a target can't do something, the call does nothing and doesn't fail (`vibrate` on a

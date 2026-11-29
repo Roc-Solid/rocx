@@ -21,8 +21,8 @@ ArchBox := [].{
 
 	<story name="Each kind">
 		<div class="kinds">
-			<ArchBox kind="js" name={[<code>runtime.js</code>]}><p>JavaScript.</p></ArchBox>
-			<ArchBox kind="rust" name={[<code>web/host</code>]}><p>Rust.</p></ArchBox>
+			<ArchBox kind="js" name={[<code>engine.js</code>]}><p>JavaScript.</p></ArchBox>
+			<ArchBox kind="rust" name={[<code>engine/</code>]}><p>Rust.</p></ArchBox>
 			<ArchBox kind="roc" name={[<>The app</>]}><p>Roc.</p></ArchBox>
 			<ArchBox kind="wasm" label="One wasm module"><p>What holds the others.</p></ArchBox>
 		</div>

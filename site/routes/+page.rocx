@@ -243,7 +243,8 @@ view! = |_| {
 			<Way kind="Platform" href={Paths.platform_} more="The platform →" code={[<Code source={Sources.platform_query.rocx} numbers={Bool.False} />]}>
 				What an app runs on. On the server: native Roc in a Rust host, with SQLite, Postgres or Turso, a
 				key-value store, live channels, actors, and plugins that let packages add tables, jobs and scripts.
-				In the browser: the same components in WebAssembly, and a small JavaScript runtime.
+				In the browser: the same components in WebAssembly with the Rust engine that runs them, and a
+				small script that puts its changes on the page.
 			</Way>
 			<Way kind="Ecosystem" href={Paths.ecosystem} more="The ecosystem →" code={[<Code source={Sources.charts_use.rocx} numbers={Bool.False} />]}>
 				Packages of plain Roc and components, for both halves of an app. Twenty-six so far: sign-in,
@@ -257,7 +258,7 @@ view! = |_| {
 		<Stats
 			stats={[
 				{ label: "Wasm for the whole site", value: Facts.get(facts, "client_brotli"), note: "brotli; ${Facts.get(facts, "client_gzip")} gzip, ${Facts.get(facts, "client_bytes")} raw" },
-				{ label: "JavaScript runtime", value: Facts.get(facts, "runtime_gzip"), note: "gzip; no framework, no dependencies" },
+				{ label: "JavaScript", value: Facts.get(facts, "runtime_gzip"), note: "gzip; no framework, no dependencies" },
 				{ label: "The front page, rendered", value: "${Facts.get(facts, "client_render_us")} µs", note: "by the browser's wasm, in Node" },
 				{ label: "The server", value: Facts.get(facts, "server_bytes"), note: "one executable, every page in it" },
 			]}

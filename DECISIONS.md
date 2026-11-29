@@ -3907,7 +3907,10 @@ most of rocx-cli.
 
 ## D-063 iOS and Android apps: the same .rocx files, native views, no JS
 
-**Status.** Proposed (2026-11-23); the Android spike in master since 2026-11-24, as an experiment to
+**Status.** Superseded in part by D-158 (2026-11-29): one engine (rocx-engine, `engine/`) for the
+browser, the phones and the server's render, not a JavaScript one and a Rust one kept in step; the
+phones' renderer is rocx-native (`native/core`), and iOS has a shell (`native/ios`, the simulator).
+Proposed (2026-11-23); the Android spike in master since 2026-11-24, as an experiment to
 iterate on (nothing of it runs unless asked for). The design, with its phases and the questions it
 waits on, is `spike/native-apps/DESIGN.md`. The web stays the primary target; this is background
 work. Built (2026-11-23, branch `nxy7/native-android`): `native/core` (the engine and the hosted
@@ -5333,7 +5336,8 @@ another origin's is never marked.
 
 **Status.** Built (2026-11-26), the user's go: step 1 of the js-framework-benchmark plan (D-074),
 with D-086's links; its benchmark page's runtime is 124 KB raw instead of 175 (27.5 KB with brotli
-instead of 37.5).
+instead of 37.5). Superseded by D-158 (2026-11-29): runtime.js is gone, and what an app ships of
+the engine is D-158's size work.
 
 **Context.** web/runtime.js answers every host function an app's wasm may call and has the code each
 needs: navigating in place (D-040), forms and actions, drags, glides, the server-side renderer the
@@ -5465,7 +5469,8 @@ whether shown or not.
 
 **Status.** Built (2026-11-26), the user's go: after the wasm-engine spike (`spike/wasm-engine/
 REPORT.md`, branch `spike/wasm-engine`), the step of the two that makes the hosts one language, before
-the one that moves the reactive graph into the wasm.
+the one that moves the reactive graph into the wasm. That step is D-158 (2026-11-29): web/host is
+still Rust with no std, but it is rocx-engine built for wasm32, and runtime.js is gone.
 
 **Context.** The browser's host (`web/host/host.zig`, 1,083 lines) was the only Zig among rocx's own
 code: the server's, the CLI's and the phone's hosts are Rust (`server/host`, `cli/host`,
@@ -5514,7 +5519,9 @@ only, as for the other hosts.
 ## D-091 One memory for the web platform's two hosts
 
 **Status.** Built (2026-11-26), the user's go: the first piece of a front end shared by every
-target (D-090's "Why"), after spike/wasm-engine's round 2.
+target (D-090's "Why"), after spike/wasm-engine's round 2. Since D-158 the two hosts are one engine
+(rocx-engine); rocx-memory stays its memory in the browser and on the phones, and the server keeps
+its own lists per call.
 
 **Context.** The web platform has two hosts: the browser's (`web/host`, in the page's wasm) and the
 phone's (`native/core`, D-063), which answers the same hosted functions. The browser's noted every
@@ -9236,7 +9243,6 @@ is rebuilt (the stylesheet fetched and parsed meanwhile, as before). The dev cli
 parses (once per text). A warning names the file and component, not the line. A page's `<style>`s
 are read after the app's stylesheet even if one came before its `<link>`.
 
-
 ## D-157 The pin moves to `rocx-fixes-7`: three more fixes, on upstream's newest main
 
 **Status.** Built (2026-11-29), the user's go to fix what the pin still got wrong.
@@ -9296,3 +9302,158 @@ with a repro in test/compiler-bugs/:
   measured there, is one of them.
 
 **Reversible:** yes. The pin goes back to 2dd60e319d.
+
+## D-158 One engine for every front end: rocx-engine in the browser, on the phones and in the server's render
+
+**Status.** Built (2026-11-29), the maintainer's decisions after the one-runtime spike
+(`spike/one-runtime/REPORT.md`, `MERGE.md`): everything lands at once, with no flag, and
+web/runtime.js and the server's signals.rs are gone. It supersedes D-063's two engines, D-090's and
+D-091's split between the browser's host and the phone's, and the rule that a hosted function has a
+twin on the phone. D-087's shaking of runtime.js goes with runtime.js; the size work replaces it
+(below).
+
+**Context.** Three implementations rendered the same components:
+
+- `web/runtime.js` (6,856 lines of JavaScript) in the browser: signals, memos, computations,
+  hydration, navigation, drags, transitions. The browser's Rust host passed every hosted call out to
+  it, a call per hole, signal and row.
+- native/core's engine on the phone (D-063): a port of runtime.js without the DOM, kept in step by
+  hand. Every phone decision said what it ported.
+- server/host's `signals.rs` (1,680 lines), which rendered a page to HTML as runtime.js's
+  `renderToString` did.
+
+So a change to how components behave was made two or three times. The maintainer's order
+(2026-11-28) was to polish the browser and Android first, then merge. `spike/one-engine/PLAN.md`
+planned the merge in six phases, and the one-runtime spike built all six on a branch, to see the
+finished shape before deciding.
+
+**Options.**
+
+1. Keep three engines, held together by a conformance suite (D-063's cost).
+2. One Rust engine for the phones and the server, runtime.js kept in the browser (PLAN.md's phases 1
+   and 5 alone): nothing a browser gets changes, but the browser stays a second implementation.
+3. One engine everywhere, the browser switched behind a flag until it meets size and speed bars.
+4. One engine everywhere, the browser switched outright, after the size work and the fix for
+   clearing rows.
+
+**Decision.** 4.
+
+- **rocx-engine (`engine/`)**: Rust, no_std with alloc, one thread, no OS calls. It holds
+  web/platform's hosted functions (`hosted.rs`), signals, memos, effects, owners, `<Loading>` and
+  `<Errored>`, rows and templates, the markup's reader, a document of its own (`dom.rs`, with the
+  comments' labels the server writes), navigation, actions, submissions and channels (`nav.rs`,
+  `live.rs`), what a form sends (`forms.rs`), D-079's names (`names.rs`), the decisions of
+  transitions and glides, events' dispatch, and head tags. What isn't its own (requests, streams,
+  timers, the clock, history, storage, the log, focus, scroll, measuring, `Browser.call!`) it asks
+  of a `Platform` (`platform.rs`); the answers come back through its entry points
+  (`engine::answered`, `engine::fired`, `live::heard`, `engine::dispatch`). Its state is one
+  `Engine` per render, taken out and put back (`engine::take`, `engine::put`) as a server's
+  coroutines need; a browser and a phone have one.
+- **The browser** (`web/host`, `web/engine.js`): web/host is the engine built for wasm32 and linked
+  into the app's wasm, so Roc's hosted calls are Rust calls. The page is its `Platform`.
+  `web/engine.js` (about 3,000 lines) applies each flush's batch of ops to the DOM, hydrates by
+  claiming the server's nodes for the engine's own render (a claim mode), passes events in and gets
+  a verdict back at once, and does what only a browser can: fetch and streams, history, animations,
+  View Transitions, drags, observers. `rocx build` writes it and the bootstrap as one file,
+  `/rocx/start.js`; there is no `/rocx/runtime.js`.
+- **The server** (`server/host/src/render.rs`): a page renders in the engine's server mode
+  (`engine/src/server.rs`, the `server` feature): each part runs once, nothing is tracked, and a
+  writer walks the engine's document and writes what signals.rs wrote, byte for byte. The server
+  keeps its own lists of allocations per call (it runs Roc on several threads, in coroutines); the
+  browser and the phones keep rocx-memory (D-091).
+- **The phones** (`native/`): rocx-native (`native/core`) is the renderer and services under the
+  engine: CSS, Taffy's layout, motion, SVG, the views' ops, HTTP with cookies. Android's shell is as
+  it was. iOS has a shell in Rust and objc2 (`native/ios`: CoreText, Core Animation, the display
+  link), run on the simulator.
+- **A hosted function is written once**, in `engine/src/hosted.rs`: the browser, the phones and the
+  server's render all link it (the server's behaviour under the `server` feature). What a front end
+  has to do for it is a `Platform` method, which each implements: web/host's `Page` with
+  `web/engine.js`, rocx-native's `Phone` (with its shells), and the server's in `render.rs`.
+- **The tests**: the browser's suites render pages in Node with the engine's server mode, in the
+  app's own wasm (web/host's `render` feature, in test builds only), so the parity checks compare
+  the native server with the same engine code in wasm. The tests that read runtime.js's internals
+  read the engine's equivalents (an op for the observer, a hook that refuses templates, the form-key
+  test in Rust). A conformance suite (`just conformance`, `test/conformance/`) runs
+  web/test's pages step by step in Chromium and Gecko and on the phone's engine (the Mac runner),
+  and compares the documents after each step.
+- **Size** (the size work, before the landing): each app's browser half has only what it uses, as
+  D-087 shook runtime.js. Nine parts of the engine are cargo features (`live`, `nav`, `motion`,
+  `drag`, `point`, `frames`, `forms`, `files`, `templates`); `rocx build` and `--static` read the
+  browser's copy of the app and its packages for the words each is written with
+  (`Static.features!`) and link web/host built with those alone, once per set
+  (`web/host/target/features/<set>/`, `roc build --replace-dep`). A feature an app uses that its
+  build left out says so once on the console. What only a phone does is never in a browser's wasm
+  (web/host's `browser`), a release has no panic messages (`messages`, kept for `rocx dev` and the
+  tests), the wasm formats no floats, and start.js is web/engine.js shaken to what that wasm reaches
+  (Shake.roc, with `//#<feature>` lines). Both web host builds remap source paths, so no wasm names
+  the builder's home or checkout. An installed rocx builds every app on the whole host (its bundle
+  has the host's object, not its Rust).
+- **Speed** (the clearing fix, before the landing): a list whose rows all go at once retires each
+  row (its cleanups run, it never runs again) and takes their nodes off with one CLEAR op; the rest
+  (unobserving, Roc's boxes, the engine's memory, the nodes) is swept when the page is next idle
+  (`Platform::idle`), as runtime.js left its rows to the GC. The page is told of freed nodes once a
+  batch, as runs of ids. Fragments and replaced content are let go of (they stayed: a whole page's
+  DOM on each navigation in place among them), the page's node ids are an expando rather than a
+  WeakMap, links are marked only when one may have changed, and web/memory's allocator keeps no
+  room for its list in used slots and gives big allocations whole pages from free runs, joined and
+  grown in place.
+
+```rust
+// engine/src/platform.rs: what each front end gives the engine (the rest default to nothing)
+pub trait Platform {
+    fn ops(&self) -> bool { false }              // record the document's ops (the browser, a phone)
+    fn epoch_ms(&self) -> u64;  fn now(&self) -> f64;  fn random(&self) -> u64;
+    fn log(&self, level: Level, text: &str);
+    fn request(&self, request: Request);         // answered by engine::answered(id, result)
+    fn stream(&self, id: u64, url: &str, headers: &[(String, String)]);  // live::heard(id, heard)
+    fn stop_stream(&self, id: u64);
+    fn timer(&self, id: u64, ms: u64, repeat: bool);  // engine::fired(id)
+    fn clear_timer(&self, id: u64);
+    fn call(&self, name: &str, arg: &str) -> bool { false }   // Browser.call!
+    fn history(&self, change: History<'_>) {}
+    fn focus(&self, node: NodeId) -> bool { false }
+    fn read(&self, url: &str) -> Result<Read, String> { Err(…) }   // the server's reads, at once
+    // … open, scroll, measure, files, pick, before/after an event, …
+}
+```
+
+**Measured** on the spike (2026-11-29, a quiet machine), the server's output against master's own
+host: the same app objects linked with each, every page reached by links in hello, tasks, journal
+and board, signed out and in: 101 of 101 identical; the docs site's 71, on the server workstream's
+branch. Render time: the examples 0.90x to 1.01x master's, the site's front page 0.83x (3.69 to
+3.05 ms), `/components` 0.83x, `/routing` 0.81x. Every suite passed: web/test 80, site/test 51,
+test/e2e 14, server/test 246 (11 skipped), the examples' own 102 in Chromium and Gecko; on the phones,
+the four examples on Android's emulator and the iOS simulator; conformance 24 of 26 pages the same
+in the browser and 23 of 26 on the phone's engine (the differences are comment labels runtime.js's
+own mount wrote, and a phone's focus, below).
+
+**Why.** One implementation of how components behave, where three were kept in step by hand: a fix
+or a feature lands once and every target has it, and the conformance suite compares the front ends
+with each other rather than with a port. In the browser a hole, a signal or a row costs no call out
+to JavaScript. The server stays byte for byte and renders faster (signals.rs copied the scope's
+contexts per element and each node's markup once per level of depth). One browser path, with no
+flag, is one to test; if it must, master reverts the landing.
+
+**Costs.**
+
+- The browser downloads more: 79 to 125 KB more with brotli per app after the size work (hello 135.0
+  KB against 56.0, 2.41x; tasks 1.58x, board 1.54x, journal 1.73x, the docs site 1.34x). Before it,
+  the spike measured about 140 KB more (1.37x to 3.5x). The JavaScript is smaller: start.js with
+  engine.js is 13 to 22 KB with brotli, where runtime.js and start.js were 30 to 41.
+- js-framework-benchmark against runtime.js on the landed tree (two rounds of 10, a quiet
+  machine): CPU 0.92x, clearing rows 0.84x, replacing 0.89x, creating 0.88x, memory after five
+  create-and-clear cycles 1.0 MB against 1.9. Before the clearing fix: 1.10x, 1.8x, 1.13x and 3.1
+  MB. Updating every tenth row was 1.28x by its mean: 3 of a round's 10 samples took about 42 ms
+  where the rest took 15 (runtime.js's 17); swapping and removing a row, slower in the clear
+  workstream's run (1.09x, 1.05x), were 0.78x and 0.97x in this one. The wasm's own memory with
+  1,000 rows is 13.75 MB (runtime.js's 3.4: it held more in its JS heap), and a page never gives
+  wasm memory back to the browser.
+- The release server is 832 KB bigger (examples/hello: 9.46 MB against 8.61), as the whole engine
+  is linked in.
+- After a navigation a phone focuses nothing (the browser focuses `<body>`'s start, as before):
+  focusing a container would make Android's ScrollView follow it.
+- iOS runs on the simulator only. The rest of the gaps are in TODO.md.
+
+**Reversible:** yes, as one revert of the landing: runtime.js, signals.rs and native/core's engine
+are in git's history. The browser can't go back alone: the tests and the build now expect the
+engine.

@@ -40,7 +40,8 @@ view! = |_|
 				In Roc, a program runs on a platform: a host, written in another language, that gives it its
 				effects (HTTP, a database, the DOM). A Roc Solid app is two programs. On the server, your Roc
 				compiles to native code, linked with a Rust host into one executable. In the browser, the same
-				pages compile to WebAssembly, run by a small JavaScript runtime.
+				pages compile to WebAssembly with rocx-engine, the Rust engine that keeps their signals, and a
+				small script applies its changes to the page. The same engine renders the server's pages.
 			</PageHero>
 
 			<Heading id="two">Two platforms, one app</Heading>
@@ -57,9 +58,9 @@ view! = |_|
 				right={[
 					<ArchBox kind="wasm" name={[<code>web/</code>, <>: wasm</>]}>
 						<p>
-							The app's components as WebAssembly with a small Rust host, plus
-							<code>web/runtime.js</code>: it takes over the server's page, updates it when signals
-							change, and sends requests.
+							The app's components as WebAssembly with rocx-engine (Rust), which keeps the signals and
+							runs what changes, plus <code>web/engine.js</code>: it takes over the server's page,
+							applies the engine's changes, and sends requests.
 						</p>
 					</ArchBox>,
 				]}
@@ -79,8 +80,8 @@ view! = |_|
 				<code>Submission</code>, <code>Submissions</code>, <code>Browser</code> and
 				<code>HttpStatusCode</code> for components; <code>Server</code>, <code>Endpoint</code>,
 				<code>FormBody</code>, <code>Call</code>, <code>Channel</code>, <code>Events</code>,
-				<code>Middleware</code> and <code>OpenApi</code> for HTTP. The server renders a page byte for byte as
-				the browser would, so hydration finds what it expects.
+				<code>Middleware</code> and <code>OpenApi</code> for HTTP. The server renders a page with the engine
+				the browser runs (its server mode), so hydration finds what it expects.
 			</p>
 
 			<Heading id="server">What the server gives you</Heading>
@@ -259,8 +260,9 @@ view! = |_|
 					endpoint's handler, nor markup inside <code>{"<NoHydration>"}</code>.
 				</li>
 				<li>
-					<strong>One component model.</strong> Solid-style components on both sides: the server renders
-					what the browser hydrates, with the data it needs.
+					<strong>One component model, one engine.</strong> Solid-style components on both sides, run by
+					the same Rust engine: the server renders what the browser hydrates, with the data it needs. The
+					phones' experimental hosts run it too.
 				</li>
 				<li>
 					<strong>One server.</strong> An app runs as one instance with one database, not as copies behind

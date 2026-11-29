@@ -19,8 +19,8 @@ rows' data is plain Roc (`Rows.roc`, the same file in both, with its expects): a
 label of three words picked at random by a xorshift generator with a fixed seed (the vanillajs
 entry's words; the runner reads only ids, the row count and the " !!!" an update adds). Nothing
 is batched, cached or read from the DOM beyond what an app would do. The page is written as files
-by `rocx build --static` (D-073), its wasm `--opt=size --specialize=yes`, as an app ships it, and
-`runtime.js` as that build ships it: only what the page uses (D-087), minified (D-075).
+by `rocx build --static` (D-073), its wasm `--opt=size --specialize=yes` with rocx-engine in it
+(D-158), as an app ships it, and `start.js` (the engine's page side) minified (D-075).
 
 ## Compared with
 
@@ -81,7 +81,7 @@ slowdown against the fastest entry of each benchmark (the official table's measu
 what the page downloads (compressed, as the benchmark's server sends it). After the rounds it measures what the runner doesn't: when each page is ready to use, cold (a
 fresh browser loads it from the benchmark's server, compression on, five times; Roc Solid's when it
 has hydrated, the others' when their script has drawn the buttons). The runner's first paint
-flatters a page the server rendered, which paints before its runtime and wasm have come. The report
+flatters a page the server rendered, which paints before its script and wasm have come. The report
 then groups the benchmarks into the categories the docs' page leads with (ready to use, first
 paint, making rows, updating rows, memory, download), each a geometric mean and each entry's ratio
 to the best. It writes

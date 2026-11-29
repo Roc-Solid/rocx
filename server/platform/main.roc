@@ -51,10 +51,11 @@
 ##   and its middleware, ever sees the request), scripts (which every page loads), tables, calls,
 ##   loops, starts, checks and needs, checked when the server starts (`Plugins`); `routes`, the
 ##   app's own (`Routes.claims`), which no plugin's file at the root may meet.
-## - A page's components are Solid-style (web/runtime.js hydrates the document in the browser). A
-##   GET endpoint a component reads while the host renders the page (`Endpoint.read!`) is answered by
-##   its route, in-process (`Host.fetch!`). The modules components are written with (`Html`, `Solid`,
-##   `Store`, `Repeat`, `Loading`, `Errored`, `Context`, `Call`, `Router`, `Search`, `Leave`,
+## - A page's components are Solid-style: rocx-engine renders them here, and hydrates the document
+##   in the browser (D-158). A GET endpoint a component reads while the host renders the page
+##   (`Endpoint.read!`) is answered by its route, in-process (`Host.fetch!`). The modules
+##   components are written with (`Html`, `Solid`, `Store`, `Repeat`, `Loading`, `Errored`,
+##   `Context`, `Call`, `Router`, `Search`, `Leave`,
 ##   `HttpStatusCode`, `Transition`, `Title`, `Browser`, `Submission`, `Submissions`), and HTTP's
 ##   (`Server`, `Endpoint`, `FormBody`, `Channel`, `Middleware`, `Events`, `OpenApi`), are the browser's platform's (web/platform),
 ##   copied here by the build, so the same code compiles on both.

@@ -15,7 +15,9 @@ Roc Solid has three parts:
   native code inside a Rust host. It serves HTTP and gives the app a database (Postgres, or SQLite
   inside the server's process, on SQLite's engine or Turso's), live channels, a key-value store,
   actors and plugins. On the **browser platform** (`web/`), the same components are compiled to
-  WebAssembly and run by a small JavaScript runtime.
+  WebAssembly and linked with rocx-engine, the Rust engine that keeps their signals and their
+  document, and a small script applies its changes to the page. The same engine renders pages on
+  the server and runs them on phones (an experiment).
 - **The ecosystem**: packages any app can use, in `packages/`. Sign-in (mailed links, Google,
   GitHub, OpenID Connect; users and roles), payments, subscriptions and a billing page through
   Stripe, Claude from the server (streamed answers, typed answers, the app's functions as tools,
@@ -30,7 +32,7 @@ Components work as in [SolidJS](https://www.solidjs.com) 2.0. A component is a f
 **once** and returns markup. It may make **signals**: values that change, read through an
 **accessor** such as `count!()` (Roc marks effectful functions with `!`). In markup, `{…}` is a
 **hole**. A hole that reads a signal is a small computation of its own: when the signal changes, the
-runtime runs that hole again and patches its own DOM node. Nothing else renders again.
+engine runs that hole again and patches its own DOM node. Nothing else renders again.
 
 The server renders each page to HTML first. Then the browser loads the same components, compiled to
 WebAssembly, and **hydrates** the page: it takes over the HTML the server sent and attaches the
@@ -183,6 +185,7 @@ Coding agents (and people) working here: read [AGENTS.md](AGENTS.md) first.
 | `just compiler-bugs` | Runs each Roc compiler bug rocx has met, with the nightly and with the fork |
 | `just grammar-check`, `just vscode-extension`, `just orca-plugin` | Editor support (see [In an editor](#in-an-editor)) |
 | `just example-apps`, `just example-shots`, `just db-bench` | Measure the example apps, take their screenshots and run the SQLite-against-Turso benchmark, for the docs' examples pages |
+| `just conformance` | The same pages, step by step, in the browser and on the phone's engine, their documents compared ([Tests](#tests)) |
 | `just js-bench` | Roc Solid in js-framework-benchmark: builds its entries into the benchmark's clone and measures them beside other frameworks, into `site/js-framework-benchmark.json` ([`benchmarks/jsframework`](benchmarks/jsframework)) |
 | `just check-times` | How long checking each example and the site takes, as CI measures it |
 | `just release-hosts`, `release-compilers`, `release-pack`, `release-test` | A release of rocx, in `release/out/`: what is built per target, the fork's compilers, the archives with `install.sh`, and an install of them tested (the release workflow runs these) |
@@ -634,12 +637,12 @@ routes as `Routes` does, and renders the page inside its layouts.
   sidebar's scroll, an open menu and its signals.
 
 With `--client <out>`, `rocx generate` also writes the browser's copy of the app: `<out>/main.roc`
-(the browser's program, `Root.view!`) and `<out>/static/rocx/` with `start.js`, `runtime.js`
-(minified: its comments and indentation gone, D-075; as it is written under `--dev`) and the
-stylesheet. Build the wasm beside them
+(the browser's program, `Root.view!`) and `<out>/static/rocx/` with `start.js` (the bootstrap and
+`web/engine.js` in one file, minified: its comments and indentation gone, D-075; as written under
+`--dev`) and the stylesheet. Build the wasm beside them
 (`roc build --target=wasm32 --opt=size --specialize=yes --output=<out>/static/rocx/app.wasm <out>/main.roc`,
 as `rocx build` builds it) and serve the directory with the server's `--static <out>/static`. A
-page's `/rocx/start.js` loads the other files. `rocx dev` does all of this for you.
+page's `/rocx/start.js` loads the wasm. `rocx dev` does all of this for you.
 
 `rocx build --static` writes the app as static files (into `dist/`, or `--out`), for a host with no
 server (GitHub Pages, a CDN): it builds the app for production, starts its server on a free port, and asks
@@ -649,11 +652,12 @@ the answers to the reads it made while rendering. `--base /docs/` puts every URL
 `--route <path>` asks for one no page links to (a page with params, `/feed.xml`); `--built <build>`
 uses a build already made. What only a server answers (methods that write, events, channels, a page
 behind a directory's middleware) isn't in the copy, and the build lists it. The docs site is built this
-way. The copy's `runtime.js`, as a release's, has only what the app uses (D-087): the host
-functions its wasm imports and the runtime's code they and the page reach, navigating in place only
-for an app of more than one page (or one that navigates), drags, a pointer's point and glides only
-where its markup has them. The js-framework-benchmark page shipped 128 KB of the minified
-runtime's 180 when it was last measured (2026-11-26).
+way. The copy's browser half, as a release's, has only what the app uses (D-087): its wasm is linked
+with the engine's features its code uses (navigating in place only for an app of more than one page
+or one that navigates; live updates, transitions, drags, a pointer's point, `on:frame`, forms, files
+and templates only where its code has them), and its `start.js` has the engine's page code that
+wasm and those features reach (web/README.md, "What an app ships"). examples/hello downloads 135.0
+KB with brotli (2026-11-29), against 197.0 KB with the whole engine and 56.0 with runtime.js.
 
 The browser's copy keeps each endpoint's method, URL and types but not its handler, and nothing it
 builds reaches a `+middleware.roc`. If a page or component reaches a module that imports what only the
@@ -1131,7 +1135,8 @@ or a stream, and its database, migrations, actors, log format, plugins and route
   effect waits, so a call that waits holds up nothing else and holds no thread.
 - A crash ends only its own call (a 500, a stream ended, a job run again); its memory is freed and
   its transaction rolled back.
-- It renders a page of components natively, byte for byte as the browser's runtime would.
+- It renders a page of components with the engine the browser runs (rocx-engine's server mode),
+  so the browser takes the HTML over as written.
 - It gives the app a database (Postgres, or SQLite in the server's process on SQLite's engine or
   Turso's: `Db`, migrations, transactions, notifications); plugins (what a package adds to an app:
   tables, loops, files, paths for development, checked when the server starts; never a route,
@@ -1160,24 +1165,28 @@ or a stream, and its database, migrations, actors, log format, plugins and route
 `server/README.md` has every module's API, and the docs' [platform pages](https://roc-solid.github.io/platform)
 and [reference](https://roc-solid.github.io/platform/reference) cover each part.
 
-**The browser platform** (`web/`). The app's page is one wasm module. A Rust host passes each of
-Roc's effects to `web/runtime.js`, which keeps the graph of signals, memos and computations,
-hydrates the document from the server's HTML and answers, runs holes again when what they read
-changes, and sends requests. `web/README.md` explains how.
+**The browser platform** (`web/`). The app's page is one wasm module: the app's Roc linked with
+rocx-engine (`engine/`, D-158), which keeps the graph of signals, memos and computations and a
+document of its own, so Roc's calls to it never leave the wasm. A small script, `web/engine.js`,
+applies each change to the page, hydrates the server's HTML by claiming its nodes for the engine's,
+passes events in, and does what only a browser can (requests and streams, history, animations).
+`web/README.md` explains how.
 
 **A native host for phones** (`native/`, an experiment). `rocx dev --android` runs an app's pages
-as Android's own views, with no WebView and no JavaScript: `native/core` is a Rust port of the
-browser runtime's engine. See `spike/native-apps/DESIGN.md` and `examples/pomodoro`.
+as Android's own views, with no WebView and no JavaScript: the same engine, under rocx-native
+(`native/core`), the phones' renderer and services (CSS, layout, motion, HTTP). An iOS shell
+(`native/ios`, Rust and objc2) runs the same pages in the simulator. See
+`spike/native-apps/README.md`, `spike/one-runtime/REPORT.md` and `examples/pomodoro`.
 
 ## Repository layout
 
 | Where | What |
 |---|---|
-| `rocx-cli/` | rocx itself, in Roc on the CLI platform: the command (`main.roc`), the transpiler (`Transpile.roc`), scoped styles (`Styles.roc`), routing (`Routes.roc`), the build (`Build.roc`) and its warning when the browser's copy reaches server-only code (`ServerOnly.roc`), stories, error remapping (`Remap.roc`), `rocx fmt`, `rocx dev` (`Dev.roc`; `SiteDev.roc` for `just dev`), `rocx check --sql` (`CheckSql.roc`), `rocx build`'s release (`Release.roc`), image (`Image.roc`) and static copy (`Static.roc`), the runtime minified and shaken for them (`Minify.roc`, `Shake.roc`), `rocx new` (`New.roc`), `rocx agents` (`Agents.roc`), `rocx render` (`Render.roc`), the help and the steps' look (`Help.roc`, `Term.roc`), versions and `rocx upgrade` (`Versions.roc`), the hosts and compiler it builds with (`Hosts.roc`), and the docs site's generated modules (`Site.roc`, `SiteSources.roc`, `SiteReference.roc`). Built into `bin/rocx`. `rocx-cli/rocx.mjs` lets the JavaScript tests call its functions by name (`rocx internal`) |
+| `rocx-cli/` | rocx itself, in Roc on the CLI platform: the command (`main.roc`), the transpiler (`Transpile.roc`), scoped styles (`Styles.roc`), routing (`Routes.roc`), the build (`Build.roc`) and its warning when the browser's copy reaches server-only code (`ServerOnly.roc`), stories, error remapping (`Remap.roc`), `rocx fmt`, `rocx dev` (`Dev.roc`; `SiteDev.roc` for `just dev`), `rocx check --sql` (`CheckSql.roc`), `rocx build`'s release (`Release.roc`), image (`Image.roc`) and static copy (`Static.roc`), what a page loads made smaller for them (`Minify.roc`, `Shake.roc`), `rocx new` (`New.roc`), `rocx agents` (`Agents.roc`), `rocx render` (`Render.roc`), the help and the steps' look (`Help.roc`, `Term.roc`), versions and `rocx upgrade` (`Versions.roc`), the hosts and compiler it builds with (`Hosts.roc`), and the docs site's generated modules (`Site.roc`, `SiteSources.roc`, `SiteReference.roc`). Built into `bin/rocx`. `rocx-cli/rocx.mjs` lets the JavaScript tests call its functions by name (`rocx internal`) |
 | `cli/` | The command-line platform rocx runs on: its Roc modules (`cli/platform`: output, files, commands, a watched directory tree, signals, a GET of a local server, a WebSocket, and `Events.next!`, the one wait) and its Rust host (`cli/host`); see its README |
 | `agents/` | What rocx tells coding agents (D-108): `block.md`, the block `rocx agents` writes into an app's AGENTS.md, and `guide.md`, the guide it points at (`.rocx/agents/guide.md` in an app). Both ship with each version |
 | `server/` | The server platform: native Roc in a Rust host (tokio, hyper, Postgres or SQLite, plugins, channels, actors, `Kv`); see `server/README.md` |
-| `web/` | The browser platform: the modules components are written with (`Html`, `Solid`, `Store`, `Router`, …) and HTTP's (`Server`, `Endpoint`, `Channel`, `Events`, `Middleware`, `OpenApi`), which the server platform shares; its Rust host (`web/host`, built for wasm32) and the memory it shares with the phone's host (`web/memory`); `runtime.js` and `start.js`; see `web/README.md` |
+| `web/` | The browser platform: the modules components are written with (`Html`, `Solid`, `Store`, `Router`, …) and HTTP's (`Server`, `Endpoint`, `Channel`, `Events`, `Middleware`, `OpenApi`), which the server platform shares; its host (`web/host`: rocx-engine built for wasm32, linked into each app's wasm), Roc's memory there and on the phones (`web/memory`), and the page's side, `engine.js` and `start.js`; see `web/README.md` |
 | `packages/` | The ecosystem. Each package has a README, a `PROPOSALS.md` of what it waits on, and a page on the docs site. A package whose modules use the server platform names it in its `main.roc`, with a `browser.roc` beside it for what the browser's half sees |
 | `packages/charts` | Bar, stacked bar, line, stacked area, sparkline, donut, scatter and heatmap charts, styled by custom properties or coloured by their data: the arithmetic in plain Roc (scales, round ticks, SVG paths, in `Dec`), the components copied into each app |
 | `packages/forms` | Zod-like schemas: one for the page and the endpoint, issues shown in place, `LiveForm` |
@@ -1194,7 +1203,8 @@ browser runtime's engine. See `spike/native-apps/DESIGN.md` and `examples/pomodo
 | `benchmarks/` | Roc Solid's entries in js-framework-benchmark, and the script that measures them |
 | `site/` | The docs site: pages in `routes/`, components in `Ui/`, demos in `Demos/`, real examples in `examples/`, its program in `main.roc` ([The docs site](#the-docs-site)) |
 | `editors/` | The `.rocx` grammar, the VS Code extension and the Orca plugin |
-| `native/` | The native host for phones, an experiment: a Rust port of the browser runtime's engine (`core`), Android's views (`android`, `android-dev`), and a Mac test harness (`mac`) |
+| `engine/` | rocx-engine, the one engine every target runs (D-158): web/platform's hosted functions, signals, memos, effects, the document, navigation, actions, channels, and the server's render (its server mode, which writes the HTML). Rust with no std, one thread; what it can't do itself it asks of each target's `Platform` |
+| `native/` | The phones' hosts, an experiment: rocx-native (`core`: the renderer and services under rocx-engine: CSS, layout, motion, SVG, HTTP), Android's shell (`android`, `android-dev`), iOS's (`ios`, Rust and objc2, on the simulator), and a Mac runner (`mac`) that renders without drawing, for tests |
 | `test/`, `web/test/`, `site/test/`, `server/test/` | Tests: the transpiler, routing and `rocx` commands; the browser platform; the docs site in a browser; the server platform |
 | `spike/` | Experiments and designs, each with a `README.md` or `DESIGN.md` |
 | `DECISIONS.md`, `TODO.md` | Why things are as they are (D-001 onward), and work still to do |
@@ -1252,15 +1262,26 @@ just test
 - `roc test` runs every Roc module's `expect`s: rocx's own (`rocx-cli/main.roc`), the site's
   (`site/main.roc` imports the platform's modules, the pages and their components, the demos' rules,
   the highlighter) and each package's (`packages/<name>/main.roc`).
-- `web/test/platform.test.mjs` builds components on the browser platform, renders them as the server
-  would in Node, then hydrates and uses them in Chromium: signals, `if`, `match` and `.map` in holes,
+- `web/test/platform.test.mjs` builds components on the browser platform, renders them in Node as
+  the server does (the engine's server mode, in a test build of the same wasm: web/host's `render`
+  feature), then hydrates and uses them in Chromium: signals, `if`, `match` and `.map` in holes,
   boundaries, contexts, documents, memory. `web/test/navigation.test.mjs` covers navigation in place.
   Before them, `cargo test` runs `web/memory`'s own tests (a run that unwinds freed, a box handed
   over still held).
+- The engine's own Rust tests and the phones' aren't part of `just test` yet: `cargo test --features
+  dynamic` and `cargo test --features server` in `engine/`, and `cargo test -p rocx-native --features
+  dynamic` in `native/` (the phones' renderer: the projection, CSS, layout).
+- `just conformance` (`test/conformance/`, macOS) runs web/test's pages step by step on each
+  target: the browser on the engine in Chromium, and the phone's engine through the Mac runner
+  (`native/mac`), comparing the documents after each step and listing what differs. Its reference
+  is runtime.js in Chromium (or Gecko), from master's last commit before D-158 (`--runtime-tree`
+  names another). `test/conformance/compare-hosts.sh` and `compare-server.mjs` compare the server's
+  pages, byte for byte, with a host from before D-158; `just measure` (`benchmarks/measure/`)
+  measures two trees side by side (downloads, render times, js-framework-benchmark).
 - `site/test/site.test.mjs` builds the docs site, starts its server, hydrates every page strictly and
   uses every demo in Chromium (the game with real keys). It compares every page the server renders
-  with the browser's own render, byte for byte outside its `<NoHydration>`s, both natively and as the
-  files GitHub Pages serves.
+  with the site's browser half rendering it in Node (the same engine, in wasm), byte for byte
+  outside its `<NoHydration>`s, both natively and as the files GitHub Pages serves.
 - `server/test/server.test.mjs` calls a small app on the server platform over HTTP: crashes and
   memory, streams, pages of components and, with `DATABASE_URL` set (`just db`), Postgres,
   transactions, migrations, jobs, cron, email over SMTP, live rooms, actors across a restart, and a

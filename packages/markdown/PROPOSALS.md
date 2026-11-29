@@ -49,10 +49,9 @@ Html :: [ …, Trusted(Str) ].{
 # static_str: Trusted(markup) => "<!--trusted-->${markup}<!--/trusted-->"
 ```
 
-```js
-// web/runtime.js, build(): case "trusted": { const t = document.createElement("template"); t.innerHTML = node.v; return t.content; }
-// adopt(): case "trusted": skip the cursor past the matching <!--/trusted-->.
-```
+The engine (`engine/src/engine.rs`) would build a `trusted` node as a range whose markup the page
+parses (a new op for web/engine.js; a phone reads it with `engine/src/html.rs`), and hydrating would
+claim the range and pass over what is inside, as it does a `<NoHydration>`.
 
 `rocx lint` would warn on `Html.trusted` as it refuses `Html.source_text`, and `<Markdown>`'s `raw`
 would gain `Trusted`.

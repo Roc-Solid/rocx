@@ -69,7 +69,7 @@ ExampleApp := [].{
 				<div><dt>Uses</dt><dd>{ExampleApp.uses(facts)}</dd></div>
 			</dl>
 			<p class="small">
-				{"Measured on ${ExampleApps.measured.date} at commit "}<code>{ExampleApps.measured.commit}</code>{". The wasm is the app's browser half, built with "}<code>--opt=size</code>{"; every page also loads the runtime, ${ExampleApp.kb(ExampleApps.runtime.brotli)} brotli. "}<a href={Paths.examples}>All the examples</a>{" says how they're measured."}
+				{"Measured on ${ExampleApps.measured.date} at commit "}<code>{ExampleApps.measured.commit}</code>{". The wasm is the app's browser half, built with "}<code>--opt=size</code>{"; every page also loads start.js, the page's JavaScript, ${ExampleApp.kb(ExampleApps.runtime.brotli)} brotli. "}<a href={Paths.examples}>All the examples</a>{" says how they're measured."}
 			</p>
 
 			<Heading id="run">Run it</Heading>

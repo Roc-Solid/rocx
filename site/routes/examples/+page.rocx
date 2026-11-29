@@ -58,7 +58,7 @@ view! = |_|
 			<Stats
 				stats={[
 					{ label: "The smallest browser half", value: ExampleApp.kb(Overview.smallest.brotli), note: "wasm, brotli: a page and a counter" },
-					{ label: "The runtime beside it", value: ExampleApp.kb(ExampleApps.runtime.brotli), note: "brotli: the JavaScript every page loads too" },
+					{ label: "The JavaScript beside it", value: ExampleApp.kb(ExampleApps.runtime.brotli), note: "brotli: start.js, which every page loads too" },
 					{ label: "The largest here", value: ExampleApp.kb(Overview.largest.brotli), note: "wasm, brotli: ${Overview.largest_name}" },
 					{ label: "Echo, answered", value: Overview.rps(ExampleApps.bench, "simple", 64), note: Overview.echo_note },
 				]}

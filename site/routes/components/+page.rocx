@@ -600,8 +600,8 @@ view! = |_|
 				</li>
 				<li>
 					<strong>Only the page's tree runs</strong>: without the shelf, its endpoint isn't read. The answers
-					go at the end of the page, beside <code>/rocx/start.js</code>, which loads the runtime and the app's
-					wasm and hydrates. Every page loads the same wasm, with every page's components.
+					go at the end of the page, beside <code>/rocx/start.js</code>, which loads the app's wasm (the
+					engine in it) and hydrates. Every page loads the same wasm, with every page's components.
 				</li>
 				<li>
 					<strong>What never changes in the browser goes in a <code>{"<NoHydration>"}</code></strong>: prose,
@@ -735,7 +735,7 @@ view! = |_|
 					<strong>The page's own JavaScript.</strong> For what the platform has no module for (vibration,
 					the clipboard), <code>{"Browser.call!(\"vibrate\", { ms: 50 })"}</code> (<code>import pf.Browser</code>)
 					calls the function the page gave the runtime as <code>vibrate</code>
-					(<code>{"Runtime.load(wasm, { effects })"}</code>), with the argument as parsed JSON, like Elm's
+					(<code>{"Engine.load(wasm, { effects })"}</code>), with the argument as parsed JSON, like Elm's
 					ports. <code>{"Browser.focus!(\"card-title\")"}</code> focuses the element with that id. Both run
 					after the handler and the page's patch; in an effect,
 					<code>{"on_settled!(|| Browser.focus!(\"card-title\"))"}</code> focuses a field as its part shows.

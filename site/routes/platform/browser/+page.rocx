@@ -15,7 +15,7 @@ import ../../../Ui/ArchBox
 
 meta = {
 	title: "The browser",
-	description: "The Roc Solid browser platform: an app's pages compiled to WebAssembly, a Rust host inside it, and a JavaScript runtime that hydrates the page the server sent, runs holes again when signals change, and navigates without reloading. With the sizes and timings this build measured.",
+	description: "The Roc Solid browser platform: an app's pages compiled to WebAssembly with rocx-engine, the Rust engine that keeps the signals and runs holes again when they change, and a page of JavaScript that hydrates the page the server sent, applies the engine's changes and navigates without reloading. With the sizes and timings this build measured.",
 	toc: [
 		{ id: "parts", label: "The parts" },
 		{ id: "modules", label: "What components can use" },
@@ -46,31 +46,36 @@ view! = |_| {
 		<NoHydration>
 			<PageHero
 				eyebrow="The platform · the browser"
-				title="The components in WebAssembly, a Rust host, and a page of JavaScript"
+				title="The components and the engine in WebAssembly, and a page of JavaScript"
 			>
 				The browser runs the same components the server renders: every page, with its layouts, compiled
-				to one WebAssembly module. Your Roc decides what each hole shows and what each handler does. A
-				JavaScript runtime tracks what reads what, runs a hole again when what it read changes, and
-				touches the DOM. You write no JavaScript.
+				to one WebAssembly module with rocx-engine, the Rust engine every target runs. Your Roc decides
+				what each hole shows and what each handler does. The engine tracks what reads what and runs a hole
+				again when what it read changes, inside the wasm; a page of JavaScript applies what changed to the
+				DOM. You write no JavaScript.
 			</PageHero>
 
 			<Heading id="parts">The parts</Heading>
 			<Arch
 				left={[
-					<ArchBox kind="js" name={[<code>web/runtime.js</code>]}>
+					<ArchBox kind="js" name={[<code>web/engine.js</code>]}>
 						<p>
-							JavaScript. Hydrates the server's document. Keeps the signals, memos, effects and
-							computations, and which component owns what. Runs a hole's Roc again when what it read
-							changes, and patches its node. Runs effects once their markup is on the page; starts timers,
-							sends requests and forms, navigates, and listens to streams and channels.
+							JavaScript, and nothing that decides. Claims the server's nodes for the engine's as the page
+							hydrates, applies each batch of changes to the DOM, and passes events in. Does what only a
+							browser can: requests and streams, timers, history, scroll and focus, animations, drags by
+							touch.
 						</p>
 					</ArchBox>,
 				]}
-				wire="ids and strings"
+				wire="ops and events"
 				right={[
 					<ArchBox kind="wasm" label="One wasm module">
-						<ArchBox kind="rust" name={[<code>web/host</code>]}>
-							<p>Rust, inside the wasm: Roc's memory, and each of the platform's effects passed on to the runtime.</p>
+						<ArchBox kind="rust" name={[<code>engine/</code>, <>{" (rocx-engine)"}</>]}>
+							<p>
+								Rust, inside the wasm: every hosted function, the signals, memos, effects and computations,
+								which component owns what, a document of its own, navigation, forms and channels. Roc's
+								memory. The same crate runs on phones and renders on the server.
+							</p>
 						</ArchBox>
 						<ArchBox kind="roc" name={[<>{"The app, on "}</>, <code>web/platform</code>]}>
 							<p>
@@ -82,14 +87,16 @@ view! = |_| {
 				]}
 			/>
 			<p>
-				Markup reaches the runtime as JSON: elements, text, and holes, each a Roc closure the runtime keeps
+				Markup reaches the engine as JSON: elements, text, and holes, each a Roc closure the engine keeps
 				boxed under an id. Running a hole calls the app's <code>run</code> with its box, and the answer is
-				JSON again: a text, an attribute's value, or markup. The server renders the same JSON natively
-				(<a href={"${Paths.platform_server}#pages"}>pages, rendered on the server</a>). Lists are cheaper:
-				once the page is up, a <code>.map</code>'s first row sends its skeleton (its elements, and the
-				attributes and text written in the file), which the runtime keeps and copies; each later row sends
-				only what fills the copy (its holes, handlers and values). The bootstrap, <code>web/start.js</code>,
-				ends every page: it loads the runtime and the wasm from beside itself, and hydrates the document.
+				JSON again: a text, an attribute's value, or markup. The engine builds a document of its own from
+				it, and after each flush sends the page what changed as one batch of operations. The server renders
+				the same JSON with the same engine (<a href={"${Paths.platform_server}#pages"}>pages, rendered on
+				the server</a>). Lists are cheaper: once the page is up, a <code>.map</code>'s first row sends its
+				skeleton (its elements, and the attributes and text written in the file), which the page keeps and
+				copies; each later row sends only what fills the copy (its holes, handlers and values). The
+				bootstrap, <code>/rocx/start.js</code> (<code>web/start.js</code> with <code>web/engine.js</code>),
+				ends every page: it loads the wasm from beside itself, and hydrates the document.
 			</p>
 
 			<Heading id="modules">What components can use</Heading>
@@ -130,9 +137,10 @@ view! = |_| {
 				(<code>Generated/Root</code>): a whole document, the page at the browser's path inside its layouts.
 				The platform gives the host two functions: mount the root, and run a kept box. The browser answers
 				no requests: every endpoint a component reads is the server's (in the tests, Node answers reads
-				from the answers the page recorded). The rest of the header is what Roc may ask of the runtime, each
-				a call into JavaScript: boxes, signals, memos, fetches (an endpoint's read is a GET), streams,
-				channels, contexts, where the page is (<code>Router.location!</code>), and so on.
+				from the answers the page recorded). The rest of the header is what Roc may ask of the engine, each
+				a Rust call inside the wasm: boxes, signals, memos, fetches (an endpoint's read is a GET), streams,
+				channels, contexts, where the page is (<code>Router.location!</code>), and so on. What the engine
+				can't do itself (a request, a timer, the history) it asks of the page's JavaScript.
 			</p>
 			<details>
 				<summary>The whole header: <code>{Sources.platform_header.file}</code></summary>
@@ -143,16 +151,20 @@ view! = |_| {
 			<p>You press <b>+</b> on the counter on the <a href={Paths.root}>front page</a>. Then:</p>
 			<Trace>
 				<li>
-					<Who kind="js">JavaScript</Who> The button's listener, attached at hydration, holds the id of the
-					handler's box. The runtime opens a turn and asks the host to run it.
+					<Who kind="js">JavaScript</Who> The document's listener for clicks (the engine said its handlers
+					take them) finds the engine's node under the click and passes the click in.
+				</li>
+				<li>
+					<Who kind="rust">Rust</Who> The engine bubbles it through its own document to the button's handler,
+					and runs its box.
 				</li>
 				<li>
 					<Who kind="roc">Roc</Who> <code>{"|| set_count!(count!() + 1)"}</code> runs:
-					<code>count!()</code> asks the runtime for the signal's value (3), and <code>set_count!</code>
+					<code>count!()</code> asks the engine for the signal's value (3), and <code>set_count!</code>
 					hands it the next one (4), boxed.
 				</li>
 				<li>
-					<Who kind="js">JavaScript</Who> When the handler returns, its writes apply: the signal holds 4,
+					<Who kind="rust">Rust</Who> When the handler returns, its writes apply: the signal holds 4,
 					and the three computations that read it are due: the <code>{"<output>"}</code>'s text, the
 					<code>negative</code> class, and the Reset button's <code>disabled</code>.
 				</li>
@@ -161,8 +173,11 @@ view! = |_| {
 					<code>disabled</code> still false.
 				</li>
 				<li>
-					<Who kind="js">JavaScript</Who> Only the text changed, so only its node is set: an unchanged value
-					isn't patched. (Reset to 0 would patch the button too.)
+					<Who kind="rust">Rust</Who> Only the text changed, so only its node changes in the engine's
+					document: an unchanged value isn't patched. (Reset to 0 would patch the button too.)
+				</li>
+				<li>
+					<Who kind="js">JavaScript</Who> The page applies the flush's one change: the text node is set.
 				</li>
 			</Trace>
 
@@ -171,33 +186,36 @@ view! = |_| {
 			<Trace>
 				<li>
 					<Who kind="js">JavaScript</Who> The page ends with a script holding its endpoint reads'
-					answers, then the bootstrap, <code>/rocx/start.js</code>. It fetches the runtime and the app's
-					wasm ({Facts.fact!("client_brotli")} with brotli for this site, one module for every page) from
-					beside itself, has the runtime compile the wasm, and asks it to hydrate the document.
+					answers, then the bootstrap, <code>/rocx/start.js</code>. It fetches the app's wasm
+					({Facts.fact!("client_brotli")} with brotli for this site, one module for every page, the engine
+					in it) from beside itself, compiles it, and hydrates the document.
 				</li>
 				<li>
-					<Who kind="js">JavaScript</Who> The runtime reads the answers and takes their script out of the
-					page.
+					<Who kind="js">JavaScript</Who> It reads the answers and takes their script out of the page.
 				</li>
 				<li>
 					<Who kind="roc">Roc</Who> The root runs once: it reads where the page is
 					(<code>Router.location!</code>) and renders that page in its layouts, a whole document, each
-					component once, where it is rendered.
+					component once, where it is rendered. A read whose answer the page has (under <code>GET</code>
+					and its URL) gets it from there.
 				</li>
 				<li>
-					<Who kind="js">JavaScript</Who> The runtime walks the server's nodes beside Roc's markup, from the
-					doctype and <code>{"<html>"}</code> down, attaching each computation to its node. The server's
-					HTML comments mark each hole, list row and <code>if</code> branch
-					(<code>{"<!--x-->…<!--/x-->"}</code>). Nothing is fetched or built again: a read whose answer the
-					page has (under <code>GET</code> and its URL) gets it from there.
+					<Who kind="rust">Rust</Who> The engine builds its document from that, as on a fresh start, but
+					the page doesn't apply it.
+				</li>
+				<li>
+					<Who kind="js">JavaScript</Who> Instead it walks the engine's document beside the server's nodes,
+					from the doctype and <code>{"<html>"}</code> down, claiming each node for the engine's. The
+					server's HTML comments mark each hole, list row and <code>if</code> branch
+					(<code>{"<!--x-->…<!--/x-->"}</code>). Nothing is fetched or built again.
 				</li>
 				<li>
 					<Who kind="js">JavaScript</Who> Elements a browser extension put straight in
 					<code>{"<body>"}</code> or <code>{"<head>"}</code> (a password manager's popup, a dark theme's
 					style) are passed over, and stay. Any other mismatch (the HTML parser moved a
 					<code>{"<div>"}</code> out of a <code>{"<p>"}</code>) makes the runtime warn, naming the node and
-					its place, tell the page (a <code>rocx:mismatch</code> event, for error reporting), and render
-					<code>{"<body>"}</code>'s children again from the same answers. <code>{"<head>"}</code> is left
+					its place, tell the page (a <code>rocx:mismatch</code> event, for error reporting), and make
+					<code>{"<body>"}</code>'s children again from the engine's document. <code>{"<head>"}</code> is left
 					alone: rendering it again would rerun its scripts and flash its styles. To investigate one,
 					<code>{"localStorage.setItem(\"rocx:strict\", \"1\")"}</code> makes the next load throw at the
 					mismatch instead.
@@ -217,7 +235,7 @@ view! = |_| {
 				no markers inside, leaving its reads out of the page's answers. In the browser's copy of a
 				<code>.rocx</code> file (in <code>build/client</code>, which rocx writes) the region has no
 				children, and imports only they used are gone, so none of it is in the wasm. Hydration skips the
-				nodes between the markers, never building, adopting or patching them; a <code>{"<body>"}</code>
+				nodes between the markers, never building, claiming or patching them; a <code>{"<body>"}</code>
 				rendered again keeps them.
 			</p>
 			<p>
@@ -229,9 +247,9 @@ view! = |_| {
 
 			<Heading id="navigation">Moving between pages</Heading>
 			<p>
-				After hydration, a link to another of the app's pages doesn't reload. The runtime fetches that
-				page's HTML document, as a reload would, and renders it from the document's answers with the wasm it
-				has (every page is in the one module). Layouts both pages share stay, the address goes into the
+				After hydration, a link to another of the app's pages doesn't reload. The page fetches that page's
+				HTML document, as a reload would, and the engine renders it from the document's answers with the
+				wasm it has (every page is in the one module). Layouts both pages share stay, the address goes into the
 				history, and scroll, focus and title change as on a reload.
 				<a href={"${Paths.routing}#navigating"}>Navigating without a reload</a> lists what an app controls.
 			</p>
@@ -239,10 +257,10 @@ view! = |_| {
 			<Heading id="waiting">Waiting, in wasm</Heading>
 			<p>
 				A component reads a memo that waits for the server (an endpoint's answer, say) as a plain value: no
-				async in Roc, and no JSPI. Until the answer is in, the read throws, in JavaScript, through the Roc
-				frames that asked. The runtime catches it where it ran the computation, puts Roc's stack pointer back,
-				and runs the computation again when the answer comes; the host frees what the stopped run allocated
-				(<a href="#memory">memory</a>). The first time, a <code>{"<Loading>"}</code> above shows its
+				async in Roc, and no JSPI. Until the answer is in, the read ends the call into Roc with a throw
+				through the wasm frames that asked. JavaScript catches it around the call, puts Roc's stack pointer
+				back, and the engine runs the computation again when the answer comes, freeing what the stopped run
+				allocated (<a href="#memory">memory</a>). The first time, a <code>{"<Loading>"}</code> above shows its
 				fallback; after that, what was shown stays until the new value is in
 				(<a href={"${Paths.components}#waiting"}>waiting and failing</a>).
 			</p>
@@ -251,10 +269,9 @@ view! = |_| {
 			<p>
 				Measured by <code>site/build.mjs</code> in Node {Facts.fact!("node")}: this site's wasm, built three
 				ways (the other two on {Facts.fact!("compared")}, when <code>node site/build.mjs</code> last compared
-				them). "Rendering" is the wasm rendering the <a href={Paths.root}>front page</a> as the server would,
-				from the server's answers, after warming up: every component and hole outside its
-				<code>{"<NoHydration>"}</code>s, once. Each build's output is checked against the server's, byte for
-				byte, before it is timed.
+				them). "Rendering" is the wasm rendering the <a href={Paths.root}>front page</a> as a fresh page,
+				from the server's answers, with no DOM: every component and hole outside its
+				<code>{"<NoHydration>"}</code>s, once, the median of 50.
 			</p>
 			<TableWrap>
 				<table class="compare">
@@ -269,11 +286,13 @@ view! = |_| {
 			<p>
 				Specializing Roc's lambda sets makes this site's wasm the smallest download;
 				<code>--opt=speed</code> renders a little faster and is the biggest raw. Compiling this site's wasm
-				took {Facts.fact!("client_compile_ms")} ms in Node. The whole runtime, minified as rocx writes it
-				into the browser's copy, is {Facts.fact!("runtime_gzip")} of JavaScript gzipped. A release or a
-				static copy (<code>rocx build</code>, <code>--static</code>) ships only the
-				runtime code the app's wasm reaches, without in-place navigation, drags or glides where the app has
-				none, as this site's static copy does. The <a href={Paths.showcase}>showcase</a> measures itself as
+				took {Facts.fact!("client_compile_ms")} ms in Node. The page's JavaScript, <code>start.js</code> with
+				<code>engine.js</code> minified as rocx writes it into the browser's copy, is
+				{Facts.fact!("runtime_gzip")} gzipped. A release or a static copy (<code>rocx build</code>,
+				<code>--static</code>) builds an app's wasm with only the engine's parts its code uses (navigating
+				in place, live updates, transitions, drags, pointers, frames, forms, files, templates) and shakes
+				<code>start.js</code> to what that wasm reaches: examples/hello downloads 135.0 KB with brotli,
+				this site's front page 493.5 KB, all of it. The <a href={Paths.showcase}>showcase</a> measures itself as
 				it runs (frames a second, and what each costs, Roc and patches together);
 				<a href={Paths.examples_js_framework_benchmark}>js-framework-benchmark</a> measures the platform beside
 				Solid, Leptos, Joy, React and hand-written DOM code.
@@ -282,7 +301,7 @@ view! = |_| {
 			<p>
 				Roc's floating-point code weighs most in the wasm. Building with and without it, parsing a float
 				from a string costs about 18 KB compressed, printing one about 12 KB, and sine and cosine about 5 KB.
-				So the runtime sends frame times as whole microseconds, the showcase's flock prints its positions as
+				So the page sends frame times as whole microseconds, the showcase's flock prints its positions as
 				whole numbers, and a bird's heading is a random vector scaled by a square root, one wasm
 				instruction.
 			</p>
@@ -292,13 +311,13 @@ view! = |_| {
 
 			<Heading id="memory">Memory</Heading>
 			<p>
-				A page keeps its wasm instance while it is open, so memory has to come back. Roc's memory is the
-				host's: a Rust crate, <code>web/memory</code>, which the phone's host uses too. It allocates
-				power-of-two slots, as Zig's allocator for wasm does, and counts what is live. A box the runtime
-				keeps (a hole's closure, a signal's value) is released when what made it goes: a row dropped, an
-				<code>if</code> switching branch, a value replaced. A run that stops to wait skips the frees Roc
-				would make on the way out, so the host notes what each run allocates and frees what a stopped run
-				still held once the runtime lets go of what it made. The tests click, type, add and drop rows, wait
+				A page keeps its wasm instance while it is open, so memory has to come back. Roc's memory and the
+				engine's are a Rust crate, <code>web/memory</code>, which the engine uses on a phone too. It
+				allocates power-of-two slots, as Zig's allocator for wasm does, and counts what is live. A box the
+				engine keeps (a hole's closure, a signal's value) is released when what made it goes: a row
+				dropped, an <code>if</code> switching branch, a value replaced. A run that stops to wait skips the
+				frees Roc would make on the way out, so each run's allocations are noted, and what a stopped run
+				still held is freed once the engine lets go of what it made. The tests click, type, add and drop rows, wait
 				for the server, and render pages over and over, checking that live allocations don't grow.
 			</p>
 		</NoHydration>

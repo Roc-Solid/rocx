@@ -268,11 +268,12 @@ view! = |_|
 			<Heading id="pages">Pages, rendered on the server</Heading>
 			<p>
 				A page is one tree of components: its layouts, the page, and what they contain. The host renders
-				it whole (<code>server/host/src/signals.rs</code>) exactly as the browser's runtime would: each
-				component and hole runs once, nothing is tracked or waits, and a memo is computed when made. HTML
-				comments mark each hole for hydration; markup inside <code>{"<NoHydration>"}</code> is plain HTML,
-				never hydrated. The site's tests check that the host and the browser's runtime render every page
-				the same, byte for byte.
+				it whole with rocx-engine, the engine the browser and the phones run, in its server mode
+				(<code>engine/src/server.rs</code>): each component and hole runs once, nothing is tracked or
+				waits, and a memo is computed when made. HTML comments mark each hole for hydration; markup inside
+				<code>{"<NoHydration>"}</code> is plain HTML, never hydrated. The site's tests check that the host
+				and the site's browser half, rendering in Node with the same engine, write every page the same,
+				byte for byte.
 			</p>
 			<p>
 				A component's endpoint read (<code>.read!()</code>, a GET of the app's own path) is made
