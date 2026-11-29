@@ -15,9 +15,6 @@ and what is parked, with why.
 ## Bugs
 
 - **Bugs the docs pass found (2026-11-24):**
-  - examples/notes: `DELETE /api/notes/<id>` deletes a note that isn't archived; the archive-first
-    rule is only in the page's route (`routes/notes/[id]/+server.roc`), not in `Notebook.delete!`.
-    `http.test.mjs` archives first, so it doesn't see it.
   - packages/posthog: `sent!` drops a batch that is `TooLarge` without a log line.
   - packages/storage: directory and memory buckets keep multipart parts under `.uploads/`, and an
     app's key starting with `.uploads` isn't refused.

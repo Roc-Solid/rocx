@@ -311,6 +311,11 @@ describe("Notes over HTTP", { skip: noDatabase }, () => {
 		assert.equal((await refused("/api/notes/99999999", undefined, "GET"))[0], 404);
 		assert.equal((await refused("/api/notes/abc", undefined, "GET"))[0], 404);
 
+		// Deleting takes two steps in the API too: an archived note only.
+		assert.equal((await refused(`/api/notes/${id}/archived`, { archived: false }, "PUT"))[0], 200, "brought back");
+		assert.deepEqual(await refused(`/api/notes/${id}`, undefined, "DELETE"), [409, "Archive a note before deleting it."]);
+		assert.equal((await refused(`/api/notes/${id}`, undefined, "GET"))[0], 200, "still there");
+		await api.json(`/api/notes/${id}/archived`, { archived: true }, "PUT");
 		assert.deepEqual((await api.json(`/api/notes/${id}`, undefined, "DELETE")).json(), { deleted: id });
 		assert.equal((await refused(`/api/notes/${id}`, undefined, "GET"))[0], 404);
 

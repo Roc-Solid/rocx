@@ -278,9 +278,9 @@ got a prompt. With a wrong token it got 401.
   written at most once a minute, so a busy agent writes one row a minute, not one per call.
 - **An AI client needs a token**, even from the browser the person is signed in on. An agent acts
   for you only with a token you made for it, and that you can revoke.
-- **Deleting takes two steps on the pages** (archive, then delete for good), and no MCP tool
-  deletes. The JSON API's `DELETE /api/notes/<id>` is the exception: with a token that may write
-  (or your session cookie), it deletes any of your notes, archived or not.
+- **Deleting takes two steps** (archive, then delete for good), on the pages and in the JSON API
+  alike (`Notebook.delete!`: `DELETE /api/notes/<id>` of a note that isn't archived is a 409), and
+  no MCP tool deletes.
 - **Search covers archived notes** (marked as archived); the lists don't. A note's id is a number,
   but a note that isn't yours is answered exactly as one that doesn't exist.
 - **`tag_note` sets all of a note's tags**, as the API's `PUT` does, so an agent reads the note

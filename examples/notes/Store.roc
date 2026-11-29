@@ -214,7 +214,7 @@ Store := [].{
 	## A note gone for good.
 	delete! : Str, Str => Try({}, Store.Problem)
 	delete! = |person, id| {
-		gone = Db.run!("delete from notes where person_id = $1 and id = $2", [Text(numbered(person)?), Text(numbered(id)?)])?
+		gone = Db.run!("delete from notes where person_id = $1 and id = $2 and archived", [Text(numbered(person)?), Text(numbered(id)?)])?
 		if (gone == 0) Err(NotFound) else Ok({})
 	}
 

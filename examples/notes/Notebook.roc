@@ -79,11 +79,17 @@ Notebook := [].{
 		stored!(Store.set_pinned!(me.person.id, id, pinned))
 	}
 
-	## A note deleted for good.
+	## A note deleted for good: an archived one only (409 otherwise), so a slip loses nothing,
+	## whoever asks (the note page's button, the JSON API's `DELETE`).
 	delete! : Middlewares.Me, Str => Try({}, Endpoint.Refusal)
 	delete! = |me, id| {
 		Notebook.writer(me)?
-		stored!(Store.delete!(me.person.id, id))
+		note = Notebook.read!(me, id)?
+		if note.archived {
+			stored!(Store.delete!(me.person.id, id))
+		} else {
+			Err(Conflict("Archive a note before deleting it."))
+		}
 	}
 
 	## Whether who is asking may write: a session may, and a token unless it was made read-only

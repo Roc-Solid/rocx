@@ -24,17 +24,12 @@ post! = |{ params, context, body, .. }|
 		"archive" => Notebook.archive!(context, params.id, Bool.True)
 		"restore" => Notebook.archive!(context, params.id, Bool.False)
 		"delete" => {
-			note = Notebook.read!(context, params.id)?
-			if note.archived {
-				Notebook.delete!(context, params.id)?
-				Err(Answer(Server.redirect("/?archived=true")))
-			} else {
-				Err(Conflict("Archive a note before deleting it."))
-			}
+			Notebook.delete!(context, params.id)?
+			Err(Answer(Server.redirect("/?archived=true")))
 		}
 		_ => Err(BadRequest("Pin, unpin, archive, restore or delete: not ${body.action}."))
 	}
 
-## A note deleted, for good.
+## A note deleted, for good: an archived one (409 otherwise, as the note page's button).
 delete! : { request : Server.Request, params : { id : Str }, context : Middlewares.Me } => Try({ deleted : Str }, Endpoint.Refusal)
 delete! = |{ params, context, .. }| Notebook.delete!(context, params.id).map_ok(|{}| { deleted: params.id })
