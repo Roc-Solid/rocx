@@ -8707,3 +8707,61 @@ has `?v=` in its pages, which a static host ignores.
 
 **Reversible:** yes: the bootstrap names start.js alone again, and `file` keeps nothing but files
 named by their content.
+
+## D-149 An agent used as a tool counts what it cost in its caller's: a listener's tool answers its cost
+
+**Status.** Built (2026-11-29).
+
+**Context.** D-146 gave every packages/ai reply a `cost_usd` and every run a `Step`, where a
+spending limit is checked. An agent used as a tool (`Agent.as_tool`) runs calls of its own, and its
+tool result was its text alone (a `Tool.Outcome`), so what those calls cost was on their own
+`ai.turn` lines but not in its caller's `cost_usd` or steps: a team's limit didn't see what its
+agents spent (packages/ai's PROPOSALS.md, 11). A run that failed part-way answered no cost at all,
+though its earlier turns had been billed.
+
+**Options.**
+1. The agent tells its caller a `Spent` update as it runs. Roc's closures can't change their
+   caller's variables, so the caller couldn't add it to its running total: the cost has to come
+   back as a return value.
+2. A cost field on `Tool.Outcome`, which packages/mcp and every tool constructor share, for a
+   number only agents make.
+3. The listener's run (`Tool.with_listener`, which only packages/ai uses) answers its cost beside
+   its outcome.
+
+**Decision.** 3.
+
+- packages/tools: `Tool.Listener : { updates : Bool, tell! : Tool.Update => Try({}, [Stopped]) }`
+  (whether the caller wants updates, and where to tell them) and
+  `Tool.Ran : { outcome : Outcome, cost_usd : Dec }`; `with_listener` and `listener_of` take
+  `JsonValue, ctx, Listener => Ran`. `Tool.Outcome`, MCP and a plain tool are unchanged; an MCP
+  server runs an agent without a listener, as before.
+- packages/ai: `run!` runs a tool's listener whenever it has one (before, only with `updates`),
+  passing `updates` on, and adds what it answers to the run's `cost_usd`, its steps' included.
+  `as_tool` answers its run's cost and asks its model for updates only when its caller does. A
+  run's `usage` stays its own model's tokens (the maintainer's choice: tokens of different models
+  don't add up, and the API never sums them).
+- `Ai.run_with_cost!`: `run!`'s result with what the run cost however it ended (a refusal, a later
+  turn refused by the API, its listener stopping it), which `as_tool` uses, so an agent that fails
+  part-way counts the turns it was billed for. `Turn.billed` leaves out a refusal before any
+  output, but in the categories the API bills then (`bio`, `frontier_llm`, `reasoning_extraction`),
+  as it already did for a fallback's declined attempts.
+- **Example:** an answer of the chat may spend $0.25, its agents included, checked at each step; its
+  last event says what a finished answer cost.
+- **Tests:** Turn's expects (a refusal before any output free, but in a billed category; one partway
+  through billed); example/test (a chat's cost counting the notes keeper's turns; a keeper that fails
+  after a billed turn counted; the limit stopping the answer at the step after the keeper's work,
+  which the assistant's own turn alone stays under).
+- **Docs:** packages/ai's README (Agents, Steps, What it costs, the modules), PROPOSALS.md (11 gone),
+  packages/tools' README, the docs site's AI and tools pages, TODO.md.
+
+**Why.** The cost of a team is the number a limit is set in, and only a return value can carry it
+back in Roc. The listener is already the agent-only path, used by packages/ai alone, so its shape
+can change without touching what MCP and every tool share.
+
+**Costs.** A limit is checked when an agent returns, at the caller's next step, so a runaway agent
+is bounded by its own `max_turns` (the maintainer chose not to pass a budget down for now). Only
+agents report a cost; another tool (a paid API's call) can't yet (left for when a tool needs it).
+An agent's own `updates` field now counts only when it is asked directly (`Agent.ask!`, `chat!`)
+or by an MCP server; as another run's tool, its caller's `updates` decides.
+
+**Reversible:** yes: the listener answers an `Outcome` again, and `run_with_cost!` goes.

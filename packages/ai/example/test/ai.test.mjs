@@ -103,6 +103,9 @@ test("a chat: the assistant hands the note to the notes keeper, an agent it uses
 	assert.equal(done.done, true);
 	assert.equal(done.problem, "");
 	assert.deepEqual(done.notes, [{ id: 1, text: "Buy oat milk" }]);
+	// The answer's cost counts the notes keeper's two turns with the assistant's two, each the
+	// stand-in's usage on claude-opus-5-5 ($0.0009424).
+	assert.equal(done.cost_usd, 0.0037696);
 
 	const [assistant1, keeper1, keeper2, assistant2] = api.requests.slice(sent).map((request) => request.body);
 	const headers = api.requests[sent].headers;
@@ -349,6 +352,32 @@ test("what a fallback costs: each attempt at its model's prices, a decline befor
 	const unknown = await app.client().json("/api/notes/summary", {});
 	assert.deepEqual(unknown.json(), { text: "Hi.", cost_usd: 0 });
 	await until(() => app.logs().some((line) => line.msg === "ai.price" && line.model === "acme-model-1"), { ms: 5000 });
+});
+
+test("an agent that fails part-way still counts what it spent: its turn before the failure is in its caller's cost", async () => {
+	const sent = api.requests.length;
+	api.turn({ blocks: [{ type: "tool_use", id: "toolu_f1", name: "notes_keeper", input: { task: "Add a note: Water the plants" } }], stop: "tool_use" });
+	api.turn({ blocks: [{ type: "tool_use", id: "toolu_f2", name: "add_note", input: { text: "Water the plants" } }], stop: "tool_use" });
+	api.fail(400, "invalid_request_error", "messages: too long");
+	api.turn({ blocks: [{ type: "text", text: "I couldn't note it." }] });
+	const heard = await say(app.client(), "c-fail", "Remember to water the plants");
+	assert.equal(textOf(heard), "I couldn't note it.");
+	assert.equal(api.requests.length, sent + 4);
+	// The assistant's two turns and the keeper's one billed turn; the refused request isn't billed.
+	assert.equal(heard.at(-1).cost_usd, 0.0028272);
+});
+
+test("an answer's limit counts what its agents spent: the step after the notes keeper's work stops it", async () => {
+	const sent = api.requests.length;
+	// Each turn written long: $0.1001024 on claude-opus-5-5, so the assistant's turn alone is under
+	// the limit ($0.25), and with the keeper's two over it.
+	const long = { output_tokens: 5000 };
+	api.turn({ blocks: [{ type: "tool_use", id: "toolu_l1", name: "notes_keeper", input: { task: "Add a note: Call the plumber" } }], stop: "tool_use", usage: long });
+	api.turn({ blocks: [{ type: "tool_use", id: "toolu_l2", name: "add_note", input: { text: "Call the plumber" } }], stop: "tool_use", usage: long });
+	api.turn({ blocks: [{ type: "text", text: "Added it." }], usage: long });
+	const heard = await say(app.client(), "c-limit", "Remember to call the plumber");
+	assert.equal(heard.at(-1).problem, "That answer reached its limit of 0.25 USD; ask again to go on.");
+	assert.equal(api.requests.length, sent + 3, "stopped at the step: the assistant wasn't asked again");
 });
 
 test("a 429 is tried again after retry-after; a 400 isn't", async () => {

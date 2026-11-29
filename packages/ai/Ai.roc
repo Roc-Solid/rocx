@@ -107,15 +107,15 @@ Ai := [].{
 	## tool in use, from this call's model or an agent it called), and, once a turn's tools have
 	## run, the conversation so far (`Step`): its `messages` end with the tools' results, so they can
 	## be kept and sent again as a request's `messages` to go on (after the server stopped mid-run,
-	## say), with what the run has used and cost so far. Its listener's `Err` ends the run there
-	## (`Stopped`): a spending limit, checked each step.
+	## say), with what the run has used and cost so far (the agents it used as tools included). Its
+	## listener's `Err` ends the run there (`Stopped`): a spending limit, checked each step.
 	Heard : [Text(Str), Calling(Str), Update(Tool.Update), Step({ messages : List(Message), usage : Turn.Usage, cost_usd : Dec })]
 
 	## The answer: its text, the conversation with it (to go on with, or to keep), why the model
-	## stopped (`MaxTokens`: the text is cut off), what it used (`usage`, in tokens) and cost
-	## (`cost_usd`, in US dollars at the API's list prices: `Price`), all of `run!`'s turns, and the
-	## model that wrote it. A model `Price` doesn't know costs 0, with a warning on the log
-	## (`ai.price`).
+	## stopped (`MaxTokens`: the text is cut off), what it used (`usage`, in tokens: all of `run!`'s
+	## turns) and cost (`cost_usd`, in US dollars at the API's list prices: `Price`; `run!`'s turns
+	## and the agents it used as tools), and the model that wrote it. A model `Price` doesn't know
+	## costs 0, with a warning on the log (`ai.price`).
 	Reply : { text : Str, messages : List(Message), stop : Turn.Stop, usage : Turn.Usage, cost_usd : Dec, model : Str }
 
 	## What went wrong:
@@ -231,11 +231,21 @@ Ai := [].{
 	##
 	##     tools = [Tool.typed("find_notes", "Finds the notes that mention a word", schema, Notes.find!)]
 	##     reply = Ai.run!({ prompt: question }, tools, {}, |_| Ok({}))?
+	##
+	## A tool that works as a model does (an agent: `Agent.as_tool`) is run with a listener: its
+	## updates are passed on when the call asks for `updates`, and what it cost is added to the run's
+	## `cost_usd` (and its `Step`s').
 	run! : Request, List(Tool(ctx)), ctx, (Heard => Try({}, err)) => Try(Reply, Problem(err))
-	run! = |request, tools, context, heard!| {
+	run! = |request, tools, context, heard!| Ai.run_with_cost!(request, tools, context, heard!).result
+
+	## `run!`, with what the run cost however it ended: a run that fails part-way (a refusal, the API
+	## refusing a later turn, its listener stopping it) has still been billed for its turns before
+	## then. An agent used as a tool answers its caller this, so its caller counts what it cost.
+	run_with_cost! : Request, List(Tool(ctx)), ctx, (Heard => Try({}, err)) => { result : Try(Reply, Problem(err)), cost_usd : Dec }
+	run_with_cost! = |request, tools, context, heard!| {
 		settings = settings!({})
 		if settings.key.is_empty() {
-			return Err(NoKey)
+			return { result: Err(NoKey), cost_usd: 0.0 }
 		}
 		model = model_for(settings, request)
 		described = tools.map(tool_json)
@@ -254,7 +264,11 @@ Ai := [].{
 		var $text = ""
 		var $model = model
 		while $turns < request.max_turns {
-			turn = turn!(settings, model, betas, request.label, body_of(model, request, $messages, described, Err(NoFormat)), relay!)?
+			turn =
+				match turn!(settings, model, betas, request.label, body_of(model, request, $messages, described, Err(NoFormat)), relay!) {
+					Ok(done) => done
+					Err(problem) => return { result: Err(problem), cost_usd: $cost }
+				}
 			message = Turn.message(turn)
 			$messages = $messages.append(message)
 			$usage = added($usage, Turn.usage_of(turn))
@@ -263,7 +277,7 @@ Ai := [].{
 			$text = Message.text(message)
 			$model = Turn.model_of(turn)
 			match Turn.stop_of(turn) {
-				Refusal(category) => return Err(Refused(category))
+				Refusal(category) => return { result: Err(Refused(category)), cost_usd: $cost }
 				ToolUse => {
 					var $results = []
 					for call in Turn.calls(turn) {
@@ -271,16 +285,19 @@ Ai := [].{
 						if request.updates and tools.any(|each| each.name == call.name) {
 							match heard!(Update(Using({ agent: request.label, tool: call.name, says: doing_for(tools, call.name) }))) {
 								Ok({}) => {}
-								Err(why) => return Err(Stopped(why))
+								Err(why) => return { result: Err(Stopped(why)), cost_usd: $cost }
 							}
 						}
-						$results = $results.append(called!(tools, context, call, if (request.updates) Listening(heard!) else Quiet))
+						ran = called!(tools, context, call, request.updates, heard!)
+						$results = $results.append(ran.result)
+						# What an agent used as a tool spent, counted as the run's.
+						$cost = $cost + ran.cost_usd
 					}
 					$messages = $messages.append(Message.of_blocks(User, $results))
 					# The conversation as it stands, which can be sent again to go on.
 					match heard!(Step({ messages: $messages, usage: $usage, cost_usd: $cost })) {
 						Ok({}) => {}
-						Err(why) => return Err(Stopped(why))
+						Err(why) => return { result: Err(Stopped(why)), cost_usd: $cost }
 					}
 				}
 				PauseTurn => {}
@@ -289,12 +306,12 @@ Ai := [].{
 					# without it (none, when nothing else is left), so the conversation can go on.
 					cut = Ai.without_calls(message)
 					kept = $messages.drop_last(1).concat(if (Message.blocks(cut).is_empty()) [] else [cut])
-					return Ok({ text: Message.text(message), messages: kept, stop: MaxTokens, usage: $usage, cost_usd: $cost, model: Turn.model_of(turn) })
+					return { result: Ok({ text: Message.text(message), messages: kept, stop: MaxTokens, usage: $usage, cost_usd: $cost, model: Turn.model_of(turn) }), cost_usd: $cost }
 				}
-				stop => return Ok({ text: Message.text(message), messages: $messages, stop: stop, usage: $usage, cost_usd: $cost, model: Turn.model_of(turn) })
+				stop => return { result: Ok({ text: Message.text(message), messages: $messages, stop: stop, usage: $usage, cost_usd: $cost, model: Turn.model_of(turn) }), cost_usd: $cost }
 			}
 		}
-		Err(TooManyTurns({ text: $text, messages: $messages, stop: ToolUse, usage: $usage, cost_usd: $cost, model: $model }))
+		{ result: Err(TooManyTurns({ text: $text, messages: $messages, stop: ToolUse, usage: $usage, cost_usd: $cost, model: $model })), cost_usd: $cost }
 	}
 
 	## A message without its tool calls (`tool_use` blocks): what is left of a turn cut off at
@@ -510,9 +527,10 @@ tool_json = |tool| {
 	])
 }
 
-## A tool the model asked for, run: its result, as the next turn sends it back.
-called! : List(Tool(ctx)), ctx, { id : Str, name : Str, input : Try(JsonValue, [InvalidJson(Str)]) }, [Listening(Ai.Heard => Try({}, err)), Quiet] => JsonValue
-called! = |tools, context, call, listener| {
+## A tool the model asked for, run: its result, as the next turn sends it back, and what running
+## it cost (an agent's calls; 0 for any other tool).
+called! : List(Tool(ctx)), ctx, { id : Str, name : Str, input : Try(JsonValue, [InvalidJson(Str)]) }, Bool, (Ai.Heard => Try({}, err)) => { result : JsonValue, cost_usd : Dec }
+called! = |tools, context, call, updates, heard!| {
 	answered = |content, error|
 		JsonValue.object_of([
 			("type", Ok(String("tool_result"))),
@@ -521,41 +539,48 @@ called! = |tools, context, call, listener| {
 			("is_error", if (error) Ok(Boolean(Bool.True)) else Err(Absent)),
 		])
 	refused = |why| answered([text_block(why)], Bool.True)
+	free = |result| { result: result, cost_usd: 0.0 }
 	match tools.find_first(|tool| tool.name == call.name) {
-		Err(_) => refused("There is no tool named ${call.name}.")
+		Err(_) => free(refused("There is no tool named ${call.name}."))
 		Ok(tool) =>
 			match call.input {
-				Err(InvalidJson(raw)) => refused("The input for ${call.name} wasn't JSON: ${raw}")
+				Err(InvalidJson(raw)) => free(refused("The input for ${call.name} wasn't JSON: ${raw}"))
 				Ok(input) => {
-					outcome =
-						match (listener, Tool.listener_of(tool)) {
-							# A tool that works as a model does (an agent), its updates passed on.
-							(Listening(heard!), Ok(listening!)) =>
-								listening!(
-									input,
-									context,
-									|update|
-										match heard!(Update(update)) {
-											Ok({}) => Ok({})
-											Err(_) => Err(Stopped)
-										},
-								)
-							_ => {
+					ran : Tool.Ran
+					ran =
+						match Tool.listener_of(tool) {
+							# A tool that works as a model does (an agent): its updates passed on when
+							# the call asks for them, and what it cost answered.
+							Ok(listening!) => {
+								tell! = |update|
+									match heard!(Update(update)) {
+										Ok({}) => Ok({})
+										Err(_) => Err(Stopped)
+									}
+								listener : Tool.Listener
+								listener = { updates: updates, tell!: |update| if (updates) tell!(update) else Ok({}) }
+								listening!(input, context, listener)
+							}
+							Err(Plain) => {
 								prepare = tool.prepare
-								match prepare(input) {
-									Err(why) => Refused(why)
-									Ok(run_tool!) => run_tool!(context)
-								}
+								outcome =
+									match prepare(input) {
+										Err(why) => Refused(why)
+										Ok(run_tool!) => run_tool!(context)
+									}
+								{ outcome: outcome, cost_usd: 0.0 }
 							}
 						}
-					match outcome {
-						Answered(done) => answered(done.content.map(content_json), Bool.False)
-						Refused(why) => refused(why)
-						Failed(why) => {
-							Log.error!("ai.tool", { tool: call.name, failure: why })
-							refused("${call.name} failed.")
+					result =
+						match ran.outcome {
+							Answered(done) => answered(done.content.map(content_json), Bool.False)
+							Refused(why) => refused(why)
+							Failed(why) => {
+								Log.error!("ai.tool", { tool: call.name, failure: why })
+								refused("${call.name} failed.")
+							}
 						}
-					}
+					{ result: result, cost_usd: ran.cost_usd }
 				}
 			}
 	}

@@ -34,8 +34,10 @@ What a page can show while a model works is a `Tool.Update` (D-089): `Progress({
 note the model wrote between its tool calls, or `Using({ agent, tool, says })`, a tool as it starts
 to run, with what it says it is doing. A tool says that with `.doing("Looking for your info…")`
 (`doing_of` reads it). A tool that works as a model does (an agent) can also be run with a
-listener it tells its own updates (`with_listener`, `listener_of`), so a model that calls it passes
-them on: packages/ai's agents are such tools.
+listener (`with_listener`, `listener_of`): given whether its caller wants its updates and where to
+tell them (`Tool.Listener`), it answers its outcome with what it cost in US dollars (`Tool.Ran`), so
+a model that calls it passes its updates on and counts its cost in its own: packages/ai's agents are
+such tools (D-149). An MCP server runs a tool without a listener, as it was.
 
 A tool's hints (`read_only`, `additive`, `idempotent`, `closed_world`), its answer's schema
 (`answers`) and `reporting` are what MCP tells a client; packages/ai sends a model a tool's name,

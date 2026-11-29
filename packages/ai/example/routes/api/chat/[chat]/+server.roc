@@ -28,19 +28,23 @@ post! = |{ params, body, .. }| {
 ## says it is doing); then the notes as they are now (`done`). When the page goes, the model stops.
 ## Each step (a turn whose tools have run) is kept as it is done, so a run the server stopped in the
 ## middle goes on from there the next time the page listens: the conversation then ends with the
-## tools' results, the user's to answer as much as a message of theirs.
-events! : { request : Server.Request, params : { chat : Str }, context : c } => Try(Events({ text : Str, status : Str, agent : Str, done : Bool, problem : Str, notes : List({ id : U64, text : Str }) }), Endpoint.Refusal)
+## tools' results, the user's to answer as much as a message of theirs. An answer may spend
+## `limit_usd`, its agents' calls included, checked at each step; the last event says what a
+## finished answer cost (`cost_usd`).
+events! : { request : Server.Request, params : { chat : Str }, context : c } => Try(Events({ text : Str, status : Str, agent : Str, done : Bool, problem : Str, notes : List({ id : U64, text : Str }), cost_usd : Dec }), Endpoint.Refusal)
 events! = |{ params, .. }|
 	Ok(
 		Events.stream(
 			|{ send!, .. }| {
-				said! = |text| send!({ text: text, status: "", agent: "", done: Bool.False, problem: "", notes: [] })
-				shown! = |agent, status| send!({ text: "", status: status, agent: agent, done: Bool.False, problem: "", notes: [] })
-				finished! = |problem| send!({ text: "", status: "", agent: "", done: Bool.True, problem: problem, notes: Notes.all!({}) })
+				said! = |text| send!({ text: text, status: "", agent: "", done: Bool.False, problem: "", notes: [], cost_usd: 0.0 })
+				shown! = |agent, status| send!({ text: "", status: status, agent: agent, done: Bool.False, problem: "", notes: [], cost_usd: 0.0 })
+				finished! = |problem, cost_usd| send!({ text: "", status: "", agent: "", done: Bool.True, problem: problem, notes: Notes.all!({}), cost_usd: cost_usd })
+				# A page gone, beside the limit reached: what stops the team.
+				passed = |sent| sent.map_err(|Gone| Gone)
 				conversation = Chats.load!(params.chat)
 				waiting = conversation.last().map_ok(|message| message.role_of() == User) ?? Bool.False
 				if !waiting {
-					finished!("")
+					finished!("", 0.0)
 				} else {
 					ran = Agent.chat!(
 						Team.assistant,
@@ -48,31 +52,36 @@ events! = |{ params, .. }|
 						{},
 						|heard|
 							match heard {
-								Text(text) => said!(text)
+								Text(text) => passed(said!(text))
 								Calling(_) => Ok({})
-								Update(Progress({ agent, says })) => shown!(agent, says)
-								Update(Using({ agent, tool, says })) => shown!(agent, if (says.is_empty()) "Using ${tool}…" else says)
-								Step({ messages, .. }) => {
+								Update(Progress({ agent, says })) => passed(shown!(agent, says))
+								Update(Using({ agent, tool, says })) => passed(shown!(agent, if (says.is_empty()) "Using ${tool}…" else says))
+								Step({ messages, cost_usd, .. }) => {
 									Chats.save!(params.chat, messages)
-									Ok({})
+									if (cost_usd > limit_usd) Err(OverLimit) else Ok({})
 								}
 							},
 					)
 					match ran {
 						Ok(reply) => {
 							Chats.save!(params.chat, reply.messages)
-							finished!("")
+							finished!("", reply.cost_usd)
 						}
 						Err(Stopped(Gone)) => Err(Gone)
+						Err(Stopped(OverLimit)) => finished!("That answer reached its limit of ${limit_usd.to_str()} USD; ask again to go on.", 0.0)
 						Err(TooManyTurns(reply)) => {
 							# What it did before it ran out of turns (its tools ran): kept, so the chat
 							# goes on from there.
 							Chats.save!(params.chat, reply.messages)
-							finished!("That took too many steps; ask again to go on.")
+							finished!("That took too many steps; ask again to go on.", reply.cost_usd)
 						}
-						Err(problem) => finished!(Ai.explain(problem))
+						Err(problem) => finished!(Ai.explain(problem), 0.0)
 					}
 				}
 			},
 		),
 	)
+
+## What one answer may spend, in US dollars, the agents it hands work to included.
+limit_usd : Dec
+limit_usd = 0.25

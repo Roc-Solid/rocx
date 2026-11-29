@@ -355,6 +355,11 @@ view! = |_|
 				<li>
 					<strong>An MCP tool too.</strong> Being a <code>Tool</code>, an agent can be an MCP server's tool.
 				</li>
+				<li>
+					<strong>Its cost is its caller's.</strong> What its calls cost (its own agents' included, and a
+					failed run's turns) goes back with its result, into the caller's <code>cost_usd</code> and steps
+					(<a href="#cost">what it costs</a>).
+				</li>
 			</ul>
 
 			<Heading id="updates">Updates</Heading>
@@ -469,8 +474,13 @@ view! = |_|
 					A model <code>Price</code> doesn't know counts 0, with a warning on the log (<code>ai.price</code>).
 				</li>
 				<li>
-					An agent used as a tool runs calls of its own, whose cost is on their own log lines, not in its
-					caller's <code>cost_usd</code>.
+					An agent used as a tool counts in its caller's <code>cost_usd</code> and steps, all the way down a
+					team, so a limit checked at a step sees what the agents spent. A run's <code>usage</code> stays its
+					own model's tokens, as tokens of different models don't add up.
+				</li>
+				<li>
+					<code>Ai.run_with_cost!</code> is <code>run!</code> with what the run cost however it ended (a
+					failed run's turns are billed too), for an app that budgets failed runs.
 				</li>
 			</ul>
 			<p>A spending limit, checked at each step:</p>
@@ -572,7 +582,7 @@ view! = |_|
 			<ul>
 				<li>
 										a streamed chat with an assistant that hands notes to a notes keeper and meals to a nutritionist,
-					agents it uses as tools, the chat kept after each step;
+					agents it uses as tools, the chat kept after each step and each answer under a spending limit;
 				</li>
 				<li>a button that sums up the notes (<code>ask!</code>) and says what that cost;</li>
 				<li>a meal described in words, read into a typed record (<code>extract!</code>); its endpoint takes a photo too.</li>
@@ -585,7 +595,7 @@ view! = |_|
 						<tr><td><code>Notes.roc</code></td><td>the notes, and the three tools the notes keeper uses</td></tr>
 						<tr><td><code>Team.roc</code></td><td>the agents: the notes keeper, the nutritionist, and the assistant that uses both as tools</td></tr>
 						<tr><td><code>Chats.roc</code></td><td>each chat's conversation, saved and loaded</td></tr>
-						<tr><td><code>routes/api/chat/[chat]/+server.roc</code></td><td>the chat: <code>post!</code> the message, then <code>events!</code> with <code>Agent.chat!</code>, each step kept</td></tr>
+						<tr><td><code>routes/api/chat/[chat]/+server.roc</code></td><td>the chat: <code>post!</code> the message, then <code>events!</code> with <code>Agent.chat!</code>, each step kept, each answer under a limit</td></tr>
 						<tr><td><code>routes/api/notes/summary/+server.roc</code></td><td>the summary, with <code>ask!</code>, and its <code>cost_usd</code></td></tr>
 						<tr><td><code>routes/api/meal/+server.roc</code></td><td>the meal, with <code>extract!</code>, from words or a photo (<code>files</code>)</td></tr>
 						<tr><td><code>Ui/Chat.rocx</code></td><td>the page's chat: it posts, then listens</td></tr>
@@ -607,7 +617,7 @@ view! = |_|
 				The package's <code>README.md</code> is the reference. Not built yet (see its
 				<code>PROPOSALS.md</code>):
 								files uploaded once (the Files API), batches, token counting, the API's own tools (web search, code
-				execution), an agent's text streamed to its caller, and an agent's cost counted in its caller's.
+				execution), and an agent's text streamed to its caller.
 			</p>
 		</NoHydration>
 	</>

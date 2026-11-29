@@ -24,7 +24,8 @@ The app keeps its prompts, its tools and what it does with the answers.
 
 The docs site's page, `/ecosystem/ai`, is the guide; this is the reference. `example/` is a notes
 assistant: a chat with an assistant agent that hands notes to a notes keeper and meals to a
-nutritionist (each an agent it uses as a tool, the chat kept after each step), a summary with what it
+nutritionist (each an agent it uses as a tool, the chat kept after each step, an answer under a
+spending limit its agents count in), a summary with what it
 cost, and a meal read into a record, from words or a photo. Its tests
 (`example/test`) run it against a stand-in for the API (`example/test/stand-in.mjs`), never the API
 itself.
@@ -237,7 +238,9 @@ calling model must put everything needed in the task (say so in its system promp
 final text is the tool's result; what went wrong is a tool error (`"<name> couldn't do it: …"`), and
 a call with no task one too, without asking the API. Every agent in a team gives its tools the
 context it was given. An agent's text isn't streamed to its caller; with `updates`, its progress
-notes and its tools are ([Updates](#updates)). Its turns are on the log under its name. Being a
+notes and its tools are ([Updates](#updates)). Its turns are on the log under its name, and what
+they cost (its own agents' included, and a failed run's turns) goes back with its result, into its
+caller's `cost_usd` and steps ([What it costs](#what-it-costs)). Being a
 `Tool`, an agent can be an MCP server's tool too.
 
 ## Updates
@@ -295,7 +298,8 @@ message, as the API asks; the `fallback` block stays where it was.
 ## Steps
 
 `run!` tells its listener `Step({ messages, usage, cost_usd })` each time a turn's tools have run:
-the conversation so far, ending with their results, and what the run has used and cost so far. Kept,
+the conversation so far, ending with their results, and what the run has used and cost so far (the
+agents it used as tools included). Kept,
 it is where the run can go on from if the server stops in the middle (a deploy, a crash): sent again
 as a request's `messages`, with no `prompt`, the model reads its tools' results and goes on. The
 example's chat keeps each step under the chat's id, and the page's next listen goes on from there,
@@ -334,8 +338,8 @@ usage an app kept; `Price.rates(model, prompt)` gives a model's prices per milli
 - After a fallback, each attempt the API lists is priced at its own model's prices. A model that
   declined before writing anything costs nothing, except in the categories the API bills then
   (`bio`, `frontier_llm`, `reasoning_extraction`).
-- A refusal is an `Err(Refused(…))`, with no reply, so no cost: free before any output, except in
-  those categories.
+- A refusal is an `Err(Refused(…))`, with no reply; `run_with_cost!` still says what it cost:
+  nothing before any output, except in those categories.
 - An account's discount isn't counted. Nor are fast mode, US-only inference (1.1 times) or the Batch
   API's half price: the package asks for none of them.
 - A model `Price` doesn't know (a newer one, or a proxy's own name) counts 0, with a warning on the
@@ -351,8 +355,12 @@ Ai.run!(request, tools, {}, |heard|
     })
 ```
 
-An agent used as a tool runs calls of its own: their cost is on their own log lines (under the
-agent's name), not in the calling run's `cost_usd` (PROPOSALS.md, 11).
+An agent used as a tool runs calls of its own. What they cost goes back with its result
+(`Tool.Ran`), so the calling run's `cost_usd` and its steps count it, all the way down a team: a
+limit checked at a step sees what the agents spent. A run's `usage` stays its own model's tokens, as
+tokens of different models don't add up (the API never sums them). An agent that fails part-way
+still counts the turns it was billed for, through `Ai.run_with_cost!`: `run!`'s result with what the
+run cost however it ended, for an app that budgets failed runs too.
 
 Each turn is on the log, with its tokens and cost:
 
@@ -416,7 +424,7 @@ a request, the API runs it again on the model it names for that kind of refusal,
 
 | Module | What it is |
 |---|---|
-| `Ai` | `plugin` and its `Options`, `Request` and its `Effort`, `ask!`, `stream!`, `extract!` and `schema` (a `Schema`), `run!` and `tool`, `Heard`, `Reply`, `Problem`, `explain`, `without_calls` (a message without its tool calls, as `run!` keeps a turn cut off at `max_tokens`) |
+| `Ai` | `plugin` and its `Options`, `Request` and its `Effort`, `ask!`, `stream!`, `extract!` and `schema` (a `Schema`), `run!`, `run_with_cost!` and `tool`, `Heard`, `Reply`, `Problem`, `explain`, `without_calls` (a message without its tool calls, as `run!` keeps a turn cut off at `max_tokens`) |
 | `Agent` | A model with its role and tools: `ask!`, `chat!`, `as_tool` |
 | `Message` | A conversation's message: `user`, `user_with` (its `Part`s: text, images, PDFs), `assistant`, `of_blocks`, `role_of`, `blocks`, `text`, `to_json`, `from_json`, `save`, `load`; `File`, what a request's `files` hold |
 | `Price` | What a request costs at the API's list prices: `usd`, `rates`; `Rates` |

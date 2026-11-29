@@ -143,11 +143,14 @@ Turn := {
 	## usage; or, when a model declined and the API ran the request again on another (`fallbacks`),
 	## each attempt the API lists (`usage.iterations`; `usage` is the last one's alone). A model that
 	## declined before writing anything is billed only for the categories the API bills then
-	## (`bio`, `frontier_llm`, `reasoning_extraction`); one that declined partway through is billed.
+	## (`bio`, `frontier_llm`, `reasoning_extraction`), the turn's own refusal too; one that declined
+	## partway through is billed.
 	billed : Turn -> List({ model : Str, usage : Turn.Usage })
-	billed = |turn|
+	billed = |turn| {
+		# The turn ended declined: free when nothing was written first, but in a billed category.
+		refused_free = |wrote| turn.stop == "refusal" and !wrote and !billed_before_output(turn.category)
 		if turn.attempts.is_empty() {
-			[{ model: turn.model, usage: turn.usage }]
+			if (refused_free(!turn.blocks.is_empty())) [] else [{ model: turn.model, usage: turn.usage }]
 		} else {
 			# Why each model declined, in order: the `fallback` blocks' triggers.
 			declined = turn.blocks.keep_if(|block| block.kind == "fallback").map(|block| text_at(object(block.start).get("trigger") ?? Null, "category"))
@@ -159,16 +162,17 @@ Turn := {
 				if $index < last and attempt.kind == "message" {
 					category = declined.get($refused) ?? ""
 					$refused = $refused + 1
-					if attempt.usage.output > 0 or ["bio", "frontier_llm", "reasoning_extraction"].contains(category) {
+					if attempt.usage.output > 0 or billed_before_output(category) {
 						$billed = $billed.append({ model: attempt.model, usage: attempt.usage })
 					}
-				} else {
+				} else if !($index == last and refused_free(attempt.usage.output > 0)) {
 					$billed = $billed.append({ model: attempt.model, usage: attempt.usage })
 				}
 				$index = $index + 1
 			}
 			$billed
 		}
+	}
 
 	## The model's message: its content blocks, as the next turn sends them back. After a fallback
 	## mid-turn (a `fallback` block, where another model took over), the thinking and tool uses
@@ -296,6 +300,10 @@ counted = |usage, given| {
 		cache_write: or_before("cache_creation_input_tokens", usage.cache_write),
 	}
 }
+
+## Whether a refusal before any output is billed in its category (the API's, as of 2026-11-29).
+billed_before_output : Str -> Bool
+billed_before_output = |category| ["bio", "frontier_llm", "reasoning_extraction"].contains(category)
 
 ## The attempts a `usage` object lists (`iterations`, after a fallback): each one's kind
 ## (`message` for a model that declined, `fallback_message` for the one that answered), model and
@@ -445,4 +453,17 @@ expect {
 	free = played(declined_in("cyber")).map_ok(|{ turn, .. }| Turn.billed(turn))
 	charged = played(declined_in("bio")).map_ok(|{ turn, .. }| Turn.billed(turn))
 	free == Ok([answered]) and charged == Ok([{ model: "claude-fable-5-2", usage: { input: 535, output: 0, cache_read: 0, cache_write: 0 } }, answered])
+}
+
+# A refusal before any output is free, but in a category the API bills then; one partway through
+# is billed.
+expect {
+	refused = |category, text| {
+		streamed = if (text) ["{\"type\":\"content_block_start\",\"index\":0,\"content_block\":{\"type\":\"text\",\"text\":\"Sure\"}}", "{\"type\":\"content_block_stop\",\"index\":0}"] else []
+		events = ["{\"type\":\"message_start\",\"message\":{\"id\":\"msg_5\",\"model\":\"claude-opus-5-5\",\"usage\":{\"input_tokens\":50,\"output_tokens\":0}}}"]
+			.concat(streamed)
+			.append("{\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"refusal\",\"stop_details\":{\"type\":\"refusal\",\"category\":\"${category}\"}},\"usage\":{\"output_tokens\":${if (text) "3" else "0"}}}")
+		played(events).map_ok(|{ turn, .. }| Turn.billed(turn).len())
+	}
+	refused("cyber", Bool.False) == Ok(0) and refused("bio", Bool.False) == Ok(1) and refused("cyber", Bool.True) == Ok(1)
 }

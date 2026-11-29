@@ -23,7 +23,7 @@ Tool(ctx) := {
 	reports : Bool,
 	prepare : JsonValue -> Try(ctx => Outcome, Str),
 	doing : Str,
-	listening : Try((JsonValue, ctx, (Tool.Update => Try({}, [Stopped])) => Outcome), [Plain]),
+	listening : Try((JsonValue, ctx, Listener => Ran), [Plain]),
 }.{
 
 	## What a page can show while a model works, as it happens: a progress note the model wrote
@@ -41,15 +41,25 @@ Tool(ctx) := {
 	doing_of : Tool(ctx) -> Str
 	doing_of = |tool| tool.doing
 
-	## The tool, run with a listener when its caller has one: for a tool that works as a model does
-	## (an agent), which tells the listener its own updates as they happen, for the caller to pass on.
-	## `run!` checks its arguments itself (a refusal is a tool error); a caller without a listener runs
-	## the tool as it was.
-	with_listener : Tool(ctx), (JsonValue, ctx, (Tool.Update => Try({}, [Stopped])) => Outcome) -> Tool(ctx)
+	## What a tool run with a listener is given beside its arguments and context: whether its caller
+	## wants its updates (`updates`: a model it asks writes its progress notes then) and where it tells
+	## them (`tell!`, whose `Err(Stopped)` says the caller has stopped listening).
+	Listener : { updates : Bool, tell! : Tool.Update => Try({}, [Stopped]) }
+
+	## What a tool run with a listener answers: its outcome, and what running it cost, in US dollars
+	## (an agent's calls to its model, its own agents' included; 0 for nothing), which its caller adds
+	## to its own.
+	Ran : { outcome : Outcome, cost_usd : Dec }
+
+	## The tool, run with a listener by a caller that has one: for a tool that works as a model does
+	## (an agent), which tells the listener its own updates as they happen, for the caller to pass on,
+	## and answers what it cost. `run!` checks its arguments itself (a refusal is a tool error); a
+	## caller without a listener (an MCP server) runs the tool as it was.
+	with_listener : Tool(ctx), (JsonValue, ctx, Listener => Ran) -> Tool(ctx)
 	with_listener = |tool, run!| { ..tool, listening: Ok(run!) }
 
 	## The tool's run with a listener, if it takes one (`with_listener`).
-	listener_of : Tool(ctx) -> Try((JsonValue, ctx, (Tool.Update => Try({}, [Stopped])) => Outcome), [Plain])
+	listener_of : Tool(ctx) -> Try((JsonValue, ctx, Listener => Ran), [Plain])
 	listener_of = |tool| tool.listening
 
 	## A tool: its name, what it does, the JSON Schema of its arguments (`""` takes any object), and
