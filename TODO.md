@@ -65,7 +65,8 @@ When an item lands, delete its line here in the same commit.
   wider than the room to its right (a large app's Connect menu runs off the screen's edge: the
   browser at the same width keeps it on screen) and one that opens with its item in an inverted box
   (the same app's header's More menu: a bottom above its top); then iOS (a fork target for Xcode's link). The fork's dev backend puts some
-  `arm64mac` string literals where Roc's refcounting misreads them (README.md's gaps). Open
+  `arm64mac` string literals where Roc's refcounting misreads them (README.md's gaps; the repro, and the
+  fix to make in the fork's Mach-O writer: test/compiler-bugs/literal-misaligned-arm64mac-dev). Open
   questions: 3 and 9 in DESIGN.md §15. examples/pomodoro's next gap, left for later by the user:
   **an alert while the app is in the background** (a session that ends with the screen off says
   nothing until the app is opened again): a time the system keeps (AlarmManager, or a

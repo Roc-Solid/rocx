@@ -413,7 +413,8 @@ fi
 step "the app on the native host, on the Mac (what a phone ignores)"
 # Built as the APK's is (`--opt`, speed by default): the dev backend's arm64mac code can put a long
 # string literal at an address that isn't a multiple of 8, where Roc's refcounting looks for its
-# count in the wrong word and writes to read-only memory (seen on rebasing onto D-040's routes).
+# count in the wrong word and writes to read-only memory (seen on rebasing onto D-040's routes; a
+# bug in Roc's Mach-O writer, test/compiler-bugs/literal-misaligned-arm64mac-dev).
 [ -n "$host_only" ] && [ -f "$out/libapp-mac.a" ] || "$roc" build --target=arm64mac --opt="$opt" --output="$out/libapp-mac.a" "$out/client/main.roc" >/dev/null 2>&1 || [ $? -eq 2 ]
 (cd "$repo/native" && ROCX_APP_ARCHIVE="$out/libapp-mac.a" cargo build -q -p rocx-native-mac 2>/dev/null)
 "$repo/native/target/debug/rocx-native-mac" --origin http://127.0.0.1:9 2>&1 | grep '\[Warn\]' | sed 's/^\[Warn\] /build.sh: phone: /' >&2 || true

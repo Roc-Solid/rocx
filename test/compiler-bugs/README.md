@@ -32,6 +32,7 @@ and this folder's of 2026-11-27, each two commits (2dd60e319d, the pin since D-1
 | [recursive-constant-generic-member](recursive-constant-generic-member/) | **open:** a constant and an unannotated function in one recursive group fail at run time (#13549, and the fork's nested-literal fix) | ✓ | ✓ | crash | **wrong** |
 | [unboxed-model-constant-specialize](unboxed-model-constant-specialize/) | **open:** a constant read into a Model the platform passes unboxed has no instance under `--specialize=yes` (a debug compiler stops; a release one builds) | – | – | – | debug stops |
 | [rigid-row-rematch](rigid-row-rematch/) | **open:** handing on a rigid row's error by hand (`Err(e) => Err(e)`) is refused; `?` works | ✗ | ✗ | ✗ | ✗ |
+| [literal-misaligned-arm64mac-dev](literal-misaligned-arm64mac-dev/) | **open:** a `--opt=dev` archive for arm64mac puts its read-only data 4 bytes off when its code's size isn't a multiple of 8, and letting go of a long string literal writes to a read-only page (SIGBUS) | crash | crash | not run (same code) | **crash** |
 | [lambda-solve-specialize-wasm](lambda-solve-specialize-wasm/) | specializing crashes when a function's closure is reached from two binding groups | crash | crash | ✓ | ✓ |
 | [huge-frame-opt-speed](huge-frame-opt-speed/) | specialized stack frames grow with the page (`./repro.sh`'s largest frame) | – | 41,744 B | **276,192 B** | 28,672 B |
 | [json-to-str-try-nominal](json-to-str-try-nominal/) | writing a record holding a nominal type to JSON crashes the compiler | crash | ✓ | crash | ✓ |
@@ -62,3 +63,6 @@ and `rocx-fixes-4` (it with the first fixes), are superseded.
 The server repros (`*-opt-speed`) build apps on `server/platform`, so its host must be built (`just
 test` or `node server/build.mjs`) for the compiler's glue: this checkout's platform for the pin, the
 pin bump's for upstream main and `rocx-fixes-5`.
+
+`literal-misaligned-arm64mac-dev` links what it builds with the system's `cc`, so it needs macOS on
+Apple silicon with Xcode's command line tools; elsewhere it says it was skipped.

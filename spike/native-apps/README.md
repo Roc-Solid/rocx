@@ -1020,4 +1020,6 @@ against the old step (kotlinc and R8 over the shell, the halves and Kotlin's lib
     `incref` looked for its count in the word before the address rounded down, found a 1, and
     wrote to read-only memory (seen after the rebase onto master). `--opt=speed` doesn't, nor
     does the dev backend's `arm64musl` code on the phone (the dev mode's). `build.sh`'s Mac run
-    builds as the APK does; the fork's fix is the user's.
+    builds as the APK does; the fork's fix is the user's. The cause is Roc's Mach-O writer, which
+    puts the read-only data where the code ends, often 4 bytes past a multiple of 8
+    (test/compiler-bugs/literal-misaligned-arm64mac-dev).
