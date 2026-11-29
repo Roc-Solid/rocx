@@ -106,9 +106,10 @@ None known now (2026-11-29).
   changes from the app, Connect, embedded Checkout) wait for an app that needs them.
 - **The other packages' `PROPOSALS.md`** (admin, forms, intl, mcp, otel, push, testing) have more
   ideas and questions waiting.
-- **The live docs site** (roc-solid.github.io) was last deployed on 2026-11-28, from e337d42:
-  what master has since (D-129 on, the one engine and the phones' pages among it) isn't live.
-  `just deploy-pages` waits for the maintainer's go.
+- **The live docs site** (roc-solid.github.io) was last deployed on 2026-11-29, from eebfddd (the
+  first release's): what lands after it isn't live until the next `just deploy-pages`, which waits
+  for the maintainer's go. Its js-framework-benchmark and echo numbers are from before D-158: they
+  are measured again on a quiet machine, on the maintainer's word.
 - **The VS Code extension on the Marketplace**: needs a Marketplace account (the user's call); until
   then `just vscode-extension` installs it from a clone.
 - **Fixes prepared on the fork wait for the user to open them as PRs**: each two-commit branch of
