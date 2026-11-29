@@ -283,7 +283,7 @@ export function buildWebHost({ render = false } = {}) {
 	// web/test/build/render-host.wasm; never the platform's host.wasm, which rocx build ships.
 	const object = render ? join(root, "web", "test", "build", "render-host.wasm") : join(root, "web", "platform", "targets", "wasm32", "host.wasm");
 	// Its Rust, rocx-memory's (web/memory) and rocx-engine's (engine/: the browser's host is the
-	// engine for wasm32, spike/one-runtime), which it shares with the phone's host.
+	// engine for wasm32, D-158), which it shares with the phone's host.
 	const memoryDir = join(root, "web", "memory");
 	const engineDir = join(root, "engine");
 	const sources = [

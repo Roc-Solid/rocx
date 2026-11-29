@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Runs a built app on a booted simulator, drives it with steps and takes screenshots
-# (spike/one-runtime: the evidence for iOS).
+# (how iOS is checked, D-158).
 #
 #   native/ios/run.sh <udid> <App.app> <origin> <shots dir> <prefix> "<steps>" [--path /login]
 #

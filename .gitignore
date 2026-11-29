@@ -31,6 +31,8 @@ examples/*/dist/
 examples/*/*.tar
 web/platform/targets/
 web/test/build/
+# The measuring scripts' output (benchmarks/measure: download.json, render.json, shots)
+benchmarks/measure/build/
 
 # The CLI platform's (which rocx is built on) and the server platform's builds: the Rust hosts, and
 # the libraries Roc links apps against

@@ -14,8 +14,8 @@
 //!
 //! On the server (the `server` feature) Roc's memory, its guard and its calls are the server's own
 //! (server/host's `roc.rs`: a list of allocations per call, freed whole when a call crashes, a
-//! page's freed when it has been written; spike/one-runtime/notes/server.md says why that and not
-//! rocx-memory's frames there): the host hands them over once (`set_hooks`), and none of the
+//! page's freed when it has been written, as before D-158: rocx-memory's frames are per thread, and
+//! the server's Roc runs on many): the host hands them over once (`set_hooks`), and none of the
 //! symbols Roc links against is defined here.
 
 use crate::abi::{self, RocErasedCallable as Callable, RocHost, RocStr};

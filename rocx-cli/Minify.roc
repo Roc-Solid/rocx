@@ -1,9 +1,10 @@
-## JavaScript made smaller for a page to download: what `rocx build` ships as a page's runtime.js
-## (`--client`, but not under `--dev`, whose runtime stays as it is written, to read and debug).
+## JavaScript made smaller for a page to download: what `rocx build` ships as a page's start.js
+## (`--client`, but not under `--dev`, whose start.js stays as it is written, to read and debug).
 ## Comments go, and indentation, and runs of spaces become one; line breaks stay, so nothing
 ## JavaScript inserts a semicolon at changes, and no name is shortened, so a stack trace still
-## names the runtime's own functions. web/runtime.js, about 270 KB, is about 160 KB after, and half
-## its brotli size (65 KB to 35 KB).
+## names the engine's own functions. web/engine.js and web/start.js, about 145 KB, are about 90 KB
+## after for an app that uses every feature; an app's shaken start.js is 53 to 92 KB, 13 to 22 KB
+## with brotli.
 ##
 ## A small tokenizer tells code from what must stay as it is: strings, template literals (and the
 ## code in their `${…}`), regular expressions (a `/` where a value can't end, as after `(`, `=` or

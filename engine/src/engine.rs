@@ -6,7 +6,8 @@
 //! and the computation runs again once its value is. A failure shows the nearest <Errored>.
 //! Handlers run with their writes applied when they are done; one that waits for an answer runs
 //! again once it is in. Each function here says which of runtime.js's it follows: where the two
-//! differ, the browser is right.
+//! differ, the browser is right. web/runtime.js was the browser's runtime until this engine took
+//! its place in every front end (D-158); it is in git's history (`git show c3ac2a0:web/runtime.js`).
 //!
 //! Navigation is nav.rs's (D-138) and live updates live.rs's (D-140), each reaching in through the
 //! `pub(crate)` functions here. What isn't the engine's own is asked of its platform

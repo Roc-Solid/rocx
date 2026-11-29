@@ -27,7 +27,7 @@
 //      site/sqlite-vs-turso.mjs measures), for examples/sqlite-vs-turso's page
 //   3. the browser's wasm: the same pages, on the web platform (its Rust host), built from the
 //      browser's copy (site/build/client/main.roc) into site/build/client/static/rocx/app.wasm,
-//      beside the start.js and runtime.js rocx build put there: a page loads all three from /rocx/
+//      beside the start.js rocx build put there: a page loads both from /rocx/
 //   4. the server: site/main.roc, every page and endpoint, natively, on the server
 //      platform (its Rust host), one executable (site/build/server)
 //   5. facts: what the wasm weighs, how long rendering a page takes in it; for the pages, in
@@ -257,9 +257,9 @@ export async function nativePage(url, path, headers = {}) {
  * server answered it), as the server would, with the answers it recorded, runs every component and
  * every hole outside its `<NoHydration>`s once. */
 async function measureClient(wasm, prefix, page) {
-	// spike/one-runtime: the wasm is rocx-engine linked with the site, which renders no HTML in Node
-	// (runtime.js's renderToString was the parity check; the server's render is the server
-	// workstream's). Timed: the engine's render of the page from its answers, with no DOM.
+	// D-158: the wasm is rocx-engine linked with the site, which renders no HTML in Node
+	// (runtime.js's renderToString was the parity check; the server's own render is now the
+	// engine's). Timed: the engine's render of the page from its answers, with no DOM.
 	const loading = performance.now();
 	const module = await WebAssembly.compile(wasm);
 	const compiled = performance.now() - loading;
@@ -276,7 +276,7 @@ async function measureClient(wasm, prefix, page) {
 /** The build's facts; with `compare`, the client built other ways too, for the internals page. */
 async function measure({ compare }) {
 	const browser = readFileSync(appWasm);
-	// The JavaScript pages load: start.js, the engine's page side in it (spike/one-runtime), minified
+	// The JavaScript pages load: start.js, the engine's page side in it (D-158), minified
 	// by rocx build (not under --dev).
 	const runtime = readFileSync(join(clientStatic, "rocx", "start.js"));
 	// The page the wasm renders, as the server answers it (started with the facts it had last).
@@ -338,8 +338,8 @@ export function prepare({ dev = false } = {}) {
 /** The server's executable, and what it is started with. */
 export const server = join(out, "server");
 export const context = join(out, "context.txt");
-/** What a page loads, besides the site's own files: rocx build's start.js and runtime.js, and the
- * browser's wasm beside them (served at /rocx/). */
+/** What a page loads, besides the site's own files: rocx build's start.js, and the browser's wasm
+ * beside it (served at /rocx/). */
 export const clientStatic = join(client, "static");
 export const appWasm = join(clientStatic, "rocx", "app.wasm");
 

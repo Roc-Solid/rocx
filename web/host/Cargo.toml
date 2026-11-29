@@ -38,7 +38,7 @@ templates = ["rocx-engine/templates"]
 messages = []
 # A page rendered as the server does, to HTML (the engine's server mode, `rocx_render`): for the
 # tests, which render the app's pages in Node with its wasm (web/engine.js's `renderToString`). Not
-# in an app's build: rocx build links the host without it (spike/one-runtime/notes/browser.md).
+# in an app's build: rocx build links the host without it.
 render = ["rocx-engine/render"]
 
 [profile.release]

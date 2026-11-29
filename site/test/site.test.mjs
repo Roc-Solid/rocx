@@ -15,7 +15,7 @@ import { appWasm, build, CLIENT_OPT, clientStatic, nativePage, out, pageFile, pr
 import { hasRust, renderBuildFlags } from "../../server/build.mjs";
 import { platformReference, referenceBlocks as blocks, undocumented } from "../../rocx-cli/rocx.mjs";
 import { exampleNames, factsFile as exampleFacts } from "../example-apps.mjs";
-// spike/one-runtime: the engine's page side (its name as runtime.js's alias): renderToString renders in the
+// D-158: the engine's page side (its name as runtime.js's alias): renderToString renders in the
 // engine's server mode in a build on the tests' platform (`renderWasm`).
 import { Runtime } from "../../web/engine.js";
 import { findChrome, launch } from "../../web/test/browser.mjs";
@@ -79,7 +79,7 @@ async function open(path, url = site.url) {
 /** What a page loads besides itself: its stylesheets (the site's, and the app's: every <style>),
  * its icon and site.js, the audio plugin's script (the player, D-051), and start.js, the runtime
  * and the wasm (under `base`); anything else would be the page asking the server. */
-// spike/one-runtime: start.js holds the engine's page side; no runtime.js.
+// D-158: start.js holds the engine's page side; no runtime.js.
 const loads = (base = "/") => ["site.css", `rocx/${sheet}`, "favicon.svg", "site.js", "rocx/plugins/audio/audio.js", "rocx/start.js", "rocx/app.wasm"].map((file) => `${base}${file}`);
 
 /** The app's stylesheet in a page's head (under `base`): a file the browser keeps, not inline (D-040). */
@@ -1620,7 +1620,7 @@ test("the static build for GitHub Pages: files alone, under /rocx/, every page h
 			assert.ok(html.slice(0, html.indexOf("</head>")).includes(sheetLink("/rocx/")), `${route}: the app's stylesheet under /rocx/ too`);
 			// The file is what the browser's build renders (decision D), its URLs under the base too,
 			// byte for byte outside its <NoHydration>s, from the answers and regions it has
-			// (spike/one-runtime: the build on the tests' platform, `renderWasm`).
+			// (D-158: the build on the tests' platform, `renderWasm`).
 			const answers = JSON.parse(/<script type="application\/json" class="rocx-answers">(.*?)<\/script>/.exec(html)[1]);
 			const rendered = runtime.renderToString({ path: route, answers, regions: Runtime.regionsOf(html), scripts: SCRIPTS, version: Runtime.versionOf(html) }).html;
 			assert.equal(outsideRegions(rendered, (part) => underBase(part, "/rocx/")), html, `${route}, as files`);
@@ -1702,7 +1702,7 @@ function renderWasm() {
 test("pages: the server renders each as the browser's build renders it, byte for byte outside its <NoHydration>s", { skip }, async () => {
 	// The browser's build, rendering as a server would, from the answers the native page recorded,
 	// with what the page has inside each <NoHydration> (decision D). A call the page didn't record
-	// would be a failure: the two sides drifted. spike/one-runtime: the browser's half built again on
+	// would be a failure: the two sides drifted. D-158: the browser's half built again on
 	// the tests' platform (web/host's `render` feature: the engine's server mode in its wasm), which
 	// app.wasm, as the site ships it, leaves out; both servers' writer is the engine's.
 	const runtime = await Runtime.load(renderWasm());

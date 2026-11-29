@@ -3,7 +3,7 @@ name = "rocx-ios"
 version = "0.1.0"
 edition = "2024"
 publish = false
-description = "The native host's iOS half (spike/one-runtime): rocx-native's view ops applied to UIKit views through objc2, text measured and drawn by CoreText, CADisplayLink's frames, touches and keys as the page's events"
+description = "The native host's iOS half (D-158): rocx-native's view ops applied to UIKit views through objc2, text measured and drawn by CoreText, CADisplayLink's frames, touches and keys as the page's events"
 
 [[bin]]
 # native/ios/build.sh puts it in the app's bundle (`<App>.app/<App>`), linked with the app's Roc

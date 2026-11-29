@@ -7,7 +7,7 @@
 ## `--base`; what a `--route` or a link answers that isn't a page (`/openapi.json`) is written at its
 ## path. A page carries the answers to the GETs it read while it rendered, so it shows them with no
 ## server. Then `404.html` (what a path nothing answers shows), the plugins' files, and the files
-## pages load (`static/`, and `rocx/`: start.js, runtime.js, the wasm, the stylesheet). The copy is
+## pages load (`static/`, and `rocx/`: start.js, the wasm, the stylesheet). The copy is
 ## made beside `out` and put in its place at the end: a build that fails leaves the one before.
 ##
 ## `--built <build>` skips the build: `<build>/server` and `<build>/client/static` are the app's,

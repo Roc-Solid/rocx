@@ -11,7 +11,7 @@
 ## - `server`, the app's executable (its migrations and its plugins' files are in it; a musl one's
 ##   debug info taken out, D-104);
 ## - `static/`, what it serves as files: the app's `static/`, and the browser's copy's (`rocx/`:
-##   start.js, runtime.js, the wasm, the stylesheet), which wins where both have a file, as the
+##   start.js, the wasm, the stylesheet), which wins where both have a file, as the
 ##   server's first `--static` does under `rocx dev`.
 ##
 ## It is run as `<out>/server --static <out>/static` (with PORT, DATABASE_URL, PUBLIC_URL…). The copy

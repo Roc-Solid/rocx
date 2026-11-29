@@ -9,7 +9,7 @@
 //! what the browser's do: nothing. Navigation (`navigate!`, `is_routing!`, leaving) is nav.rs's
 //! (D-138), live updates (`listen!`, channels) live.rs's (D-140).
 //!
-//! On the server (the `server` feature, spike/one-runtime) these are the server's symbols too, as
+//! On the server (the `server` feature, D-158) these are the server's symbols too, as
 //! server/host's signals.rs's were: each begins by saying the host's code runs (`roc::entered`, the
 //! server's preemption flag, D-057), and does what signals.rs did. While a page renders (an engine
 //! is current, in server mode: `server.rs`) nothing is tracked or waits, no effect, timer, cleanup,

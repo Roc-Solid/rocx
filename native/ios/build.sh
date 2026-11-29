@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Builds an app for the iOS simulator (spike/one-runtime): native UIKit views, no JavaScript, no
+# Builds an app for the iOS simulator (D-158): native UIKit views, no JavaScript, no
 # WebView, no Xcode project.
 #
 #   native/ios/build.sh examples/hello [--origin http://127.0.0.1:8730] [--label Hello] [--opt dev] [--stories] [--release]

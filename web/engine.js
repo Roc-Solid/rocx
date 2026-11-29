@@ -1,4 +1,4 @@
-// The browser's side of rocx-engine (spike/one-runtime): the engine runs in the app's wasm (web/host
+// The browser's side of rocx-engine (D-158): the engine runs in the app's wasm (web/host
 // is rocx-engine for wasm32, linked with the app), keeps the reactive graph and its own document,
 // and after each flush sends what changed as one batch of ops (engine/src/dom.rs's `ops`), which
 // this applies to the page's DOM. This is what only a browser can do, and nothing that decides:
@@ -718,7 +718,7 @@ export class Engine {
 
 	/**
 	 * The app at `path` rendered to HTML by its wasm, as the server renders it (the tests', in Node;
-	 * runtime.js's `renderToString`, which the engine replaces on this branch): a fresh instance, no
+	 * runtime.js's `renderToString`, which the engine replaced, D-158): a fresh instance, no
 	 * DOM, the reads answered from `answers` (a page's answers script's `[[name, input, answer]]`; any
 	 * other read fails, as the server platform answers what it has no route for), the request
 	 * `request!` gives made of `path` and `headers`. A wasm built with the host's `render` feature

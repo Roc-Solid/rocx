@@ -6,7 +6,7 @@
 // and hosted symbols, `roc_platform_abi.rs`), every function the host exports, and the `RocHost`
 // callbacks the host hands Roc (`roc.rs`'s `host_*`) and the interrupt's own landing (`preempted`).
 // The one engine's hosted functions (engine/src/hosted.rs, the server's symbols for web/platform's
-// part of Host.roc since spike/one-runtime) begin with `let _host = roc::entered();`, which sets
+// part of Host.roc since D-158) begin with `let _host = roc::entered();`, which sets
 // the same flag through the server's hooks (`render::HOOKS`); those left out of the server's build
 // (`#[cfg(not(feature = "server"))]`) are the server's own here.
 import { test } from "node:test";

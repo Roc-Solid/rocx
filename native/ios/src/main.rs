@@ -1,4 +1,4 @@
-//! The native host's iOS half (spike/one-runtime, PLAN.md's phase 2): an app's pages as UIKit views,
+//! The native host's iOS half (D-158, spike/one-engine/PLAN.md's phase 2): an app's pages as UIKit views,
 //! with no JavaScript and no WebView, on rocx-native (the CSS cascade, Taffy's layout, motion, the
 //! views' ops) over rocx-engine (signals, memos, effects, the document, navigation, actions,
 //! channels). The same ops Android's Kotlin applier walks are walked here, in Rust, through objc2.

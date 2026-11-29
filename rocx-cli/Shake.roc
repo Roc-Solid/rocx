@@ -1,5 +1,4 @@
-## The engine's page side with only what an app uses (D-087, for web/engine.js since the one
-## runtime): what `rocx build` and `--static` ship in start.js, before it is minified. web/engine.js
+## The engine's page side with only what an app uses (D-087, for web/engine.js since D-158): what `rocx build` and `--static` ship in start.js, before it is minified. web/engine.js
 ## answers every function the engine's wasm may import (`imports`), and has the code each needs; an
 ## app's wasm imports only those its engine reaches (a build without live updates has no
 ## `js_stream`). So the imports it doesn't import go, and then every member of `Engine` nothing left

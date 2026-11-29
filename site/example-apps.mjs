@@ -117,8 +117,8 @@ function browserHalf(name, rocx) {
 	return sizes(readFileSync(wasm));
 }
 
-/** The runtime as an app's pages load it: rocx build writes it, minified, beside start.js (on the
- * spike/one-runtime branch, start.js itself: the engine's page side and the bootstrap). */
+/** The JavaScript an app's pages load: start.js, minified by rocx build, the engine's page side and
+ * the bootstrap in one file (D-158). */
 function shippedRuntime(rocx) {
 	const client = join(tmpdir(), "rocx-example-apps", "runtime");
 	rmSync(client, { recursive: true, force: true });

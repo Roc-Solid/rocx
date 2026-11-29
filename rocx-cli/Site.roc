@@ -263,7 +263,7 @@ Site := [].{
 				"\tmeasured : { date : Str, commit : Str, roc : Str, machine : Str }",
 				"\tmeasured = { date: ${q(Value.str(field(facts, "measured")))}, commit: ${q(Value.str(field(facts, "commit")))}, roc: ${q(Value.str(field(facts, "roc")))}, machine: ${q(Value.str(field(facts, "machine")))} }",
 				"",
-				"\t## The runtime every page loads beside its app's wasm (web/runtime.js).",
+				"\t## The JavaScript every page loads beside its app's wasm (start.js, with web/engine.js in it).",
 				"\truntime : Size",
 				"\truntime = ${Text.cut(runtime_bytes, 1, if (runtime_bytes.len() > 1) runtime_bytes.len() - 1 else 1)}",
 				"",

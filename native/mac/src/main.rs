@@ -35,7 +35,7 @@
 //! URI the tab sends the app back by: a phone's manifest's, D-144), `--google <path>` (the app's
 //! sign-in with Google, which the phone signs in at with Google's own sheet, D-150: the shell's).
 //!
-//! The conformance harness's (spike/one-runtime/conformance, document.rs): `dom` (the engine's
+//! The conformance harness's (test/conformance, document.rs): `dom` (the engine's
 //! document as one line of JSON, `<<dom …`), `fire:<kind>|<node>|<value>` (an event on a node of it),
 //! and `--stdin`: after the steps given, more read from standard input, a line each, each answered
 //! by `<<done>>` once it ran, so a script can look at the document before it picks the next.

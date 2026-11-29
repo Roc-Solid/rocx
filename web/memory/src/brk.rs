@@ -7,7 +7,7 @@
 //! beside it, so what a big allocation let go of serves any size after it, and one that grows (a
 //! list doubling) grows where it is when what follows it is free or is memory's end. Memory is
 //! never given back to the browser (wasm can't shrink it): the least it can be is what was in use
-//! at the busiest moment, and this keeps it near that (spike/one-runtime/notes/clear.md).
+//! at the busiest moment, and this keeps it near that (D-158).
 
 use core::alloc::{GlobalAlloc, Layout};
 use core::cell::UnsafeCell;

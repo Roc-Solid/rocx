@@ -1,5 +1,5 @@
 //! The browser's host: rocx-engine (engine/) for wasm32, linked into the app's wasm
-//! (spike/one-runtime). Roc's hosted calls are the engine's (its `hosted` feature, as a phone's), so
+//! (D-158). Roc's hosted calls are the engine's (its `hosted` feature, as a phone's), so
 //! a hole, a signal or a row costs no call out to JavaScript; the page is the engine's platform
 //! (`Page`): its JavaScript (web/engine.js) applies the document's changes to the DOM (`Dom::ops`, a
 //! batch a flush), hydrates the server's DOM by claiming its nodes for the engine's (`rocx_describe`),

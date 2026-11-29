@@ -1,5 +1,6 @@
 //! The engine's document as JSON, and events on its nodes, for the conformance harness
-//! (spike/one-runtime/conformance): what runtime.js's DOM is compared with after each step.
+//! (test/conformance): what a browser's DOM (runtime.js's, the reference) is compared with after
+//! each step.
 //!
 //! `dom` prints one line, `<<dom ` and the root's children as JSON: an element is
 //! `{"id":n,"tag":"p","attrs":[["class","a"],["hidden",null]],"live":"typed","kids":[…]}` (its

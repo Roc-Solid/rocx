@@ -197,7 +197,7 @@ Hosts := [].{
 		triple = Hosts.rust_target(target)
 		musl = target.ends_with("musl")
 		dir = Fs.join([rocx, "server", "platform", "targets", target])
-		# Nothing under server/host, or the engine it renders with (engine/, spike/one-runtime), newer
+		# Nothing under server/host, or the engine it renders with (engine/, D-158), newer
 		# than the library Roc links: cargo would do nothing, and takes a tenth of a second to say so,
 		# on every build.
 		library_time = File.modified!(Fs.join([dir, "libhost.a"]))
@@ -468,7 +468,7 @@ Hosts := [].{
 
 	## web/host built with `flags` (its features) in `target`, made the relocatable object `object`
 	## (`zig wasm-ld -r`), when its Rust, rocx-memory's (web/memory) or rocx-engine's (engine/: the
-	## browser's host is the engine for wasm32, spike/one-runtime) is newer than the object. Its
+	## browser's host is the engine for wasm32, D-158) is newer than the object. Its
 	## source paths are written from the repository (`rocx/…`) and the home directory (`~/…`), so a
 	## panic's place in the wasm names neither the builder's home nor where the repository is.
 	web_host_object! : Str, Str, List(Str), Str, Str => Try({}, [Failed(Str)])

@@ -37,7 +37,7 @@ Build := [].{
 
 	## `rocx build`: whether every file built, and what it had to say, a message each. Paths are
 	## relative to `cwd`; `rocx` is where rocx is (the repo: web/platform, web/start.js and
-	## web/runtime.js are there). `Err` for what the JavaScript threw (a wrong `--client`).
+	## web/engine.js are there). `Err` for what the JavaScript threw (a wrong `--client`).
 	build! : List(Str), { client : [Some(Str), None], cwd : Str, dev : Bool, rocx : Str } => Try({ ok : Bool, said : List(Str) }, [Problem(Str)])
 	build! = |dirs, options| {
 		match options.client {
@@ -835,7 +835,7 @@ Build := [].{
 		)
 	}
 
-	## start.js as a page loads it (spike/one-runtime): the engine's page side (web/engine.js), then
+	## start.js as a page loads it (D-158): the engine's page side (web/engine.js), then
 	## the bootstrap (web/start.js) without its import of it.
 	start_js : Str, Str -> Str
 	start_js = |engine, bootstrap| {
@@ -982,15 +982,15 @@ Build := [].{
 			}
 		}
 		# An app of component pages: the browser's app (main.roc, its root the app's page), and what
-		# a page loads beside the wasm built from it (`static/rocx/`, served at /rocx/): start.js,
-		# runtime.js and the stylesheet. The runtime is minified but in a dev build (`Minify`).
+		# a page loads beside the wasm built from it (`static/rocx/`, served at /rocx/): start.js (the
+		# engine's page side and the bootstrap) and the stylesheet. start.js is minified but in a dev
+		# build (`Minify`).
 		match main {
 			Some(shown_dir) => {
 				main_module = Routes.client_main_module({ web: Build.web_platform!(target, rocx), package_lines: Build.header_packages!(dir, target), dir: shown_dir })
 				_ = Build.write!(Fs.join([target, "main.roc"]), main_module)
-				# The engine's page side (web/engine.js) and the bootstrap in one file, start.js (the
-				# spike/one-runtime branch: runtime.js unused): one request, kept a year by D-148's
-				# version as start.js is.
+				# The engine's page side (web/engine.js) and the bootstrap in one file, start.js
+				# (D-158): one request, kept a year by D-148's version as start.js is.
 				bootstrap = Build.start_js(Fs.read_or_empty!(Fs.join([rocx, "web", "engine.js"])), Fs.read_or_empty!(Fs.join([rocx, "web", "start.js"])))
 				_ = Build.write!(Fs.join([target, "static", "rocx", "start.js"]), if (wrote.minify) Minify.js(bootstrap) else bootstrap)
 				match sheet {

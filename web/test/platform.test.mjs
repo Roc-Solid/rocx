@@ -2025,7 +2025,7 @@ window.mounted = true;
 const DOCUMENT_PAGE =
 	'<!doctype html> <html lang="en"><head><meta charset="utf-8"> <title>A document</title> <style>.count { color: red }</style> <script>window.ran = (window.ran ?? 0) + 1</script></head> <body class="page"><h1>A document</h1> <p class="at"><!--x-->/inner/page<!--/x--> ? <!--x-->x=1<!--/x--></p> <button class="count">Clicked <!--x-->0<!--/x--> times</button> <!--loading--><output class="said"><!--x-->Said: hello<!--/x--></output><!--/loading--> <button class="again">Again</button> <svg class="dot" viewBox="0 0 10 10"><circle cx="5" cy="5" r="4"></circle></svg> ' +
 	// The region read an endpoint as the server rendered it ("Said: quiet"): its mark says so (D-120), as
-	// the server writes it (spike/one-runtime: the engine's server mode; runtime.js's renderer left it
+	// the server writes it (D-158: the engine's server mode; runtime.js's renderer left it
 	// out, signals.rs wrote it).
 	'<!--nohydration:read--><section class="prose"><aside class="aside"><h2>Unhydrated</h2> <p>Words the browser never hydrates.</p></aside> <p class="once">Rendered once: 0, Said: quiet</p></section><!--/nohydration-->' +
 	`${Runtime.answersScript([RENDERED[0]])}<script type="module" data-rocx src="/rocx/start.js"></script></body></html>`;
@@ -2164,7 +2164,7 @@ test("a document: start.js hydrates it without asking, the server's nodes kept, 
 				assert.equal(await tab.eval("window.before.said === document.querySelector('.said')"), true, "the answer patched the server's node");
 				assert.deepEqual(tab.errors, []);
 			}
-			// spike/one-runtime: start.js imports engine.js here (rocx build makes them one file).
+			// D-158: start.js imports engine.js here (rocx build makes them one file).
 			assert.ok(asked.includes("/rocx/start.js") && asked.includes("/rocx/engine.js") && asked.includes("/rocx/app.wasm"), asked.join(", "));
 			// The same script, not marked as the host's: the app doesn't render it, but an element straight in
 			// <body> may be an extension's (D-112), so it is passed over and stays; strictly, it is a mismatch.
@@ -2276,7 +2276,7 @@ test("a document under a base path: start.js fetches nothing outside it, and Rou
 		await tab.click(".again");
 		await tab.wait("document.querySelector('.said').textContent === 'Said: again'", 3000);
 		assert.deepEqual(calls, ["say"]);
-		// spike/one-runtime: start.js imports the engine's page side (engine.js; one file once rocx build
+		// D-158: start.js imports the engine's page side (engine.js; one file once rocx build
 		// joins them), not runtime.js.
 		assert.deepEqual([...asked].sort(), ["/rocx/api/say/again", "/rocx/inner/page?x=1", "/rocx/rocx/app.wasm", "/rocx/rocx/engine.js", "/rocx/rocx/start.js"], "everything under /rocx/");
 		assert.deepEqual(tab.errors, []);

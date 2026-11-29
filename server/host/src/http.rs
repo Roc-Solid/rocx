@@ -407,9 +407,10 @@ async fn file(config: &Config, path: &str, query: Option<&str>) -> Option<Respon
     Some(response)
 }
 
-/// What a page loads to start (D-148): start.js, the runtime and the app's wasm, whose names are
-/// fixed (start.js asks for the other two beside it, and a page's bootstrap names it).
-pub const BOOTSTRAP: [&str; 3] = ["/rocx/start.js", "/rocx/runtime.js", "/rocx/app.wasm"];
+/// What a page loads to start (D-148): start.js (the engine's page side and the bootstrap, D-158)
+/// and the app's wasm, whose names are fixed (start.js asks for the wasm beside it, and a page's
+/// bootstrap names it).
+pub const BOOTSTRAP: [&str; 2] = ["/rocx/start.js", "/rocx/app.wasm"];
 
 /// This run's version of the page's own files (D-148): FNV-1a, 64 bits in 16 hex digits, over each of
 /// `BOOTSTRAP`'s paths and bytes as the server found them when it started; none under --dev, or
@@ -921,7 +922,7 @@ mod tests {
         assert!(first.bytes().all(|byte| byte.is_ascii_hexdigit()));
         assert_eq!(of(&[("/rocx/start.js", b"a"), ("/rocx/app.wasm", b"wasm")]).unwrap(), first, "the same files, the same version");
         assert_ne!(of(&[("/rocx/start.js", b"a"), ("/rocx/app.wasm", b"wasm!")]).unwrap(), first, "another wasm");
-        assert_ne!(of(&[("/rocx/start.js", b"a"), ("/rocx/runtime.js", b"wasm")]).unwrap(), first, "another file");
+        assert_ne!(of(&[("/rocx/start.js", b"a"), ("/rocx/other.js", b"wasm")]).unwrap(), first, "another file");
         assert_ne!(of(&[("/rocx/start.js", b"aa"), ("/rocx/app.wasm", b"")]).unwrap(), of(&[("/rocx/start.js", b"a"), ("/rocx/app.wasm", b"a")]).unwrap(), "the bytes moved from one file to the other");
         assert_eq!(of(&[]), None, "no files: no version");
     }

@@ -585,6 +585,28 @@ js-bench *args:
 example-shots *names:
     ROC={{ roc }} node site/example-shots.mjs {{ names }}
 
+# The conformance suite (test/conformance/run.mjs, D-158): web/test/app's pages and web/test/nav's,
+# with scripted steps, on web/runtime.js in Chromium (from master's last commit before D-158, the
+# reference), on rocx-engine through the Mac runner (native/mac, the phone's engine) and in the
+# browser (this tree's web/), their documents compared after each step, the differences listed in
+# test/conformance/build/report.md. `just conformance --pages nav`, `--targets
+# runtime,runtime-gecko,engine`, `--runtime-tree <ref>`, `--web-tree <ref or worktree>` (a ref is
+# unpacked and built with its own rocx). macOS only. Ports 8740-8749.
+conformance *args:
+    ROC={{ roc }} node test/conformance/run.mjs {{ args }}
+
+# Two trees measured side by side (benchmarks/measure/): `just measure download --base master
+# --branch <tree>` (each app's browser download, wasm and JS, raw, gzip and brotli: hello, tasks,
+# board, journal and the site), `just measure render --branch <tree>` (the server's render time per
+# page, and whether both answer the same HTML), each against where the branch left master by default
+# (or `--base <tree or ref>`); `just measure shots [--targets chromium,gecko,android,ios]` (the same
+# pages of hello, tasks, board and journal on each front end); `just measure compare-shots <dir>
+# <dir>` (two trees' shots, pixel by pixel); `just measure jsbench name=<dir> …` and `just measure
+# rows name=<dir> …` (js-framework-benchmark's keyed entries built by each, side by side). A tree that
+# is a git ref is unpacked under $TMPDIR/rocx-measure and built with its own rocx. Ports 8740-8749.
+measure what *args:
+    ROC={{ roc }} node benchmarks/measure/{{ what }}.mjs {{ args }}
+
 # Regenerates the platforms' glue after a change to a header: server/host/src/roc_platform_abi.rs,
 # cli/host/src/roc_platform_abi.rs (rocx's platform) and engine/src/roc_platform_abi.rs (rocx-engine:
 # the web platform's hosted functions in Rust, for the browser's host and the phones', D-158).

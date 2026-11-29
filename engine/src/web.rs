@@ -6,7 +6,7 @@
 //!
 //! The page is a small platform here: logs and ops. Requests, timers and the clock aren't asked of
 //! the page yet (the spike's benchmark page needs none); the browser's workstream grows them, with
-//! hydration, into web/host (spike/one-runtime/README.md).
+//! hydration, into web/host (D-158).
 
 use crate::prelude::*;
 use crate::{Level, Platform, Request, engine};

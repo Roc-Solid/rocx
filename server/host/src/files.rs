@@ -39,8 +39,8 @@ pub fn set_scripts(urls: Vec<String>) {
     *SCRIPTS.write().unwrap_or_else(|poisoned| poisoned.into_inner()) = urls;
 }
 
-/// The tags that load the scripts, as a page has them before start.js (web/runtime.js's
-/// `scriptTags` writes the same).
+/// The tags that load the scripts, as a page has them before start.js (the engine's server mode
+/// writes them where it writes the document's end, `engine/src/server.rs`).
 pub fn script_tags() -> String {
     let scripts = SCRIPTS.read().unwrap_or_else(|poisoned| poisoned.into_inner());
     scripts.iter().map(|url| format!(r#"<script type="module" data-rocx src="{}"></script>"#, url.replace('&', "&amp;").replace('"', "&quot;"))).collect()
