@@ -233,8 +233,9 @@ view! = |_|
 					forms post to) live under <code>routes/api/</code>, at the page's path: the page at
 					<code>/members</code> reads <code>GET /api/members</code>. One URL, one answer, so no cache mixes them
 					up. A directory may still hold both: a browser's GET (accepting HTML) gets the page, anything else
-					the endpoints, with <code>Vary: Accept</code>. An unanswered method is a 405 listing the answered
-					ones (<code>Allow</code>).
+					the endpoints, with <code>Vary: Accept</code>; <code>rocx lint</code> warns of it, and says where the
+					endpoint goes (<code>--pairs error</code> fails on it, <code>--pairs off</code> says nothing). An
+					unanswered method is a 405 listing the answered ones (<code>Allow</code>).
 				</li>
 				<li>
 					<strong>Typed at both ends.</strong> Each handler must be annotated: rocx copies the annotations

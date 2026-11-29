@@ -34,7 +34,7 @@ Help := [].{
 				{ usage: "check [dir]", what: "type-check the app, each problem at its .rocx line" },
 				{ usage: "check --sql [dir]", what: "check its SQL on its own database engine" },
 				{ usage: "test [dir]", what: "run its tests" },
-				{ usage: "lint <dir>…", what: "refuse Html.source_text in hand-written Roc" },
+				{ usage: "lint <dir>…", what: "refuse Html.source_text in hand-written Roc; a page and an endpoint at one path" },
 				{ usage: "routes [dir]", what: "list its routes and the middleware around each" },
 				{ usage: "fmt [--check] <path>…", what: "format .roc and .rocx files" },
 			],
@@ -172,10 +172,12 @@ Help := [].{
 			"lint" =>
 				Str.join_with(
 					[
-						"rocx lint <dir>…",
+						"rocx lint [--pairs warn|error|off] <dir>…",
 						"",
-						"Refuses Html.source_text in hand-written .roc files (only rocx may write it). Exit 1 if",
-						"any has it.",
+						"Refuses Html.source_text in hand-written .roc files (only rocx may write it), and says",
+						"where a folder under routes/ has both a page and an endpoint (D-100: a page's endpoints",
+						"go under routes/api/): a warning, or a failure with --pairs error, or nothing with",
+						"--pairs off. Exit 1 if anything failed.",
 					],
 					"\n",
 				)

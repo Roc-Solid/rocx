@@ -6116,7 +6116,10 @@ changing with what sits beside it is worse than the problem.
   notes' note page mirrored onto its public JSON API (`/api/notes/[id]`): its actions joined that
   file, behind the API's middleware (the user: "fine"), and the page reads the API's note.
 - The docs (README, the template's README, the site's routing pages) teach the layout; nothing warns
-  of a pair yet.
+  of a pair yet. **Later (2026-11-29):** `rocx lint` warns of each folder with both, naming where its
+  endpoint goes (`routes/api/<the page's folders>/`, groups left out); `--pairs error` fails on it
+  and `--pairs off` says nothing, for an app's CI to choose (rocx has no settings file of an app's
+  to say it in).
 
 **Why.** One URL, one answer: nothing for a cache to mix up, and a page's guard is in the page.
 Under `api/` at the page's path, the endpoint is found from the page without a rule to learn.

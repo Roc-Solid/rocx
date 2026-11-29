@@ -1043,7 +1043,8 @@ rocx check --sql [dir]   # the app's SQL checked by its own database engine, and
                          # --sql-database for Postgres)
 rocx test [dir]          # rocx generate as rocx check runs it, then the app's expects (roc test main.roc,
                          # with the compiler rocx has), each failure at its .rocx line
-rocx lint <dir>…         # refuse Html.source_text in hand-written .roc files
+rocx lint <dir>…         # refuse Html.source_text in hand-written .roc files; warn of a page and
+                         # an endpoint at one path (--pairs error: fail on it; --pairs off)
 rocx routes [dir]        # list an app's routes: method, path, and the middleware around it
   --server               # only the endpoints
   --client               # only the pages (the error page too)

@@ -217,9 +217,6 @@ and what is parked, with why.
   getter ends in `_ => Html.unmatched!(…)`, which a one-variant type would call redundant.
   The private app (its own repository under examples/) writes many `{=x}` holes: tell its sessions
   before rocx refuses them.
-- **A lint for a page and an endpoint at one path (D-100)**, configurable: `rocx lint` warns of a
-  folder with both `+page.rocx` and `+server.roc`, pointing at `routes/api/<the page's path>/`,
-  off or an error as an app's settings say. D-100 is docs only for now.
 - **`rocx check --sql`'s blind spots** (D-058, built; `spike/db-checked/DESIGN.md`, §12, phase 5;
   `server/README.md`, "Not yet"):
   - a column of an outer join's other side read as nullable, from the statement's plan (SQLite's

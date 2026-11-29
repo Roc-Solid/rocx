@@ -234,11 +234,14 @@ view! = |_|
 					</div>
 				</div>
 				<div class="command">
-					<p class="command-usage">rocx lint {"<dir>…"}</p>
+					<p class="command-usage">rocx lint {"[--pairs warn|error|off] <dir>…"}</p>
 					<p>
 						Refuses <code>Html.source_text</code> in hand-written <code>.roc</code> files under the
 						folders: it puts any string in a page as markup (<a href={"${Paths.safety}#lint"}>why</a>).
-						Mentions in comments or strings don't count. Exits 1 if a file calls it.
+						Mentions in comments or strings don't count. Exits 1 if a file calls it. It also warns of a
+						folder under <code>routes/</code> with both a page and an endpoint, saying where the endpoint
+						goes under <code>routes/api/</code> (<a href={"${Paths.routing}#endpoints"}>a path is one or
+						the other</a>): <code>--pairs error</code> fails on it, <code>--pairs off</code> says nothing.
 					</p>
 				</div>
 				<div class="command">

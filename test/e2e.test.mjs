@@ -83,6 +83,15 @@ test("lint refuses Html.source_text in hand-written Roc", () => {
 		assert.equal(run("lint", dir).status, 1);
 		writeFileSync(join(dir, "Sneaky.roc"), 'x = "calls Html.source_text(…)" # Html.source_text\ny =\n\t\\\\ Html.source_text\n');
 		assert.equal(run("lint", dir).status, 0, "a mention in a string or a comment is not a call");
+		// A page and an endpoint at one path (D-100): a warning, a failure, or nothing, as asked.
+		mkdirSync(join(dir, "routes", "(members)", "lists", "[id]"), { recursive: true });
+		writeFileSync(join(dir, "routes", "(members)", "lists", "[id]", "+page.rocx"), "view! = |_| <p>A list</p>\n");
+		writeFileSync(join(dir, "routes", "(members)", "lists", "[id]", "+server.roc"), "get! = |_| Ok(\"a list\")\n");
+		const warned = run("lint", dir);
+		assert.equal(warned.status, 0);
+		assert.equal(warned.stderr, `⚠ ${dir}/routes/(members)/lists/[id]/: a page and an endpoint at one path (/lists/[id]), which a cache can mix up, the page guarded by what guards the endpoint: a page's endpoints go under api/ (D-100): move its +server.roc to ${dir}/routes/api/lists/[id]/\n`);
+		assert.equal(run("lint", "--pairs", "error", dir).status, 1);
+		assert.equal(run("lint", "--pairs", "off", dir).stderr, "");
 	} finally {
 		rmSync(dir, { recursive: true, force: true });
 	}
