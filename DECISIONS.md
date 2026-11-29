@@ -8765,3 +8765,148 @@ An agent's own `updates` field now counts only when it is asked directly (`Agent
 or by an MCP server; as another run's tool, its caller's `updates` decides.
 
 **Reversible:** yes: the listener answers an `Outcome` again, and `run_with_cost!` goes.
+
+## D-150 A phone signs in with Google's own account sheet; an app's APK has its own id, Android's debug key, and its Kotlin as dex parts
+
+**Status.** Built (2026-11-29).
+
+**Context.** Since D-144 a phone app signs in at Google through a browser tab that comes back with
+a ticket. The user wanted, as an upgrade, Android's own way for Google (2026-11-28): Credential
+Manager shows Google's account sheet over the app, with no tab, and gives an ID token the server
+checks. Their choices: the server's half in packages/auth (a step beside D-144's, the same
+`admit!` and users, a session of kind `SignIn`); RS256 and JWTs checked in packages/crypto, generic
+(other OpenID Connect providers sign the same way); the Android half in native/, opt-in (an app that
+doesn't ask gets nothing added); the pages, CSS and JavaScript a browser gets unchanged; the tab as
+the fallback. An Android OAuth client names an app by its package and its signing key's SHA-1, so
+the APK needed a fixed application id (it was `dev.rocx.example.<folder>`) and a key that is the
+same on every build (it was a key each checkout made); and the user wanted the Kotlin built in parts
+made once, not compiled and shrunk whole on every build.
+
+**Options.**
+1. The sheet: (a) the framework's `android.credentials.CredentialManager` (Android 14, API 34; in
+   the SDK's android.jar) with the request Google's `googleid` library builds, written out, no
+   library; (b) androidx's Credential Manager, Play services' half and `googleid` (AARs, their
+   dependencies dexed and their manifests merged by hand, no Gradle), which reach Android 9 to 13
+   too; (c) the old Google Sign-In of Play services (deprecated).
+2. The request: (a) `GetGoogleIdOption`'s (the accounts on the phone, in a sheet; none: no
+   credential); (b) `GetSignInWithGoogleOption`'s (Google's button flow; with no account it walks
+   the person through adding one to the phone).
+3. The nonce the token carries: (a) one the server makes for the phone, kept by its hash in Kv for
+   five minutes and in the phone's cookie, used up by the token; (b) the one in the provider
+   route's state cookie (its redirect to Google names it); (c) none.
+4. The server's steps: (a) two more of `app_route!`, `nonce` and `id-token`, which takes the
+   providers and `admit!` as `callback_route!` does; (b) a step under the provider's own route;
+   (c) the app's own route.
+5. Checking the token: (a) its RS256 signature in plain Roc (packages/crypto), by the provider's key
+   set fetched and kept in Kv; (b) a hosted RSA check (the host's, as `P256` is); (c) Google's
+   `tokeninfo` endpoint, asked each time.
+6. The APK's Kotlin: (a) dex parts, each made once and kept by a hash; (b) kotlinc and R8 over all
+   of it at every change, as before; (c) Gradle.
+7. The key: (a) Android's debug key, `~/.android/debug.keystore`, Android Studio's; (b) a key per
+   checkout, as before; (c) a key in the repo.
+
+**Decision.** 1(a), 2(a), 3(a), 4(a), 5(a), 6(a), 7(a).
+
+- **The phone** (native/core's `handoff.rs`): the shell says the path of the app's sign-in with
+  Google (`ask("google", "/auth/google")`) when the APK has the sheet and the phone Android 14. A
+  navigation of that path whose redirects leave the site (D-144's `begin`) asks
+  `POST <handoff>/nonce` (`provider=google`, `Asked::Google`) instead of a transfer ticket; with the
+  client id and nonce in, the shell shows the sheet (`Platform::google`), and its outcome comes
+  back (`ask("google-signed", "<token|cancel|failed>\n…")`): a token posted to
+  `<handoff>/id-token` (`provider`, `credential`, the `then` of the path that left) as a navigation
+  (`nav::returned`), whose redirect and session cookie are the page it goes to; `cancel` (the
+  person closed it) leaves the app where it was; `failed` (no Google account on the phone, Google
+  refusing the app), a 404 from a server without the step, or a sheet that can't be shown open
+  D-144's tab. The Mac runner plays the sheet (`--google`, `google-to:`, `google:`, `google-from:`,
+  `google-cancel`, `google-fail:`).
+- **Android** (native/android/google, `dev.rocx.google.Google`, a dex of its own, which the shell
+  finds by name): `CredentialManager.getCredential` with one `CredentialOption` of type
+  `com.google.android.libraries.identity.googleid.TYPE_GOOGLE_ID_TOKEN_CREDENTIAL`, a system
+  provider required, and the bundle `googleid` 1.2.1 builds for `GetGoogleIdOption` (its keys read
+  from the library's classes with javap: the server client id, the nonce, any account on the phone,
+  no auto-select; androidx's own two keys, auto-select off and its priority 500): what androidx
+  hands the framework on Android 14 and later. The token is the credential's
+  `BUNDLE_KEY_ID_TOKEN`; `TYPE_USER_CANCELED` is a cancel. The framework's classes are touched only
+  in a class loaded on Android 14 and later.
+- **packages/auth**: `app_route!(request, providers, step, admit!)` (D-144's route files pass the
+  providers and `admit!`). `POST <at>/app/nonce` (`provider`) answers `{"client_id","nonce"}`: the
+  provider's client id (the web's, the token's audience) and 32 random bytes, kept by their hash in
+  Kv for five minutes and in the phone's `auth-nonce` cookie; 404 for a provider not in the list,
+  without a `keys_url` or without a client id. `POST <at>/app/id-token` (`provider`, `credential`,
+  `then`) checks the token's signature (`Jwt.verify_rs256`: the key its `kid` names; `none` and
+  `HS256` never taken) by the provider's keys (`Auth.Provider`'s new `keys_url`; Google's certs for
+  `Auth.google`), kept in Kv as long as their `cache-control` says (`Rules.max_age`: a minute to a
+  day, an hour without one) and fetched anew for a `kid` the kept set hasn't at most once a minute;
+  its claims (`Rules.claims`: issuer, audience, expiry, and now when it was issued, a minute's
+  leeway either way, for the code flow too); its nonce the phone cookie's, then taken from Kv once;
+  then `signed_in!` as a provider's callback (`admit!`, `user_for!`, a `SignIn` session,
+  two-factor's code page). A token that doesn't pass is the sign-in page's `?error=provider` with
+  why, as a provider's refusal on the web.
+- **packages/crypto**: `Rsa.verify_pkcs1_sha256` (RFC 8017's RSASSA-PKCS1-v1_5 with SHA-256, a
+  2048- to 8192-bit modulus, an exponent of at most 8 bytes; Montgomery multiplication on 32-bit
+  limbs; the result compared byte for byte with the padding a signer makes, never parsed) and `Jwt`
+  (`parse`, `keys` of a JSON Web Key Set, `verify_rs256`), plain Roc on no platform.
+- **build.sh**: an app's `android/app.properties` (`id`, `label`, `google`; `--id`, `--label`,
+  `--google` over them) gives its application id, its launcher's name and the sheet; every APK is
+  signed with Android's debug key (made as Android Studio makes it when there is none), and the
+  package, the SHA-1 and the URI for `AUTH_APPS` are printed. The Kotlin is dex parts: the shell,
+  Kotlin's library (whole) and the sheet compiled once by kotlinc and d8 and kept in
+  `native/android/build/parts/<part>-<hash>/` (a hash of their sources and the tools); an app's
+  halves compiled alone against the shell's classes (their list `dev.rocx.apphalves.AppHalves`,
+  which the shell finds by name now, as the dev client's `DevHalves`), again only when they
+  changed; each a `classesN.dex` of the APK. `--shrink` makes one dex by R8, for a release. d8's
+  note about Kotlin metadata newer than it, per class with a stack, is one line. rocx dev installs a
+  dev client signed by another key afresh (Android takes no update from another key).
+- **A large app** (its own repo, branch `phone-google`): `android/app.properties` (its id, the one
+  its Android OAuth client names; its label; `google=/auth/google`), the route file's new
+  arguments, the two steps in its gate's public list, `AUTH_APPS` in `.env.example`.
+- **Google's setup**: the web client the server has (`GOOGLE_CLIENT_ID`), and an Android OAuth
+  client in the same Google Cloud project naming the app's package and its key's SHA-1 (build.sh's);
+  the Android client's id and secret are never used. The sheet needs no redirect URI (the tab does:
+  `<PUBLIC_URL>/auth/google/callback`, D-144).
+- **Tested:** crypto's expects (RFC 7515's RS256 example, keys of the tests' own of 2048 to 4096
+  bits and one with e = 3 whose signatures Node made, and what mustn't pass), 264; auth's expects
+  (the leeway, `iat`, `max_age`), 721; its example's HTTP tests against a stand-in with a key set and
+  tokens signed by keys of its own (a sign-in once, the nonce's cookie, the keys fetched once for
+  two; another key, audience or issuer, expired, issued ahead, another nonce, no cookie, `none`,
+  `HS256`, not a token; an unverified address and a refused one through `admit!`; the nonce step's
+  404s and 405; a provider changing keys, fetched again once, and a `kid` nobody has not fetched
+  for; two-factor's code page), 66 of 66 on SQLite and Postgres; cargo tests (90); the Mac runner
+  against a large app's dev server with a stand-in's keys (the token posted and the app on its board
+  signed in, the check and sign-up in 7.4 ms with the keys' fetch; closed, still on its sign-in page;
+  failed, the tab); the emulator (the Google Play image, no Google account): the tap reached Play
+  services' `GetGoogleIdOperation`, which found no credential, and the tab opened 88 ms after it,
+  through D-144's stand-in and back signed in; with the app's real Google client, the same up to
+  the tab at Google. A token from the real sheet needs a Google account on the phone: the user's
+  check.
+- **Docs:** packages/auth's README (Providers, The routes, Safety, Phone apps), packages/crypto's,
+  the docs site's Auth and crypto pages, spike/native-apps/README.md (the app's identity and key,
+  the dex parts, Google's sheet, the runner, measurements, gaps), DESIGN.md (§8's status), TODO.md.
+
+**Why.** The framework's Credential Manager is what androidx itself calls on Android 14 and later,
+and Google's request is a type and a bundle of string keys: written out, it needs no library, no
+Gradle and nothing merged by hand, and the APK grows by 8 KB (the libraries would have added their
+dex and their manifest entries for every app). Phones older than 14 keep the tab, which works on
+them. `GetGoogleIdOption` is the account sheet the user asked for; on a phone with no Google
+account it says so at once, and the tab signs in without adding an account to the phone, which
+`GetSignInWithGoogleOption`'s flow pushes (tried: it shows Google's "add your account to this
+device" screens). A nonce of the server's, kept once and bound to the phone's cookie, makes a token
+good once and only from the phone that asked, the way the web's state cookie binds a code; Kv is
+enough, as it lives five minutes. The token comes from the phone, not from Google's token endpoint
+over TLS, so its signature must be checked; plain Roc keeps packages out of the host (D-025), the
+same code runs in `expect`s, and RSA verification with a 65537 exponent is 17 multiplications
+(about 0.1 s for all 43 of crypto's new expects). Folding the steps into `app_route!` keeps one
+route file for a phone's sign-in and one allow-list (`apps`). Dex parts make the only Kotlin an app
+build compiles its own, and a debug key that Android Studio shares makes the SHA-1 an OAuth client
+names stable across checkouts.
+
+**Costs.** No sheet below Android 14 (the tab there). An APK carries Kotlin's library whole (about
+640 KB more, compressed) unless built with `--shrink`. `app_route!` takes two more arguments (a
+large app's route file and the example's changed). The phone still asks the Google path once before
+the sheet (its answer, a redirect to Google, sets a state cookie the sheet doesn't use). A token is
+checked against the keys kept for up to a day; a key Google withdraws early is trusted until then.
+Signing with the debug key isn't a release's (gap 10). The real sheet with an account is unchecked
+here: it needs the user's Google account on a phone.
+
+**Reversible:** yes: `begin` hands the Google path to the tab again, the sheet's dex and the two
+steps go, and build.sh can go back to one R8 pass and a key of its own.
