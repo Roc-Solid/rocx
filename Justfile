@@ -415,6 +415,27 @@ check: (fmt "--check")
 check-times *args:
     ROC={{ roc }} node test/check-times.mjs {{ args }}
 
+# The next free DECISIONS.md number: one above the highest taken anywhere here, in every branch's
+# DECISIONS.md (local and remote, as committed) and every worktree's (as it is on disk, an entry not
+# committed yet). The numbers taken above master's last are listed first, each with where. Several
+# sessions write entries at once: run it right before committing an entry, and again before landing.
+next-decision:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    numbers() { awk -v where="$1" '/^## D-[0-9]+/ { sub(/^## D-/, ""); print $1 + 0, where }'; }
+    taken=$(
+        git for-each-ref --format='%(refname:short)' refs/heads refs/remotes | while read -r ref; do
+            git show "$ref:DECISIONS.md" 2>/dev/null | numbers "$ref" || true
+        done
+        git worktree list --porcelain | sed -n 's/^worktree //p' | while read -r tree; do
+            [ ! -f "$tree/DECISIONS.md" ] || numbers "${tree/#$HOME/\~} (on disk)" < "$tree/DECISIONS.md"
+        done
+    )
+    last=$(git show master:DECISIONS.md | numbers master | sort -n | tail -1 | cut -d' ' -f1)
+    echo "$taken" | awk -v last="$last" '$1 > last { where[$1] = where[$1] (where[$1] ? ", " : "") substr($0, index($0, " ") + 1) }
+        END { for (n in where) printf "D-%03d is taken: %s\n", n, where[n] }' | sort
+    echo "$taken" | sort -n | tail -1 | awk '{ printf "D-%03d\n", $1 + 1 }'
+
 # Formats the Roc of the site, the packages (packages/*), the platforms and the example apps
 # (`examples`, below) with roc fmt: each .rocx file's (its markup kept as written) and each
 # hand-written .roc file. `just fmt --check` only says which aren't formatted.

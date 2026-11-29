@@ -72,9 +72,10 @@ main checkout, on port 8080.
   4. Remove the worktree, the branch and the database.
 
   Work that isn't on master isn't done, because master is what the maintainer looks at.
-- DECISIONS numbers get taken on branches before they reach master. Before you pick one, check
-  master and the other branches (`git show <branch>:DECISIONS.md`). If a rebase shows your number
-  was taken, renumber.
+- DECISIONS numbers get taken on branches before they reach master. `just next-decision` prints
+  the next free one, from master, every branch and every worktree, and lists who took the numbers
+  above master's last. Run it right before you commit an entry, and again before you land. If your
+  number was taken meanwhile, renumber.
 - Heavy runs (`just test`, `just site`, the examples) share one machine, so run only what your
   change needs. Some timing tests in the site and server suites flake under load: rerun them before
   you blame your change. Run benchmarks only when the maintainer says the machine is quiet.

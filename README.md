@@ -188,6 +188,7 @@ Coding agents (and people) working here: read [AGENTS.md](AGENTS.md) first.
 | `just conformance` | The same pages, step by step, in the browser and on the phone's engine, their documents compared ([Tests](#tests)) |
 | `just js-bench` | Roc Solid in js-framework-benchmark: builds its entries into the benchmark's clone and measures them beside other frameworks, into `site/js-framework-benchmark.json` ([`benchmarks/jsframework`](benchmarks/jsframework)) |
 | `just check-times` | How long checking each example and the site takes, as CI measures it |
+| `just next-decision` | The next free DECISIONS.md number, from master, every branch and every worktree (AGENTS.md says when to run it) |
 | `just release-hosts`, `release-compilers`, `release-pack`, `release-test` | A release of rocx, in `release/out/`: what is built per target, the fork's compilers, the archives with `install.sh`, and an install of them tested (the release workflow runs these) |
 | `just roc-fork-linux [arch]`, `just publish-roc-fork` | Cross-build the fork's compiler for Linux, and publish the compilers built here for `just setup` to download (maintainers, with the fork) |
 | `just rocx-bootstrap` | Builds `bin/rocx` from nothing, without Node (`just setup` runs it when needed) |
