@@ -40,7 +40,7 @@ use crate::abi::{
     HostStoreGetResultPayload as TextPayload, HostStoreGetResultTag as TextTag, HostTcpReadExactlyResult as BytesResult,
     HostTcpReadExactlyResultPayload as BytesPayload, HostTcpReadExactlyResultTag as BytesTag, RocListWith, RocStr,
 };
-use crate::{actors, blobs, client, coroutine, db, kv, live, memory, preempt, roc, settings, signals, tcp};
+use crate::{actors, blobs, client, coroutine, db, kv, live, memory, preempt, roc, settings, tcp};
 use bytes::Bytes;
 use futures_util::future::select_all;
 use std::cell::RefCell;
@@ -82,7 +82,7 @@ struct Stashed {
     in_roc: bool,
     call: Context,
     roc: roc::Stash,
-    render: signals::Stash,
+    render: Option<rocx_engine::engine::Engine>,
     sockets: tcp::Stash,
 }
 
@@ -92,7 +92,7 @@ impl Stashed {
         preempt::set_deadline(None);
         let in_roc = preempt::in_roc();
         preempt::restore(false);
-        Stashed { in_roc, call: CALL.with(|context| context.take()), roc: roc::stash(), render: signals::stash(), sockets: tcp::stash() }
+        Stashed { in_roc, call: CALL.with(|context| context.take()), roc: roc::stash(), render: rocx_engine::engine::take(), sockets: tcp::stash() }
     }
 
     fn put_back(self) {
@@ -100,7 +100,9 @@ impl Stashed {
         preempt::set_deadline(self.call.deadline);
         CALL.with(|context| *context.borrow_mut() = self.call);
         roc::unstash(self.roc);
-        signals::unstash(self.render);
+        if let Some(render) = self.render {
+            let _ = rocx_engine::engine::put(render);
+        }
         tcp::unstash(self.sockets);
     }
 }
@@ -642,7 +644,7 @@ pub extern "C" fn roc_request() -> RocStr {
 #[unsafe(no_mangle)]
 pub extern "C" fn roc_location() -> RocStr {
     let _host = preempt::host();
-    crate::signals::touched(true);
+    rocx_engine::engine::touch_now(true);
     let target = CALL.with(|context| context.borrow().asked.as_ref().map(|asked| asked.target.clone()));
     roc_str(&target.unwrap_or_else(|| "/".into()))
 }

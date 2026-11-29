@@ -9,6 +9,9 @@
 //! everything in the list is freed: the request's arguments, whatever Roc had built, a stream's
 //! state, a page and what its components made.
 //!
+//! A page's render is the engine's (`render.rs`): its computations run through `run_kept`, whose
+//! lists, a failed run's too, join the page's, freed when the page is let go of.
+//!
 //! A value Roc makes in a call belongs to that call until the call returns (a call runs on one
 //! thread from its start to its end, pausing there while it waits: `coroutine`); after that the host
 //! owns it and moves it (a stream to the call that sends it), but never shares it, so no two calls
@@ -387,6 +390,12 @@ pub struct Crash(pub String);
 /// `call` must hold nothing that needs dropping while Roc runs (only references and the glue's
 /// plain values): a crash skips its frame.
 fn guarded<F: FnOnce() -> R, R>(ring: &Ring, call: F) -> Result<R, Crash> {
+    guarded_freeing(ring, true, call)
+}
+
+/// `guarded`, freeing what `ring` holds when the call crashes only if `free` (a render's
+/// computation keeps it for the page, `run_kept`).
+fn guarded_freeing<F: FnOnce() -> R, R>(ring: &Ring, free: bool, call: F) -> Result<R, Crash> {
     struct Slot<F, R> {
         call: Option<F>,
         out: Option<R>,
@@ -414,7 +423,9 @@ fn guarded<F: FnOnce() -> R, R>(ring: &Ring, call: F) -> Result<R, Crash> {
     TRACKING.with(|tracking| tracking.set(outer));
 
     if crashed {
-        ring.empty(true);
+        if free {
+            ring.empty(true);
+        }
         let message = CRASH.with(|slot| slot.borrow_mut().take()).unwrap_or_else(|| "crashed".into());
         return Err(Crash(message));
     }
@@ -432,7 +443,7 @@ unsafe impl Send for Feed {}
 
 /// A page of components (a box holding its mount: run, it renders the page's markup, its holes
 /// kept by the host, as JSON), which only Roc runs, and the allocations the answer holds. The host
-/// owns it alone, on the thread that answers the request (`signals::render_page`).
+/// owns it alone, on the thread that answers the request (`render::render_page`).
 ///
 /// Its render keeps what it makes in that list too, and when the page is let go of
 /// (`drop_page`), whatever is left in it is freed. A computation that fails or crashes may never
@@ -441,38 +452,18 @@ unsafe impl Send for Feed {}
 pub struct Page {
     callable: abi::RocErasedCallable,
     held: Ring,
-    /// Whether a crash in its mount freed it, with everything in `held`.
-    freed: Cell<bool>,
 }
 
 unsafe impl Send for Page {}
 
 impl Page {
-    /// Runs `render`, which mounts the page and runs its computations (`run`): what each makes and
-    /// still holds when it returns joins the answer's list.
+    /// Runs `render`, which mounts the page and runs its computations (the engine's, through
+    /// `run_kept`): what each makes and still holds when it returns joins the answer's list.
     pub fn rendering<T>(&self, render: impl FnOnce() -> T) -> T {
         let outer = KEEPING.with(|keeping| keeping.replace(self.held.sentinel()));
         let rendered = render();
         KEEPING.with(|keeping| keeping.set(outer));
         rendered
-    }
-
-    /// Runs the page's box, in a call guarded with the answer's list: its markup, as JSON. What the
-    /// mount registers with the host (the boxes it keeps) joins that list. If it crashes,
-    /// everything in the list is freed, the page's box among it.
-    pub fn mount(&self) -> Result<String, Crash> {
-        if self.freed.get() {
-            return Err(Crash("rocx: a page mounted after it was freed".into()));
-        }
-        let host = host();
-        unsafe { abi::incref_erased_callable(self.callable, 1) };
-        match guarded(&self.held, || unsafe { abi::roc_run(self.callable) }) {
-            Ok(json) => Ok(copied(json, &host)),
-            Err(crash) => {
-                self.freed.set(true);
-                Err(crash)
-            }
-        }
     }
 }
 
@@ -480,9 +471,7 @@ impl Page {
 /// answer to HEAD; a GET a page read, answered with one). Its box is released, and what the
 /// answer and the render still hold is freed: the request is over, and nothing outlives it.
 pub fn drop_page(page: Page) {
-    if !page.freed.get() {
-        release(page.callable);
-    }
+    release(page.callable);
     page.held.empty(true);
 }
 
@@ -550,7 +539,7 @@ fn context_for_call() -> Option<abi::RocBox> {
 /// The app's answer to a request (`respond!`): the request handed over as one record
 /// (`HostRequest`: its method, target, headers, body and the connection's address), and what the
 /// server was started with. A call during another (a GET a component the host renders reads:
-/// `signals::in_process`) has a list and a guard of its own.
+/// `render::in_process`) has a list and a guard of its own.
 pub fn respond(asked: &hosted::Asked) -> Result<Answer, Crash> {
     let host = host();
     let host = &host;
@@ -586,7 +575,7 @@ pub fn respond(asked: &hosted::Asked) -> Result<Answer, Crash> {
         }
         PAGE => {
             unsafe { abi::roc_drop_feed(answer.feed) };
-            (None, Some(Page { callable: answer.page, held: made, freed: Cell::new(false) }))
+            (None, Some(Page { callable: answer.page, held: made }))
         }
         _ => {
             unsafe { abi::roc_drop_feed(answer.feed) };
@@ -739,9 +728,9 @@ fn answered(done: abi::IsolatedForHostResult, host: &RocHost) -> Result<String, 
     }
 }
 
-/// Runs a computation kept for a render (a box the host holds a reference to: a hole, a memo, a
-/// fallback): its answer, as JSON. While a page renders, what it made and still holds joins the
-/// page's list (`Page::rendering`).
+/// Runs a box the host holds a reference to (D-151's intervals and stop hooks, `timers.rs`): its
+/// answer, as JSON. What a crashed run made is freed; while a page renders, what it made and still
+/// holds joins the page's list (`Page::rendering`).
 pub fn run(callable: abi::RocErasedCallable) -> Result<String, Crash> {
     let host = host();
     let made = Ring::new();
@@ -754,13 +743,31 @@ pub fn run(callable: abi::RocErasedCallable) -> Result<String, Crash> {
     Ok(copied(json, &host))
 }
 
+/// Runs a computation the engine keeps for a page's render (`render.rs` hands the engine this): as
+/// `run`, and what a run that crashed or failed made joins the page's list too, rather than being
+/// freed at once. The engine lets go of what such a run handed it (its boxes, its signals) as it
+/// does after a run in the browser, so none of that may be freed before the page is: the page frees
+/// it all as it goes (`drop_page`). Outside a render (none is), a crash's are freed as `run`'s are.
+pub fn run_kept(callable: abi::RocErasedCallable) -> Result<String, Crash> {
+    let host = host();
+    let made = Ring::new();
+    let keeping = KEEPING.with(Cell::get);
+    unsafe { abi::incref_erased_callable(callable, 1) };
+    let json = guarded_freeing(&made, keeping.is_null(), || unsafe { abi::roc_run(callable) });
+    // The page's list is the one this call began with (a pause in between puts it back).
+    let keeping = KEEPING.with(Cell::get);
+    if !keeping.is_null() {
+        made.move_into(keeping);
+    }
+    Ok(copied(json?, &host))
+}
+
+/// The callable a page's box is (its mount, run by the engine as the render's root).
+pub fn page_box(page: &Page) -> abi::RocErasedCallable {
+    page.callable
+}
+
 /// Lets go of the host's reference to a box Roc gave it.
 pub fn release(callable: abi::RocErasedCallable) {
     unsafe { abi::decref_erased_callable(callable, &host()) }
-}
-
-/// Another reference to a box the host holds, for Roc to take.
-pub fn retain(callable: abi::RocErasedCallable) -> abi::RocErasedCallable {
-    unsafe { abi::incref_erased_callable(callable, 1) };
-    callable
 }

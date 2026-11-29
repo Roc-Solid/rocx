@@ -1814,11 +1814,23 @@ dependencies = [
 ]
 
 [[package]]
+name = "rocx-engine"
+version = "0.1.0"
+dependencies = [
+ "cc",
+ "hashbrown",
+ "rocx-memory",
+]
+
+[[package]]
+name = "rocx-memory"
+version = "0.1.0"
+
+[[package]]
 name = "rocx-server-host"
 version = "0.1.0"
 dependencies = [
  "bytes",
- "cc",
  "chrono",
  "chrono-tz",
  "corosensei",
@@ -1832,6 +1844,7 @@ dependencies = [
  "libc",
  "md-5",
  "ring",
+ "rocx-engine",
  "rusqlite",
  "rustls",
  "serde_json",

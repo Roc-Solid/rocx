@@ -5,7 +5,7 @@
 //! and TLS (`tcp`, `tls`), HTTP requests to other servers on connections kept alive, through a proxy
 //! when there is one (`client`, `proxy`), the settings it was started
 //! with (`settings`), values by key in memory (`kv`, for `Kv`); and it renders a page of components
-//! (`signals`). Jobs, cron, migrations, actors' state and email are the platform's Roc.
+//! with the one engine (`render`, rocx-engine's server mode). Jobs, cron, migrations, actors' state and email are the platform's Roc.
 //!
 //! Starting: the address is taken (a port in use stops the server before anything starts); the
 //! platform's start runs in Roc (the app's database opened, where its program and `--database-url`
@@ -46,9 +46,9 @@ mod logging;
 mod memory;
 mod preempt;
 mod proxy;
+mod render;
 mod roc;
 mod settings;
-mod signals;
 mod tcp;
 mod timers;
 mod tls;
@@ -112,6 +112,8 @@ pub extern "C" fn main(argc: c_int, argv: *const *const c_char) -> c_int {
     unsafe {
         libc::signal(libc::SIGPIPE, libc::SIG_IGN);
     }
+    // The engine's hosted functions call Roc through the server's own memory, guard and calls.
+    rocx_engine::roc::set_hooks(&render::HOOKS);
     let args: Vec<String> = (1..argc.max(1) as usize)
         .map(|index| unsafe { CStr::from_ptr(*argv.add(index)) }.to_string_lossy().into_owned())
         .collect();

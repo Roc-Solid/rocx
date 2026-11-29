@@ -5,6 +5,10 @@
 // sources, so it needs no build: the functions the glue says the host defines for Roc (its runtime
 // and hosted symbols, `roc_platform_abi.rs`), every function the host exports, and the `RocHost`
 // callbacks the host hands Roc (`roc.rs`'s `host_*`) and the interrupt's own landing (`preempted`).
+// The one engine's hosted functions (engine/src/hosted.rs, the server's symbols for web/platform's
+// part of Host.roc since spike/one-runtime) begin with `let _host = roc::entered();`, which sets
+// the same flag through the server's hooks (`render::HOOKS`); those left out of the server's build
+// (`#[cfg(not(feature = "server"))]`) are the server's own here.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
@@ -12,13 +16,16 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const src = join(dirname(fileURLToPath(import.meta.url)), "..", "host", "src");
+const engine = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "engine", "src");
 const glue = readFileSync(join(src, "roc_platform_abi.rs"), "utf8");
 const sources = readdirSync(src)
 	.filter((name) => name.endsWith(".rs") && name !== "roc_platform_abi.rs")
-	.map((name) => ({ name, text: readFileSync(join(src, name), "utf8") }));
+	.map((name) => ({ name, text: readFileSync(join(src, name), "utf8") }))
+	.concat([{ name: "engine/src/hosted.rs", text: readFileSync(join(engine, "hosted.rs"), "utf8") }]);
 
-/** The first line a guarded function's body begins with (`host()` alone in preempt.rs itself). */
-const GUARD = /^let _host = (crate::)?(preempt::)?host\(\);/;
+/** The first line a guarded function's body begins with (`host()` alone in preempt.rs itself; the
+ * engine's `roc::entered()`). */
+const GUARD = /^let _host = ((crate::)?(preempt::)?host\(\)|roc::entered\(\));/;
 
 /** Each `extern "C" fn` a source defines (not a declaration, nor a type): its name, whether it is
  * exported (`#[unsafe(no_mangle)]`), and what its body begins with. */
@@ -33,6 +40,8 @@ function definitions({ name: file, text }) {
 		const brace = text.indexOf("{", at);
 		const semicolon = text.indexOf(";", at);
 		if (semicolon !== -1 && semicolon < brace) continue;
+		// Left out of the server's build of the engine: the server's own is in its sources.
+		if (/#\[cfg\(not\(feature = "server"\)\)\]\s*$/.test(text.slice(0, match.index))) continue;
 		found.push({ file, name: match[2], exported: Boolean(match[1]), body: text.slice(brace + 1).trimStart() });
 	}
 	return found;

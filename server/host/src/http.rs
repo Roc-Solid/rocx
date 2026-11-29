@@ -6,7 +6,7 @@
 //! comes, never through Roc.
 
 use crate::roc::{self, Feed};
-use crate::{blobs, channels, client, coroutine, hosted, logging, signals};
+use crate::{blobs, channels, client, coroutine, hosted, logging, render};
 use bytes::Bytes;
 use http_body_util::{BodyExt, Full, LengthLimitError, Limited, StreamBody, combinators::BoxBody};
 use hyper::body::{Frame, Incoming};
@@ -414,7 +414,7 @@ pub const BOOTSTRAP: [&str; 3] = ["/rocx/start.js", "/rocx/runtime.js", "/rocx/a
 /// This run's version of the page's own files (D-148): FNV-1a, 64 bits in 16 hex digits, over each of
 /// `BOOTSTRAP`'s paths and bytes as the server found them when it started; none under --dev, or
 /// with none of them. A page's bootstrap names start.js with it (`/rocx/start.js?v=<version>`, by
-/// `signals::start`), start.js asks for the other two with the same `?v=`, and a request with it is
+/// rocx-engine's `server::render`), start.js asks for the other two with the same `?v=`, and a request with it is
 /// answered to be kept a year, as a file named by its content is: another build's files make another
 /// version, so a browser keeps them until a deploy and asks again after. A page from before a deploy
 /// asks with the old one and is answered today's files, not kept, as every file was before.
@@ -557,14 +557,14 @@ async fn from_roc(request: Request<Incoming>, config: Arc<Config>, peer: String)
                 if answering.method == "HEAD" {
                     roc::drop_page(page);
                 } else {
-                    match signals::render_page(page)? {
-                        signals::Rendered::Page(body) => {
+                    match render::render_page(page)? {
+                        render::Rendered::Page(body) => {
                             answer.body = body;
                             answer.status = hosted::status().unwrap_or(answer.status);
                         }
                         // A read the page made, its middleware redirected: the page is that
                         // redirect, with the cookies it set, and the page's own headers but its type.
-                        signals::Rendered::Redirect(redirect) => {
+                        render::Rendered::Redirect(redirect) => {
                             let own = answer.headers.lines().filter(|line| !line.to_ascii_lowercase().starts_with("content-type:"));
                             answer.headers = own.chain(redirect.headers.lines()).collect::<Vec<_>>().join("\n");
                             answer.status = redirect.status;

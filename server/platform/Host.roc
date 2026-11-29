@@ -307,8 +307,9 @@ Host := [].{
 
 	# ---- Signals: what the signals modules (Html, Solid, Show, For, Context, Server, Call, copied
 	# from web/platform) ask of a host. Here the host renders a page of components on the server
-	# (`server/host/src/signals.rs`), as web/runtime.js's `renderToString` does: each hole run
-	# once, nothing tracked, nothing waiting. ----
+	# with the one engine (rocx-engine's server mode, `engine/src/server.rs`, whose `hosted.rs`
+	# defines these), as web/runtime.js's `renderToString` does: each hole run once, nothing
+	# tracked, nothing waiting. ----
 
 	## Keeps a computation, handler or fallback; its id goes in the markup's JSON.
 	keep! : Box(() => Str) => U64

@@ -3,7 +3,7 @@
 //! app's middleware among it, never through Roc. `GET` and `HEAD`, with the file's content type
 //! and an ETag of its bytes (304 when the request's `If-None-Match` has it); any other method, 405.
 //! And their scripts (`roc_host_page_scripts`), which every page the host renders loads
-//! (`signals::document`).
+//! (rocx-engine's `server::render`).
 
 use crate::http::Body;
 use bytes::Bytes;

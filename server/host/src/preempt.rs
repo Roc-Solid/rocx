@@ -139,6 +139,15 @@ impl Drop for Host {
     }
 }
 
+/// `host()`'s flag without its guard: the host's code runs from here, until `restore` puts back
+/// what this answers. The engine's hosted functions (rocx-engine's `roc::entered`, through
+/// `render::HOOKS`) begin with it.
+pub fn enter_host() -> bool {
+    let was = IN_ROC.with(|in_roc| in_roc.replace(false));
+    compiler_fence(Ordering::SeqCst);
+    was
+}
+
 /// Roc runs from here (a guard's trampoline, its jump target set): the flag as it was before.
 pub fn enter_roc() -> bool {
     compiler_fence(Ordering::SeqCst);

@@ -15,7 +15,7 @@
 // and Zig compiles the host's C for it.
 import { spawn, spawnSync } from "node:child_process";
 import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 export const root = join(dirname(fileURLToPath(import.meta.url)), "..");
@@ -278,26 +278,64 @@ const webHostDir = join(root, "web", "host");
  * with (web/platform/targets/wasm32/host.wasm) by `zig wasm-ld -r`, every object in it kept (Roc's
  * link takes what the app uses). Built when their Rust is newer than the object; rocx's own builds
  * do the same (rocx-cli/Hosts.roc's web_host!). */
-export function buildWebHost() {
-	const object = join(root, "web", "platform", "targets", "wasm32", "host.wasm");
-	// Its Rust, and rocx-memory's (web/memory), which it shares with the phone's host.
+export function buildWebHost({ render = false } = {}) {
+	// The tests' (`render`): built with the host's `render` feature, in its own target directory, into
+	// web/test/build/render-host.wasm; never the platform's host.wasm, which rocx build ships.
+	const object = render ? join(root, "web", "test", "build", "render-host.wasm") : join(root, "web", "platform", "targets", "wasm32", "host.wasm");
+	// Its Rust, rocx-memory's (web/memory) and rocx-engine's (engine/: the browser's host is the
+	// engine for wasm32, spike/one-runtime), which it shares with the phone's host.
 	const memoryDir = join(root, "web", "memory");
+	const engineDir = join(root, "engine");
 	const sources = [
-		...["Cargo.toml", "build.rs", ...readdirSync(join(webHostDir, "src")).map((name) => join("src", name))].map((name) => join(webHostDir, name)),
+		...["Cargo.toml", ...readdirSync(join(webHostDir, "src")).map((name) => join("src", name))].map((name) => join(webHostDir, name)),
 		...["Cargo.toml", ...readdirSync(join(memoryDir, "src")).map((name) => join("src", name))].map((name) => join(memoryDir, name)),
+		...["Cargo.toml", "build.rs", ...readdirSync(join(engineDir, "src")).map((name) => join("src", name))].map((name) => join(engineDir, name)),
 	];
 	if (existsSync(object) && sources.every((source) => statSync(source).mtimeMs <= statSync(object).mtimeMs)) return object;
 	const env = rustEnv();
 	const triple = "wasm32-unknown-unknown";
 	const sysroot = run("rustc", ["--print", "sysroot"], { env }).stdout.trim();
 	if (!existsSync(join(sysroot, "lib", "rustlib", triple))) run("rustup", ["target", "add", triple], { env });
-	run("cargo", ["build", "--release", "--target", triple], { cwd: webHostDir, env });
+	const target = join(webHostDir, render ? "target-render" : "target");
+	run("cargo", ["build", "--release", "--target", triple, "--target-dir", target, ...(render ? ["--features", "render"] : [])], { cwd: webHostDir, env });
 	mkdirSync(dirname(object), { recursive: true });
 	// Whole or not at all: another build may be linking against it right now.
 	const partial = `${object}.${process.pid}.tmp`;
-	run(zig(), ["wasm-ld", "-r", "--whole-archive", join(webHostDir, "target", triple, "release", "librocx_web_host.a"), "-o", partial]);
+	run(zig(), ["wasm-ld", "-r", "--whole-archive", join(target, triple, "release", "librocx_web_host.a"), "-o", partial]);
 	renameSync(partial, object);
 	return object;
+}
+
+/** The browser's platform as the tests build their apps on it: web/platform's modules beside the
+ * host built with its `render` feature (`buildWebHost({ render: true })`: the engine's server mode
+ * in the app's wasm, so `renderToString` renders a page as the server does), in
+ * web/test/build/render-platform/. Its main.roc, which `roc build --replace-dep` puts in place of
+ * the platform an app names (`renderBuildFlags`). */
+export function renderPlatform() {
+	const host = buildWebHost({ render: true });
+	const dir = join(root, "web", "test", "build", "render-platform");
+	const platform = join(root, "web", "platform");
+	mkdirSync(join(dir, "targets", "wasm32"), { recursive: true });
+	for (const name of readdirSync(platform).filter((name) => name.endsWith(".roc"))) {
+		// Its main.roc exports the render (`rocx_render`) too, which only this host has.
+		const text = readFileSync(join(platform, name), "utf8");
+		const wanted = name === "main.roc" ? text.replace('exports: ["rocx_start",', 'exports: ["rocx_render", "rocx_start",') : text;
+		if (name === "main.roc" && wanted === text) throw new Error("web/platform/main.roc: no exports list to add rocx_render to");
+		const to = join(dir, name);
+		if (!existsSync(to) || readFileSync(to, "utf8") !== wanted) writeFileSync(to, wanted);
+	}
+	const object = join(dir, "targets", "wasm32", "host.wasm");
+	if (!existsSync(object) || statSync(object).mtimeMs < statSync(host).mtimeMs) writeFileSync(object, readFileSync(host));
+	return join(dir, "main.roc");
+}
+
+/** The flags that build `app` (a .roc file) on the tests' platform (`renderPlatform`): the platform
+ * its header names replaced. */
+export function renderBuildFlags(app, main = renderPlatform()) {
+	// The platform as the header names it, resolved from the app's folder (roc resolves OLD from the
+	// current directory, and compares where it leads).
+	const named = /platform\s+"([^"]+)"/.exec(readFileSync(app, "utf8"))?.[1];
+	return named ? ["--replace-dep", resolve(dirname(app), named), main] : [];
 }
 
 /** The unit tests of a host module that uses only Rust's standard library (`kv.rs`), compiled on
