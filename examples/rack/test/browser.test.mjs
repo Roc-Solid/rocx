@@ -443,4 +443,23 @@ eachEngine("Rack in a browser", { parallel: true }, (engine) => {
 			tab.close();
 		}
 	});
+
+	test("the moves keep one height and scroll, the newest at the top", async () => {
+		const tab = await browser.open(`${app.url}/`);
+		try {
+			await fresh(tab);
+			await newGame(tab, ["Ada", "Bo"]);
+			await tab.findByText("Ada's move");
+			const height = () => tab.page.eval(`document.querySelector(".moves-box").getBoundingClientRect().height`);
+			const empty = await height();
+			for (let move = 0; move < 12; move += 1) await (await button(tab, "Pass")).click();
+			await tab.waitFor(async () => (await tab.page.eval(`document.querySelectorAll(".moves li").length`)) === 12);
+			assert.equal(await height(), empty, "the same height with twelve moves as with none");
+			assert.ok(await tab.page.eval(`(() => { const box = document.querySelector(".moves-box"); return box.scrollHeight > box.clientHeight; })()`), "more than it shows: it scrolls");
+			assert.equal(await tab.page.eval(`document.querySelector(".moves li .number").textContent`), "12", "the newest first");
+			assert.deepEqual(tab.errors, []);
+		} finally {
+			tab.close();
+		}
+	});
 });

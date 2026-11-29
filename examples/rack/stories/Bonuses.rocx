@@ -1,0 +1,232 @@
+import pf.Html
+import pf.Solid exposing [use_context!]
+import intl.Intl
+import intl.Language
+import ../Rack
+
+## Three ways the moves' list could show the bonus squares a word's new tiles were laid on, for the
+## dev build's catalog (`rocx dev`, then /__rocx/stories): a draft each, the same three moves in
+## each (KOT over the centre's double word; ON, its N on a double letter; ZŁY, its Z on a triple
+## letter, with KOTY across it). Once one is picked, components/Spelled.rocx draws it and this file
+## goes.
+Bonuses := [].{
+	<story name="Board colours">
+		<Tinted />
+	</story>
+
+	<story name="Labels under">
+		<Labelled />
+	</story>
+
+	<story name="Counted">
+		<Counted />
+	</story>
+
+	## Three moves of a game, the newest first, as the list shows them.
+	sample : List(Rack.Turn)
+	sample = {
+		kot = Rack.lay([], Polish, { row: 7, col: 6, direction: Across }, "kot", []) ?? []
+		on = Rack.lay(kot, Polish, { row: 8, col: 7, direction: Across }, "on", []) ?? []
+		zly = Rack.lay(kot.concat(on), Polish, { row: 5, col: 9, direction: Down }, "zły", []) ?? []
+		Rack.history(Polish, [{ player: 0, play: Word(kot) }, { player: 1, play: Word(on) }, { player: 0, play: Word(zly) }]).rev()
+	}
+
+	## A word's own bonus: 2 or 3 for each new tile on a word bonus, 1 for none.
+	times : Rack.Word -> U64
+	times = |word| word.letters.fold(1, |product, face| if (face.bonus == DoubleWord) product * 2 else if (face.bonus == TripleWord) product * 3 else product)
+
+	## A letter's points as the word counts them: doubled or tripled on a letter bonus.
+	counted : Rack.Face -> U64
+	counted = |face| if (face.bonus == DoubleLetter) face.points * 2 else if (face.bonus == TripleLetter) face.points * 3 else face.points
+
+	## A bonus as the board writes it (`2L`, `3S`), none for a plain square.
+	short : Intl, Rack.Bonus -> Str
+	short = |intl, bonus|
+		match bonus {
+			DoubleLetter => intl.t("grid.short.dl", [])
+			TripleLetter => intl.t("grid.short.tl", [])
+			DoubleWord => intl.t("grid.short.dw", [])
+			TripleWord => intl.t("grid.short.tw", [])
+			Plain => ""
+		}
+
+	## The bonus's colour on the board, as a class.
+	tint : Rack.Bonus -> Str
+	tint = |bonus|
+		match bonus {
+			DoubleLetter => "dl"
+			TripleLetter => "tl"
+			DoubleWord => "dw"
+			TripleWord => "tw"
+			Plain => ""
+		}
+
+	<style>
+		.draft {
+			display: flex;
+			flex-direction: column;
+			gap: 0.5rem;
+			max-width: 34rem;
+			margin: 1rem auto;
+			padding: 0 1rem;
+		}
+
+		.draft p {
+			margin: 0;
+			color: var(--ink-soft);
+		}
+	</style>
+}
+
+## Draft 1: each new tile on a bonus takes that square's colour from the board; a word a bonus
+## multiplied shows ×2 or ×3 before its score.
+Tinted := [].{
+	view! : {} => Html
+	view! = |{}| {
+		{ intl!, .. } = use_context!(Language.language_context)
+		<section class="draft">
+			<p>{"Board colours: a tile on a bonus takes its square's colour; a word multiplied shows ×2 before its score."}</p>
+			<ol class="moves">
+				{...Bonuses.sample.map_with_index(|turn, at|
+					<li key={at}>
+						<span class="who">{if (turn.player == 0) "Ada" else "Bo"}</span>
+						<span class="what">
+							{...turn.words.map_with_index(|word, each|
+								<span key={each} class="spelled">
+									<span class="tiles">
+										{...word.letters.map_with_index(|face, index|
+											<span key={index} class={"tile ${Bonuses.tint(face.bonus)}"} class:fresh={face.fresh and face.bonus == Plain}>{face.letter}<sub>{if (face.points == 0) "" else face.points.to_str()}</sub></span>
+										)}
+									</span>
+									{if (Bonuses.times(word) > 1) <span class="times">{"×${Bonuses.times(word).to_str()}"}</span>}
+									<span class="worth">{word.points.to_str()}</span>
+								</span>
+							)}
+						</span>
+						<span class="made">{"+${turn.points.to_str()}"}</span>
+					</li>
+				)}
+			</ol>
+			<p>{"(${intl!().t("grid.short.dl", [])} ${intl!().t("grid.short.tl", [])} ${intl!().t("grid.short.dw", [])} ${intl!().t("grid.short.tw", [])} on the board: the same colours.)"}</p>
+		</section>
+	}
+
+	<style>
+		.moves { display: flex; flex-direction: column; margin: 0; padding: 0; list-style: none; }
+		.moves li { display: flex; align-items: center; gap: 0.6rem; padding: 0.35rem 0; border-bottom: 1px solid var(--line); }
+		.who { width: 3rem; font-weight: 600; }
+		.what { display: flex; flex: 1; flex-wrap: wrap; gap: 0.3rem 0.7rem; }
+		.made { font-weight: 700; }
+		.spelled { display: inline-flex; align-items: center; gap: 0.3rem; }
+		.tiles { display: inline-flex; gap: 2px; }
+		.tile { position: relative; display: inline-flex; align-items: center; justify-content: center; width: 1.35rem; height: 1.35rem; padding-right: 0.2rem; border-radius: 3px; background: var(--wood); box-shadow: inset 0 -2px 0 var(--wood-edge); box-sizing: border-box; color: var(--ink); font-size: 0.8rem; font-weight: 800; line-height: 1; }
+		.tile.fresh { background: var(--fresh); }
+		.tile.dl { background: var(--dl); }
+		.tile.tl { background: var(--tl); }
+		.tile.dw { background: var(--dw); }
+		.tile.tw { background: var(--tw); }
+		.tile sub { position: absolute; right: 2px; bottom: 2px; font-size: 0.5rem; font-weight: 800; line-height: 1; vertical-align: baseline; }
+		.times { padding: 0.05rem 0.25rem; border-radius: 0.3rem; background: var(--dw); color: var(--ink); font-size: 0.75rem; font-weight: 800; }
+		.worth { color: var(--ink-soft); font-size: 0.8rem; font-weight: 700; }
+	</style>
+}
+
+## Draft 2: the tiles as now, and under each one laid on a bonus the board's label for it.
+Labelled := [].{
+	view! : {} => Html
+	view! = |{}| {
+		{ intl!, .. } = use_context!(Language.language_context)
+		<section class="draft">
+			<p>{"Labels under: a tile laid on a bonus has the board's label for it underneath."}</p>
+			<ol class="moves">
+				{...Bonuses.sample.map_with_index(|turn, at|
+					<li key={at}>
+						<span class="who">{if (turn.player == 0) "Ada" else "Bo"}</span>
+						<span class="what">
+							{...turn.words.map_with_index(|word, each|
+								<span key={each} class="spelled">
+									<span class="tiles">
+										{...word.letters.map_with_index(|face, index|
+											<span key={index} class="column">
+												<span class="tile" class:fresh={face.fresh}>{face.letter}<sub>{if (face.points == 0) "" else face.points.to_str()}</sub></span>
+												<span class={"label ${Bonuses.tint(face.bonus)}"}>{Bonuses.short(intl!(), face.bonus)}</span>
+											</span>
+										)}
+									</span>
+									<span class="worth">{word.points.to_str()}</span>
+								</span>
+							)}
+						</span>
+						<span class="made">{"+${turn.points.to_str()}"}</span>
+					</li>
+				)}
+			</ol>
+		</section>
+	}
+
+	<style>
+		.moves { display: flex; flex-direction: column; margin: 0; padding: 0; list-style: none; }
+		.moves li { display: flex; align-items: center; gap: 0.6rem; padding: 0.35rem 0; border-bottom: 1px solid var(--line); }
+		.who { width: 3rem; font-weight: 600; }
+		.what { display: flex; flex: 1; flex-wrap: wrap; gap: 0.3rem 0.7rem; }
+		.made { font-weight: 700; }
+		.spelled { display: inline-flex; align-items: flex-start; gap: 0.3rem; }
+		.tiles { display: inline-flex; gap: 2px; }
+		.column { display: inline-flex; flex-direction: column; align-items: center; gap: 1px; }
+		.tile { position: relative; display: inline-flex; align-items: center; justify-content: center; width: 1.35rem; height: 1.35rem; padding-right: 0.2rem; border-radius: 3px; background: var(--wood); box-shadow: inset 0 -2px 0 var(--wood-edge); box-sizing: border-box; color: var(--ink); font-size: 0.8rem; font-weight: 800; line-height: 1; }
+		.tile.fresh { background: var(--fresh); }
+		.tile sub { position: absolute; right: 2px; bottom: 2px; font-size: 0.5rem; font-weight: 800; line-height: 1; vertical-align: baseline; }
+		.label { min-height: 0.7rem; padding: 0 0.15rem; border-radius: 2px; color: var(--board); font-size: 0.55rem; font-weight: 800; line-height: 0.7rem; }
+		.label.dl { background: var(--dl); }
+		.label.tl { background: var(--tl); }
+		.label.dw { background: var(--dw); }
+		.label.tw { background: var(--tw); }
+		.worth { padding-top: 0.25rem; color: var(--ink-soft); font-size: 0.8rem; font-weight: 700; }
+	</style>
+}
+
+## Draft 3: the tiles as now, a letter on a letter bonus showing the points it counted (in colour),
+## and a word multiplied written as its sum times the bonus.
+Counted := [].{
+	view! : {} => Html
+	view! = |{}| {
+		<section class="draft">
+			<p>{"Counted: a letter on a letter bonus shows what it counted; a word multiplied shows its sum × 2."}</p>
+			<ol class="moves">
+				{...Bonuses.sample.map_with_index(|turn, at|
+					<li key={at}>
+						<span class="who">{if (turn.player == 0) "Ada" else "Bo"}</span>
+						<span class="what">
+							{...turn.words.map_with_index(|word, each|
+								<span key={each} class="spelled">
+									<span class="tiles">
+										{...word.letters.map_with_index(|face, index|
+											<span key={index} class="tile" class:fresh={face.fresh}>{face.letter}<sub class:counted={Bonuses.counted(face) != face.points}>{if (face.points == 0) "" else Bonuses.counted(face).to_str()}</sub></span>
+										)}
+									</span>
+									<span class="worth">{if (Bonuses.times(word) > 1) "${(word.points // Bonuses.times(word)).to_str()} × ${Bonuses.times(word).to_str()} = ${word.points.to_str()}" else word.points.to_str()}</span>
+								</span>
+							)}
+						</span>
+						<span class="made">{"+${turn.points.to_str()}"}</span>
+					</li>
+				)}
+			</ol>
+		</section>
+	}
+
+	<style>
+		.moves { display: flex; flex-direction: column; margin: 0; padding: 0; list-style: none; }
+		.moves li { display: flex; align-items: center; gap: 0.6rem; padding: 0.35rem 0; border-bottom: 1px solid var(--line); }
+		.who { width: 3rem; font-weight: 600; }
+		.what { display: flex; flex: 1; flex-wrap: wrap; gap: 0.3rem 0.7rem; }
+		.made { font-weight: 700; }
+		.spelled { display: inline-flex; align-items: center; gap: 0.3rem; }
+		.tiles { display: inline-flex; gap: 2px; }
+		.tile { position: relative; display: inline-flex; align-items: center; justify-content: center; width: 1.35rem; height: 1.35rem; padding-right: 0.2rem; border-radius: 3px; background: var(--wood); box-shadow: inset 0 -2px 0 var(--wood-edge); box-sizing: border-box; color: var(--ink); font-size: 0.8rem; font-weight: 800; line-height: 1; }
+		.tile.fresh { background: var(--fresh); }
+		.tile sub { position: absolute; right: 2px; bottom: 2px; font-size: 0.5rem; font-weight: 800; line-height: 1; vertical-align: baseline; }
+		.tile sub.counted { right: 1px; padding: 0 1px; border-radius: 2px; background: var(--board); color: #ffffff; }
+		.worth { color: var(--ink-soft); font-size: 0.8rem; font-weight: 700; }
+	</style>
+}

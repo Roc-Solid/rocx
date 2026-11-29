@@ -260,8 +260,9 @@ Board := [].{
 				</ul>
 			</details>
 			<h2>{intl!().t("moves", [])}</h2>
-			{if (game.moves.is_empty()) <p class="hint">{intl!().t("moves.none", [])}</p>}
-			<ol class="moves" aria-label={intl!().t("moves.label", [])}>
+			<div class="moves-box">
+				{if (game.moves.is_empty()) <p class="hint">{intl!().t("moves.none", [])}</p>}
+				<ol class="moves" aria-label={intl!().t("moves.label", [])}>
 				{...Board.recent(intl!(), game, turns!()).map(|shown|
 					<li key={shown.at} class:editing={stage!() == Editing(shown.at)}>
 						<span class="number">{(shown.at + 1).to_str()}</span>
@@ -279,7 +280,8 @@ Board := [].{
 						}}
 					</li>
 				)}
-			</ol>
+				</ol>
+			</div>
 			<div class="way-out">
 				<button type="button" on:click={undo!} disabled?={game.moves.is_empty()}>{intl!().t("undo", [])}</button>
 				<button type="button" on:click={end!}>{intl!().t("end", [])}</button>
@@ -781,6 +783,20 @@ Board := [].{
 
 		.unseen .letter {
 			font-weight: 800;
+		}
+
+		/* The moves keep one height, however many there are; more scroll, the newest at the top. */
+		.moves-box {
+			height: 16rem;
+			overflow-y: auto;
+			border: 1px solid var(--line);
+			border-radius: 0.6rem;
+			padding: 0 0.6rem;
+			background: #ffffff;
+		}
+
+		.moves-box .hint {
+			margin: 0.6rem 0;
 		}
 
 		.moves {

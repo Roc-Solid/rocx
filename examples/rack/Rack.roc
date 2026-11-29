@@ -51,9 +51,10 @@ Rack := [].{
 	## A word a move makes, and its points.
 	Word : { word : Str, points : U64, letters : List(Rack.Face) }
 
-	## A letter of a word as its tile shows it: its points (a blank's none), and whether the move
-	## that made the word laid it.
-	Face : { letter : Str, points : U64, fresh : Bool }
+	## A letter of a word as its tile shows it: its points (a blank's none), whether the move that
+	## made the word laid it, and the bonus square it was laid on (`Plain` for a tile already there:
+	## a bonus counts once, for the move that covers it).
+	Face : { letter : Str, points : U64, fresh : Bool, bonus : Rack.Bonus }
 
 	## What a move scores: each word it makes, whether all seven tiles went down, and the total.
 	Scored : { words : List(Rack.Word), all_seven : Bool, points : U64 }
@@ -726,7 +727,7 @@ word_at = |board, new, tile, direction, language| {
 				under = if (fresh) Rack.bonus(there.row, there.col) else Plain
 				letter_times = if (under == DoubleLetter) 2 else if (under == TripleLetter) 3 else 1
 				word_times = if (under == DoubleWord) 2 else if (under == TripleWord) 3 else 1
-				{ word: "${so_far.word}${there.letter}", sum: so_far.sum + value * letter_times, times: so_far.times * word_times, letters: so_far.letters.append({ letter: there.letter, points: value, fresh: fresh }) }
+				{ word: "${so_far.word}${there.letter}", sum: so_far.sum + value * letter_times, times: so_far.times * word_times, letters: so_far.letters.append({ letter: there.letter, points: value, fresh: fresh, bonus: under }) }
 			},
 		)
 		Ok({ word: total.word, points: total.sum * total.times, letters: total.letters })
@@ -989,13 +990,15 @@ expect {
 		and Rack.reach(kot, { row: 7, col: 5, direction: Across }) == 10
 }
 
-# A word's letters as its tiles show them: KOT's, all laid by its move; ON's crossword OO, the
-# board's O first, then the new one, a blank, worth nothing.
+# A word's letters as its tiles show them: KOT's, all laid by its move, its O on the centre's double
+# word; ON's crossword OO, the board's O first, then the new one, a blank, worth nothing; ON's N on
+# I9's double letter.
 expect {
 	kot = test_lay([], Polish, 7, 6, Across, "kot")
 	first = (Rack.score_of([], kot, Polish) ?? { words: [], all_seven: Bool.False, points: 0 }).words
 	on = [{ row: 8, col: 7, letter: "O", blank: Bool.True }, { row: 8, col: 8, letter: "N", blank: Bool.False }]
 	second = (Rack.score_of(kot, on, Polish) ?? { words: [], all_seven: Bool.False, points: 0 }).words
-	first.map(|word| word.letters) == [[{ letter: "K", points: 2, fresh: Bool.True }, { letter: "O", points: 1, fresh: Bool.True }, { letter: "T", points: 2, fresh: Bool.True }]]
-		and second.find_first(|word| word.word == "OO").map_ok(|word| word.letters) == Ok([{ letter: "O", points: 1, fresh: Bool.False }, { letter: "O", points: 0, fresh: Bool.True }])
+	first.map(|word| word.letters) == [[{ letter: "K", points: 2, fresh: Bool.True, bonus: Plain }, { letter: "O", points: 1, fresh: Bool.True, bonus: DoubleWord }, { letter: "T", points: 2, fresh: Bool.True, bonus: Plain }]]
+		and second.find_first(|word| word.word == "OO").map_ok(|word| word.letters) == Ok([{ letter: "O", points: 1, fresh: Bool.False, bonus: Plain }, { letter: "O", points: 0, fresh: Bool.True, bonus: Plain }])
+		and second.find_first(|word| word.word == "ON").map_ok(|word| word.letters.map(|face| face.bonus)) == Ok([Plain, DoubleLetter])
 }
