@@ -1873,9 +1873,8 @@ describe("the dev build (`just dev`)", { skip }, () => {
 });
 
 describe("stories: a dev build", { skip }, () => {
-	/** The dev build's server; the front page's drafts, each a story with a counter. */
+	/** The dev build's server. */
 	let dev;
-	const drafts = ["today", "midnight", "paper", "neon", "swiss", "phosphor", "pastel"];
 	after(async () => {
 		await dev?.stop();
 	});
@@ -1887,7 +1886,7 @@ describe("stories: a dev build", { skip }, () => {
 		const catalog = await (await fetch(`${dev.url}/__rocx/stories`)).text();
 		const stories = JSON.parse(/const STORIES = (\[.*\]);/.exec(catalog)[1]);
 		const ids = stories.map((story) => story.id);
-		for (const id of ["Ui/Callout/tip", "Ui/Code/roc", "Ui/Heading/section", ...drafts.map((draft) => `stories/Landing/${draft}`)]) {
+		for (const id of ["Ui/Callout/tip", "Ui/Code/roc", "Ui/Heading/section", "Demos/FormsDemo/empty", "Demos/FormsDemo/filled-in", "stories/Marks/together"]) {
 			assert.ok(ids.includes(id), `the catalog has ${id}`);
 		}
 		for (const story of stories) {
@@ -1916,24 +1915,26 @@ describe("stories: a dev build", { skip }, () => {
 			await browser?.close();
 		});
 
-		test("the front page's drafts wake up and count; side by side, every frame wakes up", async () => {
-			// The drafts of the front page, each with its counter: it wakes up and counts, as on the page.
-			// One tab, as a person goes from one to the next: each page held open is a stream (the dev
-			// server's reload) and one of the six connections a browser makes to a host.
+		test("a story's component wakes up and answers; side by side, every frame wakes up", async () => {
+			// The forms demo's stories, empty and filled in: each wakes up, and Send shows the form's issues,
+			// as on the forms page. One tab, as a person goes from one to the next: each page held open is
+			// a stream (the dev server's reload) and one of the six connections a browser makes to a host.
 			const tab = await strictTab();
-			for (const id of drafts.map((draft) => `stories/Landing/${draft}`)) {
+			for (const id of ["Demos/FormsDemo/empty", "Demos/FormsDemo/filled-in"]) {
 				await tab.goto(`${dev.url}/__rocx/stories/${id}`);
 				await tab.wait(AWAKE);
-				await tab.click('.counter [aria-label="One more"]');
-				assert.equal(await text(tab, ".counter output"), "4", `${id}: its counter counts`);
+				await tab.click('.forms-demo button[type="submit"]');
+				await tab.wait(`document.querySelectorAll(".issue-summary a").length > 0`);
 				assert.deepEqual(tab.errors, [], `${id} threw nothing`);
 			}
 			// Side by side, every frame loads and wakes up: only the catalog holds the dev server's stream.
+			// The tokens' six stories and the catalog are seven pages at one host, past a browser's six
+			// connections, had each frame held a stream of its own.
 			const page = await browser.page();
-			await page.goto(`${dev.url}/__rocx/stories#side/stories/Landing.rocx#Landing`);
-			await page.wait("document.querySelectorAll('.cell iframe').length === 7");
+			await page.goto(`${dev.url}/__rocx/stories#side/Ui/Tokens.rocx#Tokens`);
+			await page.wait("document.querySelectorAll('.cell iframe').length === 6");
 			await page.wait("[...document.querySelectorAll('.cell iframe')].every((frame) => frame.contentDocument?.documentElement.hasAttribute('data-hydrated'))", 15000);
-			assert.deepEqual(await page.eval("[...document.querySelectorAll('.cell header a')].map((a) => a.textContent)"), ["Today", "Midnight", "Paper", "Neon", "Swiss", "Phosphor", "Pastel"]);
+			assert.deepEqual(await page.eval("[...document.querySelectorAll('.cell header a')].map((a) => a.textContent)"), ["Colours", "The gradient", "Glow", "Code colours", "Type", "Space and shape"]);
 			assert.deepEqual(page.errors, [], "the catalog threw nothing");
 		});
 	});

@@ -1,7 +1,7 @@
 import pf.Html
 
 ## Roc Solid's mark: a bird of folded paper (Roc) standing on a slab (what it runs on), in the site's
-## neon. It was "Perch" among the drafts in stories/Logos.rocx. A thin line of the ground keeps its
+## neon. It was "Perch" among ten drafts. A thin line of the ground keeps its
 ## parts apart, so it reads in one ink too; set `--logo-cut` to what is behind it when that isn't
 ## the page's `--bg`, and `--logo-1` to `--logo-4` for other inks (wing, bird, beak, body and slab).
 ## Its size is `--logo-size` (2rem). Its parts' classes start with `logo-`, so a page's own query

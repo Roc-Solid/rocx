@@ -432,8 +432,8 @@ view! = |_|
 			<p>
 				An app's <code>stories/</code> folder holds modules of stories only: drafts, each a component with
 				its own <code>{"<style>"}</code>, side by side in the catalog. Only a development build compiles
-				it, so none of it is published, styles included. This site's <code>site/stories/Landing.rocx</code>
-				has the front page as it is, and drafts of it in six themes.
+				it, so none of it is published, styles included. This site's <code>site/stories/Marks.rocx</code>
+				shows Roc Solid's marks together; drafts to pick from go there too, until one is picked.
 			</p>
 
 			<Heading id="setup">Building an app yourself</Heading>

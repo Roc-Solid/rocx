@@ -332,8 +332,9 @@ rendered as the app's own page at its path, inside the root layout, and hydrated
 a story by its path (`/__rocx/stories/…`).
 
 An app's `stories/` directory holds modules of stories alone, such as drafts of a page side by side.
-Only a dev build includes it, so nothing in it is published (`site/stories/Landing.rocx` holds the
-front page and drafts of it in other themes).
+Only a dev build includes it, so nothing in it is published (`site/stories/Marks.rocx` holds Roc
+Solid's marks together, as the pages draw them). Drafts to pick from go there too, until one is
+picked.
 
 Any stories can be compared side by side: the pin beside a story (or `P`) picks it, from any
 component, and "Compare … side by side" (`C`) opens the picked ones. A story with a video in it
