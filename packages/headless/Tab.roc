@@ -107,9 +107,9 @@ Tab := { socket : WebSocket }.{
 	}
 
 	## A key pressed and released, by its `key` as the browser names it (`Enter`, `Escape`, `Tab`,
-	## `Backspace`, `ArrowUp`…, `" "` for the space bar, or a letter). Enter and Space carry their
-	## text, as a keyboard's do, so Enter submits a form. A letter reaches the page's key handlers but
-	## types nothing (`type!` types).
+	## `Backspace`, `Delete`, `Home`, `End`, `ArrowUp`…, `" "` for the space bar, or a letter or a
+	## digit). Enter, Space, a letter and a digit carry their text, as a keyboard's do: Enter submits a
+	## form, and a letter types itself in the focused field, its `code` a keyboard's (`KeyA`, `Digit1`).
 	press! : Tab, Str => Try({}, [Failed(Str)])
 	press! = |tab, key| {
 		{ code, virtual, text } = key_of(key)
@@ -256,12 +256,28 @@ key_of = |key|
 		"ArrowDown" => { code: "ArrowDown", virtual: 40, text: "" }
 		"ArrowLeft" => { code: "ArrowLeft", virtual: 37, text: "" }
 		"ArrowRight" => { code: "ArrowRight", virtual: 39, text: "" }
-		_ => { code: key, virtual: 0, text: "" }
+		"Delete" => { code: "Delete", virtual: 46, text: "" }
+		"Home" => { code: "Home", virtual: 36, text: "" }
+		"End" => { code: "End", virtual: 35, text: "" }
+		_ =>
+			match key.to_utf8() {
+				# A letter: its key's code (`KeyA`) and Windows code (its capital's), typing itself.
+				[c] if (c >= 'a' and c <= 'z') or (c >= 'A' and c <= 'Z') => {
+					upper = if (c >= 'a') c - 32 else c
+					{ code: "Key${Str.from_utf8_lossy([upper])}", virtual: upper.to_u64(), text: key }
+				}
+				[c] if c >= '0' and c <= '9' => { code: "Digit${key}", virtual: c.to_u64(), text: key }
+				_ => { code: key, virtual: 0, text: "" }
+			}
 	}
 
 expect number(12.5) == Number("12.5")
 expect field(Object([("result", Object([("value", Number("3"))]))]), ["result", "value"]) == Ok(Number("3"))
 expect field(Object([("result", Null)]), ["result", "value"]) == Err(Missing)
 expect key_of("Enter").text == "\r"
+expect key_of("a") == { code: "KeyA", virtual: 65, text: "a" }
+expect key_of("Q") == { code: "KeyQ", virtual: 81, text: "Q" }
+expect key_of("7") == { code: "Digit7", virtual: 55, text: "7" }
+expect key_of("F5") == { code: "F5", virtual: 0, text: "" }
 expect thrown(Object([("text", String("Uncaught")), ("exception", Object([("description", String("Error: boom"))]))])) == "Error: boom"
 expect thrown(Object([("text", String("Uncaught"))])) == "Uncaught"

@@ -42,6 +42,9 @@ checks! = |tab| {
 
 	Tab.type!(tab, "input", "milk")?
 	same(Tab.eval!(tab, "document.querySelector('input').value")?, String("milk"), "what was typed")?
+	Tab.press!(tab, "s")?
+	same(Tab.eval!(tab, "document.querySelector('input').value")?, String("milks"), "a letter pressed types itself")?
+	Tab.press!(tab, "Backspace")?
 	Tab.press!(tab, "Enter")?
 	Tab.wait!(tab, "document.title === 'sent milk'", 2_000)?
 

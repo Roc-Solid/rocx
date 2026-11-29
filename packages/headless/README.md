@@ -63,7 +63,7 @@ message, what the page threw, or what timed out.
 | `Tab.before_each_document!(tab, source)` | Runs `source` in every document the tab loads from then on, before the page's own scripts (a clock to freeze, a listener) |
 | `Tab.click!(tab, selector)`, `Tab.click_at!(tab, x, y)` | A real click in the middle of what the CSS selector finds (scrolled into view at once first), or at a point |
 | `Tab.type!(tab, selector, text)` | Focuses the element and inserts `text` where the caret is, as typing does (an `input` event) |
-| `Tab.press!(tab, key)` | A key pressed and released: `Enter` (which submits a form), `Escape`, `Tab`, `Backspace`, the arrows, `" "`. A letter reaches the page's key handlers but types nothing (`type!` types) |
+| `Tab.press!(tab, key)` | A key pressed and released: `Enter` (which submits a form), `Escape`, `Tab`, `Backspace`, `Delete`, `Home`, `End`, the arrows, `" "`, a letter or a digit (which types itself, its `code` a keyboard's: `KeyA`, `Digit1`) |
 | `Tab.viewport!(tab, { width, height, scale })` | Lays the page out at that size in CSS pixels, `scale` device pixels each |
 | `Tab.screenshot!(tab, Viewport)`, `Tab.screenshot!(tab, Clip({ x, y, width, height }))` | A PNG of the viewport, or of a box of the page (from the document's top left, past the viewport too), at the device's scale |
 | `Tab.errors!(tab)` | What the page threw since this was last asked, oldest first |

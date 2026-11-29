@@ -14,8 +14,7 @@ and what is parked, with why.
 
 ## Bugs
 
-- **packages/headless `Tab.press!("a")`** sends `code: "a"` (not `KeyA`) and no text, so a letter
-  types nothing (Tab.roc's `key_of`); documented, not fixed.
+None known now (2026-11-29).
 
 ## Waiting on the maintainer's decision
 
