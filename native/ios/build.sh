@@ -38,6 +38,9 @@ target="aarch64-apple-ios-sim"
 while [ $# -gt 0 ]; do
     case "$1" in
         --origin) origin="$2"; shift 2 ;;
+        # D-160: an app that asks no server for anything (its pages drawn from the app, its data on
+        # the device): no address, and a request it makes fails at once, with no network.
+        --no-server) origin="none"; shift ;;
         --label) label="$2"; shift 2 ;;
         --opt) opt="$2"; shift 2 ;;
         --stories) generate_dev="--dev"; shift ;;
@@ -47,7 +50,7 @@ while [ $# -gt 0 ]; do
         *) app="$1"; shift ;;
     esac
 done
-[ -n "$app" ] || { echo "usage: native/ios/build.sh <app dir> [--origin http://127.0.0.1:8730] [--label name] [--opt dev] [--stories] [--release]" >&2; exit 2; }
+[ -n "$app" ] || { echo "usage: native/ios/build.sh <app dir> [--origin http://127.0.0.1:8730 | --no-server] [--label name] [--opt dev] [--stories] [--release]" >&2; exit 2; }
 app="$(cd "$app" && pwd)"
 name="$(basename "$app")"
 [ -n "$label" ] || label="$(echo "${name:0:1}" | tr 'a-z' 'A-Z')${name:1}"
@@ -99,6 +102,21 @@ mkdir -p "$bundle"
 cp "$repo/native/target/$target/$profile/rocx-ios" "$bundle/$executable"
 sed -e "s|@EXECUTABLE@|$executable|" -e "s|@BUNDLE_ID@|$bundle_id|" -e "s|@LABEL@|$label|" -e "s|@ORIGIN@|$origin|" -e "s|@PLATFORM@|iPhoneSimulator|" "$here/Info.plist" > "$bundle/Info.plist"
 plutil -lint "$bundle/Info.plist" >/dev/null
+
+# ---- 5. The app's stylesheet, compiled (D-156, as Android's) ----
+# The browser's stylesheet file (`static/rocx/styles-<hash>.css`) compiled into the table the phone
+# reads in place of fetching and parsing it (the bundle's rocx/<file>.rcss, which the shell hands the
+# host at start): a phone that draws its pages without their documents (D-160) styles them by it.
+sheets=()
+for sheet in "$out"/client/static/rocx/styles-*.css; do [ -f "$sheet" ] && sheets+=("$sheet"); done
+if [ ${#sheets[@]} -gt 0 ]; then
+    step "the stylesheet compiled for the phone ($(basename "${sheets[0]}"))"
+    (cd "$repo/native" && cargo build -q --release -p rocx-native --features dynamic --bin rocx-css >&2)
+    mkdir -p "$bundle/rocx"
+    for sheet in "${sheets[@]}"; do
+        "$repo/native/target/release/rocx-css" "$sheet" "$bundle/rocx/$(basename "$sheet").rcss" | sed 's/^/build.sh: phone: /' >&2
+    done
+fi
 codesign --force --sign - --timestamp=none "$bundle" >&2
 size=$(stat -f %z "$bundle/$executable")
 echo "build.sh: $bundle ($((size / 1024)) KB executable, $bundle_id) in $(( $(date +%s) - started )) s" >&2

@@ -60,6 +60,9 @@ pub struct Applier {
     paints: HashMap<u64, Paint>,
     sizes: HashMap<u64, (f64, f64)>,
     clickable: HashSet<u64>,
+    /// Elements that are `disabled` now: a tap on one does nothing, and it takes taps again once it
+    /// isn't (its `click` isn't sent again: what listens on it didn't change).
+    disabled: HashSet<u64>,
     /// Fields' types and the text each had when it took the focus (`change` on blur).
     field_types: HashMap<u64, String>,
     focused_with: HashMap<u64, String>,
@@ -87,6 +90,7 @@ pub fn init(mtm: MainThreadMarker, stage: Retained<UIView>, screen: Retained<UIS
             paints: HashMap::new(),
             sizes: HashMap::new(),
             clickable: HashSet::new(),
+            disabled: HashSet::new(),
             field_types: HashMap::new(),
             focused_with: HashMap::new(),
             selects: HashMap::new(),
@@ -445,7 +449,9 @@ impl Applier {
                     }
                 });
                 if off {
-                    self.clickable.remove(&id);
+                    self.disabled.insert(id);
+                } else {
+                    self.disabled.remove(&id);
                 }
                 self.redraw(id);
             }
@@ -691,6 +697,7 @@ impl Applier {
         self.paints.remove(&id);
         self.sizes.remove(&id);
         self.clickable.remove(&id);
+        self.disabled.remove(&id);
         self.field_types.remove(&id);
         self.focused_with.remove(&id);
         self.selects.remove(&id);
@@ -754,7 +761,7 @@ impl Applier {
     }
 
     pub fn clickable(&self, id: u64) -> bool {
-        self.clickable.contains(&id)
+        self.clickable.contains(&id) && !self.disabled.contains(&id)
     }
 
     pub fn screen(&self) -> Retained<UIScrollView> {

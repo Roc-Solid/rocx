@@ -109,6 +109,26 @@ pub fn connect(scene: &UIScene) -> Option<Retained<UIWindow>> {
     Some(window)
 }
 
+/// The app's stylesheets compiled at build time (D-156, as Android's assets; D-160: a page drawn
+/// without its document is styled by them): the bundle's `rocx/<file>.rcss`, handed to the host
+/// before the app starts.
+fn sheets() {
+    let Some(dir) = std::env::current_exe().ok().and_then(|exe| exe.parent().map(|bundle| bundle.join("rocx"))) else { return };
+    let Ok(entries) = std::fs::read_dir(&dir) else { return };
+    for entry in entries.flatten() {
+        let file = entry.file_name().to_string_lossy().into_owned();
+        let Some(name) = file.strip_suffix(".rcss") else { continue };
+        match std::fs::read(entry.path()) {
+            Ok(table) => {
+                if !rocx_native::native::add_table(name, table) {
+                    log(Level::Warn, &format!("rocx ios: the stylesheet {name} was compiled by another version: it is fetched"));
+                }
+            }
+            Err(why) => log(Level::Warn, &format!("rocx ios: the stylesheet {name} couldn't be read: {why}")),
+        }
+    }
+}
+
 /// The stage was laid out: the screen and the layer fill its safe area, and the viewport follows
 /// (a rotation, the bars). The app starts at the first.
 pub fn laid_out() {
@@ -142,6 +162,7 @@ pub fn laid_out() {
         let files = format!("{home}/Library/Application Support");
         let _ = std::fs::create_dir_all(&files);
         rocx_native::files(&files);
+        sheets();
         log(Level::Info, &format!("rocx ios: starting at {origin}{path} ({}x{} pt, scale {})", size.0, size.1, density()));
         let started = std::time::Instant::now();
         rocx_native::start(Box::new(Ios), &origin, &path);

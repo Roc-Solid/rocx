@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Builds an app's Android APK (D-063's spike): native views, no JavaScript, no WebView.
 #
-#   native/android/build.sh spike/native-apps/phone-hello [--origin http://10.0.2.2:8095] [--label "Phone hello"] [--opt dev] [--stories] [--handoff /auth/app]
+#   native/android/build.sh spike/native-apps/phone-hello [--origin http://10.0.2.2:8095 | --no-server] [--label "Phone hello"] [--opt dev] [--stories] [--handoff /auth/app]
 #                           [--id dev.acme.app] [--google /auth/google] [--shrink]
 #   native/android/build.sh --dev-client
 #   native/android/build.sh <app dir> --host-only   (the host and shell again, the app's last Roc kept)
@@ -76,6 +76,9 @@ shrink=""
 while [ $# -gt 0 ]; do
     case "$1" in
         --origin) origin="$2"; shift 2 ;;
+        # D-160: an app that asks no server for anything (its pages drawn from the app, its data on
+        # the device): no address, and a request it makes fails at once, with no network.
+        --no-server) origin="none"; shift ;;
         --id) id="$2"; shift 2 ;;
         --google) google="$2"; shift 2 ;;
         --shrink) shrink=1; shift ;;
@@ -96,7 +99,7 @@ if [ -n "$dev_client" ]; then
     package="dev.rocx.devclient"
     origin=""
 else
-    [ -n "$app" ] || { echo "usage: native/android/build.sh <app dir> [--origin http://10.0.2.2:8080] [--label name] [--opt dev], or --dev-client" >&2; exit 2; }
+    [ -n "$app" ] || { echo "usage: native/android/build.sh <app dir> [--origin http://10.0.2.2:8080 | --no-server] [--label name] [--opt dev], or --dev-client" >&2; exit 2; }
     app="$(cd "$app" && pwd)"
     name="$(basename "$app")"
     # The app's own settings (D-150): android/app.properties, `name=value` lines.

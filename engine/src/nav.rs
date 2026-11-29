@@ -69,6 +69,9 @@ pub struct Options {
     /// Back from a browser tab (D-144): if it leaves the site again, it isn't handed to another tab
     /// (no tab opening after tab), but opened in the system's browser.
     pub returning: bool,
+    /// The page's document asked for, on a phone too (D-160: a read refused for who is asking,
+    /// `refused_read`): the server's say where its guard sends the app.
+    pub document: bool,
 }
 
 /// A document asked for by a form the runtime doesn't send (the browser posts it itself and loads
@@ -146,6 +149,14 @@ pub struct Nav {
     /// The stylesheets the last document's `<head>` links (D-156): what the server's render put
     /// there, which the phone's own document lacks when it is in a `<NoHydration>`.
     pub sheets: Vec<HeadSheet>,
+    /// The page a read was refused on, whose document the phone asked for once (D-160:
+    /// `refused_read`), until the app goes elsewhere.
+    pub refused: Option<String>,
+    /// A page being drawn without its document (D-160), and whether a component of it read a value
+    /// that wasn't in yet outside its markup (its body), which only the document's answers would
+    /// have had: then its document is asked for (`drawn`).
+    pub drawing: bool,
+    pub waited: bool,
     pub flash_readers: Vec<u64>,
     /// Levels that read the location once (`readOnce`), and whether the root did.
     pub once_levels: Vec<u64>,
@@ -265,6 +276,23 @@ fn here() -> Url {
 
 fn origin() -> String {
     engine::with(|engine| Url::parse(&engine.origin).map(|url| url.origin).unwrap_or_else(|| engine.origin.clone()))
+}
+
+/// The address a phone app built with no server is given (D-160: `build.sh --no-server`, the
+/// shell's `none`): `.invalid` is no host anywhere, and rocx-native answers a request to it at once,
+/// with no network.
+pub const NO_SERVER: &str = "http://no-server.invalid";
+
+/// Whether the app has a server to ask (D-160): a phone built with none has `NO_SERVER`.
+pub fn has_server() -> bool {
+    engine::with(|engine| engine.origin.trim_end_matches('/') != NO_SERVER)
+}
+
+/// Whether one of the app's pages is drawn from the app alone, with no document (D-160): a phone's,
+/// a pure SPA. A browser's navigations fetch the page's document (D-040): `<NoHydration>` parts are
+/// only in the server's render, and one request brings every read's answer.
+fn spa() -> bool {
+    !engine::platform().loads_documents()
 }
 
 // ---- What a document seeds ----
@@ -411,12 +439,27 @@ fn tenths(ms: f64) -> String {
 
 // ---- Starting ----
 
-/// The app's first page (`start`): its document asked for, as a browser's first load asks for it,
-/// and the app mounted once it is in, at where it ended (a guard's redirect followed), with what it
-/// seeds. One that can't be had mounts the app at `path` all the same (its reads fail there, as they
-/// would offline).
+/// The app's first page (`start`). On a phone (D-160) it is drawn from the app at once, at `path`:
+/// its reads ask their endpoints (a guard sends one to sign in, and the app goes there:
+/// `redirected_read`), and its document is asked for in the background only for what the server's
+/// render alone has (`background`). Elsewhere (a front end that loads documents) its document is
+/// asked for, as a browser's first load asks for it, and the app mounted once it is in, at where it
+/// ended (a guard's redirect followed), with what it seeds; one that can't be had mounts the app at
+/// `path` all the same (its reads fail there, as they would offline).
 pub fn start(path: &str) {
     let url = Url::parse(&format!("{}{}", origin(), target(path))).unwrap_or_else(|| here());
+    if spa() {
+        let started = engine::platform().now();
+        drawing(true);
+        mount_first(None, &url);
+        if drawn(&target(&url.target())) {
+            // The first page wants the stylesheets too when the build gave the phone none (the dev
+            // client's, the Mac runner's): its document's `<head>` names them.
+            background(&url, engine::with(|engine| engine.nav.sheets.is_empty()));
+            log(Level::Info, &format!("rocx: the first page drawn from the app in {} ms", tenths(engine::platform().now() - started)));
+        }
+        return;
+    }
     let id = engine::with(|engine| engine.next_id());
     engine::with(|engine| {
         engine.nav.navigation = Some(Navigation { id, url: url.clone(), options: Options::default(), after: None, first: true, posted: false, started: engine.platform.now() });
@@ -532,6 +575,115 @@ fn mount_first(answer: Option<Answered>, url: &Url) {
     engine::platform().started();
 }
 
+/// A page is about to be drawn without its document (D-160): what waits outside markup is noted, not
+/// said (`waited_outside_markup`).
+fn drawing(on: bool) {
+    engine::with(|engine| {
+        engine.nav.drawing = on;
+        engine.nav.waited = false;
+    });
+}
+
+/// A page drawn without its document (D-160): whether it could be. One whose component read a value
+/// outside its markup that wasn't in yet (its body: `home = home!({})`) needed the document's
+/// answers, as a browser's navigation brings them, so its document is asked for and the page made
+/// from it (the entry replaced, nothing scrolled). False then.
+fn drawn(to: &str) -> bool {
+    let waited = engine::with(|engine| {
+        engine.nav.drawing = false;
+        core::mem::take(&mut engine.nav.waited)
+    });
+    if !waited || !has_server() {
+        return true;
+    }
+    log(Level::Info, &format!("rocx: {to} reads its data outside its markup, so its document is asked for, as a browser asks for it"));
+    navigate(to, Options { replace: true, scroll: false, document: true, ..Options::default() });
+    false
+}
+
+/// A component read a value that wasn't in yet outside its markup (D-160): noted while a page is
+/// drawn without its document (`drawn` asks for the document), and the app's mistake otherwise
+/// (said, as the browser throws). Whether it was noted.
+pub fn waited_outside_markup(engine: &mut crate::engine::Engine) -> bool {
+    if engine.nav.drawing {
+        engine.nav.waited = true;
+        return true;
+    }
+    false
+}
+
+/// A page drawn without its document (D-160) asks for it in the background, from a server, when it
+/// wants what only the server's render has: its `<NoHydration>` parts, or (`sheets`) the stylesheets
+/// its `<head>` links. Nothing else of it is used (`backgrounded`): the reads asked their endpoints.
+fn background(url: &Url, sheets: bool) {
+    if !has_server() || !(sheets || engine::with(|engine| !engine.nav.regions.is_empty())) {
+        return;
+    }
+    let to = target(&url.target());
+    engine::with(|engine| {
+        engine.ask(Asked::Document(to), "GET", url.without_hash(), document_headers(), String::new());
+    });
+}
+
+/// A page's document asked for in the background is in (D-160): if it is the app's and its page is
+/// still the one shown, the stylesheets its `<head>` links (when the phone had none) and its
+/// `<NoHydration>` parts. A guard's redirect is ignored here: the page's reads meet it.
+pub fn backgrounded(to: &str, result: Result<Answered, String>) {
+    let Ok(answer) = result else { return };
+    let build = engine::with(|engine| engine.nav.build.clone());
+    if answer.redirected || !app_document(&answer, &build) || engine::with(|engine| engine.path != to) {
+        return;
+    }
+    engine::with(|engine| {
+        if engine.nav.sheets.is_empty() {
+            engine.nav.sheets = sheets(&answer.body);
+        }
+    });
+    fill_regions(&answer.body);
+}
+
+/// A phone's read refused for who is asking (D-160: a 401, signed out or a session gone; a 403):
+/// the page's document asked for once, as a browser's navigation asks for it, so the page's guard
+/// says where the app goes (packages/auth's sends a signed-out visitor to sign in, where it answers
+/// a read with a 401), and a page the server shows otherwise (its error page) is shown. Whether it
+/// was asked for: not on a front end that loads documents, nor with no server, nor twice for one
+/// page.
+pub fn refused_read() -> bool {
+    if !spa() || !has_server() {
+        return false;
+    }
+    let path = engine::with(|engine| engine.path.clone());
+    let again = engine::with(|engine| {
+        let again = engine.nav.refused.as_deref() == Some(path.as_str());
+        engine.nav.refused = Some(path.clone());
+        again
+    });
+    if again {
+        return false;
+    }
+    log(Level::Info, &format!("rocx: a read on {path} was refused, so its document is asked for: the server says where the app goes"));
+    navigate(&path, Options { replace: true, scroll: false, document: true, ..Options::default() });
+    true
+}
+
+/// A phone's read that middleware sent to one of the app's pages (`ended`: a signed-out visitor
+/// sent to sign in), D-160: the app goes there, the entry replaced, as the server's render makes
+/// such a read the page's redirect. Whether it did: not on a front end that loads documents (the
+/// document met the guard first), nor to the page already shown.
+pub fn redirected_read(ended: &str) -> bool {
+    if !spa() {
+        return false;
+    }
+    let Some(url) = Url::parse(ended) else { return false };
+    let base = here();
+    if url.origin != base.origin || url.path == base.path || !engine::with(|engine| is_page(&engine.nav, &url.path)) {
+        return false;
+    }
+    log(Level::Info, &format!("rocx: a read was sent to {}, so the app goes there", url.target()));
+    navigate(&url.target(), Options { replace: true, scroll: true, ..Options::default() });
+    true
+}
+
 // ---- Navigating ----
 
 /// `Router.navigate!` (once the handler is done), a link, a GET form, a redirect: one of the app's
@@ -598,6 +750,27 @@ fn go(to: &str, options: Options, form: Option<Form>, after: Option<After>) {
     // Where it is scrolled to as it is left.
     if options.pop.is_none() {
         keep_scroll();
+    }
+    // A phone draws one of the app's pages itself, with no document (D-160): its reads ask their
+    // endpoints. A form's post, a submission's redirect and the way back from a browser tab still
+    // bring the page the server sends: where it decides to go, and the flash it says.
+    if spa() && form.is_none() && after.is_none() && !options.returning && !options.document && engine::with(|engine| is_page(&engine.nav, &url.path)) {
+        let started = engine::platform().now();
+        engine::with(|engine| engine.nav.refused = None);
+        let overtaken = engine::with(|engine| engine.nav.navigation.take().and_then(|navigation| navigation.after));
+        finish_after(overtaken);
+        let to = target(&url.target());
+        enter(&url, &options);
+        engine::with(|engine| engine.nav.navigations += 1);
+        engine::platform().page_transition();
+        drawing(true);
+        commit(None, &to, options.refresh);
+        if drawn(&to) {
+            scrolled(&options);
+            background(&url, false);
+            log(Level::Info, &format!("rocx: navigated to {to} in {} ms, drawn from the app", tenths(engine::platform().now() - started)));
+        }
+        return;
     }
     let id = engine::with(|engine| engine.next_id());
     let overtaken = engine::with(|engine| {

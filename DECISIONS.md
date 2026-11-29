@@ -9457,3 +9457,84 @@ flag, is one to test; if it must, master reverts the landing.
 **Reversible:** yes, as one revert of the landing: runtime.js, signals.rs and native/core's engine
 are in git's history. The browser can't go back alone: the tests and the build now expect the
 engine.
+
+## D-160 The phone draws an app's pages itself, with no document: a pure SPA, and apps with no server
+
+**Status.** Built (2026-11-29), the maintainer's choice (examples/rack/README.md: "the phone as a pure
+SPA"), for examples/rack, an app with no server.
+
+**Context.** A phone app (D-063, D-138) has every page's code, and drew each page itself, but asked
+the server for each page's HTML document first, at start and on every navigation, as the browser's
+client navigation does (D-040), and waited for it. It read four things from it: the answers to the
+page's reads, where a guard's redirect ended, the stylesheets its `<head>` links (D-156), and the
+flash; and its `<NoHydration>` parts. With no server the app still mounted, but only after the
+request failed (up to a 10-second connect timeout on a real phone), with no styles where the layout
+put them in a `<NoHydration>`; an empty address lost the start path. iOS had no compiled stylesheet
+(D-156 was Android's), so it fetched the stylesheet from the server.
+
+**Options.**
+1. A pure SPA: the phone never asks for a page's document to draw it; each thing it read from the
+   document comes from elsewhere.
+2. The static copy (`rocx build --static`) in the APK, the phone's requests answered from it.
+3. Documents asked for only for a page whose route has middleware.
+
+**Decision.** 1, with the exceptions where only the server's render will do.
+
+- **Drawn at once.** On a phone (a front end that doesn't load documents, `Platform::loads_documents`)
+  the first page (`nav::start`) and every navigation to one of the app's pages (a link,
+  `Router.navigate!`, back) is drawn from the app at once: its reads ask their endpoints, in
+  parallel, and show `<Loading>` meanwhile. The browser is unchanged.
+- **Guards meet the reads.** A read that middleware redirects to one of the app's pages takes the
+  app there, the entry replaced (`nav::redirected_read`), as the server's render makes such a read
+  the page's redirect; not to the page already shown. A read refused for who is asking (a 401 or a
+  403: packages/auth's `required` answers a signed-out read with a 401, and a page's GET with a
+  redirect) asks for the page's document once (`nav::refused_read`), so the page's guard says where
+  the app goes (sign-in), as a browser's navigation would. A page's middleware runs on the requests
+  that reach the server, so a page that reads nothing isn't guarded on a phone (its markup is in the
+  app anyway): data is guarded in its endpoints. The routing page says this once, for every target.
+- **A page that reads in its body.** A component that reads a value outside its markup
+  (`home = home!({})`, examples/notes's notebook) needs the answer before it can be drawn, which
+  only a document's answers have (the browser always has them). Drawn without its document, such a
+  page notes the wait instead of saying it's the app's mistake (`nav::waited_outside_markup`), and
+  its document is asked for and the page made from it (`nav::drawn`). A page that reads in its
+  markup (Rack's; notes's note page) is drawn at once.
+- **The stylesheets are the build's.** The phone styles every page with the stylesheets compiled
+  for the app (D-156): rocx-native names them at start. `native/ios/build.sh` now compiles them too
+  (the bundle's `rocx/<file>.rcss`, read by the shell before the app starts).
+- **What only the server's render has.** A page with `<NoHydration>` parts asks for its document in
+  the background, and fills them when it is in, if the page is still shown (`Asked::Document`,
+  `nav::backgrounded`); so does the first page when the build gave the phone no stylesheet (the dev
+  client, the Mac runner), for its `<head>`'s. Nothing else of it is used.
+- **Still the server's say:** a form's post, a submission's redirect (the page it goes to brings the
+  flash) and the way back from a browser tab (D-144) fetch the document as before.
+- **No server.** `build.sh --no-server` (Android and iOS) gives the shell the address `none`;
+  rocx-native turns it (or an empty one) into `nav::NO_SERVER`, `http://no-server.invalid`, and
+  answers any request to it at once with "this app has no server", with no thread and no network.
+- **iOS's taps on a button that was disabled.** The iOS shell dropped a button's click when it was
+  disabled and never gave it back when it was enabled again (the `click` op isn't sent again): a
+  shell's bug, found by Rack's "Start the game". It keeps `disabled` apart now, as Android does.
+- **Tests:** the engine's and rocx-native's suites; the conformance suite (web/test's pages on the Mac
+  runner against the browser: as master's, but for `<!--html-->` comments around the nav page's
+  read-filled text, whose first render waits for its read now; the phone draws no comments);
+  examples/rack on the Mac runner with no server (asks answered, navigation drawn from the app, no
+  request), on Android's emulator and iOS's simulator built `--no-server` (a game played, kept
+  through a restart, finished, the games played shown); examples/notes on the Mac runner against
+  its dev server: signed out, `/` goes to sign-in (its read's 401, then its document's redirect);
+  signed in by the mailed link, the notebook (read in its body) comes from its document, a note's
+  page is drawn from the app in a millisecond, back and the archive work.
+
+**Why.** The phone has every page already; waiting for the server's HTML only to read four things
+out of it cost a round trip per navigation, a server render per tap, and made an app with no server
+impossible. Each of the four has a better source: the reads ask their endpoints, guards meet the
+data they guard, the stylesheets come with the app, and the flash still comes with the one
+navigation that has one. Packing the static copy (2) would have kept the round trip's logic for
+nothing, and documents only behind middleware (3) would have kept the wait where it matters most.
+
+**Costs.** A page with several reads makes several requests (in parallel) where one document
+carried every answer, and shows its placeholders first. A page that reads in its body still waits
+for its document (now after an empty first draw): reading in markup is what makes it instant. A page's middleware that isn't a guard (an
+old path sent to a new one) doesn't run on a phone. A `<NoHydration>` part shows a moment after the
+page. A phone app that talks to a server gets this too, the maintainer's private app among them:
+its pages need their data behind their endpoints' middleware (the docs' advice already).
+
+**Reversible:** yes: `spa()` in nav.rs decides it.

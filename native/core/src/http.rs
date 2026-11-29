@@ -40,6 +40,11 @@ const POOLED: usize = 6;
 /// `Message::Answer(id, …)`. `retry`: a refused connection is tried again for a while (`connect`).
 pub fn send(id: u64, method: String, url: String, headers: Vec<(String, String)>, body: String, retry: bool) {
     let made = crate::generation();
+    // An app built with no server (D-160): nothing to ask, so no thread and no network.
+    if url.starts_with(crate::nav::NO_SERVER) {
+        crate::post(crate::Message::Answer(made, id, Err(format!("{method} {url}: this app has no server"))));
+        return;
+    }
     std::thread::spawn(move || {
         // A form's files are read now, off the main thread (D-139: `controls::expand`).
         let content_type = headers.iter().find(|(name, _)| name.eq_ignore_ascii_case("content-type")).map(|(_, value)| value.as_str());
@@ -406,6 +411,11 @@ impl Stopper {
 /// ends or is stopped (`Stopper::stop`; nothing is posted after that).
 pub fn stream(id: u64, url: String, headers: Vec<(String, String)>, stopper: Stopper) {
     let made = crate::generation();
+    // An app built with no server (D-160): closed at once, as a stream that can't connect is.
+    if url.starts_with(crate::nav::NO_SERVER) {
+        crate::post(crate::Message::Heard(made, id, Heard::Closed(Some(format!("{url}: this app has no server")))));
+        return;
+    }
     std::thread::spawn(move || {
         let tell = |heard: Heard| {
             if !stopper.stopped() {

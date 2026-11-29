@@ -311,6 +311,16 @@ view! = |_|
 					form's posts, say.
 				</li>
 				<li>
+					<strong>Middleware runs on the requests that reach the server; guard data in its endpoints.</strong>
+					Every client reaches an endpoint through its middleware, so a guard there holds wherever the read
+					comes from. A page's own middleware isn't counted on to run on every navigation: the browser fetches
+					a page's document when it changes page, so a guard redirects before the page shows, but a change of
+					the query alone, a static copy and a phone app ask only for the page's reads. A phone app draws
+					its pages itself (D-160): a read that a guard redirects to one of the app's pages takes it there,
+					as the server's render makes it the page's redirect, and a read it refuses (a 401) asks for the
+					page's document, so the page's guard sends the app to sign in.
+				</li>
+				<li>
 					<strong>Try it with <code>just dev</code>.</strong> <a href={Paths.members}>/members</a> sends you to
 					join; join, and it greets you by name. These pages aren't in the static copy of this site, which
 					has no server.

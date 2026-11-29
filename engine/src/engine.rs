@@ -622,6 +622,9 @@ pub enum Asked {
     Sheet(String),
     /// A navigation's document (D-138: `nav::answered`).
     Navigation(u64),
+    /// A page's document asked for in the background, by the page drawn without it (D-160:
+    /// `nav::backgrounded`): its `<NoHydration>` parts, maybe its stylesheets.
+    Document(String),
     /// What the app said on its channels, and asked of them (D-140: `live::sent`): the items, and
     /// the stream it named.
     LiveSend(Vec<(String, Option<u64>)>, Option<u64>),
@@ -1480,7 +1483,7 @@ pub fn run(id: u64) -> Option<Outcome> {
             frame.reclaim();
         }
         if outcome == Outcome::Pending {
-            if kind == CompKind::Root {
+            if kind == CompKind::Root && !with(crate::nav::waited_outside_markup) {
                 log(Level::Error, "rocx: a component read a value that isn't in yet outside its markup: read it in a hole ({…}), which waits");
             }
             if kind != CompKind::Reaction {
@@ -3238,7 +3241,7 @@ pub fn body() -> Option<NodeId> {
 
 /// Whether a read (or a stylesheet) is on its way: the page isn't whole yet (D-142).
 pub fn reading() -> bool {
-    started() && with(|engine| engine.asked.values().any(|asked| matches!(asked, Asked::Read | Asked::Sheet(_) | Asked::Navigation(_))))
+    started() && with(|engine| engine.asked.values().any(|asked| matches!(asked, Asked::Read | Asked::Sheet(_) | Asked::Navigation(_) | Asked::Document(_))))
 }
 
 /// Whether anything wants the display's frames (`on:frame`).
@@ -4243,7 +4246,9 @@ fn component(reference: Option<u64>, owner: Option<u64>, scope: &Scope) -> (Opti
         Ok(out) => (Some(comp), vec![json::parse(&out).unwrap_or(Value::Null)]),
         // A wait here is the app's mistake, and its frame stays (as the browser's throws).
         Err((Abort::Wait(_), _)) => {
-            log(Level::Error, "rocx: a component read a value that isn't in yet outside its markup: read it in a hole ({…}), which waits");
+            if !with(crate::nav::waited_outside_markup) {
+                log(Level::Error, "rocx: a component read a value that isn't in yet outside its markup: read it in a hole ({…}), which waits");
+            }
             (Some(comp), Vec::new())
         }
         Err((Abort::Failed(why, memo), frame)) => {
@@ -4957,8 +4962,21 @@ pub fn send_requests() {
 /// A request's answer, in (on the main thread): what waited for it runs again.
 pub fn answered(id: u64, result: Result<Answered, String>) {
     let asked = with(|engine| engine.asked.remove(&id));
+    // A phone's read that middleware sent to one of the app's pages (D-160): the app goes there, and
+    // the read, its page gone, is let go of below.
+    if matches!(asked, Some(Asked::Read))
+        && let Ok(answer) = &result
+    {
+        if answer.redirected {
+            crate::nav::redirected_read(&answer.url.clone());
+        } else if answer.status == 401 || answer.status == 403 {
+            // Refused for who is asking: the page's guard has the say (D-160).
+            crate::nav::refused_read();
+        }
+    }
     match asked {
         Some(Asked::Navigation(navigation)) => crate::nav::answered(navigation, result),
+        Some(Asked::Document(to)) => crate::nav::backgrounded(&to, result),
         Some(Asked::LiveSend(items, stream)) => crate::live::sent(items, stream, result),
         Some(Asked::Platform) => platform().answered(id, result),
         // A phone's (`Engine::sheet`): a browser fetches its stylesheets itself.

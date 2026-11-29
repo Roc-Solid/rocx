@@ -666,6 +666,13 @@ pub fn add_table(name: &str, table: Vec<u8>) -> bool {
     true
 }
 
+/// The names of the stylesheets compiled for the app (D-156), which the app's pages link as
+/// `/rocx/<name>`: a phone that draws its pages without their documents (D-160) styles them with
+/// these, whatever the page's `<head>` says (a `<NoHydration>` the phone renders empty).
+pub fn table_names() -> Vec<String> {
+    TABLES.lock().map(|tables| tables.keys().cloned().collect()).unwrap_or_default()
+}
+
 /// The compiled table for a stylesheet's URL, by its file's name.
 fn table_for(href: &str) -> Option<std::sync::Arc<[u8]>> {
     let file = href.split(['?', '#']).next()?.rsplit('/').next()?;

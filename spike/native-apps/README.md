@@ -117,6 +117,10 @@ spike/native-apps/evidence/run.sh
 # The same .rocx in a browser (Chromium's headless shell)
 node spike/native-apps/evidence/web-check.mjs
 
+# An app with no server (D-160): its pages and data on the phone, no address at all
+native/android/build.sh examples/rack --no-server --label Rack
+native/ios/build.sh examples/rack --no-server --label Rack     # the simulator's, its stylesheet compiled in too
+
 # The app on the native host, on the Mac (no phone)
 ROCX_APP_ARCHIVE=$PWD/native/android/build/phone-hello/libapp-mac.a cargo build --manifest-path native/Cargo.toml -p rocx-native-mac
 native/target/debug/rocx-native-mac --origin http://127.0.0.1:8095 show wait:800 tap:Tap type:hello tap:Send wait:800 show
@@ -346,14 +350,28 @@ The app's pages are all in its library; a navigation goes where the browser's wo
 - **Where the app is** (`Router.location!`) is a source: what reads it in markup or a memo runs again
   when it changes (the generated `Root`'s route memo, a layout's header), and a level that read it
   once (a component's body) is made anew, as runtime.js's `readOnce` and `remakeRoot` do.
-- **A navigation fetches the page's document** (`accept: text/html`, `x-rocx-navigate: 1`), so the
-  server runs the page's middleware: a guard's redirect (to `/login`), a sign-in's (home) are followed
-  by the HTTP client, and where it ended is where the app goes. Only what the document seeds is read
-  of it, not its HTML: the answers its reads got (`rocx-answers`) and its flash (`rocx-flash`), so the
-  new page's first frame asks the server for nothing; the layouts the two pages share are kept, and
-  read again what the document answered otherwise (`refreshKept`). The first page at start goes the
-  same way: its document, then the mount at where it ended. On the emulator, against a large app's dev
-  server: 5–10 ms from a tap to the new page applied (the fetch over `adb reverse` included).
+- **A page is drawn from the app, with no document (D-160).** The first page, and every navigation
+  to one of the app's pages (a link, `Router.navigate!`, back), is drawn at once: its reads ask
+  their endpoints, in parallel, under `<Loading>`, and the layouts the two pages share are kept. A
+  read that a guard redirects to one of the app's pages (a signed-out visitor sent to `/login`)
+  takes the app there, the entry replaced, as the server's render makes such a read the page's
+  redirect; a read refused for who is asking (a 401 or 403: packages/auth's guard answers a
+  signed-out read so) asks for the page's document once, so its guard says where the app goes. A
+  page's own middleware runs on the requests that reach the server, so a page guards its data in
+  its endpoints (the routing page says so for every target). A page whose component reads a value
+  in its body, outside its markup, can't be drawn before its answer is in: its document is asked
+  for and the page made from it, as before. The stylesheets are the
+  build's (D-156): rocx-native names its compiled tables at start. What only the server's render has
+  comes from the page's document, asked for in the background: its `<NoHydration>` parts, and the
+  first page's `<head>` stylesheets where the build gave the phone none (the dev client, the Mac
+  runner). A form's post, a submission's redirect and the way back from a browser tab still fetch
+  the page's document (`accept: text/html`, `x-rocx-navigate: 1`): where the server sends the app,
+  and the flash it says (`rocx-flash`). On the emulator, a tap to Rack's next page applied in under
+  a millisecond.
+- **An app with no server** (`build.sh --no-server`, Android's and iOS's) has the address `none`,
+  which rocx-native makes `nav::NO_SERVER` (`http://no-server.invalid`): a request is answered at
+  once with "this app has no server", with no thread and no network. examples/rack keeps its data
+  on the device (packages/local, `Browser.ask!`: D-159).
 - **The query alone changing** is made in place, as the browser's is: the reads whose URL changed ask
   their endpoints (1–3 ms on the Mac runner); a page that read the location once is fetched instead.
 - **What navigates**: a tap on an `<a href>` (a text view's link is a run of its own, a

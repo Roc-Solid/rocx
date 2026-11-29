@@ -231,9 +231,10 @@ pub fn post(message: Message) {
     }
 }
 
-/// Starts the app: the engine, pointed at the server (`origin`, `http://10.0.2.2:8080`), the app
-/// at `path` (`/`): its document asked for, as a browser's first load (D-138: the page's middleware
-/// runs, a guard's redirect is followed), and the app mounted once it is in, its screen sent.
+/// Starts the app: the engine, pointed at the server (`origin`, `http://10.0.2.2:8080`; empty or
+/// `none` for an app built with no server, D-160, which then asks for nothing), the app at `path`
+/// (`/`), drawn from the app at once (D-160: its reads ask their endpoints), styled by the
+/// stylesheets compiled for it (D-156), its screen sent.
 pub fn start(platform: Box<dyn Platform>, origin: &str, path: &str) {
     let _ = PLATFORM.set(platform);
     if engine::started() {
@@ -242,7 +243,10 @@ pub fn start(platform: Box<dyn Platform>, origin: &str, path: &str) {
         pump();
         return;
     }
+    let origin = if origin.is_empty() || origin == "none" { nav::NO_SERVER } else { origin };
     engine::init(Rc::new(Phone), origin.to_string(), path.to_string());
+    let sheets: Vec<nav::HeadSheet> = native::table_names().into_iter().map(|name| nav::HeadSheet { href: format!("/rocx/{name}"), media: None }).collect();
+    engine::with(|engine| engine.nav.sheets = sheets);
     nav::start(path);
     pump();
 }

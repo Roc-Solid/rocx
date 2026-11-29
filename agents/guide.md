@@ -226,6 +226,11 @@ its scripts for the phone. A page script the phone can't run (a custom element's
 `window`) gets a Kotlin half in `android/`, `object Name : ElementHalf("tag")` or
 `object Name : PageHalf()`, which `rocx dev --android` builds with the app.
 
+A phone draws the pages itself and asks the server only for their data (D-160): guard data in its
+endpoints, since a page's own middleware runs only on the requests that reach the server, and read
+it in markup or a memo, not in a component's body (a body's read makes the phone wait for the page's
+document).
+
 ## Mistakes to avoid
 
 - Editing `Generated/`, a component's generated `.roc`, or `.rocx/`: rocx overwrites them.
