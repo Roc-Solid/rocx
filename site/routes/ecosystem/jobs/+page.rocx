@@ -227,7 +227,8 @@ view! = |_|
 					failures, with why; each kind with its attempts, time limit and jobs per state; the schedules, in
 					words where it can (<code>0 3 * * *</code> is daily at 03:00), with their next time; and the jobs,
 					fifty a page, newest first, with state, attempts, times, key and last error. The sidebar filters by
-					state or kind.
+					state or kind. Its mark, at the sidebar's top and in its tab, is Roc Solid's bird on a conveyor
+					belt.
 				</li>
 				<li>
 					<strong>One job</strong> (<code>?id=…</code>) opens in a drawer over the list: its input (the JSON,

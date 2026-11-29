@@ -255,6 +255,12 @@ eachEngine("stories: the catalog in a browser", (engine) => {
 			const icon = new DOMParser().parseFromString(decodeURIComponent(href.slice(href.indexOf(",") + 1)), "image/svg+xml");
 			return { broken: Boolean(icon.querySelector("parsererror")), parts: icon.querySelectorAll("polygon, rect").length, amber: [...icon.querySelectorAll("polygon")].filter((part) => ["#ffd447", "#e8a317"].includes(part.getAttribute("fill"))).length };
 		})()`), { broken: false, parts: 11, amber: 2 });
+			// The side's mark at its top left is the same, without the icon's tile: the bird on the open book,
+			// in amber, with no slab.
+			assert.deepEqual(await page.eval(`(() => {
+			const mark = document.querySelector(".brand svg.logo");
+			return { parts: mark.querySelectorAll("polygon, rect").length, pages: [...mark.querySelectorAll("polygon")].map((part) => getComputedStyle(part).fill).filter((fill) => fill === "rgb(255, 212, 71)" || fill === "rgb(232, 163, 23)").length, slab: mark.querySelectorAll('polygon[points="10,49 54,49 58,58 6,58"]').length };
+		})()`), { parts: 10, pages: 2, slab: 0 });
 			assert.equal(await page.eval(`document.getElementById("render").hidden`), false);
 			assert.deepEqual(JSON.parse(await page.eval(`document.getElementById("render").dataset.stories`)), ["Intro/wide", "Intro/tall"]);
 

@@ -11,12 +11,19 @@ Look := [].{
 	escape : Str -> Str
 	escape = |text| text.replace_each("&", "&amp;").replace_each("<", "&lt;").replace_each(">", "&gt;").replace_each("\"", "&quot;").replace_each("'", "&#39;")
 
-	## A whole page: its title, its sidebar (`Look.side`; "" for none) and its main part, as HTML.
-	document : Str, Str, Str -> Str
-	document = |title, sidebar, body| {
+	## A whole page: whose it is (its icon in the browser's tab, `Look.brand_icon`), its title, its
+	## sidebar (`Look.side`; "" for none) and its main part, as HTML.
+	document : { brand : Brand, title : Str, sidebar : Str, body : Str } -> Str
+	document = |{ brand, title, sidebar, body }| {
 		shell = if (sidebar.is_empty()) "shell bare" else "shell"
-		"<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width, initial-scale=1\"><meta name=\"color-scheme\" content=\"light dark\"><meta name=\"robots\" content=\"noindex\"><title>${escape(title)}</title><style>${stylesheet}</style></head><body class=\"rocx-admin\"><div class=\"${shell}\">${sidebar}<main>${body}</main></div></body></html>"
+		"<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width, initial-scale=1\"><meta name=\"color-scheme\" content=\"light dark\"><meta name=\"robots\" content=\"noindex\"><title>${escape(title)}</title>${brand_icon(brand)}<style>${stylesheet}</style></head><body class=\"rocx-admin\"><div class=\"${shell}\">${sidebar}<main>${body}</main></div></body></html>"
 	}
+
+	## Whose page it is, as the mark at the top of its sidebar (`Look.brand_mark`) and its icon in
+	## the browser's tab (`Look.brand_icon`) show: Roc Solid's (`Roc`: the docs' bird on its slab) or
+	## a plugin's own (`Jobs`: the bird on a conveyor belt, a parcel riding it). The stories catalog
+	## has one of its own too (the bird on an open book, in rocx-cli/catalog.html).
+	Brand : [Roc, Jobs]
 
 	## The headers every page is sent with: HTML, never kept by a cache, never in another site's
 	## frame, and no script, no request elsewhere, no form sent elsewhere.
@@ -29,16 +36,16 @@ Look := [].{
 		{ name: "referrer-policy", value: "same-origin" },
 	]
 
-	## The sidebar: a brand (Roc Solid's mark, `Look.brand_mark`, then `name`, a `note` under it, a link
-	## `home`), the navigation's links (`Look.nav_link`, `Look.nav_label`) and, at its foot, "Back to
-	## the app" (to `to_app`, as `Look.back_to_app` says; "" for none) and a line (`foot`, HTML; "" for
-	## none).
-	side : { name : Str, note : Str, home : Str, nav : Str, to_app : Str, foot : Str } -> Str
-	side = |{ name, note, home, nav, to_app, foot }| {
+	## The sidebar: a brand (the page's mark, `Look.brand_mark`, then `name`, a `note` under it, a
+	## link `home`), the navigation's links (`Look.nav_link`, `Look.nav_label`) and, at its foot, "Back
+	## to the app" (to `to_app`, as `Look.back_to_app` says; "" for none) and a line (`foot`, HTML; ""
+	## for none).
+	side : { brand : Brand, name : Str, note : Str, home : Str, nav : Str, to_app : Str, foot : Str } -> Str
+	side = |{ brand, name, note, home, nav, to_app, foot }| {
 		home_link = if (to_app.is_empty()) "" else "<a class=\"to-app\" href=\"${escape(to_app)}\">${Look.icon("leave")}<span class=\"label\">Back to the app</span></a>"
 		line = if (foot.is_empty()) "" else "<p class=\"side-foot\">${foot}</p>"
 		end = if (home_link.is_empty() and line.is_empty()) "" else "<div class=\"side-end\">${home_link}${line}</div>"
-		"<aside class=\"side\"><a class=\"brand\" href=\"${escape(home)}\">${brand_mark}<span><strong>${escape(name)}</strong><small>${escape(note)}</small></span></a><nav class=\"side-nav\" aria-label=\"${escape(name)}\">${nav}</nav>${end}</aside>"
+		"<aside class=\"side\"><a class=\"brand\" href=\"${escape(home)}\">${brand_mark(brand)}<span><strong>${escape(name)}</strong><small>${escape(note)}</small></span></a><nav class=\"side-nav\" aria-label=\"${escape(name)}\">${nav}</nav>${end}</aside>"
 	}
 
 	## Where "Back to the app" goes (`Look.side`'s `to_app`) on a page at `mount`, as the request's
@@ -67,10 +74,39 @@ Look := [].{
 		}
 	}
 
-	## Roc Solid's mark (the docs site's Logo, "Perch": a bird of folded paper on a slab), in its
-	## inks, a thin line of the sidebar's colour keeping its parts apart; for the reader's eyes only.
-	brand_mark : Str
-	brand_mark = "<svg class=\"mark\" viewBox=\"0 0 64 64\" aria-hidden=\"true\"><rect class=\"mark-bird\" x=\"29\" y=\"40\" width=\"2.6\" height=\"9\"/><rect class=\"mark-bird\" x=\"35\" y=\"39\" width=\"2.6\" height=\"10\"/><polygon class=\"mark-bird\" points=\"5,35 22,30 28,42 8,45\"/><polygon class=\"mark-shade\" points=\"22,30 38,18 44,24 38,41 28,42\"/><polygon class=\"mark-bird\" points=\"44,24 51,21 47,31 38,41\"/><polygon class=\"mark-bird\" points=\"38,18 45,10 51,12 51,21 44,24\"/><polygon class=\"mark-beak\" points=\"51,12 60,16.5 51,21\"/><polygon class=\"mark-wing\" points=\"19,32 43,25 31,37\"/><polygon class=\"mark-shade\" points=\"10,49 54,49 58,58 6,58\"/></svg>"
+	## The page's mark at the top of its sidebar (`Look.Brand`), in its inks, a thin line of the
+	## sidebar's colour keeping its parts apart; for the reader's eyes only.
+	brand_mark : Brand -> Str
+	brand_mark = |brand| "<svg class=\"mark\" viewBox=\"0 0 64 64\" aria-hidden=\"true\">${brand_parts(brand)}</svg>"
+
+	## The page's icon in the browser's tab (`Look.Brand`), as a `<link>` for its head: its mark on a
+	## dark tile, inline (a `data:` URL), so the page has it with nothing to serve, and the browser
+	## asks the app for no `/favicon.ico`, which an app guarded by sign-in answers with its login page.
+	brand_icon : Brand -> Str
+	brand_icon = |brand| {
+		ground = "#0c0b12"
+		drawn = "<svg xmlns=\"http://www.w3.org/2000/svg\" class=\"mark\" viewBox=\"0 0 64 64\"><style>${brand_inks(ground)}</style><rect width=\"64\" height=\"64\" rx=\"14\" fill=\"${ground}\"/><g transform=\"translate(5.6 5.2) scale(.8)\">${brand_parts(brand)}</g></svg>"
+		encoded = drawn.replace_each("%", "%25").replace_each("\"", "'").replace_each("#", "%23").replace_each("<", "%3C").replace_each(">", "%3E").replace_each("{", "%7B").replace_each("}", "%7D")
+		"<link rel=\"icon\" href=\"data:image/svg+xml,${encoded}\">"
+	}
+
+	## A mark's parts, in a 64-unit box: Roc Solid's bird (the docs site's Logo, "Perch": a bird of
+	## folded paper), standing on its slab (`Roc`) or on a conveyor belt with a parcel riding it up to
+	## the bird (`Jobs`).
+	brand_parts : Brand -> Str
+	brand_parts = |brand| {
+		bird = "<rect class=\"mark-bird\" x=\"29\" y=\"40\" width=\"2.6\" height=\"9\"/><rect class=\"mark-bird\" x=\"35\" y=\"39\" width=\"2.6\" height=\"10\"/><polygon class=\"mark-bird\" points=\"5,35 22,30 28,42 8,45\"/><polygon class=\"mark-shade\" points=\"22,30 38,18 44,24 38,41 28,42\"/><polygon class=\"mark-bird\" points=\"44,24 51,21 47,31 38,41\"/><polygon class=\"mark-bird\" points=\"38,18 45,10 51,12 51,21 44,24\"/><polygon class=\"mark-beak\" points=\"51,12 60,16.5 51,21\"/><polygon class=\"mark-wing\" points=\"19,32 43,25 31,37\"/>"
+		under = match brand {
+			Roc => "<polygon class=\"mark-shade\" points=\"10,49 54,49 58,58 6,58\"/>"
+			Jobs => "<rect class=\"mark-belt\" x=\"4\" y=\"49\" width=\"56\" height=\"9.5\" rx=\"4.75\"/><circle class=\"mark-hole\" cx=\"11\" cy=\"53.75\" r=\"2\"/><circle class=\"mark-hole\" cx=\"21.5\" cy=\"53.75\" r=\"2\"/><circle class=\"mark-hole\" cx=\"32\" cy=\"53.75\" r=\"2\"/><circle class=\"mark-hole\" cx=\"42.5\" cy=\"53.75\" r=\"2\"/><circle class=\"mark-hole\" cx=\"53\" cy=\"53.75\" r=\"2\"/><polygon class=\"mark-parcel\" points=\"47,38 58,38 58,49 47,49\"/><rect class=\"mark-tape\" x=\"51.6\" y=\"38\" width=\"1.8\" height=\"11\"/>"
+		}
+		"${bird}${under}"
+	}
+
+	## The marks' inks, their parts kept apart by a thin line of `cut` (the sidebar's colour, or the
+	## icon's ground), which the belt's rollers are holes of.
+	brand_inks : Str -> Str
+	brand_inks = |cut| ".mark-wing{fill:#2ee8ff}.mark-bird{fill:#a99bff}.mark-beak{fill:#ff4fd0}.mark-shade{fill:#7c38f5}.mark-belt{fill:#55c7bb}.mark-parcel{fill:#a6ebe2}.mark-tape{fill:#2f8f84}.mark-hole{fill:${cut}}.mark polygon,.mark .mark-belt{stroke:${cut};stroke-width:1.5;stroke-linejoin:round}"
 
 	## A link in the sidebar: where it goes, its icon (`Look.icon`'s name, or "" for a dot of
 	## `tone`), its label (HTML), a count ("" for none), and whether it is the page shown.
@@ -194,8 +230,8 @@ Look := [].{
 				".side{position:sticky;top:0;height:100vh;overflow:auto;display:flex;flex-direction:column;border-right:1px solid var(--line);background:var(--side)}",
 				".brand{display:flex;align-items:center;gap:12px;min-height:84px;padding:18px 20px;border-bottom:1px solid var(--line)}",
 				".brand strong,.brand small{display:block}.brand strong{font-size:14px;letter-spacing:-.01em}.brand small{color:var(--muted);font-size:13px}",
-				".mark{flex:none;width:32px;height:32px;overflow:visible}.mark polygon{stroke:var(--side);stroke-width:1.5;stroke-linejoin:round}",
-				".mark-wing{fill:#2ee8ff}.mark-bird{fill:#a99bff}.mark-beak{fill:#ff4fd0}.mark-shade{fill:#7c38f5}",
+				".mark{flex:none;width:32px;height:32px;overflow:visible}",
+				brand_inks("var(--side)"),
 				".side-nav{display:grid;gap:2px;padding:14px 10px}",
 				".side-nav a{display:flex;align-items:center;gap:10px;min-height:36px;padding:0 10px;border:1px solid transparent;border-radius:8px;color:var(--muted)}",
 				".side-nav a:hover{background:color-mix(in srgb,var(--text) 5%,transparent);color:var(--text)}",
@@ -469,12 +505,23 @@ cookie_of = |headers, name| {
 }
 
 expect Look.escape("<a href=\"x\">'&") == "&lt;a href=&quot;x&quot;&gt;&#39;&amp;"
-expect Look.document("A <b>", "", "<p>hi</p>").contains("<title>A &lt;b&gt;</title>") and Look.document("A", "", "").contains("<div class=\"shell bare\"><main>")
-expect Look.document("A", Look.side({ name: "Db", note: "", home: "/db", nav: "", to_app: "", foot: "" }), "").contains("<div class=\"shell\"><aside class=\"side\"><a class=\"brand\" href=\"/db\">")
-expect Look.side({ name: "Db", note: "", home: "/db", nav: "", to_app: "", foot: "" }).contains("<a class=\"brand\" href=\"/db\"><svg class=\"mark\"")
-expect Look.side({ name: "Db", note: "", home: "/db", nav: "", to_app: "", foot: "" }).ends_with("</nav></aside>")
-expect Look.side({ name: "Db", note: "", home: "/db", nav: "", to_app: "/posts?a=1&b=2", foot: "Kept 7 d." }).contains("<div class=\"side-end\"><a class=\"to-app\" href=\"/posts?a=1&amp;b=2\"><svg")
-expect Look.side({ name: "Db", note: "", home: "/db", nav: "", to_app: "/", foot: "Kept 7 d." }).ends_with("<span class=\"label\">Back to the app</span></a><p class=\"side-foot\">Kept 7 d.</p></div></aside>")
+expect Look.document({ brand: Roc, title: "A <b>", sidebar: "", body: "<p>hi</p>" }).contains("<title>A &lt;b&gt;</title>") and Look.document({ brand: Roc, title: "A", sidebar: "", body: "" }).contains("<div class=\"shell bare\"><main>")
+expect Look.document({ brand: Roc, title: "A", sidebar: Look.side({ brand: Roc, name: "Db", note: "", home: "/db", nav: "", to_app: "", foot: "" }), body: "" }).contains("<div class=\"shell\"><aside class=\"side\"><a class=\"brand\" href=\"/db\">")
+expect Look.side({ brand: Roc, name: "Db", note: "", home: "/db", nav: "", to_app: "", foot: "" }).contains("<a class=\"brand\" href=\"/db\"><svg class=\"mark\"")
+expect Look.side({ brand: Roc, name: "Db", note: "", home: "/db", nav: "", to_app: "", foot: "" }).ends_with("</nav></aside>")
+expect Look.side({ brand: Roc, name: "Db", note: "", home: "/db", nav: "", to_app: "/posts?a=1&b=2", foot: "Kept 7 d." }).contains("<div class=\"side-end\"><a class=\"to-app\" href=\"/posts?a=1&amp;b=2\"><svg")
+expect Look.side({ brand: Roc, name: "Db", note: "", home: "/db", nav: "", to_app: "/", foot: "Kept 7 d." }).ends_with("<span class=\"label\">Back to the app</span></a><p class=\"side-foot\">Kept 7 d.</p></div></aside>")
+# Each page's own mark: the bird on its slab, or the jobs page's on a belt.
+expect Look.brand_mark(Roc).contains("points=\"10,49 54,49 58,58 6,58\"") and !Look.brand_mark(Roc).contains("mark-belt")
+expect Look.brand_mark(Jobs).contains("<rect class=\"mark-belt\"") and !Look.brand_mark(Jobs).contains("10,49 54,49")
+expect Look.side({ brand: Jobs, name: "Jobs", note: "", home: "/jobs", nav: "", to_app: "", foot: "" }).contains("<a class=\"brand\" href=\"/jobs\"><svg class=\"mark\" viewBox=\"0 0 64 64\" aria-hidden=\"true\"><rect class=\"mark-bird\"")
+# And its icon in the tab, inline, quoted for an attribute: no double quote, <, >, # or brace left in it.
+expect Look.document({ brand: Jobs, title: "A", sidebar: "", body: "" }).contains("</title><link rel=\"icon\" href=\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' class='mark'")
+expect {
+	icon = Look.brand_icon(Jobs)
+	inside = icon.drop_prefix("<link rel=\"icon\" href=\"").drop_suffix("\">")
+	inside != icon and !inside.contains("\"") and !inside.contains("<") and !inside.contains(">") and !inside.contains("#") and !inside.contains("{") and inside.contains("mark-belt") and Look.brand_icon(Roc).contains("10,49 54,49 58,58 6,58")
+}
 # Back to the app: from a page of the app's own, there, remembered for the page's path.
 expect Look.back_to_app([{ name: "Host", value: "localhost:5173" }, { name: "Referer", value: "http://localhost:5173/posts/7?tab=a;b" }], "/admin/jobs") == { href: "/posts/7?tab=a;b", headers: [{ name: "set-cookie", value: "rocx_back=/posts/7?tab=a%3Bb; Path=/admin/jobs; HttpOnly; SameSite=Lax" }] }
 expect Look.back_to_app([{ name: "host", value: "example.com" }, { name: "referer", value: "https://example.com" }], "/admin/jobs").href == "/"

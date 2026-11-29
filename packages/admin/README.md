@@ -268,13 +268,19 @@ The tables admin, the jobs page and the dev mailbox (packages/email) share one l
 on no platform: the rules every admin page shares, part by part (`Look.shared`: tokens for light
 and dark, the shell, the header, panels, tables, buttons, an empty panel, narrow screens), and the
 helpers (`side`, `nav_link`, `back_link`, `nav_label`, `header`, `panel`, `empty`, `icon`, `button`,
-`button_with`, `escape`). The tables admin's stylesheet is the shared rules plus its own. `AdminHtml`
+`button_with`, `escape`, `brand_mark`, `brand_icon`). The tables admin's stylesheet is the shared rules plus its own. `AdminHtml`
 (server only) draws the server's pages with the shared rules among theirs, plus a few lines of
 script: a stream of changes that refreshes the page, times that count on, Escape to close a
 drawer, and its own links and forms answered in place as View Transitions (the sidebar stays still,
 the page fades through, a drawer slides in and out, the stream stays open; none when less motion is
 asked for). Without script the page is the same, with a button that refreshes it, and its links
 load whole pages.
+
+Each page names whose it is (`Look.Brand`), and shows that mark at the top of its sidebar and as
+its tab's icon, inline in its head, so the browser asks the app for no `/favicon.ico`: the jobs page
+has its own (Roc Solid's bird on a conveyor belt, a parcel riding it), the tables admin and the dev
+mailbox Roc Solid's bird on its slab. The stories catalog (`rocx dev`'s `/__rocx/stories`) has its
+own too, the bird on an open book.
 
 Each page's sidebar ends with **Back to the app** (`Look.back_to_app`): to the page of the app's the
 reader came from (this site's `Referer`, outside the page's `mount`), which the page's other pages

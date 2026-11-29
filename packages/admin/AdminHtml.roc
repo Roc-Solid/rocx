@@ -17,16 +17,16 @@ import Look
 ## and a query's fields, as those pages show and read them.
 AdminHtml := [].{
 
-	## A page: its title, the URL of its stream of changes ("" for none), the server's time (`now`,
-	## which the script counts the page's times on from; 0 for none), its sidebar (`AdminHtml.side`;
-	## "" for none) and its main part. What the stream refreshes is the sidebar and the main part
-	## together (`[data-events]`).
-	page : U16, { title : Str, events : Str, now : I64, side : Str, body : Str } -> Server.Response
+	## A page: whose it is (its icon in the browser's tab, `Look.brand_icon`), its title, the URL of
+	## its stream of changes ("" for none), the server's time (`now`, which the script counts the
+	## page's times on from; 0 for none), its sidebar (`Look.side`; "" for none) and its main part.
+	## What the stream refreshes is the sidebar and the main part together (`[data-events]`).
+	page : U16, { brand : Look.Brand, title : Str, events : Str, now : I64, side : Str, body : Str } -> Server.Response
 	page = |status, shown| {
 		stream = if (shown.events.is_empty()) "" else " data-events=\"${Look.escape(shown.events)}\""
 		clock = if (shown.now == 0) "" else " data-now=\"${shown.now.to_str()}\""
 		shell = if (shown.side.is_empty()) "shell bare" else "shell"
-		document = "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width, initial-scale=1\"><meta name=\"color-scheme\" content=\"light dark\"><title>${Look.escape(shown.title)}</title><style>${stylesheet}</style></head><body class=\"rocx-admin\"><div class=\"${shell}\"${stream}${clock}>${shown.side}<main>${shown.body}</main></div><script>${script}</script></body></html>"
+		document = "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width, initial-scale=1\"><meta name=\"color-scheme\" content=\"light dark\"><title>${Look.escape(shown.title)}</title>${Look.brand_icon(shown.brand)}<style>${stylesheet}</style></head><body class=\"rocx-admin\"><div class=\"${shell}\"${stream}${clock}>${shown.side}<main>${shown.body}</main></div><script>${script}</script></body></html>"
 		Server.response(
 			status,
 			[
@@ -38,12 +38,13 @@ AdminHtml := [].{
 		)
 	}
 
-	## A page that says why an action couldn't be done, with a way back.
-	problem : U16, Str, Str -> Server.Response
-	problem = |status, why, back|
+	## A page that says why an action couldn't be done, with a way back, in its page's brand.
+	problem : U16, { brand : Look.Brand, why : Str, back : Str } -> Server.Response
+	problem = |status, { brand, why, back }|
 		AdminHtml.page(
 			status,
 			{
+				brand,
 				title: "Not done",
 				events: "",
 				now: 0,

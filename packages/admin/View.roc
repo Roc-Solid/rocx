@@ -30,7 +30,7 @@ View := [].{
 				ReadOnly => "Read only: you may look here, not change anything."
 				Refused => ""
 			}
-		Look.side({ name: frame.title, note: "Tables, in Postgres", home: frame.mount, nav: "${Look.back_link(frame.back)}${overview}${listed}", to_app: frame.to_app, foot })
+		Look.side({ brand: Roc, name: frame.title, note: "Tables, in Postgres", home: frame.mount, nav: "${Look.back_link(frame.back)}${overview}${listed}", to_app: frame.to_app, foot })
 	}
 
 	## The tables, each with about how many rows it has and what it is.

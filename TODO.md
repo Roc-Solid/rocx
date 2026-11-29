@@ -14,13 +14,19 @@ and what is parked, with why.
 
 ## Bugs
 
-None known now (2026-11-29).
+- **The tables admin says "Tables, in Postgres" on SQLite and Turso too** (packages/admin/View.roc,
+  `View.side`'s note, written as text): it should name the app's database as the jobs page's does
+  (`JobsPage.queue_note`, from `Db.engine!`), through `View.Frame`.
 
 ## Waiting on the maintainer's decision
 
 - **examples/rack's start screen** (`examples/rack/stories/Intros.rocx`): the app's (a card for a
   new game and one for the games played, with the last game's result) or a plainer draft (two
   buttons). The other goes, and the file with it.
+- **Marks of their own for the dev mailbox and the tables admin**, as the jobs page has (the bird on
+  a conveyor belt) and the stories catalog (on a book): drafts to pick from, then a tag each in
+  `Look.Brand` (packages/admin/Look.roc), their parts in `Look.brand_parts`. They show Roc Solid's
+  bird on its slab meanwhile.
 - **examples/rack: how the moves show bonus squares** (`examples/rack/stories/Bonuses.rocx`, three
   drafts: the board's colours on the tiles, labels under them, the points counted). The one picked
   goes into components/Spelled.rocx and the file goes; each letter's bonus is already in

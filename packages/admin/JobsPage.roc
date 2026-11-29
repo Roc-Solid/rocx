@@ -115,8 +115,8 @@ shown! = |mount, links, query| {
 	match read {
 		Err(why) => {
 			body = "${Look.header({ eyebrow: "Queue", title: "Jobs", actions: "" })}<section class=\"panel\"><div class=\"callout tone-bad\">${Look.icon("alert")}<div><strong>The queue can't be read</strong><p class=\"problem\">${Look.escape(why)}</p></div></div></section>"
-			side = Look.side({ name: "Jobs", note, home: mount, nav: Look.back_link(links.back), to_app: links.to_app, foot: "" })
-			AdminHtml.page(500, { title: "Jobs", events: "", now, side, body })
+			side = Look.side({ brand: Jobs, name: "Jobs", note, home: mount, nav: Look.back_link(links.back), to_app: links.to_app, foot: "" })
+			AdminHtml.page(500, { brand: Jobs, title: "Jobs", events: "", now, side, body })
 		}
 		Ok((counts, rows)) => {
 			filters = [("state", state), ("kind", kind), ("before", if (before == 0) "" else before.to_str())]
@@ -179,7 +179,7 @@ shown! = |mount, links, query| {
 					Ok(id) => "Job #${id.to_str()} · Jobs"
 					Err(_) => if (kind.is_empty()) titled else "${kind} · Jobs"
 				}
-			AdminHtml.page(opened.status, { title, events: AdminHtml.link(mount, [("events", "1")]), now, side: sidebar(mount, links, note, counts, kinds, keeps, state, kind), body })
+			AdminHtml.page(opened.status, { brand: Jobs, title, events: AdminHtml.link(mount, [("events", "1")]), now, side: sidebar(mount, links, note, counts, kinds, keeps, state, kind), body })
 		}
 	}
 }
@@ -211,7 +211,7 @@ sidebar = |mount, links, note, counts, kinds, keeps, state, kind| {
 	by_kind = kind_names(kinds, counts).map(|name| Look.nav_link({ href: AdminHtml.link(mount, [("kind", name)]), icon: "layers", tone: "neutral", label: "<code>${Look.escape(name)}</code>", count: count_of(counts, name, "").to_str(), on: kind == name }))
 	kinds_nav = if (by_kind.is_empty()) "" else "${Look.nav_label("Kinds")}${Str.join_with(by_kind, "")}"
 	nav = "${Look.back_link(links.back)}${overview}${Look.nav_label("States")}${Str.join_with(by_state, "")}${kinds_nav}"
-	Look.side({ name: "Jobs", note, home: mount, nav, to_app: links.to_app, foot: "Times are UTC. Done jobs are kept for ${AdminHtml.span(keeps.keep_done_ms.to_i64_wrap())}, failed and canceled ones for ${AdminHtml.span(keeps.keep_failed_ms.to_i64_wrap())}." })
+	Look.side({ brand: Jobs, name: "Jobs", note, home: mount, nav, to_app: links.to_app, foot: "Times are UTC. Done jobs are kept for ${AdminHtml.span(keeps.keep_done_ms.to_i64_wrap())}, failed and canceled ones for ${AdminHtml.span(keeps.keep_failed_ms.to_i64_wrap())}." })
 }
 
 ## How many jobs are in each state (of the kind shown), each a link to them.
@@ -626,8 +626,8 @@ act! = |request, mount|
 			}
 		match done {
 			Ok({}) => Server.redirect(returned)
-			Err(NotFound) => AdminHtml.problem(404, "There is no job #${AdminHtml.param(form, "id")}.", returned)
-			Err(JobErr(why)) => AdminHtml.problem(409, why, returned)
+			Err(NotFound) => AdminHtml.problem(404, { brand: Jobs, why: "There is no job #${AdminHtml.param(form, "id")}.", back: returned })
+			Err(JobErr(why)) => AdminHtml.problem(409, { brand: Jobs, why, back: returned })
 		}
 	}
 

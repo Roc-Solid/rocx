@@ -419,6 +419,9 @@ function suite({ engine, name, tag, run, server, home }) {
 		assert.match(page, /Finished jobs/);
 		assert.doesNotMatch(page, /class="problem"/);
 		assert.match(page, new RegExp(`The queue, in ${name}`));
+		// Its own mark, the bird on a conveyor belt: its tab's icon, inline, and its sidebar's.
+		assert.match(page, /<\/title><link rel="icon" href="data:image\/svg\+xml,%3Csvg [^"]*class='mark-belt'/);
+		assert.match(page, /<a class="brand" href="\/admin\/jobs"><svg class="mark" viewBox="0 0 64 64" aria-hidden="true">.*?<rect class="mark-belt"/);
 	});
 
 	// The jobs page's script (packages/admin's AdminHtml), in a browser: once, on SQLite, in each
@@ -558,6 +561,14 @@ async function inPlace(browserEngine, server) {
 		await tab.goto(`${server.url}/admin/jobs`);
 		await tab.eval("window.marker = 'kept'");
 		await tab.wait("document.documentElement.dataset.live === 'on'");
+		// Its own mark (Look.Brand's Jobs): in its tab's icon, SVG this engine reads, and at the top
+		// of its sidebar; the bird on a teal belt in both, not on its slab.
+		assert.deepEqual(await tab.eval(`(() => {
+			const href = document.querySelector('link[rel="icon"]').href;
+			const icon = new DOMParser().parseFromString(decodeURIComponent(href.slice(href.indexOf(",") + 1)), "image/svg+xml");
+			const belt = document.querySelector(".brand svg.mark .mark-belt");
+			return { broken: Boolean(icon.querySelector("parsererror")), belt: icon.querySelectorAll(".mark-belt").length, rollers: icon.querySelectorAll(".mark-hole").length, side: belt ? getComputedStyle(belt).fill : "", slab: document.querySelectorAll('.brand polygon[points="10,49 54,49 58,58 6,58"]').length };
+		})()`), { broken: false, belt: 1, rollers: 5, side: "rgb(85, 199, 187)", slab: 0 });
 		// A transition playing covers the page: each step waits for it to end, and for its fetch.
 		const settled = () => tab.wait("window.playing === 0 && !('going' in document.documentElement.dataset)");
 		const last = () => tab.eval("window.transitions.at(-1)");
