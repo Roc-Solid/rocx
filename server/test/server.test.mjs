@@ -362,6 +362,9 @@ test("pretty, a request's fields first in the order they are read (path, method,
 	assert.ok(lines.includes("info  timings  lag=61.0s quick=50ns took=2.5s wait=1500µs ms=3"), lines.join("\n"));
 	const json = await start([]);
 	assert.equal(await json.text("/log/request"), "logged");
+	// The log comes down a pipe of its own, written by a thread of its own: its line may arrive a
+	// moment after the answer.
+	await logsEvent({ path: "/posts" }, json);
 	const event = events(json).find((each) => each.path === "/posts");
 	await json.stop();
 	assert.deepEqual({ ...event, time: "" }, { time: "", level: "info", msg: "", body: "page", duration_ns: 12345, method: "GET", path: "/posts", status: 200 });

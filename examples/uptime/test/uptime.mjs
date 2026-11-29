@@ -1,10 +1,8 @@
-// What the app's tests share: the app built one test file at a time (rocx build writes
-// Generated/ in the app's own folder, so two files building at once would race: a lock directory
-// takes turns), its server started on a SQLite file of its own with its static files and an admin
+// What the app's tests share: the app, built once for all of a run's files (packages/testing's
+// buildForTests), its server started on a SQLite file of its own with its static files and an admin
 // password, and a fake target: an HTTP server that answers 200 or 500 as a test says, and doubles
 // as an OpenTelemetry collector (`POST /v1/metrics`), so checks and metrics need no network.
 import { createServer } from "node:http";
-import { mkdirSync, rmSync, statSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { buildForTests, startServer, testSqlite } from "../../../packages/testing/index.mjs";
@@ -16,24 +14,8 @@ export const dir = join(dirname(fileURLToPath(import.meta.url)), "..");
 export const password = "correct horse battery staple";
 
 /** The app, built (`rocx build`, the browser's wasm, the server): `{ server, statics }`. */
-export async function build() {
-	const lock = join(dir, "build", "building.lock");
-	mkdirSync(join(dir, "build"), { recursive: true });
-	for (;;) {
-		try {
-			mkdirSync(lock);
-			break;
-		} catch {
-			// A lock left by a build that died is ten minutes old: take it.
-			if (Date.now() - (statSync(lock, { throwIfNoEntry: false })?.mtimeMs ?? Date.now()) > 10 * 60 * 1000) rmSync(lock, { recursive: true, force: true });
-			await new Promise((resolve) => setTimeout(resolve, 200));
-		}
-	}
-	try {
-		return await buildForTests(dir);
-	} finally {
-		rmSync(lock, { recursive: true, force: true });
-	}
+export function build() {
+	return buildForTests(dir);
 }
 
 /**

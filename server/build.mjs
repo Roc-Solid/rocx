@@ -250,15 +250,30 @@ export function buildHostEngines({ target, engines }) {
 	return join(targetDir, triple, "release", "librocx_server_host.a");
 }
 
+/** A script in server/host/target/zig/ that runs Zig with `args` and its own arguments: its path. */
+function zigScript(name, args) {
+	const dir = join(hostDir, "target", "zig");
+	mkdirSync(dir, { recursive: true });
+	const path = join(dir, name);
+	const text = `#!/bin/sh\nexec '${zig().replaceAll("'", "'\\''")}' ${args} "$@"\n`;
+	if (!existsSync(path) || readFileSync(path, "utf8") !== text) {
+		// Whole or not at all: another build may be running it.
+		const partial = `${path}.${process.pid}.tmp`;
+		writeFileSync(partial, text, { mode: 0o755 });
+		renameSync(partial, path);
+	}
+	return path;
+}
+
 /** Cargo's environment for a host built for `target` (`triple`): a musl one's C compiled by Zig. */
 function hostEnv(target, triple) {
 	const env = rustEnv({ musl: target.endsWith("musl") });
 	if (target.endsWith("musl")) {
 		// A C compiler for the guard (src/guard.c) and for crates with C in them: Zig's, for any
-		// target.
-		const cc = `${zig()} cc -target ${triple.replace("-unknown-", "-")}`;
-		env[`CC_${triple.replaceAll("-", "_")}`] = cc;
-		env[`AR_${triple.replaceAll("-", "_")}`] = `${zig()} ar`;
+		// target, as scripts named by their paths alone (rocx-cli/Hosts.roc's zig_tools!: the cc crate
+		// splits a CC with arguments at its spaces, which a Zig whose path has one doesn't survive).
+		env[`CC_${triple.replaceAll("-", "_")}`] = zigScript(`${triple}-cc`, `cc -target ${triple.replace("-unknown-", "-")}`);
+		env[`AR_${triple.replaceAll("-", "_")}`] = zigScript(`${triple}-ar`, "ar");
 		// cc-rs would add clang's `--target=…`, which Zig spells `-target`, given above; without its
 		// defaults, the flags are these (Zig's own default would sanitize, needing a runtime).
 		env.CRATE_CC_NO_DEFAULTS = "1";

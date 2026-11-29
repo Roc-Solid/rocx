@@ -1,8 +1,6 @@
-// What Million's tests share: the app built once at a time (rocx build writes Generated/ in the
-// app's own folder, so two test files building at once would race; a lock directory takes turns),
-// and its server started with the app's own files (`static/`) beside the built wasm. No database:
+// What Million's tests share: the app, built once for all of a run's files (packages/testing's
+// buildForTests), and its server started with the app's own files (`static/`) beside the built wasm. No database:
 // the boxes are the server's memory, new with each server.
-import { mkdirSync, rmSync, statSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { buildForTests, startServer } from "../../../packages/testing/index.mjs";
@@ -11,24 +9,8 @@ import { buildForTests, startServer } from "../../../packages/testing/index.mjs"
 export const dir = join(dirname(fileURLToPath(import.meta.url)), "..");
 
 /** The app, built (`rocx build`, the browser's wasm, the server): `{ server, statics }`. */
-export async function build() {
-	const lock = join(dir, "build", "building.lock");
-	mkdirSync(join(dir, "build"), { recursive: true });
-	for (;;) {
-		try {
-			mkdirSync(lock);
-			break;
-		} catch {
-			// A lock left by a build that died is ten minutes old: take it.
-			if (Date.now() - (statSync(lock, { throwIfNoEntry: false })?.mtimeMs ?? Date.now()) > 10 * 60 * 1000) rmSync(lock, { recursive: true, force: true });
-			await new Promise((resolve) => setTimeout(resolve, 200));
-		}
-	}
-	try {
-		return await buildForTests(dir);
-	} finally {
-		rmSync(lock, { recursive: true, force: true });
-	}
+export function build() {
+	return buildForTests(dir);
 }
 
 /** The built app's server, on a free port, serving the wasm and `static/`. */

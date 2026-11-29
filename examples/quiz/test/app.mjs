@@ -2,10 +2,9 @@
 // the native server), its server started on a SQLite file of a test's own, and a few helpers to play
 // it over HTTP as the pages do: a tab's channel stream (`/rocx/live`) and what a page says on it.
 //
-// node --test runs test files at once, and two builds of one app would write its Generated/ at the
-// same time, so the build takes a lock (a directory only one process can make), and each file
-// builds under it in turn: the second finds nothing changed, and is quick.
-import { existsSync, mkdirSync, rmSync, statSync } from "node:fs";
+// node --test runs test files at once: packages/testing's buildForTests builds the app once for all
+// of them.
+import { existsSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { buildForTests, repo, serverBuild, startServer, testSqlite } from "../../../packages/testing/index.mjs";
@@ -29,26 +28,8 @@ const wait = (ms) => new Promise((done) => setTimeout(done, ms));
 
 /** The app, built: `{ server, statics }`, the app's own static files (styles, sounds) among them. */
 export async function built() {
-	const out = join(dir, "build", "test");
-	const lock = join(dir, "build", "test.lock");
-	mkdirSync(dirname(lock), { recursive: true });
-	for (let tries = 0; ; tries++) {
-		try {
-			mkdirSync(lock);
-			break;
-		} catch (error) {
-			if (error.code !== "EEXIST" || tries > 3000) throw error;
-			// A lock older than a build could take is a run that died holding it.
-			if (Date.now() - statSync(lock, { throwIfNoEntry: false })?.mtimeMs > 10 * 60_000) rmSync(lock, { recursive: true, force: true });
-			await wait(100);
-		}
-	}
-	try {
-		const { server, statics } = await buildForTests(dir, { out });
-		return { server, statics: [...statics, join(dir, "static")] };
-	} finally {
-		rmSync(lock, { recursive: true, force: true });
-	}
+	const { server, statics } = await buildForTests(dir);
+	return { server, statics: [...statics, join(dir, "static")] };
 }
 
 /**

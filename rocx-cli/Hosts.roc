@@ -220,12 +220,12 @@ Hosts := [].{
 		musl = target.ends_with("musl")
 		var $cargo = Hosts.rust_env!(Cmd.new("cargo").args(["build", "--release", "--target", triple].concat(args)).cwd(Fs.join([rocx, "server", "host"])), rocx, musl)
 		if musl {
-			zig = Hosts.zig!(rocx)
+			zig = Hosts.zig_tools!(rocx, triple)?
 			under = Str.join_with(triple.split_on("-"), "_")
 			$cargo =
 				$cargo
-					.env("CC_${under}", "${zig} cc -target ${triple.replace_each("-unknown-", "-")}")
-					.env("AR_${under}", "${zig} ar")
+					.env("CC_${under}", zig.cc)
+					.env("AR_${under}", zig.ar)
 					.env("CRATE_CC_NO_DEFAULTS", "1")
 					.env("CFLAGS_${under}", "-O2 -fPIC -fno-sanitize=all")
 					# A musl host is linked into what is deployed (`--release`, `--image`), never run
@@ -237,6 +237,46 @@ Hosts := [].{
 		}
 		_ = Hosts.run!($cargo, Str.join_with(["cargo build --release --target ${triple}"].concat(args), " "))?
 		Ok({})
+	}
+
+	## Zig's C compiler and archiver for `triple`, as cargo's C builds (the cc crate) take them: each a
+	## script of its own in server/host/target/zig/, named by its path alone. The cc crate splits a
+	## `CC` that isn't one file at its spaces, so `<zig> cc -target …` broke wherever Zig's path has a
+	## space (an app's `.rocx` in a folder named "Shop App": the tool `…/Shop`).
+	zig_tools! : Str, Str => Try({ cc : Str, ar : Str }, [Failed(Str)])
+	zig_tools! = |rocx, triple| {
+		Fs.make_dirs!(Fs.join([rocx, "server", "host", "target", "zig"]))
+		# Its whole path: cargo runs a build script in its crate's folder.
+		dir = Fs.real!(Fs.join([rocx, "server", "host", "target", "zig"]))
+		found = Hosts.zig!(rocx)
+		# Its whole path too (or the system's `zig`), in the shell's quotes: a ' in it closed, written
+		# escaped, and opened again.
+		zig = "'${(if (found == "zig") found else Fs.real!(found)).replace_each("'", "'\\''")}'"
+		cc = Fs.join([dir, "${triple}-cc"])
+		ar = Fs.join([dir, "${triple}-ar"])
+		Hosts.script!(cc, "exec ${zig} cc -target ${triple.replace_each("-unknown-", "-")} \"$@\"")?
+		Hosts.script!(ar, "exec ${zig} ar \"$@\"")?
+		Ok({ cc: cc, ar: ar })
+	}
+
+	## A shell script at `path` that runs `line`, executable; left as it is when it says that already
+	## (another build may be running it).
+	script! : Str, Str => Try({}, [Failed(Str)])
+	script! = |path, line| {
+		text = "#!/bin/sh\n${line}\n"
+		if Fs.read_or_empty!(path) == text {
+			return Ok({})
+		}
+		partial = "${path}.${Env.pid!({}).to_str()}.tmp"
+		match File.write!(partial, text) {
+			Ok({}) => {}
+			Err(CantWrite(why)) => return Err(Failed(why))
+		}
+		_ = Hosts.run!(Cmd.new("chmod").args(["755", partial]), "chmod 755 ${partial}")?
+		match File.rename!(partial, path) {
+			Ok({}) => Ok({})
+			Err(CantRename(why)) => Err(Failed(why))
+		}
 	}
 
 	## A musl target's C runtime, from Rust's own musl target (`triple`), into `dir` beside its host.

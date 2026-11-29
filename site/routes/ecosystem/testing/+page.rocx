@@ -184,7 +184,8 @@ view! = |_|
 			from <code>node:test</code>. <code>buildForTests</code> builds the app as a deploy does
 			(<code>rocx generate</code>, the browser's wasm, the server); a markup problem, type error or warning
 			throws, reported at its line in the <code>.rocx</code> file. The server is a quick dev build unless
-			<code>ROCX_TEST_OPT=speed</code> asks for a release's. <code>startServer</code> starts that
+			<code>ROCX_TEST_OPT=speed</code> asks for a release's. The files of one <code>node --test</code> run
+			share one build: the first builds while the others wait. <code>startServer</code> starts that
 			server on a free port, usually once for a file's tests:
 		</p>
 		<Code title={Sources.testing_node_setup.file} source={Sources.testing_node_setup.rocx} numbers={Bool.False} />

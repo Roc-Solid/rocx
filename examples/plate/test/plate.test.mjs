@@ -407,17 +407,23 @@ test("with PLATE_PASSWORD set, the diary is for whoever signs in", { skip }, asy
 // ---- In a browser ----
 
 /** Waits for the tab to have gone to `path` (a link followed, a form's redirect) and hydrated there. */
-function landed(tab, path) {
-	return until(
-		async () => {
-			try {
-				return (await tab.page.eval("location.pathname + location.search")).startsWith(path) && (await tab.page.eval("Boolean(window.__rocxReady)"));
-			} catch {
-				return false;
-			}
-		},
-		{ what: `the page at ${path}` },
-	);
+async function landed(tab, path) {
+	let at = "nowhere yet";
+	try {
+		return await until(
+			async () => {
+				try {
+					at = await tab.page.eval("location.pathname + location.search");
+					return at.startsWith(path) && (await tab.page.eval("Boolean(window.__rocxReady)"));
+				} catch {
+					return false;
+				}
+			},
+			{ what: `the page at ${path}` },
+		);
+	} catch (error) {
+		throw new Error(`${error.message} (the tab is at ${at})`);
+	}
 }
 
 test("in a browser: a search follows the typing, and a food is logged with its preview", { skip }, async (t) => {
@@ -427,9 +433,11 @@ test("in a browser: a search follows the typing, and a food is logged with its p
 	const tab = await browser.open(`${app.url}/add?meal=snacks`);
 	const search = await tab.getByLabelText("Search foods");
 	await search.fill("bananas raw");
-	// The results follow the typing: the food the endpoint finds first is among them.
+	// The results follow the typing: the food the endpoint finds first is among them. In the list of
+	// what was found, not the foods added lately, which the page shows until the search's answer is
+	// in (an earlier test added bananas): a link found there is gone, or another, by the click.
 	const to = (link) => link.attr("href").startsWith(`/foods/${bananas.id}?`);
-	await tab.waitFor((dom) => dom.queryAllByRole("link", { name: /^Bananas, raw/ }).some(to));
+	await tab.waitFor((dom) => dom.queryByRole("list", { name: "Foods found" }) && dom.queryAllByRole("link", { name: /^Bananas, raw/ }).some(to));
 	const link = (await tab.getAllByRole("link", { name: /^Bananas, raw/ })).find(to);
 	assert.match(link.attr("href"), new RegExp(`^/foods/${bananas.id}\\?day=\\d{4}-\\d\\d-\\d\\d&meal=snacks$`));
 	await link.click();

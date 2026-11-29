@@ -305,6 +305,10 @@ async function measure({ compare }) {
 	// doesn't keeps the last one it finds (marked as such on the page by its own date).
 	const saved = join(out, "facts.txt");
 	if (compare) {
+		// Built on the platform as it is, with its default host (every feature): rocx build's browser
+		// half (`browserHalf`) links a host of its own, so a fresh clone (CI's) has no
+		// web/platform/targets/wasm32/host.wasm until this builds it.
+		buildWebHost();
 		for (const [name, opts] of [["size", ["--opt=size"]], ["speed", ["--opt=speed"]]]) {
 			const path = join(out, `app-${name}.wasm`);
 			wasm(join(client, "main.roc"), path, opts);

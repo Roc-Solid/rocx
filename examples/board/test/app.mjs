@@ -1,7 +1,6 @@
-// What the board's test files share: the app, built once (node --test runs the files at once, and
-// two builds of one app at once would write the same files), and a server of a test file's own,
+// What the board's test files share: the app, built once for all of a run's files (packages/testing's
+// buildForTests), and a server of a test file's own,
 // on a SQLite file of its own, with people to be. No database server is needed.
-import { mkdirSync, rmSync, statSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { buildForTests, startServer, testSqlite } from "../../../packages/testing/index.mjs";
@@ -12,24 +11,8 @@ export const dir = join(dirname(fileURLToPath(import.meta.url)), "..");
 export const noDatabase = false;
 
 /** The app, built: `{ server, statics }`. One test file builds it while the others wait. */
-export async function built() {
-	const lock = join(dir, "build", ".building");
-	mkdirSync(join(dir, "build"), { recursive: true });
-	for (;;) {
-		try {
-			mkdirSync(lock);
-			break;
-		} catch {
-			// A lock left by a run that died is let go of after five minutes.
-			if (Date.now() - statSync(lock, { throwIfNoEntry: false })?.mtimeMs > 300_000) rmSync(lock, { recursive: true, force: true });
-			await new Promise((resolve) => setTimeout(resolve, 250));
-		}
-	}
-	try {
-		return await buildForTests(dir);
-	} finally {
-		rmSync(lock, { recursive: true, force: true });
-	}
+export function built() {
+	return buildForTests(dir);
 }
 
 /** The app's server, on a SQLite file of its own, migrated and seeded as it starts. */

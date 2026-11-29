@@ -11,10 +11,10 @@ import { spawnSync } from "node:child_process";
 import { existsSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { findGecko, launchBrowser } from "../../../packages/testing/index.mjs";
+import { findGecko, launchBrowser, withBuildLock } from "../../../packages/testing/index.mjs";
 import { roc, rocxBinary } from "../../../server/build.mjs";
 import { serve } from "../../../web/test/serve.mjs";
-import { dir, locked } from "./app.mjs";
+import { dir } from "./app.mjs";
 
 let host;
 let built;
@@ -27,7 +27,7 @@ before(async () => {
 	host = mkdtempSync(join(tmpdir(), "rack-static-"));
 	const { DATABASE_URL: _postgres, ...env } = process.env;
 	// Under the build lock: the other test file's build writes the same Generated/.
-	const ran = await locked(async () => spawnSync(rocxBinary(), ["build", dir, "--static", join(host, "rack"), "--base", "/rack/"], { env: { ...env, ROC: roc() }, encoding: "utf8" }));
+	const ran = await withBuildLock(dir, async () => spawnSync(rocxBinary(), ["build", dir, "--static", join(host, "rack"), "--base", "/rack/"], { env: { ...env, ROC: roc() }, encoding: "utf8" }));
 	built = { status: ran.status, out: ran.stdout, err: ran.stderr };
 	site = await serve(host);
 });

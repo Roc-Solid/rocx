@@ -90,7 +90,10 @@ endpoints a page reads, and events. Each answer's `dom` has the same queries, wi
 names. A markup problem, a type error or a warning makes `buildForTests` throw, with the report at
 its `.rocx` line. Its server is built quickly (`--opt=dev`) unless `opt` says otherwise, or
 `ROCX_TEST_OPT=speed` does: then it is optimized as a release's is, where some compiler bugs show
-that a dev build hides (`just examples-release` runs every example's tests so).
+that a dev build hides (`just examples-release` runs every example's tests so). `node --test` runs a
+folder's files at once, each in a process of its own: the first to call `buildForTests` builds the
+app while the others wait, and they all use that build, so no file rebuilds what another's server
+is serving. A file run on its own builds each time.
 
 ```js
 import { test, before, after } from "node:test";
@@ -299,7 +302,7 @@ compare with `==`: their tags, their attributes in order, their text and their c
 | `postgres.mjs` | `testDatabase(url = DATABASE_URL, { template, prefix })`: a database of the test's own (with `template`, a copy of that database), with `url`, `name`, `query(text)`, `` sql`…${value}` `` (values written as literals), `jobs({ kind, state })`, `enqueue(kind, input, { key, attempts })`, `settleJobs({ later, ms })`, `close()` and `drop()`. `connect(url)` opens one connection with the same methods. A client of its own, over Node's sockets: the simple query protocol; SCRAM-SHA-256, MD5 or a clear-text password; rows as objects of numbers, booleans, JSON and text. |
 | `sqlite.mjs` | `testSqlite({ prefix })`: a SQLite file of the test's own, with `url`, `path`, `query(sql, params)`, `` sql`…${value}` `` (values as parameters: a boolean as 1 or 0, a date as ISO text, an object as JSON), `jobs`, `enqueue`, `settleJobs` (the workers woken through the server), `close()` and `drop()`, over `node:sqlite`. |
 | `browser.mjs` | `launchBrowser({ engine })` (`"chromium"` or `"gecko"`; `null` when there is none, said once on the console; an error where browsers are required), `findChrome()`, `findGecko()` (the same), `browsersRequired()` (`ROCX_BROWSERS=required`, or `CI` set unless `ROCX_BROWSERS=optional`). `browser.open(url, { strict, cookies, script, timeout })` and `browser.close()`. A `Tab` has the queries (async), `findBy…` and `findAllBy…` (`(query, options, { ms })`), `waitFor(check, { ms })`, `goto(url)`, `dom()`, `text()`, `requested()`, `errors`, `console`, `screenshot({ width, height, full, dark })`, `drag(source, target, { drop })`, `finish({ cancel })`, `touchDrag(source, target, { hold, lift })`, `lift()` and `close()`. Each `Element` has `tag`, `text`, `role`, `name`, `attr(name)`, `click()`, `focus()`, `fill(text)`, `type(text)`, `press(key)`, `value()`, `checked()` and `selector()`. |
-| `build.mjs` | `buildForTests(dir, { out, client, dev, opt, specialize })`: `rocx generate`, the browser's wasm and the server, into `out` (`<dir>/build/test`); answers `{ server, statics }`. `client: false` skips the browser's half; `dev: true` adds the stories; `opt` is the server's optimization (`"dev"`, or `"speed"`, built without lambda-set specialization unless `specialize` or `ROCX_SPECIALIZE=yes`), by default `ROCX_TEST_OPT`, else `"dev"`. Also `repo`, the repository it uses. |
+| `build.mjs` | `buildForTests(dir, { out, client, dev, opt, specialize })`: `rocx generate`, the browser's wasm and the server, into `out` (`<dir>/build/test`); answers `{ server, statics }`. `client: false` skips the browser's half; `dev: true` adds the stories; `opt` is the server's optimization (`"dev"`, or `"speed"`, built without lambda-set specialization unless `specialize` or `ROCX_SPECIALIZE=yes`), by default `ROCX_TEST_OPT`, else `"dev"`. Built once for all the files of a `node --test` run, under the app's build lock. `withBuildLock(dir, fn)`: `fn()` while this process holds that lock (`<dir>/build/.building`), for a test that writes the app's Generated/ some other way (`rocx build --static`). Also `repo`, the repository it uses. |
 | `index.mjs` | everything above |
 
 ## Status
