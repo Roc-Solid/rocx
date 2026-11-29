@@ -1,16 +1,45 @@
 import pf.Html
+import pf.Browser
+import pf.Context
+import pf.Solid exposing [create_signal!, create_signal_with!, on_settled!]
 import pf.Router
+import intl.Intl
+import intl.Language
+import local.Local
+import ../I18n
 import ../Generated/Paths
 import ../Generated/Styles
 
-## The document around every page: Rack's name as a row of tiles, and its two places, the game and
-## the games played. The styles are a `<link>` to their file, outside `<NoHydration>`, so a phone,
-## which renders the document itself, reads them too.
+## The document around every page: Rack's name as a row of tiles, its two places, the game and the
+## games played, and its language (packages/intl), given to every page as `Language`'s context. The
+## static copy is rendered in English; once the page is drawn, it is in the language picked before
+## (kept on the device), else the device's own (`Browser.languages!`), the closer of Rack's two. A
+## pick in the header switches the page in place and is kept. The places and the picker show once
+## the language is known, so no English word flashes by on the way. The styles are a `<link>` to
+## their file, outside `<NoHydration>`, so a phone, which renders the document itself, reads them too.
 view! = |{ meta, children, .. }| {
 	path! = || Router.location!({}).path
+	(intl!, set_intl!) = create_signal_with!(Shell.words("en"), { equals: |_, _| Bool.False })
+	(ready!, set_ready!) = create_signal!(Bool.False)
+	# The store intl's components read (`<Language>`, `use_context!`): a pick is kept on the device.
+	choose! = |tag| {
+		set_intl!(Shell.words(tag))
+		_ = Local.write!("rack.language", tag)
+		{}
+	}
+	store = { intl!: intl!, choose!: choose!, supported: I18n.supported }
+	# Once drawn: the language picked before, else the device's (not kept: it follows the device).
+	on_settled!(
+		|| {
+			kept : Try(Str, [Missing, Unanswered, BadAnswer(Str)])
+			kept = Local.read!("rack.language")
+			set_intl!(Shell.words(I18n.start(kept, Browser.languages!({}))))
+			set_ready!(Bool.True)
+		},
+	)
 	<>
 		<!doctype html>
-		<html lang="en">
+		<html lang={intl!().tag()}>
 			<head>
 				<meta charset="utf-8" />
 				<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
@@ -20,16 +49,23 @@ view! = |{ meta, children, .. }| {
 				{Styles.style}
 			</head>
 			<body>
-				<header class="top">
-					<a class="brand" href={Paths.root} aria-label="Rack">
-						{...Shell.tiles.map(|(letter, points)| <span class="tile" aria-hidden="true">{letter}<sub>{points}</sub></span>)}
-					</a>
-					<nav class="places" aria-label="Rack">
-						<a href={Paths.root} aria-current??={if (path!() == Paths.root) "page" else ""}>Game</a>
-						<a href={Paths.games} aria-current??={if (path!() == Paths.games) "page" else ""}>Games played</a>
-					</nav>
-				</header>
-				{...children}
+				<LanguageContext value={store}>
+					<header class="top">
+						<a class="brand" href={Paths.root} aria-label="Rack">
+							{...Shell.tiles.map(|(letter, points)| <span class="tile" aria-hidden="true">{letter}<sub>{points}</sub></span>)}
+						</a>
+						{if ready!() {
+							<div class="right">
+								<nav class="places" aria-label="Rack">
+									<a href={Paths.root} aria-current??={if (path!() == Paths.root) "page" else ""}>{intl!().t("nav.game", [])}</a>
+									<a href={Paths.games} aria-current??={if (path!() == Paths.games) "page" else ""}>{intl!().t("nav.games", [])}</a>
+								</nav>
+								<Language label={intl!().t("language", [])} />
+							</div>
+						}}
+					</header>
+					{...children}
+				</LanguageContext>
 			</body>
 		</html>
 	</>
@@ -41,6 +77,10 @@ Shell := [].{
 	## R, A, C and K as tiles, each with its points in English's set.
 	tiles : List((Str, Str))
 	tiles = [("R", "1"), ("A", "1"), ("C", "3"), ("K", "5")]
+
+	## Rack's words in a language (its closest supported one).
+	words : Str -> Intl
+	words = |tag| Intl.for_tag(I18n.supported, tag).with_catalog(I18n.catalog)
 }
 
 <style>
@@ -72,11 +112,13 @@ Shell := [].{
 		font-size: 1rem;
 	}
 
+	/* On a narrow screen (an iPhone's 390 points) the places and the picker go under the name. */
 	.top {
 		display: flex;
+		flex-wrap: wrap;
 		align-items: center;
 		justify-content: space-between;
-		gap: 1rem;
+		gap: 0.5rem 1rem;
 		max-width: 34rem;
 		margin: 0 auto;
 		padding: 1rem 1rem 0.25rem;
@@ -111,9 +153,25 @@ Shell := [].{
 		font-weight: 700;
 	}
 
+	.right {
+		display: flex;
+		align-items: center;
+		gap: 0.5rem;
+		margin-left: auto;
+	}
+
 	.places {
 		display: flex;
 		gap: 0.25rem;
+	}
+
+	:global(select.language) {
+		padding: 0.35rem 0.5rem;
+		border: 1px solid var(--line);
+		border-radius: 0.5rem;
+		background: #ffffff;
+		color: var(--ink);
+		font-size: 0.9rem;
 	}
 
 	.places a {

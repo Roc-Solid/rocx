@@ -9711,3 +9711,66 @@ journal's are 0.3 to 2 KB). What svg.rs can't draw yet is missing here too, as i
 
 **Reversible:** yes: an SVG file fails to load again (`media.rs`'s `sized`), and the view stays an
 `image`.
+
+## D-164 `Browser.languages!`: the device's languages, for an app with no server to pick its own
+
+**Status.** Built (2026-11-29).
+
+**Context.** examples/rack went Polish and English (packages/intl), at the maintainer's word. A
+server picks a reader's language from `Accept-Language` (intl's `Locale.best`) and renders the page
+in it. Rack has no server: its static copy's HTML is rendered once, at build time, and its phone
+apps draw pages themselves (D-160). So it has to ask the device which languages its person reads,
+once the page is drawn, and nothing in the platform answered that.
+
+**Options.**
+1. A page script per app (a plugin, as packages/local's) answering a `Browser.ask!` with
+   `navigator.languages`, and a native half for each phone.
+2. A platform effect, `Browser.languages!`, answered by rocx itself on every target: a built-in
+   question (`rocx:languages`) that engine.js answers in the browser and rocx-native on a phone,
+   from each shell's system setting.
+3. Read the language from the URL (`/pl/…`): every page twice in the static copy, and still a
+   guess for the first visit.
+
+**Decision.** 2. `Browser.languages! : {} => List(Str)` is the person's languages, most wanted
+first, as BCP 47 tags (`["pl-PL", "en"]`); none in the server's render, which reads the request's.
+It is `Browser.ask!("rocx:languages", {})`, so it needs no new hosted function: names beginning
+with `rocx:` are rocx's own questions, as they are its own calls (`rocx:focus`), and no page script
+answers them.
+
+- **Browser:** engine.js's `builtinAsks` answer `rocx:` names, ahead of `rocxAsks`: `navigator.languages`
+  (or `navigator.language` alone).
+- **Phones:** rocx-native's `Phone::ask` answers `rocx:languages` from the shell's new
+  `languages()` (empty by default) before asking the shell's own `ask`. Android: `Rocx.languages()`
+  (Kotlin), `LocaleList.getDefault().toLanguageTags()`, by JNI. iOS: `NSLocale.preferredLanguages`.
+  The Mac runner: `ROCX_LANGUAGES` (`pl-PL,en`), none if unset.
+- **Like any question for the device**, ask once the page is drawn (`on_settled!`), so hydration
+  finds what the server wrote; the page then switches.
+- **With it, Rack in two languages:** I18n.roc's catalog (English and Polish, Polish's three
+  plurals), every word through `intl.t`, days through `intl.date`. The page starts in English (the
+  static copy's HTML), then, once drawn, in the language picked before (kept with packages/local,
+  `rack.language`), else the closest of the device's. Only a pick is kept, so an unpicked app follows
+  the device. intl's `Language.store!` calls `remember!` on every switch, so Rack builds its store
+  itself (fifteen lines in its layout); packages/intl/PROPOSALS.md, 8, proposes a store for that.
+  A new game's tiles are the page's language's until picked. And two of the maintainer's asks: a
+  word is checked when it is played, not as it is typed (its letters land on the board as far as
+  they go, `Rack.laid_so_far`, and why it can't go there is said after Enter or Play, until it
+  changes); in the first round, a tap on a player who hasn't played makes it their turn
+  (`Rack.play_next`: they move up, the others keep their order), the last with no choice.
+- **Tests:** examples/rack's browser tests (Gecko): a device in Polish (navigator.languages faked
+  before the page's scripts) gets Polish and keeps nothing; one in German gets English; Polish picked
+  is kept through a reload, with its tiles and plurals (`2 punkty`, `9 punktów`); the first round's
+  order; a word refused only when played. Its expects (the start language, the plurals, picking,
+  `laid_so_far`).
+- **Docs:** web/README.md (a question for the page), README.md's table, Browser.roc's `##`, the
+  platform's Browser page, packages/intl's README (with no server) and PROPOSALS, examples/rack's
+  README, TODO.md.
+
+**Why.** Every app with no server needs it, and every target already knows the answer: a built-in
+question costs one line per target and no plugin, and keeps the `Platform` as it is. Reading it as
+`Browser.ask!` means it is unanswered in the server's render for the same reason every question is.
+
+**Costs.** `rocx:` names can't be answered by a page's script (none was). The device's languages say
+nothing about the region's formats beyond the tag.
+
+**Reversible:** yes: drop `languages!` and the four `languages()`; an app asks its own plugin
+instead.

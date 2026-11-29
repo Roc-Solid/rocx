@@ -217,6 +217,27 @@ post! = |{ request, body, .. }|
 | `store!({ supported, catalog, tag, remember! })` | A store in `tag`'s locale (the closest supported one; a string that isn't a tag gets the default). Its `choose!(tag)` switches it and calls `remember!(tag)`. |
 | `<Language label={…} />` | The picker. `label` names it for screen readers; its class is `language`. |
 
+### With no server
+
+An app with no server (a static copy, a phone app built `--no-server`) has no request to read a
+language from, and its HTML is rendered once, at build time, in the default. It asks the device
+once the page is drawn: `Browser.languages!` (D-164) gives the person's languages, and
+`Intl.choose` the closest supported one. A pick is kept on the device (packages/local), so only a
+pick is remembered and an unpicked app follows the device. `Language.store!` calls `remember!` on
+every switch, so such an app makes its store itself (PROPOSALS.md, 8). examples/rack's layout:
+
+```roc
+(intl!, set_intl!) = create_signal_with!(words("en"), { equals: |_, _| Bool.False })
+choose! = |tag| {
+	set_intl!(words(tag))
+	_ = Local.write!("rack.language", tag)
+	{}
+}
+store = { intl!: intl!, choose!: choose!, supported: I18n.supported }
+# Once drawn: the language picked before, else the device's closest (I18n.start).
+on_settled!(|| set_intl!(words(I18n.start(Local.read!("rack.language"), Browser.languages!({})))))
+```
+
 ## Formatting
 
 | `Intl` | English | Polish |

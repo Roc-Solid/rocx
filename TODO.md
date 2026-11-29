@@ -52,6 +52,10 @@ and what is parked, with why.
 
 ## Waiting on the maintainer's decision
 
+- **packages/intl's store for an app with no server** (PROPOSALS.md, 8; D-164): one that renders
+  in the default, then settles on the language kept or the device's, keeping only a pick
+  (`Language.device_store!`, recommended, or a `follow!` on today's store). examples/rack builds
+  its own store meanwhile.
 - **The browser's download on the one engine** (D-158; spike/one-runtime/REPORT.md, 2026-11-29):
   each app's wasm has only the engine's features its code uses and start.js only what that reaches;
   hello downloads 135.0 KB with brotli (56.0 with runtime.js before D-158), tasks, board and journal
@@ -298,7 +302,9 @@ and what is parked, with why.
 - **examples/rack's next version** (`examples/rack/README.md`, "Later"): checking a word against a
   list kept on the device, under an open licence (the official Polish one has a licence of its
   own). Its phone apps in the stores wait on the phones' release builds (Android's release key and AAB, iOS's device build
-  and signing: below).
+  and signing: below). Its games' days are written in UTC: the device's time zone, asked as
+  `Browser.languages!` asks its languages (D-164), would put a game started after midnight on its
+  own day.
 - **Small cleanups:** packages/video's Player.rocx and Sequence.rocx still write the older `{=if …}`
   hole (D-070); packages/presence's `Wire.topic` is unused but for its own expect; packages/mcp's
   McpHttp calls `Endpoint.send!(api(params), arg)` rather than the method form (D-102).

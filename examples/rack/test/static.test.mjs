@@ -65,7 +65,7 @@ test("served as plain files: a game kept through a reload, and the games played 
 		await tab.findByText("Bo's move");
 		await tab.goto(`${site.url}/rack/`);
 		await tab.findByText("Bo's move");
-		await tab.findByText("+10");
+		await tab.findByText("+14");
 		await (await tab.findByRole("link", { name: "Games played" })).click();
 		await tab.findByText("None yet: a game shows here once it is finished.");
 		assert.equal(await tab.page.eval("location.pathname"), "/rack/games");

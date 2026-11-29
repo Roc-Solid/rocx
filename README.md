@@ -478,6 +478,7 @@ element.
 | `Browser.focus!("card-title")` | Moves the keyboard focus to the element with that id once the page is patched (`import pf.Browser`) |
 | `Browser.call!("vibrate", { ms: 50 })` | Calls the page's own JavaScript function `vibrate` (given to the runtime as `Runtime.load(wasm, { effects })`) with the argument as JSON, once the handler is done |
 | `Browser.ask!("local.get", { key: "theme" })` | Asks the page's own function (a phone's shell's, on a phone) at once, anywhere, and reads its answer as a typed value: `Err(Unanswered)` where nothing answers, and in the server's render (D-159) |
+| `Browser.languages!({})` | The person's languages, most wanted first (`["pl-PL", "en"]`): the browser's, a phone's system's; none in the server's render (D-164) |
 | `Local.signal!("rack.games", [])` | A signal kept on the device, read once the page is drawn (`packages/local`, a plugin) |
 | `Audio.play!("/sounds/eat.wav")` | Plays a sound file once the handler is done (`packages/audio`, a plugin) |
 | `Vibrate.pattern!([300, 150, 300])` | Buzzes the phone: milliseconds on, off, on (`packages/vibrate`, a plugin) |

@@ -120,7 +120,8 @@ view! = |_| {
 				</li>
 				<li>
 					<code>Browser</code> (<code>Browser.call!</code>: the page's own JavaScript, or a plugin's script,
-					from a handler; <code>Browser.ask!</code>: a question for it, answered at once, D-159) and
+					from a handler; <code>Browser.ask!</code>: a question for it, answered at once, D-159;
+					<code>Browser.languages!</code>: the person's languages, for an app with no server, D-164) and
 					<code>Time</code> (the clock).
 				</li>
 			</ul>

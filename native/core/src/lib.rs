@@ -56,6 +56,10 @@ pub trait Platform: Send + Sync {
     fn call(&self, _name: &str, _arg: &str, _origin: &str) -> bool {
         false
     }
+    /// The system's languages, most wanted first, as BCP 47 tags (`Browser.languages!`, D-164).
+    fn languages(&self) -> Vec<String> {
+        Vec::new()
+    }
     /// On the main thread, where Roc asks: `Browser.ask!(name, arg)`'s native half (D-159:
     /// packages/local's `local.get` and `local.set`), `arg` its JSON. The answer, as JSON; none when
     /// the phone has no answer by that name. Roc waits for it: it must be quick, and must not call
@@ -339,6 +343,19 @@ impl rocx_engine::Platform for Phone {
         call_native(name, arg)
     }
     fn ask(&self, name: &str, arg: &str) -> Option<String> {
+        // rocx's own questions (D-164): the system's languages, from the shell.
+        if name == "rocx:languages" {
+            let languages = PLATFORM.get().map(|platform| platform.languages()).unwrap_or_default();
+            let mut answer = String::from("[");
+            for (at, tag) in languages.iter().enumerate() {
+                if at > 0 {
+                    answer.push(',');
+                }
+                json::quote(tag, &mut answer);
+            }
+            answer.push(']');
+            return Some(answer);
+        }
         let origin = engine::with(|engine| engine.origin.clone());
         let answer = PLATFORM.get().and_then(|platform| platform.ask(name, arg, &origin));
         if answer.is_none() {

@@ -81,6 +81,10 @@ impl Platform for Mac {
         // them: answered as taken here, they would never reach calls.rs.
         !name.starts_with("rocx:")
     }
+    /// The system's languages (D-164): `ROCX_LANGUAGES` (`pl-PL,en`), none if it isn't set.
+    fn languages(&self) -> Vec<String> {
+        std::env::var("ROCX_LANGUAGES").map(|tags| tags.split(',').map(str::trim).filter(|tag| !tag.is_empty()).map(str::to_string).collect()).unwrap_or_default()
+    }
     /// Browser.ask!'s native halves (D-159), as a phone's: packages/local's `local.get` and
     /// `local.set`, kept in memory for the run (`LOCAL`).
     fn ask(&self, name: &str, arg: &str, _origin: &str) -> Option<String> {

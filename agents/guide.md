@@ -231,7 +231,9 @@ endpoints, since a page's own middleware runs only on the requests that reach th
 it in markup or a memo, not in a component's body (a body's read makes the phone wait for the page's
 document). What the
 person keeps on the device (settings, a draft, a game) is packages/local's `Local.signal!`, read once
-the page is drawn (`Local.loaded!`): in a browser too, with no server.
+the page is drawn (`Local.loaded!`): in a browser too, with no server. An app with no server picks
+its language from `Browser.languages!` (the device's, most wanted first), asked in `on_settled!`
+as anything of the device's is; examples/rack shows it with packages/intl.
 
 ## Mistakes to avoid
 

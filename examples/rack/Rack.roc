@@ -285,6 +285,29 @@ Rack := [].{
 		)
 	}
 
+	## The tiles a word typed so far puts down, as far as it can go: a letter that isn't the set's
+	## passed over, the word stopped at the board's edge or at a square whose tile has another letter.
+	## What the board shows while the word is typed, before it is checked (`put`).
+	laid_so_far : List(Rack.Tile), Rack.Language, Rack.Place, Str, List((U64, U64)) -> List(Rack.Tile)
+	laid_so_far = |board, language, place, typed, blanks| {
+		walked = Rack.typed_letters(language, typed).fold_with_index(
+			{ tiles: [], stopped: Bool.False },
+			|so_far, written, index| {
+				row = if (place.direction == Down) place.row + index else place.row
+				col = if (place.direction == Across) place.col + index else place.col
+				if so_far.stopped or row >= Rack.size or col >= Rack.size {
+					{ ..so_far, stopped: Bool.True }
+				} else {
+					match Rack.tile_at(board, row, col) {
+						Ok(there) => if (there.letter == written) so_far else { ..so_far, stopped: Bool.True }
+						Err(Empty) => { ..so_far, tiles: so_far.tiles.append({ row: row, col: col, letter: written, blank: blanks.contains((row, col)) }) }
+					}
+				}
+			},
+		)
+		walked.tiles
+	}
+
 	## What new tiles put on `board` score, or why they can't go there: in one row or one column,
 	## with no empty square between them, touching a tile already there (the first word over the
 	## centre, of two letters at least), no more of a letter than the set has. Each word they make
@@ -357,22 +380,6 @@ Rack := [].{
 		Ok({ tiles: tiles, scored: scored })
 	}
 
-	## Why a word can't go there, in words.
-	problem_text : Rack.Problem -> Str
-	problem_text = |why|
-		match why {
-			NoTiles => "Type the word, with the letters already on the board too."
-			OffBoard => "The word runs off the board."
-			Taken(named, there) => "${named} has ${there} already: type the board's letters as they are."
-			NotInLine => "The tiles aren't in one line."
-			Gap => "There's an empty square in the word."
-			NotTouching => "The word doesn't touch the tiles on the board."
-			NotOnCentre => "The first word goes over the centre square, H8."
-			OneLetter => "A word has two letters at least."
-			UnknownLetter(unknown) => "${unknown} isn't a letter of this set."
-			TooMany(written) => if (written == "?") "There are only two blanks." else "The set has no more ${written}: tap it, it must be a blank."
-		}
-
 	## A new game, started at `now`, in `language`, with `players` in the order they play.
 	start : List(Str), Rack.Language, U64 -> Rack.Game
 	start = |players, language, now| { started: now, language: language, players: players, moves: [] }
@@ -384,6 +391,31 @@ Rack := [].{
 	## The game with a move made by whoever's turn it is.
 	move : Rack.Game, Rack.Play -> Rack.Game
 	move = |game, play| { ..game, moves: game.moves.append({ player: Rack.turn(game), play: play }) }
+
+	## Whether whose turn it is can still be picked: the first round, while two players or more
+	## haven't played yet (the last of them has no choice). Players draw for who goes first at the
+	## table, and Rack follows.
+	picking : Rack.Game -> Bool
+	picking = |game| game.moves.len() + 1 < game.players.len()
+
+	## In the first round, the player at `at`, one who hasn't played yet, plays now: they move up to
+	## the place whose turn it is, and those who haven't played keep their order after them. The
+	## players' places after the first round are the order of play; the moves already made keep
+	## theirs.
+	play_next : Rack.Game, U64 -> Rack.Game
+	play_next = |game, at| {
+		now = game.moves.len()
+		match game.players.get(at) {
+			Ok(picked) =>
+				if Rack.picking(game) and at > now {
+					rest = game.players.drop_at(at)
+					{ ..game, players: rest.take_first(now).append(picked).concat(rest.drop_first(now)) }
+				} else {
+					game
+				}
+			Err(_) => game
+		}
+	}
 
 	## The game without its last move.
 	undo : Rack.Game -> Rack.Game
@@ -758,6 +790,32 @@ expect {
 	left.find_first(|each| each.letter == "K").map_ok(|each| each.left) == Ok(2)
 		and left.find_first(|each| each.letter == "O").map_ok(|each| each.left) == Ok(5)
 		and Rack.unseen_count(Polish, board) == 97
+}
+
+# The first round: Cy is picked to play first (Ada and Bo keep their order after), then Bo; Ada,
+# last, has no choice.
+expect {
+	game = Rack.start(["Ada", "Bo", "Cy"], Polish, 1)
+	picked = Rack.play_next(game, 2)
+	after = Rack.move(picked, Pass)
+	again = Rack.play_next(after, 2)
+	picked.players == ["Cy", "Ada", "Bo"] and Rack.turn(picked) == 0 and again.players == ["Cy", "Bo", "Ada"] and !Rack.picking(Rack.move(again, Pass))
+}
+
+# Nothing to pick once the first round is played, nor a player who has played.
+expect {
+	game = Rack.move(Rack.move(Rack.start(["Ada", "Bo"], Polish, 1), Pass), Pass)
+	Rack.play_next(game, 1).players == ["Ada", "Bo"] and Rack.play_next(Rack.move(Rack.start(["Ada", "Bo", "Cy"], Polish, 1), Pass), 0).players == ["Ada", "Bo", "Cy"]
+}
+
+# The letters typed so far, laid before the word is checked: KO from F8, though not yet over H8.
+expect Rack.laid_so_far([], Polish, { row: 7, col: 5, direction: Across }, "ko", []).map(|tile| (tile.col, tile.letter)) == [(5, "K"), (6, "O")]
+
+# Stopped at the board's edge, and where the board has another letter.
+expect Rack.laid_so_far([], Polish, { row: 7, col: 13, direction: Across }, "kot", []).len() == 2
+expect {
+	board = test_lay([], Polish, 7, 6, Across, "kot")
+	Rack.laid_so_far(board, Polish, { row: 6, col: 7, direction: Down }, "katy", []).map(|tile| tile.letter) == ["K"]
 }
 
 expect Rack.remember(["Cy", "Ada", "Dee"], ["Ada", "Bo"]) == ["Ada", "Bo", "Cy", "Dee"]

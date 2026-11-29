@@ -120,6 +120,28 @@ impl Platform for Android {
         }
     }
 
+    /// Kotlin's `Rocx.languages()` (D-164): the system's LocaleList, its tags.
+    fn languages(&self) -> Vec<String> {
+        let (Some(vm), Some(rocx)) = (VM.get(), ROCX.get()) else { return Vec::new() };
+        let Ok(mut env) = vm.get_env() else { return Vec::new() };
+        let asked = (|| -> jni::errors::Result<String> {
+            let class = JClass::from(env.new_local_ref(rocx.as_obj())?);
+            let tags = env.call_static_method(&class, "languages", "()Ljava/lang/String;", &[])?.l()?;
+            let tags = JString::from(tags);
+            let text = env.get_string(&tags).map(String::from).unwrap_or_default();
+            env.delete_local_ref(tags)?;
+            env.delete_local_ref(class)?;
+            Ok(text)
+        })();
+        match asked {
+            Ok(tags) => tags.split(',').map(str::trim).filter(|tag| !tag.is_empty()).map(str::to_string).collect(),
+            Err(_) => {
+                let _ = env.exception_clear();
+                Vec::new()
+            }
+        }
+    }
+
     /// Kotlin's `Rocx.answer(name, arg, origin)` (D-159: `Calls.answer`): its answer, or none.
     fn ask(&self, name: &str, arg: &str, origin: &str) -> Option<String> {
         let (Some(vm), Some(rocx)) = (VM.get(), ROCX.get()) else { return None };

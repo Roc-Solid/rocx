@@ -4,18 +4,24 @@ Rack keeps the score of a crossword board game played with letter tiles, the job
 score sheet do beside the board. Each move is laid on Rack's own board as it is on the table, and
 Rack scores it:
 
+- **In Polish or English**, the device's language at first, or the one picked in the header (kept
+  on the device).
 - **A new game** picks its tiles (Polish or English: each letter's points, and how many tiles have
-  it) and 2 to 4 players, from those played with before or new ones, in the order they play; a ×
-  in the order takes a player out (a name mistyped), and a × on a name played with before forgets
-  it.
+  it; the page's language's at first) and 2 to 4 players, from those played with before or new
+  ones; a × beside a player takes them out (a name mistyped), and a × on a name played with before
+  forgets it.
+- **The first round** settles the order, as the table draws for it: a tap on a player who hasn't
+  played yet makes it their turn (the first added, unless another is tapped), and the last has no
+  choice. After it, the order is the first round's.
 - **A move** is laid where it is on the table: tap the square its word starts on (again, to go down
   instead of across), and type the word, the board's letters in it too: each letter lands on the
-  board's next square, the one after it marked. Rack shows what it scores as it is typed: every
-  word it makes, the bonus squares under its new tiles (2L, 3L, 2W, 3W, the centre's double word),
-  50 for all seven tiles. A blank is marked by tapping its letter. A word that can't go there says
-  why (not in one line, a gap, touching nothing, the first not over the centre, a letter the set has
-  no more of). Enter plays it, Backspace takes a letter back, Escape lets the word go. A turn can be
-  a pass or an exchange, and the last move can be undone.
+  board's next square, the one after it marked. Rack shows what it scores once it can go there:
+  every word it makes, the bonus squares under its new tiles (2L, 3L, 2W, 3W, the centre's double
+  word; 2S and 3S for words in Polish), 50 for all seven tiles. A blank is marked by tapping its
+  letter. A word is checked when it is played, not on its way: Enter (or Play) plays it, or says
+  why it can't go there (not in one line, a gap, touching nothing, the first not over the centre, a
+  letter the set has no more of) until it changes. Backspace takes a letter back, Escape lets the
+  word go. A turn can be a pass or an exchange, and the last move can be undone.
 - **The letters not seen yet** (in the bag or on a rack), with how many of each.
 - **The end of a game:** the letters left on each rack, typed in; whoever has none went out and gets
   everyone else's.
@@ -29,8 +35,9 @@ of the app, its pages or its code uses the board game's trademarked name, and th
 of its own.
 
 Read it to learn how to keep data on the device (packages/local), how a page shows a placeholder
-until what the device keeps is read, how a grid of 225 buttons is made usable by keyboard and screen
-reader, and how one app is a static web copy and two phone apps.
+until what the device keeps is read, how an app with no server speaks its person's language
+(packages/intl, `Browser.languages!`), how a grid of 225 buttons is made usable by keyboard and
+screen reader, and how one app is a static web copy and two phone apps.
 
 ## Using it without a mouse, or by ear
 
@@ -41,8 +48,9 @@ reader, and how one app is a static web copy and two phone apps.
   keyboard comes up and the board doesn't scroll away), which a screen reader names by where the
   word starts (`The word from G8, across`). After a play, or Escape, the focus is back on the board.
 - Each square is named as players say it, with what is on it (`H8, centre, double word`,
-  `G8, K, 2 points, the last move`); what a word scores, or why it can't go there, is read out as it
-  is typed (`aria-live`). Pressed buttons say so (`aria-pressed`); a focused control has a ring.
+  `G8, K, 2 points, the last move`, in Polish `G8, K, 2 punkty, ostatni ruch`); what a word scores
+  is read out as it is typed, and why it can't go there once it is played (`aria-live`). In the
+  first round the players are buttons (`aria-pressed` on whose turn it is). Pressed buttons say so (`aria-pressed`); a focused control has a ring.
 - On a phone the squares' names reach TalkBack and VoiceOver too (D-161).
 
 ## Run it
@@ -88,14 +96,15 @@ screenshots in `screens/` were taken so: the docs' example page shows them
 | File | What it is |
 |---|---|
 | `Rack.roc` | The rules, pure: each language's letters, the board's bonus squares, a word laid from a square and checked, what it scores (every word it makes), a game's scores replayed from its moves, the letters not seen yet, the end, the winners, the players remembered. A move keeps only its tiles; its score is worked out again from the board before it. Its `expect`s are its tests. |
+| `I18n.roc` | Rack's two languages (packages/intl): every word in English and in Polish (with Polish's three plurals), the language a page starts in, a new game's tiles, a problem in words. |
 | `main.roc` | The program: no database, one plugin, `LocalStore.plugin({})`, the browser's half of packages/local. |
-| `routes/+layout.rocx` | The document around every page: the name as tiles, the two places, the colours, the styles (a link outside `<NoHydration>`). |
+| `routes/+layout.rocx` | The document around every page: the name as tiles, the two places, the language and its picker (a store of its own, given as intl's `Language` context: English as rendered, then the one picked before or the device's), the colours, the styles (a link outside `<NoHydration>`). |
 | `routes/+page.rocx` | The game: three signals kept on the device (`Local.signal!`: the players, the game in progress, the games played), a placeholder until they are read (`Local.loaded!`), then a new game or the board. |
-| `components/NewGame.rocx` | Whose tiles, who plays, in what order. |
+| `components/NewGame.rocx` | Whose tiles, who plays. |
 | `components/Grid.rocx` | The board: its squares, what each shows and is named, and the arrow keys. Played on or replayed. |
-| `components/Board.rocx` | The game in progress: the scores, the board, the word being typed onto it and what it scores, the moves, the letters not seen yet, the end. |
+| `components/Board.rocx` | The game in progress: the scores (in the first round, who plays next), the board, the word being typed onto it and what it scores, the moves, the letters not seen yet, the end. |
 | `routes/games/+page.rocx` | The games played; `?game=<start>` opens one (a query, so one static page serves them all) to its sheet and its replay. |
-| `test/` | `browser.test.mjs` plays a game in a real browser (Gecko when there is one), through a reload, and by keyboard; `static.test.mjs` builds the static copy, serves it as plain files and plays there. |
+| `test/` | `browser.test.mjs` plays a game in a real browser (Gecko when there is one), through a reload, by keyboard, with the first round's order picked, and in Polish (picked, and a device's); `static.test.mjs` builds the static copy, serves it as plain files and plays there. |
 
 ## What it asked of the platform
 
@@ -107,6 +116,9 @@ screenshots in `screens/` were taken so: the docs' example page shows them
   more taps (fixed in D-160).
 - **Screen readers on phones:** an element's `aria-label` names its view for TalkBack and VoiceOver
   (D-161).
+- **The device's language:** `Browser.languages!` (D-164), as a server reads `Accept-Language`.
+  Rack builds intl's `Language` store itself, since `Language.store!` keeps every switch
+  (packages/intl/PROPOSALS.md, 8).
 - **The rule for middleware**, written once in the routing docs: it runs on the requests that reach
   the server, so data is guarded in its endpoints.
 
@@ -122,6 +134,8 @@ node --test 'examples/rack/test/*.test.mjs'
 - Checking a word against a list kept on the device, so still with no server. It needs a list under
   an open licence, since the official Polish one has a licence of its own.
 - The phone apps in the stores: release builds (TODO.md, the D-063 line).
+- A game's day is written in UTC (`intl.date`): one started after midnight but before 1 or 2 am in
+  Poland shows the day before. The device's time zone, asked as its languages are, would fix it.
 
 The plan and the maintainer's choices it was built from (2026-11-29) are in git's history of this
 file: points typed in first, then, at the maintainer's word, the board.

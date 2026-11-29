@@ -1,15 +1,19 @@
 import pf.Html
+import pf.Solid exposing [use_context!]
+import intl.Language
 import ../Generated/Paths
 
-meta = { title: "Not here · Rack" }
+meta = { title: "Rack" }
 
-## What a path nothing answers shows (404), and a failure nothing caught (500).
-view! = |{ status, problem }|
+## What a path nothing answers shows (404), and a failure nothing caught (500), in Rack's language.
+view! = |{ status, problem }| {
+	{ intl!, .. } = use_context!(Language.language_context)
 	<main class="lost">
-		<h1>{if (status == 404) "Nothing here" else "Something went wrong"}</h1>
-		<p>{if (status == 404) "Rack has two places: the game, and the games played." else problem}</p>
-		<a href={Paths.root}>To the game</a>
+		<h1>{if (status == 404) intl!().t("lost.title", []) else intl!().t("lost.wrong", [])}</h1>
+		<p>{if (status == 404) intl!().t("lost.hint", []) else problem}</p>
+		<a href={Paths.root}>{intl!().t("lost.back", [])}</a>
 	</main>
+}
 
 <style>
 	.lost {

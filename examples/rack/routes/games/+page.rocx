@@ -1,6 +1,9 @@
 import pf.Html
 import pf.Search
-import pf.Solid exposing [create_effect!, create_memo!, create_signal!]
+import pf.Title
+import pf.Solid exposing [create_effect!, create_memo!, create_signal!, use_context!]
+import intl.Intl
+import intl.Language
 import local.Local
 import ../../Rack
 import ../../Generated/Paths
@@ -9,32 +12,34 @@ import ../../components/Grid
 ## The games played, kept on the device: each with its day, its winner and every player's score, the
 ## newest first. One opens (`?game=<its start>`, so its address can be kept) to its score sheet (what
 ## was left on each rack, and who went out), its board replayed move by move, and its moves, round
-## by round.
+## by round. Every word is the page's language's (packages/intl's context), its days too.
 meta = { title: "Games played · Rack" }
 
 view! = |_| {
+	{ intl!, .. } = use_context!(Language.language_context)
 	(kept!, set_kept!) = Local.signal!("rack.games", Rack.no_games)
 	ready! = Local.loaded!({})
 	picked! = || Search.here.get!("game") ?? ""
 	forget! = |started| set_kept!(kept!().drop_if(|game| game.started == started))
 	screen! = || if (ready!()) Played.screen(kept!(), picked!()) else Reading
 	<main class="played">
+		<Title>{intl!().t("title.games", [])}</Title>
 		{match screen!() {
-			Reading => <p class="hint" aria-busy="true">Reading the games…</p>
+			Reading => <p class="hint" aria-busy="true">{intl!().t("reading", [])}</p>
 			Nothing =>
 				<>
-					<h1>Games played</h1>
-					<p class="hint">None yet: a game shows here once it is finished.</p>
+					<h1>{intl!().t("games.title", [])}</h1>
+					<p class="hint">{intl!().t("games.none", [])}</p>
 				</>
 			All(games) =>
 				<>
-					<h1>Games played</h1>
+					<h1>{intl!().t("games.title", [])}</h1>
 					<ul class="list">
 						{...games.map(|game|
 							<li key={game.started}>
 								<a href={"${Paths.games}?game=${game.started.to_str()}"}>
-									<span class="day">{Rack.day(game.started)}</span>
-									<span class="won">{Played.won(game)}</span>
+									<span class="day">{Played.day(intl!(), game)}</span>
+									<span class="won">{Played.won(intl!(), game)}</span>
 									<span class="all">{Played.line(game)}</span>
 								</a>
 							</li>
@@ -50,6 +55,7 @@ view! = |_| {
 Replay := [].{
 	view! : { game : Rack.Finished, forget! : U64 => {} } => Html
 	view! = |{ game, forget! }| {
+		{ intl!, .. } = use_context!(Language.language_context)
 		# The move the board shows: the last until a button picks another; another game opened, the last again.
 		(step!, set_step!) = create_signal!(Played.at_end)
 		create_effect!(|| game.started, |_| set_step!(End))
@@ -65,42 +71,42 @@ Replay := [].{
 		)
 		go! = |to| set_step!(At(U64.min(to, game.moves.len())))
 		<>
-			<p><a href={Paths.games}>All games played</a></p>
-			<h1>{"The game of ${Rack.day(game.started)}"}</h1>
+			<p><a href={Paths.games}>{intl!().t("games.all", [])}</a></p>
+			<h1>{intl!().t("games.of", [("day", Text(Played.day(intl!(), game)))])}</h1>
 			<table class="sheet">
 				<thead>
-					<tr><th scope="col">Player</th><th scope="col">Left on the rack</th><th scope="col">Score</th></tr>
+					<tr><th scope="col">{intl!().t("games.player", [])}</th><th scope="col">{intl!().t("games.left", [])}</th><th scope="col">{intl!().t("games.score", [])}</th></tr>
 				</thead>
 				<tbody>
 					{...game.players.map_with_index(|name, at|
 						<tr key={at}>
-							<th scope="row">{Played.named(game, at, name)}</th>
-							<td>{Played.left(game, at)}</td>
+							<th scope="row">{Played.named(intl!(), game, at, name)}</th>
+							<td>{Played.left(intl!(), game, at)}</td>
 							<td class="score">{Played.score(game, at)}</td>
 						</tr>
 					)}
 				</tbody>
 			</table>
-			<p class="won">{Played.won(game)}</p>
-			<h2 id="replay-title">The board, move by move</h2>
+			<p class="won">{Played.won(intl!(), game)}</p>
+			<h2 id="replay-title">{intl!().t("games.replay", [])}</h2>
 			<Grid cells!={cells!} cursor!={|| (0, 0)} playing={Bool.False} pick!={|_, _| {}} move!={|_| {}} />
-			<p class="step" aria-live="polite">{Played.step_said(game, turns!(), shown!())}</p>
+			<p class="step" aria-live="polite">{Played.step_said(intl!(), game, turns!(), shown!())}</p>
 			<div class="steps" role="group" aria-labelledby="replay-title">
-				<button type="button" disabled?={shown!() == 0} on:click={|| go!(0)}>First</button>
-				<button type="button" disabled?={shown!() == 0} on:click={|| go!(shown!() - 1)}>Back</button>
-				<button type="button" disabled?={shown!() >= game.moves.len()} on:click={|| go!(shown!() + 1)}>Next</button>
-				<button type="button" disabled?={shown!() >= game.moves.len()} on:click={|| go!(game.moves.len())}>Last</button>
+				<button type="button" disabled?={shown!() == 0} on:click={|| go!(0)}>{intl!().t("games.first", [])}</button>
+				<button type="button" disabled?={shown!() == 0} on:click={|| go!(shown!() - 1)}>{intl!().t("games.back", [])}</button>
+				<button type="button" disabled?={shown!() >= game.moves.len()} on:click={|| go!(shown!() + 1)}>{intl!().t("games.next", [])}</button>
+				<button type="button" disabled?={shown!() >= game.moves.len()} on:click={|| go!(game.moves.len())}>{intl!().t("games.last", [])}</button>
 			</div>
-			<h2>Moves</h2>
+			<h2>{intl!().t("moves", [])}</h2>
 			<table class="rounds">
 				<thead>
 					<tr>
-						<th scope="col">Round</th>
+						<th scope="col">{intl!().t("games.round", [])}</th>
 						{...game.players.map_with_index(|name, at| <th key={at} scope="col">{name}</th>)}
 					</tr>
 				</thead>
 				<tbody>
-					{...Played.rounds(game, turns!()).map_with_index(|round, at|
+					{...Played.rounds(intl!(), game, turns!()).map_with_index(|round, at|
 						<tr key={at}>
 							<th scope="row">{(at + 1).to_str()}</th>
 							{...round.map_with_index(|made, each| <td key={each}>{made}</td>)}
@@ -108,7 +114,7 @@ Replay := [].{
 					)}
 				</tbody>
 			</table>
-			<button type="button" class="forget" on:click={|| forget!(game.started)}>Forget this game</button>
+			<button type="button" class="forget" on:click={|| forget!(game.started)}>{intl!().t("games.forget", [])}</button>
 		</>
 	}
 }
@@ -138,15 +144,19 @@ Played := [].{
 			Err(_) => if (games.is_empty()) Nothing else All(games)
 		}
 
+	## The day a game started, as the language writes it: `November 29, 2026`, `29 listopada 2026`.
+	day : Intl, Rack.Finished -> Str
+	day = |intl, game| intl.date(game.started.to_i64_wrap(), Long)
+
 	## Who won: `Ada won with 312`, `Ada and Bo tied on 280`.
-	won : Rack.Finished -> Str
-	won = |game| {
+	won : Intl, Rack.Finished -> Str
+	won = |intl, game| {
 		winners = Rack.winners(game)
-		top = (Rack.sheet(game).first() ?? { name: "", score: 0 }).score.to_str()
+		top = Int((Rack.sheet(game).first() ?? { name: "", score: 0 }).score.to_i64_wrap())
 		if winners.len() == 1 {
-			"${Str.join_with(winners, "")} won with ${top}"
+			intl.t("games.won", [("name", Text(Str.join_with(winners, ""))), ("score", top)])
 		} else {
-			"${Str.join_with(winners, " and ")} tied on ${top}"
+			intl.t("games.tied", [("names", Text(Str.join_with(winners, intl.t("games.and", [])))), ("score", top)])
 		}
 	}
 
@@ -155,19 +165,19 @@ Played := [].{
 	line = |game| Str.join_with(Rack.sheet(game).map(|each| "${each.name} ${each.score.to_str()}"), " · ")
 
 	## A player's name, marked when they went out.
-	named : Rack.Finished, U64, Str -> Str
-	named = |game, at, name| if (Rack.out(game) == Player(at)) "${name} (went out)" else name
+	named : Intl, Rack.Finished, U64, Str -> Str
+	named = |intl, game, at, name| if (Rack.out(game) == Player(at)) intl.t("games.out", [("name", Text(name))]) else name
 
 	## What was left on a player's rack and its worth (`ŹA, −10`), or what the one who went out got
 	## (`+10`).
-	left : Rack.Finished, U64 -> Str
-	left = |game, at| {
+	left : Intl, Rack.Finished, U64 -> Str
+	left = |intl, game, at| {
 		rack = game.racks.get(at) ?? ""
 		if Rack.out(game) == Player(at) {
 			others = game.racks.map(|each| Rack.rack_points(game.language, each)).sum()
 			"+${others.to_str()}"
 		} else if rack.is_empty() {
-			"none"
+			intl.t("games.left.none", [])
 		} else {
 			"${rack}, −${Rack.rack_points(game.language, rack).to_str()}"
 		}
@@ -182,35 +192,35 @@ Played := [].{
 	tiles = |after, before| after.drop_if(|tile| Rack.tile_at(before, tile.row, tile.col).is_ok())
 
 	## What the replay shows: the board before any move, or the move it is at.
-	step_said : Rack.Finished, List(Rack.Turn), U64 -> Str
-	step_said = |game, turns, step|
+	step_said : Intl, Rack.Finished, List(Rack.Turn), U64 -> Str
+	step_said = |intl, game, turns, step|
 		if step == 0 {
-			"Before the first move"
+			intl.t("games.before", [])
 		} else {
 			match turns.get(step - 1) {
-				Ok(turn) => "Move ${step.to_str()} of ${turns.len().to_str()}: ${game.players.get(turn.player) ?? ""}, ${Played.made(turn)}"
+				Ok(turn) => intl.t("games.step", [("n", Int(step.to_i64_wrap())), ("count", Int(turns.len().to_i64_wrap())), ("name", Text(game.players.get(turn.player) ?? "")), ("made", Text(Played.made(intl, turn)))])
 				Err(_) => ""
 			}
 		}
 
 	## What a move made: `KOTY 20 (and KOT)`, `pass`, `exchange`.
-	made : Rack.Turn -> Str
-	made = |turn|
+	made : Intl, Rack.Turn -> Str
+	made = |intl, turn|
 		match turn.play {
 			Word(_) => {
 				main = (turn.words.first() ?? { word: "", points: 0 }).word
 				also = turn.words.drop_first(1).map(|word| word.word)
-				more = if (also.is_empty()) "" else " (and ${Str.join_with(also, ", ")})"
+				more = if (also.is_empty()) "" else " ${intl.t("games.also", [("words", Text(Str.join_with(also, ", ")))])}"
 				"${main} ${turn.points.to_str()}${more}"
 			}
-			Pass => "pass"
-			Exchange => "exchange"
+			Pass => intl.t("moves.pass", [])
+			Exchange => intl.t("moves.exchange", [])
 		}
 
 	## The moves by round: each player's in a column (its main word and points, a pass, an
 	## exchange), and nothing where the game ended before their turn.
-	rounds : Rack.Finished, List(Rack.Turn) -> List(List(Str))
-	rounds = |game, turns| {
+	rounds : Intl, Rack.Finished, List(Rack.Turn) -> List(List(Str))
+	rounds = |intl, game, turns| {
 		players = game.players.len()
 		count = if (players == 0) 0 else (turns.len() + players - 1) // players
 		List.repeat(0, count).map_with_index(
@@ -221,8 +231,8 @@ Played := [].{
 							Ok(turn) =>
 								match turn.play {
 									Word(_) => "${(turn.words.first() ?? { word: "", points: 0 }).word} ${turn.points.to_str()}"
-									Pass => "pass"
-									Exchange => "exchange"
+									Pass => intl.t("moves.pass", [])
+									Exchange => intl.t("moves.exchange", [])
 								}
 							Err(_) => ""
 						},

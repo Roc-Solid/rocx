@@ -1,10 +1,13 @@
 // Rack in a real browser (Gecko when there is one, as the maintainer browses; else Chromium), the
 // page hydrating strictly: players added with Enter, words laid on the board and scored as typed
-// (the words across them too, a blank, one that can't go there), a move undone, the game kept
-// through a reload, finished with what was left on each rack, and replayed move by move with the
-// games played; the players remembered. And the board by keyboard: the arrow keys move along it,
-// Enter starts a word there. Nothing is asked of the server but the page: the data is in
-// localStorage. Skipped where there is no browser.
+// (the words across them too, a blank, one that can't go there, said only when it is played), a
+// move undone, the game kept through a reload, finished with what was left on each rack, and
+// replayed move by move with the games played; the players remembered. The first round's order,
+// picked on the board; the board by keyboard: the arrow keys move along it, Enter starts a word
+// there. And Polish: the device's language (`Browser.languages!`, D-164) when none was picked, else
+// the one picked, kept on the device; the tiles and the plurals its own. Each other test starts in
+// English, whatever the browser's language (`fresh`). Nothing is asked of the server but
+// the page: the data is in localStorage. Skipped where there is no browser.
 //
 //   node --test 'examples/rack/test/*.test.mjs'
 import { after, before, test } from "node:test";
@@ -30,6 +33,12 @@ const button = (tab, name) => tab.findByRole("button", { name });
 const scores = (tab) => tab.page.eval(`[...document.querySelectorAll(".players li")].map((li) => [li.querySelector(".name").textContent, li.querySelector(".score").textContent])`);
 const focused = (tab) => tab.page.eval(`document.activeElement?.getAttribute("aria-label") ?? document.activeElement?.id ?? ""`);
 
+/** Nothing kept on the device but the language Rack is in (`rack.language`), and the page again. */
+async function fresh(tab, language = "en") {
+	await tab.page.eval(`localStorage.clear(); localStorage.setItem("rack.language", ${JSON.stringify(JSON.stringify(language))})`);
+	await tab.goto(`${app.url}/`);
+}
+
 /** Players added by name, each with Enter, then the game started. */
 async function newGame(tab, names) {
 	await tab.findByText("New game");
@@ -51,14 +60,18 @@ async function lay(tab, square, word, { down = false } = {}) {
 	await (await tab.findByLabelText(WORD)).type(word);
 }
 
-test("a game on the board: words laid and scored as typed, a blank, one that can't go there, a move undone; kept through a reload; finished with the racks' letters and replayed; the players remembered", async (t) => {
+test("a game on the board: words laid and scored as typed, a blank, one that can't go there (said when it is played), a move undone; kept through a reload; finished with the racks' letters and replayed; the players remembered", async (t) => {
 	if (!browser) return t.skip("no browser");
 	const tab = await browser.open(`${app.url}/`);
 	try {
+		await fresh(tab);
 		await tab.findByText("New game");
-		assert.equal((await button(tab, "Polski")).attr("aria-pressed"), "true", "Polish tiles unless picked otherwise");
+		assert.equal((await button(tab, "English")).attr("aria-pressed"), "true", "the page's language's tiles unless picked otherwise");
+		await (await button(tab, "Polski")).click();
+		assert.equal((await button(tab, "Polski")).attr("aria-pressed"), "true");
 		await newGame(tab, ["Ada", "Bo"]);
 		await tab.findByText("Ada's move");
+		await tab.findByText("Who goes first? Tap their name.");
 
 		// KOT across from G8, over the centre's double word: (2 + 1 + 2) × 2, each letter on the board
 		// as it is typed, the next square marked. Enter plays it.
@@ -72,6 +85,7 @@ test("a game on the board: words laid and scored as typed, a blank, one that can
 		await (await tab.findByLabelText(WORD)).press("Enter");
 		await tab.findByText("Bo's move");
 		assert.deepEqual(await scores(tab), [["Ada", "10"], ["Bo", "0"]]);
+		assert.equal(await tab.queryByText("Who's next? Tap their name."), null, "two players: the second has no choice");
 
 		// ON from H9, its N on I9's double letter, makes OO and TN down too: 3 + 2 + 4.
 		await lay(tab, "H9", "on");
@@ -80,10 +94,18 @@ test("a game on the board: words laid and scored as typed, a blank, one that can
 		await tab.findByText("Ada's move");
 		assert.deepEqual(await scores(tab), [["Ada", "10"], ["Bo", "9"]]);
 
-		// A word that touches nothing can't be played; Bo's move undone.
+		// A word that touches nothing: its letters on the board as typed, and why it can't go there
+		// said only once it is played; a letter more, and it is the word's way again. Bo's move undone.
 		await lay(tab, "A1", "kot");
+		await tab.findByRole("button", { name: "C1, T, 2 points, being laid" });
+		assert.equal(await tab.queryByText("The word doesn't touch the tiles on the board."), null, "nothing said while it is typed");
+		await (await tab.findByLabelText(WORD)).press("Enter");
 		await tab.findByText("The word doesn't touch the tiles on the board.");
-		assert.equal((await button(tab, "Play")).attr("disabled"), "", "nothing to play");
+		assert.equal(await tab.page.eval(`document.querySelector(".said").classList.contains("problem")`), true);
+		await (await tab.findByLabelText(WORD)).type("y");
+		await tab.findByRole("button", { name: "D1, Y, 2 points, being laid" });
+		assert.equal(await tab.queryByText("The word doesn't touch the tiles on the board."), null, "typed on: said again only when played");
+		await (await tab.findByLabelText(WORD)).press("Escape");
 		await (await button(tab, "Undo the last move")).click();
 		await tab.findByText("Bo's move");
 		assert.deepEqual(await scores(tab), [["Ada", "10"], ["Bo", "0"]]);
@@ -142,8 +164,7 @@ test("the board by keyboard: the arrow keys move along it, Enter starts a word t
 	if (!browser) return t.skip("no browser");
 	const tab = await browser.open(`${app.url}/`);
 	try {
-		await tab.page.eval("localStorage.clear()");
-		await tab.goto(`${app.url}/`);
+		await fresh(tab);
 		await newGame(tab, ["Ada", "Bo"]);
 		await tab.findByText("Ada's move");
 		const centre = await tab.findByRole("button", { name: "H8, centre, double word" });
@@ -163,19 +184,18 @@ test("the board by keyboard: the arrow keys move along it, Enter starts a word t
 		await (await tab.findByLabelText(WORD)).type("kot");
 		await (await tab.findByLabelText(WORD)).press("Enter");
 		await tab.findByText("Bo's move");
-		assert.equal(await focused(tab), "G8, K, 2 points, the last move", "back on the board, where the word started");
+		assert.equal(await focused(tab), "G8, K, 5 points, the last move", "back on the board, where the word started (English tiles: K is 5)");
 		assert.deepEqual(tab.errors, []);
 	} finally {
 		tab.close();
 	}
 });
 
-test("a new game asks for two to four players, each once; one is taken out of the order", async (t) => {
+test("a new game asks for two to four players, each once; one is taken out of the game", async (t) => {
 	if (!browser) return t.skip("no browser");
 	const tab = await browser.open(`${app.url}/`);
 	try {
-		await tab.page.eval("localStorage.clear()");
-		await tab.goto(`${app.url}/`);
+		await fresh(tab);
 		await tab.findByText("New game");
 		const start = await button(tab, "Start the game");
 		assert.equal(start.attr("disabled"), "", "no players: it can't start");
@@ -193,16 +213,131 @@ test("a new game asks for two to four players, each once; one is taken out of th
 			await field.press("Enter");
 		}
 		await tab.findByText("A game has at most 4 players.");
-		// A player taken out of the order (a name mistyped, say): there is room for another.
+		// A player taken out (a name mistyped, say): there is room for another.
 		await (await button(tab, "Take Dee out of the game")).click();
 		assert.equal(await tab.queryByRole("button", { name: "Take Dee out of the game" }), null);
 		const field = await tab.findByLabelText("A new player's name");
 		await field.fill("Eve");
 		await field.press("Enter");
 		await button(tab, "Take Eve out of the game");
-		assert.deepEqual(await tab.page.eval(`[...document.querySelectorAll(".order li")].map((li) => li.textContent.replace("×", "").trim())`), ["1 Ada", "2 Bo", "3 Cy", "4 Eve"]);
+		assert.deepEqual(await tab.page.eval(`[...document.querySelectorAll(".order li")].map((li) => li.textContent.replace("×", "").trim())`), ["Ada", "Bo", "Cy", "Eve"]);
 		assert.deepEqual(tab.errors, []);
 	} finally {
 		tab.close();
+	}
+});
+
+test("the first round's order, picked on the board: who goes first, then who's next among those who haven't played; the last has no choice", async (t) => {
+	if (!browser) return t.skip("no browser");
+	const tab = await browser.open(`${app.url}/`);
+	try {
+		await fresh(tab);
+		await newGame(tab, ["Ada", "Bo", "Cy"]);
+		await tab.findByText("Who goes first? Tap their name.");
+		await tab.findByText("Ada's move");
+		const player = (name) => tab.findByRole("button", { name: new RegExp(`^${name}`) });
+		assert.equal((await player("Ada")).attr("aria-pressed"), "true", "the first added, unless another is tapped");
+		await (await player("Cy")).click();
+		await tab.findByText("Cy's move");
+		assert.deepEqual((await scores(tab)).map(([name]) => name), ["Cy", "Ada", "Bo"], "Cy first, the others in their order");
+
+		// The first word, typed short of the centre: its letters on the board, and nothing said till
+		// it is played; typed on over H8, it can go there.
+		await lay(tab, "F8", "ko");
+		await tab.findByRole("button", { name: "F8, K, 5 points, being laid, the word starts here, across" });
+		assert.equal(await tab.queryByText("The first word goes over the centre square, H8."), null);
+		await (await button(tab, "Play")).click();
+		await tab.findByText("The first word goes over the centre square, H8.");
+		await (await tab.findByLabelText(WORD)).type("t");
+		await tab.findByText("KOT 14");
+		await (await tab.findByLabelText(WORD)).press("Enter");
+
+		// Who's next: Ada or Bo. Cy has played, so is no choice.
+		await tab.findByText("Who's next? Tap their name.");
+		assert.equal(await tab.queryByRole("button", { name: /^Cy/ }), null);
+		await (await player("Bo")).click();
+		await tab.findByText("Bo's move");
+		await (await button(tab, "Pass")).click();
+
+		// Ada, the last, plays next with no choice; and the order holds after the first round.
+		await tab.findByText("Ada's move");
+		assert.equal(await tab.queryByText("Who's next? Tap their name."), null);
+		assert.equal(await tab.queryByRole("button", { name: /^Ada/ }), null);
+		assert.deepEqual(await scores(tab), [["Cy", "14"], ["Bo", "0"], ["Ada", "0"]]);
+		await (await button(tab, "Pass")).click();
+		await tab.findByText("Cy's move");
+		assert.deepEqual(tab.errors, []);
+	} finally {
+		tab.close();
+	}
+});
+
+test("in Polish: picked, the page in it at once; kept on the device through a reload; its tiles and its plurals", async (t) => {
+	if (!browser) return t.skip("no browser");
+	const tab = await browser.open(`${app.url}/`);
+	try {
+		await fresh(tab);
+		await tab.findByText("New game");
+		await (await tab.findByLabelText("Language")).focus();
+		await tab.page.eval(`(() => { const select = document.querySelector("select.language"); select.value = "pl"; select.dispatchEvent(new Event("input", { bubbles: true })); })()`);
+		await tab.findByText("Nowa gra");
+		assert.equal(await tab.page.eval("document.documentElement.lang"), "pl");
+		assert.equal(await tab.page.eval(`localStorage.getItem("rack.language")`), JSON.stringify("pl"));
+		assert.equal((await button(tab, "Polski")).attr("aria-pressed"), "true", "Polish tiles for a game in Polish");
+
+		// A reload: rendered in English, as the static copy's HTML is, then in Polish once drawn.
+		await tab.goto(`${app.url}/`);
+		await tab.findByText("Nowa gra");
+		for (const name of ["Ada", "Bo"]) {
+			const field = await tab.findByLabelText("Imię nowego gracza");
+			await field.fill(name);
+			await field.press("Enter");
+		}
+		await (await button(tab, "Zacznij grę")).click();
+		await tab.findByText("Ruch: Ada");
+		await tab.findByText("Kto zaczyna? Stuknij imię.");
+		// KOT from G8: K 2 punkty, O 1 punkt; Ź 9 punktów (Polish's three plurals).
+		await (await tab.findByRole("button", { name: /^G8,/ })).click();
+		await (await tab.findByLabelText("Słowo od G8, poziomo")).type("koź");
+		await tab.findByRole("button", { name: "G8, K, 2 punkty, układana, tu zaczyna się słowo, poziomo" });
+		await tab.findByRole("button", { name: "H8, O, 1 punkt, układana" });
+		await tab.findByRole("button", { name: "I8, Ź, 9 punktów, układana" });
+		await tab.findByText("KOŹ 24");
+		await (await tab.findByLabelText(/^Słowo od /)).press("Enter");
+		await tab.findByText("Ruch: Bo");
+		assert.deepEqual(tab.errors, []);
+		assert.deepEqual(tab.console.filter((entry) => entry.type === "error"), []);
+	} finally {
+		tab.close();
+	}
+});
+
+test("the device's language (Browser.languages!): Polish on a device in Polish, English on one in neither; kept only once it is picked", async (t) => {
+	if (!browser) return t.skip("no browser");
+	// navigator.languages as a device in Polish has it, before the page's scripts run.
+	const device = (languages) => `Object.defineProperty(Navigator.prototype, "languages", { get: () => ${JSON.stringify(languages)}, configurable: true });`;
+	const polish = await browser.open(`${app.url}/`, { script: device(["pl-PL", "en-US"]) });
+	try {
+		await polish.page.eval("localStorage.clear()");
+		await polish.goto(`${app.url}/`);
+		await polish.findByText("Nowa gra");
+		assert.equal(await polish.page.eval("document.documentElement.lang"), "pl");
+		assert.equal((await polish.findByRole("button", { name: "Polski" })).attr("aria-pressed"), "true");
+		assert.equal(await polish.page.eval(`localStorage.getItem("rack.language")`), null, "the device's language isn't kept: it follows the device");
+		assert.deepEqual(polish.errors, []);
+	} finally {
+		polish.close();
+	}
+	const german = await browser.open(`${app.url}/`, { script: device(["de-DE", "fr-FR"]) });
+	try {
+		await german.page.eval("localStorage.clear()");
+		await german.goto(`${app.url}/`);
+		await german.findByText("New game");
+		// The picker shows once the language is settled.
+		await german.findByLabelText("Language");
+		assert.equal(await german.page.eval("document.documentElement.lang"), "en");
+		assert.deepEqual(german.errors, []);
+	} finally {
+		german.close();
 	}
 });

@@ -75,4 +75,13 @@ Browser := [].{
 				crash "unreachable: fail! doesn't return"
 			}
 		}
+
+	## The languages the person prefers, most wanted first, as BCP 47 tags (`["pl-PL", "en"]`): the
+	## browser's (`navigator.languages`), a phone's system's (D-164). An app with no server (a static
+	## copy, a phone app) picks its language by them, as a server reads `Accept-Language`
+	## (packages/intl's `Locale.best`). None in the server's render, which reads the request's
+	## instead; like any question for the device, ask once the page is drawn (`on_settled!`), so
+	## hydration finds what the server wrote.
+	languages! : {} => List(Str)
+	languages! = |{}| Browser.ask!("rocx:languages", {}) ?? []
 }

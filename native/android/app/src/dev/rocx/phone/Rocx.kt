@@ -266,6 +266,9 @@ object Rocx {
         return Calls.answer(context, name, arg, origin)
     }
 
+    /** The system's languages, most wanted first, as BCP 47 tags with commas (D-164: `Browser.languages!`). */
+    @JvmStatic fun languages(): String = android.os.LocaleList.getDefault().toLanguageTags()
+
     /** The applier the screen's ops go to (the activity's, while there is one). */
     var applier: Applier? = null
 

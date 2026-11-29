@@ -188,6 +188,32 @@ for today's issues. Three things would make the words better:
   (`a, b i c`), which needs list formatting (not in intl yet), and a pattern isn't for readers.
 - **Its `Date`.** See 6.
 
+## 8. A store for an app with no server
+
+**Problem.** `Language.store!` takes the language the server chose (`tag`) and calls `remember!` on
+every `choose!`. An app with no server renders in the default, then switches once the page is drawn
+to the language picked before, else the device's (`Browser.languages!`, D-164). That switch mustn't
+be remembered, or the app stops following the device. examples/rack builds its store by hand (its
+layout, fifteen lines), as packages/intl's README shows.
+
+**Options.**
+
+```roc
+# a. A store that settles itself: in the default as rendered, then kept!'s tag or the device's.
+store = Language.device_store!({ supported, catalog, kept!: || Local.read!("app.language"), keep!: |tag| Local.write!("app.language", tag) })
+
+# b. The store gets a switch that isn't a pick, and the app settles it.
+store = Language.store!({ supported, catalog, tag: "en", remember!: |tag| Local.write!("app.language", tag) })
+on_settled!(|| store.follow!(I18n.start(Local.read!("app.language"), Browser.languages!({}))))
+```
+
+**Recommended.** a: an app with no server writes one line, and the device's language is the
+package's business (`Intl.choose` over `Browser.languages!`). It needs `kept!` and `keep!` as
+functions, so intl doesn't depend on packages/local. Its store also says whether it has settled, so
+an app can hold its picker back until it shows the right language (Rack does).
+
+**Depends on it:** examples/rack's layout. **Undo:** drop `device_store!`; apps build their store.
+
 ## Open questions
 
 1. **Catalogs as Roc, or as files?** v1 writes catalogs as Roc lists of `(key, message)`.

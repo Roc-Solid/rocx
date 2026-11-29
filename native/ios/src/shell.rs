@@ -21,7 +21,7 @@ use dispatch2::DispatchQueue;
 use objc2::rc::Retained;
 use objc2::{ClassType, MainThreadMarker, msg_send, sel};
 use objc2_core_foundation::{CGPoint, CGRect, CGSize};
-use objc2_foundation::{NSDictionary, NSNotification, NSNotificationCenter, NSRunLoop, NSRunLoopCommonModes, NSSet, NSString, NSURL, NSUserDefaults, NSValue};
+use objc2_foundation::{NSDictionary, NSNotification, NSNotificationCenter, NSRunLoop, NSRunLoopCommonModes, NSSet, NSString, NSLocale, NSURL, NSUserDefaults, NSValue};
 use objc2_quartz_core::CADisplayLink;
 use objc2_ui_kit::NSObjectUIAccessibility;
 use objc2_ui_kit::{NSValueUIGeometryExtensions, 
@@ -238,6 +238,11 @@ impl rocx_native::Platform for Ios {
             }
             _ => false,
         }
+    }
+
+    /// The system's languages (D-164): NSLocale's preferred ones, most wanted first.
+    fn languages(&self) -> Vec<String> {
+        NSLocale::preferredLanguages().iter().map(|tag| tag.to_string()).collect()
     }
 
     /// Browser.ask!'s native halves (D-159): packages/local's `local.get` and `local.set`, kept in

@@ -1399,6 +1399,11 @@ borrow, as the clock is read).
   (a `Mismatch` where a branch or a row differs). Ask after it, in an effect's apply
   (`on_settled!`), as packages/local does.
 - On a phone the shell answers by the same names (AGENTS.md, "Ecosystem packages on every target").
+- Names beginning with `rocx:` are rocx's own questions, answered by engine.js (`builtinAsks`) and on
+  a phone by rocx-native, never by a page's script. `rocx:languages` is `Browser.languages!` (D-164):
+  the person's languages, most wanted first, as BCP 47 tags (`navigator.languages`; a phone's
+  system's), for an app with no server to pick its language by, as a server reads
+  `Accept-Language`. None in the server's render; ask in `on_settled!`. examples/rack does.
 
 ### Drag and drop (D-029)
 

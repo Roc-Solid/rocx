@@ -306,6 +306,8 @@ export class Engine {
 		this.shadows = new Map();
 		/** The effects rocx itself has (`Browser.call!("rocx:focus", id)`). */
 		this.builtins = { "rocx:focus": (id) => this.page?.getElementById?.(id)?.focus() };
+		/** The questions rocx itself answers (`Browser.languages!`, D-164: the browser's languages). */
+		this.builtinAsks = { "rocx:languages": () => (typeof navigator === "undefined" ? [] : [...(navigator.languages ?? [navigator.language].filter(Boolean))]) };
 	}
 
 	// ---- The wasm ----
@@ -458,7 +460,7 @@ export class Engine {
 			// threw: unanswered (0), the last two said in the console.
 			js_ask: (ptr, len) => {
 				const [name, arg] = this.fieldsAt(ptr, len);
-				const ask = this.asks[name] ?? globalThis.rocxAsks?.[name];
+				const ask = name.startsWith("rocx:") ? this.builtinAsks[name] : (this.asks[name] ?? globalThis.rocxAsks?.[name]);
 				if (typeof ask !== "function") {
 					// Told once a name, as a missing effect is (`js_call`): an app asks again and again.
 					this.unasked ??= new Set();

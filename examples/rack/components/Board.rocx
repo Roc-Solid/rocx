@@ -1,29 +1,39 @@
 import pf.Html
 import pf.Browser
-import pf.Solid exposing [create_memo!, create_signal!]
+import pf.Solid exposing [create_memo!, create_signal!, use_context!]
+import intl.Intl
+import intl.Language
+import ../I18n
 import ../Rack
 import Grid
 
 ## The game in progress: each player's score and whose turn it is, the board, and the move to make.
+## In the first round the table draws for who goes first, then next: a tap on a player who hasn't
+## played yet makes it their turn (the last of them has no choice), and that is the order after.
 ## A move is laid as it is on the table: tap the square its word starts on (again, to go down
 ## instead of across), and type the word, the board's letters in it too: each letter lands on the
-## board's next square, and what the word scores shows as it is typed, every word it makes. Mark a
-## blank by tapping its letter; Enter plays it, Escape lets it go. Or pass, or exchange. The typing
-## goes to a field nobody sees (`#word`), the one thing that brings a phone's keyboard up; a screen
-## reader reads it as where the word starts. Then the moves so far (the last one undone if it was wrong), the letters not seen yet,
-## and the way out: the game ended (the letters left on each rack) or thrown away.
+## board's next square as it is typed, and what the word scores shows once it can go there, every
+## word it makes. Why it can't is said only when it is played (Enter, or Play): a word is wrong on
+## its way. Mark a blank by tapping its letter; Escape lets the word go. Or pass, or exchange. The
+## typing goes to a field nobody sees (`#word`), the one thing that brings a phone's keyboard up; a
+## screen reader reads it as where the word starts. Every word is the page's language's
+## (packages/intl's context).
 Board := [].{
 	Stage : [Playing, Ending, Quitting]
 
-	## The word as typed, laid: nothing to lay yet, why it can't go there, or its tiles and score.
-	Attempt : [Nothing, Problem(Str), Ready({ tiles : List(Rack.Tile), scored : Rack.Scored })]
+	## The word as typed: nothing typed, its letters laid so far (and what it scores, or why it can't
+	## go there).
+	Attempt : [Nothing, Typed({ tiles : List(Rack.Tile), result : Try({ tiles : List(Rack.Tile), scored : Rack.Scored }, Rack.Problem) })]
 
 	view! : { game : Rack.Game, change! : Rack.Game => {}, finish! : Rack.Game, List(Str) => {}, quit! : () => {} } => Html
 	view! = |{ game, change!, finish!, quit! }| {
+		{ intl!, .. } = use_context!(Language.language_context)
 		(place!, set_place!) = create_signal!(Board.no_start)
 		(cursor!, set_cursor!) = create_signal!((Rack.centre, Rack.centre))
 		(draft!, set_draft!) = create_signal!("")
 		(blanks!, set_blanks!) = create_signal!(Board.no_blanks)
+		# Whether the word as it is now was played and refused: its problem is said till it changes.
+		(tried!, set_tried!) = create_signal!(Bool.False)
 		(stage!, set_stage!) = create_signal!(Board.playing)
 		(racks!, set_racks!) = create_signal!(Rack.nobody)
 		board! = create_memo!(|| Rack.board_of(game.moves))
@@ -34,6 +44,11 @@ Board := [].{
 			set_place!(NoStart)
 			set_draft!("")
 			set_blanks!([])
+			set_tried!(Bool.False)
+		}
+		type! = |typed| {
+			set_draft!(typed)
+			set_tried!(Bool.False)
 		}
 		# A square tapped: the word starts there, across; tapped again, down; the field takes the typing.
 		pick! = |row, col| {
@@ -44,6 +59,7 @@ Board := [].{
 					NoStart => Start({ row: row, col: col, direction: Across })
 				}
 			set_place!(next)
+			set_tried!(Bool.False)
 			Browser.focus!("word")
 		}
 		move! = |key| {
@@ -63,16 +79,18 @@ Board := [].{
 		blank! = |tile| {
 			square = (tile.row, tile.col)
 			set_blanks!(if (blanks!().contains(square)) blanks!().drop_if(|each| each == square) else blanks!().append(square))
+			set_tried!(Bool.False)
 		}
+		# The word played: on the board if it can go there; else why not, said now.
 		play! = || {
-			match attempt!() {
-				Ready(it) => {
+			match Board.ready(attempt!()) {
+				Ok(it) => {
 					change!(Rack.move(game, Word(it.tiles)))
 					clear!()
 					# Back to the board, at the square the word started on, for the next move.
 					Browser.focus!("square-${Rack.square(cursor!().0, cursor!().1)}")
 				}
-				_ => {}
+				Err(_) => set_tried!(Bool.True)
 			}
 		}
 		pass! = || {
@@ -91,82 +109,92 @@ Board := [].{
 			set_racks!(game.players.map(|_| ""))
 			set_stage!(Ending)
 		}
-		<section class="game-board" aria-label="The game">
-			<ol class="players" aria-label="Scores">
+		<section class="game-board" aria-label={intl!().t("board.scores", [])}>
+			<ol class="players" aria-label={intl!().t("board.scores", [])}>
 				{...game.players.map_with_index(|name, at|
 					<li key={at} class:turn={stage!() == Playing and Rack.turn(game) == at} aria-current={if (stage!() == Playing and Rack.turn(game) == at) "true" else "false"}>
-						<span class="name">{name}</span>
-						<span class="score">{Board.score(turns!(), at)}</span>
+						{if (stage!() == Playing and Board.can_pick(game, at)) {
+							<button type="button" class="player" aria-pressed={if (Rack.turn(game) == at) "true" else "false"} on:click={|| change!(Rack.play_next(game, at))}>
+								<span class="name">{name}</span>
+								<span class="score">{Board.score(turns!(), at)}</span>
+							</button>
+						} else {
+							<div class="player">
+								<span class="name">{name}</span>
+								<span class="score">{Board.score(turns!(), at)}</span>
+							</div>
+						}}
 					</li>
 				)}
 			</ol>
 			<Grid cells!={cells!} cursor!={cursor!} playing={Bool.True} pick!={pick!} move!={move!} />
 			{match stage!() {
 				Playing =>
-					<form class="enter" on:submit={play!} aria-label="The move">
-						<p class="whose">{Board.whose(game)}</p>
-						<p class="from">{Board.from(place!())}</p>
-						<input id="word" class="typing" type="text" autocomplete="off" autocapitalize="characters" spellcheck="false" enterkeyhint="done" value={draft!()} disabled?={place!() == NoStart} aria-label={Board.typing(place!())} aria-describedby="said" on:input.value={set_draft!} on:keydown.Escape={drop!} />
+					<form class="enter" on:submit={play!} aria-label={Board.whose(intl!(), game)}>
+						<p class="whose">{Board.whose(intl!(), game)}</p>
+						{if (Rack.picking(game)) <p class="draw">{if (game.moves.is_empty()) intl!().t("board.first", []) else intl!().t("board.next", [])}</p>}
+						<p class="from">{Board.from(intl!(), place!())}</p>
+						<input id="word" class="typing" type="text" autocomplete="off" autocapitalize="characters" spellcheck="false" enterkeyhint="done" value={draft!()} disabled?={place!() == NoStart} aria-label={Board.typing(intl!(), place!())} aria-describedby="said" on:input.value={type!} on:keydown.Escape={drop!} />
 						{if (Board.laid(attempt!()).len() > 0) {
 							<div class="blanks">
-								<span id="blanks-label">A blank? Tap its letter:</span>
+								<span id="blanks-label">{intl!().t("board.blanks", [])}</span>
 								<div class="letters" role="group" aria-labelledby="blanks-label">
 									{...Board.laid(attempt!()).map(|tile|
-										<button key={Rack.square(tile.row, tile.col)} type="button" class="letter-tile" class:blank={tile.blank} aria-pressed={if (tile.blank) "true" else "false"} aria-label={"${tile.letter} on ${Rack.square(tile.row, tile.col)}, a blank"} on:click={|| blank!(tile)}>{tile.letter}</button>
+										<button key={Rack.square(tile.row, tile.col)} type="button" class="letter-tile" class:blank={tile.blank} aria-pressed={if (tile.blank) "true" else "false"} aria-label={intl!().t("board.blank", [("letter", Text(tile.letter)), ("square", Text(Rack.square(tile.row, tile.col)))])} on:click={|| blank!(tile)}>{tile.letter}</button>
 									)}
 								</div>
 							</div>
 						}}
-						<p id="said" class="said" class:problem={Board.is_problem(attempt!())} aria-live="polite">{Board.said(attempt!())}</p>
+						<p id="said" class="said" class:problem={tried!() and Board.ready(attempt!()).is_err()} aria-live="polite">{Board.said(intl!(), attempt!(), tried!())}</p>
 						<div class="actions">
-							<button type="submit" class="primary" disabled?={!Board.ready(attempt!())}>{Board.play_label(attempt!())}</button>
-							<button type="button" on:click={pass!}>Pass</button>
-							<button type="button" on:click={exchange!}>Exchange</button>
+							<button type="submit" class="primary" disabled?={attempt!() == Nothing}>{Board.play_label(intl!(), attempt!())}</button>
+							<button type="button" on:click={pass!}>{intl!().t("board.pass", [])}</button>
+							<button type="button" on:click={exchange!}>{intl!().t("board.exchange", [])}</button>
 						</div>
 					</form>
 				Ending =>
 					<form class="enter" on:submit={|| finish!(game, racks!())} aria-labelledby="end-title">
-						<h2 id="end-title">The end</h2>
-						<p class="hint">The letters left on each rack (? for a blank). Whoever has none went out, and gets everyone else's.</p>
+						<h2 id="end-title">{intl!().t("end.title", [])}</h2>
+						<p class="hint">{intl!().t("end.hint", [])}</p>
 						<ul class="racks">
 							{...game.players.map_with_index(|name, at|
 								<li key={at}>
 									<label for={"rack-${at.to_str()}"}>{name}</label>
-									<input id={"rack-${at.to_str()}"} type="text" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="none" value={racks!().get(at) ?? ""} on:input.value={|typed| set_racks!(racks!().set(at, typed) ?? racks!())} />
+									<input id={"rack-${at.to_str()}"} type="text" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder={intl!().t("end.none", [])} value={racks!().get(at) ?? ""} on:input.value={|typed| set_racks!(racks!().set(at, typed) ?? racks!())} />
 									<span class="worth">{Board.rack_worth(game.language, racks!().get(at) ?? "")}</span>
 								</li>
 							)}
 						</ul>
 						<p class="final" aria-live="polite">{Board.preview(game, racks!())}</p>
 						<div class="actions">
-							<button type="submit" class="primary">Finish the game</button>
-							<button type="button" on:click={|| set_stage!(Playing)}>Back to the game</button>
+							<button type="submit" class="primary">{intl!().t("end.finish", [])}</button>
+							<button type="button" on:click={|| set_stage!(Playing)}>{intl!().t("end.back", [])}</button>
 						</div>
 					</form>
 				Quitting =>
 					<div class="enter">
-						<p>Throw this game away? It won't be kept with the games played.</p>
+						<p>{intl!().t("quit.ask", [])}</p>
 						<div class="actions">
-							<button type="button" class="danger" on:click={quit!}>Throw it away</button>
-							<button type="button" on:click={|| set_stage!(Playing)}>Keep playing</button>
+							<button type="button" class="danger" on:click={quit!}>{intl!().t("quit.yes", [])}</button>
+							<button type="button" on:click={|| set_stage!(Playing)}>{intl!().t("quit.no", [])}</button>
 						</div>
 					</div>
 			}}
 			<details class="unseen">
-				<summary>{"Letters not seen yet: ${Rack.unseen_count(game.language, board!()).to_str()}"}</summary>
-				<ul aria-label="Letters not seen yet, with how many of each">
+				<summary>{intl!().t("unseen", [("count", Int(Rack.unseen_count(game.language, board!()).to_i64_wrap()))])}</summary>
+				<ul aria-label={intl!().t("unseen.label", [])}>
 					{...Rack.unseen(game.language, board!()).map(|each|
 						<li key={each.letter} class:gone={each.left == 0}>
-							<span class="letter">{if (each.letter == "?") "blank" else each.letter}</span>
+							<span class="letter">{if (each.letter == "?") intl!().t("unseen.blank", []) else each.letter}</span>
 							<span class="count">{each.left.to_str()}</span>
 						</li>
 					)}
 				</ul>
 			</details>
-			<h2>Moves</h2>
-			{if (game.moves.is_empty()) <p class="hint">No moves yet.</p>}
-			<ol class="moves" aria-label="Moves, the newest first">
-				{...Board.recent(game, turns!()).map(|shown|
+			<h2>{intl!().t("moves", [])}</h2>
+			{if (game.moves.is_empty()) <p class="hint">{intl!().t("moves.none", [])}</p>}
+			<ol class="moves" aria-label={intl!().t("moves.label", [])}>
+				{...Board.recent(intl!(), game, turns!()).map(|shown|
 					<li key={shown.at}>
 						<span class="number">{(shown.at + 1).to_str()}</span>
 						<span class="who">{shown.name}</span>
@@ -176,9 +204,9 @@ Board := [].{
 				)}
 			</ol>
 			<div class="way-out">
-				<button type="button" on:click={undo!} disabled?={game.moves.is_empty()}>Undo the last move</button>
-				<button type="button" on:click={end!}>End the game</button>
-				<button type="button" class="quiet" on:click={|| set_stage!(Quitting)}>Throw it away</button>
+				<button type="button" on:click={undo!} disabled?={game.moves.is_empty()}>{intl!().t("undo", [])}</button>
+				<button type="button" on:click={end!}>{intl!().t("end", [])}</button>
+				<button type="button" class="quiet" on:click={|| set_stage!(Quitting)}>{intl!().t("quit", [])}</button>
 			</div>
 		</section>
 	}
@@ -192,7 +220,8 @@ Board := [].{
 	playing : Board.Stage
 	playing = Playing
 
-	## The word as typed, laid from where it starts, and scored.
+	## The word as typed from where it starts: its letters as far as they go, and whether it can go
+	## there.
 	attempt : Rack.Language, List(Rack.Tile), [NoStart, Start(Rack.Place)], Str, List((U64, U64)) -> Board.Attempt
 	attempt = |language, board, place, typed, blanks|
 		match place {
@@ -201,77 +230,80 @@ Board := [].{
 				if typed.trim().is_empty() {
 					Nothing
 				} else {
-					match Rack.put(board, language, start, typed, blanks) {
-						Ok(it) => Ready(it)
-						Err(why) => Problem(Rack.problem_text(why))
-					}
+					Typed({ tiles: Rack.laid_so_far(board, language, start, typed, blanks), result: Rack.put(board, language, start, typed, blanks) })
 				}
 		}
 
-	## The new tiles of a word that can be laid (none of one that can't).
+	## The tiles the board shows for the word typed: what can go there, or its letters as far as they go.
 	laid : Board.Attempt -> List(Rack.Tile)
 	laid = |tried|
 		match tried {
-			Ready(it) => it.tiles
-			_ => []
+			Typed(typed) =>
+				match typed.result {
+					Ok(it) => it.tiles
+					Err(_) => typed.tiles
+				}
+			Nothing => []
 		}
 
-	ready : Board.Attempt -> Bool
+	## The word as it can be played, or why it can't (nothing typed: no tiles).
+	ready : Board.Attempt -> Try({ tiles : List(Rack.Tile), scored : Rack.Scored }, Rack.Problem)
 	ready = |tried|
 		match tried {
-			Ready(_) => Bool.True
-			_ => Bool.False
+			Typed(typed) => typed.result
+			Nothing => Err(NoTiles)
 		}
 
-	is_problem : Board.Attempt -> Bool
-	is_problem = |tried|
-		match tried {
-			Problem(_) => Bool.True
-			_ => Bool.False
-		}
-
-	## What the field says of the word: what it scores, word by word, or why it can't go there.
-	said : Board.Attempt -> Str
-	said = |tried|
-		match tried {
-			Nothing => ""
-			Problem(why) => why
-			Ready(it) => {
+	## What the panel says of the word: what it scores, word by word, once it can go there; why it
+	## can't, once it was played anyway.
+	said : Intl, Board.Attempt, Bool -> Str
+	said = |intl, tried, refused|
+		match Board.ready(tried) {
+			Ok(it) => {
 				words = Str.join_with(it.scored.words.map(|word| "${word.word} ${word.points.to_str()}"), " · ")
-				seven = if (it.scored.all_seven) " · all seven ${Rack.bonus_all_seven.to_str()}" else ""
+				seven = if (it.scored.all_seven) " · ${intl.t("board.all_seven", [("points", Int(Rack.bonus_all_seven.to_i64_wrap()))])}" else ""
 				"${words}${seven}"
 			}
+			Err(why) => if (refused and tried != Nothing) I18n.problem(intl, why) else ""
 		}
 
-	## The play button's words: what the word scores.
-	play_label : Board.Attempt -> Str
-	play_label = |tried|
-		match tried {
-			Ready(it) => "Play for ${it.scored.points.to_str()}"
-			_ => "Play"
+	## The play button's words: what the word scores, once it can go there.
+	play_label : Intl, Board.Attempt -> Str
+	play_label = |intl, tried|
+		match Board.ready(tried) {
+			Ok(it) => intl.t("board.play_for", [("points", Int(it.scored.points.to_i64_wrap()))])
+			Err(_) => intl.t("board.play", [])
 		}
 
 	## Whose turn it is.
-	whose : Rack.Game -> Str
-	whose = |game| "${game.players.get(Rack.turn(game)) ?? ""}'s move"
+	whose : Intl, Rack.Game -> Str
+	whose = |intl, game| intl.t("board.whose", [("name", Text(game.players.get(Rack.turn(game)) ?? ""))])
+
+	## Whether a player's card picks them to play now: the first round's, of a player who hasn't
+	## played yet, while there is a choice.
+	can_pick : Rack.Game, U64 -> Bool
+	can_pick = |game, at| Rack.picking(game) and at >= game.moves.len()
 
 	## What to do next: pick the square, or type, and how to turn the word.
-	from : [NoStart, Start(Rack.Place)] -> Str
-	from = |place|
+	from : Intl, [NoStart, Start(Rack.Place)] -> Str
+	from = |intl, place|
 		match place {
-			NoStart => "Tap the square the word starts on, then type the word, the board's letters too."
+			NoStart => intl.t("board.from.none", [])
 			Start(start) => {
-				named = Rack.square(start.row, start.col)
-				if (start.direction == Across) "From ${named}, across: type the word. Tap ${named} again to go down." else "From ${named}, down: type the word. Tap ${named} again to go across."
+				named = Text(Rack.square(start.row, start.col))
+				if (start.direction == Across) intl.t("board.from.across", [("square", named)]) else intl.t("board.from.down", [("square", named)])
 			}
 		}
 
 	## The typing field's name, as a screen reader says it: where the word starts.
-	typing : [NoStart, Start(Rack.Place)] -> Str
-	typing = |place|
+	typing : Intl, [NoStart, Start(Rack.Place)] -> Str
+	typing = |intl, place|
 		match place {
-			NoStart => "The word: pick its first square on the board"
-			Start(start) => "The word from ${Rack.square(start.row, start.col)}, ${if (start.direction == Across) "across" else "down"}"
+			NoStart => intl.t("board.typing.none", [])
+			Start(start) => {
+				named = Text(Rack.square(start.row, start.col))
+				if (start.direction == Across) intl.t("board.typing.across", [("square", named)]) else intl.t("board.typing.down", [("square", named)])
+			}
 		}
 
 	## The square the next letter goes on, while a word is being typed.
@@ -299,19 +331,19 @@ Board := [].{
 	score = |turns, at| turns.fold(0.U64, |sum, each| if (each.player == at) sum + each.points else sum).to_str()
 
 	## The moves, the newest first, as the list shows them.
-	recent : Rack.Game, List(Rack.Turn) -> List({ at : U64, name : Str, what : Str, made : Str })
-	recent = |game, turns|
+	recent : Intl, Rack.Game, List(Rack.Turn) -> List({ at : U64, name : Str, what : Str, made : Str })
+	recent = |intl, game, turns|
 		turns
-			.map_with_index(|each, at| { at: at, name: game.players.get(each.player) ?? "", what: Board.what(each), made: if (each.points == 0) "" else "+${each.points.to_str()}" })
+			.map_with_index(|each, at| { at: at, name: game.players.get(each.player) ?? "", what: Board.what(intl, each), made: if (each.points == 0) "" else "+${each.points.to_str()}" })
 			.rev()
 
 	## What a move was: its words (the main one first), a pass, an exchange.
-	what : Rack.Turn -> Str
-	what = |turn|
+	what : Intl, Rack.Turn -> Str
+	what = |intl, turn|
 		match turn.play {
 			Word(_) => Str.join_with(turn.words.map(|word| word.word), ", ")
-			Pass => "pass"
-			Exchange => "exchange"
+			Pass => intl.t("moves.pass", [])
+			Exchange => intl.t("moves.exchange", [])
 		}
 
 	## A rack's letters' worth, as typed: `−10`, or nothing for none.
@@ -343,6 +375,12 @@ Board := [].{
 		.players li {
 			display: flex;
 			flex: 1;
+			min-width: 0;
+		}
+
+		.player {
+			display: flex;
+			flex: 1;
 			flex-direction: column;
 			align-items: center;
 			gap: 0.1rem;
@@ -352,11 +390,25 @@ Board := [].{
 			border: 2px solid var(--line);
 			border-radius: 0.8rem;
 			background: #ffffff;
+			color: var(--ink);
+			font: inherit;
 		}
 
-		.players li.turn {
+		button.player {
+			border-style: dashed;
+			cursor: pointer;
+		}
+
+		.players li.turn .player {
+			border-style: solid;
 			border-color: var(--board);
 			background: var(--board-soft);
+		}
+
+		.draw {
+			margin: 0;
+			color: var(--board);
+			font-weight: 700;
 		}
 
 		.name {

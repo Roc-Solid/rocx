@@ -1,21 +1,25 @@
 import pf.Html
 import pf.Router
 import pf.Time
+import pf.Title
+import pf.Solid exposing [use_context!]
+import intl.Language
 import local.Local
 import ../Rack
 import ../Generated/Paths
 import ../components/NewGame
 import ../components/Board
 
-## The game: a new one (whose tiles, who plays, in what order), or the one in progress on its board
-## (each player's score, whose turn it is, the word to lay, the moves so far, and its end). Everything is kept on the
-## device (packages/local): the players played with, the game in progress and the games played,
-## each a signal that keeps itself. The page shows none of it until what the device keeps is read
-## (`Local.loaded!`): the static copy's HTML is rendered with nothing kept, so it says it is reading
-## the game, and a game in progress doesn't flash the new-game form by on the way.
+## The game: a new one (whose tiles, who plays), or the one in progress on its board (each player's
+## score, whose turn it is, the word being typed onto it, the moves so far, and its end). Everything
+## is kept on the device (packages/local): the players played with, the game in progress and the
+## games played, each a signal that keeps itself. The page shows none of it until what the device
+## keeps is read (`Local.loaded!`): the static copy's HTML is rendered with nothing kept, so a game in
+## progress doesn't flash the new-game form by on the way.
 meta = { title: "Rack" }
 
 view! = |_| {
+	{ intl!, .. } = use_context!(Language.language_context)
 	(known!, set_known!) = Local.signal!("rack.players", Rack.nobody)
 	(table!, set_table!) = Local.signal!("rack.table", Rack.idle)
 	(games!, set_games!) = Local.signal!("rack.games", Rack.no_games)
@@ -36,8 +40,9 @@ view! = |_| {
 	quit! = || set_table!(Idle)
 	screen! = || if (ready!()) Game.screen(table!()) else Reading
 	<main class="game">
+		<Title>{intl!().t("title.game", [])}</Title>
 		{match screen!() {
-			Reading => <p class="reading" aria-busy="true">Reading the game…</p>
+			Reading => <p class="reading" aria-busy="true"></p>
 			New => <NewGame known={known!()} start!={start!} forget!={forget!} />
 			Board(game) => <Board game={game} change!={change!} finish!={finish!} quit!={quit!} />
 		}}

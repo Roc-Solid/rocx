@@ -1,4 +1,7 @@
 import pf.Html
+import pf.Solid exposing [use_context!]
+import intl.Intl
+import intl.Language
 import ../Rack
 
 ## The board: fifteen rows of fifteen squares, each a tile (its letter and points; a blank's letter
@@ -15,8 +18,9 @@ Grid := [].{
 	Cell : { row : U64, col : U64, letter : Str, points : U64, blank : Bool, mark : [Board, New, Last, Bare], bonus : Rack.Bonus, start : [NoStart, Start(Rack.Direction)], caret : Bool }
 
 	view! : { cells! : () => List(List(Grid.Cell)), cursor! : () => (U64, U64), playing : Bool, pick! : U64, U64 => {}, move! : Str => {} } => Html
-	view! = |{ cells!, cursor!, playing, pick!, move! }|
-		<div class="grid" role="grid" aria-label="The board" aria-readonly={if (playing) "false" else "true"}>
+	view! = |{ cells!, cursor!, playing, pick!, move! }| {
+		{ intl!, .. } = use_context!(Language.language_context)
+		<div class="grid" role="grid" aria-label={intl!().t("grid.label", [])} aria-readonly={if (playing) "false" else "true"}>
 			{...cells!().map_with_index(|row, r|
 				<div key={r} class="row" role="row">
 					{...row.map_with_index(|cell, c|
@@ -27,7 +31,7 @@ Grid := [].{
 									id={"square-${Rack.square(cell.row, cell.col)}"}
 									class={Grid.classes(cell)}
 									tabindex={if (cursor!() == (cell.row, cell.col)) "0" else "-1"}
-									aria-label={Grid.label(cell)}
+									aria-label={Grid.label(intl!(), cell)}
 									on:click={|| pick!(cell.row, cell.col)}
 									on:keydown.ArrowLeft={|| move!("ArrowLeft")}
 									on:keydown.ArrowRight={|| move!("ArrowRight")}
@@ -36,16 +40,17 @@ Grid := [].{
 									on:keydown.Home={|| move!("Home")}
 									on:keydown.End={|| move!("End")}
 								>
-									{Grid.face(cell)}
+									{Grid.face(intl!(), cell)}
 								</button>
 							} else {
-								<span class={Grid.classes(cell)} aria-label={Grid.label(cell)} role="img">{Grid.face(cell)}</span>
+								<span class={Grid.classes(cell)} aria-label={Grid.label(intl!(), cell)} role="img">{Grid.face(intl!(), cell)}</span>
 							}}
 						</div>
 					)}
 				</div>
 			)}
 		</div>
+	}
 
 	## The board's squares, row by row: `board`'s tiles, `new` ones marked as the word being laid,
 	## `last` ones as the last move's, where a word starts, and where its next letter goes (`caret`).
@@ -75,8 +80,8 @@ Grid := [].{
 
 	## What a square shows: its tile's letter and points, or its bonus (`2W`, `3L`, the centre's
 	## ◆), or the way a word starting there goes.
-	face : Grid.Cell -> Html
-	face = |cell|
+	face : Intl, Grid.Cell -> Html
+	face = |intl, cell|
 		if cell.mark != Bare {
 			<>
 				<span class="letter">{cell.letter}</span>
@@ -86,56 +91,56 @@ Grid := [].{
 			match cell.start {
 				Start(Across) => <span class="arrow" aria-hidden="true">→</span>
 				Start(Down) => <span class="arrow" aria-hidden="true">↓</span>
-				NoStart => <span class="bonus" aria-hidden="true">{Grid.short(cell)}</span>
+				NoStart => <span class="bonus" aria-hidden="true">{Grid.short(intl, cell)}</span>
 			}
 		}
 
 	## A bonus as the square shows it.
-	short : Grid.Cell -> Str
-	short = |cell|
+	short : Intl, Grid.Cell -> Str
+	short = |intl, cell|
 		if cell.row == Rack.centre and cell.col == Rack.centre {
 			"◆"
 		} else {
 			match cell.bonus {
-				DoubleLetter => "2L"
-				TripleLetter => "3L"
-				DoubleWord => "2W"
-				TripleWord => "3W"
+				DoubleLetter => intl.t("grid.short.dl", [])
+				TripleLetter => intl.t("grid.short.tl", [])
+				DoubleWord => intl.t("grid.short.dw", [])
+				TripleWord => intl.t("grid.short.tw", [])
 				Plain => ""
 			}
 		}
 
 	## A square's name for a screen reader: where it is, then its tile or its bonus, then whether a
-	## word starts there.
-	label : Grid.Cell -> Str
-	label = |cell| {
+	## word starts there, or its next letter goes there.
+	label : Intl, Grid.Cell -> Str
+	label = |intl, cell| {
 		named = Rack.square(cell.row, cell.col)
 		what =
 			if cell.mark != Bare {
 				kind =
 					match cell.mark {
-						New => ", being laid"
-						Last => ", the last move"
+						New => intl.t("grid.new", [])
+						Last => intl.t("grid.last", [])
 						_ => ""
 					}
-				worth = if (cell.points == 1) "1 point" else "${cell.points.to_str()} points"
-				if (cell.blank) "${cell.letter}, a blank${kind}" else "${cell.letter}, ${worth}${kind}"
+				tile = if (cell.blank) intl.t("grid.blank", [("letter", Text(cell.letter))]) else intl.t("grid.tile", [("letter", Text(cell.letter)), ("points", Int(cell.points.to_i64_wrap()))])
+				"${tile}${kind}"
 			} else {
 				match cell.bonus {
-					DoubleLetter => "double letter"
-					TripleLetter => "triple letter"
-					DoubleWord => if (cell.row == Rack.centre and cell.col == Rack.centre) "centre, double word" else "double word"
-					TripleWord => "triple word"
-					Plain => "empty"
+					DoubleLetter => intl.t("grid.dl", [])
+					TripleLetter => intl.t("grid.tl", [])
+					DoubleWord => if (cell.row == Rack.centre and cell.col == Rack.centre) intl.t("grid.centre", []) else intl.t("grid.dw", [])
+					TripleWord => intl.t("grid.tw", [])
+					Plain => intl.t("grid.empty", [])
 				}
 			}
 		way =
 			match cell.start {
-				Start(Across) => ", the word starts here, across"
-				Start(Down) => ", the word starts here, down"
+				Start(Across) => intl.t("grid.start.across", [])
+				Start(Down) => intl.t("grid.start.down", [])
 				NoStart => ""
 			}
-		next = if (cell.caret) ", the next letter goes here" else ""
+		next = if (cell.caret) intl.t("grid.next", []) else ""
 		"${named}, ${what}${way}${next}"
 	}
 
