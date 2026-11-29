@@ -305,7 +305,9 @@ view! = |_|
 					<strong>A new file is guarded by where it is.</strong> A page or endpoint added to the group runs
 					behind its middleware with no line of its own. A route file can't name middleware:
 					<code>rocx build</code> refuses <code>middleware = …</code> in a page, an endpoint, a layout or the
-					error page, and says which <code>+middleware.roc</code> to move it to.
+					error page, and says which <code>+middleware.roc</code> to move it to. A
+					<code>+middleware.roc</code> with no page, endpoint or channel in its folder or below it guards
+					nothing (a group emptied by a move): <code>rocx build</code> warns of it.
 				</li>
 				<li>
 					<strong>Only some requests.</strong> <code>{"Middleware.when(Server.changes, guard)"}</code> runs

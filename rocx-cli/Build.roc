@@ -321,6 +321,9 @@ Build := [].{
 				$said = $said.append("✗ ${here}/${problem}")
 				$failed = Bool.True
 			}
+			for warning in Routes.idle_middlewares(table) {
+				$said = $said.append("⚠ ${here}/${warning}")
+			}
 			pages = Routes.has_pages(table)
 			jobs = Routes.jobs_in!(dir, table)
 			actors = Routes.actors_in!(dir, table)

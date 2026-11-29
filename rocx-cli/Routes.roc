@@ -241,6 +241,22 @@ Routes := [].{
 		if (said.is_empty()) None else Some(Str.join_with(said, " → "))
 	}
 
+	## A directory's `+middleware.roc` with no page, endpoint or channel in its directory or below it
+	## (a group emptied by a move): written as a module nothing runs, a warning each (`rocx build`
+	## says it). `routes/+middleware.roc` runs around every request, the ones no route answers too.
+	idle_middlewares : Table -> List(Str)
+	idle_middlewares = |table| {
+		routed = table.pages.map(|entry| entry.file).concat(table.servers.map(|entry| entry.file))
+		table.middlewares
+			.keep_if(
+				|each| {
+					under = each.file.drop_suffix("+middleware.roc")
+					!under.is_empty() and !routed.any(|file| file.starts_with(under))
+				},
+			)
+			.map(|each| "routes/${each.file}: guards nothing: no page, endpoint or channel is in its directory or below it, so nothing runs it (a group emptied by a move?). Delete it, or put the route files it is for under it")
+	}
+
 	## What is wrong with where the app names middleware (D-103), a line each: a `+middleware.roc`
 	## that names none, and a page, an endpoint, a layout or the error page that names its own
 	## (`middleware = …`): a directory's middleware is its `+middleware.roc`, which runs around every
@@ -3915,6 +3931,10 @@ Routes := [].{
 			"middlewareProblems" => {
 				table = Routes.table_from(arg(0))?
 				Ok(Value.strs(Routes.middleware_problems(table, Routes.sources_from(arg(1)))))
+			}
+			"idleMiddlewares" => {
+				table = Routes.table_from(arg(0))?
+				Ok(Value.strs(Routes.idle_middlewares(table)))
 			}
 			"routesModule" => {
 				table = Routes.table_from(arg(0))?

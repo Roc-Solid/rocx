@@ -6,7 +6,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from "node:os";
 import { dirname, join, relative } from "node:path";
 import { build } from "../rocx-cli/rocx.mjs";
-import { actorsIn, apiModule, appModule, clientMainModule, contractProblems, definitions, findRouteFiles, handlersModule, jobsIn, matches, metaProblems, middlewareProblems, migrationsIn, pathsModule, rootModule, routeList, routeModule, routesModule, routesTable, routeTable, tagNames, viewProblems } from "../rocx-cli/rocx.mjs";
+import { actorsIn, apiModule, appModule, clientMainModule, contractProblems, definitions, findRouteFiles, handlersModule, idleMiddlewares, jobsIn, matches, metaProblems, middlewareProblems, migrationsIn, pathsModule, rootModule, routeList, routeModule, routesModule, routesTable, routeTable, tagNames, viewProblems } from "../rocx-cli/rocx.mjs";
 
 const files = ["+layout.rocx", "+page.rocx", "+error.rocx", "blog/+layout.rocx", "blog/+page.rocx", "blog/[slug]/+page.rocx", "blog/[slug]/+server.rocx", "blog/new/+page.rocx", "getting-started/+page.rocx", "feed/+server.roc"];
 
@@ -473,6 +473,15 @@ test("routes: a +middleware.roc runs around every route file in its directory an
 		"a +middleware.roc that names none; a route file that names its own",
 	);
 	assert.match(middlewareProblems(table, named)[1], /names its own middleware, which a directory's \+middleware\.roc names now \(D-103\): move the line to routes\/open\/\+middleware\.roc/);
+	// A +middleware.roc with no route file in its directory or below it guards nothing: a warning.
+	assert.deepEqual(idleMiddlewares(table), []);
+	const emptied = routeTable([...files, "(gone)/+middleware.roc", "(gone)/+layout.rocx", "(members)/old/+middleware.roc"]);
+	assert.deepEqual(
+		idleMiddlewares(emptied).map((line) => line.split(": ")[0]),
+		["routes/(gone)/+middleware.roc", "routes/(members)/old/+middleware.roc"],
+		"a group with only a layout left, a directory with nothing; routes/'s own runs around every request",
+	);
+	assert.match(idleMiddlewares(emptied)[0], /guards nothing: no page, endpoint or channel is in its directory or below it/);
 	assert.throws(() => routeTable(["(a)/x/+page.rocx", "(b)/x/+page.rocx"]), /both answer \/x/);
 	assert.throws(() => routeTable(["(a)/x/+server.roc", "x/+server.roc"]), /both answer \/x/);
 	assert.throws(() => routeTable(["+middleware.rocx"]), /plain Roc: call it \+middleware\.roc/);

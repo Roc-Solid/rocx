@@ -217,8 +217,6 @@ and what is parked, with why.
   getter ends in `_ => Html.unmatched!(…)`, which a one-variant type would call redundant.
   The private app (its own repository under examples/) writes many `{=x}` holes: tell its sessions
   before rocx refuses them.
-- **A `+middleware.roc` that guards nothing (D-103):** one in a directory with no route file below
-  it (a group emptied by a move) is written as a module nothing imports; `rocx build` could say so.
 - **A lint for a page and an endpoint at one path (D-100)**, configurable: `rocx lint` warns of a
   folder with both `+page.rocx` and `+server.roc`, pointing at `routes/api/<the page's path>/`,
   off or an error as an app's settings say. D-100 is docs only for now.
