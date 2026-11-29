@@ -75,8 +75,8 @@ curl -fsSL https://github.com/Roc-Solid/rocx/releases/latest/download/install.sh
 
 It checks each download's SHA-256, adds `~/.rocx/bin` to your shell's PATH (`sh -s --
 --no-modify-path` doesn't), and says how to remove it all (`rm -rf ~/.rocx`). With Nix: `nix profile install
-github:Roc-Solid/rocx`, or `nix run github:Roc-Solid/rocx -- new my-app`. The first release isn't
-out yet: until it is, set up from a clone (below).
+github:Roc-Solid/rocx`, or `nix run github:Roc-Solid/rocx -- new my-app`. The releases, each with its notes and checksums,
+are on [GitHub](https://github.com/Roc-Solid/rocx/releases); the first is 2026.11.29.
 
 ### A new app
 
@@ -100,7 +100,7 @@ builds with; its `CLAUDE.md` imports `AGENTS.md` (D-108).
 
 ### From a clone
 
-To work on Roc Solid itself, or before the first release:
+To work on Roc Solid itself:
 
 - macOS or Linux, with `git`, `curl` and [`just`](https://github.com/casey/just) (and `python3`
   when `just setup` downloads Zig: it reads Zig's checksum with it).

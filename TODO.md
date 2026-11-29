@@ -106,11 +106,6 @@ None known now (2026-11-29).
   changes from the app, Connect, embedded Checkout) wait for an app that needs them.
 - **The other packages' `PROPOSALS.md`** (admin, forms, intl, mcp, otel, push, testing) have more
   ideas and questions waiting.
-- **The first release (D-078), waiting on the user:** (the `LICENSE` is MIT, 2026-11-27; every
-  platform's fork compiler, x86_64 Linux too, published and pinned with D-115) a `v<date>` tag, which
-  runs `.github/workflows/release.yml` (hosts, packs, smoke on macOS and Alpine arm64/x86_64,
-  publish). Once it is out: drop "the first release isn't out yet" from README.md's Getting
-  started and the front page, and redeploy the docs site.
 - **The live docs site** (roc-solid.github.io) was last deployed on 2026-11-28, from e337d42:
   what master has since (D-129 on, the one engine and the phones' pages among it) isn't live.
   `just deploy-pages` waits for the maintainer's go.
@@ -367,6 +362,10 @@ None known now (2026-11-29).
   2026-11-29): as the drawer closed, the animations at the transition's `ready` were the page's fade
   (`admin-fade-in`, `admin-fade-out`), not `admin-drawer-out`, as if the drawer's old view had no
   `view-transition-name` by then. Once in the dozen runs looked at; not reproduced.
+- **The channels backlog test failed once on CI** (`just test-server`, "channels: a subscriber behind
+  its channel's backlog hears resync (and on_open!'s) instead of what it missed; latest-wins messages
+  replace each other…", on master 427df38, 2026-11-29; it passed on the next run, e5a53b0): find what it
+  waits on by time, as the other channels tests were made to wait on what they check.
 - **The channels "an open stream holds no thread" test hangs under load**
   (`server/test/server.test.mjs`, 40 streams on `--roc-threads 2`): twice on 2026-11-25 it never
   finished (12 minutes, the server idle), once in a full run just after `just check` (load 11 to

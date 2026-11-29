@@ -180,7 +180,7 @@ view! = |_| {
 						</p>
 						<Code source={"curl -fsSL https://github.com/Roc-Solid/rocx/releases/latest/download/install.sh | sh"} numbers={Bool.False} plain />
 						<p>
-							The first release isn't out yet. Until then, build from a clone with git and
+							To work on Roc Solid itself, build it from a clone with git and
 							<a href="https://just.systems">just</a>: <code>just setup</code> fetches the rest into
 							<code>.tools/</code> and builds <code>bin/rocx</code>.
 						</p>
