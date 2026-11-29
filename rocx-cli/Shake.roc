@@ -1,43 +1,43 @@
-## The browser's runtime with only what an app uses (D-087): what `rocx build --static` and
-## `--release` ship as runtime.js, before it is minified. web/runtime.js answers every host function
-## any app's wasm may call (`makeImports`), and has the code each needs; an app's wasm imports only
-## the ones its code reaches (the js-framework-benchmark's page, 22 of about 70). So the imports it
-## doesn't import go, and then every member of `Runtime` nothing left names: a member is kept when
-## its name follows a `.` in code that is kept (`this.flush()`, `runtime.live()`, `Runtime.target(…)`),
-## starting from everything outside the class, the constructor, the static fields, the imports the
-## wasm has, and what code outside the runtime calls (`kept`: start.js, the tests, plugins' scripts).
-## A name is a name wherever it is (in a string, another object's property): what that keeps is kept
-## for nothing, never taken away for something.
+## The engine's page side with only what an app uses (D-087, for web/engine.js since the one
+## runtime): what `rocx build` and `--static` ship in start.js, before it is minified. web/engine.js
+## answers every function the engine's wasm may import (`imports`), and has the code each needs; an
+## app's wasm imports only those its engine reaches (a build without live updates has no
+## `js_stream`). So the imports it doesn't import go, and then every member of `Engine` nothing left
+## names: a member is kept when its name follows a `.` in code that is kept (`this.flush()`,
+## `engine.live()`, `Engine.load(…)`), starting from everything outside the class, the constructor,
+## the static fields, the imports the wasm has, and what code outside the engine calls (`kept`:
+## start.js, the tests, plugins' scripts). A name is a name wherever it is (in a string, another
+## object's property): what that keeps is kept for nothing, never taken away for something.
 ##
-## It reads the runtime by its lines, as it is written: a member begins at a line with one tab and
+## It reads the engine by its lines, as it is written: a member begins at a line with one tab and
 ## ends at the next line that is one tab and `}` (a field is one line), and the imports are the
-## entries at three tabs in `makeImports`'s object. A runtime written another way is `Unshaped`, and
-## the caller ships it whole.
+## entries at three tabs in `imports`'s object. An engine written another way is `Unshaped`, and the
+## caller ships it whole.
 import Minify
 import Text
 
 Shake := [].{
 
-	## What code outside the runtime calls on it: start.js (`load`, `hydrateDocument`), the tests
-	## (`hydrate`, `mount`, `live`, `flush`, `notes`, `allocations`), and pages' and plugins' scripts
-	## (`fileOf`, `here`, `under`). (`navigate` is the app's when it navigates, and `renderToString`
-	## the server's, never a browser's.)
+	## What code outside the engine calls on it in a page: start.js (`load`, `hydrateDocument`), the
+	## tests (`hydrate`, `mount`, `live`, `flush`, `notes`, `navigate`, `counts`, `pending`), and
+	## pages' and plugins' scripts (`fileOf`, `here`, `under`). (`renderToString` is the tests' in
+	## Node, which read web/engine.js whole.)
 	kept : List(Str)
-	kept = ["constructor", "load", "hydrateDocument", "hydrate", "mount", "flush", "live", "notes", "allocations", "fileOf", "here", "under"]
+	kept = ["constructor", "load", "hydrateDocument", "hydrate", "mount", "flush", "live", "notes", "fileOf", "here", "under", "navigate", "counts", "pending"]
 
-	## The features a line of the runtime may be marked with (`… //#nav`), each left out with its lines
-	## where the app doesn't use it (`Static.features!` says which it does): navigating in place
-	## (D-040), drags, a pointer's point, and moves (`transition:move`'s glides).
+	## The features a line of the engine may be marked with (`… //#nav`), each left out with its lines
+	## where the app doesn't use it (`Static.features!` says which it does): the engine's (web/host's
+	## cargo features, the wasm built with the same).
 	features : List(Str)
-	features = ["nav", "drag", "point", "moves"]
+	features = ["live", "nav", "motion", "drag", "point", "frames", "forms", "files", "templates"]
 
-	## The runtime without what the wasm, importing `imported`, never reaches, nor the lines of the
-	## features not in `used`; or why it can't be read.
+	## The engine's page side without what the wasm, importing `imported`, never reaches, nor the
+	## lines of the features not in `used`; or why it can't be read.
 	runtime : Str, List(Str), List(Str) -> Try(Str, [Unshaped(Str)])
 	runtime = |whole, imported, used| {
 		off = Shake.features.keep_if(|feature| !used.contains(feature)).map(|feature| "//#${feature}")
 		lines = whole.split_on("\n").keep_if(|line| !off.any(|mark| line.ends_with(mark)))
-		begin = Shake.index_where(lines, 0, |line| line.starts_with("export class Runtime {")) ?? return Err(Unshaped("no `export class Runtime {`"))
+		begin = Shake.index_where(lines, 0, |line| line.starts_with("export class Engine {")) ?? return Err(Unshaped("no `export class Engine {`"))
 		end = Shake.index_where(lines, begin + 1, |line| line == "}") ?? return Err(Unshaped("the class never ends"))
 		listed = Shake.members(lines, begin + 1, end)?
 		answered = Shake.entries(lines, listed)?
@@ -46,7 +46,7 @@ Shake := [].{
 		outside = lines.take_first(begin + 1).concat(lines.drop_first(end))
 		roots = listed.keep_if(|member| member.field or Shake.kept.contains(member.name))
 		wanted = answered.keep_if(|entry| imported.contains(entry.name))
-		# A member's own code: `makeImports`'s without its entries, each reached on its own.
+		# A member's own code: `imports`'s without its entries, each reached on its own.
 		entry_lines = answered.map(|entry| (entry.from, entry.to))
 		var $names = Shake.names(Str.join_with(outside, "\n"), [])
 		for member in roots {
@@ -98,7 +98,11 @@ Shake := [].{
 				$at = $at + 1
 			} else {
 				name = Shake.member_name(line) ?? return Err(Unshaped("line ${($at + 1).to_str()} begins no member I know: ${line}"))
-				if line.ends_with("{") {
+				if line.ends_with("{}") {
+					# A method of one line (`flush() {}`).
+					$out = $out.append({ name, from: $at, to: $at + 1, field: Bool.False })
+					$at = $at + 1
+				} else if line.ends_with("{") {
 					close = Shake.index_where(lines, $at + 1, |each| each == "\t}") ?? return Err(Unshaped("${name} never ends"))
 					$out = $out.append({ name, from: $at, to: close + 1, field: Bool.False })
 					$at = close + 1
@@ -113,11 +117,11 @@ Shake := [].{
 		Ok($out)
 	}
 
-	## `makeImports`'s entries (`js_…: …` at three tabs in the object it answers), each its name and
-	## its lines, to the next entry, comment or the object's end.
+	## `imports`'s entries (`js_…: …` at three tabs in the object it answers), each its name and its
+	## lines, to the next entry, comment or the object's end.
 	entries : List(Str), List({ name : Str, from : U64, to : U64, field : Bool }) -> Try(List({ name : Str, from : U64, to : U64 }), [Unshaped(Str)])
 	entries = |lines, listed| {
-		made = listed.find_first(|member| member.name == "makeImports") ?? return Err(Unshaped("no makeImports"))
+		made = listed.find_first(|member| member.name == "imports") ?? return Err(Unshaped("no imports"))
 		var $out = []
 		var $at = made.from
 		while $at < made.to {
@@ -134,7 +138,7 @@ Shake := [].{
 				$at = $at + 1
 			}
 		}
-		if ($out.is_empty()) Err(Unshaped("makeImports has no js_ entries")) else Ok($out)
+		if ($out.is_empty()) Err(Unshaped("imports has no js_ entries")) else Ok($out)
 	}
 
 	## Where an entry ends: the next entry, a comment at its depth, or the object's end.
@@ -332,20 +336,20 @@ expect {
 	Shake.wasm_imports(wasm) == ["js_a", "js_b"]
 }
 
-runtime_sample : Str
-runtime_sample =
+engine_sample : Str
+engine_sample =
 	Str.join_with(
 		[
 			"const ids = 0;",
-			"export class Runtime {",
+			"export class Engine {",
 			"\tstatic ASKED = 1000;",
 			"",
 			"\t/** Made. */",
 			"\tconstructor() {",
-			"\t\tthis.imports = this.makeImports();",
+			"\t\tthis.env = this.imports();",
 			"\t}",
 			"",
-			"\tmakeImports() {",
+			"\timports() {",
 			"\t\treturn {",
 			"\t\t\t// A log.",
 			"\t\t\tjs_log: (ptr) => this.said(ptr),",
@@ -371,20 +375,22 @@ runtime_sample =
 			"\t\tthis.went(); //#nav",
 			"\t\treturn 2;",
 			"\t}",
+			"",
+			"\tnothing() {}",
 			"}",
 		],
 		"\n",
 	)
 
 expect {
-	shaken = Shake.runtime(runtime_sample, ["js_log"], []) ?? ""
+	shaken = Shake.runtime(engine_sample, ["js_log"], []) ?? ""
 	# js_take goes, and what only it reached (took, helped); flush stays (code outside calls it).
-	shaken.contains("js_log") and !shaken.contains("js_take") and !shaken.contains("took(dest)") and !shaken.contains("helped()") and shaken.contains("said(ptr) {") and shaken.contains("flush()") and !shaken.contains("went")
+	shaken.contains("js_log") and !shaken.contains("js_take") and !shaken.contains("took(dest)") and !shaken.contains("helped()") and shaken.contains("said(ptr) {") and shaken.contains("flush()") and !shaken.contains("went") and !shaken.contains("nothing()")
 }
 
 expect {
-	shaken = Shake.runtime(runtime_sample, ["js_log", "js_take"], ["nav"]) ?? ""
+	shaken = Shake.runtime(engine_sample, ["js_log", "js_take"], ["nav"]) ?? ""
 	shaken.contains("js_take") and shaken.contains("took(dest) {") and shaken.contains("helped() {") and shaken.contains("this.went(); //#nav")
 }
 
-expect Shake.runtime("export class Runtime {\n\tweird stuff here\n}", [], []) != Ok("")
+expect Shake.runtime("export class Engine {\n\tweird stuff here\n}", [], []) != Ok("")

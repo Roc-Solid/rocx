@@ -30,6 +30,14 @@ use crate::url::Url;
 use crate::{Level, log};
 use alloc::collections::VecDeque;
 
+/// Whether the app's pages are rendered in place (the `nav` feature): always on a phone and the
+/// server; in a browser's build, when rocx build found the app navigating (rocx-cli/Static.roc's
+/// `features!`: more than one page, or `Router.navigate!`, `use_before_leave!`, `is_routing!`).
+/// Without it a browser loads every page, as it does a site of documents: a link is followed by the
+/// browser, `navigate!` and a submission's redirect load the page, and what renders in place is left
+/// out of the build.
+const IN_PLACE: bool = cfg!(feature = "nav");
+
 /// One of the app's pages, as the route table has it: its path's segments, a `[param]` one `None`.
 #[derive(Clone, Debug)]
 pub struct Page {
@@ -151,8 +159,10 @@ pub struct Nav {
     leave_asked: Option<u64>,
     /// Where the screen goes once this flush's views are applied (`Platform::scroll_to`).
     pub scroll_to: Option<(f32, f32)>,
-    /// The `aria-current` the host set on each link it marks (`mark_links`).
+    /// The `aria-current` the host set on each link it marks (`mark_links`), and where the page was
+    /// when it last marked them.
     pub marked: HashMap<usize, Option<String>>,
+    pub marked_at: Option<String>,
     pub started: bool,
     /// The `<NoHydration>` ranges made (engine.rs's `nh`), each with the HTML it shows: a phone
     /// fills them from the page's document (`fill_regions`).
@@ -292,7 +302,7 @@ pub fn seeds(html: &str) -> (Vec<(String, String)>, Option<String>) {
 /// off the page is forgotten. Only a phone's engine has ranges to fill: the browser's applier keeps
 /// the server's nodes (and a server's render writes the region itself).
 pub fn fill_regions(document: &str) {
-    if engine::with(|engine| engine.nav.regions.is_empty()) {
+    if crate::BROWSER || engine::with(|engine| engine.nav.regions.is_empty()) {
         return;
     }
     let regions = crate::html::regions(document);
@@ -377,6 +387,13 @@ fn app_document(answer: &Answered, build: &str) -> bool {
     build.is_empty() || !answer.body.contains("data-build=\"") || answer.body.contains(&format!("data-build=\"{build}\""))
 }
 
+/// A time in ms with one decimal (`12.3`), written without core's float formatting, which would
+/// put its float printing into a browser's wasm for a log line.
+fn tenths(ms: f64) -> String {
+    let tenths = (ms * 10.0 + 0.5) as u64;
+    format!("{}.{}", tenths / 10, tenths % 10)
+}
+
 // ---- Starting ----
 
 /// The app's first page (`start`): its document asked for, as a browser's first load asks for it,
@@ -422,7 +439,7 @@ pub fn is_ours(to: &str) -> bool {
 /// (`replace` and `noscroll` its attributes), and true: the browser's own navigation is stopped.
 /// False for anything the browser loads itself (another site, a file, a path no page has).
 pub fn link(href: &str, replace: bool, noscroll: bool) -> bool {
-    if !is_ours(href) {
+    if !IN_PLACE || !is_ours(href) {
         return false;
     }
     navigate(href, Options { replace, scroll: !noscroll, ..Options::default() });
@@ -437,6 +454,9 @@ pub fn popped(index: usize) -> bool {
     let Some(entry) = entry else { return false };
     if index == now {
         return true;
+    }
+    if !IN_PLACE {
+        return false;
     }
     let to = match &entry.hash {
         Some(hash) => format!("{}#{hash}", entry.target),
@@ -453,6 +473,9 @@ pub fn popped(index: usize) -> bool {
 
 /// Prefetching a page (`prefetch`): its document's address and headers, as a navigation asks for it.
 pub fn document_request(to: &str) -> Option<(String, Vec<(String, String)>)> {
+    if !IN_PLACE {
+        return None;
+    }
     let url = here().join(to)?;
     Some((url.without_hash(), document_headers()))
 }
@@ -478,7 +501,7 @@ fn mount_first(answer: Option<Answered>, url: &Url) {
             let (answers, flash) = seeds(&answer.body);
             engine.nav.answers = answers.into_iter().collect();
             engine.nav.flash = flash.unwrap_or_default();
-            if !engine.dom.recording {
+            if !engine.dom.records() {
                 engine.nav.sheets = sheets(&answer.body);
             }
         }
@@ -520,6 +543,13 @@ pub fn follow(to: &str, after: After) {
 }
 
 fn go(to: &str, options: Options, form: Option<Form>, after: Option<After>) {
+    // Not in place (`IN_PLACE`): the page loaded.
+    if !IN_PLACE {
+        drop((options, form));
+        open(to);
+        finish_after(after);
+        return;
+    }
     let base = here();
     let Some(url) = base.join(to) else {
         // `mailto:`, `tel:`, an app's scheme: the system's.
@@ -598,7 +628,7 @@ fn in_place(url: &Url, options: &Options) -> bool {
     engine::flush();
     engine::with(|engine| engine.nav.navigations += 1);
     scrolled(options);
-    log(Level::Info, &format!("rocx: navigated to {to} in place in {:.1} ms", engine::platform().now() - started));
+    log(Level::Info, &format!("rocx: navigated to {to} in place in {} ms", tenths(engine::platform().now() - started)));
     true
 }
 
@@ -637,6 +667,10 @@ fn enter(url: &Url, options: &Options) {
 
 /// A navigation's document is in, or couldn't be had (`navigate`, after `pageFor`).
 pub fn answered(id: u64, result: Result<Answered, String>) {
+    // None is asked for without (`IN_PLACE`): a browser loads its first page itself.
+    if !IN_PLACE {
+        return;
+    }
     let navigation = engine::with(|engine| {
         if engine.nav.navigation.as_ref().is_some_and(|navigation| navigation.id == id) { engine.nav.navigation.take() } else { None }
     });
@@ -651,7 +685,7 @@ pub fn answered(id: u64, result: Result<Answered, String>) {
             }
         };
         mount_first(answer, &navigation.url);
-        log(Level::Info, &format!("rocx: the first page's document in and mounted in {:.1} ms", engine::platform().now() - navigation.started));
+        log(Level::Info, &format!("rocx: the first page's document in and mounted in {} ms", tenths(engine::platform().now() - navigation.started)));
         return;
     }
     let Navigation { url, options, after, started, posted, .. } = navigation;
@@ -723,7 +757,7 @@ pub fn answered(id: u64, result: Result<Answered, String>) {
     if !stays {
         scrolled(&options);
     }
-    log(Level::Info, &format!("rocx: navigated to {to} in {:.1} ms ({}{})", engine::platform().now() - started, answer.status, if answer.redirected { ", redirected" } else { "" }));
+    log(Level::Info, &format!("rocx: navigated to {to} in {} ms ({}{})", tenths(engine::platform().now() - started), answer.status, if answer.redirected { ", redirected" } else { "" }));
     finish_after(after);
 }
 
@@ -739,7 +773,7 @@ fn commit(document: Option<&str>, to: &str, refresh: bool) {
         engine.nav.flash = flash.unwrap_or_default();
         // A phone's (a browser has the document's own `<head>`).
         if let Some(document) = document
-            && !engine.dom.recording
+            && !engine.dom.records()
         {
             engine.nav.sheets = sheets(document);
         }
@@ -958,6 +992,10 @@ fn may_leave(url: &Url, replace: bool, scroll: bool, delta: i64) -> bool {
 /// `beforeunload`): each leave listener asked about a leave to nowhere, as a handler whose writes
 /// are let go of. False with none.
 pub fn would_stop() -> bool {
+    // Its listeners (`use_before_leave!`) come with navigating in place (`IN_PLACE`).
+    if !IN_PLACE {
+        return false;
+    }
     let listeners: Vec<(u64, engine::Scope, Option<u64>)> = engine::with(|engine| engine.nav.listeners.iter().map(|listener| (listener.runner, listener.scope.clone(), listener.owner)).collect());
     if listeners.is_empty() {
         return false;
@@ -1040,6 +1078,14 @@ fn open(url: &str) {
 /// Marks the links the host made (`markLink`, D-086): `aria-current` as where the app is says it,
 /// on each `<a href>` whose `aria-current` isn't its own.
 pub fn mark_links(engine: &mut engine::Engine) {
+    // Only when a link may be marked otherwise: the page moved, or a link was made or its href set
+    // (runtime.js marks a link as it makes it, and every link as the page moves). Each flush walking
+    // the document for links cost a click in a table of a thousand rows half a millisecond.
+    let links = core::mem::take(&mut engine.dom.links_changed);
+    if !links && engine.nav.marked_at.as_deref() == Some(engine.path.as_str()) {
+        return;
+    }
+    engine.nav.marked_at = Some(engine.path.clone());
     let here = engine.path.clone();
     let mut found = Vec::new();
     let mut stack = vec![engine.dom.root];

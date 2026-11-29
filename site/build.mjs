@@ -206,6 +206,16 @@ function wasm(app, output, opts) {
 	renameSync(building, output);
 }
 
+/** The site's browser half as `rocx build` makes an app's (rocx-cli/Static.roc's `browser!`, by
+ * `rocx internal`): its wasm (`CLIENT_OPT`) on a host with the engine's features the site's code
+ * uses and no panic's message, and start.js with only what that wasm reaches. A dev build has the
+ * default host (every feature, and panics' messages) and start.js whole. */
+function browserHalf() {
+	const ran = spawnSync(rocxBinary(), ["internal"], { input: JSON.stringify({ fn: "browser", args: [site, client, "size"] }), encoding: "utf8", maxBuffer: 1 << 28, env: { ...process.env, ROC: roc() } });
+	const answer = ran.status === 0 ? JSON.parse(ran.stdout) : null;
+	if (!answer || answer.error) throw new Error(`rocx site: the browser's half didn't build (${ran.status}):\n${answer?.error?.message ?? `${ran.stdout}${ran.stderr}`}`);
+}
+
 // ---- 4. Facts ----
 
 const kb = (bytes) => `${(bytes / 1024).toFixed(1)} KB`;
@@ -372,9 +382,11 @@ export function build({ log = console.error, compare = false, dev = false } = {}
 async function buildUnlocked({ log, compare, dev }) {
 	const started = performance.now();
 	prepare({ dev });
-	buildWebHost();
 	mkdirSync(out, { recursive: true });
-	wasm(join(client, "main.roc"), appWasm, dev ? ["--opt=dev"] : CLIENT_OPT);
+	if (dev) {
+		buildWebHost();
+		wasm(join(client, "main.roc"), appWasm, ["--opt=dev"]);
+	} else browserHalf();
 	buildHost();
 	// Optimized, with boxy lowering, as every app's server (D-064).
 	buildApp(join(site, "main.roc"), server, { opt: dev ? "dev" : (process.env.ROC_OPT ?? "speed") });

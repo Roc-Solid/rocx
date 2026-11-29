@@ -31,6 +31,43 @@ use crate::{Level, log};
 use alloc::collections::{BTreeSet, VecDeque};
 use core::cell::RefCell;
 
+/// Whether Roc's transitions play (the `motion` feature): an element's `transition:in`, `out`, both,
+/// and `move`'s glides (D-031, D-142). Always on a phone and the server; in a browser's build, when
+/// rocx build found the app writing one (rocx-cli/Static.roc's `features!`). Without it, a part
+/// comes and goes at once, nothing glides, and what plays them is left out of the build.
+pub const MOTION: bool = cfg!(feature = "motion");
+
+/// Whether an element's drag carries or shows what the app says (the `drag` feature: `drag:data`,
+/// `drag:image`, D-055). Drop targets are plain handlers, always there.
+pub const DRAG: bool = cfg!(feature = "drag");
+
+/// Whether a handler is told where the pointer is over its element (the `point` feature:
+/// `on:<event>.point`, D-055).
+pub const POINT: bool = cfg!(feature = "point");
+
+/// Whether `on:frame`'s handlers run each frame of the display (the `frames` feature, D-142).
+pub const FRAMES: bool = cfg!(feature = "frames");
+
+/// Whether a form's submit is sent by the engine (the `forms` feature, D-117 to D-124): an
+/// endpoint's form as a submission, a GET form navigated to. Without it the browser sends a form
+/// itself (its handlers run first, and one may take it).
+pub const FORMS: bool = cfg!(feature = "forms");
+
+/// Whether files go with what the app sends (the `files` feature, D-054, D-139): a form's file
+/// inputs, an action's field naming a picked file, `multipart/form-data`.
+pub const FILES: bool = cfg!(feature = "files");
+
+/// Whether a list's rows are copies of a template (the `templates` feature, D-084: `Html.template`,
+/// which `rocx generate` writes for a row's static parts). Without it every row is built node by
+/// node, as a refused template's are (`template` answers 0).
+pub const TEMPLATES: bool = cfg!(feature = "templates");
+
+/// Says once, on the console, that the app used a feature its build left out (rocx build didn't
+/// find it in the app's code): what doesn't work then shows at once.
+fn left_out(engine: &mut Engine, feature: &str, what: &str) {
+    engine.warn_once(feature, &format!("rocx: {what} were left out of this app's build (rocx build didn't find them in the app's code)"));
+}
+
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum CompKind {
     Root,
@@ -111,6 +148,7 @@ enum Cleanup {
     /// A `use_before_leave!` listener (D-138), gone with its owner.
     Leave(u64),
     /// A `listen!`'s stream or a channel's subscriber (D-140), stopped with its owner.
+    #[cfg_attr(not(feature = "live"), allow(dead_code))]
     Live(u64),
 }
 
@@ -651,7 +689,9 @@ pub struct Engine {
     pub live: crate::live::Live,
     kept: HashMap<u64, Callable>,
     signals: HashMap<u64, Callable>,
-    comps: HashMap<u64, Comp>,
+    /// Each computation, boxed: the table holds a pointer, not the computation (half a kilobyte), so
+    /// growing it moves little, and a table grown for many rows once keeps only pointers' room.
+    comps: HashMap<u64, Box<Comp>>,
     observers: HashMap<Source, Vec<u64>>,
     lists: HashMap<u64, List>,
     boundaries: HashMap<u64, Errored>,
@@ -756,6 +796,10 @@ pub struct Engine {
     pub new_views: Vec<NodeId>,
     /// Elements given an `on:<event>.point` handler since a front end last asked, with the event.
     pub new_points: Vec<(NodeId, String)>,
+    /// What a list emptied or replaced in one go left to let go of (`sweep_later`), and the idle call that
+    /// sweeps it, once asked for.
+    garbage: Garbage,
+    garbage_call: Option<u64>,
     /// A server's render (`server.rs`): what it notes beside the document. None elsewhere.
     #[cfg(feature = "render")]
     pub server: Option<Box<crate::server::Render>>,
@@ -922,6 +966,8 @@ pub fn new(platform: Rc<dyn Platform>, origin: String, path: String) -> Engine {
             heads: HashMap::default(),
             head_seqs: 0,
             head_changed: false,
+            garbage: Garbage::default(),
+            garbage_call: None,
             #[cfg(feature = "render")]
             server: None,
     }
@@ -1008,7 +1054,7 @@ impl Engine {
     }
 
     pub fn listens(&self, node: NodeId, event: &str) -> bool {
-        self.listeners.get(&node).is_some_and(|listeners| listeners.iter().any(|listener| listener.event == event)) || (event == "dragstart" && self.drags.contains_key(&node))
+        self.listeners.get(&node).is_some_and(|listeners| listeners.iter().any(|listener| listener.event == event)) || (DRAG && event == "dragstart" && self.drags.contains_key(&node))
     }
 
     /// The stylesheets asked of the server so far (rocx-native's tests').
@@ -1024,7 +1070,7 @@ impl Engine {
     }
 
     fn comp(&mut self, id: u64) -> Option<&mut Comp> {
-        self.comps.get_mut(&id)
+        self.comps.get_mut(&id).map(|comp| &mut **comp)
     }
 
     /// The running computation's run, if it is one that makes things.
@@ -1040,7 +1086,7 @@ impl Engine {
         let id = self.id();
         let mut comp = Comp::new(kind, runner, scope, target, name);
         comp.owner = owner;
-        self.comps.insert(id, comp);
+        self.comps.insert(id, Box::new(comp));
         if let Some(owner) = owner
             && let Some(owner) = self.comps.get_mut(&owner)
         {
@@ -1083,17 +1129,26 @@ impl Engine {
     }
 
     fn observe(&mut self, source: &Source, id: u64) {
-        let list = self.observers.entry(source.clone()).or_default();
-        if !list.contains(&id) {
-            list.push(id);
+        // The source copied (its key's text) only the first time something reads it.
+        match self.observers.get_mut(source) {
+            Some(list) => {
+                if !list.contains(&id) {
+                    list.push(id);
+                }
+            }
+            None => {
+                self.observers.insert(source.clone(), vec![id]);
+            }
         }
     }
 
     fn unobserve(&mut self, source: &Source, id: u64) {
-        if let Some(list) = self.observers.get_mut(source) {
+        // Found once: the last reader gone takes the entry with it.
+        if let hashbrown::hash_map::EntryRef::Occupied(mut entry) = self.observers.entry_ref(source) {
+            let list = entry.get_mut();
             list.retain(|&each| each != id);
             if list.is_empty() {
-                self.observers.remove(source);
+                entry.remove();
             }
         }
     }
@@ -1355,13 +1410,27 @@ pub fn run(id: u64) -> Option<Outcome> {
         }
         let Some(comp) = engine.comps.get_mut(&id) else { return };
         let old = core::mem::take(&mut comp.sources);
-        let sources = if comp.untracked { Vec::new() } else { comp.making.as_ref().map(|making| making.sources.clone()).unwrap_or_default() };
-        comp.sources = sources.clone();
+        // What it read, moved rather than copied: what was read still makes the run live (`inert`).
+        let read = comp.making.as_mut().map(|making| {
+            making.live |= !making.sources.is_empty();
+            core::mem::take(&mut making.sources)
+        });
+        let sources = if comp.untracked { Vec::new() } else { read.unwrap_or_default() };
+        // Only what changed is unobserved or observed (a run again reads what it read, mostly); past a
+        // few sources, all of them, rather than compare each with each.
+        let few = old.len() <= 8 && sources.len() <= 8;
         for source in &old {
-            engine.unobserve(source, id);
+            if !few || !sources.contains(source) {
+                engine.unobserve(source, id);
+            }
         }
         for source in &sources {
-            engine.observe(source, id);
+            if !few || !old.contains(source) {
+                engine.observe(source, id);
+            }
+        }
+        if let Some(comp) = engine.comps.get_mut(&id) {
+            comp.sources = sources;
         }
     });
     if outcome == Outcome::Ok {
@@ -1588,7 +1657,10 @@ fn settle(id: u64, out: String) {
             if kind == CompKind::Drag {
                 with(|engine| set_drag(engine, node, &name, value.as_str().unwrap_or("")));
             } else if kind == CompKind::Key {
-                with(|engine| engine.keys.insert(node, value.as_str().unwrap_or("").to_string()));
+                with(|engine| {
+                    engine.dom.name_node(node);
+                    engine.keys.insert(node, value.as_str().unwrap_or("").to_string())
+                });
             } else {
                 let spec = value.as_str().and_then(json::parse).unwrap_or(value);
                 set_transition(node, &name, &spec);
@@ -1666,15 +1738,26 @@ fn settle(id: u64, out: String) {
             // Markup made anew moves what is around it: what glides, measured (D-031).
             with(|engine| engine.moved = true);
             let scope = with(|engine| engine.comps.get(&id).map(|comp| comp.scope.clone()).unwrap_or_default());
-            let fragment = with(|engine| engine.dom.fragment());
-            for node in &nodes {
-                let built = build(node, Some(id), &scope);
-                with(|engine| engine.dom.append(fragment, built));
-            }
+            // One node (a row's, mostly) goes in as it is; more, through a fragment.
+            let fragment = match nodes.as_slice() {
+                [only] => build(only, Some(id), &scope),
+                _ => {
+                    let fragment = with(|engine| engine.dom.fragment());
+                    for node in &nodes {
+                        let built = build(node, Some(id), &scope);
+                        with(|engine| engine.dom.append(fragment, built));
+                    }
+                    fragment
+                }
+            };
             with(|engine| {
-                engine.dom.replace_range(range, fragment);
-                // A browser's observer is told a markup hole was made anew, as runtime.js told it.
-                engine.dom.remade_op(range.start);
+                // What it showed goes for good: what made it goes once this run is settled (`run`).
+                replace_freeing(engine, range, fragment);
+                // A browser's observer is told a markup hole was made anew, as runtime.js told it: one
+                // on the page (a row made in its own fragment isn't, and is told as a row).
+                if engine.dom.recording && engine.dom.connected(range.start) {
+                    engine.dom.remade_op(range.start);
+                }
             });
         }
         _ => {}
@@ -1703,6 +1786,7 @@ fn patch(engine: &mut Engine, kind: CompKind, node: NodeId, name: &str, value: &
         // with no order kept, the `class:name`s that are on beside it stay.
         CompKind::Attr | CompKind::Optional if name == "class" && engine.dom.set_class_part(node, &text) => {}
         CompKind::Attr | CompKind::Optional if name == "class" => {
+            engine.dom.name_node(node);
             let old = engine.classes.insert(node, text.clone()).unwrap_or_default();
             let now = engine.dom.attr(node, "class");
             let whole = whole_class(now.unwrap_or(""), &old, &text);
@@ -1723,6 +1807,7 @@ fn patch(engine: &mut Engine, kind: CompKind, node: NodeId, name: &str, value: &
                 let now = engine.values.get(&node).cloned().or_else(|| engine.dom.attr(node, "value").map(str::to_string));
                 if now.as_deref() != Some(text.as_str()) {
                     engine.dom.set_attr(node, name, &text);
+                    engine.dom.name_node(node);
                     engine.values.insert(node, text);
                 }
             } else if engine.dom.attr(node, name) != Some(text.as_str()) {
@@ -1808,16 +1893,139 @@ fn failed(id: u64, why: String, memo: Option<u64>) {
 /// Lets go of what a run made (`drop`): its computations stop (the last made first), its cleanups
 /// run (the last first), and its boxes and signals are released.
 fn drop_made(made: Made) {
-    for child in made.children.iter().rev() {
-        dispose(*child);
+    let mut garbage = Garbage::default();
+    retire_made(made, &mut garbage);
+    sweep(garbage);
+}
+
+/// What disposing leaves to let go of (`sweep`): computations stopped for good (their sources still
+/// observed, their boxes and values still held), boxes, signals, rows' items, and trees of nodes the
+/// page was told are gone that the document still holds. A part going, or a row, is swept at once
+/// (`dispose`); a list of many rows emptied or replaced in one go leaves its rows' for the next idle
+/// moment (`Engine::garbage`, `sweep_later`), as runtime.js left its rows' objects to the browser's GC, so
+/// a click that clears a thousand rows does only what can't wait.
+#[derive(Default)]
+pub struct Garbage {
+    comps: Vec<u64>,
+    kept: Vec<u64>,
+    signals: Vec<u64>,
+    items: Vec<Callable>,
+    nodes: Vec<NodeId>,
+}
+
+impl Garbage {
+    fn is_empty(&self) -> bool {
+        self.comps.is_empty() && self.kept.is_empty() && self.signals.is_empty() && self.items.is_empty() && self.nodes.is_empty()
     }
-    clean_up(made.cleanups);
+}
+
+pub fn dispose(id: u64) {
+    let mut garbage = Garbage::default();
+    retire(id, &mut garbage);
+    sweep(garbage);
+}
+
+/// The half of disposing that can't wait (`dispose`): it never runs again, nothing waits for it
+/// (requests, a <Loading>, a revalidation, the flush), its effect's cleanups and its cleanups run,
+/// its timers stop, and what it made and shows is retired too, the last made first. What is left to
+/// let go of goes in `garbage`.
+fn retire(id: u64, garbage: &mut Garbage) {
+    let found = with(|engine| {
+        let comp = engine.comp(id)?;
+        if comp.disposed {
+            return None;
+        }
+        comp.disposed = true;
+        let kind = comp.kind;
+        let cleanups = if kind == CompKind::Reaction { core::mem::take(&mut comp.cleanups) } else { Vec::new() };
+        let made = core::mem::take(&mut comp.made);
+        let part = comp.part.take();
+        let list = comp.list;
+        // What only some have, looked at here once rather than looked up again below (a list of a
+        // thousand rows cleared retires four thousand).
+        let revalidating = !comp.revalidating.is_empty();
+        let loading = comp.scope.loading.is_some();
+        if !comp.calls.is_empty() {
+            let requests: Vec<u64> = comp.calls.drain().map(|(_, request)| request).collect();
+            engine.forget_requests(&requests);
+        }
+        if !engine.readers.is_empty() {
+            engine.readers.remove(&id);
+        }
+        if !engine.due.is_empty() {
+            engine.due.remove(&id);
+        }
+        if !engine.dirty.is_empty() {
+            engine.dirty.remove(&id);
+        }
+        Some((kind, cleanups, made, part, list, revalidating, loading))
+    });
+    let Some((kind, cleanups, made, part, list, revalidating, loading)) = found else { return };
+    garbage.comps.push(id);
+    if revalidating {
+        revalidated(id);
+    }
+    if loading {
+        loading_done(id);
+    }
+    if kind == CompKind::Reaction {
+        clean_up(cleanups);
+    }
+    retire_made(made, garbage);
+    if let Some(part) = part {
+        retire(part, garbage);
+    }
+    if let Some(list) = list {
+        retire_list(list, garbage);
+    }
+}
+
+/// What a run made, retired (`retire`): its computations (the last made first), its cleanups run,
+/// its timers stopped; its boxes and signals left in `garbage`.
+fn retire_made(made: Made, garbage: &mut Garbage) {
+    for child in made.children.iter().rev() {
+        retire(*child, garbage);
+    }
+    if !made.cleanups.is_empty() {
+        clean_up(made.cleanups);
+    }
+    if !made.kept.is_empty() {
+        with(|engine| {
+            if !engine.timers.is_empty() {
+                for &id in &made.kept {
+                    stop_timer(engine, id);
+                }
+            }
+        });
+        garbage.kept.extend(made.kept);
+    }
+    garbage.signals.extend(made.signals);
+}
+
+/// Lets go of what retiring left (`retire`): each computation unobserved and forgotten, with its own
+/// boxes; the boxes, signals and items; the trees of nodes, forgotten.
+fn sweep(garbage: Garbage) {
+    if garbage.is_empty() {
+        return;
+    }
     with(|engine| {
-        for id in made.kept {
-            stop_timer(engine, id);
+        for id in garbage.comps {
+            let Some(comp) = engine.comps.remove(&id) else { continue };
+            for source in &comp.sources {
+                engine.unobserve(source, id);
+            }
+            // A memo's, a selector's and an effect's computation is its own box (not one kept for
+            // markup).
+            if matches!(comp.kind, CompKind::Memo | CompKind::Selector | CompKind::Reaction) {
+                roc::release(comp.runner);
+            }
+            roc::release(comp.value);
+            roc::release(comp.next);
+        }
+        for id in garbage.kept {
             engine.release_kept(id);
         }
-        for id in made.signals {
+        for id in garbage.signals {
             let value = engine.signals.remove(&id);
             // Held (optimistic writes): it shows the latest write, so each write and its value
             // before them are let go of instead.
@@ -1835,56 +2043,49 @@ fn drop_made(made: Made) {
                 }
             }
         }
+        for item in garbage.items {
+            roc::release(item);
+        }
+        if !garbage.nodes.is_empty() {
+            for node in engine.dom.let_go_told(garbage.nodes) {
+                forget_node(engine, node);
+            }
+        }
     });
 }
 
-pub fn dispose(id: u64) {
-    let found = with(|engine| {
-        let comp = engine.comp(id)?;
-        if comp.disposed {
-            return None;
-        }
-        comp.disposed = true;
-        let sources = core::mem::take(&mut comp.sources);
-        let kind = comp.kind;
-        let cleanups = if kind == CompKind::Reaction { core::mem::take(&mut comp.cleanups) } else { Vec::new() };
-        let made = core::mem::take(&mut comp.made);
-        let part = comp.part.take();
-        let list = comp.list;
-        let requests: Vec<u64> = comp.calls.drain().map(|(_, request)| request).collect();
-        engine.forget_requests(&requests);
-        engine.readers.remove(&id);
-        engine.due.remove(&id);
-        engine.dirty.remove(&id);
-        for source in &sources {
-            engine.unobserve(source, id);
-        }
-        Some((kind, cleanups, made, part, list))
-    });
-    let Some((kind, cleanups, made, part, list)) = found else { return };
-    revalidated(id);
-    loading_done(id);
-    if kind == CompKind::Reaction {
-        clean_up(cleanups);
+/// Garbage left for later (`Garbage`): swept at once while the server renders, or when there is
+/// little of it; else kept, and swept when the front end is next idle (`Platform::idle`).
+fn sweep_later(garbage: Garbage) {
+    let now = garbage.comps.len() < 64 || with(|engine| engine.serving());
+    if now {
+        return sweep(garbage);
     }
-    drop_made(made);
-    if let Some(part) = part {
-        dispose(part);
-    }
-    if let Some(list) = list {
-        drop_list(list);
-    }
+    // What an earlier one left, if the front end wasn't idle since: swept now, so what waits is one
+    // list's at most (a list made and cleared again and again, faster than the page is idle).
+    let older = with(|engine| core::mem::take(&mut engine.garbage));
+    sweep(older);
     with(|engine| {
-        if let Some(comp) = engine.comps.remove(&id) {
-            // A memo's, a selector's and an effect's computation is its own box (not one kept for
-            // markup).
-            if matches!(comp.kind, CompKind::Memo | CompKind::Selector | CompKind::Reaction) {
-                roc::release(comp.runner);
-            }
-            roc::release(comp.value);
-            roc::release(comp.next);
+        engine.garbage = garbage;
+        if engine.garbage_call.is_none() {
+            let id = engine.id();
+            engine.garbage_call = Some(id);
+            engine.platform.idle(id);
         }
     });
+}
+
+/// Sweeps the garbage left for later now (`sweep_later`): when the front end is idle, and before what
+/// counts what the engine holds (the tests' counts, a description of the document).
+pub fn sweep_garbage() {
+    if !started() {
+        return;
+    }
+    let garbage = with(|engine| {
+        engine.garbage_call = None;
+        core::mem::take(&mut engine.garbage)
+    });
+    sweep(garbage);
 }
 
 /// Runs cleanups, the last first (`cleanUp`): a kept box as a handler (it may write signals), then
@@ -2340,7 +2541,8 @@ fn errored_retry(boundary: u64) {
         refresh(memo);
     }
     let built = errored_build(boundary);
-    with(|engine| engine.dom.replace_range(range, built));
+    // The fallback (disposed above) goes for good.
+    with(|engine| replace_freeing(engine, range, built));
 }
 
 // ---- <Show> and <For> ----
@@ -2353,7 +2555,8 @@ fn part(nodes: &[Value], scope: &Scope, range: Range) -> u64 {
         let built = build(node, Some(owner), scope);
         with(|engine| engine.dom.append(fragment, built));
     }
-    with(|engine| engine.dom.replace_range(range, fragment));
+    // What the range showed (its part disposed already) goes for good.
+    with(|engine| replace_freeing(engine, range, fragment));
     owner
 }
 
@@ -2377,6 +2580,7 @@ fn settle_show(id: u64, answer: String) {
     });
     let Some((old, node, mut range, scope, first)) = found else { return };
     with(|engine| {
+        engine.dom.name_node(range.start);
         engine.parts.insert(range.start, range.end);
         // What it showed switching moves what is around it (D-031); its first time, nothing.
         if !first {
@@ -2386,7 +2590,7 @@ fn settle_show(id: u64, answer: String) {
     // What it showed goes at once, or, with transitions out in it, stays (a range of its own before
     // the <Show>'s) until they are over (D-142, runtime.js's `settleShow`).
     let outs = if first { Vec::new() } else { transitioned(range, true) };
-    if !outs.is_empty() {
+    if MOTION && !outs.is_empty() {
         let going = with(|engine| {
             // The leaving part's range is the engine's own; the <Show>'s goes on, labelled as it was.
             let label = engine.dom.label(range.start).unwrap_or("");
@@ -2399,6 +2603,7 @@ fn settle_show(id: u64, answer: String) {
             engine.dom.relabel(going, "");
             range = Range { start, end: range.end };
             engine.parts.remove(&going.start);
+            engine.dom.name_node(range.start);
             engine.parts.insert(range.start, range.end);
             if let Some(comp) = engine.comp(id) {
                 comp.target = Target::Range(range);
@@ -2456,48 +2661,48 @@ fn settle_for(id: u64, entries: Vec<Value>) {
         comp.settled = true;
         let Target::Range(range) = comp.target else { return None };
         let found = (comp.list?, range, comp.scope.clone(), comp.node.clone()?, later);
+        engine.dom.name_node(range.start);
         engine.parts.insert(range.start, range.end);
         Some(found)
     }) else {
         return;
     };
-    // Rows that go, come or move change the page: what glides is measured (D-031).
-    if later {
+    // The rows' boxes aren't the run's to let go of: each is its row's, or let go of below. Taken out
+    // of what the run keeps in one pass (one search a row was quadratic in the rows: 50 million
+    // comparisons making ten thousand), as runtime.js's `settleFor` does.
+    let runners: HashSet<u64> = entries.iter().filter_map(|entry| entry.get("r").and_then(Value::as_u64)).collect();
+    if !runners.is_empty() {
         with(|engine| {
-            let Some(rows) = engine.lists.get(&list) else { return };
-            let changed = entries.len() != rows.rows.len()
-                || entries.iter().enumerate().any(|(index, entry)| {
-                    let key = entry.get("k").and_then(Value::as_str).unwrap_or("");
-                    rows.indexes.get(key) != Some(&(index as u64))
-                });
-            if changed {
-                engine.moved = true;
+            if let Some(making) = engine.comp(id).and_then(|comp| comp.making.as_mut()) {
+                making.kept.retain(|kept| !runners.contains(kept));
             }
         });
     }
     let mut made = Vec::new();
+    let mut made_now = 0;
     let mut order = Vec::new();
     let mut seen: HashSet<String> = HashSet::with_capacity_and_hasher(entries.len(), Default::default());
+    // Whether a row kept moved to another index, and whether the rows kept are in the order they
+    // were (each one's index before greater than the one's before it): then none moves on the page.
+    let mut shifted = false;
+    let mut in_order = true;
+    let mut last: Option<u64> = None;
     for (index, entry) in entries.iter().enumerate() {
         let key = entry.get("k").and_then(Value::as_str).unwrap_or("").to_string();
         let runner = entry.get("r").and_then(Value::as_u64).unwrap_or(0);
         let fresh = with(|engine| {
-            if let Some(making) = engine.comp(id).and_then(|comp| comp.making.as_mut()) {
-                making.kept.retain(|&kept| kept != runner);
-            }
-            let exists = engine.lists.get(&list).is_some_and(|list| list.rows.contains_key(&key));
-            if exists {
+            let was = engine.lists.get_mut(&list).and_then(|list| list.indexes.get_mut(&key)).map(|at| core::mem::replace(at, index as u64));
+            if let Some(was) = was {
                 // Still there: the box this run made for it isn't needed.
-                engine.release_kept(runner);
-                let moved = engine.lists.get_mut(&list).and_then(|list| {
-                    let at = list.indexes.get_mut(&key)?;
-                    if *at == index as u64 {
-                        return None;
-                    }
-                    *at = index as u64;
-                    Some(())
-                });
-                if moved.is_some() {
+                if runner != 0 {
+                    engine.release_kept(runner);
+                }
+                if last.is_some_and(|last| last >= was) {
+                    in_order = false;
+                }
+                last = Some(was);
+                if was != index as u64 {
+                    shifted = true;
                     engine.schedule_observers(&Source::Index(list, key.clone()));
                 }
                 return None;
@@ -2515,6 +2720,7 @@ fn settle_for(id: u64, entries: Vec<Value>) {
         });
         if let Some(comp) = fresh {
             run(comp);
+            made_now += 1;
             if later {
                 made.push(key.clone());
             }
@@ -2523,38 +2729,54 @@ fn settle_for(id: u64, entries: Vec<Value>) {
             order.push(key);
         }
     }
-    // Rows whose key is gone, and their items.
-    let gone = with(|engine| {
-        let list = engine.lists.get_mut(&list)?;
-        let gone: Vec<String> = list.rows.keys().filter(|key| !seen.contains(*key)).cloned().collect();
-        let items: Vec<String> = list.items.keys().filter(|key| !seen.contains(*key)).cloned().collect();
-        for key in items {
-            if let Some(item) = list.items.remove(&key) {
-                roc::release(item);
-            }
+    // Rows whose key is gone.
+    let gone: Vec<String> = with(|engine| engine.lists.get(&list).map(|list| list.rows.keys().filter(|key| !seen.contains(*key)).cloned().collect())).unwrap_or_default();
+    let gone_none = gone.is_empty();
+    // Every row there was going at once (the list emptied, or every row replaced by new ones), none
+    // with a transition out, nothing on its way out anywhere: the rows' nodes taken off in one go (as
+    // vanillajs clears), not row by row. The new rows aren't in the range yet (each in its fragment).
+    let quietly = gone.len() > 1
+        && with(|engine| !engine.keeping && engine.leaving.is_empty() && engine.lists.get(&list).is_some_and(|list| list.rows.len() - made_now == gone.len()))
+        && (!MOTION || !gone.iter().any(|key| with(|engine| engine.lists.get(&list).and_then(|list| list.rows.get(key)).map(|row| row.range)).is_some_and(|range| !transitioned(range, true).is_empty())));
+    // The items of keys that are gone, with the rows (left for later when they go quietly).
+    let mut garbage = Garbage::default();
+    with(|engine| {
+        let Some(list) = engine.lists.get_mut(&list) else { return };
+        if seen.is_empty() {
+            garbage.items.extend(list.items.drain().map(|(_, item)| item));
+        } else {
+            let keys: Vec<String> = list.items.keys().filter(|key| !seen.contains(*key)).cloned().collect();
+            garbage.items.extend(keys.iter().filter_map(|key| list.items.remove(key)));
         }
-        Some(gone)
     });
-    let gone = gone.unwrap_or_default();
-    // Every row going at once, none leaving with a transition: the list emptied in one go.
-    let quietly = !with(|engine| engine.keeping) && gone.len() > 1 && !gone.iter().any(|key| with(|engine| engine.lists.get(&list).and_then(|list| list.rows.get(key)).map(|row| row.range)).is_some_and(|range| !transitioned(range, true).is_empty()));
-    if order.is_empty() && !gone.is_empty() && quietly {
-        // Every row went: their computations disposed, then their nodes taken off at once.
+    if quietly {
+        // Each row retired (it runs no more, its cleanups have run), then the nodes of all of them
+        // taken off the page at once; what is left to let go of, at the next idle moment.
         for key in &gone {
-            drop_row_quietly(list, key);
-        }
-        with(|engine| {
-            for node in engine.dom.free_inside(range) {
-                forget_node(engine, node);
+            let row = with(|engine| {
+                let list = engine.lists.get_mut(&list)?;
+                list.indexes.remove(key);
+                list.rows.remove(key)
+            });
+            if let Some(row) = row {
+                retire(row.comp, &mut garbage);
+                garbage.kept.push(row.runner);
             }
-        });
+        }
+        with(|engine| garbage.nodes.extend(engine.dom.clear_inside(range)));
+        sweep_later(garbage);
     } else {
+        sweep(garbage);
         for key in gone {
             drop_row(list, &key, true);
         }
     }
-    // The order the rows were in, for the moves below.
-    let was = with(|engine| engine.lists.get_mut(&list).map(|list| core::mem::replace(&mut list.order, order.clone()))).unwrap_or_default();
+    // Rows that go, come or move change the page: what glides is measured (D-031).
+    if later && (shifted || made_now > 0 || !gone_none) {
+        with(|engine| engine.moved = true);
+    }
+    // The order the rows were in, for the moves below (the new order is the list's once they are done).
+    let was = with(|engine| engine.lists.get_mut(&list).map(|list| core::mem::take(&mut list.order))).unwrap_or_default();
     // The fallback while there are no rows.
     let (part_now, fallback_range) = with(|engine| engine.comp(id).map(|comp| (comp.part, comp.fallback_range)).unwrap_or_default());
     if !order.is_empty() {
@@ -2565,7 +2787,8 @@ fn settle_for(id: u64, entries: Vec<Value>) {
             if let Some(comp) = engine.comp(id) {
                 comp.part = None;
                 if let Some(fallback) = comp.fallback_range.take() {
-                    engine.dom.remove_range(fallback);
+                    // Its part disposed above: its nodes go for good.
+                    free_nodes(engine, fallback);
                 }
             }
         });
@@ -2589,8 +2812,12 @@ fn settle_for(id: u64, entries: Vec<Value>) {
     }
     // Rows in order, as runtime.js's `steady` puts them: the longest run of rows already in order
     // stays where it is, and the others move (or arrive) around it, last to first, each before
-    // the row after it. A swap moves two rows.
+    // the row after it. A swap moves two rows. None new and those kept in the order they were (an
+    // update, a row removed): nothing moves.
     with(|engine| {
+        if made_now == 0 && in_order {
+            return;
+        }
         let Some(parent) = engine.dom.nodes[range.start].parent else { return };
         let Some(rows) = engine.lists.get(&list).map(|list| &list.rows) else { return };
         let position: HashMap<&str, usize> = was.iter().enumerate().map(|(at, key)| (key.as_str(), at)).collect();
@@ -2613,6 +2840,11 @@ fn settle_for(id: u64, entries: Vec<Value>) {
                 }
             }
             before = row_range.start;
+        }
+    });
+    with(|engine| {
+        if let Some(list) = engine.lists.get_mut(&list) {
+            list.order = order;
         }
     });
     // The rows that came play their transitions in (D-142).
@@ -2661,14 +2893,14 @@ fn drop_row(list: u64, key: &str, animated: bool) {
     });
     let Some(row) = row else { return };
     let keeping = with(|engine| engine.keeping);
-    let outs = if animated && !keeping { transitioned(row.range, true) } else { Vec::new() };
-    if outs.is_empty() {
+    let outs = if MOTION && animated && !keeping { transitioned(row.range, true) } else { Vec::new() };
+    if !MOTION || outs.is_empty() {
         dispose(row.comp);
     } else {
         keeping_inside(|| dispose(row.comp));
     }
     with(|engine| engine.release_kept(row.runner));
-    if !outs.is_empty() {
+    if MOTION && !outs.is_empty() {
         leave(row.range, outs);
     } else if !keeping {
         with(|engine| free_nodes(engine, row.range));
@@ -2685,19 +2917,49 @@ fn free_nodes(engine: &mut Engine, range: Range) {
     }
 }
 
+/// An element or comment let go of (`Dom::let_go`), forgotten wherever the engine names one: each
+/// map asked only when it has anything (most are empty: a list of a thousand rows cleared asks a
+/// few thousand times, not seven times a node).
 fn forget_node(engine: &mut Engine, node: NodeId) {
-    engine.listeners.remove(&node);
-    engine.values.remove(&node);
-    engine.classes.remove(&node);
-    engine.motions.remove(&node);
-    engine.keys.remove(&node);
-    engine.drags.remove(&node);
-    engine.parts.remove(&node);
+    if !engine.listeners.is_empty() {
+        engine.listeners.remove(&node);
+    }
+    if !engine.values.is_empty() {
+        engine.values.remove(&node);
+    }
+    if !engine.classes.is_empty() {
+        engine.classes.remove(&node);
+    }
+    if !engine.motions.is_empty() {
+        engine.motions.remove(&node);
+    }
+    if !engine.keys.is_empty() {
+        engine.keys.remove(&node);
+    }
+    if !engine.drags.is_empty() {
+        engine.drags.remove(&node);
+    }
+    if !engine.parts.is_empty() && engine.parts.remove(&node).is_some() && !engine.leaving.is_empty() {
+        // A part on its way out that went with what it was in: nothing waits for its end (its ids
+        // name other nodes once this render is over).
+        engine.leaving.retain(|_, leaving| leaving.range.start != node);
+    }
+}
+
+/// What a range shows, replaced with `content`, and let go of for good, forgotten (`forget_node`).
+fn replace_freeing(engine: &mut Engine, range: Range, content: NodeId) {
+    for node in engine.dom.replace_range_freeing(range, content) {
+        forget_node(engine, node);
+    }
 }
 
 /// What an element's drag carries (`drag:data`, `name` "data": `[[type, value], …]` as JSON) or
 /// shows (`drag:image`, `name` "image": an element's id).
 fn set_drag(engine: &mut Engine, node: NodeId, name: &str, value: &str) {
+    if !DRAG {
+        return left_out(engine, "drag", "drags' data and images (drag:data, drag:image)");
+    }
+    engine.dom.name_node(node);
     let own = engine.drags.entry(node).or_default();
     if name == "data" {
         own.data = value.to_string();
@@ -2732,8 +2994,12 @@ fn keeping_inside(release: impl FnOnce()) {
 /// An element's transition (`way`: in, out, both or move), from the markup or a computation
 /// (runtime.js's `setTransition`).
 fn set_transition(element: NodeId, way: &str, spec: &Value) {
+    if !MOTION {
+        return with(|engine| left_out(engine, "motion", "transitions (transition:in, out, both and move)"));
+    }
     let spec = Spec::of(spec);
     with(|engine| {
+        engine.dom.name_node(element);
         let own = engine.motions.entry(element).or_default();
         match way {
             "move" => own.glide = Some(spec),
@@ -2754,6 +3020,9 @@ fn set_transition(element: NodeId, way: &str, spec: &Value) {
 /// passed over, as is a part already leaving: theirs play when they come or go themselves, as
 /// Svelte's transitions are local (runtime.js's `transitioned`).
 fn transitioned(range: Range, outs: bool) -> Vec<NodeId> {
+    if !MOTION {
+        return Vec::new();
+    }
     with(|engine| {
         let mut found = Vec::new();
         if !engine.animates {
@@ -2795,6 +3064,7 @@ fn entered(range: Range) {
 /// (runtime.js's `leave`).
 fn leave(range: Range, outs: Vec<NodeId>) {
     with(|engine| {
+        engine.dom.name_node(range.start);
         engine.parts.insert(range.start, range.end);
         for node in engine.dom.inside(range) {
             if engine.dom.tag(node).is_some() {
@@ -2829,9 +3099,18 @@ pub fn leaving_now() -> Vec<(u64, Vec<NodeId>)> {
                 out.push((*token, leaving.outs.clone()));
             }
         }
-        out.sort_by_key(|(token, _)| *token);
-        out
+        sorted_by(out, |(token, _)| *token)
     })
+}
+
+/// `items` in the order of their keys, each key one item's alone (a token, a sequence number), with
+/// one sort's code for every caller: a sort is a few KB of a browser's wasm for each type it sorts,
+/// so the keys and places are sorted (always `(u64, usize)`), and the items put in that order.
+fn sorted_by<T>(items: Vec<T>, key: impl Fn(&T) -> u64) -> Vec<T> {
+    let mut order: Vec<(u64, usize)> = items.iter().enumerate().map(|(at, item)| (key(item), at)).collect();
+    order.sort_unstable();
+    let mut slots: Vec<Option<T>> = items.into_iter().map(Some).collect();
+    order.into_iter().filter_map(|(_, at)| slots[at].take()).collect()
 }
 
 /// The part on its way out a node is in, by its token.
@@ -2868,6 +3147,9 @@ pub fn is_leaving(engine: &Engine, node: NodeId) -> bool {
 /// not jumps), while its element is on the page; one whose box was let go of (its owner ran again
 /// or went), or whose element left the page, stops. Whether any ran, and whether any is left.
 pub fn frame(now: f64) -> (bool, bool) {
+    if !FRAMES {
+        return (false, false);
+    }
     let due: Vec<(u64, String, Scope, Option<u64>)> = with(|engine| {
         let mut due = Vec::new();
         let kept = &engine.kept;
@@ -2921,36 +3203,28 @@ pub fn reading() -> bool {
 
 /// Whether anything wants the display's frames (`on:frame`).
 pub fn wants_frames() -> bool {
-    started() && with(|engine| !engine.frames.is_empty())
+    FRAMES && started() && with(|engine| !engine.frames.is_empty())
 }
 
-/// A row's computations disposed and its box let go of, its nodes left for its caller to take off
-/// with the others' (`Dom::free_inside`).
-fn drop_row_quietly(list: u64, key: &str) {
-    let row = with(|engine| {
-        let list = engine.lists.get_mut(&list)?;
-        list.indexes.remove(key);
-        list.rows.remove(key)
+/// A `.map`'s rows retired with what made them (`dropList`): each row's computations, its box, and
+/// its nodes (but inside a part leaving, which they go with); its items left in `garbage`.
+fn retire_list(list: u64, garbage: &mut Garbage) {
+    let rows: Vec<Row> = with(|engine| {
+        let Some(list) = engine.lists.get_mut(&list) else { return Vec::new() };
+        list.indexes.clear();
+        list.order.clear();
+        garbage.items.extend(list.items.drain().map(|(_, item)| item));
+        list.rows.drain().map(|(_, row)| row).collect()
     });
-    let Some(row) = row else { return };
-    dispose(row.comp);
-    with(|engine| engine.release_kept(row.runner));
-}
-
-fn drop_list(list: u64) {
-    let keys = with(|engine| engine.lists.get(&list).map(|list| list.rows.keys().cloned().collect::<Vec<_>>()).unwrap_or_default());
-    for key in keys {
-        drop_row(list, &key, false);
-    }
-    with(|engine| {
-        if let Some(list) = engine.lists.get_mut(&list) {
-            for (_, item) in list.items.drain() {
-                roc::release(item);
+    for row in rows {
+        retire(row.comp, garbage);
+        garbage.kept.push(row.runner);
+        with(|engine| {
+            if !engine.keeping {
+                free_nodes(engine, row.range);
             }
-            list.rows.clear();
-            list.order.clear();
-        }
-    });
+        });
+    }
 }
 
 // ---- Building ----
@@ -3126,6 +3400,10 @@ pub fn build(node: &Value, owner: Option<u64>, scope: &Scope) -> NodeId {
         "e" => element(node, owner, scope),
         // A template (D-084): its skeleton the first time, kept; then the skeleton built with the
         // row's parts put in, in its slots' order, as the markup they make up would be.
+        "tpl" if !TEMPLATES => with(|engine| {
+            left_out(engine, "templates", "templates (Html.template)");
+            engine.dom.fragment()
+        }),
         "tpl" => {
             let id = node.get("s").and_then(Value::as_u64).unwrap_or(0) as usize;
             let template = with(|engine| {
@@ -3272,7 +3550,7 @@ pub fn build(node: &Value, owner: Option<u64>, scope: &Scope) -> NodeId {
                 return engine.dom.fragment();
             }
             let (range, fragment) = engine.dom.make_range("nohydration");
-            if !engine.dom.recording {
+            if !engine.dom.records() {
                 engine.nav.regions.push((range, String::new()));
             }
             fragment
@@ -3522,7 +3800,7 @@ pub(crate) struct Template {
 /// in the markup's order (`None` where a part goes), the text written in the file, a slot.
 enum Skel {
     Text(Rc<str>),
-    Element { tag: String, written: Vec<(Rc<str>, Rc<str>)>, attrs: Vec<Option<Vec<Value>>>, parts: bool, children: Vec<Skel> },
+    Element { tag: Rc<str>, written: Vec<(Rc<str>, Rc<str>)>, attrs: Vec<Option<Vec<Value>>>, parts: bool, children: Vec<Skel> },
     Slot,
 }
 
@@ -3554,7 +3832,7 @@ fn compile(dom: &mut Dom, node: &Value) -> Skel {
             }
             let parts = attrs.iter().any(Option::is_none);
             Skel::Element {
-                tag: node.get("tag").and_then(Value::as_str).unwrap_or("div").to_string(),
+                tag: dom.name(node.get("tag").and_then(Value::as_str).unwrap_or("div")),
                 written: shared,
                 attrs,
                 parts,
@@ -3579,7 +3857,7 @@ enum Slot<'a> {
 fn instantiate(id: usize, template: &Template, parts: &[Value], owner: Option<u64>, scope: &Scope) -> NodeId {
     let mut slots = Vec::new();
     let root = with(|engine| {
-        if engine.dom.recording && !engine.dom.template_sent(id) {
+        if engine.dom.records() && !engine.dom.template_sent(id) {
             engine.dom.template_op(id, &template.html);
         }
         let mut nodes = Vec::new();
@@ -3648,7 +3926,7 @@ fn skeletal<'a>(dom: &mut Dom, node: &'a Skel, nodes: &mut Vec<NodeId>, slots: &
             Some(made)
         }
         Skel::Element { tag, written, attrs, parts, children } => {
-            let element = dom.element(tag);
+            let element = dom.element_named(tag);
             nodes.push(element);
             for (name, value) in written {
                 dom.set_shared_attr(element, name, value);
@@ -3785,6 +4063,7 @@ fn fill_unordered(element: NodeId, all: &[&Vec<Value>], own: &[&Vec<Value>], own
                 let wanted = attr.get(3).and_then(Value::as_str).map(str::to_string);
                 with(|engine| {
                     engine.note_event(name);
+                    engine.dom.name_node(element);
                     engine.listeners.entry(element).or_default().push(Listener { event: name.to_string(), kind: kind.to_string(), runner, wanted, scope: scope.clone(), owner })
                 });
             }
@@ -3794,22 +4073,26 @@ fn fill_unordered(element: NodeId, all: &[&Vec<Value>], own: &[&Vec<Value>], own
                 let runner = attr.get(2).and_then(Value::as_u64).unwrap_or(0);
                 with(|engine| {
                     engine.new_views.push(element);
+                    engine.dom.name_node(element);
                     engine.listeners.entry(element).or_default().push(Listener { event: "viewport".to_string(), kind: kind.to_string(), runner, wanted: None, scope: scope.clone(), owner })
                 });
             }
             // `on:pointermove.point` (runtime.js's `pointAt`): its handler given where the pointer is
             // over the element, `x,y` in thousandths; a browser measures it and fires `pt:<event>` on
             // the element alone (the batch's points). A phone has no pointer to say it.
+            "pt" if !POINT => with(|engine| left_out(engine, "point", "pointer handlers (on:<event>.point)")),
             "pt" => {
                 let runner = attr.get(2).and_then(Value::as_u64).unwrap_or(0);
                 with(|engine| {
                     engine.new_points.push((element, name.to_string()));
+                    engine.dom.name_node(element);
                     engine.listeners.entry(element).or_default().push(Listener { event: format!("pt:{name}"), kind: "on".to_string(), runner, wanted: None, scope: scope.clone(), owner })
                 });
             }
             // Roc's transition directives (D-142): kept by element, played as it comes, goes or moves.
             "tr" => set_transition(element, name, attr.get(2).unwrap_or(&Value::Null)),
             "k" => with(|engine| {
+                engine.dom.name_node(element);
                 engine.keys.insert(element, name.to_string());
             }),
             // What its drag carries or shows (runtime.js's `setDrag`): a browser reads them at
@@ -3834,6 +4117,7 @@ fn fill_unordered(element: NodeId, all: &[&Vec<Value>], own: &[&Vec<Value>], own
             }
             // `on:frame` (D-142): its handler run each frame of the display while the element is on
             // the page (`frame`).
+            "frame" if !FRAMES => with(|engine| left_out(engine, "frames", "on:frame's handlers")),
             "frame" => {
                 let runner = attr.get(2).and_then(Value::as_u64).unwrap_or(0);
                 with(|engine| engine.frames.push(FrameListener { element, runner, scope: scope.clone(), owner, shown: false, last: None }));
@@ -3965,6 +4249,9 @@ pub fn mount_page(page: Callable) {
 /// freed before.
 #[cfg(feature = "render")]
 pub fn release_all(engine: &mut Engine) {
+    for item in core::mem::take(&mut engine.garbage).items {
+        roc::release(item);
+    }
     for (_, callable) in engine.kept.drain() {
         roc::release(callable);
     }
@@ -4022,6 +4309,7 @@ pub(crate) fn remake_root() {
 
 /// What a `listen!` or a subscription keeps (D-140): its box, what it runs in, and the id its
 /// owner's cleanup names.
+#[cfg_attr(not(feature = "live"), allow(dead_code))]
 pub(crate) struct LiveHeld {
     pub kept: u64,
     pub scope: Scope,
@@ -4031,6 +4319,7 @@ pub(crate) struct LiveHeld {
 
 /// A handler kept for live updates, with a cleanup on what runs now (its owner going stops it);
 /// `required`: refused (the box given back) when nothing runs that it could go with.
+#[cfg_attr(not(feature = "live"), allow(dead_code))]
 pub(crate) fn live_keep(runner: Callable, required: bool) -> Result<LiveHeld, Callable> {
     with(|engine| {
         engine.touch(false);
@@ -4045,6 +4334,7 @@ pub(crate) fn live_keep(runner: Callable, required: bool) -> Result<LiveHeld, Ca
 }
 
 /// A kept box let go of after what runs now (which may be its own handler).
+#[cfg_attr(not(feature = "live"), allow(dead_code))]
 pub(crate) fn release_later(kept: u64) {
     with(|engine| engine.tasks.push_back(Task::ReleaseKept(kept)));
 }
@@ -4205,11 +4495,12 @@ pub fn dispatch_given(node: NodeId, event: &str, value: &str, given: Vec<(String
 
 pub fn dispatch(node: NodeId, event: &str, value: &str) -> bool {
     // A part on its way out takes nothing (runtime.js makes it inert).
-    if with(|engine| engine.animates && is_leaving(engine, node)) {
+    if MOTION && with(|engine| engine.animates && is_leaving(engine, node)) {
         return false;
     }
     if event == "input" {
         with(|engine| {
+            engine.dom.name_node(node);
             engine.values.insert(node, value.to_string());
         });
         platform().set_invalid(node, None);
@@ -4225,6 +4516,7 @@ pub fn dispatch(node: NodeId, event: &str, value: &str) -> bool {
             if kind != "checkbox" && kind != "radio" {
                 return;
             }
+            engine.dom.name_node(node);
             engine.values.insert(node, value.to_string());
             if kind == "radio" && value == "true"
                 && let Some(name) = engine.dom.attr(node, "name").map(str::to_string)
@@ -4239,6 +4531,7 @@ pub fn dispatch(node: NodeId, event: &str, value: &str) -> bool {
                 let mut stack = vec![top];
                 while let Some(at) = stack.pop() {
                     if at != node && engine.dom.tag(at) == Some("input") && engine.dom.attr(at, "name") == Some(name.as_str()) && engine.dom.attr(at, "type").is_some_and(|kind| kind.eq_ignore_ascii_case("radio")) {
+                        engine.dom.name_node(at);
                         engine.values.insert(at, "false".into());
                     }
                     stack.extend(engine.dom.children(at));
@@ -4249,7 +4542,7 @@ pub fn dispatch(node: NodeId, event: &str, value: &str) -> bool {
     // The app's page halves (D-141) see it first, as a script's capturing listener on `window`
     // does, and may stop it or hold it (a question asked first).
     let submitter = with(|engine| if event == "submit" { engine.submitter } else { None });
-    if platform().before(event, node, value, submitter) != Said::Go {
+    if !crate::BROWSER && platform().before(event, node, value, submitter) != Said::Go {
         return true;
     }
     let path = with(|engine| {
@@ -4306,7 +4599,8 @@ pub fn dispatch(node: NodeId, event: &str, value: &str) -> bool {
         heard(listeners, &mut prevented);
         // A custom element's phone half (D-139): told of what happens on it and inside it, as its
         // script's listeners on it are in a browser.
-        if let Some(tag) = with(|engine| engine.dom.tag(*at).filter(|tag| tag.contains('-')).map(str::to_string)) {
+        if !crate::BROWSER
+            && let Some(tag) = with(|engine| engine.dom.tag(*at).filter(|tag| tag.contains('-')).map(str::to_string)) {
             platform().element(*at, &tag, event, node, value);
         }
     }
@@ -4319,10 +4613,12 @@ pub fn dispatch(node: NodeId, event: &str, value: &str) -> bool {
     });
     heard(documents, &mut prevented);
     // Then a script's listener on `window` would have it (D-141), before what the browser does.
-    platform().after(event, node, value, submitter);
+    if !crate::BROWSER {
+        platform().after(event, node, value, submitter);
+    }
     // A browser does what follows itself (`Platform::defaults`), asking the engine where the app has
     // a say (`submit_event`, `nav::link`).
-    if !platform().defaults() {
+    if !defaults() {
         return prevented;
     }
     if event == "click" && !prevented {
@@ -4373,6 +4669,13 @@ pub fn dispatch(node: NodeId, event: &str, value: &str) -> bool {
     prevented
 }
 
+/// Whether the engine does what follows an event's handlers (`Platform::defaults`): never in a
+/// browser's build (`crate::BROWSER`), which leaves that code out.
+#[inline(always)]
+fn defaults() -> bool {
+    !crate::BROWSER && platform().defaults()
+}
+
 /// A form submitted by its button or the keyboard's Enter, as `requestSubmit` does (D-139): not
 /// while a field keeps it back (`controls::invalid`: the field focused, its message beside it),
 /// then its `submit` event, then, unless a handler took it, sent.
@@ -4397,7 +4700,7 @@ pub fn submit_event(form: NodeId, submitter: Option<NodeId>) -> bool {
     if with_submitter(submitter, || dispatch(form, "submit", "")) {
         return true;
     }
-    submitted(form, submitter)
+    FORMS && submitted(form, submitter)
 }
 
 /// A submit a page half held (D-141: a question asked first), sent on: its `submit` event (the
@@ -4608,7 +4911,8 @@ pub fn answered(id: u64, result: Result<Answered, String>) {
         Some(Asked::Navigation(navigation)) => crate::nav::answered(navigation, result),
         Some(Asked::LiveSend(items, stream)) => crate::live::sent(items, stream, result),
         Some(Asked::Platform) => platform().answered(id, result),
-        Some(Asked::Sheet(href)) => with(|engine| {
+        // A phone's (`Engine::sheet`): a browser fetches its stylesheets itself.
+        Some(Asked::Sheet(href)) if !crate::BROWSER => with(|engine| {
             let sheet = match result {
                 // A browser takes a stylesheet only as CSS (a redirect to a sign-in page isn't one).
                 Ok(answer) if answer.status == 200 && answer.header("content-type").is_none_or(|kind| kind.to_ascii_lowercase().starts_with("text/css")) => Sheet::Loaded(answer.body),
@@ -4774,6 +5078,9 @@ fn send_action(method: &str, url: &str, body: &str, input: &str) {
 /// that field's name, the other fields as a form's (text as it is, a number or a flag as written, a
 /// list as its items, null left out).
 fn files_form(json: &str) -> Option<(String, String)> {
+    if !FILES {
+        return None;
+    }
     let arg = json::parse(json)?;
     let Value::Object(fields) = &arg else { return None };
     let platform = platform();
@@ -4879,8 +5186,10 @@ fn submitted(form: NodeId, submitter: Option<NodeId>) -> bool {
                 let checkable = matches!(kind.as_str(), "checkbox" | "radio");
                 let checked = engine.values.get(&node).map(|now| now == "true").unwrap_or_else(|| engine.dom.attr(node, "checked").is_some());
                 if kind == "file" {
-                    for file in engine.platform.files(node) {
-                        parts.push((name.to_string(), Part::File(file)));
+                    if FILES {
+                        for file in engine.platform.files(node) {
+                            parts.push((name.to_string(), Part::File(file)));
+                        }
                     }
                 } else if !(checkable && !checked) && !matches!(kind.as_str(), "submit" | "button" | "reset" | "image") {
                     let value = if checkable { engine.dom.attr(node, "value").unwrap_or("on").to_string() } else { forms::value_of(&engine.dom, &engine.values, node) };
@@ -4914,7 +5223,7 @@ fn submitted(form: NodeId, submitter: Option<NodeId>) -> bool {
         let reload = [submitter, Some(form)].into_iter().flatten().any(|node| reloads(&engine.dom, node));
         let enctype = of("enctype", "formenctype").to_ascii_lowercase();
         // A form with files (D-054, D-139): its fields and files as `multipart/form-data`.
-        let (content_type, body) = if enctype == "multipart/form-data" { forms::multipart(&parts, &forms::boundary(engine.platform.epoch_nanos())) } else { ("application/x-www-form-urlencoded".to_string(), fields.clone()) };
+        let (content_type, body) = if FILES && enctype == "multipart/form-data" { forms::multipart(&parts, &forms::boundary(engine.platform.epoch_nanos())) } else { ("application/x-www-form-urlencoded".to_string(), fields.clone()) };
         match key {
             Some(key) if !reload && enctype != "text/plain" => {
                 let query = action.split_once('?').map(|(_, query)| query.split('#').next().unwrap_or("").to_string()).unwrap_or_default();
@@ -4940,14 +5249,14 @@ fn submitted(form: NodeId, submitter: Option<NodeId>) -> bool {
             let path = action.split(['?', '#']).next().unwrap_or("");
             let to = if fields.is_empty() { path.to_string() } else { format!("{path}?{fields}") };
             // A browser loads a GET to elsewhere itself.
-            if !platform().defaults() && !crate::nav::is_ours(&to) {
+            if !defaults() && !crate::nav::is_ours(&to) {
                 return false;
             }
             crate::nav::navigate(&to, crate::nav::Options { scroll: true, ..Default::default() });
             true
         }
         // A browser posts a document's form itself (its answer loaded as the page).
-        Some(Submitted::Document(..)) if !platform().defaults() => false,
+        Some(Submitted::Document(..)) if !defaults() => false,
         Some(Submitted::Document(action, body, content_type)) => {
             crate::nav::post(&action, crate::nav::Form { method: "POST".into(), body, content_type });
             true
@@ -5319,6 +5628,9 @@ pub fn start_timer(ms: u64, repeat: bool, callable: Callable) -> u64 {
 /// A timer's time came (on the engine's thread): a component's, or the engine's own (the wait after
 /// the channels' stream dropped).
 pub fn fired(id: u64) {
+    if with(|engine| engine.garbage_call == Some(id)) {
+        return sweep_garbage();
+    }
     if crate::live::fired(id) {
         return;
     }
@@ -5404,8 +5716,7 @@ pub fn head_tags(engine: &mut Engine) -> Option<Vec<(String, String)>> {
     if !core::mem::take(&mut engine.head_changed) {
         return None;
     }
-    let mut all: Vec<&(u64, String, String)> = engine.heads.values().collect();
-    all.sort_by_key(|(seq, _, _)| *seq);
+    let all = sorted_by(engine.heads.values().collect::<Vec<&(u64, String, String)>>(), |(seq, _, _)| *seq);
     let mut out: Vec<(String, String)> = Vec::new();
     for (_, key, markup) in all {
         if !key.is_empty()
@@ -5427,6 +5738,9 @@ fn show_title(engine: &mut Engine) {
 /// A template's state, by its site (D-084, runtime.js's `js_template`): its id times two, plus one
 /// once its skeleton is here. Ids start at 1: 0 says "no template".
 pub fn template(site: String) -> u32 {
+    if !TEMPLATES {
+        return 0;
+    }
     with(|engine| {
         let next = engine.templates.len();
         let id = *engine.template_ids.entry(site).or_insert(next);

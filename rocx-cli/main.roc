@@ -374,6 +374,24 @@ call! = |name, args| {
 		}
 		return Ok(Array($answers))
 	}
+	# An app's browser half as its release builds it (`Static.browser!`: the host with the engine's
+	# features its code uses, start.js shaken to what its wasm reaches), into the browser's copy
+	# `rocx generate --client` wrote: packages/testing's `buildForTests`, so an app's tests run what
+	# it ships.
+	if name == "browser" {
+		arg = |i| args.get(i) ?? Null
+		home = Value.str(arg(0))
+		tools =
+			match Dev.tools!(Hosts.root_of!(home, Hosts.home!({}))) {
+				Ok(found) => found
+				Err(Failed(why)) => return Err(Failed(Value.problem(why)))
+			}
+		return
+			match Static.browser!(tools, home, Value.str(arg(1)), Value.str_or(arg(2), "size")) {
+				Ok({}) => Ok(Null)
+				Err(Failed(why)) => Err(Failed(Value.problem(why)))
+			}
+	}
 	if name == "build" {
 		arg = |i| args.get(i) ?? Null
 		options = arg(1)

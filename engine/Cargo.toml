@@ -9,7 +9,36 @@ description = "One engine for every front end (spike/one-engine/PLAN.md): web/pl
 path = "src/lib.rs"
 
 [features]
-default = ["std", "hosted"]
+default = ["std", "hosted", "full"]
+# Every feature below: a phone's and the server's engine have them all. A browser's wasm has those
+# its app uses (rocx-cli/Static.roc's `features!` reads the app's code; web/host passes them on), the
+# others left out at build time, each a module of calls that do nothing and say so on the console.
+full = ["live", "nav", "motion", "drag", "point", "frames", "forms", "files", "templates"]
+# Live updates (D-140, live.rs): `Endpoint.listen!`'s streams and the channels (`subscribe!`,
+# `say!`, `resync!`) on the server's `/rocx/live`.
+live = []
+# Navigating in place (D-040, D-138, nav.rs's `IN_PLACE`): a link to one of the app's pages, back
+# and forward, `Router.navigate!` and a submission's redirect render the page from its document,
+# leave listeners (`use_before_leave!`) asked first. Without it, a browser loads each page.
+nav = []
+# Roc's transitions (D-031, D-142, engine.rs's `MOTION`): `transition:in`, `out`, both and `move`'s
+# glides. Without it a part comes and goes at once and nothing glides.
+motion = []
+# A drag's data and image (`drag:data`, `drag:image`, D-055, engine.rs's `DRAG`).
+drag = []
+# A handler told where the pointer is over its element (`on:<event>.point`, D-055).
+point = []
+# `on:frame`'s handlers, each frame of the display (D-142).
+frames = []
+# A form's submit sent by the engine (D-117 to D-124): an endpoint's form as a submission, a GET
+# form navigated to. Without it the browser sends a form itself, after its handlers.
+forms = []
+# Files in what the app sends (D-054, D-139): a form's file inputs, an action's field naming a
+# picked file, `multipart/form-data`.
+files = []
+# A list's rows as copies of a template (D-084, engine.rs's `TEMPLATES`): without it each row is
+# built node by node.
+templates = []
 # The engine's state in a thread_local (a server renders on several threads, each its coroutines'
 # renders taken out and put back: `engine::take`/`engine::put`), and logs to stderr before a platform
 # is given. Without it, no_std + alloc: one slot, for one thread (a browser's wasm).
@@ -30,6 +59,12 @@ server = ["std", "render"]
 # wasm built with it renders as the server does (web/host's `render` feature: the tests' renderer in
 # Node) and still runs in a browser. The server has it through `server`.
 render = []
+# The engine for a browser alone (web/host's): what only a phone does with the document is left out
+# at build time (`crate::BROWSER`): its default actions (a link's navigation, a form's submit, a
+# label's activation, Enter in a field), its page and element halves' hooks, the stylesheets and
+# `<NoHydration>` regions it reads from a page's document. A browser does the first itself and has
+# the document's own for the rest. Not with `render` (the tests' wasm renders as the server does).
+browser = []
 # The browser's half of spike/wasm-engine (`web.rs`): the page as the engine's platform, its
 # allocator and panic handler, for a wasm32 staticlib linked into an app's wasm.
 web = []

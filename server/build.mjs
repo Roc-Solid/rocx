@@ -292,7 +292,10 @@ export function buildWebHost({ render = false } = {}) {
 		...["Cargo.toml", "build.rs", ...readdirSync(join(engineDir, "src")).map((name) => join("src", name))].map((name) => join(engineDir, name)),
 	];
 	if (existsSync(object) && sources.every((source) => statSync(source).mtimeMs <= statSync(object).mtimeMs)) return object;
-	const env = rustEnv();
+	// Its source paths written from the repository and the home directory, so a panic's place in the
+	// wasm names neither (rocx-cli/Hosts.roc's web_host_object! passes the same, and they share
+	// web/host/target).
+	const env = { ...rustEnv(), CARGO_ENCODED_RUSTFLAGS: [...(process.env.HOME ? [`--remap-path-prefix=${process.env.HOME}=~`] : []), `--remap-path-prefix=${realpathSync(root)}=rocx`].join("\x1f") };
 	const triple = "wasm32-unknown-unknown";
 	const sysroot = run("rustc", ["--print", "sysroot"], { env }).stdout.trim();
 	if (!existsSync(join(sysroot, "lib", "rustlib", triple))) run("rustup", ["target", "add", triple], { env });

@@ -265,25 +265,36 @@ Static := [].{
 		Term.step!(
 			styled,
 			"browser wasm · for size",
-			|{}| {
-				Dev.web_host!(tools)?
-				Static.browser_build!(tools, client_main, Fs.join([client, "static", "rocx", "app.wasm"]), "size")?
-				Static.shake!(rocx, dir, client)
-			},
+			|{}| Static.browser!(tools, dir, client, "size"),
 		)
 	}
 
+	## The app's browser wasm for a release (`rocx build`, `--static`), at `level`: on a host with the
+	## engine's features its code uses alone (`features!`, Hosts.roc's `web_host_for!`), its
+	## start.js with only what that wasm reaches (`shake!`).
+	browser! : Dev.Tools, Str, Str, Str => Try({}, [Failed(Str)])
+	browser! = |tools, home, client, level| {
+		features = Static.features!(home, client)
+		shaken = Hosts.web_host_for!(tools.rocx, tools.zig, features)?
+		own = Fs.join([tools.rocx, "web", "platform", "main.roc"])
+		# Roc knows a dependency by its real path, whichever way the app reached it (a `.rocx` link).
+		replaced = if (shaken == own) [] else ["--replace-dep", Fs.real!(own), shaken]
+		Static.browser_build!(tools, Fs.join([client, "main.roc"]), Fs.join([client, "static", "rocx", "app.wasm"]), level, replaced)?
+		Static.shake!(tools.rocx, client, features)
+	}
+
 	## The browser's wasm, at `level` (`size` for a release, D-111: `rocx build --opt` may say
-	## another) with its lambda sets specialized (smaller with brotli); when the compiler crashes
-	## specializing them (its own fault, not the app's: Roc's lambda-set solving still has crashes on
-	## some large apps), built without (boxy, as the server is), said so.
-	browser_build! : Dev.Tools, Str, Str, Str => Try({}, [Failed(Str)])
-	browser_build! = |tools, client_main, wasm, level|
-		match Static.roc_build!(tools, ["--target=wasm32", "--opt=${level}", "--specialize=yes", "--output=${wasm}", client_main], "the browser's build") {
+	## another) with its lambda sets specialized (smaller with brotli), on the platform `replaced`
+	## says (a host with fewer features, `browser!`); when the compiler crashes specializing them (its
+	## own fault, not the app's: Roc's lambda-set solving still has crashes on some large apps), built
+	## without (boxy, as the server is), said so.
+	browser_build! : Dev.Tools, Str, Str, Str, List(Str) => Try({}, [Failed(Str)])
+	browser_build! = |tools, client_main, wasm, level, replaced|
+		match Static.roc_build!(tools, ["--target=wasm32", "--opt=${level}", "--specialize=yes", "--output=${wasm}", client_main].concat(replaced), "the browser's build") {
 			Ok({}) => Ok({})
 			Err(Failed(why)) if Static.compiler_crashed(why) => {
 				Term.note!("  rocx: the compiler crashed specializing the browser's program (a bug of Roc's, not the app's): building it without specializing")
-				Static.roc_build!(tools, ["--target=wasm32", "--opt=${level}", "--specialize=no", "--output=${wasm}", client_main], "the browser's build")
+				Static.roc_build!(tools, ["--target=wasm32", "--opt=${level}", "--specialize=no", "--output=${wasm}", client_main].concat(replaced), "the browser's build")
 			}
 			Err(failed) => Err(failed)
 		}
@@ -295,31 +306,76 @@ Static := [].{
 	compiler_crashed = |said|
 		["in the Roc compiler", "Segmentation fault", "panicked", "internal compiler error", "overflowed its stack"].any(|words| said.contains(words))
 
-	## The runtime with only what the app's wasm reaches (`Shake`, D-087). On the spike/one-runtime
-	## branch the page loads the engine's side (web/engine.js, in start.js), which isn't shaken yet:
-	## start.js ships as rocx build wrote it (minified there).
-	shake! : Str, Str, Str => Try({}, [Failed(Str)])
-	shake! = |_rocx, _home, _client| Ok({})
+	## start.js with only what the app's wasm reaches (`Shake`, D-087): web/engine.js's members no
+	## import the wasm has and no kept code names, and the lines of the features it doesn't use
+	## (`//#<feature>`), then web/start.js, minified as rocx build writes it.
+	shake! : Str, Str, List(Str) => Try({}, [Failed(Str)])
+	shake! = |rocx, client, features| {
+		dir = Fs.join([client, "static", "rocx"])
+		engine =
+			match File.read!(Fs.join([rocx, "web", "engine.js"])) {
+				Ok(text) => text
+				Err(CantRead(why)) => return Err(Failed(why))
+			}
+		wasm =
+			match File.read_bytes!(Fs.join([dir, "app.wasm"])) {
+				Ok(bytes) => bytes
+				Err(CantRead(why)) => return Err(Failed(why))
+			}
+		shaken =
+			match Shake.runtime(engine, Shake.wasm_imports(wasm), features) {
+				Ok(text) => text
+				Err(Unshaped(why)) => {
+					Term.note!("  rocx: the engine's page side ships whole, as it can't be read to leave out what the app doesn't use: ${why}")
+					engine
+				}
+			}
+		match File.write!(Fs.join([dir, "start.js"]), Minify.js(Build.start_js(shaken, Fs.read_or_empty!(Fs.join([rocx, "web", "start.js"]))))) {
+			Ok({}) => Ok({})
+			Err(CantWrite(why)) => Err(Failed(why))
+		}
+	}
 
-	## The runtime's features (`Shake.features`) the app uses: navigating in place, when it has more
-	## than one page or its wasm calls what navigates (`navigate!`, `use_before_leave!`,
-	## `is_routing!`); drags, a pointer's point and moves, when the browser's copy of its code (its
-	## components, and its packages') writes them.
-	features! : Str, Str, List(Str) => List(Str)
-	features! = |home, client, imported| {
+	## The engine's features (web/host's cargo features, `Shake.features`) the app uses, read from the
+	## browser's copy of its code (its components, its modules) and its packages' (each folder its
+	## header names): navigating in place (D-040), when it has more than one page or navigates
+	## (`navigate!`, `<Navigate>`, `use_before_leave!`, `is_routing!`); live updates (`listen!`,
+	## `subscribe!`, `say!`, `resync!`); transitions (`Html.transition`); drags (their data and
+	## image, `Html.on_data`, a `dragstart` or `drop` handler); a pointer's point (`Html.on_point`);
+	## `on:frame` (`Html.on_frame`); forms (a `<form>`); files (`Html.on_files`, a `type="file"`
+	## input, `multipart`); templates (`Html.template`, which `rocx generate` writes for a list's
+	## rows). A browser package names no packages of its own (`package […] {}`). A word is a word wherever it is (a comment, a string): what it keeps is kept for
+	## nothing, never left out for something.
+	features! : Str, Str => List(Str)
+	features! = |home, client| {
 		pages = Static.files_under!(Fs.join([home, "routes"])).keep_if(|path| Fs.basename(path) == "+page.rocx").len()
+		main = Fs.join([client, "main.roc"])
+		package_dirs =
+			match Build.app_header(Fs.read_or_empty!(main), Bool.False) {
+				Ok(header) => Build.named_paths(header, Bool.False).keep_if(|each| !each.is_platform and (each.path.starts_with("./") or each.path.starts_with("../"))).map(|each| Fs.dirname(Fs.resolve(client, [each.path])))
+				Err(NotFound) => []
+			}
 		var $code = ""
-		for path in Static.files_under!(client) {
-			if path.ends_with(".roc") {
-				$code = $code.concat(Fs.read_or_empty!(path)).concat("\n")
+		for dir in [client].concat(package_dirs) {
+			for path in Static.files_under!(dir) {
+				if path.ends_with(".roc") {
+					$code = $code.concat(Fs.read_or_empty!(path)).concat("\n")
+				}
 			}
 		}
 		code = $code
-		navigates = pages > 1 or ["js_navigate", "js_before_leave", "js_leave_prevent", "js_leave_retry", "js_is_routing"].any(|name| imported.contains(name))
-		drags = ["Html.drag_data", "Html.drag_image", "Html.on_data", "\"dragstart\"", "\"drop\""].any(|word| code.contains(word))
-		points = code.contains("Html.on_point")
-		moves = code.contains("Html.transition(Move") or code.contains("Html.transition_of(Move")
-		[("nav", navigates), ("drag", drags), ("point", points), ("moves", moves)].keep_if(|(_, on)| on).map(|(feature, _)| feature)
+		uses = |words| words.any(|word| code.contains(word))
+		[
+			("live", uses(["listen!", "subscribe!", "say!", "resync!"])),
+			("nav", pages > 1 or uses(["navigate!", "Navigate.", "before_leave!", "is_routing!"])),
+			("motion", uses(["Html.transition"])),
+			("drag", uses(["Html.drag_", "Html.on_data", "\"dragstart\"", "\"drop\""])),
+			("point", uses(["Html.on_point"])),
+			("frames", uses(["Html.on_frame"])),
+			("forms", uses(["\"form\""])),
+			("files", uses(["Html.on_files", "\"type\", \"file\"", "multipart"])),
+			("templates", uses(["Html.template"])),
+		].keep_if(|(_, on)| on).map(|(feature, _)| feature)
 	}
 
 	## Every file under `dir`, its directories' too (none if it isn't one).

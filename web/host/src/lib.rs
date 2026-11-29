@@ -29,16 +29,30 @@ use core::cell::UnsafeCell;
 use core::ffi::c_void;
 use rocx_engine::dom::{Kind, NodeId};
 use rocx_engine::json::{self, Value};
+#[cfg(feature = "files")]
 use rocx_engine::forms::Picked;
-use rocx_engine::{Answered, Heard, History, Level, Platform, Request, engine, live, nav};
+#[cfg(feature = "nav")]
+use rocx_engine::History;
+use rocx_engine::{Answered, Heard, Level, Platform, Request, engine, live, nav};
 
 // Roc's memory and the engine's: rocx-memory's allocator (Zig's for wasm, ported).
 #[global_allocator]
 static MEMORY: rocx_memory::brk::Memory = rocx_memory::brk::Memory;
 
+/// A panic (the engine's bug): said on the console, then a trap, which the page's call into the wasm
+/// throws. With the `messages` feature (the default host, which `rocx dev` and the tests link) its
+/// message and where; without (an app's release build, rocx build), that it panicked alone: reading
+/// the message keeps every panic's formatting in the wasm (about 20 KB, 6 KB with brotli), and the
+/// trap's stack still says where.
 #[panic_handler]
 fn panicked(info: &core::panic::PanicInfo) -> ! {
+    #[cfg(feature = "messages")]
     let text = format!("rocx: the browser's engine panicked: {info}");
+    #[cfg(not(feature = "messages"))]
+    let text = {
+        let _ = info;
+        "rocx: the browser's engine panicked (this build says no more: `rocx dev`'s says why and where)"
+    };
     unsafe { js_log(3, text.as_ptr(), text.len()) };
     core::arch::wasm32::unreachable()
 }
@@ -52,10 +66,14 @@ unsafe extern "C" {
     fn js_escape() -> !;
     /// A request: its fields (method, url, body, retry, then each header's name and value).
     fn js_request(id: f64, ptr: *const u8, len: usize);
+    #[cfg(feature = "live")]
     fn js_stream(id: f64, ptr: *const u8, len: usize);
+    #[cfg(feature = "live")]
     fn js_stop_stream(id: f64);
     fn js_timer(id: f64, ms: f64, repeat: u32);
     fn js_clear_timer(id: f64);
+    /// `rocx_fired(id)` once the page is idle after its next paint (`Platform::idle`).
+    fn js_idle(id: f64);
     /// `performance.now()`; `Date.now()`; `performance.timeOrigin + performance.now()`; `Math.random()`.
     fn js_now() -> f64;
     fn js_epoch() -> f64;
@@ -65,19 +83,27 @@ unsafe extern "C" {
     fn js_call(ptr: *const u8, len: usize) -> u32;
     fn js_open(ptr: *const u8, len: usize) -> u32;
     /// A history entry: pushed (0), replaced (1) or gone back to (2), its index and address.
+    #[cfg(feature = "nav")]
     fn js_history(kind: u32, index: u32, ptr: *const u8, len: usize);
+    #[cfg(feature = "nav")]
     fn js_page_transition();
     /// Where the page is scrolled to, written as two f32s at `into`.
+    #[cfg(feature = "nav")]
     fn js_scroll(into: *mut f32);
     fn js_focus(node: u32) -> u32;
     /// `form.reset()` (D-122: a form the engine sent, emptied once it succeeded).
+    #[cfg(feature = "forms")]
     fn js_reset(node: u32);
+    #[cfg(feature = "files")]
     fn js_files(node: u32) -> u32;
+    #[cfg(feature = "files")]
     fn js_file(ptr: *const u8, len: usize) -> u32;
     fn js_reveal(node: u32) -> u32;
     /// sessionStorage: a key's value into the result (`rocx_result`), its length + 1 (0: none); a
     /// key set (`value` given) or removed.
+    #[cfg(feature = "live")]
     fn js_stored(ptr: *const u8, len: usize) -> u32;
+    #[cfg(feature = "live")]
     fn js_store(ptr: *const u8, len: usize, remove: u32);
     /// An element's box (x, y, width, height: four f32s at `into`), if it is on the page.
     fn js_measure(node: u32, into: *mut f32) -> u32;
@@ -162,11 +188,13 @@ pub extern "C" fn rocx_result() -> *const u8 {
 }
 
 /// The fields the page answered a question with (`js_files`, `js_file`), in the result buffer.
+#[cfg(feature = "files")]
 fn result_fields() -> Vec<String> {
     split_fields(RESULT.get().get(4..).unwrap_or_default())
 }
 
 /// Files the page answered as name, type, size and URL each.
+#[cfg(feature = "files")]
 fn picked(fields: &[String]) -> Vec<Picked> {
     fields.chunks_exact(4).map(|file| Picked { name: file[0].clone(), kind: file[1].clone(), size: file[2].parse().unwrap_or(0), path: file[3].clone() }).collect()
 }
@@ -264,6 +292,7 @@ impl Platform for Page {
         }
         unsafe { js_request(request.id as f64, out.0.as_ptr(), out.0.len()) }
     }
+    #[cfg(feature = "live")]
     fn stream(&self, id: u64, url: &str, headers: &[(String, String)]) {
         let mut out = Out::default();
         out.str(url);
@@ -272,6 +301,7 @@ impl Platform for Page {
         }
         unsafe { js_stream(id as f64, out.0.as_ptr(), out.0.len()) }
     }
+    #[cfg(feature = "live")]
     fn stop_stream(&self, id: u64) {
         unsafe { js_stop_stream(id as f64) }
     }
@@ -281,6 +311,9 @@ impl Platform for Page {
     fn clear_timer(&self, id: u64) {
         unsafe { js_clear_timer(id as f64) }
     }
+    fn idle(&self, id: u64) {
+        unsafe { js_idle(id as f64) }
+    }
     fn call(&self, name: &str, arg: &str) -> bool {
         let mut out = Out::default();
         out.str(name).str(arg);
@@ -289,9 +322,13 @@ impl Platform for Page {
     fn open(&self, url: &str) -> bool {
         unsafe { js_open(url.as_ptr(), url.len()) != 0 }
     }
+    // Navigating in place's alone (the `nav` feature): without it, the trait's defaults, and their
+    // imports and the page side's code for them go.
+    #[cfg(feature = "nav")]
     fn page_transition(&self) {
         unsafe { js_page_transition() }
     }
+    #[cfg(feature = "nav")]
     fn history(&self, change: History<'_>) {
         // Outside the engine's borrow: the entry the history is on now.
         let index = engine::with(|engine| engine.nav.index) as u32;
@@ -302,6 +339,7 @@ impl Platform for Page {
         };
         unsafe { js_history(kind, index, href.as_ptr(), href.len()) }
     }
+    #[cfg(feature = "nav")]
     fn scroll(&self) -> (f32, f32) {
         let floats = FLOATS.get();
         unsafe { js_scroll(floats.as_mut_ptr()) };
@@ -310,6 +348,8 @@ impl Platform for Page {
     fn focus(&self, node: NodeId) -> bool {
         unsafe { js_focus(node as u32) != 0 }
     }
+    // The tab's id, live updates' alone (the `live` feature).
+    #[cfg(feature = "live")]
     fn stored(&self, key: &str) -> Option<String> {
         let found = unsafe { js_stored(key.as_ptr(), key.len()) };
         if found == 0 {
@@ -318,16 +358,19 @@ impl Platform for Page {
         let result = RESULT.get();
         Some(String::from_utf8_lossy(result.get(4..).unwrap_or_default()).into_owned())
     }
+    #[cfg(feature = "live")]
     fn store(&self, key: &str, value: Option<&str>) {
         let mut out = Out::default();
         out.str(key).str(value.unwrap_or(""));
         unsafe { js_store(out.0.as_ptr(), out.0.len(), value.is_none() as u32) }
     }
+    #[cfg(feature = "forms")]
     fn reset_form(&self, form: NodeId) {
         unsafe { js_reset(form as u32) }
     }
     /// A file input's files, as the page keeps them: each by its `blob:` URL (`path`), which a
     /// form's body names and the page puts the bytes in place of as it sends it.
+    #[cfg(feature = "files")]
     fn files(&self, node: NodeId) -> Vec<Picked> {
         if unsafe { js_files(node as u32) } == 0 {
             return Vec::new();
@@ -335,6 +378,7 @@ impl Platform for Page {
         picked(&result_fields())
     }
     /// The file a handler was given by its `blob:` URL, while the page keeps it.
+    #[cfg(feature = "files")]
     fn file(&self, url: &str) -> Option<Picked> {
         if unsafe { js_file(url.as_ptr(), url.len()) } == 0 {
             return None;
@@ -684,6 +728,8 @@ pub extern "C" fn rocx_counts() -> u32 {
     if !engine::started() {
         return 0;
     }
+    // What is held once the garbage left for later is swept (a list emptied in one go).
+    engine::sweep_garbage();
     let (counts, kept, timers, leaving, listeners) = engine::with(|engine| (engine.counts, engine.kept_count(), engine.timer_count(), engine.leaving.len(), engine.nav.listeners.len()));
     let mut out = Out::default();
     for number in [counts.runs, counts.aborts, counts.selections, kept as u64, timers as u64, leaving as u64, listeners as u64] {
@@ -716,6 +762,8 @@ pub extern "C" fn rocx_hydrated() {
 /// Its length is the result (`rocx_result`: the items' length (u32), the items, then the strings).
 #[unsafe(no_mangle)]
 pub extern "C" fn rocx_describe() -> u32 {
+    // Nothing left for later is a tree of its own (`Dom::clear_inside`).
+    engine::sweep_garbage();
     let (items, texts) = engine::with(|engine| {
         let dom = &engine.dom;
         let mut items: Vec<u8> = Vec::new();
@@ -818,7 +866,7 @@ pub extern "C" fn rocx_listens(node: u32) -> u32 {
 /// for none); 0 when it has neither.
 #[unsafe(no_mangle)]
 pub extern "C" fn rocx_drag_of(node: u32) -> u32 {
-    if !engine::started() {
+    if !engine::DRAG || !engine::started() {
         return 0;
     }
     let Some(own) = engine::with(|engine| engine.drags.get(&(node as usize)).cloned()) else { return 0 };
@@ -836,6 +884,7 @@ pub extern "C" fn rocx_value(node: u32) {
     }
     let value = fields().into_iter().next().unwrap_or_default();
     engine::with(|engine| {
+        engine.dom.name_node(node as usize);
         engine.values.insert(node as usize, value);
     });
 }
@@ -968,7 +1017,7 @@ pub extern "C" fn rocx_fired(id: f64) {
 /// The elements whose handlers ran are the result's (u32 each), their count the answer.
 #[unsafe(no_mangle)]
 pub extern "C" fn rocx_frame(now: f64) -> u32 {
-    if !engine::started() {
+    if !engine::FRAMES || !engine::started() {
         return 0;
     }
     let elements = engine::frame_elements();
@@ -1020,6 +1069,8 @@ fn pump() {
 fn take_ops() -> Vec<u8> {
     engine::with(|engine| {
         let dom = &mut engine.dom;
+        // The nodes the batch let go of: one FREE op, last.
+        dom.flush_frees();
         let mut ops = Vec::with_capacity(8 + dom.ops.len() + dom.texts.len());
         ops.extend_from_slice(&(dom.ops.len() as u32).to_le_bytes());
         ops.extend_from_slice(&(dom.texts.len() as u32).to_le_bytes());
@@ -1069,7 +1120,7 @@ fn send(mut ops: Vec<u8>) {
             out.push(']');
         }
         // Elements with an `on:<event>.point` handler: the page tells where the pointer is over them.
-        if !engine.new_points.is_empty() {
+        if engine::POINT && !engine.new_points.is_empty() {
             field(&mut out, "points");
             out.push('[');
             for (at, (node, event)) in core::mem::take(&mut engine.new_points).iter().enumerate() {
@@ -1119,14 +1170,15 @@ fn send(mut ops: Vec<u8>) {
         // writes dropped as each batch is sent): the page listens for `beforeunload` only then.
         field(&mut out, "guard");
         out.push_str(if *WOULD_STOP.get() { "true" } else { "false" });
+        // In whole CSS pixels, as `scrollTo` takes them (and no float formatting in the wasm).
         if let Some((x, y)) = engine.nav.scroll_to.take() {
             field(&mut out, "scroll");
-            out.push_str(&format!("[{x},{y}]"));
+            out.push_str(&format!("[{},{}]", whole(x), whole(y)));
         }
         // Transitions in: each element's, once its part is on the page (not hydrating: the server's
         // page is shown as it is).
         let entering = core::mem::take(&mut engine.entering);
-        if !claiming && !entering.is_empty() {
+        if engine::MOTION && !claiming && !entering.is_empty() {
             let specs: Vec<(NodeId, String)> = entering.iter().filter_map(|&node| Some((node, spec_json(engine.motions.get(&node)?.enter.as_ref()?)))).collect();
             if !specs.is_empty() {
                 field(&mut out, "enter");
@@ -1144,7 +1196,7 @@ fn send(mut ops: Vec<u8>) {
         // the page, measured before and after by the page (D-031).
         let moved = core::mem::take(&mut engine.moved);
         let first = *FIRST.get();
-        if (moved && !claiming) || first {
+        if engine::MOTION && ((moved && !claiming) || first) {
             let gliding: Vec<(NodeId, String)> = engine.motions.iter().filter_map(|(&node, own)| Some((node, spec_json(own.glide.as_ref()?)))).filter(|(node, _)| !engine.dom.is_gone(*node)).collect();
             if !gliding.is_empty() && !claiming {
                 field(&mut out, "glide");
@@ -1185,7 +1237,7 @@ fn send(mut ops: Vec<u8>) {
     });
     // Parts on their way out: each element's transition out, played; the part taken away once all
     // are over (`rocx_left`).
-    let leaving = engine::leaving_now();
+    let leaving = if engine::MOTION { engine::leaving_now() } else { Vec::new() };
     let mut extras = extras;
     if !leaving.is_empty() {
         let parts: Vec<String> = leaving
@@ -1213,6 +1265,11 @@ fn send(mut ops: Vec<u8>) {
     unsafe { js_apply(ops.as_ptr(), ops.len()) }
 }
 
+/// `x` to the nearest whole number (core has no `round` without std).
+fn whole(x: f32) -> i64 {
+    if x >= 0.0 { (x + 0.5) as i64 } else { (x - 0.5) as i64 }
+}
+
 /// A transition as the page plays it: its hidden style's declarations, its length, delay, easing and
 /// origin.
 fn spec_json(spec: &rocx_engine::engine::Spec) -> String {
@@ -1227,7 +1284,7 @@ fn spec_json(spec: &rocx_engine::engine::Spec) -> String {
         json::quote(value, &mut out);
         out.push(']');
     }
-    out.push_str(&format!("],\"ms\":{},\"delay\":{},\"easing\":", spec.ms, spec.delay));
+    out.push_str(&format!("],\"ms\":{},\"delay\":{},\"easing\":", spec.ms as u64, spec.delay as u64));
     json::quote(&spec.easing, &mut out);
     // Its transform's origin, if it says one (runtime.js's `play` sets it on both keyframes).
     if !spec.origin.is_empty() {
@@ -1243,6 +1300,7 @@ fn spec_json(spec: &rocx_engine::engine::Spec) -> String {
 /// How many allocations Roc holds now.
 #[unsafe(no_mangle)]
 pub extern "C" fn rocx_live() -> f64 {
+    engine::sweep_garbage();
     rocx_memory::live() as f64
 }
 

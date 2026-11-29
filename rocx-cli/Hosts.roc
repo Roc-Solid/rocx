@@ -423,8 +423,9 @@ Hosts := [].{
 	## The browser's host (web/host, Rust with no std), built when its Rust is newer than the object
 	## Roc links each app's wasm with (web/platform/targets/wasm32/host.wasm): cargo's static library
 	## for wasm32, made that object by `zig wasm-ld -r`, every object in it kept (Roc's link takes
-	## what the app uses), as server/build.mjs's buildWebHost does. An installed version has no host's
-	## Rust, only the object.
+	## what the app uses), as server/build.mjs's buildWebHost does. Its default features: every one
+	## of the engine's, and a panic's message (`rocx dev`'s, the tests', an app whose build can't
+	## have fewer). An installed version has no host's Rust, only the object.
 	web_host! : Str, Str => Try({}, [Failed(Str)])
 	web_host! = |rocx, zig| {
 		host_dir = Fs.join([rocx, "web", "host"])
@@ -435,8 +436,44 @@ Hosts := [].{
 			}
 			return Err(Failed("no browser host in ${rocx}: no web/host, and no web/platform/targets/wasm32/host.wasm"))
 		}
-		# Its Rust, rocx-memory's (web/memory) and rocx-engine's (engine/: the browser's host is the
-		# engine for wasm32, spike/one-runtime), which it shares with the phone's host.
+		Hosts.web_host_object!(rocx, zig, [], Fs.join([host_dir, "target"]), object)
+	}
+
+	## The browser's host for an app's release build: the engine's `features` alone (web/host's cargo
+	## features, those the app's code uses: Static.roc's `features!`), no panic's message. Built once
+	## for each set of features, into web/host/target/features/<set>/: the object in `platform/`,
+	## beside a copy of web/platform's modules, whose main.roc is the answer, for the app's browser
+	## build to take in place of web/platform's (`roc build --replace-dep`). An installed version
+	## (no web/host) has web/platform's, with every feature.
+	web_host_for! : Str, Str, List(Str) => Try(Str, [Failed(Str)])
+	web_host_for! = |rocx, zig, features| {
+		host_dir = Fs.join([rocx, "web", "host"])
+		if !File.is_dir!(host_dir) {
+			Hosts.web_host!(rocx, zig)?
+			return Ok(Fs.join([rocx, "web", "platform", "main.roc"]))
+		}
+		set = if (features.is_empty()) "none" else Str.join_with(Text.sorted(features), "-")
+		dir = Fs.join([host_dir, "target", "features", set])
+		copy = Fs.join([dir, "platform"])
+		Hosts.web_host_object!(rocx, zig, if (features.is_empty()) ["--no-default-features"] else ["--no-default-features", "--features", Str.join_with(features, ",")], Fs.join([dir, "cargo"]), Fs.join([copy, "targets", "wasm32", "host.wasm"]))?
+		# web/platform's modules beside it, each copied when it changed.
+		source = Fs.join([rocx, "web", "platform"])
+		for name in Fs.entries!(source) {
+			if name.ends_with(".roc") {
+				Hosts.copy_if_changed!(Fs.join([source, name]), Fs.join([copy, name]))?
+			}
+		}
+		Ok(Fs.join([copy, "main.roc"]))
+	}
+
+	## web/host built with `flags` (its features) in `target`, made the relocatable object `object`
+	## (`zig wasm-ld -r`), when its Rust, rocx-memory's (web/memory) or rocx-engine's (engine/: the
+	## browser's host is the engine for wasm32, spike/one-runtime) is newer than the object. Its
+	## source paths are written from the repository (`rocx/…`) and the home directory (`~/…`), so a
+	## panic's place in the wasm names neither the builder's home nor where the repository is.
+	web_host_object! : Str, Str, List(Str), Str, Str => Try({}, [Failed(Str)])
+	web_host_object! = |rocx, zig, flags, target, object| {
+		host_dir = Fs.join([rocx, "web", "host"])
 		built = File.modified!(object)
 		if Hosts.not_newer!(host_dir, built) and Hosts.not_newer!(Fs.join([rocx, "web", "memory"]), built) and Hosts.not_newer!(Fs.join([rocx, "engine"]), built) {
 			return Ok({})
@@ -446,11 +483,14 @@ Hosts := [].{
 		if !File.is_dir!(Fs.join([sysroot, "lib", "rustlib", triple])) {
 			_ = Hosts.run!(Hosts.rust_env!(Cmd.new("rustup").args(["target", "add", triple]), rocx, Bool.False), "rustup target add ${triple}")?
 		}
-		_ = Hosts.run!(Hosts.rust_env!(Cmd.new("cargo").args(["build", "--release", "--target", triple]).cwd(host_dir), rocx, Bool.False), "cargo build --release --target ${triple} (web/host)")?
+		home = Env.var!("HOME") ?? ""
+		remapped = (if (home.is_empty()) [] else ["--remap-path-prefix=${home}=~"]).append("--remap-path-prefix=${Fs.real!(rocx)}=rocx")
+		cargo = Hosts.rust_env!(Cmd.new("cargo").args(["build", "--release", "--target", triple, "--target-dir", target].concat(flags)).cwd(host_dir), rocx, Bool.False).env("CARGO_ENCODED_RUSTFLAGS", Str.join_with(remapped, "\u(1f)"))
+		_ = Hosts.run!(cargo, "cargo build --release --target ${triple} ${Str.join_with(flags, " ")} (web/host)")?
 		Fs.make_dirs!(Fs.dirname(object))
 		# Whole or not at all: another build may be linking against it right now.
 		partial = "${object}.${Env.pid!({}).to_str()}.tmp"
-		library = Fs.join([host_dir, "target", triple, "release", "librocx_web_host.a"])
+		library = Fs.join([target, triple, "release", "librocx_web_host.a"])
 		_ = Hosts.run!(Cmd.new(zig).args(["wasm-ld", "-r", "--whole-archive", library, "-o", partial]), "zig wasm-ld -r (web/host)")?
 		match File.rename!(partial, object) {
 			Ok({}) => Ok({})

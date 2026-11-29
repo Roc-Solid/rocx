@@ -130,15 +130,21 @@ pub trait Platform {
     fn request(&self, request: Request);
     /// Opens a stream of events (a GET, `accept: text/event-stream`, its redirects followed): what it
     /// hears comes back as `live::heard(id, …)` until it ends (`Heard::Closed`) or is stopped. Under
-    /// the borrow.
-    fn stream(&self, id: u64, url: &str, headers: &[(String, String)]);
+    /// the borrow. Only live updates open one (a browser's build without them has none: web/host).
+    fn stream(&self, _id: u64, _url: &str, _headers: &[(String, String)]) {}
     /// Stops stream `id`: nothing more of it comes back. Under the borrow.
-    fn stop_stream(&self, id: u64);
+    fn stop_stream(&self, _id: u64) {}
     /// Starts timer `id`: `engine::fired(id)` after `ms`, or every `ms` (`repeat`), until cleared.
     /// Under the borrow.
     fn timer(&self, id: u64, ms: u64, repeat: bool);
     /// Stops timer `id`. Under the borrow.
     fn clear_timer(&self, id: u64);
+    /// `engine::fired(id)` once the front end is next idle (a browser: after its next paint): what
+    /// the engine leaves for later (a list of many rows cleared, `engine::sweep_garbage`). A timer
+    /// of no time by default. Under the borrow.
+    fn idle(&self, id: u64) {
+        self.timer(id, 0, false);
+    }
 
     // ---- The page's own JavaScript, and the system ----
 

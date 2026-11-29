@@ -35,6 +35,10 @@ pub mod fx;
 mod hosted;
 pub mod html;
 pub mod json;
+#[cfg(feature = "live")]
+pub mod live;
+#[cfg(not(feature = "live"))]
+#[path = "live_out.rs"]
 pub mod live;
 mod names;
 pub mod nav;
@@ -45,6 +49,11 @@ pub mod server;
 pub mod url;
 #[cfg(all(target_arch = "wasm32", feature = "web"))]
 mod web;
+
+/// Built for a browser alone (the `browser` feature, web/host's, without `render`): a run-time branch
+/// only a phone or the server takes (`Platform::defaults`, a document that records no ops) is left
+/// out at build time, so a browser's wasm doesn't carry it.
+pub(crate) const BROWSER: bool = cfg!(all(feature = "browser", not(feature = "render")));
 
 pub use platform::{Answered, Heard, History, Level, Platform, Quiet, Request, Said};
 

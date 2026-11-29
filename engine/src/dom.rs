@@ -104,6 +104,9 @@ pub struct Node {
     next: Option<NodeId>,
     /// Let go of (`free`): its id is used again once the next render is over (`recycle`).
     gone: bool,
+    /// Named by the engine beside the document (a handler, a typed value, a class, a transition,
+    /// a key, a drag, a part's range: `Dom::name_node`): what it forgets when the node goes.
+    named: bool,
     /// The document's `version` when the node itself last changed (its attributes, its children,
     /// its text), and when anything in it did: a phone's render projects again only what changed
     /// since the last (native.rs, D-137).
@@ -136,14 +139,21 @@ pub struct Dom {
     /// ```
     ///
     /// Ids are u32 little-endian; a string is its length in UTF-16 units (u32), its UTF-8 bytes in
-    /// `texts`, in the ops' order, for the page to decode at once. 11 FREE node: the node is gone
-    /// for good (its id may name another node in a later batch). 16 REMADE start: what a markup
-    /// hole's range (opened by `start`) shows was made anew, for the page's observer alone.
+    /// `texts`, in the ops' order, for the page to decode at once. 11 FREE runs (start count)…:
+    /// the nodes with these ids are gone for good, each run `count` ids from `start` (their ids may
+    /// name other nodes in a later batch); one op, last in a batch, for every node the batch let go
+    /// of (`flush_frees`), as the page then only forgets them. 16 REMADE start: what a markup hole's
+    /// range (opened by `start`) shows was made anew, for the page's observer alone.
     pub ops: Vec<u8>,
     pub texts: Vec<u8>,
     /// Nodes let go of since the last render, and the ids free to use again.
     freed: Vec<NodeId>,
     spare: Vec<NodeId>,
+    /// While `recording`: the nodes let go of since the last FREE op, a bit each by id, and the
+    /// least and greatest of them (`flush_frees` writes them as runs).
+    unsent: Vec<u64>,
+    unsent_from: usize,
+    unsent_to: usize,
     /// While set (`quietly`), changes make no ops: what a CLONE op makes on the page at once.
     quiet: bool,
     /// The templates the page has been sent (TEMPLATE ops), by id.
@@ -153,18 +163,27 @@ pub struct Dom {
     /// One more each time the document changes: a phone's render with nothing changed since the
     /// last is skipped (native.rs, D-137).
     pub version: u64,
+    /// A link's `href` was set or taken off since navigation last marked the links (`nav::mark_links`).
+    pub links_changed: bool,
 }
 
 impl Dom {
+    /// Whether changes are recorded as ops (`recording`): always in a browser's build
+    /// (`crate::BROWSER`), so what a phone does instead is left out of it.
+    #[inline(always)]
+    pub fn records(&self) -> bool {
+        crate::BROWSER || self.recording
+    }
+
     pub fn new(recording: bool) -> Dom {
-        let mut dom = Dom { nodes: Vec::new(), root: 0, recording, ops: Vec::new(), texts: Vec::new(), freed: Vec::new(), spare: Vec::new(), quiet: false, sent: Vec::new(), names: HashSet::default(), version: 0 };
+        let mut dom = Dom { nodes: Vec::new(), root: 0, recording, ops: Vec::new(), texts: Vec::new(), freed: Vec::new(), spare: Vec::new(), unsent: Vec::new(), unsent_from: usize::MAX, unsent_to: 0, quiet: false, sent: Vec::new(), names: HashSet::default(), version: 0, links_changed: false };
         dom.root = dom.element("rocx-root");
         dom
     }
 
     fn add(&mut self, kind: Kind) -> NodeId {
         self.version += 1;
-        let node = Node { kind: Kind::Comment(""), parent: None, first: None, last: None, prev: None, next: None, gone: false, changed: self.version, inside: self.version };
+        let node = Node { kind: Kind::Comment(""), parent: None, first: None, last: None, prev: None, next: None, gone: false, named: false, changed: self.version, inside: self.version };
         let id = match self.spare.pop() {
             Some(id) => {
                 self.nodes[id] = node;
@@ -175,7 +194,7 @@ impl Dom {
                 self.nodes.len() - 1
             }
         };
-        if self.recording {
+        if self.records() {
             let id = id as u32;
             match &kind {
                 Kind::Element { tag, .. } => self.op(1, &[id], &[tag]),
@@ -201,41 +220,147 @@ impl Dom {
         self.let_go(nodes)
     }
 
-    /// Everything between a range's comments taken off the page at once (15 CLEAR start end) and
-    /// let go of for good: a list whose rows all went.
-    pub fn free_inside(&mut self, range: Range) -> Vec<NodeId> {
+    /// Everything between a range's comments taken off the page at once (15 CLEAR start end), for
+    /// good: a list whose rows all went. The page is told now (FREE) and forgets them; the document
+    /// keeps them, out of every tree, until the engine lets go of them (`let_go_told`, at an idle
+    /// moment): the trees taken off. Nothing is walked but to tell the page their ids.
+    pub fn clear_inside(&mut self, range: Range) -> Vec<NodeId> {
         let nodes = self.inside(range);
         if nodes.is_empty() {
             return nodes;
         }
         self.op(15, &[range.start as u32, range.end as u32], &[]);
-        for &node in &nodes {
-            self.unlink(node);
+        let mut stack = nodes.clone();
+        while let Some(node) = stack.pop() {
+            self.tell_freed(node);
+            let mut child = self.nodes[node].first;
+            while let Some(each) = child {
+                child = self.nodes[each].next;
+                stack.push(each);
+            }
         }
-        self.let_go(nodes)
+        for &node in &nodes {
+            let at = &mut self.nodes[node];
+            at.parent = None;
+            at.prev = None;
+            at.next = None;
+        }
+        self.nodes[range.start].next = Some(range.end);
+        self.nodes[range.end].prev = Some(range.start);
+        if let Some(parent) = self.nodes[range.start].parent {
+            self.touch(parent);
+        }
+        nodes
     }
 
-    /// Detached nodes and everything inside them let go of for good (`free_range`).
-    pub fn let_go(&mut self, mut nodes: Vec<NodeId>) -> Vec<NodeId> {
+    /// Detached nodes and everything inside them let go of for good (`free_range`): those among them
+    /// the engine names beside the document (`name_node`), for it to forget.
+    pub fn let_go(&mut self, nodes: Vec<NodeId>) -> Vec<NodeId> {
+        self.letting_go(nodes, true)
+    }
+
+    /// The same, for trees the page was told are gone already (`clear_inside`).
+    pub fn let_go_told(&mut self, nodes: Vec<NodeId>) -> Vec<NodeId> {
+        self.letting_go(nodes, false)
+    }
+
+    fn letting_go(&mut self, mut nodes: Vec<NodeId>, tell: bool) -> Vec<NodeId> {
         self.version += 1;
-        let mut gone = Vec::new();
+        let mut named = Vec::new();
         while let Some(node) = nodes.pop() {
-            if self.nodes[node].gone {
+            let at = &mut self.nodes[node];
+            if at.gone {
                 continue;
             }
-            nodes.extend(self.children(node));
-            self.nodes[node].gone = true;
-            self.nodes[node].parent = None;
-            self.nodes[node].first = None;
-            self.nodes[node].last = None;
-            self.nodes[node].prev = None;
-            self.nodes[node].next = None;
-            self.nodes[node].kind = Kind::Comment("");
-            self.op(11, &[node as u32], &[]);
+            let mut child = at.first;
+            at.gone = true;
+            at.parent = None;
+            at.first = None;
+            at.last = None;
+            at.prev = None;
+            at.next = None;
+            at.kind = Kind::Comment("");
+            if core::mem::take(&mut at.named) {
+                named.push(node);
+            }
+            while let Some(each) = child {
+                child = self.nodes[each].next;
+                nodes.push(each);
+            }
             self.freed.push(node);
-            gone.push(node);
+            if tell {
+                self.tell_freed(node);
+            }
         }
-        gone
+        named
+    }
+
+    /// The engine names `node` beside the document (`Node::named`): `let_go` gives it back.
+    pub fn name_node(&mut self, node: NodeId) {
+        if let Some(at) = self.nodes.get_mut(node) {
+            at.named = true;
+        }
+    }
+
+    /// The page told a node is gone, at the batch's end (`flush_frees`).
+    fn tell_freed(&mut self, node: NodeId) {
+        if self.recording {
+            let word = node / 64;
+            if word >= self.unsent.len() {
+                self.unsent.resize((word + 1).max(self.unsent.len() * 2), 0);
+            }
+            self.unsent[word] |= 1 << (node % 64);
+            self.unsent_from = self.unsent_from.min(node);
+            self.unsent_to = self.unsent_to.max(node);
+        }
+    }
+
+    /// 11 FREE: every node let go of since the last one, as runs of ids, in one op: the end of a
+    /// batch (the page forgets its nodes; a list of ten thousand rows cleared is one run or a few,
+    /// not ten thousand ops). Before any id is used again (`recycle` writes it, if its batch didn't).
+    pub fn flush_frees(&mut self) {
+        if self.unsent_from > self.unsent_to {
+            return;
+        }
+        let (from, to) = (self.unsent_from / 64, self.unsent_to / 64);
+        self.unsent_from = usize::MAX;
+        self.unsent_to = 0;
+        let mut runs: Vec<u32> = Vec::new();
+        let mut open: Option<usize> = None;
+        let mut open_end = 0;
+        for word in from..=to {
+            let mut bits = core::mem::take(&mut self.unsent[word]);
+            let base = word * 64;
+            // Each word's runs of set bits, joined to the run before when nothing but nodes gone
+            // already lies between (the page forgot those: forgetting them again changes nothing),
+            // as a fragment's id between two rows' does.
+            while bits != 0 {
+                let first = bits.trailing_zeros() as usize;
+                let ones = (!(bits >> first)).trailing_zeros() as usize;
+                let (start, end) = (base + first, base + first + ones);
+                match open {
+                    Some(_) if start - open_end <= 64 && self.nodes[open_end..start].iter().all(|node| node.gone) => {}
+                    Some(at) => {
+                        runs.extend_from_slice(&[at as u32, (open_end - at) as u32]);
+                        open = Some(start);
+                    }
+                    None => open = Some(start),
+                }
+                open_end = end;
+                bits = if first + ones >= 64 { 0 } else { bits & !(((1u64 << ones) - 1) << first) };
+            }
+        }
+        if let Some(at) = open {
+            runs.extend_from_slice(&[at as u32, (open_end - at) as u32]);
+        }
+        if !self.recording || runs.is_empty() {
+            return;
+        }
+        self.ops.push(11);
+        self.ops.extend_from_slice(&((runs.len() / 2) as u32).to_le_bytes());
+        for value in runs {
+            self.ops.extend_from_slice(&value.to_le_bytes());
+        }
     }
 
     /// Runs `f` with no ops made: the page makes what it changes another way (a CLONE op).
@@ -268,7 +393,7 @@ impl Dom {
     /// 13 CLONE template count ids…: a copy of a template's skeleton, its nodes (in document order,
     /// its root first) these, made quietly here.
     pub fn clone_op(&mut self, template: usize, nodes: &[NodeId]) {
-        if !self.recording || self.quiet {
+        if !self.records() || self.quiet {
             return;
         }
         self.ops.push(13);
@@ -290,14 +415,34 @@ impl Dom {
         });
     }
 
-    /// The render after nodes were let go of is over: their ids may be used again.
+    /// The render after nodes were let go of is over: their ids may be used again (the page told
+    /// first: a FREE op its batch didn't have opens the next one).
     pub fn recycle(&mut self) {
-        self.spare.append(&mut self.freed);
+        self.flush_frees();
+        if self.freed.is_empty() {
+            return;
+        }
+        // The spare ids greatest first, so `add` (taking the last) uses the least: what is made next
+        // gets ids in a row, which a FREE op says in a few runs when it goes, and ids stay low, as
+        // the page's list of nodes stays short (a list of a thousand rows cleared and made again).
+        self.freed.sort_unstable_by(|a, b| b.cmp(a));
+        if self.spare.is_empty() {
+            core::mem::swap(&mut self.spare, &mut self.freed);
+            return;
+        }
+        let (mut old, mut new) = (core::mem::take(&mut self.spare).into_iter().peekable(), self.freed.drain(..).peekable());
+        let mut merged = Vec::with_capacity(old.len() + new.len());
+        while let (Some(&a), Some(&b)) = (old.peek(), new.peek()) {
+            merged.push(if a > b { old.next() } else { new.next() }.unwrap_or_default());
+        }
+        merged.extend(old);
+        merged.extend(new);
+        self.spare = merged;
     }
 
     /// An op for the browser's DOM (`ops`): its code, its ids, its strings.
     fn op(&mut self, code: u8, ids: &[u32], texts: &[&str]) {
-        if !self.recording || self.quiet {
+        if !self.records() || self.quiet {
             return;
         }
         self.ops.push(code);
@@ -330,6 +475,11 @@ impl Dom {
     pub fn element(&mut self, tag: &str) -> NodeId {
         let tag = self.name(tag);
         self.add(Kind::Element { tag, attrs: Vec::new(), styles: Vec::new(), order: None })
+    }
+
+    /// The same, its tag kept already (`name`): a template's copy looks nothing up.
+    pub fn element_named(&mut self, tag: &Rc<str>) -> NodeId {
+        self.add(Kind::Element { tag: tag.clone(), attrs: Vec::new(), styles: Vec::new(), order: None })
     }
 
     /// A tag or an attribute's name, kept once: the same text, shared.
@@ -446,9 +596,28 @@ impl Dom {
     pub fn insert_before(&mut self, parent: NodeId, node: NodeId, before: Option<NodeId>) {
         self.touch(parent);
         if self.is_fragment(node) {
+            // The page's fragment is put in place whole (one INSERT; its children move with it, as
+            // the DOM's do), the document's children moved here one by one, saying nothing more. Not
+            // into the root, which the page has as the document (or a test's container), and takes
+            // only comments into.
+            let before = before.filter(|&before| self.nodes[before].parent == Some(parent));
+            let whole = self.recording && !self.quiet && parent != self.root && self.nodes[node].first.is_some();
+            if whole {
+                self.op(5, &[parent as u32, node as u32, before.map_or(u32::MAX, |before| before as u32)], &[]);
+                self.quiet = true;
+            }
             while let Some(child) = self.nodes[node].first {
                 self.unlink(child);
                 self.insert_before(parent, child, before);
+            }
+            if whole {
+                self.quiet = false;
+            }
+            // Empty now, and nothing puts anything in it again: it goes, as a page's fragment is
+            // garbage once inserted (a row's, a part's, a hole's made anew stayed in the page's
+            // nodes and the engine's, a thousand a list of a thousand rows).
+            if parent != node {
+                self.let_go(vec![node]);
             }
             return;
         }
@@ -516,6 +685,19 @@ impl Dom {
         }
     }
 
+    /// The same, what the range showed let go of for good (what made it is disposed: a part made
+    /// anew, a markup hole run again): the nodes among them the engine names (`let_go`).
+    pub fn replace_range_freeing(&mut self, range: Range, content: NodeId) -> Vec<NodeId> {
+        let inside = self.inside(range);
+        for &node in &inside {
+            self.detach(node);
+        }
+        if let Some(parent) = self.nodes[range.end].parent {
+            self.insert_before(parent, content, Some(range.end));
+        }
+        self.let_go(inside)
+    }
+
     /// A range and what it shows, moved into a fragment (`collectRange`).
     pub fn collect_range(&mut self, range: Range) -> NodeId {
         let fragment = self.fragment();
@@ -574,9 +756,15 @@ impl Dom {
         }
     }
 
+    /// Whether `name` on `node` is a link's `href` (`links_changed`).
+    fn link_href(&self, node: NodeId, name: &str) -> bool {
+        name == "href" && self.tag(node) == Some("a")
+    }
+
     pub fn set_attr(&mut self, node: NodeId, name: &str, value: &str) {
         self.touch(node);
         self.op(8, &[node as u32], &[name, value]);
+        self.links_changed |= self.link_href(node, name);
         if let Kind::Element { attrs, .. } = &mut self.nodes[node].kind
             && let Some(entry) = attrs.iter_mut().find(|(named, _)| &**named == name)
         {
@@ -593,6 +781,7 @@ impl Dom {
     pub fn set_shared_attr(&mut self, node: NodeId, name: &Rc<str>, value: &Rc<str>) {
         self.touch(node);
         self.op(8, &[node as u32], &[name, value]);
+        self.links_changed |= self.link_href(node, name);
         if let Kind::Element { attrs, .. } = &mut self.nodes[node].kind {
             match attrs.iter_mut().find(|(named, _)| named == name) {
                 Some(entry) => entry.1 = value.clone(),
@@ -604,6 +793,7 @@ impl Dom {
     pub fn remove_attr(&mut self, node: NodeId, name: &str) {
         self.touch(node);
         self.op(9, &[node as u32], &[name]);
+        self.links_changed |= self.link_href(node, name);
         if let Kind::Element { attrs, .. } = &mut self.nodes[node].kind {
             attrs.retain(|(named, _)| &**named != name);
         }
@@ -789,7 +979,7 @@ impl Dom {
     /// order they were set in (written ones, then computed ones, a style's parts one by one): each
     /// taken off and set again, when the two differ. Nothing when nothing is recorded (a phone).
     pub fn reorder(&mut self, node: NodeId) {
-        if !self.recording || self.quiet {
+        if !self.records() || self.quiet {
             return;
         }
         let Kind::Element { attrs, styles, order, .. } = &self.nodes[node].kind else { return };
@@ -986,5 +1176,112 @@ mod tests {
         assert_eq!(dom.attr(div, "class"), None, "nothing on: no class, as the server writes none");
         let bare = dom.element("div");
         assert!(!dom.set_class_part(bare, "x"), "an element with no order keeps its class itself");
+    }
+
+    /// The FREE ops in a batch's ops, as their runs (`flush_frees`).
+    fn free_runs(ops: &[u8]) -> Vec<(u32, u32)> {
+        let u32_at = |at: usize| u32::from_le_bytes(ops[at..at + 4].try_into().unwrap());
+        let mut runs = Vec::new();
+        let mut at = 0;
+        while at < ops.len() {
+            let op = ops[at];
+            at += 1;
+            match op {
+                11 => {
+                    let count = u32_at(at) as usize;
+                    at += 4;
+                    for _ in 0..count {
+                        runs.push((u32_at(at), u32_at(at + 4)));
+                        at += 8;
+                    }
+                }
+                1..=3 | 7 | 9 => at += 8,
+                8 | 10 => at += 12,
+                4 | 6 | 16 => at += 4,
+                5 => at += 12,
+                14 | 15 => at += 8,
+                _ => panic!("op {op}"),
+            }
+        }
+        runs
+    }
+
+    #[test]
+    fn what_a_batch_lets_go_of_is_one_free_op_of_runs() {
+        let mut dom = Dom::new(true);
+        let root = dom.root;
+        let ul = dom.element("ul");
+        dom.append(root, ul);
+        // A list of rows, each its range in a fragment put in place (the fragment goes once inserted).
+        let mut rows = Vec::new();
+        for _ in 0..100 {
+            let (range, fragment) = dom.make_range("row");
+            let li = dom.element("li");
+            let text = dom.text("x");
+            dom.append(li, text);
+            dom.insert_before(fragment, li, Some(range.end));
+            dom.insert_before(ul, fragment, None);
+            assert!(dom.is_gone(fragment), "a fragment goes once what it held is in place");
+            rows.push(range);
+        }
+        dom.flush_frees();
+        dom.ops.clear();
+        dom.recycle();
+        // Every row but the first goes: one FREE op, its runs joined over the fragments' ids (gone
+        // already, which the page forgot).
+        for range in &rows[1..] {
+            let named = dom.free_range(*range);
+            assert!(named.is_empty(), "nothing in the rows was named beside the document");
+        }
+        dom.flush_frees();
+        let runs = free_runs(&dom.ops);
+        assert_eq!(runs.len(), 1, "one run: {runs:?}");
+        let freed: usize = runs.iter().map(|(_, count)| *count as usize).sum();
+        assert!(freed >= 99 * 4, "every row's four nodes: {freed}");
+        // Their ids are used again, the least first, once the batch is over.
+        dom.ops.clear();
+        dom.recycle();
+        let gone: Vec<NodeId> = (0..dom.nodes.len()).filter(|&id| dom.is_gone(id)).take(2).collect();
+        assert_eq!([dom.text("y"), dom.text("z")], [gone[0], gone[1]]);
+    }
+
+    #[test]
+    fn a_range_cleared_is_told_at_once_and_let_go_of_later() {
+        let mut dom = Dom::new(true);
+        let root = dom.root;
+        let tbody = dom.element("tbody");
+        dom.append(root, tbody);
+        let (list, fragment) = dom.make_range("for");
+        dom.append(tbody, fragment);
+        let mut named = Vec::new();
+        for _ in 0..10 {
+            let tr = dom.element("tr");
+            let a = dom.element("a");
+            dom.append(tr, a);
+            dom.name_node(a);
+            named.push(a);
+            dom.insert_before(tbody, tr, Some(list.end));
+        }
+        dom.flush_frees();
+        dom.ops.clear();
+        dom.recycle();
+        let trees = dom.clear_inside(list);
+        assert_eq!(trees.len(), 10);
+        assert_eq!(dom.next_sibling(list.start), Some(list.end), "the range is empty at once");
+        assert_eq!(dom.children(tbody).count(), 2);
+        dom.flush_frees();
+        assert_eq!(dom.ops[0], 15, "one CLEAR");
+        let runs = free_runs(&dom.ops[9..]);
+        assert_eq!(runs.iter().map(|(_, count)| *count).sum::<u32>(), 20, "the page told of all twenty nodes: {runs:?}");
+        // The document lets go of them later: nothing told again, the named ones given back, and
+        // their ids used again only after that.
+        dom.ops.clear();
+        dom.recycle();
+        assert!(!dom.is_gone(trees[0]), "still the document's until it lets go");
+        let mut back = dom.let_go_told(trees);
+        back.sort();
+        assert_eq!(back, named);
+        dom.flush_frees();
+        assert!(dom.ops.is_empty(), "the page isn't told twice");
     }
 }

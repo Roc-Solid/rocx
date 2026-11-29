@@ -82,7 +82,7 @@ test("rocx build --static: every page as a file under the base, what a link or a
 		],
 	);
 	const copies = files(copy).filter((file) => file.startsWith("rocx/images/"));
-	assert.deepEqual(files(copy).filter((file) => !copies.includes(file)), ["404.html", "about/index.html", "api/hello", "blog/first-post/index.html", "harbour.jpg", "index.html", "robots.txt", "rocx/app.wasm", "rocx/runtime.js", "rocx/start.js", "tags/roc/index.html"]);
+	assert.deepEqual(files(copy).filter((file) => !copies.includes(file)), ["404.html", "about/index.html", "api/hello", "blog/first-post/index.html", "harbour.jpg", "index.html", "robots.txt", "rocx/app.wasm", "rocx/start.js", "tags/roc/index.html"]);
 	// The about page's photo (enhanced:src, D-125): its copies, made as the page rendered, under the base.
 	assert.deepEqual(copies.map((file) => Number(/-(\d+)\.webp$/.exec(file)[1])).sort((a, b) => a - b), [160, 320, 640, 960, 1000]);
 	const about = readFileSync(join(copy, "about/index.html"), "utf8");
@@ -95,12 +95,15 @@ test("rocx build --static: every page as a file under the base, what a link or a
 		const html = readFileSync(join(copy, page), "utf8");
 		assert.deepEqual(html.match(/\s(?:href|src|action)="\/(?!base\/|\/)[^"]*"/g), null, `${page}: every URL under /base/`);
 	}
-	// The runtime as pages load it: minified (D-075), the same tokens without comments and
-	// indentation (rocx-cli/Minify.roc's expects test the tokenizer; the pages below run it).
-	const shipped = readFileSync(join(copy, "rocx", "runtime.js"), "utf8");
-	const source = readFileSync(join(root, "web", "runtime.js"), "utf8");
+	// The engine's page side as pages load it (start.js: web/engine.js, then web/start.js): with only
+	// what the app's wasm reaches (D-087, rocx-cli/Shake.roc: this app drags nothing, so the touch
+	// drags' code is gone), minified (D-075), the same tokens without comments and indentation
+	// (rocx-cli/Minify.roc's expects test the tokenizer; the pages below run it).
+	const shipped = readFileSync(join(copy, "rocx", "start.js"), "utf8");
+	const source = readFileSync(join(root, "web", "engine.js"), "utf8");
 	assert.ok(shipped.length < source.length * 0.7, `minified: ${shipped.length} bytes of ${source.length}`);
 	assert.ok(!shipped.includes("/**") && !/^\s/m.test(shipped), "no comments, no indentation");
+	assert.ok(shipped.includes("hydrateDocument(") && !shipped.includes("pointerDragStart("), "shaken: hydrating kept, touch drags gone");
 	assert.match(readFileSync(join(copy, "index.html"), "utf8"), /<a href="\/base\/about">About<\/a>/);
 	assert.match(readFileSync(join(copy, "index.html"), "utf8"), /<a href="https:\/\/www\.roc-lang\.org">Roc<\/a>/, "another site's link as it is");
 });
@@ -176,13 +179,13 @@ test("the CLI host's HTTP client (cli/host/src/http.rs): a body by its length, a
 	}
 });
 
-test("rocx build --client --dev: the runtime as it is written, to read and debug; without --dev, minified", { skip }, () => {
+test("rocx build --client --dev: the engine's page side as it is written, to read and debug; without --dev, minified", { skip }, () => {
 	const dir = mkdtempSync(join(tmpdir(), "rocx-client-"));
 	try {
 		assert.equal(rocx("test/static/app", "--client", join(dir, "dev"), "--dev").status, 0);
-		assert.equal(readFileSync(join(dir, "dev", "static", "rocx", "runtime.js"), "utf8"), readFileSync(join(root, "web", "runtime.js"), "utf8"));
+		assert.ok(readFileSync(join(dir, "dev", "static", "rocx", "start.js"), "utf8").startsWith(readFileSync(join(root, "web", "engine.js"), "utf8")));
 		assert.equal(rocx("test/static/app", "--client", join(dir, "shipped")).status, 0);
-		assert.ok(readFileSync(join(dir, "shipped", "static", "rocx", "runtime.js")).length < readFileSync(join(root, "web", "runtime.js")).length * 0.7);
+		assert.ok(readFileSync(join(dir, "shipped", "static", "rocx", "start.js")).length < readFileSync(join(root, "web", "engine.js")).length * 0.7);
 	} finally {
 		rmSync(dir, { recursive: true, force: true });
 	}

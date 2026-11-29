@@ -220,11 +220,7 @@ Release := [].{
 			Term.step!(
 				styled,
 				"browser wasm · --opt=${Release.level(asked.opt, "size")}",
-				|{}| {
-					Dev.web_host!(tools)?
-					Static.browser_build!(tools, client_main, Fs.join([client, "static", "rocx", "app.wasm"]), Release.level(asked.opt, "size"))?
-					Static.shake!(root, dir, client)
-				},
+				|{}| Static.browser!(tools, dir, client, Release.level(asked.opt, "size")),
 			)?
 		}
 		stage = "${asked.out}.building"

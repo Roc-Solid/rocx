@@ -235,7 +235,17 @@ export class Engine {
 		this.base = base.endsWith("/") ? base : `${base}/`;
 		this.effects = effects;
 		this.nodes = [];
-		this.ids = new WeakMap();
+		// Each node's id in the engine's document (elements, the document, rows' comments), kept on the
+		// node itself under a key of this engine's: a WeakMap's table grows with every node it ever held
+		// and stays that big once they are gone (2 MB after 25 lists of a thousand rows made and cleared).
+		const key = Symbol("rocx id");
+		this.ids = {
+			get: (node) => node?.[key],
+			set: (node, id) => {
+				node[key] = id;
+			},
+			has: (node) => node?.[key] !== undefined,
+		};
 		this.templates = [];
 		this.events = new Set();
 		this.requests = new Map();
@@ -414,6 +424,16 @@ export class Engine {
 				clearTimeout(this.timers.get(id));
 				clearInterval(this.timers.get(id));
 				this.timers.delete(id);
+			},
+			// What the engine leaves for later (a list of many rows cleared: engine.rs's `sweep_later`),
+			// once the page is idle after its next paint (Safari has no requestIdleCallback: a frame,
+			// then a task).
+			js_idle: (id) => {
+				if (this.headless) return;
+				const fire = () => this.ex.rocx_fired(id);
+				if (typeof requestIdleCallback === "function") requestIdleCallback(fire, { timeout: 250 });
+				else if (typeof requestAnimationFrame === "function") requestAnimationFrame(() => setTimeout(fire, 0));
+				else setTimeout(fire, 0);
 			},
 			js_now: () => performance.now(),
 			js_epoch: () => Date.now(),
@@ -596,7 +616,7 @@ export class Engine {
 			this.claiming = false;
 		}
 		this.listen();
-		this.watchSight();
+		this.watchSight(); //#nav
 	}
 
 	/**
@@ -1226,103 +1246,81 @@ export class Engine {
 		const opsEnd = 8 + view.getUint32(0, true);
 		const textsEnd = opsEnd + view.getUint32(4, true);
 		// What glides: measured before the batch, and after (D-031's FLIP).
-		let before = null;
-		if (extras.glide && !reducedMotion()) {
-			// Where each element that glides is now, and each that glides by a key, by its key: one that
-			// leaves a list for another is found by the key the one that comes there has.
-			// Where each is seen (a glide playing included: it glides on from there), and what it is in:
-			// one lifted is in nothing that clips it.
-			before = { elements: new Map(), keys: new Map(), parents: new Map(), keyParents: new Map() };
-			const inside = (element) => (this.liftedOnes.has(element) ? null : element.parentElement);
-			for (const [id] of extras.glide) {
-				const element = this.nodes[id];
-				if (!element?.isConnected) continue;
-				before.elements.set(element, element.getBoundingClientRect());
-				before.parents.set(element, inside(element));
-			}
-			for (const [id, key] of this.keyed) {
-				const element = this.nodes[id];
-				if (!element?.isConnected) continue;
-				const box = before.elements.get(element) ?? element.getBoundingClientRect();
-				before.elements.set(element, box);
-				before.keys.set(key, box);
-				before.keyParents.set(key, inside(element));
-			}
-		}
+		const before = this.glidesBefore(extras); //#motion
 		this.apply(bytes, view, opsEnd, textsEnd, false);
-		if (before) {
-			// Every box read at once (one layout), then each glides; one carried by another that moves
-			// glides with it.
-			const moves = [];
-			for (const [id, spec, key] of extras.glide) {
-				const element = this.nodes[id];
-				if (!element?.isConnected) continue;
-				const own = before.elements.get(element);
-				const from = own ?? (key !== null ? before.keys.get(key) : undefined);
-				if (from) moves.push({ element, spec, from, key, was: own ? before.parents.get(element) : before.keyParents.get(key) });
-			}
-			// Glides playing stop (one lifted put back), then every box is read at once: one layout.
-			for (const { element } of moves) {
-				this.glides.get(element)?.cancel();
-				this.liftedOnes.get(element)?.();
-			}
-			const boxes = moves.map(({ element }) => element.getBoundingClientRect());
-			const moving = new Set(moves.filter(({ from }, i) => Math.abs(from.left - boxes[i].left) >= 0.5 || Math.abs(from.top - boxes[i].top) >= 0.5 || Math.abs(from.width - boxes[i].width) >= 0.5 || Math.abs(from.height - boxes[i].height) >= 0.5).map(({ element }) => element));
-			const clips = new Map();
-			moves.forEach((move, i) => {
-				if (!moving.has(move.element)) return;
-				for (let parent = move.element.parentElement; parent; parent = parent.parentElement) if (moving.has(parent)) return;
-				this.glide(move, boxes[i], clips);
-			});
-		}
+		if (before) this.glideAfter(before, extras); //#motion
 		this.afterBatch(extras);
+	}
+
+	/** Where each element that glides is before a batch (`extras.glide`), and each that glides by a
+	 * key, by its key: one that leaves a list for another is found by the key the one that comes
+	 * there has. Where each is seen (a glide playing included: it glides on from there), and what it
+	 * is in: one lifted is in nothing that clips it. Nothing when nothing glides. */
+	glidesBefore(extras) {
+		if (!extras.glide || reducedMotion()) return null;
+		const before = { elements: new Map(), keys: new Map(), parents: new Map(), keyParents: new Map() };
+		const inside = (element) => (this.liftedOnes.has(element) ? null : element.parentElement);
+		for (const [id] of extras.glide) {
+			const element = this.nodes[id];
+			if (!element?.isConnected) continue;
+			before.elements.set(element, element.getBoundingClientRect());
+			before.parents.set(element, inside(element));
+		}
+		for (const [id, key] of this.keyed) {
+			const element = this.nodes[id];
+			if (!element?.isConnected) continue;
+			const box = before.elements.get(element) ?? element.getBoundingClientRect();
+			before.elements.set(element, box);
+			before.keys.set(key, box);
+			before.keyParents.set(key, inside(element));
+		}
+		return before;
+	}
+
+	/** After the batch: every box read at once (one layout), then each glides; one carried by
+	 * another that moves glides with it. */
+	glideAfter(before, extras) {
+		const moves = [];
+		for (const [id, spec, key] of extras.glide) {
+			const element = this.nodes[id];
+			if (!element?.isConnected) continue;
+			const own = before.elements.get(element);
+			const from = own ?? (key !== null ? before.keys.get(key) : undefined);
+			if (from) moves.push({ element, spec, from, key, was: own ? before.parents.get(element) : before.keyParents.get(key) });
+		}
+		// Glides playing stop (one lifted put back), then every box is read at once: one layout.
+		for (const { element } of moves) {
+			this.glides.get(element)?.cancel();
+			this.liftedOnes.get(element)?.();
+		}
+		const boxes = moves.map(({ element }) => element.getBoundingClientRect());
+		const moving = new Set(moves.filter(({ from }, i) => Math.abs(from.left - boxes[i].left) >= 0.5 || Math.abs(from.top - boxes[i].top) >= 0.5 || Math.abs(from.width - boxes[i].width) >= 0.5 || Math.abs(from.height - boxes[i].height) >= 0.5).map(({ element }) => element));
+		const clips = new Map();
+		moves.forEach((move, i) => {
+			if (!moving.has(move.element)) return;
+			for (let parent = move.element.parentElement; parent; parent = parent.parentElement) if (moving.has(parent)) return;
+			this.glide(move, boxes[i], clips);
+		});
 	}
 
 	/** What a batch says besides its ops: events to listen for, the title, the head, scroll, transitions,
 	 * frames; then the effects its handlers called, and a navigation's document's work. */
 	afterBatch(extras) {
 		if (extras.events) this.listenFor(extras.events);
-		if (extras.keyed) this.keyed = new Map(extras.keyed);
+		if (extras.keyed) this.keyed = new Map(extras.keyed); //#motion
 		if (extras.title !== undefined && extras.title !== this.title) this.showTitle((this.title = extras.title));
 		if (extras.heads) this.showHead(extras.heads);
-		if (extras.guard !== undefined) this.guardUnload(extras.guard);
+		if (extras.guard !== undefined) this.guardUnload(extras.guard); //#nav
 		// Levels made anew for having read the location once (D-040 §4.3): told, as runtime.js's
 		// `madeAnew` told them.
 		for (const level of extras.remade ?? []) this.notify("remade", { level });
-		if (extras.arriving) {
-			this.arrived(extras.arriving);
-			// As after a load: the focus at <body>'s start (or the autofocus, or the hash's target), and
-			// the new page said to a screen reader (runtime.js's `focused` and `announce`).
-			this.focused(new URL(location.href));
-			this.announce(new URL(location.href));
-			const ms = performance.now() - (this.navigating ?? performance.now());
-			this.navigating = null;
-			this.notify("navigated", { url: location.href, ms });
-			this.page.dispatchEvent(new CustomEvent("rocx:navigated", { detail: { url: location.href, ms } }));
-			const done = this.navigated;
-			this.navigated = null;
-			done?.();
-		}
+		if (extras.arriving) this.arrive(extras.arriving); //#nav
 		if (extras.views) for (const id of extras.views) this.watchView(id);
-		if (extras.points) for (const [id, name] of extras.points) this.pointAt(id, name);
-		if (extras.scroll) {
-			// A new entry at the top, or at its hash's element (runtime.js's `scrolled`); back or
-			// forward, where the entry was.
-			const [x, y] = extras.scroll;
-			let target = null;
-			if (x === 0 && y === 0 && location.hash.length > 1)
-				try {
-					target = this.page.getElementById(decodeURIComponent(location.hash.slice(1)));
-				} catch {}
-			if (target) target.scrollIntoView();
-			else scrollTo(x, y);
-		}
-		if (extras.enter && !reducedMotion()) for (const [id, spec] of extras.enter) this.play(this.nodes[id], spec, "in");
-		if (extras.leave) for (const [token, outs] of extras.leave) this.leave(token, outs);
-		if (extras.frames && !this.frameWanted) {
-			this.frameWanted = true;
-			requestAnimationFrame((now) => this.frame(now));
-		} else if (!extras.frames) this.frameWanted = false;
+		if (extras.points) for (const [id, name] of extras.points) this.pointAt(id, name); //#point
+		if (extras.scroll) this.scrolled(extras.scroll); //#nav
+		if (extras.enter && !reducedMotion()) for (const [id, spec] of extras.enter) this.play(this.nodes[id], spec, "in"); //#motion
+		if (extras.leave) for (const [token, outs] of extras.leave) this.leave(token, outs); //#motion
+		this.wantFrames(extras.frames); //#frames
 		const calls = this.calling;
 		this.calling = [];
 		for (const { name, effect, arg } of calls) {
@@ -1333,6 +1331,42 @@ export class Engine {
 				console.error(`rocx: the effect ${name} failed:`, error);
 			}
 		}
+	}
+
+	/** A navigation's document committed in place (its batch applied): as after a load, the focus at
+	 * <body>'s start (or the autofocus, or the hash's target), and the new page said to a screen
+	 * reader (runtime.js's `focused` and `announce`); then told. */
+	arrive(arriving) {
+		this.arrived(arriving);
+		this.focused(new URL(location.href));
+		this.announce(new URL(location.href));
+		const ms = performance.now() - (this.navigating ?? performance.now());
+		this.navigating = null;
+		this.notify("navigated", { url: location.href, ms });
+		this.page.dispatchEvent(new CustomEvent("rocx:navigated", { detail: { url: location.href, ms } }));
+		const done = this.navigated;
+		this.navigated = null;
+		done?.();
+	}
+
+	/** Where a navigation leaves the page scrolled: a new entry at the top, or at its hash's element
+	 * (runtime.js's `scrolled`); back or forward, where the entry was. */
+	scrolled([x, y]) {
+		let target = null;
+		if (x === 0 && y === 0 && location.hash.length > 1)
+			try {
+				target = this.page.getElementById(decodeURIComponent(location.hash.slice(1)));
+			} catch {}
+		if (target) target.scrollIntoView();
+		else scrollTo(x, y);
+	}
+
+	/** `on:frame`'s handlers: a frame asked for while the batch says some are left. */
+	wantFrames(wanted) {
+		if (wanted && !this.frameWanted) {
+			this.frameWanted = true;
+			requestAnimationFrame((now) => this.frame(now));
+		} else if (!wanted) this.frameWanted = false;
 	}
 
 	frame(now) {
@@ -1528,9 +1562,18 @@ export class Engine {
 					this.stats.patches++;
 					break;
 				}
-				case 11:
-					nodes[u32()] = undefined;
+				case 11: {
+					// The nodes the batch let go of, as runs of ids (dom.rs's `flush_frees`), last: forgotten.
+					for (let runs = u32(); runs > 0; runs--) {
+						const start = u32();
+						nodes.fill(undefined, start, start + u32());
+					}
+					// The list's end, when nothing is left there: it shrinks (the engine uses the least ids first).
+					let end = nodes.length;
+					while (end > 0 && nodes[end - 1] === undefined) end--;
+					if (end < nodes.length) nodes.length = end;
 					break;
+				}
 				case 12: {
 					const id = u32();
 					const template = document.createElement("template");
@@ -1570,6 +1613,8 @@ export class Engine {
 					const start = nodes[u32()];
 					const end = nodes[u32()];
 					const parent = start.parentNode;
+					// Its rows, dropped, to an observer (as each row's op 6 says one).
+					if (told) for (let node = start.nextSibling; node && node !== end; node = node.nextSibling) if (node.nodeType === 8 && node.data === "row") told.rows.set(node, "dropped");
 					if (parent && parent.firstChild === start && parent.lastChild === end) {
 						parent.textContent = "";
 						parent.append(start, end);
@@ -1621,9 +1666,14 @@ export class Engine {
 				return;
 			case 4:
 			case 6:
-			case 11:
 			case 16:
 				u32();
+				return;
+			case 11:
+				for (let runs = u32(); runs > 0; runs--) {
+					u32();
+					u32();
+				}
 				return;
 			case 5:
 				u32();
@@ -1815,23 +1865,21 @@ export class Engine {
 			this.listeners.push(() => target.removeEventListener(type, listener, options));
 		};
 		// After the page's own handlers (the bubble phase on the document): a link's click.
-		on(doc, "click", (event) => this.clicked(event));
-		on(doc, "submit", (event) => this.submitted(event));
-		on(window, "popstate", (event) => this.popped(event));
-		on(doc, "pointerover", (event) => this.hovered(event));
+		// A line marked `//#<feature>` goes from start.js with the feature (rocx-cli/Shake.roc), and so
+		// does what only it reached.
+		on(doc, "click", (event) => this.clicked(event)); //#nav
+		on(doc, "submit", (event) => this.submitted(event)); //#forms
+		on(window, "popstate", (event) => this.popped(event)); //#nav
+		on(doc, "pointerover", (event) => this.hovered(event)); //#nav
 		// A link the keyboard focuses: fetched ahead at once (runtime.js's), not after a rest.
-		on(doc, "focusin", (event) => {
-			if (!event.target?.matches?.(":focus-visible")) return;
-			const anchor = this.anchorOf(event.target);
-			if (anchor && (anchor.closest("[data-rocx-preload]")?.getAttribute("data-rocx-preload") || "hover") !== "off") this.prefetch(this.unbasedHref(anchor));
-		});
-		on(doc, "touchstart", (event) => this.hovered(event), { passive: true });
+		on(doc, "focusin", (event) => this.focusedLink(event)); //#nav
+		on(doc, "touchstart", (event) => this.hovered(event), { passive: true }); //#nav
 		// Drags by touch or a pen (D-055): the engine's own, as the browser's drag is a mouse's.
-		on(doc, "pointerdown", (event) => this.pointerDown(event), true);
-		on(doc, "pointermove", (event) => this.pointerMoved(event), true);
-		on(doc, "pointerup", (event) => this.pointerDrag && event.pointerId === this.pointerDrag.pointer && this.pointerDragEnd(false), true);
-		on(doc, "pointercancel", (event) => this.pointerDrag && event.pointerId === this.pointerDrag.pointer && this.pointerDragEnd(true), true);
-		on(doc, "touchmove", (event) => this.pointerDrag?.state === "dragging" && event.cancelable && event.preventDefault(), { passive: false });
+		on(doc, "pointerdown", (event) => this.pointerDown(event), true); //#drag
+		on(doc, "pointermove", (event) => this.pointerMoved(event), true); //#drag
+		on(doc, "pointerup", (event) => this.pointerDrag && event.pointerId === this.pointerDrag.pointer && this.pointerDragEnd(false), true); //#drag
+		on(doc, "pointercancel", (event) => this.pointerDrag && event.pointerId === this.pointerDrag.pointer && this.pointerDragEnd(true), true); //#drag
+		on(doc, "touchmove", (event) => this.pointerDrag?.state === "dragging" && event.cancelable && event.preventDefault(), { passive: false }); //#drag
 	}
 
 	listenFor(names) {
@@ -1865,7 +1913,7 @@ export class Engine {
 	/** An event the engine's handlers take (capturing, on the document): sent to the engine's node it
 	 * happened on, with what it carries; a handler that took what the browser would do prevents it. */
 	heard(event) {
-		if (DRAGS.includes(event.type)) return this.dragged(event);
+		if (DRAGS.includes(event.type)) return this.dragged(event); //#drag
 		const id = this.idOf(event);
 		if (id === undefined) return;
 		const type = event.type;
@@ -2298,6 +2346,13 @@ export class Engine {
 		// Followed now: the rest's prefetch, if it hasn't come, is moot.
 		clearTimeout(this.hoverTimer);
 		if (this.ex.rocx_link(anchor.hasAttribute("replace") ? 1 : 0, anchor.hasAttribute("noscroll") ? 1 : 0)) event.preventDefault();
+	}
+
+	/** A link the keyboard focuses: its page's document fetched ahead at once. */
+	focusedLink(event) {
+		if (!event.target?.matches?.(":focus-visible")) return;
+		const anchor = this.anchorOf(event.target);
+		if (anchor && (anchor.closest("[data-rocx-preload]")?.getAttribute("data-rocx-preload") || "hover") !== "off") this.prefetch(this.unbasedHref(anchor));
 	}
 
 	/** The link `node` is in, if the engine may navigate to it in place (runtime.js's `linkOf`). */

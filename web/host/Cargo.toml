@@ -15,11 +15,27 @@ crate-type = ["staticlib"]
 [dependencies]
 # The engine: web/platform's hosted functions (`hosted`: the symbols an app's Roc calls), the
 # reactive engine, the document, navigation, actions, channels. No std: one thread, no OS calls.
-rocx-engine = { path = "../../engine", default-features = false, features = ["hosted"] }
+rocx-engine = { path = "../../engine", default-features = false, features = ["hosted", "browser"] }
 # Roc's memory, shared with the engine and the phone's host: the tracking, and Zig's allocator for wasm.
 rocx-memory = { path = "../memory" }
 
 [features]
+# The engine's features (engine/Cargo.toml's): all of them unless rocx build asks for fewer, those
+# the app's code uses (`--no-default-features --features …`, rocx-cli/Hosts.roc's `web_host!`).
+default = ["full", "messages"]
+full = ["live", "nav", "motion", "drag", "point", "frames", "forms", "files", "templates"]
+live = ["rocx-engine/live"]
+nav = ["rocx-engine/nav"]
+motion = ["rocx-engine/motion"]
+drag = ["rocx-engine/drag"]
+point = ["rocx-engine/point"]
+frames = ["rocx-engine/frames"]
+forms = ["rocx-engine/forms"]
+files = ["rocx-engine/files"]
+templates = ["rocx-engine/templates"]
+# A panic's message and where it happened, on the console (the panic handler's): in the default host
+# (`rocx dev`'s, the tests'), not in an app's release build.
+messages = []
 # A page rendered as the server does, to HTML (the engine's server mode, `rocx_render`): for the
 # tests, which render the app's pages in Node with its wasm (web/engine.js's `renderToString`). Not
 # in an app's build: rocx build links the host without it (spike/one-runtime/notes/browser.md).

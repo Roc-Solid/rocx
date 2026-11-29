@@ -1,12 +1,13 @@
 // Builds a Roc Solid app for its tests, the three steps a deploy takes: `rocx generate` (its
-// Generated/, and the browser's copy of it), the browser's wasm, and the server, natively. The
-// platforms' hosts must be built already (`just setup`, then `just test` once, builds both).
+// Generated/, and the browser's copy of it), the browser's half (its wasm and start.js, as `rocx
+// build` makes them), and the server, natively. The server platform's host must be built already
+// (`just setup`, then `just test` once); the browser's is built as `rocx build` builds it.
 //
 //   const { server, statics } = await buildForTests("examples/notes");
 //   const app = await startServer(server, { statics });
 import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
 /** The Roc Solid repository: the one this package is in, or `ROCX_ROOT`. */
@@ -48,10 +49,13 @@ export async function buildForTests(dir, { out = join(dir, "build", "test"), cli
 	run(rocx, ["generate", dir, ...(client ? ["--client", clientDir] : []), ...(dev ? ["--dev"] : [])], { env: { ...process.env, ROC: compiler } });
 	// An app of endpoints alone has no browser's half: rocx generate wrote no main.roc for it.
 	const browser = client && existsSync(join(clientDir, "main.roc"));
+	// The browser's half as the app's release builds it (`rocx build`): its wasm on a host with the
+	// engine's features its code uses, and start.js with only what that wasm reaches, so its tests
+	// run what it ships (`rocx internal`'s `browser`: rocx-cli/Static.roc's `browser!`).
 	if (browser) {
-		const host = join(repo, "web", "platform", "targets", "wasm32", "host.wasm");
-		if (!existsSync(host)) throw new Error(`the browser's host isn't built (${host}): \`just test\` builds it`);
-		rocBuild(rocx, compiler, ["--target=wasm32", "--opt=size", `--output=${join(clientDir, "static", "rocx", "app.wasm")}`, join(clientDir, "main.roc")]);
+		const done = run(rocx, ["internal"], { input: JSON.stringify({ fn: "browser", args: [resolve(dir), clientDir, "size"] }), env: { ...process.env, ROC: compiler } });
+		const answer = JSON.parse(done.stdout);
+		if (answer.error) throw new Error(`the browser's half of ${dir} didn't build:\n${answer.error.message}`);
 	}
 	const host = join(repo, "server", "platform", "targets", nativeTarget(), "libhost.a");
 	if (!existsSync(host)) throw new Error(`the server's host isn't built (${host}): \`node server/build.mjs\` or \`just test\` builds it`);
