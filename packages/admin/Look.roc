@@ -22,10 +22,12 @@ Look := [].{
 	## Whose page it is, as the mark at the top of its sidebar (`Look.brand_mark`) and its icon in
 	## the browser's tab (`Look.brand_icon`) show: Roc Solid's (`Roc`: the docs' bird on its slab) or
 	## a plugin's own: the jobs page's (`Jobs`: the bird on a conveyor belt, a parcel riding it), the
-	## dev mailbox's (`Mailbox`: the bird on its slab, a letter in its beak) or the tables admin's
-	## (`Tables`: the bird perched on a table). The stories catalog has one of its own too (the bird on
-	## an open book, in rocx-cli/catalog.html).
-	Brand : [Roc, Jobs, Mailbox, Tables]
+	## dev mailbox's (`Mailbox`: the bird on its slab, a letter in its beak), the tables admin's
+	## (`Tables`: the bird perched on a table) or the stories catalog's (`Stories`: the bird on an open
+	## book). The catalog isn't drawn with `Look`: rocx-cli/catalog.html has its own copy of that mark,
+	## as rocx can't import this package; `Stories` is here so the marks are in one place (the docs
+	## site's stories/Marks.rocx shows them together).
+	Brand : [Roc, Jobs, Mailbox, Tables, Stories]
 
 	## The headers every page is sent with: HTML, never kept by a cache, never in another site's
 	## frame, and no script, no request elsewhere, no form sent elsewhere.
@@ -82,20 +84,27 @@ Look := [].{
 	brand_mark = |brand| "<svg class=\"mark\" viewBox=\"0 0 64 64\" aria-hidden=\"true\">${brand_parts(brand)}</svg>"
 
 	## The page's icon in the browser's tab (`Look.Brand`), as a `<link>` for its head: its mark on a
-	## dark tile, inline (a `data:` URL), so the page has it with nothing to serve, and the browser
-	## asks the app for no `/favicon.ico`, which an app guarded by sign-in answers with its login page.
+	## dark tile, inline (`Look.brand_icon_url`), so the page has it with nothing to serve, and the
+	## browser asks the app for no `/favicon.ico`, which an app guarded by sign-in answers with its
+	## login page.
 	brand_icon : Brand -> Str
-	brand_icon = |brand| {
+	brand_icon = |brand| "<link rel=\"icon\" href=\"${brand_icon_url(brand)}\">"
+
+	## The tab's icon of `Look.brand_icon` as a `data:` URL of SVG, quoted for an attribute (an
+	## `<img>`'s `src` too): the mark on a dark tile, inked by a `<style>` of its own.
+	brand_icon_url : Brand -> Str
+	brand_icon_url = |brand| {
 		ground = "#0c0b12"
 		drawn = "<svg xmlns=\"http://www.w3.org/2000/svg\" class=\"mark\" viewBox=\"0 0 64 64\"><style>${brand_inks(ground)}</style><rect width=\"64\" height=\"64\" rx=\"14\" fill=\"${ground}\"/><g transform=\"translate(5.6 5.2) scale(.8)\">${brand_parts(brand)}</g></svg>"
 		encoded = drawn.replace_each("%", "%25").replace_each("\"", "'").replace_each("#", "%23").replace_each("<", "%3C").replace_each(">", "%3E").replace_each("{", "%7B").replace_each("}", "%7D")
-		"<link rel=\"icon\" href=\"data:image/svg+xml,${encoded}\">"
+		"data:image/svg+xml,${encoded}"
 	}
 
 	## A mark's parts, in a 64-unit box: Roc Solid's bird (the docs site's Logo, "Perch": a bird of
 	## folded paper), standing on its slab (`Roc`); on a conveyor belt with a parcel riding it up to
 	## the bird (`Jobs`); on its slab with a letter in its beak, drawn first so the beak holds it
-	## (`Mailbox`); or on a table, a top and two legs (`Tables`).
+	## (`Mailbox`); on a table, a top and two legs (`Tables`); or on an open book, its two pages in
+	## the stories' amber (`Stories`).
 	brand_parts : Brand -> Str
 	brand_parts = |brand| {
 		bird = "<rect class=\"mark-bird\" x=\"29\" y=\"40\" width=\"2.6\" height=\"9\"/><rect class=\"mark-bird\" x=\"35\" y=\"39\" width=\"2.6\" height=\"10\"/><polygon class=\"mark-bird\" points=\"5,35 22,30 28,42 8,45\"/><polygon class=\"mark-shade\" points=\"22,30 38,18 44,24 38,41 28,42\"/><polygon class=\"mark-bird\" points=\"44,24 51,21 47,31 38,41\"/><polygon class=\"mark-bird\" points=\"38,18 45,10 51,12 51,21 44,24\"/><polygon class=\"mark-beak\" points=\"51,12 60,16.5 51,21\"/><polygon class=\"mark-wing\" points=\"19,32 43,25 31,37\"/>"
@@ -105,13 +114,14 @@ Look := [].{
 			Jobs => "${bird}<rect class=\"mark-belt\" x=\"4\" y=\"49\" width=\"56\" height=\"9.5\" rx=\"4.75\"/><circle class=\"mark-hole\" cx=\"11\" cy=\"53.75\" r=\"2\"/><circle class=\"mark-hole\" cx=\"21.5\" cy=\"53.75\" r=\"2\"/><circle class=\"mark-hole\" cx=\"32\" cy=\"53.75\" r=\"2\"/><circle class=\"mark-hole\" cx=\"42.5\" cy=\"53.75\" r=\"2\"/><circle class=\"mark-hole\" cx=\"53\" cy=\"53.75\" r=\"2\"/><polygon class=\"mark-parcel\" points=\"47,38 58,38 58,49 47,49\"/><rect class=\"mark-tape\" x=\"51.6\" y=\"38\" width=\"1.8\" height=\"11\"/>"
 			Mailbox => "<polygon class=\"mark-letter\" points=\"50,17 63.5,17 63.5,27 50,27\"/><path class=\"mark-flap\" d=\"M50.6 17.6 56.75 22.4 62.9 17.6\"/>${bird}${slab}"
 			Tables => "${bird}<polygon class=\"mark-top\" points=\"4,49 60,49 60,54 4,54\"/><polygon class=\"mark-leg\" points=\"9,54 14,54 13,63 10,63\"/><polygon class=\"mark-leg\" points=\"50,54 55,54 54,63 51,63\"/>"
+			Stories => "${bird}<polygon class=\"mark-page\" points=\"5,47 32,50.5 32,60 5,57\"/><polygon class=\"mark-page-shade\" points=\"32,50.5 59,47 59,57 32,60\"/>"
 		}
 	}
 
 	## The marks' inks, their parts kept apart by a thin line of `cut` (the sidebar's colour, or the
 	## icon's ground), which the belt's rollers are holes of.
 	brand_inks : Str -> Str
-	brand_inks = |cut| ".mark-wing{fill:#2ee8ff}.mark-bird{fill:#a99bff}.mark-beak{fill:#ff4fd0}.mark-shade{fill:#7c38f5}.mark-belt{fill:#55c7bb}.mark-parcel{fill:#a6ebe2}.mark-tape{fill:#2f8f84}.mark-hole{fill:${cut}}.mark-letter{fill:#ff8a65}.mark-flap{fill:none;stroke:#d65a36;stroke-width:1.5}.mark-top{fill:#6ca6e8}.mark-leg{fill:#3f78c4}.mark polygon,.mark .mark-belt{stroke:${cut};stroke-width:1.5;stroke-linejoin:round}"
+	brand_inks = |cut| ".mark-wing{fill:#2ee8ff}.mark-bird{fill:#a99bff}.mark-beak{fill:#ff4fd0}.mark-shade{fill:#7c38f5}.mark-belt{fill:#55c7bb}.mark-parcel{fill:#a6ebe2}.mark-tape{fill:#2f8f84}.mark-hole{fill:${cut}}.mark-letter{fill:#ff8a65}.mark-flap{fill:none;stroke:#d65a36;stroke-width:1.5}.mark-top{fill:#6ca6e8}.mark-leg{fill:#3f78c4}.mark-page{fill:#ffd447}.mark-page-shade{fill:#e8a317}.mark polygon,.mark .mark-belt{stroke:${cut};stroke-width:1.5;stroke-linejoin:round}"
 
 	## A link in the sidebar: where it goes, its icon (`Look.icon`'s name, or "" for a dot of
 	## `tone`), its label (HTML), a count ("" for none), and whether it is the page shown.
@@ -522,6 +532,8 @@ expect Look.brand_mark(Jobs).contains("<rect class=\"mark-belt\"") and !Look.bra
 expect Look.brand_mark(Mailbox).starts_with("<svg class=\"mark\" viewBox=\"0 0 64 64\" aria-hidden=\"true\"><polygon class=\"mark-letter\"") and Look.brand_mark(Mailbox).contains("10,49 54,49 58,58 6,58")
 expect Look.brand_mark(Tables).contains("<polygon class=\"mark-top\"") and Look.brand_mark(Tables).contains("mark-leg") and !Look.brand_mark(Tables).contains("10,49 54,49")
 expect Look.brand_icon(Mailbox).contains("mark-letter") and Look.brand_icon(Tables).contains("mark-top")
+expect Look.brand_mark(Stories).contains("<polygon class=\"mark-page\" points=\"5,47 32,50.5 32,60 5,57\"/>") and !Look.brand_mark(Stories).contains("10,49 54,49")
+expect Look.brand_icon(Jobs) == "<link rel=\"icon\" href=\"${Look.brand_icon_url(Jobs)}\">" and Look.brand_icon_url(Stories).starts_with("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' class='mark'")
 expect Look.side({ brand: Jobs, name: "Jobs", note: "", home: "/jobs", nav: "", to_app: "", foot: "" }).contains("<a class=\"brand\" href=\"/jobs\"><svg class=\"mark\" viewBox=\"0 0 64 64\" aria-hidden=\"true\"><rect class=\"mark-bird\"")
 # And its icon in the tab, inline, quoted for an attribute: no double quote, <, >, # or brace left in it.
 expect Look.document({ brand: Jobs, title: "A", sidebar: "", body: "" }).contains("</title><link rel=\"icon\" href=\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' class='mark'")

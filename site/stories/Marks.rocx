@@ -1,0 +1,239 @@
+import pf.Html
+import admin.Look
+
+## Roc Solid's marks in use, together, for the dev build's catalog (`just dev`, then /__rocx/stories):
+## the docs' bird on its slab, and the bird on what each page is about (`Look.Brand`, in
+## packages/admin/Look.roc). `Look` draws them here as the pages draw them: each tab's icon
+## (`Look.brand_icon_url`), and each sidebar's top in a frame of its own (`Look.document`), light
+## and dark side by side (a frame's scheme follows its `color-scheme`).
+Marks := [].{
+	<story name="Together">
+		<Family />
+	</story>
+}
+
+## Each mark: its brand, what it is called, where it shows, and what its tab says.
+Members := [].{
+	all = |{}| [
+		{ brand: Roc, name: "Roc Solid", place: "The docs", tab: "Roc Solid" },
+		{ brand: Stories, name: "Stories", place: "rocx dev's catalog", tab: "Stories · Acme" },
+		{ brand: Jobs, name: "Jobs", place: "The jobs page", tab: "Jobs" },
+		{ brand: Mailbox, name: "Mailbox", place: "The dev mailbox", tab: "Mailbox" },
+		{ brand: Tables, name: "Tables", place: "The tables admin", tab: "Database · Acme" },
+	]
+
+	## The pages drawn with `Look`, each as its sidebar's top says it: the brand, its name and note.
+	sides = |{}| [
+		{ brand: Jobs, place: "The jobs page", name: "Jobs", note: "The queue, in SQLite" },
+		{ brand: Mailbox, place: "The dev mailbox", name: "Mailbox", note: "Mail kept, not sent" },
+		{ brand: Tables, place: "The tables admin", name: "Database", note: "Tables, in SQLite" },
+	]
+
+	## A page with only its sidebar's top: the brand, as `Look.side` draws it, in the admin look; the
+	## rest of the page is below the frame's edge, with no scrollbar.
+	sidebar = |{ brand, name, note }| Look.document({ brand, title: name, sidebar: Look.side({ brand, name, note, home: "#", nav: "", to_app: "", foot: "" }), body: "" }).replace_first("</head>", "<style>html{overflow:hidden}</style></head>")
+}
+
+## The marks side by side at a tab's sizes, then in a browser's tabs, light and dark, then at the
+## top of each sidebar drawn with `Look`.
+Family := [].{
+	view = |{}|
+		<div class="page">
+			<div class="title">Roc Solid's marks</div>
+			<div class="sub">The bird, and what it stands on: the docs' slab, and each page's own. Drawn by packages/admin's Look, as the pages draw them.</div>
+			<div class="family">
+				{...Members.all({}).map(|member|
+					<div class="member">
+						<img class="big" src={Look.brand_icon_url(member.brand)} width="96" height="96" alt={member.name} />
+						<div class="small">
+							<img src={Look.brand_icon_url(member.brand)} width="32" height="32" alt="" />
+							<img src={Look.brand_icon_url(member.brand)} width="16" height="16" alt="" />
+						</div>
+						<div class="name">{member.name}</div>
+						<div class="place">{member.place}</div>
+					</div>)}
+			</div>
+			<div class="label">In a browser's tabs, light and dark</div>
+			<div class="strip light">
+				{...Members.all({}).map(|member| <div class="tab"><img src={Look.brand_icon_url(member.brand)} width="16" height="16" alt="" /><span>{member.tab}</span></div>)}
+			</div>
+			<div class="strip dark">
+				{...Members.all({}).map(|member| <div class="tab"><img src={Look.brand_icon_url(member.brand)} width="16" height="16" alt="" /><span>{member.tab}</span></div>)}
+			</div>
+			<div class="label">At the top of each page's sidebar, light and dark</div>
+			<div class="sides">
+				{...Members.sides({}).map(|side|
+					<div class="pair">
+						<iframe class="side scheme-light" title={"${side.place}'s sidebar, light"} srcdoc={Members.sidebar({ brand: side.brand, name: side.name, note: side.note })} sandbox=""></iframe>
+						<iframe class="side scheme-dark" title={"${side.place}'s sidebar, dark"} srcdoc={Members.sidebar({ brand: side.brand, name: side.name, note: side.note })} sandbox=""></iframe>
+					</div>)}
+			</div>
+			<div class="note">The docs and the catalog draw their own: the docs' bar the bird on its slab (site/Ui/Logo.rocx), the catalog's side the bird on its book (rocx-cli/catalog.html, a copy of Look's).</div>
+		</div>
+
+	<style>
+		.page {
+			margin: -2.5rem 0 -4rem;
+			padding: 3.5rem 1.5rem 5rem;
+			min-height: 100vh;
+			color: #f1eefc;
+			border-image: linear-gradient(#0c0b12, #0c0b12) fill 0 / / 0 100vmax;
+		}
+
+		.page > * {
+			max-width: 66rem;
+			margin-left: auto;
+			margin-right: auto;
+		}
+
+		.title {
+			text-align: center;
+			font-size: clamp(2rem, 4vw, 3rem);
+			font-weight: 850;
+			letter-spacing: -0.03em;
+		}
+
+		.sub {
+			margin-top: 0.5rem;
+			margin-bottom: 3rem;
+			text-align: center;
+			color: #a6a0c4;
+		}
+
+		.family {
+			display: flex;
+			flex-wrap: wrap;
+			justify-content: center;
+			gap: 1rem;
+		}
+
+		.member {
+			display: grid;
+			justify-items: center;
+			gap: 0.6rem;
+			width: 10rem;
+			padding: 1.5rem 0.5rem 1.25rem;
+			border-radius: 18px;
+			background: #221f33;
+		}
+
+		.big {
+			display: block;
+		}
+
+		.small {
+			display: flex;
+			align-items: flex-end;
+			gap: 0.75rem;
+			min-height: 32px;
+		}
+
+		.small img {
+			display: block;
+		}
+
+		.name {
+			font-weight: 750;
+		}
+
+		.place {
+			margin-top: -0.4rem;
+			color: #8a84ab;
+			font-size: 0.85rem;
+			text-align: center;
+		}
+
+		.label {
+			margin-top: 3.5rem;
+			margin-bottom: 1rem;
+			color: #8a84ab;
+			font: 600 0.8rem var(--mono);
+			letter-spacing: 0.1em;
+			text-transform: uppercase;
+		}
+
+		.strip {
+			display: flex;
+			gap: 2px;
+			padding: 6px 6px 0;
+			border-radius: 8px 8px 0 0;
+			font: 12px system-ui, sans-serif;
+		}
+
+		.strip + .strip {
+			margin-top: 0.75rem;
+		}
+
+		.strip.light {
+			background: #dee1e6;
+			color: #3c4043;
+		}
+
+		.strip.dark {
+			background: #1f1f23;
+			color: #e8eaed;
+		}
+
+		.tab {
+			display: flex;
+			flex: 1;
+			align-items: center;
+			gap: 7px;
+			min-width: 0;
+			padding: 7px 10px;
+			border-radius: 7px 7px 0 0;
+			white-space: nowrap;
+			overflow: hidden;
+		}
+
+		.light .tab {
+			background: #fff;
+		}
+
+		.dark .tab {
+			background: #35363a;
+		}
+
+		.tab img {
+			flex: none;
+		}
+
+		.tab span {
+			overflow: hidden;
+			text-overflow: ellipsis;
+		}
+
+		.sides {
+			display: grid;
+			gap: 0.75rem;
+		}
+
+		.pair {
+			display: grid;
+			grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+			gap: 0.75rem;
+		}
+
+		.side {
+			display: block;
+			width: 100%;
+			height: 61px;
+			border: 0;
+			border-radius: 8px;
+		}
+
+		.scheme-light {
+			color-scheme: light;
+		}
+
+		.scheme-dark {
+			color-scheme: dark;
+		}
+
+		.note {
+			margin-top: 1.5rem;
+			color: #8a84ab;
+			font-size: 0.85rem;
+		}
+	</style>
+}

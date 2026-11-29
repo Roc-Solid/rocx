@@ -268,7 +268,7 @@ The tables admin, the jobs page and the dev mailbox (packages/email) share one l
 on no platform: the rules every admin page shares, part by part (`Look.shared`: tokens for light
 and dark, the shell, the header, panels, tables, buttons, an empty panel, narrow screens), and the
 helpers (`side`, `nav_link`, `back_link`, `nav_label`, `header`, `panel`, `empty`, `icon`, `button`,
-`button_with`, `escape`, `brand_mark`, `brand_icon`). The tables admin's stylesheet is the shared rules plus its own. `AdminHtml`
+`button_with`, `escape`, `brand_mark`, `brand_icon`, `brand_icon_url`). The tables admin's stylesheet is the shared rules plus its own. `AdminHtml`
 (server only) draws the server's pages with the shared rules among theirs, plus a few lines of
 script: a stream of changes that refreshes the page, times that count on, Escape to close a
 drawer, and its own links and forms answered in place as View Transitions (the sidebar stays still,
@@ -280,7 +280,9 @@ Each page names whose it is (`Look.Brand`), and shows that mark at the top of it
 its tab's icon, inline in its head, so the browser asks the app for no `/favicon.ico`. Each is Roc
 Solid's bird: on a conveyor belt, a parcel riding it, on the jobs page; on its slab with a letter in
 its beak in the dev mailbox; perched on a table in the tables admin. The stories catalog (`rocx
-dev`'s `/__rocx/stories`) has its own too, the bird on an open book.
+dev`'s `/__rocx/stories`) has its own too, the bird on an open book (`Stories`, which
+rocx-cli/catalog.html copies). The docs site's stories show them all together, as these pages draw
+them (`site/stories/Marks.rocx`, in `just dev`'s catalog).
 
 Each page's sidebar ends with **Back to the app** (`Look.back_to_app`): to the page of the app's the
 reader came from (this site's `Referer`, outside the page's `mount`), which the page's other pages

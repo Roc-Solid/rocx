@@ -1899,6 +1899,11 @@ describe("stories: a dev build", { skip }, () => {
 			assert.doesNotMatch(html.slice(0, html.indexOf('<main id="content"')), /class="topbar[ "]/, `${story.id}: and nothing around it`);
 		}
 		assert.equal((await fetch(`${dev.url}/__rocx/stories/Ui/Callout/nothing`)).status, 404);
+		// The marks' sheet (stories/Marks.rocx), drawn by packages/admin's Look: the five marks' icons at
+		// 96, 32 and 16 px and in two tab strips, and the three sidebars drawn with Look, light and dark.
+		const marks = await (await fetch(`${dev.url}/__rocx/stories/stories/Marks/together`, { headers: { accept: "text/html" } })).text();
+		assert.equal(marks.match(/<img [^>]*src="data:image\/svg\+xml,%3Csvg /g)?.length, 25, "the marks' icons");
+		assert.equal(marks.match(/<iframe [^>]*srcdoc="/g)?.length, 6, "the sidebars, light and dark");
 	});
 
 	eachEngine("in a browser", { parallel: true }, (engine) => {
