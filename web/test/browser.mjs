@@ -184,15 +184,33 @@ export async function launch(binary = findChrome(), {} = {}) {
 	};
 }
 
-/** The middle of the element `selector` finds on `page`, scrolled into view at once (`Page.center`). */
+/**
+ * The middle of the element `selector` finds on `page`, scrolled into view at once (`Page.center`),
+ * once it holds still: its box the same in two frames running, half a second at most, as
+ * Playwright waits before a click. A scroll already under way (Gecko scrolls a field typed in to
+ * its caret smoothly) or a glide would move it after it was measured, and the click would land on
+ * what is there instead. A frame waits 100 ms at most, for a tab that is drawn seldom.
+ */
 function centerOf(page, selector) {
-	return page.eval(`(() => {
+	return page.eval(`(async () => {
 		const element = document.querySelector(${JSON.stringify(selector)});
 		element.scrollIntoView({ block: "center", behavior: "instant" });
-		const r = element.getBoundingClientRect();
-		return { x: r.x + r.width / 2, y: r.y + r.height / 2 };
+		${HOLD_STILL}
 	})()`);
 }
+
+/** Script that waits, in an async function where `element` is the element, for it to hold still
+ * (`centerOf`), and returns its middle: packages/testing's clicks use it too. */
+export const HOLD_STILL = `const frame = () => new Promise((resolve) => { requestAnimationFrame(resolve); setTimeout(resolve, 100); });
+		const until = performance.now() + 500;
+		let last = "";
+		for (;;) {
+			const r = element.getBoundingClientRect();
+			const now = [r.x, r.y, r.width, r.height].join();
+			if (now === last || performance.now() > until) return { x: r.x + r.width / 2, y: r.y + r.height / 2 };
+			last = now;
+			await frame();
+		}`;
 
 class Page {
 	constructor(send, sessionId, listeners) {

@@ -300,17 +300,7 @@ export class Element {
 	 * caret smoothly) or a row gliding would move it after it was measured.
 	 */
 	async click() {
-		const box = await this.#in(`element.scrollIntoView({ block: "center", behavior: "instant" });
-			const frame = () => new Promise((resolve) => requestAnimationFrame(resolve));
-			const until = performance.now() + 500;
-			let last = "";
-			for (;;) {
-				const r = element.getBoundingClientRect();
-				const now = [r.x, r.y, r.width, r.height].join();
-				if (now === last || performance.now() > until) return { x: r.x + r.width / 2, y: r.y + r.height / 2 };
-				last = now;
-				await frame();
-			}`);
+		const box = await this.#in(`element.scrollIntoView({ block: "center", behavior: "instant" }); ${driver.HOLD_STILL}`);
 		await this.tab.page.clickAt(box.x, box.y);
 	}
 
