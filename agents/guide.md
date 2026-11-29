@@ -37,7 +37,8 @@ rocx changes. Write the app's own notes outside that block.
   each problem is reported at its `.rocx` line. Exit 1 on an error, 2 on warnings alone. Run it
   before saying a change is done. `rocx check --sql` checks the SQL against the app's engine
   (`rocx check --sql -- --env-file .env` for the settings in `.env`).
-- `rocx test`: the app's `expect`s. HTTP and browser tests use packages/testing.
+- `rocx test`: the app's `expect`s. HTTP and browser tests use packages/testing; a browser test is
+  written once and runs in Chromium and in Gecko (`eachEngine`).
 - `rocx fmt <paths>`: formats `.roc` and `.rocx` files; `--check` only reports.
 - `rocx routes`: every route with its methods and the middleware around it; `--server` lists only
   the endpoints, `--client` only the pages.

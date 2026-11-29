@@ -357,6 +357,14 @@ None known now (2026-11-29).
   drags, glides, fades, scrolling, or a page that makes the engine focus something. A page added for
   those has no runtime.js documents to start from: record it from the engine, and check it by hand
   in a browser first.
+- **web/test/platform.test.mjs's two engines run one after the other** (D-166): its scripted
+  server (`server`, `answer`, `READS`) is the file's, and tests change it (`fail`, `name`,
+  `tallies`). Made in each engine's suite, the two could run side by side, as navigation's and the
+  site's do: about 35 s less on a laptop, more on CI's runners.
+- **`test/static.test.mjs` never ends under a `--test-name-pattern` that none of its tests match**
+  (on master before D-166 too): Node 24 runs the file's `before`, which builds the copy and starts
+  a file server, but not its `after`, which would close it. Seen running test/'s files with a
+  pattern (`--test-name-pattern="rocx agents"`); a file with a server in its `before` may do the same.
 
 - **The channels backlog test failed once on CI** (`just test-server`, "channels: a subscriber behind
   its channel's backlog hears resync (and on_open!'s) instead of what it missed; latest-wins messages
