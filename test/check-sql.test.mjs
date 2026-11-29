@@ -82,7 +82,11 @@ test("rocx check --sql on Postgres: the server's test app, on a scratch database
 	]
 		.sort((a, b) => a.offset - b.offset)
 		.map(({ line }) => line);
-	assert.deepEqual(out.trimEnd().split("\n"), [...problems, "rocx check --sql: 56 statements checked on Postgres (the rows of 26 against their records): 8 problems"]);
+	// The statements and the rows checked counted, not written in: the server's test app gains
+	// statements as its tests do. What is wrong is exact.
+	const said = out.trimEnd().split("\n");
+	assert.deepEqual(said.slice(0, -1), problems);
+	assert.match(said.at(-1), new RegExp(`^rocx check --sql: \\d+ statements checked on Postgres \\(the rows of \\d+ against their records\\): ${problems.length} problems$`));
 });
 
 test("rocx dev's check (rocx check --sql --server --quiet): the server it built, none built again; what is wrong said the same; an app with no SQL says nothing", { skip }, () => {

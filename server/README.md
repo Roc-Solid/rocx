@@ -1922,7 +1922,9 @@ This is the host's own `--help` (`USAGE` in `http.rs`). Some details:
   kept (D-148). Under `--dev` there is no version. Other files say nothing about caching.
 - **`--max-body`** (D-056): 16 MiB unless it, or `MAX_BODY`, says otherwise: a number of bytes, or
   of KiB, MiB or GiB (`64MiB`). 0 or anything unreadable stops the server. The host reads a body
-  whole before Roc runs, so this is the most any request holds in memory.
+  whole before Roc runs, so this is the most any request holds in memory. A body past it is a 413,
+  answered once what the client still sends is read and dropped (for up to five seconds and 64 MiB),
+  so the client reads it rather than a connection reset under its upload.
 - **Proxies.** Requests to other servers go through `HTTPS_PROXY` and `HTTP_PROXY` when they are
   set, except to a host `NO_PROXY` names (`Http`, above).
 - **`ROCX_LOG`** chooses the log's format when the program says `Auto` (`pretty` or `json`), and its

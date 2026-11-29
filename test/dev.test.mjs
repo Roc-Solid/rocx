@@ -82,7 +82,11 @@ test("rocx dev: writes main.roc, gives the server the .env where it runs, serves
 		// The program it wrote, on the clone's server platform; the page, server-rendered; the endpoint.
 		const main = readFileSync(join(dir, "main.roc"), "utf8");
 		assert.match(said, /rocx dev: wrote .*main\.roc, the app's program/);
-		assert.match(said, /rocx server: settings read.*"file":"\.env".*"set":"ROCX_DEV_SETTING"/, "the .env where rocx dev runs, given to the server");
+		// The server's log comes through rocx dev's pipe, written by a thread of the server's own: its
+		// line may come a moment after the page.
+		const settings = /rocx server: settings read.*"file":"\.env".*"set":"ROCX_DEV_SETTING"/;
+		await until(() => settings.test(said), 10, `the server's settings line:\n${said}`);
+		assert.match(said, settings, "the .env where rocx dev runs, given to the server");
 		assert.match(main, /^app \[program\] \{ pf: platform "[^"]*server\/platform\/main\.roc" \}$/m);
 		assert.match(await page(), /<h1>Hello, Roc Solid<\/h1> <button>Clicked <!--x-->0<!--\/x--> times<\/button>/);
 		assert.match(await page(), /<script src="\/__reload\.js" data-rocx><\/script><\/body>/, "under --dev: the page reloads when the server is back");

@@ -8,7 +8,7 @@
 use crate::roc::{self, Feed};
 use crate::{blobs, channels, client, coroutine, hosted, logging, render};
 use bytes::Bytes;
-use http_body_util::{BodyExt, Full, LengthLimitError, Limited, StreamBody, combinators::BoxBody};
+use http_body_util::{BodyExt, Full, Limited, StreamBody, combinators::BoxBody};
 use hyper::body::{Frame, Incoming};
 use hyper::header::{CACHE_CONTROL, CONTENT_TYPE, HeaderName, HeaderValue};
 use hyper::server::conn::http1;
@@ -520,6 +520,47 @@ pub fn content_type(path: &Path) -> &'static str {
     }
 }
 
+/// Why a request's body wasn't read (`read_body`).
+enum Refused {
+    TooLarge,
+    Unread,
+}
+
+/// How long, and how much of, what follows a body over the limit is read and dropped before the
+/// 413 (`read_body`).
+const LINGER: Duration = Duration::from_secs(5);
+const MOST_DROPPED: usize = 64 << 20;
+
+/// A request's body, read up to `max` bytes. Past it, what the client still sends is read and
+/// dropped, for up to `LINGER` and `MOST_DROPPED` bytes, and then it is refused: a client still
+/// sending what it said it would has sent it by then, and reads the 413. Answered at once, with the
+/// rest unread, the connection would be reset under the client's upload, which fails its write
+/// (EPIPE) before it reads the answer.
+async fn read_body(mut body: Incoming, max: usize) -> Result<Bytes, Refused> {
+    let mut read = bytes::BytesMut::new();
+    while let Some(frame) = body.frame().await {
+        let Ok(frame) = frame else { return Err(Refused::Unread) };
+        if let Ok(data) = frame.into_data() {
+            if read.len() + data.len() > max {
+                drop(read);
+                let _ = tokio::time::timeout(LINGER, async {
+                    let mut dropped = 0;
+                    while dropped < MOST_DROPPED {
+                        match body.frame().await {
+                            Some(Ok(frame)) => dropped += frame.data_ref().map_or(0, |data| data.len()),
+                            _ => break,
+                        }
+                    }
+                })
+                .await;
+                return Err(Refused::TooLarge);
+            }
+            read.extend_from_slice(&data);
+        }
+    }
+    Ok(read.freeze())
+}
+
 /// The Roc app's answer: a page or an endpoint.
 async fn from_roc(request: Request<Incoming>, config: Arc<Config>, peer: String) -> Response<Body> {
     let method = request.method().clone();
@@ -532,14 +573,11 @@ async fn from_roc(request: Request<Incoming>, config: Arc<Config>, peer: String)
         .filter(|(name, _)| !matches!(name.as_str(), "x-rocx-channel" | "x-rocx-tab"))
         .map(|(name, value)| format!("{}: {}\n", name.as_str(), String::from_utf8_lossy(value.as_bytes())))
         .collect();
-    // Read up to the limit, and refused as it passes it: a client still sending what it said it
-    // would hears the 413 rather than a connection reset under it.
-    let body = match Limited::new(request.into_body(), config.max_body).collect().await {
-        Ok(collected) => collected.to_bytes(),
-        Err(error) if error.is::<LengthLimitError>() => {
-            return full(StatusCode::PAYLOAD_TOO_LARGE, "text/plain; charset=utf-8", "the request's body is too large");
-        }
-        Err(_) => return full(StatusCode::BAD_REQUEST, "text/plain; charset=utf-8", "could not read the request's body"),
+    // Read up to the limit, and refused as it passes it (`read_body`).
+    let body = match read_body(request.into_body(), config.max_body).await {
+        Ok(body) => body,
+        Err(Refused::TooLarge) => return full(StatusCode::PAYLOAD_TOO_LARGE, "text/plain; charset=utf-8", "the request's body is too large"),
+        Err(Refused::Unread) => return full(StatusCode::BAD_REQUEST, "text/plain; charset=utf-8", "could not read the request's body"),
     };
 
     let started = Instant::now();

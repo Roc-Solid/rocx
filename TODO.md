@@ -360,47 +360,20 @@ None known now (2026-11-29).
   drags, glides, fades, scrolling, or a page that makes the engine focus something. A page added for
   those has no runtime.js documents to start from: record it from the engine, and check it by hand
   in a browser first.
-- **navigation.test.mjs's "the focus at `<body>`'s start"** passes even when nothing focuses it: a
-  clicked link taken off the page leaves the focus at `<body>` too. Check where the focus went
-  before the click.
 
-- **The site's dev-rebuild timing test flakes under load** (`site/test`, "rebuilds fast"): it
-  fails on most full runs while other builds run (2,015–3,600 ms against a limit of 2 s, scaled
-  ×1.5 by the load average) and passes alone (about 740 ms). The load average lags a burst of
-  builds. A sturdier check: the median of three rebuilds, or a ratio to a no-op rebuild measured in
-  the same run. CI's slower runners multiply its limit by `ROCX_TIME_SCALE` (3, D-069).
-- **The channels "a tab has one stream" test flakes under load** (`server/test/server.test.mjs`):
-  it waits for the old stream's `channel closed` log event, then reads the log at once, and the
-  new stream's `channel opened` (the async writer's) can be later: `['channel opened', 'channel
-  closed']` against three (seen once in a full run with Postgres on 2026-11-24; passes alone). Wait
-  for the second `channel opened` too.
-- **The multipart test's upload over the body's limit flakes** (`server/test/server.test.mjs`,
-  "endpoints: a form with files"): the server answers 413 and closes while fetch is still writing
-  the 17 MiB, and fetch fails with `EPIPE` instead of reading the 413 (1 run in 3 alone, on
-  2026-11-27). The server could read (and drop) the rest of a body it refuses, up to a bound, before
-  it closes; or the test could send its body in one write it can't lose, or accept either.
-- **"calls taking turns on two Roc threads" flakes under load** (`server/test/server.test.mjs`):
-  a fetch fails with `connect ECONNRESET` (1 run in 5 alone, on master as on a branch, with the
-  load average about 20, on 2026-11-27): a burst of connections over the listen backlog, likely.
-  Retry a connect that was reset, or open the connections in smaller bursts.
+- **The jobs page's View Transitions test in Gecko failed once on CI** (`server/test/sqlite.test.mjs`,
+  "the jobs page answers its own links and forms in place, as View Transitions, in Gecko", on
+  2026-11-29): as the drawer closed, the animations at the transition's `ready` were the page's fade
+  (`admin-fade-in`, `admin-fade-out`), not `admin-drawer-out`, as if the drawer's old view had no
+  `view-transition-name` by then. Once in the dozen runs looked at; not reproduced.
 - **The channels "an open stream holds no thread" test hangs under load**
   (`server/test/server.test.mjs`, 40 streams on `--roc-threads 2`): twice on 2026-11-25 it never
   finished (12 minutes, the server idle), once in a full run just after `just check` (load 11 to
   14), once alone beside the site's tests (load about 4); alone on a quiet machine it passes in 1.5
-  to 2.7 s, on master and on the perf branch. node's test runner has no timeout here, so the run
-  waits for good. Find which `await` it waits at (a stream's `next()` that never comes, or a request
-  a busy Roc thread never answers), and give the test a timeout so a hang fails it.
-- **`test/check-sql.test.mjs`'s Postgres test writes in the server test app's counts**
-  ("42 statements checked on Postgres (the rows of 21 against their records): 6 problems"): a
-  statement added to `server/test/app` fails it until the numbers are changed. Its problems' lines
-  are found by the calls' text already; the counts would need the scan's rules (literals, comments,
-  `Db.unchecked`) repeated in the test, or rocx's `--verbose` list of what it checked to count.
-- **The server platform's host is built without a lock** (`server/build.mjs`'s `buildHost`,
-  `rocx-cli/Hosts.roc`'s `server_host!`): cargo, then a copy into `server/platform/targets`. Tests
-  in several processes after a change to `server/host` (or in a fresh worktree) can each run cargo
-  and copy the library while another's cargo writes it, as the CLI platform's host did before it
-  was built holding `bin/.rocx-building`. Not seen failing yet; the same lock (one of its own, in
-  `server/platform/targets`) would close it.
+  to 2.7 s, on master and on the perf branch. Since 2026-11-29 it has a time limit, and a stream's
+  next event that doesn't come in 15 s fails the test saying which stream waited and what it had
+  heard: the next hang says where it waits (a stream's `next()`, or a request a busy Roc thread
+  never answers). Its cause is still to find.
 
 ## Parked
 

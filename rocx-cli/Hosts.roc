@@ -204,12 +204,49 @@ Hosts := [].{
 		if !musl and Hosts.not_newer!(host_dir, library_time) and Hosts.not_newer!(Fs.join([rocx, "engine"]), library_time) {
 			return Ok({})
 		}
-		Hosts.cargo_host!(rocx, target, [])?
-		Hosts.copy_if_changed!(Fs.join([host_dir, "target", triple, "release", "librocx_server_host.a"]), Fs.join([dir, "libhost.a"]))?
-		if musl {
-			Hosts.musl_runtime!(rocx, triple, dir)?
+		# Holding the host's lock (server/build.mjs's buildHost takes the same): builds in several
+		# processes at once would each run cargo and copy the library while another's cargo wrote it.
+		Hosts.holding!(
+			Fs.join([rocx, "server", "platform", "targets", ".building"]),
+			|{}| {
+				Hosts.cargo_host!(rocx, target, [])?
+				Hosts.copy_if_changed!(Fs.join([host_dir, "target", triple, "release", "librocx_server_host.a"]), Fs.join([dir, "libhost.a"]))?
+				if musl {
+					Hosts.musl_runtime!(rocx, triple, dir)?
+				}
+				Ok({})
+			},
+		)
+	}
+
+	## `build!({})` holding `lock`: a file with this process's id in it, which one process at a time
+	## makes (server/build.mjs's `holding` takes the same). Another waits for it; one left by a process
+	## that is gone is taken at once, one with no id in it after ten minutes.
+	holding! : Str, ({} => Try({}, [Failed(Str)])) => Try({}, [Failed(Str)])
+	holding! = |lock, build!| {
+		Fs.make_dirs!(Fs.dirname(lock))
+		var $waiting = Bool.True
+		while $waiting {
+			match File.create_new!(lock, Env.pid!({}).to_str()) {
+				Ok({}) => {
+					$waiting = Bool.False
+				}
+				Err(CantWrite(why)) => return Err(Failed("rocx: can't take ${lock}: ${why}"))
+				Err(Exists) => {
+					holder = U32.from_str(Text.trim(Fs.read_or_empty!(lock))) ?? 0
+					if holder > 0 and !Env.alive!(holder) {
+						_ = File.delete!(lock)
+					} else if File.modified!(lock) > 0 and Time.now_ns!({}) - File.modified!(lock) > 10 * 60 * 1_000_000_000 {
+						_ = File.delete!(lock)
+					} else {
+						Time.sleep!(200)
+					}
+				}
+			}
 		}
-		Ok({})
+		built = build!({})
+		_ = File.delete!(lock)
+		built
 	}
 
 	## `cargo build --release --target <target's triple>` in server/host, with `args` after it; for a

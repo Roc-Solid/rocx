@@ -194,7 +194,32 @@ export function syncShared() {
 /** The host for `target`, built (cargo does nothing when nothing changed) and put where Roc looks. */
 export function buildHost({ target = nativeTarget() } = {}) {
 	syncShared();
-	buildRustHost(hostDir, targetsDir, "librocx_server_host.a", target);
+	// Holding the host's lock, as rocx's `server_host!` does: tests in several processes at once (a
+	// fresh clone's, or after a change to server/host) would each run cargo and copy the library while
+	// another's cargo was writing it.
+	holding(join(targetsDir, ".building"), () => buildRustHost(hostDir, targetsDir, "librocx_server_host.a", target));
+}
+
+/** `fn()` holding `lock`: a file with this process's id in it, which one process at a time makes
+ * (rocx-cli/Hosts.roc's `holding!` takes the same). Another waits for it; one left by a process that
+ * is gone is taken at once, one with no id in it after ten minutes. */
+function holding(lock, fn) {
+	mkdirSync(dirname(lock), { recursive: true });
+	for (;;) {
+		try {
+			writeFileSync(lock, String(process.pid), { flag: "wx" });
+			break;
+		} catch (error) {
+			if (error.code !== "EEXIST") throw error;
+			if (Date.now() - (statSync(lock, { throwIfNoEntry: false })?.mtimeMs ?? Date.now()) > 10 * 60 * 1000 || deadHolder(lock)) rmSync(lock, { recursive: true, force: true });
+			Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 200);
+		}
+	}
+	try {
+		return fn();
+	} finally {
+		rmSync(lock, { force: true });
+	}
 }
 
 /** The CLI platform's host (cli/host), which rocx itself is built on, for `target`: built when its

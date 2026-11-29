@@ -543,7 +543,7 @@ test("calls taking turns on two Roc threads keep their own state: waits, then cr
 	const two = await onTwoThreads(["--dev"]);
 	try {
 		const ms = () => 1 + Math.floor(Math.random() * 30);
-		const asks = Array.from({ length: 600 }, (_, id) => {
+		const ask = (id) => {
 			switch (id % 6) {
 				case 0:
 					return two.get(`/wait/crash?id=${id}&ms=${ms()}`).then(async (response) => [response.status, await response.text(), [500, `Roc crashed: crash ${id} after waiting`]]);
@@ -562,8 +562,21 @@ test("calls taking turns on two Roc threads keep their own state: waits, then cr
 				default:
 					return two.get(`/overflow?${"x".repeat(1 + (id % 5))}`).then(async (response) => [response.status, (await response.text()).includes("Integer subtraction overflowed"), [500, true]]);
 			}
-		});
-		for (const [status, said, [expectedStatus, expected]] of await Promise.all(asks)) {
+		};
+		// 600 asks, 64 at a time: enough to interleave on two threads, and fewer connections opening
+		// at once than a listen backlog holds (macOS's is 128: past it, a connection is reset, and
+		// fetch fails with ECONNRESET).
+		const answered = [];
+		let next = 0;
+		await Promise.all(
+			Array.from({ length: 64 }, async () => {
+				while (next < 600) {
+					const id = next++;
+					answered[id] = await ask(id);
+				}
+			}),
+		);
+		for (const [status, said, [expectedStatus, expected]] of answered) {
 			assert.equal(status, expectedStatus, String(said));
 			assert.equal(said, expected);
 		}
@@ -3387,15 +3400,34 @@ test("live: what is published on a topic reaches every stream listening to it", 
  * resolves to its next event, `{ event, url, said }` (`said` parsed), or `": beat"` for a beat (with
  * `beats`), or null once it ends. Its id, which it says first (`event: hello`, D-057), is `id` once
  * `next()` has read past it. */
+/** How much slower this machine is than the ones the time limits are measured on (CI sets 3). */
+const SCALE = Number(process.env.ROCX_TIME_SCALE) || 1;
+
 async function channelStream(urls, { tab = "", cookie = "", signal, of = server, beats = false } = {}) {
 	const query = [...(tab ? [`tab=${tab}`] : []), ...urls.map((url) => `c=${encodeURIComponent(url)}`)].join("&");
 	const response = await of.get(`/rocx/live?${query}`, { headers: { accept: "text/event-stream", cookie }, signal });
 	const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
 	let buffered = "";
+	let heard = 0;
 	return {
 		response,
 		id: null,
-		async next() {
+		/** The next event; one that doesn't come within `ms` (scaled by ROCX_TIME_SCALE) fails, saying
+		 * which stream waited and what it had heard, rather than leaving the test waiting for good. */
+		async next({ ms = 15_000 } = {}) {
+			let timer;
+			const late = new Promise((_, fail) => {
+				timer = setTimeout(() => fail(new Error(`the stream ${query} heard nothing more in ${ms * SCALE} ms, after ${heard} event(s); unread: ${JSON.stringify(buffered)}`)), ms * SCALE);
+			});
+			try {
+				const event = await Promise.race([this.read(), late]);
+				heard++;
+				return event;
+			} finally {
+				clearTimeout(timer);
+			}
+		},
+		async read() {
 			for (;;) {
 				const end = buffered.indexOf("\n\n");
 				if (end >= 0) {
@@ -3632,9 +3664,11 @@ test("channels: a tab has one stream: a new one ends the old (replaced), whose o
 	assert.equal(await first.next(), null, "and ends");
 	assert.equal((await second.next()).event, "resync");
 	assert.equal((await second.next()).said.title, "welcome, eve (a tab)");
-	await logsEvent({ msg: "channel closed", who: "eve", tab, why: "gone" });
-	const told = events().filter((event) => event.tab === tab && /^channel (opened|closed)$/.test(event.msg)).map((event) => event.msg);
-	assert.deepEqual(told, ["channel opened", "channel closed", "channel opened"], "the old one's end, then the new one's start");
+	// The hooks' three lines, as the log has them once all are in (it comes down a pipe of its own,
+	// written by a thread of its own: the new stream's `channel opened` may come after its messages).
+	const hooks = () => events().filter((event) => event.tab === tab && /^channel (opened|closed)$/.test(event.msg)).map((event) => event.msg);
+	await until(() => hooks().length >= 3);
+	assert.deepEqual(hooks(), ["channel opened", "channel closed", "channel opened"], "the old one's end, then the new one's start");
 	// Another tab is a stream of its own: it replaces nothing.
 	const other = new AbortController();
 	const third = await channelStream(["/news/acme"], { tab: `${run}t6`, cookie, signal: other.signal });
@@ -3705,7 +3739,7 @@ test("channels: a subscriber behind its channel's backlog hears resync (and on_o
 	assert.equal(latest.messages.at(-1), 2000, "the newest comes");
 });
 
-test("channels: an open stream holds no thread: with 2 of them for Roc, 40 streams stay open, each hears what is published, and requests answer at once; so do 8 events! streams, whose calls pause while they wait (D-027)", { skip }, async () => {
+test("channels: an open stream holds no thread: with 2 of them for Roc, 40 streams stay open, each hears what is published, and requests answer at once; so do 8 events! streams, whose calls pause while they wait (D-027)", { skip, timeout: 120_000 * SCALE }, async () => {
 	const few = await start(["--roc-threads", "2", "--live-beat-ms", "200"], app, { DATABASE_URL: "" });
 	const gone = new AbortController();
 	try {

@@ -268,6 +268,11 @@ test("a click on a link to one of the app's pages renders it in place: no load, 
 		await tab.click(".count");
 		await tab.wait("document.querySelector('.count').textContent === 'Clicked 1'");
 		site.asked.length = 0;
+		// The link has the focus as it is clicked (a click focuses a link in some browsers, not in
+		// others), and it stays on the page (the layout's): the focus at <body>'s start after it is the
+		// navigation's doing, not what a click leaves.
+		await tab.eval("document.querySelector('.to-a').focus()");
+		assert.equal(await tab.eval("document.activeElement.className"), "to-a");
 		await tab.click(".to-a");
 		await tab.wait("location.pathname === '/a' && document.querySelector('.a h1')?.textContent === 'A'");
 		assert.equal(await kept(tab), true, "no load: the window is the same");
