@@ -277,10 +277,10 @@ asked for). Without script the page is the same, with a button that refreshes it
 load whole pages.
 
 Each page names whose it is (`Look.Brand`), and shows that mark at the top of its sidebar and as
-its tab's icon, inline in its head, so the browser asks the app for no `/favicon.ico`: the jobs page
-has its own (Roc Solid's bird on a conveyor belt, a parcel riding it), the tables admin and the dev
-mailbox Roc Solid's bird on its slab. The stories catalog (`rocx dev`'s `/__rocx/stories`) has its
-own too, the bird on an open book.
+its tab's icon, inline in its head, so the browser asks the app for no `/favicon.ico`. Each is Roc
+Solid's bird: on a conveyor belt, a parcel riding it, on the jobs page; on its slab with a letter in
+its beak in the dev mailbox; perched on a table in the tables admin. The stories catalog (`rocx
+dev`'s `/__rocx/stories`) has its own too, the bird on an open book.
 
 Each page's sidebar ends with **Back to the app** (`Look.back_to_app`): to the page of the app's the
 reader came from (this site's `Referer`, outside the page's `mount`), which the page's other pages

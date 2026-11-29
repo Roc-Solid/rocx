@@ -23,10 +23,6 @@ and what is parked, with why.
 - **examples/rack's start screen** (`examples/rack/stories/Intros.rocx`): the app's (a card for a
   new game and one for the games played, with the last game's result) or a plainer draft (two
   buttons). The other goes, and the file with it.
-- **Marks of their own for the dev mailbox and the tables admin**, as the jobs page has (the bird on
-  a conveyor belt) and the stories catalog (on a book): drafts to pick from, then a tag each in
-  `Look.Brand` (packages/admin/Look.roc), their parts in `Look.brand_parts`. They show Roc Solid's
-  bird on its slab meanwhile.
 - **examples/rack: how the moves show bonus squares** (`examples/rack/stories/Bonuses.rocx`, three
   drafts: the board's colours on the tiles, labels under them, the points counted). The one picked
   goes into components/Spelled.rocx and the file goes; each letter's bonus is already in
@@ -366,6 +362,9 @@ and what is parked, with why.
 
 ### Tests and CI
 
+- **server/test/sqlite.test.mjs's "the jobs page in a browser" times out in Chromium now and then**
+  (2026-11-29: 4 of 10 runs, each at another step: a post, a page's heading, the link elsewhere;
+  6be54a3, before the plugins' marks, too). Gecko passed every run. Its waits are 5 s.
 - **The conformance suite (D-158, `just conformance`)** covers 26 pages; not yet channels, actions,
   drags, glides, fades, scrolling, or a page that makes the engine focus something. A page added for
   those has no runtime.js documents to start from: record it from the engine, and check it by hand

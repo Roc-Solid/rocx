@@ -167,7 +167,7 @@ page : U16, View.Frame, [Overview, Table(Str), Elsewhere], Str, Str -> { status 
 page = |status, frame, on, title, body| {
 	full = if (title == frame.title) title else "${title} · ${frame.title}"
 	side = if (frame.tables.is_empty() and frame.back.href.is_empty() and frame.to_app.is_empty()) "" else View.side(frame, on)
-	{ status, headers: Look.headers, body: Text(Look.document({ brand: Roc, title: full, sidebar: side, body })) }
+	{ status, headers: Look.headers, body: Text(Look.document({ brand: Tables, title: full, sidebar: side, body })) }
 }
 
 ## On to `location` (a link of the admin's own), after a form.

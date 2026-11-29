@@ -333,7 +333,9 @@ view! = |_|
 			<p>
 				The tables admin, the jobs page and the dev mailbox of
 				<a href={Paths.ecosystem_email}>packages/email</a>
-				share one look (<code>Look</code>, and <code>AdminHtml</code> on it). Each sidebar ends with
+				share one look (<code>Look</code>, and <code>AdminHtml</code> on it). Each has its own mark at the
+				top of its sidebar and in its tab, Roc Solid's bird: perched on a table here, on a conveyor belt on
+				the jobs page, a letter in its beak in the mailbox. Each sidebar ends with
 				<strong>Back to the app</strong>: to the app page the reader came from (kept in a cookie until the
 				browser closes, so the page's filters and forms keep it), or to the front page, <code>/</code>, when
 				they came

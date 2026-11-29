@@ -1703,6 +1703,9 @@ test("the dev mailbox: under --dev, each email kept is a page (headers, text, it
 		assert.match(list, /<td>rocx &lt;rocx@localhost&gt;<\/td><td>ada@example\.com<\/td>/);
 		assert.match(list, /data-events="\/__rocx\/mail\?events"/);
 		assert.match(list, /kept rather than sent/);
+		// Its own mark (Look.Brand's Mailbox), the bird with a letter in its beak: its tab's icon and its sidebar's.
+		assert.match(list, /<\/title><link rel="icon" href="data:image\/svg\+xml,%3Csvg [^"]*class='mark-letter'/);
+		assert.match(list, /<a class="brand" href="\/__rocx\/mail"><svg class="mark" viewBox="0 0 64 64" aria-hidden="true"><polygon class="mark-letter"/);
 		const json = await dev.get("/__rocx/mail", { headers: { accept: "application/json" } });
 		assert.equal(json.headers.get("content-type"), "application/json");
 		assert.ok((await json.json()).some((mail) => mail.subject === `Hello ${run}box`));

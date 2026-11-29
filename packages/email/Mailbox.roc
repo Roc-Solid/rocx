@@ -117,14 +117,14 @@ json! = |{}|
 mail_side : U64, Bool, Str -> Str
 mail_side = |count, on, to_app| {
 	inbox = Look.nav_link({ href: "/__rocx/mail", icon: "mail", tone: "accent", label: "Inbox", count: count.to_str(), on })
-	Look.side({ brand: Roc, name: "Mailbox", note: "Mail kept, not sent", home: "/__rocx/mail", nav: inbox, to_app, foot: "Under --dev, with no SMTP_URL, the server keeps each email here instead of sending it." })
+	Look.side({ brand: Mailbox, name: "Mailbox", note: "Mail kept, not sent", home: "/__rocx/mail", nav: inbox, to_app, foot: "Under --dev, with no SMTP_URL, the server keeps each email here instead of sending it." })
 }
 
 listed! : Str => Server.Response
 listed! = |to_app| {
 	now = Time.now_millis!({}).to_i64_wrap()
 	match all!({}) {
-		Err(why) => AdminHtml.page(500, { brand: Roc, title: "Mailbox", events: "", now, side: mail_side(0, Bool.True, to_app), body: "${Look.header({ eyebrow: "Dev mailbox", title: "Mailbox", actions: "" })}<section class=\"panel\"><p class=\"problem\">${Look.escape(why)}</p></section>" })
+		Err(why) => AdminHtml.page(500, { brand: Mailbox, title: "Mailbox", events: "", now, side: mail_side(0, Bool.True, to_app), body: "${Look.header({ eyebrow: "Dev mailbox", title: "Mailbox", actions: "" })}<section class=\"panel\"><p class=\"problem\">${Look.escape(why)}</p></section>" })
 		Ok(messages) => {
 			rows = messages.fold([], |newest_first, each| newest_first.prepend(each)).map(
 				|each| {
@@ -148,7 +148,7 @@ listed! = |to_app| {
 				],
 				"",
 			)
-			AdminHtml.page(200, { brand: Roc, title: "Mailbox", events: "/__rocx/mail?events", now, side: mail_side(rows.len(), Bool.True, to_app), body })
+			AdminHtml.page(200, { brand: Mailbox, title: "Mailbox", events: "/__rocx/mail?events", now, side: mail_side(rows.len(), Bool.True, to_app), body })
 		}
 	}
 }
@@ -177,10 +177,10 @@ one! = |id, to_app| {
 	now = Time.now_millis!({}).to_i64_wrap()
 	back = "<a class=\"btn\" href=\"/__rocx/mail\">${Look.icon("back")}Mailbox</a>"
 	match all!({}) {
-		Err(why) => AdminHtml.page(500, { brand: Roc, title: "Mailbox", events: "", now, side: mail_side(0, Bool.False, to_app), body: "${Look.header({ eyebrow: "Dev mailbox", title: "Mailbox", actions: back })}<section class=\"panel\"><p class=\"problem\">${Look.escape(why)}</p></section>" })
+		Err(why) => AdminHtml.page(500, { brand: Mailbox, title: "Mailbox", events: "", now, side: mail_side(0, Bool.False, to_app), body: "${Look.header({ eyebrow: "Dev mailbox", title: "Mailbox", actions: back })}<section class=\"panel\"><p class=\"problem\">${Look.escape(why)}</p></section>" })
 		Ok(messages) =>
 			match messages.find_first(|each| each.id == id) {
-				Err(_) => AdminHtml.page(404, { brand: Roc, title: "Mailbox", events: "", now, side: mail_side(messages.len(), Bool.False, to_app), body: "${Look.header({ eyebrow: "Dev mailbox", title: "No message #${id.to_str()}", actions: back })}<section class=\"panel\">${Look.empty("mail", "No message #${id.to_str()}", "It may have been cleared, or kept more than a week ago.")}</section>" })
+				Err(_) => AdminHtml.page(404, { brand: Mailbox, title: "Mailbox", events: "", now, side: mail_side(messages.len(), Bool.False, to_app), body: "${Look.header({ eyebrow: "Dev mailbox", title: "No message #${id.to_str()}", actions: back })}<section class=\"panel\">${Look.empty("mail", "No message #${id.to_str()}", "It may have been cleared, or kept more than a week ago.")}</section>" })
 				Ok(message) => {
 					subject = if (message.subject.is_empty()) "(no subject)" else message.subject
 					headers = Str.join_with(message.headers.map(|header| "<dt>${Look.escape(header.name)}</dt><dd>${Look.escape(header.value)}</dd>"), "")
@@ -201,7 +201,7 @@ one! = |id, to_app| {
 						],
 						"",
 					)
-					AdminHtml.page(200, { brand: Roc, title: subject, events: "", now, side: mail_side(messages.len(), Bool.False, to_app), body })
+					AdminHtml.page(200, { brand: Mailbox, title: subject, events: "", now, side: mail_side(messages.len(), Bool.False, to_app), body })
 				}
 			}
 	}

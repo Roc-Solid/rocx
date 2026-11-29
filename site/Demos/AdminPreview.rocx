@@ -20,7 +20,7 @@ AdminPreview := [].{
 		state = Listing.read(books, Form.fields("table=books&from.price=10"))
 		kept = book_rows.keep_if(|each| (Dec.from_str(Catalog.cell(each, 4)) ?? 0) >= 10)
 		body = View.list_page(frame, { shown: books, state, page: Paging.of(kept.len(), 8, 1), rows: kept, notice: "" })
-		framed(Look.document({ brand: Roc, title: "Books · Database", sidebar: View.side(frame, Table("books")), body }))
+		framed(Look.document({ brand: Tables, title: "Books · Database", sidebar: View.side(frame, Table("books")), body }))
 	}
 
 	## A book's form, just saved, as a whole HTML document.
@@ -47,7 +47,7 @@ AdminPreview := [].{
 				notice: View.notice("saved"),
 			},
 		)
-		framed(Look.document({ brand: Roc, title: "A field guide to clouds · Database", sidebar: View.side(frame, Table("books")), body }))
+		framed(Look.document({ brand: Tables, title: "A field guide to clouds · Database", sidebar: View.side(frame, Table("books")), body }))
 	}
 
 	## The query the statements are for.

@@ -17,6 +17,9 @@ export async function adminWorks(url) {
 	assert.match(index, /admin_books/);
 	assert.doesNotMatch(index, /__turso_internal/, "Turso's own tables (its MVCC's) aren't the app's");
 	assert.match(index, /admin_authors/);
+	// Its own mark (Look.Brand's Tables), the bird perched on a table: its tab's icon and its sidebar's.
+	assert.match(index, /<\/title><link rel="icon" href="data:image\/svg\+xml,%3Csvg [^"]*class='mark-top'/);
+	assert.match(index, /<a class="brand" href="\/admin\/db"><svg class="mark" viewBox="0 0 64 64" aria-hidden="true">.*?<polygon class="mark-top"/);
 	const get = async (query) => {
 		const answer = await fetch(`${at}?${query}`, { headers: { cookie } });
 		assert.equal(answer.status, 200, query);
