@@ -178,8 +178,10 @@ view! = |_|
 				</li>
 				<li>
 					<strong>On a directory or memory</strong> it is a link to your own app, at <code>/_storage</code>
-					under its public URL. A route of yours answers it there (D-116) by calling the package's handler.
-					Each link is signed, so the route needs no middleware of yours:
+					under its public URL (or the path you give as <code>at</code>,
+					<code>{"{ method: \"GET\", expires_s: 600, at: \"/files/signed\" }"}</code>). A route of yours
+					answers it there (D-116) by calling the package's handler. Each link is signed, so the route needs no
+					middleware of yours:
 				</li>
 			</ul>
 			<Code title="routes/_storage/+server.roc" source={"import storage.Storage\n\n# The signed links of the bucket STORAGE_URL names.\nrespond! = |{ request, .. }| Storage.signed_route!(request, \"STORAGE_URL\")"} numbers={Bool.False} />

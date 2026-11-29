@@ -14,11 +14,6 @@ and what is parked, with why.
 
 ## Bugs
 
-- **packages/storage's signed links go to one fixed path** (D-116): its route is the app's file,
-  `routes/_storage/+server.roc` calling `Storage.signed_route!`, but `Storage.signed_url!` builds
-  its links to `/_storage` whatever the app does, so the file can't move. Making it movable needs
-  the signer to know the path (an argument of `signed_url!`, or a setting kept at start, as auth
-  keeps its `at`). Every other package's handlers go wherever the app puts their files.
 - **Bugs the docs pass found (2026-11-24):**
   - examples/notes: `DELETE /api/notes/<id>` deletes a note that isn't archived; the archive-first
     rule is only in the page's route (`routes/notes/[id]/+server.roc`), not in `Notebook.delete!`.

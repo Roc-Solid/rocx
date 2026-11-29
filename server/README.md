@@ -695,8 +695,8 @@ refused. File operations run on tokio's blocking threads.
 a directory or memory it answers with `Stored` (`Server.stored(root, key, request, headers)`),
 which the host sends as it is: with its length, type, ETag and `last-modified`; 206 for one
 `Range` (416 past the end); 304 for a matching `If-None-Match`. Signed URLs for a directory or
-memory are answered at `/_storage` by the app's route file that calls `Storage.signed_route!`
-(D-116). `packages/storage/README.md` has the rest: URLs, operations, errors, signed URLs and
+memory are answered at `/_storage` (or the path `signed_url!`'s `at` gives) by the app's route
+file that calls `Storage.signed_route!` (D-116). `packages/storage/README.md` has the rest: URLs, operations, errors, signed URLs and
 limits.
 
 ## Bodies as bytes: `request.body` and `Server.bytes`

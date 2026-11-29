@@ -40,6 +40,11 @@ Storage := [].{
 	## An object's size in bytes, its content type, and its ETag (without its quotes).
 	Info : { size : U64, content_type : Str, etag : Str }
 
+	## A signed URL's request: its `method` (`GET` or `PUT`), how long it is good for (`expires_s`,
+	## 1 to 604,800: a week), and, for a `file:` or `memory:` bucket, the path of the app's route
+	## that answers it (`at`: `/_storage` unless the route file is elsewhere). S3 answers its own.
+	LinkOpts := { method : Str, expires_s : U64, at : Str ?? "/_storage" }
+
 	## The bucket the URL `url` names (above). `StorageErr` says what is wrong with it (an empty one
 	## too: no storage). Nothing is asked of it yet: `check!` asks.
 	from_url : Str -> Try(Bucket, [StorageErr(Str)])
@@ -220,14 +225,18 @@ Storage := [].{
 
 	## A URL anyone may use, until `expires_s` seconds from now, to make the request `method` (`GET`
 	## or `PUT`) of the object `key`. On S3 it is S3's (presigned: only the host is signed, so a PUT
-	## may send any content type). On `file:` and `memory:` it is the app's, at its public URL
-	## (`/_storage`), which the app's route answers (`signed_route!`): its key, its expiry and
-	## an HMAC-SHA256 of them with the bucket's secret. A PUT there is a request's body, 16 MiB at
-	## most unless the server's `--max-body` says more. `BadExpiry` unless `expires_s` is 1 to 604,800 (a week).
-	signed_url! : Bucket, Str, { method : Str, expires_s : U64 } => Try(Str, [BadExpiry, StorageErr(Str)])
+	## may send any content type). On `file:` and `memory:` it is the app's, at its public URL and
+	## the path `at` (`/_storage` unless said: the app's route file there answers it, with
+	## `signed_route!`): its key, its expiry and an HMAC-SHA256 of them with the bucket's secret. A
+	## PUT there is a request's body, 16 MiB at most unless the server's `--max-body` says more.
+	## `BadExpiry` unless `expires_s` is 1 to 604,800 (a week).
+	##
+	##     Storage.signed_url!(bucket, "avatars/7", { method: "PUT", expires_s: 600 })
+	##     Storage.signed_url!(bucket, "avatars/7", { method: "GET", expires_s: 600, at: "/files/signed" })
+	signed_url! : Bucket, Str, LinkOpts => Try(Str, [BadExpiry, StorageErr(Str)])
 	signed_url! = |bucket, key, opts|
 		match bucket {
-			S3(s3) => S3.signed_url!(s3, key, opts)
+			S3(s3) => S3.signed_url!(s3, key, { method: opts.method, expires_s: opts.expires_s })
 			Kept(kept) =>
 				if opts.expires_s < 1 or opts.expires_s > 604_800 {
 					Err(BadExpiry)
@@ -237,7 +246,7 @@ Storage := [].{
 					expires = Time.now_millis!({}) // 1000 + opts.expires_s
 					method = opts.method.with_ascii_uppercased()
 					signature = signed(secret!(kept), method, key, expires)
-					Ok("${Env.public_url!({})}${plugin_path}?method=${method}&key=${escaped(key)}&expires=${expires.to_str()}&signature=${signature}")
+					Ok("${Env.public_url!({})}${opts.at}?method=${method}&key=${escaped(key)}&expires=${expires.to_str()}&signature=${signature}")
 				}
 		}
 
@@ -259,17 +268,14 @@ Storage := [].{
 	## `/_storage?method=…&key=…&expires=…&signature=…`, the object served or kept, if the URL is one
 	## `signed_url!` made for that method, and hasn't expired; 403 if not. For an S3 bucket it has
 	## nothing to answer (404): S3 answers its own. The route is the app's (D-116), at the path
-	## `signed_url!` makes links to; each link is signed, so it needs no middleware of the app's:
+	## `signed_url!` makes links to (`/_storage`, or its `at`); each link is signed, so it needs no
+	## middleware of the app's:
 	##
 	##     # routes/_storage/+server.roc
 	##     respond! = |{ request, .. }| Storage.signed_route!(request, "STORAGE_URL")
 	signed_route! : Server.Request, Str => Server.Response
 	signed_route! = |request, env| answered!(env, request)
 }
-
-## Where the app's route answers signed URLs (`signed_route!`): `routes/_storage/+server.roc`.
-plugin_path : Str
-plugin_path = "/_storage"
 
 ## The answer to a signed URL (`Storage.signed_route!`).
 answered! : Str, Server.Request => Server.Response

@@ -3035,6 +3035,11 @@ for (const backend of backends) {
 		assert.deepEqual(await stored(`/storage/signed?key=${key}&method=GET&expires=0`), [400, "BadExpiry"]);
 		assert.deepEqual(await stored(`/storage/signed?key=${key}&method=GET&expires=604801`), [400, "BadExpiry"]);
 		assert.equal((await stored(`/storage/signed?key=${key}&method=GET&expires=604800`))[0], 200, "a week");
+		// The app's route may be elsewhere: the link goes where `at` says, and the route there answers it.
+		const [, elsewhere] = await stored(`/storage/signed?key=${key}&method=GET&expires=60&at=/files/signed`);
+		if (!s3) assert.ok(elsewhere.startsWith(`${(await on()).url}/files/signed?method=GET&key=`), elsewhere);
+		const fromThere = await fetch(elsewhere);
+		assert.deepEqual([fromThere.status, await fromThere.text()], [200, "sent by Node"]);
 		assert.deepEqual(await stored(`/storage/delete?key=${key}`, { method: "POST" }), [200, "deleted"]);
 	});
 

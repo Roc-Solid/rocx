@@ -41,6 +41,9 @@ import storage.Storage
 respond! = |{ request, .. }| Storage.signed_route!(request, "STORAGE_URL")   # the bucket STORAGE_URL names
 ```
 
+Elsewhere is fine too: put the file at another path and give `signed_url!` that path, `at`
+(`{ method: "GET", expires_s: 600, at: "/files/signed" }`).
+
 ## A bucket
 
 ```
@@ -96,14 +99,14 @@ Everything is in the `Storage` module. A key is a file's name in the bucket, `/`
 | `upload_part!(bucket, key, upload, number, bytes)` | the part's ETag; `number` is 1 to 10,000, and sending a number again replaces that part | `NotFound`, `S3Err`, `StorageErr` |
 | `finish_upload!(bucket, key, upload, [{ number, etag }, …])` | `{}`; the parts listed, in any order, joined by number; a part not listed is dropped | `NotFound`, `S3Err`, `StorageErr` |
 | `abort_upload!(bucket, key, upload)` | `{}`; the upload and its parts gone; one that isn't there is `Ok` | `S3Err`, `StorageErr` |
-| `signed_url!(bucket, key, { method, expires_s })` | a URL for that one request (`GET` or `PUT`), valid for 1 s to a week | `BadExpiry`, `StorageErr` |
+| `signed_url!(bucket, key, { method, expires_s, at })` | a URL for that one request (`GET` or `PUT`), valid for 1 s to a week; on a directory or memory bucket, to the app's route at `at` (`/_storage` unless given) | `BadExpiry`, `StorageErr` |
 | `serve!(bucket, key, request, { content_type, cache_control })` | a `Server.Response` (below) | none: a 404 for a missing file |
 | `check!(bucket)` | `{}` if the bucket answers | `S3Err`, `StorageErr` |
 | `said(refusal)` | an `S3Err`'s refusal as a line: `403 SignatureDoesNotMatch: …` | |
-| `signed_route!(request, env)` | the answer to a signed URL of the directory or memory bucket whose URL is the environment variable `env` (`"STORAGE_URL"`), for `routes/_storage/+server.roc` | none: a 403, 405 or 503 (below) |
+| `signed_route!(request, env)` | the answer to a signed URL of the directory or memory bucket whose URL is the environment variable `env` (`"STORAGE_URL"`), for `routes/_storage/+server.roc` (or the route at `signed_url!`'s `at`) | none: a 403, 405 or 503 (below) |
 
 Types: `Bucket` (`[S3(S3.Bucket), Kept({ root, secret })]`), `Refusal` (`{ status, code, message }`),
-`Info`.
+`Info`, `LinkOpts` (`{ method, expires_s, at ?? "/_storage" }`).
 
 ### Details
 

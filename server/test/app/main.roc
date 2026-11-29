@@ -854,6 +854,8 @@ route! = |request, context| {
 		(_, "/admin/jobs") => Middleware.run!(admins_only, request, context, |passed, _| JobsPage.respond!(passed, { mount: "/admin/jobs", back: { label: "Acme Tests", href: "/" } }))
 		# The signed URLs of a file: or memory: bucket (packages/storage), on a route of the app's.
 		(_, "/_storage") => Storage.signed_route!(request, "STORAGE_URL")
+		# Signed links at a path of the app's choosing (`signed_url!`'s `at`).
+		(_, "/files/signed") => Storage.signed_route!(request, "STORAGE_URL")
 		# The fixture plugin's handlers, on routes of the app's.
 		(_, "/fixture/shout") => Fixture.shout_route!(request)
 		(_, "/fixture/state") => Fixture.state_route!(request)
@@ -1597,7 +1599,7 @@ in_bucket! = |bucket, request|
 		}
 		("POST", "/storage/abort") => answered_storage(Storage.abort_upload!(bucket, param(request.query, "key"), param(request.query, "upload")), |{}| "aborted")
 		("GET", "/storage/signed") =>
-			match Storage.signed_url!(bucket, param(request.query, "key"), { method: param(request.query, "method"), expires_s: number(request.query, "expires") }) {
+			match Storage.signed_url!(bucket, param(request.query, "key"), if (param(request.query, "at").is_empty()) { method: param(request.query, "method"), expires_s: number(request.query, "expires") } else { method: param(request.query, "method"), expires_s: number(request.query, "expires"), at: param(request.query, "at") }) {
 				Ok(url) => text(200, url)
 				Err(BadExpiry) => text(400, "BadExpiry")
 				Err(StorageErr(why)) => text(503, "StorageErr ${why}")
