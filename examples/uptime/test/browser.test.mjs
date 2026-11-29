@@ -77,12 +77,7 @@ eachEngine("the jobs console in a browser", (engine) => {
 		await target?.close();
 	});
 
-	// Skipped in Gecko until branch gecko-ci lands: there the engine answers a read the page refreshes
-	// (`refresh!`, or its query changing back) from the answers the document came with, never asking
-	// the server again, so the counts don't follow and the overview keeps another page's data. gecko-ci
-	// fixes the engine and removes this skip (TODO.md, Tests and CI).
-	const reason = engine === "gecko" && "Gecko: a refreshed read is answered from the document's seeded answers (the engine's bug, branch gecko-ci)";
-	test("packages/admin's jobs console, a tree mounted at /admin/jobs (D-167): its own document; a job's drawer, Escape and a filter in place; the counts following the queue without a reload; Run now; the link back to the app loading its page", { skip: reason }, async () => {
+	test("packages/admin's jobs console, a tree mounted at /admin/jobs (D-167): its own document; a job's drawer, Escape and a filter in place; the counts following the queue without a reload; Run now; the link back to the app loading its page", async () => {
 		const { app, db } = running;
 		const id = await watch(db, target, { name: "Acme Search", path: "/search" });
 		await check(db, id);

@@ -10054,7 +10054,13 @@ on CI's slower runner, where Gecko draws in software beside Chromium's suite: th
 counted over a span that grows with `ROCX_TIME_SCALE`, and the charts' line and donut are recorded
 as they change (a MutationObserver) instead of looked at a few round trips after the click, by
 which time a glide whose frames take 80 ms or more (`Ease.share`) has already ended. The dev
-build's rebuild moved into its suite's `before`, so a slow one fails only its own test.
+build's rebuild moved into its suite's `before`, so a slow one fails only its own test. And
+examples/uptime's jobs console (D-167), skipped in Gecko as it landed, found a bug of rocx's in
+Firefox: a read never came back after the page went to an address whose read shares its URL with
+the page's event stream (`Api.get_api` beside `Api.events_api`). Firefox writes an answer it may keep
+into its HTTP cache as it comes and makes another GET of that URL wait until it is written, which a
+stream never is. Not the document's seeded answers, as first thought: those are let go of after
+the first flush. engine.js now fetches a stream with `cache: "no-store"`; the test runs in both.
 
 ## D-167 A package's pages are a route tree the app mounts (`+mount.roc`), in a document of its own
 

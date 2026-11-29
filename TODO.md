@@ -375,10 +375,6 @@ and what is parked, with why.
 
 ### Tests and CI
 
-- **examples/uptime's jobs console browser test is skipped in Gecko** until branch gecko-ci lands:
-  in Gecko the engine answers a read a page refreshes (`refresh!`, or its query changing back) from
-  the answers the document came with, never asking the server. gecko-ci fixes it, removes the skip
-  and runs the test in both engines.
 - **The conformance suite (D-158, `just conformance`)** covers 26 pages; not yet channels, actions,
   drags, glides, fades, scrolling, or a page that makes the engine focus something. A page added for
   those has no runtime.js documents to start from: record it from the engine, and check it by hand

@@ -448,7 +448,9 @@ last child first, then its cleanups, the last first.
   next apply.
 - `on_cleanup!` in an event handler fails, since nothing would run it.
 - A listen (`Call.listen!`) started in an owner is aborted when that owner is cleaned up. One
-  started from a handler runs to the stream's end.
+  started from a handler runs to the stream's end. A stream is fetched past the browser's HTTP
+  cache (`cache: "no-store"`): in Firefox a stream written into the cache held its entry, and a read
+  of the same URL (an endpoint's `read!` beside its `events!`) waited behind it for good.
 
 ### Timers and the clock
 

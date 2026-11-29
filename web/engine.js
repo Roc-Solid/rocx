@@ -2611,7 +2611,11 @@ export class Engine {
 		}
 		const controller = new AbortController();
 		this.streams.set(id, controller);
-		const init = { headers: {}, credentials: "same-origin", signal: controller.signal };
+		// Never through the HTTP cache: Gecko writes an answer it may keep into its cache entry as it
+		// comes, and a GET of the same URL waits until that entry is written, which a stream never is.
+		// A page whose read and events share their URL (`Api.get_api` and `Api.events_api`) then had
+		// its read again wait for good in Firefox, the old answer left on screen.
+		const init = { headers: {}, credentials: "same-origin", signal: controller.signal, cache: "no-store" };
 		for (let i = 0; i < headers.length; i += 2) init.headers[headers[i]] = headers[i + 1];
 		const heard = (kind, status, events, ...fields) => {
 			if (!this.streams.has(id)) return;
