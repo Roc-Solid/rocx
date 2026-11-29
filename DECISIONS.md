@@ -8910,3 +8910,45 @@ here: it needs the user's Google account on a phone.
 
 **Reversible:** yes: `begin` hands the Google path to the tab again, the sheet's dex and the two
 steps go, and build.sh can go back to one R8 pass and a key of its own.
+## D-151 `Process.set_interval!` and `Process.on_stop!`: work done every so often, set at the start
+
+**Status.** Built (2026-11-29, the user's design: set from `init!`, nothing polling).
+
+**Context.** Three packages did something every few seconds with a loop of their own (posthog's
+sends, otel's exports, auth's who-was-seen, D-147), each a copy of the same lines: sleep a quarter
+of a second at a time, ask `Plugin.stopping!`, and run once more after the stop so nothing kept is
+lost. A plugin had to declare a loop to have one, and an app had no way at all. The host already
+had what this needs: a sleep that ends as the server stops (`hosted::pause`), and Roc functions it
+keeps and runs later (the render's `keep!`).
+
+**Options.**
+1. `Process.set_interval!(ms, tick!)`, returning `clear!`, and `Process.on_stop!(last!)`: the
+   host keeps the functions and runs them from timers; set in `init!` or a plugin's start.
+2. `intervals: [...]` in a plugin's value, beside `loops`: the platform runs the loop.
+3. `Plugin.pause!(ms) : U64 => [Elapsed, Stopping]` (the host's stop-aware sleep), loops kept.
+4. A Roc helper, `Plugin.every!(ms, tick!)`, that loops and polls as the packages did.
+
+**Decision.** 1. `Host.set_interval!`, `Host.clear_interval!` and `Host.on_stop!`; the host's
+`timers.rs` keeps each function (a box) and runs it in a call of its own (not a background loop's,
+so its waits don't end at the stop), from a tokio task that waits on a timer, its clearing and the
+stop at once. An interval runs `ms` after its last run ended (never overlapping, never piling up);
+a run that crashes is logged and the next runs as set. `clear!()` works from anywhere, after the
+run under way. At the stop, the intervals' runs under way finish and none starts; then the stop
+hooks run in the order they were set, within the grace (beside the loops). Set only while the
+server starts (`init!`, the plugins' starts), and nothing runs before the start is over: a function
+a call made belongs to that call's allocations until it returns, and a crash frees them all, so one
+a request handed over and then crashed on would be freed under the host. After a start that
+worked, what it made lives on untracked, as the app's context does, and Roc's atomic counts let
+every thread run it. A new server-only module, `Process`, since `Server` is shared with the
+browser's platform. packages/auth and packages/posthog set theirs in their starts; otel keeps its
+loop (it carries sums from one export to the next).
+
+- **Not done:** set after the start (a function the host could adopt from a call that may still
+  crash); a schedule across restarts (the jobs plugin's `crons` is that).
+- **Tests:** server.test.mjs (an interval runs every 100 ms, one crashing every other run goes on,
+  one cleared during the start never runs, one set from a request crashes it, the stop hooks run
+  after the stop in their order with the last count); packages/auth's example (who was seen,
+  written by the interval); packages/posthog's tests.
+- **Docs:** server/README.md (the start and the stop, `Process`, the host's files), the platform's
+  `Process` and `Plugin`'s loops, the docs site's Server page and reference, packages/auth's and
+  packages/posthog's READMEs.

@@ -46,6 +46,7 @@ import pf.Endpoint
 import pf.Channel
 import pf.Middleware
 import pf.Plugin
+import pf.Process
 import pf.Events
 import pf.Router
 import Samples
@@ -56,7 +57,15 @@ import "migrations/0004_nested.sql" as nested_tables : Str
 
 program = {
 	# The context is what the server was started with (`--context-file`), as it was before `init!`.
-	init!: |started| Ok(started),
+	# With ROCX_TEST_INTERVALS=1, it sets the intervals and stop hooks the interval test looks at
+	# (`intervals!`, D-151).
+	init!: |started| {
+		match Env.var!("ROCX_TEST_INTERVALS") {
+			Ok("1") => intervals!({})
+			_ => {}
+		}
+		Ok(started)
+	},
 	respond!,
 	# The app's database (D-045): Postgres, at --database-url.
 	database: Postgres,
@@ -97,6 +106,43 @@ plugins = [
 	Fixture.third({}),
 	Fixture.second({}),
 ]
+
+## The intervals and stop hooks the interval test starts the server with (`ROCX_TEST_INTERVALS=1`,
+## D-151): a count every 100 ms (`interval:ticks`, in Kv); one that crashes every other run
+## (`interval:crashy`); one cleared before it ran (`interval:never`); and two stop hooks, logged in
+## the order they were set, the first with the count as it found it.
+intervals! : {} => {}
+intervals! = |{}| {
+	_ = Process.set_interval!(100, || counted!("interval:ticks"))
+	_ = Process.set_interval!(
+		100,
+		|| {
+			count = Kv.increment!("interval:crashy", 1, { ttl_ms: 0 }) ?? 0
+			if count % 2 == 0 {
+				crash "an interval's run crashed on purpose"
+			}
+		},
+	)
+	never = Process.set_interval!(50, || counted!("interval:never"))
+	never()
+	Process.on_stop!(|| Log.info!("interval test: the first stop hook", { ticks: ticks!({}) }))
+	Process.on_stop!(|| Log.info!("interval test: the second stop hook", {}))
+}
+
+## One more in Kv under `key`.
+counted! : Str => {}
+counted! = |key| {
+	_ = Kv.increment!(key, 1, { ttl_ms: 0 })
+	{}
+}
+
+## How many times the interval test's counter ran.
+ticks! : {} => I64
+ticks! = |{}| {
+	got : Try(I64, [NotFound, BadValue(Str)])
+	got = Kv.get!("interval:ticks")
+	got ?? 0
+}
 
 ## Lists as parameters (`Db.array`), against Postgres, as JSON: text and bigint arrays with `= any`,
 ## `@>` and `unnest`, text with every character an array's syntax has, nulls, booleans, an empty
@@ -1192,6 +1238,12 @@ route! = |request, context| {
 
 		# ---- Storage: packages/storage, in the bucket STORAGE_URL names (`stored!`) ----
 		(_, path) if path.starts_with("/storage/") => stored!(request)
+
+		# ---- An interval set after the start: refused (D-151) ----
+		("GET", "/intervals/late") => {
+			_ = Process.set_interval!(1000, || {})
+			text(200, "set")
+		}
 
 		# ---- The key-value store (the key, a value as text, `ttl` and `keep` in the query) ----
 		(_, path) if path.starts_with("/kv/") => kept!(request)

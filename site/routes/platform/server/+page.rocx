@@ -20,6 +20,7 @@ meta = {
 		{ id: "streams", label: "Streams of events" },
 		{ id: "pages", label: "Pages, rendered on the server" },
 		{ id: "photos", label: "Photos' copies" },
+		{ id: "intervals", label: "Every so often, and as it stops" },
 		{ id: "background", label: "Background loops and isolated calls" },
 		{ id: "plugins", label: "Plugins" },
 		{ id: "tcp", label: "Sockets and randomness" },
@@ -303,6 +304,27 @@ view! = |_|
 				<li><strong>Pruning:</strong> photos no page named for 30 days go, then the least recently used while the directory is over 1 GiB (<code>--images-max-mb</code>). A removed one is made again the next time a page shows it.</li>
 				<li><strong>A changed photo</strong> (a rewritten file, a route's new answer) gets new copies; its page shows the plain <code>src</code> until they exist.</li>
 				<li><strong>A static build</strong> (<code>rocx build --static</code>) waits for every photo's copies and ships them with the pages.</li>
+			</ul>
+
+			<Heading id="intervals">Every so often, and as it stops</Heading>
+			<p>
+				<code>{"Process.set_interval!(ms, tick!)"}</code> runs <code>tick!</code> every <code>ms</code>
+				milliseconds while the server runs, and <code>{"Process.on_stop!(last!)"}</code> runs
+				<code>last!</code> once as it stops: a buffer kept in memory, written now and then, and once more
+				on the way out. Both are set at the start, in your <code>init!</code> or a plugin's start; the auth
+				plugin writes who was last seen this way, and the PostHog plugin sends the errors it kept.
+			</p>
+			<Code
+				title="main.roc, in part"
+				source={"init! = |started| {\n    _clear = Process.set_interval!(10_000, flush!)   # clear!() stops it\n    Process.on_stop!(flush!)\n    Ok(started)\n}"}
+				numbers={Bool.False}
+			/>
+			<ul>
+				<li>Each run is a call of its own, so it may use the database, <code>Kv</code> or <code>Http</code>. It starts <code>ms</code> after the last one ended, so runs never overlap; one that crashes is logged, and the next runs as set.</li>
+				<li>The function <code>set_interval!</code> returns stops it, from anywhere: the run under way finishes, and none follows.</li>
+				<li>When the server stops, no run starts; one under way finishes. Then the stop hooks run, in the order they were set, within the server's ten seconds of grace.</li>
+				<li>Set anywhere but the start, the call crashes: the host keeps the function, and one a request made could be freed by that request crashing. Nothing polls: the host waits on a timer, the interval being cleared and the stop at once.</li>
+				<li>It is in memory, for this process. A schedule that must hold across restarts is a job's (the jobs plugin's <code>crons</code>).</li>
 			</ul>
 
 			<Heading id="background">Background loops and isolated calls</Heading>

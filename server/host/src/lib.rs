@@ -50,6 +50,7 @@ mod roc;
 mod settings;
 mod signals;
 mod tcp;
+mod timers;
 mod tls;
 
 use std::ffi::{CStr, c_char, c_int};
@@ -255,6 +256,8 @@ async fn run(config: http::Config) -> Result<(), String> {
         .map_err(|_| "starting failed".to_string())?
         .map_err(|crash| format!("starting crashed: {}", crash.0))?;
     let loops: Vec<_> = (0..count).map(|index| coroutine::run(move || background(index))).collect();
+    // The intervals and stop hooks the start set (D-151): the intervals run from now.
+    timers::begin();
 
     let stop = std::sync::Arc::new(stop);
     let signalled = stop.clone();
@@ -272,7 +275,9 @@ async fn run(config: http::Config) -> Result<(), String> {
     // Stopped, or failed: the loops are told, and end (a worker finishes its job first), or the
     // grace runs out; a job cut short runs again at the next start.
     let _ = stop.send(true);
-    let finished = futures_util::future::join_all(loops);
+    // The loops end, and the intervals' last runs, then the stop hooks run (D-151), all within the
+    // grace.
+    let finished = futures_util::future::join(futures_util::future::join_all(loops), timers::finish());
     if tokio::time::timeout(GRACE, finished).await.is_err() {
         logging::warn("rocx server: stopped with jobs still running: they run again at the next start", &[]);
     }

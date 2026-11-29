@@ -2,7 +2,7 @@
 
 Send a Roc Solid app's errors to [PostHog's error tracking](https://posthog.com/docs/error-tracking).
 Everything runs in the app: a middleware, two handlers for the app's route files and a plugin's
-background loop. It needs nothing from the platform beyond what any plugin has. The user guide is
+interval (`Process.set_interval!`, D-151). It needs nothing from the platform beyond what any plugin has. The user guide is
 the docs site's [PostHog page](https://roc-solid.github.io/ecosystem/posthog); this file is the
 reference.
 
@@ -16,7 +16,7 @@ It reports five kinds of error:
 | An error nothing caught in a browser, or a rejected promise | the page's script, `/rocx-errors.js` | the error's own (`TypeError`) | no |
 | A page that wasn't what the app renders, so the browser rendered `<body>` again (the runtime's `rocx:mismatch`) | the page's script, `/rocx-errors.js` | `HydrationMismatch` | no |
 
-Each error is kept in the server's memory (`Kv`). A loop sends what has been kept every 10 seconds,
+Each error is kept in the server's memory (`Kv`). An interval sends what has been kept every 10 seconds,
 and once more as the server stops, each error as an `$exception` event to PostHog's batch endpoint.
 A request never waits on PostHog. Without a project key nothing is kept or sent, so development
 costs nothing.
@@ -94,9 +94,9 @@ All of it is in the `PostHog` module (`import posthog.PostHog`).
 
 | Function | What it does |
 | --- | --- |
-| `plugin : Options -> Plugin.Value(context)` | The plugin: the loop that sends what was kept (`posthog.send`), and a check that logs, once the server has started, where errors go or `off: no POSTHOG_KEY` (`posthog.reporting`). No routes (D-116): the two below are the app's. |
+| `plugin : Options -> Plugin.Value(context)` | The plugin: an interval that sends what was kept (and a last send as the server stops, `Process`), and a check that logs, once the server has started, where errors go or `off: no POSTHOG_KEY` (`posthog.reporting`). No routes (D-116): the two below are the app's. |
 | `script_route : Server.Request -> Server.Response` | The page's script, for `routes/rocx-errors.js/+server.roc`: a GET (HEAD too); 405 for any other method. It sends a page's uncaught errors, rejected promises and hydration mismatches to its own path without `.js`. |
-| `errors_route! : Server.Request => Server.Response` | Where the script sends an error, for `routes/rocx-errors/+server.roc`: a POST of JSON (at most 16 KiB), kept for the loop to send; 405 for any other method. |
+| `errors_route! : Server.Request => Server.Response` | Where the script sends an error, for `routes/rocx-errors/+server.roc`: a POST of JSON (at most 16 KiB), kept to be sent; 405 for any other method. |
 | `middleware : (context -> Str) -> Middleware(context, context)` | Reports every answer with a 5xx status that passes through it. The function names who asked, from the context the middleware before it handed on (`""` for nobody known). Put it after the middleware that knows who is signed in, or first, with `\|_\| ""`. |
 | `capture! : Str, fields => {}` | Reports an error the app dealt with, with fields (a record, as `Log.error!` takes them). While answering a request, the report also carries the request's path and method. |
 | `capture_for! : Str, Str, fields => {}` | `capture!` for a person the app knows (the first argument, as the app names them), so PostHog counts the people an issue reached. |

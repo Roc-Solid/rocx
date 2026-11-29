@@ -220,7 +220,7 @@ of users or a "seen 3 days ago". A sign-in sets both: every way in (a provider, 
 dev sign-in, a code after it, the app's own `sign_in!`, a phone app's exchange) but the browser tab
 a phone app signs in for a flow. A signed-in request that passes `optional`, `required`,
 `required_with` or `renew!` marks whoever is using the session (an admin impersonating someone, not
-them), at most once every `seen_ms`, in the server's memory; the plugin's loop (`auth.seen`) writes
+them), at most once every `seen_ms`, in the server's memory; the plugin's interval (`Process.set_interval!`, D-151) writes
 those marked every `seen_ms`, in one statement, and once more as the server stops. So a request
 doesn't write, and `last_seen_at` is at most `seen_ms` behind. A crash loses at most that much.
 
@@ -544,7 +544,7 @@ A wrong code goes back to the code page with `?error=code`.
 
 | Function | Does |
 | --- | --- |
-| `plugin : Options -> Plugin.Value(context)` | the plugin: its tables, its settings, and the loop that writes who was seen (`auth.seen`; no routes, D-116) |
+| `plugin : Options -> Plugin.Value(context)` | the plugin: its tables, its settings, and the interval that writes who was seen (`Process`; no routes, D-116) |
 | `provider_route!`, `callback_route!`, `link_route!`, `code_route!`, `sign_out_route!`, `dev_route!`, `app_route!` | the steps, for the app's route files ([The routes](#the-routes)) |
 | `back_to_app : {} -> Middleware(context, context)` | a phone app's browser tab sent back to it, for the root folder's middleware ([Phone apps](#phone-apps)) |
 | `link! : Str, Str => Try(Str, [NotAnAddress, DbErr(Str), ..])` | a sign-in link for an address, going on to `then`: the URL to mail |

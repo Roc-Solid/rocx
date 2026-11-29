@@ -56,6 +56,7 @@ The Rust host (`host/src/`):
 | `live.rs` | `Live`: topics and rooms in memory. |
 | `channels.rs` | Channels: the tab's stream `GET /rocx/live` and `POST /rocx/live/send` (D-020, D-057). |
 | `actors.rs` | Actors: the router task, one mailbox per awake actor, timers. |
+| `timers.rs` | `Process`: intervals and stop hooks set at the start, run as calls of their own (D-151). |
 | `kv.rs` | `Kv`: values by key in memory (its tests compile alone). |
 | `blobs.rs` | Objects for packages/storage's `file:` and `memory:` buckets (D-047). |
 | `files.rs` | Plugins' files and the scripts every page loads (D-050). |
@@ -73,7 +74,7 @@ The platform's Roc (`platform/`):
   defined in this file), and the hosted functions. Its `##` comment is the platform's own summary.
 - `Host.roc` declares the hosted functions. Apps never import it.
 - The server's own exposed modules: `Db`, `Kv`, `Live`, `Actor`, `Log`, `Time`, `Tcp`, `Http`,
-  `HttpResponse`, `Env`, `Random`, `AesGcm`, `P256`, `Blobs`, `Plugin`, and `Navigate` (the
+  `HttpResponse`, `Env`, `Random`, `AesGcm`, `P256`, `Blobs`, `Plugin`, `Process`, and `Navigate` (the
   server's `<Navigate>`, which answers with a 303).
 - Internal modules: `Migrations` (the platform's tables, and applying migrations), `Plugins`
   (checking, ordering and logging plugins), `ActorTurn` and `ActorTimers` (an actor's turn and its
@@ -162,14 +163,17 @@ The boxes an answer doesn't use (the page, the stream) do nothing, and the host 
      them under its address as it starts to answer.
    An `Err` or a crash in any of them stops the server.
 6. The background loops start: the plugins' loops and checks (`roc_background_count`), each a call
-   of its own. One that crashes starts again a second later.
+   of its own. One that crashes starts again a second later. The intervals the start set
+   (`Process.set_interval!`, D-151) start too: each first runs `ms` from now.
 7. The host logs what the file set (`rocx server: settings read`, in the app's format now), then
    `rocx server: http://… (Roc, native)`, and answers requests.
 
 Stopping (SIGTERM, or ^C): the server logs `rocx server: stopping`, stops listening, and waits up
 to ten seconds for the requests and streams still running. The background loops are told to stop
-(`Plugin.stopping!`; `Live.next!` answers `Gone`), and the host waits up to ten seconds for them
-too. A job cut short runs again at the next start. The log is flushed before the process exits.
+(`Plugin.stopping!`; `Live.next!` answers `Gone`), and so are the intervals (a run under way
+finishes, none starts); once the intervals' last runs have ended, the stop hooks run, once each,
+in the order they were set (`Process.on_stop!`). The host waits up to ten seconds for all of it.
+A job cut short runs again at the next start. The log is flushed before the process exits.
 
 ## The app's program
 
@@ -1016,6 +1020,38 @@ key starts with its owner (`email:mailbox`).
 The host keeps one map behind one lock (`host/src/kv.rs`), and nothing is awaited while the lock
 is held. Expired entries go at the next operation. Past `--kv-max-mb` (64 MiB by default) the
 least recently read or written entries go, never the one just written.
+
+## Every so often, and as it stops: `Process` (D-151)
+
+```roc
+init! = |started| {
+    _clear = Process.set_interval!(10_000, flush!)   # every 10 s once started; clear!() stops it
+    Process.on_stop!(flush!)                          # once, as the server stops
+    Ok(started)
+}
+```
+
+`Process.set_interval!(ms, tick!)` runs `tick!` every `ms` milliseconds while the server runs;
+`Process.on_stop!(last!)` runs `last!` once as it stops. They are set while the server starts, in
+the app's `init!` or a plugin's start (packages/auth writes who was seen this way, packages/posthog
+sends what it kept): set anywhere else, the call crashes. That is what makes them safe: the host
+keeps the function, and a function a request made belongs to that request until it returns, so one
+that crashed after handing it over would free it under the host. A crash at the start stops the
+server before anything runs.
+
+- Each run is a call of its own, as a background loop is: it may use the database, `Kv`, `Http`.
+  It starts `ms` after the last one ended, so runs never overlap and never pile up. A run that
+  crashes is logged (`an interval's run crashed`), and the next one runs as set.
+- `clear!()` (what `set_interval!` returns) may be called from anywhere, any time: the run under
+  way finishes, and none follows. Called during the start, the interval never runs.
+- As the server stops, no run starts after the stop; one under way finishes. Then the stop hooks
+  run, in the order they were set, within the server's ten seconds of grace. Their waits (the
+  database, a request to another server) don't end because the server is stopping.
+- Nothing polls: an interval's task in the host (`host/src/timers.rs`) waits on a timer, its
+  clearing and the stop at once. The function is kept as the app's context is (Roc's counts are
+  atomic, and nothing changes it), and let go of when the interval is cleared or ends.
+- In memory, for this process. What must run on a schedule however often the server restarts (a
+  daily report) is a job's schedule (packages/jobs' `crons`), kept in the database.
 
 ## Live topics and rooms: `Live`
 

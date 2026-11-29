@@ -4417,6 +4417,39 @@ test("a stop lets the request being answered finish, then the server exits", { s
 	await assert.rejects(fetch(`${stopping.url}/`), "it listens no more");
 });
 
+test("intervals and stop hooks (Process, D-151): set at the start, each run a call of its own, a crash in one logged and the next run as set, one cleared before it ran never runs, none set after the start, and the stop hooks run in order once the intervals' last runs have ended", { skip: skipDb }, async () => {
+	const ticking = await start(dbFlags(), app, { ...mailEnv(), ROCX_TEST_INTERVALS: "1" });
+	try {
+		await intervals(ticking);
+	} finally {
+		await ticking.stop();
+	}
+});
+
+/** The interval test's checks on `ticking`, a server started with them; it stops the server. */
+async function intervals(ticking) {
+	/** A count the intervals keep in Kv (an increment by 0 reads it; 0 before the first). */
+	const count = async (key) => Number(await ticking.text(`/kv/increment?key=${key}&by=0`));
+	assert.ok((await until(async () => (await count("interval:ticks")) >= 3, 3000)) !== false, "it runs every 100 ms");
+	assert.ok((await until(async () => (await count("interval:crashy")) >= 4, 3000)) !== false, "a crash in one run doesn't stop the next");
+	await logs(/an interval's run crashed; it runs again as set.*an interval's run crashed on purpose/, ticking);
+	assert.equal(await count("interval:never"), 0, "cleared before the start was over: it never ran");
+
+	const late = await ticking.get("/intervals/late");
+	assert.equal(late.status, 500, "set after the start: the call crashes");
+	await logs(/Process\.set_interval! is set only while the server starts/, ticking);
+
+	const before = await count("interval:ticks");
+	assert.equal(await ticking.stop(), 0);
+	const said = ticking.logged();
+	const stopping = said.indexOf("rocx server: stopping");
+	const first = said.indexOf("interval test: the first stop hook");
+	const second = said.indexOf("interval test: the second stop hook");
+	assert.ok(stopping >= 0 && first > stopping && second > first, `the hooks in order, after the stop:\n${said.slice(stopping)}`);
+	const ticks = Number(/"msg":"interval test: the first stop hook"[^\n]*"ticks":(\d+)/.exec(said)?.[1]);
+	assert.ok(ticks >= before, `the hook saw the last count (${ticks}, at least ${before})`);
+}
+
 test("after all of it, Roc holds no allocations it shouldn't: only what its background loops held from the start", { skip }, async () => {
 	assert.equal(await until(async () => (await live()) === baseline), true, `${await live()} allocations, ${baseline} once started`);
 });

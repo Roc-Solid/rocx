@@ -192,7 +192,7 @@ view! = |_|
 				"seen 3 days ago". Every way in sets both, but the browser tab a phone app signs in for a flow. A
 				signed-in request through the package's middleware marks whoever is using the session (an admin
 				impersonating someone, not them) in the server's memory, at most once every 10 seconds
-				(<code>seen_ms</code>); the plugin's loop writes those marked every 10 seconds in one statement, and
+				(<code>seen_ms</code>); the plugin's interval writes those marked every 10 seconds in one statement, and
 				once more as the server stops. So a request doesn't write, and the time is at most 10 seconds behind.
 			</p>
 

@@ -77,7 +77,7 @@ platform ""
 			routes : List({ method : Str, path : Str, file : Str }),
 		}
 	}
-	exposes [Actor, AesGcm, Blobs, Browser, Call, Channel, Context, Db, Endpoint, Env, Errored, Events, Html, Http, HttpResponse, HttpStatusCode, Kv, Leave, Live, Loading, Log, Middleware, Navigate, OpenApi, P256, Plugin, Random, Repeat, Router, Search, Server, Solid, Store, Submission, Submissions, Tcp, Time, Title, Transition]
+	exposes [Actor, AesGcm, Blobs, Browser, Call, Channel, Context, Db, Endpoint, Env, Errored, Events, Html, Http, HttpResponse, HttpStatusCode, Kv, Leave, Live, Loading, Log, Middleware, Navigate, OpenApi, P256, Plugin, Process, Random, Repeat, Router, Search, Server, Solid, Store, Submission, Submissions, Tcp, Time, Title, Transition]
 	packages {}
 	provides {
 		"roc_actor": actor_for_host!,
@@ -129,6 +129,7 @@ platform ""
 		"roc_host_blob_put": Host.blob_put!,
 		"roc_host_blob_range": Host.blob_range!,
 		"roc_host_blob_secret": Host.blob_secret!,
+		"roc_host_clear_interval": Host.clear_interval!,
 		"roc_host_db_begin": Host.db_begin!,
 		"roc_host_db_commit": Host.db_commit!,
 		"roc_host_db_conflicted": Host.db_conflicted!,
@@ -164,6 +165,7 @@ platform ""
 		"roc_host_log_format": Host.log_format!,
 		"roc_host_now_millis": Host.now_millis!,
 		"roc_host_now_nanos": Host.now_nanos!,
+		"roc_host_on_stop": Host.on_stop!,
 		"roc_host_p256_ecdh": Host.p256_ecdh!,
 		"roc_host_p256_generate": Host.p256_generate!,
 		"roc_host_p256_sign": Host.p256_sign!,
@@ -172,6 +174,7 @@ platform ""
 		"roc_host_random_bytes": Host.random_bytes!,
 		"roc_host_random_u64": Host.random_u64!,
 		"roc_host_send": Host.send!,
+		"roc_host_set_interval": Host.set_interval!,
 		"roc_host_setting": Host.setting!,
 		"roc_host_sleep": Host.sleep!,
 		"roc_host_stopping": Host.stopping!,
@@ -271,6 +274,7 @@ import OpenApi
 import P256
 import Plugin
 import Plugins
+import Process
 import Random
 import Router
 import Server

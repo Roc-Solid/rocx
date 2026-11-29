@@ -5,6 +5,7 @@ import pf.Kv
 import pf.Log
 import pf.Middleware
 import pf.Plugin
+import pf.Process
 import pf.Random
 import pf.Server
 import pf.Time
@@ -19,8 +20,8 @@ import Fingerprint
 ## - an error nothing caught in a browser, and a hydration mismatch (the page's script,
 ##   `script_route`, sends it to its own path without `.js`, where the app calls `errors_route!`).
 ##
-## Each is kept in the server's memory (`Kv`, the newest 1,000) and a background loop sends what
-## there is every `interval_ms` (10 s) and as the server stops, as `$exception` events (`Event`)
+## Each is kept in the server's memory (`Kv`, the newest 1,000) and an interval sends what there is
+## every `interval_ms` (10 s) and as the server stops (`Process`, D-151), as `$exception` events (`Event`)
 ## grouped by a fingerprint of their own (`Fingerprint`); one issue is sent at most 20 times a
 ## minute. Without a project key it is all off, and costs nothing.
 ##
@@ -50,9 +51,9 @@ PostHog := [].{
 		interval_ms : U64 ?? 10_000,
 	}
 
-	## The PostHog plugin: the loop that sends what was kept (`posthog.send`), its options kept when
-	## the server starts, and a look once started (`posthog.reporting`: where errors go, or that
-	## reporting is off). No routes (D-116): the page's script and where it sends errors are the
+	## The PostHog plugin: its options kept when the server starts, with an interval that sends what
+	## was kept, and a last send as the server stops (`Process`, D-151), when reporting is on; and a
+	## look once started (`posthog.reporting`: where errors go, or that reporting is off). No routes (D-116): the page's script and where it sends errors are the
 	## app's, calling `script_route` and `errors_route!`.
 	plugin : Options -> Plugin.Value(context)
 	plugin = |options| {
@@ -61,13 +62,12 @@ PostHog := [].{
 		{
 			name: "posthog",
 			starts: [|_context| keep!(given)],
-			loops: [{ name: "posthog.send", run!: |_context| sender!({}) }],
 			checks: [{ name: "posthog.reporting", run!: |_context| check!({}) }],
 		}
 	}
 
 	## Where a page's script sends an error (`routes/rocx-errors/+server.roc`, D-116): a POST of JSON
-	## (at most 16 KiB), kept for the loop to send; 405 for any other method.
+	## (at most 16 KiB), kept to be sent; 405 for any other method.
 	errors_route! : Server.Request => Server.Response
 	errors_route! = |request| if (request.method == "POST") browser!(request) else Endpoint.not_allowed(request, ["POST"])
 
@@ -185,6 +185,11 @@ keep! = |given| {
 	found : Settings
 	found = { key: key, host: host, release: release, interval_ms: U64.max(given.interval_ms, 100) }
 	Plugin.keep!(settings_key, Json.to_str(found))
+	# Reporting on: what was kept sent every `interval_ms`, and once more as the server stops.
+	if !found.key.is_empty() {
+		_ = Process.set_interval!(found.interval_ms, || sent!(found))
+		Process.on_stop!(|| sent!(found))
+	}
 	Ok({})
 }
 
@@ -322,35 +327,6 @@ script = |{}|
 		[{ name: "content-type", value: "text/javascript; charset=utf-8" }, { name: "cache-control", value: "public, max-age=3600" }],
 		"(()=>{const src=document.currentScript.src;const at=src.slice(0,src.lastIndexOf(\".js\"));let left=10;const send=(kind,message,stack)=>{if(left<=0)return;left-=1;const body=JSON.stringify({kind:String(kind||\"Error\"),message:String(message??\"\").slice(0,1000),stack:String(stack??\"\").slice(0,4000),page:location.pathname});if(!navigator.sendBeacon?.(at,new Blob([body],{type:\"application/json\"})))fetch(at,{method:\"POST\",body,headers:{\"content-type\":\"application/json\"},keepalive:true}).catch(()=>{})};addEventListener(\"error\",(e)=>send(e.error?.name,e.error?.message??e.message,e.error?.stack));addEventListener(\"unhandledrejection\",(e)=>send(e.reason?.name??\"UnhandledRejection\",e.reason?.message??e.reason,e.reason?.stack));document.addEventListener(\"rocx:mismatch\",(e)=>send(\"HydrationMismatch\",e.detail?.message,\"\"))})();\n",
 	)
-
-## The loop that sends what was kept, every `interval_ms`, until the server stops (and then once
-## more); none when reporting is off.
-sender! : {} => {}
-sender! = |{}|
-	match settings!({}) {
-		Err(Off) => {}
-		Ok(settings) => {
-			var $going = Bool.True
-			while $going {
-				$going = waited!(settings.interval_ms)
-				sent!(settings)
-			}
-		}
-	}
-
-## Sleeps `ms`, a quarter of a second at a time: `Bool.False` as soon as the server is stopping.
-waited! : U64 => Bool
-waited! = |ms| {
-	var $left = ms
-	var $going = !Plugin.stopping!({})
-	while $going and $left > 0 {
-		step = U64.min($left, 250)
-		Time.sleep!(step)
-		$left = $left - step
-		$going = !Plugin.stopping!({})
-	}
-	$going
-}
 
 ## Sends what was kept, oldest first. PostHog not answering (or answering 5xx) puts it back for the
 ## next time; refusing it (4xx: a wrong key) drops it, said on the log.

@@ -7,6 +7,7 @@ import pf.Kv
 import pf.Log
 import pf.Middleware
 import pf.Plugin
+import pf.Process
 import pf.Random
 import pf.Server
 import pf.Time
@@ -192,8 +193,9 @@ Auth := [].{
 	User : { id : Str, email : Str, created_ms : I64, last_signed_in_ms : I64, last_seen_ms : I64 }
 
 	## The auth plugin: its tables (`auth/0001_auth` to `auth/0008_seen`, the same on SQLite and
-	## Postgres), its settings, kept at start for its handlers and middleware, and the loop that
-	## writes when users were last seen (`auth.seen`, every `seen_ms`, D-147). No
+	## Postgres), its settings, kept at start for its handlers and middleware, and an interval that
+	## writes when users were last seen (every `seen_ms`, and once more as the server stops: D-147,
+	## `Process`). No
 	## routes (D-116): the app's route files call its handlers (`provider_route!` and the rest). It
 	## needs a database; with `two_factor`, the app's secret too (it won't start without it, but
 	## under `--dev`).
@@ -203,12 +205,14 @@ Auth := [].{
 		{
 			name: "auth",
 			migrations: [{ name: "0001_auth", sql: table }, { name: "0002_impersonation", sql: impersonation }, { name: "0003_two_factor", sql: two_factor_tables }, { name: "0004_two_factor_misses", sql: two_factor_misses }, { name: "0005_roles", sql: roles_table }, { name: "0006_users", sql: users_table }, { name: "0007_handoffs", sql: handoffs_table }, { name: "0008_seen", sql: seen_table }],
-			loops: [{ name: "auth.seen", run!: |_context| seen_loop!(settings.seen_ms) }],
 			starts: [
 				|_context| {
 					# The phone apps (D-144): the options' and the environment's.
 					listed = (Env.var!(options.apps_env) ?? "").split_on(",").map(|each| each.trim()).keep_if(|each| !each.is_empty())
 					Plugin.keep!("auth:settings", Json.to_str({ ..settings, apps: settings.apps.concat(listed) }))
+					# Who was seen, written every `seen_ms` and once more as the server stops (D-147).
+					_ = Process.set_interval!(settings.seen_ms, || wrote_seen!({}))
+					Process.on_stop!(|| wrote_seen!({}))
 					if settings.two_factor {
 						# The key, checked now rather than at someone's first code.
 						_ = sealing_key!(settings)?
@@ -892,7 +896,7 @@ Auth := [].{
 
 ## Whoever is using the session marked as seen (D-147): its `real_user`, so an admin impersonating
 ## someone is seen and they aren't. At most once every `seen_ms`, in the server's memory (`Kv`), for
-## the plugin's loop to write (`seen_loop!`).
+## the plugin's interval to write (`wrote_seen!`).
 marked! : Auth.Session, Auth.Settings => {}
 marked! = |session, settings|
 	match Kv.add!("auth:seen:${session.real_user}", "", { ttl_ms: settings.seen_ms }) {
@@ -904,32 +908,8 @@ marked! = |session, settings|
 seen_key : Str
 seen_key = "auth:seen"
 
-## The plugin's loop (`auth.seen`): every `every` milliseconds, the users seen since the last time
-## written, in one statement (`AuthStore.seen!`); once more as the server stops.
-seen_loop! : U64 => {}
-seen_loop! = |every| {
-	var $going = Bool.True
-	while $going {
-		$going = waited!(every)
-		wrote_seen!({})
-	}
-}
-
-## Sleeps `ms`, a quarter of a second at a time: `Bool.False` as soon as the server is stopping.
-waited! : U64 => Bool
-waited! = |ms| {
-	var $left = ms
-	var $going = !Plugin.stopping!({})
-	while $going and $left > 0 {
-		step = U64.min($left, 250)
-		Time.sleep!(step)
-		$left = $left - step
-		$going = !Plugin.stopping!({})
-	}
-	$going
-}
-
-## The users marked since the last time, written as seen now; put back for the next time when the
+## The users marked since the last time, written as seen now (the plugin's interval, every
+## `seen_ms`, and its stop hook); put back for the next time when the
 ## database can't be written.
 wrote_seen! : {} => {}
 wrote_seen! = |{}| {

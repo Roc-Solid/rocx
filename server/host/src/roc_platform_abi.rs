@@ -3508,6 +3508,15 @@ pub struct HostBlobSecretArgs {
     pub arg0: RocStr,
 }
 
+/// Arguments for Host.clear_interval!
+/// Roc signature: U64 => {}
+/// Refcounted fields are owned by the hosted function.
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct HostClearIntervalArgs {
+    pub arg0: u64,
+}
+
 /// Arguments for Host.db_execute!
 /// Roc signature: Str, Str => Try(U64, Str)
 /// Refcounted fields are owned by the hosted function.
@@ -3794,6 +3803,15 @@ pub struct HostLogFormatArgs {
     pub arg0: u8,
 }
 
+/// Arguments for Host.on_stop!
+/// Roc signature: Box({} => Str) => {}
+/// Refcounted fields are owned by the hosted function.
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct HostOnStopArgs {
+    pub arg0: RocErasedCallable,
+}
+
 /// Arguments for Host.p256_ecdh!
 /// Roc signature: List(U8) => Try(List(U8), Str)
 /// Refcounted fields are owned by the hosted function.
@@ -3850,6 +3868,16 @@ pub struct HostRandomBytesArgs {
 #[derive(Clone, Copy)]
 pub struct HostSendArgs {
     pub arg0: RocStr,
+}
+
+/// Arguments for Host.set_interval!
+/// Roc signature: U64, Box({} => Str) => U64
+/// Refcounted fields are owned by the hosted function.
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct HostSetIntervalArgs {
+    pub arg0: u64,
+    pub arg1: RocErasedCallable,
 }
 
 /// Arguments for Host.setting!
@@ -5780,6 +5808,10 @@ unsafe extern "C" {
     /// The result is owned by Roc: return exactly one owned reference.
     pub fn roc_host_blob_secret(arg0: RocStr) -> RocStr;
 
+    /// Hosted symbol for Host.clear_interval!
+    /// Roc signature: U64 => {}
+    pub fn roc_host_clear_interval(arg0: u64);
+
     /// Hosted symbol for Host.db_begin!
     /// Roc signature: {} => Try({}, Str)
     /// The result is owned by Roc: return exactly one owned reference.
@@ -6029,6 +6061,13 @@ unsafe extern "C" {
     /// Roc signature: {} => U64
     pub fn roc_host_now_nanos() -> u64;
 
+    /// Hosted symbol for Host.on_stop!
+    /// Roc signature: Box({} => Str) => {}
+    /// Owned arguments. Release each exactly once before returning, unless it is
+    /// moved into storage or into the result:
+    ///     unsafe { decref_erased_callable(arg0, roc_host); }
+    pub fn roc_host_on_stop(arg0: RocErasedCallable);
+
     /// Hosted symbol for Host.p256_ecdh!
     /// Roc signature: List(U8) => Try(List(U8), Str)
     /// Owned arguments. Release each exactly once before returning, unless it is
@@ -6083,6 +6122,13 @@ unsafe extern "C" {
     /// moved into storage or into the result:
     ///     unsafe { arg0.decref(roc_host); }
     pub fn roc_host_send(arg0: RocStr) -> bool;
+
+    /// Hosted symbol for Host.set_interval!
+    /// Roc signature: U64, Box({} => Str) => U64
+    /// Owned arguments. Release each exactly once before returning, unless it is
+    /// moved into storage or into the result:
+    ///     unsafe { decref_erased_callable(arg1, roc_host); }
+    pub fn roc_host_set_interval(arg0: u64, arg1: RocErasedCallable) -> u64;
 
     /// Hosted symbol for Host.setting!
     /// Roc signature: Str => Str

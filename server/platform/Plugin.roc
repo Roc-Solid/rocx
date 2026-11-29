@@ -88,7 +88,9 @@ Plugin := [].{
 
 	## A background loop, named `<plugin>.<name>`, run on a call of its own when the server has
 	## started, until it returns or the server stops (`Plugin.stopping!`); one that crashes starts
-	## again a second later. It is given the app's context.
+	## again a second later. It is given the app's context. For work done every so often (a buffer
+	## written every 10 seconds, and once more as the server stops), `Process.set_interval!` and
+	## `Process.on_stop!` in one of the plugin's `starts` say it without a loop (D-151).
 	Loop(context) : { name : Str, run! : context => {} }
 
 	## Work done once the server has started, after every migration and the app's `init!`, in the

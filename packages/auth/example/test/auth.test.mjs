@@ -450,7 +450,7 @@ for (const database of databases) {
 			assert.equal((await boss.read("/me")).user, bossId, "back to the admin once its time is up");
 		});
 
-		test("when a user last signed in and was last seen (D-147): a sign-in says both; a signed-in request marks them, written by the plugin's loop; impersonating someone marks the admin, not them", async () => {
+		test("when a user last signed in and was last seen (D-147): a sign-in says both; a signed-in request marks them, written by the plugin's interval; impersonating someone marks the admin, not them", async () => {
 			const times = async (email) => {
 				const [row] = await db.query(`select last_signed_in_at, last_seen_at from auth_users where email = '${email}'`);
 				return { signed: Number(row.last_signed_in_at), seen: Number(row.last_seen_at) };

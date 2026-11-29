@@ -44,6 +44,21 @@ Host := [].{
 	## Whether the server is stopping: a background loop's cue to end.
 	stopping! : {} => Bool
 
+	## Runs `run` every `ms` milliseconds once the server has started, each run a call of its own
+	## (D-151), `ms` after the last one ended, until `clear_interval!` names it or the server stops:
+	## its number. The host keeps `run`. Only while the server starts (the app's `init!`, the
+	## plugins' starts): anywhere else it crashes the call, as one that crashed would free `run`.
+	set_interval! : U64, Box(() => Str) => U64
+
+	## Stops interval `id` (`set_interval!`'s number), after its run under way; one that isn't there
+	## any more is left as it is.
+	clear_interval! : U64 => {}
+
+	## Runs `run` once as the server stops, after its intervals' last runs have ended, a call of its
+	## own, in the order these were given (D-151). Only while the server starts, as
+	## `set_interval!`.
+	on_stop! : Box(() => Str) => {}
+
 	## Runs a part of the app (a plugin's call, `<plugin>.<name>`) in a call of its own, as
 	## `isolated_for_host!`, within
 	## `limit_ms` milliseconds (0: no limit): its answer (status 0), why it failed (1), the crash
