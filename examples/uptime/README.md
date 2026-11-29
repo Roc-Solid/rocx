@@ -79,7 +79,7 @@ database's volume.
   two buttons: "Check now" and "Pause". Each open incident has a form for its next update
   (Investigating, Identified, Monitoring, Resolved); "Resolved" closes the incident. "Break it" makes
   the demo service fail every check, so you can watch an incident open. Links lead to the tables
-  (`/admin/db`, where you add, edit and delete monitors), the jobs page (`/admin/jobs`) and the dev
+  (`/admin/db`, where you add, edit and delete monitors), the jobs console (`/admin/jobs`) and the dev
   mailbox (`/__rocx/mail`).
 - **Try it:** open `/` in one window and `/admin` in another, and press "Break it". Within about a
   minute and a half (three checks, 30 seconds apart) the status page turns red by itself and shows
@@ -118,7 +118,7 @@ Where to look in the code for each Roc Solid feature the app uses.
 | The incident rules, tested with `expect`s: open when the streak reaches the threshold, close on the next pass, and after a manual close, don't open again until the monitor has passed and failed again. | `Incident.roc` |
 | The nightly roll-up: each past day's checks summed into `daily` (once, with `on conflict do nothing`), and checks older than a week deleted once their day is rolled up. | `Jobs.nightly`, `Store.roll_up!` |
 | Email alerts through packages/email: one job per subscriber. The email's HTML is a pure component turned into a string (`Html.to_str`). Its unsubscribe link opens a page with a button, so opening the link changes nothing. | `Alerts.roc`, `Ui/AlertMail.rocx`, `routes/unsubscribe/`, `routes/api/unsubscribe/` |
-| The jobs page from packages/admin, on a route file of the app's in the admin's group, so the group's middleware (the admin's sign-in) is around it (D-116): `JobsPage.respond!(request, { mount, back })`. Under `--dev`, the server lists it among the places to open (`links` in `main.roc`). | `routes/(admin)/admin/jobs/+server.roc`, `main.roc` |
+| The jobs console from packages/admin, a route tree mounted in the admin's group (`+mount.roc`, D-167), so the group's middleware (the admin's sign-in) is around its pages and endpoints: `mount = Jobs.mount({ back })`. It has its own document, so none of the app's layout reaches it. Under `--dev`, the server lists it among the places to open (`links` in `main.roc`). | `routes/(admin)/admin/jobs/+mount.roc`, `main.roc` |
 
 ### The live status page
 
@@ -204,7 +204,7 @@ node --test 'examples/uptime/test/*.test.mjs'
     link;
   - the admin's sign-in (a wrong password is refused and never sent back: no cookie, no `value`;
     a `then` off the site goes to `/admin`), the session's row in `auth_sessions` (the token's
-    hash, 12 hours), the admin's pages, packages/admin and the jobs page, and signing out at
+    hash, 12 hours), the admin's pages, packages/admin and the jobs console, and signing out at
     `/auth/sign-out` (the row gone, the old cookie no good);
   - **up, down, up:** checks are queued with `enqueue()` and run with `settleJobs()` (on SQLite,
     these wake the server's job workers through the jobs plugin's `POST /__rocx/jobs/wake`). Two
@@ -217,10 +217,13 @@ node --test 'examples/uptime/test/*.test.mjs'
   - the nightly roll-up, and that running it twice changes nothing;
   - the metrics reaching the collector;
   - the admin's session outliving a restart of the server.
-- **`test/browser.test.mjs`** (2 tests) uses headless Chromium with strict hydration checks. It
+- **`test/browser.test.mjs`** (3 tests, each in Chromium and in Gecko) checks hydration strictly. It
   opens the status page, sends a monitor down and up again through its jobs, and sees the banner,
   the incident and the state pill change with no reload, along with the screen reader announcement.
-  It also subscribes from the page and sees the answer in place. Both tests skip without Chromium.
+  It also subscribes from the page and sees the answer in place. And it opens the jobs console: its
+  own document, a job's drawer and Escape, a filter in place, the counts following the queue with no
+  reload, Run now, and the link back to the app loading its page. An engine whose browser isn't there
+  is skipped.
 
 ## Product calls
 
@@ -292,7 +295,7 @@ Fixed since, and visible in the code:
   because `Api` imports the module that defines it, and that module can't import `Api` back.
 - `Db`'s and `Job`'s errors are open unions, so a transaction's body can use `?` on both (the sweep,
   `alert!`).
-- packages/admin's tables and jobs page take `back`, a link to the app's own admin first in their
+- packages/admin's tables and jobs console take `back`, a link to the app's own admin first in their
   sidebar (here "Status admin").
 - `style:color={…}` sets one CSS property from data, in `Html.to_str` too, so the alert email's
   heading is one element (`Ui/AlertMail.rocx`).

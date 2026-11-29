@@ -367,8 +367,10 @@ view! = |_|
 				<li>
 					<strong>No routes.</strong> Every URL is a file under the app's <code>routes/</code> (D-116). A
 					package that answers requests offers handlers for the app's own route files
-					(<code>{"respond! = |{ request, .. }| JobsPage.respond!(request, { mount: \"/admin/jobs\" })"}</code>),
-					wherever the app puts them, behind that folder's middleware.
+					(<code>{"respond! = |{ request, .. }| Push.key_route!(request)"}</code>), and one with pages of its
+					own a route tree, which a <code>+mount.roc</code> puts at a path
+					(<a href={"${Paths.routing}#mounts"}>mounting a tree</a>, D-167); wherever the app puts them, behind
+					that folder's middleware.
 				</li>
 				<li>
 					<strong>Tables</strong> (migrations) are applied after the platform's and before the app's,

@@ -1,4 +1,4 @@
-## Dates in UTC, from days since the Unix epoch: what cron's schedules need, and the jobs page's
+## Dates in UTC, from days since the Unix epoch: what cron's schedules need, and the jobs console's
 ## times. (Howard Hinnant's algorithm, for the proleptic Gregorian calendar.)
 Calendar := [].{
 

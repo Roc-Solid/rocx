@@ -1,0 +1,31 @@
+import pf.Html
+import admin.Look
+import Icon
+
+## An admin console's sidebar (D-167): its mark (`brand`, `Look.Brand`: `Look.brand_shapes`), the
+## console's `name` with a `note` under it (a link to its front page, `home`), its links (the
+## children: `NavLink`s, headings between them), and at its foot "Back to the app" (to `to_app`; ""
+## for none) and a line (`foot`; "" for none).
+##
+##     <Side brand={Jobs} name="Jobs" note="The queue, in SQLite" home={Paths.root} to_app="/" foot="Times are UTC.">…</Side>
+Side := [].{
+	view! : { brand : Look.Brand, name : Str, note : Str, home : Str, to_app : Str, foot : Str, children : List(Html) } => Html
+	view! = |{ brand, name, note, home, to_app, foot, children }|
+		<aside class="side">
+			<a class="brand" href={home}>
+				<svg class="mark" viewBox="0 0 64 64" aria-hidden="true">{Html.join(Look.brand_shapes(brand).map(|shape| Html.element(shape.tag, shape.attrs.map(|(attr, value)| Html.attr(attr, value)), [])))}</svg>
+				<span><strong>{name}</strong><small>{note}</small></span>
+			</a>
+			<nav class="side-nav" aria-label={name}>{...children}</nav>
+			{if !to_app.is_empty() or !foot.is_empty() {
+				<div class="side-end">
+					{if !to_app.is_empty() {
+						<a class="to-app" href={to_app}><Icon name="leave" /><span class="label">Back to the app</span></a>
+					}}
+					{if !foot.is_empty() {
+						<p class="side-foot">{foot}</p>
+					}}
+				</div>
+			}}
+		</aside>
+}

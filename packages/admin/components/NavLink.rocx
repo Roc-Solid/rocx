@@ -1,0 +1,19 @@
+import pf.Html
+import Icon
+
+## A link in an admin console's sidebar (D-167): where it goes, its icon (`Icon`'s name, or "" for
+## a dot of `tone`), its label (the children), how many it has ("" for none, in `tone`), and whether
+## it is the page shown (`on`: `aria-current="page"`).
+##
+##     <NavLink href={Paths.root} icon="overview" tone="accent" count="" on={Bool.True}>Overview</NavLink>
+NavLink := [].{
+	view! : { href : Str, icon : Str, tone : Str, count : Str, on : Bool, children : List(Html) } => Html
+	view! = |{ href, icon, tone, count, on, children }|
+		<a href={href} aria-current??={if (on) "page" else ""}>
+			{if (icon.is_empty()) <i class={"dot tone-${tone}"}></i> else <Icon name={icon} />}
+			<span class="label">{...children}</span>
+			{if !count.is_empty() {
+				<span class={"count tone-${tone}"}>{count}</span>
+			}}
+		</a>
+}

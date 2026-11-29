@@ -2,7 +2,7 @@ import pf.Plugin
 
 ## What the jobs plugin runs, kept in the server's memory when it starts (`Job.plugin`'s start):
 ## the kinds of job (with their attempts and time limits), the schedules, and how long finished jobs
-## are kept, for `Job`, `Cron`, the workers and the jobs page, which can't see the plugin's options.
+## are kept, for `Job`, `Cron`, the workers and the jobs console, which can't see the plugin's options.
 Registry := [].{
 
 	## A kind of job the plugin runs: its name, how many times it is tried, and its time limit in

@@ -19,6 +19,7 @@ meta = {
 		{ id: "error", label: "Where no page is" },
 		{ id: "endpoints", label: "Endpoints: +server.roc" },
 		{ id: "middleware", label: "Middleware: what runs, in what order" },
+		{ id: "mounts", label: "A package's pages: +mount.roc" },
 		{ id: "navigating", label: "Navigating without a reload" },
 		{ id: "written", label: "What rocx writes" },
 		{ id: "router", label: "The router" },
@@ -57,6 +58,7 @@ view! = |_|
 						<tr><td><code>routes/api/blog/+server.roc</code></td><td>the endpoints at <code>/api/blog</code>, which the page at <code>/blog</code> reads: <code>get!</code>, <code>post!</code>, <code>put!</code>, <code>patch!</code> and <code>delete!</code>; <code>events!</code>, a stream of events; <code>channel!</code>, a channel pages subscribe to; <code>respond!</code>, every other method</td></tr>
 						<tr><td><code>routes/admin/+middleware.roc</code></td><td>the middleware around every page, endpoint and channel in <code>admin/</code> and below it (<a href="#middleware">below</a>); <code>routes/+middleware.roc</code> runs around every request</td></tr>
 						<tr><td><code>routes/(members)/…</code></td><td>a group: a directory in parentheses adds nothing to the path, so files at different paths share its middleware and layout</td></tr>
+						<tr><td><code>routes/admin/jobs/+mount.roc</code></td><td>a package's route tree at <code>/admin/jobs</code> and below it: its pages, in its own document, and its endpoints (<a href="#mounts">below</a>)</td></tr>
 						<tr><td><code>routes/.well-known/…</code></td><td>routed, as RFC 8615 asks; any other directory whose name starts with a dot is skipped</td></tr>
 					</tbody>
 				</table>
@@ -329,6 +331,45 @@ view! = |_|
 					<strong>Try it with <code>just dev</code>.</strong> <a href={Paths.members}>/members</a> sends you to
 					join; join, and it greets you by name. These pages aren't in the static copy of this site, which
 					has no server.
+				</li>
+			</ul>
+
+			<Heading id="mounts">A package's pages: +mount.roc</Heading>
+			<p>
+				A package with pages of its own (an admin console, say) ships them as a <em>route tree</em>: a
+				<code>routes/</code> folder in the package, shaped as an app's is, with its own root layout, pages,
+				endpoints and error page. An app puts the tree at a path with a <code>+mount.roc</code> in that folder
+				(D-167), which says which package's tree and what the app gives it:
+			</p>
+			<Code title="routes/(admin)/admin/jobs/+mount.roc" source={"import admin.Jobs\n\nmount = Jobs.mount({ back: { label: \"Status\", href: \"/admin\" } })"} numbers={Bool.False} />
+			<ul>
+				<li>
+					<strong>Which tree.</strong> <code>mount</code> calls a module of a package the app's header names
+					(<code>admin.Jobs</code>), and the tree is the folder of that name beside it,
+					<code>packages/admin/Jobs/routes/</code>. Its paths are under the mount's
+					(<code>Jobs/routes/api/+server.roc</code> answers <code>/admin/jobs/api</code>).
+				</li>
+				<li>
+					<strong>Middleware.</strong> The app's folders' middleware runs around every page and endpoint of the
+					tree, as around its own, so the folder you mount it in decides who reaches it; a folder inside the
+					tree may have its own. <code>rocx routes</code> lists the tree's routes with what runs around them.
+				</li>
+				<li>
+					<strong>Its own document.</strong> None of the app's layouts reach into the tree, and its pages have a
+					stylesheet of their own. Inside the tree, links navigate in place; a link between the tree and the
+					app's pages loads the other's document.
+				</li>
+				<li>
+					<strong>What the app gives it.</strong> The tree's endpoints read the mount's value from
+					<code>../Generated/Mount</code> (<code>Mount.config</code>, the server's alone); its pages import
+					their own <code>Api</code> and <code>Paths</code> from beside their <code>routes/</code>
+					(<code>../Generated/Api</code>), as an app's do, which rocx writes for each mount under the app's
+					<code>Generated/</code>.
+				</li>
+				<li>
+					<strong>Its folder is the tree's.</strong> Nothing else of the app's is in it or below it but a
+					<code>+middleware.roc</code> beside the mount, and it is mounted at a fixed path (no
+					<code>[param]</code> above it).
 				</li>
 			</ul>
 
@@ -629,8 +670,14 @@ view! = |_|
 					<code>Accept</code>.
 				</li>
 				<li>
-					<strong>One error page</strong>, the app's, at the root of <code>routes/</code>:
-					<code>rocx build</code> refuses a <code>+error.rocx</code> anywhere else.
+					<strong>One error page</strong>, the app's, at the root of <code>routes/</code>, and one a mounted
+					tree's, at its root: <code>rocx build</code> refuses a <code>+error.rocx</code> anywhere else.
+				</li>
+				<li>
+					<strong>A mounted tree</strong> isn't in a static copy, can't be mounted under a param, and has no
+					trees of its own. On a phone, a link from the app's pages into a tree opens the system's browser, as a
+					page that isn't the app's does. <code>rocx dev</code> watches the packages of the trees mounted when it
+					started.
 				</li>
 				<li>
 					<strong>No rest params</strong> (<code>[...path]</code>).

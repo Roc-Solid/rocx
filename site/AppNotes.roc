@@ -87,7 +87,7 @@ AppNotes := [].{
 			path: Paths.examples_uptime,
 			blurb: "An uptime monitor and its status page",
 			summary: "An uptime monitor and its public status page: jobs check each service on schedule, incidents open and close themselves, subscribers get email, and the page updates live.",
-			shows: ["Jobs, cron and email as plugins", "OpenTelemetry metrics from packages/otel's plugin: request times, check latency, each monitor up or down", "The admin's database tables and jobs page, behind a password and packages/auth's sessions", "Charts, and a channel for the live page"],
+			shows: ["Jobs, cron and email as plugins", "OpenTelemetry metrics from packages/otel's plugin: request times, check latency, each monitor up or down", "The admin's database tables and jobs console (a mounted tree), behind a password and packages/auth's sessions", "Charts, and a channel for the live page"],
 			shots: [
 				{ file: "status", alt: "The status page: each service's state, its uptime and its last days", caption: "The status page", phone: Bool.False },
 				{ file: "monitor", alt: "A monitor's page: its response time charted, and its incidents", caption: "A monitor", phone: Bool.False },

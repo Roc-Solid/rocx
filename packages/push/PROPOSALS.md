@@ -27,7 +27,7 @@ after. A push service's answers need two more:
 
 - **Give up now.** A 400, 401, 403 or 413 won't change if the message is sent again, and
   re-sending a refused request to a push service only gets the server rate-limited. Today the job
-  logs the refusal, notes it on the subscription and answers `Ok`, so the jobs page shows it
+  logs the refusal, notes it on the subscription and answers `Ok`, so the jobs console shows it
   **done**, and the jobs plugin's `on_failed!` (an error tracker's report) never hears of it.
 - **Come back at a time.** A 408, 429 or 5xx with `Retry-After: 120` says when to come back, while
   the worker's backoff would try again in 1, 2, 4 and 8 seconds. Today the job queues a copy of

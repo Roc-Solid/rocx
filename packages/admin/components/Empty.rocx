@@ -1,0 +1,16 @@
+import pf.Html
+import Icon
+
+## What an admin console's panel says when it has nothing to show (D-167): an icon, a title and a
+## line.
+##
+##     <Empty icon="check" title="No failed jobs" line="Each job that fails for good shows here, with why." />
+Empty := [].{
+	view! : { icon : Str, title : Str, line : Str } => Html
+	view! = |{ icon, title, line }|
+		<div class="empty">
+			<Icon name={icon} />
+			<strong>{title}</strong>
+			<span>{line}</span>
+		</div>
+}

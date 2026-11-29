@@ -8,7 +8,7 @@ import ../../../Generated/Paths
 import ../../../Ui/PageHero
 
 ## The jobs package: what it is for, installing the plugin, a job, queueing one, schedules,
-## attempts, time limits and keys, how the workers run jobs, reading the queue, the jobs page, and
+## attempts, time limits and keys, how the workers run jobs, reading the queue, the jobs console, and
 ## what it doesn't do yet.
 meta = {
 	title: "Jobs and cron",
@@ -21,7 +21,7 @@ meta = {
 		{ id: "options", label: "Attempts, time limits and keys" },
 		{ id: "workers", label: "How jobs run" },
 		{ id: "listing", label: "Reading the queue" },
-		{ id: "page", label: "The jobs page" },
+		{ id: "page", label: "The jobs console" },
 		{ id: "limits", label: "Not yet" },
 	],
 }
@@ -48,7 +48,7 @@ view! = |_|
 			<Heading id="install">Installing it</Heading>
 			<p>
 				Name the package in your app's header and list its plugin in <code>App.program</code> (this app also
-				names <a href={Paths.ecosystem_admin}>packages/admin</a>, for the jobs page):
+				names <a href={Paths.ecosystem_admin}>packages/admin</a>, for the jobs console):
 			</p>
 			<Code source={"app [program] { admin: \"…/packages/admin/main.roc\", jobs: \"…/packages/jobs/main.roc\", pf: platform \"…/server/platform/main.roc\" }"} numbers={Bool.False} />
 			<Code title={"${Sources.jobs_plugin.file}, in part"} source={Sources.jobs_plugin.rocx} numbers={Bool.False} />
@@ -177,7 +177,7 @@ view! = |_|
 					start.
 				</li>
 				<li id="swept">
-					<strong>Swept when old.</strong> Finished rows stay for the jobs page and for retries, then are
+					<strong>Swept when old.</strong> Finished rows stay for the jobs console and for retries, then are
 					deleted: done jobs <code>keep_done_ms</code> after finishing (a week), failed or canceled ones
 					<code>keep_failed_ms</code> after (30 days). The sweep runs at start and every <code>sweep_ms</code>
 					(an hour), a thousand rows a statement, on Postgres and SQLite. A schedule every ten seconds leaves
@@ -199,7 +199,7 @@ view! = |_|
 				and <code>0</code> mean any. Each is a <code>Job.Row</code>: id, kind, input (as JSON), state
 				(<code>queued</code>, <code>running</code>, <code>done</code>, <code>failed</code> or
 				<code>canceled</code>), attempts and <code>max_attempts</code>, key, last error, and times in
-				milliseconds. Everything else the jobs page uses is there for your pages too:
+				milliseconds. Everything else the jobs console uses is there for your pages too:
 			</p>
 			<ul>
 				<li><code>Job.get!(id)</code> reads one job; <code>{"Job.counts!({})"}</code> counts the jobs of each kind in each state.</li>
@@ -208,18 +208,15 @@ view! = |_|
 				<li><code>{"Job.kinds!({})"}</code> lists the kinds the plugin runs, <code>{"Job.keeps!({})"}</code> says how long it keeps finished jobs, and <code>Job.changes</code> is the live topic where the workers say what they start and finish.</li>
 			</ul>
 
-			<Heading id="page">The jobs page</Heading>
-			<Code title={"${Sources.platform_jobs_page.file}, in part"} source={"${Sources.platform_admins_only.rocx}\n\n# … in its routes\n${Sources.platform_jobs_page.rocx}"} numbers={Bool.False} />
+			<Heading id="page">The jobs console</Heading>
 			<p>
-				<a href={Paths.ecosystem_admin}>packages/admin</a> draws a page of the queue on a route of yours, for
-				your admins only. Call <code>{"JobsPage.respond!(request, { mount })"}</code> from a
-				<code>respond!</code>, which <a href={"${Paths.platform_http}#routes"}>answers every method</a>, in a
-				folder whose middleware knows who is an admin. <code>mount</code> is the route's path. The page needs
-				the jobs plugin. <code>back</code> is a link to your app's own pages, first in the sidebar (none by
-				default). At the sidebar's foot, <em>Back to the app</em> goes to the page of yours you came from, or
-				to <code>/</code>.
+				<a href={Paths.ecosystem_admin}>packages/admin</a> has a console of the queue: pages and endpoints of
+				its own, a route tree you <a href={"${Paths.routing}#mounts"}>mount</a> at a path of yours with a
+				<code>+mount.roc</code>. Put it in your admin pages' folder, so that folder's middleware decides who
+				sees it. It needs the jobs plugin. <code>back</code> is a link to your app's own pages, first in its
+				sidebar (none by default).
 			</p>
-			<Code title="routes/(admin)/admin/jobs/+server.roc" source={"import admin.JobsPage\n\n# routes/(admin)/+middleware.roc guards it, as every route in (admin)/: middleware = Middlewares.admin\nrespond! = |{ request, .. }| JobsPage.respond!(request, { mount: \"/admin/jobs\" })"} numbers={Bool.False} />
+			<Code title={Sources.jobs_mount.file} source={Sources.jobs_mount.rocx} numbers={Bool.False} />
 			<ul>
 				<li>
 					<strong>What it shows.</strong> Counts of queued, running, failed, done and canceled jobs; what
@@ -232,27 +229,27 @@ view! = |_|
 				</li>
 				<li>
 					<strong>One job</strong> (<code>?id=…</code>) opens in a drawer over the list: its input (the JSON,
-					laid out), last error, attempts, time limit, key, and timeline from queued to finished.
+					laid out), last error, attempts, time limit, key, and timeline from queued to finished. Escape closes
+					it.
 				</li>
 				<li>
-					<strong>What it does.</strong> Retry, cancel and run now (for a job or a schedule) are plain forms
-					that post to the page and redirect back. An action that can't be done gets a page saying why (409),
-					and a post from another site's page is refused (403).
+					<strong>What it does.</strong> Retry, cancel and run now (for a job or a schedule) are forms to the
+					tree's endpoint. With the page's script the page stays and reads its data again; a plain form goes back
+					to the page. An action that can't be done says why.
 				</li>
 				<li>
-					<strong>As jobs change</strong>, it refreshes over a stream of events (<code>?events</code>), and its
-					times count on (<code>3 s ago</code>); Escape closes the drawer. Links and forms are answered in
-					place with View Transitions: the sidebar stays still, the page fades, the drawer slides, and the
-					stream stays open (no motion if the reader asks for less). Without script it is the same page with a
-					refresh button, and links load whole pages. It follows the light or dark scheme and fits a phone. It
-					needs no components or hydration, so it works whatever your pages are made of.
+					<strong>As jobs change</strong>, the tree's endpoint says so over a stream of events, and the page
+					reads its data again, so only what changed is drawn again; its times count on (<code>3 s ago</code>).
+					Its filters and the drawer navigate in place. It is a Roc Solid page in its own document: none of your
+					layouts or styles reach it, a link from it to your pages loads theirs, and it follows the light or dark
+					scheme and fits a phone.
 				</li>
 			</ul>
 
 			<Heading id="limits">Not yet</Heading>
 			<ul>
 				<li>
-					<strong>A job's log</strong> isn't on the jobs page: what a run logged is in the server's log, with
+					<strong>A job's log</strong> isn't in the jobs console: what a run logged is in the server's log, with
 					its job's id. The options are in <code>packages/jobs/PROPOSALS.md</code>.
 				</li>
 				<li>
@@ -265,7 +262,7 @@ view! = |_|
 					The server's tests queue jobs now and later, and in transactions that commit and roll back. They
 					fail jobs a few times and for good, crash them, and cut them off at their time limit (on Postgres,
 					SQLite, a socket, another server, and in Roc looping forever without waiting), checking nothing is
-					left held. They queue, cancel and move jobs by key, list them, use the jobs page's forms behind a
+					left held. They queue, cancel and move jobs by key, list them, use the jobs console's handlers behind a
 					guard, leave alone a job another app queued, and run a schedule every second.
 				</p>
 			</Callout>

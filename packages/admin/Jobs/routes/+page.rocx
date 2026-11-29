@@ -1,0 +1,488 @@
+import pf.Html
+import pf.Solid exposing [create_effect!, create_memo!, create_signal!, refresh!, set_interval!, set_timeout!, untrack!]
+import pf.Endpoint
+import pf.Router exposing [navigate!, use_submission!]
+import pf.Title
+import pf.Transition
+import pf.HttpStatusCode
+import admin.Empty
+import admin.Icon
+import admin.JobsView
+import admin.Moment
+import admin.NavLink
+import admin.Panel
+import admin.Side
+import ../Generated/Api
+import ../Generated/Paths
+
+## The jobs console (D-167): how many jobs are in each state, with the sidebar's states and kinds;
+## on the overview, the last hour, the latest failures, the kinds and the schedules; the jobs the
+## address picks (`?state=`, `?kind=`, `?before=`), newest first; and one job in a drawer over them
+## (`?id=`). Its data is the tree's endpoints', read again when their stream says a job changed
+## (`quiet` isn't read again for), so only what changed is drawn again. Retry, cancel and run now
+## are forms to the tree's endpoint: a plain form goes back to the page, and with the runtime the
+## page stays and reads its data again. Times count on from the server's clock, a second at a time.
+view! = |_| {
+	# What the address asks for: the list's filters, and the job in the drawer.
+	asked! = create_memo!(|| Router.location!({}).query)
+	filters! = create_memo!(|| JobsView.without(asked!(), "id"))
+	opened! = create_memo!(|| I64.from_str(JobsView.param(asked!(), "id")) ?? 0)
+	data! : () => JobsView.View
+	data! = create_memo!(|| Endpoint.with_query(Api.get_api({}), filters!()).read!())
+	job! = create_memo!(|| if (opened!() == 0) Closed else Opened(Api.get_api_jobs_id({ id: opened!() }).read!()))
+	state! = || JobsView.param(filters!(), "state")
+	kind! = || JobsView.param(filters!(), "kind")
+	before! = || I64.from_str(JobsView.param(filters!(), "before")) ?? 0
+	overview! = || state!().is_empty() and kind!().is_empty() and before!() == 0
+	link = |params| "${Paths.root}${JobsView.query(params)}"
+	here! = || link([("state", state!()), ("kind", kind!()), ("before", if (before!() == 0) "" else before!().to_str())])
+	# The server's clock, counted on a second at a time from when its data came.
+	(seconds!, set_seconds!) = create_signal!(0.I64)
+	create_effect!(
+		|| {},
+		|{}| {
+			_ = set_interval!(1000, || set_seconds!(seconds!() + 1))
+			{}
+		},
+	)
+	came! = create_memo!(
+		|| {
+			_ = data!()
+			untrack!(seconds!)
+		},
+	)
+	now! = || data!().now + (seconds!() - came!()) * 1000
+	# The stream of changes: open while the page is, opened again a few seconds after it drops.
+	(live!, set_live!) = create_signal!(Waiting)
+	(round!, set_round!) = create_signal!(0.U64)
+	create_effect!(
+		|| round!(),
+		|_|
+			Endpoint.listen!(
+				Api.events_api({}),
+				|heard|
+					match heard {
+						Event(said) => {
+							set_live!(On)
+							if said == "changed" {
+								refresh!(data!)
+								refresh!(job!)
+							}
+						}
+						Ended | Failed(_) => {
+							set_live!(Lost)
+							_ = set_timeout!(3000, || set_round!(round!() + 1))
+							{}
+						}
+					},
+			),
+	)
+	act = Api.post_api({})
+	acted = use_submission!(act)
+	count! = |kind, wanted| JobsView.count_of(data!().counts, kind, wanted)
+	titled! = || if (state!().is_empty()) "Jobs" else "${JobsView.capitalized(state!())} jobs"
+	title! = ||
+		match job!() {
+			Opened(detail) => "Job #${detail.row.id.to_str()} · Jobs"
+			Closed => if (kind!().is_empty()) titled!() else "${kind!()} · Jobs"
+		}
+	<div class="shell">
+		<Title>{title!()}</Title>
+		<Side brand={Jobs} name="Jobs" note={data!().note} home={Paths.root} to_app="/" foot={"Times are UTC. Done jobs are kept for ${JobsView.span(data!().keeps.done_ms.to_i64_wrap())}, failed and canceled ones for ${JobsView.span(data!().keeps.failed_ms.to_i64_wrap())}."}>
+			{if !data!().back.href.is_empty() {
+				<a class="back" href={data!().back.href}><Icon name="back" /><span class="label">{data!().back.label}</span></a>
+			}}
+			<NavLink href={Paths.root} icon="overview" tone="accent" count="" on={state!().is_empty() and kind!().is_empty()}>Overview</NavLink>
+			<p class="nav-label">States</p>
+			{...JobsView.states.map(|each|
+				<NavLink key={each} href={link([("state", each)])} icon="" tone={if (each == "failed" and count!("", each) == 0) "neutral" else JobsView.tone(each)} count={count!("", each).to_str()} on={kind!().is_empty() and state!() == each}>{JobsView.capitalized(each)}</NavLink>
+			)}
+			{if !JobsView.kind_names(data!().kinds, data!().counts).is_empty() {
+				<p class="nav-label">Kinds</p>
+			}}
+			{...JobsView.kind_names(data!().kinds, data!().counts).map(|name|
+				<NavLink key={name} href={link([("kind", name)])} icon="layers" tone="neutral" count={count!(name, "").to_str()} on={kind!() == name}><code>{name}</code></NavLink>
+			)}
+		</Side>
+		<main>
+			<header class="top">
+				<div class="top-title">
+					<p class="eyebrow">{if (kind!().is_empty()) (if (state!().is_empty()) "Queue · Overview" else "Queue · State") else (if (state!().is_empty()) "Kind" else "Kind · ${JobsView.capitalized(state!())}")}</p>
+					{if kind!().is_empty() {
+						<h1>{titled!()}</h1>
+					} else {
+						<h1><code>{kind!()}</code><span class="meta">{JobsView.kind_meta(data!().kinds, kind!())}</span></h1>
+					}}
+				</div>
+				<div class="top-actions">
+					<span class="stamp">Updated <Moment at={data!().now} now!={now!} /></span>
+					{if live!() != Waiting {
+						<span class="live" class:on={live!() == On} role="status"><i></i><span class="live-on">Live</span><span class="live-off">Reconnecting</span></span>
+					}}
+					<a class="icon-btn" href={here!()} title="Refresh" aria-label="Refresh"><Icon name="refresh" /></a>
+				</div>
+			</header>
+			{match acted.error!() {
+				Ok(Refused(_, why)) => <div class="callout tone-bad notice" role="alert"><Icon name="alert" /><div><strong>That couldn't be done</strong><p class="problem">{why}</p></div></div>
+				Ok(HttpErr(why)) => <div class="callout tone-bad notice" role="alert"><Icon name="alert" /><div><strong>That couldn't be sent</strong><p class="problem">{why}</p></div></div>
+				Ok(BadAnswer(why)) => <div class="callout tone-bad notice" role="alert"><Icon name="alert" /><div><strong>That couldn't be read</strong><p class="problem">{why}</p></div></div>
+				Err(_) => <></>
+			}}
+			<nav class="metrics" aria-label="States">
+				{...[""].concat(JobsView.states).map(|wanted|
+					<a key={wanted} class={"metric${if (wanted.is_empty()) "" else " tone-${JobsView.tone(wanted)}"}${if (count!(kind!(), wanted) == 0) " zero" else ""}"} href={link([("state", wanted), ("kind", kind!())])} aria-current??={if (wanted == state!()) "page" else ""}>
+						<span class="metric-label">
+							{if !wanted.is_empty() {
+								<i class="dot"></i>
+							}}
+							{if (wanted.is_empty()) "All" else JobsView.capitalized(wanted)}
+						</span>
+						<strong>{count!(kind!(), wanted).to_str()}</strong>
+					</a>
+				)}
+			</nav>
+			{if overview!() {
+				<div class="grid">
+					<Hour hour={data!().hour} failed_link={link([("state", "failed"), ("kind", kind!())])} />
+					<Failures failures={data!().failures} count={count!("", "failed")} all={link([("state", "failed")])} link={|id| link([("id", id.to_str())])} now!={now!} />
+				</div>
+			} else if state!().is_empty() and before!() == 0 {
+				<Hour hour={data!().hour} failed_link={link([("state", "failed"), ("kind", kind!())])} />
+			}}
+			{if overview!() {
+				<div class={if (data!().schedules.is_empty()) "" else "grid"}>
+					<Kinds kinds={data!().kinds} counts={data!().counts} link={link} />
+					{if !data!().schedules.is_empty() {
+						<Panel eyebrow="Cron, in UTC" title="Schedules" class="schedules">
+							<ul class="list">
+								{...data!().schedules.map(|each|
+									<li key={each.name} class="schedule">
+										<div>
+											<a href={link([("kind", each.job)])}><code>{each.job}</code></a>
+											<form class="act" method="post" action={Endpoint.url_of(act)}>
+												<input type="hidden" name="action" value="run_schedule" />
+												<input type="hidden" name="id" value="" />
+												<input type="hidden" name="name" value={each.name} />
+												<button><Icon name="play" />Run now</button>
+											</form>
+										</div>
+										<div>
+											<span class="cron"><code>{each.schedule}</code>{JobsView.described(each.schedule)}</span>
+											<span class="next">{if each.next_at == 0 {
+												<>never again</>
+											} else {
+												<>next <Moment at={each.next_at} now!={now!} /></>
+											}}</span>
+										</div>
+									</li>
+								)}
+							</ul>
+						</Panel>
+					}}
+				</div>
+			}}
+			<Panel
+				eyebrow="Newest first"
+				title={titled!()}
+				class="jobs-panel"
+				aside={
+					<>
+						{if !state!().is_empty() {
+							<span class="chip"><span class={"state state-${state!()}"}>{state!()}</span><a href={link([("kind", kind!())])} aria-label="Any state" title="Any state"><Icon name="close" /></a></span>
+						}}
+						{if !kind!().is_empty() {
+							<span class="chip"><code>{kind!()}</code><a href={link([("state", state!())])} aria-label="Every kind" title="Every kind"><Icon name="close" /></a></span>
+						}}
+					</>
+				}
+			>
+				{if data!().jobs.is_empty() {
+					if state!() == "failed" {
+						<Empty icon="check" title="No failed jobs" line="Nothing here has failed for good." />
+					} else {
+						<Empty icon="layers" title="No jobs here" line="Jobs show here as they are queued." />
+					}
+				} else {
+					<div class="table-wrap">
+						<table class="jobs">
+							<thead><tr><th>Job</th><th>State</th><th class="n">Tried</th><th>When</th><th>Key</th><th></th></tr></thead>
+							<tbody>
+								{...data!().jobs.map(|row|
+									<tr key={row.id} class:selected={opened!() == row.id}>
+										<td class="job">
+											<a class="row-link" href={link([("state", state!()), ("kind", kind!()), ("before", if (before!() == 0) "" else before!().to_str()), ("id", row.id.to_str())])}><strong>{row.kind}</strong><span>{"#${row.id.to_str()}"}</span></a>
+											{if !row.last_error.is_empty() {
+												<span class="err" title={row.last_error}>{JobsView.shortened(row.last_error)}</span>
+											}}
+										</td>
+										<td><span class={"state state-${row.state}"}>{row.state}</span></td>
+										<td class="n"><span class="tries">{row.attempts.to_str()}<small>{" of ${row.max_attempts.to_str()}"}</small></span></td>
+										<td class="when">{JobsView.timing(row, now!())}</td>
+										<td>{if (row.key.is_empty()) <span class="muted">—</span> else <code class="key" title={row.key}>{row.key}</code>}</td>
+										<td class="actions"><Actions act={act} row={row} now!={now!} in_list={Bool.True} /></td>
+									</tr>
+								)}
+							</tbody>
+						</table>
+					</div>
+				}}
+				{if !data!().jobs.is_empty() or before!() != 0 {
+					<div class="panel-foot">
+						<span>
+							{match (data!().jobs.first(), data!().jobs.last()) {
+								(Ok(first), Ok(last)) => "${data!().jobs.len().to_str()} shown, #${first.id.to_str()} to #${last.id.to_str()}"
+								_ => "0 shown, none"
+							}}
+						</span>
+						<span class="pages">
+							{if before!() != 0 {
+								<a class="btn" href={link([("state", state!()), ("kind", kind!())])}><Icon name="back" />Newest</a>
+							}}
+							{match data!().jobs.last() {
+								Ok(last) if data!().jobs.len().to_u64() == data!().per_page => <a class="btn" href={link([("state", state!()), ("kind", kind!()), ("before", last.id.to_str())])}>Older<Icon name="next" /></a>
+								_ => <></>
+							}}
+						</span>
+					</div>
+				}}
+			</Panel>
+		</main>
+		{match job!() {
+			Opened(detail) => <Drawer detail={detail} act={act} close={here!()} now!={now!} kind_link={link([("kind", detail.row.kind)])} />
+			Closed => <></>
+		}}
+	</div>
+}
+
+## The last hour, as twelve bars of five minutes: done, done after a retry, and failed; a link to the
+## failed ones.
+Hour := [].{
+	view! : { hour : { problem : Str, columns : List(JobsView.Column) }, failed_link : Str } => Html
+	view! = |{ hour, failed_link }| {
+		total = |each| each.done + each.retried + each.failed
+		tallest! = || hour.columns.fold(1, |most, each| if (total(each) > most) total(each) else most)
+		done! = || hour.columns.fold(0, |sum, each| sum + each.done)
+		retried! = || hour.columns.fold(0, |sum, each| sum + each.retried)
+		failed! = || hour.columns.fold(0, |sum, each| sum + each.failed)
+		all! = || done!() + retried!() + failed!()
+		height! = |each| if (total(each) == 0) 0 else if (total(each) * 100 // tallest!() < 3) 3 else total(each) * 100 // tallest!()
+		<Panel eyebrow="Last 60 minutes" title="Finished jobs" class="hour" aside={if (all!() == 0) <></> else <span>{"${all!().to_str()} in all"}</span>}>
+			{if !hour.problem.is_empty() {
+				<p class="problem">{hour.problem}</p>
+			} else if all!() == 0 {
+				<Empty icon="clock" title="Nothing finished in the last hour" line="Jobs show here as the workers finish them." />
+			} else {
+				<div class="chart">
+					<div class="legend">
+						<span><i class="dot tone-good"></i><b>{done!().to_str()}</b> done</span>
+						<span><i class="dot tone-warn"></i><b>{retried!().to_str()}</b> done after a retry</span>
+						{if failed!() == 0 {
+							<span><i class="dot tone-bad"></i><b>0</b> failed</span>
+						} else {
+							<a href={failed_link}><span><i class="dot tone-bad"></i><b>{failed!().to_str()}</b> failed</span></a>
+						}}
+					</div>
+					<div class="bars" role="img" aria-label={"In the last hour: ${done!().to_str()} done, ${retried!().to_str()} done after a retry, ${failed!().to_str()} failed"}>
+						{...hour.columns.map(|each|
+							<div key={each.bucket} class="bar" style:height={"${height!(each).to_str()}%"} title={"${((each.bucket + 1) * 5).to_str()} to ${(each.bucket * 5).to_str()} min ago: ${each.done.to_str()} done, ${each.retried.to_str()} done after a retry, ${each.failed.to_str()} failed"}>
+								{if each.done > 0 {
+									<i class="tone-good" style:flex-grow={each.done.to_str()}></i>
+								}}
+								{if each.retried > 0 {
+									<i class="tone-warn" style:flex-grow={each.retried.to_str()}></i>
+								}}
+								{if each.failed > 0 {
+									<i class="tone-bad" style:flex-grow={each.failed.to_str()}></i>
+								}}
+							</div>
+						)}
+					</div>
+					<div class="axis"><span>60 min ago</span><span>30 min</span><span>now</span></div>
+				</div>
+			}}
+		</Panel>
+	}
+}
+
+## The latest jobs that failed for good, with why, each a link to its drawer.
+Failures := [].{
+	view! : { failures : { problem : Str, rows : List(JobsView.Row) }, count : U64, all : Str, link : I64 -> Str, now! : () => I64 } => Html
+	view! = |{ failures, count, all, link, now! }|
+		<Panel eyebrow="Latest" title="Failures" class="failures" aside={if (count == 0) <></> else <a class="btn" href={all}>{"All ${count.to_str()}"}<Icon name="next" /></a>}>
+			{if !failures.problem.is_empty() {
+				<p class="problem">{failures.problem}</p>
+			} else if failures.rows.is_empty() {
+				<Empty icon="check" title="No failed jobs" line="Each job that fails for good shows here, with why." />
+			} else {
+				<ul class="list">
+					{...failures.rows.map(|row|
+						<li key={row.id}>
+							<a class="failure" href={link(row.id)}>
+								<span class="badge"><Icon name="alert" /></span>
+								<div>
+									<strong>{row.kind}</strong>
+									<span>
+										{"#${row.id.to_str()} · tried ${row.attempts.to_str()} of ${row.max_attempts.to_str()}"}
+										{if row.finished_at != 0 {
+											<>{" · "}<Moment at={row.finished_at} now!={now!} /></>
+										}}
+									</span>
+									{if !row.last_error.is_empty() {
+										<code class="err" title={row.last_error}>{JobsView.shortened(row.last_error)}</code>
+									}}
+								</div>
+							</a>
+						</li>
+					)}
+				</ul>
+			}}
+		</Panel>
+}
+
+## Each kind (the app's, and any other in the queue), its attempts and time limit, and how many of
+## its jobs are in each state.
+Kinds := [].{
+	view! : { kinds : List(JobsView.Kind), counts : List(JobsView.Count), link : List((Str, Str)) -> Str } => Html
+	view! = |{ kinds, counts, link }| {
+		names! = || JobsView.kind_names(kinds, counts)
+		<>{if !names!().is_empty() {
+			<Panel eyebrow="What the workers run" title="Kinds" aside={<span>{"${names!().len().to_str()} kinds"}</span>}>
+				<div class="table-wrap">
+					<table class="kinds">
+						<thead>
+							<tr>
+								<th>Kind</th>
+								<th>Jobs</th>
+								{...JobsView.states.map(|state| <th key={state} class="n">{state}</th>)}
+							</tr>
+						</thead>
+						<tbody>
+							{...names!().map(|name|
+								<tr key={name}>
+									<td><a class="kind-name" href={link([("kind", name)])}><code>{name}</code></a><span class="kind-meta">{JobsView.kind_meta(kinds, name)}</span></td>
+									<td class="spread">
+										<div class="dist" title={"${JobsView.count_of(counts, name, "").to_str()} jobs"}>
+											{...JobsView.states.keep_if(|state| JobsView.count_of(counts, name, state) > 0).map(|state|
+												<i key={state} class={"tone-${JobsView.tone(state)}"} style:flex-grow={JobsView.count_of(counts, name, state).to_str()}></i>
+											)}
+										</div>
+									</td>
+									{...JobsView.states.map(|state|
+										if JobsView.count_of(counts, name, state) == 0 {
+											<td key={state} class="n count zero">0</td>
+										} else {
+											<td key={state} class={"n count tone-${JobsView.tone(state)}"}><a href={link([("state", state), ("kind", name)])}>{JobsView.count_of(counts, name, state).to_str()}</a></td>
+										}
+									)}
+								</tr>
+							)}
+						</tbody>
+					</table>
+				</div>
+			</Panel>
+		}}</>
+	}
+}
+
+## What may be done to a job in its state: retry one that failed or was canceled; run now (when it
+## isn't due yet) or cancel one that is queued. Each is a form to the tree's endpoint. In the list
+## (`in_list`) they are small; in the drawer they are the callout's.
+Actions := [].{
+	view! : { act : Endpoint(c, JobsView.Action, Str), row : JobsView.Row, now! : () => I64, in_list : Bool } => Html
+	view! = |{ act, row, now!, in_list }| {
+		form = |class, icon, action, label|
+			<form class={if (class.is_empty()) "act" else "act ${class}"} method="post" action={Endpoint.url_of(act)}>
+				<input type="hidden" name="action" value={action} />
+				<input type="hidden" name="id" value={row.id.to_str()} />
+				<input type="hidden" name="name" value="" />
+				<button>{if (icon.is_empty() or in_list) <></> else <Icon name={icon} />}{label}</button>
+			</form>
+			<>{match row.state {
+				"failed" | "canceled" => form(if (in_list) "" else "act-primary", "retry", "retry", "Retry")
+				"queued" => <>{if row.run_at > now!() { form(if (in_list) "" else "act-primary", "play", "run_now", "Run now") }}{form("act-danger", "stop", "cancel", "Cancel")}</>
+				_ => <></>
+			}}</>
+	}
+}
+
+## One job, in a drawer over the list (`close` is the list's address; Escape goes there too):
+## everything the queue knows of it, and what may be done to it.
+Drawer := [].{
+	view! : { detail : JobsView.Detail, act : Endpoint(c, JobsView.Action, Str), close : Str, now! : () => I64, kind_link : Str } => Html
+	view! = |{ detail, act, close, now!, kind_link }| {
+		row! = || detail.row
+		<>
+			<Document on:keydown.Escape={|| navigate!(close)} />
+			<a class="scrim" href={close} tabindex="-1" aria-hidden="true" transition={Transition.fade.ms(180)}></a>
+			<aside class="drawer" role="dialog" aria-labelledby="job-title" transition:in={Transition.style([("transform", "translateX(100%)")]).ms(260).easing("cubic-bezier(.2,0,0,1)")} transition:out={Transition.style([("transform", "translateX(100%)")]).ms(180).easing("cubic-bezier(.4,0,1,1)")}>
+				<header class="drawer-head">
+					<div>
+						<p class="eyebrow">{"Job #${row!().id.to_str()}"}</p>
+						<h2 id="job-title">{if (detail.found) <code>{row!().kind}</code> else <>{"No job #${row!().id.to_str()}"}</>}</h2>
+					</div>
+					<a class="icon-btn" href={close} aria-label="Close" title="Close (Esc)"><Icon name="close" /></a>
+				</header>
+				{if !detail.found {
+					<>
+						<HttpStatusCode code={404} />
+						<Empty icon="layers" title={"No job #${row!().id.to_str()}"} line={"It may have been swept: a done job goes ${JobsView.span(detail.keeps.done_ms.to_i64_wrap())} after it finished, a failed or canceled one ${JobsView.span(detail.keeps.failed_ms.to_i64_wrap())} after."} />
+					</>
+				} else {
+					<>
+						<div class="drawer-status"><span class={"state state-${row!().state}"}>{row!().state}</span><span>{JobsView.timing(row!(), now!())}</span><span>{"tried ${row!().attempts.to_str()} of ${row!().max_attempts.to_str()}"}</span></div>
+						{match row!().state {
+							"failed" => <Callout tone="bad" icon="retry" title="Retry this job" line="It is queued again now, its attempts counted from the start."><Actions act={act} row={row!()} now!={now!} in_list={Bool.False} /></Callout>
+							"canceled" => <Callout tone="neutral" icon="retry" title="Queue it again" line="A canceled job runs if it is retried, its attempts counted from the start."><Actions act={act} row={row!()} now!={now!} in_list={Bool.False} /></Callout>
+							"queued" =>
+								if row!().run_at > now!() {
+									<Callout tone="warn" icon="clock" title="Waiting until it is due" line={"It runs ${JobsView.relative(row!().run_at, now!())}. Run it now, or cancel it."}><Actions act={act} row={row!()} now!={now!} in_list={Bool.False} /></Callout>
+								} else {
+									<Callout tone="warn" icon="clock" title="Waiting for a worker" line="It is due: the next free worker takes it. It can still be canceled."><Actions act={act} row={row!()} now!={now!} in_list={Bool.False} /></Callout>
+								}
+							"running" => <Callout tone="active" icon="play" title="Running" line="A running job isn't stopped from here: it ends when it is done, fails, or reaches its time limit."></Callout>
+							_ => <></>
+						}}
+						{if !row!().last_error.is_empty() {
+							<section class="section"><h3>Last error</h3><pre class="problem">{row!().last_error}</pre></section>
+						}}
+						<section class="section">
+							<h3>Input <small>JSON</small></h3>
+							<pre class="json">{...JobsView.json_pieces(row!().input).map_with_index(|piece, i| <span key={i} class={JobsView.piece_class(piece.kind)}>{piece.text}</span>)}</pre>
+						</section>
+						<section class="section">
+							<h3>Details</h3>
+							<dl class="facts">
+								<div><dt>Kind</dt><dd><a href={kind_link}><code>{row!().kind}</code></a></dd></div>
+								<div><dt>Tried</dt><dd>{"${row!().attempts.to_str()} of ${row!().max_attempts.to_str()} times"}</dd></div>
+								<div><dt>Time limit</dt><dd>{if (!detail.kind.own) <span class="muted">not this app's kind</span> else if (detail.kind.timeout_ms == 0) <>none</> else <>{JobsView.span(detail.kind.timeout_ms.to_i64_wrap())}</>}</dd></div>
+								<div><dt>Key</dt><dd>{if (row!().key.is_empty()) <span class="muted">none</span> else <code>{row!().key}</code>}</dd></div>
+							</dl>
+						</section>
+						<section class="section">
+							<h3>Timeline</h3>
+							<ol class="timeline">
+								{...JobsView.timeline(row!(), now!()).map(|step|
+									<li key={step.label} class={"tone-${step.tone}"}><i class="dot"></i><div><strong>{step.label}</strong><span><Moment at={step.at} now!={now!} />{" · ${JobsView.moment(step.at)}"}</span></div></li>
+								)}
+							</ol>
+						</section>
+					</>
+				}}
+			</aside>
+		</>
+	}
+}
+
+## What may be done to the job in the drawer, said: its tone, icon, title and line, and its forms
+## (the children).
+Callout := [].{
+	Props := { tone : Str, icon : Str, title : Str, line : Str, children : List(Html) ?? [] }
+
+	view! : Callout.Props => Html
+	view! = |{ tone, icon, title, line, children }|
+		<div class={"callout tone-${tone}"}>
+			<Icon name={icon} />
+			<div><strong>{title}</strong><span>{line}</span></div>
+			<div class="acts">{...children}</div>
+		</div>
+}

@@ -268,8 +268,9 @@ view! = |_|
 				A <code>+server.roc</code> usually defines one function per method (<code>get!</code>,
 				<code>post!</code>, <code>put!</code>…). <code>respond!</code> answers every method the file doesn't
 				name: given the request, the path's params and the context, it returns its own
-				<code>Server.Response</code>. Use it for a protocol that speaks POST and GET at one URL, or a page a
-				package draws (<a href={"${Paths.ecosystem_jobs}#page"}>the jobs page</a>). It isn't an endpoint, so
+				<code>Server.Response</code>. Use it for a protocol that speaks POST and GET at one URL (an OAuth
+				callback, a webhook). A page is a <code>+page.rocx</code>, a package's too (a
+				<a href={"${Paths.routing}#mounts"}>mounted tree</a>). It isn't an endpoint, so
 				it stays out of <code>/openapi.json</code> (<a href={"${Paths.routing}#endpoints"}>endpoints</a>).
 			</p>
 			<Code source={"## Every method, as it comes.\nrespond! : { request : Server.Request, params : {}, context : c } => Server.Response\nrespond! = |{ request, .. }| Server.response(200, [{ name: \"content-type\", value: \"text/plain\" }], \"\${request.method} \${Server.text_of(request)}\")"} numbers={Bool.False} />

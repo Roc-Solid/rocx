@@ -323,12 +323,15 @@ describe("an app of components", { skip: appSkip }, () => {
 		assert.equal(down.status, 500);
 		assert.match(down.html, /<h1>500<\/h1> <p class="problem">GET \/things\/down: 503: the shelf is down<\/p>/);
 		assert.deepEqual([(await get("/members")).status, (await get("/members")).html], [401, "members only"]);
-		// The jobs page, packages/admin's handler on a route of the app's (D-116), in the (staff)
-		// group: behind the app's middleware (its header), then the group's.
+		// The jobs console, packages/admin's route tree mounted in the (staff) group (D-167): behind
+		// the app's middleware (its header), then the group's, its pages and its endpoints alike.
 		assert.deepEqual(await get("/admin/jobs"), { status: 401, app: "e2e", html: "members only" }, "the group's middleware refuses a stranger");
+		assert.deepEqual(await get("/admin/jobs/api"), { status: 401, app: "e2e", html: "members only" }, "and the tree's endpoint too");
 		const jobsPage = await get("/admin/jobs", { cookie: "member=Ada" });
 		assert.equal(jobsPage.app, "e2e", "routes/+middleware.roc is around it, as around every route");
-		assert.match(jobsPage.html, /<body class="rocx-admin">/, "the jobs page, in the admin look (no database here, so it says why)");
+		assert.match(jobsPage.html, /<body class="rocx-admin">/, "the tree's own document, not the app's layout");
+		assert.equal(jobsPage.status, 500, "no database here: the queue can't be read, which the tree's error page says");
+		assert.match(jobsPage.html, /The queue can't be read/);
 		const member = await get("/members", { cookie: "member=Ada" });
 		assert.equal(member.status, 200);
 		assert.match(member.html, /<p class="who"><!--x-->Welcome, Ada<!--\/x--><\/p>/, "its endpoint, read as the page renders, answered by its route behind its directory's middleware, in-process");

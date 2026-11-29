@@ -2,7 +2,7 @@
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import assert from "node:assert/strict";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, relative } from "node:path";
 import { build } from "../rocx-cli/rocx.mjs";
@@ -1246,5 +1246,98 @@ test("rocx build (D-037): refuses an unannotated handler; a type's module that i
 		]);
 	} finally {
 		rmSync(dir, { recursive: true, force: true });
+	}
+});
+
+test("mounts (D-167): a +mount.roc in the table, and where rocx refuses one", () => {
+	const table = routeTable(["+layout.rocx", "+page.rocx", "admin/+middleware.roc", "admin/jobs/+mount.roc", "admin/jobs/+middleware.roc"]);
+	assert.deepEqual(
+		table.mounts.map((mount) => [mount.file, mount.module, mount.name, mount.parts]),
+		[["admin/jobs/+mount.roc", "AdminJobsMount", "admin_jobs", ["admin", "jobs"]]],
+	);
+	assert.deepEqual(table.pages.map((page) => page.path), ["/"], "a mount is no page of the app's");
+	assert.throws(() => routeTable(["+mount.roc"]), /a tree is mounted at a path of its own/);
+	assert.throws(() => routeTable(["blog/[slug]/+mount.roc"]), /at a fixed path, for now: not under a param \(`\[slug\]`\)/);
+	assert.throws(() => routeTable(["admin/jobs/+mount.roc", "admin/jobs/runs/+page.rocx"]), /routes\/admin\/jobs\/runs\/\+page\.rocx: routes\/admin\/jobs\/\+mount\.roc mounts a tree here, which answers every path under \/admin\/jobs: move it out of the tree's folder/);
+	assert.throws(() => routeTable(["(a)/jobs/+mount.roc", "(b)/jobs/+mount.roc"]), /mounts a tree above it/, "two mounts at one path");
+	assert.throws(() => routeTable(["jobs/+mount.rocx"]), /a mount is plain Roc: call it \+mount\.roc/);
+});
+
+test("mounts (D-167): a package's tree written under Generated/<Tree>/, the app's router and root handing its paths to it, its own stylesheet, and rocx routes listing it", () => {
+	const root = mkdtempSync(join(tmpdir(), "rocx-mounts-"));
+	const file = (path, content) => {
+		mkdirSync(dirname(join(root, path)), { recursive: true });
+		writeFileSync(join(root, path), content);
+	};
+	const read = (path) => readFileSync(join(root, path), "utf8");
+	try {
+		file("packages/hello/main.roc", 'package [Hello] { pf: platform "../../server/platform/main.roc" }\n');
+		file("packages/hello/browser.roc", "package [Hello] {}\n");
+		file("packages/hello/Hello.roc", "Hello := [].{\n\tmount = |config| config\n}\n");
+		file("packages/hello/Hello/routes/+layout.rocx", 'import pf.Html\nimport ../Generated/Styles\n\nview! = |{ children, .. }|\n\t<html><head><NoHydration>{Styles.style}</NoHydration></head><body class="tree">{...children}</body></html>\n\n<style>\n\t:global(.tree) {\n\t\tcolor: teal;\n\t}\n</style>\n');
+		file("packages/hello/Hello/routes/+page.rocx", "import pf.Html\nimport pf.Solid exposing [create_memo!]\nimport ../Generated/Api\nimport ../Generated/Paths\n\nview! = |_| {\n\tsaid! = create_memo!(|| Api.get_api({}).read!())\n\t<a href={Paths.other}>{said!()}</a>\n}\n");
+		file("packages/hello/Hello/routes/other/+page.rocx", "import pf.Html\nimport ../../Generated/Paths\n\nview! = |_| <a href={Paths.root}>Back</a>\n");
+		file("packages/hello/Hello/routes/api/+server.roc", "import pf.Server\nimport pf.Endpoint\nimport ../../Generated/Mount\n\n## GET: the greeting the app gave.\nget! : { request : Server.Request, params : {}, context : c } => Try(Str, Endpoint.Refusal)\nget! = |_| Ok(Mount.config.greeting)\n");
+		file("my-app/main.roc", 'app [program] { hello: "../packages/hello/main.roc", pf: platform "../server/platform/main.roc" }\n');
+		file("my-app/routes/+layout.rocx", 'import pf.Html\n\nview! = |{ children, .. }|\n\t<html><body class="app">{...children}</body></html>\n\n<style>\n\t:global(.app) {\n\t\tcolor: plum;\n\t}\n</style>\n');
+		file("my-app/routes/+page.rocx", 'import pf.Html\n\nview! = |_| <a href="/admin/hello">The tree</a>\n');
+		file("my-app/routes/admin/+middleware.roc", "middleware = Guards.admin\n");
+		file("my-app/routes/admin/hello/+mount.roc", 'import hello.Hello\n\nmount = Hello.mount({ greeting: "Hi" })\n');
+		const said = [];
+		assert.ok(build([join(root, "my-app")], { client: join(root, "my-app", "build", "client"), cwd: root, log: (line) => said.push(line) }), said.join("\n"));
+
+		// The tree's own modules: its names, the mount's paths. (The app's folder has a `-`, which an
+		// import of a path through it couldn't say: a tree's imports never go through it.)
+		const api = read("my-app/Generated/AdminHello/Api.roc");
+		assert.match(api, /\tget_api : \{\} -> Endpoint\(context, \{\}, Str\)\n\tget_api = \|_params\| Endpoint\.remote\("GET", "\/admin\/hello\/api"\)/);
+		const paths = read("my-app/Generated/AdminHello/Paths.roc");
+		assert.match(paths, /\troot = "\/admin\/hello"/);
+		assert.match(paths, /\tother = "\/admin\/hello\/other"/);
+		assert.match(read("my-app/Generated/AdminHello/Mount.roc"), /import \.\.\/AdminHelloMount\n[\s\S]*\tpath = "\/admin\/hello"\n[\s\S]*\tconfig = AdminHelloMount\.mount/);
+		assert.match(read("my-app/Generated/AdminHello/RootPage.roc"), /^import pf\.Html\nimport pf\.Solid exposing \[create_memo!\]\nimport Api\nimport Paths\n/, "its ../Generated/ imports, the tree's own modules beside it");
+		assert.match(read("my-app/Generated/AdminHello/ApiServer.roc"), /\nimport Mount\n/);
+		assert.match(read("my-app/Generated/AdminHello/Routes.roc"), /\nimport \.\.\/Root\n/, "its pages rendered by the app's Root");
+		assert.match(read("my-app/Generated/AdminHelloMount.roc"), /mount = Hello\.mount\(\{ greeting: "Hi" \}\)/);
+
+		// The app's router and root hand the tree's paths to it, behind the folder's middleware.
+		const routes = read("my-app/Generated/Routes.roc");
+		assert.match(routes, /import AdminHello\/Routes as AdminHelloRoutes/);
+		assert.match(routes, /if \(segments\.take_first\(2\) == \["admin", "hello"\]\) \{\n\t\t\tMiddleware\.run!\(AdminMiddleware\.middleware, request, context, \|passed, handed\| AdminHelloRoutes\.respond!\(passed, handed\)\)/);
+		assert.match(routes, /AdminHelloRoutes\.pattern\(path\)/);
+		assert.match(routes, /AdminHelloRoutes\.closed!\(request\)/);
+		assert.match(routes, /\.concat\(AdminHelloRoutes\.claims\)/);
+		const rootModule = read("my-app/Generated/Root.roc");
+		assert.match(rootModule, /import AdminHello\/Root as AdminHelloRoot/);
+		assert.match(rootModule, /tree! = Solid\.create_memo!\(\|\| Root\.tree\(Router\.location!\(\{\}\)\.path\)\)\n\t\tif \(tree!\(\) == "AdminHello"\) \{\n\t\t\tAdminHelloRoot\.view!\(\{\}\)\n\t\t\} else \{\n\t\t\tRoot\.own!\(\{\}\)/);
+		assert.doesNotMatch(read("my-app/Generated/AdminHello/Root.roc"), /"path":"\/"/, "the tree's route table has its pages alone");
+		assert.match(read("my-app/Generated/AdminHello/Root.roc"), /\\"path\\":\\"\/admin\/hello\/other\\"/);
+
+		// A stylesheet each: neither's :global reaches the other's document.
+		const appCss = read(join("my-app/build/client/static/rocx", readdirSync(join(root, "my-app/build/client/static/rocx")).find((name) => read(`my-app/build/client/static/rocx/${name}`).includes("plum"))));
+		assert.doesNotMatch(appCss, /teal/);
+		assert.match(read("my-app/Generated/AdminHello/Styles.roc"), /styles-[0-9a-f]{16}\.css/);
+		assert.match(read("my-app/Generated/Styles.roc"), /styles-[0-9a-f]{16}\.css/);
+		assert.notEqual(/styles-[0-9a-f]{16}\.css/.exec(read("my-app/Generated/AdminHello/Styles.roc"))[0], /styles-[0-9a-f]{16}\.css/.exec(read("my-app/Generated/Styles.roc"))[0]);
+		assert.doesNotMatch(read("my-app/build/client/Generated/AdminHello/Api.roc"), /OpenApi/, "the browser's copy of the tree's Api");
+
+		// rocx routes: the tree's routes, under the mount, behind the folder's middleware.
+		const lines = routesTable(join(root, "my-app")).split("\n").map((line) => line.split(/ {2,}/));
+		assert.deepEqual(lines.filter((row) => row[1]?.startsWith("/admin")), [
+			["GET", "/admin/hello", "Guards.admin"],
+			["GET", "/admin/hello/api", "Guards.admin"],
+			["GET", "/admin/hello/other", "Guards.admin"],
+		]);
+
+		// A mount of a package the header doesn't name, or of a tree that isn't there, is refused there.
+		file("my-app/routes/admin/hello/+mount.roc", "import nope.Hello\n\nmount = Hello.mount({})\n");
+		const refused = [];
+		assert.equal(build([join(root, "my-app")], { cwd: root, log: (line) => refused.push(line) }), false);
+		assert.match(refused.join("\n"), /routes\/admin\/hello\/\+mount\.roc: mounts nope\.Hello, and the app's header names no package nope by its path/);
+		file("my-app/routes/admin/hello/+mount.roc", "import hello.Hello\n\nmount = 1\n");
+		const unsaid = [];
+		assert.equal(build([join(root, "my-app")], { cwd: root, log: (line) => unsaid.push(line) }), false);
+		assert.match(unsaid.join("\n"), /routes\/admin\/hello\/\+mount\.roc: mount = 1: a mount says which package's tree it mounts/);
+	} finally {
+		rmSync(root, { recursive: true, force: true });
 	}
 });

@@ -4,7 +4,7 @@ import otel.Otel
 
 ## What runs around the app's answers, named by directory (D-103): `default` runs around every
 ## request (routes/+middleware.roc); `admin` around the admin's routes (routes/(admin)/, a group
-## that adds nothing to their paths), inside it, and around the jobs page (main.roc gives it).
+## that adds nothing to their paths), inside it, and around the jobs console (its mount, in that group).
 Middlewares := [].{
 
 	## Around every request (a change sent by another site's page the platform refuses first): timed
@@ -21,7 +21,7 @@ Middlewares := [].{
 				]),
 			)
 
-	## The admin's pages and actions, and the jobs page: only with the admin's session
+	## The admin's pages and actions, and the jobs console: only with the admin's session
 	## (packages/auth's `Auth.required`; Session.roc starts it). A browser without one is sent to sign
 	## in (`/admin/sign-in?then=…`), and back here after; anything else is refused (401).
 	admin : Middleware({}, {})

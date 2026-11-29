@@ -1,7 +1,7 @@
 ## A small app on the server platform, for its tests (`server/test/server.test.mjs`): a page, a
 ## crash and an overflow, bytes each way, streams of events, Postgres and its transactions (and
 ## transactions inside them, D-076, as `server/test/nested-checks.mjs` asks them), jobs
-## (with attempts, time limits and keys, listed and acted on, and the jobs page behind a guard) and
+## (with attempts, time limits and keys, listed and acted on, and the jobs console's handlers behind a guard) and
 ## cron, email, live topics and rooms, actors, pages of components, with the endpoints they read
 ## answered by their routes, requests to other servers, the environment, AES-GCM and P-256, random
 ## bytes, the crypto written in Roc (packages/crypto), files in storage (packages/storage), and cookies; and what the docs show of them
@@ -20,7 +20,8 @@ import jobs.Cron
 import jobs.Job
 import admin.Admin
 import admin.AdminPage
-import admin.JobsPage
+import admin.Jobs
+import admin.JobsView
 import email.Email
 import pf.Actor
 import pf.AesGcm
@@ -81,11 +82,10 @@ program = {
 }
 
 ## The plugins. The jobs (packages/jobs): the kinds its workers run, a schedule, and a short first
-## retry (20 ms), so the tests see retries soon. Email (packages/email). The jobs page
-## (packages/admin). A plugin package's
+## retry (20 ms), so the tests see retries soon. Email (packages/email). A plugin package's
 ## (server/test/fixture): no routes (D-116), its handlers answering routes of the app's;
-## `third` needs `second`, so it starts after it. The jobs page (packages/admin) and the storage
-## package's signed URLs are routes of the app's too (`route!`).
+## `third` needs `second`, so it starts after it. The jobs console's handlers (packages/admin) and
+## the storage package's signed URLs are routes of the app's too (`route!`).
 plugins : List(Plugin.Value(Str))
 plugins = [
 	Job.plugin(
@@ -193,6 +193,20 @@ respond! = |request, context| {
 		Server.clear_flash(request, route!(request, context))
 	}
 }
+
+## The jobs console's endpoints (packages/admin's `Jobs`, D-167), with the config a mount would
+## give it (a link back to the app).
+console_view : Endpoint(c, {}, JobsView.View)
+console_view = Endpoint.local("GET", "/admin/jobs/api", |asked, _, {}| Jobs.view!({ back: { label: "Acme Tests", href: "/" } }, asked.query))
+
+console_act : Endpoint(c, JobsView.Action, Str)
+console_act = Endpoint.local("POST", "/admin/jobs/api", |_, _, body| Jobs.act!(body))
+
+console_job : Endpoint(c, {}, JobsView.Detail)
+console_job = Endpoint.local("GET", "/admin/jobs/api/job", |asked, _, {}| Jobs.detail!(I64.from_str(param(asked.query, "id")) ?? 0))
+
+console_changes : Endpoint(c, {}, Events(Str))
+console_changes = Endpoint.local("GET", "/admin/jobs/api", |_, _, {}| Jobs.changes!({}))
 
 text : U16, Str -> Server.Response
 text = |status, body| Server.response(status, [{ name: "content-type", value: "text/plain; charset=utf-8" }], body)
@@ -849,9 +863,23 @@ route! = |request, context| {
 				Err(BadRow(why)) => text(500, why)
 			}
 		}
-		# The jobs page (packages/admin), on a route of the app's (D-116), behind a guard of its own, with
-		# a link back to the app.
-		(_, "/admin/jobs") => Middleware.run!(admins_only, request, context, |passed, _| JobsPage.respond!(passed, { mount: "/admin/jobs", back: { label: "Acme Tests", href: "/" } }))
+		# The jobs console's handlers (packages/admin's `Jobs`), as its tree's endpoints answer them
+		# (D-167), behind a guard of its own: its data for a query (or, asked for its events, its
+		# stream of changes), an action, and one job.
+		("GET", "/admin/jobs/api") =>
+			Middleware.run!(
+				admins_only,
+				request,
+				context,
+				|passed, handed|
+					if (Server.header(passed, "accept") ?? "").contains("text/event-stream") {
+						Endpoint.stream!(console_changes, passed, handed)
+					} else {
+						Endpoint.respond!(console_view, passed, handed)
+					},
+			)
+		("POST", "/admin/jobs/api") => Middleware.run!(admins_only, request, context, |passed, handed| Endpoint.respond!(console_act, passed, handed))
+		("GET", "/admin/jobs/api/job") => Middleware.run!(admins_only, request, context, |passed, handed| Endpoint.respond!(console_job, passed, handed))
 		# The signed URLs of a file: or memory: bucket (packages/storage), on a route of the app's.
 		(_, "/_storage") => Storage.signed_route!(request, "STORAGE_URL")
 		# Signed links at a path of the app's choosing (`signed_url!`'s `at`).
@@ -860,8 +888,6 @@ route! = |request, context| {
 		(_, "/fixture/shout") => Fixture.shout_route!(request)
 		(_, "/fixture/state") => Fixture.state_route!(request)
 		(_, "/fixture/migrated") => Fixture.migrated_route!(request)
-		# The jobs page mounted a second time, at another path, behind the same guard.
-		(_, "/admin/mounted") => Middleware.run!(admins_only, request, context, |passed, _| JobsPage.respond!(passed, { mount: "/admin/mounted" }))
 		("GET", "/jobs/ticks") => {
 			found : Try(List({ ticks : I64 }), [DbErr(Str), BadRow(Str)])
 			found = Db.all!("select count(*) as ticks from job_log where kind = 'tick'", [])

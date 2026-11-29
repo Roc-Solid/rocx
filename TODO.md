@@ -265,6 +265,19 @@ and what is parked, with why.
 
 ### Packages and examples
 
+- **The rest of the admin pages as Roc Solid pages (D-167), in this order:** packages/admin's tables
+  admin as a mounted tree (`AdminPage`, `View` and `Look`'s HTML strings; the docs site's
+  `<iframe srcdoc>` previews of it become live components); then the dev mailbox
+  (packages/email's `/__rocx/mail`) and the stories catalog (`rocx-cli/catalog.html`, vanilla JS) as
+  trees rocx mounts under `/__rocx/` in a dev build, after which `AdminHtml` and a plugin's HTML
+  `early` pages go; then guard's maintenance page (a 503 the app's `+error.rocx` draws) and the
+  OpenAPI viewer (a component in a page, not `OpenApi.page_route`'s HTML).
+- **Mounted trees' limits (D-167):** on a phone a link into a tree opens the system's browser (the
+  phone navigates by the app's table alone: give it each tree's); a static copy leaves trees out; no
+  mount under a `[param]`; `rocx dev` watches only the trees mounted when it started. The jobs
+  console's "Back to the app" goes to `/`, where `AdminHtml`'s remembered the page the reader came
+  from.
+
 - **Apps still keeping their own users (D-134):** `rocx new`'s template (templates/app: its users
   table and `made!`), examples/notes (`Store.person_for!`) and packages/stripe's example
   (`Accounts.made!`) onto `Auth.user_for!`; drop `crypto` from packages/auth/example's header if it
@@ -362,9 +375,10 @@ and what is parked, with why.
 
 ### Tests and CI
 
-- **server/test/sqlite.test.mjs's "the jobs page in a browser" times out in Chromium now and then**
-  (2026-11-29: 4 of 10 runs, each at another step: a post, a page's heading, the link elsewhere;
-  6be54a3, before the plugins' marks, too). Gecko passed every run. Its waits are 5 s.
+- **examples/uptime's jobs console browser test is skipped in Gecko** until branch gecko-ci lands:
+  in Gecko the engine answers a read a page refreshes (`refresh!`, or its query changing back) from
+  the answers the document came with, never asking the server. gecko-ci fixes it, removes the skip
+  and runs the test in both engines.
 - **The conformance suite (D-158, `just conformance`)** covers 26 pages; not yet channels, actions,
   drags, glides, fades, scrolling, or a page that makes the engine focus something. A page added for
   those has no runtime.js documents to start from: record it from the engine, and check it by hand
@@ -410,7 +424,7 @@ and what is parked, with why.
   file's bytes, but it is a second way to keep a file, and needs packages/storage to have a browser
   half (a plugin script) and a way to tell the app the file landed. Left out of D-055 for one way
   per job; worth it once an app keeps files too big for a request's body.
-- **packages/jobs:** a job's log in the jobs page, parked by the maintainer on 2026-11-23 with its
+- **packages/jobs:** a job's log in the jobs console, parked by the maintainer on 2026-11-23 with its
   two options in its `PROPOSALS.md`.
 - **Errors in an editor, beyond a build's** (the user, 2026-11-24: `rocx check` is enough for now;
   the VS Code extension shows a `rocx dev` task's on each build, and a `rocx check` task's): `rocx

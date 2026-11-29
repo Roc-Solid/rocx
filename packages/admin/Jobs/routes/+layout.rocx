@@ -1,0 +1,26 @@
+import pf.Html
+import admin.Console
+import admin.Look
+import ../Generated/Styles
+
+## The jobs console's document (D-167): its own, so none of the app's layouts or styles reach it.
+## Its icon in the browser's tab (the bird on a conveyor belt, `Look.brand_icon_url`), the
+## console's look (`Console`), the stylesheet of the tree's components, and the page, which says its
+## title (`<Title>`).
+view! = |{ children, .. }|
+	<>
+		<!doctype html>
+		<html lang="en">
+			<head>
+				<meta charset="utf-8" />
+				<meta name="viewport" content="width=device-width, initial-scale=1" />
+				<meta name="color-scheme" content="light dark" />
+				<meta name="robots" content="noindex" />
+				<title>Jobs</title>
+				<link rel="icon" href={Look.brand_icon_url(Jobs)} />
+				<NoHydration>{Html.element("style", [], [Html.source_text(Console.css)])}</NoHydration>
+				<NoHydration>{Styles.style}</NoHydration>
+			</head>
+			<body class="rocx-admin">{...children}</body>
+		</html>
+	</>

@@ -5,7 +5,7 @@ import pf.Server
 import jobs.Calendar
 import Look
 
-## The server's admin pages (the jobs page, the dev mailbox), in the admin look (`Look`: its shared
+## The dev mailbox's pages (packages/email's `Mailbox`), in the admin look (`Look`: its shared
 ## rules and helpers): whole HTML documents answered as they are, their own rules among the shared
 ## ones (`stylesheet`), and a few lines of script: they refresh the page when its stream of events
 ## says something changed (`changes`), keep its times (`3 s ago`) current, say whether the page is

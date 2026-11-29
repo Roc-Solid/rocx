@@ -100,7 +100,7 @@ and `--debug`; under them it starts with a warning, and the plugin runs nothing.
 
 ### Finished jobs are swept
 
-A finished job's row stays in `rocx_jobs` for a while, for the jobs page and for trying a failed one
+A finished job's row stays in `rocx_jobs` for a while, for the jobs console and for trying a failed one
 again, then the sweep deletes it: a done job `keep_done_ms` after it finished (a week), a failed or
 canceled one `keep_failed_ms` after (30 days), since someone may still want to read why it failed.
 The sweep runs when the server starts and every `sweep_ms` after (an hour), so a row outlives its
@@ -122,7 +122,7 @@ only the app's modules' kinds. Its plugin brings it:
 - `Job.call(kind)` in its `calls`: the call each of its jobs runs in, named as the kind is
   (`<plugin>.<name>`);
 - `Job.adopt!(kind)` in its `starts`: the jobs plugin's registry lists the kind, so the workers
-  take its jobs, the jobs page shows it, and its jobs a stop cut short are queued again;
+  take its jobs, the jobs console shows it, and its jobs a stop cut short are queued again;
 - `Plugin("jobs")` in its `needs`, so the jobs plugin starts first.
 
 ```roc
@@ -218,7 +218,7 @@ on from its next time.
 
 ## Listing and control
 
-These are what the jobs page (packages/admin's `JobsPage`) is made of, and an app can build its own
+These are what the jobs console (packages/admin's jobs tree, `Jobs`) is made of, and an app can build its own
 pages on them:
 
 ```roc
@@ -257,7 +257,7 @@ the sweep on rows they age past a short keep.
 
 ## Not yet
 
-- **A job's log in the jobs page**: the lines each attempt logged, kept with the attempt and shown
+- **A job's log in the jobs console**: the lines each attempt logged, kept with the attempt and shown
   in the job's drawer. Today a run's lines are in the server's log, with its job's id. PROPOSALS.md
   weighs two options: the package alone (`job.log!`), or the host collecting every line logged
   during an isolated call (recommended).
@@ -268,9 +268,9 @@ Jobs and cron were once the platform's own (`pf.Job`, `pf.Cron`, `pf.JobsPage`).
 then moves like this:
 
 - Name the package in the app's header (`jobs: "…/packages/jobs/main.roc"`), and import
-  `jobs.Job` and `jobs.Cron` instead of `pf.Job` and `pf.Cron`. The jobs page is `admin.JobsPage`
-  (packages/admin, which the header names too), on a route file of the app's, behind its folder's
-  middleware (D-116): `respond! = |{ request, .. }| JobsPage.respond!(request, { mount: "/admin/jobs" })`.
+  `jobs.Job` and `jobs.Cron` instead of `pf.Job` and `pf.Cron`. The jobs page is packages/admin's
+  jobs console (the header names packages/admin too), a route tree mounted by a `+mount.roc` of the
+  app's, behind its folder's middleware (D-167): `mount = Jobs.mount({})`, with `import admin.Jobs`.
 - List the plugin: `plugins: [Job.plugin({ jobs: App.jobs, crons: [...] })]`. Schedules move from
   `App.program`'s `crons`, which is gone, to the plugin's.
 - `--job-workers` and `--job-retry-ms` are gone: the plugin's `workers` and `retry_ms` replace them.

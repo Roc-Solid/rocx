@@ -554,8 +554,8 @@ not part of the platform.
   canceled ones after 30 days; `keep_done_ms`, `keep_failed_ms`, `sweep_ms`), on Postgres or
   SQLite. They use the database and its notifications, background loops, and isolated calls with
   time limits. A job is queued with `Job.enqueue!(kind, input, {})`, the options a record with
-  defaults (`{ when: At(ms) }`, `{ key, … }` for `enqueue_keyed!`). The jobs page is
-  packages/admin's, on a route file of the app's (`JobsPage.respond!`, D-116). See
+  defaults (`{ when: At(ms) }`, `{ key, … }` for `enqueue_keyed!`). The jobs console is
+  packages/admin's, a route tree the app mounts (`+mount.roc`, D-167). See
   `packages/jobs/README.md`.
 - **Email** (packages/email, D-035): `Email.plugin({})` sends over SMTP (`SMTP_URL`, `MAIL_FROM`)
   on `Tcp` with TLS. Without an SMTP server it keeps mail in `Kv` only under `--dev` (the dev
@@ -1504,7 +1504,7 @@ JSON keeps the fields as they are, numbers with their units in their names.
 Under `--dev`, the server lists the places to open under its address as it starts: the app's
 stories, its OpenAPI document (the page if a route of the app's answers `/openapi.html`, else the
 document if one answers `/openapi.json`, D-116), what each plugin adds (`Plugin.Link`: the mailbox,
-the sign-in page) and what the app names itself (`App.program({ links })`: its jobs page, say). A
+the sign-in page) and what the app names itself (`App.program({ links })`: its jobs console, say). A
 path is the server's; a whole URL is listed as it is. In JSON it is one event, `rocx server:
 links`, a link a field.
 
@@ -1624,7 +1624,7 @@ makes its plugin from options of its own (a nominal record whose fields without 
 required). A plugin generic in the app's context is a function even with no options
 (`Acme.plugin({})`).
 
-### A package's routes are the app's files (D-116)
+### A package's routes are the app's files (D-116, D-167)
 
 Every URL an app answers is a file under its `routes/`. A package that answers requests offers
 handlers instead of routes: functions of the request (and whatever the route concerns) that answer
@@ -1632,10 +1632,19 @@ it, each checking its methods (405 for any other). The app calls one from a rout
 at the path it wants, behind the middleware of the folder it puts the file in:
 
 ```roc
-# routes/(admin)/admin/jobs/+server.roc, behind routes/(admin)/+middleware.roc
-import admin.JobsPage
+# routes/push/key/+server.roc
+respond! = |{ request, .. }| Push.key_route!(request)
+```
 
-respond! = |{ request, .. }| JobsPage.respond!(request, { mount: "/admin/jobs" })
+A package with pages of its own offers a route tree (D-167): its own `routes/` folder, with its root
+layout, pages, endpoints and error page, which a `+mount.roc` puts at its folder's path, behind that
+folder's middleware. Its endpoints read what the mount gives them (`Mount.config`):
+
+```roc
+# routes/(admin)/admin/jobs/+mount.roc, behind routes/(admin)/+middleware.roc
+import admin.Jobs
+
+mount = Jobs.mount({ back: { label: "Status", href: "/admin" } })
 ```
 
 So a folder guards a package's handlers as it guards the app's own routes, `rocx routes` lists
@@ -1651,7 +1660,7 @@ what the app does with a Stripe event (`on_event!`).
 | packages/posthog | `PostHog.errors_route!`, `script_route` | `routes/rocx-errors/`, `routes/rocx-errors.js/` |
 | packages/stripe | `Stripe.webhook_route!` | `routes/stripe/webhook/` |
 | packages/storage | `Storage.signed_route!` | `routes/_storage/`, where its signed links point |
-| packages/admin | `JobsPage.respond!` | `routes/(admin)/admin/jobs/` |
+| packages/admin | its jobs tree, `mount = Jobs.mount({ … })` | `routes/(admin)/admin/jobs/+mount.roc` |
 | the platform | `OpenApi.document_route`, `OpenApi.page_route` | `routes/openapi.json/`, `routes/openapi.html/` |
 
 An app writes a file only for the steps it uses (an app that signs people in itself has none of
@@ -1998,8 +2007,8 @@ it over HTTP:
   queued in a transaction, another app's left alone, attempts per kind, time limits cutting a run
   off (at Postgres, a socket, a socket's `read_within!` given a minute and another server, and in
   Roc that never waits, with SIGURG kept to the server's thread), keys unique while pending, cancel
-  and move, listing, a database migrated before jobs were a package; the jobs page (behind a guard,
-  its forms, its stream); cron.
+  and move, listing, a database migrated before jobs were a package; the jobs console's handlers
+  (behind a guard: its data, a job, its actions, its stream); cron.
 - **Email** through packages/email's plugin: the outbox, the dev mailbox (in memory, only under
   `--dev`), a server with no `SMTP_URL` refused at start without `--dev` or `--debug` (D-079), and
   SMTP to a server the test runs.
@@ -2047,7 +2056,7 @@ parameters and rows, transactions and a failing script, 40 read-then-write trans
 that each see the one before, a read beside a held write, notifications on commit only, the
 platform's and a plugin's tables made once, actors' state and timers across a restart, a plugin
 that needs Postgres refused, jobs (in a transaction, retried, keyed, cut off at their time limit
-with the statement interrupted and the transaction rolled back), cron, the jobs page,
+with the statement interrupted and the transaction rolled back), cron, the jobs console's data,
 packages/admin, and transactions inside transactions (`nested-checks.mjs`: on Turso in WAL mode
 too, and a level that loses to another's write on Turso's MVCC).
 

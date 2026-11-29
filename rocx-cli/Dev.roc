@@ -21,6 +21,7 @@ import Fs
 import Hosts
 import qr.Qr
 import Remap
+import Routes
 import Term
 import Text
 
@@ -298,7 +299,7 @@ Dev := [].{
 				}
 			},
 			base: dir,
-			watch: [dir],
+			watch: [dir].concat(Dev.tree_packages!(dir)),
 			skip: ["build", "dist", "Generated", "node_modules", "static"],
 			edited!: |path| Dev.app_edit!(path),
 			build!: |{}| Dev.build_app!({ dir, shown, main, client, server, tools, phone, opt: $opt }),
@@ -498,6 +499,29 @@ Dev := [].{
 		}
 		!(path.ends_with(".roc") and Dev.rocx_wrote!(path))
 	}
+
+	## The packages whose route trees the app mounts (D-167), as real paths: their files are the
+	## app's pages and endpoints too, so `rocx dev` builds again when one changes. A mount added while
+	## it runs is watched from its next start.
+	tree_packages! : Str => List(Str)
+	tree_packages! = |dir|
+		match Routes.route_table(Routes.find_route_files!(Fs.join([dir, "routes"]))) {
+			Ok(table) =>
+				match Routes.trees!(dir, table) {
+					Ok(trees) => {
+						var $roots = []
+						for tree in trees {
+							root = Fs.real!(Fs.dirname(Fs.dirname(tree.routes)))
+							if !$roots.contains(root) {
+								$roots = $roots.append(root)
+							}
+						}
+						$roots
+					}
+					Err(_) => []
+				}
+			Err(_) => []
+		}
 
 	## Whether rocx wrote a .roc file: beside its .rocx, or its last line rocx's marker.
 	rocx_wrote! : Str => Bool

@@ -64,7 +64,7 @@ and nested transactions (D-076). And one more the user asked for: impersonation
 - **A gate in the package**: since D-132 a check is the app's own (`Policy.need` in a route, `can`
   in a folder's `+middleware.roc`), so a package middleware would save a folder three lines;
   only if apps write the same one.
-- **An admin's page** (packages/admin, as its jobs page): a user's grants, given and ended there.
+- **An admin's page** (packages/admin, as its jobs console): a user's grants, given and ended there.
 - **Roles on Turso**: the open grant is a partial unique index and an upsert on it; not tried on
   Turso yet.
 

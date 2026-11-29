@@ -5,17 +5,19 @@
 ## boolean, one declared json, a real, a null); transactions, and a script that fails; writes taking
 ## turns, and reads going on beside one; what is notified, heard once its transaction commits; a
 ## plugin's migrations for SQLite alone; an actor's state, kept; jobs (queued in a transaction or
-## not, tried again, keyed, cancelled, moved, cut off past their time limit), cron, and the jobs page;
+## not, tried again, keyed, cancelled, moved, cut off past their time limit), cron, and the jobs console's data;
 ## transactions inside transactions (D-076), as `server/test/nested-checks.mjs` asks them.
 app [program] { admin: "../../../packages/admin/main.roc", jobs: "../../../packages/jobs/main.roc", pf: platform "../../platform/main.roc" }
 
 import admin.Admin
 import admin.AdminPage
-import admin.JobsPage
+import admin.Jobs
+import admin.JobsView
 import jobs.Cron
 import jobs.Job
 import pf.Actor
 import pf.Db
+import pf.Endpoint
 import pf.Kv
 import pf.Live
 import pf.Plugin
@@ -40,7 +42,7 @@ program = {
 }
 
 ## The jobs (packages/jobs), with a schedule each second, a short first retry and a sweep twice a
-## second; the jobs page (packages/admin), open to all; and a plugin that works with SQLite alone
+## second; the jobs console's data (packages/admin), open to all; and a plugin that works with SQLite alone
 ## (`needs`), with a migration for each database (the server applies SQLite's) and one for any.
 plugins : List(Plugin.Value(Str))
 plugins = [
@@ -83,8 +85,9 @@ route! : Server.Request, Str => Server.Response
 route! = |request, context| {
 	query = request.query
 	match (request.method, request.path) {
-		# The jobs page (packages/admin), open to all, on a route of the app's.
-		(_, "/admin/jobs") => JobsPage.respond!(request, { mount: "/admin/jobs", back: { label: "Tests", href: "/" } })
+		# The jobs console's data (packages/admin's `Jobs`, D-167), as its tree's endpoint answers it,
+		# open to all.
+		("GET", "/admin/jobs/api") => Endpoint.respond!(console_view, request, context)
 		("GET", "/flavor") =>
 			text(
 				200,
@@ -606,6 +609,10 @@ db_admin = {
 		{ name: "admin_authors", title: "name" },
 	],
 }
+
+## The jobs console's data for a query, as its tree's endpoint answers it (D-167).
+console_view : Endpoint(c, {}, JobsView.View)
+console_view = Endpoint.local("GET", "/admin/jobs/api", |asked, _, {}| Jobs.view!({ back: { label: "Tests", href: "/" } }, asked.query))
 
 text : U16, Str -> Server.Response
 text = |status, body| Server.response(status, [{ name: "content-type", value: "text/plain; charset=utf-8" }], body)

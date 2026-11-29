@@ -11,6 +11,7 @@ import Routes
 import Stories
 import ServerOnly
 import Content
+import Header
 
 Build := [].{
 
@@ -67,6 +68,10 @@ Build := [].{
 		var $browser = []
 		var $codes = []
 		var $styles = []
+		# A mounted tree's own stylesheet (D-167): its route files' <style>s, by its folder under
+		# Generated/; the package components' are in each tree's too.
+		var $tree_styles = []
+		var $package_styles = []
 		var $stories = []
 		var $contexts = []
 		# D-070's check across files (`held_once`): what components' bodies read once, and match arms'
@@ -110,28 +115,54 @@ Build := [].{
 				Ok(made) => made
 				Err(Problem(message)) => return Ok({ failed: Bool.True, written: $written, said: $said.append("✗ ${here}/${message}") })
 			}
-		routed = Routes.entries(table).map(|entry| { path: Fs.join([routes].concat(entry.file.split_on("/"))), entry })
+		# The trees the app's mounts mount (D-167): a package's route files, written under
+		# Generated/<Tree>/ as the app's are under Generated/, their paths under the mount's.
+		trees =
+			match Routes.trees!(dir, table) {
+				Ok(found) => found
+				Err(Problem(message)) => return Ok({ failed: Bool.True, written: $written, said: $said.append("✗ ${here}/${message}") })
+			}
+		routed =
+			Routes.entries(table)
+				.map(|entry| { path: Fs.join([routes].concat(entry.file.split_on("/"))), entry, out: Fs.join([dir, Build.generated, "${entry.module_name}.roc"]), module_path: "${Build.generated}/${entry.module_name}", tree: None })
+				.concat(trees.join_map(|tree| Routes.entries(tree.table).map(|entry| { path: Fs.join([tree.routes].concat(entry.file.split_on("/"))), entry, out: Fs.join([dir, Build.generated, tree.dir, "${entry.module_name}.roc"]), module_path: "${Build.generated}/${tree.dir}/${entry.module_name}", tree: Some({ routes: tree.routes, dir: tree.dir, named: tree.named, own: tree.own }) })))
 		var $route_outputs = []
 		for each in routed {
 			path = each.path
 			entry = each.entry
-			out = Fs.join([dir, Build.generated, "${entry.module_name}.roc"])
+			out = each.out
 			$route_outputs = $route_outputs.append(out)
 			if Fs.exists!(out) and !Build.is_generated!(out) {
 				$said = $said.append("✗ ${Fs.relative(cwd, path)}: ${Fs.relative(cwd, out)} exists and was not written by rocx; rename one of them")
 				$failed = Bool.True
 			} else {
-				source = Build.link_components(Fs.read_or_empty!(path), path, dir, pkgs)
+				read = Fs.read_or_empty!(path)
+				source =
+					match each.tree {
+						None => Build.link_components(read, path, dir, pkgs)
+						# A tree's file imports its package by its folder's name, as the app's header names it,
+						# and its generated modules from beside its routes/ (`../Generated/Api`): the app's.
+						Some(tree) => {
+							renamed = if (tree.own != tree.named) Build.rename_package_imports(read, tree.own, tree.named) else read
+							Build.link_components(Routes.tree_imports(renamed, { path, out, routes: tree.routes, home: dir, dir: tree.dir }), out, dir, pkgs)
+						}
+					}
 				file = Fs.relative(cwd, path)
-				module_path = "${Build.generated}/${entry.module_name}"
+				module_path = each.module_path
 				place = { name: entry.module_name, source: path, generated: out }
+				# A tree's file has its imports written from its module's place already (`Routes.tree_imports`).
+				module_of = |code|
+					match each.tree {
+						None => Routes.route_module(code, place)
+						Some(_) => Routes.tree_route_module(code, place)
+					}
 				server_copy = { module_path, client: Bool.False, contexts, views, route: Bool.False, dev: options.dev }
 				attempt =
 					match Transpile.transpile_module(source, file, server_copy) {
 						Err(Rocx(problem)) => Err(Build.rocx_message!(path, problem))
 						Err(Crash(message)) => Err("✗ ${message}")
 						Ok(made) =>
-							match Routes.route_module(made.code, place) {
+							match module_of(made.code) {
 								Err(Problem(message)) => Err("✗ ${message}")
 								Ok(server_module) => {
 									# A directory's middleware is the server's alone: nothing the browser builds reaches it,
@@ -139,13 +170,13 @@ Build := [].{
 									browser_module =
 										match options.client {
 											None => Ok(None)
-											Some(_) if entry.kind == "middleware" => Ok(None)
+											Some(_) if entry.kind == "middleware" or entry.kind == "mount" => Ok(None)
 											Some(_) =>
 												match Transpile.transpile_module(source, file, { module_path, client: Bool.True, contexts, views, route: Bool.True, dev: options.dev }) {
 													Err(Rocx(problem)) => Err(Build.rocx_message!(path, problem))
 													Err(Crash(message)) => Err("✗ ${message}")
 													Ok(browser_made) =>
-														match Routes.route_module(browser_made.code, place) {
+														match module_of(browser_made.code) {
 															Ok(text) => Ok(Some(text))
 															Err(Problem(message)) => Err("✗ ${message}")
 														}
@@ -171,7 +202,15 @@ Build := [].{
 						$handed = $handed.concat(made.handed.map(|h| { tag: h.tag, prop: h.prop, name: h.name, line: h.line, column: h.column, file, path }))
 						$codes = $codes.append(made.code)
 						file_in_app = Fs.relative(dir, path)
-						$styles = $styles.concat(made.styles.map(|style| { file: file_in_app, line: style.line, component: style.component, css: style.css }))
+						made_styles = made.styles.map(|style| { file: file_in_app, line: style.line, component: style.component, css: style.css })
+						match each.tree {
+							None => {
+								$styles = $styles.concat(made_styles)
+							}
+							Some(tree) => {
+								$tree_styles = $tree_styles.concat(made_styles.map(|style| { dir: tree.dir, style }))
+							}
+						}
 						match browser_text {
 							Some(text) => {
 								$browser = $browser.append({ key: "${out.drop_suffix(".roc")}.rocx", value: text })
@@ -265,6 +304,7 @@ Build := [].{
 							$codes = $codes.append(made.code)
 							file_in_app = Fs.relative(dir, path)
 							$styles = $styles.concat(made.styles.map(|style| { file: file_in_app, line: style.line, component: style.component, css: style.css }))
+							$package_styles = $package_styles.concat(made.styles.map(|style| { file: file_in_app, line: style.line, component: style.component, css: style.css }))
 							from = Fs.relative(Fs.dirname(out), path)
 							if Build.write!(out, Build.reattribute(made.code, from)) {
 								$written = $written + 1
@@ -282,8 +322,9 @@ Build := [].{
 		}
 		# The browser's app, for an app of component pages (`--client`): written with its copy.
 		var $main = None
-		# The app's stylesheet as a file in that copy (`static/rocx/styles-<hash>.css`), when it has one.
-		var $sheet = None
+		# The app's stylesheet as a file in that copy (`static/rocx/styles-<hash>.css`), when it has one,
+		# and each mounted tree's.
+		var $sheets = []
 		# What each of Api's imports is for (the routes' types that name the module), for the browser's
 		# copy, which reaches them through it.
 		var $contract = []
@@ -321,10 +362,27 @@ Build := [].{
 				$said = $said.append("✗ ${here}/${problem}")
 				$failed = Bool.True
 			}
+			# A tree's route files are checked as the app's are, each said at its file in the package.
+			for tree in trees {
+				in_package = Fs.relative(cwd, tree.routes)
+				for server in tree.table.servers {
+					defined = Routes.defs_of(tree.sources, server.file)
+					if defined.methods.is_empty() and !defined.respond and Routes.defs_of(tree.sources, server.file).channel == None {
+						$said = $said.append("✗ ${in_package}/${server.file}: a +server answers methods: define one of ${Str.join_with(Routes.method_names, ", ")}, or respond!, or a channel (channel!)")
+						$failed = Bool.True
+					}
+				}
+				for problem in Routes.view_problems(tree.table, tree.sources).concat(Routes.meta_problems(tree.table, tree.sources)).concat(Routes.middleware_problems(tree.table, tree.sources)).concat(Routes.contract_problems(tree.table, tree.sources)) {
+					$said = $said.append("✗ ${problem.replace_first("routes/", "${in_package}/")}")
+					$failed = Bool.True
+				}
+			}
 			for warning in Routes.idle_middlewares(table) {
 				$said = $said.append("⚠ ${here}/${warning}")
 			}
-			pages = Routes.has_pages(table)
+			# A mounted tree's pages are the app's too (D-167): its Root renders them, by the path.
+			paged = trees.keep_if(|tree| Routes.has_pages(tree.table))
+			pages = Routes.has_pages(table) or !paged.is_empty()
 			jobs = Routes.jobs_in!(dir, table)
 			actors = Routes.actors_in!(dir, table)
 			for problem in jobs.problems.concat(actors.problems) {
@@ -397,19 +455,32 @@ Build := [].{
 								None => []
 							}
 						),
-						{ build: Build.build_id!(dir, options.rocx), dev: options.dev },
+						{ build: Build.build_id!(dir, options.rocx), dev: options.dev, trees: paged.map(|tree| { dir: tree.dir, parts: tree.mount.parts }) },
 					),
 				},
 			] else []
 			# The stylesheet is a file the browser keeps (its name its content's hash) when there is a
 			# browser's copy to put it in, beside start.js; a build without one has it inline.
 			css = Build.stylesheet($styles)
-			sheet =
+			sheet_of = |text|
 				match options.client {
-					Some(_) if pages and !css.is_empty() => Some({ name: Build.stylesheet_name(css), css })
+					Some(_) if pages and !text.is_empty() => Some({ name: Build.stylesheet_name(text), css: text })
 					_ => None
 				}
-			$sheet = sheet
+			sheet = sheet_of(css)
+			tree_sheets = trees.map(
+				|tree| {
+					text = Build.stylesheet($tree_styles.keep_if(|each| each.dir == tree.dir).map(|each| each.style).concat($package_styles))
+					{ dir: tree.dir, css: text, sheet: sheet_of(text) }
+				},
+			)
+			$sheets = [sheet].concat(tree_sheets.map(|each| each.sheet)).keep_oks(
+				|each|
+					match each {
+						Some(file) => Ok(file)
+						None => Err(NoSheet)
+					},
+			)
 			modules_written =
 				[{ name: "Routes", content: Routes.routes_module(table, sources, placed) }]
 					.concat(stories_page)
@@ -433,7 +504,36 @@ Build := [].{
 					None => {}
 				}
 			}
-			for each in modules_written {
+			# Each tree's own modules (D-167), under Generated/<Tree>/: its Routes, its Root (its pages in its
+			# own root layout, built with the app's build id), its Api and Handlers, its Paths, and where it is
+			# mounted with what the app gives it (Mount). The browser's copy has its Api's browser half.
+			build_id = Build.build_id!(dir, options.rocx)
+			tree_modules =
+				trees.join_map(
+					|tree| {
+						in_tree = |name| "${tree.dir}/${name}"
+						served = !tree.table.servers.is_empty()
+						styled =
+							match tree_sheets.find_first(|each| each.dir == tree.dir) {
+								Ok(found) => Build.styles_module(found.css, found.sheet)
+								Err(_) => Build.styles_module("", None)
+							}
+						[{ name: in_tree("Routes"), content: Routes.tree_routes_module(tree) }, { name: in_tree("Paths"), content: Routes.paths_module(tree.table, tree.sources) }, { name: in_tree("Mount"), content: Routes.mount_module(tree) }, { name: in_tree("Styles"), content: styled }]
+							.concat(if (Routes.has_pages(tree.table)) [{ name: in_tree(Build.root_module_name), content: Routes.root_module(tree.table, tree.sources, [], { build: build_id, dev: options.dev, trees: [] }) }] else [])
+							.concat(if (served) [{ name: in_tree("Api"), content: Routes.api_module(tree.table, tree.sources, { client: Bool.False, tags: [], title }) }, { name: in_tree("Handlers"), content: Routes.handlers_module(tree.table, tree.sources) }] else [])
+					},
+				)
+			match options.client {
+				Some(_) => {
+					for tree in trees {
+						if !tree.table.servers.is_empty() {
+							$browser = $browser.append({ key: Fs.join([dir, Build.generated, tree.dir, "Api.rocx"]), value: Routes.api_module(tree.table, tree.sources, { client: Bool.True, tags: [], title: "app" }) })
+						}
+					}
+				}
+				None => {}
+			}
+			for each in modules_written.concat(tree_modules) {
 				out = Fs.join([dir, Build.generated, "${each.name}.roc"])
 				$route_outputs = $route_outputs.append(out)
 				if Fs.exists!(out) and !Build.is_generated!(out) {
@@ -490,7 +590,7 @@ Build := [].{
 		match options.client {
 			Some(client) => {
 				target = Fs.resolve(cwd, [client])
-				Build.write_client!(dir, target, $browser, { main: $main, sheet: $sheet, minify: !options.dev }, options.rocx)?
+				Build.write_client!(dir, target, $browser, { main: $main, sheets: $sheets, minify: !options.dev }, options.rocx)?
 				# What the browser's copy reaches but can't compile (a module that imports pf.Db): said
 				# where the import that reaches it is, before the browser's build fails far from it.
 				# From what the browser builds: the main.roc rocx wrote, or the copy's apps on the web
@@ -938,11 +1038,12 @@ Build := [].{
 	## an app on the server platform (the app's own main.roc): it is the server's program, which the
 	## browser's copy can't compile. `main`: for an app of component pages, the browser's app
 	## (main.roc), with the app's directory as the build shows it; an app of endpoints alone has none.
-	## `sheet`: the app's stylesheet, written as a file beside start.js (`static/rocx/<name>`).
-	write_client! : Str, Str, List({ key : Str, value : Str }), { main : [Some(Str), None], sheet : [Some({ name : Str, css : Str }), None], minify : Bool }, Str => Try({}, [Problem(Str)])
+	## `sheets`: the app's stylesheet and each mounted tree's (D-167), written as files beside start.js
+	## (`static/rocx/<name>`).
+	write_client! : Str, Str, List({ key : Str, value : Str }), { main : [Some(Str), None], sheets : List({ name : Str, css : Str }), minify : Bool }, Str => Try({}, [Problem(Str)])
 	write_client! = |dir, out, client, wrote, rocx| {
 		main = wrote.main
-		sheet = wrote.sheet
+		sheets = wrote.sheets
 		root = Fs.resolve(dir, [])
 		target = Fs.resolve(out, [])
 		if target == root or (Fs.relative(target, root).split_on("/").first() ?? "") != ".." {
@@ -997,11 +1098,8 @@ Build := [].{
 				# (D-158): one request, kept a year by D-148's version as start.js is.
 				bootstrap = Build.start_js(Fs.read_or_empty!(Fs.join([rocx, "web", "engine.js"])), Fs.read_or_empty!(Fs.join([rocx, "web", "start.js"])))
 				_ = Build.write!(Fs.join([target, "static", "rocx", "start.js"]), if (wrote.minify) Minify.js(bootstrap) else bootstrap)
-				match sheet {
-					Some(file) => {
-						_ = Build.write!(Fs.join([target, "static", "rocx", file.name]), file.css)
-					}
-					None => {}
+				for file in sheets {
+					_ = Build.write!(Fs.join([target, "static", "rocx", file.name]), file.css)
 				}
 			}
 			None => {}
@@ -1053,105 +1151,13 @@ Build := [].{
 		Fs.dotted(Fs.relative(Build.real!(out), Build.real!(Fs.join([rocx, "web", "platform", "main.roc"]))))
 	}
 
-	## The `{ … }` of the first `app [program] { … }` header in `code` (`program` only, or any `[…]`).
+	## The `{ … }` of the first `app [program] { … }` header in `code` (`Header.app_header`).
 	app_header : Str, Bool -> Try(Str, [NotFound])
-	app_header = |code, program_only| {
-		bytes = code.to_utf8()
-		var $at = 0
-		while $at <= bytes.len() {
-			match Build.app_header_at(bytes, $at, program_only) {
-				Some(found) => return Ok(found)
-				None => {}
-			}
-			$at =
-				match Text.index_of_byte(bytes, '\n', $at) {
-					Ok(newline) => newline + 1
-					Err(_) => bytes.len() + 1
-				}
-		}
-		Err(NotFound)
-	}
+	app_header = |code, program_only| Header.app_header(code, program_only)
 
-	## `^app\s*\[\s*program\s*\]\s*\{([^}]*)\}` (or `\[[^\]]*\]`) at `at`.
-	app_header_at : List(U8), U64, Bool -> [Some(Str), None]
-	app_header_at = |bytes, at, program_only| {
-		if !Text.starts_with_at(bytes, "app".to_utf8(), at) {
-			return None
-		}
-		open = Text.skip_space(bytes, at + 3)
-		if Text.at(bytes, open) != '[' {
-			return None
-		}
-		close =
-			if program_only {
-				word = Text.skip_space(bytes, open + 1)
-				if !Text.starts_with_at(bytes, "program".to_utf8(), word) {
-					return None
-				}
-				after = Text.skip_space(bytes, word + 7)
-				if (Text.at(bytes, after) == ']') after else return None
-			} else {
-				match Text.index_of_byte(bytes, ']', open + 1) {
-					Ok(found) => found
-					Err(_) => return None
-				}
-			}
-		brace = Text.skip_space(bytes, close + 1)
-		if Text.at(bytes, brace) != '{' {
-			return None
-		}
-		match Text.index_of_byte(bytes, '}', brace + 1) {
-			Ok(end) => Some(Text.cut(bytes, brace + 1, end))
-			Err(_) => None
-		}
-	}
-
-	## Each `name: "path"` in a header (`platform` ones only with `platform` before the string when
-	## `with_platform`; without, those don't match at all), as `{ name, platform, path }`.
+	## Each `name: "path"` in a header (`Header.named_paths`).
 	named_paths : Str, Bool -> List({ name : Str, is_platform : Bool, path : Str })
-	named_paths = |header, with_platform| {
-		bytes = header.to_utf8()
-		var $found = []
-		var $i = 0
-		while $i < bytes.len() {
-			match Build.named_path_at(bytes, $i, with_platform) {
-				Some(each) => {
-					$found = $found.append(each.found)
-					$i = each.end
-				}
-				None => {
-					$i = $i + 1
-				}
-			}
-		}
-		$found
-	}
-
-	## `([a-z_][a-z0-9_]*)\s*:\s*(platform\s+)?"([^"]+)"` at `i`.
-	named_path_at : List(U8), U64, Bool -> [Some({ found : { name : Str, is_platform : Bool, path : Str }, end : U64 }), None]
-	named_path_at = |bytes, i, with_platform| {
-		first = Text.at(bytes, i)
-		if !(Text.is_lower(first) or first == '_') {
-			return None
-		}
-		name_end = Text.run_end(bytes, i + 1, |b| Text.is_lower(b) or Text.is_digit(b) or b == '_')
-		colon = Text.skip_space(bytes, name_end)
-		if Text.at(bytes, colon) != ':' {
-			return None
-		}
-		value = Text.skip_space(bytes, colon + 1)
-		platform_word = Text.starts_with_at(bytes, "platform".to_utf8(), value)
-		after_word = Text.skip_space(bytes, value + 8)
-		is_platform = with_platform and platform_word and after_word > value + 8 and Text.at(bytes, after_word) == '"'
-		quote = if (is_platform) after_word else value
-		if Text.at(bytes, quote) != '"' {
-			return None
-		}
-		match Text.index_of_byte(bytes, '"', quote + 1) {
-			Ok(close) if close > quote + 1 => Some({ found: { name: Text.cut(bytes, i, name_end), is_platform, path: Text.cut(bytes, quote + 1, close) }, end: close + 1 })
-			_ => None
-		}
-	}
+	named_paths = |header, with_platform| Header.named_paths(header, with_platform)
 
 	## The packages the app's server half names in its header (main.roc's, or another
 	## `app [program]`'s), besides its platform, each as the browser's app at `out` names it.

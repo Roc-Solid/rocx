@@ -182,7 +182,15 @@ test("the admin: sign-in required, a wrong password refused and never sent back,
 	// Its sidebar names the database the queue is in: uptime's is SQLite.
 	assert.match(jobs.text, /The queue, in SQLite/);
 	// packages/admin's pages lead back to the app's own admin, first in their sidebars (`back`).
-	for (const html of [tables.text, jobs.text]) assert.match(html, /<nav class="side-nav" aria-label="[^"]+"><a class="back" href="\/admin">.*?<span class="label">Status admin<\/span><\/a>/);
+	assert.match(tables.text, /<nav class="side-nav" aria-label="[^"]+"><a class="back" href="\/admin">.*?<span class="label">Status admin<\/span><\/a>/);
+	assert.match(jobs.text, /<a class="back" href="\/admin"[^>]*>/);
+	assert.match(jobs.text, /<span class="label">(<!--[^>]*-->)*Status admin(<!--[^>]*-->)*<\/span>/);
+	// Its own mark, the bird on a conveyor belt: its tab's icon, inline, and its sidebar's.
+	assert.match(jobs.text, /<link rel="icon" href="data:image\/svg\+xml,%3Csvg [^"]*class=(?:'|&#39;)mark-belt/);
+	assert.match(jobs.text, /<a class="brand" href="\/admin\/jobs"[^>]*><svg class="mark" viewBox="0 0 64 64" aria-hidden="true">.*?<rect class="mark-belt"/);
+	// The jobs console is a tree mounted at /admin/jobs (D-167): its data is its endpoint's.
+	const console = await person.read("/admin/jobs/api");
+	assert.ok(console.jobs.some((job) => job.kind === "check"));
 
 	// Signed out (the admin page's form): the session's row gone, its cookie cleared, and the old
 	// cookie signs nobody in.

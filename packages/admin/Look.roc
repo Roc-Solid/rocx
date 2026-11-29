@@ -3,7 +3,7 @@
 ## rules every admin page shares, part by part (`shared`), and its helpers (`side`, `nav_link`,
 ## `nav_label`, `header`, `panel`, `empty`, `icon`, `button`, `button_with`): the tables admin's
 ## pages are drawn with them and its own rules (`stylesheet`, `document`), and so are the server's
-## pages (`AdminHtml`: the jobs page, the dev mailbox), with theirs. On no platform, so a page in
+## pages (`AdminHtml`: the dev mailbox), with theirs. On no platform, so a page in
 ## the browser can show the tables admin too.
 Look := [].{
 
@@ -99,6 +99,11 @@ Look := [].{
 		encoded = drawn.replace_each("%", "%25").replace_each("\"", "'").replace_each("#", "%23").replace_each("<", "%3C").replace_each(">", "%3E").replace_each("{", "%7B").replace_each("}", "%7D")
 		"data:image/svg+xml,${encoded}"
 	}
+
+	## A mark's parts (`brand_parts`) as shapes a page draws as elements: each one's tag and its
+	## attributes, in order (D-167: the package's `Side` draws a console's mark with them).
+	brand_shapes : Brand -> List({ tag : Str, attrs : List((Str, Str)) })
+	brand_shapes = |brand| shapes_of(brand_parts(brand))
 
 	## A mark's parts, in a 64-unit box: Roc Solid's bird (the docs site's Logo, "Perch": a bird of
 	## folded paper), standing on its slab (`Roc`); on a conveyor belt with a parcel riding it up to
@@ -212,7 +217,7 @@ Look := [].{
 		"<form class=\"${classes}\" method=\"post\" action=\"${escape(action)}\">${Str.join_with(hidden, "")}<button>${drawn}${escape(label)}</button></form>"
 	}
 
-	## The rules every admin page shares, part by part (the jobs page's, the dev mailbox's, the
+	## The rules every admin page shares, part by part (the dev mailbox's, the
 	## tables admin's), in the order a stylesheet has them: each page's stylesheet puts its own rules
 	## among them (`Look.stylesheet`, `AdminHtml`'s).
 	Shared : { tokens : Str, shell : Str, top : Str, panels : Str, tables : Str, buttons : Str, empty : Str, narrower : Str }
@@ -558,3 +563,33 @@ expect Look.back_link({ label: "", href: "" }) == ""
 expect Look.back_link({ label: "Acme <Status>", href: "/admin?a=1&b=2" }).starts_with("<a class=\"back\" href=\"/admin?a=1&amp;b=2\"><svg") and Look.back_link({ label: "Acme <Status>", href: "/admin" }).ends_with("<span class=\"label\">Acme &lt;Status&gt;</span></a>")
 expect Look.nav_link({ href: "/db?table=a&b", icon: "", tone: "good", label: "A", count: "", on: Bool.True }) == "<a href=\"/db?table=a&amp;b\" aria-current=\"page\"><i class=\"dot tone-good\"></i><span class=\"label\">A</span></a>"
 expect Look.icon("plus").contains("<path d=\"M12 5v14M5 12h14\"/>") and Look.icon("nothing").contains("aria-hidden=\"true\"></svg>")
+
+## The shapes of a mark's parts (`<rect class="mark-bird" x="29" …/>`, each closed in itself): each
+## tag, and its attributes as written, in order.
+shapes_of : Str -> List({ tag : Str, attrs : List((Str, Str)) })
+shapes_of = |parts|
+	parts.split_on("<").keep_oks(
+		|piece| {
+			inside = piece.trim().drop_suffix("/>").drop_suffix(">").trim()
+			words = inside.split_on(" ")
+			tag = words.first() ?? ""
+			if tag.is_empty() {
+				Err(Empty)
+			} else {
+				attrs = inside.drop_prefix(tag).split_on("\"").chunks_of(2).keep_oks(
+					|pair|
+						match pair {
+							[name, value] => Ok((name.trim().drop_suffix("=").trim(), value))
+							_ => Err(Unpaired)
+						},
+				)
+				Ok({ tag, attrs })
+			}
+		},
+	)
+
+expect Look.brand_shapes(Jobs).first() == Ok({ tag: "rect", attrs: [("class", "mark-bird"), ("x", "29"), ("y", "40"), ("width", "2.6"), ("height", "9")] })
+expect Look.brand_shapes(Jobs).any(|shape| shape.tag == "circle" and shape.attrs.contains(("class", "mark-hole")))
+expect Look.brand_shapes(Roc).len() == 9
+expect Look.brand_icon(Jobs) == "<link rel=\"icon\" href=\"${Look.brand_icon_url(Jobs)}\">"
+expect [Roc, Jobs, Mailbox, Tables, Stories].all(|brand| Look.brand_shapes(brand).all(|shape| !shape.tag.is_empty() and shape.attrs.any(|(name, _)| name == "class")))

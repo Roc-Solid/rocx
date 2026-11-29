@@ -7,7 +7,7 @@
 // transactions that roll back on an error or a crash, with levels inside them (savepoints, D-076);
 // jobs run, retry and fail for good, and are queued only if their transaction commits; a kind says
 // how many times its jobs are tried and how long each may take; a key is one pending job's, by
-// which it is cancelled or moved; jobs are listed and acted on, and the jobs page shows them behind
+// which it is cancelled or moved; jobs are listed and acted on, and the jobs console's handlers show them behind
 // the app's guard; finished jobs are swept as they age; cron queues its jobs;
 // email is kept in the dev mailbox (in memory: Kv), or sent over SMTP (to
 // a server this file runs); live rooms count who is in them; actors answer one message at a time,
@@ -1355,130 +1355,93 @@ test("jobs: listed newest first, by state and kind, a page at a time; one read b
 	for (const n of [1, 3]) assert.equal(await post(`/jobs/cancel?key=${run}list${n}`), "1");
 });
 
-test("the jobs page, as a plugin (JobsPage.plugin, packages/admin): behind the app's guard; a link to the app's own pages, and Back to the app (where the reader came from) at its foot; the states, the last hour, failures, kinds, schedules and jobs; retry, cancel and run now as forms; one job in a drawer; its stream of changes", { skip: skipDb }, async () => {
+test("the jobs console's handlers (packages/admin's Jobs, D-167), on Postgres: the states, the last hour, failures, kinds, schedules and jobs, as its tree's endpoint sends them; one job; retry, cancel and run now; its stream of changes", { skip: skipDb }, async () => {
 	const admin = { "x-admin": "yes" };
-	const page = (query = "", init = {}) => get(`/admin/jobs${query}`, { ...init, headers: { ...admin, ...init.headers }, redirect: "manual" });
-	const form = (fields, headers = {}) => page("", { method: "POST", body: new URLSearchParams(fields).toString(), headers: { "content-type": "application/x-www-form-urlencoded", ...headers } });
+	const view = async (query = "") => (await get(`/admin/jobs/api${query}`, { headers: admin })).json();
+	const job = async (id) => (await get(`/admin/jobs/api/job?id=${id}`, { headers: admin })).json();
+	const act = (fields) => get("/admin/jobs/api", { method: "POST", body: new URLSearchParams({ id: "", name: "", ...fields }).toString(), headers: { ...admin, "content-type": "application/x-www-form-urlencoded" } });
 
-	const listed = await page();
-	assert.equal(listed.status, 200);
-	assert.equal(listed.headers.get("content-type"), "text/html; charset=utf-8");
-	const html = await listed.text();
-	assert.match(html, /<h1>Jobs<\/h1>/);
-	assert.match(html, /<div class="shell" data-events="\/admin\/jobs\?events=1" data-now="\d+">/);
-	assert.match(html, /<nav class="side-nav" aria-label="Jobs"><a class="back" href="\/"><svg[^>]*>.*?<\/svg><span class="label">Acme Tests<\/span><\/a><a href="\/admin\/jobs" aria-current="page">/, "the link back to the app, first in the sidebar (`back`)");
-	assert.match(html, /<a class="metric" href="\/admin\/jobs" aria-current="page"><span class="metric-label">All<\/span><strong>\d+<\/strong><\/a>/);
-	// Back to the app, at the sidebar's foot: from nowhere, its front page.
-	const toApp = (page) => /<div class="side-end"><a class="to-app" href="([^"]*)">/.exec(page)?.[1];
-	assert.equal(toApp(html), "/", "from nowhere, the front page");
-	assert.equal(listed.headers.get("set-cookie"), null, "and nothing remembered");
-	// From a page of the app's own: back there, remembered for the jobs page's other pages (a filter,
-	// a form's redirect back), which come from the jobs page itself.
-	const entered = await page("", { headers: { referer: `${server.url}/flash/page?step=2;b` } });
-	assert.equal(toApp(await entered.text()), "/flash/page?step=2;b");
-	const remembered = entered.headers.get("set-cookie");
-	assert.equal(remembered, "rocx_back=/flash/page?step=2%3Bb; Path=/admin/jobs; HttpOnly; SameSite=Lax");
-	const cookie = remembered.split(";")[0];
-	const filtered = await page("?state=failed", { headers: { referer: `${server.url}/admin/jobs`, cookie } });
-	assert.equal(toApp(await filtered.text()), "/flash/page?step=2%3Bb", "a filter, the same way back");
-	assert.equal(filtered.headers.get("set-cookie"), null);
-	// Another site's link, or an address typed: the front page, what was remembered forgotten.
-	const typed = await page("", { headers: { referer: "https://evil.example/flash/page", cookie } });
-	assert.equal(toApp(await typed.text()), "/");
-	assert.equal(typed.headers.get("set-cookie"), "rocx_back=; Path=/admin/jobs; HttpOnly; SameSite=Lax; Max-Age=0");
-	assert.match(html, /<h2>Finished jobs<\/h2>/, "the last hour");
-	assert.match(html, /<div class="bars" role="img" aria-label="In the last hour: \d+ done, \d+ done after a retry, [1-9]\d* failed">/, "its bars, the jobs that failed above among them, not an error");
-	assert.match(html, /<h2>Failures<\/h2>/, "the latest failures");
-	assert.match(html, /<a class="kind-name" href="\/admin\/jobs\?kind=twice"><code>twice<\/code><\/a><span class="kind-meta">2 attempts · no time limit<\/span>/, "a kind, its attempts and time limit");
-	assert.match(html, /kind=slow"><code>slow<\/code><\/a><span class="kind-meta">2 attempts · 300 ms limit<\/span>/);
-	assert.match(html, /kind=tick"><code>tick<\/code><\/a><form[\s\S]*?<span class="cron"><code>\* \* \* \* \* \*<\/code>every second<\/span><span class="next">next <time datetime="\d+" title="[^"]+ UTC">(in \d+ s|now)<\/time><\/span>/, "a schedule, in words, and when it runs next");
+	const all = await view();
+	assert.equal(all.note, "The queue, in Postgres");
+	assert.deepEqual(all.back, { label: "Acme Tests", href: "/" }, "the link back to the app, as the mount gives it");
+	assert.equal(all.per_page, 50);
+	assert.equal(all.hour.problem, "", "the last hour, read");
+	assert.equal(all.hour.columns.length, 12, "twelve bars of five minutes");
+	assert.ok(all.hour.columns.some((column) => column.failed > 0), "the jobs that failed above among them, not an error");
+	assert.equal(all.failures.problem, "");
+	assert.ok(all.failures.rows.length > 0, "the latest failures");
+	assert.deepEqual(all.kinds.find((kind) => kind.name === "twice"), { name: "twice", attempts: 2, timeout_ms: 0, own: true }, "a kind, its attempts and time limit");
+	assert.equal(all.kinds.find((kind) => kind.name === "slow").timeout_ms, 300);
+	const tick = all.schedules.find((schedule) => schedule.job === "tick");
+	assert.equal(tick.schedule, "* * * * * *", "a schedule");
+	assert.ok(tick.next_at > 0, "and when it runs next");
 
-	// The failed job of a kind tried twice, with its last error and a Retry button.
-	const failed = await (await page("?state=failed&kind=twice")).text();
-	const [, id] = /href="\/admin\/jobs\?state=failed&amp;kind=twice&amp;id=(\d+)"><strong>twice<\/strong><span>#\d+<\/span><\/a><span class="err" title="fails every time [^"]*">[^<]*<\/span><\/td><td><span class="state state-failed">failed<\/span><\/td><td class="n"><span class="tries">2<small> of 2<\/small><\/span><\/td>/.exec(failed) ?? [];
-	assert.ok(id, failed);
-	assert.match(failed, new RegExp(`fails every time \\(${run}twice\\)`));
-	assert.match(failed, new RegExp(`<input type="hidden" name="action" value="retry"><input type="hidden" name="id" value="${id}"><input type="hidden" name="back" value="state=failed&amp;kind=twice"><button>Retry</button>`));
-	const one = await (await page(`?state=failed&kind=twice&id=${id}`)).text();
-	assert.match(one, new RegExp(`<p class="eyebrow">Job #${id}</p><h2 id="job-title"><code>twice</code></h2>`), "in a drawer over the list");
-	assert.match(one, /<a class="icon-btn" href="\/admin\/jobs\?state=failed&amp;kind=twice" data-close/, "closed back to the list");
-	assert.match(one, /<dt>Tried<\/dt><dd>2 of 2 times<\/dd>/);
-	assert.match(one, new RegExp(`<h3>Input <small>JSON</small></h3><pre class="json">\\{\n  <span class="j-key">&quot;run&quot;</span>: <span class="j-str">&quot;${run}twice&quot;</span>\n\\}</pre>`));
-	assert.match(one, new RegExp(`<h3>Last error</h3><pre class="problem">fails every time \\(${run}twice\\)</pre>`));
-	assert.equal((await page("?id=999999999")).status, 404, "a job that isn't there");
+	// The failed job of a kind tried twice, with its last error.
+	const failed = await view("?state=failed&kind=twice");
+	assert.deepEqual([failed.hour.columns, failed.failures.rows, failed.schedules], [[], [], []], "a state asked for: no last hour, and not the overview");
+	const row = failed.jobs[0];
+	assert.deepEqual([row.kind, row.state, row.attempts, row.max_attempts], ["twice", "failed", 2, 2]);
+	assert.match(row.last_error, new RegExp(`fails every time \\(${run}twice\\)`));
+	const id = String(row.id);
+	const one = await job(id);
+	assert.equal(one.found, true);
+	assert.equal(JSON.parse(one.row.input).run, `${run}twice`, "its input");
+	assert.deepEqual(one.kind, { name: "twice", attempts: 2, timeout_ms: 0, own: true });
+	assert.equal((await job("999999999")).found, false, "a job that isn't there");
 
-	// Retry: back where it was, and it runs again (and fails again, twice).
-	const retried = await form({ action: "retry", id, back: "state=failed&kind=twice" });
-	assert.equal(retried.status, 303);
-	assert.equal(retried.headers.get("location"), "/admin/jobs?state=failed&kind=twice");
+	// Retry: it runs again (and fails again, twice).
+	const retried = await act({ action: "retry", id });
+	assert.equal(retried.status, 200);
+	assert.equal(await retried.json(), `Job #${id} is queued again.`);
 	const forGood = () => events().filter((event) => event.msg === "rocx jobs: a job failed for good" && event.kind === "twice" && String(event.id) === String(id) && event.attempts === 2).length;
 	assert.equal(await until(() => forGood() === 2), true, "tried twice more, then failed for good again");
 	assert.equal(await text(`/jobs/get?id=${id}`), `${id} twice failed 2/2 - fails every time (${run}twice)`);
-	const again = await form({ action: "retry", id: "999999999" });
-	assert.equal(again.status, 404);
+	assert.equal((await act({ action: "retry", id: "999999999" })).status, 404);
 	const done = (await jobRows("state=done&kind=note&limit=1"))[0];
-	const refused = await form({ action: "retry", id: String(done.id) });
+	const refused = await act({ action: "retry", id: String(done.id) });
 	assert.equal(refused.status, 409);
-	assert.match(await refused.text(), new RegExp(`job #${done.id} is done: it can&#39;t be retried`));
+	assert.match(await refused.text(), new RegExp(`job #${done.id} is done: it can't be retried`));
 
 	// Cancel, and run now.
 	assert.equal(await post(`/jobs/keyed?run=${run}page&key=${run}page1&in=60000`, "canceled"), "queued");
 	assert.equal(await post(`/jobs/keyed?run=${run}page&key=${run}page2&in=60000`, "run now"), "queued");
 	const [second, first] = await jobRows(`state=queued&kind=note&limit=2`);
 	assert.deepEqual([first.key, second.key], [`${run}page1`, `${run}page2`]);
-	const queuedPage = await (await page("?state=queued")).text();
-	assert.match(queuedPage, new RegExp(`name="id" value="${second.id}"><input type="hidden" name="back" value="state=queued"><button>Run now</button>`));
-	assert.equal((await form({ action: "cancel", id: String(first.id), back: "state=queued" })).headers.get("location"), "/admin/jobs?state=queued");
+	assert.ok((await view("?state=queued")).jobs.some((queued) => String(queued.id) === String(second.id) && queued.run_at > Date.now()), "queued, not due yet");
+	assert.equal((await act({ action: "cancel", id: String(first.id) })).status, 200);
 	assert.equal(await text(`/jobs/get?id=${first.id}`), `${first.id} note canceled 0/5 ${run}page1 -`);
-	assert.equal((await form({ action: "run_now", id: String(second.id) })).headers.get("location"), "/admin/jobs");
+	assert.equal((await act({ action: "run_now", id: String(second.id) })).status, 200);
 	assert.equal(await until(() => text(`/jobs/log?run=${run}page`)), `note: ${run}page run now`);
 
 	// A schedule's job, now.
-	const ticksBefore = (await jobRows("kind=tick")).filter((row) => row.key === "-").length;
-	assert.equal((await form({ action: "run_schedule", name: "tick * * * * * *" })).status, 303);
-	assert.equal((await jobRows("kind=tick")).filter((row) => row.key === "-").length, ticksBefore + 1, "queued, with no key");
-	assert.equal((await form({ action: "run_schedule", name: "nope" })).status, 409);
+	const ticksBefore = (await jobRows("kind=tick")).filter((each) => each.key === "-").length;
+	assert.equal((await act({ action: "run_schedule", name: "tick * * * * * *" })).status, 200);
+	assert.equal((await jobRows("kind=tick")).filter((each) => each.key === "-").length, ticksBefore + 1, "queued, with no key");
+	assert.equal((await act({ action: "run_schedule", name: "nope" })).status, 409);
 
-	// Another site's page can't post to it, whatever the app's guard lets through.
-	assert.equal((await form({ action: "retry", id }, { origin: "https://evil.example" })).status, 403);
-
-	// Its stream says when something changed.
+	// Its stream: `open`, then `changed` when something changes (or `quiet`).
 	const gone = new AbortController();
-	const response = await get("/admin/jobs?events=1", { headers: { ...admin, accept: "text/event-stream" }, signal: gone.signal });
+	const response = await get("/admin/jobs/api", { headers: { ...admin, accept: "text/event-stream" }, signal: gone.signal });
 	assert.equal(response.headers.get("content-type"), "text/event-stream");
 	const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
-	await new Promise((resolve) => setTimeout(resolve, 100));
+	assert.equal((await reader.read()).value, 'data: "open"\n\n');
 	assert.equal(await post(`/jobs/note?run=${run}stream`, "x"), "queued");
 	const { value } = await reader.read();
-	assert.ok(value === "data: changed\n\n" || value === "data: quiet\n\n", value);
+	assert.ok(value === 'data: "changed"\n\n' || value === 'data: "quiet"\n\n', value);
 	gone.abort();
 });
 
-test("the jobs page's guard refuses whom it refuses, whatever they ask for: GET, its stream, a form; its answer is the guard's own", { skip }, async () => {
+test("the jobs console's guard refuses whom it refuses, whatever they ask for: its data, its stream, a job, an action; its answer is the guard's own", { skip }, async () => {
 	for (const [path, init] of [
-		["/admin/jobs", {}],
-		["/admin/jobs?events=1", { headers: { accept: "text/event-stream" } }],
-		["/admin/jobs?id=1", {}],
-		["/admin/jobs", { method: "POST", body: "action=retry&id=1", headers: { "content-type": "application/x-www-form-urlencoded" } }],
+		["/admin/jobs/api", {}],
+		["/admin/jobs/api", { headers: { accept: "text/event-stream" } }],
+		["/admin/jobs/api/job?id=1", {}],
+		["/admin/jobs/api", { method: "POST", body: "action=retry&id=1&name=", headers: { "content-type": "application/x-www-form-urlencoded" } }],
 	]) {
 		const refused = await get(path, { ...init, redirect: "manual" });
 		assert.equal(refused.status, 403, `${init.method ?? "GET"} ${path}`);
-		assert.match(await refused.text(), /admins only/, "the guard's answer, not the page's");
+		assert.match(await refused.text(), /admins only/, "the guard's answer, not the console's");
 	}
-	// The route is the app's (D-116), its guard first for every method; the page answers GET (HEAD
-	// too) and POST, and 405 for any other.
-	assert.equal((await get("/admin/jobs", { method: "HEAD" })).status, 403, "a HEAD, behind the guard");
-	assert.equal((await get("/admin/jobs", { method: "PUT" })).status, 403, "a PUT, behind the guard too");
-	assert.equal((await get("/admin/jobs", { method: "PUT", headers: { "x-admin": "yes" } })).status, 405, "past it, the page takes no PUT");
-});
-
-test("the jobs page mounted by the app itself (JobsPage.respond!), at its own path, behind its own guard", { skip: skipDb }, async () => {
-	assert.equal((await get("/admin/mounted")).status, 403);
-	const mounted = await get("/admin/mounted?state=failed", { headers: { "x-admin": "yes" } });
-	assert.equal(mounted.status, 200);
-	const html = await mounted.text();
-	assert.match(html, /<div class="shell" data-events="\/admin\/mounted\?events=1" data-now="\d+">/);
-	assert.doesNotMatch(html, /class="back"/, "no link back unless the app gives one");
 });
 
 test("jobs: finished ones are swept once older than the plugin keeps them (done an hour, failed and canceled two), every half second, whatever their kind; queued ones never", { skip: skipDb }, async () => {
@@ -1496,18 +1459,6 @@ test("jobs: finished ones are swept once older than the plugin keeps them (done 
 	const left = async () => (await jobRows("kind=aged")).filter((row) => row.key.startsWith(run)).map((row) => row.key.slice(run.length));
 	await until(async () => (await left()).length === 4, 3000);
 	assert.deepEqual(await left(), ["queued-old", "canceled-young", "failed-young", "done-young"], "newest first");
-});
-
-test("JobsPage.respond! without a mount doesn't compile: the record is missing the field mount", { skip }, () => {
-	const at = join(root, "server", "test", "build", "guardless");
-	mkdirSync(at, { recursive: true });
-	writeFileSync(
-		join(at, "main.roc"),
-		'app [program] { pf: platform "../../../platform/main.roc", admin: "../../../../packages/admin/main.roc" }\n\nimport pf.Server\nimport admin.JobsPage\n\nprogram = {\n\tinit!: |started| Ok(started),\n\trespond!: |request, _| JobsPage.respond!(request, { back: { label: "Home", href: "/" } }),\n\tdatabase: Postgres,\n\tmigrations: [],\n\tactors: [],\n\tlogs: { format: Auto },\n\tplugins: [],\n\troutes: [],\n}\n',
-	);
-	const checked = spawnSync(roc(), ["check", join(at, "main.roc")], { encoding: "utf8" });
-	assert.notEqual(checked.status, 0);
-	assert.match(checked.stdout + checked.stderr, /This record is missing the field: mount\n/);
 });
 
 test("packages/admin on Postgres: its catalog read from pg_catalog, a check's values and a foreign key as choices, a row created, found, changed and deleted", { skip: skipDb }, async () => {

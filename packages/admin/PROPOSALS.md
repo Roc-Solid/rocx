@@ -6,8 +6,8 @@ server platform as it is. Each proposal below makes it simpler to use.
 ## `AdminPage` taking `Db` itself
 
 **Status (2026-11-28).** Open, and small now. A package may name the server platform since D-033,
-and list the modules the browser can compile in `browser.roc`. This one does, for the jobs page
-(D-034). `AdminPage` stays on no platform, its effects handed in, so a page in the browser can still
+and list the modules the browser can compile in `browser.roc`. This one does, for the jobs console's
+server code (D-034, D-167). `AdminPage` stays on no platform, its effects handed in, so a page in the browser can still
 show the tables admin (the docs site does).
 
 **Problem.** Every route hands the same record in:
@@ -19,7 +19,7 @@ respond! = |{ request, context, .. }| AdminPage.respond!(request, context, admin
 It is checked by the compiler, but every app writes it, and `AdminPage` can't use what only the
 server has (`Log`, to note who changed what).
 
-**Proposal.** A server-only module beside `JobsPage` (in `main.roc`, not in `browser.roc`), say
+**Proposal.** A server-only module beside `Jobs` (in `main.roc`, not in `browser.roc`), say
 `AdminRoute.respond!(request, context, config)`, which calls `AdminPage.respond!` with the server's
 effects. `AdminPage` keeps its four arguments for a page that shows the admin without a server.
 Nothing outside this package changes.
@@ -60,10 +60,13 @@ themselves, and `Sql.text_of` would keep only its formatting of moments.
 ## Settled
 
 - **One admin look** (D-033, D-034): the jobs page and its look moved into this package. `Look`
-  holds the rules every admin page shares and the helpers; `AdminHtml` (the jobs page, the dev
-  mailbox) builds on it. The copy and the guard that kept two looks in step are gone.
+  holds the rules every admin page shares and the helpers; `AdminHtml` (the dev mailbox) builds on
+  it. The copy and the guard that kept two looks in step are gone.
+- **The jobs console is a route tree** (D-167): Roc Solid pages in its own document, mounted by the
+  app's `+mount.roc`, not HTML a route's handler wrote. Its look is `Console` (the shared rules, as
+  one stylesheet) and the package's components.
 - **A package, not a platform feature** (D-034): nothing in the admin needs the host, most of it is
-  pure Roc with `expect`s, and an app that doesn't use it doesn't build it. The jobs page moved here,
+  pure Roc with `expect`s, and an app that doesn't use it doesn't build it. The jobs console moved here,
   not the admin into the platform.
 
 ## Open questions

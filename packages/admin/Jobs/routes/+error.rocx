@@ -1,0 +1,29 @@
+import pf.Html
+import admin.Empty
+import admin.Icon
+import ../Generated/Paths
+
+## What the jobs console shows where nothing is, or where its page failed (the queue can't be read):
+## why, and the way back to its front page.
+view! = |{ status, problem }|
+	<div class="shell bare">
+		<main>
+			<header class="top">
+				<div class="top-title">
+					<p class="eyebrow">{if (status == 404) "Not here" else "Jobs"}</p>
+					<h1>{if (status == 404) "Nothing is here" else "The jobs console couldn't be shown"}</h1>
+				</div>
+			</header>
+			<section class="panel">
+				{if status == 404 {
+					<Empty icon="layers" title="Nothing is here" line={problem} />
+				} else {
+					<div class="callout tone-bad">
+						<Icon name="alert" />
+						<div><strong>{"It failed (${status.to_str()})"}</strong><p class="problem">{problem}</p></div>
+					</div>
+				}}
+				<div class="panel-foot"><a class="btn" href={Paths.root}><Icon name="back" />The jobs</a></div>
+			</section>
+		</main>
+	</div>

@@ -6,8 +6,8 @@ add, change or delete it. It reads the tables from the database's own catalog on
 there is no code to generate and nothing to keep in step with the schema. You mount it with one
 route file, behind your app's own middleware.
 
-The package also draws the jobs page (`JobsPage`, [below](#the-jobs-page)), which shows the queue
-of packages/jobs, mounted with a route file too. The docs site's page, `/ecosystem/admin`, shows the admin's pages rendered
+The package also has the jobs console ([below](#the-jobs-console)), which shows the queue of
+packages/jobs: a route tree of its own that an app mounts with a `+mount.roc`. The docs site's page, `/ecosystem/admin`, shows the admin's pages rendered
 from made-up tables.
 
 ```roc
@@ -48,7 +48,7 @@ admin = {
    app [program] { admin: "../packages/admin/main.roc", pf: platform "…/server/platform/main.roc" }
    ```
 
-   The package names the server platform (for the jobs page), so its `pf` must be the same platform
+   The package names the server platform (for the jobs console), so its `pf` must be the same platform
    file the app names. The browser's half of the app sees `browser.roc` instead, which lists only
    the modules that use no platform. The browser never compiles the admin itself, since nothing in
    the browser imports a `+server.roc`.
@@ -94,7 +94,7 @@ admin answers GET, HEAD and POST; any other method is a 405.
 | `?table=books&new` | a new row's form, with its constant defaults filled in (`true`, `'draft'`, `0`) |
 | `?table=books&k.id=7&delete` | the question before a row is deleted |
 
-Every page is drawn in the admin look (`Look`), which the jobs page and the dev mailbox share: the
+Every page is drawn in the admin look (`Look`), which the dev mailbox shares (and the jobs console has, as `Console`): the
 tables in a sidebar (a row of links across the top on a phone), a header with the page's actions
 (Add, Delete), panels, light or dark to match the reader's system, and no script.
 
@@ -236,40 +236,49 @@ the options against it (`Admin.problems`), then draws the page or runs the form.
 - **A list** is two statements built by `Sql`: the count, then the page's rows. A cell in a list is
   cut to 81 characters by the database (so the page can tell it was cut); a key never is.
 
-## The jobs page
+## The jobs console
 
-`JobsPage` draws the queue of packages/jobs as a console: how many jobs are in each state, what
-finished in the last hour, the latest failures, each kind, the schedules, and the jobs, each in a
-drawer, with retry, cancel and run now as plain forms. packages/jobs's README and the docs site's
-`/ecosystem/jobs#page` describe what it shows.
+The queue of packages/jobs as a console: how many jobs are in each state, what finished in the last
+hour, the latest failures, each kind, the schedules, and the jobs, each in a drawer, with retry,
+cancel and run now. packages/jobs's README and the docs site's `/ecosystem/jobs#page` describe what
+it shows.
 
-It is a route of the app's (D-116): a route file that calls `JobsPage.respond!(request, { mount,
-back })`, in a folder whose `+middleware.roc` decides who may see it, as for any of the app's
-pages. It answers GET (HEAD too) and POST, and any other method with a 405:
+It is a route tree (D-167): pages and endpoints of its own, in `Jobs/routes/`, which an app puts at
+a path with a `+mount.roc`, in a folder whose `+middleware.roc` decides who may see it, as for any of
+the app's pages:
 
 ```roc
-# routes/(admin)/admin/jobs/+server.roc, behind routes/(admin)/+middleware.roc (`middleware = Middlewares.admin`)
-import admin.JobsPage
+# routes/(admin)/admin/jobs/+mount.roc, behind routes/(admin)/+middleware.roc (`middleware = Middlewares.admin`)
+import admin.Jobs
 
-respond! = |{ request, .. }| JobsPage.respond!(request, { mount: "/admin/jobs", back: { label: "Status admin", href: "/admin" } })
+mount = Jobs.mount({ back: { label: "Status admin", href: "/admin" } })
 ```
 
 | Field | Default | What it is |
 |---|---|---|
-| `mount : Str` | (required) | where the page is: the path of the route file that answers it |
-| `back : { label : Str, href : Str }` | none | a link back to the app's own pages, first in the page's sidebar |
+| `back : { label : Str, href : Str }` | none | a link back to the app's own pages, first in the console's sidebar |
 
-`rocx routes` lists it with the middleware around it. It needs the jobs plugin (`Job.plugin`),
-whose queue it shows.
+The tree is a Roc Solid app's routes in small: its root layout (`+layout.rocx`, its own document,
+with `Console`'s stylesheet), its page (`+page.rocx`: the console, its own parts as components of the
+file's, the package's components for the shared ones), its error page, and its endpoints:
+`api/+server.roc` (`get!`, the data for a query, `JobsView.View`; `post!`, an action; `events!`, its
+changes) and `api/jobs/[id]/+server.roc` (one job). Their handlers are `Jobs`'s (`view!`, `act!`,
+`changes!`, `detail!`), which read what the mount gives (`Mount.config`). The page reads its data
+again when the stream says a job changed (not on its `quiet`, every 15 s), so only what changed is
+drawn again; its filters and drawer navigate in place; its forms work without script.
+
+`rocx routes` lists its routes with the middleware around them. It needs the jobs plugin
+(`Job.plugin`), whose queue it shows.
 
 ## One look
 
-The tables admin, the jobs page and the dev mailbox (packages/email) share one look. `Look` has it,
+The tables admin and the dev mailbox (packages/email) share one look, which the jobs console has
+too (`Console`, its stylesheet, and the package's components). `Look` has it,
 on no platform: the rules every admin page shares, part by part (`Look.shared`: tokens for light
 and dark, the shell, the header, panels, tables, buttons, an empty panel, narrow screens), and the
 helpers (`side`, `nav_link`, `back_link`, `nav_label`, `header`, `panel`, `empty`, `icon`, `button`,
-`button_with`, `escape`, `brand_mark`, `brand_icon`, `brand_icon_url`). The tables admin's stylesheet is the shared rules plus its own. `AdminHtml`
-(server only) draws the server's pages with the shared rules among theirs, plus a few lines of
+`button_with`, `escape`, `brand_mark`, `brand_icon`, `brand_icon_url`, `brand_shapes`). The tables admin's stylesheet is the shared rules plus its own. `AdminHtml`
+(server only) draws the dev mailbox's pages with the shared rules among theirs, plus a few lines of
 script: a stream of changes that refreshes the page, times that count on, Escape to close a
 drawer, and its own links and forms answered in place as View Transitions (the sidebar stays still,
 the page fades through, a drawer slides in and out, the stream stays open; none when less motion is
@@ -292,7 +301,7 @@ where an app gives it, is a different link: to a place of the app's it names, fi
 
 ## Modules
 
-`AdminPage` is the one module with effects, and they are the ones the route hands it. `JobsPage` and
+`AdminPage` is the one module with effects, and they are the ones the route hands it. `Jobs` and
 `AdminHtml` run on the server platform. The others are plain Roc: `roc test packages/admin/main.roc`
 runs their `expect`s.
 
@@ -308,16 +317,21 @@ runs their `expect`s.
 | `View` | each page's HTML (`index_page`, `list_page`, `row_page`, `delete_page`, `problem_page`, and `problems_page` for options that name what the schema doesn't have), a list's row of filters, and the sidebar of tables (`side`) |
 | `Look` | the admin look (`shared`, the rules every admin page shares, and the helpers), the tables admin's own rules, its `document` and its `headers` |
 | `Form` | a query's or a form's fields, decoded; links, encoded |
-| `JobsPage` | the jobs page (server only), for a route file of the app's: `respond!(request, { mount, back })` |
-| `AdminHtml` | the server's admin pages (the jobs page, the dev mailbox), on `Look`: a page, a stream of changes, times, links (server only) |
+| `Jobs` | the jobs console's mount (`mount({ back })`, for a `+mount.roc`) and its endpoints' handlers: `view!`, `detail!`, `act!`, `changes!` (server only) |
+| `JobsView` | the jobs console's data as its endpoints send it (`View`, `Row`, `Detail`, `Action`), and the words and numbers its pages say |
+| `Console` | the jobs console's stylesheet |
+| `AdminHtml` | the dev mailbox's pages, on `Look`: a page, a stream of changes, times, links (server only) |
+
+The jobs console's tree is `Jobs/routes/`; the parts it shares are components (`components/`: `Side`,
+`NavLink`, `Panel`, `Empty`, `Icon`, `Moment`).
 
 ## Tests
 
 Besides the `expect`s, the server's tests drive the admin over HTTP on Postgres and on SQLite
 (`server/test/admin-checks.mjs`): the index, a new row's form (a check's values and a foreign key's
 rows as choices, a boolean as a checkbox), a row created, shown, found by a search and a filter,
-changed and deleted, each form sent with its cookie's token. They test the jobs page's forms behind
-a guard too.
+changed and deleted, each form sent with its cookie's token. They test the jobs console's handlers
+behind a guard too, and examples/uptime's browser tests the console itself, in Chromium and Gecko.
 
 ## Limits, for now
 

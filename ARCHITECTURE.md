@@ -57,7 +57,13 @@ at its path. rocx writes, in the app's `Generated/`: each route file as a module
 router; `Paths.roc`, a function per page's path; `Api.roc`, the app's contract (each endpoint's
 method, URL and types, the same in both programs); `Handlers.roc`, each endpoint bound to its
 handler (the server's alone); `Root.roc`, the page in its layouts (both programs); `App.roc`, the
-server's program. README.md's "Routing" says it all with examples.
+server's program. A `+mount.roc` puts a package's route tree at its folder's path (D-167): the tree
+(`packages/<pkg>/<Module>/routes/`) gets the same modules under `Generated/<Tree>/` (`AdminJobs`, from
+the mount's path), its own stylesheet, and `Mount.roc` with what the app gave it; the app's
+`Routes.roc` hands every path under the mount to the tree's, behind the app's folders' middleware,
+and the app's `Root.roc` renders the tree's `Root` for its paths, with the tree's own route table,
+so a link across the boundary loads the other's document. README.md's "Routing" says it all with
+examples.
 
 **Endpoints** (`web/platform/Endpoint.roc`). An endpoint is a typed value: `Api.x(params).read!()`
 reads it, `.send!(arg)` sends it, `.listen!` and `.subscribe!` follow it. A handler answers with
@@ -121,7 +127,8 @@ the server names the server platform there and lists what the browser may import
 (`plugins: [Email.plugin(…)]`): tables, loops, settings it needs, files and page scripts,
 development paths under `/__rocx/`. A plugin adds no routes: a package exports `*_route!` handlers,
 and the app's own route files call them, so every URL is a route file behind its folder's
-middleware. Something goes into a platform only if it needs the host or the transpiler.
+middleware; a package with pages of its own ships a route tree, which the app's `+mount.roc` puts
+at a path (D-167: packages/admin's jobs console). Something goes into a platform only if it needs the host or the transpiler.
 
 ## A request on the server
 
@@ -253,7 +260,7 @@ details; one marked superseded doesn't.
   D-057; actors: D-021, D-066 to D-068; settings: D-098 (after D-088); logs: D-113, D-143; safety:
   D-079, D-123.
 - **Packages and plugins:** D-025 (what goes in a platform), D-033 and D-050 (plugins), D-116 (no
-  routes); most packages' READMEs name their own entries (packages/auth's: D-072, D-077, D-081,
+  routes), D-167 (a package's route tree, mounted by a `+mount.roc`); most packages' READMEs name their own entries (packages/auth's: D-072, D-077, D-081,
   D-127, D-132, D-134, D-147).
 - **rocx and the build:** D-062 (rocx on its own platform, after D-032), D-107 (the commands),
   D-042 (content), D-044 (the browser's copy), D-064, D-073, D-075, D-078, D-099, D-104, D-108 (the

@@ -44,7 +44,7 @@ import "migrations/0001_jobs_sqlite.sql" as lite_jobs_table : Str
 ## `Job.define_with` at the top of a module's block); a program written by hand lists
 ## `Job.handler(kind)` for each. `list!`, `get!` and `counts!` read the queue, `retry!`,
 ## `cancel_id!` and `run_now!` act on one job, and `kinds!` and `changes` say what the plugin runs
-## and when the queue changes: what a jobs page is made of (packages/admin's `JobsPage`).
+## and when the queue changes: what a jobs console is made of (packages/admin's jobs tree, `Jobs`).
 Job := [].{
 
 	## A kind of job: its name, how many times one is tried, its time limit (milliseconds, 0 for
@@ -85,7 +85,7 @@ Job := [].{
 	## The jobs plugin: the queue's table (`jobs/0001_jobs`), the workers (`jobs.worker`, with a
 	## database and a kind to run: the app's, and those other plugins bring, `Job.adopt!`), the
 	## schedules' loop (`jobs.schedules`, with one) and the sweep (`jobs.sweep`, with a database:
-	## `JobSweeper`), the call a job runs in (`jobs.run`), and at start what the jobs page reads kept
+	## `JobSweeper`), the call a job runs in (`jobs.run`), and at start what the jobs console reads kept
 	## (the kinds, the schedules, how long finished jobs stay: `kinds!`, `Cron.schedules!`, `keeps!`),
 	## every schedule checked (a bad one, or one naming a job the plugin doesn't run, stops the
 	## server, as a `sweep_ms` of 0 does), and the jobs a stop cut short queued again. Under `--dev`
@@ -135,7 +135,7 @@ Job := [].{
 	}
 
 	## Tells the jobs plugin of a kind another plugin brings (`call`), from that plugin's start: its
-	## workers run its jobs too, the jobs page lists it, and its jobs a stop cut short are queued
+	## workers run its jobs too, the jobs console lists it, and its jobs a stop cut short are queued
 	## again. Without the jobs plugin started first (`Plugin("jobs")` in the plugin's needs), why
 	## not.
 	adopt! : Kind(context, input) => Try({}, Str)
@@ -159,7 +159,7 @@ Job := [].{
 	kinds! = |{}| Registry.kinds!({})
 
 	## How long the plugin keeps finished jobs, in milliseconds after they finished, before the sweep
-	## deletes them (its `keep_done_ms` and `keep_failed_ms`): what the jobs page says.
+	## deletes them (its `keep_done_ms` and `keep_failed_ms`): what the jobs console says.
 	keeps! : {} => { keep_done_ms : U64, keep_failed_ms : U64 }
 	keeps! = |{}| Registry.keeps!({})
 
@@ -391,7 +391,7 @@ rows! = |sql, params| {
 }
 
 ## Runs `sql` (an `update … returning id`), on SQLite `lite_sql` (an `update`, given now after
-## `params`), then tells the workers and the jobs page (`rocx_jobs` is notified, when its
+## `params`), then tells the workers and the jobs console (`rocx_jobs` is notified, when its
 ## transaction commits): how many jobs it changed.
 changed! : Str, Str, List(Db.Value) => Try(U64, [JobErr(Str), ..others])
 changed! = |sql, lite_sql, params| {

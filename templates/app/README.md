@@ -63,6 +63,11 @@ else is refused (401). `(signed-in)` is a group, a folder in brackets: it adds n
 `api/` sit in it together, and the sign-in pages outside it. A new page or endpoint in the group is
 guarded with no line of its own; `rocx routes` says what runs around each.
 
+A package with pages of its own (packages/admin's jobs console, for an app with the jobs plugin) is
+a route tree you mount: a `+mount.roc` in the folder that should guard it puts its pages and
+endpoints at that folder's path, in a document of their own (`mount = Jobs.mount({})`, with
+`import admin.Jobs`).
+
 ## Settings in `.env`
 
 `rocx dev` gives the server the `.env` file in the folder you run it from, if there is one: a

@@ -8,7 +8,7 @@ import Sql
 import View
 import Widget
 
-## The admin, answering a request: as the jobs page is, it is the app's to mount, behind its own
+## The admin, answering a request: it is the app's to put at a route, behind its own
 ## middleware, at a path of its own, with one route file.
 ##
 ## ```roc

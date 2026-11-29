@@ -27,6 +27,9 @@ The rules that matter most:
   without JavaScript; `use_submission!` reads what came back.
 - Middleware is by folder: `+middleware.roc` wraps its directory and everything under it, and a
   `(name)/` folder groups routes without adding to their path. A route file never names middleware.
+- A package's pages (packages/admin's jobs console) are a route tree the app mounts with a
+  `+mount.roc` in the folder that guards it (`mount = Jobs.mount({ … })`); a page is never HTML a
+  `+server.roc` writes.
 - Data that changes: read it in a memo, hand components the accessor, `refresh!` it, and key rows
   by a stable id (`key={post.id}`). Never key a view on the whole answer (`key={data}`): every new
   answer would remount it, and its video, focus and animations with it.

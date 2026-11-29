@@ -13,11 +13,15 @@ import Server
 ##
 ## A plugin adds no routes (D-116): every URL an app answers is a file under its `routes/`. A
 ## package that answers requests offers handlers instead, which the app calls from a route file of
-## its own, where it wants them and behind the middleware of the folder it puts them in:
+## its own, where it wants them and behind the middleware of the folder it puts them in; and a
+## package with pages of its own offers a route tree, which a `+mount.roc` puts at its folder's path
+## (D-167):
 ##
 ## ```roc
-## # routes/(admin)/admin/jobs/+server.roc
-## respond! = |{ request, .. }| JobsPage.respond!(request, { mount: "/admin/jobs" })
+## # routes/push/subscribe/+server.roc
+## respond! = |{ request, .. }| Push.subscribe_route!(request, "")
+## # routes/(admin)/admin/jobs/+mount.roc: packages/admin's jobs console at /admin/jobs
+## mount = Jobs.mount({ back: { label: "Status", href: "/admin" } })
 ## ```
 ##
 ## ```roc

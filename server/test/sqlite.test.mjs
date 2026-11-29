@@ -20,7 +20,6 @@ import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, 
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { buildApp, buildHost, hasRust, roc, root } from "../build.mjs";
-import { eachEngine, launchEngine } from "../../web/test/browser.mjs";
 import { adminWorks } from "./admin-checks.mjs";
 import { nestedTests } from "./nested-checks.mjs";
 
@@ -414,22 +413,12 @@ function suite({ engine, name, tag, run, server, home }) {
 		assert.match(await server().text("/jobs/counts"), /^tick done \d+$/m);
 	});
 
-	test(`the jobs page shows the queue and the last hour, with no problem, and names ${name}`, { skip }, async () => {
-		const page = await (await fetch(`${server().url}/admin/jobs`)).text();
-		assert.match(page, /Finished jobs/);
-		assert.doesNotMatch(page, /class="problem"/);
-		assert.match(page, new RegExp(`The queue, in ${name}`));
-		// Its own mark, the bird on a conveyor belt: its tab's icon, inline, and its sidebar's.
-		assert.match(page, /<\/title><link rel="icon" href="data:image\/svg\+xml,%3Csvg [^"]*class='mark-belt'/);
-		assert.match(page, /<a class="brand" href="\/admin\/jobs"><svg class="mark" viewBox="0 0 64 64" aria-hidden="true">.*?<rect class="mark-belt"/);
-	});
-
-	// The jobs page's script (packages/admin's AdminHtml), in a browser: once, on SQLite, in each
-	// browser engine.
-	eachEngine("the jobs page in a browser", { skip: skip || (engine !== "sqlite" && "once, on SQLite") }, (browserEngine) => {
-		test("it answers its own links and forms in place, as View Transitions: the sidebar held, a page fading through, a drawer sliding in and out, each with the stream's refresh landing as it starts; Back and Forward; its stream kept open; none with less motion asked for; a link elsewhere loads its page", async () => {
-			await inPlace(browserEngine, server());
-		});
+	test(`the jobs console's data says the queue and the last hour, with no problem, and names ${name}`, { skip }, async () => {
+		const view = await (await fetch(`${server().url}/admin/jobs/api`)).json();
+		assert.equal(view.hour.problem, "");
+		assert.equal(view.hour.columns.length, 12);
+		assert.equal(view.failures.problem, "");
+		assert.equal(view.note, `The queue, in ${name}`);
 	});
 
 	test("jobs: finished ones are swept once older than the plugin keeps them (done an hour, failed and canceled two), every half second; queued ones never", { skip }, async () => {
@@ -514,163 +503,6 @@ function suite({ engine, name, tag, run, server, home }) {
 	});
 }
 
-/** The jobs page of `server` in `browserEngine`'s browser: its links, a job's drawer, Escape, Back
- * and Forward, and a form, each answered in place as a View Transition of its kind (AdminHtml's
- * script and stylesheet); with less motion asked for, none; and a link to another path loaded
- * whole. Each transition starts only once a refresh of the page's own (as a message on its stream
- * makes) has landed, after the navigation's history change and before the old page's picture: the
- * script holds it until the swap is in, or a drawer closing would have nothing to slide out (a
- * refresh in that window once put the closed page's markup in, about once in a dozen runs on CI). */
-async function inPlace(browserEngine, server) {
-	const browser = await launchEngine(browserEngine);
-	try {
-		const tab = await browser.page();
-		// A desktop's width: on a narrow screen the sidebar is above the page and changes with it.
-		await tab.setViewport({ width: 1280, height: 900 });
-		// Before the page's own script: each stream it opens, each form it posts, and each transition,
-		// its kind (`html[data-moving]`) and what it animates once its pseudo-elements are there. A
-		// transition starts once a message on the stream, sent as it is asked for, has had its refresh
-		// fetched and landed (`landed`: the page's reads of its own address, each counted once its text
-		// is read and the script has done what it does with it).
-		await tab.beforeEachDocument(`
-			window.streams = 0; window.sources = []; const Source = window.EventSource; window.EventSource = class extends Source { constructor(...args) { super(...args); window.streams++; window.sources.push(this); } };
-			window.posts = []; window.landed = 0; const fetched = window.fetch;
-			window.fetch = (url, init = {}) => {
-				if (init.method === "POST") window.posts.push(String(init.body));
-				const answer = fetched(url, init);
-				if (init.method === "POST") return answer;
-				return answer.then((response) => { const text = response.text.bind(response); response.text = () => text().finally(() => setTimeout(() => window.landed++)); return response; });
-			};
-			window.transitions = []; window.raced = 0; window.playing = 0; const original = document.startViewTransition.bind(document);
-			const landing = async () => {
-				const before = window.landed;
-				window.sources.at(-1).onmessage(new MessageEvent("message", { data: "raced" }));
-				while (window.landed === before) await new Promise((resolve) => setTimeout(resolve, 5));
-				window.raced++;
-			};
-			document.startViewTransition = (update) => {
-				const kind = document.documentElement.dataset.moving;
-				window.playing++;
-				const started = landing().then(() => original(update));
-				const done = () => window.playing--;
-				const ready = started.then((transition) => transition.ready), finished = started.then((transition) => transition.finished);
-				finished.then(done, done);
-				ready.then(() => window.transitions.push({ kind, animated: document.getAnimations().map((animation) => animation.effect.pseudoElement + " " + animation.animationName).sort() }), () => window.transitions.push({ kind, skipped: true }));
-				return { ready, finished, updateCallbackDone: started.then((transition) => transition.updateCallbackDone), skipTransition: () => started.then((transition) => transition.skipTransition()) };
-			};`);
-		await tab.goto(`${server.url}/admin/jobs`);
-		await tab.eval("window.marker = 'kept'");
-		await tab.wait("document.documentElement.dataset.live === 'on'");
-		// Its own mark (Look.Brand's Jobs): in its tab's icon, SVG this engine reads, and at the top
-		// of its sidebar; the bird on a teal belt in both, not on its slab.
-		assert.deepEqual(await tab.eval(`(() => {
-			const href = document.querySelector('link[rel="icon"]').href;
-			const icon = new DOMParser().parseFromString(decodeURIComponent(href.slice(href.indexOf(",") + 1)), "image/svg+xml");
-			const belt = document.querySelector(".brand svg.mark .mark-belt");
-			return { broken: Boolean(icon.querySelector("parsererror")), belt: icon.querySelectorAll(".mark-belt").length, rollers: icon.querySelectorAll(".mark-hole").length, side: belt ? getComputedStyle(belt).fill : "", slab: document.querySelectorAll('.brand polygon[points="10,49 54,49 58,58 6,58"]').length };
-		})()`), { broken: false, belt: 1, rollers: 5, side: "rgb(85, 199, 187)", slab: 0 });
-		// A transition playing covers the page: each step waits for it to end, and for its fetch.
-		const settled = () => tab.wait("window.playing === 0 && !('going' in document.documentElement.dataset)");
-		const last = () => tab.eval("window.transitions.at(-1)");
-		const has = (transition, wanted) => assert.ok(transition.animated.some((animation) => animation.startsWith(wanted)), `${wanted}: ${transition.animated.join(", ")}`);
-
-		// Another state, from the sidebar: a page; the sidebar held, the rest fading out and in.
-		await tab.click('.side-nav a[href="/admin/jobs?state=done"]');
-		await tab.wait("location.search === '?state=done' && document.querySelector('main h1').textContent === 'Done jobs'");
-		await settled();
-		assert.equal(await tab.eval("window.marker"), "kept", "in place, not a page loaded whole");
-		assert.equal(await tab.eval("document.title"), "Done jobs");
-		assert.equal(await tab.eval("document.querySelector('.side-nav a[aria-current=page]').getAttribute('href')"), "/admin/jobs?state=done", "the sidebar says where");
-		assert.equal(await tab.eval("document.activeElement === document.querySelector('main h1')"), true, "its heading has the focus");
-		const page = await last();
-		assert.equal(page.kind, "page");
-		has(page, "::view-transition-old(root) admin-fade-out");
-		has(page, "::view-transition-new(root) admin-enter");
-		has(page, "::view-transition-group(admin-side)");
-
-		// A job, in a drawer: it slides in, the list stays where it was scrolled to.
-		// (Four jobs at least: the schedule queues one each second, and the stream brings them in.)
-		await tab.wait("document.querySelectorAll('table.jobs tbody tr').length >= 4", 10000);
-		await tab.eval("scrollTo(0, 200)");
-		const { x, y } = await tab.center("table.jobs tbody tr:nth-child(4) a.row-link");
-		const scrolled = await tab.eval("scrollY");
-		await tab.clickAt(x, y);
-		await tab.wait("document.querySelector('.drawer') && new URLSearchParams(location.search).has('id')");
-		await settled();
-		const opened = await tab.eval("location.pathname + location.search");
-		const drawer = await last();
-		assert.equal(drawer.kind, "drawer");
-		has(drawer, "::view-transition-new(admin-drawer) admin-drawer-in");
-		has(drawer, "::view-transition-new(root) admin-fade-in");
-		assert.ok(!drawer.animated.some((animation) => animation.includes("admin-side")), `the sidebar the page's, under the scrim with it: ${drawer.animated.join(", ")}`);
-		assert.equal(await tab.eval("scrollY"), scrolled, "the list behind it where it was");
-		assert.equal(await tab.eval("document.activeElement === document.querySelector('.drawer')"), true, "the drawer has the focus");
-		assert.equal(await tab.eval("document.title"), `Job #${new URLSearchParams(opened.split("?")[1]).get("id")} · Jobs`);
-
-		// Escape closes it: it slides out, and the link to it has the focus.
-		await tab.press("Escape");
-		await tab.wait("!document.querySelector('.drawer') && location.search === '?state=done'");
-		await settled();
-		const closed = await last();
-		assert.equal(closed.kind, "drawer");
-		has(closed, "::view-transition-old(admin-drawer) admin-drawer-out");
-		assert.ok(!closed.animated.some((animation) => animation.includes("admin-side")), closed.animated.join(", "));
-		assert.equal(await tab.eval("document.activeElement.getAttribute('href')"), opened, "the link to the job it showed");
-
-		// Back and Forward: each address's page, fetched.
-		await tab.eval("history.back()");
-		await tab.wait(`location.pathname + location.search === ${JSON.stringify(opened)} && document.querySelector('.drawer')`);
-		await settled();
-		await tab.eval("history.back()");
-		await tab.wait("location.search === '?state=done' && !document.querySelector('.drawer')");
-		await settled();
-		await tab.eval("history.back()");
-		await tab.wait("location.search === '' && document.querySelector('main h1').textContent === 'Jobs'");
-		await settled();
-		await tab.eval("history.forward()");
-		await tab.wait("location.search === '?state=done' && document.querySelector('main h1').textContent === 'Done jobs'");
-		await settled();
-		await tab.eval("history.back()");
-		await tab.wait("location.search === '' && document.querySelector('main h1').textContent === 'Jobs'");
-		await settled();
-
-		// A form, posted in place: back where it was sent from, the same address, so no new entry.
-		const entries = await tab.eval("history.length");
-		await tab.click(".schedule form.act button");
-		await tab.wait("window.posts.length === 1");
-		await settled();
-		assert.match(await tab.eval("window.posts[0]"), /^action=run_schedule&name=[^&]+&back=$/);
-		assert.equal((await last()).kind, "same");
-		assert.equal(await tab.eval("location.search"), "");
-		assert.equal(await tab.eval("history.length"), entries, "replaced, not pushed");
-
-		assert.equal(await tab.eval("window.marker"), "kept", "every step in place");
-		assert.equal(await tab.eval("window.streams"), 1, "one stream, open all along");
-		assert.equal(await tab.eval("document.documentElement.dataset.live"), "on");
-		const transitions = await tab.eval("window.transitions.length");
-		assert.equal(await tab.eval("window.raced"), transitions, "a refresh landed as each transition started");
-
-		// Less motion asked for: still in place, with no transition.
-		await tab.emulateMedia({ reducedMotion: "reduce" });
-		await tab.click('.side-nav a[href="/admin/jobs?state=failed"]');
-		await tab.wait("location.search === '?state=failed' && document.querySelector('main h1').textContent === 'Failed jobs'");
-		assert.equal(await tab.eval("window.transitions.length"), transitions, "none");
-		assert.equal(await tab.eval("window.marker"), "kept");
-		await tab.emulateMedia({ reducedMotion: null });
-
-		// On a narrow screen the sidebar is above the page, scrolling away with it: not held, so it changes with it.
-		assert.equal(await tab.eval("getComputedStyle(document.querySelector('.side')).viewTransitionName"), "admin-side");
-		await tab.setViewport({ width: 600, height: 900 });
-		await tab.wait("getComputedStyle(document.querySelector('.side')).viewTransitionName === 'none'");
-
-		// The link back to the app is another page's: loaded whole, as it was.
-		await tab.click(".side-nav a.back");
-		await tab.wait("location.pathname === '/' && window.marker === undefined");
-		assert.deepEqual(tab.errors, []);
-	} finally {
-		await browser.close();
-	}
-}
 
 
 /** Waits until `check` (async) is true, or fails after `ms`. */

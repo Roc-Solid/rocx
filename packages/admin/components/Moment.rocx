@@ -1,0 +1,11 @@
+import pf.Html
+import admin.JobsView
+
+## A moment in an admin console (D-167), as it stands from now: `in 5 s`, `3 min ago`; its title
+## says when, in UTC. `now!` is the console's clock, which ticks, so the words follow it.
+##
+##     <Moment at={row.finished_at} now!={now!} />
+Moment := [].{
+	view! : { at : I64, now! : () => I64 } => Html
+	view! = |{ at, now! }| <time datetime={at.to_str()} title={JobsView.moment(at)}>{JobsView.relative(at, now!())}</time>
+}

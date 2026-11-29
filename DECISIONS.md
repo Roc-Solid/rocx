@@ -10041,3 +10041,97 @@ engine's automation can't do keeps a branch for it.
 
 **Reversible:** yes: `ROCX_ENGINES=chromium` runs what ran before; each file's suite is a
 `describe` again without it.
+
+## D-167 A package's pages are a route tree the app mounts (`+mount.roc`), in a document of its own
+
+**Status.** Built (2026-11-29), the maintainer's call: the shape of the mount was theirs, the files
+mine. Its first tree is packages/admin's jobs console; the tables admin, the dev mailbox, the stories
+catalog, guard's maintenance page and the OpenAPI viewer follow (TODO.md).
+
+**Context.** packages/admin's jobs page was a `+server.roc` whose `respond!` (`JobsPage.respond!`)
+returned a whole HTML document built from strings (`AdminHtml`, `Look`), with a few dozen lines of
+minified script that did by hand what Roc Solid's pages do: navigate in place, keep the focus, play
+View Transitions, follow a stream of changes and count times on. Each change refetched the whole page
+and swapped its main part in, every query run again, and the stream's 15 s keepalive refetched it
+too. The maintainer found an HTML string from an endpoint against the point of Roc: every admin page
+should be a Roc Solid page. But a package can't ship a page under D-116 (it offers handlers a route
+file calls), and a page of the app's is inside the app's layouts, its bar and its theme, which an
+admin console doesn't want. The maintainer's view: a plugin owns a routing tree of its own, which an
+app mounts at a prefix, and which doesn't inherit the app's layout.
+
+**Options.**
+1. *Components and handlers*: the package exports a console component and its endpoints' handlers;
+   the app writes a page and an endpoint file, and moves its own chrome into a group layout so the
+   console has none. Three files an app, and every app's layouts reshaped.
+2. *A mounted route tree*: the package ships a `routes/` folder shaped as an app's, with its own root
+   layout; the app mounts it with one file. Rails' engines (`mount Sidekiq::Web => "/sidekiq"`),
+   Phoenix's `live_dashboard "/dashboard"` and Django's `path("admin/", admin.site.urls)` work so.
+3. *Plugin routes again* (D-114, before D-116): what D-116 removed, with a URL no file shows.
+
+**Decision.** 2, keeping what D-116 was for: the URL is a file in the app's `routes/`, the folders'
+middleware guards it, and `rocx routes` lists it.
+
+```roc
+# routes/(admin)/admin/jobs/+mount.roc: the tree at /admin/jobs, behind (admin)'s middleware
+import admin.Jobs
+
+mount = Jobs.mount({ back: { label: "Status", href: "/admin" } })
+```
+
+- **Which tree.** `mount` calls a module of a package the app's header names by path
+  (`admin.Jobs`); the tree is the `routes/` folder in the folder of that name beside it
+  (`packages/admin/Jobs/routes/`). It is an app's routes in small: a root `+layout.rocx` (the whole
+  document, required once it has pages), pages, endpoints, layouts, middleware in its folders, and
+  an error page at its root. Its paths are the mount's and below (`api/+server.roc` answers
+  `/admin/jobs/api`).
+- **Its folder is the tree's.** Nothing else of the app's is in the mount's folder or below it but a
+  `+middleware.roc` beside it. A mount is at a fixed path (no `[param]` above it), not at `/`, not
+  inside another, and a tree mounts none of its own; a tree has no middleware in its own folder (the
+  app's folders guard it).
+- **What rocx writes.** The tree's route files are modules under `Generated/<Tree>/` (`AdminJobs`,
+  the mount's path's words), with the tree's own `Routes`, `Root`, `Api`, `Handlers`, `Paths`,
+  `Styles` and `Mount` there. A tree's file imports them as an app's does, from beside its `routes/`
+  (`import ../Generated/Api`), and its package by the package's folder's name, as a component does.
+  Its endpoints read what the mount gives (`Mount.config`, the server's alone). Names are the
+  tree's own (`Api.get_api`, `Paths.root`), URLs the mount's (`/admin/jobs/api`). Two modules of one
+  name in two folders are two modules to Roc, so the app's `Api` and the tree's live side by side.
+- **Requests.** The app's `Routes` hands every path under the mount to the tree's `Routes`
+  (`respond!`, `pattern`, `closed!`, `claims`), behind the app's middleware around requests and the
+  folders' above the mount; the tree's own folders' middleware runs inside.
+- **Pages, in a document of their own.** None of the app's layouts reach the tree. The app's `Root`
+  renders the tree's `Root` for its paths (a memo of the location, which only a document load
+  changes), and the tree's `Root` gives the browser the tree's own route table (`Router.app!`), so
+  links inside the tree navigate in place and a link across the boundary is a path the table doesn't
+  have: the browser loads its document, with no engine change. The server renders a tree's page
+  through the app's `Root` too, so what it writes is what the browser hydrates.
+- **Styles.** The tree has a stylesheet of its own (its route files' `<style>`s and the package
+  components'); the app's has none of the tree's. A `:global` rule on either side reaches only its
+  own documents.
+- **Tooling.** `rocx routes` lists the tree's routes under the mount, with the app's middleware above
+  it then the tree's. `rocx dev` watches the packages of the trees mounted when it starts.
+- **The jobs console** is packages/admin's first tree: a Roc Solid page (`Jobs/routes/+page.rocx`)
+  reading its endpoints (`api/+server.roc`: `get!` the data for a query, `post!` an action,
+  `events!` its changes; `api/jobs/[id]/+server.roc`, one job), whose handlers are `Jobs`'s; its
+  data and words `JobsView`, on no platform; its look `Console` and the package's components (`Side`,
+  `NavLink`, `Panel`, `Empty`, `Icon`, `Moment`). The page reads its data again when the stream says
+  `changed` (its `quiet` keepalive isn't read again for), so only what changed is drawn again; plain
+  forms post to the endpoint and go back to the page. `JobsPage` is gone.
+- **On the way:** the transpiler ended a lambda at its own body's `else`
+  (`xs.map(|x| if c {…} else {…})` reading a prop in a component); a lambda now counts the `if`s
+  its body opens. `rocx check --sql` named packages two folders short when run from inside the app
+  (`rocx dev` there): the check app's header is moved between absolute paths.
+
+**Why.** A package's pages are Roc Solid pages, written and checked as an app's, with the router's
+navigation, the endpoints' types and the engine's fine-grained updates instead of HTML strings and
+script. The app says where with one file, the folders still say who reaches it, and the console
+keeps its own look without the app reshaping its layouts.
+
+**Costs.** A tree's pages are in the app's wasm whether anyone opens them or not. On a phone a link
+into a tree opens the system's browser (the phone navigates by the app's table alone). A static copy
+leaves trees out. The tables admin, the dev mailbox and the stories catalog still draw HTML strings
+until they move (TODO.md); a dev-only tree that rocx mounts under `/__rocx/` (the mailbox's, the
+catalog's) is the next step. The jobs console lost "Back to the app" remembering where the reader
+came from (it goes to `/`).
+
+**Reversible:** yes: a tree's files become route files of the app's again, or its HTML returns to a
+handler.

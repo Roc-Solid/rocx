@@ -4,3 +4,4 @@ build/
 routes/**/*.roc
 !routes/**/+server.roc
 !routes/**/+middleware.roc
+!routes/**/+mount.roc

@@ -611,9 +611,11 @@ endpoints are under `api/` (D-100) says its own, as a type in the page: `Params 
 `+middleware.roc` names one (`middleware = Middlewares.signed_in`) that runs around every page,
 endpoint and channel in its directory and the directories below it, outermost first;
 `routes/+middleware.roc` runs around every request the app answers. Every URL is a route file
-(D-116): a package that answers requests (packages/auth's sign-in steps, the jobs page) offers
-handlers the app's route files call, and the OpenAPI document is a route file too, so a folder's
-middleware is around them as around the app's own pages. A directory in parentheses is a **group**
+(D-116): a package that answers requests (packages/auth's sign-in steps) offers handlers the app's
+route files call, a package with pages of its own (packages/admin's jobs console) offers a route
+tree that a `+mount.roc` puts at its folder's path, in a document of its own (D-167), and the
+OpenAPI document is a route file too, so a folder's middleware is around them as around the app's
+own pages. A directory in parentheses is a **group**
 (`routes/(members)/`): it adds nothing to the path, so a page and its endpoints under `api/` share
 one guard (`routes/(members)/account/+page.rocx` is `/account`,
 `routes/(members)/api/account/+server.roc` is `/api/account`), and the sign-in pages sit outside it.
@@ -1169,7 +1171,7 @@ or a stream, and its database, migrations, actors, log format, plugins and route
   is one).
 - Some things are packages rather than platform features: files (`packages/storage`: S3, a
   directory or memory), crypto written in Roc (`packages/crypto`), jobs and cron (`packages/jobs`, a
-  plugin, with a jobs page in `packages/admin`) and email (`packages/email`, a plugin: SMTP, or a
+  plugin, with a jobs console in `packages/admin`) and email (`packages/email`, a plugin: SMTP, or a
   dev mailbox at `/__rocx/mail`). The rule: something goes in the platform only if it needs the
   host or the transpiler; everything else is a package.
 - The Rust host gives general things (HTTP, database connections, TCP and TLS, background loops,
@@ -1214,7 +1216,7 @@ as Android's own views, with no WebView and no JavaScript: the same engine, unde
 | `packages/ai` | Claude from the server, through Anthropic's Messages API: an answer whole (`Ai.ask!`), streamed to a page as it is written (`Ai.stream!`), read into a Roc type (`Ai.extract!`), a model that uses the app's functions as tools, packages/tools' `Tool`s (`Ai.run!`), and agents, each usable as another's tool (`Agent`); conversations kept exactly (`Message`), each turn's tokens on the log (`Ai.plugin`) |
 | `packages/tools` | What a tool is, for a model to use (`Tool`, what it answers, `Content`, and any JSON, `JsonValue`), on no platform: packages/ai gives tools to Claude and packages/mcp serves the same tools over MCP |
 | `packages/storage`, `crypto`, `qr`, `websocket` | Files in a bucket whose URL says where (S3, a directory, memory) with signed URLs; SHA-256, HMAC, HKDF, Base64, hex and UUIDs (version 7 and 4) in plain Roc (and SHA-1 and Base32, for authenticator codes); QR codes and `<QrCode>`; a WebSocket client (`ws://`, `wss://`) on the server's `Tcp` |
-| `packages/admin`, `guard`, `intl`, `markdown`, `mcp`, `otel`, `posthog`, `presence`, `testing`, `video`, `virtual` | A Django-style admin for the app's tables (and the jobs page); rate limits, feature flags and request guards; formatting and translations; Markdown with typed frontmatter; an MCP server; OpenTelemetry metrics and logs; PostHog error tracking; who is here; test helpers; videos made of components, played live or rendered to MP4 and WebM; virtual lists |
+| `packages/admin`, `guard`, `intl`, `markdown`, `mcp`, `otel`, `posthog`, `presence`, `testing`, `video`, `virtual` | A Django-style admin for the app's tables (and the jobs console, a route tree an app mounts); rate limits, feature flags and request guards; formatting and translations; Markdown with typed frontmatter; an MCP server; OpenTelemetry metrics and logs; PostHog error tracking; who is here; test helpers; videos made of components, played live or rendered to MP4 and WebM; virtual lists |
 | `packages/dbcheck` | What `rocx check --sql` checks rows with; apps don't import it |
 | `packages/headless` | Chromium's headless shell driven from Roc, on the CLI platform: what `rocx render` films videos with; apps don't import it |
 | `examples/` | Whole apps, each with its README and tests ([Examples](#examples)) |

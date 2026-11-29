@@ -1,13 +1,13 @@
 # Proposals: what the jobs package would like next
 
 Nothing here is built. Each proposal says what it would take, and where the work goes: this package,
-the jobs page (packages/admin), the platform, or more than one.
+the jobs console (packages/admin), the platform, or more than one.
 
-## A job's log in the jobs page
+## A job's log in the jobs console
 
 **Status (2026-11-23).** Parked. Two options below, the second recommended. Nothing is built.
 
-**Problem.** When a job fails, the jobs page shows its last error and nothing else: not what the
+**Problem.** When a job fails, the jobs console shows its last error and nothing else: not what the
 job did before it failed, and not what its earlier attempts said. What a job logs (`Log.info!` and
 the rest) goes to the server's stderr, mixed in with every request's lines, with nothing on them
 saying which job wrote them. An admin who opens a failed job wants the lines it wrote, attempt by

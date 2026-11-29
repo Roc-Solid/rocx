@@ -72,7 +72,7 @@ returns gets `clock`, `stubHttp`, `httpCalls`, `runJobs`, `runCron` (sketched in
 ## 3. A clock a test sets
 
 **Problem.** `Time.now_millis!` is the host's `SystemTime::now()`, and so is the time `Email` dates
-a message with, `Cron`'s ticker and the jobs page. A test of "a reminder goes 24 hours later", or
+a message with, `Cron`'s ticker and the jobs console. A test of "a reminder goes 24 hours later", or
 of a page that says "2 minutes ago", has to wait, or can't be written.
 
 **Options.**

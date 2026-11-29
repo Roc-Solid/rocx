@@ -18,7 +18,7 @@ rocx changes. Write the app's own notes outside that block.
 | Path | What it is |
 | --- | --- |
 | `main.roc` | The program: `App.program({ init!, plugins, … })`; the database it names (SQLite's `data/app.db` unless it says otherwise) |
-| `routes/` | Pages (`+page.rocx`), endpoints (`+server.roc`), layouts (`+layout.rocx`), the error page (`+error.rocx`), middleware (`+middleware.roc`) |
+| `routes/` | Pages (`+page.rocx`), endpoints (`+server.roc`), layouts (`+layout.rocx`), the error page (`+error.rocx`), middleware (`+middleware.roc`), a package's route tree mounted here (`+mount.roc`) |
 | `components/`, other folders | `.rocx` components and plain `.roc` modules, imported by relative path |
 | `migrations/*.sql` | The app's tables, run in order at start, each once |
 | `static/` | Files served as they are |
@@ -207,8 +207,11 @@ post! : { request : Server.Request, params : {}, context : Gate.Member, body : {
 
 `main.roc` lists plugins: jobs and schedules (packages/jobs), email (packages/email), sign-in and
 sessions (packages/auth), AI (packages/ai) and more. A plugin adds no routes (D-116): every URL is a
-file under `routes/`, and a package that answers requests (auth's sign-in steps, the jobs page,
-storage's signed links) offers handlers a route file calls with a one-line `respond!`. Each
+file under `routes/`. A package that answers requests (auth's sign-in steps, storage's signed links)
+offers handlers a route file calls with a one-line `respond!`; one with pages of its own (packages/
+admin's jobs console) offers a route tree, which a `+mount.roc` puts at its folder's path, behind
+that folder's middleware: `mount = Jobs.mount({ back: { label: "Admin", href: "/admin" } })` with
+`import admin.Jobs` (D-167). The tree has its own document; none of your layouts reach into it. Each
 package's README says what it adds, the settings it reads and the route files it wants. Import a
 package's module by its name (`import auth.Auth`); never copy a package's code into the app.
 

@@ -33,6 +33,7 @@ import Value
 import Text
 import Fs
 import Transpile
+import Header
 
 Routes := [].{
 
@@ -57,8 +58,9 @@ Routes := [].{
 
 	## The routes: the pages and endpoints in the order they are tried, the layouts, the
 	## directories' middleware (`+middleware.roc`, D-103), the error page, every path something
-	## answers, and the route files' paths they were made from.
-	Table : { pages : List(Entry), servers : List(Entry), layouts : List(Layout), middlewares : List(Layout), error : [Some(Entry), None], paths : List(At), files : List(Str) }
+	## answers, the mounts (`+mount.roc`: a package's route tree at its folder's path, D-167), and the
+	## route files' paths they were made from.
+	Table : { pages : List(Entry), servers : List(Entry), layouts : List(Layout), middlewares : List(Layout), error : [Some(Entry), None], paths : List(At), mounts : List(Layout), files : List(Str) }
 
 	## What a route file defines (`definitions`). `channel`: its channel's hooks, if it defines
 	## `channel!`; `hooks`: the hooks it defines when it defines no channel (for rocx build to refuse);
@@ -147,11 +149,12 @@ Routes := [].{
 
 	# ---- small things ----
 
-	## A route file's kind, from its name (`+page.rocx`: `page`). A directory's middleware is plain
-	## Roc (`+middleware.roc`); a `+middleware.rocx` is found too, for `route_table` to refuse.
+	## A route file's kind, from its name (`+page.rocx`: `page`). A directory's middleware and a
+	## mount (`+mount.roc`, D-167) are plain Roc; a `+middleware.rocx` or `+mount.rocx` is found too,
+	## for `route_table` to refuse.
 	route_kind : Str -> Try(Str, [NotRoute])
 	route_kind = |entry_name| {
-		found = ["page", "layout", "error", "server", "middleware"].find_first(|kind| entry_name == "+${kind}.rocx" or entry_name == "+${kind}.roc")
+		found = ["page", "layout", "error", "server", "middleware", "mount"].find_first(|kind| entry_name == "+${kind}.rocx" or entry_name == "+${kind}.roc")
 		match found {
 			Ok(kind) => Ok(kind)
 			Err(_) => Err(NotRoute)
@@ -246,7 +249,7 @@ Routes := [].{
 	## says it). `routes/+middleware.roc` runs around every request, the ones no route answers too.
 	idle_middlewares : Table -> List(Str)
 	idle_middlewares = |table| {
-		routed = table.pages.map(|entry| entry.file).concat(table.servers.map(|entry| entry.file))
+		routed = table.pages.map(|entry| entry.file).concat(table.servers.map(|entry| entry.file)).concat(table.mounts.map(|mount| mount.file))
 		table.middlewares
 			.keep_if(
 				|each| {
@@ -429,7 +432,7 @@ Routes := [].{
 				Some(error) => [plain(error)]
 				None => []
 			}
-		table.pages.map(plain).concat(table.servers.map(plain)).concat(table.layouts).concat(errors).concat(table.middlewares)
+		table.pages.map(plain).concat(table.servers.map(plain)).concat(table.layouts).concat(errors).concat(table.middlewares).concat(table.mounts)
 	}
 
 	## Every route file a table has.
@@ -440,7 +443,7 @@ Routes := [].{
 				Some(error) => [error.file]
 				None => []
 			}
-		table.pages.map(|entry| entry.file).concat(table.servers.map(|entry| entry.file)).concat(table.layouts.map(|layout| layout.file)).concat(errors).concat(table.middlewares.map(|each| each.file))
+		table.pages.map(|entry| entry.file).concat(table.servers.map(|entry| entry.file)).concat(table.layouts.map(|layout| layout.file)).concat(errors).concat(table.middlewares.map(|each| each.file)).concat(table.mounts.map(|each| each.file))
 	}
 
 	## Every route file a table has, with its module.
@@ -452,7 +455,7 @@ Routes := [].{
 				Some(error) => [pick(error)]
 				None => []
 			}
-		table.pages.map(pick).concat(table.servers.map(pick)).concat(table.layouts.map(|layout| { file: layout.file, module_name: layout.module_name })).concat(errors).concat(table.middlewares.map(|each| { file: each.file, module_name: each.module_name }))
+		table.pages.map(pick).concat(table.servers.map(pick)).concat(table.layouts.map(|layout| { file: layout.file, module_name: layout.module_name })).concat(errors).concat(table.middlewares.map(|each| { file: each.file, module_name: each.module_name })).concat(table.mounts.map(|each| { file: each.file, module_name: each.module_name }))
 	}
 
 	# ---- finding the routes ----
@@ -496,6 +499,9 @@ Routes := [].{
 			if kind == "middleware" and path.ends_with(".rocx") {
 				return Err(Problem("routes/${path}: a directory's middleware is plain Roc: call it +middleware.roc"))
 			}
+			if kind == "mount" and path.ends_with(".rocx") {
+				return Err(Problem("routes/${path}: a mount is plain Roc: call it +mount.roc"))
+			}
 			if paths.any(|other| other != path and Routes.as_rocx(other) == path) {
 				return Err(Problem("routes/${path} and routes/${path}x are the same route: keep one"))
 			}
@@ -527,6 +533,27 @@ Routes := [].{
 		}
 		layouts = made.keep_if(|entry| entry.kind == "layout")
 		middlewares = made.keep_if(|entry| entry.kind == "middleware")
+		mounts = made.keep_if(|entry| entry.kind == "mount")
+		# A mount's folder is the tree's (D-167): nothing else of the app's is in it or below it, its
+		# path has no params, and it isn't the app's own root.
+		for mount in mounts {
+			if mount.parts.is_empty() {
+				return Err(Problem("routes/${mount.file}: a tree is mounted at a path of its own (`routes/admin/jobs/+mount.roc`), not at the app's root"))
+			}
+			match mount.parts.find_first(|part| part.starts_with("[")) {
+				Ok(param) => return Err(Problem("routes/${mount.file}: a tree is mounted at a fixed path, for now: not under a param (`${param}`)"))
+				Err(_) => {}
+			}
+			under = mount.file.drop_suffix("+mount.roc")
+			match made.find_first(|other| other.file != mount.file and other.file.starts_with(under) and other.file != "${under}+middleware.roc") {
+				Ok(other) => return Err(Problem("routes/${other.file}: routes/${mount.file} mounts a tree here, which answers every path under ${"/${Str.join_with(mount.parts, "/")}"}: move it out of the tree's folder"))
+				Err(_) => {}
+			}
+			match mounts.find_first(|other| other.file != mount.file and Routes.within(other.parts, mount.parts)) {
+				Ok(other) => return Err(Problem("routes/${mount.file}: routes/${other.file} mounts a tree above it, which answers every path under it: keep one"))
+				Err(_) => {}
+			}
+		}
 		routed = |entry| {
 			params = entry.parts.map_with_index(|part, i| { part, i }).keep_if(|each| each.part.starts_with("[")).map(|each| { name: each.part.drop_prefix("[").drop_suffix("]"), at: each.i })
 			{ file: entry.file, kind: entry.kind, parts: entry.parts, dirs: entry.dirs, module_name: entry.module_name, name: entry.name, path: "/${Str.join_with(entry.parts, "/")}", params, layouts: Routes.above(layouts, entry.dirs) }
@@ -573,7 +600,7 @@ Routes := [].{
 				Ok(entry) => Some({ file: entry.file, kind: entry.kind, parts: entry.parts, dirs: entry.dirs, module_name: entry.module_name, name: entry.name, path: "", params: [], layouts: Routes.above(layouts, []) })
 				Err(_) => None
 			}
-		Ok({ pages, servers, layouts, middlewares, error, paths: $answered.sort_with(by_route), files: paths })
+		Ok({ pages, servers, layouts, middlewares, error, paths: $answered.sort_with(by_route), mounts, files: paths })
 	}
 
 	# ---- what a route file defines ----
@@ -1238,7 +1265,16 @@ Routes := [].{
 
 	## `route_module`, with relative paths taken from `cwd`.
 	route_module_in : Str, Str, { name : Str, source : Str, generated : Str } -> Try(Str, [Problem(Str)])
-	route_module_in = |cwd, code, place| {
+	route_module_in = |cwd, code, place| Routes.route_module_with(cwd, code, place, Bool.True)
+
+	## `route_module` for a mounted tree's file (D-167), whose imports are written already as the
+	## generated module has them (`tree_imports`), so none is moved from its source's folder.
+	tree_route_module : Str, { name : Str, source : Str, generated : Str } -> Try(Str, [Problem(Str)])
+	tree_route_module = |code, place| Routes.route_module_with("/", code, place, Bool.False)
+
+	## `route_module_in`, its relative imports made relative to the module's place (`moving`) or kept.
+	route_module_with : Str, Str, { name : Str, source : Str, generated : Str }, Bool -> Try(Str, [Problem(Str)])
+	route_module_with = |cwd, code, place, moving| {
 		source = place.source
 		generated = Fs.resolve(cwd, [place.generated])
 		var $lines = Routes.without_marker(code).split_on("\n")
@@ -1251,7 +1287,7 @@ Routes := [].{
 			if line.starts_with("import ") {
 				match Routes.import_target(line) {
 					Ok(imported) =>
-						if !Routes.package_name(imported.target) {
+						if moving and !Routes.package_name(imported.target) {
 							moved = Fs.relative(Fs.dirname(generated), Fs.resolve(cwd, [Fs.dirname(source), imported.target]))
 							$lines = $lines.set($i, "import ${moved}${imported.rest}") ?? $lines
 						}
@@ -1873,13 +1909,14 @@ Routes := [].{
 	## `Routes.pattern`'s lines.
 	pattern_body : Table, Bool -> List(Str)
 	pattern_body = |table, storied| {
-		arms = table.paths.map(|at| { condition: Routes.matched_by(at.parts, at.params), route: Text.json_string(at.path) }).concat(if (storied) [{ condition: "path == ${Text.json_string(Routes.stories_path)} or path.starts_with(${Text.json_string("${Routes.stories_path}/")})", route: Text.json_string(Routes.stories_path) }] else [])
+		mounted = table.mounts.map(|mount| { condition: Routes.mounted_by(mount), route: "${Routes.tree_dir(mount)}Routes.pattern(path)" })
+		arms = mounted.concat(table.paths.map(|at| { condition: Routes.matched_by(at.parts, at.params), route: Text.json_string(at.path) })).concat(if (storied) [{ condition: "path == ${Text.json_string(Routes.stories_path)} or path.starts_with(${Text.json_string("${Routes.stories_path}/")})", route: Text.json_string(Routes.stories_path) }] else [])
 		if arms.is_empty() {
 			["\tpattern = |_path| \"\""]
 		} else {
 			chain = Str.join_with(arms.map_with_index(|arm, i| "${if (i > 0) " else " else ""}if (${arm.condition}) {\n\t\t\t${arm.route}\n\t\t}"), "")
 			["\tpattern = |path| {"]
-				.concat(if (table.paths.is_empty()) [] else ["\t\tsegments = path.split_on(\"/\").keep_if(|segment| !segment.is_empty()).map(Server.decode_segment)"])
+				.concat(if (table.paths.is_empty() and table.mounts.is_empty()) [] else ["\t\tsegments = path.split_on(\"/\").keep_if(|segment| !segment.is_empty()).map(Server.decode_segment)"])
 				.concat(["\t\t${chain} else {\n\t\t\t\"\"\n\t\t}", "\t}"])
 		}
 	}
@@ -2000,7 +2037,7 @@ Routes := [].{
 			}
 		}
 		# The directories' middleware the routes run behind (`routes/`'s is App's).
-		guarding = Text.unique(table.pages.concat(table.servers).join_map(|entry| Routes.chain_of(table, entry.dirs)).map(|each| each.module_name))
+		guarding = Text.unique(table.pages.concat(table.servers).join_map(|entry| Routes.chain_of(table, entry.dirs)).concat(table.mounts.join_map(|mount| Routes.chain_of(table, mount.dirs))).map(|each| each.module_name))
 		modules = Text.sorted(
 			table.servers
 				.keep_if(|entry| Routes.defs_of(sources, entry.file).respond or !Routes.hooks_of(sources, entry.file).is_empty())
@@ -2060,14 +2097,15 @@ Routes := [].{
 				Str.join_with(["if (${Routes.matched_by(at.parts, at.params)}) {", "\t\t\tparams = ${Routes.params_of(at.params)}", "\t\t\t${closes_with}", "\t\t}"], "\n")
 			}
 		}
+		closed_arms = table.mounts.map(|mount| Str.join_with(["if (${Routes.mounted_by(mount)}) {", "\t\t\t${Routes.tree_dir(mount)}Routes.closed!(request)", "\t\t}"], "\n")).concat(closing.map(closed_arm))
 		closed_function =
-			if closing.is_empty() {
+			if closed_arms.is_empty() {
 				["\tclosed! = |_request| Server.response(204, [], \"\")"]
 			} else {
 				[
 					"\tclosed! = |request| {",
 					"\t\tsegments = request.path.split_on(\"/\").keep_if(|segment| !segment.is_empty()).map(Server.decode_segment)",
-					"\t\t${Str.join_with(closing.map(closed_arm), " else ")} else {\n\t\t\tServer.response(204, [], \"\")\n\t\t}",
+					"\t\t${Str.join_with(closed_arms, " else ")} else {\n\t\t\tServer.response(204, [], \"\")\n\t\t}",
 					"\t}",
 				]
 			}
@@ -2122,7 +2160,13 @@ Routes := [].{
 						None => Bool.False
 					}
 			}
-		branches = [asked].concat(table.paths.keep_if(answers).map(branch)).concat(if (storied) [story_branch] else [])
+		# A mounted tree answers every path under its mount (D-167), behind the app's folders' middleware
+		# above it: its channels, pages and endpoints, and its own 404s.
+		mount_branch = |mount| {
+			entry = { file: mount.file, kind: mount.kind, parts: mount.parts, dirs: mount.dirs, module_name: mount.module_name, name: mount.name, path: "/${Str.join_with(mount.parts, "/")}", params: [], layouts: [] }
+			Str.join_with(["if (${Routes.mounted_by(mount)}) {", "\t\t\t${Routes.guarded(table, entry, |request, context| "${Routes.tree_dir(mount)}Routes.respond!(${request}, ${context})")}", "\t\t}"], "\n")
+		}
+		branches = table.mounts.map(mount_branch).concat([asked]).concat(table.paths.keep_if(answers).map(branch)).concat(if (storied) [story_branch] else [])
 		uses_middleware = !guarding.is_empty()
 		context_name = if (branches.any(|each| Routes.has_word(each, "context"))) "context" else "_context"
 		# An app whose routes are all `respond!` never asks the method: no unused `method` (a warning).
@@ -2145,6 +2189,7 @@ Routes := [].{
 				.concat(if (named("Handlers.")) ["import Handlers"] else [])
 				.concat(if (pages) ["import ${Routes.root_name}"] else [])
 				.concat(modules.map(|module_name| "import ${module_name}"))
+				.concat(table.mounts.map(|mount| "import ${Routes.tree_dir(mount)}/Routes as ${Routes.tree_dir(mount)}Routes"))
 				.concat(if (storied) ["import Stories"] else [])
 				.concat([
 					"",
@@ -2779,7 +2824,7 @@ Routes := [].{
 	## So a navigation keeps the layouts it can, and the query alone changing keeps the page. A layout
 	## is given its own params (its directory's) and the page's `meta`, as a getter that follows it.
 	## `told`: the build's id, and whether it is a dev build, for `Router.app!`.
-	root_module : Table, List(Source), List(Placed), { build : Str, dev : Bool } -> Str
+	root_module : Table, List(Source), List(Placed), { build : Str, dev : Bool, trees : List({ dir : Str, parts : List(Str) }) } -> Str
 	root_module = |table, sources, stories, told| {
 		pages = table.pages
 		# Each page's params with their types (D-092): a part that isn't its param's type is no page.
@@ -2937,10 +2982,11 @@ Routes := [].{
 				"import pf.Router",
 				"import pf.Solid",
 			]
-				.concat(if (pages.is_empty()) [] else ["import pf.Server"])
+				.concat(if (pages.is_empty() and told.trees.is_empty()) [] else ["import pf.Server"])
 				.concat(if (pages.any(|page| Routes.is_typed(typed_of(page)))) ["import pf.Endpoint"] else [])
 				.concat(["import pf.Errored", "import pf.HttpStatusCode"])
 				.concat(modules.map(|module_name| "import ${module_name}"))
+				.concat(told.trees.map(|tree| "import ${tree.dir}/${Routes.root_name} as ${tree.dir}${Routes.root_name}"))
 				.concat(story_modules.map(|each| "import ../${each.module_path} as ${each.alias}"))
 				.concat(if (has_root) [] else ["import Styles"])
 				.concat([
@@ -2951,8 +2997,36 @@ Routes := [].{
 					"\t## (`level!`), the error page for a failure nothing else catches (a read its endpoint refused with",
 					"\t## a 4xx, that status; else 500), and the error page (404) where no page is. The route is a memo",
 					"\t## of the location, so what reads it follows a navigation, and the root layout is kept. The app first, for the runtime.",
-					"\tview! : {} => Html",
-					"\tview! = |{}| {",
+				])
+				.concat(
+					if told.trees.is_empty() {
+						[]
+					} else {
+						# A mounted tree's pages are in its own root layout, and the browser navigates by its own table
+						# (D-167): which tree the page is in is a memo of the location, the same for every navigation the
+						# page's table has (a link to another tree's page loads its document).
+						chain = Str.join_with(told.trees.map(|tree| "if (tree!() == ${Text.json_string(tree.dir)}) {\n\t\t\t${tree.dir}${Routes.root_name}.view!({})\n\t\t} else "), "")
+						[
+							"\tview! : {} => Html",
+							"\tview! = |{}| {",
+							"\t\ttree! = Solid.create_memo!(|| ${Routes.root_name}.tree(Router.location!({}).path))",
+							"\t\t${chain}{\n\t\t\t${Routes.root_name}.own!({})\n\t\t}",
+							"\t}",
+							"",
+							"\t## Which mounted tree (D-167) a path is in: its folder under Generated/, or \"\" for the app's own.",
+							"\ttree : Str -> Str",
+							"\ttree = |path| {",
+							"\t\tsegments = path.split_on(\"/\").keep_if(|segment| !segment.is_empty()).map(Server.decode_segment)",
+							"\t\t${Str.join_with(told.trees.map(|tree| "if (segments.take_first(${tree.parts.len().to_str()}) == [${Str.join_with(tree.parts.map(Text.json_string), ", ")}]) {\n\t\t\t${Text.json_string(tree.dir)}\n\t\t} else "), "")}{\n\t\t\t\"\"\n\t\t}",
+							"\t}",
+							"",
+							"\t## The app's own page, outside its mounted trees.",
+						]
+					},
+				)
+				.concat([
+					"\t${if (told.trees.is_empty()) "view!" else "own!"} : {} => Html",
+					"\t${if (told.trees.is_empty()) "view!" else "own!"} = |{}| {",
 					"\t\tRouter.app!({ build: ${Routes.root_name}.build, dev: ${if (told.dev) "Bool.True" else "Bool.False"}, routes: ${Routes.root_name}.routes })",
 					"\t\troute! = Solid.create_memo!(|| Root.route(Router.location!({}).path))",
 				])
@@ -3054,6 +3128,220 @@ Routes := [].{
 				)
 				.concat(["}", "", "${Routes.marker} the routes: rocx build writes it.", ""])
 		Str.join_with(lines, "\n")
+	}
+
+	# ---- mounted trees (D-167) ----
+
+	## A package's route tree an app mounts (`+mount.roc`, D-167): the mount; the folder under
+	## Generated/ its modules are written in (`AdminJobs`, from the mount's path: `tree_dir`); its
+	## route files' folder (the package's `Jobs/routes/`, for `mount = Jobs.mount(…)` with
+	## `import admin.Jobs`); its package, as the app's header names it (`named`) and as the tree's
+	## files import it (`own`, its folder's name); its table, its paths under the mount's
+	## (`shifted`); and what its route files define.
+	Tree : { mount : Layout, dir : Str, routes : Str, named : Str, own : Str, table : Table, sources : List(Source) }
+
+	## The folder under Generated/ a mount's tree is written in: its path's words (`/admin/jobs`:
+	## `AdminJobs`).
+	tree_dir : Layout -> Str
+	tree_dir = |mount| Routes.pascal(mount.name)
+
+	## Whether a request's `segments` are at the mount's path or under it, as Roc.
+	mounted_by : Layout -> Str
+	mounted_by = |mount| "segments.take_first(${mount.parts.len().to_str()}) == [${Str.join_with(mount.parts.map(Text.json_string), ", ")}]"
+
+	## The module a mount's `mount` calls (`Jobs`, for `mount = Jobs.mount({ … })`), and the package
+	## its import names it from (`admin`, for `import admin.Jobs`). `Problem` says what is missing.
+	mounted_module : Str -> Try({ from : Str, name : Str }, [Problem(Str)])
+	mounted_module = |source| {
+		lines = Text.lines(source)
+		said = "a mount says which package's tree it mounts: `mount = Jobs.mount({ … })`, with `import admin.Jobs`"
+		value =
+			match lines.find_first(|line| line.starts_with("mount =")) {
+				Ok(line) => Text.trim(line.drop_prefix("mount ="))
+				Err(_) => return Err(Problem("defines no mount: ${said}"))
+			}
+		bytes = value.to_utf8()
+		module_end = Text.run_end(bytes, 0, Text.is_alnum)
+		if module_end == 0 or !Text.is_upper(Text.at(bytes, 0)) or Text.at(bytes, module_end) != '.' {
+			return Err(Problem("mount = ${value}: ${said}"))
+		}
+		name = Text.cut(bytes, 0, module_end)
+		imported =
+			lines.keep_oks(
+				|line|
+					if line.starts_with("import ") {
+						word = Routes.first_word(Text.trim(line.drop_prefix("import ")))
+						if (word.ends_with(".${name}") and Routes.package_name(word)) Ok(word.drop_suffix(".${name}")) else Err(Other)
+					} else {
+						Err(NotImport)
+					},
+			)
+		match imported.first() {
+			Ok(from) => Ok({ from, name })
+			Err(_) => Err(Problem("mounts ${name}, which it doesn't import from a package: `import admin.${name}`"))
+		}
+	}
+
+	## The main.roc of the package an app's header names `name` (`admin`), from the app's
+	## directory: main.roc's header, or another app header's; "" when none names it by a path.
+	package_path! : Str, Str => Str
+	package_path! = |dir, name| {
+		for entry in Fs.entries!(dir) {
+			if entry.ends_with(".roc") and !Fs.is_dir!(Fs.join([dir, entry])) {
+				match Header.app_header(Fs.read_or_empty!(Fs.join([dir, entry])), Bool.False) {
+					Ok(header) =>
+						match Header.named_paths(header, Bool.False).find_first(|each| each.name == name) {
+							Ok(each) if each.path.starts_with("./") or each.path.starts_with("../") => return Fs.resolve(dir, [each.path])
+							_ => {}
+						}
+					Err(_) => {}
+				}
+			}
+		}
+		""
+	}
+
+	## The trees an app's mounts mount (D-167), from its directory and its table: each mount's
+	## package as the app's header names it, its tree's route files (the package's
+	## `<Module>/routes/`), their table under the mount's path, and what each defines. A tree has
+	## its own root layout when it has pages (the whole document: the app's layouts don't reach into
+	## it), no middleware in its own folder (the app's folders guard the mount) and no mounts of its
+	## own. `Problem` says what is wrong, at the mount's file.
+	trees! : Str, Table => Try(List(Tree), [Problem(Str)])
+	trees! = |dir, table| {
+		var $trees = []
+		for mount in table.mounts {
+			file = "routes/${mount.file}"
+			named =
+				match Routes.mounted_module(Fs.read_or_empty!(Fs.join([dir, "routes"].concat(mount.file.split_on("/"))))) {
+					Ok(found) => found
+					Err(Problem(why)) => return Err(Problem("${file}: ${why}"))
+				}
+			package_main = Routes.package_path!(dir, named.from)
+			if package_main.is_empty() {
+				return Err(Problem("${file}: mounts ${named.from}.${named.name}, and the app's header names no package ${named.from} by its path"))
+			}
+			routes = Fs.join([Fs.dirname(package_main), named.name, "routes"])
+			shown = Fs.relative(dir, routes)
+			if !Fs.is_dir!(routes) {
+				return Err(Problem("${file}: mounts ${named.from}.${named.name}, whose tree (${shown}/) isn't there"))
+			}
+			own =
+				match Routes.route_table(Routes.find_route_files!(routes)) {
+					Ok(made) => made
+					Err(Problem(why)) => return Err(Problem("${file}: its tree, ${shown}/: ${why.replace_each("routes/", "${shown}/")}"))
+				}
+			match own.mounts.first() {
+				Ok(inner) => return Err(Problem("${shown}/${inner.file}: a tree mounts no tree of its own, for now"))
+				Err(_) => {}
+			}
+			match own.middlewares.find_first(|each| each.dirs.is_empty()) {
+				Ok(_) => return Err(Problem("${shown}/+middleware.roc: a tree's own folder has no middleware: the app's folders guard the mount (a +middleware.roc beside ${file}), and a folder inside the tree may have its own"))
+				Err(_) => {}
+			}
+			if !own.pages.is_empty() and !own.layouts.any(|layout| layout.dirs.is_empty()) {
+				return Err(Problem("${shown}/: a tree with pages has its own root layout, +layout.rocx, the whole document (the app's layouts don't reach into it)"))
+			}
+			var $sources = []
+			for each in Routes.routed_files(own) {
+				$sources = $sources.append({ file: each, defs: Routes.definitions(Fs.read_or_empty!(Fs.join([routes].concat(each.split_on("/"))))) })
+			}
+			$trees = $trees.append({ mount, dir: Routes.tree_dir(mount), routes, named: named.from, own: Fs.basename(Fs.dirname(package_main)), table: Routes.shifted(own, mount.parts), sources: $sources })
+		}
+		Ok($trees)
+	}
+
+	## A tree's table with its paths under the mount's `under` (`/` is `/admin/jobs`): its pages',
+	## endpoints', layouts' and paths' parts start with the mount's, and their params' places move
+	## along. Their names (Api's and Paths') and modules stay the tree's own.
+	shifted : Table, List(Str) -> Table
+	shifted = |table, under| {
+		n = under.len()
+		path_of = |parts| "/${Str.join_with(parts, "/")}"
+		moved_param = |param| { name: param.name, at: param.at + n }
+		moved_layout = |layout| { ..layout, parts: under.concat(layout.parts) }
+		moved_entry = |entry| { ..entry, parts: under.concat(entry.parts), path: path_of(under.concat(entry.parts)), params: entry.params.map(moved_param), layouts: entry.layouts.map(moved_layout) }
+		moved_maybe = |maybe|
+			match maybe {
+				Some(entry) => Some(moved_entry(entry))
+				None => None
+			}
+		error =
+			match table.error {
+				Some(entry) => Some({ ..entry, layouts: entry.layouts.map(moved_layout) })
+				None => None
+			}
+		paths = table.paths.map(|at| { ..at, parts: under.concat(at.parts), path: path_of(under.concat(at.parts)), params: at.params.map(moved_param), page: moved_maybe(at.page), server: moved_maybe(at.server) })
+		{ ..table, pages: table.pages.map(moved_entry), servers: table.servers.map(moved_entry), layouts: table.layouts.map(moved_layout), middlewares: table.middlewares.map(moved_layout), error, paths }
+	}
+
+	## A tree's `Generated/<Tree>/Routes.roc`: `routes_module`'s for its table, its pages rendered by the
+	## app's `Root` (which renders the tree's, by the path), so the server's render and the browser's
+	## hydration go one way.
+	tree_routes_module : Tree -> Str
+	tree_routes_module = |tree|
+		Routes.routes_module(tree.table, tree.sources, None)
+			.replace_first("\nimport ${Routes.root_name}\n", "\nimport ../${Routes.root_name}\n")
+			.replace_first("## Written by rocx build from the app's routes/", "## Written by rocx build from the tree routes/${tree.mount.file} mounts")
+
+	## A tree's `Generated/<Tree>/Mount.roc` (D-167): where the app mounts it, and what its
+	## `+mount.roc` gives it (its `mount`), for the tree's server code. The server's alone.
+	mount_module : Tree -> Str
+	mount_module = |tree|
+		Str.join_with(
+			[
+				"## Written by rocx build from routes/${tree.mount.file}: where the app mounts this tree, and what",
+				"## it gives it (its `mount`), for the tree's endpoints. The server's alone. Edit that file, not this one.",
+				"import ../${tree.mount.module_name}",
+				"",
+				"Mount := [].{",
+				"\t## Where the app mounts the tree.",
+				"\tpath : Str",
+				"\tpath = ${Text.json_string("/${Str.join_with(tree.mount.parts, "/")}")}",
+				"",
+				"\t## What routes/${tree.mount.file} gives the tree (its `mount`).",
+				"\tconfig = ${tree.mount.module_name}.mount",
+				"}",
+				"",
+				"${Routes.marker} the routes: rocx build writes it.",
+				"",
+			],
+			"\n",
+		)
+
+	## A tree's route file's relative imports (D-167), written as the module rocx makes of it at `out`
+	## has them (`tree_route_module` moves none again): one of its generated modules (`import
+	## ../Generated/Api`, a path to the tree's own `Generated/`, beside its `routes/`) as the app's,
+	## `Generated/<Tree>/` for those rocx writes for each tree (Api, Paths, Mount, and Styles, its own
+	## stylesheet) and `Generated/` for the rest; any other, from `out`. `source`, its file at `path`
+	## (absolute), the tree's `routes` folder, the app's directory (`home`) and the tree's folder under
+	## Generated/. (Never a path from the tree's file to the app's: it would go through the app's
+	## folders, whose names an import can't always say.)
+	tree_imports : Str, { path : Str, out : Str, routes : Str, home : Str, dir : Str } -> Str
+	tree_imports = |source, at| {
+		own = Fs.join([Fs.dirname(at.routes), Routes.generated_dir])
+		Str.join_with(
+			Text.lines(source).map(
+				|line|
+					match Routes.import_target(line) {
+						Ok(imported) if !Routes.package_name(imported.target) => {
+							target = Fs.resolve(Fs.dirname(at.path), [imported.target])
+							name = Fs.basename(target)
+							place =
+								if Fs.dirname(target) != own {
+									target
+								} else if ["Api", "Paths", "Mount", "Styles"].contains(name) {
+									Fs.join([at.home, Routes.generated_dir, at.dir, name])
+								} else {
+									Fs.join([at.home, Routes.generated_dir, name])
+								}
+							"import ${Fs.relative(Fs.dirname(at.out), place)}${imported.rest}"
+						}
+						_ => line
+					},
+			),
+			"\n",
+		)
 	}
 
 	# ---- jobs, actors, migrations ----
@@ -3333,12 +3621,14 @@ Routes := [].{
 	claims_lines = |table, sources| {
 		rows = Routes.route_list(table, sources).keep_if(|row| row.path.starts_with("/"))
 		listed = rows.map(|row| "\t\t{ method: ${Text.roc_string(if (row.method == "EVENTS") "GET" else row.method)}, path: ${Text.roc_string(row.path)}, file: ${Text.roc_string(row.file)} },")
+		trees = Str.join_with(table.mounts.map(|mount| ".concat(${Routes.tree_dir(mount)}Routes.claims)"), "")
 		[
 			"\t## The app's routes, each a method and a path (`*`: any), and the file it is in: what the server",
 			"\t## checks plugins' files at the root against when it starts (`program.routes`).",
 			"\tclaims : List({ method : Str, path : Str, file : Str })",
 		]
-			.concat(if (listed.is_empty()) ["\tclaims = []"] else ["\tclaims = ["].concat(listed).append("\t]"))
+			# A mounted tree's routes are its Routes' (D-167).
+			.concat(if (listed.is_empty()) ["\tclaims = []${trees}"] else ["\tclaims = ["].concat(listed).append("\t]${trees}"))
 	}
 
 	## `Generated/App.roc`, the server's program.
@@ -3568,6 +3858,24 @@ Routes := [].{
 		}
 	}
 
+	## A mounted tree's routes, as `rocx routes` lists them (D-167): `route_list`'s for its table, each
+	## behind the app's folders' middleware above the mount, then the tree's own; its files at the
+	## tree's folder in its package.
+	tree_rows : Table, List(Source), Tree, Str -> List(Row)
+	tree_rows = |table, sources, tree, shown|
+		Routes.route_list(tree.table, tree.sources).map(
+			|row| {
+				middleware =
+					match (Routes.chain_said(table, sources, tree.mount.dirs), row.middleware) {
+						(Some(outer), Some(inner)) => Some("${outer} → ${inner}")
+						(Some(outer), None) => Some(outer)
+						(None, inner) => inner
+					}
+				path = if (row.path == "(anything else)") "(anything else under /${Str.join_with(tree.mount.parts, "/")})" else row.path
+				{ ..row, path, file: row.file.replace_first("routes/", "${shown}/"), middleware }
+			},
+		)
+
 	## A comment's first sentence, as an endpoint's OpenAPI `summary` has it: on one line; without
 	## the method and path it starts with, which the document shows beside it
 	## (`GET /hello: a greeting, as JSON.` is `A greeting, as JSON.`); a capital first.
@@ -3649,7 +3957,12 @@ Routes := [].{
 		for file in Routes.routed_files(table) {
 			$sources = $sources.append({ file, defs: Routes.definitions(Fs.read_or_empty!(Fs.join([routes, file]))) })
 		}
-		kept = Routes.route_list(table, $sources).keep_if(
+		trees = Routes.trees!(dir, table)?
+		sources = $sources
+		every = Routes.route_list(table, sources).concat(trees.join_map(|tree| Routes.tree_rows(table, sources, tree, Fs.relative(dir, tree.routes))))
+		# The paths in order, then what answers anything else (the app's error page, and each tree's).
+		listed = every.keep_if(|row| row.path.starts_with("/")).sort_with(|a, b| Text.order(a.path, b.path)).concat(every.drop_if(|row| row.path.starts_with("/")))
+		kept = listed.keep_if(
 			|row|
 				match (shown, row.side) {
 					(All, _) => Bool.True
@@ -3824,6 +4137,7 @@ Routes := [].{
 				},
 			},
 			{ key: "paths", value: Array(table.paths.map(Routes.at_value)) },
+			{ key: "mounts", value: Array(table.mounts.map(Routes.layout_value)) },
 			{ key: "files", value: Value.strs(table.files) },
 		])
 
@@ -3963,7 +4277,7 @@ Routes := [].{
 			}
 			"rootModule" => {
 				table = Routes.table_from(arg(0))?
-				Ok(Text(Routes.root_module(table, Routes.sources_from(option("sources")), Value.items(option("stories")).map(Routes.placed_from), { build: Value.str_or(option("build"), "0badc0de"), dev: Value.bool_or(option("dev"), Bool.False) })))
+				Ok(Text(Routes.root_module(table, Routes.sources_from(option("sources")), Value.items(option("stories")).map(Routes.placed_from), { build: Value.str_or(option("build"), "0badc0de"), dev: Value.bool_or(option("dev"), Bool.False), trees: [] })))
 			}
 			"jobsIn" => {
 				table = Routes.table_from(arg(1))?

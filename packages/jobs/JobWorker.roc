@@ -18,7 +18,7 @@ import Registry
 ## failed, with why. With
 ## nothing due, a worker sleeps until the next job is, or until the database says one was queued
 ## (`rocx_jobs` notified, when the transaction that queued it commits), or the server
-## stops. What it starts and finishes it says on the live topic `rocx:jobs` (the jobs page listens).
+## stops. What it starts and finishes it says on the live topic `rocx:jobs` (the jobs console listens).
 JobWorker := [].{
 
 	## Runs jobs of the kinds the plugin runs until the server stops: the app's (`own`, each in the

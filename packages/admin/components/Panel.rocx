@@ -1,0 +1,25 @@
+import pf.Html
+
+## A panel of an admin console (D-167): a line over its title (`eyebrow`; "" for none), its title,
+## what goes on the right of its head (`aside`), a class of its own (`class`; "" for none), and its
+## body (the children).
+##
+##     <Panel eyebrow="Latest" title="Failures" aside={<a class="btn" href="…">All 3</a>}>…</Panel>
+Panel := [].{
+	Props := { eyebrow : Str ?? "", title : Str, aside : Html ?? <></>, class : Str ?? "", children : List(Html) }
+
+	view! : Panel.Props => Html
+	view! = |{ eyebrow, title, aside, class, children }|
+		<section class={if (class.is_empty()) "panel" else "panel ${class}"}>
+			<header class="panel-head">
+				<div>
+					{if !eyebrow.is_empty() {
+						<p class="eyebrow">{eyebrow}</p>
+					}}
+					<h2>{title}</h2>
+				</div>
+				<div class="panel-aside">{aside}</div>
+			</header>
+			{...children}
+		</section>
+}
