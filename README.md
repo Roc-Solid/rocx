@@ -177,7 +177,7 @@ them, what the build makes, and which decisions still hold.
 | `just setup` | The toolchain into `.tools/` (Zig and Rust if need be, the pinned Roc nightly, the Roc fork), then `bin/rocx` |
 | `just dev [port]` | The docs site at http://localhost:8080: its native server answers each page; it is rebuilt, restarted and reloaded on save |
 | `just check` | Checks formatting and that no package is copied into an app by hand (`test/no-copies.test.mjs`), then type-checks the site's two programs (errors at `.rocx` lines) and every example's (`just examples-check`), and lints them |
-| `just test` | Everything, in four parts: `just test-rocx` (the transpiler, routing, the `rocx` commands, every Roc module's `expect`s), `just test-web` (the hosts' shared memory, `web/memory`; the browser platform in Node and Chromium; the docs site in Chromium), `just test-server` (the server platform, the packages' own test suites and examples, packages/headless, and `rocx new`'s template on each database), `just test-engine` (rocx-engine's and the phones' Rust tests) |
+| `just test` | Everything, in four parts: `just test-rocx` (the transpiler, routing, the `rocx` commands, every Roc module's `expect`s), `just test-web` (the hosts' shared memory, `web/memory`; the browser platform in Node and in both browser engines; the docs site in both), `just test-server` (the server platform, the packages' own test suites and examples, packages/headless, and `rocx new`'s template on each database), `just test-engine` (rocx-engine's and the phones' Rust tests) |
 | `just examples [name…]` | Builds, checks and tests every example app, or the ones named |
 | `just examples-release [name…]` | Every example app and package example as it is deployed: `rocx build`, then its tests against a server built `--opt=speed` (`ROCX_TEST_OPT=speed`), where compiler bugs a dev build hides show. Run it before a compiler pin bump |
 | `just fmt` | Formats the Roc in every `.rocx` file and hand-written `.roc` file |
@@ -1276,7 +1276,7 @@ just test
 - `test/transpile.test.mjs` covers the syntax, `test/routes.test.mjs` routing, and
   `test/e2e.test.mjs` builds an app with routes and checks where a type error is reported. Other
   files in `test/` cover `rocx check`, `rocx check --sql`, `rocx dev`, `rocx new`, `rocx agents`,
-  versions and the install, `rocx build --static` (a copy served as files and used in Chromium) and
+  versions and the install, `rocx build --static` (a copy served as files and used in a browser) and
   `--image`, photos' copies (`enhanced:src`), a package's components copied into an app, stories,
   styles, formatting, content, and that no package is copied into an app by hand.
 - `roc test` runs every Roc module's `expect`s: rocx's own (`rocx-cli/main.roc`), the site's
@@ -1284,7 +1284,7 @@ just test
   the highlighter) and each package's (`packages/<name>/main.roc`).
 - `web/test/platform.test.mjs` builds components on the browser platform, renders them in Node as
   the server does (the engine's server mode, in a test build of the same wasm: web/host's `render`
-  feature), then hydrates and uses them in Chromium: signals, `if`, `match` and `.map` in holes,
+  feature), then hydrates and uses them in a browser: signals, `if`, `match` and `.map` in holes,
   boundaries, contexts, documents, memory. `web/test/navigation.test.mjs` covers navigation in place.
   Before them, `cargo test` runs `web/memory`'s own tests (a run that unwinds freed, a box handed
   over still held).
@@ -1293,7 +1293,7 @@ just test
   and the phones' (`cargo test -p rocx-native --features dynamic` in `native/`: the projection, CSS,
   layout).
 - `just conformance` (`test/conformance/`) runs web/test's pages step by step on each target: the
-  browser on the engine in Chromium (Gecko too, with `--targets`), and the phone's engine through
+  browser on the engine in Chromium and in Gecko, and the phone's engine through
   the phones' runner (`native/mac`, on macOS or Linux), comparing the documents after each step with
   the recorded reference (`test/conformance/reference/`) and listing what differs; `--check` fails
   on a difference. The reference is runtime.js's documents, from master's last commit before D-158,
@@ -1303,7 +1303,7 @@ just test
   pages, byte for byte, with a host from before D-158; `just measure` (`benchmarks/measure/`)
   measures two trees side by side (downloads, render times, js-framework-benchmark).
 - `site/test/site.test.mjs` builds the docs site, starts its server, hydrates every page strictly and
-  uses every demo in Chromium (the game with real keys). It compares every page the server renders
+  uses every demo in a browser (the game with real keys). It compares every page the server renders
   with the site's browser half rendering it in Node (the same engine, in wasm), byte for byte
   outside its `<NoHydration>`s, both natively and as the files GitHub Pages serves.
 - `server/test/server.test.mjs` calls a small app on the server platform over HTTP: crashes and
@@ -1320,21 +1320,27 @@ just test
   own (stripe's against a stand-in for Stripe's API, ai's against one for Anthropic's Messages API,
   slack's against one for Slack's Web API and Socket Mode, video's running `rocx render`,
   websocket's against a WebSocket server written in the test);
-  packages/headless's drive Chromium from a Roc program.
+  packages/headless's drive Chromium from a Roc program (the DevTools protocol, which Gecko doesn't
+  speak: Chromium alone there).
 - `templates/test/template.test.mjs` makes an app from `templates/app` as `rocx new` would, for
   each database (SQLite, Turso, and Postgres with `DATABASE_URL`), checks it (`rocx check`,
   `rocx lint`, `rocx check --sql`, its expects), then builds and starts it and signs in as people
-  do, in Chromium too on SQLite.
+  do, in a browser too on SQLite.
 - `release/test-install.sh` (`just release-test`) installs a release from its own archives and
   takes a first app from `rocx new` to signed in: the release workflow's smoke test.
 
-The browser tests drive Chromium's headless shell over the DevTools protocol, with no npm
-dependencies: `$CHROME`, or Playwright's cached one; without one they are skipped, and the run
-says so once. In CI (`CI` set), or with `ROCX_BROWSERS=required`, a missing browser fails the tests
-instead (`ROCX_BROWSERS=optional` lets them skip), so a browser install that broke can't leave CI
-green. The tests of
-`packages/testing` and of the board example drive Gecko too when there is one (headless over WebDriver
-BiDi: `$GECKO`, Zen, Firefox, or Playwright's Firefox), which the same rule requires in CI.
+Every browser test runs in both engines a person may browse with: Chromium, and Gecko (Firefox,
+Zen). A test is written once, in a suite `eachEngine` makes for each engine (packages/testing's
+README, "In a browser"); a test that needs what only one engine's automation can do says so and
+stays in it (packages/headless and `rocx render`, which speak Chromium's DevTools protocol). The
+tests drive Chromium's headless shell over the DevTools protocol and Gecko, headless, over WebDriver
+BiDi, with no npm dependencies (web/test/browser.mjs): `$CHROME` and `$GECKO`, or the ones Playwright
+keeps in its cache (and Zen or Firefox where they are installed). `ROCX_ENGINES=chromium` (or
+`gecko`) runs one engine's; both run when it is unset. Without a browser its tests are skipped, and
+the run says so once. In CI (`CI` set), or with `ROCX_BROWSERS=required`, a missing browser fails
+the tests instead (`ROCX_BROWSERS=optional` lets them skip), so a browser install that broke can't
+leave CI green. A tab is 800 by 600 in both, its pages in light with motion, and a click waits for
+its element to hold still.
 
 **CI** (`.github/workflows/ci.yml`) runs six jobs side by side on every push to master and every
 pull request, on GitHub's Linux runners on arm64, with the fork's compiler prebuilt for them:

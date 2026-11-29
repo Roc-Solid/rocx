@@ -9984,3 +9984,60 @@ domain). No certificate pinning, no HTTP/2 (ALPN offers `http/1.1` alone), no br
 
 **Reversible:** yes: `Conn`'s TLS arm and `tls.rs` go, `place` refuses `https://` again, and the
 shells' `trust` and context with them.
+
+## D-166 Every browser test in both engines: `eachEngine`, and a driver whose two pages do the same
+
+**Status.** Built (2026-11-29).
+
+**Context.** The maintainer browses with a Firefox-based browser, and AGENTS.md asks for checks in
+Gecko as well as Chromium, but a third of the files of browser tests used Gecko, and most of the
+rest did what they did through Chromium's DevTools protocol (`page.send`): a reload, a viewport, less
+motion, a hover, a tap, modifier keys, a beforeunload prompt. CI installs Firefox. The jobs page's
+View Transitions test failed once in a dozen runs, in Gecko and then in Chromium.
+
+**Options.**
+1. Run each file twice, once per engine, by an environment variable in the recipes: no change to a
+   test, but every build and every test that needs no browser twice too, and two processes building
+   into one place at once.
+2. A suite per engine inside the file (`eachEngine(title, options, (engine) => …)`), the build and
+   what needs no browser once, and the driver's pages given the same methods in both engines.
+3. Playwright: a dependency (npm, its browsers' builds) where the repository has none, for what the
+   driver already does over the DevTools protocol and WebDriver BiDi.
+
+**Decision.** 2.
+
+- **`eachEngine(title, { skip, timeout, parallel }, suite)`** (web/test/browser.mjs; packages/testing
+  exports it): `suite(engine)` in a suite of its own for each engine, `in Chromium` and `in Gecko`,
+  under `title`; each one's tests in order; with `parallel`, the two side by side, for suites that
+  share nothing. `ROCX_ENGINES` (`chromium`, `gecko`, or both, the default) says which run; one left
+  out, or one with no browser outside CI, is a skipped suite saying why. `launchEngine(engine)` and
+  packages/testing's `launchBrowser({ engine })` start one. `ROCX_TEST_ENGINE` is gone.
+- **The driver's two pages do the same:** `reload`, `setViewport`, `emulateMedia({ reducedMotion,
+  colorScheme })`, `moveTo`, `mouseDrag`, `tap`, `clickAt` and `press` with modifier keys,
+  `nextDialog` and `answerDialog`. Gecko emulates media through its own preferences, set as it runs
+  over a session with system access (`MOZ_REMOTE_ALLOW_SYSTEM_ACCESS`; its loopback port and its
+  profile are the test's own). Both start alike: 800 by 600, light, motion, and no `/favicon.ico`
+  guessed (Chromium's headless shell asks for none). A preload script skips the empty document Gecko
+  makes on the way to another site's page. A tab's click waits for its element to hold still (two
+  frames, half a second at most), as Playwright's does.
+- **What stays in one engine says why:** packages/headless and `rocx render` speak the DevTools
+  protocol (Gecko over BiDi is in packages/headless/PROPOSALS.md); a key at another key's place
+  (`press("˚", { code: "KeyK" })`) can't be given over WebDriver, so the platform's keys test
+  dispatches that one event in Gecko.
+- **The jobs page's flake was the page's:** packages/admin's script refreshed its live part on each
+  stream message, and a refresh that landed between a navigation's history change and the View
+  Transition's picture of the old page put the next page's markup in first (no drawer to slide out).
+  A refresh now never lands during a navigation, and the test makes that race happen every time.
+- **Conformance** runs `web-engine-gecko` by default too, against the same recorded reference.
+
+**Why.** A test written once is the test of both engines, and the person reading it doesn't have
+to know which protocol does what. What needs no browser (the site's build, an app's HTTP tests, a
+render in Node) runs once. Suites that share nothing run side by side, so the jobs grow by a part of
+their browser time, not all of it.
+
+**Costs.** The platform's browser tests run one engine after the other (their scripted server is
+the file's). Gecko's media emulation is the browser's, not a tab's. Each test needing what one
+engine's automation can't do keeps a branch for it.
+
+**Reversible:** yes: `ROCX_ENGINES=chromium` runs what ran before; each file's suite is a
+`describe` again without it.

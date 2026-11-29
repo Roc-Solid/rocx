@@ -1,11 +1,12 @@
-// Navigation in place (D-040, phase 1), in Chromium: web/test/nav, a small app of routes (a layout
+// Navigation in place (D-040, phase 1), in each browser engine (Chromium, and Gecko: Zen or
+// Firefox): web/test/nav, a small app of routes (a layout
 // and pages: home, A, an item, a guarded page), its server half rendering each page's document as
 // the server platform answers a load (`renderToString`, from the answers its reads got), and a
 // scripted server that serves them, slowly when told to, or refuses, redirects, crashes. A click on
 // a link to one of the app's pages, a handler's `navigate!`, back and forward render the next page
 // from its document, without a load; each opt-out is the browser's; whatever isn't an app document
 // of this build is loaded. Builds what it needs first (rocx, the host, the two wasms). Needs the
-// toolchain (`just setup`) and Chromium (browser.mjs).
+// toolchain (`just setup`) and the browsers (browser.mjs).
 import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
@@ -14,7 +15,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { roc as findRoc, rocxBinary, renderPlatform, renderBuildFlags } from "../../server/build.mjs";
-import { findChrome, launch } from "./browser.mjs";
+import { eachEngine, launchEngine } from "./browser.mjs";
 import { serve } from "./serve.mjs";
 import { Runtime } from "../engine.js";
 
@@ -29,7 +30,7 @@ const roc = (() => {
 		return "";
 	}
 })();
-const skip = ((!roc || spawnSync(roc, ["version"]).status !== 0) && "no roc (run `just setup`, or set ROC)") || (!findChrome() && "no Chromium (set CHROME)");
+const skip = (!roc || spawnSync(roc, ["version"]).status !== 0) && "no roc (run `just setup`, or set ROC)";
 
 function run(command, args) {
 	const result = spawnSync(command, args, { cwd: root, encoding: "utf8" });
@@ -202,18 +203,19 @@ async function navSite({ base = "/" } = {}) {
 	return site;
 }
 
-let browser;
-before(async () => {
-	if (!skip) browser = await launch();
-});
-after(async () => {
-	await browser?.close();
-});
+eachEngine("navigation in place", { skip, parallel: true }, (engine) => {
+	let browser;
+	before(async () => {
+		browser = await launchEngine(engine);
+	});
+	after(async () => {
+		await browser?.close();
+	});
 
-/** What the page heard: `rocx:navigate` and `rocx:navigated`, and its effects' calls (`nav.tick`,
- * `nav.item`, and the editor's leave listeners', `nav.leave`); set before anything runs, in every
- * document, with the page strict. */
-const HEARD = `
+	/** What the page heard: `rocx:navigate` and `rocx:navigated`, and its effects' calls (`nav.tick`,
+	 * `nav.item`, and the editor's leave listeners', `nav.leave`); set before anything runs, in every
+	 * document, with the page strict. */
+	const HEARD = `
 	window.rocxStrict = true;
 	window.heard = [];
 	window.rocxEffects = {
@@ -230,23 +232,23 @@ const HEARD = `
 	document.addEventListener("rocx:navigated", (event) => window.heard.push("navigated " + new URL(event.detail.url).pathname + new URL(event.detail.url).search));
 `;
 
-/** A tab on `path`, awake, with a mark on its window that a load would take away. */
-async function open(site, path) {
-	const tab = await browser.page();
-	await tab.beforeEachDocument(HEARD);
-	await tab.goto(`${site.url}${path}`);
-	await tab.wait("window.ready", 5000);
-	await tab.eval("window.mark = 'kept'");
-	return tab;
-}
+	/** A tab on `path`, awake, with a mark on its window that a load would take away. */
+	async function open(site, path) {
+		const tab = await browser.page();
+		await tab.beforeEachDocument(HEARD);
+		await tab.goto(`${site.url}${path}`);
+		await tab.wait("window.ready", 5000);
+		await tab.eval("window.mark = 'kept'");
+		return tab;
+	}
 
-/** Whether the page was navigated in place: its mark is still there. */
-const kept = (tab) => tab.eval("window.mark === 'kept'");
+	/** Whether the page was navigated in place: its mark is still there. */
+	const kept = (tab) => tab.eval("window.mark === 'kept'");
 
-/** The page as it stands, the way a load and a navigation are compared: `<html>`, without the host's
- * elements (`[data-rocx]`: the bootstrap, the runtime's title and announcer) and the comments a text
- * hole's server markup has (`<!--x-->`), which the browser doesn't make. */
-const SNAPSHOT = `(() => {
+	/** The page as it stands, the way a load and a navigation are compared: `<html>`, without the host's
+	 * elements (`[data-rocx]`: the bootstrap, the runtime's title and announcer) and the comments a text
+	 * hole's server markup has (`<!--x-->`), which the browser doesn't make. */
+	const SNAPSHOT = `(() => {
 	const copy = document.documentElement.cloneNode(true);
 	for (const host of copy.querySelectorAll("[data-rocx]")) host.remove();
 	// Page A's timer (every 30 ms) counts while it runs: its count says when this was taken, not
@@ -260,1096 +262,1097 @@ const SNAPSHOT = `(() => {
 	return copy.outerHTML;
 })()`;
 
-test("a click on a link to one of the app's pages renders it in place: no load, its document fetched once as a navigation and nothing else asked (strictly), the address pushed; its title, <Title>, head, regions and attributes the document's, the stylesheet kept; announced, the focus at <body>'s start; the page as a load renders it", { skip }, async () => {
-	const site = await navSite();
-	try {
-		const tab = await open(site, "/");
-		await tab.eval("window.sheet = document.querySelector('link[rel=stylesheet]'); window.entries = history.length");
-		await tab.click(".count");
-		await tab.wait("document.querySelector('.count').textContent === 'Clicked 1'");
-		site.asked.length = 0;
-		// The link has the focus as it is clicked (a click focuses a link in some browsers, not in
-		// others), and it stays on the page (the layout's): the focus at <body>'s start after it is the
-		// navigation's doing, not what a click leaves.
-		await tab.eval("document.querySelector('.to-a').focus()");
-		assert.equal(await tab.eval("document.activeElement.className"), "to-a");
-		await tab.click(".to-a");
-		await tab.wait("location.pathname === '/a' && document.querySelector('.a h1')?.textContent === 'A'");
-		assert.equal(await kept(tab), true, "no load: the window is the same");
-		assert.deepEqual(site.documents(), ["navigate /a"], "its document, fetched once, as a navigation");
-		assert.deepEqual(site.asked.map(({ url }) => url).filter((url) => !url.includes("/rocx/live")), ["/a"], "and nothing else: its read came with it (A's channel aside)");
-		assert.equal(await tab.eval("history.length - window.entries"), 1, "an entry pushed");
-		await tab.wait("window.heard.includes('navigated /a')");
-		assert.deepEqual(await tab.eval("window.heard"), ["navigate /a", "navigated /a"]);
-		assert.deepEqual(
-			await tab.eval("[document.title, [...document.head.querySelectorAll('title')].map((title) => title.textContent).join(' | '), document.querySelector('meta[name=description]').content, document.documentElement.className, document.body.className]"),
-			["Page A", "Page A | A · Nav", "A", "a", "a"],
-			"the page's <Title>, before the layout's own title, its <meta> and <html>'s and <body>'s classes, as the document has them",
-		);
-		assert.equal(await tab.eval("window.sheet === document.querySelector('link[rel=stylesheet]') && document.querySelectorAll('link[rel=stylesheet]').length"), 1, "the stylesheet, kept: not loaded again");
-		assert.deepEqual(await tab.eval("[document.querySelector('.note').textContent, document.querySelector('.a .said').textContent, document.querySelector('footer.at').textContent]"), ["The layout's note, for A", "Said: a", "/a"], "the layout's <NoHydration>, the document's; the read, from it; where it is");
-		assert.equal(await tab.eval("document.querySelector('body > [aria-live]').textContent"), "Page A", "announced");
-		assert.equal(await tab.eval("document.activeElement === document.body && !document.body.hasAttribute('tabindex')"), true, "the focus at <body>'s start, as after a load");
-		await tab.press("Tab");
-		assert.equal(await tab.eval("document.activeElement.className"), "skip", "the next Tab reaches the skip link");
-		// Each snapshot once page A has heard its channel's first word (`resync`, as it subscribes):
-		// one taken before would differ by when, as a slower machine's load did.
-		const settled = "document.querySelector('.a .heard')?.textContent === 'resync'";
-		await tab.wait(settled);
-		const navigated = await tab.eval(SNAPSHOT);
-		// The same page, loaded.
-		const loaded = await browser.page();
-		await loaded.beforeEachDocument(HEARD);
-		await loaded.goto(`${site.url}/a`);
-		await loaded.wait("window.ready", 5000);
-		await loaded.wait(settled);
-		assert.equal(navigated, await loaded.eval(SNAPSHOT), "the page a load renders, byte for byte outside the host's elements");
-		// And on: an item, then home, each its own.
-		await tab.click(".to-item");
-		await tab.wait("document.querySelector('.item h1')?.textContent === 'Item 7'");
-		assert.deepEqual(await tab.eval("[document.title, document.querySelector('.item .prose').textContent, document.querySelector('footer.at').textContent]"), ["An item · Nav", "Item 7's prose", "/items/7"], "no <Title>: the layout's own title");
-		await tab.click(".to-home");
-		await tab.wait("document.querySelector('.home h1') && document.querySelector('.count').textContent === 'Clicked 0'");
-		assert.equal(await kept(tab), true);
-		assert.deepEqual(tab.errors, []);
-		assert.deepEqual(tab.console, []);
-		await loaded.close();
-		await tab.close();
-	} finally {
-		await site.close();
-	}
-});
-
-test("<head> reconciled: a stylesheet link that is the same is kept, one that differs is swapped, the new one in before the old one goes", { skip }, async () => {
-	const site = await navSite();
-	try {
-		writeFileSync(join(site.dir, "nav-2.css"), "body { outline: 1px solid red }");
-		site.rules["/a"] = () => ({ status: 200, headers: { "content-type": "text/html; charset=utf-8" }, body: site.render("/a").html.replace('href="/nav.css"', 'href="/nav-2.css"') });
-		const tab = await open(site, "/");
-		await tab.eval("window.sheet = document.querySelector('link[rel=stylesheet]')");
-		await tab.click(".to-item");
-		await tab.wait("document.querySelector('.item h1')");
-		assert.equal(await tab.eval("window.sheet === document.querySelector('link[rel=stylesheet]')"), true, "the same: kept");
-		await tab.click(".to-a");
-		await tab.wait("document.querySelector('.a h1')");
-		await tab.wait("document.querySelectorAll('link[rel=stylesheet]').length === 1");
-		assert.equal(await tab.eval("document.querySelector('link[rel=stylesheet]').getAttribute('href') + ' ' + getComputedStyle(document.body).outlineStyle + ' ' + window.sheet.isConnected"), "/nav-2.css solid false", "another: the new one, loaded, and the old one gone");
-		assert.deepEqual(tab.errors, []);
-		await tab.close();
-	} finally {
-		await site.close();
-	}
-});
-
-test("what isn't a navigation in place stays the browser's: modifier keys, a target, download, rel=external, another origin, a path no page has, a file, a place on this page, and <html data-rocx-navigation=\"off\">", { skip }, async () => {
-	const site = await navSite();
-	try {
-		const tab = await open(site, "/");
-		// After the runtime has decided (on the document), the click is stopped, so the browser does nothing.
-		await tab.eval("window.decided = []; window.addEventListener('click', (event) => { window.decided.push(event.defaultPrevented); event.preventDefault(); })");
-		// Whether the runtime took the click (it prevented the browser's default); null with no click
-		// event at all (Control and a click is the context menu on macOS).
-		const decide = async (selector, { modifiers = 0 } = {}) => {
-			const { x, y } = await tab.eval(`(() => { const r = document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; })()`);
-			for (const type of ["mousePressed", "mouseReleased"]) await tab.send("Input.dispatchMouseEvent", { type, x, y, button: "left", clickCount: 1, modifiers });
-			await sleep(60);
-			const taken = await tab.eval("window.decided.length ? window.decided.pop() : null");
-			await tab.send("Input.dispatchKeyEvent", { type: "keyUp", key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 });
-			return taken;
-		};
-		assert.equal(await decide(".to-a"), true, "a plain link to a page: taken");
-		await tab.wait("location.pathname === '/a'");
-		await tab.eval("history.back()");
-		await tab.wait("location.pathname === '/' && document.querySelector('.home h1')");
-		for (const [selector, how] of [
-			[".to-a", { modifiers: 2 }],
-			[".to-a", { modifiers: 4 }],
-			[".to-a", { modifiers: 8 }],
-			[".to-a", { modifiers: 1 }],
-			[".to-blank", {}],
-			[".to-download", {}],
-			[".to-external", {}],
-			[".to-elsewhere", {}],
-			[".to-nowhere", {}],
-			[".to-file", {}],
-			[".to-below", {}],
-			[".to-top", {}],
-		]) {
-			assert.notEqual(await decide(selector, how), true, `${selector} ${JSON.stringify(how)}: the browser's`);
-		}
-		await tab.eval("document.documentElement.setAttribute('data-rocx-navigation', 'off')");
-		assert.equal(await decide(".to-a"), false, "navigation in place turned off");
-		await tab.eval("document.documentElement.setAttribute('data-rocx-navigation', 'explicit')");
-		assert.equal(await decide(".to-a"), false, "explicit: only a link that says so");
-		// A place on this page (in a tab whose clicks aren't stopped): the browser scrolls there.
-		const plain = await browser.page();
-		await plain.beforeEachDocument(HEARD);
-		await plain.goto(`${site.url}/`);
-		await plain.wait("window.ready", 5000);
-		await plain.eval("window.mark = 'kept'");
-		site.asked.length = 0;
-		await plain.click(".to-below");
-		await plain.wait("location.hash === '#below' && window.scrollY > 0");
-		assert.equal(await kept(plain), true);
-		assert.deepEqual(site.documents().filter((each) => !each.startsWith("preload")), [], "nothing fetched (the link it scrolled into sight is prefetched)");
-		assert.deepEqual(await plain.eval("window.heard"), [], "not a navigation of the runtime's");
-		await plain.eval("history.back()");
-		await plain.wait("location.hash === ''");
-		assert.equal(await kept(plain), true, "back from it: the browser's too");
-		assert.deepEqual(site.documents().filter((each) => !each.startsWith("preload")), []);
-		// A path no page has: loaded, the app's 404 page.
-		await plain.click(".to-nowhere");
-		await plain.wait("location.pathname === '/nowhere' && window.mark === undefined && window.ready", 5000);
-		assert.equal(await plain.eval("document.querySelector('.error h1').textContent"), "404");
-		assert.deepEqual(site.documents().filter((each) => !each.startsWith("preload")), ["load /nowhere"]);
-		assert.deepEqual(plain.errors, []);
-		await plain.close();
-		await tab.close();
-	} finally {
-		await site.close();
-	}
-});
-
-test("navigate! from a handler that waits for the server and runs again navigates once, after its writes; navigate_with!'s replace takes the entry's place", { skip }, async () => {
-	const site = await navSite();
-	try {
-		const tab = await open(site, "/");
-		await tab.eval("window.entries = history.length");
-		site.asked.length = 0;
-		await tab.click(".go");
-		await tab.wait("location.pathname === '/a' && document.querySelector('.a h1')", 5000);
-		assert.equal(await tab.eval("location.search"), "?after=now", "the handler's second run's, with the server's answer");
-		assert.equal(await kept(tab), true);
-		assert.deepEqual(site.documents(), ["navigate /a?after=now"], "once");
-		assert.deepEqual(await tab.eval("window.heard"), ["navigate /a?after=now", "navigated /a?after=now"]);
-		assert.equal(await tab.eval("history.length - window.entries"), 1);
-		await tab.click(".home-replacing");
-		await tab.wait("document.querySelector('.home h1')");
-		assert.equal(await tab.eval("history.length - window.entries"), 1, "replaced, not pushed");
-		await tab.eval("history.back()");
-		await tab.wait("location.pathname === '/' && location.search === '' && document.querySelector('.home h1') && window.heard.filter((each) => each.startsWith('navigated')).at(-1) === 'navigated /'");
-		assert.equal(await kept(tab), true, "back: the entry before, home, in place");
-		assert.deepEqual(tab.errors, []);
-		assert.deepEqual(tab.console, []);
-		await tab.close();
-	} finally {
-		await site.close();
-	}
-});
-
-test("a submission's redirect (x-rocx-redirect) is followed in place, the layout it keeps reading again what the new page's document says (D-117, D-119: asking no one), unless the visitor went to another page while it was on its way", { skip }, async () => {
-	const site = await navSite();
-	try {
-		const tab = await open(site, "/");
-		assert.equal(await tab.eval("document.querySelector('.who').textContent"), "Said: who is nobody", "the layout's read, as the server rendered it");
-		await tab.eval("window.layout = document.querySelector('nav')");
-		site.asked.length = 0;
-		await tab.click(".leave");
-		await tab.wait("document.querySelector('.item h1')?.textContent === 'Item 3'");
-		assert.equal(await tab.eval("location.pathname"), "/items/3");
-		assert.equal(await kept(tab), true, "in place");
-		// The answer set a cookie: the layout, kept (the same element), reads again, and says so.
-		await tab.wait("document.querySelector('.who').textContent === 'Said: who is Ada'");
-		assert.equal(await tab.eval("window.layout === document.querySelector('nav')"), true, "the layout kept, not made anew");
-		assert.equal(site.asked.filter(({ url }) => url === "/api/say/who").length, 0, "from the document: not asked");
-		// And the submission is done (no result: a redirect), not pending for ever.
-		await tab.wait("[...window.ready.runtime.submissions.values()].every((source) => source.list.every((entry) => entry.state !== 'pending'))");
-		await tab.click(".to-home");
-		await tab.wait("document.querySelector('.home h1')");
-		let release;
-		site.held["/api/leave"] = new Promise((resolve) => (release = resolve));
-		await tab.click(".leave");
-		await sleep(50);
-		await tab.click(".to-a");
-		await tab.wait("document.querySelector('.a h1')");
-		release();
-		await sleep(200);
-		assert.equal(await tab.eval("location.pathname"), "/a", "the redirect of a submission sent from the page before isn't followed");
-		assert.deepEqual(tab.errors, []);
-		assert.deepEqual(tab.console, []);
-		await tab.close();
-	} finally {
-		await site.close();
-	}
-});
-
-test("back and forward render the entry's page in place, its scroll restored, its document used again within 10 s and fetched again after; a new entry starts at the top, or at its hash, and noscroll keeps the scroll", { skip }, async () => {
-	const site = await navSite();
-	try {
-		const tab = await open(site, "/");
-		await tab.click(".to-item");
-		await tab.wait("document.querySelector('.item h1')");
-		await tab.eval("window.scrollTo(0, 600)");
-		await tab.click(".to-a");
-		await tab.wait("document.querySelector('.a h1')");
-		const left = await tab.eval("window.left");
-		assert.ok(left >= 590, `scrolled down as it left: ${left}`);
-		assert.equal(await tab.eval("window.scrollY"), 0, "a new entry, at the top");
-		site.asked.length = 0;
-		await tab.eval("history.back()");
-		await tab.wait("document.querySelector('.item h1') && window.heard.filter((each) => each.startsWith('navigated')).at(-1) === 'navigated /items/7'");
-		assert.equal(await kept(tab), true);
-		assert.equal(await tab.eval("window.scrollY"), left, "back: where it was");
-		assert.deepEqual(site.documents(), [], "its document, used again: fetched under 10 s ago");
-		await tab.eval("history.forward()");
-		await tab.wait("document.querySelector('.a h1') && window.heard.filter((each) => each.startsWith('navigated')).at(-1) === 'navigated /a'");
-		assert.equal(await tab.eval("window.scrollY"), 0, "forward: where it was");
-		assert.deepEqual(site.documents(), []);
-		// Older than the cache keeps them for (shortened here): fetched again.
-		await tab.eval("window.ready.runtime.constructor.FRESH = 100");
-		await sleep(150);
-		await tab.eval("history.back()");
-		await tab.wait("document.querySelector('.item h1') && window.heard.filter((each) => each.startsWith('navigated')).at(-1) === 'navigated /items/7'");
-		assert.deepEqual(site.documents(), ["navigate /items/7"]);
-		assert.equal(await tab.eval("window.scrollY"), left);
-		// A hash: its element at the top; noscroll: the scroll where it is.
-		await tab.click(".to-item-hash");
-		await tab.wait("document.querySelector('.item h1')?.textContent === 'Item 8'");
-		assert.equal(await tab.eval("location.hash"), "#deep");
-		assert.equal(await tab.eval("(() => { const box = document.getElementById('deep').getBoundingClientRect(); return window.scrollY > 2000 && box.top >= 0 && box.bottom <= innerHeight; })()"), true, "at its hash's element (the page's last: as far down as the page goes)");
-		await tab.eval("window.scrollTo(0, 300)");
-		await tab.click(".to-a-noscroll");
-		await tab.wait("document.querySelector('.a h1')");
-		assert.equal(await tab.eval("window.scrollY > 0"), true, "noscroll: kept");
-		// A reload puts back the scroll of the entry it is on (an item's: nothing comes in above it later).
-		await tab.click(".to-item");
-		await tab.wait("document.querySelector('.item h1')?.textContent === 'Item 7'");
-		await tab.eval("window.scrollTo(0, 250)");
-		await tab.send("Page.reload");
-		await tab.wait("window.ready", 5000);
-		await tab.wait("window.scrollY === 250");
-		assert.deepEqual(tab.errors, []);
-		await tab.close();
-	} finally {
-		await site.close();
-	}
-});
-
-test("is_routing! is true from the click while a slow document is on its way, the old page staying, and false once the page is on screen; a newer navigation overtakes one on its way, which never shows", { skip }, async () => {
-	const site = await navSite();
-	try {
-		const tab = await open(site, "/");
-		let release;
-		site.held["/items/7"] = new Promise((resolve) => (release = resolve));
-		await tab.click(".to-item");
-		await tab.wait("document.querySelector('.progress').classList.contains('on')");
-		assert.equal(await tab.eval("Boolean(document.querySelector('.home h1')) && location.pathname"), "/", "the old page stays, and the address");
-		release();
-		await tab.wait("document.querySelector('.item h1')");
-		assert.equal(await tab.eval("document.querySelector('.progress').classList.contains('on')"), false);
-		// Overtaken: the item's document held, A's after it; A's comes first and wins; the item's never shows.
-		let releaseItem;
-		let releaseA;
-		site.held["/items/7"] = new Promise((resolve) => (releaseItem = resolve));
-		site.held["/a"] = new Promise((resolve) => (releaseA = resolve));
-		await tab.click(".to-home");
-		await tab.wait("document.querySelector('.home h1')");
-		site.held["/"] = null;
-		await tab.eval("window.ready.runtime.constructor.FRESH = 0");
-		await tab.click(".to-item");
-		await tab.wait("document.querySelector('.progress').classList.contains('on')");
-		await tab.click(".to-a");
-		await sleep(50);
-		releaseItem();
-		await sleep(100);
-		assert.equal(await tab.eval("Boolean(document.querySelector('.home h1')) && document.querySelector('.progress').classList.contains('on')"), true, "the overtaken one never shows, and one is still on its way");
-		releaseA();
-		await tab.wait("document.querySelector('.a h1')");
-		assert.equal(await tab.eval("location.pathname + ' ' + document.querySelector('.progress').classList.contains('on')"), "/a false");
-		await sleep(100);
-		assert.equal(await tab.eval("location.pathname"), "/a");
-		assert.equal(await kept(tab), true);
-		assert.deepEqual(tab.errors, []);
-		await tab.close();
-	} finally {
-		await site.close();
-	}
-});
-
-test("a middleware's redirect lands on its page, with its address; one to another site, and whatever isn't an app document of this build (a text 401, a crash, a refused fetch, another build), the browser loads", { skip }, async () => {
-	const site = await navSite();
-	try {
-		const tab = await open(site, "/");
-		await tab.eval("window.entries = history.length");
-		site.rules["/guarded"] = () => ({ status: 303, headers: { location: "/items/9" }, body: "" });
-		site.asked.length = 0;
-		await tab.click(".to-guarded");
-		await tab.wait("document.querySelector('.item h1')?.textContent === 'Item 9'");
-		assert.equal(await tab.eval("location.pathname"), "/items/9", "the address is where it ended");
-		assert.equal(await tab.eval("history.length - window.entries"), 1);
-		assert.equal(await kept(tab), true);
-		assert.deepEqual(site.documents(), ["navigate /guarded", "navigate /items/9"]);
-		const loads = async (rule, check) => {
-			site.rules["/guarded"] = rule;
-			const page = await open(site, "/");
+	test("a click on a link to one of the app's pages renders it in place: no load, its document fetched once as a navigation and nothing else asked (strictly), the address pushed; its title, <Title>, head, regions and attributes the document's, the stylesheet kept; announced, the focus at <body>'s start; the page as a load renders it", async () => {
+		const site = await navSite();
+		try {
+			const tab = await open(site, "/");
+			await tab.eval("window.sheet = document.querySelector('link[rel=stylesheet]'); window.entries = history.length");
+			await tab.click(".count");
+			await tab.wait("document.querySelector('.count').textContent === 'Clicked 1'");
 			site.asked.length = 0;
-			await page.click(".to-guarded");
-			await page.wait(`location.pathname === '/guarded' && window.mark === undefined && document.readyState === 'complete' && ${check}`, 5000);
-			// A request with no answer the browser may send again: once each, in order.
-			const documents = site.documents().filter((each, at, all) => each !== all[at - 1]);
-			await page.close();
-			return documents;
-		};
-		const text = (status, body) => () => ({ status, headers: { "content-type": "text/plain; charset=utf-8" }, body });
-		assert.deepEqual(await loads(text(401, "members only"), "document.body.textContent === 'members only'"), ["navigate /guarded", "load /guarded"], "a text 401: loaded, and shown as the server said it");
-		assert.deepEqual(await loads(text(500, "roc crashed"), "document.body.textContent === 'roc crashed'"), ["navigate /guarded", "load /guarded"], "a crash");
-		const navigating = (answer) => (request) => (request.headers["x-rocx-navigate"] ? answer(request) : null);
-		assert.deepEqual(
-			await loads(
-				navigating((request) => {
-					request.socket.destroy();
-					return new Promise(() => {});
-				}),
-				"document.querySelector('.guarded h1') && window.ready",
-			),
-			["navigate /guarded", "load /guarded"],
-			"a fetch refused (no answer): loaded",
-		);
-		assert.deepEqual(await loads(navigating(() => ({ status: 200, headers: { "content-type": "text/html; charset=utf-8" }, body: site.render("/guarded").html.replace(`data-build="${BUILD}"`, 'data-build="0badbeef"') })), "document.querySelector('.guarded h1') && window.ready"), ["navigate /guarded", "load /guarded"], "another build's: loaded, which brings its wasm");
-		assert.deepEqual(await loads(navigating(() => ({ status: 303, headers: { location: "http://localhost:9/sign-in" }, body: "" })), "document.querySelector('.guarded h1') && window.ready"), ["navigate /guarded", "load /guarded"], "a redirect to another site: the link's URL, loaded");
-		assert.deepEqual(tab.errors, []);
-		await tab.close();
-	} finally {
-		await site.close();
+			// The link has the focus as it is clicked (a click focuses a link in some browsers, not in
+			// others), and it stays on the page (the layout's): the focus at <body>'s start after it is the
+			// navigation's doing, not what a click leaves.
+			await tab.eval("document.querySelector('.to-a').focus()");
+			assert.equal(await tab.eval("document.activeElement.className"), "to-a");
+			await tab.click(".to-a");
+			await tab.wait("location.pathname === '/a' && document.querySelector('.a h1')?.textContent === 'A'");
+			assert.equal(await kept(tab), true, "no load: the window is the same");
+			assert.deepEqual(site.documents(), ["navigate /a"], "its document, fetched once, as a navigation");
+			assert.deepEqual(site.asked.map(({ url }) => url).filter((url) => !url.includes("/rocx/live")), ["/a"], "and nothing else: its read came with it (A's channel aside)");
+			assert.equal(await tab.eval("history.length - window.entries"), 1, "an entry pushed");
+			await tab.wait("window.heard.includes('navigated /a')");
+			assert.deepEqual(await tab.eval("window.heard"), ["navigate /a", "navigated /a"]);
+			assert.deepEqual(
+				await tab.eval("[document.title, [...document.head.querySelectorAll('title')].map((title) => title.textContent).join(' | '), document.querySelector('meta[name=description]').content, document.documentElement.className, document.body.className]"),
+				["Page A", "Page A | A · Nav", "A", "a", "a"],
+				"the page's <Title>, before the layout's own title, its <meta> and <html>'s and <body>'s classes, as the document has them",
+			);
+			assert.equal(await tab.eval("window.sheet === document.querySelector('link[rel=stylesheet]') && document.querySelectorAll('link[rel=stylesheet]').length"), 1, "the stylesheet, kept: not loaded again");
+			assert.deepEqual(await tab.eval("[document.querySelector('.note').textContent, document.querySelector('.a .said').textContent, document.querySelector('footer.at').textContent]"), ["The layout's note, for A", "Said: a", "/a"], "the layout's <NoHydration>, the document's; the read, from it; where it is");
+			assert.equal(await tab.eval("document.querySelector('body > [aria-live]').textContent"), "Page A", "announced");
+			assert.equal(await tab.eval("document.activeElement === document.body && !document.body.hasAttribute('tabindex')"), true, "the focus at <body>'s start, as after a load");
+			await tab.press("Tab");
+			assert.equal(await tab.eval("document.activeElement.className"), "skip", "the next Tab reaches the skip link");
+			// Each snapshot once page A has heard its channel's first word (`resync`, as it subscribes):
+			// one taken before would differ by when, as a slower machine's load did.
+			const settled = "document.querySelector('.a .heard')?.textContent === 'resync'";
+			await tab.wait(settled);
+			const navigated = await tab.eval(SNAPSHOT);
+			// The same page, loaded.
+			const loaded = await browser.page();
+			await loaded.beforeEachDocument(HEARD);
+			await loaded.goto(`${site.url}/a`);
+			await loaded.wait("window.ready", 5000);
+			await loaded.wait(settled);
+			assert.equal(navigated, await loaded.eval(SNAPSHOT), "the page a load renders, byte for byte outside the host's elements");
+			// And on: an item, then home, each its own.
+			await tab.click(".to-item");
+			await tab.wait("document.querySelector('.item h1')?.textContent === 'Item 7'");
+			assert.deepEqual(await tab.eval("[document.title, document.querySelector('.item .prose').textContent, document.querySelector('footer.at').textContent]"), ["An item · Nav", "Item 7's prose", "/items/7"], "no <Title>: the layout's own title");
+			await tab.click(".to-home");
+			await tab.wait("document.querySelector('.home h1') && document.querySelector('.count').textContent === 'Clicked 0'");
+			assert.equal(await kept(tab), true);
+			assert.deepEqual(tab.errors, []);
+			assert.deepEqual(tab.console, []);
+			await loaded.close();
+			await tab.close();
+		} finally {
+			await site.close();
+		}
+	});
+
+	test("<head> reconciled: a stylesheet link that is the same is kept, one that differs is swapped, the new one in before the old one goes", async () => {
+		const site = await navSite();
+		try {
+			writeFileSync(join(site.dir, "nav-2.css"), "body { outline: 1px solid red }");
+			site.rules["/a"] = () => ({ status: 200, headers: { "content-type": "text/html; charset=utf-8" }, body: site.render("/a").html.replace('href="/nav.css"', 'href="/nav-2.css"') });
+			const tab = await open(site, "/");
+			await tab.eval("window.sheet = document.querySelector('link[rel=stylesheet]')");
+			await tab.click(".to-item");
+			await tab.wait("document.querySelector('.item h1')");
+			assert.equal(await tab.eval("window.sheet === document.querySelector('link[rel=stylesheet]')"), true, "the same: kept");
+			await tab.click(".to-a");
+			await tab.wait("document.querySelector('.a h1')");
+			await tab.wait("document.querySelectorAll('link[rel=stylesheet]').length === 1");
+			assert.equal(await tab.eval("document.querySelector('link[rel=stylesheet]').getAttribute('href') + ' ' + getComputedStyle(document.body).outlineStyle + ' ' + window.sheet.isConnected"), "/nav-2.css solid false", "another: the new one, loaded, and the old one gone");
+			assert.deepEqual(tab.errors, []);
+			await tab.close();
+		} finally {
+			await site.close();
+		}
+	});
+
+	test("what isn't a navigation in place stays the browser's: modifier keys, a target, download, rel=external, another origin, a path no page has, a file, a place on this page, and <html data-rocx-navigation=\"off\">", async () => {
+		const site = await navSite();
+		try {
+			const tab = await open(site, "/");
+			// After the runtime has decided (on the document), the click is stopped, so the browser does nothing.
+			await tab.eval("window.decided = []; window.addEventListener('click', (event) => { window.decided.push(event.defaultPrevented); event.preventDefault(); })");
+			// Whether the runtime took the click (it prevented the browser's default); null with no click
+			// event at all (Control and a click is the context menu on macOS).
+			const decide = async (selector, { modifiers = [] } = {}) => {
+				const { x, y } = await tab.eval(`(() => { const r = document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; })()`);
+				await tab.clickAt(x, y, { modifiers });
+				await sleep(60);
+				const taken = await tab.eval("window.decided.length ? window.decided.pop() : null");
+				await tab.press("Escape");
+				return taken;
+			};
+			assert.equal(await decide(".to-a"), true, "a plain link to a page: taken");
+			await tab.wait("location.pathname === '/a'");
+			await tab.eval("history.back()");
+			await tab.wait("location.pathname === '/' && document.querySelector('.home h1')");
+			for (const [selector, how] of [
+				[".to-a", { modifiers: ["Control"] }],
+				[".to-a", { modifiers: ["Meta"] }],
+				[".to-a", { modifiers: ["Shift"] }],
+				[".to-a", { modifiers: ["Alt"] }],
+				[".to-blank", {}],
+				[".to-download", {}],
+				[".to-external", {}],
+				[".to-elsewhere", {}],
+				[".to-nowhere", {}],
+				[".to-file", {}],
+				[".to-below", {}],
+				[".to-top", {}],
+			]) {
+				assert.notEqual(await decide(selector, how), true, `${selector} ${JSON.stringify(how)}: the browser's`);
+			}
+			await tab.eval("document.documentElement.setAttribute('data-rocx-navigation', 'off')");
+			assert.equal(await decide(".to-a"), false, "navigation in place turned off");
+			await tab.eval("document.documentElement.setAttribute('data-rocx-navigation', 'explicit')");
+			assert.equal(await decide(".to-a"), false, "explicit: only a link that says so");
+			// A place on this page (in a tab whose clicks aren't stopped): the browser scrolls there.
+			const plain = await browser.page();
+			await plain.beforeEachDocument(HEARD);
+			await plain.goto(`${site.url}/`);
+			await plain.wait("window.ready", 5000);
+			await plain.eval("window.mark = 'kept'");
+			site.asked.length = 0;
+			await plain.click(".to-below");
+			await plain.wait("location.hash === '#below' && window.scrollY > 0");
+			assert.equal(await kept(plain), true);
+			assert.deepEqual(site.documents().filter((each) => !each.startsWith("preload")), [], "nothing fetched (the link it scrolled into sight is prefetched)");
+			assert.deepEqual(await plain.eval("window.heard"), [], "not a navigation of the runtime's");
+			await plain.eval("history.back()");
+			await plain.wait("location.hash === ''");
+			assert.equal(await kept(plain), true, "back from it: the browser's too");
+			assert.deepEqual(site.documents().filter((each) => !each.startsWith("preload")), []);
+			// A path no page has: loaded, the app's 404 page.
+			await plain.click(".to-nowhere");
+			await plain.wait("location.pathname === '/nowhere' && window.mark === undefined && window.ready", 5000);
+			assert.equal(await plain.eval("document.querySelector('.error h1').textContent"), "404");
+			assert.deepEqual(site.documents().filter((each) => !each.startsWith("preload")), ["load /nowhere"]);
+			assert.deepEqual(plain.errors, []);
+			await plain.close();
+			await tab.close();
+		} finally {
+			await site.close();
+		}
+	});
+
+	test("navigate! from a handler that waits for the server and runs again navigates once, after its writes; navigate_with!'s replace takes the entry's place", async () => {
+		const site = await navSite();
+		try {
+			const tab = await open(site, "/");
+			await tab.eval("window.entries = history.length");
+			site.asked.length = 0;
+			await tab.click(".go");
+			await tab.wait("location.pathname === '/a' && document.querySelector('.a h1')", 5000);
+			assert.equal(await tab.eval("location.search"), "?after=now", "the handler's second run's, with the server's answer");
+			assert.equal(await kept(tab), true);
+			assert.deepEqual(site.documents(), ["navigate /a?after=now"], "once");
+			assert.deepEqual(await tab.eval("window.heard"), ["navigate /a?after=now", "navigated /a?after=now"]);
+			assert.equal(await tab.eval("history.length - window.entries"), 1);
+			await tab.click(".home-replacing");
+			await tab.wait("document.querySelector('.home h1')");
+			assert.equal(await tab.eval("history.length - window.entries"), 1, "replaced, not pushed");
+			await tab.eval("history.back()");
+			await tab.wait("location.pathname === '/' && location.search === '' && document.querySelector('.home h1') && window.heard.filter((each) => each.startsWith('navigated')).at(-1) === 'navigated /'");
+			assert.equal(await kept(tab), true, "back: the entry before, home, in place");
+			assert.deepEqual(tab.errors, []);
+			assert.deepEqual(tab.console, []);
+			await tab.close();
+		} finally {
+			await site.close();
+		}
+	});
+
+	test("a submission's redirect (x-rocx-redirect) is followed in place, the layout it keeps reading again what the new page's document says (D-117, D-119: asking no one), unless the visitor went to another page while it was on its way", async () => {
+		const site = await navSite();
+		try {
+			const tab = await open(site, "/");
+			assert.equal(await tab.eval("document.querySelector('.who').textContent"), "Said: who is nobody", "the layout's read, as the server rendered it");
+			await tab.eval("window.layout = document.querySelector('nav')");
+			site.asked.length = 0;
+			await tab.click(".leave");
+			await tab.wait("document.querySelector('.item h1')?.textContent === 'Item 3'");
+			assert.equal(await tab.eval("location.pathname"), "/items/3");
+			assert.equal(await kept(tab), true, "in place");
+			// The answer set a cookie: the layout, kept (the same element), reads again, and says so.
+			await tab.wait("document.querySelector('.who').textContent === 'Said: who is Ada'");
+			assert.equal(await tab.eval("window.layout === document.querySelector('nav')"), true, "the layout kept, not made anew");
+			assert.equal(site.asked.filter(({ url }) => url === "/api/say/who").length, 0, "from the document: not asked");
+			// And the submission is done (no result: a redirect), not pending for ever.
+			await tab.wait("[...window.ready.runtime.submissions.values()].every((source) => source.list.every((entry) => entry.state !== 'pending'))");
+			await tab.click(".to-home");
+			await tab.wait("document.querySelector('.home h1')");
+			let release;
+			site.held["/api/leave"] = new Promise((resolve) => (release = resolve));
+			await tab.click(".leave");
+			await sleep(50);
+			await tab.click(".to-a");
+			await tab.wait("document.querySelector('.a h1')");
+			release();
+			await sleep(200);
+			assert.equal(await tab.eval("location.pathname"), "/a", "the redirect of a submission sent from the page before isn't followed");
+			assert.deepEqual(tab.errors, []);
+			assert.deepEqual(tab.console, []);
+			await tab.close();
+		} finally {
+			await site.close();
+		}
+	});
+
+	test("back and forward render the entry's page in place, its scroll restored, its document used again within 10 s and fetched again after; a new entry starts at the top, or at its hash, and noscroll keeps the scroll", async () => {
+		const site = await navSite();
+		try {
+			const tab = await open(site, "/");
+			await tab.click(".to-item");
+			await tab.wait("document.querySelector('.item h1')");
+			await tab.eval("window.scrollTo(0, 600)");
+			await tab.click(".to-a");
+			await tab.wait("document.querySelector('.a h1')");
+			const left = await tab.eval("window.left");
+			assert.ok(left >= 590, `scrolled down as it left: ${left}`);
+			assert.equal(await tab.eval("window.scrollY"), 0, "a new entry, at the top");
+			site.asked.length = 0;
+			await tab.eval("history.back()");
+			await tab.wait("document.querySelector('.item h1') && window.heard.filter((each) => each.startsWith('navigated')).at(-1) === 'navigated /items/7'");
+			assert.equal(await kept(tab), true);
+			assert.equal(await tab.eval("window.scrollY"), left, "back: where it was");
+			assert.deepEqual(site.documents(), [], "its document, used again: fetched under 10 s ago");
+			await tab.eval("history.forward()");
+			await tab.wait("document.querySelector('.a h1') && window.heard.filter((each) => each.startsWith('navigated')).at(-1) === 'navigated /a'");
+			assert.equal(await tab.eval("window.scrollY"), 0, "forward: where it was");
+			assert.deepEqual(site.documents(), []);
+			// Older than the cache keeps them for (shortened here): fetched again.
+			await tab.eval("window.ready.runtime.constructor.FRESH = 100");
+			await sleep(150);
+			await tab.eval("history.back()");
+			await tab.wait("document.querySelector('.item h1') && window.heard.filter((each) => each.startsWith('navigated')).at(-1) === 'navigated /items/7'");
+			assert.deepEqual(site.documents(), ["navigate /items/7"]);
+			assert.equal(await tab.eval("window.scrollY"), left);
+			// A hash: its element at the top; noscroll: the scroll where it is.
+			await tab.click(".to-item-hash");
+			await tab.wait("document.querySelector('.item h1')?.textContent === 'Item 8'");
+			assert.equal(await tab.eval("location.hash"), "#deep");
+			assert.equal(await tab.eval("(() => { const box = document.getElementById('deep').getBoundingClientRect(); return window.scrollY > 2000 && box.top >= 0 && box.bottom <= innerHeight; })()"), true, "at its hash's element (the page's last: as far down as the page goes)");
+			await tab.eval("window.scrollTo(0, 300)");
+			await tab.click(".to-a-noscroll");
+			await tab.wait("document.querySelector('.a h1')");
+			assert.equal(await tab.eval("window.scrollY > 0"), true, "noscroll: kept");
+			// A reload puts back the scroll of the entry it is on (an item's: nothing comes in above it later).
+			await tab.click(".to-item");
+			await tab.wait("document.querySelector('.item h1')?.textContent === 'Item 7'");
+			await tab.eval("window.scrollTo(0, 250)");
+			await tab.reload();
+			await tab.wait("window.ready", 5000);
+			await tab.wait("window.scrollY === 250");
+			assert.deepEqual(tab.errors, []);
+			await tab.close();
+		} finally {
+			await site.close();
+		}
+	});
+
+	test("is_routing! is true from the click while a slow document is on its way, the old page staying, and false once the page is on screen; a newer navigation overtakes one on its way, which never shows", async () => {
+		const site = await navSite();
+		try {
+			const tab = await open(site, "/");
+			let release;
+			site.held["/items/7"] = new Promise((resolve) => (release = resolve));
+			await tab.click(".to-item");
+			await tab.wait("document.querySelector('.progress').classList.contains('on')");
+			assert.equal(await tab.eval("Boolean(document.querySelector('.home h1')) && location.pathname"), "/", "the old page stays, and the address");
+			release();
+			await tab.wait("document.querySelector('.item h1')");
+			assert.equal(await tab.eval("document.querySelector('.progress').classList.contains('on')"), false);
+			// Overtaken: the item's document held, A's after it; A's comes first and wins; the item's never shows.
+			let releaseItem;
+			let releaseA;
+			site.held["/items/7"] = new Promise((resolve) => (releaseItem = resolve));
+			site.held["/a"] = new Promise((resolve) => (releaseA = resolve));
+			await tab.click(".to-home");
+			await tab.wait("document.querySelector('.home h1')");
+			site.held["/"] = null;
+			await tab.eval("window.ready.runtime.constructor.FRESH = 0");
+			await tab.click(".to-item");
+			await tab.wait("document.querySelector('.progress').classList.contains('on')");
+			await tab.click(".to-a");
+			await sleep(50);
+			releaseItem();
+			await sleep(100);
+			assert.equal(await tab.eval("Boolean(document.querySelector('.home h1')) && document.querySelector('.progress').classList.contains('on')"), true, "the overtaken one never shows, and one is still on its way");
+			releaseA();
+			await tab.wait("document.querySelector('.a h1')");
+			assert.equal(await tab.eval("location.pathname + ' ' + document.querySelector('.progress').classList.contains('on')"), "/a false");
+			await sleep(100);
+			assert.equal(await tab.eval("location.pathname"), "/a");
+			assert.equal(await kept(tab), true);
+			assert.deepEqual(tab.errors, []);
+			await tab.close();
+		} finally {
+			await site.close();
+		}
+	});
+
+	test("a middleware's redirect lands on its page, with its address; one to another site, and whatever isn't an app document of this build (a text 401, a crash, a refused fetch, another build), the browser loads", async () => {
+		const site = await navSite();
+		try {
+			const tab = await open(site, "/");
+			await tab.eval("window.entries = history.length");
+			site.rules["/guarded"] = () => ({ status: 303, headers: { location: "/items/9" }, body: "" });
+			site.asked.length = 0;
+			await tab.click(".to-guarded");
+			await tab.wait("document.querySelector('.item h1')?.textContent === 'Item 9'");
+			assert.equal(await tab.eval("location.pathname"), "/items/9", "the address is where it ended");
+			assert.equal(await tab.eval("history.length - window.entries"), 1);
+			assert.equal(await kept(tab), true);
+			assert.deepEqual(site.documents(), ["navigate /guarded", "navigate /items/9"]);
+			const loads = async (rule, check) => {
+				site.rules["/guarded"] = rule;
+				const page = await open(site, "/");
+				site.asked.length = 0;
+				await page.click(".to-guarded");
+				await page.wait(`location.pathname === '/guarded' && window.mark === undefined && document.readyState === 'complete' && ${check}`, 5000);
+				// A request with no answer the browser may send again: once each, in order.
+				const documents = site.documents().filter((each, at, all) => each !== all[at - 1]);
+				await page.close();
+				return documents;
+			};
+			const text = (status, body) => () => ({ status, headers: { "content-type": "text/plain; charset=utf-8" }, body });
+			assert.deepEqual(await loads(text(401, "members only"), "document.body.textContent === 'members only'"), ["navigate /guarded", "load /guarded"], "a text 401: loaded, and shown as the server said it");
+			assert.deepEqual(await loads(text(500, "roc crashed"), "document.body.textContent === 'roc crashed'"), ["navigate /guarded", "load /guarded"], "a crash");
+			const navigating = (answer) => (request) => (request.headers["x-rocx-navigate"] ? answer(request) : null);
+			assert.deepEqual(
+				await loads(
+					navigating((request) => {
+						request.socket.destroy();
+						return new Promise(() => {});
+					}),
+					"document.querySelector('.guarded h1') && window.ready",
+				),
+				["navigate /guarded", "load /guarded"],
+				"a fetch refused (no answer): loaded",
+			);
+			assert.deepEqual(await loads(navigating(() => ({ status: 200, headers: { "content-type": "text/html; charset=utf-8" }, body: site.render("/guarded").html.replace(`data-build="${BUILD}"`, 'data-build="0badbeef"') })), "document.querySelector('.guarded h1') && window.ready"), ["navigate /guarded", "load /guarded"], "another build's: loaded, which brings its wasm");
+			assert.deepEqual(await loads(navigating(() => ({ status: 303, headers: { location: "http://localhost:9/sign-in" }, body: "" })), "document.querySelector('.guarded h1') && window.ready"), ["navigate /guarded", "load /guarded"], "a redirect to another site: the link's URL, loaded");
+			assert.deepEqual(tab.errors, []);
+			await tab.close();
+		} finally {
+			await site.close();
+		}
+	});
+
+	test("the old page's effects, timers and channel stop with it and the new page's start; a navigation that keeps the set of channels opens no stream again", async () => {
+		const site = await navSite();
+		try {
+			const tab = await open(site, "/a");
+			await tab.wait("window.ticks > 2 && document.querySelector('.heard').textContent === 'resync'");
+			assert.deepEqual(site.live.connects, [["/news/nav"]]);
+			await tab.click(".to-item");
+			await tab.wait("document.querySelector('.item h1') && window.heard.includes('item 7')");
+			const ticks = await tab.eval("window.ticks");
+			await sleep(150);
+			assert.equal(await tab.eval("window.ticks"), ticks, "A's timer, and its effect, stopped");
+			await sleep(50);
+			assert.equal(site.live.streams.length, 0, "nothing left to hear: the stream closed");
+			await tab.click(".to-a");
+			await tab.wait("document.querySelector('.a .heard')?.textContent === 'resync' && window.ticks < " + ticks);
+			assert.equal(site.live.connects.length, 2, "A again: one stream opened");
+			await tab.eval("window.ready.runtime.navigate('/a?again=1')");
+			await tab.wait("location.search === '?again=1' && document.querySelector('.a .heard')?.textContent === 'resync'");
+			await sleep(100);
+			assert.equal(site.live.connects.length, 2, "A to A: the same channels, no stream opened again");
+			assert.deepEqual(tab.errors, []);
+			assert.deepEqual(tab.console, []);
+			await tab.close();
+		} finally {
+			await site.close();
+		}
+	});
+
+	test("200 navigations leave no allocation behind", async () => {
+		const site = await navSite();
+		try {
+			const tab = await open(site, "/");
+			// Chrome ignores more than 200 changes of the history in 10 s: the entries stay as they are.
+			await tab.eval("history.pushState = history.replaceState = () => {}");
+			const round = (n) => tab.eval(`(async () => { const runtime = window.ready.runtime; for (let i = 0; i < ${n}; i++) await runtime.navigate(i % 2 ? "/" : "/items/7"); return [runtime.live(), window.heard.filter((each) => each.startsWith("navigated")).length]; })()`);
+			await round(2);
+			const [before, was] = await round(2);
+			const [after, now] = await round(200);
+			assert.equal(now - was, 200, "200 navigations, each to its page");
+			assert.equal(await tab.eval("document.querySelector('footer.at').textContent + ' ' + Boolean(document.querySelector('.home h1'))"), "/ true");
+			assert.equal(after, before, "as many allocations live as before");
+			assert.deepEqual(tab.errors, []);
+			await tab.close();
+		} finally {
+			await site.close();
+		}
+	});
+
+	test("under a base (/rocx/, as GitHub Pages serves a project): a link navigates in place, the address under the base, where it is without it, the URLs the runtime writes under it; the page a load renders", async () => {
+		const site = await navSite({ base: "/rocx/" });
+		try {
+			const tab = await open(site, "/");
+			site.asked.length = 0;
+			await tab.click(".to-item");
+			await tab.wait("document.querySelector('.item h1')?.textContent === 'Item 7'");
+			assert.equal(await kept(tab), true);
+			assert.deepEqual([await tab.eval("location.pathname"), await tab.eval("document.querySelector('footer.at').textContent")], ["/rocx/items/7", "/items/7"]);
+			assert.deepEqual(site.documents(), ["navigate /rocx/items/7"]);
+			assert.equal(await tab.eval("document.querySelector('.to-a').getAttribute('href')"), "/rocx/a", "the runtime writes a link under the base");
+			const navigated = await tab.eval(SNAPSHOT);
+			const loaded = await browser.page();
+			await loaded.beforeEachDocument(HEARD);
+			await loaded.goto(`${site.url}/items/7`);
+			await loaded.wait("window.ready", 5000);
+			assert.equal(navigated, await loaded.eval(SNAPSHOT));
+			await tab.click(".to-home");
+			await tab.wait("document.querySelector('.home h1') && location.pathname === '/rocx/'");
+			assert.deepEqual(tab.errors, []);
+			assert.deepEqual(tab.console, []);
+			await loaded.close();
+			await tab.close();
+		} finally {
+			await site.close();
+		}
+	});
+
+	// ---- Phase 3: prefetch and View Transitions ----
+
+	/** The middle of the element `selector` finds, where the pointer goes. */
+	const middle = (tab, selector) => tab.eval(`(() => { const r = document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; })()`);
+
+	/** The pointer moved over the element `selector` finds, and left resting there. */
+	async function hover(tab, selector) {
+		const { x, y } = await middle(tab, selector);
+		await tab.moveTo(x, y);
 	}
-});
 
-test("the old page's effects, timers and channel stop with it and the new page's start; a navigation that keeps the set of channels opens no stream again", { skip }, async () => {
-	const site = await navSite();
-	try {
-		const tab = await open(site, "/a");
-		await tab.wait("window.ticks > 2 && document.querySelector('.heard').textContent === 'resync'");
-		assert.deepEqual(site.live.connects, [["/news/nav"]]);
-		await tab.click(".to-item");
-		await tab.wait("document.querySelector('.item h1') && window.heard.includes('item 7')");
-		const ticks = await tab.eval("window.ticks");
-		await sleep(150);
-		assert.equal(await tab.eval("window.ticks"), ticks, "A's timer, and its effect, stopped");
-		await sleep(50);
-		assert.equal(site.live.streams.length, 0, "nothing left to hear: the stream closed");
-		await tab.click(".to-a");
-		await tab.wait("document.querySelector('.a .heard')?.textContent === 'resync' && window.ticks < " + ticks);
-		assert.equal(site.live.connects.length, 2, "A again: one stream opened");
-		await tab.eval("window.ready.runtime.navigate('/a?again=1')");
-		await tab.wait("location.search === '?again=1' && document.querySelector('.a .heard')?.textContent === 'resync'");
-		await sleep(100);
-		assert.equal(site.live.connects.length, 2, "A to A: the same channels, no stream opened again");
-		assert.deepEqual(tab.errors, []);
-		assert.deepEqual(tab.console, []);
-		await tab.close();
-	} finally {
-		await site.close();
-	}
-});
+	test("prefetch: a link the pointer rests on, one the keyboard focuses and one touched are fetched ahead (x-rocx-navigate: preload), and a click then asks nothing more; one the pointer only passes isn't", async () => {
+		const site = await navSite();
+		try {
+			const tab = await open(site, "/");
+			site.asked.length = 0;
+			await hover(tab, ".to-item");
+			await hover(tab, ".skip");
+			await sleep(150);
+			assert.deepEqual(site.documents(), [], "passed over, under 65 ms: nothing");
+			await hover(tab, ".to-a");
+			await sleep(150);
+			assert.deepEqual(site.documents(), ["preload /a"], "rested on: its page, prefetched");
+			await tab.click(".to-a");
+			await tab.wait("document.querySelector('.a h1')");
+			assert.equal(await kept(tab), true);
+			assert.deepEqual(site.documents(), ["preload /a"], "the click: one request, the prefetch's");
+			await tab.eval("document.activeElement?.blur()");
+			site.asked.length = 0;
+			for (let presses = 0; presses < 12 && (await tab.eval("document.activeElement?.className")) !== "to-item"; presses++) await tab.press("Tab");
+			await sleep(50);
+			assert.ok(site.documents().includes("preload /items/7"), `focused by the keyboard: prefetched (${site.documents()})`);
+			// A finger put down on it, then swiped off, so the touch is no tap and nothing is clicked.
+			const { x, y } = await middle(tab, ".to-item-hash");
+			await tab.touchDrag({ x, y }, { x, y: y + 80 }, { hold: 0 });
+			await sleep(50);
+			assert.ok(site.documents().includes("preload /items/8"), `touched: prefetched (${site.documents()})`);
+			assert.deepEqual(tab.errors, []);
+			assert.deepEqual(tab.console, []);
+			await tab.close();
+		} finally {
+			await site.close();
+		}
+	});
 
-test("200 navigations leave no allocation behind", { skip }, async () => {
-	const site = await navSite();
-	try {
-		const tab = await open(site, "/");
-		// Chrome ignores more than 200 changes of the history in 10 s: the entries stay as they are.
-		await tab.eval("history.pushState = history.replaceState = () => {}");
-		const round = (n) => tab.eval(`(async () => { const runtime = window.ready.runtime; for (let i = 0; i < ${n}; i++) await runtime.navigate(i % 2 ? "/" : "/items/7"); return [runtime.live(), window.heard.filter((each) => each.startsWith("navigated")).length]; })()`);
-		await round(2);
-		const [before, was] = await round(2);
-		const [after, now] = await round(200);
-		assert.equal(now - was, 200, "200 navigations, each to its page");
-		assert.equal(await tab.eval("document.querySelector('footer.at').textContent + ' ' + Boolean(document.querySelector('.home h1'))"), "/ true");
-		assert.equal(after, before, "as many allocations live as before");
-		assert.deepEqual(tab.errors, []);
-		await tab.close();
-	} finally {
-		await site.close();
-	}
-});
+	test("prefetch: one older than 10 s (shortened here) is fetched again; a submission's result empties the cache", async () => {
+		const site = await navSite();
+		try {
+			const tab = await open(site, "/");
+			await tab.eval("window.ready.runtime.constructor.FRESH = 300");
+			site.asked.length = 0;
+			await hover(tab, ".to-a");
+			await sleep(400);
+			await tab.click(".to-a");
+			await tab.wait("document.querySelector('.a h1')");
+			assert.deepEqual(site.documents(), ["preload /a", "navigate /a"], "too old: asked again");
+			await tab.eval("window.ready.runtime.constructor.FRESH = 10000");
+			await tab.click(".to-home");
+			await tab.wait("document.querySelector('.home h1')");
+			site.asked.length = 0;
+			await hover(tab, ".to-item");
+			await sleep(150);
+			assert.deepEqual(site.documents(), ["preload /items/7"]);
+			await tab.click(".poke");
+			await tab.wait("window.ready.runtime.pages.size === 0");
+			await tab.click(".to-item");
+			await tab.wait("document.querySelector('.item h1')");
+			assert.deepEqual(site.documents(), ["preload /items/7", "navigate /items/7"], "the data changed: its page asked again");
+			assert.deepEqual(tab.errors, []);
+			await tab.close();
+		} finally {
+			await site.close();
+		}
+	});
 
-test("under a base (/rocx/, as GitHub Pages serves a project): a link navigates in place, the address under the base, where it is without it, the URLs the runtime writes under it; the page a load renders", { skip }, async () => {
-	const site = await navSite({ base: "/rocx/" });
-	try {
-		const tab = await open(site, "/");
-		site.asked.length = 0;
-		await tab.click(".to-item");
-		await tab.wait("document.querySelector('.item h1')?.textContent === 'Item 7'");
-		assert.equal(await kept(tab), true);
-		assert.deepEqual([await tab.eval("location.pathname"), await tab.eval("document.querySelector('footer.at').textContent")], ["/rocx/items/7", "/items/7"]);
-		assert.deepEqual(site.documents(), ["navigate /rocx/items/7"]);
-		assert.equal(await tab.eval("document.querySelector('.to-a').getAttribute('href')"), "/rocx/a", "the runtime writes a link under the base");
-		const navigated = await tab.eval(SNAPSHOT);
-		const loaded = await browser.page();
-		await loaded.beforeEachDocument(HEARD);
-		await loaded.goto(`${site.url}/items/7`);
-		await loaded.wait("window.ready", 5000);
-		assert.equal(navigated, await loaded.eval(SNAPSHOT));
-		await tab.click(".to-home");
-		await tab.wait("document.querySelector('.home h1') && location.pathname === '/rocx/'");
-		assert.deepEqual(tab.errors, []);
-		assert.deepEqual(tab.console, []);
-		await loaded.close();
-		await tab.close();
-	} finally {
-		await site.close();
-	}
-});
+	test("a submission's redirect empties the cache too: a page fetched before it is asked again", async () => {
+		const site = await navSite();
+		try {
+			const tab = await open(site, "/");
+			await tab.eval("window.ready.runtime.constructor.FRESH = 10000");
+			site.asked.length = 0;
+			await hover(tab, ".to-item");
+			await sleep(150);
+			assert.deepEqual(site.documents(), ["preload /items/7"]);
+			await tab.click(".leave");
+			await tab.wait("document.querySelector('.item h1')?.textContent === 'Item 3'");
+			await tab.click(".to-item");
+			await tab.wait("document.querySelector('.item h1')?.textContent === 'Item 7'");
+			assert.deepEqual(site.documents(), ["preload /items/7", "navigate /items/3", "navigate /items/7"], "the data changed: the page prefetched before asked again");
+			assert.deepEqual(tab.errors, []);
+			await tab.close();
+		} finally {
+			await site.close();
+		}
+	});
 
-// ---- Phase 3: prefetch and View Transitions ----
+	test("prefetch: data-rocx-preload=\"off\" on a link, or on <html> for the app, never; \"viewport\" as the link comes into sight, once", async () => {
+		const site = await navSite();
+		try {
+			const tab = await open(site, "/");
+			await sleep(100);
+			assert.deepEqual(site.documents(), ["load /"], "the link below the fold, not in sight: not yet");
+			site.asked.length = 0;
+			await hover(tab, ".to-a-off");
+			await sleep(150);
+			assert.deepEqual(site.documents(), [], "off: not on hover");
+			await tab.eval("document.documentElement.setAttribute('data-rocx-preload', 'off')");
+			await hover(tab, ".to-item");
+			await sleep(150);
+			assert.deepEqual(site.documents(), [], "off for the app");
+			// The pointer off the links, where scrolling brings none under it: back at the top, a link
+			// it still rested on would be hovered again, and prefetched now that it may be.
+			await hover(tab, ".home h1");
+			await tab.eval("document.documentElement.removeAttribute('data-rocx-preload')");
+			await tab.eval("document.querySelector('.to-seen').scrollIntoView()");
+			await tab.wait("window.ready.runtime.pages.has(location.origin + '/items/5')");
+			await tab.eval("window.scrollTo(0, 0)");
+			await tab.eval("document.querySelector('.to-seen').scrollIntoView()");
+			await sleep(100);
+			assert.deepEqual(site.documents(), ["preload /items/5"], "seen: prefetched, once");
+			assert.deepEqual(tab.errors, []);
+			await tab.close();
+		} finally {
+			await site.close();
+		}
+	});
 
-/** The middle of the element `selector` finds, where the pointer goes. */
-const middle = (tab, selector) => tab.eval(`(() => { const r = document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; })()`);
+	test("View Transitions: a navigation is one only when the app asks (<html data-rocx-transitions>) and the browser has them, never with less motion asked for", async () => {
+		const site = await navSite();
+		try {
+			const tab = await open(site, "/");
+			await tab.eval("window.transitions = 0; window.playing = 0; const original = document.startViewTransition.bind(document); document.startViewTransition = (update) => { window.transitions++; window.playing++; const transition = original(update); const done = () => window.playing--; transition.finished.then(done, done); return transition; }");
+			// A transition playing covers the page: the next click once it is over (its `finished`; its
+			// animations start only after the new page is in, so none playing yet isn't enough: on a
+			// slower machine a click went to the transition's overlay).
+			const go = async (selector, check) => {
+				await tab.wait("window.playing === 0 && document.getAnimations().length === 0");
+				await tab.click(selector);
+				await tab.wait(check);
+				return tab.eval("window.transitions");
+			};
+			assert.equal(await go(".to-a", "document.querySelector('.a h1')"), 0, "not asked for");
+			await tab.eval("document.documentElement.setAttribute('data-rocx-transitions', '')");
+			assert.equal(await go(".to-item", "document.querySelector('.item h1')"), 1, "asked for: one");
+			assert.equal(await tab.eval("document.title + ' ' + (window.mark === 'kept')"), "An item · Nav true");
+			await tab.emulateMedia({ reducedMotion: "reduce" });
+			assert.equal(await go(".to-home", "document.querySelector('.home h1')"), 1, "less motion asked for: none");
+			await tab.emulateMedia({ reducedMotion: null });
+			await tab.eval("window.kept = document.startViewTransition; document.startViewTransition = undefined");
+			assert.equal(await go(".to-a", "document.querySelector('.a h1')"), 1, "a browser without them: none, and the page all the same");
+			await tab.eval("document.startViewTransition = window.kept");
+			assert.equal(await go(".to-home", "document.querySelector('.home h1')"), 2);
+			// One navigation after another, the next starting before the last's animation is ready (both
+			// documents kept, so nothing waits for the server): the last is skipped, its `ready` rejected
+			// with an AbortError the runtime hears, and nothing is said.
+			await tab.eval(`(async () => { const runtime = window.ready.runtime; await runtime.navigate("/a"); await runtime.navigate("/"); })()`);
+			await tab.wait("document.querySelector('.home h1') && document.getAnimations().length === 0");
+			assert.equal(await tab.eval("window.transitions"), 4);
+			assert.deepEqual(tab.errors, []);
+			assert.deepEqual(tab.console, []);
+			await tab.close();
+		} finally {
+			await site.close();
+		}
+	});
 
-/** The pointer moved over the element `selector` finds, and left resting there. */
-async function hover(tab, selector) {
-	const { x, y } = await middle(tab, selector);
-	await tab.send("Input.dispatchMouseEvent", { type: "mouseMoved", x, y });
-}
+	// ---- Phase 2: kept levels, the query in place, <A>, <Navigate>, GET forms ----
 
-test("prefetch: a link the pointer rests on, one the keyboard focuses and one touched are fetched ahead (x-rocx-navigate: preload), and a click then asks nothing more; one the pointer only passes isn't", { skip }, async () => {
-	const site = await navSite();
-	try {
-		const tab = await open(site, "/");
-		site.asked.length = 0;
-		await hover(tab, ".to-item");
-		await hover(tab, ".skip");
-		await sleep(150);
-		assert.deepEqual(site.documents(), [], "passed over, under 65 ms: nothing");
-		await hover(tab, ".to-a");
-		await sleep(150);
-		assert.deepEqual(site.documents(), ["preload /a"], "rested on: its page, prefetched");
-		await tab.click(".to-a");
-		await tab.wait("document.querySelector('.a h1')");
-		assert.equal(await kept(tab), true);
-		assert.deepEqual(site.documents(), ["preload /a"], "the click: one request, the prefetch's");
-		await tab.eval("document.activeElement?.blur()");
-		site.asked.length = 0;
-		for (let presses = 0; presses < 12 && (await tab.eval("document.activeElement?.className")) !== "to-item"; presses++) await tab.press("Tab");
-		await sleep(50);
-		assert.ok(site.documents().includes("preload /items/7"), `focused by the keyboard: prefetched (${site.documents()})`);
-		const { x, y } = await middle(tab, ".to-item-hash");
-		await tab.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x, y }] });
-		await tab.send("Input.dispatchTouchEvent", { type: "touchCancel", touchPoints: [] });
-		await sleep(50);
-		assert.ok(site.documents().includes("preload /items/8"), `touched: prefetched (${site.documents()})`);
-		assert.deepEqual(tab.errors, []);
-		assert.deepEqual(tab.console, []);
-		await tab.close();
-	} finally {
-		await site.close();
-	}
-});
+	/** What the page is made of, by identity: the shop's layout and the item page's article, as they
+	 * are now (a level kept is the same element; one made anew is another). */
+	const MARK = "window.levels = { shop: document.querySelector('.shop'), item: document.querySelector('.item-page') }";
 
-test("prefetch: one older than 10 s (shortened here) is fetched again; a submission's result empties the cache", { skip }, async () => {
-	const site = await navSite();
-	try {
-		const tab = await open(site, "/");
-		await tab.eval("window.ready.runtime.constructor.FRESH = 300");
-		site.asked.length = 0;
-		await hover(tab, ".to-a");
-		await sleep(400);
-		await tab.click(".to-a");
-		await tab.wait("document.querySelector('.a h1')");
-		assert.deepEqual(site.documents(), ["preload /a", "navigate /a"], "too old: asked again");
-		await tab.eval("window.ready.runtime.constructor.FRESH = 10000");
-		await tab.click(".to-home");
-		await tab.wait("document.querySelector('.home h1')");
-		site.asked.length = 0;
-		await hover(tab, ".to-item");
-		await sleep(150);
-		assert.deepEqual(site.documents(), ["preload /items/7"]);
-		await tab.click(".poke");
-		await tab.wait("window.ready.runtime.pages.size === 0");
-		await tab.click(".to-item");
-		await tab.wait("document.querySelector('.item h1')");
-		assert.deepEqual(site.documents(), ["preload /items/7", "navigate /items/7"], "the data changed: its page asked again");
-		assert.deepEqual(tab.errors, []);
-		await tab.close();
-	} finally {
-		await site.close();
-	}
-});
+	test("kept levels (D-040, phase 2): a layout below the root is kept while its key (its file, its own params) is the same, its signal, a field's text and its region with it, and made anew when it changes; a page is made anew when its params change; links' aria-current follows (D-086); the page as a load renders it", async () => {
+		const site = await navSite();
+		try {
+			const tab = await open(site, "/shop/books/1");
+			await tab.click(".shop-count");
+			await tab.click(".item-count");
+			await tab.wait("document.querySelector('.shop-count').textContent === 'Shop clicks 1' && document.querySelector('.item-count').textContent === 'Item clicks 1'");
+			await tab.eval(`document.querySelector('.shop-input').value = 'kept text'; ${MARK}`);
+			const active = "[...document.querySelectorAll('.shop-nav a')].map((a) => [a.className.replace(/rx-\\w+/, '').trim(), a.getAttribute('aria-current')])";
+			assert.deepEqual(await tab.eval(active), [["shop-all", "true"], ["shop-one", "page"], ["shop-two", null], ["shop-games", null]], "a link where the page is: aria-current page; one to a path the page is under: true");
+			site.asked.length = 0;
+			await tab.click(".shop-two");
+			await tab.wait("location.pathname === '/shop/books/2' && document.querySelector('.item-page h1')?.textContent === 'Item 2 of books'");
+			assert.equal(await kept(tab), true);
+			assert.deepEqual(site.documents(), ["navigate /shop/books/2"]);
+			assert.deepEqual(
+				await tab.eval("[window.levels.shop === document.querySelector('.shop'), window.levels.item === document.querySelector('.item-page'), document.querySelector('.shop-count').textContent, document.querySelector('.shop-input').value, document.querySelector('.item-count').textContent]"),
+				[true, false, "Shop clicks 1", "kept text", "Item clicks 0"],
+				"the shop's layout kept, its signal and the field's text with it; the page, with new params, made anew",
+			);
+			assert.deepEqual(await tab.eval(active), [["shop-all", "true"], ["shop-one", null], ["shop-two", "page"], ["shop-games", null]], "the marks follow the navigation (the kept layout's links marked again)");
+			assert.deepEqual(await tab.eval("[document.querySelector('.shop-note').textContent, document.querySelector('.note').textContent, document.title]"), ["The shop's note, for books", "The layout's note, for An item in a shop", "An item in a shop · Nav"], "a kept level's regions are the document's; the root layout's title follows the page's meta");
+			const navigated = await tab.eval(SNAPSHOT);
+			const loaded = await browser.page();
+			await loaded.beforeEachDocument(HEARD);
+			await loaded.goto(`${site.url}/shop/books/2`);
+			await loaded.wait("window.ready", 5000);
+			// The layout's counter is its own, kept (1), where a load starts it at 0.
+			const fresh = (html) => html.replace("Shop clicks 1", "Shop clicks 0");
+			assert.equal(fresh(navigated), await loaded.eval(SNAPSHOT), "with its layouts kept, the page a load renders, byte for byte outside the host's elements (but for the kept layout's own state)");
+			await loaded.close();
+			// Another shop: the layout's own param changes, so it is made anew, its region the new one's.
+			await tab.eval(MARK);
+			await tab.click(".shop-games");
+			await tab.wait("location.pathname === '/shop/games/1' && document.querySelector('.shop').dataset.cat === 'games'");
+			assert.deepEqual(
+				await tab.eval("[window.levels.shop === document.querySelector('.shop'), document.querySelector('.shop-count').textContent, document.querySelector('.shop-input').value, document.querySelector('.shop-note').textContent]"),
+				[false, "Shop clicks 0", "", "The shop's note, for games"],
+			);
+			await tab.click(".shop-all");
+			await tab.wait("location.pathname === '/shop/games' && document.querySelector('.front h1')?.textContent === 'All of games'");
+			assert.deepEqual(await tab.eval(active), [["shop-all", "page"], ["shop-one", null], ["shop-two", null], ["shop-games", null]], "at the link's own path: page");
+			assert.deepEqual(tab.errors, []);
+			assert.deepEqual(tab.console.filter((entry) => entry.type === "warning" || entry.type === "error"), []);
+			await tab.close();
+		} finally {
+			await site.close();
+		}
+	});
 
-test("a submission's redirect empties the cache too: a page fetched before it is asked again", { skip }, async () => {
-	const site = await navSite();
-	try {
-		const tab = await open(site, "/");
-		await tab.eval("window.ready.runtime.constructor.FRESH = 10000");
-		site.asked.length = 0;
-		await hover(tab, ".to-item");
-		await sleep(150);
-		assert.deepEqual(site.documents(), ["preload /items/7"]);
-		await tab.click(".leave");
-		await tab.wait("document.querySelector('.item h1')?.textContent === 'Item 3'");
-		await tab.click(".to-item");
-		await tab.wait("document.querySelector('.item h1')?.textContent === 'Item 7'");
-		assert.deepEqual(site.documents(), ["preload /items/7", "navigate /items/3", "navigate /items/7"], "the data changed: the page prefetched before asked again");
-		assert.deepEqual(tab.errors, []);
-		await tab.close();
-	} finally {
-		await site.close();
-	}
-});
+	test("the query in place (§7): set! merges into it and \"\" takes a name out, an entry pushed (set_with!'s replace replaces it); no document fetched, the page and its layouts kept, only what read the query reads again; back and forward between such entries in place too", async () => {
+		const site = await navSite();
+		try {
+			const tab = await open(site, "/shop/books/1?size=s");
+			await tab.click(".item-count");
+			await tab.wait("document.querySelector('.item-count').textContent === 'Item clicks 1'");
+			await tab.eval(`window.entries = history.length; ${MARK}`);
+			const page = "[location.search, document.querySelector('.color').textContent, document.querySelector('.query').textContent, document.querySelector('.color-said').textContent, document.querySelector('.item-count').textContent, window.levels.item === document.querySelector('.item-page'), window.levels.shop === document.querySelector('.shop')]";
+			const reads = () => site.asked.map(({ url }) => url).filter((url) => !url.includes("/rocx/live"));
+			site.asked.length = 0;
+			await tab.click(".to-red");
+			await tab.wait("document.querySelector('.color-said').textContent === 'Said: color-red'");
+			assert.deepEqual(await tab.eval(page), ["?size=s&color=red", "red", "size=s&color=red", "Said: color-red", "Item clicks 1", true, true], "merged, the page kept");
+			assert.deepEqual(reads(), ["/api/say/color-red"], "no document: only the read whose URL changed");
+			assert.equal(await tab.eval("history.length - window.entries"), 1, "an entry pushed");
+			await tab.click(".to-size");
+			await tab.wait("location.search === '?size=m&color=red'");
+			assert.equal(await tab.eval("history.length - window.entries"), 1, "set_with!'s replace: the entry replaced");
+			await tab.click(".to-plain");
+			await tab.wait("document.querySelector('.color').textContent === 'none' && document.querySelector('.color-said').textContent === 'Said: color-none'");
+			assert.deepEqual(await tab.eval(page), ["?size=m", "none", "size=m", "Said: color-none", "Item clicks 1", true, true], "\"\" takes the name out");
+			await tab.eval("history.back()");
+			await tab.wait("location.search === '?size=m&color=red' && document.querySelector('.color').textContent === 'red'");
+			assert.deepEqual((await tab.eval(page)).slice(4), ["Item clicks 1", true, true], "back: in place too");
+			assert.deepEqual(site.documents(), [], "no document asked all along");
+			assert.equal(await kept(tab), true);
+			// A link to another query of the page, likewise (a plain <a href="?…">).
+			await tab.eval("const link = document.createElement('a'); link.className = 'to-green'; link.textContent = 'Green'; link.href = '?color=green'; document.querySelector('.item-page').append(link)");
+			await tab.click(".to-green");
+			await tab.wait("location.search === '?color=green' && document.querySelector('.color').textContent === 'green'");
+			assert.deepEqual(site.documents(), []);
+			assert.deepEqual(tab.errors, []);
+			await tab.close();
+		} finally {
+			await site.close();
+		}
+	});
 
-test("prefetch: data-rocx-preload=\"off\" on a link, or on <html> for the app, never; \"viewport\" as the link comes into sight, once", { skip }, async () => {
-	const site = await navSite();
-	try {
-		const tab = await open(site, "/");
-		await sleep(100);
-		assert.deepEqual(site.documents(), ["load /"], "the link below the fold, not in sight: not yet");
-		site.asked.length = 0;
-		await hover(tab, ".to-a-off");
-		await sleep(150);
-		assert.deepEqual(site.documents(), [], "off: not on hover");
-		await tab.eval("document.documentElement.setAttribute('data-rocx-preload', 'off')");
-		await hover(tab, ".to-item");
-		await sleep(150);
-		assert.deepEqual(site.documents(), [], "off for the app");
-		// The pointer off the links, where scrolling brings none under it: back at the top, a link
-		// it still rested on would be hovered again, and prefetched now that it may be.
-		await hover(tab, ".home h1");
-		await tab.eval("document.documentElement.removeAttribute('data-rocx-preload')");
-		await tab.eval("document.querySelector('.to-seen').scrollIntoView()");
-		await tab.wait("window.ready.runtime.pages.has(location.origin + '/items/5')");
-		await tab.eval("window.scrollTo(0, 0)");
-		await tab.eval("document.querySelector('.to-seen').scrollIntoView()");
-		await sleep(100);
-		assert.deepEqual(site.documents(), ["preload /items/5"], "seen: prefetched, once");
-		assert.deepEqual(tab.errors, []);
-		await tab.close();
-	} finally {
-		await site.close();
-	}
-});
+	test("a layout that read where it is once, in its body, is made anew by each navigation (§4.3), and the runtime says which; a query change under it fetches the document", async () => {
+		const site = await navSite();
+		try {
+			const tab = await open(site, "/once/1");
+			await tab.click(".once-count");
+			await tab.wait("document.querySelector('.once-count').textContent === 'Once clicks 1'");
+			await tab.eval("window.remade = []; window.ready.runtime.observer = { remade: ({ level }) => window.remade.push(level) }");
+			site.asked.length = 0;
+			await tab.click(".once-next");
+			await tab.wait("location.pathname === '/once/2' && document.querySelector('.once-n').textContent === 'Once 2'");
+			assert.equal(await kept(tab), true);
+			assert.deepEqual(await tab.eval("[document.querySelector('.once-path').textContent, document.querySelector('.once-count').textContent, window.remade]"), ["/once/2", "Once clicks 0", ["routes/once/+layout.rocx"]], "made anew, so what it shows is where it is now");
+			assert.deepEqual(site.documents(), ["navigate /once/2"]);
+			site.asked.length = 0;
+			await tab.eval("window.ready.runtime.navigate('?x=1')");
+			await tab.wait("location.search === '?x=1' && window.remade.length === 2");
+			assert.deepEqual(site.documents(), ["navigate /once/2?x=1"], "a level to make anew: the page's document fetched for it");
+			assert.deepEqual(tab.errors, []);
+			await tab.close();
+		} finally {
+			await site.close();
+		}
+	});
 
-test("View Transitions: a navigation is one only when the app asks (<html data-rocx-transitions>) and the browser has them, never with less motion asked for", { skip }, async () => {
-	const site = await navSite();
-	try {
-		const tab = await open(site, "/");
-		await tab.eval("window.transitions = 0; window.playing = 0; const original = document.startViewTransition.bind(document); document.startViewTransition = (update) => { window.transitions++; window.playing++; const transition = original(update); const done = () => window.playing--; transition.finished.then(done, done); return transition; }");
-		// A transition playing covers the page: the next click once it is over (its `finished`; its
-		// animations start only after the new page is in, so none playing yet isn't enough: on a
-		// slower machine a click went to the transition's overlay).
-		const go = async (selector, check) => {
-			await tab.wait("window.playing === 0 && document.getAnimations().length === 0");
-			await tab.click(selector);
-			await tab.wait(check);
-			return tab.eval("window.transitions");
-		};
-		assert.equal(await go(".to-a", "document.querySelector('.a h1')"), 0, "not asked for");
-		await tab.eval("document.documentElement.setAttribute('data-rocx-transitions', '')");
-		assert.equal(await go(".to-item", "document.querySelector('.item h1')"), 1, "asked for: one");
-		assert.equal(await tab.eval("document.title + ' ' + (window.mark === 'kept')"), "An item · Nav true");
-		await tab.send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "reduce" }] });
-		assert.equal(await go(".to-home", "document.querySelector('.home h1')"), 1, "less motion asked for: none");
-		await tab.send("Emulation.setEmulatedMedia", { features: [] });
-		await tab.eval("window.kept = document.startViewTransition; document.startViewTransition = undefined");
-		assert.equal(await go(".to-a", "document.querySelector('.a h1')"), 1, "a browser without them: none, and the page all the same");
-		await tab.eval("document.startViewTransition = window.kept");
-		assert.equal(await go(".to-home", "document.querySelector('.home h1')"), 2);
-		// One navigation after another, the next starting before the last's animation is ready (both
-		// documents kept, so nothing waits for the server): the last is skipped, its `ready` rejected
-		// with an AbortError the runtime hears, and nothing is said.
-		await tab.eval(`(async () => { const runtime = window.ready.runtime; await runtime.navigate("/a"); await runtime.navigate("/"); })()`);
-		await tab.wait("document.querySelector('.home h1') && document.getAnimations().length === 0");
-		assert.equal(await tab.eval("window.transitions"), 4);
-		assert.deepEqual(tab.errors, []);
-		assert.deepEqual(tab.console, []);
-		await tab.close();
-	} finally {
-		await site.close();
-	}
-});
+	test("<Navigate> sends the visitor elsewhere as the page renders: in the browser, a navigation that replaces its entry; a GET form navigates in place to its URL with its fields as the query", async () => {
+		const site = await navSite();
+		try {
+			const tab = await open(site, "/a");
+			await tab.eval("window.entries = history.length");
+			site.asked.length = 0;
+			await tab.eval("window.ready.runtime.navigate('/away')");
+			await tab.wait("location.pathname === '/a' && window.heard.includes('navigated /away') && window.heard.filter((each) => each === 'navigated /a').length === 1", 5000);
+			assert.equal(await kept(tab), true);
+			assert.deepEqual(site.documents(), ["navigate /away", "navigate /a"]);
+			assert.equal(await tab.eval("history.length - window.entries"), 1, "/away's entry replaced by A's");
+			await tab.eval("history.back()");
+			await tab.wait("location.pathname === '/' || location.pathname === '/a'");
+			// A GET form.
+			const form = await open(site, "/shop/books/1");
+			site.asked.length = 0;
+			await form.click(".find-go");
+			await form.wait("location.pathname === '/shop/books/2' && location.search === '?color=blue' && document.querySelector('.color').textContent === 'blue'");
+			assert.equal(await kept(form), true, "in place");
+			assert.deepEqual(site.documents(), ["navigate /shop/books/2?color=blue"]);
+			assert.deepEqual(form.errors, []);
+			await form.close();
+			await tab.close();
+		} finally {
+			await site.close();
+		}
+	});
 
-// ---- Phase 2: kept levels, the query in place, <A>, <Navigate>, GET forms ----
+	// Which forms the runtime sends (D-095): runtime.js's `formKey` unit test, on the engine's now (its
+	// nav decides in Rust): engine/src/engine.rs's `which_forms_the_engine_sends`, the same cases (D-158).
 
-/** What the page is made of, by identity: the shop's layout and the item page's article, as they
- * are now (a level kept is the same element; one made anew is another). */
-const MARK = "window.levels = { shop: document.querySelector('.shop'), item: document.querySelector('.item-page') }";
+	test("a form to one of the app's endpoints that nothing on the page reads is posted as the browser would, answered as a plain form, and followed in place (D-095, D-118): its result and its refusal back to the page it came from, kept, reading the server's document (D-119), its redirect to where it goes; a path with a param and fields in its query too; a form into a frame, and one to a path no endpoint has, are the browser's", async () => {
+		const site = await navSite();
+		try {
+			const tab = await open(site, "/notes");
+			await tab.eval("window.section = document.querySelector('.notes'); window.scrollTo(0, 40)");
+			const back = () => site.documents().filter((each) => each === "navigate /notes").length;
+			// A result: posted as the browser would, back to the page, whose document is fetched: the page
+			// kept (its elements, its scroll), reading what the document says (a flash among it).
+			let before = back();
+			await tab.click(".fine button");
+			await until(() => site.posted.length === 1);
+			await until(() => back() > before);
+			assert.deepEqual(site.posted[0], { url: "/notes", body: "note=fine", submission: null, inPlace: "1" });
+			assert.equal(await kept(tab), true, "no load");
+			await tab.wait("window.ready.runtime.navigation === null");
+			assert.equal(await tab.eval("window.section === document.querySelector('.notes')"), true, "the page kept, not made anew");
+			assert.equal(await tab.eval("location.pathname"), "/notes");
+			// A param in the endpoint's path, and fields in the form's URL (`with_fields`'s).
+			before = back();
+			await tab.click(".item button");
+			await until(() => site.posted.length === 2);
+			await until(() => back() > before);
+			assert.deepEqual(site.posted[1], { url: "/items/3?star=yes", body: "note=starred", submission: null, inPlace: "1" });
+			assert.equal(await kept(tab), true);
+			// A refusal nothing reads: back to the page as a plain post's is, where its flash shows it;
+			// nothing for the console to say.
+			before = back();
+			await tab.click(".refused button");
+			await until(() => site.posted.length === 3);
+			await until(() => back() > before);
+			assert.deepEqual(tab.console, []);
+			assert.equal(await kept(tab), true);
+			// Into a frame: the browser's, with no x-rocx-submission.
+			await tab.click(".framed button");
+			await until(() => site.posted.length === 4);
+			assert.deepEqual(site.posted[3], { url: "/notes", body: "note=framed", submission: null, inPlace: null });
+			assert.equal(await kept(tab), true, "the page stays: the frame took the answer");
+			// A redirect of the endpoint's own: followed in place.
+			await tab.click(".away button");
+			await tab.wait("document.querySelector('.a h1') !== null", 5000);
+			assert.equal(await tab.eval("location.pathname"), "/a");
+			assert.equal(await kept(tab), true, "in place");
+			assert.equal(site.posted[4].inPlace, "1");
+			// A path no endpoint has: the browser posts it, and loads where it is sent.
+			const other = await open(site, "/notes");
+			await other.click(".elsewhere button");
+			await other.wait("location.pathname === '/a' && window.ready !== undefined", 5000);
+			assert.equal(await kept(other), false, "a load");
+			assert.deepEqual(site.posted.at(-1), { url: "/nowhere", body: "note=nowhere", submission: null, inPlace: null });
+			assert.deepEqual(tab.errors, []);
+			assert.deepEqual(other.errors, []);
+			await other.close();
+			await tab.close();
+		} finally {
+			await site.close();
+		}
+	});
 
-test("kept levels (D-040, phase 2): a layout below the root is kept while its key (its file, its own params) is the same, its signal, a field's text and its region with it, and made anew when it changes; a page is made anew when its params change; links' aria-current follows (D-086); the page as a load renders it", { skip }, async () => {
-	const site = await navSite();
-	try {
-		const tab = await open(site, "/shop/books/1");
-		await tab.click(".shop-count");
-		await tab.click(".item-count");
-		await tab.wait("document.querySelector('.shop-count').textContent === 'Shop clicks 1' && document.querySelector('.item-count').textContent === 'Item clicks 1'");
-		await tab.eval(`document.querySelector('.shop-input').value = 'kept text'; ${MARK}`);
-		const active = "[...document.querySelectorAll('.shop-nav a')].map((a) => [a.className.replace(/rx-\\w+/, '').trim(), a.getAttribute('aria-current')])";
-		assert.deepEqual(await tab.eval(active), [["shop-all", "true"], ["shop-one", "page"], ["shop-two", null], ["shop-games", null]], "a link where the page is: aria-current page; one to a path the page is under: true");
-		site.asked.length = 0;
-		await tab.click(".shop-two");
-		await tab.wait("location.pathname === '/shop/books/2' && document.querySelector('.item-page h1')?.textContent === 'Item 2 of books'");
-		assert.equal(await kept(tab), true);
-		assert.deepEqual(site.documents(), ["navigate /shop/books/2"]);
-		assert.deepEqual(
-			await tab.eval("[window.levels.shop === document.querySelector('.shop'), window.levels.item === document.querySelector('.item-page'), document.querySelector('.shop-count').textContent, document.querySelector('.shop-input').value, document.querySelector('.item-count').textContent]"),
-			[true, false, "Shop clicks 1", "kept text", "Item clicks 0"],
-			"the shop's layout kept, its signal and the field's text with it; the page, with new params, made anew",
-		);
-		assert.deepEqual(await tab.eval(active), [["shop-all", "true"], ["shop-one", null], ["shop-two", "page"], ["shop-games", null]], "the marks follow the navigation (the kept layout's links marked again)");
-		assert.deepEqual(await tab.eval("[document.querySelector('.shop-note').textContent, document.querySelector('.note').textContent, document.title]"), ["The shop's note, for books", "The layout's note, for An item in a shop", "An item in a shop · Nav"], "a kept level's regions are the document's; the root layout's title follows the page's meta");
-		const navigated = await tab.eval(SNAPSHOT);
-		const loaded = await browser.page();
-		await loaded.beforeEachDocument(HEARD);
-		await loaded.goto(`${site.url}/shop/books/2`);
-		await loaded.wait("window.ready", 5000);
-		// The layout's counter is its own, kept (1), where a load starts it at 0.
-		const fresh = (html) => html.replace("Shop clicks 1", "Shop clicks 0");
-		assert.equal(fresh(navigated), await loaded.eval(SNAPSHOT), "with its layouts kept, the page a load renders, byte for byte outside the host's elements (but for the kept layout's own state)");
-		await loaded.close();
-		// Another shop: the layout's own param changes, so it is made anew, its region the new one's.
-		await tab.eval(MARK);
-		await tab.click(".shop-games");
-		await tab.wait("location.pathname === '/shop/games/1' && document.querySelector('.shop').dataset.cat === 'games'");
-		assert.deepEqual(
-			await tab.eval("[window.levels.shop === document.querySelector('.shop'), document.querySelector('.shop-count').textContent, document.querySelector('.shop-input').value, document.querySelector('.shop-note').textContent]"),
-			[false, "Shop clicks 0", "", "The shop's note, for games"],
-		);
-		await tab.click(".shop-all");
-		await tab.wait("location.pathname === '/shop/games' && document.querySelector('.front h1')?.textContent === 'All of games'");
-		assert.deepEqual(await tab.eval(active), [["shop-all", "page"], ["shop-one", null], ["shop-two", null], ["shop-games", null]], "at the link's own path: page");
-		assert.deepEqual(tab.errors, []);
-		assert.deepEqual(tab.console.filter((entry) => entry.type === "warning" || entry.type === "error"), []);
-		await tab.close();
-	} finally {
-		await site.close();
-	}
-});
+	test("a form the server fails on shows it where the form is, in the page's <Errored> (D-121); a form or a link marked data-rocx-reload is the browser's (D-124); a form that succeeded is emptied, but one marked data-rocx-keep (D-122)", async () => {
+		const site = await navSite();
+		try {
+			const tab = await open(site, "/notes");
+			// Succeeded: what was typed gives way to the form's own values again.
+			await tab.eval("document.querySelector('.fine input').value = 'typed'");
+			await tab.click(".fine button");
+			await until(() => site.posted.length === 1);
+			await tab.wait("document.querySelector('.fine input').value === 'fine'");
+			// data-rocx-keep: what was typed stays.
+			await tab.eval("document.querySelector('.keep input').value = 'still typed'");
+			await tab.click(".keep button");
+			await until(() => site.posted.length === 2);
+			await tab.wait("window.ready.runtime.navigation === null && [...window.ready.runtime.submissions.values()].every((source) => source.list.every((entry) => entry.state !== 'pending'))");
+			assert.equal(await tab.eval("document.querySelector('.keep input').value"), "still typed");
+			// The server fails: its 500 shown where the form is, as the browser would show it.
+			await tab.click(".crash button");
+			await until(() => site.posted.length === 3);
+			await tab.wait("document.querySelector('.error .problem')?.textContent.includes('the notes broke')");
+			assert.match(await tab.eval("document.querySelector('.error .problem').textContent"), /^POST \/notes: 500: the notes broke$/);
+			assert.equal(await kept(tab), true, "no load");
+			// data-rocx-reload: the browser posts it, and loads what it answers.
+			const other = await open(site, "/notes");
+			await other.click(".reloaded button");
+			await until(() => site.posted.some((each) => each.body === "note=reloaded"));
+			assert.deepEqual(site.posted.find((each) => each.body === "note=reloaded"), { url: "/notes", body: "note=reloaded", submission: null, inPlace: null });
+			// And a link so marked: loaded.
+			const linked = await open(site, "/");
+			site.asked.length = 0;
+			await linked.click(".to-a-reload");
+			await linked.wait("location.pathname === '/a' && document.querySelector('.a h1') !== null", 5000);
+			assert.equal(await kept(linked), false, "a load");
+			assert.deepEqual(site.documents(), ["load /a"]);
+			assert.deepEqual(tab.errors, []);
+			await other.close();
+			await linked.close();
+			await tab.close();
+		} finally {
+			await site.close();
+		}
+	});
 
-test("the query in place (§7): set! merges into it and \"\" takes a name out, an entry pushed (set_with!'s replace replaces it); no document fetched, the page and its layouts kept, only what read the query reads again; back and forward between such entries in place too", { skip }, async () => {
-	const site = await navSite();
-	try {
-		const tab = await open(site, "/shop/books/1?size=s");
-		await tab.click(".item-count");
-		await tab.wait("document.querySelector('.item-count').textContent === 'Item clicks 1'");
-		await tab.eval(`window.entries = history.length; ${MARK}`);
-		const page = "[location.search, document.querySelector('.color').textContent, document.querySelector('.query').textContent, document.querySelector('.color-said').textContent, document.querySelector('.item-count').textContent, window.levels.item === document.querySelector('.item-page'), window.levels.shop === document.querySelector('.shop')]";
-		const reads = () => site.asked.map(({ url }) => url).filter((url) => !url.includes("/rocx/live"));
-		site.asked.length = 0;
-		await tab.click(".to-red");
-		await tab.wait("document.querySelector('.color-said').textContent === 'Said: color-red'");
-		assert.deepEqual(await tab.eval(page), ["?size=s&color=red", "red", "size=s&color=red", "Said: color-red", "Item clicks 1", true, true], "merged, the page kept");
-		assert.deepEqual(reads(), ["/api/say/color-red"], "no document: only the read whose URL changed");
-		assert.equal(await tab.eval("history.length - window.entries"), 1, "an entry pushed");
-		await tab.click(".to-size");
-		await tab.wait("location.search === '?size=m&color=red'");
-		assert.equal(await tab.eval("history.length - window.entries"), 1, "set_with!'s replace: the entry replaced");
-		await tab.click(".to-plain");
-		await tab.wait("document.querySelector('.color').textContent === 'none' && document.querySelector('.color-said').textContent === 'Said: color-none'");
-		assert.deepEqual(await tab.eval(page), ["?size=m", "none", "size=m", "Said: color-none", "Item clicks 1", true, true], "\"\" takes the name out");
-		await tab.eval("history.back()");
-		await tab.wait("location.search === '?size=m&color=red' && document.querySelector('.color').textContent === 'red'");
-		assert.deepEqual((await tab.eval(page)).slice(4), ["Item clicks 1", true, true], "back: in place too");
-		assert.deepEqual(site.documents(), [], "no document asked all along");
-		assert.equal(await kept(tab), true);
-		// A link to another query of the page, likewise (a plain <a href="?…">).
-		await tab.eval("const link = document.createElement('a'); link.className = 'to-green'; link.textContent = 'Green'; link.href = '?color=green'; document.querySelector('.item-page').append(link)");
-		await tab.click(".to-green");
-		await tab.wait("location.search === '?color=green' && document.querySelector('.color').textContent === 'green'");
-		assert.deepEqual(site.documents(), []);
-		assert.deepEqual(tab.errors, []);
-		await tab.close();
-	} finally {
-		await site.close();
-	}
-});
+	test("a form whose submission the page reads: emptied once it succeeds, which emptied!() says, its input bound to field!() empty; one marked data-rocx-keep keeps what was typed, field!() too (D-122)", async () => {
+		const site = await navSite();
+		try {
+			const tab = await open(site, "/drafts");
+			// Typed as a person types: the engine hears the input.
+			const type = (form, text) => tab.eval(`(() => { const input = document.querySelector(".${form} input"); input.value = ${JSON.stringify(text)}; input.dispatchEvent(new Event("input", { bubbles: true })); })()`);
+			const state = (form) => tab.eval(`document.querySelector(".${form} .state").textContent`);
+			const value = (form) => tab.eval(`document.querySelector(".${form} input").value`);
+			assert.deepEqual([await state("emptying"), await state("keeping")], ["as typed", "as typed"]);
+			await type("emptying", "typed");
+			await tab.click(".emptying button");
+			await tab.wait(`document.querySelector(".emptying .state").textContent === "emptied"`);
+			assert.equal(await value("emptying"), "");
+			assert.deepEqual(site.posted.map((each) => [each.url, each.body, each.submission]), [["/drafts", "note=typed", "1"]], "sent by the runtime, for the page that reads it");
+			// Kept: what was typed stays in the input, and field!() gives it, so the hole bound to it doesn't take it away.
+			await type("keeping", "still typed");
+			await tab.click(".keeping button");
+			await until(() => site.posted.length === 2);
+			await tab.wait("[...window.ready.runtime.submissions.values()].every((source) => source.list.every((entry) => entry.state !== 'pending'))");
+			await sleep(50);
+			assert.deepEqual([await state("keeping"), await value("keeping")], ["as typed", "still typed"]);
+			assert.deepEqual([await state("emptying"), await value("emptying")], ["emptied", ""]);
+			assert.deepEqual(tab.errors, []);
+			await tab.close();
+		} finally {
+			await site.close();
+		}
+	});
 
-test("a layout that read where it is once, in its body, is made anew by each navigation (§4.3), and the runtime says which; a query change under it fetches the document", { skip }, async () => {
-	const site = await navSite();
-	try {
-		const tab = await open(site, "/once/1");
-		await tab.click(".once-count");
-		await tab.wait("document.querySelector('.once-count').textContent === 'Once clicks 1'");
-		await tab.eval("window.remade = []; window.ready.runtime.observer = { remade: ({ level }) => window.remade.push(level) }");
-		site.asked.length = 0;
-		await tab.click(".once-next");
-		await tab.wait("location.pathname === '/once/2' && document.querySelector('.once-n').textContent === 'Once 2'");
-		assert.equal(await kept(tab), true);
-		assert.deepEqual(await tab.eval("[document.querySelector('.once-path').textContent, document.querySelector('.once-count').textContent, window.remade]"), ["/once/2", "Once clicks 0", ["routes/once/+layout.rocx"]], "made anew, so what it shows is where it is now");
-		assert.deepEqual(site.documents(), ["navigate /once/2"]);
-		site.asked.length = 0;
-		await tab.eval("window.ready.runtime.navigate('?x=1')");
-		await tab.wait("location.search === '?x=1' && window.remade.length === 2");
-		assert.deepEqual(site.documents(), ["navigate /once/2?x=1"], "a level to make anew: the page's document fetched for it");
-		assert.deepEqual(tab.errors, []);
-		await tab.close();
-	} finally {
-		await site.close();
-	}
-});
+	test("a result refreshes the page's <NoHydration> regions that read the server's data (<!--nohydration:read-->, D-120) from its document; one that read nothing isn't asked for", async () => {
+		const site = await navSite();
+		try {
+			site.regionsRead = true;
+			const tab = await open(site, "/");
+			assert.match(await tab.eval("document.querySelector('.note').textContent"), /^\(\d+\) The layout's note, for Home$/);
+			const before = await tab.eval("document.querySelector('.note').textContent");
+			site.asked.length = 0;
+			await tab.click(".poke");
+			await tab.wait(`document.querySelector('.note').textContent !== ${JSON.stringify(before)}`);
+			assert.deepEqual(site.documents(), ["navigate /"], "the page's document, for its regions");
+			assert.equal(await kept(tab), true, "in place");
+			// A region of static markup: nothing asked.
+			site.regionsRead = false;
+			const plain = await open(site, "/");
+			site.asked.length = 0;
+			await plain.click(".poke");
+			await until(() => site.asked.some(({ url }) => url === "/api/poke"));
+			await sleep(300);
+			assert.deepEqual(site.documents(), [], "no document for a region that read nothing");
+			assert.deepEqual(tab.errors, []);
+			await plain.close();
+			await tab.close();
+		} finally {
+			await site.close();
+		}
+	});
 
-test("<Navigate> sends the visitor elsewhere as the page renders: in the browser, a navigation that replaces its entry; a GET form navigates in place to its URL with its fields as the query", { skip }, async () => {
-	const site = await navSite();
-	try {
-		const tab = await open(site, "/a");
-		await tab.eval("window.entries = history.length");
-		site.asked.length = 0;
-		await tab.eval("window.ready.runtime.navigate('/away')");
-		await tab.wait("location.pathname === '/a' && window.heard.includes('navigated /away') && window.heard.filter((each) => each === 'navigated /a').length === 1", 5000);
-		assert.equal(await kept(tab), true);
-		assert.deepEqual(site.documents(), ["navigate /away", "navigate /a"]);
-		assert.equal(await tab.eval("history.length - window.entries"), 1, "/away's entry replaced by A's");
-		await tab.eval("history.back()");
-		await tab.wait("location.pathname === '/' || location.pathname === '/a'");
-		// A GET form.
-		const form = await open(site, "/shop/books/1");
-		site.asked.length = 0;
-		await form.click(".find-go");
-		await form.wait("location.pathname === '/shop/books/2' && location.search === '?color=blue' && document.querySelector('.color').textContent === 'blue'");
-		assert.equal(await kept(form), true, "in place");
-		assert.deepEqual(site.documents(), ["navigate /shop/books/2?color=blue"]);
-		assert.deepEqual(form.errors, []);
-		await form.close();
-		await tab.close();
-	} finally {
-		await site.close();
-	}
-});
-
-// Which forms the runtime sends (D-095): runtime.js's `formKey` unit test, on the engine's now (its
-// nav decides in Rust): engine/src/engine.rs's `which_forms_the_engine_sends`, the same cases (D-158).
-
-test("a form to one of the app's endpoints that nothing on the page reads is posted as the browser would, answered as a plain form, and followed in place (D-095, D-118): its result and its refusal back to the page it came from, kept, reading the server's document (D-119), its redirect to where it goes; a path with a param and fields in its query too; a form into a frame, and one to a path no endpoint has, are the browser's", { skip }, async () => {
-	const site = await navSite();
-	try {
-		const tab = await open(site, "/notes");
-		await tab.eval("window.section = document.querySelector('.notes'); window.scrollTo(0, 40)");
-		const back = () => site.documents().filter((each) => each === "navigate /notes").length;
-		// A result: posted as the browser would, back to the page, whose document is fetched: the page
-		// kept (its elements, its scroll), reading what the document says (a flash among it).
-		let before = back();
-		await tab.click(".fine button");
-		await until(() => site.posted.length === 1);
-		await until(() => back() > before);
-		assert.deepEqual(site.posted[0], { url: "/notes", body: "note=fine", submission: null, inPlace: "1" });
-		assert.equal(await kept(tab), true, "no load");
-		await tab.wait("window.ready.runtime.navigation === null");
-		assert.equal(await tab.eval("window.section === document.querySelector('.notes')"), true, "the page kept, not made anew");
-		assert.equal(await tab.eval("location.pathname"), "/notes");
-		// A param in the endpoint's path, and fields in the form's URL (`with_fields`'s).
-		before = back();
-		await tab.click(".item button");
-		await until(() => site.posted.length === 2);
-		await until(() => back() > before);
-		assert.deepEqual(site.posted[1], { url: "/items/3?star=yes", body: "note=starred", submission: null, inPlace: "1" });
-		assert.equal(await kept(tab), true);
-		// A refusal nothing reads: back to the page as a plain post's is, where its flash shows it;
-		// nothing for the console to say.
-		before = back();
-		await tab.click(".refused button");
-		await until(() => site.posted.length === 3);
-		await until(() => back() > before);
-		assert.deepEqual(tab.console, []);
-		assert.equal(await kept(tab), true);
-		// Into a frame: the browser's, with no x-rocx-submission.
-		await tab.click(".framed button");
-		await until(() => site.posted.length === 4);
-		assert.deepEqual(site.posted[3], { url: "/notes", body: "note=framed", submission: null, inPlace: null });
-		assert.equal(await kept(tab), true, "the page stays: the frame took the answer");
-		// A redirect of the endpoint's own: followed in place.
-		await tab.click(".away button");
-		await tab.wait("document.querySelector('.a h1') !== null", 5000);
-		assert.equal(await tab.eval("location.pathname"), "/a");
-		assert.equal(await kept(tab), true, "in place");
-		assert.equal(site.posted[4].inPlace, "1");
-		// A path no endpoint has: the browser posts it, and loads where it is sent.
-		const other = await open(site, "/notes");
-		await other.click(".elsewhere button");
-		await other.wait("location.pathname === '/a' && window.ready !== undefined", 5000);
-		assert.equal(await kept(other), false, "a load");
-		assert.deepEqual(site.posted.at(-1), { url: "/nowhere", body: "note=nowhere", submission: null, inPlace: null });
-		assert.deepEqual(tab.errors, []);
-		assert.deepEqual(other.errors, []);
-		await other.close();
-		await tab.close();
-	} finally {
-		await site.close();
-	}
-});
-
-test("a form the server fails on shows it where the form is, in the page's <Errored> (D-121); a form or a link marked data-rocx-reload is the browser's (D-124); a form that succeeded is emptied, but one marked data-rocx-keep (D-122)", { skip }, async () => {
-	const site = await navSite();
-	try {
-		const tab = await open(site, "/notes");
-		// Succeeded: what was typed gives way to the form's own values again.
-		await tab.eval("document.querySelector('.fine input').value = 'typed'");
-		await tab.click(".fine button");
-		await until(() => site.posted.length === 1);
-		await tab.wait("document.querySelector('.fine input').value === 'fine'");
-		// data-rocx-keep: what was typed stays.
-		await tab.eval("document.querySelector('.keep input').value = 'still typed'");
-		await tab.click(".keep button");
-		await until(() => site.posted.length === 2);
-		await tab.wait("window.ready.runtime.navigation === null && [...window.ready.runtime.submissions.values()].every((source) => source.list.every((entry) => entry.state !== 'pending'))");
-		assert.equal(await tab.eval("document.querySelector('.keep input').value"), "still typed");
-		// The server fails: its 500 shown where the form is, as the browser would show it.
-		await tab.click(".crash button");
-		await until(() => site.posted.length === 3);
-		await tab.wait("document.querySelector('.error .problem')?.textContent.includes('the notes broke')");
-		assert.match(await tab.eval("document.querySelector('.error .problem').textContent"), /^POST \/notes: 500: the notes broke$/);
-		assert.equal(await kept(tab), true, "no load");
-		// data-rocx-reload: the browser posts it, and loads what it answers.
-		const other = await open(site, "/notes");
-		await other.click(".reloaded button");
-		await until(() => site.posted.some((each) => each.body === "note=reloaded"));
-		assert.deepEqual(site.posted.find((each) => each.body === "note=reloaded"), { url: "/notes", body: "note=reloaded", submission: null, inPlace: null });
-		// And a link so marked: loaded.
-		const linked = await open(site, "/");
-		site.asked.length = 0;
-		await linked.click(".to-a-reload");
-		await linked.wait("location.pathname === '/a' && document.querySelector('.a h1') !== null", 5000);
-		assert.equal(await kept(linked), false, "a load");
-		assert.deepEqual(site.documents(), ["load /a"]);
-		assert.deepEqual(tab.errors, []);
-		await other.close();
-		await linked.close();
-		await tab.close();
-	} finally {
-		await site.close();
-	}
-});
-
-test("a form whose submission the page reads: emptied once it succeeds, which emptied!() says, its input bound to field!() empty; one marked data-rocx-keep keeps what was typed, field!() too (D-122)", { skip }, async () => {
-	const site = await navSite();
-	try {
-		const tab = await open(site, "/drafts");
-		// Typed as a person types: the engine hears the input.
-		const type = (form, text) => tab.eval(`(() => { const input = document.querySelector(".${form} input"); input.value = ${JSON.stringify(text)}; input.dispatchEvent(new Event("input", { bubbles: true })); })()`);
-		const state = (form) => tab.eval(`document.querySelector(".${form} .state").textContent`);
-		const value = (form) => tab.eval(`document.querySelector(".${form} input").value`);
-		assert.deepEqual([await state("emptying"), await state("keeping")], ["as typed", "as typed"]);
-		await type("emptying", "typed");
-		await tab.click(".emptying button");
-		await tab.wait(`document.querySelector(".emptying .state").textContent === "emptied"`);
-		assert.equal(await value("emptying"), "");
-		assert.deepEqual(site.posted.map((each) => [each.url, each.body, each.submission]), [["/drafts", "note=typed", "1"]], "sent by the runtime, for the page that reads it");
-		// Kept: what was typed stays in the input, and field!() gives it, so the hole bound to it doesn't take it away.
-		await type("keeping", "still typed");
-		await tab.click(".keeping button");
-		await until(() => site.posted.length === 2);
-		await tab.wait("[...window.ready.runtime.submissions.values()].every((source) => source.list.every((entry) => entry.state !== 'pending'))");
-		await sleep(50);
-		assert.deepEqual([await state("keeping"), await value("keeping")], ["as typed", "still typed"]);
-		assert.deepEqual([await state("emptying"), await value("emptying")], ["emptied", ""]);
-		assert.deepEqual(tab.errors, []);
-		await tab.close();
-	} finally {
-		await site.close();
-	}
-});
-
-test("a result refreshes the page's <NoHydration> regions that read the server's data (<!--nohydration:read-->, D-120) from its document; one that read nothing isn't asked for", { skip }, async () => {
-	const site = await navSite();
-	try {
-		site.regionsRead = true;
-		const tab = await open(site, "/");
-		assert.match(await tab.eval("document.querySelector('.note').textContent"), /^\(\d+\) The layout's note, for Home$/);
-		const before = await tab.eval("document.querySelector('.note').textContent");
-		site.asked.length = 0;
-		await tab.click(".poke");
-		await tab.wait(`document.querySelector('.note').textContent !== ${JSON.stringify(before)}`);
-		assert.deepEqual(site.documents(), ["navigate /"], "the page's document, for its regions");
-		assert.equal(await kept(tab), true, "in place");
-		// A region of static markup: nothing asked.
-		site.regionsRead = false;
-		const plain = await open(site, "/");
-		site.asked.length = 0;
-		await plain.click(".poke");
-		await until(() => site.asked.some(({ url }) => url === "/api/poke"));
-		await sleep(300);
-		assert.deepEqual(site.documents(), [], "no document for a region that read nothing");
-		assert.deepEqual(tab.errors, []);
-		await plain.close();
-		await tab.close();
-	} finally {
-		await site.close();
-	}
-});
-
-/** How many `beforeunload` listeners the page has (the runtime's guard, `guardUnload`): every
- * document's `addEventListener` and `removeEventListener` counted. */
-const UNLOAD_GUARDS = `
+	/** How many `beforeunload` listeners the page has (the runtime's guard, `guardUnload`): every
+	 * document's `addEventListener` and `removeEventListener` counted. */
+	const UNLOAD_GUARDS = `
 	window.unloadGuards = 0;
 	const added = window.addEventListener, removed = window.removeEventListener;
 	window.addEventListener = function (type, ...rest) { if (type === "beforeunload") window.unloadGuards++; return added.call(this, type, ...rest); };
 	window.removeEventListener = function (type, ...rest) { if (type === "beforeunload") window.unloadGuards--; return removed.call(this, type, ...rest); };
 `;
 
-/** The editor's leaves heard (`nav.leave`), and its navigations. */
-const leaves = (tab) => tab.eval("window.heard.filter((each) => each.startsWith('leave ') || each.startsWith('navigate '))");
+	/** The editor's leaves heard (`nav.leave`), and its navigations. */
+	const leaves = (tab) => tab.eval("window.heard.filter((each) => each.startsWith('leave ') || each.startsWith('navigate '))");
 
-test("use_before_leave!: a link and navigate! stopped while the draft is unsaved (the page and its address stay, nothing fetched), each listener told where it goes and whether one before stopped it; retry! later from the dialog, forced past a second listener, or asking again", { skip }, async () => {
-	const site = await navSite();
-	try {
-		const tab = await open(site, "/editor");
-		await tab.click(".draft");
-		await tab.type(".draft", "Hello");
-		await tab.wait("document.querySelector('.state').textContent === 'unsaved'");
-		await tab.eval("window.entries = history.length");
-		site.asked.length = 0;
-		// A link: stopped, and the dialog has the leave.
-		await tab.click(".to-a");
-		await tab.wait("document.querySelector('.leaving')?.textContent === 'Leave for /a?'");
-		assert.deepEqual(await leaves(tab), ["leave editor /a from /editor"], "the listener asked, before anything else");
-		assert.deepEqual(await tab.eval("[location.pathname, history.length - window.entries, document.querySelector('.draft').value, document.querySelector('.progress').classList.contains('on')]"), ["/editor", 0, "Hello", false], "the page, its address and its history as they were, no navigation on its way");
-		assert.deepEqual(site.documents().filter((each) => each.startsWith("navigate")), [], "no document fetched");
-		// Discard: forced, the listener isn't asked again.
-		await tab.click(".discard");
-		await tab.wait("location.pathname === '/a' && document.querySelector('.a h1')");
-		assert.equal(await kept(tab), true, "in place");
-		assert.deepEqual(await leaves(tab), ["leave editor /a from /editor", "navigate /a"]);
-		assert.equal(await tab.eval("history.length - window.entries"), 1, "its entry pushed, as the link's would have been");
-		// The editor again (made anew: its draft empty), navigate! stopped.
-		await tab.click(".to-editor");
-		await tab.wait("document.querySelector('.editor h1') && document.querySelector('.state').textContent === 'saved'");
-		await tab.eval("window.heard.length = 0");
-		await tab.type(".draft", "Again");
-		await tab.click(".go");
-		await tab.wait("document.querySelector('.leaving')?.textContent === 'Leave for /a?'");
-		assert.deepEqual(await leaves(tab), ["leave editor /a from /editor"]);
-		// A second listener (the strict guard): asked after the editor's, told the editor stopped it.
-		await tab.click(".strict");
-		await tab.wait("document.querySelector('.strict-on')");
-		await tab.click(".to-item");
-		await tab.wait("document.querySelector('.leaving')?.textContent === 'Leave for /items/7?'");
-		assert.deepEqual(await leaves(tab), ["leave editor /a from /editor", "leave editor /items/7 from /editor", "leave strict /items/7 from /editor after one stopped it"]);
-		// Saved, then asked again: the editor lets it go, the strict guard doesn't.
-		await tab.click(".save");
-		await tab.wait("document.querySelector('.state').textContent === 'saved'");
-		await tab.click(".again");
-		await tab.wait("window.heard.length === 5");
-		assert.deepEqual((await leaves(tab)).slice(3), ["leave editor /items/7 from /editor", "leave strict /items/7 from /editor"]);
-		assert.equal(await tab.eval("location.pathname"), "/editor", "still stopped, by the strict guard");
-		// Forced: past the strict guard, neither asked.
-		await tab.click(".discard");
-		await tab.wait("location.pathname === '/items/7' && document.querySelector('.item h1')");
-		assert.deepEqual((await leaves(tab)).slice(5), ["navigate /items/7"]);
-		assert.deepEqual(tab.errors, []);
-		assert.deepEqual(tab.console, []);
-		await tab.close();
-	} finally {
-		await site.close();
-	}
-});
+	test("use_before_leave!: a link and navigate! stopped while the draft is unsaved (the page and its address stay, nothing fetched), each listener told where it goes and whether one before stopped it; retry! later from the dialog, forced past a second listener, or asking again", async () => {
+		const site = await navSite();
+		try {
+			const tab = await open(site, "/editor");
+			await tab.click(".draft");
+			await tab.type(".draft", "Hello");
+			await tab.wait("document.querySelector('.state').textContent === 'unsaved'");
+			await tab.eval("window.entries = history.length");
+			site.asked.length = 0;
+			// A link: stopped, and the dialog has the leave.
+			await tab.click(".to-a");
+			await tab.wait("document.querySelector('.leaving')?.textContent === 'Leave for /a?'");
+			assert.deepEqual(await leaves(tab), ["leave editor /a from /editor"], "the listener asked, before anything else");
+			assert.deepEqual(await tab.eval("[location.pathname, history.length - window.entries, document.querySelector('.draft').value, document.querySelector('.progress').classList.contains('on')]"), ["/editor", 0, "Hello", false], "the page, its address and its history as they were, no navigation on its way");
+			assert.deepEqual(site.documents().filter((each) => each.startsWith("navigate")), [], "no document fetched");
+			// Discard: forced, the listener isn't asked again.
+			await tab.click(".discard");
+			await tab.wait("location.pathname === '/a' && document.querySelector('.a h1')");
+			assert.equal(await kept(tab), true, "in place");
+			assert.deepEqual(await leaves(tab), ["leave editor /a from /editor", "navigate /a"]);
+			assert.equal(await tab.eval("history.length - window.entries"), 1, "its entry pushed, as the link's would have been");
+			// The editor again (made anew: its draft empty), navigate! stopped.
+			await tab.click(".to-editor");
+			await tab.wait("document.querySelector('.editor h1') && document.querySelector('.state').textContent === 'saved'");
+			await tab.eval("window.heard.length = 0");
+			await tab.type(".draft", "Again");
+			await tab.click(".go");
+			await tab.wait("document.querySelector('.leaving')?.textContent === 'Leave for /a?'");
+			assert.deepEqual(await leaves(tab), ["leave editor /a from /editor"]);
+			// A second listener (the strict guard): asked after the editor's, told the editor stopped it.
+			await tab.click(".strict");
+			await tab.wait("document.querySelector('.strict-on')");
+			await tab.click(".to-item");
+			await tab.wait("document.querySelector('.leaving')?.textContent === 'Leave for /items/7?'");
+			assert.deepEqual(await leaves(tab), ["leave editor /a from /editor", "leave editor /items/7 from /editor", "leave strict /items/7 from /editor after one stopped it"]);
+			// Saved, then asked again: the editor lets it go, the strict guard doesn't.
+			await tab.click(".save");
+			await tab.wait("document.querySelector('.state').textContent === 'saved'");
+			await tab.click(".again");
+			await tab.wait("window.heard.length === 5");
+			assert.deepEqual((await leaves(tab)).slice(3), ["leave editor /items/7 from /editor", "leave strict /items/7 from /editor"]);
+			assert.equal(await tab.eval("location.pathname"), "/editor", "still stopped, by the strict guard");
+			// Forced: past the strict guard, neither asked.
+			await tab.click(".discard");
+			await tab.wait("location.pathname === '/items/7' && document.querySelector('.item h1')");
+			assert.deepEqual((await leaves(tab)).slice(5), ["navigate /items/7"]);
+			assert.deepEqual(tab.errors, []);
+			assert.deepEqual(tab.console, []);
+			await tab.close();
+		} finally {
+			await site.close();
+		}
+	});
 
-test("use_before_leave!: back stopped has the address go back where it was (the page never changed); retry! goes back again, forced; forward from a page with no listener isn't asked; forward stopped, and staying", { skip }, async () => {
-	const site = await navSite();
-	try {
-		const tab = await open(site, "/a");
-		await tab.click(".to-editor");
-		await tab.wait("document.querySelector('.editor h1')");
-		await tab.eval("window.entries = history.length; window.index = history.state.rocx.index; window.heard.length = 0");
-		await tab.type(".draft", "Unsaved");
-		await tab.wait("document.querySelector('.state').textContent === 'unsaved'");
-		site.asked.length = 0;
-		await tab.eval("history.back()");
-		await tab.wait("document.querySelector('.leaving')?.textContent === 'Leave for /a?'");
-		await tab.wait("location.pathname === '/editor'");
-		await sleep(100);
-		assert.deepEqual(await leaves(tab), ["leave editor /a from /editor -1"], "asked with how far it went");
-		assert.deepEqual(await tab.eval("[location.pathname, history.length - window.entries, history.state.rocx.index - window.index, document.querySelector('.draft').value]"), ["/editor", 0, 0, "Unsaved"], "the address back on the editor's entry, the page as it was");
-		assert.deepEqual(site.documents().filter((each) => each.startsWith("navigate")), [], "no document fetched");
-		// Discard: back again, the listener not asked.
-		await tab.click(".discard");
-		await tab.wait("location.pathname === '/a' && document.querySelector('.a h1')");
-		assert.equal(await kept(tab), true);
-		assert.equal(await tab.eval("history.state.rocx.index - window.index"), -1, "on the entry before");
-		assert.deepEqual(await leaves(tab), ["leave editor /a from /editor -1", "navigate /a"]);
-		// Forward, to the editor: A has no listener.
-		await tab.eval("history.forward()");
-		await tab.wait("location.pathname === '/editor' && document.querySelector('.editor h1')");
-		assert.deepEqual((await leaves(tab)).slice(2), ["navigate /editor"]);
-		// Forward stopped too: from the editor (left saved, to an item), back to it, unsaved.
-		await tab.click(".to-item");
-		await tab.wait("location.pathname === '/items/7' && document.querySelector('.item h1')");
-		await tab.eval("history.back()");
-		await tab.wait("location.pathname === '/editor' && document.querySelector('.editor h1')");
-		await tab.type(".draft", "More");
-		await tab.wait("document.querySelector('.state').textContent === 'unsaved'");
-		await tab.eval("window.heard.length = 0");
-		await tab.eval("history.forward()");
-		await tab.wait("document.querySelector('.leaving')?.textContent === 'Leave for /items/7?'");
-		await tab.click(".stay");
-		await tab.wait("!document.querySelector('.leaving')");
-		await sleep(100);
-		assert.deepEqual([await tab.eval("location.pathname"), await tab.eval("document.querySelector('.draft').value"), await leaves(tab)], ["/editor", "More", ["leave editor /items/7 from /editor 1"]], "stayed: the dialog closed, the address back where it was");
-		assert.deepEqual(tab.errors, []);
-		assert.deepEqual(tab.console, []);
-		await tab.close();
-	} finally {
-		await site.close();
-	}
-});
+	test("use_before_leave!: back stopped has the address go back where it was (the page never changed); retry! goes back again, forced; forward from a page with no listener isn't asked; forward stopped, and staying", async () => {
+		const site = await navSite();
+		try {
+			const tab = await open(site, "/a");
+			await tab.click(".to-editor");
+			await tab.wait("document.querySelector('.editor h1')");
+			await tab.eval("window.entries = history.length; window.index = history.state.rocx.index; window.heard.length = 0");
+			await tab.type(".draft", "Unsaved");
+			await tab.wait("document.querySelector('.state').textContent === 'unsaved'");
+			site.asked.length = 0;
+			await tab.eval("history.back()");
+			await tab.wait("document.querySelector('.leaving')?.textContent === 'Leave for /a?'");
+			await tab.wait("location.pathname === '/editor'");
+			await sleep(100);
+			assert.deepEqual(await leaves(tab), ["leave editor /a from /editor -1"], "asked with how far it went");
+			assert.deepEqual(await tab.eval("[location.pathname, history.length - window.entries, history.state.rocx.index - window.index, document.querySelector('.draft').value]"), ["/editor", 0, 0, "Unsaved"], "the address back on the editor's entry, the page as it was");
+			assert.deepEqual(site.documents().filter((each) => each.startsWith("navigate")), [], "no document fetched");
+			// Discard: back again, the listener not asked.
+			await tab.click(".discard");
+			await tab.wait("location.pathname === '/a' && document.querySelector('.a h1')");
+			assert.equal(await kept(tab), true);
+			assert.equal(await tab.eval("history.state.rocx.index - window.index"), -1, "on the entry before");
+			assert.deepEqual(await leaves(tab), ["leave editor /a from /editor -1", "navigate /a"]);
+			// Forward, to the editor: A has no listener.
+			await tab.eval("history.forward()");
+			await tab.wait("location.pathname === '/editor' && document.querySelector('.editor h1')");
+			assert.deepEqual((await leaves(tab)).slice(2), ["navigate /editor"]);
+			// Forward stopped too: from the editor (left saved, to an item), back to it, unsaved.
+			await tab.click(".to-item");
+			await tab.wait("location.pathname === '/items/7' && document.querySelector('.item h1')");
+			await tab.eval("history.back()");
+			await tab.wait("location.pathname === '/editor' && document.querySelector('.editor h1')");
+			await tab.type(".draft", "More");
+			await tab.wait("document.querySelector('.state').textContent === 'unsaved'");
+			await tab.eval("window.heard.length = 0");
+			await tab.eval("history.forward()");
+			await tab.wait("document.querySelector('.leaving')?.textContent === 'Leave for /items/7?'");
+			await tab.click(".stay");
+			await tab.wait("!document.querySelector('.leaving')");
+			await sleep(100);
+			assert.deepEqual([await tab.eval("location.pathname"), await tab.eval("document.querySelector('.draft').value"), await leaves(tab)], ["/editor", "More", ["leave editor /items/7 from /editor 1"]], "stayed: the dialog closed, the address back where it was");
+			assert.deepEqual(tab.errors, []);
+			assert.deepEqual(tab.console, []);
+			await tab.close();
+		} finally {
+			await site.close();
+		}
+	});
 
-test("use_before_leave!: a listener goes with its owner (a component shown, then not; the page navigated from)", { skip }, async () => {
-	const site = await navSite();
-	try {
-		const tab = await open(site, "/editor");
-		await tab.click(".strict");
-		await tab.wait("document.querySelector('.strict-on')");
-		await tab.click(".to-a");
-		await tab.wait("window.heard.length === 2");
-		await sleep(100);
-		assert.deepEqual(await leaves(tab), ["leave editor /a from /editor", "leave strict /a from /editor"], "the draft saved: only the strict guard stops it");
-		assert.equal(await tab.eval("location.pathname"), "/editor");
-		// The strict guard gone: its listener with it.
-		await tab.click(".strict");
-		await tab.wait("!document.querySelector('.strict-on')");
-		await tab.click(".to-a");
-		await tab.wait("location.pathname === '/a' && document.querySelector('.a h1')");
-		// (The listener's Browser.call! runs after the flush, so after the navigation's start.)
-		assert.deepEqual((await leaves(tab)).slice(2).sort(), ["leave editor /a from /editor", "navigate /a"], "the editor's asked, the strict guard's not");
-		// The editor's page gone: its listener with it.
-		await tab.click(".to-item");
-		await tab.wait("location.pathname === '/items/7' && document.querySelector('.item h1')");
-		assert.deepEqual((await leaves(tab)).slice(4), ["navigate /items/7"]);
-		assert.equal(await tab.eval("window.ready.runtime.leaveListeners.size"), 0, "none left");
-		assert.deepEqual(tab.errors, []);
-		await tab.close();
-	} finally {
-		await site.close();
-	}
-});
+	test("use_before_leave!: a listener goes with its owner (a component shown, then not; the page navigated from)", async () => {
+		const site = await navSite();
+		try {
+			const tab = await open(site, "/editor");
+			await tab.click(".strict");
+			await tab.wait("document.querySelector('.strict-on')");
+			await tab.click(".to-a");
+			await tab.wait("window.heard.length === 2");
+			await sleep(100);
+			assert.deepEqual(await leaves(tab), ["leave editor /a from /editor", "leave strict /a from /editor"], "the draft saved: only the strict guard stops it");
+			assert.equal(await tab.eval("location.pathname"), "/editor");
+			// The strict guard gone: its listener with it.
+			await tab.click(".strict");
+			await tab.wait("!document.querySelector('.strict-on')");
+			await tab.click(".to-a");
+			await tab.wait("location.pathname === '/a' && document.querySelector('.a h1')");
+			// (The listener's Browser.call! runs after the flush, so after the navigation's start.)
+			assert.deepEqual((await leaves(tab)).slice(2).sort(), ["leave editor /a from /editor", "navigate /a"], "the editor's asked, the strict guard's not");
+			// The editor's page gone: its listener with it.
+			await tab.click(".to-item");
+			await tab.wait("location.pathname === '/items/7' && document.querySelector('.item h1')");
+			assert.deepEqual((await leaves(tab)).slice(4), ["navigate /items/7"]);
+			assert.equal(await tab.eval("window.ready.runtime.leaveListeners.size"), 0, "none left");
+			assert.deepEqual(tab.errors, []);
+			await tab.close();
+		} finally {
+			await site.close();
+		}
+	});
 
-test("use_before_leave!: the browser's beforeunload prompt is listened for only while a listener would stop a load (asked ahead, its writes dropped, again as what it read changes); a reload then asks the visitor", { skip }, async () => {
-	const site = await navSite();
-	try {
-		const tab = await browser.page();
-		await tab.beforeEachDocument(UNLOAD_GUARDS);
-		await tab.beforeEachDocument(HEARD);
-		await tab.goto(`${site.url}/editor`);
-		await tab.wait("window.ready", 5000);
-		await tab.eval("window.mark = 'kept'");
-		/** Whether a beforeunload event now is stopped (the browser would ask). */
-		const stops = () => tab.eval("!window.dispatchEvent(new Event('beforeunload', { cancelable: true }))");
-		await sleep(50);
-		assert.deepEqual([await tab.eval("window.unloadGuards"), await stops()], [0, false], "saved: no listener");
-		await tab.click(".draft");
-		await tab.type(".draft", "Hello");
-		await tab.wait("window.unloadGuards === 1");
-		assert.equal(await stops(), true, "unsaved: the prompt armed");
-		assert.deepEqual(await leaves(tab), [], "asked ahead with its writes dropped: nothing told, no dialog");
-		assert.equal(await tab.eval("document.querySelector('.leaving')"), null);
-		// A reload: the browser asks (its own dialog), and staying keeps the page.
-		const asked = tab.once("Page.javascriptDialogOpening", 5000);
-		tab.send("Page.reload").catch(() => {});
-		const dialog = await asked;
-		assert.equal(dialog.type, "beforeunload");
-		await tab.send("Page.handleJavaScriptDialog", { accept: false });
-		await sleep(100);
-		assert.deepEqual([await kept(tab), await tab.eval("document.querySelector('.draft').value")], [true, "Hello"], "stayed");
-		// Saved: no listener again; typing arms it again.
-		await tab.click(".save");
-		await tab.wait("window.unloadGuards === 0");
-		assert.equal(await stops(), false);
-		await tab.type(".draft", "!");
-		await tab.wait("window.unloadGuards === 1");
-		// Left in place (discarded): the listener goes, and the prompt with it.
-		await tab.click(".to-a");
-		await tab.wait("document.querySelector('.leaving')");
-		await tab.click(".discard");
-		await tab.wait("location.pathname === '/a' && document.querySelector('.a h1')");
-		await tab.wait("window.unloadGuards === 0");
-		assert.equal(await stops(), false);
-		assert.deepEqual(tab.errors, []);
-		await tab.close();
-	} finally {
-		await site.close();
-	}
+	test("use_before_leave!: the browser's beforeunload prompt is listened for only while a listener would stop a load (asked ahead, its writes dropped, again as what it read changes); a reload then asks the visitor", async () => {
+		const site = await navSite();
+		try {
+			const tab = await browser.page();
+			await tab.beforeEachDocument(UNLOAD_GUARDS);
+			await tab.beforeEachDocument(HEARD);
+			await tab.goto(`${site.url}/editor`);
+			await tab.wait("window.ready", 5000);
+			await tab.eval("window.mark = 'kept'");
+			/** Whether a beforeunload event now is stopped (the browser would ask). */
+			const stops = () => tab.eval("!window.dispatchEvent(new Event('beforeunload', { cancelable: true }))");
+			await sleep(50);
+			assert.deepEqual([await tab.eval("window.unloadGuards"), await stops()], [0, false], "saved: no listener");
+			await tab.click(".draft");
+			await tab.type(".draft", "Hello");
+			await tab.wait("window.unloadGuards === 1");
+			assert.equal(await stops(), true, "unsaved: the prompt armed");
+			assert.deepEqual(await leaves(tab), [], "asked ahead with its writes dropped: nothing told, no dialog");
+			assert.equal(await tab.eval("document.querySelector('.leaving')"), null);
+			// A reload: the browser asks (its own dialog), and staying keeps the page.
+			const asked = tab.nextDialog(5000);
+			tab.reload().catch(() => {});
+			const dialog = await asked;
+			assert.equal(dialog.type, "beforeunload");
+			await tab.answerDialog({ accept: false });
+			await sleep(100);
+			assert.deepEqual([await kept(tab), await tab.eval("document.querySelector('.draft').value")], [true, "Hello"], "stayed");
+			// Saved: no listener again; typing arms it again.
+			await tab.click(".save");
+			await tab.wait("window.unloadGuards === 0");
+			assert.equal(await stops(), false);
+			await tab.type(".draft", "!");
+			await tab.wait("window.unloadGuards === 1");
+			// Left in place (discarded): the listener goes, and the prompt with it.
+			await tab.click(".to-a");
+			await tab.wait("document.querySelector('.leaving')");
+			await tab.click(".discard");
+			await tab.wait("location.pathname === '/a' && document.querySelector('.a h1')");
+			await tab.wait("window.unloadGuards === 0");
+			assert.equal(await stops(), false);
+			assert.deepEqual(tab.errors, []);
+			await tab.close();
+		} finally {
+			await site.close();
+		}
+	});
 });

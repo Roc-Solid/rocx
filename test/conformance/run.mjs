@@ -26,7 +26,8 @@
 //   engine            rocx-engine through the phones' runner (native/mac, linked with each app's Roc
 //                     for this machine: arm64mac, or arm64musl on Linux): the phone's engine,
 //                     rendering without drawing (`dom`, `fire:`, `--stdin`)
-// By default: recorded, web-engine, and engine where cargo is.
+// By default: recorded, web-engine and web-engine-gecko (as ROCX_ENGINES says, both unless it names
+// one; Gecko where there is one, and in CI always), and engine where cargo is.
 //
 // A page's server half (the nav app's documents, a hydrated page's render) is this tree's: the app
 // built on the tests' platform and rendered by the engine's server mode in Node (engine.js's
@@ -40,7 +41,7 @@
 // --record-own [--why <words>] (the first target's documents become its own references, for a
 // difference by design).
 //
-// Needs the toolchain (`just setup`: Roc, cargo) and Chromium (web/test/browser.mjs finds it). Ports
+// Needs the toolchain (`just setup`: Roc, cargo) and the browsers (web/test/browser.mjs finds them). Ports
 // 8740-8749 (ROCX_MEASURE_PORTS moves them).
 import { spawn, spawnSync } from "node:child_process";
 import { appendFileSync, copyFileSync, cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -48,7 +49,7 @@ import { createInterface } from "node:readline";
 import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { roc as findRoc, buildWebHost, nativeTarget, renderBuildFlags, renderPlatform } from "../../server/build.mjs";
-import { launch, launchGecko, findChrome, findGecko } from "../../web/test/browser.mjs";
+import { engines, launch, launchGecko, findChrome, findGecko } from "../../web/test/browser.mjs";
 import { PAGES, describe } from "./pages.mjs";
 import { diff, lines, normalize, select } from "./normalize.mjs";
 import { appAnswers, listen, navAnswers } from "./serve.mjs";
@@ -74,7 +75,13 @@ const flag = (name) => argv.includes(`--${name}`);
 // The phones' runner links the app's Roc built for this machine, as an archive: web/platform has
 // one for arm64 (macOS's, and Linux's, which is Android's).
 const canRunEngine = ["arm64mac", "arm64musl"].includes(nativeTarget()) && spawnSync("cargo", ["--version"]).status === 0;
-const targetNames = option("targets", canRunEngine ? "recorded,web-engine,engine" : "recorded,web-engine").split(",");
+/** By default: the reference, the browser engines `ROCX_ENGINES` names (both unless it says one;
+ * Gecko where there is one, and in CI always), and the phone's engine where cargo is. */
+const defaultTargets = () => {
+	const browsers = engines().filter((engine) => engine === "chromium" || findGecko());
+	return ["recorded", ...browsers.map((engine) => (engine === "gecko" ? "web-engine-gecko" : "web-engine")), ...(canRunEngine ? ["engine"] : [])].join(",");
+};
+const targetNames = option("targets", null)?.split(",") ?? defaultTargets().split(",");
 const pageNames = option("pages", null)?.split(",");
 const settleMs = Number(option("settle", 400));
 const report = option("out", join(out, "report.md"));

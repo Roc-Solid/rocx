@@ -388,9 +388,9 @@ deploy-pages: site
 # in a browser, served by the native server; the server platform; packages/testing's and
 # packages/posthog's own tests, and packages/guard's example's, against an app each builds (once
 # the server's host is). One file at a time: the web platform's tests and the site's both build its
-# host. The browser tests need Chromium (see web/test/browser.mjs); the server platform's Postgres,
-# jobs, cron and actors tests, and packages/testing's and packages/posthog's database tests,
-# DATABASE_URL (`just db`). Last, the engine's and the phones' Rust (`test-engine`). In four parts,
+# host. The browser tests run in Chromium and in Gecko (see web/test/browser.mjs; ROCX_ENGINES runs
+# one); the server platform's Postgres, jobs, cron and actors tests, and packages/testing's and
+# packages/posthog's database tests, DATABASE_URL (`just db`). Last, the engine's and the phones' Rust (`test-engine`). In four parts,
 # in this order, each a recipe of its own (CI runs the server's as a job of its own).
 test: test-rocx test-web test-server test-engine
 
@@ -404,9 +404,9 @@ test-rocx: server-host
     {{ roc }} test site/main.roc
     for package in packages/*/main.roc; do echo "$package"; {{ roc }} test "$package" || exit 1; done
 
-# `just test`'s second part: the web platform in Node and Chromium, and the site in a browser,
-# served by the native server. One file at a time: both build the web platform's host. First the
-# hosts' shared memory (web/memory, D-091), on this machine.
+# `just test`'s second part: the web platform in Node and in both browser engines, and the site in
+# them, served by the native server. One file at a time: both build the web platform's host. First
+# the hosts' shared memory (web/memory, D-091), on this machine.
 test-web: server-host
     if command -v cargo >/dev/null; then cargo test -q --manifest-path web/memory/Cargo.toml; else RUSTUP_HOME=$PWD/.tools/rust/rustup CARGO_HOME=$PWD/.tools/rust/cargo .tools/rust/cargo/bin/cargo test -q --manifest-path web/memory/Cargo.toml; fi
     ROC={{ roc }} node --test --test-concurrency=1 'web/test/*.test.mjs' 'site/test/*.test.mjs'
@@ -525,9 +525,9 @@ examples := `git ls-files 'examples/*/main.roc' | xargs -n1 dirname | tr '\n' ' 
 # (`roc test`); and its node tests, examples/<name>/test/*.test.mjs, when
 # it has them (a glob: `node --test <dir>` doesn't find them on Node 24; helper modules there
 # don't end in .test.mjs). They need nothing for their database, all on SQLite (each test makes a
-# file of its own), and Chromium for their browser tests, which skip without it (fail, in CI or
-# with ROCX_BROWSERS=required); the browser's host
-# first (`web-host`; `rocx check --sql` builds the server's). Every example is run, and those that
+# file of its own), and the browsers (Chromium and Gecko) for their browser tests, which skip
+# without them (fail, in CI or with ROCX_BROWSERS=required); the browser's host first (`web-host`;
+# `rocx check --sql` builds the server's). Every example is run, and those that
 # failed are named at the end.
 #
 # Not part of `just test`: each example's tests build its wasm and its server (about a minute for
@@ -655,14 +655,14 @@ example-shots *names:
     ROC={{ roc }} node site/example-shots.mjs {{ names }}
 
 # The conformance suite (test/conformance/run.mjs, D-158): web/test/app's pages and web/test/nav's,
-# with scripted steps, in the browser on the engine (this tree's web/, in Chromium) and on rocx-engine
-# through the phones' runner (native/mac, the phone's engine, on macOS or Linux), their documents
-# compared after each step with the recorded reference (test/conformance/reference/: web/runtime.js's
-# documents from before D-158, a page changed since the engine's), the differences listed in
-# test/conformance/build/report.md. `just conformance --pages nav`, `--targets
-# recorded,web-engine-gecko`, `--web-tree <ref or worktree>` (a ref is unpacked and built with its own
-# rocx), `--check` (fails on a difference: CI), `--record --pages <page> --targets web-engine` (that
-# page's reference recorded again, for a page that changed: review its diff). Ports 8740-8749.
+# with scripted steps, in the browser on the engine (this tree's web/, in Chromium and in Gecko) and
+# on rocx-engine through the phones' runner (native/mac, the phone's engine, on macOS or Linux),
+# their documents compared after each step with the recorded reference (test/conformance/reference/:
+# web/runtime.js's documents from before D-158, a page changed since the engine's), the differences
+# listed in test/conformance/build/report.md. `just conformance --pages nav`, `--targets
+# recorded,web-engine-gecko`, `--web-tree <ref or worktree>` (a ref is unpacked and built with its
+# own rocx), `--check` (fails on a difference: CI), `--record --pages <page> --targets web-engine`
+# (that page's reference recorded again, for a page that changed: review its diff). Ports 8740-8749.
 conformance *args:
     ROC={{ roc }} node test/conformance/run.mjs {{ args }}
 

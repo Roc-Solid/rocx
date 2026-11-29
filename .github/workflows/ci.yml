@@ -110,8 +110,9 @@ jobs:
         run: .github/watch.sh just test-web
 
   # `just test`'s fourth part, the engine's and the phones' Rust (cargo alone), then the conformance
-  # suite: the test apps' pages, step by step, in Chromium on the engine (and, on Linux, the phone's
-  # engine through the runner), each document against the recorded reference.
+  # suite: the test apps' pages, step by step, in Chromium and in Firefox on the engine (and, on
+  # Linux, the phone's engine through the runner), each document against the recorded reference.
+  # Every job that runs browser tests runs them in both (web/test/browser.mjs's eachEngine).
   test-engine:
     name: just test-engine, conformance
     runs-on: ubuntu-24.04-arm

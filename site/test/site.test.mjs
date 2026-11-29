@@ -1,11 +1,13 @@
-// The docs site, built and served by its server (site/main.roc, native), in a real browser: every
-// page comes rendered by the server as the browser's build renders it (byte for byte, outside its
-// <NoHydration>s), hydrates strictly without being rendered again or asking for anything, and each
-// demo works when used the way a reader would; the static build (site/dist) is every page as the
-// server answers it, and works as files alone, under /rocx/ as GitHub Pages serves it, with no
-// server to ask. Needs the toolchain (`just setup`: Roc, Zig, Rust) and Chromium (see
-// web/test/browser.mjs).
-import { test, before, after } from "node:test";
+// The docs site, built and served by its server (site/main.roc, native), in a real browser, in each
+// engine (Chromium, and Gecko: Zen or Firefox), one after the other: every page comes rendered by
+// the server as the browser's build renders it (byte for byte, outside its <NoHydration>s),
+// hydrates strictly without being rendered again or asking for anything, and each demo works when
+// used the way a reader would; the static build (site/dist) is every page as the server answers
+// it, and works as files alone, under /rocx/ as GitHub Pages serves it, with no server to ask. The
+// site is built once; what only asks the server over HTTP or renders in Node runs once, and each
+// engine's browser tests have a server of their own. Needs the toolchain (`just setup`: Roc, Zig,
+// Rust) and the browsers (see web/test/browser.mjs).
+import { describe, test, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { cpus, loadavg, tmpdir } from "node:os";
@@ -18,7 +20,7 @@ import { exampleNames, factsFile as exampleFacts } from "../example-apps.mjs";
 // D-158: the engine's page side (its name as runtime.js's alias): renderToString renders in the
 // engine's server mode in a build on the tests' platform (`renderWasm`).
 import { Runtime } from "../../web/engine.js";
-import { findChrome, launch } from "../../web/test/browser.mjs";
+import { eachEngine, launchEngine } from "../../web/test/browser.mjs";
 import { serve } from "../../web/test/serve.mjs";
 
 let hasRoc = true;
@@ -27,11 +29,11 @@ try {
 } catch {
 	hasRoc = false;
 }
-const skip = (!hasRoc && "no roc (run `just setup`, or set ROC)") || (!hasRust() && "no Rust (run `just setup`)") || (!findChrome() && "no Chromium (set CHROME)");
+const skip = (!hasRoc && "no roc (run `just setup`, or set ROC)") || (!hasRust() && "no Rust (run `just setup`)");
 
 let dir;
+/** The site's server, for the tests that ask it over HTTP; each engine's browser tests start one of their own. */
 let site;
-let browser;
 /** This build's wasm, as it was built: the dev build's tests write their own over it. */
 let wasm;
 
@@ -43,11 +45,9 @@ before(async () => {
 	[sheet] = readdirSync(join(clientStatic, "rocx")).filter((name) => /^styles-[0-9a-f]{16}\.css$/.test(name));
 	await prerender(dir);
 	site = await startServer();
-	browser = await launch();
 });
 
 after(async () => {
-	await browser?.close();
 	await site?.stop();
 	if (dir) rmSync(dir, { recursive: true, force: true });
 });
@@ -56,25 +56,8 @@ after(async () => {
  * named by its content), which every page links. */
 let sheet;
 
-/** A tab that hydrates strictly: a page that isn't what the app renders throws, instead of being
- * rendered again with a warning. */
-async function strictTab() {
-	const tab = await browser.page();
-	await tab.send("Page.enable");
-	await tab.send("Page.addScriptToEvaluateOnNewDocument", { source: "window.rocxStrict = true;" });
-	return tab;
-}
-
 /** Until the page is awake: hydrated, and site.js has its demos' inspectors watching. */
 const AWAKE = "document.documentElement.hasAttribute('data-hydrated')";
-
-/** A page, awake, strictly. */
-async function open(path, url = site.url) {
-	const page = await strictTab();
-	await page.goto(`${url}${path}`);
-	await page.wait(AWAKE);
-	return page;
-}
 
 /** What a page loads besides itself: its stylesheets (the site's, and the app's: every <style>),
  * its icon and site.js, the audio plugin's script (the player, D-051), and start.js, the runtime
@@ -122,36 +105,53 @@ const NAVIGATED = `
 `;
 
 /**
- * Every page of the site, reached by navigating in place (from the one before it, starting at the
- * front page, at `url` + `base`), is the page a load renders: the page as the navigation left it is
- * the document it was rendered from, byte for byte outside the host's elements, its title the
- * document's; no load (the window is the same), nothing asked again (strictly), nothing said. The
- * layout is kept all along (D-040's levels: it reads where it is where that is used), so what is
- * compared is a kept layout, patched, beside the page made anew.
+ * How a suite's tests open tabs, in `browser()` (its browser, once its `before` has launched it),
+ * on `server()`'s site unless they say another: `strictTab()`, a tab that hydrates strictly (a page
+ * that isn't what the app renders throws, instead of being rendered again with a warning);
+ * `open(path, url)`, a page, awake, strictly; and `navigatesLikeLoads(url, base)`, every page of the
+ * site, reached by navigating in place (from the one before it, starting at the front page, at `url`
+ * + `base`), is the page a load renders: the page as the navigation left it is the document it was
+ * rendered from, byte for byte outside the host's elements, its title the document's; no load (the
+ * window is the same), nothing asked again (strictly), nothing said. The layout is kept all along
+ * (D-040's levels: it reads where it is where that is used), so what is compared is a kept layout,
+ * patched, beside the page made anew.
  */
-async function navigatesLikeLoads(url, base = "") {
-	const tab = await browser.page();
-	await tab.send("Page.enable");
-	await tab.send("Page.addScriptToEvaluateOnNewDocument", { source: NAVIGATED });
-	await tab.goto(`${url}${base}/`);
-	await tab.wait(AWAKE);
-	await tab.eval("window.mark = 'kept'; window.footer = document.querySelector('body > footer.footer')");
-	for (const route of ROUTES) {
-		const result = await tab.eval(`(async () => {
+function tabs(browser, server) {
+	async function strictTab() {
+		const tab = await browser().page();
+		await tab.beforeEachDocument("window.rocxStrict = true;");
+		return tab;
+	}
+	async function open(path, url = server().url) {
+		const page = await strictTab();
+		await page.goto(`${url}${path}`);
+		await page.wait(AWAKE);
+		return page;
+	}
+	async function navigatesLikeLoads(url, base = "") {
+		const tab = await browser().page();
+		await tab.beforeEachDocument(NAVIGATED);
+		await tab.goto(`${url}${base}/`);
+		await tab.wait(AWAKE);
+		await tab.eval("window.mark = 'kept'; window.footer = document.querySelector('body > footer.footer')");
+		for (const route of ROUTES) {
+			const result = await tab.eval(`(async () => {
 			window.navigated = null;
 			await window.runtime.navigate(${JSON.stringify(route)});
 			const { text } = await window.runtime.pages.get(location.href.split("#")[0]).promise;
 			return { mark: window.mark, kept: window.footer === document.querySelector('body > footer.footer'), at: location.pathname, navigated: window.navigated, loaded: window.snapshotOf(new DOMParser().parseFromString(text, "text/html")) };
 		})()`);
-		assert.equal(result.mark, "kept", `${route}: in place, no load`);
-		assert.equal(result.kept, true, `${route}: the layout kept (D-040's levels): its footer the same element`);
-		assert.equal(result.at, `${base}${route}`, `${route}: its address`);
-		assert.equal(result.navigated?.title, result.loaded.title, `${route}: its title`);
-		assert.equal(result.navigated.html, result.loaded.html, `${route}: navigated to, the page a load renders`);
+			assert.equal(result.mark, "kept", `${route}: in place, no load`);
+			assert.equal(result.kept, true, `${route}: the layout kept (D-040's levels): its footer the same element`);
+			assert.equal(result.at, `${base}${route}`, `${route}: its address`);
+			assert.equal(result.navigated?.title, result.loaded.title, `${route}: its title`);
+			assert.equal(result.navigated.html, result.loaded.html, `${route}: navigated to, the page a load renders`);
+		}
+		assert.deepEqual(tab.errors, []);
+		assert.deepEqual(tab.console, []);
+		await tab.close();
 	}
-	assert.deepEqual(tab.errors, []);
-	assert.deepEqual(tab.console, []);
-	await tab.close();
+	return { strictTab, open, navigatesLikeLoads };
 }
 
 /** The links written inside another link, which HTML doesn't allow: the browser closes the outer one
@@ -169,54 +169,1059 @@ function linksInLinks(html) {
 	return found;
 }
 
-test("every page renders, and hydrates strictly as the server left it, asking for nothing but app.wasm and what it loads", { skip }, async () => {
-	for (const route of ROUTES) {
-		// As a browser asks (accepting HTML).
-		const response = await fetch(`${site.url}${route}`, { headers: { accept: "text/html" } });
-		assert.equal(response.status, 200, route);
-		const html = await response.text();
-		assert.match(html, /^<!doctype html> <html lang="en" data-rocx-transitions>/, route);
-		const head = html.slice(0, html.indexOf("</head>"));
-		assert.ok(head.includes(sheetLink()), `${route}: the app's stylesheet, linked in its head`);
-		assert.doesNotMatch(html, /<style>\/\* /, `${route}: and not inline`);
-		// A card that is a link (Feature, PageCards) can't hold one: the browser ends the card at it.
-		assert.deepEqual(linksInLinks(html), [], `${route}: no link inside a link`);
-		if (route === "/") {
-			// Roc Solid's front page is in no part of the docs: it has no sidebar.
-			assert.doesNotMatch(html, /<nav class="sidebar[ "]/, "the front page has no sidebar");
-		} else {
-			assert.match(html, new RegExp(`<a class="current[^"]*" href="${route}" aria-current="page">`), `${route} is the current page in the sidebar`);
-			// Each part of the docs has its own sidebar: rocx's pages, the platform's, the ecosystem's or the examples', one part only.
-			const sidebar = /<nav class="sidebar[ "][\s\S]*?<\/nav>/.exec(html)[0];
-			const under = (home) => route === home || route.startsWith(`${home}/`);
-			const inPlatform = under("/platform");
-			const inEcosystem = under("/ecosystem");
-			const inExamples = under("/examples");
-			assert.equal(sidebar.includes('href="/platform/server"'), inPlatform, `${route}: the platform's pages in its sidebar only on the platform's`);
-			assert.equal(sidebar.includes('href="/ecosystem/charts"'), inEcosystem, `${route}: the ecosystem's pages in its sidebar only on the ecosystem's`);
-			assert.equal(sidebar.includes('href="/examples"'), inExamples, `${route}: the examples' page in its sidebar only on the examples'`);
-			assert.equal(sidebar.includes('href="/syntax"'), !inPlatform && !inEcosystem && !inExamples, `${route}: rocx's pages in its sidebar only on rocx's`);
+// ---- In a browser, in each engine (Chromium, and Gecko), one after the other ----
+
+eachEngine("the site in a browser", { skip, parallel: true }, (engine) => {
+	/** This engine's browser, and a server of its own: the demos keep what they are given (the
+	 * planner's week, the lobby, the presence room), so each engine starts from the site as it is
+	 * published. */
+	let browser;
+	let site;
+	const { strictTab, open, navigatesLikeLoads } = tabs(() => browser, () => site);
+	before(async () => {
+		browser = await launchEngine(engine);
+		site = await startServer();
+	});
+	after(async () => {
+		await browser?.close();
+		await site?.stop();
+	});
+
+	test("every page renders, and hydrates strictly as the server left it, asking for nothing but app.wasm and what it loads", async () => {
+		for (const route of ROUTES) {
+			// As a browser asks (accepting HTML).
+			const response = await fetch(`${site.url}${route}`, { headers: { accept: "text/html" } });
+			assert.equal(response.status, 200, route);
+			const html = await response.text();
+			assert.match(html, /^<!doctype html> <html lang="en" data-rocx-transitions>/, route);
+			const head = html.slice(0, html.indexOf("</head>"));
+			assert.ok(head.includes(sheetLink()), `${route}: the app's stylesheet, linked in its head`);
+			assert.doesNotMatch(html, /<style>\/\* /, `${route}: and not inline`);
+			// A card that is a link (Feature, PageCards) can't hold one: the browser ends the card at it.
+			assert.deepEqual(linksInLinks(html), [], `${route}: no link inside a link`);
+			if (route === "/") {
+				// Roc Solid's front page is in no part of the docs: it has no sidebar.
+				assert.doesNotMatch(html, /<nav class="sidebar[ "]/, "the front page has no sidebar");
+			} else {
+				assert.match(html, new RegExp(`<a class="current[^"]*" href="${route}" aria-current="page">`), `${route} is the current page in the sidebar`);
+				// Each part of the docs has its own sidebar: rocx's pages, the platform's, the ecosystem's or the examples', one part only.
+				const sidebar = /<nav class="sidebar[ "][\s\S]*?<\/nav>/.exec(html)[0];
+				const under = (home) => route === home || route.startsWith(`${home}/`);
+				const inPlatform = under("/platform");
+				const inEcosystem = under("/ecosystem");
+				const inExamples = under("/examples");
+				assert.equal(sidebar.includes('href="/platform/server"'), inPlatform, `${route}: the platform's pages in its sidebar only on the platform's`);
+				assert.equal(sidebar.includes('href="/ecosystem/charts"'), inEcosystem, `${route}: the ecosystem's pages in its sidebar only on the ecosystem's`);
+				assert.equal(sidebar.includes('href="/examples"'), inExamples, `${route}: the examples' page in its sidebar only on the examples'`);
+				assert.equal(sidebar.includes('href="/syntax"'), !inPlatform && !inEcosystem && !inExamples, `${route}: rocx's pages in its sidebar only on rocx's`);
+			}
+			const page = await open(route);
+			// Strictly: markup that wasn't what the app renders would have thrown.
+			assert.deepEqual(page.console, [], `${route} logged nothing`);
+			assert.deepEqual(page.errors, [], `${route} threw nothing`);
+			const fetched = await asked(page);
+			assert.ok(fetched.includes("/rocx/app.wasm"), `${route}: every page fetches the wasm`);
+			// The flock's birds are an image, and the example apps' pages have screenshots.
+			assert.deepEqual(fetched.filter((path) => !loads().includes(path) && path !== "/roc-bird.svg" && !path.startsWith("/shots/")), [], `${route}: and asks for nothing else`);
 		}
-		const page = await open(route);
-		// Strictly: markup that wasn't what the app renders would have thrown.
-		assert.deepEqual(page.console, [], `${route} logged nothing`);
-		assert.deepEqual(page.errors, [], `${route} threw nothing`);
-		const fetched = await asked(page);
-		assert.ok(fetched.includes("/rocx/app.wasm"), `${route}: every page fetches the wasm`);
-		// The flock's birds are an image, and the example apps' pages have screenshots.
-		assert.deepEqual(fetched.filter((path) => !loads().includes(path) && path !== "/roc-bird.svg" && !path.startsWith("/shots/")), [], `${route}: and asks for nothing else`);
-	}
-	const missing = await fetch(`${site.url}/nowhere`, { headers: { accept: "text/html" } });
-	assert.equal(missing.status, 404);
-	const notFound = await missing.text();
-	assert.equal((notFound.match(/<ul class="page-cards[ "]/g) ?? []).length, 1, "the 404 lists the pages");
-	assert.match(notFound, /<ul class="page-cards[ "][\s\S]*href="\/syntax"[\s\S]*<\/ul>/, "rocx's, for a path outside the platform's docs");
-	const platformMissing = await (await fetch(`${site.url}/platform/nowhere`, { headers: { accept: "text/html" } })).text();
-	assert.match(platformMissing, /<ul class="page-cards[ "](?:(?!<\/ul>)[\s\S])*href="\/platform\/database"/, "the platform's, for a path in them");
-	assert.doesNotMatch(platformMissing, /<ul class="page-cards[ "](?:(?!<\/ul>)[\s\S])*href="\/syntax"/);
-	const ecosystemMissing = await (await fetch(`${site.url}/ecosystem/nowhere`, { headers: { accept: "text/html" } })).text();
-	assert.match(ecosystemMissing, /<ul class="page-cards[ "](?:(?!<\/ul>)[\s\S])*href="\/ecosystem\/charts"/, "the ecosystem's, for a path in them");
-	assert.doesNotMatch(notFound, /class="pager-(previous|next)"/, "and offers no next page, being none of them");
+		const missing = await fetch(`${site.url}/nowhere`, { headers: { accept: "text/html" } });
+		assert.equal(missing.status, 404);
+		const notFound = await missing.text();
+		assert.equal((notFound.match(/<ul class="page-cards[ "]/g) ?? []).length, 1, "the 404 lists the pages");
+		assert.match(notFound, /<ul class="page-cards[ "][\s\S]*href="\/syntax"[\s\S]*<\/ul>/, "rocx's, for a path outside the platform's docs");
+		const platformMissing = await (await fetch(`${site.url}/platform/nowhere`, { headers: { accept: "text/html" } })).text();
+		assert.match(platformMissing, /<ul class="page-cards[ "](?:(?!<\/ul>)[\s\S])*href="\/platform\/database"/, "the platform's, for a path in them");
+		assert.doesNotMatch(platformMissing, /<ul class="page-cards[ "](?:(?!<\/ul>)[\s\S])*href="\/syntax"/);
+		const ecosystemMissing = await (await fetch(`${site.url}/ecosystem/nowhere`, { headers: { accept: "text/html" } })).text();
+		assert.match(ecosystemMissing, /<ul class="page-cards[ "](?:(?!<\/ul>)[\s\S])*href="\/ecosystem\/charts"/, "the ecosystem's, for a path in them");
+		assert.doesNotMatch(notFound, /class="pager-(previous|next)"/, "and offers no next page, being none of them");
+	});
+
+	test("the counter counts, and resets", async () => {
+		const page = await open("/");
+		assert.equal(await text(page, ".counter output"), "3");
+		await page.click('.counter [aria-label="One more"]');
+		await page.click('.counter [aria-label="One more"]');
+		assert.equal(await text(page, ".counter output"), "5");
+		await page.click(".counter .reset");
+		assert.equal(await text(page, ".counter output"), "0");
+		assert.equal(await page.eval("document.querySelector('.counter .reset').disabled"), true);
+		await page.click('.counter [aria-label="One less"]');
+		// Its own class, then its <style>'s (scoped to it), then the one a signal turned on; and, for a
+		// moment, the ring site.js puts on what was patched (the front page's counter has data-flash).
+		assert.match(await page.eval("document.querySelector('.counter').className"), /^counter rx-[0-9a-z]{6} negative( signals-flash-patch)?$/);
+		// The stepper above it: a click on the counter shows the last step, the runtime's log of the click.
+		assert.equal(await text(page, ".journey .panel.current .file"), "What the runtime did");
+		const logged = await text(page, '[data-inspect-signals="counter"] li');
+		assert.match(logged, /^click “−”/);
+		assert.match(logged, /patched text in <output>/);
+		assert.equal(await page.eval("getComputedStyle(document.querySelector('.counter')).display"), "grid", "its <style> applies, from the page's head");
+		assert.match(await text(page, '[data-stat="hydrated"]'), /^Awake \d+ ms/);
+	});
+
+	test("the to-do list adds, ticks, filters and removes, moving keyed rows", async () => {
+		const page = await open("/components");
+		const items = () => page.eval("[...document.querySelectorAll('.todos li')].map((li) => li.textContent.replace('×', '').trim())");
+		assert.deepEqual(await items(), ["Write the docs", "Build islands", "Ship it"]);
+		await page.type(".todos input[type=text]", "Try rocx");
+		assert.equal(await page.eval("document.querySelector('.todos button[type=submit]').disabled"), false);
+		await page.press("Enter");
+		assert.deepEqual(await items(), ["Write the docs", "Build islands", "Ship it", "Try rocx"]);
+		assert.equal(await page.eval("document.querySelector('.todos input[type=text]').value"), "", "the draft is cleared");
+		await page.click(".todos li:first-child input[type=checkbox]");
+		assert.equal(await text(page, ".todos .left"), "2 items left");
+		// Removing the first row removes its element; the others keep theirs.
+		await page.eval("window.ship = [...document.querySelectorAll('.todos li')][2]");
+		await page.click(".todos li:first-child .remove");
+		assert.deepEqual(await items(), ["Build islands", "Ship it", "Try rocx"]);
+		assert.equal(await page.eval("window.ship === [...document.querySelectorAll('.todos li')][1]"), true, "Ship it's row moved, not rewritten");
+		assert.equal(await text(page, '[data-inspect-signals="todos"] li'), "click “×”dropped a row", "the row goes; nothing else changed");
+		await page.click(".todos .filters button:nth-child(2)");
+		assert.deepEqual(await items(), ["Ship it", "Try rocx"]);
+		await page.click(".todos .filters button:nth-child(1)");
+		assert.deepEqual(await items(), ["Build islands", "Ship it", "Try rocx"]);
+		await page.type(".todos input[type=text]", "scratch");
+		await page.press("Escape");
+		assert.equal(await page.eval("document.querySelector('.todos input[type=text]').value"), "", "Escape clears the draft");
+	});
+
+	test("the shelf comes with its stock, and the bag, another demo, shows what goes in", async () => {
+		const html = await (await fetch(`${site.url}/components`)).text();
+		assert.match(html, /<span class="shelf-name rx-\w+"><!--x-->rocx mug<!--\/x--><\/span>/, "the server renders the shelf with what GET /api/shelf answered");
+		assert.match(html, /<p class="bag-title rx-\w+"><!--x-->Ada<!--\/x-->/, "and the bag with who is reading, GET /api/reader");
+		assert.match(html, /class="rocx-answers">\[.*"GET \/api\/shelf"/, "the answers beside them, for the browser, under their URLs");
+		assert.match(html, /class="rocx-answers">\[.*"GET \/api\/reader"/);
+		const page = await open("/components");
+		assert.equal(await page.eval("performance.getEntriesByType('resource').filter((entry) => entry.name.includes('/api/')).length"), 0, "the browser read the answers from the page");
+		assert.equal(await page.eval("document.querySelectorAll('.shelf li').length"), 3);
+		assert.equal(await text(page, ".bag-title"), "Ada's bag");
+		assert.equal(await text(page, ".bag-total"), "0 things · 0 €");
+		await page.click(".shelf li:nth-child(2) button");
+		assert.deepEqual(await page.eval("[...document.querySelectorAll('.bag li')].map((li) => li.textContent)"), ["rocx mug"]);
+		assert.equal(await text(page, ".bag-total"), "1 thing · 9 €");
+		assert.equal(await text(page, ".shelf li:nth-child(2) button"), "In the bag");
+		assert.equal(await page.eval("document.querySelector('.shelf li:nth-child(2) button').disabled"), true);
+		await page.click(".shelf li:nth-child(1) button");
+		assert.equal(await text(page, ".bag-total"), "2 things · 11 €");
+		assert.match(await text(page, '[data-inspect-signals="bag"] li'), /^click “Put in the bag”, in the shelf/, "the shelf's click, as the bag saw it");
+		await page.click(".bag button");
+		assert.equal(await text(page, ".bag-empty"), "Nothing yet.");
+		assert.equal(await page.eval("document.querySelectorAll('.shelf li.taken').length"), 0, "the shelf is shown the emptied bag");
+		assert.deepEqual(page.errors, []);
+	});
+
+	test("the echo comes rendered with the server's answers, hydrates without asking, and a click asks nothing", async () => {
+		const html = await (await fetch(`${site.url}/calls`, { headers: { accept: "text/html" } })).text();
+		assert.match(html, /<output class="echo-answer"><!--x-->Echo: the page, rendered on the server<!--\/x--><\/output>/, "rendered with GET /api/echo/… read on the server");
+		const answers = html.slice(html.indexOf('<script type="application/json" class="rocx-answers">'));
+		for (const message of ["the page, rendered on the server", "hello", "this site, as files"]) {
+			assert.ok(answers.includes(`Echo: ${message}`), `and its answer to "${message}" beside it`);
+		}
+		const page = await open("/calls");
+		const echo = "form.echo";
+		await page.eval(`window.output = document.querySelector('${echo} output')`);
+		const echoCalls = () =>
+			page.eval("performance.getEntriesByType('resource').filter((entry) => new URL(entry.name).pathname.startsWith('/api/echo/')).map((entry) => entry.responseStatus)");
+		assert.deepEqual(await echoCalls(), [], "the browser read the server's answers: no request");
+		assert.equal(await text(page, `${echo} output`), "Echo: the page, rendered on the server");
+		const woke = await text(page, '[data-inspect-signals="echo"] li');
+		assert.match(woke, /^hydrated with the page in .* ms/);
+		assert.ok(woke.includes("read GET /api/echo/hello from the page: not asked"), woke);
+		const fetched = await page.eval("performance.getEntriesByType('resource').map((entry) => new URL(entry.name).pathname).filter((path) => path.endsWith('.wasm'))");
+		assert.deepEqual(fetched, ["/rocx/app.wasm"], "the whole site, from one wasm");
+		await page.click(`${echo} > button:nth-of-type(2)`);
+		await page.wait(`document.querySelector('${echo} output').textContent === 'Echo: hello'`, 3000);
+		assert.deepEqual(await echoCalls(), [], "a click reads an answer the page came with");
+		assert.equal(await page.eval(`window.output === document.querySelector('${echo} output')`), true, "the server's node, patched");
+		assert.deepEqual(await page.eval(`[...document.querySelectorAll('${echo} > button')].map((button) => button.getAttribute('aria-pressed'))`), ["false", "true", "false"]);
+		assert.deepEqual(page.console, []);
+		assert.deepEqual(page.errors, []);
+	});
+
+	test("Show and For come rendered, hydrate, and say what a click moved and patched", async () => {
+		const html = await (await fetch(`${site.url}/components`)).text();
+		assert.match(html, /<div class="rx-\w+" data-demo="picks" data-flash="yes"><section class="picks rx-\w+">/, "rendered on the server, in its place");
+		const page = await open("/components");
+		const rows = (list) => page.eval(`[...document.querySelectorAll('.picks .${list} li')].map((li) => li.textContent)`);
+		await page.eval("window.roc = document.querySelector('.picks .keyed li')");
+		await page.eval("document.querySelector('.picks .reverse').click()");
+		await page.wait("document.querySelector('.picks .first').textContent === 'First: Elm'");
+		assert.deepEqual(await rows("keyed"), ["0: Elm", "1: Solid", "2: Roc"]);
+		assert.deepEqual(await rows("unkeyed"), ["0: Elm", "1: Solid", "2: Roc"]);
+		assert.equal(await page.eval("window.roc === document.querySelectorAll('.picks .keyed li')[2]"), true, "the server's row, moved");
+		// Two keyed rows move; two indexes, two names by position and the first <Show>'s text change.
+		assert.equal(await text(page, '[data-inspect-signals="picks"] li'), "click “Reverse”moved a row ×2patched text in <li> ×4patched text in <p>");
+		assert.equal(await page.eval("document.querySelectorAll('.picks .signals-flash-moved').length"), 2, "the moved rows, outlined");
+		assert.deepEqual(page.console, []);
+		assert.deepEqual(page.errors, []);
+	});
+
+	test("the page is one app: the tally and the picks, far apart, share the store the page provides", async () => {
+		const html = await (await fetch(`${site.url}/components`)).text();
+		assert.match(html, /<div class="rx-\w+" data-demo="tally" data-flash="yes"><aside class="tally rx-\w+"><p class="tally-count rx-\w+"><!--x-->3<!--\/x--> picks<\/p>/, "rendered from the store the page provided");
+		assert.equal((html.match(/class="rocx-answers"/g) ?? []).length, 1, "one page's answers");
+		const page = await open("/components");
+		await page.eval("document.querySelector('.tally-add').click()");
+		await page.wait("document.querySelectorAll('.picks .keyed li').length === 4");
+		assert.equal(await text(page, ".picks .keyed li:last-child"), "3: Zig", "added by the tally, shown by the picks");
+		await page.eval("document.querySelector('.picks .clear').click()");
+		await page.wait("document.querySelector('.tally-count').textContent === '0 picks'");
+		assert.equal(await text(page, ".tally-names"), "none yet");
+		assert.match(await text(page, '[data-inspect-signals="tally"] li'), /^click “Clear”, in the picks/, "the tally's inspector says what the picks' click did to it");
+		assert.deepEqual(page.console, []);
+		assert.deepEqual(page.errors, []);
+	});
+
+	test("joining, in a browser (D-095): the form is sent with fetch; a name of spaces is refused under it, what was typed kept, with no load; a name sets the cookie and goes on to the members' page in place; Leave comes back", async () => {
+		const tab = await open("/members/join");
+		await tab.eval("window.mark = 'kept'");
+		await tab.type(".join input", "   ");
+		await tab.click(".join button");
+		await tab.wait("document.querySelector('.problem')?.textContent.includes('a member has a name')", 5000);
+		assert.equal(await tab.eval("document.querySelector('.join input').value"), "   ", "what was typed, from the submission");
+		assert.equal(await tab.eval("window.mark"), "kept", "no load");
+		await tab.eval("document.querySelector('.join input').value = ''");
+		await tab.type(".join input", "Ada L");
+		await tab.click(".join button");
+		await tab.wait("location.pathname === '/members' && document.querySelector('h1')?.textContent === 'Welcome, Ada L'", 5000);
+		assert.equal(await tab.eval("window.mark"), "kept", "in place");
+		// Sent as its button would send it, without a pointer the page's transition may be in front of.
+		await tab.eval("document.querySelector('main form').requestSubmit()");
+		// The joining page, which a member would be sent on from: the cookie is gone.
+		await tab.wait("location.pathname === '/members/join' && document.querySelector('.join') !== null", 5000);
+		assert.equal(await tab.eval("window.mark"), "kept");
+		assert.deepEqual(tab.errors, []);
+		await tab.close();
+	});
+
+	test("channels: two tabs join the lobby, each greeted by its on_open!; a wave in one is heard in both, and a hand it doesn't take is refused", async () => {
+		const [one, two] = [await open("/platform/live"), await open("/platform/live")];
+		for (const page of [one, two]) {
+			await page.click("[data-demo=lobby] .join");
+			await page.wait("document.querySelector('[data-demo=lobby] .state')?.textContent.startsWith('In the lobby')", 5000);
+			await page.wait("document.querySelector('[data-demo=lobby] .waves li')?.textContent.startsWith('👋 from the lobby, to tab ')", 5000);
+		}
+		await one.click("[data-demo=lobby] .wave:nth-child(2)");
+		const tab = await one.eval("sessionStorage.getItem('rocx-tab').slice(0, 4)");
+		for (const page of [one, two]) await page.wait(`[...document.querySelectorAll('[data-demo=lobby] .waves li')].some((li) => li.textContent === '🎉 from ${tab}')`, 5000);
+		const refused = await fetch(`${site.url}/rocx/live/send?tab=t1`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify([{ channel: "/api/platform/live/lobby", message: { Wave: "🦆" } }]) });
+		assert.deepEqual(await refused.json(), { refused: [{ index: 0, status: 400, why: "wave 👋, 🎉 or 🙌" }] });
+		assert.equal((await fetch(`${site.url}/api/platform/live/lobby`)).status, 404, "a channel alone answers no HTTP");
+		await two.click("[data-demo=lobby] .leave");
+		await two.wait("document.querySelector('[data-demo=lobby] .join') !== null");
+		assert.deepEqual([...one.errors, ...two.errors], []);
+		assert.deepEqual([...one.console, ...two.console], []);
+	});
+
+	test("endpoints: a demo asks one through Api, and the page asked them as it rendered", async () => {
+		const page = await open("/calls");
+		assert.match(await page.eval("document.querySelector('table.http').textContent"), /GET \/api\/shout\/rocx.*200.*"shouted":"ROCX"/s, "the answers the page got, rendered");
+		assert.match(await page.eval("document.querySelector('table.http').textContent"), /POST \/api\/shout\s*""\s*400\s*say something to shout/, "the refusal too");
+		await page.click(".shout button:nth-of-type(2)");
+		await page.wait("document.querySelector('.shout output').textContent === 'HELLO: 5 bytes'");
+		await page.click(".shout button:nth-of-type(1)");
+		await page.wait("document.querySelector('.shout output').textContent === 'ROCX: 4 bytes'");
+		assert.deepEqual(page.errors, []);
+	});
+
+	test("the planner: a plan dragged to another day moves at once and goes in, the server's week read again taking its place (kept across a reload); one moved with its menu too; the dentist, and a full day, refuse, and the plan goes back saying why", async () => {
+		const page = await open("/components");
+		const plans = (day) => page.eval(`[...document.querySelectorAll('[data-demo=planner] .day[data-day=${day}] .plan:not([inert]) .title')].map((title) => title.textContent)`);
+		const status = () => text(page, "[data-demo=planner] .status");
+		assert.deepEqual(await plans("mon"), ["Team stand-up", "Release notes"]);
+		assert.equal(await status(), "Every move is in.");
+		// Dragged to Tuesday: there at once, while the endpoint takes its 800 ms; then in.
+		await page.drag("[data-demo=planner] .day[data-day=mon] .plan:nth-child(2)", "[data-demo=planner] .day[data-day=tue]");
+		await page.wait("document.querySelector('[data-demo=planner] .status').textContent === '1 move on its way…'", 2000);
+		assert.deepEqual(await plans("tue"), ["Release notes", "Review the parser"]);
+		assert.deepEqual(await plans("mon"), ["Team stand-up"]);
+		await page.wait("document.querySelector('[data-demo=planner] .status').textContent === 'Every move is in.'", 5000);
+		assert.deepEqual(await plans("tue"), ["Release notes", "Review the parser"], "the server's week, read again");
+		// The week is the server's: a reload shows it, hydrated strictly.
+		const again = await open("/components");
+		assert.deepEqual(await again.eval("[...document.querySelectorAll('[data-demo=planner] .day[data-day=tue] .plan .title')].map((title) => title.textContent)"), ["Release notes", "Review the parser"]);
+		assert.deepEqual(again.console, []);
+		// Its menu moves one too (a keyboard's and a touch screen's way): Thursday is full then.
+		await page.eval("(() => { const select = document.querySelector('[data-demo=planner] .day[data-day=mon] .plan select'); select.value = 'thu'; select.dispatchEvent(new Event('change', { bubbles: true })); })()");
+		await page.wait("document.querySelector('[data-demo=planner] .status').textContent === 'Every move is in.'", 5000);
+		assert.deepEqual(await plans("thu"), ["Team stand-up", "Demo day prep", "Groceries"]);
+		await page.drag("[data-demo=planner] .day[data-day=tue] .plan:nth-child(1)", "[data-demo=planner] .day[data-day=thu]");
+		await page.wait("document.querySelector('[data-demo=planner] .refused span')?.textContent === 'Thursday is full: three plans a day at most.'", 5000);
+		assert.deepEqual(await plans("tue"), ["Release notes", "Review the parser"], "refused: back where it was");
+		await page.click("[data-demo=planner] .refused button");
+		await page.wait("document.querySelector('[data-demo=planner] .refused') === null");
+		// The dentist doesn't move.
+		await page.drag("[data-demo=planner] .day[data-day=wed] .plan", "[data-demo=planner] .day[data-day=mon]");
+		await page.wait("document.querySelector('[data-demo=planner] .refused span')?.textContent.startsWith('The dentist won')", 5000);
+		assert.deepEqual(await plans("wed"), ["Dentist, 9:30"]);
+		assert.deepEqual(page.errors, []);
+		assert.deepEqual(page.console, []);
+	});
+
+	test("the cheat sheet filters as you type", async () => {
+		const page = await open("/syntax");
+		const rows = () => page.eval("document.querySelectorAll('.cheatsheet tbody tr').length");
+		const all = await rows();
+		assert.ok(all > 20);
+		await page.type(".cheatsheet input", "class");
+		assert.equal(await rows(), 1);
+		await page.type(".cheatsheet input", "zzz");
+		assert.equal(await rows(), 0);
+		assert.match(await text(page, ".cheatsheet-count"), /nothing matches “classzzz”/);
+		await page.eval("document.querySelector('.cheatsheet input').select()");
+		await page.press("Backspace");
+		assert.equal(await rows(), all);
+	});
+
+	test("the syntax tour: a small component adds and ticks books, its rows kept by key and its if switched", async () => {
+		const page = await open("/syntax");
+		const titles = () => page.eval("[...document.querySelectorAll('.tour li')].map((li) => li.textContent.trim())");
+		assert.deepEqual(await titles(), ["Dune", "Emma"]);
+		assert.equal(await text(page, ".tour p"), "2 to read");
+		// Enter adds a book: a new row, the others kept; nothing typed, nothing added.
+		await page.eval("window.dune = document.querySelector('.tour li')");
+		await page.click(".tour > input");
+		await page.press("Enter");
+		await page.type(".tour > input", "Persuasion");
+		await page.press("Enter");
+		await page.wait("document.querySelectorAll('.tour li').length === 3");
+		assert.deepEqual(await titles(), ["Dune", "Emma", "Persuasion"]);
+		assert.equal(await page.eval("window.dune === document.querySelector('.tour li')"), true, "the first row kept");
+		assert.equal(await page.eval("document.querySelector('.tour > input').value"), "", "the field emptied");
+		assert.equal(await text(page, ".tour p"), "3 to read");
+		// Ticked off: the memo, then the if's other branch.
+		await page.click(".tour li:nth-child(2) input");
+		await page.wait("document.querySelector('.tour li:nth-child(2)').classList.contains('done')");
+		assert.equal(await text(page, ".tour p"), "2 to read");
+		for (const row of [1, 3]) await page.click(`.tour li:nth-child(${row}) input`);
+		await page.wait("document.querySelector('.tour p')?.textContent.trim() === 'All read.'");
+	});
+
+	test("an example's card: the .rocx, and its switch shows the Roc rocx wrote in its place, with nothing hydrated", async () => {
+		const page = await open("/syntax");
+		const shown = () => page.eval("[...document.querySelector('.example .sources').querySelectorAll('.rocx, .roc')].filter((part) => part.offsetParent !== null).map((part) => part.className.split(' ')[0])");
+		assert.deepEqual(await shown(), ["rocx", "rocx"], "the file's name and its .rocx");
+		assert.match(await text(page, ".example .sources > .rocx"), /view : \{ name : Str, link : Str \} -> Html[\s\S]*<p class="greeting">/);
+		await page.click(".example .swap");
+		assert.deepEqual(await shown(), ["roc", "roc"], "the Roc, under its title");
+		assert.match(await text(page, ".example .sources > .roc"), /Html\.element\(/);
+		await page.click(".example .swap");
+		assert.deepEqual(await shown(), ["rocx", "rocx"], "and back");
+		assert.equal(await page.eval("document.querySelectorAll('.example .swap input:checked').length"), 0, "the other examples' switches untouched");
+	});
+
+	test("the escape lab can't be broken", async () => {
+		const page = await open("/safety");
+		const presets = await page.eval("[...document.querySelectorAll('.lab-presets button')].map((b) => b.textContent)");
+		for (const [index] of presets.entries()) {
+			await page.click(`.lab-presets button:nth-child(${index + 1})`);
+			assert.equal(await page.eval("document.querySelectorAll('.lab-live *').length"), 1, `${presets[index]}: one element, the link`);
+			const href = await page.eval("document.querySelector('.lab-live a').getAttribute('href')");
+			assert.ok(!/^\s*java/i.test(href.replace(/\s/g, "")), `${presets[index]}: href ${href}`);
+		}
+		// Presets really change the demo: the harmless one's URL goes through as it is.
+		await page.click(".lab-presets button:nth-child(5)");
+		assert.equal(await page.eval("document.querySelector('.lab-live a').getAttribute('href')"), "https://www.roc-lang.org/?a=1&b=2");
+		await page.click(".lab-presets button:nth-child(3)");
+		assert.equal(await page.eval("document.querySelector('.lab-live a').getAttribute('href')"), "about:invalid#rocx-unsafe-url");
+		assert.equal(await page.eval("document.querySelectorAll('.lab-fields input')[1].value"), " java\tscript:alert(1)");
+		await page.eval("document.querySelector('.lab-fields input').select()");
+		await page.type(".lab-fields input", '<img src=x onerror="window.pwned = 1">');
+		assert.equal(await page.eval("document.querySelectorAll('.lab-live img').length"), 0);
+		assert.equal(await page.eval("window.pwned"), undefined);
+		assert.match(await text(page, ".lab-markup"), /&lt;img src=x onerror=&quot;window.pwned = 1&quot;&gt;/);
+	});
+
+	test("snake: a click starts it, arrows steer without scrolling, Tab leaves, Space pauses time", async () => {
+		const page = await open("/showcase");
+		assert.match(await text(page, ".board .board-title"), /Snake, in Roc/);
+		assert.equal(await page.eval("Number(getComputedStyle(document.querySelector('.board-message')).zIndex) > Number(getComputedStyle(document.querySelector('.part.head')).zIndex)"), true, "the message is above the snake");
+		assert.equal(await frames(page, "snake", 300), 0, "no frames while the game waits");
+		await page.eval("window.head = document.querySelector('.part.head'); window.headX = window.head.style.getPropertyValue('--x')");
+		await page.eval(`window.effects = []; document.addEventListener("rocx:effect", (e) => window.effects.push(e.detail))`);
+		await page.eval(LISTEN);
+		await page.click(".board");
+		assert.equal(await page.eval("document.querySelector('.board-message')"), null, "playing: the message is gone");
+		assert.equal(await page.eval("document.querySelector('.board').classList.contains('playing')"), true);
+		assert.deepEqual(await page.eval("window.effects"), [{ demo: "snake", name: "audio.play", arg: { url: "/sounds/start.wav", volume: 1, rate: 1 } }], "starting plays its sound, once");
+		await page.wait("window.played.length === 1");
+		assert.deepEqual(await page.eval("window.played"), [["/sounds/start.wav", 1, 1]], "by the audio plugin's player");
+		assert.equal(await page.eval("document.querySelector('sound-effect')"), null, "a sound is a call, not an element");
+		const sound = await fetch(`${site.url}/sounds/start.wav`);
+		assert.equal(sound.status, 200);
+		assert.equal(sound.headers.get("content-type"), "audio/wav", "the native server serves sound files as sound");
+		assert.ok((await frames(page, "snake", 300)) > 5, "frames while it runs");
+		assert.equal(await page.eval("window.head === document.querySelector('.part.head')"), true, "the head is the same element, moved: a row per place");
+		assert.notEqual(await page.eval("window.head.style.getPropertyValue('--x')"), await page.eval("window.headX"), "and it moved on");
+		const scrolled = await page.eval("scrollY");
+		await page.press("ArrowDown");
+		await new Promise((resolve) => setTimeout(resolve, 400));
+		assert.match(await page.eval("document.querySelector('.part.head').className"), /\bdown\b/);
+		assert.equal(await page.eval("scrollY"), scrolled, "the arrow steered, and didn't scroll the page");
+		await page.press(" ");
+		assert.equal(await text(page, ".board .board-title"), "Paused");
+		assert.equal(await frames(page, "snake", 300), 0, "paused: no frames");
+		await page.press("Tab");
+		assert.equal(await page.eval("document.activeElement.classList.contains('board')"), false, "Tab moved the focus on");
+		// A level starts over, ready, at its speed: Easy, Medium and Hard keep one; Impossible speeds up.
+		const level = async (name) => {
+			await page.eval(`[...document.querySelectorAll('.snake-levels button')].find((b) => b.textContent.trim() === ${JSON.stringify(name)}).click()`);
+			await page.wait(`document.querySelector('.snake-levels [aria-pressed="true"]')?.textContent.trim() === ${JSON.stringify(name)}`);
+			return text(page, ".snake-stat:nth-child(4) b");
+		};
+		assert.equal(await level("Easy"), "5.0");
+		assert.match(await text(page, ".board .board-title"), /Snake, in Roc/, "ready again");
+		assert.equal(await level("Hard"), "10.0");
+		assert.equal(await level("Impossible"), "10.0");
+		assert.equal(await level("Medium"), "6.7");
+	});
+
+	test("timers: the stopwatch's interval stops with its clear!, the search waits for a pause, and the clock's goes with it", async () => {
+		const page = await open("/showcase");
+		const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+		const timer = (n) => `.timers .timer:nth-child(${n})`;
+		const number = async (selector) => Number.parseFloat(await text(page, selector));
+		// The clock's interval runs from when the page wakes up; hidden, it stops: no tick is heard.
+		await page.wait("Number.parseInt(document.querySelector('.timers .timer:nth-child(3) .timer-note:last-child').textContent) >= 1", 3000);
+		await page.click(`${timer(3)} input[type=checkbox]`);
+		assert.equal(await page.eval("document.querySelector('.timers .clock')"), null);
+		const heard = await text(page, `${timer(3)} .timer-note:last-child`);
+		await sleep(1200);
+		assert.equal(await text(page, `${timer(3)} .timer-note:last-child`), heard, "no tick once the clock is gone");
+		// The stopwatch: Start runs it, Stop clears its interval.
+		assert.equal(await text(page, `${timer(1)} .timer-face b`), "0.0");
+		await page.click(`${timer(1)} .timer-actions button`);
+		await page.wait("Number.parseFloat(document.querySelector('.timers .timer-face b').textContent) >= 0.3", 3000);
+		await page.click(`${timer(1)} .timer-actions button`);
+		const stopped = await number(`${timer(1)} .timer-face b`);
+		await sleep(300);
+		assert.equal(await number(`${timer(1)} .timer-face b`), stopped, "stopped: its interval, cleared");
+		// The search: keys quicker than the pause clear the last one's timeout, so it runs once.
+		await page.type(`${timer(2)} input`, "s");
+		await page.type(`${timer(2)} input`, "w");
+		assert.equal(await text(page, `${timer(2)} .timer-note`), "Waiting for a pause in the typing…");
+		await page.wait("document.querySelector('.timers .timer:nth-child(2) .timer-note').textContent.includes('“sw”')", 3000);
+		assert.equal(await text(page, `${timer(2)} .timer-note:nth-of-type(2)`), "2 keys, 1 search");
+		assert.deepEqual(await page.eval("[...document.querySelectorAll('.timer-birds li')].map((li) => li.textContent)"), ["swallow", "swan", "swift"]);
+		assert.deepEqual(page.errors, []);
+	});
+
+	test("the flock flies, grows and shrinks by its buttons or a number typed, and stops when the sky is empty", async () => {
+		const page = await open("/showcase");
+		const birds = () => page.eval("document.querySelectorAll('.bird').length");
+		const field = () => page.eval("document.querySelector('.flock-count').value");
+		assert.equal(await birds(), 4);
+		assert.equal(await field(), "4");
+		const before = await page.eval("[...document.querySelectorAll('.bird')].map((b) => b.getAttribute('style'))");
+		const flying = await frames(page, "birds", 300);
+		assert.ok(flying > 5, "a frame at a time");
+		assert.ok(flying < 100, `one run a frame, not more (${flying} in 300 ms)`);
+		const after = await page.eval("[...document.querySelectorAll('.bird')].map((b) => b.getAttribute('style'))");
+		assert.ok(before.every((style, i) => style !== after[i]), "every bird moved");
+		await page.eval("window.first = document.querySelector('.bird')");
+		await page.eval(`window.effects = []; document.addEventListener("rocx:effect", (e) => window.effects.push(e.detail))`);
+		await page.click('[aria-label="One more bird"]');
+		assert.equal(await birds(), 5);
+		assert.equal(await page.eval("window.first === document.querySelector('.bird')"), true, "the others kept their elements");
+		const pops = await page.eval("window.effects.filter((e) => e.arg.url === '/sounds/pop.wav')");
+		assert.equal(pops.length, 1, "a bird more pops");
+		assert.ok(Math.abs(pops[0].arg.rate - 520 / 440) < 1e-9, `at its pitch: 520 Hz, pop.wav played at ${pops[0].arg.rate}`);
+		await page.click('[aria-label="Five more birds"]');
+		assert.equal(await birds(), 10);
+		assert.equal(await field(), "10");
+		// Typed: each key resizes the flock; frames don't write over the field, even when it is empty.
+		const typed = async (text) => {
+			await page.eval("document.querySelector('.flock-count').value = ''");
+			await page.type(".flock-count", text);
+		};
+		await typed("12");
+		assert.equal(await birds(), 12);
+		await typed("999");
+		assert.equal(await birds(), 200, "at most 200");
+		assert.equal(await field(), "200", "the field says so");
+		await page.eval("document.querySelector('.flock-count').select()");
+		await page.press("Backspace");
+		await new Promise((resolve) => setTimeout(resolve, 200));
+		assert.equal(await field(), "", "the birds fly on, and the field stays as you left it");
+		assert.equal(await birds(), 200);
+		await page.click('[aria-label="Five birds fewer"]');
+		assert.equal(await birds(), 195);
+		assert.equal(await field(), "195");
+		await typed("1");
+		await page.click('[aria-label="One bird fewer"]');
+		assert.equal(await birds(), 0);
+		assert.match(await text(page, ".arena"), /Empty sky/);
+		assert.equal(await frames(page, "birds", 300), 0, "no birds, no frames");
+		assert.equal(await page.eval("document.querySelector('[aria-label=\"One bird fewer\"]').disabled"), true);
+		assert.equal(await page.eval("document.querySelector('[aria-label=\"Five birds fewer\"]').disabled"), true);
+		assert.deepEqual(page.errors, []);
+	});
+
+	test("charts: each glides to other data and stops, Auto gives it more until pressed, bars, slices and dots come and go, and three looks restyle them", async () => {
+		const page = await open("/ecosystem/charts");
+		const demos = ["chart-bar", "chart-stacked", "chart-line", "chart-area", "chart-sparkline", "chart-donut", "chart-scatter", "chart-heatmap"];
+		const all = (selector) => `[...document.querySelectorAll(${JSON.stringify(selector)})]`;
+		const settled = async (demo) => {
+			// A glide is over in well under a second; then no frames at all.
+			await new Promise((resolve) => setTimeout(resolve, 900));
+			assert.equal(await frames(page, demo, 300), 0, `${demo}: no frames once it is there`);
+		};
+		const roll = async (demo) => {
+			await page.click(`[data-demo="${demo}"] .roll`);
+			assert.ok((await frames(page, demo, 150)) > 3, `${demo}: frames while it glides`);
+		};
+
+		// Auto is on from the start; pressed, it stops, and the charts stay where they are.
+		assert.deepEqual(await page.eval(`${all(".auto")}.map((button) => button.getAttribute("aria-pressed"))`), demos.map(() => "true"));
+		for (const demo of demos) await page.click(`[data-demo="${demo}"] .auto`);
+		assert.deepEqual(await page.eval(`${all(".auto")}.map((button) => button.getAttribute("aria-pressed"))`), demos.map(() => "false"));
+		for (const demo of demos) await settled(demo);
+
+		// Bars: from the server, the most first; another morning glides them, sorted still, each slid to
+		// its place; a kind not seen shrinks into the axis, and is gone once it has.
+		const heights = () => page.eval(`${all("[data-demo=chart-bar] .bar:not([inert]) rect")}.map((rect) => Number(rect.getAttribute("height")))`);
+		const before = await heights();
+		assert.ok(before.length >= 4, "a bar for each kind seen, from the server");
+		assert.deepEqual(before, [...before].sort((a, b) => b - a), "the most first");
+		let going = 0;
+		for (let i = 0; i < 6 && !going; i++) {
+			await roll("chart-bar");
+			going = await page.eval(`${all("[data-demo=chart-bar] .bar[inert]")}.length`);
+			if (going) assert.equal(await page.eval(`document.querySelector("[data-demo=chart-bar] .bar[inert] rect").getAnimations().length`), 1, "a bar going plays its transition out");
+			await settled("chart-bar");
+		}
+		assert.ok(going > 0, "a kind not seen shrinks into the axis");
+		assert.equal(await page.eval(`${all("[data-demo=chart-bar] .bar[inert]")}.length`), 0, "and then it is gone");
+		const sorted = await heights();
+		assert.notDeepEqual(sorted, before, "other counts");
+		assert.deepEqual(sorted, [...sorted].sort((a, b) => b - a), "the most first, still");
+		const xs = await page.eval(`${all("[data-demo=chart-bar] .bar rect")}.map((rect) => Number(rect.getAttribute("x")))`);
+		assert.deepEqual(xs, [...xs].sort((a, b) => a - b), "each bar slid to its place, left to right");
+		assert.equal(await page.eval(`${all("[data-demo=chart-bar] .bar rect")}.every((rect) => rect instanceof SVGRectElement && rect.getBBox().height > 0)`), true, "a bar made in the browser is SVG, and drawn");
+
+		// The line glides to another day's values, through the frames between.
+		const line = () => page.eval(`document.querySelector("[data-demo=chart-line] path.line").getAttribute("d")`);
+		const day = await line();
+		await page.click("[data-demo=chart-line] .roll");
+		await new Promise((resolve) => setTimeout(resolve, 50));
+		const between = await line();
+		await settled("chart-line");
+		assert.notEqual(between, day, "the line moves");
+		assert.notEqual(await line(), between, "a frame at a time");
+		// The hours along the bottom, one apart (LineChart.evenly), as the demo writes them; pointed at,
+		// the hour nearest the pointer: its value over the plot, its hour on the axis, in the ticks' place.
+		const across = `${all("[data-demo=chart-line] .ticks .across")}.map((tick) => tick.textContent)`;
+		assert.deepEqual(await page.eval(across), ["0:00", "5:00", "10:00", "15:00", "20:00"]);
+		await page.eval(`document.querySelector("[data-demo=chart-line] svg").scrollIntoView({ block: "center" })`);
+		const plot = await page.eval(`(() => { const box = document.querySelector("[data-demo=chart-line] svg").getBoundingClientRect(); return { x: box.left, y: box.top, width: box.width, height: box.height }; })()`);
+		await page.moveTo(plot.x + (plot.width * (48 + (572 * 14) / 23)) / 640, plot.y + plot.height / 2);
+		await page.wait(`document.querySelector("[data-demo=chart-line] .spot").classList.contains("shown")`, 3000);
+		assert.equal(await page.eval(`[...document.querySelectorAll("[data-demo=chart-line] .spot text")].at(-1).textContent`), "14:00");
+		await page.wait(`getComputedStyle(document.querySelector("[data-demo=chart-line] .ticks .across")).opacity === "0"`, 3000);
+		await page.moveTo(plot.x - 40, plot.y - 40);
+		await page.wait(`!document.querySelector("[data-demo=chart-line] .spot").classList.contains("shown")`, 3000);
+
+		// Slices: a slice keeps its colour; one whose language is gone shrinks to nothing, and goes.
+		const slices = () => page.eval(`Object.fromEntries(${all("[data-demo=chart-donut] .slice")}.map((slice) => [slice.getAttribute("aria-label").split(":")[0], slice.dataset.slot]))`);
+		const colours = await slices();
+		assert.deepEqual(Object.keys(colours), ["Roc", "Zig", "Rust", "JavaScript", "CSS"], "a slice a language, from the server");
+		let shrank = false;
+		for (let i = 0; i < 8 && !shrank; i++) {
+			await roll("chart-donut");
+			const legend = await page.eval(`${all("[data-demo=chart-donut] .legend li:not([inert]) .name")}.map((name) => name.textContent)`);
+			if (!legend.includes("CSS")) {
+				assert.equal(await page.eval(`${all("[data-demo=chart-donut] .slice")}.length`), 5, "the slice going is still there, shrinking");
+				await settled("chart-donut");
+				assert.equal(await page.eval(`${all("[data-demo=chart-donut] .slice")}.length`), 4, "and then it is gone");
+				shrank = true;
+			} else await settled("chart-donut");
+			for (const [language, slot] of Object.entries(await slices())) assert.equal(slot, colours[language], `${language} keeps its colour`);
+		}
+		assert.ok(shrank, "a project without CSS");
+		assert.match(await text(page, "[data-demo=chart-donut] .big"), /^\d+(\.\d)?k?$/, "the total in the middle");
+
+		// Dots: another catch moves them, a dot for each bird caught.
+		const dots = () => page.eval(`${all("[data-demo=chart-scatter] .dot")}.map((dot) => dot.getAttribute("cx") + "," + dot.getAttribute("cy"))`);
+		const caught = await dots();
+		await roll("chart-scatter");
+		await settled("chart-scatter");
+		assert.notDeepEqual(await dots(), caught, "the dots moved");
+		assert.equal(await page.eval(`${all("[data-demo=chart-scatter] .dot")}.every((dot) => dot instanceof SVGCircleElement && dot.getBBox().width > 0)`), true, "a dot made in the browser is SVG, and drawn");
+
+		// Stacked: a part for each source in each month, before and after another half-year.
+		const parts = () => page.eval(`${all("[data-demo=chart-stacked] .part:not([inert])")}.length`);
+		const months = () => page.eval(`${all("[data-demo=chart-stacked] .column:not([inert])")}.length`);
+		assert.equal(await parts(), (await months()) * 3, "three parts a month, from the server");
+		await roll("chart-stacked");
+		await settled("chart-stacked");
+		assert.equal(await parts(), (await months()) * 3, "three parts a month, another half-year");
+
+		// Stacked area: a band for each source, from the server, the legend saying the fortnight's in
+		// shares that add up to 100; another fortnight glides the bands to it.
+		const bands = () => page.eval(`${all("[data-demo=chart-area] path.band")}.map((band) => band.getAttribute("d"))`);
+		assert.deepEqual(await page.eval(`${all("[data-demo=chart-area] .legend .name")}.map((name) => name.textContent)`), ["Search", "Social", "Email"]);
+		assert.equal(await page.eval(`${all("[data-demo=chart-area] .legend .share")}.reduce((sum, share) => sum + parseInt(share.textContent), 0)`), 100, "the fortnight's shares add up to 100");
+		const fortnight = await bands();
+		assert.equal(fortnight.length, 3, "a band a source");
+		await roll("chart-area");
+		await settled("chart-area");
+		assert.notDeepEqual(await bands(), fortnight, "the bands moved");
+
+		// Sparklines glide to another day.
+		const sparks = () => page.eval(`${all("[data-demo=chart-sparkline] .sparkline .line")}.map((line) => line.getAttribute("d"))`);
+		const spark = await sparks();
+		assert.equal(spark.length, 3, "a line a tile");
+		await roll("chart-sparkline");
+		await settled("chart-sparkline");
+		assert.notDeepEqual(await sparks(), spark, "the lines moved");
+
+		// The heatmap's cells take another week's strengths, and the browser fades them: no frames.
+		const strengths = () => page.eval(`${all("[data-demo=chart-heatmap] rect.cell")}.map((cell) => cell.style.getPropertyValue("--strength"))`);
+		const week = await strengths();
+		assert.equal(week.length, 7 * 24, "a cell an hour, a row a day");
+		await page.click("[data-demo=chart-heatmap] .roll");
+		assert.equal(await frames(page, "chart-heatmap", 300), 0, "no frames: a CSS transition");
+		assert.notDeepEqual(await strengths(), week, "another week");
+
+		// Looks: Blueprint outlines thin bars in monospace, Paper sets wide ones in a serif, and makes
+		// the donut a pie, with no middle.
+		const bar = () =>
+			page.eval(`(() => {
+			const rect = document.querySelector("[data-demo=chart-bar] .bar rect");
+			return { width: Number(rect.getAttribute("width")), fill: getComputedStyle(rect).fillOpacity, font: getComputedStyle(rect.closest("svg")).fontFamily };
+		})()`);
+		const neon = await bar();
+		await page.click("[data-demo=chart-bar] .looks button:nth-child(2)");
+		assert.equal(await page.eval(`document.querySelector("[data-demo=chart-bar] .stage").dataset.look`), "blueprint");
+		// The chart is kept (its padding is a prop, a getter: D-039), so its bars fade to the look's fill
+		// (a CSS transition, 0.15 s) rather than being made anew in it.
+		await page.wait(`getComputedStyle(document.querySelector("[data-demo=chart-bar] .bar rect")).fillOpacity === "0.2"`, 2000);
+		const blueprint = await bar();
+		assert.ok(blueprint.width < neon.width, "thinner bars");
+		assert.equal(blueprint.fill, "0.2", "outlined, barely filled");
+		assert.match(blueprint.font, /mono/i);
+		await page.click("[data-demo=chart-bar] .looks button:nth-child(3)");
+		const paper = await bar();
+		assert.ok(paper.width > neon.width, "wider bars");
+		assert.match(paper.font, /Georgia/);
+		assert.equal(await page.eval(`getComputedStyle(document.querySelector("[data-demo=chart-donut] .middle")).display`), "inline", "a ring has a middle");
+		await page.click("[data-demo=chart-donut] .looks button:nth-child(3)");
+		assert.equal(await page.eval(`getComputedStyle(document.querySelector("[data-demo=chart-donut] .middle")).display`), "none", "a pie has none");
+
+		// Auto again: a new day comes by itself, 3.3 seconds on.
+		await page.click("[data-demo=chart-line] .auto");
+		const now = await line();
+		await new Promise((resolve) => setTimeout(resolve, 3700));
+		assert.notEqual(await line(), now, "Auto gave the line another day");
+		await page.click("[data-demo=chart-line] .auto");
+		assert.deepEqual(page.errors, []);
+	});
+
+	test("forms: the page shows what the schema says and the endpoint answers, and the demo checks as it is typed and on Send, asking nothing", async () => {
+		const page = await open("/ecosystem/forms");
+		// Rendered from the package as the site is built: the endpoint's refusal, read back, and each code's English.
+		const cells = (table) => page.eval(`[...document.querySelectorAll("#${table} tbody tr")].map((row) => [...row.cells].map((cell) => cell.textContent.trim()))`);
+		assert.deepEqual((await cells("forms-answer")).map(([field, code]) => `${field} ${code}`), ["name required", "email not_email", "age too_small", "password too_short", "confirm not_same", "terms unchecked"]);
+		assert.deepEqual((await cells("forms-codes")).find(([code]) => code === "TooShort(8)"), ["TooShort(8)", "too_short (min: 8)", "Use at least 8 characters"]);
+		assert.deepEqual((await cells("forms-regex")).at(-1).slice(2), ["no", "nowhere"], "the trap, a step per character");
+
+		const issues = (name) => page.eval(`[...document.querySelectorAll("#field-${name}-issues li")].map((li) => li.textContent)`);
+		const invalid = (name) => page.eval(`document.querySelector("#field-${name}").getAttribute("aria-invalid")`);
+		const leave = (name) => page.eval(`document.querySelector("#field-${name}").blur()`);
+		// The schema's attributes, on the inputs.
+		assert.equal(await page.eval(`document.querySelector("#field-email").type`), "email");
+		assert.equal(await page.eval(`document.querySelector("#field-password").type`), "password");
+		assert.equal(await page.eval(`document.querySelector("#field-age").getAttribute("min")`), "18");
+		// Typed, and not yet left: nothing said. Left: its issue, and the input says so. Typed on: gone.
+		await page.type("#field-email", "ada@");
+		assert.deepEqual(await issues("email"), []);
+		await leave("email");
+		await page.wait(`document.querySelector("#field-email").getAttribute("aria-invalid") === "true"`);
+		assert.deepEqual(await issues("email"), ["Enter an email address, like name@example.com"]);
+		assert.equal(await page.eval(`document.querySelector("#field-email").getAttribute("aria-describedby")`), "field-email-issues");
+		await page.type("#field-email", "Example.com");
+		await page.wait(`document.querySelector("#field-email").getAttribute("aria-invalid") === "false"`);
+		assert.deepEqual(await issues("email"), []);
+		// Send: every issue at its field, and in the summary; nothing read.
+		await page.click('[data-demo="forms"] button[type="submit"]');
+		await page.wait(`document.querySelector(".issue-summary") !== null`);
+		assert.deepEqual(await issues("name"), ["Fill this in"]);
+		assert.equal(await invalid("terms"), "true");
+		assert.deepEqual(await page.eval(`[...document.querySelectorAll(".issue-summary a")].map((a) => a.getAttribute("href"))`), ["#field-name", "#field-age", "#field-password", "#field-confirm", "#field-terms"]);
+		assert.equal(await text(page, ".issue-summary a"), "Name: Fill this in", "each link says which field it is about");
+		assert.equal(await text(page, "[data-demo=forms] .read"), "");
+		// The rest filled in, the passwords differing: the check across them, once both are there.
+		await page.type("#field-name", "  Ada ");
+		await page.type("#field-age", "36");
+		await page.type("#field-password", "correct horse");
+		await page.type("#field-confirm", "correct hose");
+		await page.click("#field-terms");
+		await page.wait(`document.querySelectorAll("#field-confirm-issues li").length === 1`);
+		assert.deepEqual(await issues("confirm"), ["These don't match"]);
+		await page.eval(`(() => { const input = document.querySelector("#field-confirm"); input.value = "correct horse"; input.dispatchEvent(new Event("input", { bubbles: true })); })()`);
+		// Nothing wrong: the summary goes, and what the form reads shows, trimmed and lowercased.
+		await page.wait(`document.querySelector(".issue-summary") === null`);
+		assert.equal(await text(page, "[data-demo=forms] .read"), 'It reads: { name: "Ada", email: "ada@example.com", age: 36, terms: Bool.True, passwords: … }');
+		assert.equal(await page.eval("location.pathname"), "/ecosystem/forms", "the page stays");
+		assert.equal(await page.eval(`document.querySelector("#field-password").getAttribute("value") ?? ""`), "", "a password typed is never written into the page");
+		// Start again (`reset!`): every field as it started (empty), nothing said, nothing read, and the
+		// inputs the same ones, focus kept.
+		await page.eval(`document.querySelector("#field-name").focus()`);
+		await page.eval(`document.querySelector("#field-name").dataset.kept = "yes"`);
+		await page.eval(`document.querySelector('[data-demo="forms"] .again').click()`);
+		await page.wait(`document.querySelector("#field-name").value === ""`);
+		assert.deepEqual(await page.eval(`["name", "email", "age", "password", "confirm"].map((name) => document.querySelector("#field-" + name).value)`), ["", "", "", "", ""]);
+		assert.equal(await page.eval(`document.querySelector("#field-terms").checked`), false);
+		assert.equal(await page.eval(`document.querySelectorAll('[data-demo="forms"] .issues li').length`), 0, "no issue shows");
+		assert.equal(await invalid("name"), "false");
+		assert.equal(await text(page, "[data-demo=forms] .read"), "");
+		assert.equal(await page.eval(`document.querySelector("#field-name").dataset.kept ?? null`), "yes", "the same input");
+		assert.deepEqual((await asked(page)).filter((path) => !loads().includes(path)), [], "and asks for nothing");
+		assert.deepEqual(page.errors, []);
+	});
+
+	test("guard: its tables are the package's answers, and its limit runs in the browser with a clock moved by hand", async () => {
+		const page = await open("/ecosystem/guard");
+		// Worked out by the package when the page was built.
+		const prose = await page.eval("document.querySelector('main').innerText");
+		assert.match(prose, /5\s+429, Retry-After: 7\s+429, Retry-After: 67/, "the sixth request at second 5, under each limit");
+		assert.match(prose, /Hops\(1\)\s+198\.51\.100\.4/, "behind one proxy, the address it saw");
+		assert.match(prose, /Hops\(2\)\s+6\.6\.6\.6/, "claiming two trusts what the client wrote");
+		assert.match(prose, /jo\s+8\s+on\s+on/, "jo falls in the quarter");
+		assert.match(prose, /cy\s+35\s+off\s+on/, "cy doesn't, but has it in development");
+		assert.match(prose, /The new checkout, for ada[\s\S]*The old checkout, for cy/, "<Flagged>, rendered for each");
+		assert.match(prose, /content-security-policy: default-src 'self'; script-src 'self' 'wasm-unsafe-eval'/);
+
+		// The live demo: 5 at once, then one every 12 seconds.
+		const demo = "[data-demo=guard-limit]";
+		const said = () => page.eval(`[...document.querySelectorAll("${demo} .answers li")].map((li) => (li.classList.contains("refused") ? "refused " : "") + li.textContent.replace(/\\s+/g, " ").trim())`);
+		for (let i = 0; i < 6; i++) await page.click(`${demo} .send`);
+		const sixth = await said();
+		assert.equal(sixth[0], "refused Second 0 429 Too Many Requests, Retry-After: 12", "the sixth is refused");
+		assert.equal(sixth[1], "Second 0 200 OK, RateLimit-Remaining: 0", "the fifth was the last");
+		await page.click(`${demo} .actions button:nth-child(3)`);
+		await page.click(`${demo} .send`);
+		assert.equal((await said())[0], "Second 12 200 OK, RateLimit-Remaining: 0", "a token back after 12 seconds");
+		// A sliding window starts again, and lets nothing more through until the five weigh less.
+		await page.click(`${demo} .kinds button:nth-child(2)`);
+		assert.deepEqual(await said(), [], "switching starts again");
+		assert.equal(await text(page, `${demo} .clock`), "Second 0 · 5 a minute");
+		for (let i = 0; i < 6; i++) await page.click(`${demo} .send`);
+		assert.equal((await said())[0], "refused Second 0 429 Too Many Requests, Retry-After: 72");
+		await page.click(`${demo} .actions button:nth-child(4)`);
+		await page.click(`${demo} .send`);
+		assert.equal((await said())[0], "refused Second 60 429 Too Many Requests, Retry-After: 12", "a minute on, last minute's five still weigh");
+		assert.equal(await page.eval(`document.querySelectorAll("${demo} .answers li").length`), 6, "the last six answers, no more");
+		assert.deepEqual(page.errors, []);
+	});
+
+	test("intl: the picker writes the demo again in the language picked (right to left in Arabic), and n changes every line", async () => {
+		const page = await open("/ecosystem/intl");
+		const demo = "[data-demo=intl]";
+		const said = () => page.eval(`[...document.querySelectorAll("${demo} dd")].map((dd) => dd.textContent)`);
+		const pick = async (tag) => {
+			await page.eval(`(() => { const select = document.querySelector("${demo} select.language"); select.value = ${JSON.stringify(tag)}; select.dispatchEvent(new Event("input", { bubbles: true })); })()`);
+			await page.wait(`document.querySelector("${demo} dd").lang === ${JSON.stringify(tag)}`);
+		};
+		const press = async (button, times, n) => {
+			for (let i = 0; i < times; i++) await page.click(`${demo} .${button}`);
+			await page.wait(`document.querySelector("${demo} .count").textContent === "n = ${n}"`);
+		};
+
+		assert.deepEqual(await said(), ["3,703.5", "€59.97", "3 days ago", "Saturday, November 21, 2026"], "rendered in English");
+		await pick("pl");
+		assert.deepEqual(await said(), ["3703,5", "59,97\u00a0€", "3 dni temu", "sobota, 21 listopada 2026"], "in Polish, at once");
+		await press("more", 2, 5);
+		assert.equal((await said())[0], "6172,5");
+		await pick("ar");
+		assert.equal(await page.eval(`document.querySelector("${demo} dd").dir`), "rtl", "Arabic, right to left");
+		assert.equal((await said())[2], "قبل 5 أيام");
+		await pick("en");
+		await press("fewer", 5, 0);
+		assert.deepEqual(await said(), ["0", "€0.00", "today", "Saturday, November 21, 2026"]);
+		assert.equal(await page.eval(`document.querySelector("${demo} .fewer").disabled`), true, "no fewer than none");
+		// The rest of the page is written by the package as the site is built: the demo's message among it.
+		const files = await page.eval(`[...document.querySelectorAll("table.files tbody tr")].map((row) => [...row.cells].map((cell) => cell.textContent))`);
+		assert.equal(files.length, 8, "the message at eight counts");
+		assert.deepEqual(files.find((row) => row[0] === "22"), ["22", "22 files", "22 Dateien", "22 pliki", "22 ملفًا", "22 件のファイル"]);
+		assert.equal(files.find((row) => row[0] === "2")[4], "ملفان", "Arabic's dual");
+		assert.equal(await page.eval(`document.querySelectorAll("table.locales tbody tr").length`), 20, "ten locales, twice");
+		assert.equal(await page.eval(`document.querySelectorAll(".problems li").length`), 4, "the catalog's four problems");
+		assert.deepEqual(page.errors, []);
+	});
+
+	test("markdown: its examples are rendered when the site is built: headings with ids, a table, tasks, a table of contents, raw HTML as text, a javascript: link pointing nowhere, posts from their frontmatter", async () => {
+		const html = await (await fetch(`${site.url}/ecosystem/markdown`, { headers: { accept: "text/html" } })).text();
+		// The first example: a heading with its id, a table's alignment, a tight task list.
+		assert.ok(html.includes('<h3 id="a-morning-by-the-river">A morning by the river</h3>'), "a heading, its id from its text");
+		assert.ok(html.includes('<th align="right">Seen</th>'), "a table's column, aligned as its delimiter row says");
+		assert.ok(html.includes('<li class="task"><input type="checkbox" checked disabled> Binoculars</li>'), "a done task, in a tight list");
+		// The table of contents: each heading a link to its id, a reading time.
+		for (const id of ["before-you-go", "what-to-bring", "on-the-path", "afterwards"]) {
+			assert.ok(html.includes(`href="#${id}"`) && html.includes(`id="${id}"`), `the contents link to #${id}, and it is there`);
+		}
+		assert.match(html, /\d+ min read · \d+ words/);
+		// The hooks: an anchor after a heading, a code block drawn by the site's <Code>, a link to another site in a new tab.
+		assert.ok(html.includes('href="#counting-what-you-see" aria-label="Link to this section">#</a>'), "the heading hook's anchor");
+		assert.match(html, /<figure class="code[^"]*">\s*<figcaption[^>]*>roc<\/figcaption>/, "the code hook's <Code>, titled with the block's language");
+		assert.ok(html.includes('href="https://www.roc-lang.org" target="_blank" rel="noopener"'), "the link hook");
+		// Safety: the script as text, never as a script; the javascript: link replaced.
+		assert.ok(html.includes("&lt;script&gt;alert(&quot;hello&quot;)&lt;/script&gt;"), "raw HTML shown as text");
+		assert.equal(html.includes('<script>alert("hello")'), false, "never as a script");
+		assert.ok(html.includes('href="about:invalid#rocx-unsafe-url"'), "the javascript: link points nowhere");
+		// The collection: each post's title and tags from its frontmatter; the draft says so.
+		assert.ok(html.includes("The heron on the far bank"), "a post's title, from its frontmatter");
+		assert.match(html, /2026-11-21 · 1 min · birds, garden · draft/, "a draft's date, reading time and tags");
+		// Rendered on the server alone: the browser's copy of the page has none of it (it is all in
+		// <NoHydration>), and the page hydrates strictly around what the server rendered.
+		assert.doesNotMatch(readFileSync(join(out, "client", "Generated", "EcosystemMarkdownPage.roc"), "utf8"), /Markdown(Demo|Toc|Hooks|Safety|Posts)/);
+		const page = await open("/ecosystem/markdown");
+		assert.equal(await page.eval("document.querySelectorAll('.markdown').length"), 5);
+		assert.deepEqual(page.errors, []);
+	});
+
+	test("mcp: the page shows what its server answered as the site was built, in both eras, and nothing on it hydrates", async () => {
+		const page = await open("/ecosystem/mcp");
+		const exchanges = await page.eval(`[...document.querySelectorAll(".mcp-exchange")].map((exchange) => {
+		const [request, answer] = [...exchange.querySelectorAll("figure.code pre")].map((pre) => [...pre.querySelectorAll(".line")].map((line) => line.textContent).join("\\n"));
+		return { title: exchange.querySelector("summary").textContent.trim(), request, answer, open: exchange.open };
+	})`);
+		assert.equal(exchanges.length, 10);
+		assert.deepEqual(exchanges.map((exchange) => exchange.open), [true, ...Array(9).fill(false)], "the first one open");
+		const answer = (title) => exchanges.find((exchange) => exchange.title.startsWith(title))?.answer ?? "";
+		assert.match(answer("An earlier client"), /^200\n[\s\S]*"protocolVersion": "2025-11-25"/);
+		assert.match(answer("A current client"), /^200\n[\s\S]*"resultType": "complete"[\s\S]*"supportedVersions": \[\n\s*"2026-07-28"/);
+		assert.match(answer("The tools"), /"name": "convert"[\s\S]*"readOnlyHint": true/);
+		assert.match(answer("A tool, called"), /"structuredContent": \{\n\s*"fahrenheit": 98\.6/);
+		assert.match(answer("A refusal"), /below absolute zero[\s\S]*"isError": true/);
+		assert.match(answer("So do arguments"), /Invalid arguments for convert[\s\S]*"isError": true/);
+		assert.match(answer("A resource a template"), /"text": "78\.4 °C"/);
+		assert.match(answer("One no template has"), /"code": -32602,\n\s*"message": "Resource not found"/);
+		assert.match(answer("A prompt"), /Explain the Kelvin scale/);
+		assert.match(answer("Nothing is pushed"), /^405\n\nMCP is asked by POST here, not GET$/);
+		assert.match(exchanges[3].request, /^POST \/mcp\n[\s\S]*mcp-method: tools\/call\nmcp-name: convert\n\n\{/, "a current request's headers repeat its method and its tool");
+		assert.equal(await page.eval("document.querySelectorAll('[data-demo]').length"), 0, "no demo: the page is text, and the build's answers");
+		assert.deepEqual(page.errors, []);
+	});
+
+	test("presence: the room in the browser joins, types and leaves at a press, Auto moves the cursors, and the samples come rendered", async () => {
+		const page = await open("/ecosystem/presence");
+		const demo = "[data-demo=presence]";
+		const here = async () => Number((await text(page, `${demo} .here`)).split(" ")[0]);
+		const typing = () => text(page, `${demo} .typing-indicator`);
+
+		// The samples, rendered at build time: seven faces in four places, the last one "+4".
+		assert.equal(await page.eval(`document.querySelectorAll(".sample .avatar-stack .avatar:not(.more)").length`), 3);
+		assert.equal(await page.eval(`document.querySelector(".sample .avatar.more").getAttribute("aria-label")`), "and 4 more");
+		assert.match(await text(page, ".sample .typing-indicator"), /^Ada Lovelace and Alan Turing are typing…$/);
+
+		// Auto is on from the start; pressed, it stops, and the room changes only at a press.
+		assert.equal(await page.eval(`document.querySelector("${demo} .auto").getAttribute("aria-pressed")`), "true");
+		await page.click(`${demo} .auto`);
+		assert.equal(await page.eval(`document.querySelector("${demo} .auto").getAttribute("aria-pressed")`), "false");
+		while ((await here()) > 3) await page.click(`${demo} .leave`);
+		while ((await here()) < 3) await page.click(`${demo} .join`);
+		assert.equal(await here(), 3);
+		const label = await page.eval(`document.querySelector("${demo} .avatar-stack").getAttribute("aria-label")`);
+		await page.click(`${demo} .join`);
+		assert.equal(await here(), 4, "someone joins");
+		assert.notEqual(await page.eval(`document.querySelector("${demo} .avatar-stack").getAttribute("aria-label")`), label, "and the stack says so");
+
+		// Someone types; the line runs out on its own, four seconds on.
+		await page.click(`${demo} .type`);
+		assert.match(await typing(), / typing…$/, "someone types");
+		await page.wait(`document.querySelector("${demo} .typing-indicator").textContent.trim() === ""`, 6000);
+
+		await page.click(`${demo} .leave`);
+		assert.equal(await here(), 3, "someone leaves");
+		while ((await here()) > 1) await page.click(`${demo} .leave`);
+		assert.equal(await page.eval(`document.querySelector("${demo} .leave").disabled`), true, "you never leave");
+
+		// Auto again, with three others here: a tick takes one away at most, and the others' cursors
+		// wander over the note.
+		for (let i = 0; i < 3; i++) await page.click(`${demo} .join`);
+		assert.equal(await here(), 4);
+		await page.click(`${demo} .auto`);
+		await page.wait(`document.querySelectorAll("${demo} .cursor").length > 0`, 5000);
+		await page.click(`${demo} .auto`);
+
+		// Your own pointer over the note (D-055: on:pointermove.point, sent at most 20 times a second):
+		// shown as the others see it, "You", where it stopped; gone when it leaves.
+		const note = await page.eval(`(() => { const box = document.querySelector("${demo} .live-cursors").getBoundingClientRect(); return { x: box.left, y: box.top, width: box.width, height: box.height }; })()`);
+		for (let step = 1; step <= 10; step++) await page.moveTo(note.x + (note.width * step) / 40, note.y + (note.height * step) / 40);
+		const you = `[...document.querySelectorAll("${demo} .cursor")].find((cursor) => cursor.textContent.trim() === "You")`;
+		// Where it stopped, a quarter of the way in, to the pixel: Gecko's pointer events are at whole
+		// pixels, where Chromium's are at the fractions the pointer moved to.
+		const near = (axis, size) => `Math.abs(parseFloat(${you}.style.getPropertyValue("--${axis}")) - 25) <= ${100 / size + 0.1}`;
+		await page.wait(`${you} && ${near("x", note.width)}`, 3000);
+		assert.equal(await page.eval(near("y", note.height)), true, await page.eval(`${you}.style.getPropertyValue("--y")`));
+		// Off the note, above its left corner (in the viewport: WebDriver refuses a pointer outside it).
+		await page.moveTo(Math.max(1, note.x - 10), Math.max(1, note.y - 10));
+		await page.wait(`!${you}`, 3000);
+		assert.deepEqual(page.errors, []);
+	});
+
+	test("QR codes: the demo's code follows what is typed and the level picked, says its version and size, and an empty code says the text is too long", async () => {
+		const page = await open("/ecosystem/qr");
+		const demo = "[data-demo=qr]";
+		const said = () => page.eval(`document.querySelector("${demo} .qr-demo-said").textContent`);
+		const svg = (attribute) => page.eval(`document.querySelector("${demo} svg.qr-code").getAttribute(${JSON.stringify(attribute)})`);
+		const path = () => page.eval(`document.querySelector("${demo} path.qr-dark").getAttribute("d")`);
+		const type = (text) => page.eval(`(() => { const input = document.querySelector("${demo} input"); input.value = ${JSON.stringify(text)}; input.dispatchEvent(new Event("input", { bubbles: true })); })()`);
+
+		assert.equal(await said(), "Version 3: 29 × 29 modules, the text 40 of the 42 bytes it holds", "the page's address, at Medium");
+		assert.equal(await svg("viewBox"), "0 0 37 37", "the code and its quiet zone");
+		assert.equal(await svg("role"), "img");
+		const first = await path();
+		assert.match(first, /^M4 4h7v1h-7z/, "the top left finder's first row, after the quiet zone");
+		await type("hi");
+		await page.wait(`document.querySelector("${demo} svg.qr-code").getAttribute("viewBox") === "0 0 29 29"`);
+		assert.equal(await said(), "Version 1: 21 × 21 modules, the text 2 of the 14 bytes it holds");
+		assert.notEqual(await path(), first, "a new code");
+		await page.click(`${demo} .high`);
+		await page.wait(`document.querySelector("${demo} .qr-demo-said").textContent.includes("of the 7 bytes")`);
+		assert.equal(await page.eval(`document.querySelector("${demo} .high").getAttribute("aria-pressed")`), "true");
+		await type("x".repeat(1300));
+		await page.wait(`document.querySelector("${demo} path.qr-dark").getAttribute("d") === ""`);
+		assert.equal(await said(), "1300 bytes: more than a code holds at this level (1273)");
+		assert.equal(await svg("aria-label"), "A QR code of the text: the text is too long for a QR code");
+		await page.click(`${demo} .low`);
+		await page.wait(`document.querySelector("${demo} .qr-demo-said").textContent.startsWith("Version 26")`);
+		assert.equal(await svg("viewBox"), "0 0 129 129", "1,300 bytes at Low: version 26, 121 modules a side");
+	});
+
+	test("virtual lists: the demo renders only the rows that show, of a hundred thousand or a million, measured once it hydrates and again as it scrolls; the count's buttons change the list", async () => {
+		const page = await open("/ecosystem/virtual");
+		const demo = "[data-demo=virtual]";
+		const shown = () => text(page, `${demo} .rows-demo-shown`);
+		const rows = () => page.eval(`[...document.querySelectorAll("${demo} .rows-demo-row span:first-child")].map((span) => span.textContent)`);
+		const scroll = (top) => page.eval(`document.querySelector("${demo} .rows-demo-list").scrollTop = ${top}`);
+
+		// Measured: 358 pixels of 36-pixel rows show 10, and 4 more are rendered below.
+		await page.wait(`document.querySelector("${demo} .rows-demo-shown").textContent.trim() === "Rows 1 to 14 of 100,000 are on the page"`);
+		assert.deepEqual(await rows(), Array.from({ length: 14 }, (_, i) => String(i + 1)));
+
+		// Half way down: those rows, and four more each side; none of the first.
+		await scroll(36 * 50_000);
+		await page.wait(`document.querySelector("${demo} .rows-demo-shown").textContent.trim().startsWith("Rows 49,997 to 50,014 ")`);
+		const middle = await rows();
+		assert.equal(middle[0], "49,997");
+		assert.equal(middle.length, 18);
+		assert.equal(await page.eval(`document.querySelector("${demo} .rows-demo-row span:last-child").textContent`), "2,499,700,009", "its square");
+
+		// A million, scrolled to the end: the last row is a million, its square a trillion.
+		await page.click(`${demo} .rows-demo-counts button:nth-child(3)`);
+		assert.equal(await page.eval(`document.querySelector("${demo} .rows-demo-counts button:nth-child(3)").getAttribute("aria-pressed")`), "true");
+		await scroll(36 * 1_000_000);
+		await page.wait(`document.querySelector("${demo} .rows-demo-shown").textContent.trim().endsWith("to 1,000,000 of 1,000,000 are on the page")`);
+		assert.deepEqual(await page.eval(`[...document.querySelectorAll("${demo} .rows-demo-row")].at(-1).textContent`), "1,000,0001,000,000,000,000");
+
+		// A thousand: the list is shorter, and the box scrolls back within it.
+		await page.click(`${demo} .rows-demo-counts button:nth-child(1)`);
+		await page.wait(`document.querySelector("${demo} .rows-demo-shown").textContent.trim().endsWith("to 1,000 of 1,000 are on the page")`);
+		assert.equal((await rows()).at(-1), "1,000");
+		assert.ok((await rows()).length <= 18);
+		assert.deepEqual(page.errors, []);
+	});
+
+	test("push: the button's states come from the package, and the notification demo shows what a server would send", async () => {
+		const page = await open("/ecosystem/push");
+		// The states table, rendered on the server by the package's PushState.
+		const states = await page.eval(`[...document.querySelectorAll("table tbody tr")].filter((row) => row.cells[0].querySelector("code")?.textContent === "on").map((row) => row.cells[1].textContent)`);
+		assert.equal(states.length, 1, "a row for on");
+		assert.match(states[0], /^Turn notifications off\. Beside it: Notifications are on in this browser\.$/);
+		// The demo: the JSON and its size, the headers, and what Push.notify! would say.
+		const demo = (selector) => `[data-demo=push-compose] ${selector}`;
+		const read = () => page.eval(`({ size: Number(document.querySelector("${demo(".size")}").textContent), json: document.querySelector("${demo(".json")}").textContent, headers: document.querySelector("${demo(".headers")}").textContent, refused: document.querySelector("${demo(".verdict")}").classList.contains("refused") })`);
+		let now = await read();
+		assert.equal(now.json, '{"title":"Your export is ready","body":"orders.csv, 3 MB","url":"/exports/17"}');
+		assert.equal(now.size, Buffer.byteLength(now.json));
+		assert.equal(now.headers, "TTL: 86400\nUrgency: normal");
+		assert.equal(now.refused, false);
+		await page.click(demo(".urgency button:nth-of-type(4)"));
+		await page.click(demo(".ttl button:nth-of-type(1)"));
+		await page.type(demo("label:nth-of-type(4) input"), "café");
+		await page.type(demo("label:nth-of-type(5) input"), "order 17");
+		now = await read();
+		assert.equal(now.headers, "TTL: 0\nUrgency: high\nTopic: order 17");
+		assert.equal(now.refused, true, "a topic with a space is refused");
+		assert.ok(now.json.endsWith(',"tag":"café"}') && now.size === Buffer.byteLength(now.json), "the size is in bytes");
+		await page.eval(`document.querySelector("${demo("label:nth-of-type(5) input")}").select()`);
+		await page.type(demo("label:nth-of-type(5) input"), "order-17");
+		assert.equal((await read()).refused, false);
+		assert.equal(await page.eval(`document.querySelector("${demo(".urgency button:nth-of-type(4)")}").getAttribute("aria-pressed")`), "true");
+		assert.deepEqual(page.errors, []);
+	});
+
+	test("navigation in place (D-040): every page reached from the one before, from the front page on, is the page a load renders, byte for byte outside the host's elements, its document fetched once and nothing asked again", async () => {
+		await navigatesLikeLoads(site.url);
+	});
+
+	test("a demo used, then a navigation in place: the page's script says how long it took, and nothing throws (the runtime's own navigated notification reached a demo's watcher, ms.toFixed of an object)", async () => {
+		const tab = await open("/");
+		const before = await tab.eval(`document.querySelector('[data-demo="counter"] output').textContent`);
+		await tab.click('[data-demo="counter"] button[aria-label="One more"]');
+		await tab.wait(`document.querySelector('[data-demo="counter"] output').textContent !== ${JSON.stringify(before)}`);
+		await tab.eval(`window.mark = "kept"`);
+		await tab.click('main a[href="/syntax"]');
+		await tab.wait(`location.pathname === "/syntax" && document.querySelector('[data-stat="ready"]')?.textContent.includes("in place")`);
+		assert.equal(await tab.eval("window.mark"), "kept", "in place, no load");
+		assert.deepEqual(tab.errors, []);
+		await tab.close();
+	});
+
+	test("page transitions: a navigation in place is a View Transition (<html data-rocx-transitions>, D-040), the bar and the sidebar held still (named) and the page fading out and in (site.css); on a narrow screen the sidebar, above the page, changes with it", async () => {
+		const tab = await open("/components");
+		// A laptop's width: the sidebar beside the page, sticky.
+		await tab.setViewport({ width: 1280, height: 800 });
+		const names = () => tab.eval("[document.querySelector('body > header.topbar'), document.querySelector('.frame > nav.sidebar')].map((element) => getComputedStyle(element).viewTransitionName)");
+		assert.deepEqual(await names(), ["site-bar", "site-sidebar"]);
+		// What each transition animates, once its pseudo-elements are there: each its element and its keyframes.
+		await tab.eval(`window.transitions = []; const original = document.startViewTransition.bind(document); document.startViewTransition = (update) => { const transition = original(update); transition.ready.then(() => window.transitions.push(document.getAnimations().map((animation) => animation.effect.pseudoElement + " " + animation.animationName).sort())); return transition; }`);
+		const next = await tab.eval("document.querySelector('.pager a.next').pathname");
+		await tab.click(".pager a.next");
+		await tab.wait(`location.pathname === ${JSON.stringify(next)} && window.transitions.length === 1`);
+		const animated = await tab.eval("window.transitions[0]");
+		for (const wanted of ["::view-transition-old(root) page-leave", "::view-transition-new(root) page-enter"]) assert.ok(animated.includes(wanted), `${wanted}: ${animated.join(", ")}`);
+		for (const held of ["site-bar", "site-sidebar"]) assert.ok(animated.some((animation) => animation.startsWith(`::view-transition-group(${held})`)), `${held} held: ${animated.join(", ")}`);
+		await tab.setViewport({ width: 600, height: 900 });
+		assert.deepEqual(await names(), ["site-bar", "none"]);
+		assert.deepEqual(tab.errors, []);
+		assert.deepEqual(tab.console, []);
+		await tab.close();
+	});
+
+	test("sqlite-vs-turso's results: a run count or the switch changes the table where the reader is, the page not taken back to the table's top (each input inside its label, in the bar that stays in sight)", async () => {
+		const tab = await open("/examples/sqlite-vs-turso");
+		await tab.setViewport({ width: 1280, height: 800 });
+		// Down into the middle of the everyday table, its bar stuck below the site's.
+		await tab.eval(`(() => { window.series = document.querySelector('input[name="everyday-runs"]').closest('.series'); const table = window.series.querySelector('.view.n10'); scrollTo(0, scrollY + table.getBoundingClientRect().top + table.offsetHeight / 2 - innerHeight / 2); })()`);
+		const shown = () => tab.eval("[...window.series.querySelectorAll('.view')].filter((view) => getComputedStyle(view).display !== 'none').map((view) => [...view.classList].find((name) => /^n[0-9]+s?$/.test(name)))");
+		const at = await tab.eval("scrollY");
+		assert.ok(at > 500, `scrolled into the table: ${at}`);
+		assert.deepEqual(await shown(), ["n10"], "ten runs, the first counted");
+		// A click where the label is on the screen (tab.click would scroll it to the middle first).
+		const press = async (selector) => {
+			const { x, y } = await tab.eval(`(() => { const box = window.series.querySelector(${JSON.stringify(selector)}).getBoundingClientRect(); return { x: box.x + box.width / 2, y: box.y + box.height / 2 }; })()`);
+			await tab.clickAt(x, y);
+			await tab.eval("new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)))");
+		};
+		for (const [selector, view, focused] of [
+			[".skip-label", "n10s", "skip"],
+			[".buttons .l3", "n3s", "p3"],
+			[".skip-label", "n3", "skip"],
+			[".buttons .l1", "n1", "p1"],
+			[".buttons .l10", "n10", "p10"],
+		]) {
+			await press(selector);
+			assert.deepEqual(await shown(), [view], `${selector}: its table`);
+			assert.equal(await tab.eval("scrollY"), at, `${selector}: the page where it was`);
+			assert.equal(await tab.eval(`document.activeElement.classList.contains(${JSON.stringify(focused)})`), true, `${selector}: its input focused, for the keyboard`);
+		}
+		assert.deepEqual(tab.errors, []);
+		assert.deepEqual(tab.console, []);
+		await tab.close();
+	});
 });
 
 // A part's sidebar is its pages in groups, each under its heading (site/Ui/Nav.roc): the platform's,
@@ -264,78 +1269,8 @@ test("the sidebar's groups: each part's pages under its headings, every page of 
 	assert.equal((await fetch(`${site.url}/platform/secrets`, { headers: { accept: "text/html" } })).status, 404);
 });
 
-test("the counter counts, and resets", { skip }, async () => {
-	const page = await open("/");
-	assert.equal(await text(page, ".counter output"), "3");
-	await page.click('.counter [aria-label="One more"]');
-	await page.click('.counter [aria-label="One more"]');
-	assert.equal(await text(page, ".counter output"), "5");
-	await page.click(".counter .reset");
-	assert.equal(await text(page, ".counter output"), "0");
-	assert.equal(await page.eval("document.querySelector('.counter .reset').disabled"), true);
-	await page.click('.counter [aria-label="One less"]');
-	// Its own class, then its <style>'s (scoped to it), then the one a signal turned on; and, for a
-	// moment, the ring site.js puts on what was patched (the front page's counter has data-flash).
-	assert.match(await page.eval("document.querySelector('.counter').className"), /^counter rx-[0-9a-z]{6} negative( signals-flash-patch)?$/);
-	// The stepper above it: a click on the counter shows the last step, the runtime's log of the click.
-	assert.equal(await text(page, ".journey .panel.current .file"), "What the runtime did");
-	const logged = await text(page, '[data-inspect-signals="counter"] li');
-	assert.match(logged, /^click “−”/);
-	assert.match(logged, /patched text in <output>/);
-	assert.equal(await page.eval("getComputedStyle(document.querySelector('.counter')).display"), "grid", "its <style> applies, from the page's head");
-	assert.match(await text(page, '[data-stat="hydrated"]'), /^Awake \d+ ms/);
-});
 
-test("the to-do list adds, ticks, filters and removes, moving keyed rows", { skip }, async () => {
-	const page = await open("/components");
-	const items = () => page.eval("[...document.querySelectorAll('.todos li')].map((li) => li.textContent.replace('×', '').trim())");
-	assert.deepEqual(await items(), ["Write the docs", "Build islands", "Ship it"]);
-	await page.type(".todos input[type=text]", "Try rocx");
-	assert.equal(await page.eval("document.querySelector('.todos button[type=submit]').disabled"), false);
-	await page.press("Enter");
-	assert.deepEqual(await items(), ["Write the docs", "Build islands", "Ship it", "Try rocx"]);
-	assert.equal(await page.eval("document.querySelector('.todos input[type=text]').value"), "", "the draft is cleared");
-	await page.click(".todos li:first-child input[type=checkbox]");
-	assert.equal(await text(page, ".todos .left"), "2 items left");
-	// Removing the first row removes its element; the others keep theirs.
-	await page.eval("window.ship = [...document.querySelectorAll('.todos li')][2]");
-	await page.click(".todos li:first-child .remove");
-	assert.deepEqual(await items(), ["Build islands", "Ship it", "Try rocx"]);
-	assert.equal(await page.eval("window.ship === [...document.querySelectorAll('.todos li')][1]"), true, "Ship it's row moved, not rewritten");
-	assert.equal(await text(page, '[data-inspect-signals="todos"] li'), "click “×”dropped a row", "the row goes; nothing else changed");
-	await page.click(".todos .filters button:nth-child(2)");
-	assert.deepEqual(await items(), ["Ship it", "Try rocx"]);
-	await page.click(".todos .filters button:nth-child(1)");
-	assert.deepEqual(await items(), ["Build islands", "Ship it", "Try rocx"]);
-	await page.type(".todos input[type=text]", "scratch");
-	await page.press("Escape");
-	assert.equal(await page.eval("document.querySelector('.todos input[type=text]').value"), "", "Escape clears the draft");
-});
 
-test("the shelf comes with its stock, and the bag, another demo, shows what goes in", { skip }, async () => {
-	const html = await (await fetch(`${site.url}/components`)).text();
-	assert.match(html, /<span class="shelf-name rx-\w+"><!--x-->rocx mug<!--\/x--><\/span>/, "the server renders the shelf with what GET /api/shelf answered");
-	assert.match(html, /<p class="bag-title rx-\w+"><!--x-->Ada<!--\/x-->/, "and the bag with who is reading, GET /api/reader");
-	assert.match(html, /class="rocx-answers">\[.*"GET \/api\/shelf"/, "the answers beside them, for the browser, under their URLs");
-	assert.match(html, /class="rocx-answers">\[.*"GET \/api\/reader"/);
-	const page = await open("/components");
-	assert.equal(await page.eval("performance.getEntriesByType('resource').filter((entry) => entry.name.includes('/api/')).length"), 0, "the browser read the answers from the page");
-	assert.equal(await page.eval("document.querySelectorAll('.shelf li').length"), 3);
-	assert.equal(await text(page, ".bag-title"), "Ada's bag");
-	assert.equal(await text(page, ".bag-total"), "0 things · 0 €");
-	await page.click(".shelf li:nth-child(2) button");
-	assert.deepEqual(await page.eval("[...document.querySelectorAll('.bag li')].map((li) => li.textContent)"), ["rocx mug"]);
-	assert.equal(await text(page, ".bag-total"), "1 thing · 9 €");
-	assert.equal(await text(page, ".shelf li:nth-child(2) button"), "In the bag");
-	assert.equal(await page.eval("document.querySelector('.shelf li:nth-child(2) button').disabled"), true);
-	await page.click(".shelf li:nth-child(1) button");
-	assert.equal(await text(page, ".bag-total"), "2 things · 11 €");
-	assert.match(await text(page, '[data-inspect-signals="bag"] li'), /^click “Put in the bag”, in the shelf/, "the shelf's click, as the bag saw it");
-	await page.click(".bag button");
-	assert.equal(await text(page, ".bag-empty"), "Nothing yet.");
-	assert.equal(await page.eval("document.querySelectorAll('.shelf li.taken').length"), 0, "the shelf is shown the emptied bag");
-	assert.deepEqual(page.errors, []);
-});
 
 test("endpoint reads: what the demos read as the pages render is an endpoint's GET, answered over HTTP too, as JSON in its types", { skip }, async () => {
 	const json = async (path, headers = {}) => {
@@ -367,67 +1302,8 @@ test("the browser's app is built from a copy of the site in which an endpoint is
 	assert.doesNotMatch(readFileSync(join(dir, "rocx", "app.wasm")).toString("latin1"), /Echo: \$/, "and isn't in the wasm");
 });
 
-test("the echo comes rendered with the server's answers, hydrates without asking, and a click asks nothing", { skip }, async () => {
-	const html = await (await fetch(`${site.url}/calls`, { headers: { accept: "text/html" } })).text();
-	assert.match(html, /<output class="echo-answer"><!--x-->Echo: the page, rendered on the server<!--\/x--><\/output>/, "rendered with GET /api/echo/… read on the server");
-	const answers = html.slice(html.indexOf('<script type="application/json" class="rocx-answers">'));
-	for (const message of ["the page, rendered on the server", "hello", "this site, as files"]) {
-		assert.ok(answers.includes(`Echo: ${message}`), `and its answer to "${message}" beside it`);
-	}
-	const page = await open("/calls");
-	const echo = "form.echo";
-	await page.eval(`window.output = document.querySelector('${echo} output')`);
-	const echoCalls = () =>
-		page.eval("performance.getEntriesByType('resource').filter((entry) => new URL(entry.name).pathname.startsWith('/api/echo/')).map((entry) => entry.responseStatus)");
-	assert.deepEqual(await echoCalls(), [], "the browser read the server's answers: no request");
-	assert.equal(await text(page, `${echo} output`), "Echo: the page, rendered on the server");
-	const woke = await text(page, '[data-inspect-signals="echo"] li');
-	assert.match(woke, /^hydrated with the page in .* ms/);
-	assert.ok(woke.includes("read GET /api/echo/hello from the page: not asked"), woke);
-	const fetched = await page.eval("performance.getEntriesByType('resource').map((entry) => new URL(entry.name).pathname).filter((path) => path.endsWith('.wasm'))");
-	assert.deepEqual(fetched, ["/rocx/app.wasm"], "the whole site, from one wasm");
-	await page.click(`${echo} > button:nth-of-type(2)`);
-	await page.wait(`document.querySelector('${echo} output').textContent === 'Echo: hello'`, 3000);
-	assert.deepEqual(await echoCalls(), [], "a click reads an answer the page came with");
-	assert.equal(await page.eval(`window.output === document.querySelector('${echo} output')`), true, "the server's node, patched");
-	assert.deepEqual(await page.eval(`[...document.querySelectorAll('${echo} > button')].map((button) => button.getAttribute('aria-pressed'))`), ["false", "true", "false"]);
-	assert.deepEqual(page.console, []);
-	assert.deepEqual(page.errors, []);
-});
 
-test("Show and For come rendered, hydrate, and say what a click moved and patched", { skip }, async () => {
-	const html = await (await fetch(`${site.url}/components`)).text();
-	assert.match(html, /<div class="rx-\w+" data-demo="picks" data-flash="yes"><section class="picks rx-\w+">/, "rendered on the server, in its place");
-	const page = await open("/components");
-	const rows = (list) => page.eval(`[...document.querySelectorAll('.picks .${list} li')].map((li) => li.textContent)`);
-	await page.eval("window.roc = document.querySelector('.picks .keyed li')");
-	await page.eval("document.querySelector('.picks .reverse').click()");
-	await page.wait("document.querySelector('.picks .first').textContent === 'First: Elm'");
-	assert.deepEqual(await rows("keyed"), ["0: Elm", "1: Solid", "2: Roc"]);
-	assert.deepEqual(await rows("unkeyed"), ["0: Elm", "1: Solid", "2: Roc"]);
-	assert.equal(await page.eval("window.roc === document.querySelectorAll('.picks .keyed li')[2]"), true, "the server's row, moved");
-	// Two keyed rows move; two indexes, two names by position and the first <Show>'s text change.
-	assert.equal(await text(page, '[data-inspect-signals="picks"] li'), "click “Reverse”moved a row ×2patched text in <li> ×4patched text in <p>");
-	assert.equal(await page.eval("document.querySelectorAll('.picks .signals-flash-moved').length"), 2, "the moved rows, outlined");
-	assert.deepEqual(page.console, []);
-	assert.deepEqual(page.errors, []);
-});
 
-test("the page is one app: the tally and the picks, far apart, share the store the page provides", { skip }, async () => {
-	const html = await (await fetch(`${site.url}/components`)).text();
-	assert.match(html, /<div class="rx-\w+" data-demo="tally" data-flash="yes"><aside class="tally rx-\w+"><p class="tally-count rx-\w+"><!--x-->3<!--\/x--> picks<\/p>/, "rendered from the store the page provided");
-	assert.equal((html.match(/class="rocx-answers"/g) ?? []).length, 1, "one page's answers");
-	const page = await open("/components");
-	await page.eval("document.querySelector('.tally-add').click()");
-	await page.wait("document.querySelectorAll('.picks .keyed li').length === 4");
-	assert.equal(await text(page, ".picks .keyed li:last-child"), "3: Zig", "added by the tally, shown by the picks");
-	await page.eval("document.querySelector('.picks .clear').click()");
-	await page.wait("document.querySelector('.tally-count').textContent === '0 picks'");
-	assert.equal(await text(page, ".tally-names"), "none yet");
-	assert.match(await text(page, '[data-inspect-signals="tally"] li'), /^click “Clear”, in the picks/, "the tally's inspector says what the picks' click did to it");
-	assert.deepEqual(page.console, []);
-	assert.deepEqual(page.errors, []);
-});
 
 test("endpoints: a route's +server.rocx answers its methods over HTTP, as JSON, a refusal as its status", { skip }, async () => {
 	const ask = async (method, path, body, headers = {}) => {
@@ -518,27 +1394,6 @@ test("middleware: the site's default around every answer; a route's own guards i
 	assert.match(left.cookie, /^member=; Path=\/; HttpOnly; SameSite=Lax; Max-Age=0/);
 });
 
-test("joining, in a browser (D-095): the form is sent with fetch; a name of spaces is refused under it, what was typed kept, with no load; a name sets the cookie and goes on to the members' page in place; Leave comes back", { skip }, async () => {
-	const tab = await open("/members/join");
-	await tab.eval("window.mark = 'kept'");
-	await tab.type(".join input", "   ");
-	await tab.click(".join button");
-	await tab.wait("document.querySelector('.problem')?.textContent.includes('a member has a name')", 5000);
-	assert.equal(await tab.eval("document.querySelector('.join input').value"), "   ", "what was typed, from the submission");
-	assert.equal(await tab.eval("window.mark"), "kept", "no load");
-	await tab.eval("document.querySelector('.join input').value = ''");
-	await tab.type(".join input", "Ada L");
-	await tab.click(".join button");
-	await tab.wait("location.pathname === '/members' && document.querySelector('h1')?.textContent === 'Welcome, Ada L'", 5000);
-	assert.equal(await tab.eval("window.mark"), "kept", "in place");
-	// Sent as its button would send it, without a pointer the page's transition may be in front of.
-	await tab.eval("document.querySelector('main form').requestSubmit()");
-	// The joining page, which a member would be sent on from: the cookie is gone.
-	await tab.wait("location.pathname === '/members/join' && document.querySelector('.join') !== null", 5000);
-	assert.equal(await tab.eval("window.mark"), "kept");
-	assert.deepEqual(tab.errors, []);
-	await tab.close();
-});
 
 test("middleware, in the server built with --opt=speed as the site ships: every step of each chain runs, and every guarded route refuses", { skip }, async () => {
 	// Under --opt=speed, the pinned compiler drops the last step of a chain of three or more effectful
@@ -600,143 +1455,12 @@ test("events: an endpoint streams them as it makes them, and lets go of a page t
 	assert.ok(!(await (await fetch(`${site.url}/calls`, { headers: { accept: "text/html" } })).text()).includes('class="count"'));
 });
 
-test("channels: two tabs join the lobby, each greeted by its on_open!; a wave in one is heard in both, and a hand it doesn't take is refused", { skip }, async () => {
-	const [one, two] = [await open("/platform/live"), await open("/platform/live")];
-	for (const page of [one, two]) {
-		await page.click("[data-demo=lobby] .join");
-		await page.wait("document.querySelector('[data-demo=lobby] .state')?.textContent.startsWith('In the lobby')", 5000);
-		await page.wait("document.querySelector('[data-demo=lobby] .waves li')?.textContent.startsWith('👋 from the lobby, to tab ')", 5000);
-	}
-	await one.click("[data-demo=lobby] .wave:nth-child(2)");
-	const tab = await one.eval("sessionStorage.getItem('rocx-tab').slice(0, 4)");
-	for (const page of [one, two]) await page.wait(`[...document.querySelectorAll('[data-demo=lobby] .waves li')].some((li) => li.textContent === '🎉 from ${tab}')`, 5000);
-	const refused = await fetch(`${site.url}/rocx/live/send?tab=t1`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify([{ channel: "/api/platform/live/lobby", message: { Wave: "🦆" } }]) });
-	assert.deepEqual(await refused.json(), { refused: [{ index: 0, status: 400, why: "wave 👋, 🎉 or 🙌" }] });
-	assert.equal((await fetch(`${site.url}/api/platform/live/lobby`)).status, 404, "a channel alone answers no HTTP");
-	await two.click("[data-demo=lobby] .leave");
-	await two.wait("document.querySelector('[data-demo=lobby] .join') !== null");
-	assert.deepEqual([...one.errors, ...two.errors], []);
-	assert.deepEqual([...one.console, ...two.console], []);
-});
 
-test("endpoints: a demo asks one through Api, and the page asked them as it rendered", { skip }, async () => {
-	const page = await open("/calls");
-	assert.match(await page.eval("document.querySelector('table.http').textContent"), /GET \/api\/shout\/rocx.*200.*"shouted":"ROCX"/s, "the answers the page got, rendered");
-	assert.match(await page.eval("document.querySelector('table.http').textContent"), /POST \/api\/shout\s*""\s*400\s*say something to shout/, "the refusal too");
-	await page.click(".shout button:nth-of-type(2)");
-	await page.wait("document.querySelector('.shout output').textContent === 'HELLO: 5 bytes'");
-	await page.click(".shout button:nth-of-type(1)");
-	await page.wait("document.querySelector('.shout output').textContent === 'ROCX: 4 bytes'");
-	assert.deepEqual(page.errors, []);
-});
 
-test("the planner: a plan dragged to another day moves at once and goes in, the server's week read again taking its place (kept across a reload); one moved with its menu too; the dentist, and a full day, refuse, and the plan goes back saying why", { skip }, async () => {
-	const page = await open("/components");
-	const plans = (day) => page.eval(`[...document.querySelectorAll('[data-demo=planner] .day[data-day=${day}] .plan:not([inert]) .title')].map((title) => title.textContent)`);
-	const status = () => text(page, "[data-demo=planner] .status");
-	assert.deepEqual(await plans("mon"), ["Team stand-up", "Release notes"]);
-	assert.equal(await status(), "Every move is in.");
-	// Dragged to Tuesday: there at once, while the endpoint takes its 800 ms; then in.
-	await page.drag("[data-demo=planner] .day[data-day=mon] .plan:nth-child(2)", "[data-demo=planner] .day[data-day=tue]");
-	await page.wait("document.querySelector('[data-demo=planner] .status').textContent === '1 move on its way…'", 2000);
-	assert.deepEqual(await plans("tue"), ["Release notes", "Review the parser"]);
-	assert.deepEqual(await plans("mon"), ["Team stand-up"]);
-	await page.wait("document.querySelector('[data-demo=planner] .status').textContent === 'Every move is in.'", 5000);
-	assert.deepEqual(await plans("tue"), ["Release notes", "Review the parser"], "the server's week, read again");
-	// The week is the server's: a reload shows it, hydrated strictly.
-	const again = await open("/components");
-	assert.deepEqual(await again.eval("[...document.querySelectorAll('[data-demo=planner] .day[data-day=tue] .plan .title')].map((title) => title.textContent)"), ["Release notes", "Review the parser"]);
-	assert.deepEqual(again.console, []);
-	// Its menu moves one too (a keyboard's and a touch screen's way): Thursday is full then.
-	await page.eval("(() => { const select = document.querySelector('[data-demo=planner] .day[data-day=mon] .plan select'); select.value = 'thu'; select.dispatchEvent(new Event('change', { bubbles: true })); })()");
-	await page.wait("document.querySelector('[data-demo=planner] .status').textContent === 'Every move is in.'", 5000);
-	assert.deepEqual(await plans("thu"), ["Team stand-up", "Demo day prep", "Groceries"]);
-	await page.drag("[data-demo=planner] .day[data-day=tue] .plan:nth-child(1)", "[data-demo=planner] .day[data-day=thu]");
-	await page.wait("document.querySelector('[data-demo=planner] .refused span')?.textContent === 'Thursday is full: three plans a day at most.'", 5000);
-	assert.deepEqual(await plans("tue"), ["Release notes", "Review the parser"], "refused: back where it was");
-	await page.click("[data-demo=planner] .refused button");
-	await page.wait("document.querySelector('[data-demo=planner] .refused') === null");
-	// The dentist doesn't move.
-	await page.drag("[data-demo=planner] .day[data-day=wed] .plan", "[data-demo=planner] .day[data-day=mon]");
-	await page.wait("document.querySelector('[data-demo=planner] .refused span')?.textContent.startsWith('The dentist won')", 5000);
-	assert.deepEqual(await plans("wed"), ["Dentist, 9:30"]);
-	assert.deepEqual(page.errors, []);
-	assert.deepEqual(page.console, []);
-});
 
-test("the cheat sheet filters as you type", { skip }, async () => {
-	const page = await open("/syntax");
-	const rows = () => page.eval("document.querySelectorAll('.cheatsheet tbody tr').length");
-	const all = await rows();
-	assert.ok(all > 20);
-	await page.type(".cheatsheet input", "class");
-	assert.equal(await rows(), 1);
-	await page.type(".cheatsheet input", "zzz");
-	assert.equal(await rows(), 0);
-	assert.match(await text(page, ".cheatsheet-count"), /nothing matches “classzzz”/);
-	await page.eval("document.querySelector('.cheatsheet input').select()");
-	await page.press("Backspace");
-	assert.equal(await rows(), all);
-});
 
-test("the syntax tour: a small component adds and ticks books, its rows kept by key and its if switched", { skip }, async () => {
-	const page = await open("/syntax");
-	const titles = () => page.eval("[...document.querySelectorAll('.tour li')].map((li) => li.textContent.trim())");
-	assert.deepEqual(await titles(), ["Dune", "Emma"]);
-	assert.equal(await text(page, ".tour p"), "2 to read");
-	// Enter adds a book: a new row, the others kept; nothing typed, nothing added.
-	await page.eval("window.dune = document.querySelector('.tour li')");
-	await page.click(".tour > input");
-	await page.press("Enter");
-	await page.type(".tour > input", "Persuasion");
-	await page.press("Enter");
-	await page.wait("document.querySelectorAll('.tour li').length === 3");
-	assert.deepEqual(await titles(), ["Dune", "Emma", "Persuasion"]);
-	assert.equal(await page.eval("window.dune === document.querySelector('.tour li')"), true, "the first row kept");
-	assert.equal(await page.eval("document.querySelector('.tour > input').value"), "", "the field emptied");
-	assert.equal(await text(page, ".tour p"), "3 to read");
-	// Ticked off: the memo, then the if's other branch.
-	await page.click(".tour li:nth-child(2) input");
-	await page.wait("document.querySelector('.tour li:nth-child(2)').classList.contains('done')");
-	assert.equal(await text(page, ".tour p"), "2 to read");
-	for (const row of [1, 3]) await page.click(`.tour li:nth-child(${row}) input`);
-	await page.wait("document.querySelector('.tour p')?.textContent.trim() === 'All read.'");
-});
 
-test("an example's card: the .rocx, and its switch shows the Roc rocx wrote in its place, with nothing hydrated", { skip }, async () => {
-	const page = await open("/syntax");
-	const shown = () => page.eval("[...document.querySelector('.example .sources').querySelectorAll('.rocx, .roc')].filter((part) => part.offsetParent !== null).map((part) => part.className.split(' ')[0])");
-	assert.deepEqual(await shown(), ["rocx", "rocx"], "the file's name and its .rocx");
-	assert.match(await text(page, ".example .sources > .rocx"), /view : \{ name : Str, link : Str \} -> Html[\s\S]*<p class="greeting">/);
-	await page.click(".example .swap");
-	assert.deepEqual(await shown(), ["roc", "roc"], "the Roc, under its title");
-	assert.match(await text(page, ".example .sources > .roc"), /Html\.element\(/);
-	await page.click(".example .swap");
-	assert.deepEqual(await shown(), ["rocx", "rocx"], "and back");
-	assert.equal(await page.eval("document.querySelectorAll('.example .swap input:checked').length"), 0, "the other examples' switches untouched");
-});
 
-test("the escape lab can't be broken", { skip }, async () => {
-	const page = await open("/safety");
-	const presets = await page.eval("[...document.querySelectorAll('.lab-presets button')].map((b) => b.textContent)");
-	for (const [index] of presets.entries()) {
-		await page.click(`.lab-presets button:nth-child(${index + 1})`);
-		assert.equal(await page.eval("document.querySelectorAll('.lab-live *').length"), 1, `${presets[index]}: one element, the link`);
-		const href = await page.eval("document.querySelector('.lab-live a').getAttribute('href')");
-		assert.ok(!/^\s*java/i.test(href.replace(/\s/g, "")), `${presets[index]}: href ${href}`);
-	}
-	// Presets really change the demo: the harmless one's URL goes through as it is.
-	await page.click(".lab-presets button:nth-child(5)");
-	assert.equal(await page.eval("document.querySelector('.lab-live a').getAttribute('href')"), "https://www.roc-lang.org/?a=1&b=2");
-	await page.click(".lab-presets button:nth-child(3)");
-	assert.equal(await page.eval("document.querySelector('.lab-live a').getAttribute('href')"), "about:invalid#rocx-unsafe-url");
-	assert.equal(await page.eval("document.querySelectorAll('.lab-fields input')[1].value"), " java\tscript:alert(1)");
-	await page.eval("document.querySelector('.lab-fields input').select()");
-	await page.type(".lab-fields input", '<img src=x onerror="window.pwned = 1">');
-	assert.equal(await page.eval("document.querySelectorAll('.lab-live img').length"), 0);
-	assert.equal(await page.eval("window.pwned"), undefined);
-	assert.match(await text(page, ".lab-markup"), /&lt;img src=x onerror=&quot;window.pwned = 1&quot;&gt;/);
-});
 
 /** How many frames a demo ran in `ms` (the runtime's `frame`, as the page tells it: `rocx:frame`). */
 async function frames(page, demo, ms) {
@@ -745,290 +1469,9 @@ async function frames(page, demo, ms) {
 	return page.eval("window.framed");
 }
 
-test("snake: a click starts it, arrows steer without scrolling, Tab leaves, Space pauses time", { skip }, async () => {
-	const page = await open("/showcase");
-	assert.match(await text(page, ".board .board-title"), /Snake, in Roc/);
-	assert.equal(await page.eval("Number(getComputedStyle(document.querySelector('.board-message')).zIndex) > Number(getComputedStyle(document.querySelector('.part.head')).zIndex)"), true, "the message is above the snake");
-	assert.equal(await frames(page, "snake", 300), 0, "no frames while the game waits");
-	await page.eval("window.head = document.querySelector('.part.head'); window.headX = window.head.style.getPropertyValue('--x')");
-	await page.eval(`window.effects = []; document.addEventListener("rocx:effect", (e) => window.effects.push(e.detail))`);
-	await page.eval(LISTEN);
-	await page.click(".board");
-	assert.equal(await page.eval("document.querySelector('.board-message')"), null, "playing: the message is gone");
-	assert.equal(await page.eval("document.querySelector('.board').classList.contains('playing')"), true);
-	assert.deepEqual(await page.eval("window.effects"), [{ demo: "snake", name: "audio.play", arg: { url: "/sounds/start.wav", volume: 1, rate: 1 } }], "starting plays its sound, once");
-	await page.wait("window.played.length === 1");
-	assert.deepEqual(await page.eval("window.played"), [["/sounds/start.wav", 1, 1]], "by the audio plugin's player");
-	assert.equal(await page.eval("document.querySelector('sound-effect')"), null, "a sound is a call, not an element");
-	const sound = await fetch(`${site.url}/sounds/start.wav`);
-	assert.equal(sound.status, 200);
-	assert.equal(sound.headers.get("content-type"), "audio/wav", "the native server serves sound files as sound");
-	assert.ok((await frames(page, "snake", 300)) > 5, "frames while it runs");
-	assert.equal(await page.eval("window.head === document.querySelector('.part.head')"), true, "the head is the same element, moved: a row per place");
-	assert.notEqual(await page.eval("window.head.style.getPropertyValue('--x')"), await page.eval("window.headX"), "and it moved on");
-	const scrolled = await page.eval("scrollY");
-	await page.press("ArrowDown");
-	await new Promise((resolve) => setTimeout(resolve, 400));
-	assert.match(await page.eval("document.querySelector('.part.head').className"), /\bdown\b/);
-	assert.equal(await page.eval("scrollY"), scrolled, "the arrow steered, and didn't scroll the page");
-	await page.press(" ");
-	assert.equal(await text(page, ".board .board-title"), "Paused");
-	assert.equal(await frames(page, "snake", 300), 0, "paused: no frames");
-	await page.press("Tab");
-	assert.equal(await page.eval("document.activeElement.classList.contains('board')"), false, "Tab moved the focus on");
-	// A level starts over, ready, at its speed: Easy, Medium and Hard keep one; Impossible speeds up.
-	const level = async (name) => {
-		await page.eval(`[...document.querySelectorAll('.snake-levels button')].find((b) => b.textContent.trim() === ${JSON.stringify(name)}).click()`);
-		await page.wait(`document.querySelector('.snake-levels [aria-pressed="true"]')?.textContent.trim() === ${JSON.stringify(name)}`);
-		return text(page, ".snake-stat:nth-child(4) b");
-	};
-	assert.equal(await level("Easy"), "5.0");
-	assert.match(await text(page, ".board .board-title"), /Snake, in Roc/, "ready again");
-	assert.equal(await level("Hard"), "10.0");
-	assert.equal(await level("Impossible"), "10.0");
-	assert.equal(await level("Medium"), "6.7");
-});
 
-test("timers: the stopwatch's interval stops with its clear!, the search waits for a pause, and the clock's goes with it", { skip }, async () => {
-	const page = await open("/showcase");
-	const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
-	const timer = (n) => `.timers .timer:nth-child(${n})`;
-	const number = async (selector) => Number.parseFloat(await text(page, selector));
-	// The clock's interval runs from when the page wakes up; hidden, it stops: no tick is heard.
-	await page.wait("Number.parseInt(document.querySelector('.timers .timer:nth-child(3) .timer-note:last-child').textContent) >= 1", 3000);
-	await page.click(`${timer(3)} input[type=checkbox]`);
-	assert.equal(await page.eval("document.querySelector('.timers .clock')"), null);
-	const heard = await text(page, `${timer(3)} .timer-note:last-child`);
-	await sleep(1200);
-	assert.equal(await text(page, `${timer(3)} .timer-note:last-child`), heard, "no tick once the clock is gone");
-	// The stopwatch: Start runs it, Stop clears its interval.
-	assert.equal(await text(page, `${timer(1)} .timer-face b`), "0.0");
-	await page.click(`${timer(1)} .timer-actions button`);
-	await page.wait("Number.parseFloat(document.querySelector('.timers .timer-face b').textContent) >= 0.3", 3000);
-	await page.click(`${timer(1)} .timer-actions button`);
-	const stopped = await number(`${timer(1)} .timer-face b`);
-	await sleep(300);
-	assert.equal(await number(`${timer(1)} .timer-face b`), stopped, "stopped: its interval, cleared");
-	// The search: keys quicker than the pause clear the last one's timeout, so it runs once.
-	await page.type(`${timer(2)} input`, "s");
-	await page.type(`${timer(2)} input`, "w");
-	assert.equal(await text(page, `${timer(2)} .timer-note`), "Waiting for a pause in the typing…");
-	await page.wait("document.querySelector('.timers .timer:nth-child(2) .timer-note').textContent.includes('“sw”')", 3000);
-	assert.equal(await text(page, `${timer(2)} .timer-note:nth-of-type(2)`), "2 keys, 1 search");
-	assert.deepEqual(await page.eval("[...document.querySelectorAll('.timer-birds li')].map((li) => li.textContent)"), ["swallow", "swan", "swift"]);
-	assert.deepEqual(page.errors, []);
-});
 
-test("the flock flies, grows and shrinks by its buttons or a number typed, and stops when the sky is empty", { skip }, async () => {
-	const page = await open("/showcase");
-	const birds = () => page.eval("document.querySelectorAll('.bird').length");
-	const field = () => page.eval("document.querySelector('.flock-count').value");
-	assert.equal(await birds(), 4);
-	assert.equal(await field(), "4");
-	const before = await page.eval("[...document.querySelectorAll('.bird')].map((b) => b.getAttribute('style'))");
-	const flying = await frames(page, "birds", 300);
-	assert.ok(flying > 5, "a frame at a time");
-	assert.ok(flying < 100, `one run a frame, not more (${flying} in 300 ms)`);
-	const after = await page.eval("[...document.querySelectorAll('.bird')].map((b) => b.getAttribute('style'))");
-	assert.ok(before.every((style, i) => style !== after[i]), "every bird moved");
-	await page.eval("window.first = document.querySelector('.bird')");
-	await page.eval(`window.effects = []; document.addEventListener("rocx:effect", (e) => window.effects.push(e.detail))`);
-	await page.click('[aria-label="One more bird"]');
-	assert.equal(await birds(), 5);
-	assert.equal(await page.eval("window.first === document.querySelector('.bird')"), true, "the others kept their elements");
-	const pops = await page.eval("window.effects.filter((e) => e.arg.url === '/sounds/pop.wav')");
-	assert.equal(pops.length, 1, "a bird more pops");
-	assert.ok(Math.abs(pops[0].arg.rate - 520 / 440) < 1e-9, `at its pitch: 520 Hz, pop.wav played at ${pops[0].arg.rate}`);
-	await page.click('[aria-label="Five more birds"]');
-	assert.equal(await birds(), 10);
-	assert.equal(await field(), "10");
-	// Typed: each key resizes the flock; frames don't write over the field, even when it is empty.
-	const typed = async (text) => {
-		await page.eval("document.querySelector('.flock-count').value = ''");
-		await page.type(".flock-count", text);
-	};
-	await typed("12");
-	assert.equal(await birds(), 12);
-	await typed("999");
-	assert.equal(await birds(), 200, "at most 200");
-	assert.equal(await field(), "200", "the field says so");
-	await page.eval("document.querySelector('.flock-count').select()");
-	await page.press("Backspace");
-	await new Promise((resolve) => setTimeout(resolve, 200));
-	assert.equal(await field(), "", "the birds fly on, and the field stays as you left it");
-	assert.equal(await birds(), 200);
-	await page.click('[aria-label="Five birds fewer"]');
-	assert.equal(await birds(), 195);
-	assert.equal(await field(), "195");
-	await typed("1");
-	await page.click('[aria-label="One bird fewer"]');
-	assert.equal(await birds(), 0);
-	assert.match(await text(page, ".arena"), /Empty sky/);
-	assert.equal(await frames(page, "birds", 300), 0, "no birds, no frames");
-	assert.equal(await page.eval("document.querySelector('[aria-label=\"One bird fewer\"]').disabled"), true);
-	assert.equal(await page.eval("document.querySelector('[aria-label=\"Five birds fewer\"]').disabled"), true);
-	assert.deepEqual(page.errors, []);
-});
 
-test("charts: each glides to other data and stops, Auto gives it more until pressed, bars, slices and dots come and go, and three looks restyle them", { skip }, async () => {
-	const page = await open("/ecosystem/charts");
-	const demos = ["chart-bar", "chart-stacked", "chart-line", "chart-area", "chart-sparkline", "chart-donut", "chart-scatter", "chart-heatmap"];
-	const all = (selector) => `[...document.querySelectorAll(${JSON.stringify(selector)})]`;
-	const settled = async (demo) => {
-		// A glide is over in well under a second; then no frames at all.
-		await new Promise((resolve) => setTimeout(resolve, 900));
-		assert.equal(await frames(page, demo, 300), 0, `${demo}: no frames once it is there`);
-	};
-	const roll = async (demo) => {
-		await page.click(`[data-demo="${demo}"] .roll`);
-		assert.ok((await frames(page, demo, 150)) > 3, `${demo}: frames while it glides`);
-	};
-
-	// Auto is on from the start; pressed, it stops, and the charts stay where they are.
-	assert.deepEqual(await page.eval(`${all(".auto")}.map((button) => button.getAttribute("aria-pressed"))`), demos.map(() => "true"));
-	for (const demo of demos) await page.click(`[data-demo="${demo}"] .auto`);
-	assert.deepEqual(await page.eval(`${all(".auto")}.map((button) => button.getAttribute("aria-pressed"))`), demos.map(() => "false"));
-	for (const demo of demos) await settled(demo);
-
-	// Bars: from the server, the most first; another morning glides them, sorted still, each slid to
-	// its place; a kind not seen shrinks into the axis, and is gone once it has.
-	const heights = () => page.eval(`${all("[data-demo=chart-bar] .bar:not([inert]) rect")}.map((rect) => Number(rect.getAttribute("height")))`);
-	const before = await heights();
-	assert.ok(before.length >= 4, "a bar for each kind seen, from the server");
-	assert.deepEqual(before, [...before].sort((a, b) => b - a), "the most first");
-	let going = 0;
-	for (let i = 0; i < 6 && !going; i++) {
-		await roll("chart-bar");
-		going = await page.eval(`${all("[data-demo=chart-bar] .bar[inert]")}.length`);
-		if (going) assert.equal(await page.eval(`document.querySelector("[data-demo=chart-bar] .bar[inert] rect").getAnimations().length`), 1, "a bar going plays its transition out");
-		await settled("chart-bar");
-	}
-	assert.ok(going > 0, "a kind not seen shrinks into the axis");
-	assert.equal(await page.eval(`${all("[data-demo=chart-bar] .bar[inert]")}.length`), 0, "and then it is gone");
-	const sorted = await heights();
-	assert.notDeepEqual(sorted, before, "other counts");
-	assert.deepEqual(sorted, [...sorted].sort((a, b) => b - a), "the most first, still");
-	const xs = await page.eval(`${all("[data-demo=chart-bar] .bar rect")}.map((rect) => Number(rect.getAttribute("x")))`);
-	assert.deepEqual(xs, [...xs].sort((a, b) => a - b), "each bar slid to its place, left to right");
-	assert.equal(await page.eval(`${all("[data-demo=chart-bar] .bar rect")}.every((rect) => rect instanceof SVGRectElement && rect.getBBox().height > 0)`), true, "a bar made in the browser is SVG, and drawn");
-
-	// The line glides to another day's values, through the frames between.
-	const line = () => page.eval(`document.querySelector("[data-demo=chart-line] path.line").getAttribute("d")`);
-	const day = await line();
-	await page.click("[data-demo=chart-line] .roll");
-	await new Promise((resolve) => setTimeout(resolve, 50));
-	const between = await line();
-	await settled("chart-line");
-	assert.notEqual(between, day, "the line moves");
-	assert.notEqual(await line(), between, "a frame at a time");
-	// The hours along the bottom, one apart (LineChart.evenly), as the demo writes them; pointed at,
-	// the hour nearest the pointer: its value over the plot, its hour on the axis, in the ticks' place.
-	const across = `${all("[data-demo=chart-line] .ticks .across")}.map((tick) => tick.textContent)`;
-	assert.deepEqual(await page.eval(across), ["0:00", "5:00", "10:00", "15:00", "20:00"]);
-	await page.eval(`document.querySelector("[data-demo=chart-line] svg").scrollIntoView({ block: "center" })`);
-	const plot = await page.eval(`(() => { const box = document.querySelector("[data-demo=chart-line] svg").getBoundingClientRect(); return { x: box.left, y: box.top, width: box.width, height: box.height }; })()`);
-	await page.send("Input.dispatchMouseEvent", { type: "mouseMoved", x: plot.x + (plot.width * (48 + (572 * 14) / 23)) / 640, y: plot.y + plot.height / 2 });
-	await page.wait(`document.querySelector("[data-demo=chart-line] .spot").classList.contains("shown")`, 3000);
-	assert.equal(await page.eval(`[...document.querySelectorAll("[data-demo=chart-line] .spot text")].at(-1).textContent`), "14:00");
-	await page.wait(`getComputedStyle(document.querySelector("[data-demo=chart-line] .ticks .across")).opacity === "0"`, 3000);
-	await page.send("Input.dispatchMouseEvent", { type: "mouseMoved", x: plot.x - 40, y: plot.y - 40 });
-	await page.wait(`!document.querySelector("[data-demo=chart-line] .spot").classList.contains("shown")`, 3000);
-
-	// Slices: a slice keeps its colour; one whose language is gone shrinks to nothing, and goes.
-	const slices = () => page.eval(`Object.fromEntries(${all("[data-demo=chart-donut] .slice")}.map((slice) => [slice.getAttribute("aria-label").split(":")[0], slice.dataset.slot]))`);
-	const colours = await slices();
-	assert.deepEqual(Object.keys(colours), ["Roc", "Zig", "Rust", "JavaScript", "CSS"], "a slice a language, from the server");
-	let shrank = false;
-	for (let i = 0; i < 8 && !shrank; i++) {
-		await roll("chart-donut");
-		const legend = await page.eval(`${all("[data-demo=chart-donut] .legend li:not([inert]) .name")}.map((name) => name.textContent)`);
-		if (!legend.includes("CSS")) {
-			assert.equal(await page.eval(`${all("[data-demo=chart-donut] .slice")}.length`), 5, "the slice going is still there, shrinking");
-			await settled("chart-donut");
-			assert.equal(await page.eval(`${all("[data-demo=chart-donut] .slice")}.length`), 4, "and then it is gone");
-			shrank = true;
-		} else await settled("chart-donut");
-		for (const [language, slot] of Object.entries(await slices())) assert.equal(slot, colours[language], `${language} keeps its colour`);
-	}
-	assert.ok(shrank, "a project without CSS");
-	assert.match(await text(page, "[data-demo=chart-donut] .big"), /^\d+(\.\d)?k?$/, "the total in the middle");
-
-	// Dots: another catch moves them, a dot for each bird caught.
-	const dots = () => page.eval(`${all("[data-demo=chart-scatter] .dot")}.map((dot) => dot.getAttribute("cx") + "," + dot.getAttribute("cy"))`);
-	const caught = await dots();
-	await roll("chart-scatter");
-	await settled("chart-scatter");
-	assert.notDeepEqual(await dots(), caught, "the dots moved");
-	assert.equal(await page.eval(`${all("[data-demo=chart-scatter] .dot")}.every((dot) => dot instanceof SVGCircleElement && dot.getBBox().width > 0)`), true, "a dot made in the browser is SVG, and drawn");
-
-	// Stacked: a part for each source in each month, before and after another half-year.
-	const parts = () => page.eval(`${all("[data-demo=chart-stacked] .part:not([inert])")}.length`);
-	const months = () => page.eval(`${all("[data-demo=chart-stacked] .column:not([inert])")}.length`);
-	assert.equal(await parts(), (await months()) * 3, "three parts a month, from the server");
-	await roll("chart-stacked");
-	await settled("chart-stacked");
-	assert.equal(await parts(), (await months()) * 3, "three parts a month, another half-year");
-
-	// Stacked area: a band for each source, from the server, the legend saying the fortnight's in
-	// shares that add up to 100; another fortnight glides the bands to it.
-	const bands = () => page.eval(`${all("[data-demo=chart-area] path.band")}.map((band) => band.getAttribute("d"))`);
-	assert.deepEqual(await page.eval(`${all("[data-demo=chart-area] .legend .name")}.map((name) => name.textContent)`), ["Search", "Social", "Email"]);
-	assert.equal(await page.eval(`${all("[data-demo=chart-area] .legend .share")}.reduce((sum, share) => sum + parseInt(share.textContent), 0)`), 100, "the fortnight's shares add up to 100");
-	const fortnight = await bands();
-	assert.equal(fortnight.length, 3, "a band a source");
-	await roll("chart-area");
-	await settled("chart-area");
-	assert.notDeepEqual(await bands(), fortnight, "the bands moved");
-
-	// Sparklines glide to another day.
-	const sparks = () => page.eval(`${all("[data-demo=chart-sparkline] .sparkline .line")}.map((line) => line.getAttribute("d"))`);
-	const spark = await sparks();
-	assert.equal(spark.length, 3, "a line a tile");
-	await roll("chart-sparkline");
-	await settled("chart-sparkline");
-	assert.notDeepEqual(await sparks(), spark, "the lines moved");
-
-	// The heatmap's cells take another week's strengths, and the browser fades them: no frames.
-	const strengths = () => page.eval(`${all("[data-demo=chart-heatmap] rect.cell")}.map((cell) => cell.style.getPropertyValue("--strength"))`);
-	const week = await strengths();
-	assert.equal(week.length, 7 * 24, "a cell an hour, a row a day");
-	await page.click("[data-demo=chart-heatmap] .roll");
-	assert.equal(await frames(page, "chart-heatmap", 300), 0, "no frames: a CSS transition");
-	assert.notDeepEqual(await strengths(), week, "another week");
-
-	// Looks: Blueprint outlines thin bars in monospace, Paper sets wide ones in a serif, and makes
-	// the donut a pie, with no middle.
-	const bar = () =>
-		page.eval(`(() => {
-			const rect = document.querySelector("[data-demo=chart-bar] .bar rect");
-			return { width: Number(rect.getAttribute("width")), fill: getComputedStyle(rect).fillOpacity, font: getComputedStyle(rect.closest("svg")).fontFamily };
-		})()`);
-	const neon = await bar();
-	await page.click("[data-demo=chart-bar] .looks button:nth-child(2)");
-	assert.equal(await page.eval(`document.querySelector("[data-demo=chart-bar] .stage").dataset.look`), "blueprint");
-	// The chart is kept (its padding is a prop, a getter: D-039), so its bars fade to the look's fill
-	// (a CSS transition, 0.15 s) rather than being made anew in it.
-	await page.wait(`getComputedStyle(document.querySelector("[data-demo=chart-bar] .bar rect")).fillOpacity === "0.2"`, 2000);
-	const blueprint = await bar();
-	assert.ok(blueprint.width < neon.width, "thinner bars");
-	assert.equal(blueprint.fill, "0.2", "outlined, barely filled");
-	assert.match(blueprint.font, /mono/i);
-	await page.click("[data-demo=chart-bar] .looks button:nth-child(3)");
-	const paper = await bar();
-	assert.ok(paper.width > neon.width, "wider bars");
-	assert.match(paper.font, /Georgia/);
-	assert.equal(await page.eval(`getComputedStyle(document.querySelector("[data-demo=chart-donut] .middle")).display`), "inline", "a ring has a middle");
-	await page.click("[data-demo=chart-donut] .looks button:nth-child(3)");
-	assert.equal(await page.eval(`getComputedStyle(document.querySelector("[data-demo=chart-donut] .middle")).display`), "none", "a pie has none");
-
-	// Auto again: a new day comes by itself, 3.3 seconds on.
-	await page.click("[data-demo=chart-line] .auto");
-	const now = await line();
-	await new Promise((resolve) => setTimeout(resolve, 3700));
-	assert.notEqual(await line(), now, "Auto gave the line another day");
-	await page.click("[data-demo=chart-line] .auto");
-	assert.deepEqual(page.errors, []);
-});
 
 // The admin package (packages/admin): its page, /ecosystem/admin.
 test("admin: its page shows the package's own pages, rendered with the page into sandboxed frames, and the statements a list runs", { skip }, async () => {
@@ -1061,337 +1504,14 @@ test("admin: its page shows the package's own pages, rendered with the page into
 	assert.match(decoded(html), /"title" ilike \$1 or "blurb" ilike \$1\) and "state" = \$2 and "price" >= \$3::numeric[\s\S]*-- \$1 = '%cloud%', \$2 = 'published', \$3 = '10'/);
 });
 
-test("forms: the page shows what the schema says and the endpoint answers, and the demo checks as it is typed and on Send, asking nothing", { skip }, async () => {
-	const page = await open("/ecosystem/forms");
-	// Rendered from the package as the site is built: the endpoint's refusal, read back, and each code's English.
-	const cells = (table) => page.eval(`[...document.querySelectorAll("#${table} tbody tr")].map((row) => [...row.cells].map((cell) => cell.textContent.trim()))`);
-	assert.deepEqual((await cells("forms-answer")).map(([field, code]) => `${field} ${code}`), ["name required", "email not_email", "age too_small", "password too_short", "confirm not_same", "terms unchecked"]);
-	assert.deepEqual((await cells("forms-codes")).find(([code]) => code === "TooShort(8)"), ["TooShort(8)", "too_short (min: 8)", "Use at least 8 characters"]);
-	assert.deepEqual((await cells("forms-regex")).at(-1).slice(2), ["no", "nowhere"], "the trap, a step per character");
 
-	const issues = (name) => page.eval(`[...document.querySelectorAll("#field-${name}-issues li")].map((li) => li.textContent)`);
-	const invalid = (name) => page.eval(`document.querySelector("#field-${name}").getAttribute("aria-invalid")`);
-	const leave = (name) => page.eval(`document.querySelector("#field-${name}").blur()`);
-	// The schema's attributes, on the inputs.
-	assert.equal(await page.eval(`document.querySelector("#field-email").type`), "email");
-	assert.equal(await page.eval(`document.querySelector("#field-password").type`), "password");
-	assert.equal(await page.eval(`document.querySelector("#field-age").getAttribute("min")`), "18");
-	// Typed, and not yet left: nothing said. Left: its issue, and the input says so. Typed on: gone.
-	await page.type("#field-email", "ada@");
-	assert.deepEqual(await issues("email"), []);
-	await leave("email");
-	await page.wait(`document.querySelector("#field-email").getAttribute("aria-invalid") === "true"`);
-	assert.deepEqual(await issues("email"), ["Enter an email address, like name@example.com"]);
-	assert.equal(await page.eval(`document.querySelector("#field-email").getAttribute("aria-describedby")`), "field-email-issues");
-	await page.type("#field-email", "Example.com");
-	await page.wait(`document.querySelector("#field-email").getAttribute("aria-invalid") === "false"`);
-	assert.deepEqual(await issues("email"), []);
-	// Send: every issue at its field, and in the summary; nothing read.
-	await page.click('[data-demo="forms"] button[type="submit"]');
-	await page.wait(`document.querySelector(".issue-summary") !== null`);
-	assert.deepEqual(await issues("name"), ["Fill this in"]);
-	assert.equal(await invalid("terms"), "true");
-	assert.deepEqual(await page.eval(`[...document.querySelectorAll(".issue-summary a")].map((a) => a.getAttribute("href"))`), ["#field-name", "#field-age", "#field-password", "#field-confirm", "#field-terms"]);
-	assert.equal(await text(page, ".issue-summary a"), "Name: Fill this in", "each link says which field it is about");
-	assert.equal(await text(page, "[data-demo=forms] .read"), "");
-	// The rest filled in, the passwords differing: the check across them, once both are there.
-	await page.type("#field-name", "  Ada ");
-	await page.type("#field-age", "36");
-	await page.type("#field-password", "correct horse");
-	await page.type("#field-confirm", "correct hose");
-	await page.click("#field-terms");
-	await page.wait(`document.querySelectorAll("#field-confirm-issues li").length === 1`);
-	assert.deepEqual(await issues("confirm"), ["These don't match"]);
-	await page.eval(`(() => { const input = document.querySelector("#field-confirm"); input.value = "correct horse"; input.dispatchEvent(new Event("input", { bubbles: true })); })()`);
-	// Nothing wrong: the summary goes, and what the form reads shows, trimmed and lowercased.
-	await page.wait(`document.querySelector(".issue-summary") === null`);
-	assert.equal(await text(page, "[data-demo=forms] .read"), 'It reads: { name: "Ada", email: "ada@example.com", age: 36, terms: Bool.True, passwords: … }');
-	assert.equal(await page.eval("location.pathname"), "/ecosystem/forms", "the page stays");
-	assert.equal(await page.eval(`document.querySelector("#field-password").getAttribute("value") ?? ""`), "", "a password typed is never written into the page");
-	// Start again (`reset!`): every field as it started (empty), nothing said, nothing read, and the
-	// inputs the same ones, focus kept.
-	await page.eval(`document.querySelector("#field-name").focus()`);
-	await page.eval(`document.querySelector("#field-name").dataset.kept = "yes"`);
-	await page.eval(`document.querySelector('[data-demo="forms"] .again').click()`);
-	await page.wait(`document.querySelector("#field-name").value === ""`);
-	assert.deepEqual(await page.eval(`["name", "email", "age", "password", "confirm"].map((name) => document.querySelector("#field-" + name).value)`), ["", "", "", "", ""]);
-	assert.equal(await page.eval(`document.querySelector("#field-terms").checked`), false);
-	assert.equal(await page.eval(`document.querySelectorAll('[data-demo="forms"] .issues li').length`), 0, "no issue shows");
-	assert.equal(await invalid("name"), "false");
-	assert.equal(await text(page, "[data-demo=forms] .read"), "");
-	assert.equal(await page.eval(`document.querySelector("#field-name").dataset.kept ?? null`), "yes", "the same input");
-	assert.deepEqual((await asked(page)).filter((path) => !loads().includes(path)), [], "and asks for nothing");
-	assert.deepEqual(page.errors, []);
-});
 
-test("guard: its tables are the package's answers, and its limit runs in the browser with a clock moved by hand", { skip }, async () => {
-	const page = await open("/ecosystem/guard");
-	// Worked out by the package when the page was built.
-	const prose = await page.eval("document.querySelector('main').innerText");
-	assert.match(prose, /5\s+429, Retry-After: 7\s+429, Retry-After: 67/, "the sixth request at second 5, under each limit");
-	assert.match(prose, /Hops\(1\)\s+198\.51\.100\.4/, "behind one proxy, the address it saw");
-	assert.match(prose, /Hops\(2\)\s+6\.6\.6\.6/, "claiming two trusts what the client wrote");
-	assert.match(prose, /jo\s+8\s+on\s+on/, "jo falls in the quarter");
-	assert.match(prose, /cy\s+35\s+off\s+on/, "cy doesn't, but has it in development");
-	assert.match(prose, /The new checkout, for ada[\s\S]*The old checkout, for cy/, "<Flagged>, rendered for each");
-	assert.match(prose, /content-security-policy: default-src 'self'; script-src 'self' 'wasm-unsafe-eval'/);
 
-	// The live demo: 5 at once, then one every 12 seconds.
-	const demo = "[data-demo=guard-limit]";
-	const said = () => page.eval(`[...document.querySelectorAll("${demo} .answers li")].map((li) => (li.classList.contains("refused") ? "refused " : "") + li.textContent.replace(/\\s+/g, " ").trim())`);
-	for (let i = 0; i < 6; i++) await page.click(`${demo} .send`);
-	const sixth = await said();
-	assert.equal(sixth[0], "refused Second 0 429 Too Many Requests, Retry-After: 12", "the sixth is refused");
-	assert.equal(sixth[1], "Second 0 200 OK, RateLimit-Remaining: 0", "the fifth was the last");
-	await page.click(`${demo} .actions button:nth-child(3)`);
-	await page.click(`${demo} .send`);
-	assert.equal((await said())[0], "Second 12 200 OK, RateLimit-Remaining: 0", "a token back after 12 seconds");
-	// A sliding window starts again, and lets nothing more through until the five weigh less.
-	await page.click(`${demo} .kinds button:nth-child(2)`);
-	assert.deepEqual(await said(), [], "switching starts again");
-	assert.equal(await text(page, `${demo} .clock`), "Second 0 · 5 a minute");
-	for (let i = 0; i < 6; i++) await page.click(`${demo} .send`);
-	assert.equal((await said())[0], "refused Second 0 429 Too Many Requests, Retry-After: 72");
-	await page.click(`${demo} .actions button:nth-child(4)`);
-	await page.click(`${demo} .send`);
-	assert.equal((await said())[0], "refused Second 60 429 Too Many Requests, Retry-After: 12", "a minute on, last minute's five still weigh");
-	assert.equal(await page.eval(`document.querySelectorAll("${demo} .answers li").length`), 6, "the last six answers, no more");
-	assert.deepEqual(page.errors, []);
-});
 
-test("intl: the picker writes the demo again in the language picked (right to left in Arabic), and n changes every line", { skip }, async () => {
-	const page = await open("/ecosystem/intl");
-	const demo = "[data-demo=intl]";
-	const said = () => page.eval(`[...document.querySelectorAll("${demo} dd")].map((dd) => dd.textContent)`);
-	const pick = async (tag) => {
-		await page.eval(`(() => { const select = document.querySelector("${demo} select.language"); select.value = ${JSON.stringify(tag)}; select.dispatchEvent(new Event("input", { bubbles: true })); })()`);
-		await page.wait(`document.querySelector("${demo} dd").lang === ${JSON.stringify(tag)}`);
-	};
-	const press = async (button, times, n) => {
-		for (let i = 0; i < times; i++) await page.click(`${demo} .${button}`);
-		await page.wait(`document.querySelector("${demo} .count").textContent === "n = ${n}"`);
-	};
 
-	assert.deepEqual(await said(), ["3,703.5", "€59.97", "3 days ago", "Saturday, November 21, 2026"], "rendered in English");
-	await pick("pl");
-	assert.deepEqual(await said(), ["3703,5", "59,97\u00a0€", "3 dni temu", "sobota, 21 listopada 2026"], "in Polish, at once");
-	await press("more", 2, 5);
-	assert.equal((await said())[0], "6172,5");
-	await pick("ar");
-	assert.equal(await page.eval(`document.querySelector("${demo} dd").dir`), "rtl", "Arabic, right to left");
-	assert.equal((await said())[2], "قبل 5 أيام");
-	await pick("en");
-	await press("fewer", 5, 0);
-	assert.deepEqual(await said(), ["0", "€0.00", "today", "Saturday, November 21, 2026"]);
-	assert.equal(await page.eval(`document.querySelector("${demo} .fewer").disabled`), true, "no fewer than none");
-	// The rest of the page is written by the package as the site is built: the demo's message among it.
-	const files = await page.eval(`[...document.querySelectorAll("table.files tbody tr")].map((row) => [...row.cells].map((cell) => cell.textContent))`);
-	assert.equal(files.length, 8, "the message at eight counts");
-	assert.deepEqual(files.find((row) => row[0] === "22"), ["22", "22 files", "22 Dateien", "22 pliki", "22 ملفًا", "22 件のファイル"]);
-	assert.equal(files.find((row) => row[0] === "2")[4], "ملفان", "Arabic's dual");
-	assert.equal(await page.eval(`document.querySelectorAll("table.locales tbody tr").length`), 20, "ten locales, twice");
-	assert.equal(await page.eval(`document.querySelectorAll(".problems li").length`), 4, "the catalog's four problems");
-	assert.deepEqual(page.errors, []);
-});
 
-test("markdown: its examples are rendered when the site is built: headings with ids, a table, tasks, a table of contents, raw HTML as text, a javascript: link pointing nowhere, posts from their frontmatter", { skip }, async () => {
-	const html = await (await fetch(`${site.url}/ecosystem/markdown`, { headers: { accept: "text/html" } })).text();
-	// The first example: a heading with its id, a table's alignment, a tight task list.
-	assert.ok(html.includes('<h3 id="a-morning-by-the-river">A morning by the river</h3>'), "a heading, its id from its text");
-	assert.ok(html.includes('<th align="right">Seen</th>'), "a table's column, aligned as its delimiter row says");
-	assert.ok(html.includes('<li class="task"><input type="checkbox" checked disabled> Binoculars</li>'), "a done task, in a tight list");
-	// The table of contents: each heading a link to its id, a reading time.
-	for (const id of ["before-you-go", "what-to-bring", "on-the-path", "afterwards"]) {
-		assert.ok(html.includes(`href="#${id}"`) && html.includes(`id="${id}"`), `the contents link to #${id}, and it is there`);
-	}
-	assert.match(html, /\d+ min read · \d+ words/);
-	// The hooks: an anchor after a heading, a code block drawn by the site's <Code>, a link to another site in a new tab.
-	assert.ok(html.includes('href="#counting-what-you-see" aria-label="Link to this section">#</a>'), "the heading hook's anchor");
-	assert.match(html, /<figure class="code[^"]*">\s*<figcaption[^>]*>roc<\/figcaption>/, "the code hook's <Code>, titled with the block's language");
-	assert.ok(html.includes('href="https://www.roc-lang.org" target="_blank" rel="noopener"'), "the link hook");
-	// Safety: the script as text, never as a script; the javascript: link replaced.
-	assert.ok(html.includes("&lt;script&gt;alert(&quot;hello&quot;)&lt;/script&gt;"), "raw HTML shown as text");
-	assert.equal(html.includes('<script>alert("hello")'), false, "never as a script");
-	assert.ok(html.includes('href="about:invalid#rocx-unsafe-url"'), "the javascript: link points nowhere");
-	// The collection: each post's title and tags from its frontmatter; the draft says so.
-	assert.ok(html.includes("The heron on the far bank"), "a post's title, from its frontmatter");
-	assert.match(html, /2026-11-21 · 1 min · birds, garden · draft/, "a draft's date, reading time and tags");
-	// Rendered on the server alone: the browser's copy of the page has none of it (it is all in
-	// <NoHydration>), and the page hydrates strictly around what the server rendered.
-	assert.doesNotMatch(readFileSync(join(out, "client", "Generated", "EcosystemMarkdownPage.roc"), "utf8"), /Markdown(Demo|Toc|Hooks|Safety|Posts)/);
-	const page = await open("/ecosystem/markdown");
-	assert.equal(await page.eval("document.querySelectorAll('.markdown').length"), 5);
-	assert.deepEqual(page.errors, []);
-});
 
-test("mcp: the page shows what its server answered as the site was built, in both eras, and nothing on it hydrates", { skip }, async () => {
-	const page = await open("/ecosystem/mcp");
-	const exchanges = await page.eval(`[...document.querySelectorAll(".mcp-exchange")].map((exchange) => {
-		const [request, answer] = [...exchange.querySelectorAll("figure.code pre")].map((pre) => [...pre.querySelectorAll(".line")].map((line) => line.textContent).join("\\n"));
-		return { title: exchange.querySelector("summary").textContent.trim(), request, answer, open: exchange.open };
-	})`);
-	assert.equal(exchanges.length, 10);
-	assert.deepEqual(exchanges.map((exchange) => exchange.open), [true, ...Array(9).fill(false)], "the first one open");
-	const answer = (title) => exchanges.find((exchange) => exchange.title.startsWith(title))?.answer ?? "";
-	assert.match(answer("An earlier client"), /^200\n[\s\S]*"protocolVersion": "2025-11-25"/);
-	assert.match(answer("A current client"), /^200\n[\s\S]*"resultType": "complete"[\s\S]*"supportedVersions": \[\n\s*"2026-07-28"/);
-	assert.match(answer("The tools"), /"name": "convert"[\s\S]*"readOnlyHint": true/);
-	assert.match(answer("A tool, called"), /"structuredContent": \{\n\s*"fahrenheit": 98\.6/);
-	assert.match(answer("A refusal"), /below absolute zero[\s\S]*"isError": true/);
-	assert.match(answer("So do arguments"), /Invalid arguments for convert[\s\S]*"isError": true/);
-	assert.match(answer("A resource a template"), /"text": "78\.4 °C"/);
-	assert.match(answer("One no template has"), /"code": -32602,\n\s*"message": "Resource not found"/);
-	assert.match(answer("A prompt"), /Explain the Kelvin scale/);
-	assert.match(answer("Nothing is pushed"), /^405\n\nMCP is asked by POST here, not GET$/);
-	assert.match(exchanges[3].request, /^POST \/mcp\n[\s\S]*mcp-method: tools\/call\nmcp-name: convert\n\n\{/, "a current request's headers repeat its method and its tool");
-	assert.equal(await page.eval("document.querySelectorAll('[data-demo]').length"), 0, "no demo: the page is text, and the build's answers");
-	assert.deepEqual(page.errors, []);
-});
 
-test("presence: the room in the browser joins, types and leaves at a press, Auto moves the cursors, and the samples come rendered", { skip }, async () => {
-	const page = await open("/ecosystem/presence");
-	const demo = "[data-demo=presence]";
-	const here = async () => Number((await text(page, `${demo} .here`)).split(" ")[0]);
-	const typing = () => text(page, `${demo} .typing-indicator`);
-
-	// The samples, rendered at build time: seven faces in four places, the last one "+4".
-	assert.equal(await page.eval(`document.querySelectorAll(".sample .avatar-stack .avatar:not(.more)").length`), 3);
-	assert.equal(await page.eval(`document.querySelector(".sample .avatar.more").getAttribute("aria-label")`), "and 4 more");
-	assert.match(await text(page, ".sample .typing-indicator"), /^Ada Lovelace and Alan Turing are typing…$/);
-
-	// Auto is on from the start; pressed, it stops, and the room changes only at a press.
-	assert.equal(await page.eval(`document.querySelector("${demo} .auto").getAttribute("aria-pressed")`), "true");
-	await page.click(`${demo} .auto`);
-	assert.equal(await page.eval(`document.querySelector("${demo} .auto").getAttribute("aria-pressed")`), "false");
-	while ((await here()) > 3) await page.click(`${demo} .leave`);
-	while ((await here()) < 3) await page.click(`${demo} .join`);
-	assert.equal(await here(), 3);
-	const label = await page.eval(`document.querySelector("${demo} .avatar-stack").getAttribute("aria-label")`);
-	await page.click(`${demo} .join`);
-	assert.equal(await here(), 4, "someone joins");
-	assert.notEqual(await page.eval(`document.querySelector("${demo} .avatar-stack").getAttribute("aria-label")`), label, "and the stack says so");
-
-	// Someone types; the line runs out on its own, four seconds on.
-	await page.click(`${demo} .type`);
-	assert.match(await typing(), / typing…$/, "someone types");
-	await page.wait(`document.querySelector("${demo} .typing-indicator").textContent.trim() === ""`, 6000);
-
-	await page.click(`${demo} .leave`);
-	assert.equal(await here(), 3, "someone leaves");
-	while ((await here()) > 1) await page.click(`${demo} .leave`);
-	assert.equal(await page.eval(`document.querySelector("${demo} .leave").disabled`), true, "you never leave");
-
-	// Auto again, with three others here: a tick takes one away at most, and the others' cursors
-	// wander over the note.
-	for (let i = 0; i < 3; i++) await page.click(`${demo} .join`);
-	assert.equal(await here(), 4);
-	await page.click(`${demo} .auto`);
-	await page.wait(`document.querySelectorAll("${demo} .cursor").length > 0`, 5000);
-	await page.click(`${demo} .auto`);
-
-	// Your own pointer over the note (D-055: on:pointermove.point, sent at most 20 times a second):
-	// shown as the others see it, "You", where it stopped; gone when it leaves.
-	const note = await page.eval(`(() => { const box = document.querySelector("${demo} .live-cursors").getBoundingClientRect(); return { x: box.left, y: box.top, width: box.width, height: box.height }; })()`);
-	for (let step = 1; step <= 10; step++) await page.send("Input.dispatchMouseEvent", { type: "mouseMoved", x: note.x + (note.width * step) / 40, y: note.y + (note.height * step) / 40 });
-	const you = `[...document.querySelectorAll("${demo} .cursor")].find((cursor) => cursor.textContent.trim() === "You")`;
-	await page.wait(`${you}?.style.getPropertyValue("--x") === "25%"`, 3000);
-	assert.equal(await page.eval(`${you}.style.getPropertyValue("--y")`), "25%");
-	await page.send("Input.dispatchMouseEvent", { type: "mouseMoved", x: note.x + note.width + 40, y: note.y - 40 });
-	await page.wait(`!${you}`, 3000);
-	assert.deepEqual(page.errors, []);
-});
-
-test("QR codes: the demo's code follows what is typed and the level picked, says its version and size, and an empty code says the text is too long", { skip }, async () => {
-	const page = await open("/ecosystem/qr");
-	const demo = "[data-demo=qr]";
-	const said = () => page.eval(`document.querySelector("${demo} .qr-demo-said").textContent`);
-	const svg = (attribute) => page.eval(`document.querySelector("${demo} svg.qr-code").getAttribute(${JSON.stringify(attribute)})`);
-	const path = () => page.eval(`document.querySelector("${demo} path.qr-dark").getAttribute("d")`);
-	const type = (text) => page.eval(`(() => { const input = document.querySelector("${demo} input"); input.value = ${JSON.stringify(text)}; input.dispatchEvent(new Event("input", { bubbles: true })); })()`);
-
-	assert.equal(await said(), "Version 3: 29 × 29 modules, the text 40 of the 42 bytes it holds", "the page's address, at Medium");
-	assert.equal(await svg("viewBox"), "0 0 37 37", "the code and its quiet zone");
-	assert.equal(await svg("role"), "img");
-	const first = await path();
-	assert.match(first, /^M4 4h7v1h-7z/, "the top left finder's first row, after the quiet zone");
-	await type("hi");
-	await page.wait(`document.querySelector("${demo} svg.qr-code").getAttribute("viewBox") === "0 0 29 29"`);
-	assert.equal(await said(), "Version 1: 21 × 21 modules, the text 2 of the 14 bytes it holds");
-	assert.notEqual(await path(), first, "a new code");
-	await page.click(`${demo} .high`);
-	await page.wait(`document.querySelector("${demo} .qr-demo-said").textContent.includes("of the 7 bytes")`);
-	assert.equal(await page.eval(`document.querySelector("${demo} .high").getAttribute("aria-pressed")`), "true");
-	await type("x".repeat(1300));
-	await page.wait(`document.querySelector("${demo} path.qr-dark").getAttribute("d") === ""`);
-	assert.equal(await said(), "1300 bytes: more than a code holds at this level (1273)");
-	assert.equal(await svg("aria-label"), "A QR code of the text: the text is too long for a QR code");
-	await page.click(`${demo} .low`);
-	await page.wait(`document.querySelector("${demo} .qr-demo-said").textContent.startsWith("Version 26")`);
-	assert.equal(await svg("viewBox"), "0 0 129 129", "1,300 bytes at Low: version 26, 121 modules a side");
-});
-
-test("virtual lists: the demo renders only the rows that show, of a hundred thousand or a million, measured once it hydrates and again as it scrolls; the count's buttons change the list", { skip }, async () => {
-	const page = await open("/ecosystem/virtual");
-	const demo = "[data-demo=virtual]";
-	const shown = () => text(page, `${demo} .rows-demo-shown`);
-	const rows = () => page.eval(`[...document.querySelectorAll("${demo} .rows-demo-row span:first-child")].map((span) => span.textContent)`);
-	const scroll = (top) => page.eval(`document.querySelector("${demo} .rows-demo-list").scrollTop = ${top}`);
-
-	// Measured: 358 pixels of 36-pixel rows show 10, and 4 more are rendered below.
-	await page.wait(`document.querySelector("${demo} .rows-demo-shown").textContent.trim() === "Rows 1 to 14 of 100,000 are on the page"`);
-	assert.deepEqual(await rows(), Array.from({ length: 14 }, (_, i) => String(i + 1)));
-
-	// Half way down: those rows, and four more each side; none of the first.
-	await scroll(36 * 50_000);
-	await page.wait(`document.querySelector("${demo} .rows-demo-shown").textContent.trim().startsWith("Rows 49,997 to 50,014 ")`);
-	const middle = await rows();
-	assert.equal(middle[0], "49,997");
-	assert.equal(middle.length, 18);
-	assert.equal(await page.eval(`document.querySelector("${demo} .rows-demo-row span:last-child").textContent`), "2,499,700,009", "its square");
-
-	// A million, scrolled to the end: the last row is a million, its square a trillion.
-	await page.click(`${demo} .rows-demo-counts button:nth-child(3)`);
-	assert.equal(await page.eval(`document.querySelector("${demo} .rows-demo-counts button:nth-child(3)").getAttribute("aria-pressed")`), "true");
-	await scroll(36 * 1_000_000);
-	await page.wait(`document.querySelector("${demo} .rows-demo-shown").textContent.trim().endsWith("to 1,000,000 of 1,000,000 are on the page")`);
-	assert.deepEqual(await page.eval(`[...document.querySelectorAll("${demo} .rows-demo-row")].at(-1).textContent`), "1,000,0001,000,000,000,000");
-
-	// A thousand: the list is shorter, and the box scrolls back within it.
-	await page.click(`${demo} .rows-demo-counts button:nth-child(1)`);
-	await page.wait(`document.querySelector("${demo} .rows-demo-shown").textContent.trim().endsWith("to 1,000 of 1,000 are on the page")`);
-	assert.equal((await rows()).at(-1), "1,000");
-	assert.ok((await rows()).length <= 18);
-	assert.deepEqual(page.errors, []);
-});
-
-test("push: the button's states come from the package, and the notification demo shows what a server would send", { skip }, async () => {
-	const page = await open("/ecosystem/push");
-	// The states table, rendered on the server by the package's PushState.
-	const states = await page.eval(`[...document.querySelectorAll("table tbody tr")].filter((row) => row.cells[0].querySelector("code")?.textContent === "on").map((row) => row.cells[1].textContent)`);
-	assert.equal(states.length, 1, "a row for on");
-	assert.match(states[0], /^Turn notifications off\. Beside it: Notifications are on in this browser\.$/);
-	// The demo: the JSON and its size, the headers, and what Push.notify! would say.
-	const demo = (selector) => `[data-demo=push-compose] ${selector}`;
-	const read = () => page.eval(`({ size: Number(document.querySelector("${demo(".size")}").textContent), json: document.querySelector("${demo(".json")}").textContent, headers: document.querySelector("${demo(".headers")}").textContent, refused: document.querySelector("${demo(".verdict")}").classList.contains("refused") })`);
-	let now = await read();
-	assert.equal(now.json, '{"title":"Your export is ready","body":"orders.csv, 3 MB","url":"/exports/17"}');
-	assert.equal(now.size, Buffer.byteLength(now.json));
-	assert.equal(now.headers, "TTL: 86400\nUrgency: normal");
-	assert.equal(now.refused, false);
-	await page.click(demo(".urgency button:nth-of-type(4)"));
-	await page.click(demo(".ttl button:nth-of-type(1)"));
-	await page.type(demo("label:nth-of-type(4) input"), "café");
-	await page.type(demo("label:nth-of-type(5) input"), "order 17");
-	now = await read();
-	assert.equal(now.headers, "TTL: 0\nUrgency: high\nTopic: order 17");
-	assert.equal(now.refused, true, "a topic with a space is refused");
-	assert.ok(now.json.endsWith(',"tag":"café"}') && now.size === Buffer.byteLength(now.json), "the size is in bytes");
-	await page.eval(`document.querySelector("${demo("label:nth-of-type(5) input")}").select()`);
-	await page.type(demo("label:nth-of-type(5) input"), "order-17");
-	assert.equal((await read()).refused, false);
-	assert.equal(await page.eval(`document.querySelector("${demo(".urgency button:nth-of-type(4)")}").getAttribute("aria-pressed")`), "true");
-	assert.deepEqual(page.errors, []);
-});
 
 // The testing package's page (/ecosystem/testing), read with the package's own queries.
 test("testing: the page shows its inbox, and what the package's queries answered as it rendered", { skip }, async () => {
@@ -1421,43 +1541,8 @@ test("testing: the page shows its inbox, and what the package's queries answered
 	assert.equal(page.getAllByText("site/Demos/TestingInbox.rocx").length, 2, "the component and its expects, each picked from the demo's file");
 });
 
-test("navigation in place (D-040): every page reached from the one before, from the front page on, is the page a load renders, byte for byte outside the host's elements, its document fetched once and nothing asked again", { skip }, async () => {
-	await navigatesLikeLoads(site.url);
-});
 
-test("a demo used, then a navigation in place: the page's script says how long it took, and nothing throws (the runtime's own navigated notification reached a demo's watcher, ms.toFixed of an object)", { skip }, async () => {
-	const tab = await open("/");
-	const before = await tab.eval(`document.querySelector('[data-demo="counter"] output').textContent`);
-	await tab.click('[data-demo="counter"] button[aria-label="One more"]');
-	await tab.wait(`document.querySelector('[data-demo="counter"] output').textContent !== ${JSON.stringify(before)}`);
-	await tab.eval(`window.mark = "kept"`);
-	await tab.click('main a[href="/syntax"]');
-	await tab.wait(`location.pathname === "/syntax" && document.querySelector('[data-stat="ready"]')?.textContent.includes("in place")`);
-	assert.equal(await tab.eval("window.mark"), "kept", "in place, no load");
-	assert.deepEqual(tab.errors, []);
-	await tab.close();
-});
 
-test("page transitions: a navigation in place is a View Transition (<html data-rocx-transitions>, D-040), the bar and the sidebar held still (named) and the page fading out and in (site.css); on a narrow screen the sidebar, above the page, changes with it", { skip }, async () => {
-	const tab = await open("/components");
-	// A laptop's width: the sidebar beside the page, sticky.
-	await tab.send("Emulation.setDeviceMetricsOverride", { width: 1280, height: 800, deviceScaleFactor: 1, mobile: false });
-	const names = () => tab.eval("[document.querySelector('body > header.topbar'), document.querySelector('.frame > nav.sidebar')].map((element) => getComputedStyle(element).viewTransitionName)");
-	assert.deepEqual(await names(), ["site-bar", "site-sidebar"]);
-	// What each transition animates, once its pseudo-elements are there: each its element and its keyframes.
-	await tab.eval(`window.transitions = []; const original = document.startViewTransition.bind(document); document.startViewTransition = (update) => { const transition = original(update); transition.ready.then(() => window.transitions.push(document.getAnimations().map((animation) => animation.effect.pseudoElement + " " + animation.animationName).sort())); return transition; }`);
-	const next = await tab.eval("document.querySelector('.pager a.next').pathname");
-	await tab.click(".pager a.next");
-	await tab.wait(`location.pathname === ${JSON.stringify(next)} && window.transitions.length === 1`);
-	const animated = await tab.eval("window.transitions[0]");
-	for (const wanted of ["::view-transition-old(root) page-leave", "::view-transition-new(root) page-enter"]) assert.ok(animated.includes(wanted), `${wanted}: ${animated.join(", ")}`);
-	for (const held of ["site-bar", "site-sidebar"]) assert.ok(animated.some((animation) => animation.startsWith(`::view-transition-group(${held})`)), `${held} held: ${animated.join(", ")}`);
-	await tab.send("Emulation.setDeviceMetricsOverride", { width: 600, height: 900, deviceScaleFactor: 1, mobile: false });
-	assert.deepEqual(await names(), ["site-bar", "none"]);
-	assert.deepEqual(tab.errors, []);
-	assert.deepEqual(tab.console, []);
-	await tab.close();
-});
 
 test("the static build is every page as the server answers it, and what the pages load", { skip }, async () => {
 	for (const [route, file] of [...ROUTES.map((route) => [route, route === "/" ? "index.html" : `${route.slice(1)}/index.html`]), ["/404", "404.html"]]) {
@@ -1575,46 +1660,25 @@ test("the examples: an overview with a row for each app, and each app's page wit
 	for (const app of facts.examples) assert.ok(tasks.includes(`href="/examples/${app.name}"`), `the sidebar links ${app.name}`);
 });
 
-test("sqlite-vs-turso's results: a run count or the switch changes the table where the reader is, the page not taken back to the table's top (each input inside its label, in the bar that stays in sight)", { skip }, async () => {
-	const tab = await open("/examples/sqlite-vs-turso");
-	await tab.send("Emulation.setDeviceMetricsOverride", { width: 1280, height: 800, deviceScaleFactor: 1, mobile: false });
-	// Down into the middle of the everyday table, its bar stuck below the site's.
-	await tab.eval(`(() => { window.series = document.querySelector('input[name="everyday-runs"]').closest('.series'); const table = window.series.querySelector('.view.n10'); scrollTo(0, scrollY + table.getBoundingClientRect().top + table.offsetHeight / 2 - innerHeight / 2); })()`);
-	const shown = () => tab.eval("[...window.series.querySelectorAll('.view')].filter((view) => getComputedStyle(view).display !== 'none').map((view) => [...view.classList].find((name) => /^n[0-9]+s?$/.test(name)))");
-	const at = await tab.eval("scrollY");
-	assert.ok(at > 500, `scrolled into the table: ${at}`);
-	assert.deepEqual(await shown(), ["n10"], "ten runs, the first counted");
-	// A click where the label is on the screen (tab.click would scroll it to the middle first).
-	const press = async (selector) => {
-		const { x, y } = await tab.eval(`(() => { const box = window.series.querySelector(${JSON.stringify(selector)}).getBoundingClientRect(); return { x: box.x + box.width / 2, y: box.y + box.height / 2 }; })()`);
-		await tab.clickAt(x, y);
-		await tab.eval("new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)))");
-	};
-	for (const [selector, view, focused] of [
-		[".skip-label", "n10s", "skip"],
-		[".buttons .l3", "n3s", "p3"],
-		[".skip-label", "n3", "skip"],
-		[".buttons .l1", "n1", "p1"],
-		[".buttons .l10", "n10", "p10"],
-	]) {
-		await press(selector);
-		assert.deepEqual(await shown(), [view], `${selector}: its table`);
-		assert.equal(await tab.eval("scrollY"), at, `${selector}: the page where it was`);
-		assert.equal(await tab.eval(`document.activeElement.classList.contains(${JSON.stringify(focused)})`), true, `${selector}: its input focused, for the keyboard`);
-	}
-	assert.deepEqual(tab.errors, []);
-	assert.deepEqual(tab.console, []);
-	await tab.close();
-});
 
-test("the static build for GitHub Pages: files alone, under /rocx/, every page hydrates strictly as the browser's build renders it, and its demos work", { skip }, async () => {
+describe("the static build for GitHub Pages", { skip }, () => {
 	// As example.github.io/rocx/ would serve it: the site's files under /rocx/, and nothing to answer a request.
-	const host = mkdtempSync(join(tmpdir(), "rocx-site-pages-"));
-	const files = join(host, "rocx");
-	await prerender(files, { base: "/rocx/" });
-	const pages = await serve(host);
-	const runtime = await Runtime.load(renderWasm());
-	try {
+	let host;
+	let files;
+	let pages;
+	before(async () => {
+		host = mkdtempSync(join(tmpdir(), "rocx-site-pages-"));
+		files = join(host, "rocx");
+		await prerender(files, { base: "/rocx/" });
+		pages = await serve(host);
+	});
+	after(async () => {
+		await pages?.close();
+		if (host) rmSync(host, { recursive: true, force: true });
+	});
+
+	test("files alone, under /rocx/, each the page the browser's build renders, byte for byte outside its <NoHydration>s", async () => {
+		const runtime = await Runtime.load(renderWasm());
 		for (const route of [...ROUTES, "/404"]) {
 			const html = readFileSync(join(files, route === "/404" ? "404.html" : pageFile(route)), "utf8");
 			assert.deepEqual(html.match(/\s(?:href|src|action)="\/(?!rocx\/|\/)[^"]*"/g), null, `${route}: every URL under /rocx/`);
@@ -1628,55 +1692,66 @@ test("the static build for GitHub Pages: files alone, under /rocx/, every page h
 		}
 		const styles = await fetch(`${pages.url}/rocx/rocx/${sheet}`);
 		assert.deepEqual([styles.status, styles.headers.get("content-type")], [200, "text/css"], "the app's stylesheet, at the URL the pages link");
-		for (const route of ROUTES) {
-			const page = await open(`/rocx${route}`, pages.url);
-			assert.ok(await page.eval("getComputedStyle(document.body).fontFamily !== ''"), `${route}: its stylesheet`);
-			if (route === "/") assert.equal(await page.eval("getComputedStyle(document.querySelector('.counter')).display"), "grid", "and the app's: the counter's <style>");
-			assert.deepEqual(page.console, [], `${route} logged nothing`);
-			assert.deepEqual(page.errors, [], `${route} threw nothing`);
-			assert.deepEqual((await asked(page)).filter((path) => !loads("/rocx/").includes(path) && path !== "/rocx/roc-bird.svg" && !path.startsWith("/rocx/shots/")), [], `${route}: asked for nothing else`);
-		}
-		// A sound, played from the copy under /rocx/: the player puts its URL under the base, and the
-		// file is there.
-		const snake = await open("/rocx/showcase", pages.url);
-		await snake.eval(LISTEN);
-		await snake.click(".board");
-		await snake.wait("window.played.length === 1");
-		assert.deepEqual(await snake.eval("window.played"), [["/rocx/sounds/start.wav", 1, 1]], "the sound under the base");
-		assert.equal((await fetch(`${pages.url}/rocx/sounds/start.wav`)).status, 200, "and there, as a file");
-		assert.equal((await fetch(`${pages.url}/rocx/rocx/plugins/audio/audio.js`)).status, 200, "the player, copied at its URL under the base");
-		assert.deepEqual(snake.errors, []);
-		// The lobby, asked once where no server answers channels: it says so.
-		const live = await open("/rocx/platform/live", pages.url);
-		await live.click("[data-demo=lobby] .join");
-		await live.wait("document.querySelector('[data-demo=lobby] .state')?.textContent.startsWith('No lobby here')", 5000);
-		await new Promise((resolve) => setTimeout(resolve, 300));
-		assert.deepEqual((await asked(live)).filter((path) => path.startsWith("/rocx/rocx/live")).length, 1, "asked once");
-		assert.ok(!(await asked(live)).some((path) => !path.startsWith("/rocx/")), "nothing outside /rocx/");
-		assert.deepEqual(live.errors, []);
-		// The planner's move, where no server answers it: shown at once, then back, saying why.
-		const planner = await open("/rocx/components", pages.url);
-		await planner.drag("[data-demo=planner] .day[data-day=mon] .plan:nth-child(2)", "[data-demo=planner] .day[data-day=tue]");
-		await planner.wait("document.querySelector('[data-demo=planner] .refused span')?.textContent.startsWith('No server answers moves here')", 5000);
-		assert.equal(await planner.eval("document.querySelectorAll('[data-demo=planner] .day[data-day=mon] .plan:not([inert])').length"), 2, "back on Monday");
-		assert.deepEqual(planner.errors, []);
-		const page = await open("/rocx/calls", pages.url);
-		await page.click("form.echo > button:nth-of-type(3)");
-		await page.wait("document.querySelector('form.echo output').textContent === 'Echo: this site, as files'");
-		await page.click(".shout button:nth-of-type(3)");
-		await page.wait("document.querySelector('.shout output').textContent === 'STATIC: 6 bytes'");
-		const fetched = await asked(page);
-		assert.ok(fetched.includes("/rocx/rocx/app.wasm") && fetched.includes("/rocx/api/shout/static"), fetched.join(" "));
-		assert.ok(!fetched.some((path) => !path.startsWith("/rocx/")), "nothing outside /rocx/");
-		assert.deepEqual(page.errors, []);
 		assert.equal(JSON.parse(readFileSync(join(files, "openapi.json"), "utf8")).openapi.slice(0, 2), "3.");
-		// Navigating in place (D-040), as files under /rocx/: each page the file a load gets, the
-		// URLs the runtime writes under the base as the file has them.
-		await navigatesLikeLoads(pages.url, "/rocx");
-	} finally {
-		await pages.close();
-		rmSync(host, { recursive: true, force: true });
-	}
+	});
+
+	eachEngine("in a browser", { parallel: true }, (engine) => {
+		let browser;
+		const { open, navigatesLikeLoads } = tabs(() => browser, () => pages);
+		before(async () => {
+			browser = await launchEngine(engine);
+		});
+		after(async () => {
+			await browser?.close();
+		});
+
+		test("every page hydrates strictly as files, and its demos work there: a sound, the lobby and the planner's move where no server answers, the calls; navigating in place", async () => {
+			for (const route of ROUTES) {
+				const page = await open(`/rocx${route}`, pages.url);
+				assert.ok(await page.eval("getComputedStyle(document.body).fontFamily !== ''"), `${route}: its stylesheet`);
+				if (route === "/") assert.equal(await page.eval("getComputedStyle(document.querySelector('.counter')).display"), "grid", "and the app's: the counter's <style>");
+				assert.deepEqual(page.console, [], `${route} logged nothing`);
+				assert.deepEqual(page.errors, [], `${route} threw nothing`);
+				assert.deepEqual((await asked(page)).filter((path) => !loads("/rocx/").includes(path) && path !== "/rocx/roc-bird.svg" && !path.startsWith("/rocx/shots/")), [], `${route}: asked for nothing else`);
+			}
+			// A sound, played from the copy under /rocx/: the player puts its URL under the base, and the
+			// file is there.
+			const snake = await open("/rocx/showcase", pages.url);
+			await snake.eval(LISTEN);
+			await snake.click(".board");
+			await snake.wait("window.played.length === 1");
+			assert.deepEqual(await snake.eval("window.played"), [["/rocx/sounds/start.wav", 1, 1]], "the sound under the base");
+			assert.equal((await fetch(`${pages.url}/rocx/sounds/start.wav`)).status, 200, "and there, as a file");
+			assert.equal((await fetch(`${pages.url}/rocx/rocx/plugins/audio/audio.js`)).status, 200, "the player, copied at its URL under the base");
+			assert.deepEqual(snake.errors, []);
+			// The lobby, asked once where no server answers channels: it says so.
+			const live = await open("/rocx/platform/live", pages.url);
+			await live.click("[data-demo=lobby] .join");
+			await live.wait("document.querySelector('[data-demo=lobby] .state')?.textContent.startsWith('No lobby here')", 5000);
+			await new Promise((resolve) => setTimeout(resolve, 300));
+			assert.deepEqual((await asked(live)).filter((path) => path.startsWith("/rocx/rocx/live")).length, 1, "asked once");
+			assert.ok(!(await asked(live)).some((path) => !path.startsWith("/rocx/")), "nothing outside /rocx/");
+			assert.deepEqual(live.errors, []);
+			// The planner's move, where no server answers it: shown at once, then back, saying why.
+			const planner = await open("/rocx/components", pages.url);
+			await planner.drag("[data-demo=planner] .day[data-day=mon] .plan:nth-child(2)", "[data-demo=planner] .day[data-day=tue]");
+			await planner.wait("document.querySelector('[data-demo=planner] .refused span')?.textContent.startsWith('No server answers moves here')", 5000);
+			assert.equal(await planner.eval("document.querySelectorAll('[data-demo=planner] .day[data-day=mon] .plan:not([inert])').length"), 2, "back on Monday");
+			assert.deepEqual(planner.errors, []);
+			const page = await open("/rocx/calls", pages.url);
+			await page.click("form.echo > button:nth-of-type(3)");
+			await page.wait("document.querySelector('form.echo output').textContent === 'Echo: this site, as files'");
+			await page.click(".shout button:nth-of-type(3)");
+			await page.wait("document.querySelector('.shout output').textContent === 'STATIC: 6 bytes'");
+			const fetched = await asked(page);
+			assert.ok(fetched.includes("/rocx/rocx/app.wasm") && fetched.includes("/rocx/api/shout/static"), fetched.join(" "));
+			assert.ok(!fetched.some((path) => !path.startsWith("/rocx/")), "nothing outside /rocx/");
+			assert.deepEqual(page.errors, []);
+			// Navigating in place (D-040), as files under /rocx/: each page the file a load gets, the
+			// URLs the runtime writes under the base as the file has them.
+			await navigatesLikeLoads(pages.url, "/rocx");
+		});
+	});
 });
 
 /** `html` with `change` made to what is outside its `<NoHydration>`s (inside them, it is as it is). */
@@ -1736,58 +1811,82 @@ test("pages: rendering them again and again leaves nothing allocated", { skip },
 // The dev build's last: they build the site again, from Roc's dev backend, with the stories, over
 // what the tests above use.
 
-test("the dev build (`just dev`) rebuilds fast, and every page still wakes up and works", { skip }, async (t) => {
-	// Two seconds, on a machine with a core for each thing it runs. On a busier one (other builds,
-	// other tests) each process gets a share of a core and the build takes longer by as much, and by
-	// how much can't be read: the load average is a minute's, and lags a burst of builds (a run took
-	// 3.6 s at loads of 13 to 23 on 10 cores, where its load allowed 3.1 s). So the rebuild is timed
-	// only where the machine is quiet, a load under three quarters of a core each before and after
-	// it, with half as much again for what load there is; on a busier one it is said, not checked.
-	// (The build blocks this process, so the load can't be read while it runs.) A machine slower than
-	// the ones this is measured on says so by ROCX_TIME_SCALE, which multiplies the limit: CI sets it
-	// (.github/workflows/ci.yml; its runners' Roc caches start cold, in a VM: 4.4 s there).
-	const cores = cpus().length;
-	const busy = () => loadavg()[0] / cores;
-	const busyBefore = busy();
-	const started = performance.now();
-	const facts = await build({ dev: true, log: () => {} });
-	const took = performance.now() - started;
-	const busyAfter = busy();
-	const scale = Number(process.env.ROCX_TIME_SCALE) || 1;
-	const limit = 2000 * scale * Math.max(1, 1.5 * busyBefore, 1.5 * busyAfter);
-	const quiet = Math.max(busyBefore, busyAfter) < 0.75;
-	t.diagnostic(`a dev rebuild took ${Math.round(took)} ms; load average ${loadavg()[0].toFixed(1)} on ${cores} cores; ${quiet ? `the limit ${Math.round(limit)} ms${scale === 1 ? "" : ` (ROCX_TIME_SCALE=${scale})`}` : "not checked: the machine is busy"}`);
-	if (quiet) assert.ok(took < limit, `a rebuild while editing takes well under two seconds (${Math.round(limit)} ms on a machine this busy): it took ${Math.round(took)} ms`);
-	assert.match(facts, /^dev=yes$/m);
+describe("the dev build (`just dev`)", { skip }, () => {
+	/** The dev build's pages, as files, and where they are served. */
+	let devDir;
+	let devSite;
+	after(async () => {
+		await devSite?.close();
+		if (devDir) rmSync(devDir, { recursive: true, force: true });
+	});
 
-	const devDir = mkdtempSync(join(tmpdir(), "rocx-site-dev-"));
-	await prerender(devDir);
-	const devSite = await serve(devDir);
-	try {
-		for (const route of ROUTES) {
-			const page = await open(route, devSite.url);
-			assert.deepEqual(page.console, [], `${route} logged nothing`);
-			assert.deepEqual(page.errors, [], `${route} threw nothing`);
-			assert.match(await page.eval("document.querySelector('.footer').textContent"), /A development build/);
-		}
-		const page = await open("/", devSite.url);
-		await page.click('.counter [aria-label="One more"]');
-		assert.equal(await text(page, ".counter output"), "4");
-	} finally {
-		await devSite.close();
-		rmSync(devDir, { recursive: true, force: true });
-	}
+	test("rebuilds fast", async (t) => {
+		// Two seconds, on a machine with a core for each thing it runs. On a busier one (other builds,
+		// other tests) each process gets a share of a core and the build takes longer by as much, and by
+		// how much can't be read: the load average is a minute's, and lags a burst of builds (a run took
+		// 3.6 s at loads of 13 to 23 on 10 cores, where its load allowed 3.1 s). So the rebuild is timed
+		// only where the machine is quiet, a load under three quarters of a core each before and after
+		// it, with half as much again for what load there is; on a busier one it is said, not checked.
+		// (The build blocks this process, so the load can't be read while it runs.) A machine slower than
+		// the ones this is measured on says so by ROCX_TIME_SCALE, which multiplies the limit: CI sets it
+		// (.github/workflows/ci.yml; its runners' Roc caches start cold, in a VM: 4.4 s there).
+		const cores = cpus().length;
+		const busy = () => loadavg()[0] / cores;
+		const busyBefore = busy();
+		const started = performance.now();
+		const facts = await build({ dev: true, log: () => {} });
+		const took = performance.now() - started;
+		const busyAfter = busy();
+		const scale = Number(process.env.ROCX_TIME_SCALE) || 1;
+		const limit = 2000 * scale * Math.max(1, 1.5 * busyBefore, 1.5 * busyAfter);
+		const quiet = Math.max(busyBefore, busyAfter) < 0.75;
+		t.diagnostic(`a dev rebuild took ${Math.round(took)} ms; load average ${loadavg()[0].toFixed(1)} on ${cores} cores; ${quiet ? `the limit ${Math.round(limit)} ms${scale === 1 ? "" : ` (ROCX_TIME_SCALE=${scale})`}` : "not checked: the machine is busy"}`);
+		if (quiet) assert.ok(took < limit, `a rebuild while editing takes well under two seconds (${Math.round(limit)} ms on a machine this busy): it took ${Math.round(took)} ms`);
+		assert.match(facts, /^dev=yes$/m);
+		devDir = mkdtempSync(join(tmpdir(), "rocx-site-dev-"));
+		await prerender(devDir);
+		devSite = await serve(devDir);
+	});
+
+	eachEngine("in a browser", { parallel: true }, (engine) => {
+		let browser;
+		const { open } = tabs(() => browser, () => devSite);
+		before(async () => {
+			browser = await launchEngine(engine);
+		});
+		after(async () => {
+			await browser?.close();
+		});
+
+		test("every page still wakes up and works", async () => {
+			for (const route of ROUTES) {
+				const page = await open(route, devSite.url);
+				assert.deepEqual(page.console, [], `${route} logged nothing`);
+				assert.deepEqual(page.errors, [], `${route} threw nothing`);
+				assert.match(await page.eval("document.querySelector('.footer').textContent"), /A development build/);
+			}
+			const page = await open("/", devSite.url);
+			await page.click('.counter [aria-label="One more"]');
+			assert.equal(await text(page, ".counter output"), "4");
+		});
+	});
 });
 
-test("stories: a dev build has the catalog, and each story in the site's frame; the site's own build has none", { skip }, async () => {
-	assert.equal((await fetch(`${site.url}/__rocx/stories`, { headers: { accept: "text/html" } })).status, 404, "the site as it is published has no stories");
-	await build({ dev: true, log: () => {} });
-	const dev = await startServer({ dev: true });
-	try {
+describe("stories: a dev build", { skip }, () => {
+	/** The dev build's server; the front page's drafts, each a story with a counter. */
+	let dev;
+	const drafts = ["today", "midnight", "paper", "neon", "swiss", "phosphor", "pastel"];
+	after(async () => {
+		await dev?.stop();
+	});
+
+	test("has the catalog, and each story in the site's frame; the site's own build has none", async () => {
+		assert.equal((await fetch(`${site.url}/__rocx/stories`, { headers: { accept: "text/html" } })).status, 404, "the site as it is published has no stories");
+		await build({ dev: true, log: () => {} });
+		dev = await startServer({ dev: true });
 		const catalog = await (await fetch(`${dev.url}/__rocx/stories`)).text();
 		const stories = JSON.parse(/const STORIES = (\[.*\]);/.exec(catalog)[1]);
 		const ids = stories.map((story) => story.id);
-		const drafts = ["today", "midnight", "paper", "neon", "swiss", "phosphor", "pastel"];
 		for (const id of ["Ui/Callout/tip", "Ui/Code/roc", "Ui/Heading/section", ...drafts.map((draft) => `stories/Landing/${draft}`)]) {
 			assert.ok(ids.includes(id), `the catalog has ${id}`);
 		}
@@ -1800,25 +1899,37 @@ test("stories: a dev build has the catalog, and each story in the site's frame; 
 			assert.doesNotMatch(html.slice(0, html.indexOf('<main id="content"')), /class="topbar[ "]/, `${story.id}: and nothing around it`);
 		}
 		assert.equal((await fetch(`${dev.url}/__rocx/stories/Ui/Callout/nothing`)).status, 404);
-		// The drafts of the front page, each with its counter: it wakes up and counts, as on the page.
-		// One tab, as a person goes from one to the next: each page held open is a stream (the dev
-		// server's reload) and one of the six connections a browser makes to a host.
-		const tab = await strictTab();
-		for (const id of drafts.map((draft) => `stories/Landing/${draft}`)) {
-			await tab.goto(`${dev.url}/__rocx/stories/${id}`);
-			await tab.wait(AWAKE);
-			await tab.click('.counter [aria-label="One more"]');
-			assert.equal(await text(tab, ".counter output"), "4", `${id}: its counter counts`);
-			assert.deepEqual(tab.errors, [], `${id} threw nothing`);
-		}
-		// Side by side, every frame loads and wakes up: only the catalog holds the dev server's stream.
-		const page = await browser.page();
-		await page.goto(`${dev.url}/__rocx/stories#side/stories/Landing.rocx#Landing`);
-		await page.wait("document.querySelectorAll('.cell iframe').length === 7");
-		await page.wait("[...document.querySelectorAll('.cell iframe')].every((frame) => frame.contentDocument?.documentElement.hasAttribute('data-hydrated'))", 15000);
-		assert.deepEqual(await page.eval("[...document.querySelectorAll('.cell header a')].map((a) => a.textContent)"), ["Today", "Midnight", "Paper", "Neon", "Swiss", "Phosphor", "Pastel"]);
-		assert.deepEqual(page.errors, [], "the catalog threw nothing");
-	} finally {
-		await dev.stop();
-	}
+	});
+
+	eachEngine("in a browser", { parallel: true }, (engine) => {
+		let browser;
+		const { strictTab } = tabs(() => browser, () => dev);
+		before(async () => {
+			browser = await launchEngine(engine);
+		});
+		after(async () => {
+			await browser?.close();
+		});
+
+		test("the front page's drafts wake up and count; side by side, every frame wakes up", async () => {
+			// The drafts of the front page, each with its counter: it wakes up and counts, as on the page.
+			// One tab, as a person goes from one to the next: each page held open is a stream (the dev
+			// server's reload) and one of the six connections a browser makes to a host.
+			const tab = await strictTab();
+			for (const id of drafts.map((draft) => `stories/Landing/${draft}`)) {
+				await tab.goto(`${dev.url}/__rocx/stories/${id}`);
+				await tab.wait(AWAKE);
+				await tab.click('.counter [aria-label="One more"]');
+				assert.equal(await text(tab, ".counter output"), "4", `${id}: its counter counts`);
+				assert.deepEqual(tab.errors, [], `${id} threw nothing`);
+			}
+			// Side by side, every frame loads and wakes up: only the catalog holds the dev server's stream.
+			const page = await browser.page();
+			await page.goto(`${dev.url}/__rocx/stories#side/stories/Landing.rocx#Landing`);
+			await page.wait("document.querySelectorAll('.cell iframe').length === 7");
+			await page.wait("[...document.querySelectorAll('.cell iframe')].every((frame) => frame.contentDocument?.documentElement.hasAttribute('data-hydrated'))", 15000);
+			assert.deepEqual(await page.eval("[...document.querySelectorAll('.cell header a')].map((a) => a.textContent)"), ["Today", "Midnight", "Paper", "Neon", "Swiss", "Phosphor", "Pastel"]);
+			assert.deepEqual(page.errors, [], "the catalog threw nothing");
+		});
+	});
 });

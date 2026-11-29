@@ -332,17 +332,17 @@ it, by design.
 
 ## 10. The browser driver in this package
 
-**Problem.** browser.mjs drives Chromium with `web/test/browser.mjs`, the repository's own test
-driver, by path: an app's tests import the repository's test internals. Its tabs share one profile
-(cookies, storage), so `browser.open` clears the cookies each time and two tabs can't be two people.
-And it can't reach the browser's own DevTools target (`send` is per page), so it can't make a
+**Problem.** browser.mjs drives Chromium and Gecko with `web/test/browser.mjs`, the repository's
+own test driver, by path: an app's tests import the repository's test internals. Its tabs share one
+profile (cookies, storage), so `browser.open` clears the cookies each time and two tabs can't be two
+people. And it can't reach Chromium's own DevTools target (`send` is per page), so it can't make a
 context per tab.
 
-**Recommended.** Move `web/test/browser.mjs` here as `packages/testing/chrome.mjs`, and have
+**Recommended.** Move `web/test/browser.mjs` here as `packages/testing/driver.mjs`, and have
 web/test, site/test and test/e2e import it from here; give `launch()` a browser-level `send`, and
-`page({ isolated: true })` a context of its own (`Target.createBrowserContext`, then
-`createTarget({ browserContextId })`), so each person in a test has their own cookies. browser.mjs
-then opens each tab isolated by default.
+`page({ isolated: true })` a context of its own (in Chromium `Target.createBrowserContext`, then
+`createTarget({ browserContextId })`; in Gecko WebDriver BiDi's `browser.createUserContext`), so
+each person in a test has their own cookies. browser.mjs then opens each tab isolated by default.
 
 Since D-128 there is a second way: packages/headless drives Chromium from Roc, over the CLI
 platform's `WebSocket`, and its PROPOSALS.md has what this package's browser would need there

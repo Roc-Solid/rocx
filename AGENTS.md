@@ -129,6 +129,9 @@ from a `.env` into the repository either.
   that says what to write instead.
 - Check what people will see in a real browser, in Gecko as well as Chromium. The maintainer
   browses with a Firefox-based browser, and headless runs miss compositor glitches.
+- Write a browser test once, for both engines: a suite of `eachEngine` (packages/testing's README,
+  "In a browser"), using the driver's methods rather than one engine's protocol. A test that only
+  one engine can run stays in it and says why. `ROCX_ENGINES=chromium` runs one engine locally.
 - Say what you ran and what you didn't. Don't call a change working until those checks pass.
 
 ## Design principles

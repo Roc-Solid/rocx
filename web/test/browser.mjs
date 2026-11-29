@@ -445,10 +445,13 @@ class Page {
 	 * A key, pressed and released, by its `key` as the browser reports it (`" "` is the space bar,
 	 * `"k"` a letter), with `modifiers` held (names from "Alt", "Control", "Meta" and "Shift"). A
 	 * letter, a digit, Enter and Space carry their text, as a keyboard's do (so Enter submits forms),
-	 * unless Alt, Control or Meta is held: then they type nothing, as a shortcut doesn't.
+	 * unless Alt, Control or Meta is held: then they type nothing, as a shortcut doesn't. `code` is
+	 * the key's place when the layout puts another there (`press("˚", { modifiers: ["Alt"], code:
+	 * "KeyK" })`, a Mac's Alt+K); Gecko's page can't be given one.
 	 */
-	async press(key, { modifiers = [] } = {}) {
-		const { code, keyCode, text } = keyOf(key);
+	async press(key, { modifiers = [], code: given } = {}) {
+		const { code: own, keyCode, text } = keyOf(key);
+		const code = given ?? own;
 		const held = modifierBits(modifiers);
 		const typed = held & 0b0111 ? undefined : text;
 		await this.send("Input.dispatchKeyEvent", { type: typed ? "keyDown" : "rawKeyDown", key, code, windowsVirtualKeyCode: keyCode, text: typed, modifiers: held });
@@ -501,9 +504,10 @@ export function findGecko() {
 
 /** The preferences each Gecko profile starts with: motion with nothing asked for, overlay
  * scrollbars, and pages in light, as Chromium's headless shell shows them, whatever the machine's
- * settings (`emulateMedia` changes the first and the last while the browser runs); and no site
- * icons, which the headless shell never asks for, so a page's requests are the same in both. */
-const GECKO_PREFS = { "ui.prefersReducedMotion": 0, "ui.useOverlayScrollbars": 1, "layout.css.prefers-color-scheme.content-override": 1, "browser.chrome.site_icons": false };
+ * settings (`emulateMedia` changes the first and the last while the browser runs); and no
+ * `/favicon.ico` asked for where a page names no icon, which the headless shell never asks for
+ * either (an icon a page names, both fetch), so a page's requests are the same in both. */
+const GECKO_PREFS = { "ui.prefersReducedMotion": 0, "ui.useOverlayScrollbars": 1, "layout.css.prefers-color-scheme.content-override": 1, "browser.chrome.guess_favicon": false };
 
 /**
  * Gecko, headless, in a profile of its own, driven over WebDriver BiDi (Node's WebSocket, no
@@ -622,10 +626,17 @@ function fromBidi(value) {
 			return BigInt(value.value);
 		case "array":
 		case "set":
-			return value.value.map(fromBidi);
+			return (value.value ?? []).map(fromBidi);
 		case "object":
 		case "map":
-			return Object.fromEntries(value.value.map(([key, each]) => [typeof key === "string" ? key : String(fromBidi(key)), fromBidi(each)]));
+			// No `value` for one already given, or past the depth asked for: empty, as Chromium's is.
+			return Object.fromEntries((value.value ?? []).map(([key, each]) => [typeof key === "string" ? key : String(fromBidi(key)), fromBidi(each)]));
+		case "node": {
+			// An element as Chromium's console describes it: its name, its id, its classes.
+			const { localName, nodeName, attributes = {} } = value.value ?? {};
+			const classes = attributes.class?.trim().split(/\s+/).filter(Boolean) ?? [];
+			return `${localName ?? nodeName?.toLowerCase() ?? "node"}${attributes.id ? `#${attributes.id}` : ""}${classes.map((each) => `.${each}`).join("")}`;
+		}
 		case "string":
 		case "boolean":
 		case "date":
@@ -638,10 +649,13 @@ function fromBidi(value) {
 /**
  * A drag made of the DOM's own drag events, in the page, in the order a browser fires them, each
  * with its coordinates, all carrying one shared `DataTransfer` (as one drag's events do), so what
- * dragstart sets, drop reads. `start(at, points)`: the element at `at`, or the nearest draggable
- * one around it (`draggable="true"`, a link, an image), gets dragstart (its `effectAllowed`
- * "uninitialized" until a handler sets it), then drag before each move. At each of `points`, the
- * element there (hit-tested, as the browser finds it) gets dragenter when the drag comes to it (and
+ * dragstart sets, drop reads. `start(from, over)`: each place a point (`{ x, y }`) or a selector,
+ * whose element is scrolled into view and taken at its middle as the drag gets to it (as a person
+ * scrolls to where a drag goes: measured all at once, scrolling to the last would move the first).
+ * The element at `from`, or the nearest draggable one around it (`draggable="true"`, a link, an
+ * image), gets dragstart (its `effectAllowed` "uninitialized" until a handler sets it), then drag
+ * before each move. At each of `over`, the element there (hit-tested, as the browser finds it) gets
+ * dragenter when the drag comes to it (and
  * the one it left, dragleave, after it: the browser's order), then dragover; their `dropEffect` is
  * the default for `effectAllowed` (copy, link, none, or else move) until a handler sets it, and a
  * dragover whose default is prevented accepts the drag with the `dropEffect` it left. `finish`:
@@ -650,7 +664,15 @@ function fromBidi(value) {
  * Between them the drag is `window.__rocxDrag`.
  */
 const DOM_DRAG = String.raw`({
-	start(at, points) {
+	start(from, over) {
+		const place = (each) => {
+			if (typeof each !== "string") return each;
+			const element = document.querySelector(each);
+			element.scrollIntoView({ block: "center", behavior: "instant" });
+			const r = element.getBoundingClientRect();
+			return { x: r.x + r.width / 2, y: r.y + r.height / 2 };
+		};
+		const at = place(from);
 		const pressed = document.elementFromPoint(at.x, at.y);
 		const source = pressed?.closest('[draggable="true"], a[href], img');
 		if (!source) throw new Error("nothing draggable at (" + at.x + ", " + at.y + "): " + (pressed?.outerHTML.slice(0, 80) ?? "no element"));
@@ -664,7 +686,7 @@ const DOM_DRAG = String.raw`({
 		};
 		if (fire("dragstart", source, at)) return { started: false };
 		const drag = (window.__rocxDrag = { source, transfer, fire, target: null, operation: "none", at });
-		for (const point of points) {
+		for (const point of over.map(place)) {
 			fire("drag", source, drag.at);
 			const target = document.elementFromPoint(point.x, point.y) ?? document.documentElement;
 			if (target !== drag.target) {
@@ -871,8 +893,9 @@ class GeckoPage {
 
 	/** A key, pressed and released, by its `key` as the browser reports it (`" "` is the space bar),
 	 * with `modifiers` held around it ("Alt", "Control", "Meta", "Shift"). */
-	press(key, { modifiers = [] } = {}) {
+	press(key, { modifiers = [], code } = {}) {
 		modifierBits(modifiers);
+		if (code !== undefined) throw new Error(`Gecko can't press ${JSON.stringify(key)} at ${code}: WebDriver's key actions take a key's code from the key (dispatch a KeyboardEvent in the page instead)`);
 		const value = GECKO_KEYS[key] ?? key;
 		const keys = modifiers.map((name) => MODIFIERS[name][1]);
 		return this.actions([
@@ -894,10 +917,7 @@ class GeckoPage {
 	 * dragstart left it: `{ items }`.
 	 */
 	async drag(from, over, { drop = true } = {}) {
-		const start = typeof from === "string" ? await this.center(from) : from;
-		const points = [];
-		for (const target of [].concat(over)) points.push(typeof target === "string" ? await this.center(target) : target);
-		const made = await this.eval(`${DOM_DRAG}.start(${JSON.stringify(start)}, ${JSON.stringify(points)})`);
+		const made = await this.eval(`${DOM_DRAG}.start(${JSON.stringify(from)}, ${JSON.stringify([].concat(over))})`);
 		if (!made.started) throw new Error("the drag didn't start: dragstart's default was prevented");
 		if (drop) await this.finish();
 		return { items: made.items };

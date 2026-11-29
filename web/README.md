@@ -66,7 +66,7 @@ Decision numbers (D-0xx) point into `DECISIONS.md`, which records why things are
 ```sh
 just setup        # the toolchain: the Roc fork, Zig, Rust (with its wasm32 target), Node. Once.
 just web-host     # host/ (the engine for wasm32) -> platform/targets/wasm32/host.wasm (the tests build it too)
-just test-web     # web/memory's cargo tests, then this platform's tests and the docs site's, in Chromium
+just test-web     # web/memory's cargo tests, then this platform's tests and the docs site's, in Chromium and Gecko
 (cd engine && cargo test --features dynamic && cargo test --features server)   # the engine's own
 
 # One suite, or the tests whose name matches:
@@ -1566,21 +1566,23 @@ engine's on every target (AGENTS.md, "Targets").
 
 ## Tests
 
-Both suites need the toolchain (`just setup`) and Chromium (`CHROME` to name one); a few tests
-also need Gecko (Zen or Firefox). Without a browser its tests skip, said once on the console; in CI
-(`CI` set), or with `ROCX_BROWSERS=required`, they fail instead (`browser.mjs`'s
-`browsersRequired`). Before the tests run, `platform.test.mjs` builds what it needs:
-the test app through rocx, the browser's copy of it, a dev build of one component, the host, and
-each app's wasm, on the tests' copy of the platform whose host has the `render` feature
-([Rendering as a server would](#rendering-as-a-server-would)), so the same wasm renders a page in
-Node as the server does and runs it in Chromium.
+Both suites need the toolchain (`just setup`) and the browsers: each test runs in Chromium and in
+Gecko (Zen or Firefox), in a suite of its own for each (`browser.mjs`'s `eachEngine`; `CHROME` and
+`GECKO` name them, `ROCX_ENGINES=chromium` or `gecko` runs one). Navigation's two run side by side;
+the platform's one after the other, as its scripted server is the file's. Without a browser its
+tests skip, said once on the console; in CI (`CI` set), or with `ROCX_BROWSERS=required`, they
+fail instead (`browser.mjs`'s `browsersRequired`). Before the tests run, `platform.test.mjs` builds
+what it needs: the test app through rocx, the browser's copy of it, a dev build of one component,
+the host, and each app's wasm, on the tests' copy of the platform whose host has the `render`
+feature ([Rendering as a server would](#rendering-as-a-server-would)), so the same wasm renders a
+page in Node as the server does and runs it in each browser.
 
 The engine's own tests are Rust: `cargo test --features dynamic` and `cargo test --features
 server` in `engine/` (the writer, labels, the markup's order, take and put, which forms the engine
 sends), which `just test-engine` runs with rocx-native's. A few of the suites' checks read the engine's accounting rather than the DOM (an observer
 op for a markup hole made anew, templates refused, the counts in `runtime.stats`), where they read
-runtime.js's before D-158. `just conformance` runs web/test's pages on the browser's engine and on
-the phone's, step by step, against documents recorded from runtime.js before D-158 (README.md,
+runtime.js's before D-158. `just conformance` runs web/test's pages on the browser's engine (in
+Chromium and in Gecko) and on the phone's, step by step, against documents recorded from runtime.js before D-158 (README.md,
 "Tests"); CI runs it.
 
 ### `test/platform.test.mjs`
@@ -1588,7 +1590,7 @@ the phone's, step by step, against documents recorded from runtime.js before D-1
 The test app (`test/app`, in rocx) is built several ways: the profile from the dev backend and
 optimized (`--opt=size`), mounted from nothing (`main.roc`); the others as each test needs. Each
 `*_app.roc` is an app whose root is one of the `.rocx` files. Most tests render a page as the server would (from the answers a
-scripted server gave), hydrate it strictly in Chromium, then click and type. What they cover, by
+scripted server gave), hydrate it strictly in a browser, then click and type. What they cover, by
 area:
 
 - **Loading and failures** (`Profile.rocx`: five answers, one spinner, regions that fail on their
@@ -1733,7 +1735,7 @@ when told to). In Chromium, strictly, the tests check:
   URL changed asked again; the layout that read the location once made anew and named (`remade`),
   and a query change under it fetching the document.
 - **Forms to the app's endpoints** (D-095, D-118): which form URLs the route table makes an
-  endpoint's (a Rust test now: `which_forms_the_engine_sends` in `engine/src/engine.rs`); in Chromium, forms nothing asks about posted as the browser would
+  endpoint's (a Rust test now: `which_forms_the_engine_sends` in `engine/src/engine.rs`); in a browser, forms nothing asks about posted as the browser would
   (`x-rocx-in-place`), answered as plain forms and followed in place, no load: a result and a refusal
   back to the page, kept, a path with a param and fields in its query, a redirect of the endpoint's
   own; a form into a frame and one to a path no endpoint has left to the browser.
