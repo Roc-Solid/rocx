@@ -9604,3 +9604,56 @@ page. A phone app that talks to a server gets this too, the maintainer's private
 its pages need their data behind their endpoints' middleware (the docs' advice already).
 
 **Reversible:** yes: `spa()` in nav.rs decides it.
+
+## D-162 An `<img>` of an SVG file on a phone: drawn by the host as an `svg` view, as a document of its own
+
+**Status.** Built (2026-11-29).
+
+**Context.** On a phone, an `<img>` loads its file and the shell decodes it: PNG, JPEG, GIF and WebP
+(D-139). Neither Android's decoders nor UIKit's draw SVG, so an `<img src="x.svg">` showed nothing
+and warned: examples/journal's logo, and every post's cover. An inline `<svg>` already draws on both
+phones: rocx-native makes its shapes (svg.rs) and the shells draw them (an `svg` view).
+
+**Options.**
+1. Rasterise the file in each shell (an SVG library per platform: Android has none built in, iOS
+   only for symbols).
+2. Draw it in the host as an inline `<svg>` is: the file read into a document of its own, its
+   drawing sent as an `svg` view's, which both shells already draw.
+3. Leave it to the server: an image copy in PNG (`enhanced:src`'s, D-125), which only apps that
+   use it get, and which blurs as it scales.
+
+**Decision.** 2. `media.rs` hands an SVG file's text to the main thread; `native::svg_image` reads it
+with the engine's reader into a `Dom` of its own, builds a stylesheet from its `<style>`s alone (not
+the page's, as a browser draws an `<img>`'s SVG: its `color` the initial black, its font 16px),
+and draws it with the projection's own SVG code (`Projection::svg` over that document). The drawing
+is made once, when it loads, and kept with the image. The `<img>` is then an `svg` view with that
+drawing; its natural size is the file's `width` and `height` (lengths), else one of them with the
+viewBox's ratio, else the viewBox's ratio fitted into 300 by 150 (CSS's default object size), else
+300 by 150; the shells fit the viewBox into the box (`xMidYMid meet`).
+
+- **With it:** the engine's reader (html.rs) keeps names' case inside an `<svg>` (`viewBox`,
+  `linearGradient`), as an HTML parser keeps foreign content's; it read them lowercase, which also
+  lost an inline `<svg>`'s viewBox inside a `<NoHydration>` region on a phone. And `<use>`: the
+  element its `href` names, drawn moved by its `x` and `y` and inheriting from it (SVG 2's shadow
+  tree), at most 8 deep; `<defs>`' content and `<symbol>`s are drawn only through it. For inline
+  SVG too.
+- **Not yet:** gradients and patterns (drawn as none, as inline SVG's: journal's night-trains and
+  garden covers lose their sky), a `<symbol>`'s own viewBox, `background-image: url()` of an SVG.
+- **Tests:** html.rs's (an SVG file read, names' case kept inside `<svg>` only, `</linearGradient>`
+  closing its element); native.rs's (`svg_image`: natural sizes for each case, its own `<style>`
+  applied, `<use>` drawn twice and moved, a `<use>` of nothing and one of its own ancestor; an
+  `<img>` of an SVG file as an `svg` view, its CSS width with the file's ratio, its `width` and
+  `height` attributes). On the iOS simulator and the Android emulator (my own), examples/journal:
+  the masthead's logo and the pierogi post's cover (five `<use>`s) drawn on both; night-trains'
+  cover drawn but its gradient sky.
+- **Docs:** svg.rs's comment, spike/native-apps/README.md (images, SVG, the gaps), TODO.md.
+
+**Why.** Both shells already draw the host's SVG, so one drawing serves both phones, with no SVG
+library in either and no shell change, and it scales sharply at any size. Reading the file as its
+own document, styled only by itself, is what a browser does with an `<img>`'s SVG.
+
+**Costs.** Each SVG file is parsed and drawn on the main thread once, as it arrives (small files:
+journal's are 0.3 to 2 KB). What svg.rs can't draw yet is missing here too, as inline.
+
+**Reversible:** yes: an SVG file fails to load again (`media.rs`'s `sized`), and the view stays an
+`image`.

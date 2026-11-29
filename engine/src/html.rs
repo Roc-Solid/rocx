@@ -5,7 +5,10 @@
 //!
 //! Not a general HTML parser: the markup is rocx's own (`Html.to_str`, well formed): elements with
 //! quoted attributes, void elements, text and character references, comments (passed over), and the
-//! raw text of `<script>`, `<style>`, `<textarea>` and `<title>`.
+//! raw text of `<script>`, `<style>`, `<textarea>` and `<title>`. Inside an `<svg>`, names keep
+//! their case (`viewBox`, `linearGradient`), as an HTML parser keeps foreign content's; elsewhere
+//! they are read lowercase. So an SVG file reads too (an `<img>` of one on a phone: native.rs's
+//! `svg_image`), its `<?xml?>` and doctype passed over.
 
 use crate::dom::{Dom, NodeId};
 use crate::prelude::*;
@@ -106,7 +109,10 @@ pub fn read(dom: &mut Dom, html: &str) -> NodeId {
         // An element: its tag, its attributes, then `>` or `/>`.
         let mut cursor = at + 1;
         let name_end = html[cursor..].find(|c: char| c.is_ascii_whitespace() || c == '>' || c == '/').map(|end| cursor + end).unwrap_or(html.len());
-        let tag = html[cursor..name_end].to_ascii_lowercase();
+        let written = &html[cursor..name_end];
+        let tag = written.to_ascii_lowercase();
+        // Foreign content: an `<svg>` and everything in it keep their names as written.
+        let svg = tag == "svg" || open.iter().any(|(_, name)| name == "svg");
         if tag.is_empty() {
             let text = dom.text("<");
             let into = parent(&open);
@@ -114,7 +120,7 @@ pub fn read(dom: &mut Dom, html: &str) -> NodeId {
             at += 1;
             continue;
         }
-        let element = dom.element(&tag);
+        let element = dom.element(if svg { written } else { &tag });
         cursor = name_end;
         let mut self_closing = false;
         loop {
@@ -137,7 +143,7 @@ pub fn read(dom: &mut Dom, html: &str) -> NodeId {
                 _ => {}
             }
             let name_end = html[cursor..].find(|c: char| c.is_ascii_whitespace() || c == '=' || c == '>' || c == '/').map(|end| cursor + end).unwrap_or(html.len());
-            let name = html[cursor..name_end].to_ascii_lowercase();
+            let name = if svg { String::from(&html[cursor..name_end]) } else { html[cursor..name_end].to_ascii_lowercase() };
             cursor = name_end;
             let mut value = String::new();
             if cursor < html.len() && bytes[cursor] == b'=' {
@@ -191,6 +197,29 @@ mod tests {
     fn a_documents_regions_are_found_in_order() {
         let html = "<head><!--nohydration--><link rel=\"stylesheet\" href=\"/s.css\"><!--/nohydration--></head><body><!--show--><!--nohydration--><p>a</p><!--/nohydration--></body>";
         assert_eq!(regions(html), vec![String::from("<link rel=\"stylesheet\" href=\"/s.css\">"), String::from("<p>a</p>")]);
+    }
+
+    #[test]
+    fn inside_an_svg_names_keep_their_case_and_an_svg_file_reads() {
+        let mut dom = Dom::new(false);
+        let file = "<?xml version=\"1.0\"?>\n<!DOCTYPE svg>\n<!-- a mark -->\n<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 64 64\"><defs><linearGradient id=\"sky\" gradientUnits=\"userSpaceOnUse\"><stop offset=\"0\"/></linearGradient></defs><circle cx=\"32\" r=\"30\"/></svg>";
+        let fragment = read(&mut dom, file);
+        let svg = dom.children(fragment).find(|node| dom.tag(*node).is_some()).unwrap();
+        assert_eq!(dom.tag(svg), Some("svg"));
+        assert_eq!(dom.attr(svg, "viewBox"), Some("0 0 64 64"));
+        let inside: Vec<NodeId> = dom.children(svg).collect();
+        assert_eq!(inside.iter().map(|node| dom.tag(*node)).collect::<Vec<_>>(), vec![Some("defs"), Some("circle")], "</linearGradient> closed its element");
+        let gradient = dom.children(inside[0]).next().unwrap();
+        assert_eq!(dom.tag(gradient), Some("linearGradient"));
+        assert_eq!(dom.attr(gradient, "gradientUnits"), Some("userSpaceOnUse"));
+        let mut html = Dom::new(false);
+        let fragment = read(&mut html, "<DIV DATA-X=\"1\"></DIV>");
+        let div = dom_first(&html, fragment);
+        assert_eq!((html.tag(div), html.attr(div, "data-x")), (Some("div"), Some("1")), "outside an svg, lowercase as before");
+    }
+
+    fn dom_first(dom: &Dom, parent: NodeId) -> NodeId {
+        dom.children(parent).next().unwrap()
     }
 
     #[test]

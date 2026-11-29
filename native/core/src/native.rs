@@ -215,6 +215,8 @@ thread_local! {
     static SHOWN: RefCell<Option<Shown>> = const { RefCell::new(None) };
     static TREE: RefCell<layout::Tree> = RefCell::new(layout::Tree::default());
     static SCREEN: RefCell<Screen> = const { RefCell::new(Screen { width: 412.0, height: 915.0, dark: false, reduced: false }) };
+    /// How many `<use>`s deep the SVG being drawn is (`svg_element`).
+    static USE_DEPTH: std::cell::Cell<u8> = const { std::cell::Cell::new(0) };
     /// What is moving (D-142), and the parts on their way out with how many of their elements'
     /// animations are still playing.
     static MOTION: RefCell<Motion> = RefCell::new(Motion::default());
@@ -978,12 +980,22 @@ impl<'a> Projection<'a> {
                 let media = css::Media { width: screen.width, height: screen.height, dark: screen.dark, reduced: screen.reduced };
                 let picked = media::pick(attr("src").as_deref(), attr("srcset").as_deref(), attr("sizes").as_deref(), crate::density(), media);
                 let mut natural = None;
-                if let Some((url, density)) = picked
-                    && let media::Image::Ready { path, width, height } = media::image(&self.resolve(&url), node)
-                {
-                    view.props.insert("src".into(), path);
-                    natural = Some((width as f32 / density, height as f32 / density));
-                    view.props.insert("natural".into(), format!("{} {}", width as f32 / density, height as f32 / density));
+                if let Some((url, density)) = picked {
+                    match media::image(&self.resolve(&url), node) {
+                        media::Image::Ready { path, width, height } => {
+                            view.props.insert("src".into(), path);
+                            natural = Some((width as f32 / density, height as f32 / density));
+                            view.props.insert("natural".into(), format!("{} {}", width as f32 / density, height as f32 / density));
+                        }
+                        // An SVG file (D-162): drawn as an inline <svg> is, its drawing made once as
+                        // it loaded (`svg_image`), fitted into the box as the shells fit a viewBox.
+                        media::Image::Svg(file) => {
+                            view.kind = "svg";
+                            view.props.insert("svg".into(), file.drawing.clone());
+                            natural = Some((file.width / density, file.height / density));
+                        }
+                        _ => {}
+                    }
                 }
                 view.props.insert("fit".into(), computed.get("object-fit").unwrap_or("fill").to_string());
                 view.props.insert("position".into(), media::position(computed.get("object-position"), computed.ctx));
@@ -2058,7 +2070,7 @@ impl<'a> Projection<'a> {
     }
 
     /// An `<svg>`'s shapes, its CSS resolved (svg.rs).
-    fn svg(&mut self, node: NodeId, styles: &Computed) -> svg::Drawing {
+    pub(crate) fn svg(&mut self, node: NodeId, styles: &Computed) -> svg::Drawing {
         let mut drawing = svg::Drawing::default();
         drawing.view_box = self.dom.attr(node, "viewBox").and_then(svg::view_box);
         let mut style = svg::Style::initial(styles.colour(), styles.font_size());
@@ -2098,13 +2110,21 @@ impl<'a> Projection<'a> {
     fn svg_children(&mut self, node: NodeId, matrix: svg::Matrix, style: &svg::Style, styles: &Computed, drawing: &mut svg::Drawing) {
         let children: Vec<NodeId> = self.dom.children(node).collect();
         for child in children {
-            let Some(tag) = self.dom.tag(child).map(str::to_string) else { continue };
-            if matches!(tag.as_str(), "title" | "desc" | "metadata" | "style" | "defs") {
+            // What only a reference draws (`<use>`): `<defs>`' content and `<symbol>`s.
+            if matches!(self.dom.tag(child), Some("title" | "desc" | "metadata" | "style" | "defs" | "symbol")) {
                 continue;
             }
+            self.svg_element(child, matrix, style, styles, drawing);
+        }
+    }
+
+    /// One SVG element's shapes, inside a parent drawn with `matrix`, `style` and `styles`.
+    fn svg_element(&mut self, child: NodeId, matrix: svg::Matrix, style: &svg::Style, styles: &Computed, drawing: &mut svg::Drawing) {
+        {
+            let Some(tag) = self.dom.tag(child).map(str::to_string) else { return };
             let computed = self.compute(child, styles);
             if computed.hidden() {
-                continue;
+                return;
             }
             let mut own = style.clone();
             own.color = computed.colour();
@@ -2117,10 +2137,27 @@ impl<'a> Projection<'a> {
                 None => matrix,
             };
             let d = match tag.as_str() {
-                "g" | "a" | "svg" | "switch" => {
+                "g" | "a" | "svg" | "switch" | "symbol" => {
                     let matrix = if tag == "svg" { matrix.then(svg::transform(&format!("translate({} {})", at("x"), at("y")))) } else { matrix };
                     self.svg_children(child, matrix, &own, &computed, drawing);
-                    continue;
+                    return;
+                }
+                "use" => {
+                    // `<use href="#id" x y>`: the element it names, drawn here moved by `x` and `y`,
+                    // inheriting from the `<use>` (SVG 2's shadow tree); a few deep at most, so one
+                    // that names its own ancestor ends.
+                    let target = attr("href").or_else(|| attr("xlink:href")).and_then(|href| href.strip_prefix('#').map(str::to_string)).and_then(|id| self.svg_by_id(child, &id));
+                    let moved = matrix.then(svg::transform(&format!("translate({} {})", at("x"), at("y"))));
+                    match target {
+                        Some(target) if USE_DEPTH.with(|depth| depth.get()) < 8 => {
+                            USE_DEPTH.with(|depth| depth.set(depth.get() + 1));
+                            self.svg_element(target, moved, &own, &computed, drawing);
+                            USE_DEPTH.with(|depth| depth.set(depth.get() - 1));
+                        }
+                        Some(_) => self.warn("an SVG <use> nested too deep (it names its own ancestor?) is left out".into()),
+                        None => self.warn("an SVG <use> whose href names no element of its <svg> is left out".into()),
+                    }
+                    return;
                 }
                 "path" => svg::path_data(&attr("d").unwrap_or_default()),
                 "rect" => svg::rect(at("x"), at("y"), at("width"), at("height"), number("rx").or_else(|| computed.get("rx").and_then(|rx| css::length(rx, 16.0, 16.0))), number("ry")),
@@ -2138,15 +2175,28 @@ impl<'a> Projection<'a> {
                     let text = transform_text(&text, computed.get("text-transform"));
                     own.tabular = computed.get("font-variant-numeric").is_some_and(|numeric| numeric.contains("tabular-nums"));
                     drawing.text(&text, at("x"), at("y"), matrix, &own);
-                    continue;
+                    return;
                 }
                 other => {
                     self.warn(format!("SVG <{other}> isn't on phones yet: left out"));
-                    continue;
+                    return;
                 }
             };
             drawing.shape(&d, matrix, &own, number("pathLength"));
         }
+    }
+
+    /// The element with this `id` in the outermost `<svg>` around `from`, for a `<use>`.
+    fn svg_by_id(&self, from: NodeId, id: &str) -> Option<NodeId> {
+        let root = std::iter::successors(Some(from), |&node| self.dom.nodes.get(node).and_then(|n| n.parent)).filter(|&node| self.dom.tag(node) == Some("svg")).last()?;
+        let mut stack = vec![root];
+        while let Some(node) = stack.pop() {
+            if self.dom.attr(node, "id") == Some(id) && self.dom.tag(node).is_some() {
+                return Some(node);
+            }
+            stack.extend(self.dom.children(node));
+        }
+        None
     }
 
     /// The text an element holds (`textContent`).
@@ -2160,6 +2210,92 @@ impl<'a> Projection<'a> {
 
 fn attr_of(dom: &Dom, node: NodeId, name: &str) -> Option<String> {
     dom.attr(node, name).map(str::to_string)
+}
+
+/// An SVG file an `<img>` shows (D-162), drawn: its shapes as svg.rs's JSON, and its natural size.
+#[derive(Clone, Debug, PartialEq)]
+pub struct SvgFile {
+    pub drawing: String,
+    pub width: f32,
+    pub height: f32,
+}
+
+/// An SVG file drawn as a browser draws one an `<img>` shows: a document of its own, read with the
+/// engine's reader (html.rs keeps SVG's names' case), styled by its own `<style>`s only, not the
+/// page's, its `color` the initial black and its font 16px; then drawn as an inline `<svg>` is
+/// (`Projection::svg`). Its natural size: its `width` and `height` (lengths, not percentages); else
+/// one of them and its viewBox's ratio; else its viewBox's ratio fitted into 300 by 150 (CSS's
+/// default object size); else 300 by 150.
+pub fn svg_image(text: &str) -> Result<SvgFile, String> {
+    let mut dom = Dom::new(false);
+    let fragment = rocx_engine::html::read(&mut dom, text);
+    let root = dom.children(fragment).find(|&node| dom.tag(node) == Some("svg")).ok_or_else(|| "it has no <svg> element".to_string())?;
+    let mut styles = String::new();
+    let mut stack = vec![root];
+    while let Some(node) = stack.pop() {
+        if dom.tag(node) == Some("style") {
+            for child in dom.children(node) {
+                if let Kind::Text(text) = &dom.nodes[child].kind {
+                    styles.push_str(text);
+                    styles.push('\n');
+                }
+            }
+        }
+        stack.extend(dom.children(node));
+    }
+    let styles = styles.replace("<![CDATA[", "").replace("]]>", "");
+    let screen = SCREEN.with(|screen| *screen.borrow());
+    let media = css::Media { width: screen.width, height: screen.height, dark: screen.dark, reduced: screen.reduced };
+    let sheet = css::Sheet::of(&styles, media);
+    if !engine::started() {
+        return Err("the engine isn't started".into());
+    }
+    let mut warnings = Vec::new();
+    let drawing = engine::with(|engine| {
+        let mut views = HashMap::default();
+        let values = crate::fx::HashMap::default();
+        let old = HashMap::default();
+        let mut projection = Projection {
+            engine: &*engine,
+            dom: &dom,
+            sheet: &sheet,
+            views: &mut views,
+            values: &values,
+            focus: (None, None),
+            warnings: &mut warnings,
+            parents: HashMap::default(),
+            last: 0,
+            old: &old,
+            old_kept: crate::fx::HashMap::default(),
+            kept: crate::fx::HashMap::default(),
+            made: Vec::new(),
+            may_reuse: false,
+        };
+        let top = Computed::root(Ctx { em: 16.0, rem: 16.0, vw: screen.width, vh: screen.height });
+        let computed = projection.compute(root, &top);
+        projection.svg(root, &computed)
+    });
+    for warning in warnings {
+        crate::log(crate::Level::Warn, &format!("rocx native: an SVG image: {warning}"));
+    }
+    let length = |name: &str| {
+        let value = dom.attr(root, name)?.trim().to_string();
+        if value.ends_with('%') {
+            return None;
+        }
+        css::length(&value, 16.0, 16.0).or_else(|| value.parse::<f32>().ok()).filter(|length| *length > 0.0)
+    };
+    let ratio = drawing.view_box.filter(|[_, _, w, h]| *w > 0.0 && *h > 0.0).map(|[_, _, w, h]| h / w);
+    let (width, height) = match (length("width"), length("height"), ratio) {
+        (Some(w), Some(h), _) => (w, h),
+        (Some(w), None, Some(r)) => (w, w * r),
+        (None, Some(h), Some(r)) => (h / r, h),
+        (None, None, Some(r)) => if r <= 0.5 { (300.0, 300.0 * r) } else { (150.0 / r, 150.0) },
+        (Some(w), None, None) => (w, 150.0),
+        (None, Some(h), None) => (300.0, h),
+        (None, None, None) => (300.0, 150.0),
+    };
+    Ok(SvgFile { drawing: drawing.json(), width, height })
 }
 
 /// The nearest element above `node` with this tag.
@@ -3473,6 +3609,55 @@ mod tests {
         ids.sort();
         let id = **ids.iter().find(|id| views[id].kind == kind && views[id].props.get("text").is_some_and(|said| said == text)).unwrap_or_else(|| panic!("no {kind} says {text:?}"));
         (id, &views[&id])
+    }
+
+    #[test]
+    fn an_svg_file_is_drawn_as_its_own_document_with_its_natural_size() {
+        engine::init(std::rc::Rc::new(crate::Phone), "http://localhost:1".into(), "/".into());
+        // Its viewBox alone: the ratio fitted into 300 by 150, as CSS's default object size.
+        let mark = svg_image("<?xml version=\"1.0\"?><svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 64 64\"><circle cx=\"32\" cy=\"32\" r=\"30\" fill=\"#a3381c\"/></svg>").expect("drawn");
+        assert_eq!((mark.width, mark.height), (150.0, 150.0));
+        assert!(mark.drawing.starts_with("{\"box\":[0,0,64,64]"), "{}", mark.drawing);
+        let wide = svg_image("<svg viewBox=\"0 0 1200 630\"><rect width=\"1200\" height=\"630\"/></svg>").unwrap();
+        assert!((wide.width - 285.714).abs() < 0.01 && wide.height == 150.0, "{} {}", wide.width, wide.height);
+        let sized = svg_image("<svg width=\"36\" height=\"24px\" viewBox=\"0 0 64 64\"></svg>").unwrap();
+        assert_eq!((sized.width, sized.height), (36.0, 24.0));
+        let half = svg_image("<svg width=\"100\" viewBox=\"0 0 200 50\"></svg>").unwrap();
+        assert_eq!((half.width, half.height), (100.0, 25.0), "a width and the viewBox's ratio");
+        assert_eq!(svg_image("<p>not an svg</p>").map(|_| ()), Err("it has no <svg> element".to_string()));
+        // Its own <style> applies, and its <use>s draw what they name, moved.
+        let styled = svg_image("<svg viewBox=\"0 0 10 10\"><style>.a { fill: #ff0000 }</style><rect class=\"a\" width=\"10\" height=\"10\"/></svg>").unwrap();
+        assert!(styled.drawing.contains("ffff0000"), "{}", styled.drawing);
+        let used = svg_image("<svg viewBox=\"0 0 100 100\"><defs><g id=\"dot\"><circle r=\"5\" fill=\"#00ff00\"/></g></defs><use href=\"#dot\" x=\"10\"/><use xlink:href=\"#dot\" x=\"20\" y=\"30\"/><use href=\"#nothing\"/></svg>").unwrap();
+        assert_eq!(used.drawing.matches("ff00ff00").count(), 2, "two copies of the dot, and none for <defs> itself or a <use> of nothing: {}", used.drawing);
+        assert!(used.drawing.contains("\"m\":[1,0,0,1,20,30]"), "the second moved by x and y: {}", used.drawing);
+        let looped = svg_image("<svg viewBox=\"0 0 10 10\"><g id=\"g\"><use href=\"#g\"/><rect width=\"1\" height=\"1\"/></g></svg>").unwrap();
+        assert!(looped.drawing.matches("\"d\"").count() <= 9, "a <use> of its own ancestor ends: {}", looped.drawing);
+    }
+
+    #[test]
+    fn an_img_of_an_svg_file_is_an_svg_view_sized_as_a_replaced_element() {
+        use Make::*;
+        engine::init(std::rc::Rc::new(crate::Phone), "http://localhost:1".into(), "/".into());
+        let file = svg_image("<svg viewBox=\"0 0 1200 630\"><rect width=\"1200\" height=\"630\" fill=\"#d8c3a2\"/></svg>").unwrap();
+        media::known("https://example.com/cover.svg", media::Image::Svg(file.clone()));
+        media::known("https://example.com/mark.svg", media::Image::Svg(svg_image("<svg viewBox=\"0 0 64 64\"><circle r=\"30\"/></svg>").unwrap()));
+        let views = screen(
+            "body { margin: 0; } .cover { display: block; width: 240px; }",
+            vec![
+                El("img", &[("class", "cover"), ("src", "https://example.com/cover.svg"), ("alt", "A cover")], vec![]),
+                El("img", &[("src", "https://example.com/mark.svg"), ("width", "36"), ("height", "36"), ("alt", "")], vec![]),
+            ],
+        );
+        let svgs: Vec<(u64, &View)> = views.iter().filter(|(_, view)| view.kind == "svg").map(|(id, view)| (*id, &**view)).collect();
+        assert_eq!(svgs.len(), 2, "both images are svg views");
+        let (cover_id, cover) = *svgs.iter().find(|(_, view)| view.props.get("svg") == Some(&file.drawing)).expect("the cover's drawing");
+        assert_eq!(cover.props.get("alt").map(String::as_str), Some("A cover"));
+        let [_, _, w, h] = frame_of(cover_id).expect("laid out");
+        assert!((w - 240.0).abs() < 0.5 && (h - 126.0).abs() < 0.5, "its CSS width, its height by the file's ratio: {w} by {h}");
+        let (mark_id, _) = *svgs.iter().find(|(_, view)| view.props.get("svg") != Some(&file.drawing)).unwrap();
+        let [_, _, w, h] = frame_of(mark_id).unwrap();
+        assert_eq!([w, h], [36.0, 36.0], "its width and height attributes");
     }
 
     #[test]

@@ -21,6 +21,12 @@ pub enum Image {
     Loading,
     /// On disk at `path`, `width` by `height` pixels (turned upright by its EXIF orientation).
     Ready { path: String, width: u32, height: u32 },
+    /// An SVG file (D-162), drawn once it is in (`crate::native::svg_image`): an `<img>` of it is
+    /// an `svg` view, as an inline `<svg>` is.
+    Svg(crate::native::SvgFile),
+    /// An SVG file's text, as the loading thread found it: drawn on the main thread (`loaded`),
+    /// never kept as it is.
+    SvgText(String),
     Failed(String),
 }
 
@@ -81,8 +87,20 @@ pub fn image(url: &str, node: crate::dom::NodeId) -> Image {
     Image::Loading
 }
 
+/// An image known as already loaded, for tests.
+#[cfg(test)]
+pub fn known(url: &str, image: Image) {
+    IMAGES.with(|images| images.borrow_mut().insert(url.to_string(), image));
+}
+
 /// On the main thread: a load's result, kept.
-pub fn loaded(loaded: Loaded) {
+pub fn loaded(mut loaded: Loaded) {
+    if let Image::SvgText(text) = &loaded.image {
+        loaded.image = match crate::native::svg_image(text) {
+            Ok(file) => Image::Svg(file),
+            Err(why) => Image::Failed(format!("an SVG file, not drawn: {why}")),
+        };
+    }
     if let Image::Failed(why) = &loaded.image {
         crate::log(crate::Level::Warn, &format!("rocx native: the image {} isn't shown: {why}", shown(&loaded.url)));
     }
@@ -166,7 +184,7 @@ fn load(url: &str, dir: &Path) -> Image {
 fn sized(path: String, bytes: &[u8]) -> Image {
     match size_of(bytes) {
         Some((width, height)) => Image::Ready { path, width, height },
-        None if looks_like_svg(bytes) => Image::Failed("SVG images (an <img> of an .svg) aren't on phones yet".into()),
+        None if looks_like_svg(bytes) => Image::SvgText(String::from_utf8_lossy(bytes).into_owned()),
         None => Image::Failed("not a PNG, JPEG, GIF or WebP image".into()),
     }
 }

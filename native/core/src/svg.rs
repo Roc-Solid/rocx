@@ -10,8 +10,13 @@
 //! CSS `color`, a group's `opacity` multiplied into its shapes. `<text>` is drawn at its `x`/`y`
 //! with its `text-anchor`, `font-size`, `font-weight`, `text-transform` and tabular digits.
 //!
-//! What a phone can't draw yet (gradients and patterns, `<use>`, clipping and masks, `<image>`,
-//! `<foreignObject>`) warns once and is left out, as the CSS a phone doesn't do is.
+//! A `<use>` draws the element its `href` names, moved by its `x` and `y` and inheriting from it;
+//! `<defs>`' content and `<symbol>`s are drawn only so. An `<img>` of an SVG file is drawn the same
+//! way, as a document of its own (D-162, native.rs's `svg_image`).
+//!
+//! What a phone can't draw yet (gradients and patterns, clipping and masks, `<image>`,
+//! `<foreignObject>`, a `<symbol>`'s own viewBox) warns once and is left out, as the CSS a phone
+//! doesn't do is.
 
 use std::fmt::Write as _;
 

@@ -528,8 +528,8 @@ custom elements is the app's own Kotlin, its "phone halves".
   size and ratio before the file is in. The view decodes the file off the main thread at about the
   size it is drawn (an LRU of bitmaps), turns it upright, and draws it as `object-fit` and
   `object-position` say, clipped to its corners (round avatars). A failure draws nothing, a broken
-  image without its icon. `file://` URLs (a picked file, below) are read as they are. Not yet: SVG
-  images (an `<img>` of an `.svg` warns), `background-image: url()`, `loading="lazy"` (every image
+  image without its icon. `file://` URLs (a picked file, below) are read as they are. An `.svg` is
+  drawn by the host instead, as an `svg` view (D-162, below). Not yet: `background-image: url()`, `loading="lazy"` (every image
   loads at once), and `enhanced:src`'s `srcset` (the server writes it into the page's HTML, which a
   phone doesn't read: its `src` is shown).
 - **Video** (`VideoBox.kt`): a MediaPlayer on a TextureView (it scrolls and clips with the page),
@@ -797,7 +797,12 @@ down the tree; `currentColor` the CSS `color`; a group's `opacity` multiplied in
 `stroke-opacity`, and `pathLength`, whose units the applier scales the dashes by. `<text>` is drawn
 at its `x`/`y` with `text-anchor`, `font-size`, `font-weight`, `text-transform` and tabular digits.
 The `viewBox` is fitted and centred (`xMidYMid meet`); with no height of its own the view is as tall
-as the viewBox's shape at its width. Gradients and patterns (drawn as none), `<use>`, clipping,
+as the viewBox's shape at its width. A `<use>` draws the element its `href` names, moved by its `x`
+and `y` and inheriting from it; `<defs>`' content and `<symbol>`s are drawn only so. An `<img>` of
+an SVG file is an `svg` view too (D-162): the file read as a document of its own (the engine's
+reader keeps SVG's names' case), styled by its own `<style>`s only, as a browser draws one, its
+drawing made once as it loads; its natural size its `width` and `height`, else its viewBox's ratio
+in 300 by 150. Gradients and patterns (drawn as none), a `<symbol>`'s own viewBox, clipping,
 masks, `<image>` and `<foreignObject>` warn once and are left out.
 
 ## CSS and layout (D-137)
@@ -1026,7 +1031,7 @@ against the old step (kotlinc and R8 over the shell, the halves and Kotlin's lib
    (above) reloads in about a second, on USB and Wi-Fi, each a fresh start; next: the server's
    restart off the reload's path, and the page's APK
    copied again when the dev client is rebuilt while rocx dev runs (it is copied at start).
-8. **Controls** (D-139's left): SVG and lazy images, `background-image: url()`, `enhanced:src`'s
+8. **Controls** (D-139's left): lazy images, SVG's gradients and patterns, `background-image: url()`, `enhanced:src`'s
    copies (the document's `srcset`, as runtime.js's `enhancedFrom` reads it), a video's seek bar and
    fullscreen, `<input type="range">`, `color`, `week`, a `multiple` select (one choice), `<datalist>`,
    `popover` (D-139's recommendation for menus: light dismiss done natively), drags, accessibility

@@ -52,8 +52,9 @@ When an item lands, delete its line here in the same commit.
   Android 14 and later (D-150: an app's id and Android's debug key from its android/app.properties,
   the Kotlin as dex parts); a dev mode (`rocx dev --android [--lan]`). Since D-158 the phones run the
   browser's engine (rocx-engine) under rocx-native, and iOS has a shell (`native/ios`, the
-  simulator). Next on Android: SVG files as images (`<img src="x.svg">`: journal's logo), the ring
-  of examples/board's selected colour, an APK that reads from the address it was started with (not
+  simulator). Next on Android: SVG's gradients and patterns, on both phones (drawn as none: the
+  night sky of journal's night-trains cover, its garden cover; an `<img>` of an SVG file is drawn
+  since D-162), the ring of examples/board's selected colour, an APK that reads from the address it was started with (not
   the one it was built with), a person's check of the four examples (adb's taps drove them), the line in its `.rocx` file for each CSS warning a phone build
   prints and the dev client's builds with their stylesheet compiled (D-156), HTTPS (plain http
   only) and gzip, `rocx build --android` (signing, other ABIs, an icon), D-144's https App Link in place of its custom scheme (`build.sh` taking the
@@ -166,7 +167,7 @@ When an item lands, delete its line here in the same commit.
   (signing, HTTPS by rustls, as Android needs too, and the fork's own iOS targets in place of the
   relabelled `arm64mac` objects), `rocx build --ios` and `rocx dev --ios`, video, the file picker,
   date fields, element and page halves, `Browser.call!` halves but `clipboard.write` (and
-  `Browser.ask!`'s but packages/local's, D-159), SVG images, CSS `filter`, sticky, `on:scroll`,
+  `Browser.ask!`'s but packages/local's, D-159), SVG's gradients, CSS `filter`, sticky, `on:scroll`,
   double-click, `:active`, sign-in through a browser tab, the focused field scrolled into view above
   the keyboard, one emoji glyph. (Its stylesheet is compiled at build time since D-160.)
 
@@ -344,6 +345,13 @@ When an item lands, delete its line here in the same commit.
   user's go.
 
 ## Tests
+
+- **The conformance suite's reference predates D-159's and D-160's test pages:** `test/conformance/run.mjs`
+  compares with runtime.js at `REFERENCE` (c3ac2a0), whose web/test/app has no `Browser.ask!` on the
+  timers page (D-159) and the nav page before D-160's read-filled text, so master shows 28 timers
+  steps and 11 nav steps differing that are the pages' changes, not the engine's (49 in all, 19 at
+  D-158's landing). Compare a changed page against the engine's own previous run, or keep the
+  reference's pages as they were, so a real difference isn't lost among them.
 
 - **The engine's and the phones' Rust tests aren't in `just test` or CI** (`cargo test --features
   dynamic` and `--features server` in `engine/`, `cargo test -p rocx-native --features dynamic` in
