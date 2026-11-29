@@ -43,7 +43,7 @@ post! = |{ body, .. }|
 			match PushStore.find!(body.id) {
 				Ok(Found(row)) => Ok("\${row.id.to_str()} \${row.owner} \${row.endpoint}")
 				Ok(Missing) => Ok("missing")
-				Err(DbErr(why)) | Err(BadRow(why)) => Err(Status(500, why))
+				Err(DbErr(why)) | Err(BadRow(why)) => Err(Failed(why))
 			}
 		"of_owner" => ids(PushStore.of_owner!(body.owner))
 		"everyone" => ids(PushStore.everyone!({}))
@@ -57,14 +57,14 @@ ids : Try(List(I64), [DbErr(Str), BadRow(Str)]) -> Try(Str, Endpoint.Refusal)
 ids = |read|
 	match read {
 		Ok(found) => Ok(Str.join_with(found.map(|id| id.to_str()), " "))
-		Err(DbErr(why)) | Err(BadRow(why)) => Err(Status(500, why))
+		Err(DbErr(why)) | Err(BadRow(why)) => Err(Failed(why))
 	}
 
 changed : Try(U64, [DbErr(Str)]) -> Try(Str, Endpoint.Refusal)
 changed = |done|
 	match done {
 		Ok(count) => Ok(count.to_str())
-		Err(DbErr(why)) => Err(Status(500, why))
+		Err(DbErr(why)) => Err(Failed(why))
 	}
 `;
 

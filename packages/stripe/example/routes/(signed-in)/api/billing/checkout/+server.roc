@@ -26,7 +26,7 @@ post! = |{ context, body, .. }|
 			match bought {
 				Ok(url) => Err(Answer(Server.redirect(url)))
 				Err(StripeErr(why)) => Err(Status(502, why))
-				Err(DbErr(why)) => Err(Status(503, why))
+				Err(DbErr(why)) => Err(Failed(why))
 			}
 		}
 	}

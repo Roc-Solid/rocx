@@ -26,13 +26,6 @@ and what is parked, with why.
   its links to `/_storage` whatever the app does, so the file can't move. Making it movable needs
   the signer to know the path (an argument of `signed_url!`, or a setting kept at start, as auth
   keeps its `at`). Every other package's handlers go wherever the app puts their files.
-- **Database errors sent to clients:** the package examples answer a failed query with its text
-  (`Err(Status(503, why))`: packages/auth's, stripe's, push's and guard's examples, and
-  sqlite-vs-turso's bench routes), which can name tables, columns and values. examples/tasks, plate
-  and uptime log it and answer a plain 500 since the audit of 2026-11-26 (`Store.refusal!`). The
-  platform has no refusal for this (a `Failed(why)` that logs `why` with the route and answers a
-  plain 500); Endpoint.roc is shared with the browser's platform, which has no log, so it needs a
-  decision.
 - **Bugs the docs pass found (2026-11-24):**
   - examples/notes: `DELETE /api/notes/<id>` deletes a note that isn't archived; the archive-first
     rule is only in the page's route (`routes/notes/[id]/+server.roc`), not in `Notebook.delete!`.
@@ -199,6 +192,10 @@ and what is parked, with why.
   runs one call an update) would take most of the per-hole cost, but a hole that waits would then
   make its row wait: not done. The wasm is the bigger part of what a page downloads. The entries go
   upstream once the repository is public and its compiler can be downloaded.
+- **A `Failed` refusal's why for packages/posthog (D-163):** its middleware sends a 5xx's body as the
+  error, so a `Failed` reaches PostHog as `Internal server error`, its why on the server's log alone.
+  The platform's `ErrorLog` could tell the plugins too (a hook for failures, as jobs' `on_failed!`
+  is for jobs), or posthog could read it from the log's events.
 - **The rest of Solid 2.0 and Solid Router's actions:** see `web/README.md`, "Not yet".
 - **D-052's dev warning has blind spots:** a reactive read inside a helper call that takes
   arguments, and one at the top of a `.map`'s row or a function child, aren't marked, so they don't

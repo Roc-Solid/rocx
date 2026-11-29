@@ -10,5 +10,5 @@ get! : { request : Server.Request, params : {}, context : {} } => Try(Report.Adm
 get! = |_|
 	match Status.admin!({}) {
 		Ok(admin) => Ok(admin)
-		Err(problem) => Err(Store.refused!(problem))
+		Err(problem) => Err(Store.refused(problem))
 	}

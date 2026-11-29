@@ -681,6 +681,25 @@ test("endpoints: a body is read when it says it is JSON or a form; an upload of 
 	assert.equal(await until(async () => (await live()) === baseline), true, `the uploads were let go of: ${await live()} allocations, ${baseline} once started`);
 });
 
+test("endpoints: a failure on the server's side (Failed, Server.failed!) is a plain 500, its why on the log alone, with the request's path, method and route", { skip }, async () => {
+	const failed = (path, body, headers = {}) => get(path, { method: "POST", body, redirect: "manual", headers: { "content-type": "application/json", ...headers } });
+	for (const [path, why] of [
+		["/endpoint/failed", "no such table: shelves (tea)"],
+		["/endpoint/failed-own", "no such table: shelves (its own answer)"],
+	]) {
+		const answer = await failed(path, '{"word":"tea"}');
+		assert.deepEqual([answer.status, answer.headers.get("content-type"), await answer.text()], [500, "text/plain; charset=utf-8", "Internal server error"], path);
+		await logsEvent({ level: "error", msg: "rocx server: a request failed", path, method: "POST", status: 500, error: why });
+	}
+	// The runtime's form gets the same 500; a plain form goes back to its page, the flash saying 500 and no more.
+	assert.equal((await failed("/endpoint/failed", '{"word":"tea"}', { "x-rocx-submission": "1" })).status, 500);
+	const plain = await failed("/endpoint/failed", "word=milk", { "content-type": "application/x-www-form-urlencoded", accept: "text/html", referer: `${server.url}/flash/page` });
+	assert.equal(plain.status, 303);
+	assert.deepEqual(JSON.parse(decodeURIComponent(plain.headers.get("x-rocx-flash"))), { url: "/endpoint/failed", status: 500, body: "Internal server error" });
+	await logsEvent({ level: "error", path: "/endpoint/failed", error: "no such table: shelves (milk)" });
+	assert.ok(!server.logged().includes('"error":"Internal server error"'), "the log has why, not what the client was sent");
+});
+
 test("endpoints: a typed body (D-038): a plain form, the runtime's form, an action and JSON post the same record; a form's numbers, boxes, lists and choices read by their types; what is missing or wrong is a 400 naming the field", { skip }, async () => {
 	const order = (body, type, headers = {}) => get("/endpoint/order", { method: "POST", body, redirect: "manual", headers: { "content-type": type, ...headers } });
 	const form = "application/x-www-form-urlencoded";

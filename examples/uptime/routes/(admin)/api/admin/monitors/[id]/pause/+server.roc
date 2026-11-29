@@ -13,6 +13,6 @@ post! = |{ params, .. }| {
 			News.tell!({ monitor: id, name: monitor.name, what: if (paused) "paused" else "resumed" })
 			Ok(if (paused) "Paused." else "Running again.")
 		}
-		(Err(problem), _) | (_, Err(problem)) => Err(Store.refused!(problem))
+		(Err(problem), _) | (_, Err(problem)) => Err(Store.refused(problem))
 	}
 }

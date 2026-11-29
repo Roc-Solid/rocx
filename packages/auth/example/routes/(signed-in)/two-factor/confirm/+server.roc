@@ -15,6 +15,6 @@ post! = |{ context, body, .. }|
 			Err(WrongCode) => Err(BadRequest("That isn't the code your app shows now."))
 			Err(NotStarted) => Err(Conflict("Start turning two-factor sign-in on first."))
 			Err(AlreadyOn) => Err(Conflict("Two-factor sign-in is on already."))
-			Err(DbErr(why)) | Err(BadRow(why)) => Err(Status(503, why))
+			Err(DbErr(why)) | Err(BadRow(why)) => Err(Failed(why))
 		}
 	}

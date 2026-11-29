@@ -115,7 +115,7 @@ Each fetch and join checks that it read what it should.
 | Feature | Where |
 |---|---|
 | An app of endpoints alone: two `POST` endpoints and no pages, so rocx writes no browser half. | `routes/bench/+server.roc`, `routes/bench/big/+server.roc` |
-| A typed JSON body (`body : { size : U64 }`) and a typed answer (`Bench.Report`), turned into JSON by the platform. A failure is `Err(Status(500, why))`. | `routes/bench/+server.roc`, `Bench.roc` |
+| A typed JSON body (`body : { size : U64 }`) and a typed answer (`Bench.Report`), turned into JSON by the platform. A failure is `Err(Failed(why))`: a plain 500, its why on the server's log. | `routes/bench/+server.roc`, `Bench.roc` |
 | The database named in the program (`database: Sqlite("data/bench.db")`) and overridden at start with `--database-url`. `Db.engine!` says which engine the server opened. | `main.roc`, `engine!` in `Bench.roc` |
 | Timing in Roc with the server's monotonic clock (`Time.now_nanos!`). | `timed!` in `Bench.roc` |
 | Transactions (`Db.transaction!`). On Turso in MVCC mode, a transaction that loses to another's write runs its body again; the app counts the runs. | `insert_batch!` in `Bench.roc`, `Workers.work!`, `Sales.sell!` |

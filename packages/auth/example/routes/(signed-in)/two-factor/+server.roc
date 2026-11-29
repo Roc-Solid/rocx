@@ -16,10 +16,10 @@ get! = |{ context, .. }|
 			match Auth.two_factor_pending!(context.user, context.email) {
 				Ok(pending) => Ok({ state: "pending", recovery_codes: 0, secret: pending.secret })
 				Err(NotPending) => Ok({ state: "off", recovery_codes: 0, secret: "" })
-				Err(DbErr(why)) | Err(BadRow(why)) => Err(Status(503, why))
+				Err(DbErr(why)) | Err(BadRow(why)) => Err(Failed(why))
 			}
 		Ok(On({ recovery_codes, .. })) => Ok({ state: "on", recovery_codes: recovery_codes, secret: "" })
-		Err(DbErr(why)) | Err(BadRow(why)) => Err(Status(503, why))
+		Err(DbErr(why)) | Err(BadRow(why)) => Err(Failed(why))
 	}
 
 ## POST /two-factor: starts turning it on: a new secret, for the authenticator app (the
@@ -34,6 +34,6 @@ post! = |{ context, .. }|
 			Ok(started) => Ok(started)
 			Err(AlreadyOn) => Err(Conflict("Two-factor sign-in is on already."))
 			Err(NotOffered) => Err(NotFound)
-			Err(DbErr(why)) | Err(BadRow(why)) => Err(Status(503, why))
+			Err(DbErr(why)) | Err(BadRow(why)) => Err(Failed(why))
 		}
 	}

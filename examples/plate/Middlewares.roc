@@ -35,8 +35,8 @@ Middlewares := [].{
 	signed_in = Auth.required(|context, _session| context)
 
 	## Logs each answer: its method, path, status and time (`Log.info!`), and what it said when it
-	## failed (`Log.error!`): the plain message the client got; why the database failed is logged
-	## where it happened (`Store.refusal!`).
+	## failed (`Log.error!`): the plain message the client got; why the database failed is the
+	## platform's line, logged as the handler answered `Failed(why)` (`Store.refusal`).
 	logged : Middleware({}, {})
 	logged = Middleware.make(
 		|request, context, next!| {

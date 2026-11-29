@@ -19,6 +19,6 @@ post! = |{ params, context, body, .. }|
 				News.tell!(params.board, context.me, "moved “${moved.title}” to ${moved.column}")
 				Ok("moved")
 			}
-			Err(problem) => Err(Store.refused!(problem))
+			Err(problem) => Err(Store.refused(problem))
 		}
 	}

@@ -12,5 +12,5 @@ post! = |{ context, .. }|
 		Ok(url) => Err(Answer(Server.redirect(url)))
 		Err(NoCustomer) => Err(Answer(Server.redirect("/")))
 		Err(StripeErr(why)) => Err(Status(502, why))
-		Err(DbErr(why)) => Err(Status(503, why))
+		Err(DbErr(why)) => Err(Failed(why))
 	}

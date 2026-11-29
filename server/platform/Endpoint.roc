@@ -4,6 +4,7 @@ import Call
 import Channel
 import FormBody
 import Host
+import ErrorLog
 
 ## An HTTP endpoint: a method at a path, which a route's `+server.roc` defines (`get!`, `post!`,
 ## `put!`, `patch!`, `delete!`; `events!`, a stream of events, asked for with GET). Anyone may call
@@ -19,7 +20,8 @@ import Host
 ##
 ## A handler is given the request, the context its middleware handed on, its path's params and its
 ## body, and answers `Ok(result)`, sent as JSON with the status 200, or a `Refusal`: a status and
-## why, or an answer of its own (`Answer`: a redirect that sets a cookie).
+## why, a failure on the server's side (`Failed`: why is logged, never sent), or an answer of its
+## own (`Answer`: a redirect that sets a cookie).
 ##
 ## Its arg is one type whoever sends it: JSON (an action, a script) is read as JSON; a form's fields
 ## (a plain form, or one the runtime sent) are read by the arg's type too (`FormBody`, D-038), a
@@ -37,8 +39,13 @@ Endpoint(context, arg, result) :: { method : Str, url : Str, run : Server.Reques
 
 	## What a handler may answer instead of its result: a status, and why (as text); a status, and a
 	## body of JSON (`Json`: what packages/forms' `Issues.refusal` answers, a 422 of a form's issues),
-	## sent as `application/json`; or exactly this answer.
-	Refusal : [BadRequest(Str), Unauthorized, Forbidden, NotFound, Conflict(Str), Status(U16, Str), Json(U16, Str), Answer(Server.Response)]
+	## sent as `application/json`; something that failed on the server's side (`Failed`: a query, a
+	## service that didn't answer), whose why goes on the server's log, an error with the request's
+	## path, method and route, while the client gets a plain 500 (`Internal server error`), never why
+	## (a database's text can name the app's tables, columns and values); or exactly this answer.
+	##
+	##     Err(DbErr(why)) => Err(Failed(why))
+	Refusal : [BadRequest(Str), Unauthorized, Forbidden, NotFound, Conflict(Str), Status(U16, Str), Json(U16, Str), Failed(Str), Answer(Server.Response)]
 
 	## An endpoint of the app's own, with its handler, outside the routes: its method, its URL and
 	## what it does (a test's, or a witness of its types). Its reader of a form (`FormBody`) is
@@ -317,7 +324,10 @@ Endpoint(context, arg, result) :: { method : Str, url : Str, run : Server.Reques
 					match received!(who, tab, Server.text_of(request)) {
 						Ok({}) => Server.response(204, [], "")
 						Err(Answer(own)) => own
-						Err(refusal) => refusal_answer(refusal)
+						Err(refusal) => {
+							told!(request, refusal)
+							refusal_answer(refusal)
+						}
 					}
 				} else {
 					match Json.to_str_try(who) {
@@ -327,7 +337,10 @@ Endpoint(context, arg, result) :: { method : Str, url : Str, run : Server.Reques
 				}
 			}
 			Err(Answer(own)) => own
-			Err(refusal) => refusal_answer(refusal)
+			Err(refusal) => {
+				told!(request, refusal)
+				refusal_answer(refusal)
+			}
 		}
 	}
 
@@ -503,7 +516,10 @@ Endpoint(context, arg, result) :: { method : Str, url : Str, run : Server.Reques
 					),
 				)
 			Err(Answer(own)) => own
-			Err(refusal) => refusal_answer(refusal)
+			Err(refusal) => {
+				told!(request, refusal)
+				refusal_answer(refusal)
+			}
 		}
 	}
 
@@ -538,7 +554,8 @@ Endpoint(context, arg, result) :: { method : Str, url : Str, run : Server.Reques
 			Other
 		}
 
-	## A refusal's status, and why (a `Json` refusal's, its JSON).
+	## A refusal's status, and why (a `Json` refusal's, its JSON), as the client is sent them: a
+	## `Failed` refusal's why is the log's alone, so it is a 500, `Internal server error`.
 	refused : Refusal -> (U16, Str)
 	refused = |refusal|
 		match refusal {
@@ -549,6 +566,7 @@ Endpoint(context, arg, result) :: { method : Str, url : Str, run : Server.Reques
 			Conflict(why) => (409, why)
 			Status(status, why) => (status, why)
 			Json(status, json) => (status, json)
+			Failed(_) => (500, Server.failed_text)
 			Answer(own) => (own.status, Server.body_text(own))
 		}
 
@@ -621,6 +639,7 @@ answered! = |endpoint, request, context, ok| {
 					}
 				Err(Answer(own)) => as_is(own)
 				Err(refusal) => {
+					told!(request, refusal)
 					(status, why) = Endpoint.refused(refusal)
 					reply!(status, type_of(refusal), why)
 				}
@@ -870,6 +889,15 @@ text_type = "text/plain; charset=utf-8"
 json_type : Str
 json_type = "application/json"
 
+## A refusal that failed on the server's side (`Failed`): why goes on the server's log, with the
+## request it answers (`ErrorLog`). Any other is the client's to read, and nothing is logged.
+told! : Server.Request, Endpoint.Refusal => {}
+told! = |request, refusal|
+	match refusal {
+		Failed(why) => ErrorLog.failed!({ path: request.path, method: request.method, route: request.route }, why)
+		_ => {}
+	}
+
 ## What a refusal's body is: JSON for a `Json` refusal, else text.
 type_of : Endpoint.Refusal -> Str
 type_of = |refusal|
@@ -970,6 +998,8 @@ expect Endpoint.checked_schema(signing) == Ok("{\"type\":\"object\",\"properties
 expect Endpoint.checked_schema(shout) == Err(Unchecked)
 expect Endpoint.url_of(Endpoint.with_query(signing, "x=1")) == "/sign?x=1"
 expect Endpoint.refused(Json(422, "[]")) == (422, "[]")
+expect Endpoint.refused(Failed("no such table: notes")) == (500, "Internal server error")
+expect refusal_answer(Failed("no such table: notes")).headers == [{ name: "content-type", value: "text/plain; charset=utf-8" }]
 expect type_of(Json(422, "[]")) == "application/json" and type_of(Status(422, "no")) == "text/plain; charset=utf-8"
 expect refusal_answer(Json(422, "[]")).headers == [{ name: "content-type", value: "application/json" }]
 expect refusal_answer(NotFound).status == 404

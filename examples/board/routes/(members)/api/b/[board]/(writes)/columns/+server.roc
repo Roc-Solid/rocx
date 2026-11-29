@@ -16,6 +16,6 @@ post! = |{ params, context, body, .. }|
 					News.tell!(params.board, context.me, "added the column ${name}")
 					Ok("added")
 				}
-				Err(problem) => Err(Store.refused!(problem))
+				Err(problem) => Err(Store.refused(problem))
 			}
 	}

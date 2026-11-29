@@ -12,7 +12,7 @@ import ../../../../../../../../Store
 post! : { request : Server.Request, params : { board : Str, card : Str }, context : Middlewares.Member, body : { token : Str } } => Try(Str, Endpoint.Refusal)
 post! = |{ params, context, body, .. }|
 	match Store.card!(params.board, params.card) {
-		Err(problem) => Err(Store.refused!(problem))
+		Err(problem) => Err(Store.refused(problem))
 		Ok(_) =>
 			match Lease.take!(params.card, context.me, body.token) {
 				Ok(Taken) => {

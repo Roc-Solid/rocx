@@ -22,10 +22,7 @@ post! = |{ body, .. }| {
 				}
 			}
 		Err(NotAnAddress) => Err(BadRequest("That isn't an email address."))
-		Err(DbErr(why)) => {
-			Log.error!("sign-in: a link couldn't be kept", { error: why })
-			Err(Status(503, "A sign-in link couldn't be made just now. Try again in a minute."))
-		}
+		Err(DbErr(why)) => Err(Failed(why))
 	}
 }
 

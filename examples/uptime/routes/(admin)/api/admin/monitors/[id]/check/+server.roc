@@ -9,5 +9,5 @@ post! : { request : Server.Request, params : { id : I64 }, context : {}, body : 
 post! = |{ params, .. }|
 	match Job.enqueue_keyed!(Jobs.check, { monitor: params.id }, { key: "check:${params.id.to_str()}" }) {
 		Ok(_) => Ok("A check is on its way.")
-		Err(JobErr(why)) => Err(Status(503, why))
+		Err(JobErr(why)) => Err(Failed(why))
 	}

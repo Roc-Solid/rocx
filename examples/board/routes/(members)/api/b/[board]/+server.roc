@@ -22,7 +22,7 @@ get! = |{ params, context, .. }|
 				people: board.people,
 				leases: Lease.of!(board.cards.map(|card| card.id)),
 			})
-		Err(problem) => Err(Store.refused!(problem))
+		Err(problem) => Err(Store.refused(problem))
 	}
 
 ## The board's channel (D-020): every page on the board subscribes, and hears `News` after each

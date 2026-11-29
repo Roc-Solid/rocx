@@ -9,5 +9,5 @@ post! = |{ request, context, .. }|
 	match Auth.stop_impersonating!(request) {
 		Ok({}) => Ok({ user: context.real_user })
 		Err(SignedOut) => Err(Unauthorized)
-		Err(DbErr(why)) => Err(Status(503, why))
+		Err(DbErr(why)) => Err(Failed(why))
 	}

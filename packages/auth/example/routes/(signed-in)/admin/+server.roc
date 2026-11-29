@@ -14,6 +14,6 @@ get! = |{ context, .. }| {
 	match Auth.two_factor!(context.real_user) {
 		Ok(On(_)) => Ok({ admin: context.real_user })
 		Ok(_) => Err(Status(403, "Turn on two-factor sign-in first, at /two-factor."))
-		Err(DbErr(why)) | Err(BadRow(why)) => Err(Status(503, why))
+		Err(DbErr(why)) | Err(BadRow(why)) => Err(Failed(why))
 	}
 }

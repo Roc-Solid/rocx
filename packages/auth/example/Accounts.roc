@@ -1,5 +1,6 @@
 import pf.Db
 import pf.Env
+import pf.Log
 import pf.Time
 import auth.Auth
 import auth.Roles
@@ -27,7 +28,11 @@ Accounts := [].{
 			match Auth.user_for!(identity) {
 				Ok(user) => Ok(user)
 				Err(NoAddress) => Err("${identity.provider} didn't give a verified address.")
-				Err(DbErr(why)) | Err(BadRow(why)) => Err("Signing in failed: ${why}")
+				Err(DbErr(why)) | Err(BadRow(why)) => {
+					# Why goes on the log: the sign-in page shows what this says.
+					Log.error!("accounts: a user couldn't be made", { error: why })
+					Err("Signing in failed just now. Try again in a minute.")
+				}
 			}
 		}
 

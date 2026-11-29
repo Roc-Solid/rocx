@@ -24,5 +24,10 @@ Store := [].{
 	}
 }
 
-failed : _ -> Endpoint.Refusal
-failed = |_| Status(500, "The database failed")
+## A query that failed: why goes on the server's log (the platform's), and the client gets a
+## plain 500 (`Failed`).
+failed : [DbErr(Str), BadRow(Str)] -> Endpoint.Refusal
+failed = |problem|
+	match problem {
+		DbErr(why) | BadRow(why) => Failed(why)
+	}

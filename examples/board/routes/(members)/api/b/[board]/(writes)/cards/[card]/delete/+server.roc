@@ -11,7 +11,7 @@ post! : { request : Server.Request, params : { board : Str, card : Str }, contex
 post! = |{ params, context, .. }| {
 	Lease.editable!(params.card, context.me)?
 	match Store.card!(params.board, params.card) {
-		Err(problem) => Err(Store.refused!(problem))
+		Err(problem) => Err(Store.refused(problem))
 		Ok(card) if !card.archived => Err(Conflict("Archive a card before deleting it."))
 		Ok(card) =>
 			match Store.delete_card!(params.board, params.card) {
@@ -19,7 +19,7 @@ post! = |{ params, context, .. }| {
 					News.tell!(params.board, context.me, "deleted “${card.title}”")
 					Ok("deleted")
 				}
-				Err(problem) => Err(Store.refused!(problem))
+				Err(problem) => Err(Store.refused(problem))
 			}
 	}
 }

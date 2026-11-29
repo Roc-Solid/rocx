@@ -74,7 +74,12 @@ post! : { request : Server.Request, params : {}, context : Gate.Member, body : {
 ```
 
 - `Ok(value)` is sent as JSON. A refusal is `BadRequest(why)`, `Unauthorized`, `Forbidden`,
-  `NotFound`, `Conflict(why)`, `Status(code, why)` or `Json(code, json)` (a form's issues).
+  `NotFound`, `Conflict(why)`, `Status(code, why)`, `Json(code, json)` (a form's issues) or
+  `Failed(why)`: something that failed on the server's side (a query, a service). Its why goes on
+  the server's log with the request's path, method and route, and the client gets a plain 500
+  (`Internal server error`), since a database's text can name the app's tables, columns and
+  values: `Err(DbErr(why)) => Err(Failed(why))`. A handler that makes its own answers (a route's
+  `respond!`) answers `Server.failed!(request, why)`, which does the same.
 - **An answer of its own**: a handler whose every success is a response it makes (a file, a
   redirect that sets a cookie, text a service fetches) is annotated
   `=> Try(Server.Response, Endpoint.Refusal)` and answers `Ok(Server.redirect(…))`. Its typed

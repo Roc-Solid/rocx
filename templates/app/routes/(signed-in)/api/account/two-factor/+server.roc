@@ -1,6 +1,5 @@
 import pf.Server
 import pf.Endpoint
-import pf.Log
 import auth.Auth
 import ../../../../../Middlewares
 
@@ -13,8 +12,5 @@ post! = |{ context, .. }|
 		Ok(_) => Ok({})
 		Err(AlreadyOn) => Err(Conflict("Two-factor sign-in is on already."))
 		Err(NotOffered) => Err(NotFound)
-		Err(DbErr(why)) | Err(BadRow(why)) => {
-			Log.error!("account: two-factor sign-in couldn't be set up", { error: why })
-			Err(Status(503, "It couldn't be set up just now. Try again in a minute."))
-		}
+		Err(DbErr(why)) | Err(BadRow(why)) => Err(Failed(why))
 	}

@@ -11,8 +11,8 @@ import ../../../../Store
 ## and whether the diary has a password.
 get! : { request : Server.Request, params : {}, context : {} } => Try(Plate.Goals, Endpoint.Refusal)
 get! = |_| {
-	profile = Store.profile!({}).map_err!(Store.refusal!)?
-	today = Store.today!({}).map_err!(Store.refusal!)?
+	profile = Store.profile!({}).map_err(Store.refusal)?
+	today = Store.today!({}).map_err(Store.refusal)?
 	year = Date.from_str(today).map_ok(|date| date.year()) ?? 2026
 	Ok({ profile, year, locked: !Session.open!({}) })
 }
@@ -29,5 +29,5 @@ post! = |{ body, .. }|
 		Ok({}) => Ok({})
 		Err(BadZone) => Err(Issues.refusal([{ field: "timezone", code: Custom("zone", "Not a time zone this server knows"), message: "Not a time zone this server knows: try one like Europe/Berlin" }]))
 		Err(NotFound) => Err(NotFound)
-		Err(DbErr(why)) | Err(BadRow(why)) => Err(Store.refusal!(DbErr(why)))
+		Err(DbErr(why)) | Err(BadRow(why)) => Err(Store.refusal(DbErr(why)))
 	}

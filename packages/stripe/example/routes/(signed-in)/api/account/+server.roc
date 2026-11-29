@@ -21,6 +21,6 @@ get! = |{ context, .. }| {
 			Ok({ email: context.email, plan: Plans.named!(subscription.items.map(|item| item.price)), status: Stripe.status_name(subscription.status), until: Plans.day(until), ending: ending, customer: customer, orders: listed })
 		}
 		Err(NotSubscribed) => Ok({ email: context.email, plan: "", status: "", until: "", ending: Bool.False, customer: customer, orders: listed })
-		Err(DbErr(why)) => Err(Status(503, why))
+		Err(DbErr(why)) => Err(Failed(why))
 	}
 }

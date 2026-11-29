@@ -62,7 +62,7 @@ Postgres against a stand-in for Stripe's API (`example/test/stand-in.mjs`), neve
        match Stripe.checkout!({ user: context.user, email: context.email, mode: Subscription, prices: [{ price: body.price, quantity: 1 }], success_url: "/billing/done", cancel_url: "/pricing" }) {
            Ok(url) => Err(Answer(Server.redirect(url)))
            Err(StripeErr(why)) => Err(Status(502, why))
-           Err(DbErr(why)) => Err(Status(503, why))
+           Err(DbErr(why)) => Err(Failed(why))
        }
    ```
 

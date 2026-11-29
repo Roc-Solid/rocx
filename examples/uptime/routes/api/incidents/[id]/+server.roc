@@ -10,5 +10,5 @@ get! : { request : Server.Request, params : { id : I64 }, context : {} } => Try(
 get! = |{ params, .. }|
 	match Status.incident!(params.id) {
 		Ok(incident) => Ok(incident)
-		Err(problem) => Err(Store.refused!(problem))
+		Err(problem) => Err(Store.refused(problem))
 	}

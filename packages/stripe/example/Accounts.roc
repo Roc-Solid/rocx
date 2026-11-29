@@ -1,4 +1,5 @@
 import pf.Db
+import pf.Log
 import pf.Random
 import pf.Time
 import crypto.Base64
@@ -22,7 +23,11 @@ Accounts := [].{
 				} else {
 					match made!(identity.email) {
 						Ok(user) => Ok(user)
-						Err(DbErr(why)) | Err(BadRow(why)) => Err("Signing in failed: ${why}")
+						Err(DbErr(why)) | Err(BadRow(why)) => {
+							# Why goes on the log: the sign-in page shows what this says.
+							Log.error!("accounts: a user couldn't be made", { error: why })
+							Err("Signing in failed just now. Try again in a minute.")
+						}
 					}
 				}
 		}

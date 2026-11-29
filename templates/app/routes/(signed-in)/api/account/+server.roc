@@ -1,6 +1,5 @@
 import pf.Server
 import pf.Endpoint
-import pf.Log
 import pf.Time
 import auth.Auth
 import ../../../../Accounts
@@ -18,10 +17,7 @@ get! = |{ context, .. }|
 			now = Time.now_millis!({}).to_i64_wrap()
 			Ok({ email: context.user.email, sessions: sessions.map(|session| { id: session.id, current: session.id == context.session, started: Accounts.ago(now, session.created_ms) }), two_factor: two_factor })
 		}
-		(Err(DbErr(why)), _) | (Err(BadRow(why)), _) | (_, Err(DbErr(why))) | (_, Err(BadRow(why))) => {
-			Log.error!("account: it couldn't be read", { error: why })
-			Err(Status(503, "Your account couldn't be read just now. Try again in a minute."))
-		}
+		(Err(DbErr(why)), _) | (Err(BadRow(why)), _) | (_, Err(DbErr(why))) | (_, Err(BadRow(why))) => Err(Failed(why))
 	}
 
 ## `user`'s two-factor sign-in, for the page.
@@ -45,8 +41,5 @@ post! : { request : Server.Request, params : {}, context : Middlewares.Me, body 
 post! = |{ request, context, .. }|
 	match Auth.sign_out_everywhere!(context.user.id) {
 		Ok(_) => Err(Answer(Auth.sign_out!(request, Server.redirect("/sign-in"))))
-		Err(DbErr(why)) => {
-			Log.error!("account: sessions couldn't be ended", { error: why })
-			Err(Status(503, "You couldn't be signed out just now. Try again in a minute."))
-		}
+		Err(DbErr(why)) => Err(Failed(why))
 	}

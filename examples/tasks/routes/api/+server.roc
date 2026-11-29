@@ -13,6 +13,6 @@ post_body = TaskForm.new_list
 ## handler's own, which the runtime follows too); or the name's issues (422), shown under it.
 post! : { request : Server.Request, params : {}, context : Middlewares.Context, body : Str } => Try(Server.Response, Endpoint.Refusal)
 post! = |{ body, .. }| {
-	id = Store.add_list!(body).map_err!(Store.refusal!)?
+	id = Store.add_list!(body).map_err(Store.refusal)?
 	Ok(Server.redirect(Paths.lists_id({ id: id })))
 }

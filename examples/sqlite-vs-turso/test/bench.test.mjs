@@ -61,7 +61,8 @@ const bigWorkloads = ["load", "load-checkpoint", "fetch-1", "fetch-100", "fetch-
 async function posted(app, path, body) {
 	const answer = await fetch(`${app.url}${path}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
 	const text = await answer.text();
-	assert.equal(answer.status, 200, text);
+	// A workload that failed is a plain 500 (`Failed`): which one, and why, is on the server's log.
+	assert.equal(answer.status, 200, `${text}\n${app.said()}`);
 	return JSON.parse(text);
 }
 

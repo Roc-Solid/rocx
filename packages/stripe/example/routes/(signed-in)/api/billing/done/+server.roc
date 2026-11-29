@@ -15,6 +15,6 @@ get! = |{ request, context, .. }| {
 		Ok(session) => Ok({ what: Plans.named!(session.prices.map(|line| line.price)), subscription: session.mode == Subscription, paid: session.paid })
 		Err(NotYours) => Err(NotFound)
 		Err(StripeErr(why)) => Err(Status(502, why))
-		Err(DbErr(why)) => Err(Status(503, why))
+		Err(DbErr(why)) => Err(Failed(why))
 	}
 }

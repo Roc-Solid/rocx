@@ -32,7 +32,7 @@ Middlewares := [].{
 
 	## Logs each answer: its method, path, status and time, and who asked (`Log.info!`), and what it
 	## said when it failed (`Log.error!`): the plain message the client got; why the database failed
-	## is logged where it happened (`Store.refusal!`).
+	## is the platform's line, logged as the handler answered `Failed(why)` (`Store.refusal`).
 	logged : Middleware(Middlewares.Context, Middlewares.Context)
 	logged = Middleware.make(
 		|request, context, next!| {

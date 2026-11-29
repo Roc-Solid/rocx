@@ -20,10 +20,10 @@ post! = |{ context, body, .. }| {
 			granted = Pro
 			match Roles.grant!({ user: user.id, role: granted, via: Gift, by: context.real_user, ends, note: body.note }) {
 				Ok({}) => Ok({ granted: user.email })
-				Err(DbErr(why)) => Err(Status(503, why))
+				Err(DbErr(why)) => Err(Failed(why))
 			}
 		}
 		Err(NotFound) => Err(NotFound)
-		Err(DbErr(why)) | Err(BadRow(why)) => Err(Status(503, why))
+		Err(DbErr(why)) | Err(BadRow(why)) => Err(Failed(why))
 	}
 }

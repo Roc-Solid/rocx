@@ -20,7 +20,7 @@ post! = |{ params, context, body, .. }| {
 				News.tell!(params.board, context.me, "")
 				Ok("labelled")
 			}
-			Err(problem) => Err(Store.refused!(problem))
+			Err(problem) => Err(Store.refused(problem))
 		}
 	}
 }

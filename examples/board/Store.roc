@@ -1,6 +1,5 @@
 import pf.Db
 import pf.Endpoint
-import pf.Log
 import pf.Time
 import Board
 import Rank
@@ -22,20 +21,14 @@ Store := [].{
 	## A card's title and its column's name: what the news says moved.
 	Named : { title : Str, column : Str }
 
-	## What a route answers for a query that failed: a 404 for a row that isn't there, a 500 for the
-	## rest, its details in the server's log rather than in the answer.
-	refused! : Store.Problem => Endpoint.Refusal
-	refused! = |problem|
+	## What a route answers for a query that failed: a 404 for a row that isn't there, a failure
+	## (`Failed`) for the rest, its details in the server's log (the platform's) rather than in the
+	## answer, a plain 500.
+	refused : Store.Problem -> Endpoint.Refusal
+	refused = |problem|
 		match problem {
 			NotFound => NotFound
-			DbErr(why) => {
-				Log.error!("board: a query failed", { error: why })
-				Status(500, "The board couldn't be saved or read just now; try again.")
-			}
-			BadRow(why) => {
-				Log.error!("board: a row didn't read", { error: why })
-				Status(500, "The board couldn't be saved or read just now; try again.")
-			}
+			DbErr(why) | BadRow(why) => Failed(why)
 		}
 
 	# ---- People ----

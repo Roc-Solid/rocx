@@ -40,7 +40,8 @@ that uses all of it, and its tests (`example/test`) run it on SQLite and on Post
 
 2. In a module of the app's that main.roc and the routes both import (`Accounts.roc`), write the
    providers and `admit!`: given who is signing in (`Auth.Identity`), the id of their user, or why
-   not. `Auth.user_for!` finds the user, or makes one ([Users](#users)):
+   not, which the sign-in page shows (so a database's error goes on the log, not there).
+   `Auth.user_for!` finds the user, or makes one ([Users](#users)):
 
    ```roc
    providers : List(Auth.Provider)
@@ -51,7 +52,10 @@ that uses all of it, and its tests (`example/test`) run it on SQLite and on Post
        match Auth.user_for!(identity) {
            Ok(user) => Ok(user)                                                  # their id: a version 7 UUID
            Err(NoAddress) => Err("${identity.provider} didn't give a verified address.")
-           Err(DbErr(why)) | Err(BadRow(why)) => Err("Signing in failed: ${why}")
+           Err(DbErr(why)) | Err(BadRow(why)) => {
+               Log.error!("accounts: a user couldn't be made", { error: why })  # not on the page
+               Err("Signing in failed just now. Try again in a minute.")
+           }
        }
    ```
 

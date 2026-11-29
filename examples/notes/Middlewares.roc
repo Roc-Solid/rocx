@@ -1,4 +1,5 @@
 import pf.Env
+import pf.Log
 import pf.Middleware
 import pf.Server
 import auth.Auth
@@ -63,8 +64,8 @@ Middlewares := [].{
 		match Store.person!(session.user) {
 			Ok(found) => Ok({ person: found, token: "", read_only: Bool.False })
 			Err(NotFound) => Err(SignedOut)
-			Err(problem) => {
-				_ = Store.refused!(problem)
+			Err(DbErr(why)) | Err(BadRow(why)) => {
+				Log.error!("notes: a person couldn't be read", { error: why })
 				Err(Answer(Server.refused(500, "Your notes couldn't be read just now; try again.")))
 			}
 		}

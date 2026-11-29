@@ -9,8 +9,8 @@ get! : { request : Server.Request, params : {}, context : {} } => Try(List(Board
 get! = |_|
 	match Store.people!({}) {
 		Ok(people) => Ok(people)
-		Err(DbErr(why)) => Err(Store.refused!(DbErr(why)))
-		Err(BadRow(why)) => Err(Store.refused!(BadRow(why)))
+		Err(DbErr(why)) => Err(Store.refused(DbErr(why)))
+		Err(BadRow(why)) => Err(Store.refused(BadRow(why)))
 	}
 
 ## POST /api/join, from the joining page (`name`, `color`, and `then`, where to go after): you are that
@@ -30,9 +30,9 @@ post! = |{ request, body, .. }|
 					Ok(me) =>
 						match Auth.switch!(request, Server.redirect(Board.after_join(body.then)), me.id) {
 							Ok(answer) => Ok(answer)
-							Err(DbErr(why)) => Err(Store.refused!(DbErr(why)))
+							Err(DbErr(why)) => Err(Store.refused(DbErr(why)))
 						}
-					Err(problem) => Err(Store.refused!(problem))
+					Err(problem) => Err(Store.refused(problem))
 				}
 			}
 	}

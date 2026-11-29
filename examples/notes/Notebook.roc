@@ -101,10 +101,10 @@ checked = |given| {
 	Ok({ title, body, tags })
 }
 
-## A query's answer, or the refusal its problem is (`Store.refused!`).
+## A query's answer, or the refusal its problem is (`Store.refused`).
 stored! : Try(a, Store.Problem) => Try(a, Endpoint.Refusal)
 stored! = |done|
 	match done {
 		Ok(value) => Ok(value)
-		Err(problem) => Err(Store.refused!(problem))
+		Err(problem) => Err(Store.refused(problem))
 	}

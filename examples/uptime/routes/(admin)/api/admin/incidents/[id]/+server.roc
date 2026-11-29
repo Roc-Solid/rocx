@@ -28,7 +28,7 @@ post! = |{ params, body, .. }| {
 						Ok("Posted.")
 					}
 					Err(NotFound) => Err(Conflict("That incident is closed already."))
-					Err(problem) => Err(Store.refused!(problem))
+					Err(problem) => Err(Store.refused(problem))
 				}
 			}
 	}

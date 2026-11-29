@@ -12,4 +12,4 @@ post_body = PlateForm.ingredient
 ## page finds is a form that posts here: without JavaScript, back to the page (303), the search
 ## still in its address; with it, sent with fetch, and the recipe read again.
 post! : { request : Server.Request, params : { id : Str }, context : {}, body : PlateForm.Ingredient } => Try({}, Endpoint.Refusal)
-post! = |{ params, body, .. }| Store.add_ingredient!(params.id, body).map_err!(Store.refusal!)
+post! = |{ params, body, .. }| Store.add_ingredient!(params.id, body).map_err(Store.refusal)

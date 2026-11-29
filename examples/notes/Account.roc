@@ -1,4 +1,5 @@
 import pf.Env
+import pf.Log
 import pf.Random
 import pf.Server
 import auth.Auth
@@ -51,11 +52,12 @@ Account := [].{
 		} else {
 			match Store.person_for!(identity.email) {
 				Ok(person) => Ok(person.id)
-				Err(problem) => {
-					# Its details go to the server's log (`Store.refused!`); the sign-in page says to try again.
-					_ = Store.refused!(problem)
+				Err(DbErr(why)) | Err(BadRow(why)) => {
+					# Its details go to the server's log; the sign-in page says to try again.
+					Log.error!("notes: a person couldn't be made", { error: why })
 					Err("Signing in didn't work just now. Try again in a minute.")
 				}
+				Err(NotFound) => Err("Signing in didn't work just now. Try again in a minute.")
 			}
 		}
 

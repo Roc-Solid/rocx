@@ -9,5 +9,5 @@ post! = |{ body, .. }|
 	match Store.unsubscribe!(body.token) {
 		Ok(email) => Ok(email)
 		Err(NotFound) => Err(BadRequest("This link has been used already, or it isn't whole."))
-		Err(problem) => Err(Store.refused!(problem))
+		Err(problem) => Err(Store.refused(problem))
 	}

@@ -39,7 +39,7 @@ post! : { request : Server.Request, params : {}, context : {}, body : { user : S
 post! = |{ body, .. }|
 	match Auth.sign_in!(Server.redirect(Auth.path!(body.then)), body.user) {
 		Ok(answer) => Err(Answer(answer))
-		Err(DbErr(why)) => Err(Status(503, why))
+		Err(DbErr(why)) => Err(Failed(why))
 	}
 `;
 const switchRoute = `import pf.Server
@@ -51,7 +51,7 @@ post! : { request : Server.Request, params : {}, context : {}, body : { user : S
 post! = |{ request, body, .. }|
 	match Auth.switch!(request, Server.redirect("/"), body.user) {
 		Ok(answer) => Err(Answer(answer))
-		Err(DbErr(why)) => Err(Status(503, why))
+		Err(DbErr(why)) => Err(Failed(why))
 	}
 `;
 
@@ -66,7 +66,7 @@ post! : { request : Server.Request, params : {}, context : {}, body : { user : S
 post! = |{ body, .. }|
 	match Roles.forget!(body.user) {
 		Ok(count) => Ok({ forgotten: count })
-		Err(DbErr(why)) => Err(Status(503, why))
+		Err(DbErr(why)) => Err(Failed(why))
 	}
 `;
 
@@ -81,7 +81,7 @@ post! : { request : Server.Request, params : {}, context : {}, body : { user : S
 post! = |{ body, .. }|
 	match Auth.forget!(body.user) {
 		Ok({}) => Ok({})
-		Err(DbErr(why)) => Err(Status(503, why))
+		Err(DbErr(why)) => Err(Failed(why))
 	}
 `;
 
@@ -97,7 +97,7 @@ post! = |{ body, .. }|
 	match Auth.user_with_address!(body.email) {
 		Ok(user) => Ok({ user: user })
 		Err(NotAnAddress) => Err(Status(400, "not an address"))
-		Err(DbErr(why)) | Err(BadRow(why)) => Err(Status(503, why))
+		Err(DbErr(why)) | Err(BadRow(why)) => Err(Failed(why))
 	}
 `;
 

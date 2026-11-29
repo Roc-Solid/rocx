@@ -15,9 +15,9 @@ post! = |{ request, context, body, .. }| {
 			match Auth.impersonate!(request, user.id, 30 * 60 * 1000) {
 				Ok({}) => Ok({ acting_as: user.email })
 				Err(SignedOut) => Err(Unauthorized)
-				Err(DbErr(why)) => Err(Status(503, why))
+				Err(DbErr(why)) => Err(Failed(why))
 			}
 		Err(NotFound) => Err(NotFound)
-		Err(DbErr(why)) | Err(BadRow(why)) => Err(Status(503, why))
+		Err(DbErr(why)) | Err(BadRow(why)) => Err(Failed(why))
 	}
 }

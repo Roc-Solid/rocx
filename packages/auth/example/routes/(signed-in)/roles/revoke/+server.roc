@@ -18,10 +18,10 @@ post! = |{ context, body, .. }| {
 			revoked = Pro
 			match Roles.revoke!({ user: user.id, role: revoked, via: Gift, by: context.real_user }) {
 				Ok(ended) => Ok({ revoked: ended })
-				Err(DbErr(why)) => Err(Status(503, why))
+				Err(DbErr(why)) => Err(Failed(why))
 			}
 		}
 		Err(NotFound) => Err(NotFound)
-		Err(DbErr(why)) | Err(BadRow(why)) => Err(Status(503, why))
+		Err(DbErr(why)) | Err(BadRow(why)) => Err(Failed(why))
 	}
 }

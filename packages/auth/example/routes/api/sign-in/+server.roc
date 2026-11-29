@@ -31,5 +31,5 @@ post! = |{ body, .. }|
 			}
 		}
 		Err(NotAnAddress) => Err(BadRequest("That isn't an email address."))
-		Err(DbErr(why)) => Err(Status(503, why))
+		Err(DbErr(why)) => Err(Failed(why))
 	}

@@ -282,7 +282,7 @@ parameter its type's schema.
 ```roc
 # routes/api/monitors/[id]/+server.roc
 get! : { request : Server.Request, params : { id : I64 }, context : {} } => Try(Report.Detail, Endpoint.Refusal)
-get! = |{ params, .. }| Status.detail!(params.id).map_err(Store.refused!)
+get! = |{ params, .. }| Status.detail!(params.id).map_err(Store.refused)
 
 # routes/monitors/[id]/+page.rocx
 Params : { id : I64 }
@@ -323,6 +323,29 @@ get! = |{ params, .. }|
 A handler that answers JSON but sometimes its own (a cookie with its result, a plain form's
 redirect) keeps its result's type and answers those with the refusal `Answer(response)`, sent as it
 is too.
+
+**A failure on the server's side (D-163).** A query that failed, or a service that didn't answer,
+is the refusal `Failed(why)`. `why` goes on the server's log, an error with the request's `path`,
+`method` and `route`, and the client gets a plain 500, `Internal server error`, never why: a
+database's text can name the app's tables, columns and values. A plain form's flash says the same.
+
+```roc
+get! = |{ params, .. }|
+	match Db.one!("select body from notes where id = $1", [Int(params.id)]) {
+		Ok(note) => Ok(note)
+		Err(NotFound) => Err(NotFound)
+		Err(DbErr(why)) | Err(BadRow(why)) => Err(Failed(why))
+	}
+```
+
+```
+14:03:12 error rocx server: a request failed  path=/api/notes/7 method=GET status=500 route=/api/notes/[id] error="no such table: notes"
+```
+
+A handler that makes its own answers (a route's `respond!`, a package's handler) answers
+`Server.failed!(request, why)`, which does the same. Endpoint.roc and Server.roc are shared with
+the browser's platform, which answers no request, so where `why` goes is each platform's own
+`ErrorLog` module (as `FlashStore` is): the server's log, and nowhere in the browser.
 
 How endpoints read their bodies and answer forms is under Forms, below.
 

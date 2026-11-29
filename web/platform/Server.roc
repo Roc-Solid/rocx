@@ -2,6 +2,7 @@ import Host
 import Html
 import Events
 import FlashStore
+import ErrorLog
 
 ## The server: what it knows about a request, and how it answers. An app's `respond!` gets each
 ## request from its platform (`from_http`) and gives back the answer; its routes, endpoints and
@@ -187,6 +188,25 @@ Server := [].{
 	## A refusal: its status, and why, as text.
 	refused : U16, Str -> Response
 	refused = |status, why| Server.response(status, [{ name: "content-type", value: "text/plain; charset=utf-8" }], why)
+
+	## The answer to a request that failed on the server's side (a query, a service that didn't
+	## answer), for a handler that makes its own answers (a route's `respond!`, a package's
+	## handler): `why` goes on the server's log, an error with the request's path, method and route,
+	## and the client gets a plain 500 (`failed_text`), never why: a database's text can name the
+	## app's tables, columns and values. An endpoint's handler answers `Err(Failed(why))`, which does
+	## the same (`Endpoint.Refusal`).
+	##
+	##     Err(DbErr(why)) => Server.failed!(request, why)
+	failed! : Request, Str => Response
+	failed! = |asked, why| {
+		ErrorLog.failed!({ path: asked.path, method: asked.method, route: asked.route }, why)
+		Server.refused(500, Server.failed_text)
+	}
+
+	## What the client is sent for a request that failed on the server's side (`failed!`, an
+	## endpoint's `Failed`): the status's own words, and nothing of why.
+	failed_text : Str
+	failed_text = "Internal server error"
 
 	## How a browser keeps a cookie (`set_cookie`), as `Set-Cookie` says it:
 	##
@@ -844,6 +864,7 @@ expect Server.for_host({ status: 404, headers: [], body: Page(|{}| Html.text("hi
 expect Server.for_host({ status: 200, headers: [{ name: "set-cookie", value: "a=1" }], body: Page(|{}| Html.text("hi")) }).headers == "set-cookie: a=1\ncontent-type: text/html; charset=utf-8"
 expect Server.for_host({ status: 200, headers: [{ name: "Content-Type", value: "application/xhtml+xml" }], body: Page(|{}| Html.text("hi")) }).headers == "Content-Type: application/xhtml+xml"
 expect Server.body_text(Server.refused(401, "members only")) == "members only"
+expect Server.refused(500, Server.failed_text).status == 500
 expect Server.body_text(Server.events(Events.none({}))) == ""
 expect Server.body_text(Server.bytes(200, [], "ok".to_utf8())) == "ok"
 expect from_wire("POST /rocx/call/Demos/Echo.echo?x=1\ncookie: member=Ada\ncontent-type: application/json\n\n\"hi\"\n\nmore") == { method: "POST", path: "/rocx/call/Demos/Echo.echo", query: "x=1", headers: [{ name: "cookie", value: "member=Ada" }, { name: "content-type", value: "application/json" }], body: "\"hi\"\n\nmore".to_utf8(), route: "", peer: "" }

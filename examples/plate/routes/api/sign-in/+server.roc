@@ -21,7 +21,7 @@ post! = |{ request, body, .. }| {
 		Err(Open) => Ok(Server.redirect("/"))
 		Err(Wrong) => refused("That isn't the password")
 		Err(TooMany) => refused("Too many tries: wait a minute, then try again")
-		Err(DbErr(why)) => Err(Store.refusal!(DbErr(why)))
+		Err(DbErr(why)) => Err(Store.refusal(DbErr(why)))
 	}
 }
 

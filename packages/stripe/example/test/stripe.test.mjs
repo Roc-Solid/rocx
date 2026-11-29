@@ -61,7 +61,7 @@ post! = |{ body, .. }|
 	match Stripe.forget!(body.user) {
 		Ok({}) => Ok({})
 		Err(StripeErr(why)) => Err(Status(502, why))
-		Err(DbErr(why)) => Err(Status(503, why))
+		Err(DbErr(why)) => Err(Failed(why))
 	}
 `;
 

@@ -188,7 +188,9 @@ view! = |_|
 				<code>put!</code>, <code>patch!</code> or <code>delete!</code>. A handler gets the request, the path's
 				params, its middleware's context and, for a method with a body, the body as its annotated type. It
 				answers <code>Ok(result)</code>, sent as JSON with a 200, or <code>Err(refusal)</code>, such as
-				<code>BadRequest(why)</code> (400) or <code>NotFound</code> (404). Annotated
+				<code>BadRequest(why)</code> (400) or <code>NotFound</code> (404). A query that failed is
+				<code>Failed(why)</code>: why goes on the server's log with the request, and the client gets a
+				plain 500 with nothing of it, since a database's error can name the app's tables and values. Annotated
 				<code>{"Try(Server.Response, Endpoint.Refusal)"}</code>, it answers with its own response: a redirect,
 				a cookie, a file that isn't JSON. This one answers the form on this site's
 				<a href={Paths.members_join}>joining page</a> and sets a cookie:

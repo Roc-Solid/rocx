@@ -273,6 +273,8 @@ route! = |request, context| {
 		(_, "/endpoint/order") => Endpoint.respond!(order_endpoint, request, {})
 		(_, "/endpoint/photo") => Endpoint.respond!(photo_endpoint, request, {})
 		(_, "/endpoint/order-json") => Endpoint.respond!(order_json_endpoint, request, {})
+		(_, "/endpoint/failed") => Endpoint.respond!(failed_endpoint, request, {})
+		(_, "/endpoint/failed-own") => Server.failed!(request, "no such table: shelves (its own answer)")
 
 		# ---- Forward: a body the host fetches from `url` and sends on, never through Roc ----
 		(_, "/forward") => {
@@ -1627,6 +1629,10 @@ upload_endpoint = Endpoint.local("PUT", "/endpoint/upload", |request, {}, {}| Ok
 ## An endpoint that reads JSON (or a form): the word, shouted.
 shout_endpoint : Endpoint({}, { word : Str }, Str)
 shout_endpoint = Endpoint.local("POST", "/endpoint/shout", |_, {}, { word }| Ok(word.with_ascii_uppercased()))
+
+## An endpoint whose database failed: why goes on the log, the client gets a plain 500.
+failed_endpoint : Endpoint({}, { word : Str }, Str)
+failed_endpoint = Endpoint.local("POST", "/endpoint/failed", |_, {}, { word }| Err(Failed("no such table: shelves (${word})")))
 
 ## An order, typed (D-038): a plain form, the runtime's form, an action and a script's JSON all post
 ## the same record, the form's fields read by its types.

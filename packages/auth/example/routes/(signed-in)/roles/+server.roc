@@ -12,5 +12,5 @@ get! : { request : Server.Request, params : {}, context : Middlewares.Me } => Tr
 get! = |{ context, .. }|
 	match Accounts.grants!(context.user) {
 		Ok(grants) => Ok({ pro: Policy.can(context, UsePro), grants })
-		Err(DbErr(why)) | Err(BadRow(why)) => Err(Status(503, why))
+		Err(DbErr(why)) | Err(BadRow(why)) => Err(Failed(why))
 	}

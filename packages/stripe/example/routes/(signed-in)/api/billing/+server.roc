@@ -15,13 +15,13 @@ get! = |{ context, .. }| {
 			Ok(found) => "${found.brand} ending ${found.last4}, expires ${found.exp_month.to_str()}/${found.exp_year.to_str()}"
 			Err(NoCard) => ""
 			Err(StripeErr(why)) => return Err(Status(502, why))
-			Err(DbErr(why)) => return Err(Status(503, why))
+			Err(DbErr(why)) => return Err(Failed(why))
 		}
 	invoices =
 		match Stripe.invoices!(context.user) {
 			Ok(listed) => listed.map(|invoice| { id: invoice.id, number: invoice.number, status: invoice.status, amount_paid: invoice.amount_paid, currency: invoice.currency, day: Plans.day(invoice.created_ms), pdf: invoice.pdf_url })
 			Err(StripeErr(why)) => return Err(Status(502, why))
-			Err(DbErr(why)) => return Err(Status(503, why))
+			Err(DbErr(why)) => return Err(Failed(why))
 		}
 	Ok({ card: card, invoices: invoices })
 }

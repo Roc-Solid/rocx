@@ -319,7 +319,7 @@ subscribed! = |request, owner| {
 			match Push.subscribe!(given, owner) {
 				Ok({}) => json("{}")
 				Err(Invalid(why)) => refused(400, why)
-				Err(DbErr(why)) => refused(500, why)
+				Err(DbErr(why)) => Server.failed!(request, why)
 			}
 	}
 }
@@ -334,7 +334,7 @@ unsubscribed! = |request, owner| {
 		Ok(given) =>
 			match Push.unsubscribe!(given.endpoint, owner) {
 				Ok({}) => json("{}")
-				Err(DbErr(why)) => refused(500, why)
+				Err(DbErr(why)) => Server.failed!(request, why)
 			}
 	}
 }

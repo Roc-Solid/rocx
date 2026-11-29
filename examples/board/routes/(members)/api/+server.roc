@@ -9,7 +9,7 @@ get! : { request : Server.Request, params : {}, context : Middlewares.Member } =
 get! = |{ context, .. }|
 	match Store.boards!({}) {
 		Ok(boards) => Ok({ me: context.me, boards })
-		Err(problem) => Err(Store.refused!(problem))
+		Err(problem) => Err(Store.refused(problem))
 	}
 
 ## POST /api, from the front page's form (`name`): a new board, with three columns, and on to it.
@@ -25,7 +25,7 @@ post! = |{ body, .. }|
 				match Store.create_board!(slug, name) {
 					Ok({}) => Ok(Server.redirect("/b/${slug}"))
 					Err(Taken) => Err(Conflict("There is a board called that already."))
-					Err(DbErr(why)) => Err(Store.refused!(DbErr(why)))
+					Err(DbErr(why)) => Err(Store.refused(DbErr(why)))
 				}
 			}
 		}

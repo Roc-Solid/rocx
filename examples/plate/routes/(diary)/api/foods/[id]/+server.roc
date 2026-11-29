@@ -10,9 +10,9 @@ import ../../../../../Store
 ## time of day suggests, which the page's form starts at unless its address says another.
 get! : { request : Server.Request, params : { id : Str }, context : {} } => Try(Plate.Pick, Endpoint.Refusal)
 get! = |{ params, .. }| {
-	food = Store.food!(params.id).map_err!(Store.refusal!)?
-	today = Store.today!({}).map_err!(Store.refusal!)?
-	meal = Store.meal_now!({}).map_err!(Store.refusal!)?
+	food = Store.food!(params.id).map_err(Store.refusal)?
+	today = Store.today!({}).map_err(Store.refusal)?
+	meal = Store.meal_now!({}).map_err(Store.refusal)?
 	Ok({ food, today, meal })
 }
 
@@ -26,7 +26,7 @@ post_body = PlateForm.amount
 post! : { request : Server.Request, params : { id : Str }, context : {}, body : PlateForm.Amount } => Try(Server.Response, Endpoint.Refusal)
 post! = |{ params, body, .. }| {
 	day = Date.to_str(body.day)
-	_ = Store.log!({ food: params.id, day, meal: body.meal, count: body.count, unit: body.unit }).map_err!(Store.refusal!)?
-	today = Store.today!({}).map_err!(Store.refusal!)?
+	_ = Store.log!({ food: params.id, day, meal: body.meal, count: body.count, unit: body.unit }).map_err(Store.refusal)?
+	today = Store.today!({}).map_err(Store.refusal)?
 	Ok(Server.redirect(Links.diary(day, today)))
 }

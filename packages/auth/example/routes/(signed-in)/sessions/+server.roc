@@ -8,8 +8,8 @@ get! : { request : Server.Request, params : {}, context : Middlewares.Me } => Tr
 get! = |{ context, .. }|
 	match Auth.sessions!(context.user) {
 		Ok(sessions) => Ok(sessions.map(|session| { id: session.id, current: session.id == context.session }))
-		Err(DbErr(why)) => Err(Status(503, why))
-		Err(BadRow(why)) => Err(Status(503, why))
+		Err(DbErr(why)) => Err(Failed(why))
+		Err(BadRow(why)) => Err(Failed(why))
 	}
 
 ## POST /sessions: one session of the signed-in user's ended (`revoke`, its id), or every one
@@ -23,6 +23,6 @@ post! = |{ context, body, .. }| {
 	}
 	match ended {
 		Ok(count) => Ok({ ended: count })
-		Err(DbErr(why)) => Err(Status(503, why))
+		Err(DbErr(why)) => Err(Failed(why))
 	}
 }

@@ -108,7 +108,7 @@ Each row names a feature and the file to read for it. Paths are from `examples/t
 | A handler's own answer as its `Ok` (`Try(Server.Response, Endpoint.Refusal)`, D-106): a redirect, which the runtime follows too | [`routes/api/me/+server.roc`](routes/api/me/+server.roc), [`routes/api/+server.roc`](routes/api/+server.roc), [`routes/api/tasks/[id]/+server.roc`](routes/api/tasks/[id]/+server.roc) |
 | SQLite in the server's process, with migrations and a seed that is safe to run twice | [`main.roc`](main.roc), [`migrations/0001_tables.sql`](migrations/0001_tables.sql), [`migrations/0002_seed.sql`](migrations/0002_seed.sql) |
 | Queries: `Db.all!` into typed rows, `Db.one!` for the one row a query reads, `Db.run!`, a transaction, and `Db.Nullable` for optional columns | [`Store.roc`](Store.roc) (`Row`, `task_of`, `task!`, `move!`) |
-| A database that failed: why goes on the log (`Log.error!`), and the client gets a plain 500, since the database's text can name the app's tables and values | [`Store.roc`](Store.roc) (`refusal!`) |
+| A database that failed: the refusal `Failed(why)`, whose why the platform logs with the request, while the client gets a plain 500, since the database's text can name the app's tables and values | [`Store.roc`](Store.roc) (`refusal`) |
 | One endpoint for a plain form and the runtime, answering each in its way: `Endpoint.posted_by` tells them apart (a redirect for a form; for the runtime, which sends every form to an endpoint, JSON and what to read again, `Router.revalidate!`). The task's page reads the answer and goes to the list | [`routes/api/tasks/delete/+server.roc`](routes/api/tasks/delete/+server.roc), [`routes/tasks/[id]/+page.rocx`](routes/tasks/[id]/+page.rocx) |
 
 ### Forms and changes

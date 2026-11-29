@@ -12,14 +12,14 @@ post! = |{ params, context, body, .. }| {
 	Lease.editable!(params.card, context.me)?
 	archived = body.archived == "true"
 	match Store.card!(params.board, params.card) {
-		Err(problem) => Err(Store.refused!(problem))
+		Err(problem) => Err(Store.refused(problem))
 		Ok(card) =>
 			match Store.set_archived!(params.board, params.card, archived) {
 				Ok({}) => {
 					News.tell!(params.board, context.me, if (archived) "archived “${card.title}”" else "brought back “${card.title}”")
 					Ok(if (archived) "archived" else "restored")
 				}
-				Err(problem) => Err(Store.refused!(problem))
+				Err(problem) => Err(Store.refused(problem))
 			}
 	}
 }

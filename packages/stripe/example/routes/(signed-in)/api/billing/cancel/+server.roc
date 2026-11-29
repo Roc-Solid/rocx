@@ -11,5 +11,5 @@ post! = |{ context, .. }|
 	match Stripe.cancel!(context.user) {
 		Ok(_) | Err(NotSubscribed) => Err(Answer(Server.redirect("/account")))
 		Err(StripeErr(why)) => Err(Status(502, why))
-		Err(DbErr(why)) => Err(Status(503, why))
+		Err(DbErr(why)) => Err(Failed(why))
 	}

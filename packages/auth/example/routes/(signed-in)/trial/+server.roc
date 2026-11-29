@@ -18,8 +18,8 @@ post! = |{ context, .. }|
 			role = Pro
 			match Roles.grant!({ user: context.user, role, via: Trial, by: "trial", ends: At(ends_ms) }) {
 				Ok({}) => Ok({ ends_ms: ends_ms })
-				Err(DbErr(why)) => Err(Status(503, why))
+				Err(DbErr(why)) => Err(Failed(why))
 			}
 		}
-		Err(DbErr(why)) | Err(BadRow(why)) => Err(Status(503, why))
+		Err(DbErr(why)) | Err(BadRow(why)) => Err(Failed(why))
 	}

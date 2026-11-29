@@ -11,5 +11,5 @@ get! : { request : Server.Request, params : {}, context : {} } => Try(Report.Ove
 get! = |_|
 	match Status.overview!({}) {
 		Ok(overview) => Ok(overview)
-		Err(problem) => Err(Store.refused!(problem))
+		Err(problem) => Err(Store.refused(problem))
 	}

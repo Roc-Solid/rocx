@@ -16,6 +16,6 @@ post! = |{ body, .. }| {
 		}
 	match done {
 		Ok({}) => Ok(body.state)
-		Err(FlagErr(why)) => Err(Status(500, why))
+		Err(FlagErr(why)) => Err(Failed(why))
 	}
 }

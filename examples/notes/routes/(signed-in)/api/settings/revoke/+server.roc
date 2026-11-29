@@ -9,5 +9,5 @@ post! : { request : Server.Request, params : {}, context : Middlewares.Me, body 
 post! = |{ context, body, .. }|
 	match Store.revoke_token!(context.person.id, body.id) {
 		Ok({}) => Ok({ revoked: body.id })
-		Err(problem) => Err(Store.refused!(problem))
+		Err(problem) => Err(Store.refused(problem))
 	}

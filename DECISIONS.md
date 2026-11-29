@@ -9712,6 +9712,82 @@ journal's are 0.3 to 2 KB). What svg.rs can't draw yet is missing here too, as i
 **Reversible:** yes: an SVG file fails to load again (`media.rs`'s `sized`), and the view stays an
 `image`.
 
+## D-163 A failure on the server's side is a refusal of its own: `Failed(why)`, logged, a plain 500
+
+**Status.** Built (2026-11-29), the maintainer's choice, from TODO.md's "Database errors sent to
+clients".
+
+**Context.** A handler answered a query that failed with its text: `Err(DbErr(why)) =>
+Err(Status(503, why))` in packages/auth's, stripe's, push's and guard's examples, sqlite-vs-turso's
+bench routes, packages/push's subscribe and unsubscribe handlers, and the auth and stripe examples'
+`admit!`, whose why the sign-in page shows. A database's text can name the app's tables, columns and
+values. examples/tasks, plate, uptime, board and notes each had a `Store.refused!` that logged it
+and answered a plain 500 of its own words, and pomodoro dropped it unlogged. Nothing in the platform
+said how to do it, so each app found its own way, or none. Endpoint.roc, where refusals are
+answered, is shared with the browser's platform, which has no log.
+
+**Options.**
+1. Leave it to apps, with a line in the docs: each writes its `Store.refused!`.
+2. A refusal of the platform's, logged where the refusal is answered:
+
+   ```roc
+   Err(DbErr(why)) => Err(Failed(why))      # the client: 500, "Internal server error"
+   ```
+
+   The browser's copy of the module logs nothing: it answers no request.
+3. As 2, but the why carried to the server's own code in the response (a header, or a `Body`
+   variant) and logged there: no module of the browser's to keep, a hidden channel in every answer.
+
+**Decision.** 2.
+
+- **`Endpoint.Refusal` gains `Failed(Str)`.** `respond!`, `respond_as_is!`, `stream!` and
+  `channel!` (its check and a page's message alike) log `why` as an error, `rocx server: a request
+  failed`, with the request's `path`, `method`, `status` (500) and `route` (D-113's fields, the
+  first three first) and `error`; the client gets a 500, `text/plain`, `Internal server error`
+  (`Server.failed_text`), and nothing of why. A plain form goes back to its page with that in its
+  flash; `Endpoint.refused(Failed(_))` is `(500, "Internal server error")`.
+- **`Server.failed!(request, why)`** does the same for a handler that makes its own answers (a
+  route's `respond!`, a package's handler): packages/push's subscribe and unsubscribe use it.
+- **Where why goes is each platform's own** module, `ErrorLog` (not exposed, as `FlashStore`
+  isn't): the server's calls `Log.error!`; the browser's does nothing, since the browser answers no
+  request and Roc compiles only what a program reaches.
+- **Moved to it:** packages/auth's, stripe's, push's and guard's examples (and the routes their
+  tests write), sqlite-vs-turso's bench routes (its test and `site/sqlite-vs-turso.mjs` print the
+  server's log with a failed run's 500), uptime's job queue's errors, packages/testing's fixture,
+  and `rocx new`'s template's account and sign-in routes (whose own words for a 503 were kept for
+  a mail that wasn't sent). tasks, plate, uptime, board and notes's `Store.refused!` (`refusal!`)
+  is a pure `refused` (`refusal`), `NotFound` or `Failed(why)`; pomodoro's `failed` too. The auth
+  and stripe examples' and packages/auth's README's `admit!` log why and say "Signing in failed
+  just now" to the page.
+- **Left as they were:** a 502 of Stripe's or a WebSocket's own words (a service's answer, not the
+  app's database), packages/stripe's webhook (its answers go to Stripe alone, signed, and log why),
+  the jobs plugin's `POST /__rocx/jobs/wake` (under `--dev` or `--debug` only, for tests, which
+  print its why) and the dev mailbox's JSON; packages/admin's pages, which show the database's
+  error to staff on purpose.
+- **Tests:** server/test's "a failure on the server's side": an endpoint's `Failed` and a
+  `respond!`'s `Server.failed!`, each a plain 500 with its why on the log with the path and method;
+  the runtime's form the same; a plain form's flash 500 and the plain words. Endpoint.roc's and
+  Server.roc's expects.
+- **Docs:** Endpoint's and Server's `##` comments (the platform reference), server/README.md's
+  endpoints, the routing page, agents/block.md and agents/guide.md, packages/auth's and stripe's
+  READMEs, the examples' READMEs that named `Store.refusal!`.
+
+**Why.** A failure is the case apps get wrong by default: answering with `why` is the shortest code
+and it leaks. One refusal makes the safe answer the short one, and one log line, with the request it
+answered, makes it findable. A module per platform is the pattern `FlashStore` set for what only
+the server does; option 3 would put an invisible field in every response for one case.
+
+**Costs.** A client sees `Internal server error`, not an app's own kinder words; an app that wants
+those logs and answers `Status(500, …)` itself, as before. What reads the answer sees no more:
+packages/posthog's middleware sends a 5xx's body as the error (`answered 500: …`), so a `Failed`
+reaches PostHog as `Internal server error`, its why on the log alone (TODO.md). Two spellings, as
+for every refusal: the refusal for an endpoint's handler, `Server.failed!` for a handler that
+answers a response. The browser's `ErrorLog` does nothing, so a `Server.failed!` called in a
+browser (nowhere to send it) is silent.
+
+**Reversible:** yes: the tag, `Server.failed!` and the two `ErrorLog` modules go, and the handlers
+answer `Status(500, …)` again.
+
 ## D-164 `Browser.languages!`: the device's languages, for an app with no server to pick its own
 
 **Status.** Built (2026-11-29).

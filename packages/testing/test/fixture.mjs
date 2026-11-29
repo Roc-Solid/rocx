@@ -180,7 +180,7 @@ post! : { request : Server.Request, params : {}, context : c, body : { to : Str 
 post! = |{ body, .. }|
 	match Job.enqueue!(Jobs.welcome, { to: body.to }, {}) {
 		Ok({}) => Ok({})
-		Err(JobErr(why)) => Err(Status(503, why))
+		Err(JobErr(why)) => Err(Failed(why))
 	}
 `,
 	};

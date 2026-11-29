@@ -47,7 +47,7 @@ function tursoVersion() {
 	return /name = "turso_core"\nversion = "([^"]+)"/.exec(lock)?.[1] ?? "?";
 }
 
-/** Starts the server at `executable` on `url`: its origin, and how to stop it. */
+/** Starts the server at `executable` on `url`: its origin, how to stop it, and what it has logged. */
 async function start(executable, url, cwd) {
 	const child = spawn(executable, ["--port", "0", "--database-url", url], { cwd, stdio: ["ignore", "ignore", "pipe"], env: { ...process.env, ROCX_LOG: "pretty", DATABASE_URL: "" } });
 	let said = "";
@@ -60,23 +60,24 @@ async function start(executable, url, cwd) {
 		child.on("exit", (code) => reject(new Error(`the server exited (${code}):\n${said}`)));
 	});
 	const stop = () => new Promise((done) => (child.exitCode !== null ? done() : (child.once("exit", done), child.kill("SIGTERM"))));
-	return { origin, stop };
+	return { origin, stop, said: () => said };
 }
 
 /** POST /bench at `size`: the report. */
-function bench(origin, size) {
-	return posted(origin, "/bench", { size });
+function bench(server, size) {
+	return posted(server, "/bench", { size });
 }
 
-/** POST `path` with `asked` as JSON: the report. Through node:http, with no time limit (fetch's is 5 minutes). */
-function posted(origin, path, asked) {
+/** POST `path` with `asked` as JSON: the report. Through node:http, with no time limit (fetch's is 5 minutes). A
+ * workload that failed is a plain 500 (`Failed`): which one, and why, is on the server's log, given with it. */
+function posted(server, path, asked) {
 	const body = JSON.stringify(asked);
 	return new Promise((resolve, reject) => {
-		const sent = request(`${origin}${path}`, { method: "POST", headers: { "content-type": "application/json", "content-length": Buffer.byteLength(body) } }, (answer) => {
+		const sent = request(`${server.origin}${path}`, { method: "POST", headers: { "content-type": "application/json", "content-length": Buffer.byteLength(body) } }, (answer) => {
 			let text = "";
 			answer.setEncoding("utf8");
 			answer.on("data", (chunk) => (text += chunk));
-			answer.on("end", () => (answer.statusCode === 200 ? resolve(JSON.parse(text)) : reject(new Error(`POST ${path} ${body}: ${answer.statusCode} ${text}`))));
+			answer.on("end", () => (answer.statusCode === 200 ? resolve(JSON.parse(text)) : reject(new Error(`POST ${path} ${body}: ${answer.statusCode} ${text}\n${server.said()}`))));
 		});
 		sent.on("error", reject);
 		sent.end(body);
@@ -123,14 +124,14 @@ export async function measure({ size = 100, orders = 1000000, runs = 10, bigRuns
 		for (const engine of engines) {
 			const server = await start(executable, engine.url(join(work, engine.key)), work);
 			try {
-				await bench(server.origin, Math.max(1, Math.floor(size / 10)));
-				reports[engine.key] = await inARow(`${engine.label}, everyday`, runs, () => bench(server.origin, size));
+				await bench(server, Math.max(1, Math.floor(size / 10)));
+				reports[engine.key] = await inARow(`${engine.label}, everyday`, runs, () => bench(server, size));
 			} finally {
 				await server.stop();
 			}
 			const big = await start(executable, engine.url(join(work, `${engine.key}-big`)), work);
 			try {
-				bigs[engine.key] = await inARow(`${engine.label}, a million rows`, bigRuns, () => posted(big.origin, "/bench/big", { orders }));
+				bigs[engine.key] = await inARow(`${engine.label}, a million rows`, bigRuns, () => posted(big, "/bench/big", { orders }));
 			} finally {
 				await big.stop();
 			}
