@@ -16,10 +16,18 @@ import Grid
 ## word it makes. Why it can't is said only when it is played (Enter, or Play): a word is wrong on
 ## its way. Mark a blank by tapping its letter; Escape lets the word go. Or pass, or exchange. The
 ## typing goes to a field nobody sees (`#word`), the one thing that brings a phone's keyboard up; a
-## screen reader reads it as where the word starts. Every word is the page's language's
-## (packages/intl's context).
+## screen reader reads it as where the word starts. A past move is changed from the moves' list (✎:
+## a word mistyped, say): the board as it was before it, the word laid again to retype, kept with
+## Enter if every later move still fits. Every word is the page's language's (packages/intl's
+## context).
 Board := [].{
-	Stage : [Playing, Ending, Quitting]
+
+	## The panel under the board: the next move, a past one changed (its index), the end, or a game
+	## thrown away.
+	Stage : [Playing, Ending, Quitting, Editing(U64)]
+
+	## A past move's change: fine so far, or one a later move wouldn't fit after (said till it changes).
+	Change : [Fits, Breaks(Rack.Broken)]
 
 	## The word as typed: nothing typed, its letters laid so far (and what it scores, or why it can't
 	## go there).
@@ -35,20 +43,25 @@ Board := [].{
 		# Whether the word as it is now was played and refused: its problem is said till it changes.
 		(tried!, set_tried!) = create_signal!(Bool.False)
 		(stage!, set_stage!) = create_signal!(Board.playing)
+		(fitting!, set_fitting!) = create_signal!(Board.fits)
 		(racks!, set_racks!) = create_signal!(Rack.nobody)
-		board! = create_memo!(|| Rack.board_of(game.moves))
+		# The board a word is laid on: now's, or, while a past move is changed, the one before it.
+		board! = create_memo!(|| Board.played_on(game.moves, stage!()))
+		now! = create_memo!(|| Rack.board_of(game.moves))
 		attempt! = create_memo!(|| Board.attempt(game.language, board!(), place!(), draft!(), blanks!()))
-		cells! = create_memo!(|| Grid.cells(game.language, board!(), Board.laid(attempt!()), Board.last(game.moves), place!(), Board.caret(game.language, place!(), draft!())))
+		cells! = create_memo!(|| Grid.cells(game.language, board!(), Board.laid(attempt!()), Board.last_shown(game.moves, stage!()), place!(), Board.caret(game.language, place!(), draft!())))
 		turns! = create_memo!(|| Rack.history(game.language, game.moves))
 		clear! = || {
 			set_place!(NoStart)
 			set_draft!("")
 			set_blanks!([])
 			set_tried!(Bool.False)
+			set_fitting!(Fits)
 		}
 		type! = |typed| {
 			set_draft!(typed)
 			set_tried!(Bool.False)
+			set_fitting!(Fits)
 		}
 		# A square tapped: the word starts there, across; tapped again, down; the field takes the typing.
 		pick! = |row, col| {
@@ -60,6 +73,7 @@ Board := [].{
 				}
 			set_place!(next)
 			set_tried!(Bool.False)
+			set_fitting!(Fits)
 			Browser.focus!("word")
 		}
 		move! = |key| {
@@ -80,30 +94,75 @@ Board := [].{
 			square = (tile.row, tile.col)
 			set_blanks!(if (blanks!().contains(square)) blanks!().drop_if(|each| each == square) else blanks!().append(square))
 			set_tried!(Bool.False)
+			set_fitting!(Fits)
+		}
+		# A past move to change: the board before it, its word laid again as it was typed (a pass's or
+		# an exchange's, nothing yet), the field focused to retype it.
+		# (A signal set here reads as it was till the handler is done, as Solid 2.0's batch does: the
+		# focus is worked out from what was set, not read back.)
+		edit! = |at| {
+			clear!()
+			retyped =
+				match game.moves.get(at) {
+					Ok(each) =>
+						match each.play {
+							Word(tiles) => Rack.retyped(Rack.board_after(game.moves, at), tiles)
+							_ => Err(NoTiles)
+						}
+					Err(_) => Err(NoTiles)
+				}
+			set_stage!(Editing(at))
+			match retyped {
+				Ok(it) => {
+					set_place!(Start(it.place))
+					set_cursor!((it.place.row, it.place.col))
+					set_draft!(it.typed)
+					set_blanks!(it.blanks)
+					Browser.focus!("word")
+				}
+				Err(_) => Browser.focus!("square-${Rack.square(cursor!().0, cursor!().1)}")
+			}
+		}
+		# A move made: the next one, or the past one being changed, kept if every later move still fits.
+		commit! = |play| {
+			match stage!() {
+				Editing(at) =>
+					match Rack.edit(game, at, play) {
+						Ok(changed) => {
+							change!(changed)
+							clear!()
+							set_stage!(Playing)
+						}
+						Err(broken) => set_fitting!(Breaks(broken))
+					}
+				_ => {
+					change!(Rack.move(game, play))
+					clear!()
+				}
+			}
 		}
 		# The word played: on the board if it can go there; else why not, said now.
 		play! = || {
 			match Board.ready(attempt!()) {
 				Ok(it) => {
-					change!(Rack.move(game, Word(it.tiles)))
-					clear!()
+					commit!(Word(it.tiles))
 					# Back to the board, at the square the word started on, for the next move.
 					Browser.focus!("square-${Rack.square(cursor!().0, cursor!().1)}")
 				}
 				Err(_) => set_tried!(Bool.True)
 			}
 		}
-		pass! = || {
-			change!(Rack.move(game, Pass))
+		pass! = || commit!(Pass)
+		exchange! = || commit!(Exchange)
+		# A change let go of: the move as it was, and the next one to make.
+		leave! = || {
 			clear!()
-		}
-		exchange! = || {
-			change!(Rack.move(game, Exchange))
-			clear!()
+			set_stage!(Playing)
 		}
 		undo! = || {
 			change!(Rack.undo(game))
 			clear!()
+			set_stage!(Playing)
 		}
 		end! = || {
 			set_racks!(game.players.map(|_| ""))
@@ -128,11 +187,12 @@ Board := [].{
 				)}
 			</ol>
 			<Grid cells!={cells!} cursor!={cursor!} playing={Bool.True} pick!={pick!} move!={move!} />
-			{match stage!() {
-				Playing =>
-					<form class="enter" on:submit={play!} aria-label={Board.whose(intl!(), game)}>
-						<p class="whose">{Board.whose(intl!(), game)}</p>
-						{if (Rack.picking(game)) <p class="draw">{if (game.moves.is_empty()) intl!().t("board.first", []) else intl!().t("board.next", [])}</p>}
+			{match Board.panel(stage!()) {
+				Entering =>
+					<form class="enter" class:editing={stage!() != Playing} on:submit={play!} aria-label={Board.heading(intl!(), game, stage!())}>
+						<p class="whose">{Board.heading(intl!(), game, stage!())}</p>
+						{if (stage!() == Playing and Rack.picking(game)) <p class="draw">{if (game.moves.is_empty()) intl!().t("board.first", []) else intl!().t("board.next", [])}</p>}
+						{if (stage!() != Playing) <p class="draw">{intl!().t("board.editing.hint", [])}</p>}
 						<p class="from">{Board.from(intl!(), place!())}</p>
 						<input id="word" class="typing" type="text" autocomplete="off" autocapitalize="characters" spellcheck="false" enterkeyhint="done" value={draft!()} disabled?={place!() == NoStart} aria-label={Board.typing(intl!(), place!())} aria-describedby="said" on:input.value={type!} on:keydown.Escape={drop!} />
 						{if (Board.laid(attempt!()).len() > 0) {
@@ -146,10 +206,15 @@ Board := [].{
 							</div>
 						}}
 						<p id="said" class="said" class:problem={tried!() and Board.ready(attempt!()).is_err()} aria-live="polite">{Board.said(intl!(), attempt!(), tried!())}</p>
+						{match fitting!() {
+							Breaks(broken) => <p class="said problem" role="alert">{Board.breaks(intl!(), game, broken)}</p>
+							Fits => <></>
+						}}
 						<div class="actions">
-							<button type="submit" class="primary" disabled?={attempt!() == Nothing}>{Board.play_label(intl!(), attempt!())}</button>
+							<button type="submit" class="primary" disabled?={attempt!() == Nothing}>{Board.play_label(intl!(), attempt!(), stage!())}</button>
 							<button type="button" on:click={pass!}>{intl!().t("board.pass", [])}</button>
 							<button type="button" on:click={exchange!}>{intl!().t("board.exchange", [])}</button>
+							{if (stage!() != Playing) <button type="button" on:click={leave!}>{intl!().t("board.leave", [])}</button>}
 						</div>
 					</form>
 				Ending =>
@@ -181,9 +246,9 @@ Board := [].{
 					</div>
 			}}
 			<details class="unseen">
-				<summary>{intl!().t("unseen", [("count", Int(Rack.unseen_count(game.language, board!()).to_i64_wrap()))])}</summary>
+				<summary>{intl!().t("unseen", [("count", Int(Rack.unseen_count(game.language, now!()).to_i64_wrap()))])}</summary>
 				<ul aria-label={intl!().t("unseen.label", [])}>
-					{...Rack.unseen(game.language, board!()).map(|each|
+					{...Rack.unseen(game.language, now!()).map(|each|
 						<li key={each.letter} class:gone={each.left == 0}>
 							<span class="letter">{if (each.letter == "?") intl!().t("unseen.blank", []) else each.letter}</span>
 							<span class="count">{each.left.to_str()}</span>
@@ -195,11 +260,14 @@ Board := [].{
 			{if (game.moves.is_empty()) <p class="hint">{intl!().t("moves.none", [])}</p>}
 			<ol class="moves" aria-label={intl!().t("moves.label", [])}>
 				{...Board.recent(intl!(), game, turns!()).map(|shown|
-					<li key={shown.at}>
+					<li key={shown.at} class:editing={stage!() == Editing(shown.at)}>
 						<span class="number">{(shown.at + 1).to_str()}</span>
 						<span class="who">{shown.name}</span>
 						<span class="what">{shown.what}</span>
 						<span class="made">{shown.made}</span>
+						{if (Board.panel(stage!()) == Entering) {
+							<button type="button" class="change" aria-label={intl!().t("moves.edit", [("n", Int((shown.at + 1).to_i64_wrap())), ("name", Text(shown.name)), ("what", Text(shown.what))])} aria-pressed={if (stage!() == Editing(shown.at)) "true" else "false"} on:click={|| edit!(shown.at)}>✎</button>
+						}}
 					</li>
 				)}
 			</ol>
@@ -219,6 +287,58 @@ Board := [].{
 
 	playing : Board.Stage
 	playing = Playing
+
+	fits : Board.Change
+	fits = Fits
+
+	## Which panel shows under the board: a move's (the next, or a past one changed), the end's, or
+	## the question before a game is thrown away.
+	panel : Board.Stage -> [Entering, Ending, Quitting]
+	panel = |stage|
+		match stage {
+			Playing => Entering
+			Editing(_) => Entering
+			Ending => Ending
+			Quitting => Quitting
+		}
+
+	## The board a word is laid on: now's, or the one before the move being changed.
+	played_on : List(Rack.Move), Board.Stage -> List(Rack.Tile)
+	played_on = |moves, stage|
+		match stage {
+			Editing(at) => Rack.board_after(moves, at)
+			_ => Rack.board_of(moves)
+		}
+
+	## The tiles marked as the last move: none while a past one is changed.
+	last_shown : List(Rack.Move), Board.Stage -> List(Rack.Tile)
+	last_shown = |moves, stage|
+		match stage {
+			Editing(_) => []
+			_ => Board.last(moves)
+		}
+
+	## The panel's heading: whose move it is, or which past move is being changed.
+	heading : Intl, Rack.Game, Board.Stage -> Str
+	heading = |intl, game, stage|
+		match stage {
+			Editing(at) => {
+				named = (game.moves.get(at) ?? { player: 0, play: Pass }).player
+				intl.t("board.editing", [("n", Int((at + 1).to_i64_wrap())), ("name", Text(game.players.get(named) ?? ""))])
+			}
+			_ => Board.whose(intl, game)
+		}
+
+	## Why a past move can't be changed so: the later move that wouldn't fit, and why.
+	breaks : Intl, Rack.Game, Rack.Broken -> Str
+	breaks = |intl, game, broken| {
+		named = (game.moves.get(broken.at) ?? { player: 0, play: Pass }).player
+		which = [("n", Int((broken.at + 1).to_i64_wrap())), ("name", Text(game.players.get(named) ?? ""))]
+		match broken.why {
+			Covered(square) => intl.t("edit.covered", which.append(("square", Text(square))))
+			Unplayable(why) => intl.t("edit.unplayable", which.append(("why", Text(I18n.problem(intl, why)))))
+		}
+	}
 
 	## The word as typed from where it starts: its letters as far as they go, and whether it can go
 	## there.
@@ -267,12 +387,15 @@ Board := [].{
 			Err(why) => if (refused and tried != Nothing) I18n.problem(intl, why) else ""
 		}
 
-	## The play button's words: what the word scores, once it can go there.
-	play_label : Intl, Board.Attempt -> Str
-	play_label = |intl, tried|
-		match Board.ready(tried) {
-			Ok(it) => intl.t("board.play_for", [("points", Int(it.scored.points.to_i64_wrap()))])
-			Err(_) => intl.t("board.play", [])
+	## The play button's words: what the word scores, once it can go there; keeping a past move's
+	## change, while one is changed.
+	play_label : Intl, Board.Attempt, Board.Stage -> Str
+	play_label = |intl, tried, stage|
+		match (Board.ready(tried), stage) {
+			(Ok(it), Editing(_)) => intl.t("board.keep_for", [("points", Int(it.scored.points.to_i64_wrap()))])
+			(Err(_), Editing(_)) => intl.t("board.keep", [])
+			(Ok(it), _) => intl.t("board.play_for", [("points", Int(it.scored.points.to_i64_wrap()))])
+			(Err(_), _) => intl.t("board.play", [])
 		}
 
 	## Whose turn it is.
@@ -683,6 +806,33 @@ Board := [].{
 		.made {
 			font-weight: 700;
 			font-variant-numeric: tabular-nums;
+		}
+
+		.moves li.editing {
+			background: var(--board-soft);
+		}
+
+		.change {
+			flex: none;
+			width: 2.2rem;
+			height: 2.2rem;
+			padding: 0;
+			border: 1px solid var(--line);
+			border-radius: 0.5rem;
+			background: #ffffff;
+			color: var(--ink-soft);
+			font: inherit;
+			cursor: pointer;
+		}
+
+		.change[aria-pressed="true"] {
+			border-color: var(--board);
+			color: var(--board);
+		}
+
+		.enter.editing {
+			outline: 2px dashed var(--board);
+			outline-offset: -2px;
 		}
 	</style>
 }

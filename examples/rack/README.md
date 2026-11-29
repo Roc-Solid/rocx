@@ -22,6 +22,12 @@ Rack scores it:
   why it can't go there (not in one line, a gap, touching nothing, the first not over the centre, a
   letter the set has no more of) until it changes. Backspace takes a letter back, Escape lets the
   word go. A turn can be a pass or an exchange, and the last move can be undone.
+- **A past move changed** (a word mistyped, say): ✎ beside it in the moves shows the board as it
+  was before it, with its word laid again to retype (or another square tapped to lay it elsewhere,
+  or Pass or Exchange to make it one). Enter keeps the change, and every later move is scored
+  again on the changed board (a word across it is spelled anew). A change that leaves a later move
+  without a place (a tile of its on a square the word now takes, or a word touching nothing) is
+  refused, naming that move.
 - **The letters not seen yet** (in the bag or on a rack), with how many of each.
 - **The end of a game:** the letters left on each rack, typed in; whoever has none went out and gets
   everyone else's.
@@ -50,7 +56,8 @@ screen reader, and how one app is a static web copy and two phone apps.
 - Each square is named as players say it, with what is on it (`H8, centre, double word`,
   `G8, K, 2 points, the last move`, in Polish `G8, K, 2 punkty, ostatni ruch`); what a word scores
   is read out as it is typed, and why it can't go there once it is played (`aria-live`). In the
-  first round the players are buttons (`aria-pressed` on whose turn it is). Pressed buttons say so (`aria-pressed`); a focused control has a ring.
+  first round the players are buttons (`aria-pressed` on whose turn it is). Each move's ✎ is named
+  for it (`Change move 1: Ada, KOR`), and changing one focuses the field with its word in it. Pressed buttons say so (`aria-pressed`); a focused control has a ring.
 - On a phone the squares' names reach TalkBack and VoiceOver too (D-161).
 
 ## Run it
@@ -95,16 +102,16 @@ screenshots in `screens/` were taken so: the docs' example page shows them
 
 | File | What it is |
 |---|---|
-| `Rack.roc` | The rules, pure: each language's letters, the board's bonus squares, a word laid from a square and checked, what it scores (every word it makes), a game's scores replayed from its moves, the letters not seen yet, the end, the winners, the players remembered. A move keeps only its tiles; its score is worked out again from the board before it. Its `expect`s are its tests. |
+| `Rack.roc` | The rules, pure: each language's letters, the board's bonus squares, a word laid from a square and checked, what it scores (every word it makes), a game's scores replayed from its moves, a past move changed (`edit`, with `retyped` to lay its word again), the letters not seen yet, the end, the winners, the players remembered. A move keeps only its tiles; its score is worked out again from the board before it. Its `expect`s are its tests. |
 | `I18n.roc` | Rack's two languages (packages/intl): every word in English and in Polish (with Polish's three plurals), the language a page starts in, a new game's tiles, a problem in words. |
 | `main.roc` | The program: no database, one plugin, `LocalStore.plugin({})`, the browser's half of packages/local. |
 | `routes/+layout.rocx` | The document around every page: the name as tiles, the two places, the language and its picker (a store of its own, given as intl's `Language` context: English as rendered, then the one picked before or the device's), the colours, the styles (a link outside `<NoHydration>`). |
 | `routes/+page.rocx` | The game: three signals kept on the device (`Local.signal!`: the players, the game in progress, the games played), a placeholder until they are read (`Local.loaded!`), then a new game or the board. |
 | `components/NewGame.rocx` | Whose tiles, who plays. |
 | `components/Grid.rocx` | The board: its squares, what each shows and is named, and the arrow keys. Played on or replayed. |
-| `components/Board.rocx` | The game in progress: the scores (in the first round, who plays next), the board, the word being typed onto it and what it scores, the moves, the letters not seen yet, the end. |
+| `components/Board.rocx` | The game in progress: the scores (in the first round, who plays next), the board, the word being typed onto it and what it scores, the moves (each one changed in place), the letters not seen yet, the end. |
 | `routes/games/+page.rocx` | The games played; `?game=<start>` opens one (a query, so one static page serves them all) to its sheet and its replay. |
-| `test/` | `browser.test.mjs` plays a game in a real browser (Gecko when there is one), through a reload, by keyboard, with the first round's order picked, and in Polish (picked, and a device's); `static.test.mjs` builds the static copy, serves it as plain files and plays there. |
+| `test/` | `browser.test.mjs` plays a game in a real browser (Gecko when there is one), through a reload, by keyboard, with a past move changed, with the first round's order picked, and in Polish (picked, and a device's); `static.test.mjs` builds the static copy, serves it as plain files and plays there. |
 
 ## What it asked of the platform
 
@@ -134,6 +141,8 @@ node --test 'examples/rack/test/*.test.mjs'
 - Checking a word against a list kept on the device, so still with no server. It needs a list under
   an open licence, since the official Polish one has a licence of its own.
 - The phone apps in the stores: release builds (TODO.md, the D-063 line).
+- Changing a move of a game already finished, from the games played (its score sheet and replay
+  would follow; the racks' letters at the end stay as typed).
 - A game's day is written in UTC (`intl.date`): one started after midnight but before 1 or 2 am in
   Poland shows the day before. The device's time zone, asked as its languages are, would fix it.
 

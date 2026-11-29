@@ -2,7 +2,8 @@
 // page hydrating strictly: players added with Enter, words laid on the board and scored as typed
 // (the words across them too, a blank, one that can't go there, said only when it is played), a
 // move undone, the game kept through a reload, finished with what was left on each rack, and
-// replayed move by move with the games played; the players remembered. The first round's order,
+// replayed move by move with the games played; the players remembered. A past move changed (a word
+// mistyped), refused where a later move wouldn't fit. The first round's order,
 // picked on the board; the board by keyboard: the arrow keys move along it, Enter starts a word
 // there. And Polish: the device's language (`Browser.languages!`, D-164) when none was picked, else
 // the one picked, kept on the device; the tiles and the plurals its own. Each other test starts in
@@ -339,5 +340,55 @@ test("the device's language (Browser.languages!): Polish on a device in Polish, 
 		assert.deepEqual(german.errors, []);
 	} finally {
 		german.close();
+	}
+});
+
+test("a past move changed: a word mistyped, retyped on the board as it was before it, the later moves rescored; refused where a later move wouldn't fit", async (t) => {
+	if (!browser) return t.skip("no browser");
+	const tab = await browser.open(`${app.url}/`);
+	try {
+		await fresh(tab);
+		await tab.findByText("New game");
+		await (await button(tab, "Polski")).click();
+		await newGame(tab, ["Ada", "Bo"]);
+		// KOR, mistyped for KOT: 4 × 2; then ON from H9, across R's square's neighbour: ON 3 · OO 2 · RN 3.
+		await lay(tab, "G8", "kor");
+		await (await tab.findByLabelText(WORD)).press("Enter");
+		await tab.findByText("Bo's move");
+		await lay(tab, "H9", "on");
+		await tab.findByText("ON 3 · OO 2 · RN 3");
+		await (await tab.findByLabelText(WORD)).press("Enter");
+		await tab.findByText("Ada's move");
+		assert.deepEqual(await scores(tab), [["Ada", "8"], ["Bo", "8"]]);
+
+		// Changed: the board as it was before move 1, KOR laid again to retype; KOT kept with Enter.
+		await (await button(tab, "Change move 1: Ada, KOR")).click();
+		await tab.findByText("Changing move 1, Ada's");
+		await tab.findByRole("button", { name: "I8, R, 1 point, being laid" });
+		assert.equal(await tab.queryByRole("button", { name: /^H9, O/ }), null, "the later move isn't on the board being changed");
+		assert.equal(await tab.page.eval("document.activeElement?.id"), "word", "the field takes the retyping");
+		await (await tab.findByLabelText(WORD)).fill("kot");
+		await tab.findByText("KOT 10");
+		await (await tab.findByLabelText(WORD)).press("Enter");
+		await tab.findByText("Ada's move");
+		assert.deepEqual(await scores(tab), [["Ada", "10"], ["Bo", "9"]], "Bo's crossword is TN now");
+		await tab.findByText("KOT");
+
+		// Refused: KOT down from H7 would take H9, where Bo's O is; left as it was.
+		await (await button(tab, "Change move 1: Ada, KOT")).click();
+		await tab.findByText("Changing move 1, Ada's");
+		await (await tab.findByRole("button", { name: /^H7,/ })).click();
+		await (await tab.findByRole("button", { name: /^H7,/ })).click();
+		await tab.findByRole("button", { name: "H9, T, 2 points, being laid" });
+		await (await button(tab, "Keep the change: 10")).click();
+		await tab.findByText("Then move 2, Bo's, would have a tile on H9, which this word takes.");
+		await (await button(tab, "Leave it as it was")).click();
+		await tab.findByText("Ada's move");
+		assert.deepEqual(await scores(tab), [["Ada", "10"], ["Bo", "9"]]);
+		await tab.findByRole("button", { name: /^H9, O, 1 point/ });
+		assert.deepEqual(tab.errors, []);
+		assert.deepEqual(tab.console.filter((entry) => entry.type === "error"), []);
+	} finally {
+		tab.close();
 	}
 });

@@ -60,6 +60,10 @@ Rack := [].{
 	## Why a word can't be laid there.
 	Problem : [NoTiles, OffBoard, Taken(Str, Str), NotInLine, Gap, NotTouching, NotOnCentre, OneLetter, UnknownLetter(Str), TooMany(Str)]
 
+	## Why a past move can't be changed so: a later move (`at`) would no longer fit, a tile of its on a
+	## square the changed move now takes, or its tiles unplayable on the board before it.
+	Broken : { at : U64, why : [Covered(Str), Unplayable(Rack.Problem)] }
+
 	## A player's line on a score sheet: their name and score.
 	Line : { name : Str, score : I64 }
 
@@ -415,6 +419,66 @@ Rack := [].{
 				}
 			Err(_) => game
 		}
+	}
+
+	## The game with move `at` made again as `play`, by the same player (a word mistyped, say):
+	## refused with the first move, from that one on, that no longer fits on the board before it.
+	## Every score is the moves' replayed, so the later moves' points follow the change (a word
+	## across the changed one is spelled and scored anew).
+	edit : Rack.Game, U64, Rack.Play -> Try(Rack.Game, Rack.Broken)
+	edit = |game, at, play| {
+		moves = game.moves.map_with_index(|each, index| if (index == at) { ..each, play: play } else each)
+		checked = moves.drop_first(at).fold_with_index(
+			Ok({}),
+			|so_far, each, offset|
+				match so_far {
+					Err(broken) => Err(broken)
+					Ok(_) =>
+						match each.play {
+							Word(tiles) => {
+								index = at + offset
+								before = Rack.board_after(moves, index)
+								match tiles.find_first(|tile| Rack.tile_at(before, tile.row, tile.col).is_ok()) {
+									Ok(tile) => Err({ at: index, why: Covered(Rack.square(tile.row, tile.col)) })
+									Err(_) =>
+										match Rack.score_of(before, tiles, game.language) {
+											Ok(_) => Ok({})
+											Err(why) => Err({ at: index, why: Unplayable(why) })
+										}
+								}
+							}
+							_ => Ok({})
+						}
+				},
+		)
+		match checked {
+			Ok(_) => Ok({ ..game, moves: moves })
+			Err(broken) => Err(broken)
+		}
+	}
+
+	## A word move as it would be typed again on the board before it: the square its word starts on
+	## and the way it goes, the word with the board's letters in it, and its blanks' squares. What
+	## changing it starts from.
+	retyped : List(Rack.Tile), List(Rack.Tile) -> Try({ place : Rack.Place, typed : Str, blanks : List((U64, U64)) }, [NoTiles])
+	retyped = |board, tiles| {
+		lead =
+			match tiles.first() {
+				Ok(tile) => tiles.fold(tile, |best, each| if (each.row * Rack.size + each.col < best.row * Rack.size + best.col) each else best)
+				Err(_) => return Err(NoTiles)
+			}
+		after = board.concat(tiles)
+		# A word of one new tile goes the way it makes a word (across, if both).
+		way =
+			if tiles.len() > 1 {
+				if (tiles.all(|tile| tile.row == lead.row)) Across else Down
+			} else {
+				across = back_to_start(after, lead.row, lead.col, Across)
+				if (run_from(after, across.0, across.1, Across, []).len() >= 2) Across else Down
+			}
+		from = back_to_start(after, lead.row, lead.col, way)
+		spelled = run_from(after, from.0, from.1, way, [])
+		Ok({ place: { row: from.0, col: from.1, direction: way }, typed: Str.join_with(spelled.map(|tile| tile.letter), ""), blanks: tiles.keep_if(|tile| tile.blank).map(|tile| (tile.row, tile.col)) })
 	}
 
 	## The game without its last move.
@@ -825,3 +889,48 @@ expect Rack.read_name("Ada", ["Ada"]) == Err(Taken)
 
 expect Rack.day(0) == "1970-01-01"
 expect Rack.day(1_795_910_400_000) == "2026-11-29"
+
+# A move retyped as it was typed: KOT across from G8; ON across from H9, its O a blank.
+expect {
+	board = test_lay([], Polish, 7, 6, Across, "kot")
+	Rack.retyped([], board) == Ok({ place: { row: 7, col: 6, direction: Across }, typed: "KOT", blanks: [] })
+}
+expect {
+	board = test_lay([], Polish, 7, 6, Across, "kot")
+	on = [{ row: 8, col: 7, letter: "O", blank: Bool.True }, { row: 8, col: 8, letter: "N", blank: Bool.False }]
+	Rack.retyped(board, on) == Ok({ place: { row: 8, col: 7, direction: Across }, typed: "ON", blanks: [(8, 7)] })
+}
+
+# One new tile: the way it makes a word, with the board's letters before it (Y after KOT: KOTY).
+expect {
+	board = test_lay([], Polish, 7, 6, Across, "kot")
+	Rack.retyped(board, [{ row: 7, col: 9, letter: "Y", blank: Bool.False }]) == Ok({ place: { row: 7, col: 6, direction: Across }, typed: "KOTY", blanks: [] })
+		and Rack.retyped(board, [{ row: 8, col: 8, letter: "A", blank: Bool.False }]) == Ok({ place: { row: 7, col: 8, direction: Down }, typed: "TA", blanks: [] })
+		and Rack.retyped(board, []) == Err(NoTiles)
+}
+
+# A word mistyped, changed: KOR to KOT; ON after it scores its crossword TN now, not RN.
+expect {
+	kor = test_lay([], Polish, 7, 6, Across, "kor")
+	on = test_lay(kor, Polish, 8, 7, Across, "on")
+	game = Rack.move(Rack.move(Rack.start(["Ada", "Bo"], Polish, 1), Word(kor)), Word(on))
+	fixed = Rack.edit(game, 0, Word(test_lay([], Polish, 7, 6, Across, "kot")))
+	match fixed {
+		Ok(changed) => Rack.scores(Polish, changed.players, changed.moves) == [10, 9] and changed.moves.len() == 2
+		Err(_) => Bool.False
+	}
+}
+
+# Refused: the changed word on a square a later move took (H9), or a later word left touching
+# nothing; a pass made a word, and a word made a pass, where nothing depends on it.
+expect {
+	kot = test_lay([], Polish, 7, 6, Across, "kot")
+	on = test_lay(kot, Polish, 8, 7, Across, "on")
+	game = Rack.move(Rack.move(Rack.start(["Ada", "Bo"], Polish, 1), Word(kot)), Word(on))
+	down = test_lay([], Polish, 6, 7, Down, "kot")
+	elsewhere = test_lay([], Polish, 7, 5, Across, "kot")
+	Rack.edit(game, 0, Word(down)) == Err({ at: 1, why: Covered("H9") })
+		and Rack.edit(game, 0, Word(elsewhere)).is_ok()
+		and Rack.edit(game, 0, Pass) == Err({ at: 1, why: Unplayable(NotOnCentre) })
+		and Rack.edit(game, 1, Pass).map_ok(|changed| Rack.scores(Polish, changed.players, changed.moves)) == Ok([10, 0])
+}

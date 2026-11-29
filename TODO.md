@@ -301,7 +301,8 @@ and what is parked, with why.
   hasn't decided on.
 - **examples/rack's next version** (`examples/rack/README.md`, "Later"): checking a word against a
   list kept on the device, under an open licence (the official Polish one has a licence of its
-  own). Its phone apps in the stores wait on the phones' release builds (Android's release key and AAB, iOS's device build
+  own); changing a move of a game already finished, as one in progress is changed. Its phone apps in
+  the stores wait on the phones' release builds (Android's release key and AAB, iOS's device build
   and signing: below). Its games' days are written in UTC: the device's time zone, asked as
   `Browser.languages!` asks its languages (D-164), would put a game started after midnight on its
   own day.
