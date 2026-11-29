@@ -1,11 +1,12 @@
 // `rocx build <dir> --static <out>` (D-073), end to end: test/static/app built and asked for its
 // pages by rocx, written as files under a base (/base/), then served as plain files (nothing answers
-// a request) and opened in Chromium, at a directory and at its index.html. rocx's own helpers
-// (`page_file`, `under_base`, `links`, the arguments) are tested by its expects (rocx-cli/Static.roc),
-// the HTTP client the CLI platform has for it by its unit tests (cli/host/src/http.rs), run here.
+// a request) and opened in each browser engine (Chromium, and Gecko), at a directory and at its
+// index.html. rocx's own helpers (`page_file`, `under_base`, `links`, the arguments) are tested by
+// its expects (rocx-cli/Static.roc), the HTTP client the CLI platform has for it by its unit tests
+// (cli/host/src/http.rs), run here.
 //
 // Needs the toolchain (`just setup`: Roc, Rust for the server's host, Zig for the browser's) and
-// Chromium (web/test/browser.mjs).
+// the browsers (web/test/browser.mjs).
 import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
@@ -13,7 +14,7 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, 
 import { tmpdir } from "node:os";
 import { join, relative } from "node:path";
 import { hasRust, hostUnitTests, roc, root, rocxBinary } from "../server/build.mjs";
-import { findChrome, launch } from "../web/test/browser.mjs";
+import { eachEngine, launchEngine } from "../web/test/browser.mjs";
 import { serve } from "../web/test/serve.mjs";
 
 let hasRoc = true;
@@ -22,7 +23,7 @@ try {
 } catch {
 	hasRoc = false;
 }
-const skip = (!hasRoc && "no roc (run `just setup`, or set ROC)") || (!hasRust() && "no Rust (run `just setup`)") || (!findChrome() && "no Chromium (set CHROME)");
+const skip = (!hasRoc && "no roc (run `just setup`, or set ROC)") || (!hasRust() && "no Rust (run `just setup`)");
 
 const app = join(root, "test", "static", "app");
 
@@ -45,7 +46,6 @@ let host;
 let copy;
 let built;
 let site;
-let browser;
 
 before(async () => {
 	if (skip) return;
@@ -57,11 +57,9 @@ before(async () => {
 	writeFileSync(join(copy, "stale.txt"), "from an older copy");
 	built = rocx("test/static/app", "--static", relative(root, copy), "--base", "/base/", "--route", "/tags/roc");
 	site = await serve(host);
-	browser = await launch();
 });
 
 after(async () => {
-	await browser?.close();
 	await site?.close();
 	if (host) rmSync(host, { recursive: true, force: true });
 });
@@ -108,9 +106,9 @@ test("rocx build --static: every page as a file under the base, what a link or a
 	assert.match(readFileSync(join(copy, "index.html"), "utf8"), /<a href="https:\/\/www\.roc-lang\.org">Roc<\/a>/, "another site's link as it is");
 });
 
-/** A tab that hydrates strictly (a page that isn't what the app renders throws) and notes when it
- * has (`rocx:ready`). */
-async function tab(path) {
+/** A tab of `browser` that hydrates strictly (a page that isn't what the app renders throws) and
+ * notes when it has (`rocx:ready`). */
+async function tab(browser, path) {
 	const page = await browser.page();
 	await page.beforeEachDocument("window.rocxStrict = true; document.addEventListener('rocx:ready', () => { window.hydrated = true; });");
 	await page.goto(`${site.url}${path}`);
@@ -118,24 +116,34 @@ async function tab(path) {
 	return page;
 }
 
-test("rocx build --static: the copy, as plain files under /base/, hydrates at a directory and at its index.html; its counter counts, and its links go where the copy has their pages", { skip }, async () => {
-	for (const path of ["/base/", "/base/index.html", "/base/about/", "/base/about/index.html", "/base/blog/first-post/", "/base/tags/roc/index.html"]) {
-		const page = await tab(path);
-		assert.deepEqual(page.errors, [], `${path} threw nothing`);
-		assert.deepEqual(page.console, [], `${path} logged nothing`);
+eachEngine("rocx build --static: the copy in a browser", { skip, parallel: true }, (engine) => {
+	let browser;
+	before(async () => {
+		browser = await launchEngine(engine);
+	});
+	after(async () => {
+		await browser?.close();
+	});
+
+	test("as plain files under /base/, it hydrates at a directory and at its index.html; its counter counts, and its links go where the copy has their pages", async () => {
+		for (const path of ["/base/", "/base/index.html", "/base/about/", "/base/about/index.html", "/base/blog/first-post/", "/base/tags/roc/index.html"]) {
+			const page = await tab(browser, path);
+			assert.deepEqual(page.errors, [], `${path} threw nothing`);
+			assert.deepEqual(page.console, [], `${path} logged nothing`);
+			await page.close();
+		}
+		const page = await tab(browser, "/base/index.html");
+		await page.click("button");
+		await page.wait("document.querySelector('button').textContent.includes('Clicked 1 times')");
+		// In place (D-040): the next page's file, from the copy.
+		await page.click('a[href="/base/about"]');
+		await page.wait("document.querySelector('h1')?.textContent === 'About'");
+		assert.equal(await page.eval("location.pathname"), "/base/about");
+		await page.click('a[href="/base/"]');
+		await page.wait("document.querySelector('h1')?.textContent === 'Static'");
+		assert.deepEqual(page.errors, []);
 		await page.close();
-	}
-	const page = await tab("/base/index.html");
-	await page.click("button");
-	await page.wait("document.querySelector('button').textContent.includes('Clicked 1 times')");
-	// In place (D-040): the next page's file, from the copy.
-	await page.click('a[href="/base/about"]');
-	await page.wait("document.querySelector('h1')?.textContent === 'About'");
-	assert.equal(await page.eval("location.pathname"), "/base/about");
-	await page.click('a[href="/base/"]');
-	await page.wait("document.querySelector('h1')?.textContent === 'Static'");
-	assert.deepEqual(page.errors, []);
-	await page.close();
+	});
 });
 
 test("rocx build --static refuses: arguments it can't take (exit 2); a copy where the app is, or over a directory that isn't a copy (exit 1)", { skip }, () => {

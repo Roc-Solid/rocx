@@ -1,10 +1,10 @@
 // `rocx dev`, as the front page's Getting started uses it: on a copy of examples/hello without its
 // main.roc, it writes one, builds the app, serves the page and the endpoint (the page hydrated in
-// Chromium), builds again and restarts on a save, says where a mistake is in the .rocx file and
+// each browser engine: Chromium, and Gecko), builds again and restarts on a save, says where a mistake is in the .rocx file and
 // keeps serving the build before, serves a build with warnings alone (saying them), says nothing of
 // its SQL (it has none: test/check-sql.test.mjs tests the check rocx dev runs), and stops its
 // server when it is stopped. It runs in the app's folder, whose `.env` it gives the server (D-098:
-// the server reads none it isn't given). Needs the toolchain (`just setup`) and Chromium
+// the server reads none it isn't given). Needs the toolchain (`just setup`) and a browser
 // (web/test/browser.mjs).
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -15,7 +15,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { hasRust, roc, rocxBinary, zig } from "../server/build.mjs";
-import { findChrome, launch } from "../web/test/browser.mjs";
+import { engineName, engines, findEngine, launchEngine } from "../web/test/browser.mjs";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const hasRoc = (() => {
@@ -29,7 +29,7 @@ const skip =
 	(!hasRoc && "no Roc (run `just setup`, or set ROC)") ||
 	(spawnSync(zig(), ["version"]).status !== 0 && "no Zig (run `just setup`)") ||
 	(!hasRust() && "no Rust (run `just setup`)") ||
-	(!findChrome() && "no Chromium (set CHROME)");
+	(!engines().some((engine) => findEngine(engine)) && "no browser (set CHROME or GECKO)");
 
 /** A port nothing listens on now. */
 const freePort = () =>
@@ -75,7 +75,7 @@ test("rocx dev: writes main.roc, gives the server the .env where it runs, serves
 			return "";
 		}
 	};
-	let browser = null;
+	const browsers = [];
 	try {
 		await until(async () => (await page()).includes("<h1>"), 10 * 60, `the first build:\n${said}`);
 
@@ -94,16 +94,22 @@ test("rocx dev: writes main.roc, gives the server the .env where it runs, serves
 		assert.equal(await (await fetch(`${url}/hello`)).json(), "Hello from the server");
 		assert.doesNotMatch(said, /rocx check --sql/, "an app with no SQL: its check (D-058) says nothing");
 
-		// The browser's half: the button counts, once the page is hydrated (`rocx:ready`; a click
-		// before then lands on the server's markup alone, as it did on CI's first, colder run).
-		browser = await launch();
-		const tab = await browser.page();
-		await tab.beforeEachDocument(`document.addEventListener("rocx:ready", () => { window.__rocxReady = true; });`);
-		await tab.goto(url);
-		await tab.wait("window.__rocxReady", 30_000);
-		await tab.wait("document.querySelector('button')?.textContent === 'Clicked 0 times'");
-		await tab.click("button");
-		await tab.wait("document.querySelector('button').textContent === 'Clicked 1 times'");
+		// The browser's half, in each engine there is (one that isn't is said on the console; in CI, an
+		// error): the button counts, once the page is hydrated (`rocx:ready`; a click before then lands
+		// on the server's markup alone, as it did on CI's first, colder run).
+		for (const engine of engines().filter((each) => findEngine(each))) {
+			const browser = await launchEngine(engine);
+			browsers.push(browser);
+			const tab = await browser.page();
+			await tab.beforeEachDocument(`document.addEventListener("rocx:ready", () => { window.__rocxReady = true; });`);
+			await tab.goto(url);
+			await tab.wait("window.__rocxReady", 30_000);
+			await tab.wait("document.querySelector('button')?.textContent === 'Clicked 0 times'");
+			await tab.click("button");
+			await tab.wait("document.querySelector('button').textContent === 'Clicked 1 times'").catch((error) => {
+				throw new Error(`in ${engineName(engine)}: ${error.message}`);
+			});
+		}
 
 		// A save: built again, the server restarted with it.
 		const page_file = join(dir, "routes", "+page.rocx");
@@ -129,7 +135,7 @@ test("rocx dev: writes main.roc, gives the server the .env where it runs, serves
 		assert.match(said, /unused variable/);
 		assert.match(said, /routes\/\+page\.rocx:6:2/, "the warning points into the .rocx file");
 	} finally {
-		await browser?.close();
+		for (const browser of browsers) await browser.close();
 		const gone = new Promise((done) => (dev.exitCode !== null ? done() : dev.once("exit", done)));
 		process.kill(-dev.pid, "SIGINT");
 		await gone;

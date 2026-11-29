@@ -9,10 +9,10 @@
 // A test is written once and runs in both engines: `eachEngine(title, options, (engine) => …)`
 // makes a suite of it for each, and `launchEngine(engine)` starts that engine's browser.
 // `ROCX_ENGINES=chromium` (or `gecko`) runs one of them. Both engines' pages have the same methods
-// (`goto`, `reload`, `eval`, `wait`, `click`, `clickAt`, `moveTo`, `tap`, `type`, `press`, `drag`,
-// `touchDrag`, `setViewport`, `emulateMedia`, `nextDialog`, `answerDialog`, `screenshot`, and those
-// packages/testing uses); Chromium's has `send` too, the DevTools protocol itself, for what only it
-// can do.
+// (`goto`, `reload`, `eval`, `wait`, `click`, `clickAt`, `moveTo`, `mouseDrag`, `tap`, `type`,
+// `press`, `drag`, `touchDrag`, `setViewport`, `emulateMedia`, `nextDialog`, `answerDialog`,
+// `screenshot`, and those packages/testing uses); Chromium's has `send` too, the DevTools protocol
+// itself, for what only it can do.
 import { spawn } from "node:child_process";
 import { existsSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir, homedir } from "node:os";
@@ -404,6 +404,15 @@ class Page {
 		await this.send("Input.dispatchMouseEvent", { type: "mouseMoved", x, y });
 	}
 
+	/** The mouse pressed at `from` (`{ x, y }`), moved to `to` in `steps` moves with its button held,
+	 * and let go there: pointer and mouse events, as a hand drags a grip or a slider (not the HTML drag
+	 * and drop `drag` makes). */
+	async mouseDrag(from, to, { steps = 3 } = {}) {
+		await this.send("Input.dispatchMouseEvent", { type: "mousePressed", x: from.x, y: from.y, button: "left", buttons: 1, clickCount: 1 });
+		for (let step = 1; step <= steps; step++) await this.send("Input.dispatchMouseEvent", { type: "mouseMoved", x: from.x + ((to.x - from.x) * step) / steps, y: from.y + ((to.y - from.y) * step) / steps, button: "left", buttons: 1 });
+		await this.send("Input.dispatchMouseEvent", { type: "mouseReleased", x: to.x, y: to.y, button: "left", buttons: 0, clickCount: 1 });
+	}
+
 	/** A finger put down at a point of the page and lifted at once: a tap (touch events, the pointer
 	 * events the browser makes of them, then a click). */
 	async tap(x, y) {
@@ -492,23 +501,27 @@ export function findGecko() {
 
 /** The preferences each Gecko profile starts with: motion with nothing asked for, overlay
  * scrollbars, and pages in light, as Chromium's headless shell shows them, whatever the machine's
- * settings. `emulateMedia` changes the first and the last while the browser runs. */
-const GECKO_PREFS = { "ui.prefersReducedMotion": 0, "ui.useOverlayScrollbars": 1, "layout.css.prefers-color-scheme.content-override": 1 };
+ * settings (`emulateMedia` changes the first and the last while the browser runs); and no site
+ * icons, which the headless shell never asks for, so a page's requests are the same in both. */
+const GECKO_PREFS = { "ui.prefersReducedMotion": 0, "ui.useOverlayScrollbars": 1, "layout.css.prefers-color-scheme.content-override": 1, "browser.chrome.site_icons": false };
 
 /**
  * Gecko, headless, in a profile of its own, driven over WebDriver BiDi (Node's WebSocket, no
- * geckodriver). Its first page is the tab it opens with, the others new tabs. `GECKO_PREFS`, and
- * `prefs`: more of the profile's preferences. Started with system access for this session
- * (`--remote-allow-system-access`), so the driver can change a preference while it runs
+ * geckodriver). Its first page is the tab it opens with, the others new tabs, each 800 by 600 CSS
+ * pixels as Chromium's headless shell makes them (`setViewport` changes it). `GECKO_PREFS`, and
+ * `prefs`: more of the profile's preferences. Started with system access for its remote agent
+ * (`MOZ_REMOTE_ALLOW_SYSTEM_ACCESS`), so the driver can change a preference while it runs
  * (`emulateMedia`), as Chromium's DevTools protocol emulates media; its port is the loopback's, and
- * the profile and the browser are the test's alone. A beforeunload prompt stays open until
+ * the profile and the browser are the test's alone. (Not with `--remote-allow-system-access` too:
+ * with that flag, Enter on a focused button no longer clicked it in Zen 1.24; Firefox 159 minded
+ * neither way.) A beforeunload prompt stays open until
  * `answerDialog`, as Chromium's does under the DevTools protocol; other prompts are dismissed.
  */
 export async function launchGecko(binary = findGecko(), { prefs = {} } = {}) {
 	const profile = mkdtempSync(join(tmpdir(), "rocx-gecko-"));
 	const lines = Object.entries({ ...GECKO_PREFS, ...prefs }).map(([name, value]) => `user_pref(${JSON.stringify(name)}, ${JSON.stringify(value)});\n`);
 	writeFileSync(join(profile, "user.js"), lines.join(""));
-	const child = spawn(binary, ["--headless", "--no-remote", "--profile", profile, "--remote-debugging-port=0", "--remote-allow-system-access", "about:blank"], {
+	const child = spawn(binary, ["--headless", "--no-remote", "--profile", profile, "--remote-debugging-port=0", "about:blank"], {
 		stdio: ["ignore", "ignore", "pipe"],
 		env: { ...process.env, MOZ_REMOTE_ALLOW_SYSTEM_ACCESS: "1" },
 	});
@@ -579,6 +592,8 @@ export async function launchGecko(binary = findGecko(), { prefs = {} } = {}) {
 				first ??
 				(await send("browsingContext.create", { type: "window" }).catch(() => send("browsingContext.create", { type: "tab" }))).context;
 			first = null;
+			// The size Chromium's headless shell gives its pages, so a test sees one layout in both.
+			await send("browsingContext.setViewport", { context, viewport: { width: 800, height: 600 } });
 			return new GeckoPage(send, context, listeners, browser);
 		},
 		async close() {
@@ -752,8 +767,11 @@ class GeckoPage {
 		await this.bidi("browsingContext.handleUserPrompt", { context: this.context, accept, ...(text === undefined ? {} : { userText: text }) });
 	}
 
+	/** `Page.beforeEachDocument`, as a preload script. Not in the document with no address yet that
+	 * Gecko makes on the way to another site's page (no secure context, so no `PushManager` there,
+	 * say): the page's own document comes next, and gets it. */
 	async beforeEachDocument(source) {
-		await this.bidi("script.addPreloadScript", { functionDeclaration: `() => { ${source}\n}`, contexts: [this.context] });
+		await this.bidi("script.addPreloadScript", { functionDeclaration: `() => { if (location.href === "") return;\n${source}\n}`, contexts: [this.context] });
 	}
 
 	async clearCookies() {
@@ -826,6 +844,13 @@ class GeckoPage {
 
 	async moveTo(x, y) {
 		await this.actions([{ type: "pointer", id: "mouse", parameters: { pointerType: "mouse" }, actions: [{ type: "pointerMove", x: Math.round(x), y: Math.round(y) }] }]);
+	}
+
+	/** `Page.mouseDrag`, with WebDriver's pointer actions. */
+	async mouseDrag(from, to, { steps = 3 } = {}) {
+		const moves = [];
+		for (let step = 1; step <= steps; step++) moves.push({ type: "pointerMove", x: Math.round(from.x + ((to.x - from.x) * step) / steps), y: Math.round(from.y + ((to.y - from.y) * step) / steps), duration: 20 });
+		await this.actions([{ type: "pointer", id: "mouse", parameters: { pointerType: "mouse" }, actions: [{ type: "pointerMove", x: Math.round(from.x), y: Math.round(from.y) }, { type: "pointerDown", button: 0 }, ...moves, { type: "pointerUp", button: 0 }] }]);
 	}
 
 	/** `Page.tap`, with WebDriver's touch actions. */

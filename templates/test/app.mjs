@@ -3,14 +3,15 @@
 // sign-in that never sends the browser to another site, what a failed one says, the sign-in mail's
 // limits, a post from another site, the 404 page, the dev sign-in and a provider's button under
 // `--dev`, two-factor sign-in (set up on the account page, a sign-in waiting at the code page,
-// turned off); and, given a browser, the pages hydrated under the security headers' CSP. template.test.mjs
+// turned off); and, given a browser, the pages hydrated under the security headers' CSP, in each
+// engine (Chromium, and Gecko: Zen or Firefox). template.test.mjs
 // runs them on each database; any test may run them on an app `rocx new` made.
 //
 //   describeApp(() => ({ server, built, fresh }), { browser: true });
 import { test, after } from "node:test";
 import assert from "node:assert/strict";
 import { createHmac } from "node:crypto";
-import { launchBrowser, links, startServer, within } from "../../packages/testing/index.mjs";
+import { eachEngine, launchBrowser, links, startServer, within } from "../../packages/testing/index.mjs";
 
 let addresses = 0;
 
@@ -65,8 +66,8 @@ export async function signedIn(server, email) {
  * The app's tests, for the app `app()` gives once its `before` has run: `{ server, built, fresh }`,
  * its server started (`--debug`, for the mailbox), how it was built (`buildForTests`), and a way to
  * a database of its own for another server (`fresh()`: its `url`, and `drop()`; Turso locks its
- * file, so two servers can't share one). With `browser`, the pages in Chromium too (skipped when
- * there is none; the app must be built with its browser's half).
+ * file, so two servers can't share one). With `browser`, the pages in each browser engine too
+ * (`eachEngine`: an engine with no browser skipped; the app must be built with its browser's half).
  */
 export function describeApp(app, { browser = false } = {}) {
 	test("signed out: the front page offers to sign in, /account sends a page to sign in, and /api/account refuses", async () => {
@@ -307,38 +308,41 @@ export function describeApp(app, { browser = false } = {}) {
 	});
 
 	if (browser) {
-		let chromium = null;
-		after(() => chromium?.close());
+		eachEngine("in a browser", (engine) => {
+			let opened = null;
+			after(() => opened?.close());
 
-		test("in a browser: the sign-in page hydrates under the CSP and sends the link without leaving; the account page hydrates, and turns two-factor sign-in on", async (t) => {
-			const { server } = app();
-			chromium = await launchBrowser();
-			if (!chromium) return t.skip("no Chromium");
-			const tab = await chromium.open(`${server.url}/sign-in`);
-			await (await tab.getByLabelText("Email address")).fill("tab@example.com");
-			await (await tab.getByRole("button", { name: "Email me a link" })).click();
-			await tab.findByRole("heading", { name: "Check your inbox" });
-			await server.waitForMail({ to: "tab@example.com" });
-			assert.deepEqual(tab.errors, []);
-			assert.deepEqual(
-				tab.console.filter((line) => line.type === "error"),
-				[],
-			);
-			await tab.close();
-			const client = await signedIn(server, "tab@example.com");
-			const account = await chromium.open(`${server.url}/account`, { cookies: client.cookies });
-			await account.findByText("This browser");
-			await account.findByRole("link", { name: "tab@example.com" });
-			// Two-factor sign-in set up and turned on without leaving the page: its QR code drawn in the browser.
-			await (await account.getByRole("button", { name: "Set up" })).click();
-			await account.findByRole("img", { name: "A QR code for your authenticator app" });
-			const key = (await account.findByText(/^([A-Z2-7]{4} ){7}[A-Z2-7]{4}$/)).text;
-			await (await account.getByLabelText("The code your app shows")).fill(totp(base32(key), Math.floor(Date.now() / 30_000)));
-			await (await account.getByRole("button", { name: "Turn on" })).click();
-			await account.findByText(/^On: signing in asks for the code/);
-			assert.equal((await account.findAllByText(/^[a-z2-7]{4}(-[a-z2-7]{4}){3}$/)).length, 10, "the recovery codes");
-			assert.deepEqual(account.errors, []);
-			await account.close();
+			test("the sign-in page hydrates under the CSP and sends the link without leaving; the account page hydrates, and turns two-factor sign-in on", async () => {
+				const { server } = app();
+				// Someone of this engine's own: the other's has two-factor sign-in on already.
+				const email = `tab-${engine}@example.com`;
+				opened = await launchBrowser({ engine });
+				const tab = await opened.open(`${server.url}/sign-in`);
+				await (await tab.getByLabelText("Email address")).fill(email);
+				await (await tab.getByRole("button", { name: "Email me a link" })).click();
+				await tab.findByRole("heading", { name: "Check your inbox" });
+				await server.waitForMail({ to: email });
+				assert.deepEqual(tab.errors, []);
+				assert.deepEqual(
+					tab.console.filter((line) => line.type === "error"),
+					[],
+				);
+				await tab.close();
+				const client = await signedIn(server, email);
+				const account = await opened.open(`${server.url}/account`, { cookies: client.cookies });
+				await account.findByText("This browser");
+				await account.findByRole("link", { name: email });
+				// Two-factor sign-in set up and turned on without leaving the page: its QR code drawn in the browser.
+				await (await account.getByRole("button", { name: "Set up" })).click();
+				await account.findByRole("img", { name: "A QR code for your authenticator app" });
+				const key = (await account.findByText(/^([A-Z2-7]{4} ){7}[A-Z2-7]{4}$/)).text;
+				await (await account.getByLabelText("The code your app shows")).fill(totp(base32(key), Math.floor(Date.now() / 30_000)));
+				await (await account.getByRole("button", { name: "Turn on" })).click();
+				await account.findByText(/^On: signing in asks for the code/);
+				assert.equal((await account.findAllByText(/^[a-z2-7]{4}(-[a-z2-7]{4}){3}$/)).length, 10, "the recovery codes");
+				assert.deepEqual(account.errors, []);
+				await account.close();
+			});
 		});
 	}
 }

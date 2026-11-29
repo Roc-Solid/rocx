@@ -2,6 +2,8 @@
 // and the package's checks (main.roc beside this file), a Roc program on the CLI platform that
 // drives Chromium's headless shell and exits 1 on the first check that fails, saying what it found.
 // Without Chromium they skip; in CI (or with ROCX_BROWSERS=required) that is an error instead.
+// Chromium alone, not each engine as the other browser tests (eachEngine): the package speaks the
+// DevTools protocol, which Gecko doesn't; Gecko over WebDriver BiDi is in its PROPOSALS.md.
 // Run it with `node --test 'packages/headless/test/*.test.mjs'`.
 import { test } from "node:test";
 import assert from "node:assert/strict";

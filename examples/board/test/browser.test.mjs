@@ -1,18 +1,14 @@
 // Two people on one board, each in a browser of their own (the tabs of one launch share their
-// cookies, so they would be one person): Ada in Gecko (Zen or Firefox) when there is one, as many
-// people browse, and in Chromium when there isn't; Bo in Chromium. Ada drags a card to another
-// column; it shows there at once on her page, and moves on Bo's, gliding, without a reload; each
-// drags one by touch too, as on a phone (D-055). Each
-// sees the other here; Bo sees which card Ada has open, and that she is editing it, and it opens
-// for him to edit once she closes it.
-import { after, before, describe, test } from "node:test";
+// cookies, so they would be one person), in a suite for each engine: Ada in that engine, Bo in the
+// other (Chromium, and Gecko: Zen or Firefox), so each one's part runs in both, and the two suites,
+// each on a board of its own, side by side. Ada drags a card to another column; it shows there at
+// once on her page, and moves on Bo's, gliding, without a reload; each drags one by touch too, as
+// on a phone (D-055). Each sees the other here; Bo sees which card Ada has open, and that she is
+// editing it, and it opens for him to edit once she closes it.
+import { after, before, test } from "node:test";
 import assert from "node:assert/strict";
-import { findChrome, findGecko, launchBrowser } from "../../../packages/testing/index.mjs";
+import { eachEngine, engines, launchBrowser } from "../../../packages/testing/index.mjs";
 import { as, ids, noDatabase, started } from "./app.mjs";
-
-const noChrome = !(await findChrome()) && "needs Chromium's headless shell ($CHROME, or Playwright's)";
-/** Ada's browser. */
-const engine = (await findGecko()) ? "gecko" : "chromium";
 
 /** Notes every glide (D-031) the page's runtime plays, by the key of the element that moved, and
  * those lifted above the page (out of a column's scrolling list into another's). */
@@ -53,18 +49,7 @@ const HOLD = `(() => {
 	};
 })();`;
 
-/** A key pressed and let go with Alt held, as a keyboard does it: over the DevTools protocol in
- * Chromium, with WebDriver's key actions in Gecko (Alt is `\uE00A` there, ArrowDown `\uE015`). */
-async function pressAlt(tab, key) {
-	if (typeof tab.page.send === "function") {
-		for (const type of ["rawKeyDown", "keyUp"]) await tab.page.send("Input.dispatchKeyEvent", { type, key, code: key, modifiers: 1 });
-		return;
-	}
-	const value = { ArrowUp: "\uE013", ArrowDown: "\uE015" }[key] ?? key;
-	await tab.page.actions([{ type: "key", id: "keyboard", actions: [{ type: "keyDown", value: "\uE00A" }, { type: "keyDown", value }, { type: "keyUp", value }, { type: "keyUp", value: "\uE00A" }] }]);
-}
-
-describe(`Board in two browsers (Ada's: ${engine})`, { skip: noDatabase || noChrome }, () => {
+eachEngine("Board in two browsers", { skip: noDatabase, parallel: true }, (engine) => {
 	let running, seeded, browsers, sessions, open, ada, bo;
 	before(async () => {
 		running = await started();
@@ -72,9 +57,13 @@ describe(`Board in two browsers (Ada's: ${engine})`, { skip: noDatabase || noChr
 		// Each person's session, started as joining starts it: the token their browser's cookie holds.
 		sessions = {};
 		for (const name of ["Ada", "Bo", "Cyd"]) sessions[name] = (await as(running.app, running.db, name)).cookies.get("board_session");
-		browsers = [await launchBrowser({ engine }), await launchBrowser()];
+		// Ada in this suite's engine, Bo in the other (or in this one, when the other doesn't run here).
+		const other = engines().find((each) => each !== engine);
+		browsers = [await launchBrowser({ engine })];
+		browsers.push((other && (await launchBrowser({ engine: other }))) || (await launchBrowser({ engine })));
 		open = async (browser, session) => {
-			const tab = await browser.open(`${running.app.url}/b/launch`, { cookies: [["board_session", session]], script: GLIDES + HOLD });
+			// A desktop's window: on a narrow one an open card's panel covers the board.
+			const tab = await browser.open(`${running.app.url}/b/launch`, { cookies: [["board_session", session]], script: GLIDES + HOLD, viewport: { width: 1280, height: 900 } });
 			// Live: subscribed to the board's channel, and in its presence room.
 			await tab.page.wait("document.querySelector('.live.on')", 5000);
 			return tab;
@@ -150,7 +139,7 @@ describe(`Board in two browsers (Ada's: ${engine})`, { skip: noDatabase || noChr
 		await ada.page.wait("document.activeElement?.id === 'card-title'", 5000);
 		const order = `[...document.querySelectorAll('[data-column="${seeded.columns["To do"]}"] .tile .open')].map((each) => each.textContent.trim()).join("|")`;
 		assert.equal(await ada.page.eval(order), "Book the launch pad|Weather go/no-go checklist|Fix the fuel gauge rounding");
-		await pressAlt(ada, "ArrowDown");
+		await ada.page.press("ArrowDown", { modifiers: ["Alt"] });
 		await ada.page.wait(`${order} === "Weather go/no-go checklist|Book the launch pad|Fix the fuel gauge rounding"`, 5000);
 		// Bo's board follows, the tile gliding down: it lands before he clicks it.
 		await bo.page.wait(`${order} === "Weather go/no-go checklist|Book the launch pad|Fix the fuel gauge rounding" && ![...document.querySelectorAll('.tile')].some((tile) => tile.getAnimations().length) && !document.querySelector('[data-rocx-lifted]')`, 5000);
@@ -175,13 +164,13 @@ describe(`Board in two browsers (Ada's: ${engine})`, { skip: noDatabase || noChr
 		await ada.findByRole("link", { name: "Book the launch pad for Tuesday" }, { ms: 5000 });
 		// Bo closes it with Escape, pressed with the focus anywhere on the page (`<Document>`).
 		await bo.page.eval("document.activeElement?.blur()");
-		for (const type of ["rawKeyDown", "keyUp"]) await bo.page.send("Input.dispatchKeyEvent", { type, key: "Escape", code: "Escape" });
+		await bo.page.press("Escape");
 		await bo.page.wait("!document.querySelector('.panel')", 5000);
 		await ada.page.wait(`!document.querySelector('[data-card="${card}"] .editing')`, 5000);
 	});
 
 	test("a card saved and closed at once is free for everyone else, though the renewal it sent was still on its way", async () => {
-		// Bo, in Chromium, then Ada, in Gecko when there is one, saves a card and closes it at once. The
+		// Bo, in one engine, then Ada, in the other, saves a card and closes it at once. The
 		// board, read again after the save, makes the open card renew its lease, and that take is held
 		// back (a slow network) until the card has let the lease go: it reaches the server last, and
 		// finds the lease let go by the opening that sent it, so it takes nothing.
@@ -251,7 +240,7 @@ describe(`Board in two browsers (Ada's: ${engine})`, { skip: noDatabase || noChr
 		await bo.page.eval(`window.__stack = ${stack}`);
 
 		// Cyd, in a browser of their own, opens it too: Bo's tile now says both, the same stack.
-		browsers.push(await launchBrowser());
+		browsers.push(await launchBrowser({ engine }));
 		const cyd = await open(browsers[2], sessions.Cyd);
 		await (await cyd.getByRole("link", { name: title })).click();
 		await cyd.findByRole("heading", { level: 2, name: title });
@@ -276,7 +265,7 @@ describe(`Board in two browsers (Ada's: ${engine})`, { skip: noDatabase || noChr
 	test("by touch, as on a phone (D-055): Bo drags a card to another column with his finger, and Ada with hers; each moves at once, and on the other's page", async () => {
 		const confetti = seeded.cards["Confetti cannon at lift-off"];
 		const countdown = seeded.cards["Live countdown on the website"];
-		// Bo's finger (Chromium), held on the tile until the drag starts, then down over To do's first
+		// Bo's finger, held on the tile until the drag starts, then down over To do's first
 		// card: the tile he holds is faded (the board's dragstart handler ran), a copy of it under his
 		// finger, above the page; the page doesn't scroll.
 		await bo.touchDrag(`[data-card="${confetti}"]`, `[data-card="${seeded.cards["Weather go/no-go checklist"]}"]`, { lift: false });
@@ -289,7 +278,7 @@ describe(`Board in two browsers (Ada's: ${engine})`, { skip: noDatabase || noChr
 		await bo.page.wait(`!document.querySelector('[data-rocx-drag-image]')`, 5000);
 		await bo.page.wait(`document.querySelector('[data-card="${confetti}"]')?.closest('[data-column]')?.dataset.column === "${seeded.columns["To do"]}"`, 5000);
 		await ada.page.wait(`document.querySelector('[data-card="${confetti}"]')?.closest('[data-column]')?.dataset.column === "${seeded.columns["To do"]}"`, 5000);
-		// Ada's finger (Gecko, when there is one), once her board is still (Bo's card glided out of
+		// Ada's finger, in the other engine, once her board is still (Bo's card glided out of
 		// Ideas): another card from Ideas to To do.
 		const still = "!document.querySelector('.board.stale') && ![...document.querySelectorAll('.tile')].some((tile) => tile.getAnimations().length) && !document.querySelector('[data-rocx-lifted]')";
 		await ada.page.wait(still, 5000);

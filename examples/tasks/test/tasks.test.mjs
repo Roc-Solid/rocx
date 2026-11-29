@@ -1,7 +1,8 @@
 // The app, tested as people use it: over HTTP (pages, plain forms, the runtime's posts, the
-// endpoints as JSON, the database), then in a real browser. The app is built once (rocx generate, the
-// browser's wasm, the server), and started against a SQLite file of the tests' own, which its
-// migrations make and seed. Each test that changes things makes a list of its own first, so the
+// endpoints as JSON, the database), then in a real browser, in each engine (Chromium, and Gecko:
+// Zen or Firefox). The app is built once (rocx generate, the browser's wasm, the server), and
+// started against a SQLite file of the tests' own, which its migrations make and seed. Each test
+// that changes things makes a list of its own first (a browser's named for its engine), so the
 // tests don't lean on each other. No database server is needed.
 //
 //   node --test 'examples/tasks/test/*.test.mjs'
@@ -10,25 +11,21 @@ import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { buildForTests, startServer, testSqlite, launchBrowser, until, repo } from "../../../packages/testing/index.mjs";
+import { buildForTests, eachEngine, startServer, testSqlite, launchBrowser, until, repo } from "../../../packages/testing/index.mjs";
 
 const skip = false;
 
 let db;
 let app;
-/** Chromium's headless shell, or null when there is none: the browser's tests skip then. */
-let browser = null;
 
 before(async () => {
 	if (skip) return;
 	const built = await buildForTests(join(repo, "examples", "tasks"));
 	db = testSqlite();
 	app = await startServer(built.server, { statics: built.statics, database: db.url });
-	browser = await launchBrowser();
 });
 
 after(async () => {
-	await browser?.close();
 	await app?.stop();
 	await db?.drop();
 });
@@ -338,182 +335,184 @@ test("seeding is idempotent: running the seed again changes nothing", { skip }, 
 
 // ---- In a browser ----
 
-const noBrowser = "no Chromium (set CHROME, or install Playwright's)";
+eachEngine("in a browser", { skip }, (engine) => {
+	let browser;
+	before(async () => {
+		browser = await launchBrowser({ engine });
+	});
+	after(async () => {
+		await browser?.close();
+	});
 
-/** A tab on the list `id`, hydrated strictly: a page that isn't what the browser's half renders throws. */
-function openList(id, query = "") {
-	return browser.open(`${app.url}/lists/${id}${query}`);
-}
+	/** A tab on the list `id`, hydrated strictly: a page that isn't what the browser's half renders throws. */
+	function openList(id, query = "") {
+		return browser.open(`${app.url}/lists/${id}${query}`);
+	}
 
-/**
- * Waits until nothing on the page is moving: rows glide to their places when the list changes
- * (`transition:move`), and a click aimed at a button that a row is gliding past lands on the row.
- */
-function still(tab) {
-	return until(async () => (await tab.page.eval("document.getAnimations().length")) === 0, { what: "the page to stop moving" });
-}
+	/**
+	 * Waits until nothing on the page is moving: rows glide to their places when the list changes
+	 * (`transition:move`), and a click aimed at a button that a row is gliding past lands on the row.
+	 */
+	function still(tab) {
+		return until(async () => (await tab.page.eval("document.getAnimations().length")) === 0, { what: "the page to stop moving" });
+	}
 
-test("in a browser: ticking a task shows at once, saves, and the counts follow", { skip }, async (t) => {
-	if (!browser) return t.skip(noBrowser);
-	const person = app.client();
-	const id = await newList(person, "Browser chores");
-	const task = await addTask(person, id, { title: "Feed the cat" });
-	await addTask(person, id, { title: "Walk the dog" });
-	const tab = await openList(id);
-	await (await tab.getByRole("checkbox", { name: "Feed the cat" })).click();
-	await tab.waitFor((dom) => dom.getByRole("checkbox", { name: "Feed the cat" }).attr("aria-checked") === "true");
-	await tab.findByText("1 open");
-	await until(async () => (await db.sql`select done from tasks where id = ${Number(task)}`)[0].done === 1, { what: "the task done in the database" });
-	// Read again once it is in: the layout's count down the side too.
-	await tab.findByRole("link", { name: "Browser chores 1 open" });
-	assert.deepEqual(tab.errors, []);
-	// It went with fetch: the page wasn't loaded again, only read.
-	assert.ok((await tab.requested()).includes("/api/tasks/toggle"));
-	await tab.close();
-});
+	test("ticking a task shows at once, saves, and the counts follow", async () => {
+		const person = app.client();
+		const id = await newList(person, `Browser chores (${engine})`);
+		const task = await addTask(person, id, { title: "Feed the cat" });
+		await addTask(person, id, { title: "Walk the dog" });
+		const tab = await openList(id);
+		await (await tab.getByRole("checkbox", { name: "Feed the cat" })).click();
+		await tab.waitFor((dom) => dom.getByRole("checkbox", { name: "Feed the cat" }).attr("aria-checked") === "true");
+		await tab.findByText("1 open");
+		await until(async () => (await db.sql`select done from tasks where id = ${Number(task)}`)[0].done === 1, { what: "the task done in the database" });
+		// Read again once it is in: the layout's count down the side too.
+		await tab.findByRole("link", { name: `Browser chores (${engine}) 1 open` });
+		assert.deepEqual(tab.errors, []);
+		// It went with fetch: the page wasn't loaded again, only read.
+		assert.ok((await tab.requested()).includes("/api/tasks/toggle"));
+		await tab.close();
+	});
 
-test("in a browser: adding, moving and deleting tasks without leaving the page", { skip }, async (t) => {
-	if (!browser) return t.skip(noBrowser);
-	const person = app.client();
-	const id = await newList(person, "Browser errands");
-	await addTask(person, id, { title: "Post the letter" });
-	const tab = await openList(id);
-	// An empty title is refused by the endpoint, and the issue shows under the field. It shows as
-	// soon as the form is sent (the browser's own check, once every issue shows), while the button
-	// says "Adding…", disabled, until the endpoint's refusal is in; Enter pressed before that would
-	// send nothing (a form whose submit button is disabled isn't sent by Enter), so the next step
-	// waits for the button to say "Add" again.
-	await (await tab.getByRole("button", { name: "Add" })).click();
-	await tab.findByText("Fill this in");
-	await tab.findByRole("button", { name: "Add" });
-	await (await tab.getByLabelText("New task")).fill("Return the books");
-	// Sent with Enter from the title field: the task is added, and the form starts afresh where it
-	// is (the runtime empties it, and the LiveForm starts afresh with it: D-122), the field empty, no
-	// issue shown, and focus still in it for the next.
-	await (await tab.getByLabelText("New task")).press("Enter");
-	await tab.findByRole("link", { name: "Return the books" });
-	await until(async () => (await (await tab.getByLabelText("New task")).value()) === "", { what: "the title field emptied" });
-	await until(async () => !(await tab.dom()).queryByText("Fill this in"), { what: "the issue gone" });
-	assert.equal((await tab.getByLabelText("New task")).attr("aria-invalid"), "false");
-	assert.equal(await tab.page.eval("document.activeElement?.id ?? null"), "field-title", "the title field keeps focus");
-	// What the live form says is typed is what the field shows: left empty now, it says so at once,
-	// with nothing sent (it would see the sent title if it had kept it).
-	await tab.page.eval("document.activeElement.blur()");
-	await tab.findByText("Fill this in");
-	assert.equal((await tab.getByLabelText("New task")).attr("aria-invalid"), "true");
-	await until(async () => (await db.sql`select count(*) as n from tasks where list_id = ${Number(id)}`)[0].n === 2, { what: "the task in the database" });
-	await still(tab);
-	await (await tab.findByRole("button", { name: "Move up: Return the books" })).click();
-	await until(async () => (await tab.dom()).getAllByRole("checkbox")[0]?.name === "Return the books", { what: "the task moved up on the page" });
-	await until(async () => (await db.sql`select title from tasks where list_id = ${Number(id)} order by position`)[0]?.title === "Return the books", { what: "the task moved up in the database" });
-	await still(tab);
-	await (await tab.getByRole("button", { name: "Delete: Post the letter" })).click();
-	await until(async () => !(await tab.dom()).queryByRole("link", { name: "Post the letter" }), { what: "the task gone from the page" });
-	await until(async () => (await db.sql`select count(*) as n from tasks where list_id = ${Number(id)}`)[0].n === 1, { what: "the task gone from the database" });
-	assert.deepEqual(tab.errors, []);
-	assert.deepEqual(tab.console.filter((line) => line.type === "error"), []);
-	await tab.close();
-});
+	test("adding, moving and deleting tasks without leaving the page", async () => {
+		const person = app.client();
+		const id = await newList(person, `Browser errands (${engine})`);
+		await addTask(person, id, { title: "Post the letter" });
+		const tab = await openList(id);
+		// An empty title is refused by the endpoint, and the issue shows under the field. It shows as
+		// soon as the form is sent (the browser's own check, once every issue shows), while the button
+		// says "Adding…", disabled, until the endpoint's refusal is in; Enter pressed before that would
+		// send nothing (a form whose submit button is disabled isn't sent by Enter), so the next step
+		// waits for the button to say "Add" again.
+		await (await tab.getByRole("button", { name: "Add" })).click();
+		await tab.findByText("Fill this in");
+		await tab.findByRole("button", { name: "Add" });
+		await (await tab.getByLabelText("New task")).fill("Return the books");
+		// Sent with Enter from the title field: the task is added, and the form starts afresh where it
+		// is (the runtime empties it, and the LiveForm starts afresh with it: D-122), the field empty, no
+		// issue shown, and focus still in it for the next.
+		await (await tab.getByLabelText("New task")).press("Enter");
+		await tab.findByRole("link", { name: "Return the books" });
+		await until(async () => (await (await tab.getByLabelText("New task")).value()) === "", { what: "the title field emptied" });
+		await until(async () => !(await tab.dom()).queryByText("Fill this in"), { what: "the issue gone" });
+		assert.equal((await tab.getByLabelText("New task")).attr("aria-invalid"), "false");
+		assert.equal(await tab.page.eval("document.activeElement?.id ?? null"), "field-title", "the title field keeps focus");
+		// What the live form says is typed is what the field shows: left empty now, it says so at once,
+		// with nothing sent (it would see the sent title if it had kept it).
+		await tab.page.eval("document.activeElement.blur()");
+		await tab.findByText("Fill this in");
+		assert.equal((await tab.getByLabelText("New task")).attr("aria-invalid"), "true");
+		await until(async () => (await db.sql`select count(*) as n from tasks where list_id = ${Number(id)}`)[0].n === 2, { what: "the task in the database" });
+		await still(tab);
+		await (await tab.findByRole("button", { name: "Move up: Return the books" })).click();
+		await until(async () => (await tab.dom()).getAllByRole("checkbox")[0]?.name === "Return the books", { what: "the task moved up on the page" });
+		await until(async () => (await db.sql`select title from tasks where list_id = ${Number(id)} order by position`)[0]?.title === "Return the books", { what: "the task moved up in the database" });
+		await still(tab);
+		await (await tab.getByRole("button", { name: "Delete: Post the letter" })).click();
+		await until(async () => !(await tab.dom()).queryByRole("link", { name: "Post the letter" }), { what: "the task gone from the page" });
+		await until(async () => (await db.sql`select count(*) as n from tasks where list_id = ${Number(id)}`)[0].n === 1, { what: "the task gone from the database" });
+		assert.deepEqual(tab.errors, []);
+		assert.deepEqual(tab.console.filter((line) => line.type === "error"), []);
+		await tab.close();
+	});
 
-test("in a browser: a change the server refuses is undone, says why, and Dismiss reads the list again", { skip }, async (t) => {
-	if (!browser) return t.skip(noBrowser);
-	const person = app.client();
-	const id = await newList(person, "Browser refusals");
-	const task = await addTask(person, id, { title: "Someone else's task" });
-	const tab = await openList(id);
-	// Deleted in another tab, then ticked in this one: the server says there's no such task.
-	assert.equal((await person.json("/api/tasks/delete", { id: task })).status, 200);
-	await (await tab.getByRole("checkbox", { name: "Someone else's task" })).click();
-	const alert = await tab.findByRole("alert");
-	assert.match(alert.text, /that task isn't there any more/);
-	assert.equal((await tab.getByRole("checkbox", { name: "Someone else's task" })).attr("aria-checked"), "false");
-	await still(tab);
-	await (await tab.getByRole("button", { name: "Dismiss" })).click();
-	await until(async () => !(await tab.dom()).queryByRole("alert"), { what: "the alert gone" });
-	await tab.findByText("Nothing on this list yet. Add the first task below.");
-	assert.deepEqual(tab.errors, []);
-	await tab.close();
-});
+	test("a change the server refuses is undone, says why, and Dismiss reads the list again", async () => {
+		const person = app.client();
+		const id = await newList(person, `Browser refusals (${engine})`);
+		const task = await addTask(person, id, { title: "Someone else's task" });
+		const tab = await openList(id);
+		// Deleted in another tab, then ticked in this one: the server says there's no such task.
+		assert.equal((await person.json("/api/tasks/delete", { id: task })).status, 200);
+		await (await tab.getByRole("checkbox", { name: "Someone else's task" })).click();
+		const alert = await tab.findByRole("alert");
+		assert.match(alert.text, /that task isn't there any more/);
+		assert.equal((await tab.getByRole("checkbox", { name: "Someone else's task" })).attr("aria-checked"), "false");
+		await still(tab);
+		await (await tab.getByRole("button", { name: "Dismiss" })).click();
+		await until(async () => !(await tab.dom()).queryByRole("alert"), { what: "the alert gone" });
+		await tab.findByText("Nothing on this list yet. Add the first task below.");
+		assert.deepEqual(tab.errors, []);
+		await tab.close();
+	});
 
-test("in a browser: a task's page starts filled in with the task, checks it as it is typed, and saves", { skip }, async (t) => {
-	if (!browser) return t.skip(noBrowser);
-	const person = app.client();
-	const id = await newList(person, "Browser edits");
-	const task = await addTask(person, id, { title: "Wrap the gifts", due: "2030-12-20", assignee: "jun" });
-	const tab = await browser.open(`${app.url}/tasks/${task}`);
-	// Hydrated strictly over the server's page: the form the browser makes starts with the task too
-	// (LiveForm.filled!).
-	assert.equal(await (await tab.getByLabelText("Title")).value(), "Wrap the gifts");
-	assert.equal(await (await tab.getByLabelText("Due")).value(), "2030-12-20");
-	// Emptied and left: the same check the endpoint makes shows under it, before anything is sent.
-	await (await tab.getByLabelText("Title")).fill("");
-	await (await tab.getByLabelText("Notes")).focus();
-	await tab.findByText("Fill this in");
-	await (await tab.getByLabelText("Title")).fill("Wrap the presents");
-	await until(async () => !(await tab.dom()).queryByText("Fill this in"), { what: "the issue gone as it is typed" });
-	await (await tab.getByRole("button", { name: "Save" })).click();
-	await until(async () => new URL(await tab.page.eval("location.href")).pathname === `/lists/${id}`, { what: "back on the list" });
-	const [row] = await db.sql`select title, due, assignee from tasks where id = ${Number(task)}`;
-	assert.deepEqual(row, { title: "Wrap the presents", due: "2030-12-20", assignee: "jun" });
-	assert.deepEqual(tab.errors, []);
-	assert.deepEqual(tab.console.filter((line) => line.type === "error"), []);
-	await tab.close();
-});
+	test("a task's page starts filled in with the task, checks it as it is typed, and saves", async () => {
+		const person = app.client();
+		const id = await newList(person, `Browser edits (${engine})`);
+		const task = await addTask(person, id, { title: "Wrap the gifts", due: "2030-12-20", assignee: "jun" });
+		const tab = await browser.open(`${app.url}/tasks/${task}`);
+		// Hydrated strictly over the server's page: the form the browser makes starts with the task too
+		// (LiveForm.filled!).
+		assert.equal(await (await tab.getByLabelText("Title")).value(), "Wrap the gifts");
+		assert.equal(await (await tab.getByLabelText("Due")).value(), "2030-12-20");
+		// Emptied and left: the same check the endpoint makes shows under it, before anything is sent.
+		await (await tab.getByLabelText("Title")).fill("");
+		await (await tab.getByLabelText("Notes")).focus();
+		await tab.findByText("Fill this in");
+		await (await tab.getByLabelText("Title")).fill("Wrap the presents");
+		await until(async () => !(await tab.dom()).queryByText("Fill this in"), { what: "the issue gone as it is typed" });
+		await (await tab.getByRole("button", { name: "Save" })).click();
+		await until(async () => new URL(await tab.page.eval("location.href")).pathname === `/lists/${id}`, { what: "back on the list" });
+		const [row] = await db.sql`select title, due, assignee from tasks where id = ${Number(task)}`;
+		assert.deepEqual(row, { title: "Wrap the presents", due: "2030-12-20", assignee: "jun" });
+		assert.deepEqual(tab.errors, []);
+		assert.deepEqual(tab.console.filter((line) => line.type === "error"), []);
+		await tab.close();
+	});
 
-test("in a browser: leaving a task's page with changes not saved asks first (use_before_leave!): Cancel is stopped and the question shows, Keep editing stays, Leave without saving goes; a reload would be the browser's to ask", { skip }, async (t) => {
-	if (!browser) return t.skip(noBrowser);
-	const person = app.client();
-	const id = await newList(person, "Browser drafts");
-	const task = await addTask(person, id, { title: "Bake the bread" });
-	const tab = await browser.open(`${app.url}/tasks/${task}`);
-	/** Whether a load now would ask (the browser's beforeunload prompt). */
-	const loadAsks = () => tab.page.eval("!window.dispatchEvent(new Event('beforeunload', { cancelable: true }))");
-	const here = async () => new URL(await tab.page.eval("location.href")).pathname;
-	assert.equal(await loadAsks(), false, "nothing typed: a load wouldn't ask");
-	await (await tab.getByLabelText("Title")).fill("Bake the sourdough");
-	await until(loadAsks, { what: "a load asking, once the title differs" });
-	await (await tab.getByRole("link", { name: "Cancel" })).click();
-	const question = await tab.findByRole("alertdialog");
-	assert.match(question.text, /changes that aren't saved/);
-	assert.equal(await here(), `/tasks/${task}`, "still on the task");
-	await (await tab.getByRole("button", { name: "Keep editing" })).click();
-	await until(async () => !(await tab.dom()).queryByRole("alertdialog"), { what: "the question gone" });
-	assert.equal(await (await tab.getByLabelText("Title")).value(), "Bake the sourdough", "what was typed, still there");
-	// Typed back as it was: nothing to ask about.
-	await (await tab.getByLabelText("Title")).fill("Bake the bread");
-	await until(async () => !(await loadAsks()), { what: "a load not asking again" });
-	await (await tab.getByLabelText("Title")).fill("Bake rolls");
-	await (await tab.getByRole("link", { name: "Cancel" })).click();
-	await (await tab.findByRole("button", { name: "Leave without saving" })).click();
-	await until(async () => (await here()) === `/lists/${id}`, { what: "on the list" });
-	assert.equal(await loadAsks(), false, "the task's page gone, and its question with it");
-	const [row] = await db.sql`select title from tasks where id = ${Number(task)}`;
-	assert.equal(row.title, "Bake the bread", "nothing saved");
-	assert.deepEqual(tab.errors, []);
-	assert.deepEqual(tab.console.filter((line) => line.type === "error"), []);
-	await tab.close();
-});
+	test("leaving a task's page with changes not saved asks first (use_before_leave!): Cancel is stopped and the question shows, Keep editing stays, Leave without saving goes; a reload would be the browser's to ask", async () => {
+		const person = app.client();
+		const id = await newList(person, `Browser drafts (${engine})`);
+		const task = await addTask(person, id, { title: "Bake the bread" });
+		const tab = await browser.open(`${app.url}/tasks/${task}`);
+		/** Whether a load now would ask (the browser's beforeunload prompt). */
+		const loadAsks = () => tab.page.eval("!window.dispatchEvent(new Event('beforeunload', { cancelable: true }))");
+		const here = async () => new URL(await tab.page.eval("location.href")).pathname;
+		assert.equal(await loadAsks(), false, "nothing typed: a load wouldn't ask");
+		await (await tab.getByLabelText("Title")).fill("Bake the sourdough");
+		await until(loadAsks, { what: "a load asking, once the title differs" });
+		await (await tab.getByRole("link", { name: "Cancel" })).click();
+		const question = await tab.findByRole("alertdialog");
+		assert.match(question.text, /changes that aren't saved/);
+		assert.equal(await here(), `/tasks/${task}`, "still on the task");
+		await (await tab.getByRole("button", { name: "Keep editing" })).click();
+		await until(async () => !(await tab.dom()).queryByRole("alertdialog"), { what: "the question gone" });
+		assert.equal(await (await tab.getByLabelText("Title")).value(), "Bake the sourdough", "what was typed, still there");
+		// Typed back as it was: nothing to ask about.
+		await (await tab.getByLabelText("Title")).fill("Bake the bread");
+		await until(async () => !(await loadAsks()), { what: "a load not asking again" });
+		await (await tab.getByLabelText("Title")).fill("Bake rolls");
+		await (await tab.getByRole("link", { name: "Cancel" })).click();
+		await (await tab.findByRole("button", { name: "Leave without saving" })).click();
+		await until(async () => (await here()) === `/lists/${id}`, { what: "on the list" });
+		assert.equal(await loadAsks(), false, "the task's page gone, and its question with it");
+		const [row] = await db.sql`select title from tasks where id = ${Number(task)}`;
+		assert.equal(row.title, "Bake the bread", "nothing saved");
+		assert.deepEqual(tab.errors, []);
+		assert.deepEqual(tab.console.filter((line) => line.type === "error"), []);
+		await tab.close();
+	});
 
-test("in a browser: deleting from a task's page, the runtime sends the form (D-095), the task's page isn't read again, and the page goes on to the list, in place, asking nothing of a change typed", { skip }, async (t) => {
-	if (!browser) return t.skip(noBrowser);
-	const person = app.client();
-	const id = await newList(person, "Browser deletions");
-	const task = await addTask(person, id, { title: "Sweep the yard" });
-	await addTask(person, id, { title: "Rake the leaves" });
-	const tab = await browser.open(`${app.url}/tasks/${task}`);
-	// The error page (a 404 for the task's page read again) never shows on the way.
-	await tab.page.eval("window.mark = 'kept'; window.erred = false; new MutationObserver(() => { if (document.querySelector('section.error')) window.erred = true; }).observe(document.documentElement, { childList: true, subtree: true })");
-	// A change typed and not saved: a task that is gone asks nothing of it.
-	await (await tab.getByLabelText("Title")).fill("Sweep the porch");
-	await (await tab.getByRole("button", { name: "Delete this task" })).click();
-	await until(async () => new URL(await tab.page.eval("location.href")).pathname === `/lists/${id}`, { what: "on the list" });
-	assert.equal(await tab.page.eval("window.mark"), "kept", "in place: no load");
-	await tab.findByRole("link", { name: "Rake the leaves" });
-	assert.equal((await tab.dom()).queryByRole("link", { name: "Sweep the yard" }), null, "the task gone from the list");
-	assert.equal((await db.sql`select count(*) as n from tasks where id = ${Number(task)}`)[0].n, 0, "and from the database");
-	assert.equal(await tab.page.eval("window.erred"), false, "the task's page wasn't read again: no 404 on the way");
-	assert.equal((await tab.dom()).queryByRole("alertdialog"), null, "no question about the change typed");
-	assert.deepEqual(tab.errors, []);
-	assert.deepEqual(tab.console.filter((line) => line.type === "error" || line.type === "warning"), []);
-	await tab.close();
+	test("deleting from a task's page, the runtime sends the form (D-095), the task's page isn't read again, and the page goes on to the list, in place, asking nothing of a change typed", async () => {
+		const person = app.client();
+		const id = await newList(person, `Browser deletions (${engine})`);
+		const task = await addTask(person, id, { title: "Sweep the yard" });
+		await addTask(person, id, { title: "Rake the leaves" });
+		const tab = await browser.open(`${app.url}/tasks/${task}`);
+		// The error page (a 404 for the task's page read again) never shows on the way.
+		await tab.page.eval("window.mark = 'kept'; window.erred = false; new MutationObserver(() => { if (document.querySelector('section.error')) window.erred = true; }).observe(document.documentElement, { childList: true, subtree: true })");
+		// A change typed and not saved: a task that is gone asks nothing of it.
+		await (await tab.getByLabelText("Title")).fill("Sweep the porch");
+		await (await tab.getByRole("button", { name: "Delete this task" })).click();
+		await until(async () => new URL(await tab.page.eval("location.href")).pathname === `/lists/${id}`, { what: "on the list" });
+		assert.equal(await tab.page.eval("window.mark"), "kept", "in place: no load");
+		await tab.findByRole("link", { name: "Rake the leaves" });
+		assert.equal((await tab.dom()).queryByRole("link", { name: "Sweep the yard" }), null, "the task gone from the list");
+		assert.equal((await db.sql`select count(*) as n from tasks where id = ${Number(task)}`)[0].n, 0, "and from the database");
+		assert.equal(await tab.page.eval("window.erred"), false, "the task's page wasn't read again: no 404 on the way");
+		assert.equal((await tab.dom()).queryByRole("alertdialog"), null, "no question about the change typed");
+		assert.deepEqual(tab.errors, []);
+		assert.deepEqual(tab.console.filter((line) => line.type === "error" || line.type === "warning"), []);
+		await tab.close();
+	});
 });

@@ -1,19 +1,18 @@
-// Notes in Chromium, as a person uses it: signs in with the link the app mails, writes a note in
-// the editor (its preview rendered as they type, by packages/markdown in the page's WebAssembly),
-// saves it, and finds it again by searching, the word it found highlighted. Every page hydrates
-// strictly, with nothing logged.
-import { after, before, describe, test } from "node:test";
+// Notes in a browser, in each engine (Chromium, and Gecko: Zen or Firefox), as a person uses it:
+// signs in with the link the app mails, writes a note in the editor (its preview rendered as they
+// type, by packages/markdown in the page's WebAssembly), saves it, and finds it again by searching,
+// the word it found highlighted. Every page hydrates strictly, with nothing logged. Each engine has
+// a server and a database of its own.
+import { after, before, test } from "node:test";
 import assert from "node:assert/strict";
-import { findChrome, launchBrowser } from "../../../packages/testing/index.mjs";
+import { eachEngine, launchBrowser } from "../../../packages/testing/index.mjs";
 import { mailedLink, noDatabase, started } from "./app.mjs";
 
-const noChrome = !(await findChrome()) && "needs Chromium's headless shell ($CHROME, or Playwright's)";
-
-describe("Notes in a browser", { skip: noDatabase || noChrome }, () => {
+eachEngine("Notes in a browser", { skip: noDatabase }, (engine) => {
 	let running, browser, tab;
 	before(async () => {
 		running = await started();
-		browser = await launchBrowser();
+		browser = await launchBrowser({ engine });
 	});
 	after(async () => {
 		await browser?.close();

@@ -10,11 +10,11 @@
 // machine, and with that push service as its HTTPS proxy, which refuses every connection: nothing
 // reaches a real push service. A pair of VAPID keys that isn't one stops the server, and so do no
 // keys, but under `--dev` (D-097): there the server makes a pair for the run, logs it, and sends with
-// it, and /__rocx/push/keys answers a new pair each time. And in Chromium,
-// on SQLite, behind a guard that refuses every script (`.js`) the app would answer: the plugin's
-// script and service worker come all the same, the worker registers at the root with the whole site
-// as its scope, and the button subscribes (the browser's push service stood in for, as headless
-// Chromium has none).
+// it, and /__rocx/push/keys answers a new pair each time. And in a browser, in each engine
+// (Chromium, and Gecko: Zen or Firefox), on SQLite, behind a guard that refuses every script (`.js`)
+// the app would answer: the plugin's script and service worker come all the same, the worker
+// registers at the root with the whole site as its scope, and the button subscribes (the browser's
+// push service stood in for, as a headless browser has none).
 //
 //   node --test 'packages/push/example/test/*.test.mjs'
 //   ROCX_TEST_OPT=speed builds the apps optimized (`--opt=speed`).
@@ -25,7 +25,7 @@ import { cpSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { createServer } from "node:http";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { buildForTests, launchBrowser, startServer, testDatabase, testSqlite, until } from "../../../testing/index.mjs";
+import { buildForTests, eachEngine, launchBrowser, startServer, testDatabase, testSqlite, until } from "../../../testing/index.mjs";
 
 const example = join(dirname(fileURLToPath(import.meta.url)), "..");
 
@@ -482,8 +482,8 @@ for (const database of databases) {
 }
 
 /**
- * What the page runs before its own scripts: the browser's push service stood in for (headless
- * Chromium has none: `pushManager.subscribe` would fail), and permission granted, as a click on the
+ * What the page runs before its own scripts: the browser's push service stood in for (a headless
+ * browser has none: `pushManager.subscribe` would fail), and permission granted, as a click on the
  * browser's prompt would. The service worker is the real one, registered for real.
  */
 const standIn = (made) => `
@@ -496,17 +496,20 @@ PushManager.prototype.subscribe = async function (options) {
 	return held;
 };`;
 
-describe("in Chromium, behind a guard that refuses every script the app would answer", () => {
+/** The app behind its guard, built once for both engines (each copy of the app replaces the last). */
+let guarded;
+const guardedBuild = () => (guarded ??= buildForTests(app("sqlite", { guarded: true }), { opt: process.env.ROCX_TEST_OPT ?? "dev" }));
+
+eachEngine("in a browser, behind a guard that refuses every script the app would answer", (engine) => {
 	const keys = p256();
-	const made = subscription("chromium");
+	const made = subscription(engine);
 	let browser;
 	let db;
 	let server;
 
 	before(async () => {
-		browser = await launchBrowser();
-		if (!browser) return;
-		const built = await buildForTests(app("sqlite", { guarded: true }), { opt: process.env.ROCX_TEST_OPT ?? "dev" });
+		browser = await launchBrowser({ engine });
+		const built = await guardedBuild();
 		db = testSqlite();
 		server = await startServer(built.server, {
 			database: db,
@@ -521,8 +524,7 @@ describe("in Chromium, behind a guard that refuses every script the app would an
 		await db?.drop();
 	});
 
-	test("the plugin's script and its service worker come past the guard; the worker registers at the site's root, its scope the whole site; the button subscribes, and the server keeps the subscription", async (t) => {
-		if (!browser) return t.skip("no Chromium (set CHROME)");
+	test("the plugin's script and its service worker come past the guard; the worker registers at the site's root, its scope the whole site; the button subscribes, and the server keeps the subscription", async () => {
 		const refused = await fetch(`${server.url}/elsewhere.js`);
 		assert.equal(refused.status, 403, "the guard refuses a script the app would answer");
 		assert.equal(await refused.text(), "the guard refuses scripts");

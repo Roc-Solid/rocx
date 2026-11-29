@@ -1,9 +1,10 @@
 // Through the real compiler: the fixture page (pure components, in an app on the web platform)
 // builds, its `expect`s pass, and a mistake in it is reported at the .rocx line, with the .rocx code
 // quoted; the routes fixture's links are checked, and its pages served natively; an app whose route
-// files are components (test/e2e/app) is built by rocx build, served natively and hydrated in Chromium. Needs Roc:
-// the one `just setup` links, else $ROC; the app, the toolchain (`just setup`) and Chromium (web/test/browser.mjs).
-import { test } from "node:test";
+// files are components (test/e2e/app) is built by rocx build, served natively and hydrated in each
+// browser engine (Chromium, and Gecko: Zen or Firefox). Needs Roc: the one `just setup` links, else
+// $ROC; the app, the toolchain (`just setup`) and the browsers (web/test/browser.mjs).
+import { after, before, describe, test } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
@@ -11,7 +12,7 @@ import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, 
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { buildApp, buildHost, buildWebHost, hasRust, renderBuildFlags, roc as findRoc, rocxBinary, start, syncShared, zig } from "../server/build.mjs";
-import { findChrome, launch } from "../web/test/browser.mjs";
+import { eachEngine, launchEngine } from "../web/test/browser.mjs";
 // D-158: the engine's page side (its name as runtime.js's alias): runtime.js isn't shipped.
 import { Runtime } from "../web/engine.js";
 
@@ -204,27 +205,36 @@ test("routes: a directory that isn't a path's part is refused", () => {
 // ---- An app of components: test/e2e/app, its route files components (`import pf.Html`, `view!`) ----
 
 const root = join(here, "..");
-const appSkip = (!hasRoc && "no Roc (run `just setup`, or set ROC)") || (spawnSync(zig(), ["version"]).status !== 0 && "no Zig (run `just setup`)") || (!hasRust() && "no Rust (run `just setup`)") || (!findChrome() && "no Chromium (set CHROME)");
+const appSkip = (!hasRoc && "no Roc (run `just setup`, or set ROC)") || (spawnSync(zig(), ["version"]).status !== 0 && "no Zig (run `just setup`)") || (!hasRust() && "no Rust (run `just setup`)");
 
 /** A tab that hydrates strictly (a page that isn't what the app renders throws) and notes `rocx:ready`. */
 async function strictTab(browser) {
 	const tab = await browser.page();
-	await tab.send("Page.enable");
-	await tab.send("Page.addScriptToEvaluateOnNewDocument", { source: 'window.rocxStrict = true; document.addEventListener("rocx:ready", (event) => { window.ready = event.detail; });' });
+	await tab.beforeEachDocument('window.rocxStrict = true; document.addEventListener("rocx:ready", (event) => { window.ready = event.detail; });');
 	return tab;
 }
 
 /** What a page asked the server for besides itself: each path, in order. */
 const asked = (tab) => tab.eval('performance.getEntriesByType("resource").map((entry) => new URL(entry.name).pathname)');
 
-test("an app of components: rocx build writes its Root, Routes and App, its server serves it, and each page hydrates in Chromium", { skip: appSkip }, async () => {
-	syncShared();
-	const dir = mkdtempSync(join(here, "e2e", "run-"));
-	cpSync(join(here, "e2e", "app"), dir, { recursive: true });
-	const client = join(dir, "build", "client");
+describe("an app of components", { skip: appSkip }, () => {
+	/** The app's copy, its browser's half, its server and how it was started, and the stylesheet's name: the first test's, for the browsers'. */
+	let dir;
+	let client;
+	let server;
+	let flags;
+	let sheet;
 	const servers = [];
-	let browser = null;
-	try {
+	after(async () => {
+		for (const each of servers) await each.stop();
+		if (dir) rmSync(dir, { recursive: true, force: true });
+	});
+
+	test("rocx build writes its Root, Routes and App, and its server serves it", async () => {
+		syncShared();
+		dir = mkdtempSync(join(here, "e2e", "run-"));
+		cpSync(join(here, "e2e", "app"), dir, { recursive: true });
+		client = join(dir, "build", "client");
 		// rocx build writes the program; the author wrote main.roc, the route files and their modules.
 		// A dev build: the stories too (Counter's and Badge's), which change no page of the app's.
 		const built = run("generate", dir, "--client", client, "--dev");
@@ -247,8 +257,8 @@ test("an app of components: rocx build writes its Root, Routes and App, its serv
 		writeFileSync(join(dir, "build", "started.txt"), "e2e");
 		// The app has tables (its migrations, the jobs plugin's): without a database (no DATABASE_URL),
 		// only --debug starts it (D-045's later note), as it does the tests' servers.
-		const flags = ["--static", join(client, "static"), "--context-file", join(dir, "build", "started.txt"), ...(process.env.DATABASE_URL ? [] : ["--debug"])];
-		const server = await start(join(dir, "build", "server"), flags);
+		flags = ["--static", join(client, "static"), "--context-file", join(dir, "build", "started.txt"), ...(process.env.DATABASE_URL ? [] : ["--debug"])];
+		server = await start(join(dir, "build", "server"), flags);
 		servers.push(server);
 
 		// As the server answers: a page, 200; a path no page has, the error page, 404 (text for a client
@@ -270,7 +280,8 @@ test("an app of components: rocx build writes its Root, Routes and App, its serv
 		assert.equal(local.status, 200);
 		// The app's stylesheet: a file beside start.js named by its content, the same link on every
 		// page, which the browser keeps (D-040, question 9); start.js, named by nothing, it asks again for.
-		const [sheet, ...others] = readdirSync(join(client, "static", "rocx")).filter((name) => name.endsWith(".css"));
+		let others;
+		[sheet, ...others] = readdirSync(join(client, "static", "rocx")).filter((name) => name.endsWith(".css"));
 		assert.deepEqual(others, []);
 		const link = `<link rel="stylesheet" href="/rocx/${sheet}">`;
 		for (const page of [home, post, local]) assert.ok(page.html.split("</head>")[0].includes(link), page.html);
@@ -359,77 +370,82 @@ test("an app of components: rocx build writes its Root, Routes and App, its serv
 			assert.equal(runtime.renderToString({ path, headers, answers, regions: Runtime.regionsOf(native.html), version: Runtime.versionOf(native.html) }).html, native.html, path);
 			assert.equal(runtime.status, native.status, `${path}'s <HttpStatusCode>`);
 		}
+	});
 
-		// In Chromium, strictly: each page hydrates from what came with it, asking for nothing but
-		// start.js, the runtime and the wasm, all under /rocx/; a click is the app's.
-		browser = await launch();
-		const loads = ["/rocx/start.js", "/rocx/app.wasm", `/rocx/${sheet}`];
-		for (const [path, check] of [
-			["/", "document.querySelector('.home .badge').textContent === 'pure' && document.title === 'Home' && document.querySelector('.home .note').textContent === 'Prose the browser never hydrates, with a badge in it.'"],
-			["/posts/hello", "document.querySelector('.post h1').textContent === 'Post hello' && document.querySelector('.posts').dataset.slug === 'hello' && document.title === 'Post hello'"],
-			["/local", "document.querySelector('.local .board').textContent === '0' && document.querySelector('.local .tag').textContent === 'its own' && document.title === 'Local 0'"],
-			["/nope", "document.querySelector('.error h1').textContent === '404' && performance.getEntriesByType('navigation')[0].responseStatus === 404"],
-			["/broken", "document.querySelector('main .error h1').textContent === '500' && document.querySelector('.broken') === null && performance.getEntriesByType('navigation')[0].responseStatus === 500"],
-			["/things/gone", "document.querySelector('main .error h1').textContent === '404' && document.querySelector('.thing') === null && performance.getEntriesByType('navigation')[0].responseStatus === 404"],
-			["/__rocx/stories/Counter/at-ten", "document.querySelector('main .count').textContent === 'Clicked 10' && document.title === 'Home'"],
-		]) {
-			const tab = await strictTab(browser);
-			await tab.goto(`${server.url}${path}`);
-			await tab.wait("window.ready", 5000);
-			assert.deepEqual(tab.errors, [], path);
-			assert.deepEqual(tab.console.filter((entry) => entry.type === "warning" || entry.type === "error"), [], path);
-			assert.equal(await tab.eval(check), true, path);
-			assert.deepEqual((await asked(tab)).sort(), [...loads].sort(), `${path}: nothing asked of the server`);
-			assert.equal(await tab.eval("document.querySelector('footer.at').textContent"), path, "where it is, as the browser sees it");
-			if (path === "/") {
-				assert.equal(await tab.eval("window.ready.runtime.stats.patches"), 0, "the server's page is what the browser renders: a computed class beside class:names too (D-112)");
-				const marked = () => tab.eval("[document.querySelector('.marked').getAttribute('class'), getComputedStyle(document.querySelector('.marked')).fontWeight, document.querySelector('.marked').style.getPropertyValue('--level').trim()]");
-				await tab.click(".marked");
-				await tab.wait("document.querySelector('.marked').classList.contains('off')");
-				assert.deepEqual(await marked(), ["marked off", "700", "0"], "the computed class changed and the class:names turned, one attribute; the style:name beside the style");
-				await tab.click(".marked");
-				await tab.wait("document.querySelector('.marked').classList.contains('on')");
-				assert.deepEqual(await marked(), ["marked lit on", "700", "1"]);
+	eachEngine("in a browser", (engine) => {
+		let browser;
+		before(async () => {
+			browser = await launchEngine(engine);
+		});
+		after(async () => {
+			await browser?.close();
+		});
+
+		test("each page hydrates strictly from what came with it, asking for nothing but start.js, the wasm and the stylesheet, all under /rocx/; a click is the app's; under --dev, the reload script is passed over", async () => {
+			const loads = ["/rocx/start.js", "/rocx/app.wasm", `/rocx/${sheet}`];
+			for (const [path, check] of [
+				["/", "document.querySelector('.home .badge').textContent === 'pure' && document.title === 'Home' && document.querySelector('.home .note').textContent === 'Prose the browser never hydrates, with a badge in it.'"],
+				["/posts/hello", "document.querySelector('.post h1').textContent === 'Post hello' && document.querySelector('.posts').dataset.slug === 'hello' && document.title === 'Post hello'"],
+				["/local", "document.querySelector('.local .board').textContent === '0' && document.querySelector('.local .tag').textContent === 'its own' && document.title === 'Local 0'"],
+				["/nope", "document.querySelector('.error h1').textContent === '404' && performance.getEntriesByType('navigation')[0].responseStatus === 404"],
+				["/broken", "document.querySelector('main .error h1').textContent === '500' && document.querySelector('.broken') === null && performance.getEntriesByType('navigation')[0].responseStatus === 500"],
+				["/things/gone", "document.querySelector('main .error h1').textContent === '404' && document.querySelector('.thing') === null && performance.getEntriesByType('navigation')[0].responseStatus === 404"],
+				["/__rocx/stories/Counter/at-ten", "document.querySelector('main .count').textContent === 'Clicked 10' && document.title === 'Home'"],
+			]) {
+				const tab = await strictTab(browser);
+				await tab.goto(`${server.url}${path}`);
+				await tab.wait("window.ready", 5000);
+				assert.deepEqual(tab.errors, [], path);
+				assert.deepEqual(tab.console.filter((entry) => entry.type === "warning" || entry.type === "error"), [], path);
+				assert.equal(await tab.eval(check), true, path);
+				assert.deepEqual((await asked(tab)).sort(), [...loads].sort(), `${path}: nothing asked of the server`);
+				assert.equal(await tab.eval("document.querySelector('footer.at').textContent"), path, "where it is, as the browser sees it");
+				if (path === "/") {
+					assert.equal(await tab.eval("window.ready.runtime.stats.patches"), 0, "the server's page is what the browser renders: a computed class beside class:names too (D-112)");
+					const marked = () => tab.eval("[document.querySelector('.marked').getAttribute('class'), getComputedStyle(document.querySelector('.marked')).fontWeight, document.querySelector('.marked').style.getPropertyValue('--level').trim()]");
+					await tab.click(".marked");
+					await tab.wait("document.querySelector('.marked').classList.contains('off')");
+					assert.deepEqual(await marked(), ["marked off", "700", "0"], "the computed class changed and the class:names turned, one attribute; the style:name beside the style");
+					await tab.click(".marked");
+					await tab.wait("document.querySelector('.marked').classList.contains('on')");
+					assert.deepEqual(await marked(), ["marked lit on", "700", "1"]);
+				}
+				if (path === "/" || path === "/posts/hello" || path.startsWith("/__rocx/stories/")) {
+					const before = await tab.eval("document.querySelector('.count').textContent");
+					await tab.click(".count");
+					await tab.wait(`document.querySelector('.count').textContent !== ${JSON.stringify(before)}`);
+					assert.equal(await tab.eval("window.ready.runtime.stats.patches > 0 && document.querySelector('.count').textContent"), path === "/" ? "Clicked 2" : "Clicked 11");
+				} else if (path === "/local") {
+					await tab.click(".bump");
+					await tab.wait("document.querySelector('.local .board').textContent === '1' && document.title === 'Local 1'");
+					assert.equal(await tab.eval("[...document.head.querySelectorAll('title')].map((title) => title.textContent).join(' | ')"), "Local 1 | Local", "the page's <Title>, kept by the browser, before the layout's own");
+				} else
+					// D-158: the engine renders a boundary that failed on the server as it renders any
+					// page (its inside runs again, a keyed part, D-040, and fails again; the error page's two holes
+					// read its props, D-039), and what it makes is the server's markup: claimed strictly, nothing
+					// patched. runtime.js built such a boundary again in the page (4 patches).
+					assert.equal(await tab.eval("window.ready.runtime.stats.patches"), 0, "a boundary that failed on the server fails again in the browser, its error page the server's nodes");
 			}
-			if (path === "/" || path === "/posts/hello" || path.startsWith("/__rocx/stories/")) {
-				const before = await tab.eval("document.querySelector('.count').textContent");
-				await tab.click(".count");
-				await tab.wait(`document.querySelector('.count').textContent !== ${JSON.stringify(before)}`);
-				assert.equal(await tab.eval("window.ready.runtime.stats.patches > 0 && document.querySelector('.count').textContent"), path === "/" ? "Clicked 2" : "Clicked 11");
-			} else if (path === "/local") {
-				await tab.click(".bump");
-				await tab.wait("document.querySelector('.local .board').textContent === '1' && document.title === 'Local 1'");
-				assert.equal(await tab.eval("[...document.head.querySelectorAll('title')].map((title) => title.textContent).join(' | ')"), "Local 1 | Local", "the page's <Title>, kept by the browser, before the layout's own");
-			} else
-				// D-158: the engine renders a boundary that failed on the server as it renders any
-				// page (its inside runs again, a keyed part, D-040, and fails again; the error page's two holes
-				// read its props, D-039), and what it makes is the server's markup: claimed strictly, nothing
-				// patched. runtime.js built such a boundary again in the page (4 patches).
-				assert.equal(await tab.eval("window.ready.runtime.stats.patches"), 0, "a boundary that failed on the server fails again in the browser, its error page the server's nodes");
-		}
-		const tab = await strictTab(browser);
-		await tab.goto(`${server.url}/`);
-		await tab.eval("document.cookie = 'member=Ada; path=/'");
-		await tab.goto(`${server.url}/members`);
-		await tab.wait("window.ready", 5000);
-		assert.deepEqual(tab.errors, []);
-		assert.equal(await tab.eval("document.querySelector('.who').textContent + ' | ' + document.querySelector('.again').textContent"), "Welcome, Ada | Welcome, Ada, said once");
-		assert.deepEqual((await asked(tab)).sort(), [...loads].sort(), "the endpoint's answer came with the page");
+			const tab = await strictTab(browser);
+			await tab.goto(`${server.url}/`);
+			await tab.eval("document.cookie = 'member=Ada; path=/'");
+			await tab.goto(`${server.url}/members`);
+			await tab.wait("window.ready", 5000);
+			assert.deepEqual(tab.errors, []);
+			assert.equal(await tab.eval("document.querySelector('.who').textContent + ' | ' + document.querySelector('.again').textContent"), "Welcome, Ada | Welcome, Ada, said once");
+			assert.deepEqual((await asked(tab)).sort(), [...loads].sort(), "the endpoint's answer came with the page");
 
-		// Under --dev, the reload script the server adds is marked as the host's, so hydrating passes over it.
-		const dev = await start(join(dir, "build", "server"), [...flags, "--dev"]);
-		servers.push(dev);
-		const reloaded = await strictTab(browser);
-		await reloaded.goto(`${dev.url}/posts/hello`);
-		await reloaded.wait("window.ready", 5000);
-		assert.deepEqual(reloaded.errors, []);
-		assert.deepEqual(await reloaded.eval("[...document.querySelectorAll('body > script[data-rocx]')].map((script) => new URL(script.src).pathname + new URL(script.src).search)"), ["/rocx/start.js", "/__reload.js"], "start.js, and the reload script after it, a file (the answers are read, and gone)");
-		assert.equal((await fetch(`${dev.url}/rocx/${sheet}`)).headers.get("cache-control"), "no-store", "a dev server's files, the stylesheet's too, are asked for again");
-	} finally {
-		await browser?.close();
-		for (const server of servers) await server.stop();
-		rmSync(dir, { recursive: true, force: true });
-	}
+			// Under --dev, the reload script the server adds is marked as the host's, so hydrating passes over it.
+			const dev = await start(join(dir, "build", "server"), [...flags, "--dev"]);
+			servers.push(dev);
+			const reloaded = await strictTab(browser);
+			await reloaded.goto(`${dev.url}/posts/hello`);
+			await reloaded.wait("window.ready", 5000);
+			assert.deepEqual(reloaded.errors, []);
+			assert.deepEqual(await reloaded.eval("[...document.querySelectorAll('body > script[data-rocx]')].map((script) => new URL(script.src).pathname + new URL(script.src).search)"), ["/rocx/start.js", "/__reload.js"], "start.js, and the reload script after it, a file (the answers are read, and gone)");
+			assert.equal((await fetch(`${dev.url}/rocx/${sheet}`)).headers.get("cache-control"), "no-store", "a dev server's files, the stylesheet's too, are asked for again");
+		});
+	});
 });
 
 test("an app of components: rocx build refuses a job outside its module's block, two jobs with one name, and a page with the html package's Html", { skip: !hasRoc && "no Roc (run `just setup`, or set ROC)" }, () => {

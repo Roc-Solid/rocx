@@ -1,13 +1,14 @@
 // packages/posthog against a fake PostHog: the example app (../example) built, started with its key
 // and host pointed at an HTTP server here that keeps each batch it is sent, and asked for a 5xx, an
-// error it deals with, a page's error and (with DATABASE_URL) a job that fails for good; each must
+// error it deals with, a page's error (in each browser engine) and (with DATABASE_URL) a job that
+// fails for good; each must
 // arrive as an `$exception` event, grouped, capped, and sent again when PostHog didn't take it.
 import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { buildForTests, launchBrowser, startServer, testDatabase, until } from "../../testing/index.mjs";
+import { buildForTests, eachEngine, launchBrowser, startServer, testDatabase, until } from "../../testing/index.mjs";
 
 const dir = join(dirname(fileURLToPath(import.meta.url)), "..", "example");
 
@@ -128,22 +129,28 @@ test("a page's script, and the errors it sends", async () => {
 	assert.equal(huge.status, 413);
 });
 
-test("in a browser, the script sends an error and a rejection nothing caught", async (t) => {
-	const browser = await launchBrowser();
-	if (!browser) return t.skip("needs Chromium");
-	try {
-		await browser.open(`${app.url}/`, { strict: false });
-		const [error] = await arrived(fake, "Cannot read properties of null (reading 'total')");
-		assert.equal(error.properties.source, "browser");
-		assert.equal(error.properties.$exception_list[0].type, "TypeError");
-		assert.equal(error.properties.place, "/");
-		assert.match(error.properties.stack, /broken\.js/);
-		const [rejected] = await arrived(fake, "price 12.50 is out of range");
-		assert.equal(rejected.properties.$exception_list[0].type, "RangeError");
-		assert.equal(rejected.properties.$exception_fingerprint, "browser | RangeError | price <n>.<n> is out of range");
-	} finally {
-		await browser.close();
-	}
+// The page's script, in each engine: each says the null read in its own words.
+const NULL_READ = { chromium: "Cannot read properties of null (reading 'total')", gecko: `can't access property "total" of null` };
+
+eachEngine("in a browser", (engine) => {
+	test("the script sends an error and a rejection nothing caught", async () => {
+		const browser = await launchBrowser({ engine });
+		// The rejection's words are the page's own, the same in each engine: this one's comes after those before it.
+		const rejectedBefore = events(fake).filter((event) => event.properties.$exception_list[0].value === "price 12.50 is out of range").length;
+		try {
+			await browser.open(`${app.url}/`, { strict: false });
+			const [error] = await arrived(fake, NULL_READ[engine]);
+			assert.equal(error.properties.source, "browser");
+			assert.equal(error.properties.$exception_list[0].type, "TypeError");
+			assert.equal(error.properties.place, "/");
+			assert.match(error.properties.stack, /broken\.js/);
+			const rejected = (await arrived(fake, "price 12.50 is out of range", rejectedBefore + 1)).at(-1);
+			assert.equal(rejected.properties.$exception_list[0].type, "RangeError");
+			assert.equal(rejected.properties.$exception_fingerprint, "browser | RangeError | price <n>.<n> is out of range");
+		} finally {
+			await browser.close();
+		}
+	});
 });
 
 test("one issue is sent 20 times a minute at most", async () => {

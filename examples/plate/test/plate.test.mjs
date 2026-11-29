@@ -1,15 +1,17 @@
 // Plate, tested as people use it: over HTTP (pages, plain forms, the runtime's posts, the
-// endpoints as JSON, the database), then in a real browser. The app is built once (rocx build, the
-// browser's wasm, the server), and started against a SQLite file of the tests' own, which its
-// migrations make and fill with the USDA's foods. Open Food Facts is a stand-in on a local port
-// (`OFF_URL`), so no test leaves the machine. No database server is needed.
+// endpoints as JSON, the database), then in a real browser, in each engine (Chromium, and Gecko:
+// Zen or Firefox). The app is built once (rocx build, the browser's wasm, the server), and started
+// against a SQLite file of the tests' own, which its migrations make and fill with the USDA's foods;
+// each engine's browser tests have a server and a file of their own (a diary each). Open Food Facts
+// is a stand-in on a local port (`OFF_URL`), so no test leaves the machine. No database server is
+// needed.
 //
 //   node --test 'examples/plate/test/*.test.mjs'
 import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
 import { join } from "node:path";
-import { buildForTests, startServer, testSqlite, launchBrowser, until, repo } from "../../../packages/testing/index.mjs";
+import { buildForTests, eachEngine, startServer, testSqlite, launchBrowser, until, repo } from "../../../packages/testing/index.mjs";
 
 const skip = false;
 
@@ -19,8 +21,6 @@ let built;
 /** The stand-in for Open Food Facts, and the barcodes it was asked for. */
 let off;
 const asked = [];
-/** Chromium's headless shell, or null when there is none: the browser's tests skip then. */
-let browser = null;
 
 // What Open Food Facts answers for a product it has (its API v2, the fields the app asks for).
 const granola = {
@@ -50,11 +50,9 @@ before(async () => {
 	built = await buildForTests(join(repo, "examples", "plate"));
 	db = testSqlite();
 	app = await startServer(built.server, { statics: built.statics, database: db.url, env: { OFF_URL: `http://127.0.0.1:${off.address().port}` } });
-	browser = await launchBrowser();
 });
 
 after(async () => {
-	await browser?.close();
 	await app?.stop();
 	await db?.drop();
 	off?.close();
@@ -441,52 +439,67 @@ async function landed(tab, path) {
 	}
 }
 
-test("in a browser: a search follows the typing, and a food is logged with its preview", { skip }, async (t) => {
-	if (!browser) return t.skip("no Chromium");
-	const bananas = await found(app.client(), "bananas raw");
-	const portion = (await app.client().read(`/api/foods/${bananas.id}`)).food.portions[0];
-	const tab = await browser.open(`${app.url}/add?meal=snacks`);
-	const search = await tab.getByLabelText("Search foods");
-	await search.fill("bananas raw");
-	// The results follow the typing: the food the endpoint finds first is among them. In the list of
-	// what was found, not the foods added lately, which the page shows until the search's answer is
-	// in (an earlier test added bananas): a link found there is gone, or another, by the click.
-	const to = (link) => link.attr("href").startsWith(`/foods/${bananas.id}?`);
-	await tab.waitFor((dom) => dom.queryByRole("list", { name: "Foods found" }) && dom.queryAllByRole("link", { name: /^Bananas, raw/ }).some(to));
-	const link = (await tab.getAllByRole("link", { name: /^Bananas, raw/ })).find(to);
-	assert.match(link.attr("href"), new RegExp(`^/foods/${bananas.id}\\?day=\\d{4}-\\d\\d-\\d\\d&meal=snacks$`));
-	await link.click();
-	await landed(tab, `/foods/${bananas.id}`);
-	await tab.findByRole("heading", { level: 1, name: /^Bananas, raw/ });
-	const amount = await tab.getByLabelText("Amount");
-	await amount.fill("2");
-	// The preview follows the amount, worked out in the browser.
-	const grams = Math.round(2 * portion.grams);
-	await tab.findByText(new RegExp(`^in ${grams.toLocaleString("en-US")} g · protein`));
-	await (await tab.getByRole("button", { name: "Add to Snacks" })).click();
-	await landed(tab, "/");
-	await tab.findByRole("heading", { level: 1, name: "Today" });
-	await tab.findByRole("link", { name: /^Bananas, raw/ });
-	const rows = await db.sql`select amount from entries where name = 'Bananas, raw' and meal = 'snacks' and day = ${await today(app.client())}`;
-	assert.equal(rows.length, 1);
-	assert.match(rows[0].amount, /^2 × /);
-	assert.deepEqual(tab.errors, []);
-	await tab.close();
-});
+eachEngine("in a browser", { skip, parallel: true }, (engine) => {
+	/** A diary of this engine's own: a server on a file of its own. */
+	let db;
+	let app;
+	let browser;
+	before(async () => {
+		db = testSqlite();
+		app = await startServer(built.server, { statics: built.statics, database: db.url, env: { OFF_URL: `http://127.0.0.1:${off.address().port}` } });
+		browser = await launchBrowser({ engine });
+	});
+	after(async () => {
+		await browser?.close();
+		await app?.stop();
+		await db?.drop();
+	});
 
-test("in a browser: an entry taken off goes at once, and from the database", { skip }, async (t) => {
-	if (!browser) return t.skip("no Chromium");
-	const person = app.client();
-	const now = await today(person);
-	const pear = await found(person, "pears raw");
-	await person.submit(`/api/foods/${pear.id}`, { amount: "1", unit: "0", meal: "dinner", day: now });
-	const tab = await browser.open(`${app.url}/`);
-	const remove = await tab.findByRole("button", { name: /^Remove Pears, raw/ });
-	await remove.click();
-	await tab.waitFor((dom) => !dom.queryByRole("button", { name: /^Remove Pears, raw/ }));
-	await until(async () => (await db.sql`select id from entries where name like 'Pears, raw%' and day = ${now}`).length === 0, { what: "the entry gone from the database" });
-	// Sent by the runtime with fetch: the page didn't load again.
-	await until(async () => (await tab.requested()).includes("/api/entries/delete"), { what: "the runtime's post" });
-	assert.deepEqual(tab.errors, []);
-	await tab.close();
+	test("a search follows the typing, and a food is logged with its preview", async () => {
+		const bananas = await found(app.client(), "bananas raw");
+		const portion = (await app.client().read(`/api/foods/${bananas.id}`)).food.portions[0];
+		const tab = await browser.open(`${app.url}/add?meal=snacks`);
+		const search = await tab.getByLabelText("Search foods");
+		await search.fill("bananas raw");
+		// The results follow the typing: the food the endpoint finds first is among them. In the list of
+		// what was found, not the foods added lately, which the page shows until the search's answer is
+		// in: a link found there is gone, or another, by the click.
+		const to = (link) => link.attr("href").startsWith(`/foods/${bananas.id}?`);
+		await tab.waitFor((dom) => dom.queryByRole("list", { name: "Foods found" }) && dom.queryAllByRole("link", { name: /^Bananas, raw/ }).some(to));
+		const link = (await tab.getAllByRole("link", { name: /^Bananas, raw/ })).find(to);
+		assert.match(link.attr("href"), new RegExp(`^/foods/${bananas.id}\\?day=\\d{4}-\\d\\d-\\d\\d&meal=snacks$`));
+		await link.click();
+		await landed(tab, `/foods/${bananas.id}`);
+		await tab.findByRole("heading", { level: 1, name: /^Bananas, raw/ });
+		const amount = await tab.getByLabelText("Amount");
+		await amount.fill("2");
+		// The preview follows the amount, worked out in the browser.
+		const grams = Math.round(2 * portion.grams);
+		await tab.findByText(new RegExp(`^in ${grams.toLocaleString("en-US")} g · protein`));
+		await (await tab.getByRole("button", { name: "Add to Snacks" })).click();
+		await landed(tab, "/");
+		await tab.findByRole("heading", { level: 1, name: "Today" });
+		await tab.findByRole("link", { name: /^Bananas, raw/ });
+		const rows = await db.sql`select amount from entries where name = 'Bananas, raw' and meal = 'snacks' and day = ${await today(app.client())}`;
+		assert.equal(rows.length, 1);
+		assert.match(rows[0].amount, /^2 × /);
+		assert.deepEqual(tab.errors, []);
+		await tab.close();
+	});
+
+	test("an entry taken off goes at once, and from the database", async () => {
+		const person = app.client();
+		const now = await today(person);
+		const pear = await found(person, "pears raw");
+		await person.submit(`/api/foods/${pear.id}`, { amount: "1", unit: "0", meal: "dinner", day: now });
+		const tab = await browser.open(`${app.url}/`);
+		const remove = await tab.findByRole("button", { name: /^Remove Pears, raw/ });
+		await remove.click();
+		await tab.waitFor((dom) => !dom.queryByRole("button", { name: /^Remove Pears, raw/ }));
+		await until(async () => (await db.sql`select id from entries where name like 'Pears, raw%' and day = ${now}`).length === 0, { what: "the entry gone from the database" });
+		// Sent by the runtime with fetch: the page didn't load again.
+		await until(async () => (await tab.requested()).includes("/api/entries/delete"), { what: "the runtime's post" });
+		assert.deepEqual(tab.errors, []);
+		await tab.close();
+	});
 });

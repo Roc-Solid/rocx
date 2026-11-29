@@ -4,20 +4,20 @@
 // keeps for good. A photo in static/ and one a route answers a signed-out visitor get copies; one a
 // route refuses, one that isn't there and one that isn't a photo never do. The images directory is
 // read again as the server starts, a changed file's old copies aren't its, and a static build's
-// server (--images-wait) has them on its first page; and in a browser, another photo in an
-// enhanced:src drops what the server wrote for the last. How copies are made, kept and swept is
+// server (--images-wait) has them on its first page; and in a browser, in each engine, another
+// photo in an enhanced:src drops what the server wrote for the last. How copies are made, kept and swept is
 // server/host/src/images.rs's unit tests'; what rocx writes for enhanced:src is
 // test/transpile.test.mjs's.
 //
 // Needs the toolchain (`just setup`: Roc, Rust for the server's host, Zig for the browser's), and
-// Chromium for the last test.
+// the browsers (Chromium, and Gecko: Zen or Firefox) for the last test.
 import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { cpSync, existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { hasRust, roc, root } from "../server/build.mjs";
-import { buildForTests, launchBrowser, startServer, until } from "../packages/testing/index.mjs";
+import { buildForTests, eachEngine, launchBrowser, startServer, until } from "../packages/testing/index.mjs";
 
 let hasRoc = true;
 try {
@@ -181,45 +181,46 @@ test("a static build's server (--images-wait) has every photo's copies on its fi
 	}
 });
 
-test("in the browser, another photo in an enhanced:src drops the copies and the size the server wrote for the last; a page reached in place has them from its document", { skip }, async () => {
-	const running = await started();
-	await pageWhen(running, (page) => img(page, "switched").srcset && img(page, "route").srcset, "both photos' copies");
-	const browser = await launchBrowser();
-	if (!browser) return;
-	try {
-		const tab = await browser.open(`${running.url}/`);
-		const attributes = async () => JSON.parse(await tab.page.eval(`JSON.stringify(Object.fromEntries([...document.getElementById("switched").attributes].map((a) => [a.name, a.value])))`));
-		const hydrated = await attributes();
-		assert.ok(hydrated.srcset, "the server's copies, kept as the page hydrates");
-		assert.equal(hydrated.width, "1000");
-		await (await tab.getByRole("button", { name: "Another photo" })).click();
-		await tab.waitFor(async () => (await attributes()).src === "/photos/one");
-		const now = await attributes();
-		assert.deepEqual(
-			Object.keys(now).sort(),
-			["alt", "decoding", "id", "loading", "src"],
-			"the last photo's srcset, sizes, width and height are gone; what the markup says stays",
-		);
-		assert.deepEqual(tab.errors, []);
+eachEngine("in a browser", { skip }, (engine) => {
+	test("another photo in an enhanced:src drops the copies and the size the server wrote for the last; a page reached in place has them from its document", async () => {
+		const running = await started();
+		await pageWhen(running, (page) => img(page, "switched").srcset && img(page, "route").srcset, "both photos' copies");
+		const browser = await launchBrowser({ engine });
+		try {
+			const tab = await browser.open(`${running.url}/`);
+			const attributes = async () => JSON.parse(await tab.page.eval(`JSON.stringify(Object.fromEntries([...document.getElementById("switched").attributes].map((a) => [a.name, a.value])))`));
+			const hydrated = await attributes();
+			assert.ok(hydrated.srcset, "the server's copies, kept as the page hydrates");
+			assert.equal(hydrated.width, "1000");
+			await (await tab.getByRole("button", { name: "Another photo" })).click();
+			await tab.waitFor(async () => (await attributes()).src === "/photos/one");
+			const now = await attributes();
+			assert.deepEqual(
+				Object.keys(now).sort(),
+				["alt", "decoding", "id", "loading", "src"],
+				"the last photo's srcset, sizes, width and height are gone; what the markup says stays",
+			);
+			assert.deepEqual(tab.errors, []);
 
-		// In place (D-040): the photos' page made by the runtime, given what the server wrote from its
-		// document.
-		const away = await browser.open(`${running.url}/elsewhere`);
-		await (await away.getByRole("link", { name: "The photos" })).click();
-		await away.waitFor(async () => (await away.page.eval(`Boolean(document.getElementById("static"))`)));
-		const arrived = JSON.parse(await away.page.eval(`JSON.stringify(Object.fromEntries(["static", "route", "switched", "missing"].map((id) => { const image = document.getElementById(id); return [id, { srcset: image.getAttribute("srcset"), sizes: image.getAttribute("sizes"), width: image.getAttribute("width"), height: image.getAttribute("height") }]; })))`));
-		assert.ok(arrived.static.srcset, "the static photo's copies, from the document");
-		assert.equal(arrived.static.sizes, "100vw");
-		assert.equal(arrived.static.width, "1000");
-		assert.equal(arrived.static.height, "600");
-		assert.equal(arrived.route.sizes, "(max-width: 200px) 100vw, 200px");
-		assert.equal(arrived.route.width, "200", "as the markup writes it");
-		assert.equal(arrived.route.height, "150");
-		assert.ok(arrived.switched.srcset);
-		assert.equal(arrived.missing.srcset, null);
-		assert.equal(await away.page.eval("location.pathname"), "/");
-		assert.deepEqual(away.errors, []);
-	} finally {
-		await browser.close();
-	}
+			// In place (D-040): the photos' page made by the runtime, given what the server wrote from its
+			// document.
+			const away = await browser.open(`${running.url}/elsewhere`);
+			await (await away.getByRole("link", { name: "The photos" })).click();
+			await away.waitFor(async () => (await away.page.eval(`Boolean(document.getElementById("static"))`)));
+			const arrived = JSON.parse(await away.page.eval(`JSON.stringify(Object.fromEntries(["static", "route", "switched", "missing"].map((id) => { const image = document.getElementById(id); return [id, { srcset: image.getAttribute("srcset"), sizes: image.getAttribute("sizes"), width: image.getAttribute("width"), height: image.getAttribute("height") }]; })))`));
+			assert.ok(arrived.static.srcset, "the static photo's copies, from the document");
+			assert.equal(arrived.static.sizes, "100vw");
+			assert.equal(arrived.static.width, "1000");
+			assert.equal(arrived.static.height, "600");
+			assert.equal(arrived.route.sizes, "(max-width: 200px) 100vw, 200px");
+			assert.equal(arrived.route.width, "200", "as the markup writes it");
+			assert.equal(arrived.route.height, "150");
+			assert.ok(arrived.switched.srcset);
+			assert.equal(arrived.missing.srcset, null);
+			assert.equal(await away.page.eval("location.pathname"), "/");
+			assert.deepEqual(away.errors, []);
+		} finally {
+			await browser.close();
+		}
+	});
 });

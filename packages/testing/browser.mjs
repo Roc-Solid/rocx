@@ -93,10 +93,12 @@ export class Browser {
 	 * (the default) makes a page that isn't what the browser's half renders throw. `cookies` (a
 	 * client's, `[name, value]` pairs or a Map) are set first; the tabs of one browser share cookies,
 	 * so each `open` clears them before. `script` (JavaScript) runs in each document the tab loads,
-	 * before the page's own scripts.
+	 * before the page's own scripts. `viewport` (`{ width, height }`, CSS pixels) is the tab's size,
+	 * 800 by 600 unless it says otherwise, in both engines.
 	 */
-	async open(url, { strict = true, cookies = [], script = "", timeout = 10_000 } = {}) {
+	async open(url, { strict = true, cookies = [], script = "", timeout = 10_000, viewport = null } = {}) {
 		const page = await this.driven.page();
+		if (viewport) await page.setViewport(viewport);
 		await page.clearCookies();
 		await page.beforeEachDocument(`${BEFORE(strict)}\n${script}`);
 		for (const [name, value] of cookies) await page.setCookie(name, value, url);
@@ -277,13 +279,13 @@ export class Element {
 			.join("")}`;
 	}
 
-	/** Runs `body` (JavaScript, with `element` the live element) in the page: its value. */
+	/** Runs `body` (JavaScript, with `element` the live element; it may `await`) in the page: its value. */
 	async #in(body) {
-		const value = await this.tab.page.eval(`(() => {
+		const value = await this.tab.page.eval(`(async () => {
 			let element = document;
 			for (const index of ${JSON.stringify(this.path)}) element = element?.children[index];
 			if (!element || element.tagName.toLowerCase() !== ${JSON.stringify(this.tag)}) return { gone: true };
-			return { value: (() => { ${body} })() };
+			return { value: await (async () => { ${body} })() };
 		})()`);
 		if (value.gone) throw new Error(`the <${this.tag}> ${JSON.stringify(this.text)} isn't on the page any more`);
 		return value.value;
@@ -292,10 +294,23 @@ export class Element {
 	/**
 	 * A real click, at its middle, through the browser's input (after scrolling it into view). The
 	 * scroll is instant whatever the page's CSS says: with `scroll-behavior: smooth` the element
-	 * would still be on its way when it is measured, and the click would land where it was.
+	 * would still be on its way when it is measured, and the click would land where it was. And it
+	 * waits for the element to hold still, its box the same in two frames running (half a second at
+	 * most), as Playwright does: a scroll already under way (Gecko scrolls a field typed in to its
+	 * caret smoothly) or a row gliding would move it after it was measured.
 	 */
 	async click() {
-		const box = await this.#in('element.scrollIntoView({ block: "center", behavior: "instant" }); const r = element.getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 };');
+		const box = await this.#in(`element.scrollIntoView({ block: "center", behavior: "instant" });
+			const frame = () => new Promise((resolve) => requestAnimationFrame(resolve));
+			const until = performance.now() + 500;
+			let last = "";
+			for (;;) {
+				const r = element.getBoundingClientRect();
+				const now = [r.x, r.y, r.width, r.height].join();
+				if (now === last || performance.now() > until) return { x: r.x + r.width / 2, y: r.y + r.height / 2 };
+				last = now;
+				await frame();
+			}`);
 		await this.tab.page.clickAt(box.x, box.y);
 	}
 
