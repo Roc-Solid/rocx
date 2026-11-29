@@ -81,6 +81,9 @@ unsafe extern "C" {
     fn js_random() -> f64;
     /// `Browser.call!`'s page function (its name and argument): whether there was one.
     fn js_call(ptr: *const u8, len: usize) -> u32;
+    /// `Browser.ask!`'s page function (its name and argument), asked at once (D-159): its answer,
+    /// as JSON, into the result (`rocx_result`), its length + 1 (0: nothing answered).
+    fn js_ask(ptr: *const u8, len: usize) -> u32;
     fn js_open(ptr: *const u8, len: usize) -> u32;
     /// A history entry: pushed (0), replaced (1) or gone back to (2), its index and address.
     #[cfg(feature = "nav")]
@@ -318,6 +321,16 @@ impl Platform for Page {
         let mut out = Out::default();
         out.str(name).str(arg);
         unsafe { js_call(out.0.as_ptr(), out.0.len()) != 0 }
+    }
+    fn ask(&self, name: &str, arg: &str) -> Option<String> {
+        let mut out = Out::default();
+        out.str(name).str(arg);
+        let found = unsafe { js_ask(out.0.as_ptr(), out.0.len()) };
+        if found == 0 {
+            return None;
+        }
+        let result = RESULT.get();
+        Some(String::from_utf8_lossy(result.get(4..).unwrap_or_default()).into_owned())
     }
     fn open(&self, url: &str) -> bool {
         unsafe { js_open(url.as_ptr(), url.len()) != 0 }

@@ -1246,6 +1246,50 @@ test("drags by touch in Gecko (D-055): WebDriver's touch actions, the same drag 
 	}
 });
 
+test("asks: Browser.ask! asks the page's function at once and reads its answer, in a body and in a handler; one the page hasn't, or that returns nothing, is unanswered, as everything is on the server; an answer of another type is a bad one", { skip }, async () => {
+	const wasm = readFileSync(join(out, "timers.wasm"));
+	const server = await Runtime.load(wasm, { asks: { double: ({ n }) => ({ n: n * 2 }) } });
+	const { html } = server.renderToString({ path: "/" });
+	assert.match(html, /<p class="first">unanswered<\/p>/, "the server's render has no page to ask");
+	const dir = mkdtempSync(join(tmpdir(), "rocx-asks-"));
+	cpSync(join(web, "engine.js"), join(dir, "runtime.js"));
+	writeFileSync(join(dir, "timers.wasm"), wasm);
+	// `double` is given to the engine; `wrong` is on window.rocxAsks, and answers a text.
+	const page = `<!doctype html><html><body><div id="app"></div>
+<script type="module">
+import { Runtime } from "/runtime.js";
+window.asked = [];
+window.rocxAsks = { wrong: () => "not a record", nobody: () => undefined };
+const asks = { double: (arg, { under }) => (window.asked.push([arg, under("/x")]), { n: arg.n * 2 }) };
+window.runtime = await Runtime.load(fetch("/timers.wasm"), { asks, base: "/site/" });
+window.runtime.mount(document.getElementById("app"));
+window.mounted = true;
+</script></body></html>`;
+	const site = await serve(dir, (path) => (path === "/" ? page : null));
+	try {
+		const tab = await browser.page();
+		await tab.goto(`${site.url}/`);
+		await tab.wait("window.mounted === true", 3000);
+		assert.equal(await tab.eval(`document.querySelector(".first").textContent`), "answered 2", "asked in the component's body, answered at once");
+		await tab.click(".ask");
+		await tab.wait(`document.querySelector(".answered").textContent === "answered 42"`);
+		assert.deepEqual(await tab.eval("window.asked"), [[{ n: 1 }, "/site/x"], [{ n: 21 }, "/site/x"]], "given the argument and `{ under }`, once per ask");
+		await tab.click(".ask-nobody");
+		await tab.wait(`document.querySelector(".answered").textContent === "unanswered"`);
+		await tab.click(".ask-wrong");
+		await tab.wait(`document.querySelector(".answered").textContent === "a bad answer"`);
+		await tab.eval("window.rocxAsks.nobody = () => { throw new Error('broken'); }");
+		await tab.click(".ask");
+		await tab.click(".ask-nobody");
+		await tab.wait(`document.querySelector(".answered").textContent === "unanswered"`);
+		assert.ok(tab.console.some((entry) => entry.type === "error" && entry.text.includes("nobody threw, so Browser.ask! is unanswered")), JSON.stringify(tab.console));
+		assert.deepEqual(tab.errors, []);
+	} finally {
+		await site.close();
+		rmSync(dir, { recursive: true, force: true });
+	}
+});
+
 test("timers: the server starts none; in the browser they run as handlers, stop with their clear!, and go with what started them; a handler reads the clock", { skip }, async () => {
 	const wasm = readFileSync(join(out, "timers.wasm"));
 	const server = await Runtime.load(wasm);
@@ -1262,7 +1306,9 @@ test("timers: the server starts none; in the browser they run as handlers, stop 
 	const page = `<!doctype html><html><body><div id="app">${html}</div>
 <script type="module">
 import { Runtime } from "/runtime.js";
-window.runtime = await Runtime.load(fetch("/timers.wasm"));
+// The body's question (Browser.ask!) left unanswered, as the server's render left it: the page is
+// what the server sent, and no console error says nothing answers it.
+window.runtime = await Runtime.load(fetch("/timers.wasm"), { asks: { double: () => undefined } });
 window.runtime.hydrate(document.getElementById("app"));
 window.hydrated = true;
 </script></body></html>`;

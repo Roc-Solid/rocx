@@ -120,6 +120,42 @@ impl Platform for Android {
         }
     }
 
+    /// Kotlin's `Rocx.answer(name, arg, origin)` (D-159: `Calls.answer`): its answer, or none.
+    fn ask(&self, name: &str, arg: &str, origin: &str) -> Option<String> {
+        let (Some(vm), Some(rocx)) = (VM.get(), ROCX.get()) else { return None };
+        let Ok(mut env) = vm.get_env() else { return None };
+        let asked = (|| -> jni::errors::Result<Option<String>> {
+            let class = JClass::from(env.new_local_ref(rocx.as_obj())?);
+            let (name, arg, origin) = (env.new_string(name)?, env.new_string(arg)?, env.new_string(origin)?);
+            let answer = env
+                .call_static_method(&class, "answer", "(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)Ljava/lang/String;", &[JValue::Object(&name), JValue::Object(&arg), JValue::Object(&origin)])?
+                .l()?;
+            // Roc may ask many times in one of Kotlin's calls into it: each local reference let go of.
+            env.delete_local_ref(class)?;
+            env.delete_local_ref(name)?;
+            env.delete_local_ref(arg)?;
+            env.delete_local_ref(origin)?;
+            if answer.is_null() {
+                return Ok(None);
+            }
+            let answer = JString::from(answer);
+            let text = env.get_string(&answer).map(String::from).ok();
+            env.delete_local_ref(answer)?;
+            Ok(text)
+        })();
+        match asked {
+            Ok(answer) => answer,
+            Err(why) => {
+                if env.exception_check().unwrap_or(false) {
+                    let _ = env.exception_describe();
+                    let _ = env.exception_clear();
+                }
+                self.log(Level::Error, &format!("rocx native: the native answer {name} failed: {why}"));
+                None
+            }
+        }
+    }
+
     /// Kotlin's `Rocx.measure(id, mode, width)`: the text view's size, StaticLayout's (D-137).
     fn measure(&self, id: u64, content: &core::layout::Content, width: core::layout::Width) -> (f32, f32) {
         let (Some(vm), Some(rocx)) = (VM.get(), ROCX.get()) else { return core::layout::rough_measure(content, width) };

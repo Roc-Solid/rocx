@@ -1,5 +1,5 @@
 import pf.Html
-import pf.Solid exposing [create_signal!, create_signal_with!, set_interval!, set_timeout!, on_settled!]
+import pf.Solid exposing [create_signal!, create_signal_with!, on_settled!, set_interval!, set_timeout!]
 import pf.Browser
 import pf.Time
 import Ticker
@@ -8,7 +8,10 @@ import Ticker
 ## stops with its `clear!`; one that clears itself on its third tick; and a timeout a button
 ## starts, and another calls off. And calls of the page's own functions (`Browser.call!`): one the
 ## page has, one it hasn't, and one that resolves a URL under the site's base with what every effect
-## is given (`{ under }`). And the clock, read in a handler (`Time`).
+## is given (`{ under }`). And the clock, read in a handler (`Time`). And questions for the page's
+## own functions (`Browser.ask!`, D-159), answered at once: in the component's body (unanswered on
+## the server, which renders without the page), and in handlers: one the page answers, one it
+## doesn't, one whose answer isn't the type asked for.
 Timers := [].{
 	Running : [Idle, Running(() => {})]
 
@@ -37,6 +40,8 @@ Timers := [].{
 			set_notes!(notes!() + 1)
 			Browser.call!("noted", { count: notes!() + 1 })
 		}
+		first = asked!("double", { n: 1 })
+		(answered!, set_answered!) = create_signal!("")
 		(stamp!, set_stamp!) = create_signal!(0.U64)
 		(nanos!, set_nanos!) = create_signal!(0.U64)
 		read_clock! = || {
@@ -76,12 +81,29 @@ Timers := [].{
 			<button class="clock" on:click={read_clock!}>Clock</button>
 			<p class="stamp">{stamp!().to_str()}</p>
 			<p class="nanos">{nanos!().to_str()}</p>
+			<p class="first">{first}</p>
+			<button class="ask" on:click={|| set_answered!(asked!("double", { n: 21 }))}>Ask</button>
+			<button class="ask-nobody" on:click={|| set_answered!(asked!("nobody", { n: 1 }))}>Ask nobody</button>
+			<button class="ask-wrong" on:click={|| set_answered!(asked!("wrong", { n: 1 }))}>Ask wrong</button>
+			<p class="answered">{answered!()}</p>
 		</div>
 	}
 }
 
 idle : Timers.Running
 idle = Idle
+
+## What the page's function `name` answers, given `{ n }`: its `{ n }` back, as text.
+asked! : Str, { n : U64 } => Str
+asked! = |name, arg| {
+	answer : Try({ n : U64 }, [Unanswered, BadAnswer(Str)])
+	answer = Browser.ask!(name, arg)
+	match answer {
+		Ok(said) => "answered ${said.n.to_str()}"
+		Err(Unanswered) => "unanswered"
+		Err(BadAnswer(_)) => "a bad answer"
+	}
+}
 
 clear! : Timers.Running => {}
 clear! = |running|

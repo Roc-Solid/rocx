@@ -577,6 +577,19 @@ pub extern "C" fn roc_browser_call(name: RocStr, arg: RocStr) {
     }
 }
 
+/// `Browser.ask!` (D-159): the page's function by that name (a phone shell's answer) asked at once,
+/// outside the engine's borrow, as `now_millis` asks the clock: what it answered, as JSON, or ""
+/// when nothing did. The server's render has no page, so nothing answers there.
+#[unsafe(no_mangle)]
+pub extern "C" fn roc_browser_ask(name: RocStr, arg: RocStr) -> RocStr {
+    let _host = roc::entered();
+    let (name, arg) = (taken(name), taken(arg));
+    if serving() {
+        return given("");
+    }
+    given(&engine::platform().ask(&name, &arg).unwrap_or_default())
+}
+
 /// Effects and cleanups are the browser's: on the server none runs, as in Solid's, since nothing
 /// they would undo started. Their boxes are let go of.
 #[unsafe(no_mangle)]

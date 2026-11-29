@@ -1,0 +1,9 @@
+import pf.Html
+import ../../../AppNotes
+import ../../../Ui/ExampleApp
+
+## The rack example app: what it is and shows, its screenshots (a phone's browser, Android's and
+## iOS's), and what it is made of (site/AppNotes.roc, and the numbers `just example-apps` measures).
+meta = AppNotes.meta("rack")
+
+view! = |_| <NoHydration><ExampleApp name="rack" /></NoHydration>

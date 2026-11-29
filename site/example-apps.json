@@ -1,12 +1,12 @@
 {
-	"measured": "2026-11-24",
-	"commit": "a15fd49",
-	"roc": "rocx-fork-4674b5973d",
+	"measured": "2026-11-29",
+	"commit": "ee9a203",
+	"roc": "rocx-fork-a6628342f1",
 	"machine": "Apple M5, 10 cores",
 	"runtime": {
-		"bytes": 166193,
-		"gzip": 42407,
-		"brotli": 35664
+		"bytes": 99261,
+		"gzip": 26856,
+		"brotli": 23278
 	},
 	"examples": [
 		{
@@ -14,10 +14,11 @@
 			"title": "Board",
 			"pages": 3,
 			"endpoints": 20,
-			"lines": 3560,
-			"expects": 81,
-			"tests": 19,
+			"lines": 3532,
+			"expects": 83,
+			"tests": 21,
 			"packages": [
+				"auth",
 				"guard",
 				"presence"
 			],
@@ -33,7 +34,7 @@
 			"title": "Million",
 			"pages": 1,
 			"endpoints": 2,
-			"lines": 534,
+			"lines": 533,
 			"expects": 19,
 			"tests": 5,
 			"packages": [
@@ -51,7 +52,7 @@
 			"title": "echo",
 			"pages": 0,
 			"endpoints": 2,
-			"lines": 44,
+			"lines": 42,
 			"expects": 0,
 			"tests": 3,
 			"packages": [],
@@ -63,7 +64,7 @@
 			"title": "hello",
 			"pages": 1,
 			"endpoints": 1,
-			"lines": 27,
+			"lines": 25,
 			"expects": 0,
 			"tests": 0,
 			"packages": [],
@@ -79,7 +80,7 @@
 			"title": "Journal",
 			"pages": 7,
 			"endpoints": 4,
-			"lines": 2780,
+			"lines": 2779,
 			"expects": 80,
 			"tests": 21,
 			"packages": [
@@ -99,17 +100,19 @@
 			"name": "notes",
 			"title": "Notes",
 			"pages": 7,
-			"endpoints": 24,
-			"lines": 3493,
-			"expects": 91,
+			"endpoints": 22,
+			"lines": 3157,
+			"expects": 75,
 			"tests": 28,
 			"packages": [
+				"auth",
 				"crypto",
 				"email",
 				"guard",
 				"markdown",
 				"mcp",
-				"testing"
+				"testing",
+				"tools"
 			],
 			"database": "SQLite",
 			"wasm": {
@@ -122,16 +125,17 @@
 			"name": "plate",
 			"title": "Plate",
 			"pages": 11,
-			"endpoints": 20,
-			"lines": 4091,
-			"expects": 92,
+			"endpoints": 19,
+			"lines": 4049,
+			"expects": 91,
 			"tests": 13,
 			"packages": [
+				"auth",
 				"charts",
 				"crypto",
 				"forms",
-				"mcp",
-				"testing"
+				"testing",
+				"tools"
 			],
 			"database": "SQLite",
 			"wasm": {
@@ -145,7 +149,7 @@
 			"title": "Pomodoro",
 			"pages": 1,
 			"endpoints": 2,
-			"lines": 412,
+			"lines": 409,
 			"expects": 15,
 			"tests": 6,
 			"packages": [
@@ -164,7 +168,7 @@
 			"title": "Pinwheel",
 			"pages": 5,
 			"endpoints": 7,
-			"lines": 3655,
+			"lines": 3634,
 			"expects": 92,
 			"tests": 8,
 			"packages": [
@@ -181,14 +185,34 @@
 			}
 		},
 		{
+			"name": "rack",
+			"title": "Rack",
+			"pages": 2,
+			"endpoints": 0,
+			"lines": 1177,
+			"expects": 19,
+			"tests": 4,
+			"packages": [
+				"local"
+			],
+			"database": "",
+			"wasm": {
+				"bytes": 961965,
+				"gzip": 379398,
+				"brotli": 295164
+			}
+		},
+		{
 			"name": "sqlite-vs-turso",
 			"title": "sqlite-vs-turso",
 			"pages": 0,
 			"endpoints": 2,
-			"lines": 694,
-			"expects": 4,
+			"lines": 838,
+			"expects": 6,
 			"tests": 1,
-			"packages": [],
+			"packages": [
+				"jobs"
+			],
 			"database": "SQLite",
 			"wasm": null
 		},
@@ -197,10 +221,11 @@
 			"title": "Tasks",
 			"pages": 4,
 			"endpoints": 10,
-			"lines": 2261,
+			"lines": 2306,
 			"expects": 49,
-			"tests": 18,
+			"tests": 20,
 			"packages": [
+				"auth",
 				"forms",
 				"testing"
 			],
@@ -215,12 +240,13 @@
 			"name": "uptime",
 			"title": "Status",
 			"pages": 6,
-			"endpoints": 15,
-			"lines": 3498,
-			"expects": 100,
+			"endpoints": 14,
+			"lines": 3327,
+			"expects": 102,
 			"tests": 13,
 			"packages": [
 				"admin",
+				"auth",
 				"charts",
 				"crypto",
 				"email",

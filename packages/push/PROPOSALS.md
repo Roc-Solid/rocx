@@ -63,6 +63,12 @@ constructor touches only jobs that use it.
 
 ## 5. `Browser.call!` with an answer
 
+**Since D-159** `Browser.ask!(name, arg)` is the call that answers *at once* (the page's function
+returns a value, read as JSON where Roc asks; packages/local keeps signals with it). What this
+section needs is the other half, an answer that comes *later* (a promise's): option 1 below, under
+another name now that `ask!` is taken (`Browser.request!`, say), or as a form of `ask!` that takes a
+handler.
+
 **Problem.** Subscribing is asynchronous: the permission prompt, the service worker, the push
 service, the POST to the server. Its outcome (on, blocked, failed and why) belongs in the
 component's state. `Browser.call!` answers nothing, so `push.js` sets `value` on every

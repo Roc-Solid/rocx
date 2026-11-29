@@ -28,6 +28,7 @@ platform ""
 		"roc_app": Host.app!,
 		"roc_before_leave": Host.before_leave!,
 		"roc_boundary": Host.boundary!,
+		"roc_browser_ask": Host.browser_ask!,
 		"roc_browser_call": Host.browser_call!,
 		"roc_cleanup": Host.cleanup!,
 		"roc_clear_timer": Host.clear_timer!,

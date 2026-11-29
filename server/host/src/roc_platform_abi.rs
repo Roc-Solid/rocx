@@ -3216,6 +3216,16 @@ pub struct HostBeforeLeaveArgs {
     pub arg0: RocErasedCallable,
 }
 
+/// Arguments for Host.browser_ask!
+/// Roc signature: Str, Str => Str
+/// Refcounted fields are owned by the hosted function.
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct HostBrowserAskArgs {
+    pub arg0: RocStr,
+    pub arg1: RocStr,
+}
+
 /// Arguments for Host.browser_call!
 /// Roc signature: Str, Str => {}
 /// Refcounted fields are owned by the hosted function.
@@ -5579,6 +5589,15 @@ unsafe extern "C" {
     /// Hosted symbol for Host.boundary!
     /// Roc signature: {} => U64
     pub fn roc_boundary() -> u64;
+
+    /// Hosted symbol for Host.browser_ask!
+    /// Roc signature: Str, Str => Str
+    /// Owned arguments. Release each exactly once before returning, unless it is
+    /// moved into storage or into the result:
+    ///     unsafe { arg0.decref(roc_host); }
+    ///     unsafe { arg1.decref(roc_host); }
+    /// The result is owned by Roc: return exactly one owned reference.
+    pub fn roc_browser_ask(arg0: RocStr, arg1: RocStr) -> RocStr;
 
     /// Hosted symbol for Host.browser_call!
     /// Roc signature: Str, Str => {}

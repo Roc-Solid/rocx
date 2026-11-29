@@ -1,0 +1,69 @@
+import pf.Html
+import pf.Router
+import pf.Time
+import local.Local
+import ../Rack
+import ../Generated/Paths
+import ../components/NewGame
+import ../components/Board
+
+## The game: a new one (who plays, in what order), or the one in progress (each player's score,
+## whose turn it is, the move to enter, the moves so far, and its end). Everything is kept on the
+## device (packages/local): the players played with, the game in progress and the games played,
+## each a signal that keeps itself. The page shows none of it until what the device keeps is read
+## (`Local.loaded!`): the static copy's HTML is rendered with nothing kept, so it says it is reading
+## the game, and a game in progress doesn't flash the new-game form by on the way.
+meta = { title: "Rack" }
+
+view! = |_| {
+	(known!, set_known!) = Local.signal!("rack.players", Rack.nobody)
+	(table!, set_table!) = Local.signal!("rack.table", Rack.idle)
+	(games!, set_games!) = Local.signal!("rack.games", Rack.no_games)
+	ready! = Local.loaded!({})
+	start! = |players| {
+		set_known!(Rack.remember(known!(), players))
+		set_table!(Playing(Rack.start(players, Time.now_millis!({}))))
+	}
+	forget! = |name| set_known!(known!().drop_if(|each| each == name))
+	change! = |game| set_table!(Playing(game))
+	# The game over: kept with the games played (the newest first), and shown there.
+	finish! = |game, left, out| {
+		finished = Rack.finish(game, Time.now_millis!({}), left, out)
+		set_games!(games!().prepend(finished))
+		set_table!(Idle)
+		Router.navigate!("${Paths.games}?game=${finished.started.to_str()}")
+	}
+	quit! = || set_table!(Idle)
+	screen! = || if (ready!()) Game.screen(table!()) else Reading
+	<main class="game">
+		{match screen!() {
+			Reading => <p class="reading" aria-busy="true">Reading the game…</p>
+			New => <NewGame known={known!()} start!={start!} forget!={forget!} />
+			Board(game) => <Board game={game} change!={change!} finish!={finish!} quit!={quit!} />
+		}}
+	</main>
+}
+
+## What the page shows.
+Game := [].{
+
+	## The new-game form, or the board of the game in progress.
+	screen : Rack.Table -> [Reading, New, Board(Rack.Game)]
+	screen = |table|
+		match table {
+			Idle => New
+			Playing(game) => Board(game)
+		}
+}
+
+<style>
+	.game {
+		max-width: 34rem;
+		margin: 0 auto;
+		padding: 0.5rem 1rem 2rem;
+	}
+
+	.reading {
+		color: var(--ink-soft);
+	}
+</style>

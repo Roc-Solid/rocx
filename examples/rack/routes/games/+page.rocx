@@ -1,0 +1,240 @@
+import pf.Html
+import pf.Search
+import local.Local
+import ../../Rack
+import ../../Generated/Paths
+
+## The games played, kept on the device: each with its day, its winner and every player's score, the
+## newest first. One opens (`?game=<its start>`, so its address can be kept) to its score sheet
+## (the leftovers taken off, and who went out) and its moves, round by round.
+meta = { title: "Games played · Rack" }
+
+view! = |_| {
+	(kept!, set_kept!) = Local.signal!("rack.games", Rack.no_games)
+	ready! = Local.loaded!({})
+	picked! = || Search.here.get!("game") ?? ""
+	forget! = |started| set_kept!(kept!().drop_if(|game| game.started == started))
+	screen! = || if (ready!()) Played.screen(kept!(), picked!()) else Reading
+	<main class="played">
+		{match screen!() {
+			Reading => <p class="hint" aria-busy="true">Reading the games…</p>
+			Nothing => <><h1>Games played</h1><p class="hint">None yet: a game shows here once it is finished.</p></>
+			All(games) =>
+				<>
+					<h1>Games played</h1>
+					<ul class="list">
+						{...games.map(|game|
+							<li key={game.started}>
+								<a href={"${Paths.games}?game=${game.started.to_str()}"}>
+									<span class="day">{Rack.day(game.started)}</span>
+									<span class="won">{Played.won(game)}</span>
+									<span class="all">{Played.line(game)}</span>
+								</a>
+							</li>
+						)}
+					</ul>
+				</>
+			One(game) =>
+				<>
+					<p><a href={Paths.games}>All games played</a></p>
+					<h1>{"The game of ${Rack.day(game.started)}"}</h1>
+					<table class="sheet">
+						<thead>
+							<tr><th>Player</th><th>Tiles left</th><th>Score</th></tr>
+						</thead>
+						<tbody>
+							{...game.players.map_with_index(|name, at|
+								<tr key={at}>
+									<td>{Played.named(game, at, name)}</td>
+									<td>{Played.left(game, at)}</td>
+									<td class="score">{Played.score(game, at)}</td>
+								</tr>
+							)}
+						</tbody>
+					</table>
+					<p class="won">{Played.won(game)}</p>
+					<h2>Moves</h2>
+					<table class="rounds">
+						<thead>
+							<tr>
+								<th>Round</th>
+								{...game.players.map_with_index(|name, at| <th key={at}>{name}</th>)}
+							</tr>
+						</thead>
+						<tbody>
+							{...Played.rounds(game).map_with_index(|round, at|
+								<tr key={at}>
+									<td>{(at + 1).to_str()}</td>
+									{...round.map_with_index(|made, each| <td key={each}>{made}</td>)}
+								</tr>
+							)}
+						</tbody>
+					</table>
+					<button class="forget" on:click={|| forget!(game.started)}>Forget this game</button>
+				</>
+		}}
+	</main>
+}
+
+## What the page shows.
+Played := [].{
+
+	## Nothing kept yet, every game, or the one asked for (`?game=`; every game when it isn't kept).
+	screen : List(Rack.Finished), Str -> [Reading, Nothing, All(List(Rack.Finished)), One(Rack.Finished)]
+	screen = |games, picked|
+		match games.find_first(|game| game.started.to_str() == picked) {
+			Ok(game) => One(game)
+			Err(_) => if (games.is_empty()) Nothing else All(games)
+		}
+
+	## Who won: `Ada won with 312`, `Ada and Bo tied on 280`.
+	won : Rack.Finished -> Str
+	won = |game| {
+		winners = Rack.winners(game)
+		top = (Rack.sheet(game).first() ?? { name: "", score: 0 }).score.to_str()
+		if winners.len() == 1 {
+			"${Str.join_with(winners, "")} won with ${top}"
+		} else {
+			"${Str.join_with(winners, " and ")} tied on ${top}"
+		}
+	}
+
+	## Every player's final score: `Ada 312 · Bo 287`.
+	line : Rack.Finished -> Str
+	line = |game| Str.join_with(Rack.sheet(game).map(|each| "${each.name} ${each.score.to_str()}"), " · ")
+
+	## A player's name, marked when they went out.
+	named : Rack.Finished, U64, Str -> Str
+	named = |game, at, name| if (game.out == Player(at)) "${name} (went out)" else name
+
+	## A player's leftover tiles, in points: `−6`, or what the one who went out got: `+10`.
+	left : Rack.Finished, U64 -> Str
+	left = |game, at|
+		if game.out == Player(at) {
+			"+${game.left.sum().to_str()}"
+		} else {
+			match game.left.get(at) {
+				Ok(0) => "0"
+				Ok(points) => "−${points.to_str()}"
+				Err(_) => "0"
+			}
+		}
+
+	## A player's final score.
+	score : Rack.Finished, U64 -> Str
+	score = |game, at| (Rack.final(game).get(at) ?? 0).to_str()
+
+	## The moves by round: each player's in a column, what it made (`23`, `73*` with all seven
+	## tiles, `–` for a pass), and nothing where the game ended before their turn.
+	rounds : Rack.Finished -> List(List(Str))
+	rounds = |game| {
+		players = game.players.len()
+		count = if (players == 0) 0 else (game.moves.len() + players - 1) // players
+		List.repeat(0, count).map_with_index(
+			|_, round|
+				List.repeat(0, players).map_with_index(
+					|_, seat|
+						match game.moves.get(round * players + seat) {
+							Ok(move) => if (move.points == 0 and !move.seven) "–" else if (move.seven) "${Rack.worth(move).to_str()}*" else move.points.to_str()
+							Err(_) => ""
+						},
+				),
+		)
+	}
+}
+
+<style>
+	.played {
+		max-width: 34rem;
+		margin: 0 auto;
+		padding: 0.5rem 1rem 2rem;
+	}
+
+	h1 {
+		margin: 0.5rem 0 0.75rem;
+		font-size: 1.4rem;
+	}
+
+	h2 {
+		margin: 1.25rem 0 0.5rem;
+		font-size: 1.05rem;
+	}
+
+	.hint {
+		color: var(--ink-soft);
+	}
+
+	a {
+		color: var(--board);
+		font-weight: 600;
+	}
+
+	.list {
+		display: flex;
+		flex-direction: column;
+		gap: 0.5rem;
+		margin: 0;
+		padding: 0;
+		list-style: none;
+	}
+
+	.list a {
+		display: flex;
+		flex-direction: column;
+		gap: 0.15rem;
+		padding: 0.75rem 0.9rem;
+		border: 1px solid var(--line);
+		border-radius: 0.8rem;
+		background: #ffffff;
+		color: var(--ink);
+		font-weight: 400;
+		text-decoration: none;
+	}
+
+	.day {
+		color: var(--ink-soft);
+		font-size: 0.85rem;
+	}
+
+	.won {
+		font-weight: 700;
+	}
+
+	.all {
+		color: var(--ink-soft);
+		font-size: 0.9rem;
+	}
+
+	table {
+		width: 100%;
+		border-collapse: collapse;
+		background: #ffffff;
+	}
+
+	th, td {
+		padding: 0.4rem 0.5rem;
+		border-bottom: 1px solid var(--line);
+		text-align: left;
+		font-variant-numeric: tabular-nums;
+	}
+
+	th {
+		color: var(--ink-soft);
+		font-size: 0.85rem;
+		font-weight: 600;
+	}
+
+	.score {
+		font-weight: 800;
+	}
+
+	.forget {
+		margin-top: 1.5rem;
+		padding: 0.5rem 0.9rem;
+		border: 1px solid var(--line);
+		border-radius: 0.6rem;
+		background: transparent;
+		color: var(--danger);
+		font: inherit;
+	}
+</style>

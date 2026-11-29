@@ -61,6 +61,8 @@ static WARNINGS: Mutex<Vec<String>> = Mutex::new(Vec::new());
 static TAB: Mutex<String> = Mutex::new(String::new());
 /// The client id and the nonce Google's sheet was last shown with (D-150).
 static SHEET: Mutex<String> = Mutex::new(String::new());
+/// What packages/local keeps (`Browser.ask!("local.set", …)`, D-159), for the run.
+static LOCAL: Mutex<std::collections::BTreeMap<String, String>> = Mutex::new(std::collections::BTreeMap::new());
 
 impl Platform for Mac {
     fn wake(&self) {
@@ -78,6 +80,26 @@ impl Platform for Mac {
         // rocx's own (`rocx:focus`) are rocx-native's, as on Android, whose shell has no handler for
         // them: answered as taken here, they would never reach calls.rs.
         !name.starts_with("rocx:")
+    }
+    /// Browser.ask!'s native halves (D-159), as a phone's: packages/local's `local.get` and
+    /// `local.set`, kept in memory for the run (`LOCAL`).
+    fn ask(&self, name: &str, arg: &str, _origin: &str) -> Option<String> {
+        println!("  ask {name} {arg}");
+        let arg = core::json::parse(arg)?;
+        let field = |name: &str| arg.get(name).and_then(|value| value.as_str()).unwrap_or_default().to_string();
+        let mut local = LOCAL.lock().unwrap();
+        match name {
+            "local.get" => {
+                let mut answer = String::new();
+                core::json::quote(local.get(&field("key")).map(String::as_str).unwrap_or_default(), &mut answer);
+                Some(answer)
+            }
+            "local.set" => {
+                local.insert(field("key"), field("value"));
+                Some("true".into())
+            }
+            _ => None,
+        }
     }
     fn pick(&self, view: u64, accept: &str, multiple: bool) -> bool {
         println!("  pick #{view} (accept {accept:?}{})", if multiple { ", several" } else { "" });

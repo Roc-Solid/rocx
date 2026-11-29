@@ -19,8 +19,34 @@ import org.json.JSONObject
  * - `vibrate.pattern` (packages/vibrate, `Vibrate.once!`, `Vibrate.pattern!`): `{ pattern }`,
  *   milliseconds on, off, on…, as `navigator.vibrate`'s.
  * - `clipboard.write` (D-139): `{ text }` put on the clipboard, as `navigator.clipboard.writeText`.
+ *
+ * And what `Browser.ask!(name, arg)` asks, answered at once ([answer], D-159):
+ *
+ * - `local.get` (packages/local): `{ key }`, the text kept under it, as a JSON string (`""`:
+ *   nothing), from the app's `SharedPreferences` (`rocx.local`), as the browser's `localStorage`.
+ * - `local.set` (packages/local): `{ key, value }`, `value` (a text) kept under `key`: `true`.
  */
 object Calls {
+    /** `Browser.ask!`'s answer by `name`, as JSON; null when there is none by that name. */
+    fun answer(context: Context, name: String, arg: String, origin: String): String? {
+        val json = try {
+            JSONObject(arg)
+        } catch (_: Exception) {
+            JSONObject()
+        }
+        val kept = context.getSharedPreferences("rocx.local", Context.MODE_PRIVATE)
+        return when (name) {
+            "local.get" -> JSONObject.quote(kept.getString(json.optString("key"), null) ?: "")
+            "local.set" -> {
+                // Written to memory now (a read sees it at once), to the disk soon after; Android
+                // waits for it before the app can be stopped.
+                kept.edit().putString(json.optString("key"), json.optString("value")).apply()
+                "true"
+            }
+            else -> null
+        }
+    }
+
     fun call(context: Context, name: String, arg: String, origin: String): Boolean {
         val json = try {
             JSONObject(arg)

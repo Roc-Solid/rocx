@@ -257,6 +257,15 @@ object Rocx {
         return Pages.call(name, arg) || Calls.call(activity, name, arg, origin)
     }
 
+    /**
+     * `Browser.ask!(name, arg)`'s native half, where Roc asks (D-159, `Calls.answer`): the answer as
+     * JSON, or null when the phone has none by that name. `arg` is its JSON. Roc waits for it.
+     */
+    @JvmStatic fun answer(name: String, arg: String, origin: String): String? {
+        val context = applier?.activity ?: return null
+        return Calls.answer(context, name, arg, origin)
+    }
+
     /** The applier the screen's ops go to (the activity's, while there is one). */
     var applier: Applier? = null
 

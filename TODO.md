@@ -127,6 +127,13 @@ When an item lands, delete its line here in the same commit.
 
 ## Framework work, decided but not built
 
+- **examples/rack's next version** (`examples/rack/README.md`, "Later"): words entered letter by
+  letter, each tapped for its square, scored from a table of the language's letter values (Polish
+  first, then English); then checking a word against a list kept on the device, under an open
+  licence. Its phone apps in the stores wait on the phones' release builds (Android's release key
+  and AAB, iOS's device build and signing: the D-063 line below).
+- **packages/local** (`packages/local/PROPOSALS.md`): two tabs of an app in step (the browser's
+  `storage` event; waits on a browser call that answers later, packages/push's PROPOSALS.md §5).
 - **The one engine's gaps (D-158; `spike/one-runtime/REPORT.md`, "The gaps"):**
   - The browser's download: 79 to 125 KB more with brotli per app than runtime.js after the size
     work (hello 2.41x, the docs site 1.34x). What is left is the engine's core, the same in every
@@ -158,17 +165,11 @@ When an item lands, delete its line here in the same commit.
   simulator, with taps through its own hit test, not real touches yet. Not built: a device build
   (signing, HTTPS by rustls, as Android needs too, and the fork's own iOS targets in place of the
   relabelled `arm64mac` objects), `rocx build --ios` and `rocx dev --ios`, video, the file picker,
-  date fields, element and page halves, `Browser.call!` halves but `clipboard.write`, SVG images,
-  CSS `filter`, sticky, `on:scroll`, double-click, `:active`, sign-in through a browser tab, the
-  stylesheet compiled at build time (D-156 is Android's), the focused field scrolled into view above
-  the keyboard, one emoji glyph.
+  date fields, element and page halves, `Browser.call!` halves but `clipboard.write` (and
+  `Browser.ask!`'s but packages/local's, D-159), SVG images, CSS `filter`, sticky, `on:scroll`,
+  double-click, `:active`, sign-in through a browser tab, the focused field scrolled into view above
+  the keyboard, one emoji glyph. (Its stylesheet is compiled at build time since D-160.)
 
-- **examples/rack** (`examples/rack/README.md`, decided 2026-11-29): a score keeper for letter-tile
-  word games with no server, as a static copy on the web, on Android and on iOS. The first version
-  counts points typed in, remembers players and keeps past games, all on the device. It is picked up
-  once the work in progress lands (the one-runtime merge first). It needs `Browser.ask!` with a half
-  on each target and a package of signals that keep themselves, the phone as a pure SPA with no
-  server address, and middleware's rule in the routing docs.
 - **packages/websocket's next steps (D-152, its `PROPOSALS.md`):** compression (Discord's
   `zlib-stream`, `permessage-deflate`: DEFLATE in Roc or a host function); a background loop that
   waits on its socket and its mailbox at once, so a request can send through a socket the loop holds

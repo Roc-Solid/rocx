@@ -228,6 +228,10 @@ else installed.
 - [`plate`](examples/plate): Plate, a food diary for a phone. The USDA's 7,500 foods seeded into
   SQLite, packets looked up by barcode in Open Food Facts, recipes, targets worked out from a
   profile, and trends charted.
+- [`rack`](examples/rack): Rack, a score keeper for letter-tile word games, with no server. The
+  players, the game in progress and the games played kept on the device (packages/local), so it runs
+  as a static copy in a browser (`rocx build --static`) and as an app on Android and iOS built with
+  no server address.
 - [`checkboxes`](examples/checkboxes): Million, a million checkboxes that everyone with the page
   open shares, live. A virtual list that renders only the rows that show, the boxes kept in the
   server's memory (`Kv`), and a channel that sends each chunk that changes.
@@ -469,6 +473,8 @@ element.
 | `<div on:viewport={\|view\| …}>` | When the element shows, scrolls or changes size, given what of it shows (`Html.Viewport`) |
 | `Browser.focus!("card-title")` | Moves the keyboard focus to the element with that id once the page is patched (`import pf.Browser`) |
 | `Browser.call!("vibrate", { ms: 50 })` | Calls the page's own JavaScript function `vibrate` (given to the runtime as `Runtime.load(wasm, { effects })`) with the argument as JSON, once the handler is done |
+| `Browser.ask!("local.get", { key: "theme" })` | Asks the page's own function (a phone's shell's, on a phone) at once, anywhere, and reads its answer as a typed value: `Err(Unanswered)` where nothing answers, and in the server's render (D-159) |
+| `Local.signal!("rack.games", [])` | A signal kept on the device, read once the page is drawn (`packages/local`, a plugin) |
 | `Audio.play!("/sounds/eat.wav")` | Plays a sound file once the handler is done (`packages/audio`, a plugin) |
 | `Vibrate.pattern!([300, 150, 300])` | Buzzes the phone: milliseconds on, off, on (`packages/vibrate`, a plugin) |
 
@@ -1190,7 +1196,7 @@ as Android's own views, with no WebView and no JavaScript: the same engine, unde
 | `packages/` | The ecosystem. Each package has a README, a `PROPOSALS.md` of what it waits on, and a page on the docs site. A package whose modules use the server platform names it in its `main.roc`, with a `browser.roc` beside it for what the browser's half sees |
 | `packages/charts` | Bar, stacked bar, line, stacked area, sparkline, donut, scatter and heatmap charts, styled by custom properties or coloured by their data: the arithmetic in plain Roc (scales, round ticks, SVG paths, in `Dec`), the components copied into each app |
 | `packages/forms` | Zod-like schemas: one for the page and the endpoint, issues shown in place, `LiveForm` |
-| `packages/auth`, `stripe`, `jobs`, `email`, `push`, `audio`, `vibrate` | Plugins: sign-in by mailed links and at providers, with sessions, middleware, two-factor sign-in, the app's users and their roles (`Auth.plugin`), payments and subscriptions through Stripe's Checkout and Customer Portal or the app's own billing page, its webhook kept in step (`Stripe.plugin`), jobs and cron in the app's database (`Job.plugin`), email over SMTP or the dev mailbox (`Email.plugin`), Web Push (`Push.plugin`, `<PushButton>`), sound files from a handler (`AudioPlayer.plugin`), the phone's vibration (`Vibrator.plugin`) |
+| `packages/auth`, `stripe`, `jobs`, `email`, `push`, `audio`, `vibrate`, `local` | Plugins: sign-in by mailed links and at providers, with sessions, middleware, two-factor sign-in, the app's users and their roles (`Auth.plugin`), payments and subscriptions through Stripe's Checkout and Customer Portal or the app's own billing page, its webhook kept in step (`Stripe.plugin`), jobs and cron in the app's database (`Job.plugin`), email over SMTP or the dev mailbox (`Email.plugin`), Web Push (`Push.plugin`, `<PushButton>`), sound files from a handler (`AudioPlayer.plugin`), the phone's vibration (`Vibrator.plugin`), signals kept on the device (`LocalStore.plugin`, `Local.signal!`) |
 | `packages/ai` | Claude from the server, through Anthropic's Messages API: an answer whole (`Ai.ask!`), streamed to a page as it is written (`Ai.stream!`), read into a Roc type (`Ai.extract!`), a model that uses the app's functions as tools, packages/tools' `Tool`s (`Ai.run!`), and agents, each usable as another's tool (`Agent`); conversations kept exactly (`Message`), each turn's tokens on the log (`Ai.plugin`) |
 | `packages/tools` | What a tool is, for a model to use (`Tool`, what it answers, `Content`, and any JSON, `JsonValue`), on no platform: packages/ai gives tools to Claude and packages/mcp serves the same tools over MCP |
 | `packages/storage`, `crypto`, `qr`, `websocket` | Files in a bucket whose URL says where (S3, a directory, memory) with signed URLs; SHA-256, HMAC, HKDF, Base64, hex and UUIDs (version 7 and 4) in plain Roc (and SHA-1 and Base32, for authenticator codes); QR codes and `<QrCode>`; a WebSocket client (`ws://`, `wss://`) on the server's `Tcp` |

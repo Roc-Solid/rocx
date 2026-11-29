@@ -243,7 +243,7 @@ test("the sidebar's groups: each part's pages under its headings, every page of 
 	const examples = groups(await html("/examples"));
 	assert.deepEqual(examples, [
 		{ name: "Start", pages: ["/examples", "/examples/hello"] },
-		{ name: "Apps", pages: ["/examples/tasks", "/examples/journal", "/examples/board", "/examples/quiz", "/examples/uptime", "/examples/notes", "/examples/pomodoro", "/examples/plate"] },
+		{ name: "Apps", pages: ["/examples/tasks", "/examples/journal", "/examples/board", "/examples/quiz", "/examples/uptime", "/examples/notes", "/examples/pomodoro", "/examples/plate", "/examples/rack"] },
 		{ name: "Benchmarks", pages: ["/examples/echo", "/examples/sqlite-vs-turso", "/examples/checkboxes", "/examples/js-framework-benchmark"] },
 	]);
 	// Each page of a part is in its sidebar once, and the sidebar names no page that isn't there.
@@ -255,7 +255,8 @@ test("the sidebar's groups: each part's pages under its headings, every page of 
 	assert.match(await html("/platform/live"), /<a class="next[ "][^>]*href="\/platform\/database"/);
 	assert.match(await html("/platform/kv"), /<a class="next[ "][^>]*href="\/platform\/settings"/);
 	assert.match(await html("/ecosystem"), /<a class="next[ "][^>]*href="\/ecosystem\/charts"/);
-	assert.match(await html("/examples/plate"), /<a class="next[ "][^>]*href="\/examples\/echo"/);
+	assert.match(await html("/examples/plate"), /<a class="next[ "][^>]*href="\/examples\/rack"/);
+	assert.match(await html("/examples/rack"), /<a class="next[ "][^>]*href="\/examples\/echo"/);
 	// The ecosystem's overview: a heading for each group of packages, its cards under it.
 	const overview = await html("/ecosystem");
 	assert.deepEqual([...overview.matchAll(/<h3[^>]*>([^<]*)<\/h3>\s*<ul class="page-cards[ "]/g)].map(([, name]) => name), ["Pages", "Server", "Tools", "Monitoring"]);

@@ -1,0 +1,10 @@
+# What rocx build writes: the generated modules (routes, paths, styles, the program), the builds
+# (the browser's copy, the wasm, the server, the phones'), and the Roc beside each page's and
+# component's .rocx.
+Generated/
+build/
+dist/
+components/*.roc
+routes/**/*.roc
+# The database file rocx dev and a run make (Rack keeps nothing there: its data is on the device).
+data/

@@ -1,0 +1,404 @@
+import pf.Html
+import pf.Solid exposing [create_signal!]
+import ../Rack
+
+## The game in progress: each player's score, whose turn it is, the move to enter (its points, and
+## whether all seven tiles went down), the moves so far (the newest first, each one fixable), and
+## the way out: the last move undone, the game ended (each player's leftover tiles, and who went
+## out) or thrown away.
+Board := [].{
+	Stage : [Playing, Ending, Quitting]
+
+	Fixing : [NotFixing, Fixing(U64)]
+
+	## A move as the list shows it: its place in the game (from 0), whose it was, and what it made.
+	Shown : { at : U64, name : Str, points : U64, seven : Bool }
+
+	view! : { game : Rack.Game, change! : Rack.Game => {}, finish! : Rack.Game, List(U64), [Nobody, Player(U64)] => {}, quit! : () => {} } => Html
+	view! = |{ game, change!, finish!, quit! }| {
+		(draft!, set_draft!) = create_signal!("")
+		(seven!, set_seven!) = create_signal!(Bool.False)
+		(fixing!, set_fixing!) = create_signal!(Board.not_fixing)
+		(stage!, set_stage!) = create_signal!(Board.playing)
+		(problem!, set_problem!) = create_signal!("")
+		(left!, set_left!) = create_signal!(Rack.nobody)
+		(out!, set_out!) = create_signal!(Board.nobody_out)
+		clear! = || {
+			set_draft!("")
+			set_seven!(Bool.False)
+			set_fixing!(NotFixing)
+			set_problem!("")
+		}
+		enter! = || {
+			match Rack.read_points(draft!()) {
+				Ok(points) => {
+					match fixing!() {
+						Fixing(at) => change!(Rack.fix(game, at, points, seven!()))
+						NotFixing => change!(Rack.play(game, points, seven!()))
+					}
+					clear!()
+				}
+				Err(NotPoints) => set_problem!("Points are a whole number: 0 for a pass.")
+			}
+		}
+		pass! = || {
+			change!(Rack.play(game, 0, Bool.False))
+			clear!()
+		}
+		fix! = |move| {
+			set_fixing!(Fixing(move.at))
+			set_draft!(move.points.to_str())
+			set_seven!(move.seven)
+			set_problem!("")
+		}
+		undo! = || {
+			change!(Rack.undo(game))
+			clear!()
+		}
+		end! = || {
+			set_left!(game.players.map(|_| ""))
+			set_out!(Nobody)
+			set_stage!(Ending)
+		}
+		done! = || finish!(game, Board.lefts(left!()), out!())
+		<section class="board" aria-label="The game">
+			<ol class="players">
+				{...game.players.map_with_index(|name, at|
+					<li key={at} class:turn={stage!() == Playing and Rack.turn(game) == at}>
+						<span class="name">{name}</span>
+						<span class="score">{Board.score(game, at)}</span>
+					</li>
+				)}
+			</ol>
+			{match stage!() {
+				Playing =>
+					<div class="enter">
+						<label for="points">{Board.asking(game, fixing!())}</label>
+						<div class="row">
+							<input id="points" type="number" inputmode="numeric" min="0" placeholder="Points" value={draft!()} on:input.value={set_draft!} />
+							<button class="seven" class:on={seven!()} aria-pressed={if (seven!()) "true" else "false"} on:click={|| set_seven!(!seven!())}>All 7 · +50</button>
+						</div>
+						<p class="problem" role="alert">{problem!()}</p>
+						{if (fixing!() == NotFixing) {
+							<div class="actions">
+								<button class="primary" on:click={enter!}>Add the move</button>
+								<button on:click={pass!}>Pass</button>
+							</div>
+						} else {
+							<div class="actions">
+								<button class="primary" on:click={enter!}>Save the fix</button>
+								<button on:click={clear!}>Cancel</button>
+							</div>
+						}}
+					</div>
+				Ending =>
+					<div class="ending">
+						<h2>The end</h2>
+						<p class="hint">Each player's tiles left on their rack, in points, and who went out.</p>
+						<ul class="lefts">
+							{...game.players.map_with_index(|name, at|
+								<li key={at}>
+									<label for={"left-${at.to_str()}"}>{name}</label>
+									<input id={"left-${at.to_str()}"} type="number" inputmode="numeric" min="0" placeholder="0" value={left!().get(at) ?? ""} disabled?={out!() == Player(at)} on:input.value={|typed| set_left!(left!().set(at, typed) ?? left!())} />
+									<button class="out" class:on={out!() == Player(at)} aria-pressed={if (out!() == Player(at)) "true" else "false"} on:click={|| set_out!(if (out!() == Player(at)) Nobody else Player(at))}>Went out</button>
+								</li>
+							)}
+						</ul>
+						<p class="final">{Board.preview(game, left!(), out!())}</p>
+						<div class="actions">
+							<button class="primary" on:click={done!}>Finish the game</button>
+							<button on:click={|| set_stage!(Playing)}>Back to the game</button>
+						</div>
+					</div>
+				Quitting =>
+					<div class="ending">
+						<p>Throw this game away? It won't be kept with the games played.</p>
+						<div class="actions">
+							<button class="danger" on:click={quit!}>Throw it away</button>
+							<button on:click={|| set_stage!(Playing)}>Keep playing</button>
+						</div>
+					</div>
+			}}
+			<h2>Moves</h2>
+			{if (game.moves.is_empty()) <p class="hint">No moves yet.</p>}
+			<ol class="moves">
+				{...Board.recent(game).map(|move|
+					<li key={move.at} class:fixing={fixing!() == Fixing(move.at)}>
+						<span class="number">{(move.at + 1).to_str()}</span>
+						<span class="who">{move.name}</span>
+						<span class="made">{Board.made(move)}</span>
+						<button class="fix" aria-label={"Fix move ${(move.at + 1).to_str()}"} on:click={|| fix!(move)}>Fix</button>
+					</li>
+				)}
+			</ol>
+			<div class="way-out">
+				<button on:click={undo!} disabled?={game.moves.is_empty()}>Undo the last move</button>
+				<button on:click={end!}>End the game</button>
+				<button class="quiet" on:click={|| set_stage!(Quitting)}>Throw it away</button>
+			</div>
+		</section>
+	}
+
+	not_fixing : Board.Fixing
+	not_fixing = NotFixing
+
+	playing : Board.Stage
+	playing = Playing
+
+	nobody_out : [Nobody, Player(U64)]
+	nobody_out = Nobody
+
+	## A player's score so far, as shown.
+	score : Rack.Game, U64 -> Str
+	score = |game, at| (Rack.scores(game.players, game.moves).get(at) ?? 0).to_str()
+
+	## What the field asks for: whose move it is, or which move is being fixed.
+	asking : Rack.Game, Board.Fixing -> Str
+	asking = |game, fixing|
+		match fixing {
+			Fixing(at) => "Fixing move ${(at + 1).to_str()}"
+			NotFixing => "${game.players.get(Rack.turn(game)) ?? ""}'s move"
+		}
+
+	## The moves, the newest first.
+	recent : Rack.Game -> List(Board.Shown)
+	recent = |game|
+		game.moves
+			.map_with_index(|move, at| { at: at, name: game.players.get(move.player) ?? "", points: move.points, seven: move.seven })
+			.rev()
+
+	## What a move made: `+23`, `+73 (all 7)`, `pass`.
+	made : Board.Shown -> Str
+	made = |move|
+		if move.points == 0 and !move.seven {
+			"pass"
+		} else if move.seven {
+			"+${(move.points + Rack.bonus).to_str()} (all 7)"
+		} else {
+			"+${move.points.to_str()}"
+		}
+
+	## The leftover tiles as typed, in points (nothing typed: none).
+	lefts : List(Str) -> List(U64)
+	lefts = |typed| typed.map(|each| Rack.read_points(each) ?? 0)
+
+	## The final scores as they would be with these leftovers: `Ada 312 · Bo 287`.
+	preview : Rack.Game, List(Str), [Nobody, Player(U64)] -> Str
+	preview = |game, left, out| {
+		finished = Rack.finish(game, 0, Board.lefts(left), out)
+		lines = Rack.sheet(finished).map(|line| "${line.name} ${line.score.to_str()}")
+		Str.join_with(lines, " · ")
+	}
+
+	<style>
+		.board {
+			display: flex;
+			flex-direction: column;
+			gap: 0.75rem;
+		}
+
+		.players {
+			display: flex;
+			gap: 0.5rem;
+			margin: 0.5rem 0 0;
+			padding: 0;
+			list-style: none;
+		}
+
+		.players li {
+			display: flex;
+			flex: 1;
+			flex-direction: column;
+			align-items: center;
+			gap: 0.15rem;
+			min-width: 0;
+			padding: 0.6rem 0.3rem;
+			text-align: center;
+			border: 2px solid var(--line);
+			border-radius: 0.8rem;
+			background: #ffffff;
+		}
+
+		.players li.turn {
+			border-color: var(--board);
+			background: var(--board-soft);
+		}
+
+		.name {
+			overflow: hidden;
+			max-width: 100%;
+			color: var(--ink-soft);
+			font-size: 0.9rem;
+			font-weight: 600;
+			text-overflow: ellipsis;
+			white-space: nowrap;
+		}
+
+		.score {
+			font-size: 1.7rem;
+			font-weight: 800;
+			font-variant-numeric: tabular-nums;
+		}
+
+		.enter, .ending {
+			display: flex;
+			flex-direction: column;
+			gap: 0.5rem;
+			padding: 0.9rem;
+			border-radius: 0.9rem;
+			background: var(--wood);
+		}
+
+		label {
+			font-weight: 700;
+		}
+
+		.row {
+			display: flex;
+			gap: 0.5rem;
+		}
+
+		input {
+			flex: 1;
+			min-width: 0;
+			padding: 0.6rem 0.7rem;
+			border: 1px solid var(--wood-edge);
+			border-radius: 0.6rem;
+			background: #ffffff;
+			color: var(--ink);
+			font: inherit;
+			font-size: 1.2rem;
+		}
+
+		button {
+			padding: 0.6rem 0.9rem;
+			border: 1px solid var(--wood-edge);
+			border-radius: 0.6rem;
+			background: #ffffff;
+			color: var(--ink);
+			font: inherit;
+			font-weight: 600;
+		}
+
+		button:disabled {
+			opacity: 0.45;
+		}
+
+		.seven.on, .out.on {
+			border-color: var(--board);
+			background: var(--board);
+			color: #ffffff;
+		}
+
+		.primary {
+			flex: 1;
+			border-color: var(--board);
+			background: var(--board);
+			color: #ffffff;
+			font-weight: 700;
+		}
+
+		.danger {
+			flex: 1;
+			border-color: var(--danger);
+			background: var(--danger);
+			color: #ffffff;
+		}
+
+		.actions, .way-out {
+			display: flex;
+			flex-wrap: wrap;
+			gap: 0.5rem;
+		}
+
+		.problem {
+			min-height: 1.2rem;
+			margin: 0;
+			color: var(--danger);
+		}
+
+		h2 {
+			margin: 0.5rem 0 0;
+			font-size: 1.05rem;
+		}
+
+		.hint {
+			margin: 0;
+			color: var(--ink-soft);
+		}
+
+		.lefts {
+			display: flex;
+			flex-direction: column;
+			gap: 0.4rem;
+			margin: 0;
+			padding: 0;
+			list-style: none;
+		}
+
+		.lefts li {
+			display: flex;
+			align-items: center;
+			gap: 0.5rem;
+		}
+
+		.lefts label {
+			width: 5.5rem;
+			overflow: hidden;
+			text-overflow: ellipsis;
+			white-space: nowrap;
+		}
+
+		.final {
+			margin: 0;
+			font-weight: 700;
+		}
+
+		.moves {
+			display: flex;
+			flex-direction: column;
+			margin: 0;
+			padding: 0;
+			list-style: none;
+		}
+
+		.moves li {
+			display: flex;
+			align-items: center;
+			gap: 0.6rem;
+			padding: 0.35rem 0;
+			border-bottom: 1px solid var(--line);
+		}
+
+		.moves li.fixing {
+			background: var(--board-soft);
+		}
+
+		.number {
+			width: 1.8rem;
+			color: var(--ink-soft);
+			font-size: 0.85rem;
+			font-variant-numeric: tabular-nums;
+		}
+
+		.who {
+			flex: 1;
+			font-weight: 600;
+		}
+
+		.made {
+			font-variant-numeric: tabular-nums;
+		}
+
+		.fix {
+			padding: 0.25rem 0.6rem;
+			font-size: 0.85rem;
+		}
+
+		.quiet {
+			border-color: transparent;
+			background: transparent;
+			color: var(--ink-soft);
+		}
+	</style>
+}

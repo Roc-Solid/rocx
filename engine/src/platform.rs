@@ -16,6 +16,9 @@
 //!   points, on the engine's thread: a request's answer by `engine::answered(id, …)`, a stream's
 //!   events by `live::heard(id, …)`, a timer by `engine::fired(id)`. A phone posts them from its
 //!   threads to its main thread, which calls them in its pump.
+//!   What the front end knows at once is the exception: the clock, the screen's scroll and focus,
+//!   a kept value, and `ask` (`Browser.ask!`, D-159), which a page's function or a phone's shell
+//!   answers where Roc asks.
 //! - **Borrows.** A method marked "under the borrow" may be called while the engine is borrowed
 //!   (`engine::with`): it must not call into the engine. One marked "outside" is called with the
 //!   engine free, and may read the document (`engine::with`), as a page half reads the page.
@@ -153,6 +156,13 @@ pub trait Platform {
     /// that name: the engine logs one there isn't. Outside the borrow.
     fn call(&self, _name: &str, _arg: &str) -> bool {
         false
+    }
+    /// `Browser.ask!(name, arg)`'s other half (D-159): the page's function by that name (a phone
+    /// shell's answer: packages/local's `local.get`), given `arg` as JSON, asked at once. What it
+    /// answered, as JSON; none when nothing answers that name. The one method that answers at once
+    /// (the rule above): Roc waits for it, as for the clock. Outside the borrow.
+    fn ask(&self, _name: &str, _arg: &str) -> Option<String> {
+        None
     }
     /// `url` opened by the system (another site's page in its browser, a `mailto:` link). Whether it
     /// could be. Outside the borrow.

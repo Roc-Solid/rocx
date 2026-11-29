@@ -21,7 +21,7 @@ use dispatch2::DispatchQueue;
 use objc2::rc::Retained;
 use objc2::{ClassType, MainThreadMarker, msg_send, sel};
 use objc2_core_foundation::{CGPoint, CGRect, CGSize};
-use objc2_foundation::{NSDictionary, NSNotification, NSNotificationCenter, NSRunLoop, NSRunLoopCommonModes, NSSet, NSString, NSURL, NSValue};
+use objc2_foundation::{NSDictionary, NSNotification, NSNotificationCenter, NSRunLoop, NSRunLoopCommonModes, NSSet, NSString, NSURL, NSUserDefaults, NSValue};
 use objc2_quartz_core::CADisplayLink;
 use objc2_ui_kit::{NSValueUIGeometryExtensions, 
     UIAlertAction, UIAlertActionStyle, UIAlertController, UIAlertControllerStyle, UIApplication, UIGestureRecognizer, UIGestureRecognizerState, UIKeyModifierFlags, UIKeyboardFrameEndUserInfoKey, UIKeyboardWillChangeFrameNotification, UIPasteboard, UIPress, UIScene, UIScrollView, UITapGestureRecognizer, UITextField, UITextView,
@@ -236,6 +236,29 @@ impl rocx_native::Platform for Ios {
                 true
             }
             _ => false,
+        }
+    }
+
+    /// Browser.ask!'s native halves (D-159): packages/local's `local.get` and `local.set`, kept in
+    /// the app's `NSUserDefaults` under `rocx.local.<key>`, as the browser's `localStorage`.
+    fn ask(&self, name: &str, arg: &str, _origin: &str) -> Option<String> {
+        let arg = rocx_native::json::parse(arg)?;
+        let field = |name: &str| arg.get(name).and_then(|value| value.as_str()).unwrap_or_default().to_string();
+        let key = NSString::from_str(&format!("rocx.local.{}", field("key")));
+        let defaults = NSUserDefaults::standardUserDefaults();
+        match name {
+            "local.get" => {
+                let kept = defaults.stringForKey(&key).map(|text| text.to_string()).unwrap_or_default();
+                let mut answer = String::new();
+                rocx_native::json::quote(&kept, &mut answer);
+                Some(answer)
+            }
+            "local.set" => {
+                let value = NSString::from_str(&field("value"));
+                unsafe { defaults.setObject_forKey(Some(&value), &key) };
+                Some("true".into())
+            }
+            _ => None,
         }
     }
 

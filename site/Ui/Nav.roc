@@ -98,6 +98,7 @@ Nav := [].{
 					{ path: Paths.ecosystem_presence, label: "Presence", blurb: "Who is here, who is typing, and live cursors" },
 					{ path: Paths.ecosystem_audio, label: "Audio", blurb: "Sound files from a handler, played by the plugin's script" },
 					{ path: Paths.ecosystem_vibrate, label: "Vibrate", blurb: "The phone's vibration motor from a handler, in a browser and on Android" },
+					{ path: Paths.ecosystem_local, label: "Local", blurb: "Signals that keep themselves on the device, in a browser and on Android and iOS" },
 				],
 			},
 			{

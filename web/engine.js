@@ -218,8 +218,8 @@ export class Engine {
 	static CACHE = 8;
 	static REST = 65;
 
-	static async load(source, { base = "/", effects = {} } = {}) {
-		const engine = new Engine({ base, effects });
+	static async load(source, { base = "/", effects = {}, asks = {} } = {}) {
+		const engine = new Engine({ base, effects, asks });
 		const response = await source;
 		const imports = { env: engine.imports() };
 		const { instance, module } =
@@ -231,9 +231,11 @@ export class Engine {
 		return engine;
 	}
 
-	constructor({ base, effects }) {
+	constructor({ base, effects, asks = {} }) {
 		this.base = base.endsWith("/") ? base : `${base}/`;
 		this.effects = effects;
+		/** The page's functions `Browser.ask!` asks (D-159), by name: `asks`, then `window.rocxAsks`. */
+		this.asks = asks;
 		this.nodes = [];
 		// Each node's id in the engine's document (elements, the document, rows' comments), kept on the
 		// node itself under a key of this engine's: a WeakMap's table grows with every node it ever held
@@ -450,6 +452,34 @@ export class Engine {
 				// Called once the page is patched (runtime.js's `callEffects`).
 				this.calling.push({ name, effect, arg });
 				return 1;
+			},
+			// `Browser.ask!` (D-159): the page's function, asked at once, its answer written back as
+			// JSON. Nothing by that name, a function that returned nothing (undefined), or one that
+			// threw: unanswered (0), the last two said in the console.
+			js_ask: (ptr, len) => {
+				const [name, arg] = this.fieldsAt(ptr, len);
+				const ask = this.asks[name] ?? globalThis.rocxAsks?.[name];
+				if (typeof ask !== "function") {
+					// Told once a name, as a missing effect is (`js_call`): an app asks again and again.
+					this.unasked ??= new Set();
+					if (!this.unasked.has(name)) {
+						this.unasked.add(name);
+						const plugin = /^([a-z0-9-]+)\.[^.]/.exec(name)?.[1];
+						console.error(`rocx: nothing answers ${name}: ${plugin ? `the ${plugin} plugin's script answers it: is the ${plugin} plugin in the app's plugins?` : `give the engine one (Engine.load(wasm, { asks: { ${name}(arg) {…} } }))`}`);
+					}
+					return 0;
+				}
+				let answer;
+				try {
+					answer = ask(JSON.parse(arg), { under: (url) => this.based(url) });
+				} catch (error) {
+					console.error(`rocx: ${name} threw, so Browser.ask! is unanswered:`, error);
+					return 0;
+				}
+				if (answer === undefined) return 0;
+				const bytes = encoder.encode(JSON.stringify(answer));
+				new Uint8Array(this.ex.memory.buffer, this.ex.rocx_result_room(bytes.length), bytes.length).set(bytes);
+				return bytes.length + 1;
 			},
 			js_open: (ptr, len) => {
 				this.loadAsked = performance.now();

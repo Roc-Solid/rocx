@@ -56,6 +56,13 @@ pub trait Platform: Send + Sync {
     fn call(&self, _name: &str, _arg: &str, _origin: &str) -> bool {
         false
     }
+    /// On the main thread, where Roc asks: `Browser.ask!(name, arg)`'s native half (D-159:
+    /// packages/local's `local.get` and `local.set`), `arg` its JSON. The answer, as JSON; none when
+    /// the phone has no answer by that name. Roc waits for it: it must be quick, and must not call
+    /// back into Roc (`Rocx.send`), though it may read the page (`Rocx.ask`).
+    fn ask(&self, _name: &str, _arg: &str, _origin: &str) -> Option<String> {
+        None
+    }
     /// On the main thread: how far the screen is scrolled now (x, y, in the views' units), kept on
     /// the history entry a navigation leaves (D-138).
     fn scroll(&self) -> (f32, f32) {
@@ -330,6 +337,21 @@ impl rocx_engine::Platform for Phone {
     }
     fn call(&self, name: &str, arg: &str) -> bool {
         call_native(name, arg)
+    }
+    fn ask(&self, name: &str, arg: &str) -> Option<String> {
+        let origin = engine::with(|engine| engine.origin.clone());
+        let answer = PLATFORM.get().and_then(|platform| platform.ask(name, arg, &origin));
+        if answer.is_none() {
+            // Told once a name, as the browser tells it: an app asks again and again.
+            static UNASKED: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
+            if let Ok(mut told) = UNASKED.lock()
+                && !told.iter().any(|each| each == name)
+            {
+                told.push(name.to_string());
+                log(Level::Warn, &format!("rocx native: the phone has no answer called {name} (Browser.ask!): it is unanswered"));
+            }
+        }
+        answer
     }
     fn open(&self, url: &str) -> bool {
         open(url)

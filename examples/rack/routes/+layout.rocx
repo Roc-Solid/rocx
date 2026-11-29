@@ -1,0 +1,123 @@
+import pf.Html
+import pf.Router
+import ../Generated/Paths
+import ../Generated/Styles
+
+## The document around every page: Rack's name as a row of tiles, and its two places, the game and
+## the games played. The styles are a `<link>` to their file, outside `<NoHydration>`, so a phone,
+## which renders the document itself, reads them too.
+view! = |{ meta, children, .. }| {
+	path! = || Router.location!({}).path
+	<>
+		<!doctype html>
+		<html lang="en">
+			<head>
+				<meta charset="utf-8" />
+				<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+				<title>{meta.title}</title>
+				<meta name="description" content="Rack: a score keeper for letter-tile word games, kept on your device. In a browser, on Android and on iOS, with no server." />
+				<meta name="theme-color" content="#1f5f4f" />
+				{Styles.style}
+			</head>
+			<body>
+				<header class="top">
+					<a class="brand" href={Paths.root} aria-label="Rack">
+						{...Shell.tiles.map(|(letter, points)| <span class="tile" aria-hidden="true">{letter}<sub>{points}</sub></span>)}
+					</a>
+					<nav class="places" aria-label="Rack">
+						<a href={Paths.root} aria-current??={if (path!() == Paths.root) "page" else ""}>Game</a>
+						<a href={Paths.games} aria-current??={if (path!() == Paths.games) "page" else ""}>Games played</a>
+					</nav>
+				</header>
+				{...children}
+			</body>
+		</html>
+	</>
+}
+
+## What the layout shows.
+Shell := [].{
+
+	## R, A, C and K as tiles, each with its points in English's set.
+	tiles : List((Str, Str))
+	tiles = [("R", "1"), ("A", "1"), ("C", "3"), ("K", "5")]
+}
+
+<style>
+	:global(html) {
+		--board: #1f5f4f;
+		--board-soft: #d8e9e2;
+		--wood: #f3dfb4;
+		--wood-edge: #d9b878;
+		--paper: #fbf7ee;
+		--ink: #26231f;
+		--ink-soft: #6b645a;
+		--line: #e6dcc8;
+		--danger: #a83a2c;
+	}
+
+	:global(body) {
+		margin: 0;
+		background: var(--paper);
+		color: var(--ink);
+		font-family: system-ui, sans-serif;
+		font-size: 1rem;
+	}
+
+	.top {
+		display: flex;
+		align-items: center;
+		justify-content: space-between;
+		gap: 1rem;
+		max-width: 34rem;
+		margin: 0 auto;
+		padding: 1rem 1rem 0.25rem;
+	}
+
+	.brand {
+		display: flex;
+		gap: 0.2rem;
+		text-decoration: none;
+	}
+
+	.tile {
+		position: relative;
+		display: flex;
+		align-items: center;
+		justify-content: center;
+		width: 1.9rem;
+		height: 1.9rem;
+		border: 1px solid var(--wood-edge);
+		border-radius: 0.3rem;
+		background: var(--wood);
+		color: var(--ink);
+		font-size: 1.1rem;
+		font-weight: 800;
+	}
+
+	.tile sub {
+		position: absolute;
+		right: 0.15rem;
+		bottom: 0.05rem;
+		font-size: 0.55rem;
+		font-weight: 700;
+	}
+
+	.places {
+		display: flex;
+		gap: 0.25rem;
+	}
+
+	.places a {
+		padding: 0.4rem 0.7rem;
+		border-radius: 999px;
+		color: var(--ink-soft);
+		font-weight: 600;
+		text-decoration: none;
+	}
+
+	.places a[aria-current="page"] {
+		background: var(--board-soft);
+		color: var(--board);
+	}
+</style>

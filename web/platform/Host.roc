@@ -154,6 +154,11 @@ Host := [].{
 	## called once the handler is done and the page patched. Anywhere else, it fails.
 	browser_call! : Str, Str => {}
 
+	## In the browser and on a phone: the page's own function by that name (a phone's shell's answer),
+	## given the argument (JSON), asked at once (`Browser.ask!`, D-159): what it answered, as JSON, or
+	## "" when nothing did.
+	browser_ask! : Str, Str => Str
+
 	## An effect (`create_effect!`), owned by what is running: its computation, run now and again
 	## when what it read changes, answers the id of the box (`keep!`) its apply is, which the
 	## runtime runs after the flush, the last apply's cleanups first. On the server, nothing.

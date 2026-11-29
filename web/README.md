@@ -1376,6 +1376,27 @@ on every target").
   keyboard's focus to the element with that id, once the page shows what the handler wrote; from
   an effect's apply, `on_settled!(|| Browser.focus!(…))` focuses a field as its part shows.
 
+### A question for the page: `Browser.ask!` (D-159)
+
+`Browser.ask!(name, arg)` asks the page's function `name` at once and reads what it returns as
+JSON, typed: `Err(Unanswered)` when nothing answers, `Err(BadAnswer(why))` for an answer of another
+type. It is the one call that answers where Roc asks (`Platform::ask`, outside the engine's
+borrow, as the clock is read).
+
+- The page gives the function as `Engine.load(source, { asks: { "local.get"(arg) {…} } })` or on
+  `window.rocxAsks`; a plugin's script registers its own there (packages/local's `local.get` and
+  `local.set`). It is given the argument parsed and `{ under }`, as an effect is, and what it
+  returns is written back as JSON (`js_ask`, the answer in the result buffer). A function that
+  returns nothing (`undefined`) is unanswered.
+- Anywhere: a handler, an effect's apply, a component's body, a memo. Nothing tracks it.
+- A name nothing answers is said once on the console (with the plugin whose script would answer
+  it); a function that throws is said, and unanswered.
+- The server's render has no page: everything is unanswered there. So reading what the device
+  keeps while the page hydrates would make the browser's first render differ from the server's
+  (a `Mismatch` where a branch or a row differs). Ask after it, in an effect's apply
+  (`on_settled!`), as packages/local does.
+- On a phone the shell answers by the same names (AGENTS.md, "Ecosystem packages on every target").
+
 ### Drag and drop (D-029)
 
 Drag and drop are events too (engine.js's `dragAndDrop`; the engine says which elements take

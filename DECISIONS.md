@@ -9458,6 +9458,72 @@ flag, is one to test; if it must, master reverts the landing.
 are in git's history. The browser can't go back alone: the tests and the build now expect the
 engine.
 
+## D-159 `Browser.ask!`, a call that answers; packages/local keeps signals on the device
+
+**Status.** Built (2026-11-29), for examples/rack, the first app with no server (the maintainer's
+plan in examples/rack/README.md; their answers: data on the device through a primitive and a
+package, not a platform module).
+
+**Context.** An app that keeps its data on the device has to read it back. `Browser.call!` answers
+nothing: it runs once the handler is done (after the page is patched in the browser), and the
+`Platform` rule was that nothing comes back from a call. packages/push's PROPOSALS.md (§5) already
+asked for a call with an answer. The engine had a kept value (`Platform::stored`), but only for the
+tab's id, in `sessionStorage`, behind the `live` feature.
+
+**Options.**
+1. `Browser.ask!(name, arg)`: the page's function (a phone's shell's answer) asked at once, its
+   return value read back as JSON, with a half on each target by name; storage a package on it.
+2. A `Local` module in the platform (`Local.get!`, `Local.set!`), a hosted function each, answered by
+   the engine's `stored`/`store` on every target.
+3. A package alone: a script that dispatches a DOM event the component listens for (as
+   packages/push's button does), the value arriving after the page is drawn.
+
+**Decision.** 1 (D-025: the platform gets the one primitive a package can't build; the storage is
+a package).
+
+- **`Browser.ask! : Str, arg => Try(answer, [Unanswered, BadAnswer(Str)])`**, `arg` encodable and
+  `answer` parseable, as `Browser.call!`'s and `Endpoint`'s are. Anywhere (a handler, an effect's
+  apply, a component's body, a memo), answered at once; nothing tracks it. `Err(Unanswered)` when
+  nothing answers the name (or the function returned nothing), and always in the server's render,
+  which has no page; `Err(BadAnswer(why))` for an answer of another type.
+- **The host:** `Host.browser_ask! : Str, Str => Str` ("" for unanswered) on both platforms, written
+  once in `engine/src/hosted.rs` (D-158), which asks `Platform::ask` outside the engine's borrow, as
+  it asks the clock. `Platform::ask` is the rule's exception, said in platform.rs.
+  - **The browser** (web/host's `js_ask`): `Engine.load(wasm, { asks })`, then `window.rocxAsks`;
+    the function is given the argument parsed and `{ under }`, as an effect is; what it returns is
+    written back as JSON. A name nothing answers is said once on the console (with the plugin whose
+    script would answer it, as for a missing effect); a function that throws is said and unanswered.
+  - **The phones:** rocx-native's shell trait has `ask(name, arg, origin)`; Android's is
+    `Rocx.answer` (Kotlin, `Calls.answer`), called from Rust by JNI with its local references let
+    go of; iOS's shell answers in Rust; the Mac runner keeps packages/local's values for the run.
+    A name the phone doesn't answer is logged once.
+- **packages/local:** `Local.signal!(key, default)`, a signal that keeps itself (solid-primitives'
+  `makePersisted` the Roc way: a key and a default, the value's type its JSON's); `Local.loaded!`
+  (whether the kept values are in); `Local.read!`, `Local.write!`. What the device keeps is read in
+  an `on_settled!`: after a browser hydrates the server's HTML, rendered with the default (reading
+  it before would make the first render differ: a `Mismatch` where a branch or a row differs), and
+  at once on a phone. Each `set!` writes at once. The browser's half is the plugin's script
+  (`LocalStore.plugin({})`, `localStorage`); Android keeps it in the app's `SharedPreferences`
+  (`rocx.local`), iOS in `NSUserDefaults` (`rocx.local.<key>`). A browser that keeps nothing (storage
+  off, or full) answers `false` to a write: the value lives as long as the page.
+- **Tests:** web/test (a body's ask answered in the browser and unanswered in the server's render; a
+  handler's answered, given `{ under }`; one nothing answers; one of another type; one that throws,
+  said on the console; a hydrated page whose body asks, unchanged); examples/rack's browser and
+  static-copy tests (a game kept through a reload, in Gecko and Chromium); the Mac runner, Android's
+  emulator and iOS's simulator (kept through a restart of the app).
+
+**Why.** One primitive answers what every target can answer at once (a kept value, a setting, the
+clipboard's text), and keeps each target's half a name and JSON, as `Browser.call!`'s are; the
+storage, its keys and its timing are a package's choices, which apps can replace. A platform module
+would have put one feature's API in the platform; an event would have drawn the page twice.
+
+**Costs.** A synchronous call can't wait (IndexedDB, a permission's prompt): those stay
+`Browser.call!` and an event back. The kept data is read after the page is drawn, so a page shows a
+placeholder until `Local.loaded!` says it's in (Rack's does). Two tabs don't see each other's writes
+until a reload (solid-primitives' `sync`; TODO.md).
+
+**Reversible:** yes. `Browser.ask!` is new, and packages/local and examples/rack are its only users.
+
 ## D-160 The phone draws an app's pages itself, with no document: a pure SPA, and apps with no server
 
 **Status.** Built (2026-11-29), the maintainer's choice (examples/rack/README.md: "the phone as a pure

@@ -422,6 +422,10 @@ Host := [].{
 	## renders without it, so it fails here.
 	browser_call! : Str, Str => {}
 
+	## A question for the page's own function (`Browser.ask!`, D-159). The server renders without a
+	## page, so nothing answers: "".
+	browser_ask! : Str, Str => Str
+
 	## Effects and cleanups are the browser's: on the server none runs (their boxes are let go of),
 	## since nothing they would undo started.
 	effect_new! : Box(() => Str) => {}

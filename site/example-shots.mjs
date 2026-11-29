@@ -112,6 +112,38 @@ const scenes = {
 		}
 	},
 
+	async rack(browser) {
+		const run = await plain("rack");
+		try {
+			// A game three moves in, entered as a person enters them; its data is the browser's (localStorage).
+			await shoot(browser, run.app.url, "rack", "game", "/", {
+				phone: true,
+				act: async (tab) => {
+					await tab.findByText("New game");
+					for (const name of ["Ada", "Bo", "Cy"]) {
+						await (await tab.findByLabelText("A new player's name")).fill(name);
+						await (await tab.findByRole("button", { name: "Add" })).click();
+					}
+					await (await tab.findByRole("button", { name: "Start the game" })).click();
+					for (const [who, points, seven] of [["Ada", "24", false], ["Bo", "18", false], ["Cy", "30", true], ["Ada", "9", false]]) {
+						await (await tab.findByLabelText(`${who}'s move`)).fill(points);
+						if (seven) await (await tab.findByRole("button", { name: "All 7 · +50" })).click();
+						await (await tab.findByRole("button", { name: "Add the move" })).click();
+					}
+					await tab.findByText("Bo's move");
+				},
+			});
+			// The same page on Android's emulator and iOS's simulator, built --no-server, taken by hand
+			// (examples/rack/README.md): a phone isn't something this script can start.
+			for (const file of ["android", "ios"]) {
+				copyFileSync(join(root, "examples", "rack", "screens", `${file}.webp`), join(out, "rack", `${file}.webp`));
+				console.log(`rack/${file} (phone, from examples/rack/screens)`);
+			}
+		} finally {
+			await run.stop();
+		}
+	},
+
 	async board(browser) {
 		const { started, as } = await helpers("board", "app.mjs");
 		const run = await started();

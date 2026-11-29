@@ -132,6 +132,19 @@ AppNotes := [].{
 			],
 		},
 		{
+			name: "rack",
+			kind: App,
+			path: Paths.examples_rack,
+			blurb: "A score keeper for word games, with no server",
+			summary: "A score keeper for letter-tile word games: the players remembered, each move's points (and the 50 for all seven tiles), moves fixed and undone, the end with each player's tiles left, and the games played. Everything is kept on the device, so it runs as a static copy in a browser and as an app on Android and iOS, with no server at all.",
+			shows: ["An app with no server: a static copy on the web, phone apps built --no-server", "Signals kept on the device: packages/local, on Browser.ask!", "One page drawn by the browser, Android and iOS (D-160)", "A placeholder until what the device keeps is read, so nothing flashes by"],
+			shots: [
+				{ file: "game", alt: "A game of three on a phone-sized browser: each player's score, whose move it is, the field for its points, and the moves so far", caption: "A game in progress, in a phone's browser", phone: Bool.True },
+				{ file: "android", alt: "The same page on Android's emulator, drawn as native views, its data in the app's SharedPreferences", caption: "On Android, with no server", phone: Bool.True },
+				{ file: "ios", alt: "The same page on iOS's simulator, drawn as UIKit views, its data in the app's NSUserDefaults", caption: "On iOS, with no server", phone: Bool.True },
+			],
+		},
+		{
 			name: "echo",
 			kind: Benchmark,
 			path: Paths.examples_echo,

@@ -195,19 +195,22 @@ simulator so far). On each one it should either work or say clearly what it does
 
 - Pure Roc and server-side code run the same everywhere, so prefer them.
 - Anything that reaches past Roc on the client needs a half for each target. That covers a
-  `Browser.call!` effect, a script in the package's `static/`, and a custom element:
-  - In the browser, the package's script handles it.
+  `Browser.call!` effect, a `Browser.ask!` question (D-159: answered at once), a script in the
+  package's `static/`, and a custom element:
+  - In the browser, the package's script handles it (`window.rocxEffects`, `window.rocxAsks`).
   - On Android, a native handler with the same name handles it: `native/android/…/Calls.kt` for
-    calls, or an element or page half for scripts.
-  - On iOS, the shell answers only `clipboard.write` so far (rocx-native answers rocx's own calls,
-    such as `Browser.focus!`, on both phones), and has no element or page halves yet (TODO.md).
+    calls (`Calls.call`) and questions (`Calls.answer`), or an element or page half for scripts.
+  - On iOS, the shell (`native/ios/src/shell.rs`, `Ios::call` and `Ios::ask`) answers only
+    `clipboard.write` and packages/local's `local.get` and `local.set` so far (rocx-native answers
+    rocx's own calls, such as `Browser.focus!`, on both phones), and has no element or page halves
+    yet (TODO.md).
 - Keep that contract to a name and JSON arguments, with nothing only a browser has, so an iOS half
   can answer it the same way.
 - Where a target can't do something, the call does nothing and doesn't fail (`vibrate` on a
   desktop browser, for example), and the README says so.
 - A native-only feature ends up in an app only when the app uses it.
 - The package's README has an "On a phone" section that says what each target does. See
-  `packages/audio` and `packages/vibrate`.
+  `packages/audio`, `packages/vibrate` and `packages/local`.
 
 ## Docs and commits
 
