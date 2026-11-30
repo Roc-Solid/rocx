@@ -1,0 +1,43 @@
+import pf.Html
+import pf.Solid exposing [create_signal!, on_frame!, on_frame_with!]
+import Spinner
+
+## Frames (`on_frame!`, `on_frame_with!`, D-183), for the tests (`frames_app.roc`): a spinner in an
+## if, whose frames go with it, each frame's milliseconds kept (`last`); frames while a signal says
+## so, each run counted and its first frame's milliseconds kept (`first`); and a handler that calls
+## `on_frame!`, which fails, since nothing would stop it.
+Frames := [].{
+	view! : {} => Html
+	view! = |{}| {
+		(shown!, set_shown!) = create_signal!(Bool.True)
+		(spun!, set_spun!) = create_signal!(0.U64)
+		(last!, set_last!) = create_signal!(0.0)
+		(running!, set_running!) = create_signal!(Bool.False)
+		(ran!, set_ran!) = create_signal!(0.U64)
+		(first!, set_first!) = create_signal!(0.0)
+		on_frame_with!(
+			|ms| {
+				if (ran!() == 0) set_first!(ms) else {}
+				set_ran!(ran!() + 1)
+			},
+			{ running: running! },
+		)
+		<div class="frames">
+			<button class="toggle" on:click={|| set_shown!(!shown!())}>Toggle</button>
+			{if shown!() {
+				<Spinner
+					spin!={|ms| {
+						set_spun!(spun!() + 1)
+						set_last!(ms)
+					}}
+				/>
+			}}
+			<p class="spun">{spun!().to_str()}</p>
+			<p class="last">{last!().to_str()}</p>
+			<button class="run" on:click={|| set_running!(!running!())}>Run</button>
+			<p class="ran">{ran!().to_str()}</p>
+			<p class="first">{first!().to_str()}</p>
+			<button class="in-handler" on:click={|| on_frame!(|_| {})}>In a handler</button>
+		</div>
+	}
+}

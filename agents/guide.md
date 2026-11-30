@@ -148,6 +148,11 @@ post! : { request : Server.Request, params : {}, context : Gate.Member, body : {
 - A signal's setter compares too: given a value `==` the one it has, it does nothing, so don't guard
   a setter with your own `if`. A signal of a value that holds a function (a timer's `clear!`, a
   `Leave`) is made by `create_signal_with!(value, { equals: |_, _| Bool.False })`.
+- What moves each animation frame: `on_frame!(|ms| …)` in the component's body (frames for as
+  long as it lives), or `on_frame_with!(|ms| …, { running: moving! })` with `moving! =
+  create_memo!(|| drawn!() != goal!())`, so a page where nothing moves asks for no frames. There is
+  no `on:frame` attribute. Timers are `set_interval!` and `set_timeout!`; each stops with what
+  started it.
 - A page reads its data with `Api.get_x(params).read!()` inside a memo. While the server renders,
   the read is answered in-process and the answer travels with the page, so hydrating fetches
   nothing. A refusal fails the read for the nearest `<Errored>`; use `.send!({})` to get it as a

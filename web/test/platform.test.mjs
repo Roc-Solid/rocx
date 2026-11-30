@@ -60,6 +60,7 @@ if (!skip) {
 		["nested", join(here, "app", "nested_app.roc"), "dev"],
 		["scroller", join(here, "app", "scroller_app.roc"), "dev"],
 		["timers", join(here, "app", "timers_app.roc"), "dev"],
+		["frames", join(here, "app", "frames_app.roc"), "dev"],
 		["props", join(here, "app", "props_app.roc"), "dev"],
 		["untracked", join(here, "app", "untracked_app.roc"), "dev"],
 		["untracked-dev", join(out, "dev-app", "main.roc"), "dev"],
@@ -1456,6 +1457,99 @@ window.hydrated = true;
 		}
 	});
 
+
+	test("frames (D-183): on_frame! runs a handler every animation frame for as long as its component lives, named by its first element; on_frame_with! while a signal says so; a handler can't start them; the server runs none", async () => {
+		const wasm = readFileSync(join(out, "frames.wasm"));
+		const server = await Engine.load(wasm);
+		const { html } = server.renderToString({ path: "/" });
+		assert.match(html, /<p class="spinner">spinning<\/p>/);
+		assert.match(html, /<p class="spun"><!--x-->0<!--\/x--><\/p>/, "no frame while the server renders");
+		const before = server.live();
+		for (let i = 0; i < 20; i++) server.renderToString({ path: "/" });
+		assert.equal(server.live(), before, "the frames' handlers, let go of while rendering");
+		const dir = mkdtempSync(join(tmpdir(), "rocx-frames-"));
+		cpSync(join(web, "engine.js"), join(dir, "engine.js"));
+		writeFileSync(join(dir, "frames.wasm"), wasm);
+		const page = `<!doctype html><html><body><div id="app">${html}</div>
+<script type="module">
+import { Engine } from "/engine.js";
+window.runtime = await Engine.load(fetch("/frames.wasm"));
+window.named = [];
+window.runtime.observer = { frame: ({ node }) => window.named.push(node?.className ?? null) };
+window.runtime.hydrate(document.getElementById("app"));
+window.hydrated = true;
+</script></body></html>`;
+		const site = await serve(dir, (path) => (path === "/" ? page : null));
+		try {
+			const tab = await browser.page();
+			await tab.goto(`${site.url}/`);
+			await tab.wait("window.hydrated === true", 3000);
+			assert.deepEqual(tab.console, [], "hydrated without a mismatch");
+			const number = async (selector) => Number(await tab.eval(`document.querySelector(${JSON.stringify(selector)}).textContent`));
+			const named = async () => {
+				const all = await tab.eval("window.named");
+				await tab.eval("window.named = []");
+				return all;
+			};
+
+			// The spinner's frames run once it is hydrated, each given the time since the last (at
+			// most 100 ms), and each named by the spinner's first element.
+			await tab.wait("Number(document.querySelector('.spun').textContent) >= 5");
+			const last = await number(".last");
+			assert.ok(last > 0 && last <= 100, `a frame's milliseconds: ${last}`);
+			const spinning = [...new Set(await named())];
+			assert.deepEqual(spinning, ["spinner"], "named by the component's first element");
+			assert.equal(await tab.eval("window.runtime.frameWanted"), true);
+
+			// Hidden, the spinner goes and its frames with it: none asked for, none run.
+			await tab.click(".toggle");
+			await tab.wait("document.querySelector('.spinner') === null");
+			await tab.wait("window.runtime.frameWanted === false");
+			const spun = await number(".spun");
+			await named();
+			await sleep(150);
+			assert.equal(await number(".spun"), spun, "no frame once the spinner is gone");
+			assert.deepEqual(await named(), [], "no frame told");
+			const idle = await tab.eval("window.runtime.kept.size");
+
+			// on_frame_with!: no frame until its signal says so, then frames, each run from 16.7 ms.
+			assert.equal(await number(".ran"), 0);
+			await tab.click(".run");
+			await tab.wait("Number(document.querySelector('.ran').textContent) >= 5");
+			assert.equal(await tab.eval("document.querySelector('.first').textContent").then(Number).then((ms) => Math.round(ms * 10) / 10), 16.7, "a run's first frame: 16.7 ms");
+			assert.deepEqual([...new Set(await named())], ["frames"], "named by its own component's first element");
+			await tab.click(".run");
+			await tab.wait("window.runtime.frameWanted === false");
+			const ran = await number(".ran");
+			await sleep(150);
+			assert.equal(await number(".ran"), ran, "its signal false: no frame");
+			assert.equal(await tab.eval("window.runtime.kept.size"), idle, "its handler, let go of");
+
+			// Started and stopped again and again, it leaves nothing behind; neither does the spinner.
+			const live = await tab.eval("window.runtime.live()");
+			for (let i = 0; i < 4; i++) {
+				await tab.click(".run");
+				await tab.click(".toggle");
+				await sleep(40);
+				await tab.click(".run");
+				await tab.click(".toggle");
+				await tab.wait("window.runtime.frameWanted === false");
+			}
+			assert.equal(await tab.eval("window.runtime.live()"), live, "every handler, let go of");
+
+			// In an event handler, on_frame! fails: nothing would stop it.
+			await tab.click(".in-handler");
+			await tab.wait("window.runtime.frameWanted === false");
+			assert.ok(
+				tab.console.some(({ type, text }) => type === "error" && /on_frame! is called in a component's body, a computation or an effect/.test(text)),
+				`said why: ${JSON.stringify(tab.console)}`,
+			);
+			assert.deepEqual(tab.errors, []);
+		} finally {
+			await site.close();
+			rmSync(dir, { recursive: true, force: true });
+		}
+	});
 
 	test("transitions: rows and parts play theirs as they come and go, stay until they have, and nothing plays on load", async () => {
 		const wasm = readFileSync(join(out, "fades.wasm"));

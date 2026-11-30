@@ -227,7 +227,7 @@ The computer's address is `ipconfig getifaddr en0` (en1, en2; Linux's `hostname 
 - **The dev client** (`build.sh --dev-client`: `rocx-dev.apk`, `dev.rocx.devclient`, 2.8 MB since
   D-150: the shell's dex and Kotlin's library's, whole) is the
   Kotlin shell with the host as `libhost.so` (`native/android-dev`: native/android's `dev` feature
-  and native/core's `dynamic` one, the engine's), which exports the 69 hosted functions and Roc's memory
+  and native/core's `dynamic` one, the engine's), which exports the 70 hosted functions and Roc's memory
   functions, and no app. Every 150 ms it asks the server for `/rocx/android/latest.json`; a new
   build's library is downloaded into the app's files and loaded in place of the last
   (`Rocx.reload`: `dlopen`, `roc_mount` and `roc_run` from `dlsym`).
@@ -717,7 +717,7 @@ object Confirm : PageHalf() {
 ## Motion, keys and presses (D-142)
 
 What moves on a phone moves as it does in a browser, worked out by the host (`native/core/src/
-motion.rs`) and drawn by the applier, with no Roc running for a frame (but `on:frame`'s handlers):
+motion.rs`) and drawn by the applier, with no Roc running for a frame (but `on_frame!`'s handlers):
 
 - **The frame loop.** While anything moves, Kotlin's `Choreographer` asks the host for each frame of
   the display (`Frames.kt`, `Rocx.tick(frameTimeNanos)`); the host works out every moving view's look
@@ -753,7 +753,7 @@ motion.rs`) and drawn by the applier, with no Roc running for a frame (but `on:f
   `::view-transition-new(root)`'s on the new page's outermost views that hold no named one (a
   quarter-second cross-fade without such rules); the picture goes after. Named groups of their own
   (an element's old and new pictures morphing) aren't drawn: a named element simply stays.
-- **`on:frame`** runs each frame while its element is on the page, given the time since its last
+- **`on_frame!`** runs each frame while what made it lives (D-183), given the time since its last
   frame (the charts package's glides, an area chart's bands).
 - **Keys** (`Keys.kt`): a hardware keyboard's keys are `keydown` and `keyup` on the focused element or
   the body, as a browser gives them: `KeyboardEvent.key` (`k`, `/`, `ArrowDown`), the key's `code`,
@@ -810,7 +810,7 @@ All of it in [evidence/](evidence/), made by `evidence/run.sh` and `evidence/web
 ## The hosted functions
 
 All 63 were there when it landed (2026-11-24): 49 when the spike was built, and 14 that master's
-D-040, D-053 and D-054 brought. web/platform has 69 now (`Host.roc`), each written once in
+D-040, D-053 and D-054 brought. web/platform has 70 now (`Host.roc`), each written once in
 `engine/src/hosted.rs` for every front end since D-158. 46 do what runtime.js's imports did: `keep!`, `signal_new!`, `signal_get!`,
 `signal_set!`, `memo_new!`, `memo_done!`, `memo_get!`, `refresh!`, `is_pending!`, `fail!`,
 `event_value!`, `boundary!`, `problem!`, `retry!`, `for_new!`, `row_index!`, `row_set!`,
@@ -1027,7 +1027,7 @@ D-142's, the same app (its dev server, load average 4–6):
 | A calendar post's glide between days | 16 frames, p50 17 ms, p99 18 ms |
 | A tap to the screen patched | 0.24–0.48 ms (a header link, before its navigation) |
 | A still page | no frames drawn (Choreographer asked for none) |
-| `on:frame` (the uptime example's sparklines gliding after a live check, in the dev client) | a render a frame, the host's tick 2.6 ms on average (at most 5–11 ms: unoptimised Roc), each frame resending the redrawn `<svg>`s whole (about 23 KB of ops for four) |
+| `on_frame!` (`on:frame` when measured: the uptime example's sparklines gliding after a live check, in the dev client) | a render a frame, the host's tick 2.6 ms on average (at most 5–11 ms: unoptimised Roc), each frame resending the redrawn `<svg>`s whole (about 23 KB of ops for four) |
 
 D-154's and D-155's (the benchmark page on the Mac, `cargo test --release -p rocx-native thousand
 -- --ignored --nocapture`, against master's from the same commit under the same load; the emulator
@@ -1108,7 +1108,7 @@ against the old step (kotlinc and R8 over the shell, the halves and Kotlin's lib
    roles beyond the platform's own views, picked files' own names from the photo picker, a glide's lift
    above what clips it (D-031's `lift`: a card gliding out of a box that clips is cut off), a view
    transition's named groups' own morph (a named element stays as it is), the Meta key (Android's own:
-   ⌘K reaches no app, Ctrl+K does), and an `<svg>` an `on:frame` redraws sent whole each frame (one
+   ⌘K reaches no app, Ctrl+K does), and an `<svg>` an `on_frame!` redraws sent whole each frame (one
    property, D-063's: a chart's glide costs a few ms a frame).
 9. **Typing.** Once, `adb shell input text` typed while the keyboard was still starting gave a
    doubled first letter ("hhello"); with the keyboard up it never did. Whether that is adb and

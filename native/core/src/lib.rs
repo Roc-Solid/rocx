@@ -142,7 +142,7 @@ pub trait Platform: Send + Sync {
     fn cache_dir(&self) -> Option<String> {
         None
     }
-    /// On the main thread (D-142): something moves (an animation, `on:frame`), so the display's
+    /// On the main thread (D-142): something moves (an animation, `on_frame!`), so the display's
     /// frames are wanted: `tick` each one until it answers false. Called again while they are.
     fn frames(&self) {}
 }
@@ -661,7 +661,7 @@ pub fn key(id: u64, name: &str, value: &str) -> bool {
 }
 
 /// A frame of the phone's display (D-142: Android's Choreographer), at `now` ms on its clock:
-/// `on:frame`'s handlers run (and what they changed is sent), then every moving view's look is.
+/// `on_frame!`'s handlers run (and what they changed is sent), then every moving view's look is.
 /// Whether more frames are wanted.
 pub fn tick(now: f64) -> bool {
     if !engine::started() {

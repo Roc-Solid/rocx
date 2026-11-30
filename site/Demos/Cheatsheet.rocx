@@ -25,7 +25,7 @@ Cheatsheet := [].{
 		{ write: "on:keydown.Mod+K={|| …}", means: "Runs for that key with exactly those modifier keys held: Shift, Ctrl, Alt, Meta, and Mod (⌘ on macOS, Ctrl elsewhere)." },
 		{ write: "<Document on:keydown.Escape={|| …} />", means: "Handlers on the whole document while it is there; it renders nothing. <Window on:resize={…} /> is the window's." },
 		{ write: "on:keydown.keys={|keys| …}", means: "Gives the handler the key and the modifier keys held: keys.key, keys.shift, keys.mod…" },
-		{ write: "on:frame.ms={|ms| …}", means: "Runs every animation frame, given the milliseconds since the last, while the element is on the page." },
+		{ write: "on_frame!(|ms| …)", means: "In a component's body: runs every animation frame while it is on the page, given the milliseconds since the last. on_frame_with!(|ms| …, { running: moving! }) runs while moving!() is true." },
 		{ write: "transition={Transition.fade}", means: "Plays as the element's row or part comes and goes; transition:in and transition:out play one way. A row that goes stays until it has." },
 		{ write: "(count!, set_count!) = create_signal!(0)", means: "A signal: an accessor, which whatever reads it subscribes to, and a setter." },
 		{ write: "total! = create_memo!(|| …)", means: "A value computed from signals once per change, for everything that reads it." },

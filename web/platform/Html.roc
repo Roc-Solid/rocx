@@ -46,7 +46,6 @@ Html :: [
 		OnKeys(Str, Html.Keys => {}),
 		OnNamedKey(Str, Str, () => {}),
 		OnPrevent(Str, () => {}),
-		OnFrame(F64 => {}),
 		OnViewport(Html.Viewport => {}),
 		OnPoint(Str, Html.Point => {}),
 		OnData(Str, List(Html.DragItem) => {}),
@@ -375,12 +374,6 @@ Html :: [
 	on_prevent : Str, (() => {}) -> Attr
 	on_prevent = |event, handler| OnPrevent(event, handler)
 
-	## A handler run every animation frame while the element is on the page (`on:frame.ms={|ms| …}`),
-	## given the milliseconds since the last one (at most 100: a tab that comes back resumes, rather
-	## than jumps).
-	on_frame : (F64 => {}) -> Attr
-	on_frame = |handler| OnFrame(handler)
-
 	## A handler given what of the element's content shows (`on:viewport={|view| …}`, a
 	## `Html.Viewport`): once the element is on the page, then each time it scrolls or changes size, at
 	## most once an animation frame. Nothing runs on the server, which can't measure: render a first
@@ -624,7 +617,7 @@ Html :: [
 		)
 
 	## Handlers on the whole document (`<Document on:keydown.Mod+K={open!} />`), written as an
-	## element's are (any but `on:frame.ms`): attached where it is rendered, and taken off when that
+	## element's are: attached where it is rendered, and taken off when that
 	## goes (an `if`'s branch switched, a row going), as Solid's `makeEventListener` is. Nothing on the
 	## page, on the server or in the browser.
 	on_document : List(Attr) -> Html
@@ -1056,7 +1049,6 @@ attribute! = |tag, attribute|
 		OnKeys(event, handler) => "[\"onk\",${json_str(event)},${keep!(|| handled!(|| handler(keys_of(Host.event_value!({})))))},\"keys\"]"
 		OnNamedKey(event, wanted, handler) => "[\"on\",${json_str(event)},${keep!(|| handled!(handler))},${json_str(wanted)}]"
 		OnPrevent(event, handler) => "[\"onp\",${json_str(event)},${keep!(|| handled!(handler))}]"
-		OnFrame(handler) => "[\"frame\",\"frame\",${keep!(|| handled!(|| handler(frame_ms(Host.event_value!({})))))}]"
 		OnViewport(handler) => "[\"view\",\"viewport\",${keep!(|| handled!(|| handler(viewport_of(Host.event_value!({})))))}]"
 		OnPoint(event, handler) => "[\"pt\",${json_str(event)},${keep!(|| handled!(|| handler(point_of(Host.event_value!({})))))}]"
 		OnData(event, handler) => "[\"on\",${json_str(event)},${keep!(|| handled!(|| handler(drag_items_of(Host.event_value!({})))))},\".data\"]"
@@ -1302,11 +1294,6 @@ pairs_json = |items| "[${Str.join_with(items.map(|(kind, value)| "[${json_str(ki
 
 expect pairs_json([("text/plain", "a \"b\"")]) == "[[\"text/plain\",\"a \\\"b\\\"\"]]" and pairs_json([]) == "[]"
 
-## A frame's milliseconds, from the whole microseconds the runtime sends (Roc reads an integer with
-## far less code than a float), at most 100.
-frame_ms : Str -> F64
-frame_ms = |micros| F64.min((U64.from_str(micros) ?? 0).to_f64() / 1000.0, 100.0)
-
 ## A style's value, if it is plain: letters, digits, spaces and `.,%#()-+`, and no function but
 ## one that computes a value (`css_functions`); otherwise none.
 safe_css : Str -> Str
@@ -1467,7 +1454,6 @@ expect plain_property("color") and plain_property("-webkit-line-clamp") and plai
 expect Html.to_str(Html.element("h1", [Html.attr("style", "font-size: 22px"), Html.style_var("color", "#11734b"), Html.style_var("background", "url(x)"), Html.style_var("x;y", "red")], [])) == "<h1 style=\"font-size: 22px; color: #11734b\"></h1>"
 expect keys_of("01001k") == { key: "k", shift: Bool.False, ctrl: Bool.True, alt: Bool.False, meta: Bool.False, mod: Bool.True }
 expect keys_of("10000Enter").shift and keys_of("10000Enter").key == "Enter" and keys_of("").key == ""
-expect frame_ms("16667") > 16.6 and frame_ms("16667") < 16.7 and frame_ms("500000") == 100.0
 expect Html.to_str(Html.join([Html.doctype({}), Html.element("p", [], [Html.text("Tom & 'Jerry' <b>"), Html.empty({})])])) == "<!doctype html><p>Tom &amp; &#39;Jerry&#39; &lt;b&gt;</p>"
 expect Html.to_str(Html.element("style", [], [Html.source_text("p > a { color: red }")])) == "<style>p > a { color: red }</style>"
 expect Html.to_str(Html.element("li", [Html.attr("id", "a"), Html.attr("class", "row"), Html.class_if("active", Bool.True), Html.class_if("gone", Bool.False)], [])) == "<li class=\"row active\" id=\"a\"></li>"

@@ -1,0 +1,13 @@
+import pf.Html
+import pf.Solid exposing [on_frame!]
+
+## A spinner, for the tests: it calls `spin!` every animation frame, with `on_frame!` in its body.
+## The frames are the spinner's: when it goes, they stop. Its first element (`p.spinner`) is named
+## as the one that ran them.
+Spinner := [].{
+	view! : { spin! : (F64 => {}) } => Html
+	view! = |{ spin! }| {
+		on_frame!(spin!)
+		<p class="spinner">spinning</p>
+	}
+}

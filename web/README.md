@@ -135,7 +135,7 @@ Both are made with only what the app uses (D-087's way, on the engine since D-15
 - **The engine's features.** Nine parts of the engine are cargo features (`engine/Cargo.toml`, passed
   on by `web/host/Cargo.toml`): `nav` (navigating in place), `live` (`listen!` and channels),
   `motion` (transitions and glides), `drag` (a drag's data and image), `point`
-  (`on:<event>.point`), `frames` (`on:frame`), `forms` (a form's submit sent by the engine), `files`
+  (`on:<event>.point`), `frames` (`on_frame!`), `forms` (a form's submit sent by the engine), `files`
   (file inputs, `fileOf`, multipart) and `templates` (a list's rows as copies of a template).
   `Static.features!` reads the browser's copy of the app's code and its packages' folders for the
   words each is written with (`Html.transition`, `subscribe!`, a `"form"`, more than one page…), and
@@ -210,7 +210,7 @@ Attributes are arrays, their kind first:
 | `on` | `Html.on`, `on_value`, `on_checked` (and `on_visible`, written as one), `on_named_key` (a fourth item: the key, `"Shift+Enter"`), `on_data` (`".data"`), `on_files` (`".files"`) |
 | `onk` | `Html.on_keys` (a fourth item, `"keys"`) |
 | `onp` | `Html.on_prevent`: `on:click.prevent` |
-| `frame`, `view`, `pt` | `Html.on_frame`, `Html.on_viewport`, `Html.on_point` |
+| `view`, `pt` | `Html.on_viewport`, `Html.on_point` |
 | `dd`, `ddo` | `Html.drag_data`, `Html.drag_image`, and their computed forms |
 | `k`, `ko` | `Html.key`, `Html.key_of` |
 | `tr`, `tro` | `Html.transition`, `Html.transition_of` |
@@ -448,6 +448,34 @@ effects' applies and timers, not while rendering: markup made from the time woul
 server's, and hydration would refuse it. A date that decides what a page shows comes from the
 server, and so does a deadline (a countdown counts to it by this clock). There is no
 `Time.sleep!` here: `set_timeout!` waits.
+
+### Frames (D-183)
+
+`on_frame!(|ms| …)` runs its handler every animation frame, as a click's runs, given the
+milliseconds since the last frame (at most 100, so a tab that comes back resumes rather than
+jumps; 16.7 the first time). It is a hook, like a timer: called in a component's body, it runs from
+the first frame the component's markup is on the page (one a `<Loading>` holds back waits) for as
+long as the component lives; in a computation, until it runs again; in an effect's apply, until the
+next apply. In an event handler it fails, since nothing would stop it.
+
+`on_frame_with!(|ms| …, { running: moving! })` runs frames only while `running` (an accessor, the
+signal or memo passed as it is) is true: an effect of `running` that calls `on_frame!` in its apply
+when it turns true, and whose cleanup stops it when it turns false. A page where nothing moves asks
+for no frames. Each run begins again, its first `ms` 16.7.
+
+```roc
+(drawn!, set_drawn!) = create_signal!(untrack!(goal!))
+moving! = create_memo!(|| drawn!() != goal!())
+on_frame_with!(|ms| set_drawn!(glide(drawn!(), goal!(), ms)), { running: moving! })
+```
+
+The engine (`engine/src/engine/motion.rs`, `Host.frames!`) keeps each handler with its owner's
+cleanups and asks its front end for frames while any is left: the browser's
+`requestAnimationFrame` (web/engine.js's `wantFrames`, from the batch's `frames`), a phone's display
+(native/README.md). The page's observer is told which ran by the component's first element
+(`frame`, below). Solid has no frame primitive: Solid Primitives' `createRAF` is the nearest, a
+loop started and stopped by hand, where here an owner's cleanups stop it and `running` starts it.
+The server runs no frame.
 
 ### A value read by parts (D-171)
 
@@ -1347,8 +1375,8 @@ builds or patches) get the base, as the static export gives the server's.
 - `.keys` (`Html.on_keys`) gives the handler an `Html.Keys` record: `key`, `shift`, `ctrl`, `alt`,
   `meta`, `mod`.
 - `.prevent` prevents the default first (a link's click taken over).
-- `on:frame.ms` runs every animation frame while its element is on the page, given the
-  milliseconds since the last (at most 100).
+- Frames aren't an element's event: `on_frame!(|ms| …)` is a hook in the component's body
+  ([Frames](#frames-d-183)). `on:frame.ms` is refused with what to write.
 - `on:viewport` (`Html.on_viewport`) gives an `Html.Viewport` (`top`, `left`: how far it is
   scrolled; `width`, `height`: what shows inside its borders; whole pixels): once the element is on
   the page, then each time it scrolls or changes size, at most once an animation frame and only
@@ -1365,7 +1393,7 @@ builds or patches) get the base, as the static export gives the server's.
 ### `<Document>` and `<Window>`
 
 `<Document on:keydown.Mod+K={open!} />` puts handlers on the whole document; `<Window on:resize={…}
-/>` on the window. They are written as an element's are, any but `on:frame.ms`. rocx writes
+/>` on the window. They are written as an element's are. rocx writes
 `Html.on_document([…])` (`{"t":"listen","to":"document"}`), unless the file has a module of that
 name, which is then a component. It renders nothing, on the server or in the browser, and
 hydrating takes no node for it. The engine takes its handlers where it is built or claimed, with an
@@ -1540,7 +1568,7 @@ patch.
 | `fetch`, `fetched` | a request went out, and its answer came |
 | `listen`, `heard`, `unlisten` | an event stream |
 | `patch`, `row`, `show` | a node patched; a row made, moved or dropped; a part switched |
-| `frame`, `effect`, `apply` | an element's `on:frame` handler ran; a call of the page's own function; an effect's apply |
+| `frame`, `effect`, `apply` | an `on_frame!` handler ran (its `node`: its component's first element); a call of the page's own function; an effect's apply |
 | `submit`, `submitted`, `revalidate` | a submission sent and answered; a result reading the page's reads again |
 | `glide` | an element moving |
 | `subscribe`, `unsubscribe`, `connect`, `hello`, `replaced`, `dropped` | the channel hub |

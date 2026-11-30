@@ -11,12 +11,12 @@
 //! the page is recorded again as the engine's way.
 //!
 //! Three of its parts are modules of this one, in engine/, reading and writing its state as this
-//! file does: submissions, optimistic values and stores (`submissions.rs`), templates (`templates.rs`), and
-//! Roc's transition directives and `on:frame` (`motion.rs`, D-142; what moves on the screen is each
-//! front end's: web/engine.js, native/core's motion.rs). Navigation is nav.rs's (D-138) and live
-//! updates live.rs's (D-140), each reaching in through the `pub(crate)` functions here. What isn't
-//! the engine's own is asked of its platform (`Engine::platform`, `platform.rs`): requests, timers,
-//! the clock, what a browser does by itself.
+//! file does: submissions, optimistic values and stores (`submissions.rs`), templates
+//! (`templates.rs`), and Roc's transition directives and `on_frame!`'s frames (`motion.rs`, D-142,
+//! D-183; what moves on the screen is each front end's: web/engine.js, native/core's motion.rs).
+//! Navigation is nav.rs's (D-138) and live updates live.rs's (D-140), each reaching in through the
+//! `pub(crate)` functions here. What isn't the engine's own is asked of its platform
+//! (`Engine::platform`, `platform.rs`): requests, timers, the clock, what a browser does by itself.
 //!
 //! The engine's state is one `Engine`, the thread's current one (`with`): made by `init` (or `new`
 //! and `put`), taken out and put back by `take` and `put` (a server's renders interleave on one
@@ -40,7 +40,7 @@ mod motion;
 mod submissions;
 mod templates;
 
-pub use motion::{Leaving, Own, Spec, frame, frame_elements, is_leaving, leaving_now, leaving_token_of, left, wants_frames};
+pub use motion::{Leaving, Own, Spec, frame, frame_elements, frames_new, is_leaving, leaving_now, leaving_token_of, left, wants_frames};
 use motion::{entered, keeping_inside, leave, set_transition, transitioned};
 pub(crate) use submissions::submission_redirected;
 pub use submissions::{action, app, submission, submission_clear, submission_drop, submit};
@@ -62,7 +62,8 @@ pub const DRAG: bool = cfg!(feature = "drag");
 /// `on:<event>.point`, D-055).
 pub const POINT: bool = cfg!(feature = "point");
 
-/// Whether `on:frame`'s handlers run each frame of the display (the `frames` feature, D-142).
+/// Whether `on_frame!`'s handlers run each frame of the display (the `frames` feature, D-142,
+/// D-183).
 pub const FRAMES: bool = cfg!(feature = "frames");
 
 /// Whether a form's submit is sent by the engine (the `forms` feature, D-117 to D-124): an
@@ -167,6 +168,8 @@ enum Cleanup {
     /// A `listen!`'s stream or a channel's subscriber (D-140), stopped with its owner.
     #[cfg_attr(not(feature = "live"), allow(dead_code))]
     Live(u64),
+    /// An `on_frame!` handler (D-183): its frames stop with its owner.
+    Frame(u64),
 }
 
 #[derive(Clone)]
@@ -265,6 +268,9 @@ struct Comp {
     /// What made it (`owner`), and whether it is an `if`'s or `match`'s part picking its branch.
     owner: Option<u64>,
     choosing: bool,
+    /// A component's first element, once its markup is built (with the `frames` feature): the
+    /// element named as running its `on_frame!`s' frames (D-183).
+    first: Option<NodeId>,
 }
 
 impl Comp {
@@ -311,6 +317,7 @@ impl Comp {
             title_seq: 0,
             owner: None,
             choosing: false,
+            first: None,
         }
     }
 }
@@ -503,12 +510,14 @@ impl KeyPress {
     }
 }
 
-/// `on:frame`'s handler (D-142): run each frame of the display while its element is on the page.
+/// An `on_frame!` handler (D-142, D-183): run each frame of the display while its owner lives,
+/// once its component's markup is on the page. `component`: the component it was made in, whose
+/// first element is named as the one that ran it.
 struct FrameListener {
-    element: NodeId,
     runner: u64,
     scope: Scope,
     owner: Option<u64>,
+    component: Option<u64>,
     shown: bool,
     last: Option<f64>,
 }
@@ -2097,6 +2106,10 @@ fn clean_up(cleanups: Vec<Cleanup>) {
                 }
             }),
             Cleanup::Live(id) => crate::live::cleanup(id),
+            Cleanup::Frame(id) => with(|engine| {
+                engine.frames.retain(|listener| listener.runner != id);
+                engine.release_kept(id);
+            }),
             Cleanup::Leave(id) => with(|engine| {
                 if let Some(at) = engine.nav.listeners.iter().position(|listener| listener.id == id) {
                     let listener = engine.nav.listeners.remove(at);
@@ -3335,6 +3348,15 @@ pub fn build(node: &Value, owner: Option<u64>, scope: &Scope) -> NodeId {
                 let built = build(child, comp, scope);
                 with(|engine| engine.dom.append(fragment, built));
             }
+            // Its first element, named as the one that ran its frames (`on_frame!`, D-183).
+            if FRAMES && let Some(comp) = comp {
+                with(|engine| {
+                    let first = engine.dom.first_element(fragment);
+                    if let Some(made) = engine.comps.get_mut(&comp) {
+                        made.first = first;
+                    }
+                });
+            }
             fragment
         }
         "ctx" => {
@@ -3505,7 +3527,7 @@ fn server_element(node: &Value, owner: Option<u64>, scope: &Scope) -> NodeId {
             continue;
         }
         match kind {
-            "on" | "onp" | "onk" | "frame" | "view" if scope.region => {
+            "on" | "onp" | "onk" | "view" if scope.region => {
                 return with(|engine| {
                     for each in refused {
                         server::refused(engine, each);
@@ -3734,13 +3756,6 @@ fn fill_unordered(element: NodeId, all: &[&Vec<Value>], own: &[&Vec<Value>], own
                 if is_static(comp, outcome) {
                     forget(comp, owner);
                 }
-            }
-            // `on:frame` (D-142): its handler run each frame of the display while the element is on
-            // the page (`frame`).
-            "frame" if !FRAMES => with(|engine| left_out(engine, "frames", "on:frame's handlers")),
-            "frame" => {
-                let runner = attr.get(2).and_then(Value::as_u64).unwrap_or(0);
-                with(|engine| engine.frames.push(FrameListener { element, runner, scope: scope.clone(), owner, shown: false, last: None }));
             }
             _ => {}
         }

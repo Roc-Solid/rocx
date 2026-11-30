@@ -288,6 +288,7 @@ spike's record, behind D-158, is `spike/one-runtime/REPORT.md` and `MERGE.md`.
 - D-171 The client platform, trimmed: stores, `latest!`, `with_fields` and `Call` gone; `with_query` takes pairs; optimistic writes entangle (changed by D-181)
 - D-180 An attribute's kind comes from its value's type: a `Bool` makes a boolean attribute, and `name?=` is refused
 - D-181 An optimistic store: each write a guess of its own (`create_optimistic_store!`)
+- D-183 Frames are a hook: `on_frame!` and `on_frame_with!` in place of `on:frame`
 
 ### Navigation and forms
 
@@ -391,7 +392,7 @@ spike's record, behind D-158, is `spike/one-runtime/REPORT.md` and `MERGE.md`.
 - D-085 Claude from the server: packages/ai, and packages/tools (changed by D-177)
 - D-089 Updates: what a page shows while a model works
 - D-097 VAPID keys without Node: `P256.generate!`, and the push plugin's own pair under `--dev`
-- D-126 Videos made of components: packages/video, a player, a renderer, and the stories' transport (changed by D-128)
+- D-126 Videos made of components: packages/video, a player, a renderer, and the stories' transport (changed by D-128 and D-183)
 - D-127 Roles: what a user holds and why, in packages/auth
 - D-128 Chromium driven from Roc: the CLI platform's WebSocket, packages/headless, `rocx render`
 - D-129 An app's own billing page: the card, the invoices, cancelling and keeping, in packages/stripe
@@ -442,7 +443,7 @@ spike's record, behind D-158, is `spike/one-runtime/REPORT.md` and `MERGE.md`.
 - D-139 A phone's controls and media as the browser's, and an app's phone halves of its custom elements
 - D-140 Live updates on a phone: `listen!` and channels over the HTTP client's streams
 - D-141 An app's page-wide phone halves, and a large app's pages and flows on a phone
-- D-142 Motion on a phone: CSS animations and transitions, Roc's transitions, a keyboard's keys, a press's feedback
+- D-142 Motion on a phone: CSS animations and transitions, Roc's transitions, a keyboard's keys, a press's feedback (changed by D-183)
 - D-144 A phone app signs in, and connects accounts, through a browser tab that comes back with a ticket (changed by D-177)
 - D-150 A phone signs in with Google's own account sheet; an app's APK has its own id, Android's debug key, and its Kotlin as dex parts
 - D-154 The phone's render costs what changed, not the page

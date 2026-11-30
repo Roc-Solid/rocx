@@ -2502,8 +2502,8 @@ Transpile := [].{
 	}
 
 	## `on:input.value` → the event (`input`) and what its handler is given (`value`; "" for nothing).
-	## `on:frame.ms` is the runtime's own event, each animation frame, and `on:viewport` another, once
-	## the element shows and each time it scrolls or changes size; `on:keydown.ArrowUp` (a key's
+	## `on:viewport` is the runtime's own event, once the element shows and each time it scrolls or
+	## changes size (`on:frame` is gone: frames are `on_frame!`, a hook, D-183); `on:keydown.ArrowUp` (a key's
 	## name: capitalised, or one letter or digit; `.Space` for the space bar) runs its handler for that
 	## key only, with no modifier key held; `on:keydown.Shift+Enter`, with exactly those held (`Shift`,
 	## `Ctrl`, `Alt`, `Meta`, and `Mod`: ⌘ on macOS, Ctrl elsewhere), each once, before the key.
@@ -2525,7 +2525,7 @@ Transpile := [].{
 			None => Err(Transpile.fail(cfg, "${attr}: write on:event={a handler}, e.g. on:click={save!}", name_start))
 			Some({ event, takes }) =>
 				if event == "frame" or takes == "ms" {
-					if (event != "frame" or takes != "ms") Err(Transpile.fail(cfg, "${attr}: frames are on:frame.ms={…}, which gets the milliseconds since the last one", name_start)) else Ok({ event, takes, key: None })
+					Err(Transpile.fail(cfg, "${attr} is gone (D-183): frames are a hook in the component's body, on_frame!(|ms| …) for as long as it lives, or on_frame_with!(|ms| …, { running: moving! }) while moving!() is true (import pf.Solid exposing [on_frame!, on_frame_with!])", name_start))
 				} else if event == "viewport" {
 					if (takes != "") Err(Transpile.fail(cfg, "${attr}: write on:viewport={|view| …}, which gets what of the element shows (an Html.Viewport)", name_start)) else Ok({ event, takes, key: None })
 				} else if takes == "key" {
@@ -2707,9 +2707,6 @@ Transpile := [].{
 		}
 		if attr.starts_with("on:") {
 			h = Transpile.handler_name(cfg, attr, name_start)?
-			if h.takes == "ms" {
-				return Ok("Html.on_frame(${expr})")
-			}
 			if h.event == "viewport" {
 				return Ok("Html.on_viewport(${expr})")
 			}

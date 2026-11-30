@@ -194,7 +194,7 @@ test("on: a component's handlers are effects, given what the event says", () => 
 	assert.equal(component(`x = <Window on:resize={fit!} on:keydown.keys={pressed!} />`), `x = Html.on_window([Html.on("resize", fit!), Html.on_keys("keydown", pressed!),])`);
 	assert.match(refused(`x = <Document on:click={a}><p>x</p></Document>`), /<Document> renders nothing, so it has no children/);
 	assert.match(refused(`x = <Document class="a" on:click={a} />`), /<Document> takes handlers only/);
-	assert.match(refused(`x = <Window on:frame.ms={tick!} />`), /<Window> takes handlers only/);
+	assert.match(refused(`x = <Window on:frame.ms={tick!} />`), /on:frame.ms is gone \(D-183\): frames are a hook/);
 	assert.match(refused(`x = <Document onclick="go()" />`), /inline event handlers \(onclick\) aren't allowed/);
 	assert.equal(component(`import Document\n\nx = <Document title="t" />`), `import Document\n\nx = Html.component(|| Document.view!({ title: || "t", }))`, "a module of the file's own by that name is a component, its value props getters (D-039)");
 	// <Meta>, <Link> and <Style> (D-054): elements in the document's <head>, written as a <meta>'s, a
@@ -211,8 +211,10 @@ test("on: a component's handlers are effects, given what the event says", () => 
 	assert.equal(component(`x = <ul on:dragenter={over!} on:dragleave={out!} on:drop={|| put!(day)} on:drop.value={dropped!} />`), `x = Html.element("ul", [Html.on("dragenter", over!), Html.on("dragleave", out!), Html.on("drop", || put!(day)), Html.on_value("drop", dropped!),], [])`);
 	assert.equal(component(`x = <a href="/next" on:click.prevent={go!}>Next</a>`), `x = Html.element("a", [Html.attr_literal("href", "/next"), Html.on_prevent("click", go!),], [Html.text("Next"),])`);
 	assert.match(refused(`x = <b on:input.constructor={a} />`), /not .constructor/);
-	assert.match(refused(`x = <div on:frame={tick!} />`), /frames are on:frame.ms=\{…\}/);
-	assert.match(refused(`x = <div on:click.ms={tick!} />`), /frames are on:frame.ms/);
+	// D-183: frames are a hook in the component's body, not an element's handler.
+	assert.match(refused(`x = <div on:frame={tick!} />`), /on:frame is gone \(D-183\): frames are a hook in the component's body, on_frame!\(\|ms\| …\)/);
+	assert.match(refused(`x = <i on:frame.ms={tick!}></i>`), /on:frame.ms is gone \(D-183\).*on_frame_with!\(\|ms\| …, \{ running: moving! \}\)/);
+	assert.match(refused(`x = <div on:click.ms={tick!} />`), /on:click.ms is gone \(D-183\)/);
 	assert.match(refused(`x = <div on:viewport.value={seen!} />`), /write on:viewport=\{\|view\| …\}/);
 	assert.match(refused(`x = <Window on:viewport={seen!} />`), /<Window> takes handlers only/);
 	// D-055: where the pointer is, whether the page shows, what a drop carries and its files; what a
@@ -340,7 +342,6 @@ test("components: holes and attributes are computations, handlers effects", () =
 	assert.equal(more(`x = <p title??={t!()}></p>`), `x = Html.element("p", [Html.optional_of("title", || t!()),], [])`);
 	assert.equal(more(`x = <p on:keydown.ArrowUp={up!}></p>`), `x = Html.element("p", [Html.on_named_key("keydown", "ArrowUp", up!),], [])`);
 	assert.equal(more(`x = <p on:keydown.Space={go!}></p>`), `x = Html.element("p", [Html.on_named_key("keydown", " ", go!),], [])`);
-	assert.equal(more(`x = <i on:frame.ms={tick!}></i>`), `x = Html.element("i", [Html.on_frame(tick!),], [])`);
 	assert.equal(more(`x = <div on:viewport={seen!}></div>`), `x = Html.element("div", [Html.on_viewport(seen!),], [])`);
 	assert.equal(more(`x = <p style:color={b!()} style:-webkit-line-clamp={n}></p>`), `x = Html.element("p", [Html.style_of("color", || b!()), Html.style_var("-webkit-line-clamp", n),], [])`, "a property of the style, computed or not");
 	assert.throws(() => more(`x = <p style:col0r={b}></p>`), /a style property's name is letters and dashes \(style:color=\{…\}\), or a custom property's/);

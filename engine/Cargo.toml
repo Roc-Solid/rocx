@@ -28,7 +28,7 @@ motion = []
 drag = []
 # A handler told where the pointer is over its element (`on:<event>.point`, D-055).
 point = []
-# `on:frame`'s handlers, each frame of the display (D-142).
+# `on_frame!`'s handlers, each frame of the display (D-142, D-183).
 frames = []
 # A form's submit sent by the engine (D-117 to D-124): an endpoint's form as a submission, a GET
 # form navigated to. Without it the browser sends a form itself, after its handlers.

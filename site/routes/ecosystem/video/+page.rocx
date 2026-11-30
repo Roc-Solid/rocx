@@ -124,7 +124,7 @@ view! = |_|
 				</li>
 				<li>
 					<strong>Components keep their own motion.</strong> CSS transitions, <code>transition:in</code> and
-					<code>transition:out</code>, and a component's own <code>on:frame</code> animation (the chart's glide)
+					<code>transition:out</code>, and a component's own <code>on_frame!</code> animation (the chart's glide)
 					all play: in a page in real time, and in a render on the renderer's clock.
 				</li>
 			</ul>
@@ -132,7 +132,7 @@ view! = |_|
 			<Heading id="player">The player</Heading>
 			<p>
 				<code>{"<Player>"}</code> holds the frame and plays it. The server renders its poster frame, and so does
-				the browser as it hydrates. On its first animation frame (<code>on:frame.ms</code> on its stage) it is
+				the browser as it hydrates. On its first animation frame (its <code>on_frame!</code>) it is
 				live, and with <code>autoplay</code> it goes to frame 0 and plays: each animation frame adds its
 				milliseconds, and the frame is the time times <code>fps</code>, rounded down. A tab that comes back
 				after a while goes on where it was (the platform gives at most 100 ms a frame).

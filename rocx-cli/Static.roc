@@ -258,7 +258,7 @@ Static := [].{
 	## (`navigate!`, `<Navigate>`, `use_before_leave!`, `is_routing!`); live updates (`listen!`,
 	## `subscribe!`, `say!`, `resync!`); transitions (`Html.transition`); drags (their data and
 	## image, `Html.on_data`, a `dragstart` or `drop` handler); a pointer's point (`Html.on_point`);
-	## `on:frame` (`Html.on_frame`); forms (a `<form>`); files (`Html.on_files`, a `type="file"`
+	## frames (`on_frame!`, `on_frame_with!`); forms (a `<form>`); files (`Html.on_files`, a `type="file"`
 	## input, `multipart`); templates (`Html.template`, which `rocx generate` writes for a list's
 	## rows). A browser package names no packages of its own (`package […] {}`). A word is a word wherever it is (a comment, a string): what it keeps is kept for
 	## nothing, never left out for something.
@@ -287,7 +287,7 @@ Static := [].{
 			("motion", uses(["Html.transition"])),
 			("drag", uses(["Html.drag_", "Html.on_data", "\"dragstart\"", "\"drop\""])),
 			("point", uses(["Html.on_point"])),
-			("frames", uses(["Html.on_frame"])),
+			("frames", uses(["on_frame!", "on_frame_with!"])),
 			("forms", uses(["\"form\""])),
 			("files", uses(["Html.on_files", "\"type\", \"file\"", "multipart"])),
 			("templates", uses(["Html.template"])),

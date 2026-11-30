@@ -637,7 +637,6 @@ view! = |_|
 						<tr><td><code>{"on:keydown.Escape={…}"}</code></td><td>Runs for that key only, with no modifier key held.</td></tr>
 						<tr><td><code>{"on:keydown.Shift+Enter={…}"}</code>, <code>{"on:keydown.Mod+K={…}"}</code></td><td>Runs with exactly those modifier keys held. <code>Mod</code> is ⌘ on macOS and Ctrl elsewhere.</td></tr>
 						<tr><td><code>{"on:click.prevent={…}"}</code></td><td>The browser's default is prevented first: a link's click goes where the handler says, not to its <code>href</code>.</td></tr>
-						<tr><td><code>{"on:frame.ms={|ms| …}"}</code></td><td>Runs every animation frame while the element is on the page, given the milliseconds since the last frame (at most 100).</td></tr>
 						<tr><td><code>{"on:viewport={|view| …}"}</code></td><td>The part of the element's content that shows (<code>Html.Viewport</code>: <code>top</code>, <code>left</code>, <code>width</code>, <code>height</code>), once it is on the page, then on each scroll or resize, at most once a frame. A virtual list renders by it.</td></tr>
 						<tr><td><code>{"on:pointermove.point={|point| …}"}</code></td><td>Where the pointer is over the element, as fractions of its width and height from 0 to 1 (<code>Html.Point</code>), at most once a frame. Live cursors send this.</td></tr>
 						<tr><td><code>on:drop.files</code>, <code>on:paste.files</code>, <code>on:change.files</code></td><td>The files dropped, pasted or picked (<a href="#drag">drag and drop</a>).</td></tr>
@@ -785,6 +784,16 @@ view! = |_|
 					and when the effect goes; an event handler's, when its element goes. The server starts none. The
 					<a href={"${Paths.showcase}#timers"}>showcase</a> has a stopwatch, a search that waits for a pause in
 					typing, and a clock that goes with its <code>if</code>.
+				</li>
+				<li>
+					<strong><code>{"on_frame!(|ms| …)"}</code> runs every animation frame</strong>, given the
+					milliseconds since the last (at most 100), from when the component is on the page until it goes; in
+					an effect's <code>apply</code>, until the next. <code>{"on_frame_with!(|ms| …, { running: moving! })"}</code>
+					runs frames only while <code>moving!()</code> is true, so a page where nothing moves asks for none:
+					<code>{"moving! = create_memo!(|| drawn!() != goal!())"}</code>. The
+					<a href={"${Paths.showcase}#snake"}>showcase's games</a> and the
+					<a href={Paths.ecosystem_charts}>charts</a> run on it. Solid has no frame primitive (Solid Primitives'
+					<code>createRAF</code> is the nearest). In an event handler it fails, since nothing would stop it.
 				</li>
 				<li>
 					<strong><code>{"on_settled!(|| …)"}</code> runs once, in the browser, once the component is on the
@@ -1232,6 +1241,7 @@ view! = |_|
 						<tr><td><code>{"onSettled(() => …)"}</code> (<code>onMount</code> before 2.0)</td><td><code>{"on_settled!(|| …)"}</code></td></tr>
 						<tr><td><code>{"const id = setInterval(tick, 1000)"}</code>, <code>{"onCleanup(() => clearInterval(id))"}</code></td><td><code>{"clear! = set_interval!(1000, tick!)"}</code>, cleared with what started it</td></tr>
 						<tr><td><code>{"setTimeout(done, 400)"}</code>, <code>clearTimeout(id)</code></td><td><code>{"clear! = set_timeout!(400, done!)"}</code>, <code>clear!()</code></td></tr>
+						<tr><td><code>{"createRAF((t) => …)"}</code> (Solid Primitives), started and stopped by hand</td><td><code>{"on_frame!(|ms| …)"}</code>; <code>{"on_frame_with!(|ms| …, { running: moving! })"}</code> while a signal says so</td></tr>
 						<tr><td><code>{"onClick={(e) => { e.preventDefault(); go() }}"}</code></td><td><code>{"on:click.prevent={go!}"}</code></td></tr>
 						<tr><td><code>{"makeEventListener(document, \"keydown\", …)"}</code> (Solid Primitives)</td><td><code>{"<Document on:keydown.Mod+K={open!} />"}</code></td></tr>
 						<tr><td><code>{"new Audio(url).play()"}</code></td><td><code>{"Audio.play!(url)"}</code> (<code>import device.Audio</code>)</td></tr>
@@ -1370,9 +1380,9 @@ view! = |_|
 						<li><code>.map</code> by key and by position; <code>{"<Repeat>"}</code> by index</li>
 						<li>Stores tracked by part; selectors; rows told only when their item changed</li>
 						<li><code>{"<Loading>"}</code>, <code>{"<Errored>"}</code>, retry</li>
-						<li>Handlers that wait for the server; modifier keys; frames; <code>on:viewport</code>; document and window events</li>
+						<li>Handlers that wait for the server; modifier keys; <code>on:viewport</code>; document and window events</li>
 						<li>Effects split as in Solid 2.0; render effects; error handlers; <code>on_cleanup!</code>, <code>on_settled!</code></li>
-						<li>Timers, cleared by <code>clear!</code> or with their part</li>
+						<li>Timers, cleared by <code>clear!</code> or with their part; frames (<code>on_frame!</code>), while a signal says so</li>
 						<li>Forms sent by the runtime, or answered in place as plain forms; emptied after a success; a flash without JavaScript</li>
 						<li>Actions, submissions, optimistic values, <code>retry!</code>, revalidate keys, fields ahead of time, files</li>
 						<li>Drag and drop by mouse, touch and pen; drag data and image; dropped files</li>

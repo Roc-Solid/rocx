@@ -1,5 +1,5 @@
 import pf.Html
-import pf.Solid exposing [create_signal!]
+import pf.Solid exposing [create_memo!, create_signal!, on_frame_with!]
 import device.Audio
 import Random
 
@@ -34,6 +34,9 @@ Birds := [].{
 			set_wanted!(size)
 			send!(Resize(size))
 		}
+		# Time flows only while there are birds: an empty sky asks for no frames.
+		flying! = create_memo!(|| wanted!() > 0)
+		on_frame_with!(|ms| send!(Frame(ms)), { running: flying! })
 		<div class="flock">
 			<div class="flock-bar">
 				<div class="flock-size" role="group" aria-label="How many birds">
@@ -63,9 +66,8 @@ Birds := [].{
 					<button type="button" on:click={|| send!(Mute)} aria-pressed={if (flock!().muted) "true" else "false"}>{if (flock!().muted) "Sound off" else "Sound on"}</button>
 				</span>
 			</div>
-			{# Time flows only while there are birds: an empty arena has no frame handler, so no frames. }
 			{if wanted!() > 0 {
-				<div class="arena" on:frame.ms={|ms| send!(Frame(ms))}>
+				<div class="arena">
 					{...flock!().birds.map(|bird|
 						<span key={bird.id.to_str()} class="bird" class:left={bird.vx < 0.0} style:--x={css(bird.x)} style:--y={css(bird.y)}></span>
 					)}

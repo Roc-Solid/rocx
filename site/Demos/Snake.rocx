@@ -1,5 +1,5 @@
 import pf.Html
-import pf.Solid exposing [create_signal!]
+import pf.Solid exposing [create_memo!, create_signal!, on_frame_with!]
 import device.Audio
 import Random
 
@@ -53,6 +53,9 @@ Snake := [].{
 			set_waited!(next.waited)
 			if (next.moved) go!(next.model) else {}
 		}
+		# Frames while the game runs; paused or over, none: time stands still.
+		playing! = create_memo!(|| game!().phase == Playing)
+		on_frame_with!(frame!, { running: playing! })
 		<div
 			class="snake"
 			on:keydown.ArrowUp={|| send!(Turn(Up))}
@@ -120,13 +123,6 @@ Snake := [].{
 				<button type="button" class="pad-toggle" on:click={|| send!(Toggle)}>{if (game!().phase == Playing) "Pause" else "Play"}</button>
 				<button type="button" class="pad-right" on:click={|| send!(Turn(Right))} aria-label="Right">▶</button>
 				<button type="button" class="pad-down" on:click={|| send!(Turn(Down))} aria-label="Down">▼</button>
-			</div>
-			<div class="effects" hidden>
-				{# While the game runs, this element takes the frames; paused or over, there is none, and
-				   so no frames: time stands still. }
-				{if game!().phase == Playing {
-					<i on:frame.ms={frame!}></i>
-				}}
 			</div>
 		</div>
 	}

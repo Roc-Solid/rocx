@@ -7405,7 +7405,7 @@ bigger by the image code when an app uses it. A photo whose colours are in anoth
 
 ## D-126 Videos made of components: packages/video, a player, a renderer, and the stories' transport
 
-**Status.** Changed by D-128 (2026-11-28: `rocx render`, in Roc, renders the videos).
+**Status.** Changed by D-128 (2026-11-28: `rocx render`, in Roc, renders the videos) and D-183 (2026-11-30: the player's frames are `on_frame!`'s).
 
 On the maintainer's ask: a Remotion-like way to make videos of an app's real components, so a video
 changes when they do; both motion pieces (written from the frame) and demos of the real screens; MP4
@@ -8435,7 +8435,7 @@ content is wider than the others'.
 
 ## D-142 Motion on a phone: CSS animations and transitions, Roc's transitions, a keyboard's keys, a press's feedback
 
-**Status.** Current (2026-11-28).
+**Status.** Changed by D-183 (2026-11-30: `on:frame` is `on_frame!`, a hook in the component's body).
 
 **Context.** A large app ran on a phone with nothing moving. It uses six of Roc's transition
 directives (its Undo toast slides out with `transition:out`, its command palette comes with
@@ -11552,3 +11552,82 @@ points at another service) gets the cookie too, so the domain is for apps that o
 
 **Reversible:** yes: unset, the cookie is the host's again (on HTTPS under its old name, so a
 browser holding the `__Secure-` one is signed out once).
+
+## D-183 Frames are a hook: `on_frame!` and `on_frame_with!` in place of `on:frame`
+
+**Status.** Current (2026-11-30).
+
+The maintainer's decision of 2026-11-30 (TODO.md's "Decided by the maintainer").
+
+**Context.** `on:frame.ms={|ms| …}` ran a handler every animation frame while its element was on
+the page. Every real use wanted frames only while something moved, so each hung the handler on an
+element inside an `if`: packages/charts' seven charts on an empty `<span hidden>` (or `<g>`) while
+the drawing differed from the data, the docs site's Snake on an `<i>` in a hidden `<div>` while the
+game ran, and its Birds on the arena while there were birds. packages/video's Player ran it on its
+stage for as long as the player lived. The empty element was markup made for no one to see, there
+only to own the handler, and its `if` was the real switch. A frame is no element's event: it is the
+component's, as a timer is (D-017). Solid 2.0 has no frame primitive; Solid Primitives'
+`createRAF` (a loop given `[running, start, stop]`, started and stopped by hand) is the nearest.
+
+**Options.**
+1. Keep `on:frame.ms` on an element.
+2. A hook in the component's body, frames for as long as it lives, and a variant that runs them
+   while an accessor says so.
+3. `createRAF`'s shape: a loop the component starts and stops.
+
+```roc
+# 1
+{if drawn!() != goal!() { <span hidden on:frame.ms={|ms| set_drawn!(glide(drawn!(), goal!(), ms))}></span> }}
+# 2
+moving! = create_memo!(|| drawn!() != goal!())
+on_frame_with!(|ms| set_drawn!(glide(drawn!(), goal!(), ms)), { running: moving! })
+# 3
+(_, start!, stop!) = create_raf!(|ms| set_drawn!(glide(drawn!(), goal!(), ms)))
+create_effect!(|| moving!(), |on| if on start!() else stop!())
+```
+
+**Choice.** 2, the maintainer's.
+
+- **`on_frame!(tick!)`** (`pf.Solid`) runs `tick!` each frame, as a handler runs, given the
+  milliseconds since the last frame (at most 100; 16.7 the first time), as `on:frame.ms` gave them.
+  It is a hook with an owner, as a timer is: in a component's body, from the first frame its markup
+  is on the page (one a `<Loading>` holds back waits) until the component goes; in a computation,
+  until it runs again; in an effect's `apply`, until the next. In an event handler it fails, as
+  `on_cleanup!` does, since nothing would stop it. The server runs no frame.
+- **`on_frame_with!(tick!, { running })`**: `running` is an accessor, a signal's or a memo's passed
+  as it is. It is Roc on the others: a memo of `running` (compared, so frames don't start again
+  while it stays true, whatever `running` reads) and an effect that calls `on_frame!` in its
+  `apply` while it is true, cleaned up by the next `apply`. Each run begins again (its first `ms`
+  16.7), as a new element's did. Roc has no optional positional arguments, so the option is a
+  `_with!` variant, as `create_signal_with!`'s and `create_effect_with!`'s are.
+- **One hosted function**, `Host.frames!(handler)` (`roc_frames`), written once in
+  `engine/src/hosted.rs`, the glue regenerated for both platforms; the server's render lets go of
+  its box. The engine (`motion.rs`'s `frames_new`) keeps the handler with its owner's cleanups
+  (`Cleanup::Frame`) and asks its front end for frames as before: the batch's `frames` in a browser
+  (`requestAnimationFrame`), `tick`'s answer on a phone. No `Platform` method is new.
+- **The page is told which ran by the component's first element**: `frame`'s `node` (the
+  observer's), which the docs site's frame meters and `site/test`'s counts read to find the demo.
+  With the `frames` feature, the engine notes a component's first element once its markup is built
+  (`Comp::first`); a handler is named by the nearest component above what made it.
+- **`on:frame` is gone.** `on:frame`, `on:frame.ms` and `.ms` on any event are refused at their
+  line with what to write; `Html.on_frame` is gone, and `rocx check` names a use of it (Retired).
+  The build's feature detection (`Static.features!`) reads `on_frame!` and `on_frame_with!`, and
+  Shake leaves out the same `//#frames` lines of web/engine.js as before.
+- **Moved**: packages/charts' seven charts (`on_frame_with!`, the `if` and its empty element gone),
+  packages/video's Player (`on_frame!`, for as long as it lives, as before), and the site's Snake
+  and Birds (`on_frame_with!`; the Snake's hidden `<div>` gone).
+
+**Why.** A frame belongs to the component as a timer does, so it is written where timers and
+effects are, and stopped the same way, by its owner's cleanups. The `if` around an empty element was
+the switch every use needed; `running` says it in one place, and the memo makes a value that stays
+true cost nothing. Built on an effect, `on_frame_with!` needed no engine work beyond `on_frame!`'s.
+
+**Costs.** Frames are named by the component's first element, not the element a handler was on
+(the meters only need an element inside the demo); a component with no element names none. With
+`on_frame_with!`, frames start after the flush that turns `running` true (an effect's `apply`),
+not during it; the first still comes on the next frame. Old `.rocx` files fail `rocx check` at each
+`on:frame.ms`.
+
+**Tests.** On this branch rebased on master adaa0d5 (after D-181's optimistic store): just check; just test-rocx (182 of 183, Postgres's skipped; every package's roc test); just test-engine; just test-web 261 of 261 (a new browser test of frames, in Chromium and Gecko: a spinner's on_frame! named by its first element and gone with it, on_frame_with! started and stopped by a signal, its first frame 16.7 ms, nothing left behind, refused in a handler, none on the server; the site's Snake, Birds and charts frame counts); just conformance --check (0 differing steps over 26 pages). Before the rebase, besides: just examples plate quiz uptime and just examples-release uptime plate quiz; packages/video's example tests (7); cargo check of web/host (wasm32, default, render, no features), server/host and the native workspace (core, android, android-dev, mac, ios); the test app on the Mac runner (native/mac: 13 frames in 200 ms, none once hidden, on_frame_with!'s run from 16.667 ms and stopped); the docs site's charts and Snake by screenshot in Chromium and Gecko, the meters counting. Rebased again on master c45b283 (Retired's rework, D-181's examples): just check; just test-rocx (181 of 182, Postgres's skipped); just test-engine; the frames and timers browser tests in Chromium and Gecko; the glue made again, the same.
+
+**Reversible:** yes: the hook and the attribute could live side by side.

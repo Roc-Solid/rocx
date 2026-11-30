@@ -94,14 +94,6 @@ None known.
 
 ### Decided by the maintainer on 2026-11-30, to build
 
-- **`on_frame!(|ms| …)` and `on_frame_with!(|ms| …, { running: moving! })`, in place of `on:frame`**:
-  a hook in a component's body, frames for as long as it lives, or while `running` (an accessor,
-  the signal passed as it is) is true; `on:frame` goes, its uses (packages/charts' seven,
-  packages/video's Player, the site's Snake and Birds) move to it, the `if` around an empty element
-  with them. The engine names the component's first element as the one that ran a frame (the site's
-  meters, `site/test`'s counts). Then `Host.frames!` in `engine/src/hosted.rs`, glue for both
-  platforms, `Static.features!` reading `on_frame!`. Roc has no optional positional arguments, so
-  the option is a `_with!` variant, as `create_signal_with!`'s and `create_effect_with!`'s.
 - **`{ name, value }` records for every name/value pair** (D-170's way): `Http.Init`'s `query`,
   `Http.form`'s fields, `Endpoint.with_query`'s pairs and packages/email's headers.
 - **A checked endpoint's typed arg written as its form's fields by the browser** (D-093): its

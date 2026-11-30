@@ -4,7 +4,8 @@ import Context
 ## Solid 2.0's primitives, as Roc names them: `createSignal` is `create_signal!`, and so on. A read
 ## is an accessor (`count!()`), and it is tracked: a computation that reads it runs again when it
 ## changes. The browser's timers are here too (`set_interval!`, `set_timeout!`), each stopped by
-## the `clear!` it answers, or when what started it goes.
+## the `clear!` it answers, or when what started it goes, and the display's frames (`on_frame!`,
+## `on_frame_with!`), which stop when what started them goes.
 ##
 ##     import pf.Solid exposing [create_signal!, update!, create_memo!, create_selector!, create_optimistic!, create_optimistic_store!, create_effect!, create_render_effect!, create_effect_with!, on_cleanup!, on_settled!, refresh!, is_pending!, untrack!, use_context!, set_interval!]
 ##
@@ -405,6 +406,44 @@ Solid := [].{
 		id = Host.timeout!(ms, Box.box(|| handled!(done!)))
 		|| Host.clear_timer!(id)
 	}
+
+	## Runs `tick!` every animation frame, as a handler runs (its writes applied together when it is
+	## done), given the milliseconds since the last frame (at most 100: a tab that comes back resumes,
+	## rather than jumps; 16.7 the first time). It is a hook: called in a component's body, it runs
+	## from the first frame the component's markup is on the page for as long as the component
+	## lives; in a computation, until it runs again; in an effect's `apply`, until the next `apply`.
+	## In an event handler it fails, since nothing would stop it. Only the browser and the phones run
+	## frames: while the server renders, none comes. The page is told which ran by the component's
+	## first element (web/README.md, "Frames").
+	##
+	##     (angle!, set_angle!) = create_signal!(0.0)
+	##     on_frame!(|ms| set_angle!(angle!() + ms * 0.36))
+	##
+	## Solid has no frame primitive; this is Solid Primitives' `createRAF`, started at once, with its
+	## cleanup built in.
+	on_frame! : (F64 => {}) => {}
+	on_frame! = |tick!| Host.frames!(Box.box(|| handled!(|| tick!(frame_ms(Host.event_value!({}))))))
+
+	## Frames only while `running` (an accessor: a signal's or a memo's, passed as it is) says so:
+	## `on_frame!` from when it turns true, stopped when it turns false, so a page where nothing moves
+	## asks for no frames. Each run begins again: its first `ms` is 16.7. `running` is compared, so
+	## frames don't start again while it stays true.
+	##
+	##     moving! = create_memo!(|| drawn!() != goal!())
+	##     on_frame_with!(|ms| set_drawn!(glide(drawn!(), goal!(), ms)), { running: moving! })
+	on_frame_with! : (F64 => {}), { running : () => Bool } => {}
+	on_frame_with! = |tick!, options| {
+		running! = Solid.create_memo!(options.running)
+		Solid.create_effect!(
+			|| running!(),
+			|on|
+				if on {
+					Solid.on_frame!(tick!)
+				} else {
+					{}
+				},
+		)
+	}
 }
 
 handled! : (() => {}) => Str
@@ -412,6 +451,13 @@ handled! = |handler| {
 	handler()
 	""
 }
+
+## A frame's milliseconds, from the whole microseconds the runtime sends (Roc reads an integer with
+## far less code than a float), at most 100.
+frame_ms : Str -> F64
+frame_ms = |micros| F64.min((U64.from_str(micros) ?? 0).to_f64() / 1000.0, 100.0)
+
+expect frame_ms("16667") > 16.6 and frame_ms("16667") < 16.7 and frame_ms("500000") == 100.0
 
 ## An effect with options (`create_render_effect!`, `create_effect_with!`): its `compute` tells the
 ## runtime them first, each time it runs.

@@ -1,7 +1,7 @@
 //! Roc's transitions (D-031, D-142): an element's `transition:in`, `out`, both and `move` (`Own`,
 //! `Spec`), a part kept on the page while its transitions out play (`leave`, then `left`), and
-//! `on:frame`'s handlers, run each frame of the display (`frame`). What moves on the screen is each
-//! front end's (web/engine.js, native/core's motion.rs). A part of the engine (a module of
+//! `on_frame!`'s handlers, run each frame of the display (`frame`, D-183). What moves on the screen
+//! is each front end's (web/engine.js, native/core's motion.rs). A part of the engine (a module of
 //! engine.rs): it reads and writes the engine's state as engine.rs does.
 
 use super::*;
@@ -203,51 +203,105 @@ pub fn is_leaving(engine: &Engine, node: NodeId) -> bool {
     false
 }
 
-/// `on:frame`'s handlers, each frame of the display (D-142): each given the
-/// time since its last frame in whole microseconds (at most 100 ms: an app that comes back resumes,
-/// not jumps), while its element is on the page; one whose box was let go of (its owner ran again
-/// or went), or whose element left the page, stops. Whether any ran, and whether any is left.
+/// `on_frame!` (D-183): `runner`, a handler run each frame of the display from the next on, for as
+/// long as what made it lives (its cleanups let it go). Made where a cleanup can go: a component's
+/// body, a computation, an effect's apply (`on_frame_with!` makes it in one, while its `running` is
+/// true). In an event handler it is refused, as `on_cleanup!` is: nothing would ever stop it. The
+/// component it is made in (the nearest above what made it) names it to the page: its first
+/// element.
+pub fn frames_new(runner: Callable) -> Result<(), String> {
+    if !FRAMES {
+        with(|engine| left_out(engine, "frames", "on_frame!'s frames"));
+        roc::release(runner);
+        return Ok(());
+    }
+    let refused = with(|engine| {
+        engine.touch(false);
+        let id = engine.keep(runner);
+        if engine.push_cleanup(Cleanup::Frame(id)).is_err() {
+            engine.kept.remove(&id);
+            return true;
+        }
+        let (scope, owner) = (engine.current_scope(), engine.owner());
+        let component = component_of(engine, owner);
+        engine.frames.push(FrameListener { runner: id, scope, owner, component, shown: false, last: None });
+        false
+    });
+    if refused {
+        roc::release(runner);
+        return Err("on_frame! is called in a component's body, a computation or an effect: in an event handler, nothing would ever stop it (on_frame_with!(|ms| …, { running: moving! }) runs while a signal the handler sets says so)".into());
+    }
+    Ok(())
+}
+
+/// The component `owner` is in: itself, or the nearest that made it.
+fn component_of(engine: &Engine, owner: Option<u64>) -> Option<u64> {
+    let mut at = owner;
+    while let Some(id) = at {
+        let comp = engine.comps.get(&id)?;
+        if comp.kind == CompKind::Component {
+            return Some(id);
+        }
+        at = comp.owner;
+    }
+    None
+}
+
+/// A frame handler's component's first element, once its markup is built.
+fn first_of(engine: &Engine, listener: &FrameListener) -> Option<NodeId> {
+    listener.component.and_then(|component| engine.comps.get(&component)).and_then(|component| component.first)
+}
+
+/// The element a frame handler is named by: its component's first, while it is on the page.
+fn named(engine: &Engine, listener: &FrameListener) -> Option<NodeId> {
+    let element = first_of(engine, listener)?;
+    (!engine.dom.is_gone(element) && engine.dom.connected(element)).then_some(element)
+}
+
+/// `on_frame!`'s handlers, each frame of the display (D-142, D-183): each given the time since its
+/// last frame in whole microseconds (at most 100 ms: an app that comes back resumes, not jumps),
+/// from the first frame its component's markup is on the page (one held back by a `<Loading>`
+/// waits) until what made it goes. Whether any ran, and whether any is left.
 pub fn frame(now: f64) -> (bool, bool) {
     if !FRAMES {
         return (false, false);
     }
     let due: Vec<(u64, String, Scope, Option<u64>)> = with(|engine| {
+        let mut frames = core::mem::take(&mut engine.frames);
         let mut due = Vec::new();
-        let kept = &engine.kept;
-        let dom = &engine.dom;
-        engine.frames.retain_mut(|listener| {
-            if !kept.contains_key(&listener.runner) {
+        frames.retain_mut(|listener| {
+            if !engine.kept.contains_key(&listener.runner) {
                 return false;
             }
-            let connected = dom.connected(listener.element);
-            if listener.shown && !connected {
-                return false;
+            if !listener.shown {
+                if first_of(engine, listener).is_some_and(|element| !engine.dom.connected(element)) {
+                    return true;
+                }
+                listener.shown = true;
             }
             let ms = listener.last.map(|last| (now - last).clamp(0.0, 100.0)).unwrap_or(1000.0 / 60.0);
             listener.last = Some(now);
-            if connected {
-                listener.shown = true;
-                due.push((listener.runner, format!("{}", (ms * 1000.0 + 0.5) as u64), listener.scope.clone(), listener.owner));
-            }
+            due.push((listener.runner, format!("{}", (ms * 1000.0 + 0.5) as u64), listener.scope.clone(), listener.owner));
             true
         });
+        engine.frames = frames;
         due
     });
     let ran = !due.is_empty();
     for (runner, micros, scope, owner) in due {
         handle(runner, micros, scope, owner, None, None);
     }
-    (ran, with(|engine| !engine.frames.is_empty()))
+    (ran, wants_frames())
 }
 
-/// The elements whose `on:frame` handlers run each frame (a browser's observer is told which ran).
-/// Read before `frame` runs them: those whose handler is kept and whose element is on the page (one
-/// that left is let go of by `frame`, and isn't told).
+/// The elements named as running this frame's handlers (a browser's observer is told which ran):
+/// read before `frame` runs them, each handler's component's first element, while it is on the page
+/// (a handler whose component has none, or whose first element left, is run unnamed).
 pub fn frame_elements() -> Vec<NodeId> {
-    with(|engine| engine.frames.iter().filter(|listener| engine.kept.contains_key(&listener.runner) && engine.dom.connected(listener.element)).map(|listener| listener.element).collect())
+    with(|engine| engine.frames.iter().filter(|listener| engine.kept.contains_key(&listener.runner)).filter_map(|listener| named(engine, listener)).collect())
 }
 
-/// Whether anything wants the display's frames (`on:frame`).
+/// Whether anything wants the display's frames (`on_frame!`).
 pub fn wants_frames() -> bool {
-    FRAMES && started() && with(|engine| !engine.frames.is_empty())
+    FRAMES && started() && with(|engine| engine.frames.iter().any(|listener| engine.kept.contains_key(&listener.runner)))
 }

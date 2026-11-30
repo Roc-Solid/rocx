@@ -16,7 +16,7 @@ export const end = "<!-- end of the decisions index -->";
 /** The parts of the index, in its order, and the entries each holds. An entry that holds goes in one. */
 export const parts = [
 	["The engine and every front end", [74, 90, 91, 112, 148, 158, 159, 164]],
-	["Components and signals (Solid 2.0)", [17, 29, 31, 36, 39, 48, 52, 53, 55, 70, 71, 83, 84, 94, 109, 145, 169, 171, 180, 181]],
+	["Components and signals (Solid 2.0)", [17, 29, 31, 36, 39, 48, 52, 53, 55, 70, 71, 83, 84, 94, 109, 145, 169, 171, 180, 181, 183]],
 	["Navigation and forms", [18, 30, 40, 54, 86, 95, 117, 118, 119, 120, 121, 122, 124]],
 	["Routes, endpoints and middleware", [13, 23, 37, 38, 92, 93, 100, 101, 102, 103, 106, 116, 163]],
 	["The server", [1, 2, 6, 7, 15, 20, 21, 22, 24, 26, 27, 28, 41, 56, 57, 65, 66, 67, 68, 79, 80, 98, 113, 123, 125, 143, 151, 170]],

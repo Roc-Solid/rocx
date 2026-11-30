@@ -561,6 +561,19 @@ pub extern "C" fn roc_clear_timer(id: u64) {
     engine::clear_timer(id)
 }
 
+/// `on_frame!` (D-183): a handler run each frame of the display while what made it lives. Frames
+/// are the browser's and the phones': rendering, the server runs none, and its box is let go of.
+#[unsafe(no_mangle)]
+pub extern "C" fn roc_frames(handler: Callable) {
+    let _host = roc::entered();
+    if serving() {
+        return let_go(handler, false);
+    }
+    if let Err(why) = engine::frames_new(handed(handler)) {
+        fail(why)
+    }
+}
+
 #[cfg(not(feature = "server"))]
 #[unsafe(no_mangle)]
 pub extern "C" fn roc_now_millis() -> u64 {

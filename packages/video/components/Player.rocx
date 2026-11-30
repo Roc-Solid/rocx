@@ -1,6 +1,6 @@
 import pf.Html
 import pf.Context
-import pf.Solid exposing [create_signal!, use_context!]
+import pf.Solid exposing [create_signal!, on_frame!, use_context!]
 
 ## A video made of components, played in the page: `frames` frames, `fps` a second, its moment a
 ## signal that its composition reads (`Player.clock!`), so each frame is what the components inside
@@ -132,6 +132,8 @@ Player := [].{
 				set_scale!(view.width.to_f64() / width.to_f64())
 			}
 		}
+		# Each animation frame: the first starts it, and while it plays, the time goes on.
+		on_frame!(tick!)
 		<div
 			class={"video ${if (fit == Scale) "video-scale" else "video-flow"} ${class}"}
 			role="group"
@@ -151,7 +153,7 @@ Player := [].{
 			style:--video-scale={scale!().to_str()}
 			on:viewport={measured!}
 		>
-			<div class="video-stage" on:frame.ms={tick!}>
+			<div class="video-stage">
 				<ClockContext value={{ frame!: frame!, fps: rate, frames: frames }}>{...children}</ClockContext>
 			</div>
 			<div class={"video-controls video-controls-${Player.controls_name(controls)}"}>

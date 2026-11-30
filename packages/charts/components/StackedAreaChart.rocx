@@ -1,5 +1,5 @@
 import pf.Html
-import pf.Solid exposing [create_memo!, create_signal!, untrack!]
+import pf.Solid exposing [create_memo!, create_signal!, on_frame_with!, untrack!]
 import charts.Ease
 import charts.Format
 import charts.Keys
@@ -114,6 +114,9 @@ StackedAreaChart := [].{
 					}
 				Err(_) => ""
 			}
+		# Frames only while something moves: once the bands and the axes are where the data says, none.
+		moving! = create_memo!(|| drawn!() != goal!())
+		on_frame_with!(|ms| set_drawn!(StackedAreaChart.glide(drawn!(), goal!(), ms)), { running: moving! })
 		<figure class="area-chart">
 			<ul class="legend" class:off={!legend}>
 				{...keys!().map(|key|
@@ -179,10 +182,6 @@ StackedAreaChart := [].{
 					</div>
 				}}
 			</div>
-			{# Frames only while something moves: once the bands and the axes are where the data says, none. }
-			{if drawn!() != goal!() {
-				<span hidden on:frame.ms={|ms| set_drawn!(StackedAreaChart.glide(drawn!(), goal!(), ms))}></span>
-			}}
 		</figure>
 	}
 

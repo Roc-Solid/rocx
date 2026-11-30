@@ -144,6 +144,13 @@ Host := [].{
 	interval! : U64, Box(() => Str) => U64
 	clear_timer! : U64 => {}
 
+	## In the browser and on a phone: runs the handler each frame of the display (`on_frame!`,
+	## D-183), the time since its last frame (whole microseconds, at most 100 ms) its event's value,
+	## until what made it is cleaned up (a component, a computation, an effect's apply). Its
+	## component's first element is named as the one that ran it. Made in an event handler, it fails:
+	## nothing would stop it. On the server, never: its box is let go of.
+	frames! : Box(() => Str) => {}
+
 	## The browser's clock: milliseconds since the Unix epoch (`Date.now()`).
 	now_millis! : {} => U64
 

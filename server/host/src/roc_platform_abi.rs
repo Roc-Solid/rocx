@@ -3330,6 +3330,15 @@ pub struct HostFlashArgs {
     pub arg0: RocStr,
 }
 
+/// Arguments for Host.frames!
+/// Roc signature: Box({} => Str) => {}
+/// Refcounted fields are owned by the hosted function.
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct HostFramesArgs {
+    pub arg0: RocErasedCallable,
+}
+
 /// Arguments for Host.guess!
 /// Roc signature: U64, Box({} -> rigid) => {}
 /// Refcounted fields are owned by the hosted function.
@@ -5694,6 +5703,13 @@ unsafe extern "C" {
     /// Hosted symbol for Host.for_new!
     /// Roc signature: {} => U64
     pub fn roc_for_new() -> u64;
+
+    /// Hosted symbol for Host.frames!
+    /// Roc signature: Box({} => Str) => {}
+    /// Owned arguments. Release each exactly once before returning, unless it is
+    /// moved into storage or into the result:
+    ///     unsafe { decref_erased_callable(arg0, roc_host); }
+    pub fn roc_frames(arg0: RocErasedCallable);
 
     /// Hosted symbol for Host.guess!
     /// Roc signature: U64, Box({} -> rigid) => {}

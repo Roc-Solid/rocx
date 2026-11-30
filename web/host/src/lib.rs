@@ -946,8 +946,9 @@ pub extern "C" fn rocx_fired(id: f64) {
     pump();
 }
 
-/// A frame of the display (`requestAnimationFrame`), at `now`: `on:frame`'s handlers.
-/// The elements whose handlers ran are the result's (u32 each), their count the answer.
+/// A frame of the display (`requestAnimationFrame`), at `now`: `on_frame!`'s handlers (D-183).
+/// The elements named as running them (each one's component's first element) are the result's (u32
+/// each), their count the answer.
 #[unsafe(no_mangle)]
 pub extern "C" fn rocx_frame(now: f64) -> u32 {
     if !engine::FRAMES || !engine::started() {

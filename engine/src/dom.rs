@@ -570,6 +570,19 @@ impl Dom {
         self.nodes[node].first
     }
 
+    /// The first element inside `node`, depth first (a component's, D-183): none if it holds none.
+    pub fn first_element(&self, node: NodeId) -> Option<NodeId> {
+        for child in self.children(node) {
+            if matches!(self.nodes[child].kind, Kind::Element { .. }) {
+                return Some(child);
+            }
+            if let Some(found) = self.first_element(child) {
+                return Some(found);
+            }
+        }
+        None
+    }
+
     pub fn previous_sibling(&self, node: NodeId) -> Option<NodeId> {
         self.nodes[node].prev
     }

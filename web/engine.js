@@ -1396,7 +1396,7 @@ export class Engine {
 		else scrollTo(x, y);
 	}
 
-	/** `on:frame`'s handlers: a frame asked for while the batch says some are left. */
+	/** `on_frame!`'s handlers (D-183): a frame asked for while the batch says some are left. */
 	wantFrames(wanted) {
 		if (wanted && !this.frameWanted) {
 			this.frameWanted = true;
@@ -1924,7 +1924,7 @@ export class Engine {
 				this.dragging = true;
 				this.listenFor(DRAGS);
 			}
-			if (this.events.has(name) || name === "submit" || name === "viewport" || name === "frame" || name.startsWith("pt:")) continue;
+			if (this.events.has(name) || name === "submit" || name === "viewport" || name.startsWith("pt:")) continue;
 			this.events.add(name);
 			const listener = (event) => this.heard(event);
 			const target = WINDOW.has(name) ? this.page.defaultView : this.page;

@@ -1,5 +1,5 @@
 import pf.Html
-import pf.Solid exposing [create_memo!, create_signal!, untrack!]
+import pf.Solid exposing [create_memo!, create_signal!, on_frame_with!, untrack!]
 import pf.Transition
 import charts.Ease
 import charts.Format
@@ -53,6 +53,9 @@ ScatterChart := [].{
 				Ok(row) => at(row)
 				Err(_) => 0.0
 			}
+		# Frames only while something moves: once the dots are where the data says, none.
+		moving! = create_memo!(|| drawn!() != goal!())
+		on_frame_with!(|ms| set_drawn!(ScatterChart.glide(drawn!(), goal!(), ms)), { running: moving! })
 		<figure class="scatter-chart">
 			<svg viewBox="0 0 640 320" role="group" aria-label={label}>
 				<g class="ticks" aria-hidden="true">
@@ -99,10 +102,6 @@ ScatterChart := [].{
 					}}
 				</text>
 			</svg>
-			{# Frames only while something moves: once the dots are where the data says, none. }
-			{if drawn!() != goal!() {
-				<span hidden on:frame.ms={|ms| set_drawn!(ScatterChart.glide(drawn!(), goal!(), ms))}></span>
-			}}
 		</figure>
 	}
 

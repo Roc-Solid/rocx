@@ -416,6 +416,10 @@ Host := [].{
 	interval! : U64, Box(() => Str) => U64
 	clear_timer! : U64 => {}
 
+	## A component's frames (`on_frame!`, D-183): the browser's and the phones'. Rendering, the server
+	## runs none (its box is let go of).
+	frames! : Box(() => Str) => {}
+
 	## A call of the page's own function (`Browser.call!`): a handler's, in the browser. The server
 	## renders without it, so it fails here.
 	browser_call! : Str, Str => {}

@@ -251,13 +251,17 @@ view! = |_|
 						<tr><td><code>{"on:click.prevent={|| …}"}</code></td><td>Stops the browser's default first, such as following a link the page takes over.</td></tr>
 						<tr><td><code>{"on:pointermove.point={|p| …}"}</code></td><td>Given where the pointer is over the element, as shares of its width and height.</td></tr>
 						<tr><td><code>{"on:drop.data={|items| …}"}</code>, <code>.files</code></td><td>Given what a drop or a paste carries, or its files; <code>on:change.files</code> on a file input gives the files chosen.</td></tr>
-						<tr><td><code>{"on:frame.ms={|ms| …}"}</code></td><td>Runs every animation frame while the element is on the page, given the milliseconds since the last.</td></tr>
 						<tr><td><code>{"on:viewport={|view| …}"}</code></td><td>Runs when the element shows, and each time it scrolls or changes size, given what of it shows.</td></tr>
 						<tr><td><code>{"on:visibilitychange.visible={|shown| …}"}</code></td><td>On <code>{"<Document>"}</code>: given whether the page shows (false while its tab is hidden).</td></tr>
 					</tbody>
 				</table>
 			</TableWrap>
 			<Example source={Sources.events} renders={Bool.False} />
+			<p>
+				Animation frames aren't an element's event: <code>{"on_frame!(|ms| …)"}</code> in the component's body
+				runs a handler every frame while the component is on the page
+				(<a href={"${Paths.components}#effects"}>effects, cleanups and timers</a>).
+			</p>
 			<p>Other attributes that only mean something in the browser:</p>
 			<ul>
 				<li>

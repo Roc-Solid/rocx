@@ -388,10 +388,10 @@ view! = |_|
 			<Heading id="moving">How they move</Heading>
 			<p>
 				A chart keeps what it has drawn in a <a href={"${Paths.components}#primitives"}>signal</a>, apart from
-				its data. While the two differ, a hole's <code>if</code> holds an element with an
-				<code>on:frame.ms</code> handler that, once per animation frame, moves the drawing a share of the
-				remaining way (<code>Ease.toward</code>). Once the drawing reaches the data, the <code>if</code> turns
-				false, the element goes, and the frames stop. The line under each demo counts them.
+				its data. While the two differ, <code>{"on_frame_with!(|ms| …, { running: moving! })"}</code> runs a
+				handler that, once per animation frame, moves the drawing a share of the remaining way
+				(<code>Ease.toward</code>). Once the drawing reaches the data, <code>moving!()</code> turns false and
+				the frames stop. The line under each demo counts them.
 			</p>
 			<p>
 				Marks are kept by label (<code>Keys.unique</code>), so new data moves the mark you see instead of

@@ -5,10 +5,10 @@ import android.view.Choreographer
 
 /**
  * The display's frames for what moves (D-142): CSS transitions and animations, Roc's transitions,
- * glides and `on:frame`. While the host says something moves (`Rocx.frames()`), each frame's time
+ * glides and `on_frame!`. While the host says something moves (`Rocx.frames()`), each frame's time
  * (Choreographer's, the display's vsync) goes to it (`Rocx.tick`), which sends each moving view's
- * look as ops (`Rocx.apply`) and runs `on:frame`'s handlers; once it answers that nothing moves,
- * frames stop. Nothing of Roc's runs for a frame but `on:frame`'s.
+ * look as ops (`Rocx.apply`) and runs `on_frame!`'s handlers; once it answers that nothing moves,
+ * frames stop. Nothing of Roc's runs for a frame but `on_frame!`'s.
  */
 object Frames : Choreographer.FrameCallback {
     private var running = false
