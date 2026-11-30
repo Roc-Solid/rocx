@@ -68,10 +68,13 @@ view! = |_|
 
 			<Heading id="glance">At a glance</Heading>
 			<p>
-				A component is a function from props to markup (<code>Html</code>), written in a
+				A component is a type with a block (<code>{"Counter := [].{ … }"}</code>) whose <code>view</code> or
+				<code>view!</code> is a function from props to markup (<code>Html</code>), written in a
 				<code>.rocx</code> file: Roc with markup wherever an expression can stand (see the
-				<a href={Paths.syntax}>syntax page</a>). The file has <code>import pf.Html</code>; its module defines
-				<code>view</code> or <code>view!</code>. The front page's counter, the smallest component with state:
+				<a href={Paths.syntax}>syntax page</a>). The file has <code>import pf.Html</code>, and may define
+				several. A tag names one (<code>{"<Counter />"}</code>), of this file or one it imports; a plain
+				function that makes markup is called in a hole (<code>{"{badge({ count: 3 })}"}</code>), never
+				written as a tag. The front page's counter, the smallest component with state:
 			</p>
 			<Code title={Sources.demo_counter.file} source={Sources.home_update.rocx} numbers={Bool.False} />
 			<FeatureGrid>
@@ -636,8 +639,7 @@ view! = |_|
 						<tr><td><code>{"on:click={|| …}"}</code></td><td>Runs on the event, given nothing. Any DOM event works: <code>on:input</code>, <code>on:focus</code>, <code>on:dragstart</code>…</td></tr>
 						<tr><td><code>{"on:input.value={|text| …}"}</code></td><td>The field's value.</td></tr>
 						<tr><td><code>{"on:change.checked={|on| …}"}</code></td><td>Whether the box is ticked.</td></tr>
-						<tr><td><code>{"on:keydown.key={|key| …}"}</code></td><td>The key's name, as the browser has it: <code>"k"</code>, <code>"Enter"</code>, <code>"ArrowUp"</code>.</td></tr>
-						<tr><td><code>{"on:keydown.keys={|keys| …}"}</code></td><td>The key and the modifier keys held, a record (<code>Html.Keys</code>): <code>{"if keys.mod and keys.key == \"s\" { save!() }"}</code>.</td></tr>
+						<tr><td><code>{"on:keydown.keys={|keys| …}"}</code></td><td>The key and the modifier keys held, a record (<code>Html.Keys</code>): <code>{"if keys.mod and keys.key == \"s\" { save!() }"}</code>. Its <code>key</code> is the key's name, as the browser has it: <code>"k"</code>, <code>"Enter"</code>, <code>"ArrowUp"</code>.</td></tr>
 						<tr><td><code>{"on:keydown.Escape={…}"}</code></td><td>Runs for that key only, with no modifier key held.</td></tr>
 						<tr><td><code>{"on:keydown.Shift+Enter={…}"}</code>, <code>{"on:keydown.Mod+K={…}"}</code></td><td>Runs with exactly those modifier keys held. <code>Mod</code> is ⌘ on macOS and Ctrl elsewhere.</td></tr>
 						<tr><td><code>{"on:click.prevent={…}"}</code></td><td>The browser's default is prevented first: a link's click goes where the handler says, not to its <code>href</code>.</td></tr>

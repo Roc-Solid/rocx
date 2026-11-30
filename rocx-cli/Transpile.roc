@@ -55,18 +55,18 @@ Transpile := [].{
 		packaged : List(Str),
 		contexts : List({ key : Str, value : Str }),
 		pure : List(Str),
-		# D-039: the views whose value props are getters, the code written otherwise for them, and the
-		# file's function components that take getters, and those kept with values.
+		# D-039: the views whose value props are getters, and the code written otherwise for them.
 		getters : List(Getters.View),
 		swaps : List(Getters.Swap),
-		fns : List(Str),
-		plain_fns : List(Str),
 		# The names of the match arms and `.map` rows around (D-070, D-071): getters, their part kept
 		# while their value changes.
 		arms : List(Str),
 		# Where the `key` of the `.map` row being read is (D-071): the row's key, which can't change
 		# while the row is there (another key is another row), so an element's is written once.
 		row_key : [At(U64), Nowhere],
+		# Whether a capitalised tag must name a component this file knows (D-169): not for `rocx fmt`,
+		# which knows no other file's contexts, and asks only where markup is.
+		tags_checked : Bool,
 	}
 
 	## Where a transpiler is in the file, and what it has found so far.
@@ -90,6 +90,11 @@ Transpile := [].{
 		# components' props (`Module`'s `once` and `handed`).
 		once : List({ component : Str, prop : Str, at : U64 }),
 		handed : List({ tag : Str, prop : Str, name : Str, at : U64 }),
+		# The components given a `key` (where their tag and the key are), and where each `.map` row's
+		# outermost markup starts: a component's key is its row's (D-071), and one that is no row's root
+		# is refused (D-169).
+		keyed : List({ tag : Str, at : U64, key_at : U64 }),
+		rows : List(U64),
 	}
 
 	## A closure being read, for a prop's reads (D-039). An effectful one (a hole's, an attribute's, a
@@ -139,8 +144,6 @@ Transpile := [].{
 			Some("on_value")
 		} else if takes == "checked" {
 			Some("on_checked")
-		} else if takes == "key" {
-			Some("on_key")
 		} else if takes == "keys" {
 			Some("on_keys")
 		} else if takes == "prevent" {
@@ -161,7 +164,7 @@ Transpile := [].{
 	transition_way : Str -> Str
 	transition_way = |attr| if (attr == "transition:in") "In" else if (attr == "transition:out") "Out" else if (attr == "transition:move") "Move" else "Both"
 
-	## What an HTML entity stands for (as `name in ENTITIES` answered: Object's own methods too).
+	## What an HTML entity stands for: these names, and no others (any other is refused).
 	entity_value : Str -> [Some(Str), None]
 	entity_value = |entity|
 		match entity {
@@ -199,13 +202,6 @@ Transpile := [].{
 			"para" => Some("\u(b6)")
 			"shy" => Some("\u(ad)")
 			"thinsp" => Some("\u(2009)")
-			"constructor" => Some("function Object() { [native code] }")
-			"hasOwnProperty" => Some("function hasOwnProperty() { [native code] }")
-			"isPrototypeOf" => Some("function isPrototypeOf() { [native code] }")
-			"propertyIsEnumerable" => Some("function propertyIsEnumerable() { [native code] }")
-			"toLocaleString" => Some("function toLocaleString() { [native code] }")
-			"toString" => Some("function toString() { [native code] }")
-			"valueOf" => Some("function valueOf() { [native code] }")
 			_ => None
 		}
 
@@ -323,7 +319,7 @@ Transpile := [].{
 		Err(NotFound)
 	}
 
-	## `StatusPill` → `status_pill`: a component that is not an imported module is a local function.
+	## `StatusPill` → `status_pill`: the function a tag that names no component may mean (D-169).
 	snake_case : Str -> Str
 	snake_case = |tag_name| {
 		bytes = tag_name.to_utf8()
@@ -588,7 +584,7 @@ Transpile := [].{
 		src = source.to_utf8()
 		file_name = Transpile.last_part(file)
 		module_path = if (opts.module_path == "") (if (file_name.ends_with(".rocx")) file_name.drop_suffix(".rocx") else file_name) else opts.module_path
-		base = { src, file, module_path, client: opts.client, dev: opts.dev, scopes, modules: [], packaged: [], contexts: [], pure: [], getters: [], swaps: [], fns: [], plain_fns: [], arms: [], row_key: Nowhere }
+		base = { src, file, module_path, client: opts.client, dev: opts.dev, scopes, modules: [], packaged: [], contexts: [], pure: [], getters: [], swaps: [], arms: [], row_key: Nowhere, tags_checked: Bool.True }
 		starts = Transpile.line_starts(src)
 		# Markup is components, written with the platform's Html (both platforms have it): there is no
 		# other (the html package, which rendered static pages, is gone).
@@ -621,6 +617,17 @@ Transpile := [].{
 				return Err(Transpile.fail(base, "import ${f.pkg}.Html: markup is components, written with the platform's Html, which the server renders and the browser hydrates: import pf.Html", f.ls + offset))
 			}
 			_ => {}
+		}
+		# D-169: a component's view is `view!` (or `view`), a function child its `children`: there is no
+		# `view_with!` (D-053's, for <Show>'s and <For>'s function children).
+		for ls in starts {
+			p = Text.run_end(src, ls, Transpile.is_space_or_tab)
+			if p > ls and Text.starts_with_at(src, "view_with!".to_utf8(), p) {
+				q = Text.run_end(src, p + 10, Transpile.is_space_or_tab)
+				if Text.at(src, q) == ':' or Text.at(src, q) == '=' {
+					return Err(Transpile.fail(base, "view_with! is view! now: a function child is the children view! is given (D-169)", p))
+				}
+			}
 		}
 		# Modules imported by name: a component tag with one of these names calls its `view`; those
 		# imported from a package (`import pf.Show`) are a platform's components, which are markup.
@@ -671,36 +678,17 @@ Transpile := [].{
 				$pure = $pure.append(name)
 			}
 		}
-		# A function component of this file's (`card = |{ title }| …`, for `<Card>`) defined with no `!`
-		# is pure too: called where it is written (`card({…})`).
-		for ls in starts {
-			p = Text.run_end(src, ls, Transpile.is_space_or_tab)
-			if Text.is_lower(Text.at(src, p)) and p < src.len() {
-				name_end = Text.run_end(src, p + 1, Transpile.is_lower_digit_under)
-				q = Text.run_end(src, name_end, Transpile.is_space_or_tab)
-				if Text.at(src, q) == '=' {
-					r = Text.run_end(src, q + 1, Transpile.is_space_or_tab)
-					if Text.at(src, r) == '|' {
-						name = Text.cut(src, p, name_end)
-						tag = Transpile.pascal_case(name)
-						if !$modules.contains(tag) and Transpile.snake_case(tag) == name {
-							$pure = $pure.append(tag)
-						}
-					}
-				}
-			}
-		}
 		found =
 			match Getters.find(src, Transpile.type_blocks(src)) {
 				Ok(f) => f
 				Err(Problem(problem)) => return Err(Transpile.fail(base, problem.reason, problem.at))
 			}
-		Ok({ ..base, modules: $modules, packaged: $packaged, contexts: $contexts, pure: $pure, getters: found.views, swaps: found.swaps, fns: found.fns, plain_fns: found.plain_fns })
+		Ok({ ..base, modules: $modules, packaged: $packaged, contexts: $contexts, pure: $pure, getters: found.views, swaps: found.swaps })
 	}
 
 	## A transpiler at the start of the file.
 	fresh : St
-	fresh = { pos: 0, styles: [], stories: [], preformatted: 0, spans: [], effects: 0, regions: 0, in_region: 0, closed: [], next_block: 0, frames: [], effectful_at: [], warnings: [], once: [], handed: [] }
+	fresh = { pos: 0, styles: [], stories: [], preformatted: 0, spans: [], effects: 0, regions: 0, in_region: 0, closed: [], next_block: 0, frames: [], effectful_at: [], warnings: [], once: [], handed: [], keyed: [], rows: [] }
 
 	## Items of a Roc list or record, separated by commas, with newlines where the source had them.
 	render_items : List(Part) -> Str
@@ -750,7 +738,7 @@ Transpile := [].{
 		}
 
 	## Text decoded as HTML would: `&amp;`, `&#39;`, `&#x2014;` (`/&(#x[0-9a-fA-F]+|#[0-9]+|[A-Za-z]+);/g`).
-	## An unknown entity is a problem at `at`.
+	## An unknown entity, or a number past Unicode's last code point, is a problem at `at`.
 	decode_entities : Cfg, Str, U64 -> Try(Str, [Rocx(RocxError), Crash(Str)])
 	decode_entities = |cfg, text, at| {
 		bytes = text.to_utf8()
@@ -794,7 +782,8 @@ Transpile := [].{
 					limit = 1_000_000_000_000_000
 					code = n.digits.fold(0, |acc, b| if (acc > limit) acc else acc * n.base + digit(b))
 					if code > 0x10FFFF {
-						return Err(Crash("Invalid code point ${code.to_str()}"))
+						written = if (n.base == 16) "&#x${Str.from_utf8_lossy(n.digits)};" else "&#${Str.from_utf8_lossy(n.digits)};"
+						return Err(Transpile.fail(cfg, "${written} is no character: Unicode's last is &#x10FFFF;", at))
 					}
 					point = code.to_u32_wrap()
 					$out = $out.concat(if (point >= 0xD800 and point <= 0xDFFF) [0xEF, 0xBF, 0xBD] else Text.utf8(point))
@@ -1824,26 +1813,31 @@ Transpile := [].{
 		# `<Style>…</Style>` (@solidjs/meta's, D-054): an element in the document's <head>, written as
 		# one; unless the file has a module of that name.
 		head = Transpile.is_head(cfg, name)
-		# How a component is given its props (D-039). The platform's (`<Show>`) and a context's provider
+		# How a component is given its props (D-039). A platform's (`<Loading>`) and a context's provider
 		# take what their types say, where they are written; a pure one (`view`), values, its call a hole
-		# of its own when one is read from what changes; any other, getters, unless it is a function of
-		# this file's that the file also calls (values then, and the call a hole).
+		# of its own when one is read from what changes; any other, getters.
 		packaged = component and cfg.packaged.contains(name)
 		# D-070: `<Show>`, `<Switch>` and `<Match>` are gone; a hole's `if` and `match` are what they were.
-		# The platform's (an old `import pf.Show`) or none: the app's own module or function by that name
-		# is the app's.
-		gone = ["Show", "Switch", "Match"].contains(name) and (cfg.packaged.contains(name) or (!cfg.modules.contains(name) and !cfg.fns.contains(name) and !cfg.plain_fns.contains(name)))
+		# The platform's (an old `import pf.Show`) or none: the app's own module by that name is the app's.
+		gone = ["Show", "Switch", "Match"].contains(name) and (cfg.packaged.contains(name) or !cfg.modules.contains(name))
 		if component and gone {
 			return Err(Transpile.fail(cfg, "<${name}> is gone (D-070): write a hole's if or match, which makes only the branch that holds and keeps it while it does: {if (ready!()) <p>Ready</p> else <p>Waiting</p>}, {match card!() { Ok(card) => <Card card={card} />, Err(_) => <></> }}", start))
 		}
 		# D-071: `<For>` is gone too; a hole's `.map` is what it was.
-		if component and name == "For" and (cfg.packaged.contains(name) or (!cfg.modules.contains(name) and !cfg.fns.contains(name) and !cfg.plain_fns.contains(name))) {
+		if component and name == "For" and (cfg.packaged.contains(name) or !cfg.modules.contains(name)) {
 			return Err(Transpile.fail(cfg, "<For> is gone (D-071): write a hole's .map, a row per key, kept as the list changes: {...todos!().map(|todo| <li key={todo.id}>{todo.title}</li>)}; for a row per position, .map_with_index(|name, i| <li key={i}>{name}</li>)", start))
 		}
 		provider = component and Transpile.lookup(cfg.contexts, name) != None
+		# The tags rocx writes itself, which no module names: `<Document>`, `<Window>`, `<Meta>`, `<Link>`,
+		# `<Style>` and `<NoHydration>`.
+		own = listener or head or name == "NoHydration"
+		# D-169: a component is a type with a block (`Card := [].{ view! = … }`), in this file or
+		# imported; a function is called in a hole, never written as a tag.
+		if component and !own and !provider and !cfg.modules.contains(name) and cfg.tags_checked {
+			return Err(Transpile.fail(cfg, "<${name}> isn't a component here: a component is a type with a view! in its block (${name} := [].{ view! = |props| … }), in this file or imported (import ${name}, or import pf.${name} for the platform's); a function is called in a hole: {${Transpile.snake_case(name)}({ … })} (D-169)", start))
+		}
 		pure = component and cfg.pure.contains(name)
-		own_fn = component and !cfg.modules.contains(name)
-		getters = component and !listener and !head and !packaged and !provider and !pure and (!own_fn or cfg.fns.contains(name))
+		getters = component and !own and !packaged and !provider and !pure
 		read = Transpile.read_attributes(cfg, { ..st0, pos: name_end }, if (head) lowered else name, component and !listener and !head, getters, component and !listener and !head and !packaged and !provider, start)?
 		attrs = read.attrs
 		self_closing = read.self_closing
@@ -1866,9 +1860,8 @@ Transpile := [].{
 			return Transpile.read_provider(cfg, st1, name, attrs, start)
 		}
 		if component {
-			# A function child (`<Errored fallback>`'s, a component's own): `view_with`, given the function as `children`.
+			# A function child (`<Repeat count!={n!()}>{|index| …}</Repeat>`): the `children` its `view!` is given.
 			var $fields = attrs
-			var $suffix = ""
 			var $st = st1
 			if !self_closing {
 				inside = Transpile.read_children(cfg, $st, name, start)?
@@ -1877,7 +1870,6 @@ Transpile := [].{
 					if inside.parts.drop_if(Transpile.is_line).len() > 1 {
 						return Err(Transpile.fail(cfg, "<${name}>'s function child must be its only child", start))
 					}
-					$suffix = "_with"
 					$fields = $fields.concat(
 						inside.parts.map(
 							|part|
@@ -1895,7 +1887,7 @@ Transpile := [].{
 			}
 			# A component may make signals, as in Solid: it is an effect. A pure one (`view`, no `!`) can't.
 			effect = if (pure) "" else "!"
-			callee = if (cfg.modules.contains(name)) "${name}.view${$suffix}${effect}" else "${Transpile.snake_case(name)}${$suffix}${effect}"
+			callee = "${name}.view${effect}"
 			fields = Transpile.merged(cfg, $fields, name, start)?
 			rendered = Transpile.render_items(fields)
 			# A record rocx doesn't know the fields of, alone, is passed as it is.
@@ -1914,27 +1906,16 @@ Transpile := [].{
 			# provided above that place: its call is put off (`Html.component`), and its value props are
 			# getters, read where it reads them (D-039). A platform's (`<Loading>`, `<Errored>`…) is markup, made
 			# now, and so is a pure one's: given a value read from what changes, that call is a hole of
-			# its own, made anew when the value changes. So is a function of this file's that the file
-			# also calls, which keeps values.
+			# its own, made anew when the value changes.
 			out =
 				if packaged {
 					call
 				} else if pure {
 					if (read.reads_props) "Html.html_of(|| ${call})" else call
-				} else if getters or !read.reads_props {
+				} else {
 					"Html.component(|| ${call})"
-				} else {
-					"Html.html_of(|| (|props| Html.component(|| ${callee}(props)))({ ${rendered} }))"
 				}
-			kept =
-				if !getters and !pure and !packaged and read.reads_props and cfg.plain_fns.contains(name) {
-					fn_name = Transpile.snake_case(name)
-					reason = "<${name}> keeps values for props (D-039), since this file also calls ${fn_name}${effect} directly: a value read from what changes is read here, and <${name}> made anew when it changes, its signals with it; render it only as a tag (then its props are getters), or pass an accessor (name!={…})"
-					{ ..$st, warnings: $st.warnings.append({ reason, at: start }) }
-				} else {
-					$st
-				}
-			return Ok({ st: kept, out })
+			return Ok({ st: $st, out })
 		}
 		function_child = |list|
 			if list.any(Transpile.is_fn) {
@@ -2107,6 +2088,51 @@ Transpile := [].{
 		Ok(loading.concat(decoding))
 	}
 
+	## Why an element's attribute name is refused (D-169), if it is: one that starts with `@` or `_`,
+	## which no page may have (D-079's renderer would leave it out without a word), and one in a
+	## namespace rocx doesn't know (`bind:value`, `use:x`, `in:`), which would be a plain attribute,
+	## doing nothing. rocx's own are `on:`, `class:`, `style:`, `transition:`, `drag:` and
+	## `enhanced:`; SVG's and XML's (`xlink:href`, `xml:lang`, `xmlns:xlink`) are written as they are.
+	name_refused : Str -> [Some(Str), None]
+	name_refused = |name| {
+		bytes = name.to_utf8()
+		first = Text.at(bytes, 0)
+		rest = Str.from_utf8_lossy(bytes.drop_first(1))
+		if first == '@' {
+			Some("${name}: write on:${rest}={…}, a handler")
+		} else if first == '_' {
+			Some("${name}: an attribute's name starts with a letter, or the page can't have it (D-079)")
+		} else {
+			match name.split_first(":") {
+				Ok({ before, after }) =>
+					if ["on", "class", "style", "transition", "drag", "enhanced", "xlink", "xml", "xmlns"].contains(before) {
+						None
+					} else if before == "bind" {
+						Some(
+							if after == "checked" {
+								"${name}: rocx binds nothing both ways: give the value and take its changes, checked?={on!()} on:change.checked={set_on!}"
+							} else {
+								"${name}: rocx binds nothing both ways: give the value and take its changes, ${after}={draft!()} on:input.value={set_draft!}"
+							},
+						)
+					} else if before == "in" or before == "out" {
+						Some("${name}: write transition:${before}={…}, a Transition")
+					} else if before == "animate" {
+						Some("${name}: write transition:move={…}, which glides the element to its new place")
+					} else if before == "use" {
+						Some("${name}: rocx has no directives: what it would do goes in a handler (on:event={…}), or in the page's own script, which a handler calls (Browser.call!)")
+					} else if before == "prop" or before == "attr" {
+						Some("${name}: write ${after}={…}")
+					} else if before == "bool" {
+						Some("${name}: write ${after}?={…}")
+					} else {
+						Some("${name}: rocx knows no ${before}: namespace, so this would be a plain attribute doing nothing: write on:, class:, style:, transition:, drag: or enhanced:, or a name with no colon (SVG's xlink:, xml: and xmlns: are written as they are)")
+					}
+				Err(_) => None
+			}
+		}
+	}
+
 	read_attributes : Cfg, St, Str, Bool, Bool, Bool, U64 -> Try({ st : St, attrs : List(Part), self_closing : Bool, reads_props : Bool }, [Rocx(RocxError), Crash(Str)])
 	read_attributes = |cfg, st0, tag, component, getters, framed, at_pos| {
 		src = cfg.src
@@ -2167,6 +2193,12 @@ Transpile := [].{
 				flag = !optional and Text.starts_with_at(src, "?=".to_utf8(), after_name)
 				eq = if (optional) after_name + 2 else if (flag) after_name + 1 else after_name
 				oops = |reason| Transpile.fail(cfg, reason, name_start)
+				if !component {
+					match Transpile.name_refused(name) {
+						Some(reason) => return Err(oops(reason))
+						None => {}
+					}
+				}
 				# `on:click={…}` is a component's Roc handler; `onclick="…"` would be a script in an attribute.
 				handler = !component and name.starts_with("on:")
 				if handler {
@@ -2237,14 +2269,15 @@ Transpile := [].{
 					return Err(oops("a component's props are Roc field names: ${name}"))
 				}
 				# `key` on a component is a `.map` row's key (D-071), when the component is the row's root:
-				# rocx's, never a prop (elsewhere it says nothing, as on a list that doesn't change).
+				# rocx's, never a prop (on a list that doesn't change, it says nothing). On a component that
+				# is no row's root, it is refused (`transpile_module`, D-169).
 				row_key = component and name == "key"
 				if row_key and !(Text.at(src, eq) == '=' and Text.at(src, eq + 1) == '{') {
 					return Err(oops("key on a component takes {…}: the key of the .map row it is the root of (D-071)"))
 				}
 				if row_key {
 					# Passed over: the row's key is read where its rows are (`read_rows`).
-					$st = { ..$st, pos: Getters.matching(src, eq + 1) + 1 }
+					$st = { ..$st, pos: Getters.matching(src, eq + 1) + 1, keyed: $st.keyed.append({ tag, at: at_pos, key_at: name_start }) }
 				} else if Text.at(src, eq) != '=' or eq >= src.len() {
 					if flag {
 						return Err(oops("${name}?= needs {a Bool}"))
@@ -2499,6 +2532,8 @@ Transpile := [].{
 					if (event != "frame" or takes != "ms") Err(Transpile.fail(cfg, "${attr}: frames are on:frame.ms={…}, which gets the milliseconds since the last one", name_start)) else Ok({ event, takes, key: None })
 				} else if event == "viewport" {
 					if (takes != "") Err(Transpile.fail(cfg, "${attr}: write on:viewport={|view| …}, which gets what of the element shows (an Html.Viewport)", name_start)) else Ok({ event, takes, key: None })
+				} else if takes == "key" {
+					Err(Transpile.fail(cfg, "${attr}: write on:${event}.keys={|keys| …}, which gets the key (keys.key) and the modifier keys held", name_start))
 				} else if takes == "visible" and event != "visibilitychange" {
 					Err(Transpile.fail(cfg, "${attr}: .visible goes with on:visibilitychange (on <Document>), which says whether the page shows", name_start))
 				} else if (takes == "data" or takes == "files") and event != "drop" and event != "paste" and !(takes == "files" and (event == "change" or event == "input")) {
@@ -2515,7 +2550,7 @@ Transpile := [].{
 					modifiers = ["Shift", "Ctrl", "Alt", "Meta", "Mod"]
 					unknown = held.keep_if(|name| !modifiers.contains(name))
 					if !named_key {
-						Err(Transpile.fail(cfg, "${attr}: a handler takes .value, .checked, .key, .keys, .point, .visible, .data or .files, a key's name (.Enter, .ArrowUp, .w) after any modifier keys (.Shift+Enter, .Mod+K), or .prevent, not .${takes}", name_start))
+						Err(Transpile.fail(cfg, "${attr}: a handler takes .value, .checked, .keys, .point, .visible, .data or .files, a key's name (.Enter, .ArrowUp, .w) after any modifier keys (.Shift+Enter, .Mod+K), or .prevent, not .${takes}", name_start))
 					} else if event != "keydown" and event != "keyup" {
 						Err(Transpile.fail(cfg, "${attr}: a key's name goes with on:keydown or on:keyup", name_start))
 					} else if !unknown.is_empty() {
@@ -2713,16 +2748,18 @@ Transpile := [].{
 		}
 	}
 
-	## `{text}`, `{=html}` or `{...list}` among children.
+	## `{x}` or `{...list}` among children.
 	read_hole : Cfg, St -> Try({ st : St, parts : List(Part) }, [Rocx(RocxError), Crash(Str)])
 	read_hole = |cfg, st0| {
 		src = cfg.src
 		start = st0.pos
+		# D-070 made `{=x}` the same hole as `{x}`; D-169 dropped it.
+		if Text.at(src, start + 1) == '=' {
+			return Err(Transpile.fail(cfg, "{=…} is gone: write {…}, the same hole (D-070, D-169)", start))
+		}
 		kind =
 			if Text.starts_with_at(src, "...".to_utf8(), start + 1) {
 				{ name: "list", skip: 3 }
-			} else if Text.at(src, start + 1) == '=' {
-				{ name: "html", skip: 1 }
 			} else {
 				{ name: "text", skip: 0 }
 			}
@@ -2731,7 +2768,18 @@ Transpile := [].{
 		code_at = Text.skip_space(src, start + 1 + kind.skip)
 		marked = if (kind.name == "text" and Text.at(src, code_at) == '|') { ..st0, effectful_at: st0.effectful_at.append(code_at) } else st0
 		inner = Transpile.read_code(cfg, Transpile.opened({ ..marked, pos: start + 1 + kind.skip }, Bool.False), Bool.True)?
-		st1 = { ..inner.st, pos: inner.st.pos + 1, frames: inner.st.frames.drop_last(1) }
+		# A `.map`'s rows' outermost markup, where a component's key is its row's (D-071, D-169).
+		roots =
+			if kind.name == "list" {
+				in_hole = inner.st.spans.keep_if(|span| span.from >= code_at and span.to <= inner.st.pos).map(|span| { from: span.from, to: span.to })
+				match Flow.mapped(src, code_at, inner.st.pos, in_hole) {
+					Ok(mapped) => Flow.roots(src, mapped.body, in_hole)
+					Err(NotMapped) => []
+				}
+			} else {
+				[]
+			}
+		st1 = { ..inner.st, pos: inner.st.pos + 1, frames: inner.st.frames.drop_last(1), rows: inner.st.rows.concat(roots) }
 		expr = inner.out
 		trimmed = Text.trim(expr)
 		if trimmed == "" {
@@ -2744,7 +2792,7 @@ Transpile := [].{
 		# A list whose `.map` reads a list that changes: its rows, kept by key (D-071).
 		if kind.name == "list" and st1.effects > st0.effects {
 			listed = inner.st.spans.keep_if(|span| span.from >= code_at and span.to <= inner.st.pos).map(|span| { from: span.from, to: span.to })
-			match Transpile.read_rows(cfg, Transpile.opened({ ..marked, pos: code_at }, Bool.False), code_at, inner.st.pos, listed)? {
+			match Transpile.read_rows(cfg, Transpile.opened({ ..marked, pos: code_at, rows: marked.rows.concat(roots) }, Bool.False), code_at, inner.st.pos, listed)? {
 				Rowed(done) => return Ok({ st: { ..done.st, pos: inner.st.pos + 1, frames: done.st.frames.drop_last(1) }, parts: [Item(done.out)] })
 				Plain => {}
 			}
@@ -2760,9 +2808,9 @@ Transpile := [].{
 			}
 		}
 		# A hole that calls something named with `!` is a computation; one that calls nothing so named
-		# can't change after its component ran, as in Solid: static, written once. `{x}` and `{=x}`
-		# are one hole (D-070): text, a number or markup, as the compiler finds `x`'s type
-		# (`Html.hole`); `{...x}` a list of markup.
+		# can't change after its component ran, as in Solid: static, written once. `{x}` is text, a
+		# number or markup, as the compiler finds `x`'s type (`Html.hole`, D-070); `{...x}` a list of
+		# markup.
 		out =
 			if kind.name == "list" {
 				if (st1.effects > st0.effects) "Html.list_of(|| ${expr})" else "Html.join(${expr})"
@@ -3470,6 +3518,11 @@ Transpile := [].{
 		}
 		name = Transpile.last_part(file)
 		code = "${Text.cut(body_bytes, 0, $end)}\n\n${Transpile.marker} ${name}: edit that file, not this one. Line N here is line N there.\n"
+		# A key on a component that is no `.map` row's root keeps nothing by it (D-169).
+		match first.st.keyed.find_first(|keyed| !first.st.rows.contains(keyed.at)) {
+			Ok(keyed) => return Err(Transpile.fail(cfg1, "key on <${keyed.tag}> is the key of the .map row it is the root of (D-071), and this <${keyed.tag}> is no row's root, so nothing keeps it by its key: drop it; or, to make it anew when a value changes, write {...[value].map(|value| <${keyed.tag} key={value.id} … />)}", keyed.key_at))
+			Err(_) => {}
+		}
 		warnings = first.st.warnings.map(|w| { reason: w.reason, file, line: Text.line_of(cfg1.src, w.at), column: Text.column(cfg1.src, w.at) })
 		once = first.st.once.map(|o| { component: o.component, prop: o.prop, line: Text.line_of(cfg1.src, o.at), column: Text.column(cfg1.src, o.at) })
 		handed = first.st.handed.map(|h| { tag: h.tag, prop: h.prop, name: h.name, line: Text.line_of(cfg1.src, h.at), column: Text.column(cfg1.src, h.at) })
@@ -3481,7 +3534,7 @@ Transpile := [].{
 	markup_spans : Str, Str, Options -> Try(List({ kind : Str, from : U64, to : U64 }), [Rocx(RocxError), Crash(Str)])
 	markup_spans = |source, file, opts| {
 		cfg = Transpile.new_cfg(source, file, opts, [])?
-		read = Transpile.read_code(cfg, Transpile.fresh, Bool.False)?
+		read = Transpile.read_code({ ..cfg, tags_checked: Bool.False }, Transpile.fresh, Bool.False)?
 		Ok(read.st.spans)
 	}
 

@@ -15,8 +15,7 @@ Getters := [].{
 	## (`|{ kind, ..rest }|`, D-052), whose value fields are read as `(props.label)()`; those value
 	## fields (empty when the type isn't known: then every field but a `!` one and `children`), and
 	## every field it has (`all`: what `{...rest}` passes on, D-052; empty when the type isn't known);
-	## and the component's tag (`PostsView` for its block's `view!`, `Answer` for `answer!`; "" for a
-	## page's view).
+	## and the component's tag (`PostsView` for its block's `view!`; "" for a page's view).
 	View : { from : U64, to : U64, props : List(Str), record : [Some(Str), None], fields : List(Str), all : List(Str), component : Str }
 
 	## Code written otherwise: the source from `from` to `to`, `text` instead (as many lines). Its
@@ -27,10 +26,8 @@ Getters := [].{
 	## A prop's default in a swap's text: at byte `at`, the source from `from` to `to`.
 	Default : { at : U64, from : U64, to : U64 }
 
-	## What a file's components are: the views whose props are getters, the code written otherwise,
-	## the function components of the file's that take getters (their tags: `Answer` for
-	## `answer! = |{ said }| …`), and those that keep values, being called directly too.
-	Found : { views : List(View), swaps : List(Swap), fns : List(Str), plain_fns : List(Str) }
+	## What a file's components are: the views whose props are getters, and the code written otherwise.
+	Found : { views : List(View), swaps : List(Swap) }
 
 	## A problem in the file, at a byte.
 	Problem : { reason : Str, at : U64 }
@@ -308,54 +305,6 @@ Getters := [].{
 		src.len()
 	}
 
-	## Whether `src` uses `name` anywhere but at the start of a line (its definition and annotation):
-	## a call, or a value passed on.
-	used_elsewhere : List(U8), Str -> Bool
-	used_elsewhere = |src, name| {
-		needle = name.to_utf8()
-		var $i = 0
-		while $i < src.len() {
-			match Text.index_of(src, needle, $i) {
-				Ok(k) => {
-					before = if (k == 0) ' ' else Text.at(src, k - 1)
-					after = Text.at(src, k + needle.len())
-					line_first = Text.run_end(src, Text.line_start(src, k), |b| b == ' ' or b == '\t') == k
-					if !line_first and !Getters.is_name_byte(before) and before != '.' and !Getters.is_name_byte(after) and after != '!' {
-						return Bool.True
-					}
-					$i = k + 1
-				}
-				Err(_) => return Bool.False
-			}
-		}
-		Bool.False
-	}
-
-	## The tags the file writes (`<Answer`), its markup's or not.
-	tags_used : List(U8) -> List(Str)
-	tags_used = |src| {
-		var $out = []
-		var $i = 0
-		while $i < src.len() {
-			match Text.index_of_byte(src, '<', $i) {
-				Ok(k) => {
-					if Text.is_upper(Text.at(src, k + 1)) {
-						e = Text.run_end(src, k + 1, Text.is_alnum)
-						tag = Text.cut(src, k + 1, e)
-						if !$out.contains(tag) {
-							$out = $out.append(tag)
-						}
-					}
-					$i = k + 1
-				}
-				Err(_) => {
-					$i = src.len()
-				}
-			}
-		}
-		$out
-	}
-
 	## The block a definition at line `ls`, indented by `indent`, is a direct member of: the innermost
 	## type block opened before it whose indentation is less than its own (as `views_defined` has it).
 	owner : List({ name : Str, at : U64, indent : Str }), U64, Str -> [Some({ name : Str, at : U64, indent : Str }), None]
@@ -399,11 +348,8 @@ Getters := [].{
 	find : List(U8), List({ name : Str, at : U64, indent : Str }) -> Try(Found, [Problem(Problem)])
 	find = |src, blocks| {
 		starts = Getters.line_starts(src)
-		tags = Getters.tags_used(src)
 		var $views = []
 		var $swaps = []
-		var $fns = []
-		var $plain = []
 		# Each view's annotated record (its value fields), by the view's line indentation and block.
 		for ls in starts {
 			i0 = ls + Getters.indent_of(src, ls)
@@ -415,19 +361,9 @@ Getters := [].{
 			starts_lower = Text.is_lower(Text.at(src, i0))
 			if bang and starts_lower and (Text.at(src, p) == '=' or Text.at(src, p) == ':') and Text.at(src, p + 1) != '=' and Text.at(src, p + 1) != ':' and Text.at(src, p + 1) != '>' {
 				name = "${named}!"
-				is_view = named == "view" or named.starts_with("view_")
 				block = Getters.owner(blocks, ls, indent)
 				in_place = indent == "" or block != None
-				tag = Getters.tag_of(named)
-				as_tag = !is_view and indent == "" and tags.contains(tag)
-				fn_kept = as_tag and Getters.used_elsewhere(src, name)
-				if as_tag and fn_kept and !$plain.contains(tag) {
-					$plain = $plain.append(tag)
-				}
-				if as_tag and !fn_kept and !$fns.contains(tag) {
-					$fns = $fns.append(tag)
-				}
-				if in_place and (is_view or (as_tag and !fn_kept)) {
+				if in_place and named == "view" {
 					block_at = match block {
 						Some(b) => b.at
 						None => 0
@@ -467,13 +403,9 @@ Getters := [].{
 							$swaps = $swaps.append({ from: bar, to: close + 1, text: read.text, defaults: [] })
 							to = Getters.definition_end(src, close + 1, indent.to_utf8().len())
 							component =
-								if is_view {
-									match block {
-										Some(b) => b.name
-										None => ""
-									}
-								} else {
-									tag
+								match block {
+									Some(b) => b.name
+									None => ""
 								}
 							$views = $views.append({ from: close + 1, to, props: read.props, record: read.record, fields: all.keep_if(Getters.is_value), all, component })
 						}
@@ -481,7 +413,7 @@ Getters := [].{
 				}
 			}
 		}
-		Ok({ views: $views, swaps: $swaps, fns: $fns, plain_fns: $plain })
+		Ok({ views: $views, swaps: $swaps })
 	}
 
 	## Where each line starts: 0, and after each newline.
@@ -496,23 +428,6 @@ Getters := [].{
 			$i = $i + 1
 		}
 		$starts
-	}
-
-	## `answer` → `Answer`: the tag a function component is written with.
-	tag_of : Str -> Str
-	tag_of = |snake| {
-		bytes = snake.to_utf8()
-		var $out = []
-		var $up = Bool.True
-		for b in bytes {
-			if b == '_' {
-				$up = Bool.True
-			} else {
-				$out = $out.append(if ($up and Text.is_lower(b)) b - 32 else b)
-				$up = Bool.False
-			}
-		}
-		Str.from_utf8_lossy($out)
 	}
 
 	## The fields of a view's annotated props (for a view whose pattern names a record of them), each
@@ -568,4 +483,3 @@ expect pattern_of("|{ label, faces!, day: today, children, .. }|") == Ok({ text:
 expect pattern_of("|props|") == Ok({ text: "|props|", props: [], record: Some("props"), named: [] })
 expect pattern_of("|{}|") == Ok({ text: "|{}|", props: [], record: None, named: [] })
 expect pattern_of("|{ kind, on_pick!, ..rest }|") == Ok({ text: "|{ kind: kind!, on_pick!, ..rest }|", props: ["kind"], record: Some("rest"), named: ["kind", "on_pick!"] })
-expect Getters.tag_of("status_pill") == "StatusPill"

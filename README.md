@@ -250,7 +250,10 @@ else installed.
 ## Components
 
 Every `.rocx` file is made of components, written with the platform's `Html` module
-(`import pf.Html`). A component is a function from props to `Html`. The same component runs on the
+(`import pf.Html`). A component is a type whose `view` (or `view!`) is a function from props to
+`Html` (`Card := [].{ view = |{ title }| <h2>{title}</h2> }`, one of several a file may define), and
+`<Card title="Hi" />` calls it. A plain function that makes markup is called in a hole,
+`{badge({ count: 3 })}`, never written as a tag (D-169). The same component runs on the
 server, which renders it to HTML, and in the browser, which hydrates it. Pages, layouts and the
 error page are components too. So a page can put a component wherever it wants one, as
 `<Todos first={…} />`, and wrap it in the contexts it provides.
@@ -379,12 +382,13 @@ there is a real file the build compiles.
 | `<input type="checkbox" checked?={bool} required />` | `?=` sets a boolean attribute when the value is true. A bare name (`required`) is always on |
 | `<a rel??={str}>` | `??=` leaves the attribute out when the string is empty |
 | `<li class="row" class:active={bool}>` | `class:name` adds the class when the value is true. All of them end up in one `class` |
+| `<use xlink:href="#icon" />` | An attribute's name starts with a letter. Its namespace is rocx's (`on:`, `class:`, `style:`, `transition:`, `drag:`, `enhanced:`) or SVG's and XML's (`xlink:`, `xml:`, `xmlns:`), written as it is; any other (`bind:value`, `use:x`, `in:`) and `@click` are refused, with what to write instead |
 | `<img enhanced:src={path} alt="…" />` | A photo of this site the server makes smaller copies of (D-125): once they are made (in the background, after the first page shows it), the page gets their `srcset`, a `sizes` and the photo's `width` and `height`; until then, its `src`. `loading="lazy"` unless `loading` or `fetchpriority` is written, and `decoding="async"` unless `decoding` is; a `src` or `srcset` beside it is refused. See the server's README, "Photos' copies" |
 | `<h1 style:color={str}>`, `<span style:--size={str}>` | Sets one CSS property, or a custom property, joined with any static `style`. A value that could end the declaration, or that loads something (`url(…)`), is left out. Works in `Html.to_str` too (an email's colours) |
-| `{expr}` among children | A **hole**: text (a `Str`, escaped), a number (its digits) or markup (`Html`), chosen by the expression's type. A value it can't show (a record, a `Bool`) is a compile error at its line. `{=expr}` is an older spelling of the same hole |
+| `{expr}` among children | A **hole**: text (a `Str`, escaped), a number (its digits) or markup (`Html`), chosen by the expression's type. A value it can't show (a record, a `Bool`) is a compile error at its line |
 | `{...expr}` | A **list hole**: a `List(Html)`, joined |
 | `{# a comment }`, `<!-- a comment -->` | Nothing |
-| `<StatusPill status={s} />` | A component: `StatusPill.view({ status: s })` if the file imports or defines `StatusPill`, else the file's own function `status_pill(…)`; `StatusPill.view!` when it is effectful. Children become a `children : List(Html)` prop |
+| `<StatusPill status={s} />` | A component: `StatusPill.view({ status: s })`, or `StatusPill.view!` when it is effectful, where `StatusPill` is a type with a view in its block (`StatusPill := [].{ view = … }`), in this file or imported. A tag that names no such type is refused: a plain function is called in a hole, `{status_pill({ status: s })}`. Children become a `children : List(Html)` prop; a function as the only child is the `children` itself (`<Repeat>`) |
 | `<>…</>`, `<!doctype html>` | A fragment (`<></>` is empty markup); the doctype |
 | `<script>…</script>`, `<style>…</style>` in markup | Their text as written, braces too, never with values in it |
 | `<style>…</style>` beside a component's definitions | CSS for that component's markup only ([Styles](#styles)). A page's or a layout's goes at the top level of its file |
@@ -417,7 +421,7 @@ while it holds, so the signals and the DOM inside it (focus, typing, a component
 
 A row runs once where it is made, untracked, as a component does (Solid's `mapArray`), so it may
 hold another `.map` or an `if`. A component at a row's root takes the row's `key`, and the key is
-never passed to it as a prop. To
+never passed to it as a prop; on a component anywhere else, `key` is refused. To
 make a part anew for each value (Solid's keyed `<Show>`), map over a list of one, keyed by the value:
 `{...[card].map(|one| <Editor key={one} card={one} />)}`.
 
@@ -467,7 +471,7 @@ element.
 | You write | It means |
 |---|---|
 | `<button on:click={\|\| set_count!(1)}>` | A handler |
-| `<input on:input.value={set_draft!}>` | The handler gets the value (`Str => {}`). `.checked`: whether it is ticked. `.key`: the key's name. `.keys`: the key and the modifier keys held (`Html.Keys`) |
+| `<input on:input.value={set_draft!}>` | The handler gets the value (`Str => {}`). `.checked`: whether it is ticked. `.keys`: the key (`keys.key`) and the modifier keys held (`Html.Keys`) |
 | `<div on:keydown.ArrowUp={up!}>` | For that key only (`.Space`, `.w`), with no modifier key held; it keeps the key from scrolling the page |
 | `<input on:keydown.Shift+Enter={send!}>` | For that key with exactly those modifier keys held: `Shift`, `Ctrl`, `Alt`, `Meta`, and `Mod` (⌘ on macOS, Ctrl elsewhere) |
 | `<a href="/next" on:click.prevent={go!}>` | The event's default is prevented before the handler runs |

@@ -198,8 +198,8 @@
 			]
 		},
 		"hole": {
-			"comment": "{expr} (text), {=expr} (markup), {...expr} (a list of markup, or props passed on): Roc again, markup in it included.",
-			"begin": "(\\{)(=|\\.\\.\\.)?",
+			"comment": "{expr} (text, a number or markup), {...expr} (a list of markup, or props passed on): Roc again, markup in it included.",
+			"begin": "(\\{)(\\.\\.\\.)?",
 			"beginCaptures": {
 				"1": { "name": "punctuation.section.embedded.begin.rocx" },
 				"2": { "name": "keyword.operator.hole.rocx" }

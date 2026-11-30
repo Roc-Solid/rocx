@@ -19,7 +19,7 @@ grammars from `editors/grammars` in `syntaxes/`), validates it, and installs it 
   (`class:`, `on:click.prevent`, `style:--size`, `checked?=`, `rel??=`, `text!=`, a bare
   `required`), strings, entities (`&middot;`), `<>…</>`, comments (`<!-- … -->`, `{# … }`) and
   `<!doctype html>`.
-- **Holes**: `{expr}` and `{...expr}` (and the older spelling `{=expr}`) are Roc again, with markup
+- **Holes**: `{expr}` and `{...expr}` are Roc again, with markup
   inside them too (`{...rows.map(|row| <li>{row.name}</li>)}`). Text between tags stays plain.
 - **CSS** inside `<style>`, by VS Code's CSS grammar. A `<script>`'s text is left as written.
 

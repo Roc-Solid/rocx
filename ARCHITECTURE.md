@@ -250,7 +250,8 @@ details; one marked superseded doesn't.
   (`Browser.ask!`; D-164's `rocx:` questions), D-148 (start.js's version), D-112 (hydrating). The spike's record:
   `spike/one-runtime/REPORT.md` and `MERGE.md`.
 - **Components and signals (Solid 2.0):** D-039, D-052, D-053, D-083, D-094, D-109, D-145; holes
-  and rows: D-070, D-071, D-084; motion and drags: D-029, D-031, D-055.
+  and rows: D-070, D-071, D-084; what markup may say, and one way to write a component: D-169;
+  motion and drags: D-029, D-031, D-055.
 - **Navigation and forms:** D-040 (built; its later notes), D-086, D-095, D-117 to D-122, D-124;
   actions: D-030, D-054.
 - **Routes, endpoints and middleware:** D-023 and D-037 (endpoints and the contract), D-092, D-093,

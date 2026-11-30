@@ -10208,3 +10208,83 @@ app" goes to `/`, not to the page the reader came from (as the jobs console's, D
 `admin.AdminPage`), and its links to `?table=` go to the index.
 
 **Reversible:** yes, as D-167's.
+
+## D-169 One way to write each thing in markup: a component is a type, and what did nothing is refused
+
+**Status.** Built (2026-11-30), from an audit of the transpiler the maintainer approved. Dropping
+function components written as tags is the maintainer's choice: fewer ways to do one thing.
+
+**Context.** The transpiler kept forms that did what another form does, and forms that did nothing
+without a word:
+
+- **Components.** A capitalised tag with no module of its name called a function of the file's own:
+  `<Answer said!={…} />` was `answer!(…)`, its props getters when the file only rendered it and
+  values, with a warning, when it also called it (D-039); a lambda anywhere in the file
+  (`card = |…| …`, at any indentation) made `<Card>` a pure call; a tag with neither
+  (`<LocalThing>`) became `local_thing!(…)`, which only the compiler then refused. So a component was
+  a type's `view` or `view!`, or a function, each with rules of its own for its props.
+- **`{=x}`**, the same hole as `{x}` since D-070, kept for old files.
+- **`view_with!`.** A function child (`<Repeat count!={n!()}>{|index| …}</Repeat>`) called the
+  component's `view_with!`, D-053's name for `<Show>`'s and `<For>`'s function-child forms. Only
+  `Repeat` and packages/virtual's `VirtualList` had one, and neither had a `view!` beside it.
+- **`.key`.** `on:keydown.key={|key| …}` was `.keys`' `keys.key` alone.
+- **Lost without a word.** An attribute name starting with `@` or `_` (`@click`), which D-079's
+  renderers leave out of the page; one in a namespace rocx doesn't know (`bind:value`, `use:x`,
+  `in:fade`), written as a plain attribute that does nothing; `key` on a component that is no `.map`
+  row's root, passed over.
+- **Two bugs.** `&toString;`, `&constructor;` and Object's other methods' names decoded to text such
+  as `function toString() { [native code] }`, in text and attributes (a port of JavaScript's
+  `name in ENTITIES`); `&#x110000;` stopped the transpiler with a crash instead of a problem at its
+  line.
+
+**Options.**
+1. Keep the old forms, documented as older spellings.
+2. Have `rocx fmt` rewrite them, and keep accepting them.
+3. Refuse each at its line, saying what to write instead, and move every use in the repository.
+
+**Choice.** 3.
+
+- **A component is a type with a block**, `Card := [].{ view = … }` (or `view!`), in the file (a
+  file may have several) or imported. A capitalised tag that names none, and isn't one rocx writes
+  itself (`<Document>`, `<Window>`, `<Meta>`, `<Link>`, `<Style>`, `<NoHydration>`, a context's
+  provider), is refused:
+
+  ```
+  <Answer> isn't a component here: a component is a type with a view! in its block (Answer := [].{ view! = |props| … }), in this file or imported (import Answer, or import pf.Answer for the platform's); a function is called in a hole: {answer({ … })} (D-169)
+  ```
+
+  That also says what is wrong with an old `<A>` (D-086), or a `<Title>` written without
+  `import pf.Title`. A plain function that makes markup is called in a hole,
+  `{badge({ count: 3 })}`. Solid makes any function a component; Roc Solid diverges here for one
+  way to write one, whose props are always getters (D-039), or values for a pure `view`. D-039's
+  warning for a function both rendered and called goes with it. `rocx fmt`, which knows no other
+  file's contexts, doesn't check tags.
+- **`{=x}`** is refused: write `{x}`.
+- **`view_with!` is `view!`.** A function child is the `children` prop `view!` is given
+  (`Repeat.view!`, `VirtualList.view!`, typed `children : U64 => Html`). A `.rocx` file that still
+  defines `view_with!` is refused at that line.
+- **`.key`** is refused, pointing at `.keys`; `Html.on_key` is gone.
+- **Attribute names.** An element's attribute name starts with a letter, and its namespace is
+  rocx's (`on:`, `class:`, `style:`, `transition:`, `drag:`, `enhanced:`) or SVG's and XML's
+  (`xlink:`, `xml:`, `xmlns:`, written as they are). Any other is refused with what to write:
+  `@click` as `on:click={…}`; `bind:value` as `value={…}` with `on:input.value={…}` (`bind:checked`
+  as `checked?={…}` with `on:change.checked={…}`); `in:` and `out:` as `transition:in` and
+  `transition:out`; `animate:` as `transition:move`; `use:` as a handler, or the page's own script
+  a handler calls; Solid's `prop:x` and `attr:x` as `x={…}`, `bool:x` as `x?={…}`. A component's
+  props are Roc field names, as before.
+- **`key` on a component** that is no `.map` row's root (its root, or each branch's) is refused,
+  with the keyed part's way (`{...[value].map(|value| <Card key={value.id} … />)}`) for making it
+  anew.
+- **Entities.** Only the table's names; any other is unknown, as `&bogus;` is. A number past
+  U+10FFFF is a problem at its line.
+
+**Why.** Each form did what another does, or did nothing while it looked as if it did something.
+A refusal at the line that says what to write costs a reader nothing, and an old file one edit. One
+way to write a component is one rule for its props, and one place to look for it.
+
+**Costs.** Old code fails `rocx check`: a file's own function written as a tag becomes a type
+(`Answer := [].{ view! = … }`) or a call in a hole; `{=x}` becomes `{x}` (`sed 's/{=/{/g'` on an
+app's `.rocx` files, outside `build/` and `.rocx/`, does it); a hand-written `view_with!` is
+renamed. Spellings from Svelte and Solid, common in ported code, fail where they used to do nothing.
+
+**Reversible:** yes; each is a refusal in the transpiler.

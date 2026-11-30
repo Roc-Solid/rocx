@@ -77,14 +77,18 @@ Profile := [].{
 ## The likes and notifications. It is given their accessors, so it reads them
 ## (and is patched when they change), and can't write them; a signal's
 ## accessor, a memo's or any `|| …` would do.
-stats! : { likes! : () => U64, notifications! : () => U64 } => Html
-stats! = |{ likes!, notifications! }|
-	<p class="stats">
-		{likes!().to_str()} likes · {notifications!().to_str()} new
-	</p>
+Stats := [].{
+	view! : { likes! : () => U64, notifications! : () => U64 } => Html
+	view! = |{ likes!, notifications! }|
+		<p class="stats">
+			{likes!().to_str()} likes · {notifications!().to_str()} new
+		</p>
+}
 
 ## The page's heading. `text!={user!().name}` gives it an accessor, as Solid's
 ## compiler makes a prop a getter: it reads the name in its hole, and only that
 ## text is patched when the user changes.
-heading! : { text! : () => Str } => Html
-heading! = |{ text! }| <h1>{text!()}</h1>
+Heading := [].{
+	view! : { text! : () => Str } => Html
+	view! = |{ text! }| <h1>{text!()}</h1>
+}

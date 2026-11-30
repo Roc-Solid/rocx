@@ -9,7 +9,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { roc as findRoc, rocxBinary } from "../server/build.mjs";
 import { FormatError, formatRocx, rocFmt } from "../rocx-cli/rocx.mjs";
-import { transpileModule } from "../rocx-cli/rocx.mjs";
+import { contextsDefined, pascalCase, transpileModule } from "../rocx-cli/rocx.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const root = join(here, "..");
@@ -133,10 +133,20 @@ test("every .rocx file here: formatting it keeps its code, and formatting it aga
 		});
 	const files = ["site", "web/test/app", "test/e2e", "packages", "examples"].flatMap((dir) => rocxFiles(join(root, dir)));
 	assert.ok(files.length > 20);
+	// The contexts the files define, by their providers' tags, as rocx build hands them to each file
+	// (a provider's tag names one, D-169).
+	const contexts = Object.fromEntries(
+		files.flatMap((file) => {
+			const module = file.split("/").at(-1).replace(/\.rocx$/, "");
+			return contextsDefined(readFileSync(file, "utf8"))
+				.filter((context) => context.shared)
+				.map((context) => [pascalCase(context.name), `${module}.${context.name}`]);
+		}),
+	);
 	for (const file of files) {
 		const source = readFileSync(file, "utf8");
 		const formatted = format(source, file);
-		const code = (text) => rocFmt(transpileModule(text, file).code, { roc });
+		const code = (text) => rocFmt(transpileModule(text, file, { contexts }).code, { roc });
 		assert.equal(code(formatted), code(source), `${file}: its code changed`);
 		assert.equal(format(formatted, file), formatted, `${file}: formatted twice, it changed again`);
 	}

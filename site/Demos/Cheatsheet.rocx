@@ -20,7 +20,6 @@ Cheatsheet := [].{
 		{ write: "on:click={|| …}", means: "In a component: runs the handler, an effect, when the event happens." },
 		{ write: "on:input.value={set_draft!}", means: "Gives the handler the target's value (a Str)." },
 		{ write: "on:change.checked={|done| …}", means: "Gives the handler whether the target is checked (a Bool)." },
-		{ write: "on:keydown.key={|key| …}", means: "Gives the handler the key's name (Enter, Escape…)." },
 		{ write: "on:keydown.ArrowUp={|| …}", means: "Runs for that key only, with no modifier key held, and keeps the key from scrolling the page. .Space is the space bar." },
 		{ write: "on:keydown.Mod+K={|| …}", means: "Runs for that key with exactly those modifier keys held: Shift, Ctrl, Alt, Meta, and Mod (⌘ on macOS, Ctrl elsewhere)." },
 		{ write: "<Document on:keydown.Escape={|| …} />", means: "Handlers on the whole document while it is there; it renders nothing. <Window on:resize={…} /> is the window's." },

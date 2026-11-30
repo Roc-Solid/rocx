@@ -50,7 +50,7 @@ compiled as part of the app rather than of the package.
 | the child | `U64 => Html` | A row, given its index from 0. It runs once, when the row is made, as an effectful component does. |
 
 The child is a function child, the component's only child: rocx passes it as the `children` prop of
-the component's `view_with!`.
+the component's `view!`.
 
 ### The box
 

@@ -23,7 +23,7 @@ function failure(source) {
 test("elements, attributes, text and holes", () => {
 	assert.equal(roc(`x = <a href={link} title="Hi">{caption}</a>`), `x = Html.element("a", [Html.attr("href", link), Html.attr_literal("title", "Hi"),], [Html.shown(caption),])`);
 	assert.equal(roc(`x = <div class:on={a} hidden?={b} required></div>`), `x = Html.element("div", [Html.class_if("on", a), Html.flag("hidden", b), Html.flag("required", Bool.True),], [])`);
-	assert.equal(roc(`x = <p>{=pill} {...rows}</p>`), `x = Html.element("p", [], [Html.shown(pill), Html.text(" "), Html.join(rows),])`);
+	assert.equal(roc(`x = <p>{pill} {...rows}</p>`), `x = Html.element("p", [], [Html.shown(pill), Html.text(" "), Html.join(rows),])`);
 	assert.equal(roc(`x = <br />`), `x = Html.void("br", [])`);
 	assert.equal(roc(`x = <div />`), `x = Html.element("div", [], [])`);
 	assert.equal(roc(`x = <!doctype html>`), `x = Html.doctype({})`);
@@ -31,13 +31,19 @@ test("elements, attributes, text and holes", () => {
 	assert.equal(roc(`x = <></>`), `x = Html.join([])`, "the empty fragment: nothing, as Html.empty({}) is");
 });
 
-test("components: imported modules' view!, others a local snake_case function's, run where they are rendered", () => {
-	const source = `import ui.StatusPill\nimport Button as Btn\n\nx = <StatusPill status={s} />\ny = <Btn label="Go" primary />\nz = <LocalThing>hi</LocalThing>\nw = <Empty />`;
+test("components: a type's view!, imported or this file's, run where they are rendered; a tag that names none is refused (D-169)", () => {
+	const source = `import ui.StatusPill\nimport Button as Btn\n\nx = <StatusPill status={s} />\ny = <Btn label="Go" primary />\nz = <Local>hi</Local>\n\nLocal := [].{\n\tview! = |{ children }| <p>{...children}</p>\n}`;
 	const lines = roc(source).split("\n");
 	assert.equal(lines[3], `x = StatusPill.view!({ status: s, })`, "a package's is markup, made where it is written");
 	assert.equal(lines[4], `y = Html.component(|| Btn.view!({ label: || "Go", primary: || Bool.True, }))`, "its value props are getters (D-039)");
-	assert.equal(lines[5], `z = Html.component(|| local_thing!({ children: [Html.text("hi"),], }))`);
-	assert.equal(lines[6], `w = Html.component(|| empty!({}))`);
+	assert.equal(lines[5], `z = Html.component(|| Local.view!({ children: [Html.text("hi"),], }))`, "a type of this file's");
+	// A function is called in a hole, never written as a tag: one way to write a component.
+	assert.deepEqual(failure(`local_thing! = |{ children }| <p>{...children}</p>\nx = <LocalThing>hi</LocalThing>`), {
+		reason: "<LocalThing> isn't a component here: a component is a type with a view! in its block (LocalThing := [].{ view! = |props| … }), in this file or imported (import LocalThing, or import pf.LocalThing for the platform's); a function is called in a hole: {local_thing({ … })} (D-169)",
+		line: 2,
+		column: 5,
+	});
+	assert.match(failure(`x = <Title>Home</Title>`).reason, /^<Title> isn't a component here: .*import pf\.Title/, "one written without its import");
 	const paths = roc(`import Ui/Card\nimport ../Ui/Pill as P\n\nx = <Card><P /></Card>`).split("\n");
 	assert.equal(paths[3], `x = Html.component(|| Card.view!({ children: [Html.component(|| P.view!({})),], }))`, "modules imported by path count too");
 });
@@ -110,11 +116,19 @@ test("HTML's whitespace rule, as Svelte has it, but for a space on the tag's lin
 	assert.equal(roc(`x = <ul>\n\t<li>a</li>\n\t<li>b</li>\n</ul>`), `x = Html.element("ul", [], [\n\tHtml.element("li", [], [Html.text("a"),]), Html.text(" "),\n\tHtml.element("li", [], [Html.text("b"),]),\n])`);
 	assert.equal(roc(`x = <pre>  a\n  <b>b</b>  </pre>`), `x = Html.element("pre", [], [Html.text("  a\\n  "),\n  Html.element("b", [], [Html.text("b"),]), Html.text("  "),])`, "pre keeps it");
 	assert.equal(roc(`x = <p>a&nbsp;\n</p>`), `x = Html.element("p", [], [Html.text("a\u00a0"),\n])`, "&nbsp; is not whitespace");
-	assert.equal(roc(`x = <Button>\n\tSave\n</Button>`), `x = Html.component(|| button!({ children: [\n\tHtml.text("Save"),\n], }))`);
+	assert.equal(roc(`import Button\nx = <Button>\n\tSave\n</Button>`), `import Button\nx = Html.component(|| Button.view!({ children: [\n\tHtml.text("Save"),\n], }))`);
 });
 
 test("entities and literal text", () => {
 	assert.equal(roc(`x = <p>Tom &amp; Jerry &middot; &#x2014; &#39;</p>`), `x = Html.element("p", [], [Html.text("Tom & Jerry · — '"),])`);
+	// Only these names: Object's own methods (`name in ENTITIES` answered them) are unknown too.
+	for (const name of ["toString", "constructor", "valueOf", "hasOwnProperty"]) {
+		assert.match(failure(`x = <p>&${name};</p>`).reason, new RegExp(`^unknown entity &${name};`));
+		assert.match(failure(`x = <p title="&${name};" />`).reason, new RegExp(`^unknown entity &${name};`));
+	}
+	// A number past Unicode's last code point, at its line.
+	assert.deepEqual(failure(`x =\n\t<p>&#x110000;</p>`), { reason: "&#x110000; is no character: Unicode's last is &#x10FFFF;", line: 2, column: 5 });
+	assert.match(failure(`x = <p title="&#1114112;" />`).reason, /^&#1114112; is no character/);
 	assert.equal(roc(`x = <p>{"<"} and {"{"}</p>`), `x = Html.element("p", [], [Html.shown("<"), Html.text(" and "), Html.shown("{"),])`);
 	assert.equal(roc(`x = <p title="a &quot;b&quot;" />`), `x = Html.element("p", [Html.attr_literal("title", "a \\"b\\""),], [])`);
 });
@@ -128,8 +142,15 @@ test("script and style keep their text as written", () => {
 test("every file is components: a page's markup has handlers and keys too; Html is the platform's", () => {
 	assert.equal(roc(`x = <button on:click={save!}>Save</button>`), `x = Html.element("button", [Html.on("click", save!),], [Html.text("Save"),])`);
 	assert.equal(roc(`x = <li key={item.id}>{item.text}</li>`), `x = Html.element("li", [Html.key(item.id),], [Html.shown(item.text),])`);
-	assert.equal(roc(`x = <Pill on={a} />`), `x = Html.component(|| pill!({ on: a, }))`, "a component's prop may be called on");
-	assert.equal(roc(`x = <Row key={k} />`), `x = Html.component(|| row!({}))`, "a component's key is a .map row's (D-071), never a prop");
+	assert.equal(roc(`import Pill\nx = <Pill on={a} />`), `import Pill\nx = Html.component(|| Pill.view!({ on: || a, }))`, "a component's prop may be called on");
+	assert.equal(roc(`import Row\nx = <ul>{...rows.map(|r| <Row key={r.id} />)}</ul>`), `import Row\nx = Html.element("ul", [], [Html.list_of(|| rows.map(|r| Html.component(|| Row.view!({})))),])`, "a component's key is its .map row's (D-071), never a prop");
+	// Anywhere else nothing keeps it by its key (D-169).
+	assert.deepEqual(failure(`import Row\nx = <div><Row key={k} /></div>`), {
+		reason: "key on <Row> is the key of the .map row it is the root of (D-071), and this <Row> is no row's root, so nothing keeps it by its key: drop it; or, to make it anew when a value changes, write {...[value].map(|value| <Row key={value.id} … />)}",
+		line: 2,
+		column: 15,
+	});
+	assert.match(failure(`import Row\nx = <ul>{...rows.map(|r| <li><Row key={r.id} /></li>)}</ul>`).reason, /^key on <Row> is the key of the \.map row/, "inside a row's root, it is no row's");
 	// There is no other Html: the html package, which rendered static pages, is gone.
 	assert.deepEqual(failure("import html.Html\n\nview! = |_| <p>Hi</p>"), {
 		reason: "import html.Html: markup is components, written with the platform's Html, which the server renders and the browser hydrates: import pf.Html",
@@ -157,10 +178,11 @@ test("on: a component's handlers are effects, given what the event says", () => 
 	assert.match(refused(`x = <b on:click />`), /on:click needs \{a handler\}/);
 	assert.match(refused(`x = <b on:click?={a} />`), /takes \{a handler\}/);
 	assert.match(refused(`x = <b on:Click={a} />`), /write on:event=\{a handler\}/);
-	assert.match(refused(`x = <b on:input.blob={a} />`), /takes .value, .checked, .key, .keys, .point, .visible, .data or .files, a key's name \(.Enter, .ArrowUp, .w\) after any modifier keys \(.Shift\+Enter, .Mod\+K\), or .prevent, not .blob/);
+	assert.match(refused(`x = <b on:input.blob={a} />`), /takes .value, .checked, .keys, .point, .visible, .data or .files, a key's name \(.Enter, .ArrowUp, .w\) after any modifier keys \(.Shift\+Enter, .Mod\+K\), or .prevent, not .blob/);
 	// Key combinations: the modifier keys held, each once, then the key; `.keys` gives them all.
 	assert.equal(component(`x = <input on:keydown.Shift+Enter={send!} on:keydown.Mod+K={open!} on:keydown.Ctrl+Alt+Delete={reset!} on:keyup.Mod+Space={go!} />`), `x = Html.void("input", [Html.on_named_key("keydown", "Shift+Enter", send!), Html.on_named_key("keydown", "Mod+K", open!), Html.on_named_key("keydown", "Ctrl+Alt+Delete", reset!), Html.on_named_key("keyup", "Mod+ ", go!),])`);
 	assert.equal(component(`x = <input on:keydown.keys={pressed!} />`), `x = Html.void("input", [Html.on_keys("keydown", pressed!),])`);
+	assert.match(refused(`x = <input on:keydown.key={pressed!} />`), /^on:keydown\.key: write on:keydown\.keys=\{\|keys\| …\}, which gets the key \(keys\.key\)/, "the key alone is .keys's key");
 	assert.match(refused(`x = <input on:keydown.Hyper+K={a} />`), /Hyper isn't a modifier key: the keys held are Shift, Ctrl, Alt, Meta and Mod/);
 	assert.match(refused(`x = <input on:keydown.Shift+Shift+K={a} />`), /each modifier key goes in once/);
 	assert.match(refused(`x = <input on:keydown.Mod+Ctrl+K={a} />`), /Mod is ⌘ on macOS and Ctrl elsewhere/);
@@ -305,30 +327,31 @@ test("components: holes and attributes are computations, handlers effects", () =
 	assert.equal(more(`x = <p title??={t!()}></p>`), `x = Html.element("p", [Html.optional_of("title", || t!()),], [])`);
 	assert.equal(more(`x = <p on:keydown.ArrowUp={up!}></p>`), `x = Html.element("p", [Html.on_named_key("keydown", "ArrowUp", up!),], [])`);
 	assert.equal(more(`x = <p on:keydown.Space={go!}></p>`), `x = Html.element("p", [Html.on_named_key("keydown", " ", go!),], [])`);
-	assert.equal(more(`x = <p on:keydown.key={pressed!}></p>`), `x = Html.element("p", [Html.on_key("keydown", pressed!),], [])`);
 	assert.equal(more(`x = <i on:frame.ms={tick!}></i>`), `x = Html.element("i", [Html.on_frame(tick!),], [])`);
 	assert.equal(more(`x = <div on:viewport={seen!}></div>`), `x = Html.element("div", [Html.on_viewport(seen!),], [])`);
 	assert.equal(more(`x = <p style:color={b!()} style:-webkit-line-clamp={n}></p>`), `x = Html.element("p", [Html.style_of("color", || b!()), Html.style_var("-webkit-line-clamp", n),], [])`, "a property of the style, computed or not");
 	assert.throws(() => more(`x = <p style:col0r={b}></p>`), /a style property's name is letters and dashes \(style:color=\{…\}\), or a custom property's/);
-	// A component's function child calls `view_with!`.
+	// A component's children are its `view!`'s `children`: markup, or a function child as it is.
 	const lines = (source) => reactive(source).split("\n").slice(1).join("\n");
 	assert.equal(lines(`import pf.Loading\nx = <Loading fallback={<p>Wait</p>}><p>Some</p></Loading>`), `x = Loading.view!({ fallback: Html.element("p", [], [Html.text("Wait"),]), children: [Html.element("p", [], [Html.text("Some"),]),], })`);
+	assert.equal(lines(`import pf.Repeat\nx = <Repeat count!={n!()}>{|index| <i>{index.to_str()}</i>}</Repeat>`), `x = Repeat.view!({ count!: || n!(), children: |index| Html.element("i", [], [Html.shown(index.to_str()),]), })`);
 	assert.throws(() => reactive(`x = <ul>{|a| a}</ul>`), /a function child is a component's/);
 	assert.throws(() => reactive(`import pf.Loading\nx = <Loading fallback={<p />}>{|a!, i| a}<li></li></Loading>`), /function child must be its only child/);
 	// A prop named as an effect is an accessor, as Solid makes a prop a getter: an expression is
-	// wrapped in one; an accessor's name or a lambda is passed as it is; other props are values.
-	// (A component's call is put off, to run where it is rendered: `Html.component`.)
-	assert.equal(reactive(`x = <Stats likes!={likes!} label="Likes" />`), `x = Html.component(|| stats!({ likes!: likes!, label: "Likes", }))`);
-	assert.equal(reactive(`x = <Heading text!={user!().name} level={2} />`), `x = Html.component(|| heading!({ text!: || user!().name, level: 2, }))`);
-	assert.equal(reactive(`x = <Field value!={Store.title!} save!={|text| set_title!(text)} />`), `x = Html.component(|| field!({ value!: Store.title!, save!: |text| set_title!(text), }))`);
+	// wrapped in one; an accessor's name or a lambda is passed as it is; other props are getters
+	// (D-039). (A component's call is put off, to run where it is rendered: `Html.component`.)
+	const second = (source) => reactive(source).split("\n")[1];
+	assert.equal(second(`import Stats\nx = <Stats likes!={likes!} label="Likes" />`), `x = Html.component(|| Stats.view!({ likes!: likes!, label: || "Likes", }))`);
+	assert.equal(second(`import Heading\nx = <Heading text!={user!().name} level={2} />`), `x = Html.component(|| Heading.view!({ text!: || user!().name, level: || 2, }))`);
+	assert.equal(second(`import Field\nx = <Field value!={Store.title!} save!={|text| set_title!(text)} />`), `x = Html.component(|| Field.view!({ value!: Store.title!, save!: |text| set_title!(text), }))`);
 });
 
 test("components: a hole or attribute that calls nothing named with ! is static", () => {
 	const reactive = (source) => transpile(source, "T.rocx").replace(/\n\n# rocx: generated from[^\n]*\n$/, "");
 	// Text, markup and a list: no closure, nothing for the runtime to run again (no <!--x-->).
 	assert.equal(reactive(`x = <p>Hi {name} {count!().to_str()}</p>`), `x = Html.element("p", [], [Html.text("Hi "), Html.shown(name), Html.text(" "), Html.hole_of(|| Html.hole(count!().to_str())),])`);
-	assert.equal(reactive(`x = <div>{=header}{...rows}</div>`), `x = Html.element("div", [], [Html.shown(header), Html.join(rows),])`);
-	assert.equal(reactive(`x = <div>{=if (big) <b>{n}</b> else <i>{m!()}</i>}</div>`), `x = Html.element("div", [], [Html.hole_of(|| Html.hole(if (big) Html.element("b", [], [Html.shown(n),]) else Html.element("i", [], [Html.hole_of(|| Html.hole(m!())),]))),])`, "a hole is computed if anything in it is");
+	assert.equal(reactive(`x = <div>{header}{...rows}</div>`), `x = Html.element("div", [], [Html.shown(header), Html.join(rows),])`);
+	assert.equal(reactive(`x = <div>{if (big) <b>{n}</b> else <i>{m!()}</i>}</div>`), `x = Html.element("div", [], [Html.hole_of(|| Html.hole(if (big) Html.element("b", [], [Html.shown(n),]) else Html.element("i", [], [Html.hole_of(|| Html.hole(m!())),]))),])`, "a hole is computed if anything in it is");
 	// Every kind of attribute.
 	assert.equal(
 		reactive(`x = <input value={v} title??={t} disabled?={off} class:on={on} style:--w={w} class={c} />`),
@@ -345,10 +368,10 @@ test("components: a hole or attribute that calls nothing named with ! is static"
 	// But not in a string, a character or a comment, and not `!=` or `!cond`.
 	assert.equal(reactive('x = <p title={"Go!"}>{if (a != b) "yes!" else "no"}{if (!done) \'!\' else \'.\'}</p>'), 'x = Html.element("p", [Html.attr("title", "Go!"),], [Html.shown(if (a != b) "yes!" else "no"), Html.shown(if (!done) \'!\' else \'.\'),])');
 	// A component in a hole is an effect; so is a provider. Handlers and keys are what they were.
-	assert.equal(reactive(`import Card\nx = <div>{=if (big) <Card /> else <></>}</div>`).split("\n")[1], `x = Html.element("div", [], [Html.hole_of(|| Html.hole(if (big) Html.component(|| Card.view!({})) else Html.join([]))),])`);
+	assert.equal(reactive(`import Card\nx = <div>{if (big) <Card /> else <></>}</div>`).split("\n")[1], `x = Html.element("div", [], [Html.hole_of(|| Html.hole(if (big) Html.component(|| Card.view!({})) else Html.join([]))),])`);
 	assert.equal(reactive(`x = <button on:click={go} key={id}>Go</button>`), `x = Html.element("button", [Html.on("click", go), Html.key(id),], [Html.text("Go"),])`);
-	// A prop named with ! is still an accessor; other props are values, as they were.
-	assert.equal(reactive(`x = <Heading text!={user.name} level={2} />`), `x = Html.component(|| heading!({ text!: || user.name, level: 2, }))`);
+	// A prop named with ! is still an accessor; other props are getters (D-039).
+	assert.equal(reactive(`import Heading\nx = <Heading text!={user.name} level={2} />`).split("\n")[1], `x = Html.component(|| Heading.view!({ text!: || user.name, level: || 2, }))`);
 });
 
 test("components: transition, transition:in, transition:out and transition:move are a Transition the element plays, computed if it reads anything", () => {
@@ -363,7 +386,7 @@ test("components: transition, transition:in, transition:out and transition:move 
 	assert.equal(reactive(`x = <li key={card!().id} transition:move={Transition.glide}>Hi</li>`), `x = Html.element("li", [Html.key_of(|| card!().id), Html.transition(Move, Transition.glide),], [Html.text("Hi"),])`);
 	assert.equal(reactive(`x = <li transition:move={if (fast!()) Transition.glide.ms(100) else Transition.glide}>Hi</li>`), `x = Html.element("li", [Html.transition_of(Move, || if (fast!()) Transition.glide.ms(100) else Transition.glide),], [Html.text("Hi"),])`);
 	// A component's prop of that name is its own.
-	assert.equal(reactive(`x = <Card transition={t} />`), `x = Html.component(|| card!({ transition: t, }))`);
+	assert.equal(reactive(`import Card\nx = <Card transition={t} />`).split("\n")[1], `x = Html.component(|| Card.view!({ transition: || t, }))`);
 	assert.match(failure(`x = <li transition:fade={Transition.fade}></li>`).reason, /write transition=\{…\} \(both ways\), transition:in=\{…\}, transition:out=\{…\} or transition:move=\{…\}/);
 	assert.throws(() => reactive(`x = <li transition="fade"></li>`), /transition needs \{a Transition\}: write transition=\{Transition\.fade\}/);
 	assert.throws(() => reactive(`x = <li transition:out></li>`), /transition:out needs \{a Transition\}/);
@@ -397,9 +420,9 @@ test("components: one runs where it is rendered; a context is named, and provide
 	assert.equal(defined[1], `\tpicks_context = Context.required("Picks.picks_context")`);
 	assert.equal(defined[2], `\ttheme = Context.define("Picks.theme", "light")`);
 	// Its provider is its own tag, as in Solid 2.0: here, or in a module that imports it.
-	assert.equal(reactive(`import pf.Context\n\tpicks_context = create_context()\nx = <PicksContext value={store!({})}><Tally /></PicksContext>`).split("\n")[2], `x = Context.provide!(picks_context, store!({}), [Html.component(|| tally!({})),])`);
+	assert.equal(reactive(`import pf.Context\nimport Tally\n\tpicks_context = create_context()\nx = <PicksContext value={store!({})}><Tally /></PicksContext>`).split("\n")[3], `x = Context.provide!(picks_context, store!({}), [Html.component(|| Tally.view!({})),])`);
 	assert.equal(reactive(`import pf.Context\nimport Picks\nx = <PicksContext value={s}><p>Hi</p></PicksContext>`, { contexts: { PicksContext: "Picks.picks_context" } }).split("\n")[2], `x = Context.provide!(Picks.picks_context, s, [Html.element("p", [], [Html.text("Hi"),]),])`);
-	assert.equal(reactive(`import pf.Context\nx = <PicksContext value={s}><p>Hi</p></PicksContext>`, { contexts: { PicksContext: "Picks.picks_context" } }).split("\n")[1], `x = Html.component(|| picks_context!({ value: s, children: [Html.element("p", [], [Html.text("Hi"),]),], }))`, "another module's, only if this one imports it");
+	assert.throws(() => reactive(`import pf.Context\nx = <PicksContext value={s}><p>Hi</p></PicksContext>`, { contexts: { PicksContext: "Picks.picks_context" } }), /<PicksContext> isn't a component here/, "another module's, only if this one imports it");
 	assert.throws(() => reactive(`import pf.Context\nx = foo(create_context())`), /create_context\(…\) defines a context: write it as a definition/);
 	assert.throws(() => reactive(`\tpicks_context = create_context()`), /needs `import pf.Context`/);
 	assert.throws(() => reactive(`import pf.Context\n\tpicks_context = create_context()\nx = <PicksContext><p /></PicksContext>`), /write <PicksContext value=\{…\}>/);
@@ -408,7 +431,7 @@ test("components: one runs where it is rendered; a context is named, and provide
 
 test("components: a value prop is a getter (D-039), read where the component reads it; an accessor, a function and children are given as they are", () => {
 	const reactive = (source) => transpileModule(source, "Page.rocx", { module: "Page" }).code.split("\n")[1];
-	assert.equal(reactive(`import Shows\nx = <p>{=<Shows label={word!()} />}</p>`), `x = Html.element("p", [], [Html.hole_of(|| Html.hole(Html.component(|| Shows.view!({ label: || word!(), })))),])`, "the hole reads nothing: Shows reads label");
+	assert.equal(reactive(`import Shows\nx = <p>{<Shows label={word!()} />}</p>`), `x = Html.element("p", [], [Html.hole_of(|| Html.hole(Html.component(|| Shows.view!({ label: || word!(), })))),])`, "the hole reads nothing: Shows reads label");
 	assert.equal(reactive(`import Shows\nx = <Shows label={word!()} size={2} />`), `x = Html.component(|| Shows.view!({ label: || word!(), size: || 2, }))`, "outside a hole, the same");
 	assert.equal(reactive(`import Shows\nx = <Shows label!={word!()} save!={save!} pick={|it| pick!(it)} size="2" on>Hi</Shows>`), `x = Html.component(|| Shows.view!({ label!: || word!(), save!: save!, pick: || |it| pick!(it), size: || "2", on: || Bool.True, children: [Html.text("Hi"),], }))`, "an accessor and an effect as they are; a lambda, a string and a flag as getters; children as markup");
 });
@@ -423,7 +446,7 @@ test("components: a component's value props are getters inside it (D-039): its t
 	const props = code(["Card := [].{", "\tProps := { title : Str, max : U64 ?? 5, pick! : Str => {}, children : List(Html) }", "", "\tview! : Props => Html", "\tview! = |{ title, max, pick!, children }| <div class={title}>{max.to_str()}{...children}</div>", "}"].join("\n")).split("\n");
 	assert.equal(props[1], "\tProps := { title : () => Str, max : (() => U64) ?? (|| 5), pick! : Str => {}, children : List(Html) }", "the block's Props: getters, a default as one");
 	assert.equal(props[4], `\tview! = |{ title: title!, max: max!, pick!, children }| Html.element("div", [Html.attr_of("class", || title!()),], [Html.hole_of(|| Html.hole(max!().to_str())), Html.join(children),])`);
-	const markup = code(["Gate := [].{", "\tProps := { open : Bool, fallback : Html ?? <></>, note : Html ?? <em>{\"none\"}</em>, n : U64 ?? 1 }", "", "\tview! : Props => Html", "\tview! = |{ open, fallback, note, n }| <p>{=if (open) note else fallback}</p>", "}"].join("\n")).split("\n");
+	const markup = code(["Gate := [].{", "\tProps := { open : Bool, fallback : Html ?? <></>, note : Html ?? <em>{\"none\"}</em>, n : U64 ?? 1 }", "", "\tview! : Props => Html", "\tview! = |{ open, fallback, note, n }| <p>{if (open) note else fallback}</p>", "}"].join("\n")).split("\n");
 	assert.equal(markup[1], `\tProps := { open : () => Bool, fallback : (() => Html) ?? (|| Html.join([])), note : (() => Html) ?? (|| Html.element("em", [], [Html.shown("none"),])), n : (() => U64) ?? (|| 1) }`, "markup in a default, as anywhere");
 	const whole = code(["Chart := [].{", "\tview! : { label : Str, data! : () => List(U64) } => Html", "\tview! = |props| {", "\t\tdata! = props.data!", "\t\t<p>{props.label}</p>", "\t}", "}"].join("\n")).split("\n");
 	assert.equal(whole[3], "\t\tdata! = props.data!", "an accessor field as it is");
@@ -469,18 +492,16 @@ test("components: a prop's name can't be bound again in its view (D-039)", () =>
 	fails("for day in days {}");
 });
 
-test("components: a function of the file's renders with getters when the file only renders it; called too, it keeps values and says so (D-039)", () => {
-	const code = (source) => transpileModule(source, "Page.rocx", { module: "Page" });
-	const only = code("stats! = |{ n }| <p>{n}</p>\nx = <Stats n={count!()} />").code.split("\n");
-	assert.equal(only[0], `stats! = |{ n: n! }| Html.element("p", [], [Html.hole_of(|| Html.hole(n!())),])`);
-	assert.equal(only[1], `x = Html.component(|| stats!({ n: || count!(), }))`);
-	const both = code("stats! = |{ n }| <p>{n}</p>\nx = <Stats n={count!()} />\ny = stats!({ n: 1 })");
-	const lines = both.code.split("\n");
-	assert.equal(lines[0], `stats! = |{ n }| Html.element("p", [], [Html.shown(n),])`, "kept as written");
-	assert.equal(lines[1], `x = Html.html_of(|| (|props| Html.component(|| stats!(props)))({ n: count!(), }))`, "a hole of its own, made anew");
-	assert.equal(both.warnings.length, 1);
-	assert.match(both.warnings[0].reason, /<Stats> keeps values for props \(D-039\), since this file also calls stats! directly/);
-	assert.equal(both.warnings[0].line, 2);
+test("components: a function of the file's is called in a hole, not written as a tag (D-169); its props are values, as written", () => {
+	const code = (source) => transpileModule(source, "Page.rocx", { module: "Page" }).code.split("\n");
+	const called = code("stats! = |{ n }| <p>{n}</p>\nx = <p>{stats!({ n: count!() })}</p>");
+	assert.equal(called[0], `stats! = |{ n }| Html.element("p", [], [Html.shown(n),])`, "kept as written");
+	assert.equal(called[1], `x = Html.element("p", [], [Html.hole_of(|| Html.hole(stats!({ n: count!() }))),])`, "a hole that reads what changes, made anew when it does");
+	const pure = code("card = |{ title }| <h2>{title}</h2>\nx = <p>{card({ title: \"T\" })}</p>");
+	assert.equal(pure[1], `x = Html.element("p", [], [Html.shown(card({ title: "T" })),])`);
+	assert.throws(() => code("stats! = |{ n }| <p>{n}</p>\nx = <Stats n={count!()} />"), /<Stats> isn't a component here: .*a function is called in a hole: \{stats\(\{ … \}\)\} \(D-169\)/);
+	// A view_with! (D-053's) is view! now: a function child is the children it is given.
+	assert.throws(() => code("Rows := [].{\n\tview_with! = |{ children }| children(0)\n}"), /Page\.rocx:2:2: view_with! is view! now: a function child is the children view! is given \(D-169\)/);
 });
 
 test("components: a pure one (`view`, no `!`) is called where it is written, as a function; it makes the hole it is in no computation", () => {
@@ -492,8 +513,6 @@ test("components: a pure one (`view`, no `!`) is called where it is written, as 
 	assert.equal(reactive(`import Badge\nx = <Badge />`).split("\n")[1], `x = Html.component(|| Badge.view!({}))`, "not known to be pure: view!");
 	assert.equal(reactive(`import Ui/Heading\nx = <ul>{...items.map(|item| <li><Heading id={item}>{item}</Heading></li>)}</ul>`, { views }).split("\n")[1], `x = Html.element("ul", [], [Html.join(items.map(|item| Html.element("li", [], [Heading.view({ id: item, children: [Html.shown(item),], }),]))),])`, "static: nothing in the hole is an effect");
 	assert.equal(reactive(`Card := [].{\n\tview = |{ title }| <h2>{title}</h2>\n}\nx = <Card title="T" />`).split("\n")[3], `x = Card.view({ title: "T", })`, "this file's own");
-	assert.equal(reactive(`card = |{ title }| <h2>{title}</h2>\nx = <p><Card title="T" /></p>`).split("\n")[1], `x = Html.element("p", [], [card({ title: "T", }),])`, "a function of this file's, defined with no !");
-	assert.equal(reactive(`stats! = |{ n }| <p>{n}</p>\nx = <Stats n={1} />`).split("\n")[1], `x = Html.component(|| stats!({ n: || 1, }))`, "one defined with ! is put off, given getters");
 	assert.equal(reactive(`import pf.Loading\nx = <Loading fallback={<p />}><p /></Loading>`, { views: { Loading: "view" } }).split("\n")[1], `x = Loading.view!({ fallback: Html.element("p", [], []), children: [Html.element("p", [], []),], })`, "a platform's is the platform's");
 	assert.deepEqual(viewsDefined("Heading := [].{\n\tview : { id : Str } -> Html\n\tview = |_| x\n}\n\nCounter := [].{\n\tview! = |_| x\n\tview_with = 1\n}\n\nOther := [].{\n\tx = 1\n}\n"), { Heading: "view", Counter: "view!" });
 	// A type nested above the view: the view is the outer block's.
@@ -551,7 +570,7 @@ test("a hole's .map (D-071): a list that changes is its rows, by the root's key,
 	// A row that is an if (or a match) is one shape or another: no template, which is one skeleton for every row.
 	assert.equal(line(`x = <tr>{...cells!().map_with_index(|cell, i| if i == 0 { <th key={i}>{cell}</th> } else { <td key={i}><a href="/">{cell}</a></td> })}</tr>`), `x = Html.element("tr", [], [Html.rows_at!(|| cells!(), |cell!, i|  if i == 0 { Html.element("th", [Html.key(i),], [Html.hole_of(|| Html.hole(cell!())),]) } else { Html.element("td", [Html.key(i),], [Html.element("a", [Html.attr_literal("href", "/"),], [Html.hole_of(|| Html.hole(cell!())),]),]) }),])`);
 	// A component's key is the row's, never a prop.
-	assert.match(line(`x = <ul>{...xs!().map(|x| <Row key={x.id} label={x.name} />)}</ul>`), /Html\.rows!\(\|\| xs!\(\), \|x\| x\.id, \|x!, _\| .*\{ label: x!\(\)\.name, \}/);
+	assert.match(transpile(`import Row\nx = <ul>{...xs!().map(|x| <Row key={x.id} label={x.name} />)}</ul>`, "T.rocx").split("\n")[1], /Html\.rows!\(\|\| xs!\(\), \|x\| x\.id, \|x!, _\| .*Row\.view!\(\{ label: \|\| x!\(\)\.name, \}/);
 	assert.equal(line(`x = <ul>{...names.map(|name| <li>{name}</li>)}</ul>`), `x = Html.element("ul", [], [Html.join(names.map(|name| Html.element("li", [], [Html.shown(name),]))),])`);
 	// Roc's values have no identity: a row says its key.
 	assert.throws(() => line(`x = <ul>{...xs!().map(|a| <li>{a}</li>)}</ul>`), /T\.rocx:1:27: a list that changes is a row per key, kept as the list changes/);
@@ -644,7 +663,7 @@ test("<NoHydration>: a handler, a key or a transition written inside is refused 
 		assert.fail("expected the source to be refused");
 	};
 	assert.deepEqual(refused("<button on:click={go!}>Go</button>"), { reason: "on:click is inside <NoHydration>, which the browser never hydrates, so this handler would never run: put <button> outside <NoHydration>", line: 6, column: 12 });
-	assert.match(refused("<p>{=if (open!()) <button on:click={go!}>Go</button> else <></>}</p>").reason, /^on:click is inside <NoHydration>/, "markup in a hole inside it too");
+	assert.match(refused("<p>{if (open!()) <button on:click={go!}>Go</button> else <></>}</p>").reason, /^on:click is inside <NoHydration>/, "markup in a hole inside it too");
 	assert.match(refused("<li key={id}>x</li>").reason, /^key is inside <NoHydration>, which the browser never hydrates: nothing keeps <li> by it there/);
 	assert.match(refused("<p transition:in={Transition.fade}>x</p>").reason, /^transition:in is inside <NoHydration>, which the browser never hydrates, so nothing there comes or goes/);
 	assert.match(failureOf(() => transpile("import pf.Html\n\nview! = |{}| <NoHydration class=\"x\"><p /></NoHydration>\n", "T.rocx")), /<NoHydration> takes no attributes/);
@@ -677,10 +696,24 @@ test("unsafe or unclear markup is refused at its line and column", () => {
 	assert.match(failure(`x = <p>a > b</p>`).reason, /write &gt;/);
 	assert.match(failure(`x = <p>{}</p>`).reason, /empty/);
 	assert.match(failure(`x = <p>&bogus;</p>`).reason, /unknown entity/);
-	assert.equal(roc(`x = <Div>x</Div>`), `x = Html.component(|| div!({ children: [Html.text("x"),], }))`, "a capitalised tag is a component");
+	assert.deepEqual(failure(`x = <p>{=pill}</p>`), { reason: "{=…} is gone: write {…}, the same hole (D-070, D-169)", line: 1, column: 8 });
+	// An attribute's name: one a page can't have, or a namespace rocx doesn't know, is refused, never lost (D-169).
+	assert.match(failure(`x = <button @click={go!}>Go</button>`).reason, /^@click: write on:click=\{…\}, a handler$/);
+	assert.match(failure(`x = <b _x="1" />`).reason, /^_x: an attribute's name starts with a letter/);
+	assert.match(failure(`x = <input bind:value={v} />`).reason, /^bind:value: rocx binds nothing both ways: .*value=\{draft!\(\)\} on:input\.value=\{set_draft!\}/);
+	assert.match(failure(`x = <input bind:checked={v} />`).reason, /checked\?=\{on!\(\)\} on:change\.checked=\{set_on!\}/);
+	assert.match(failure(`x = <p in:fade={t} />`).reason, /^in:fade: write transition:in=\{…\}/);
+	assert.match(failure(`x = <p out:fade={t} />`).reason, /^out:fade: write transition:out=\{…\}/);
+	assert.match(failure(`x = <li animate:flip={t} />`).reason, /^animate:flip: write transition:move=\{…\}/);
+	assert.match(failure(`x = <div use:tooltip={t} />`).reason, /^use:tooltip: rocx has no directives/);
+	assert.match(failure(`x = <input prop:value={v} />`).reason, /^prop:value: write value=\{…\}$/);
+	assert.match(failure(`x = <input bool:hidden={v} />`).reason, /^bool:hidden: write hidden\?=\{…\}$/);
+	assert.match(failure(`x = <p data:x="1" />`).reason, /^data:x: rocx knows no data: namespace, so this would be a plain attribute doing nothing/);
+	assert.equal(roc(`x = <svg xmlns:xlink="http://www.w3.org/1999/xlink" xml:lang="en"><use xlink:href="#a" /></svg>`), `x = Html.element("svg", [Html.attr_literal("xmlns:xlink", "http://www.w3.org/1999/xlink"), Html.attr_literal("xml:lang", "en"),], [Html.element("use", [Html.attr_literal("xlink:href", "#a"),], []),])`, "SVG's and XML's namespaces are written as they are");
+	assert.match(failure(`x = <Div>x</Div>`).reason, /^<Div> isn't a component here/, "a capitalised tag is a component, and there is none of that name");
 	assert.match(failure(`x = <DIV>x</DIV>`).reason, /lower case/);
 	assert.match(failure(`x = <p>never closed`).reason, /<p> is never closed/);
-	assert.match(failure(`x = <Pill data-x="1" />`).reason, /props are Roc field names/);
+	assert.match(failure(`import Pill\nx = <Pill data-x="1" />`).reason, /props are Roc field names/);
 	assert.match(failure(`x = <input checked?="yes" />`).reason, /needs \{a Bool\}/);
 	assert.equal(roc(`x = <p style:color={c} />`), `x = Html.element("p", [Html.style_var("color", c),], [])`, "a property of the style, from data");
 	assert.match(failure(`x = <p style:background:url={c} />`).reason, /a style property's name is letters and dashes/);

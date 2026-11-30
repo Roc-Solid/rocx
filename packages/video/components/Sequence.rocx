@@ -35,6 +35,6 @@ Sequence := [].{
 				hold or (at >= start and at < start + length)
 			},
 		)
-		<>{=if (shown!()) <ClockContext value={{ frame!: local!, fps: outer.fps, frames: length }}>{...children}</ClockContext> else <></>}</>
+		<>{if (shown!()) <ClockContext value={{ frame!: local!, fps: outer.fps, frames: length }}>{...children}</ClockContext> else <></>}</>
 	}
 }

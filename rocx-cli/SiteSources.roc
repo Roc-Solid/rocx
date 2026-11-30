@@ -375,8 +375,8 @@ SiteSources := [].{
 			EchoDefinition => line.starts_with("\techo! = ")
 			# /^\techo! = |^\t\tsaid! =|<Answer said!/
 			HomeSignals => line.starts_with("\techo! = ") or line.starts_with("\t\tsaid! =") or line.contains("<Answer said!")
-			# /^\t\t\(draft!|^\t\tsaid! =|<Answer said|^answer/
-			SignalsAnswer => line.starts_with("\t\t(draft!") or line.starts_with("\t\tsaid! =") or line.contains("<Answer said") or line.starts_with("answer")
+			# /^\t\t\(draft!|^\t\tsaid! =|<Answer said|^Answer/
+			SignalsAnswer => line.starts_with("\t\t(draft!") or line.starts_with("\t\tsaid! =") or line.contains("<Answer said") or line.starts_with("Answer")
 			# /^app \[program\] \{/
 			AppHeader => line.starts_with("app [program] {")
 		}

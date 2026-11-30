@@ -6,8 +6,8 @@ import ../Generated/Sources
 ## Roc rocx wrote for them (the same line numbers: rocx keeps lines), for the curious; then what it
 ## renders, and the result live. The switch is a checkbox the card's style reads (`:has`): nothing
 ## to hydrate, and no source sent to the browser. What it renders is
-## `Html.to_str`'s, so an example's markup is static: nothing in it to run (a function component of
-## its own is pure, and called where it is written). With `renders` false, the two sources alone:
+## `Html.to_str`'s, so an example's markup is static: nothing in it to run (a component of its own
+## is pure, and called where it is written). With `renders` false, the two sources alone:
 ## for an example whose markup needs the browser (handlers).
 Example := [].{
 	Props := {

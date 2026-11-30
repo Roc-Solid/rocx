@@ -38,5 +38,7 @@ Echo := [].{
 }
 
 ## What the server said. Given the memo's accessor, it can only read it.
-answer! : { said! : () => Str } => Html
-answer! = |{ said! }| <output class="echo-answer">{said!()}</output>
+Answer := [].{
+	view! : { said! : () => Str } => Html
+	view! = |{ said! }| <output class="echo-answer">{said!()}</output>
+}

@@ -430,6 +430,14 @@ Flow := [].{
 		}
 	}
 
+	## Where each of a row's outermost markup starts (its `<`): its root, or, where the row is an `if`
+	## or a `match`, each branch's (D-071's keys go on them).
+	roots : List(U8), Flow.Piece, List(Flow.Piece) -> List(U64)
+	roots = |src, body, spans|
+		spans
+			.keep_if(|span| span.from >= body.from and span.to <= body.to and Text.at(src, span.from) == '<' and !spans.any(|other| other.from < span.from and span.to <= other.to and other.from >= body.from))
+			.map(|span| span.from)
+
 	## The `key={…}` of the tag that opens the markup `span`, if it has one.
 	tag_key : List(U8), Flow.Piece -> [Key({ name_at : U64, code : Flow.Piece }), NoKey]
 	tag_key = |src, span| {

@@ -110,17 +110,20 @@ post! : { request : Server.Request, params : {}, context : Gate.Member, body : {
 ## Pages and components
 
 - A `.rocx` file is a Roc module with markup in it. A page has `view! = |{ params, .. }| …` and
-  may have `meta = { title: … }`. A component has `view` (pure: markup from its props), or `view!`
-  when it makes signals or memos, reads a context or reads an endpoint. A `Props := { … }` type is
-  optional, for defaults (`title : Str ?? ""`).
-- Holes: `{x}` shows text, a number or markup, by its type (older code writes `{=x}`: the same).
+  may have `meta = { title: … }`. A component is a type with a block, `Card := [].{ … }` (a file
+  may have several), that has `view` (pure: markup from its props), or `view!` when it makes signals
+  or memos, reads a context or reads an endpoint. A `Props := { … }` type is optional, for defaults
+  (`title : Str ?? ""`). `<Card …>` names such a type; a plain function is called in a hole,
+  `{card({ title: t })}`, never written as a tag.
+- Holes: `{x}` shows text, a number or markup, by its type.
   `{...items.map(|item| <li key={item.id}>…</li>)}` shows a list. `{if …}` and `{match …}` in a
   hole make a part that's made again only when the branch changes.
 - **Key every row of a list that changes by a stable id** (`key={post.id}`; `key={i}` with
   `map_with_index` for rows by position). A changing list without keys is refused.
 - Attributes: `name={expr}`, `name?={bool}`, `name??={str}` (left out when empty),
   `class:name={bool}`, `style:--var={str}`, `on:click={handler!}`. No inline `onclick="…"`, no
-  `style={…}` computed whole.
+  `style={…}` computed whole, no `@click`, `bind:value` or `use:`: rocx refuses them and says what
+  to write.
 - A `view!`'s props are getters: it reads the newest value where it uses one. A pure `view`'s are
   values, and its call is made again when one changes (pass `name!={…}`, an accessor, to keep its
   elements). Components run once; holes and effects run again as what they read changes.

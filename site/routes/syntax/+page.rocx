@@ -107,7 +107,7 @@ view! = |_|
 					rocx runs before the compiler, so it can't know <code>x</code>'s type. It writes
 					<code>Html.hole(x)</code> (inside <code>{"Html.hole_of(|| …)"}</code> when it reads what changes,
 					<code>Html.shown(x)</code> when not), and the compiler picks how to show the value from its type,
-					through Roc's encoding. <code>{"{=x}"}</code>, in older code, is the same hole.
+					through Roc's encoding.
 				</p>
 			</Callout>
 
@@ -137,7 +137,12 @@ view! = |_|
 			<p>
 				rocx refuses an unquoted value (<code>{"class=big"}</code>), a whole computed style
 				(<code>{"style={…}"}</code>) and an inline handler (<code>{"onclick=\"…\""}</code>; in a component,
-				write <code>{"on:click={…}"}</code>). A <code>style:</code> value is dropped if it holds anything but
+				write <code>{"on:click={…}"}</code>). An attribute's name starts with a letter, and its namespace is
+				rocx's (<code>on:</code>, <code>class:</code>, <code>style:</code>, <code>transition:</code>,
+				<code>drag:</code>, <code>enhanced:</code>) or SVG's and XML's (<code>xlink:href</code>,
+				<code>xml:lang</code>, <code>xmlns:</code>, written as they are): <code>@click</code>,
+				<code>bind:value</code>, <code>use:</code> and the like are refused, with what to write.
+				A <code>style:</code> value is dropped if it holds anything but
 				letters, digits, spaces and <code>.,%#()-+</code>, or calls a CSS function that could load something
 				(<code>rgb()</code>, <code>calc()</code>, <code>var()</code> and other computing functions are fine;
 				<code>url()</code> is not). URL attributes (<code>href</code>, <code>src</code>,
@@ -190,10 +195,12 @@ view! = |_|
 
 			<Heading id="components">Components</Heading>
 			<p>
-				A capitalised tag is a component: a function from a record of props to <code>Html</code>.
-				<code>{"<StatusPill status={s} />"}</code> calls <code>StatusPill.view</code> (or <code>view!</code>)
-				when the file imports or defines a <code>StatusPill</code> module, and this file's
-				<code>status_pill</code> otherwise. Each attribute is a prop: a string, a Roc value in braces, or a
+				A capitalised tag is a component: a type with a block whose <code>view</code> (or <code>view!</code>)
+				is a function from a record of props to <code>Html</code>. <code>{"<StatusPill status={s} />"}</code>
+				calls <code>StatusPill.view</code> (or <code>view!</code>), defined in this file
+				(<code>{"StatusPill := [].{ view = … }"}</code>, one of several a file may have) or imported. A tag
+				that names no such type is refused at its line: a plain function is called in a hole,
+				<code>{"{status_pill({ status: s })}"}</code>. Each attribute is a prop: a string, a Roc value in braces, or a
 				bare name (<code>Bool.True</code>). What is between the tags is the <code>children</code> prop, a
 				<code>List(Html)</code>. A missing prop is a type error, unless the props are a nominal record with
 				defaults (<code>{"title : Str ?? \"\""}</code>).
@@ -217,9 +224,9 @@ view! = |_|
 					<tbody>
 						<tr><td><code>{"<Field value!={draft!} />"}</code></td><td>A prop named with <code>!</code> is an accessor, called like a signal: <code>value!()</code> (<a href={"${Paths.components}#passing"}>props that change</a>).</td></tr>
 						<tr><td><code>{"<Card {...rest} />"}</code></td><td>Passes a record of props on as is, such as the rest of a view's props (<code>{"|{ title, ..rest }|"}</code>).</td></tr>
-						<tr><td><code>{"<Repeat count!={n!()}>{|index| …}</Repeat>"}</code></td><td>A function as the only child is passed as <code>children</code> to the component's <code>view_with!</code>, which calls it.</td></tr>
+						<tr><td><code>{"<Repeat count!={n!()}>{|index| …}</Repeat>"}</code></td><td>A function as the only child is the <code>children</code> prop itself, which the component's <code>view!</code> calls.</td></tr>
 						<tr><td><code>{"<ThemeContext value={dark}>…</ThemeContext>"}</code></td><td>Provides a context, defined with <code>create_context</code>, to the markup inside (<a href={"${Paths.components}#contexts"}>contexts</a>).</td></tr>
-						<tr><td><code>{"<Card key={card.id} … />"}</code></td><td>On a component that is a list row's outermost tag, <code>key</code> is the row's key, never a prop.</td></tr>
+						<tr><td><code>{"<Card key={card.id} … />"}</code></td><td>On a component that is a list row's outermost tag, <code>key</code> is the row's key, never a prop. On any other component it is refused.</td></tr>
 					</tbody>
 				</table>
 			</TableWrap>
@@ -237,7 +244,7 @@ view! = |_|
 						<tr><td><code>{"on:click={|| …}"}</code></td><td>Runs on the event. <code>on:submit</code> also stops the browser's own submit.</td></tr>
 						<tr><td><code>{"on:input.value={set_draft!}"}</code></td><td>Given the element's value, a <code>Str</code>.</td></tr>
 						<tr><td><code>{"on:change.checked={|on| …}"}</code></td><td>Given whether it is checked, a <code>Bool</code>.</td></tr>
-						<tr><td><code>{"on:keydown.key={|key| …}"}</code></td><td>Given the key's name (<code>Enter</code>, <code>k</code>). <code>.keys</code> gives the key and the modifier keys held (<code>keys.shift</code>, <code>keys.mod</code>…).</td></tr>
+						<tr><td><code>{"on:keydown.keys={|keys| …}"}</code></td><td>Given the key (<code>keys.key</code>: <code>Enter</code>, <code>k</code>) and the modifier keys held (<code>keys.shift</code>, <code>keys.mod</code>…).</td></tr>
 						<tr><td><code>{"on:keydown.Escape={|| …}"}</code></td><td>Runs for that key alone, with no modifier held, and stops the browser's default (an arrow key scrolling the page). <code>.Space</code> is the space bar; letters and digits work too (<code>.w</code>).</td></tr>
 						<tr><td><code>{"on:keydown.Mod+K={|| …}"}</code></td><td>Runs for that key with exactly those modifier keys held: <code>Shift</code>, <code>Ctrl</code>, <code>Alt</code>, <code>Meta</code>, and <code>Mod</code>, which is ⌘ on macOS and Ctrl elsewhere.</td></tr>
 						<tr><td><code>{"on:click.prevent={|| …}"}</code></td><td>Stops the browser's default first, such as following a link the page takes over.</td></tr>

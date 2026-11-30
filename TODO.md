@@ -18,6 +18,15 @@ None known.
 
 ## Waiting on the maintainer's decision
 
+- **`on:frame.ms` as a hook, `on_frame!(|ms| …)`** (from the 2026-11-30 audit; Solid 2.0 has no
+  frame primitive, Solid Primitives' `createRAF` is `(running, start, stop)`). Every use (packages/
+  charts' seven, packages/video's Player, the site's Snake and Birds) runs frames only while
+  something moves, by an `if` around an empty element; a hook needs `create_memo!` and
+  `create_effect!` for that (as `set_interval!`'s docs show). The engine tells the page which element
+  ran a frame (the site's per-demo meters and `site/test`'s frame counts read it), and a component
+  has no element: a hook's frames need another notion of where they are. Then: `Host.frames!` in
+  `engine/src/hosted.rs` (each target's frames are already driven by `wants_frames`), glue for both
+  platforms, `Static.features!` reading `on_frame!`.
 - **examples/rack's start screen** (`examples/rack/stories/Intros.rocx`): the app's (a card for a
   new game and one for the games played, with the last game's result) or a plainer draft (two
   buttons). The other goes, and the file with it.
@@ -215,14 +224,11 @@ None known.
 
 ### The CLI and tooling
 
-- **D-070's leftovers.** `{=x}` is the same hole as `{x}`, kept for old files: `rocx fmt` could drop
-  the `=` and rocx then refuse it. `{...x}` is still a list's own hole: a `List` encodes through a
+- **D-070's leftovers.** `{...x}` is still a list's own hole: a `List` encodes through a
   container protocol (`encode_list`) that a hole's format could join, which would make it `{x}` too.
   An attribute (`value={count}`) still takes a `Str`. A hole's error for a value it can't show names
   `encode`; `rocx check` could add a hint there, as it does for `{...record}`. A match arm's name
   getter ends in `_ => Html.unmatched!(…)`, which a one-variant type would call redundant.
-  The private app (its own repository under examples/) writes many `{=x}` holes: tell its sessions
-  before rocx refuses them.
 - **`rocx check --sql`'s blind spots** (D-058, built; `spike/db-checked/DESIGN.md`, §12, phase 5;
   `server/README.md`, "Not yet"), looked at again on 2026-11-29:
   - a column of an outer join's other side read as nullable: the hosts' `describe`
@@ -322,12 +328,12 @@ None known.
   and signing: below). Its games' days are written in UTC: the device's time zone, asked as
   `Browser.languages!` asks its languages (D-164), would put a game started after midnight on its
   own day.
-- **Small cleanups:** packages/video's Player.rocx and Sequence.rocx still write the older `{=if …}`
-  hole (D-070); packages/presence's `Wire.topic` is unused but for its own expect; packages/mcp's
+- **Small cleanups:** packages/presence's `Wire.topic` is unused but for its own expect; packages/mcp's
   McpHttp calls `Endpoint.send!(api(params), arg)` rather than the method form (D-102);
   packages/guard's `Kept` and `FlagStore`, packages/presence's rooms and examples/board's `Lease`
   still loop around `Kv.swap!` themselves, where `Kv.update!` would do (guard's lets a request
-  through after 50 lost tries: `Busy` would say when).
+  through after 50 lost tries: `Busy` would say when). The engine's `onk` handler without `"keys"`
+  (`press.key`, for `Html.on_key`, gone in D-169) is dead.
 
 ### Phones
 

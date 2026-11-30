@@ -14,7 +14,7 @@ markup:
 - attributes in every form rocx accepts: `class:active`, `on:click.prevent`, `style:--size`,
   `checked?=`, `rel??=`, `text!=`, and a bare `required`;
 - strings, entities (`&middot;`), fragments (`<>…</>`), and comments (`<!-- … -->` and `{# … }`);
-- holes, `{expr}` and `{...expr}` (and the older spelling `{=expr}`), coloured as Roc again, with
+- holes, `{expr}` and `{...expr}`, coloured as Roc again, with
   markup inside them too;
 - CSS inside `<style>`, by VS Code's own CSS grammar.
 

@@ -248,7 +248,7 @@ Attributes are arrays, their kind first:
 | `f`, `fo` | `Html.flag`, `Html.flag_of`: a boolean attribute |
 | `ci`, `co` | `Html.class_if`, `Html.class_of`: `class:name={…}` |
 | `on` | `Html.on`, `on_value`, `on_checked` (and `on_visible`, written as one), `on_named_key` (a fourth item: the key, `"Shift+Enter"`), `on_data` (`".data"`), `on_files` (`".files"`) |
-| `onk` | `Html.on_key`, `Html.on_keys` (a fourth item, `"keys"`) |
+| `onk` | `Html.on_keys` (a fourth item, `"keys"`) |
 | `onp` | `Html.on_prevent`: `on:click.prevent` |
 | `frame`, `view`, `pt` | `Html.on_frame`, `Html.on_viewport`, `Html.on_point` |
 | `dd`, `ddo` | `Html.drag_data`, `Html.drag_image`, and their computed forms |
@@ -677,7 +677,7 @@ A list hole whose `.map` reads a list that changes is a list of **rows**, kept a
 
 - **A row per key.** rocx writes `Html.rows!(|| todos!(), |todo| todo.id, make)`. The key is the
   `key={…}` on the row's root: an element or a component (on a component, `key` is the row's key,
-  never a prop). In a row that is an `if`, each branch's root gives one; the first key on the
+  never a prop, and on a component that is no row's root it is refused). In a row that is an `if`, each branch's root gives one; the first key on the
   row's outermost markup is the row's. A key may be any value: `Html.key_text` writes a string as
   it is and any other value as `Str.inspect` does (`7`, `Done`).
 - **A row per position.** `.map_with_index(|step, i| … key={i})` is `Html.rows_at!`, Solid's old
@@ -1329,7 +1329,7 @@ builds or patches) get the base, as the static export gives the server's.
 
 ### Event handlers and keys
 
-- `on:click` runs a handler. `.value`, `.checked` and `.key` give it what the event says.
+- `on:click` runs a handler. `.value` and `.checked` give it what the event says.
 - A key's name (`on:keydown.ArrowUp`) runs it for that key only, with no modifier key held, and
   prevents the key's default. So does a combination (`on:keydown.Shift+Enter`, `Mod+K`,
   `Ctrl+Alt+Delete`), with exactly those modifier keys held, so Shift+Enter isn't Enter

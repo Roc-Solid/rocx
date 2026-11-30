@@ -1,10 +1,10 @@
 import Host
 import Transition
 
-## Markup in which holes are computations. A component builds it once; the runtime runs each hole
-## (`text_of`, `html_of`, `list_of`, `attr_of`…) and runs it again when what it read changes,
-## patching only its own node. Handlers are effects (`on`), not messages. A hole that reads nothing
-## that changes is static (`text`, `attr`, `class_if`…): written once, with nothing to run.
+## Markup in which holes are computations. A component builds it once; the engine runs each hole
+## (`hole_of`, `list_of`, `attr_of`…) and runs it again when what it read changes, patching only its
+## own node. Handlers are effects (`on`), not messages. A hole that reads nothing that changes is
+## static (`shown`, `attr`, `class_if`…): written once, with nothing to run.
 Html :: [
 	Element(Str, List(Html.Attr), List(Html)),
 	Void(Str, List(Html.Attr)),
@@ -43,7 +43,6 @@ Html :: [
 		On(Str, () => {}),
 		OnValue(Str, Str => {}),
 		OnChecked(Str, Bool => {}),
-		OnKey(Str, Str => {}),
 		OnKeys(Str, Html.Keys => {}),
 		OnNamedKey(Str, Str, () => {}),
 		OnPrevent(Str, () => {}),
@@ -286,10 +285,6 @@ Html :: [
 
 	on_checked : Str, (Bool => {}) -> Attr
 	on_checked = |event, handler| OnChecked(event, handler)
-
-	## A handler given the key pressed (`on:keydown.key={|key| …}`).
-	on_key : Str, (Str => {}) -> Attr
-	on_key = |event, handler| OnKey(event, handler)
 
 	## A handler given the key pressed and the modifier keys held (`on:keydown.keys={|keys| …}`):
 	## `if keys.mod and keys.key == "Enter" …`.
@@ -970,7 +965,6 @@ attribute! = |tag, attribute|
 		On(event, handler) => "[\"on\",${json_str(event)},${keep!(|| handled!(handler))}]"
 		OnValue(event, handler) => "[\"on\",${json_str(event)},${keep!(|| handled!(|| handler(Host.event_value!({}))))}]"
 		OnChecked(event, handler) => "[\"on\",${json_str(event)},${keep!(|| handled!(|| handler(Host.event_value!({}) == "true")))}]"
-		OnKey(event, handler) => "[\"onk\",${json_str(event)},${keep!(|| handled!(|| handler(Host.event_value!({}))))}]"
 		OnKeys(event, handler) => "[\"onk\",${json_str(event)},${keep!(|| handled!(|| handler(keys_of(Host.event_value!({})))))},\"keys\"]"
 		OnNamedKey(event, wanted, handler) => "[\"on\",${json_str(event)},${keep!(|| handled!(handler))},${json_str(wanted)}]"
 		OnPrevent(event, handler) => "[\"onp\",${json_str(event)},${keep!(|| handled!(handler))}]"

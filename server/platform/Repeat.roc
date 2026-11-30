@@ -18,8 +18,8 @@ Repeat := [].{
 
 	## What `<Repeat count!={…}>{|index| …}</Repeat>` is: a row per index in the range, made once and
 	## kept while its index is in it.
-	view_with! : Props => Html
-	view_with! = |props| {
+	view! : Props => Html
+	view! = |props| {
 		count! = props.count!
 		from! = props.from!
 		children = props.children

@@ -38,8 +38,8 @@ VirtualList := [].{
 		children : U64 => Html,
 	}
 
-	view_with! : Props => Html
-	view_with! = |{ count, row_height, overscan, first_height, class, label, on_view!, children }| {
+	view! : Props => Html
+	view! = |{ count, row_height, overscan, first_height, class, label, on_view!, children }| {
 		(seen!, set_seen!) = create_signal!({ top: 0, left: 0, width: 0, height: first_height })
 		shown! = create_memo!(|| Rows.shown({ count: count, row_height: row_height, top: seen!().top, height: seen!().height, overscan: overscan }))
 		# Every write runs what reads it, so the view is written only when the rows it shows change, or
