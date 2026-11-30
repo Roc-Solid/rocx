@@ -23,6 +23,7 @@ fixes on that main, each two commits. An arrow in the pin's column is what `rocx
 | [nested-lambda-literal-default](nested-lambda-literal-default/) | a number a local closure passes to a captured function becomes a `Dec` | ✗ | ✗ | ✗ | ✓ |
 | [rigid-others-row](rigid-others-row/) | `?` on a `[…, ..others]` error refused in a function whose result ends in the same `..others` | ✗ | ✗ | ✗ | ✓ |
 | [replayed-use-shared-receiver](replayed-use-shared-receiver/) | **open:** a where clause chaining two methods (`a.encode`, then the result's `out`) is refused when two of a body's uses pass the same value of a type not yet known; the fork's branch `fix-replayed-use-shared-receiver` fixes it, not yet in the pin | ✗ | ✗ | ✗ | ✗ |
+| [warm-cache-stale-slice](warm-cache-stale-slice/) | **open:** a module reused from the canonicalized cache (a second program sharing it, or after a module it imports changed) is refused ("never resolved to a concrete type") where a cold check passes: a checker loop read a constraint list that moved; the fork's branch `fix-warm-cache-stale-slice` fixes it, not yet in the pin | ✗ | ✗ | ✗ | ✗ |
 | [two-formats-one-where](two-formats-one-where/) | a where clause asking one type for two formats crashes the compiler instead of being reported (it is a type error) | crash | crash | crash | reported |
 | [endpoint-capture-boxy](endpoint-capture-boxy/) | a stored closure capturing a nominal type over a function-only variable crashes `boxy_lowering` | crash | crash | crash | ✓ |
 | [nested-site-evidence-scope](nested-site-evidence-scope/) | a closure default left out of a record built in a generalized local function is lowered in the wrong scope: a crash, **or a wrong program** (`--specialize=yes`) | crash / wrong | crash / wrong | crash / wrong | ✓ |
@@ -43,7 +44,8 @@ fixes on that main, each two commits. An arrow in the pin's column is what `rocx
 ✗ is a wrong answer (a type error that shouldn't be, or a wrong result); crash is the compiler or
 the built program crashing; wrong is a program built without a word that computes the wrong thing.
 – is not measured (the bug shows only with a debug build of that compiler, or didn't exist yet).
-**open** is a bug the pin still has: two, each with its workaround in its README.
+**open** is a bug the pin still has: two with a workaround in their README, and two whose fixes wait for
+the pin to move.
 On the nightly, the `--opt=speed` server repros now crash while compiling (`lambda_solve`), before
 they can show their own bug. On upstream's main their `--opt=dev` builds crash the compiler
 (`boxy_lowering`); the table reads their `--opt=speed` builds.
