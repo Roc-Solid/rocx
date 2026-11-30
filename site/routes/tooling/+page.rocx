@@ -186,6 +186,19 @@ view! = |_|
 			</p>
 			<Code title={Sources.client_app.file} source={Sources.client_app.rocx} />
 			<p>
+				<code>{"rocx generate --client <out>"}</code> writes it as <code>{"<out>/main.roc"}</code>, beside
+				<code>{"<out>/static/rocx/"}</code> with <code>start.js</code> (the bootstrap and the engine's page
+				code in one file, minified; as written under <code>--dev</code>) and the stylesheet. To build it
+				without <code>rocx dev</code> or <code>rocx build</code>, compile the wasm beside them, as
+				<code>rocx build</code> does, and serve the folder with the server's
+				<code>{"--static <out>/static"}</code>:
+			</p>
+			<Code
+				source={"roc build --target=wasm32 --opt=size --specialize=yes --output=<out>/static/rocx/app.wasm <out>/main.roc"}
+				numbers={Bool.False}
+				plain
+			/>
+			<p>
 				For a release, <code>rocx build</code> compiles the browser's wasm with
 				<code>--opt=size --specialize=yes</code> (and again with <code>--specialize=no</code> if the
 				compiler crashes on it), and the server's program and host into one executable with

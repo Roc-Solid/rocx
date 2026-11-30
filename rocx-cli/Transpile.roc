@@ -2,7 +2,7 @@
 ## stand wherever an expression can; `transpile_module` turns it into plain Roc that calls the
 ## platform's Html (web/platform/Html.roc: components, Solid-style), line for line, so that line N of
 ## the output is line N of the input and the compiler's line numbers point into the .rocx file.
-## README.md describes the syntax.
+## The docs site's syntax page (site/routes/syntax) describes the syntax.
 ##
 ## The source is scanned by its bytes (every character rocx reads is ASCII; the rest is copied as it
 ## is, a whole character at a time); a problem's column is counted in UTF-16 units, as the

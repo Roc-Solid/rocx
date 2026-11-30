@@ -359,7 +359,8 @@ view! = |_|
 				<code>Generated/Styles.roc</code>. The root layout adds it to its <code>{"<head>"}</code> with
 				<code>{"<NoHydration>{Styles.style}</NoHydration>"}</code> (so none of it is in the wasm): a
 				<code>{"<link>"}</code> to <code>/rocx/styles-<var>hash</var>.css</code>, named by its content, so the
-				browser keeps it for every page and any change gives it a new name.
+				browser keeps it for every page and any change gives it a new name. A build with no browser copy has
+				nowhere to put the file, so there the stylesheet stays inline, in a <code>{"<style>"}</code>.
 			</p>
 
 			<Heading id="stories">Stories</Heading>
@@ -381,7 +382,7 @@ view! = |_|
 				<table>
 					<thead><tr><th>Written</th><th>Read as</th></tr></thead>
 					<tbody>
-						<tr><td><code>{"x = <b>hi</b>"}</code>, <code>{"f(<b/>)"}</code>, <code>{"[<i/>, <b/>]"}</code>, <code>{"Html ?? <></>"}</code></td><td>markup: after <code>=</code>, <code>(</code>, <code>[</code>, <code>,</code>, <code>??</code></td></tr>
+						<tr><td><code>{"x = <b>hi</b>"}</code>, <code>{"f(<b/>)"}</code>, <code>{"[<i/>, <b/>]"}</code>, <code>{"Html ?? <></>"}</code></td><td>markup: after <code>=</code>, <code>(</code>, <code>[</code>, <code>,</code>, <code>??</code>, <code>return</code></td></tr>
 						<tr><td><code>{"|post| <li>…</li>"}</code>, <code>{"A => <b/>"}</code></td><td>markup: a lambda's body, a branch</td></tr>
 						<tr><td><code>{"if (a < b) <b/> else <i/>"}</code></td><td>a comparison in the condition, then markup after it and after <code>else</code></td></tr>
 						<tr><td>first on its line</td><td>markup: a block's last expression</td></tr>

@@ -115,7 +115,8 @@ view! = |_|
 					<code>Middlewares.member</code> (both files below). To pass the page's query on,
 					<code>{"Api.get_api({}).with_query(search.all!())"}</code> (where
 					<code>{"search = use_search_params!({})"}</code>) reads <code>/api?weeks=1</code> for the page at
-					<code>/?weeks=1</code>, and the handler reads <code>request.query</code>. <code>with_query</code>
+					<code>/?weeks=1</code>, and the handler reads <code>request.query</code> (<code>Search.pairs</code> gives
+					its pairs back). <code>with_query</code>
 					takes pairs and encodes them: <code>{"with_query([(\"q\", words!())])"}</code>. A layout, or a
 					component many pages show, reads an endpoint at a path of its own: this site's footer reads
 					<code>GET /api/facts</code>.

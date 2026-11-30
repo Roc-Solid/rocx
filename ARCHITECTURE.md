@@ -65,8 +65,8 @@ server's program. A `+mount.roc` puts a package's route tree at its folder's pat
 the mount's path), its own stylesheet, and `Mount.roc` with what the app gave it; the app's
 `Routes.roc` hands every path under the mount to the tree's, behind the app's folders' middleware,
 and the app's `Root.roc` renders the tree's `Root` for its paths, with the tree's own route table,
-so a link across the boundary loads the other's document. README.md's "Routing" says it all with
-examples.
+so a link across the boundary loads the other's document. The docs site's routing page
+(`site/routes/routing/+page.rocx`) says it all with examples.
 
 **Endpoints** (`web/platform/Endpoint.roc`). An endpoint is a typed value: `Api.x(params).read!()`
 reads it, `.send!(arg)` sends it, `.listen!` and `.subscribe!` follow it. A handler answers with
@@ -232,7 +232,7 @@ post, a `<NoHydration>`'s parts, a page that reads a value outside its markup.
 | To change | Start at |
 |---|---|
 | The `.rocx` syntax | `rocx-cli/Transpile.roc` (and `Flow.roc`, `Getters.roc`, `Styles.roc`); `test/` |
-| What routes become | `rocx-cli/Routes.roc`, `Build.roc`; README.md's "Routing" |
+| What routes become | `rocx-cli/Routes.roc`, `Build.roc`; the docs site's routing page |
 | A component API (signals, stores, the router) | `web/platform/*.roc`, then `engine/src/engine.rs` and `hosted.rs` |
 | How the page changes the DOM, hydrates, navigates | `web/engine.js`, `engine/src/nav.rs`, `web/host/src/lib.rs` |
 | The server's HTTP, databases, channels, actors | `server/host/src/`, `server/platform/`; `server/README.md` |
