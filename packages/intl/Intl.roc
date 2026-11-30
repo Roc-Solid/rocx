@@ -54,7 +54,8 @@ Intl := { data : Locales.Data, catalog : Catalog, offset : I64 }.{
 	with_catalog = |intl, messages| { ..intl, catalog: messages }
 
 	## Dates and times `offset_minutes` east of UTC (60 for Central European winter time, -300 for
-	## New York's). The default is UTC. A fixed offset: summer time isn't followed (see README).
+	## New York's). The default is UTC. A fixed offset: summer time isn't followed (see the docs
+	## site's Intl page, https://roc-solid.github.io/ecosystem/intl#differences).
 	in_offset : Intl, I64 -> Intl
 	in_offset = |intl, offset_minutes| { ..intl, offset: offset_minutes }
 

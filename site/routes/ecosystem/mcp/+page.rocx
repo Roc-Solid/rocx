@@ -9,7 +9,8 @@ import ../../../Ui/PageHero
 import ../../../Ui/TableWrap
 
 ## The MCP package: a first server, what it answers (real requests, sent to it while the site is
-## built), serving it over HTTP, who may ask, testing, what it speaks, its modules, and its status.
+## built), serving it over HTTP, tools, resources, templates and prompts, who may ask, testing, what
+## it speaks, its modules and the server record, and its status: the package's reference.
 ## Nothing here hydrates: the page is text and code, and its server's answers are the build's.
 meta = {
 	title: "MCP",
@@ -18,10 +19,13 @@ meta = {
 		{ id: "first", label: "A first server" },
 		{ id: "answers", label: "What it answers" },
 		{ id: "http", label: "Serving it over HTTP" },
+		{ id: "tools", label: "Tools" },
+		{ id: "resources", label: "Resources, templates, prompts" },
 		{ id: "access", label: "Who may ask" },
 		{ id: "testing", label: "Testing a server" },
 		{ id: "speaks", label: "What it speaks" },
 		{ id: "modules", label: "The modules" },
+		{ id: "server", label: "The server record" },
 		{ id: "status", label: "What is tested" },
 		{ id: "limits", label: "Limits" },
 	],
@@ -108,10 +112,11 @@ view! = |_|
 			behind its directory's <a href={"${Paths.routing}#middleware"}>middleware</a>, which decides who may
 			ask. It makes tools from an <a href={"${Paths.routing}#endpoints"}>endpoint</a>, a function of the
 			app's own, or a handler written for the tool. An endpoint's tool sends it as a handler does
-			(<code>.send!(arg)</code>), through its own route and middleware with the MCP request's token, so an
-			agent can do what the same credentials can do over HTTP, and no more. Each such call is a second
-			request through the app's middleware, with its own log line. This sketch serves one and makes one
-			tool of each kind:
+			(<code>.send!(arg)</code>), answered in-process by its route, behind its own middleware, with the MCP
+			request's headers (its <code>authorization</code>, its cookies), so an agent can do what the same
+			credentials can do over HTTP, and no more. Each such call is a second request through the app's
+			middleware, inside the MCP request: it has its own log line, and a rate limit counts it too. This
+			sketch serves one and makes one tool of each kind:
 		</p>
 		<Code title="A sketch (this site serves no MCP): the route, its middleware, and the server" source={Sources.mcp_http_sketch.rocx} />
 		<TableWrap>
@@ -119,55 +124,137 @@ view! = |_|
 				<thead><tr><th>McpHttp.</th><th>What it is</th></tr></thead>
 				<tbody>
 					<tr><td><code>respond!(server, request, context)</code></td><td>The answer to one request to the MCP route, for its route file's <code>respond!</code>.</td></tr>
-					<tr><td><code>endpoint(Api.x, about, McpHttp.openapi({"{}"}))</code></td><td>An endpoint as a tool. <code>Api.x</code>, in <code>Generated/Api</code>, is the function from the endpoint's path params to the endpoint. The tool's arguments are one object holding the path's params and the body (<code>{"{ \"id\": \"7\", \"tags\": [\"work\"] }"}</code>), sent with the MCP request's headers. The endpoint's answer is the tool's, and a refusal goes back to the model.</td></tr>
-					<tr><td><code>function(Module.name!, about, McpHttp.openapi({"{}"}))</code></td><td>A function of the app's own as a tool, run inside the MCP request, behind the MCP route's middleware.</td></tr>
+					<tr><td><code>endpoint(Api.x, about, McpHttp.openapi({"{}"}))</code></td><td>An endpoint as a tool. <code>Api.x</code>, in <code>Generated/Api</code> (its contract), is the function from the endpoint's path params to the endpoint. The tool's arguments are one object, read both as the path's params and as the body (<code>{"{ \"id\": \"7\", \"tags\": [\"work\"] }"}</code> for <code>Api.put_api_notes_id_tags</code>); an endpoint with no params takes its body alone. It is sent with the MCP request's headers. The endpoint's answer is the tool's, and a refusal (<code>NotFound</code>, <code>BadRequest</code>, its middleware's 401) goes back to the model as a tool error. A body field with the same name as a path param is a problem <code>Mcp.problems</code> reports.</td></tr>
+					<tr><td><code>function(Module.name!, about, McpHttp.openapi({"{}"}))</code></td><td>A function of the app's own, <code>{"arg => result"}</code>, as a tool, run inside the MCP request, behind the MCP route's middleware. An argument that isn't a record is the arguments' <code>input</code> field.</td></tr>
 					<tr><td><code>tool(about, handler!, McpHttp.openapi({"{}"}))</code></td><td>A handler written for the tool, <code>{"arg, Caller(c) => Try(result, Str)"}</code>, its schemas written from its types.</td></tr>
 					<tr><td><code>Caller(c)</code></td><td>What a handler gets: <code>{"{ request, context, progress! }"}</code>. <code>context</code> is what the middleware passed on, such as who is asking.</td></tr>
-					<tr><td><code>About</code></td><td>A tool's <code>{"{ name, description }"}</code>, and optionally <code>title</code> and <code>tags</code>.</td></tr>
+					<tr><td><code>About</code></td><td>A tool's <code>{"{ name, description }"}</code>, and optionally <code>title</code> and <code>tags</code> (the names of the tags in its types' unions, for their schemas).</td></tr>
+					<tr><td><code>response(answer)</code></td><td>One of the protocol's answers (<code>Bearer.challenge(…)</code>) as a <code>Server.Response</code>.</td></tr>
+					<tr><td><code>{"openapi({})"}</code></td><td>The OpenAPI package's schema writers (<code>OpenApi</code>'s), as a record.</td></tr>
 				</tbody>
 			</table>
 		</TableWrap>
 		<p>
 			<code>{"McpHttp.openapi({})"}</code> is always the same argument: packages/openapi's schema writers, passed
 			as a value. A compiler limit means one generic function can't both read a type with <code>Json</code>
-			and describe it with <code>OpenApi</code>, so the writers are passed in where the types are known.
+			and describe it with <code>OpenApi</code> (each needs its own <code>parser_for</code> on the type), so
+			the writers are passed in where the types are known. The package's <code>PROPOSALS.md</code>, 2, has
+			the upstream fix that would drop it.
 		</p>
 		<p>
-			A tool marked <code>.reporting()</code> may call <code>progress!</code> to say how far it has got. A
-			client that asks for progress gets the answer as
-			<a href={"${Paths.calls}#events"}>server-sent events</a>: each step as it is taken, then the answer.
+			<code>McpHttp</code> is on the server platform: name the package <code>mcp</code> in the app's header,
+			beside <code>tools</code>, and write <code>import mcp.McpHttp</code>. The browser's half of the app
+			sees only the protocol's modules, which run anywhere (its <code>browser.roc</code> lists them). The
+			package is not a plugin, and nothing is copied into the app.
 		</p>
+		<Code
+			title="main.roc's header"
+			source={"app [program] { mcp: \"…/packages/mcp/main.roc\", pf: platform \"…/server/platform/main.roc\", tools: \"…/packages/tools/main.roc\" }"}
+			numbers={Bool.False}
+		/>
+
+		<Heading id="tools">Tools</Heading>
 		<p>
-			<code>McpHttp</code> is on the server platform: name the package <code>mcp</code> in the app's header
-			and write <code>import mcp.McpHttp</code>. The browser's half of the app sees only the protocol's
-			modules, which run anywhere.
+			A handler written for a tool takes its arguments as a Roc type and answers another; the schemas are
+			written from them. Hints say what it does:
 		</p>
+		<Code
+			source={"convert! : { celsius : Dec }, McpHttp.Caller(Context) => Try({ fahrenheit : Dec }, Str)\nconvert! = |{ celsius }, _|\n\tif (celsius < -273.15) Err(\"Below absolute zero\") else Ok({ fahrenheit: celsius * 9.0 / 5.0 + 32.0 })\n\nMcpHttp.tool({ name: \"convert\", description: \"Celsius to Fahrenheit\" }, convert!, McpHttp.openapi({})).read_only()"}
+			numbers={Bool.False}
+		/>
+		<ul>
+			<li>
+				<strong>The answer</strong> is the result's JSON, sent twice: as text, for the model, and as
+				<code>structuredContent</code>, with its <code>outputSchema</code>. An answer that isn't an object
+				goes in a <code>result</code> field. Arguments that aren't an object (a tool that takes a
+				<code>Str</code>) come in an <code>input</code> field.
+			</li>
+			<li>
+				<strong><code>{"Err(\"…\")"}</code></strong>, and arguments that don't fit the type, go back to the
+				model as a tool error (<code>isError</code>), which it can read and act on. An unknown tool is a
+				JSON-RPC error.
+			</li>
+			<li>
+				<strong><code>Tool.new(name, description, schema, |args, ctx| …)</code></strong> takes the arguments
+				as a <code>JsonValue</code> (a schema of <code>""</code> takes any object) and answers an
+				<code>Outcome</code>: <code>Tool.text(…)</code>, <code>Tool.structured(…)</code>,
+				<code>{"Answered({ content, structured })"}</code> (for images and links), <code>Refused(why)</code>,
+				or <code>Failed(why)</code>. A failure is a JSON-RPC error that only says the tool failed; its reason
+				goes to the server's log, as an error.
+			</li>
+			<li>
+				<strong>Hints</strong> tell the client what the tool does, so it can ask the user before running one
+				that changes things: <code>read_only</code> (changes nothing), <code>additive</code> (changes things
+				but never deletes or overwrites), <code>idempotent</code> (running it twice does no more than once),
+				<code>closed_world</code> (reaches nothing outside the app).
+			</li>
+			<li>
+				<strong><code>.reporting()</code></strong>: the tool may call
+				<code>progress!(done, total, message)</code> (<code>{"|args, { progress!, .. }| …"}</code>;
+				<code>total</code> 0 for unknown). A client that asks to hear progress (a
+				<code>progressToken</code>, and <code>Accept: text/event-stream</code>) gets the answer as
+				<a href={"${Paths.calls}#events"}>server-sent events</a>: each step as it is taken, then the answer.
+				A client that doesn't ask gets JSON, and <code>progress!</code> does nothing.
+			</li>
+		</ul>
+
+		<Heading id="resources">Resources, templates, prompts</Heading>
+		<Code
+			source={"resources: [Resource.text(\"notes://index\", \"index\", \"text/markdown\", |_| Ok(Notes.index!({})))],\ntemplates: [Template.new(\"notes://note/{id}\", \"note\", read_note!).described(\"A note, by its id\")],\nprompts: [Prompt.new(\"summarize\", \"Summarizes a note\", [Prompt.argument(\"id\", \"The note's id\")], |args, _|\n\tOk({ description: \"\", messages: [Prompt.user(\"Summarize note \${args.get(\"id\") ?? \"\"}.\")] }))],"}
+			numbers={Bool.False}
+		/>
+		<ul>
+			<li>A URI that no resource and no template has is answered "Resource not found", with the URI.</li>
+			<li>
+				A template's <code>{"{name}"}</code> takes at least one character, up to the template's next literal
+				text. It never takes a <code>/</code>, unless it is the last thing in the template, so
+				<code>{"files://{path}"}</code> matches <code>files://docs/a.md</code>. Its value is percent-decoded.
+				<code>read!</code> answers <code>Err(NotFound)</code> when nothing is there.
+			</li>
+			<li>A prompt's missing required argument is an invalid-params error, sent before <code>get!</code> runs.</li>
+		</ul>
 
 		<Heading id="access">Who may ask</Heading>
 		<p>
-			The middleware in front of the MCP route decides, as for any route: it can check a session cookie, an
-			API key or an OAuth access token. The notes example checks a personal access token, which its users
-			make on a settings page.
+			The middleware in front of the MCP route (<code>routes/mcp/+middleware.roc</code>) decides, as for any
+			route: it can check a session cookie, an API key or an OAuth access token. A tool made from an
+			endpoint passes the endpoint's own middleware too. The notes example checks a personal access token
+			(<code>Middlewares.agent</code>), which its users make on a settings page, and limits how often each
+			token may ask.
 		</p>
 		<p>
 			MCP's own way is OAuth: a client without a good token gets a 401 that says where to learn how to get
 			one. The <code>Bearer</code> module builds those answers:
 		</p>
 		<ul>
-			<li><code>Bearer.token(headers)</code>: the token a request carries (<code>Authorization: Bearer …</code>).</li>
-			<li><code>Bearer.challenge</code>: the 401, with a <code>WWW-Authenticate</code> header.</li>
-			<li><code>Bearer.insufficient</code>: the 403 for a good token that lacks a scope.</li>
 			<li>
-				<code>Bearer.metadata</code>: the document a server serves at
-				<code>/.well-known/oauth-protected-resource</code>.
+				<code>Bearer.token(headers)</code>: the token a request carries (<code>Authorization: Bearer …</code>),
+				or <code>NoToken</code>.
+			</li>
+			<li>
+				<code>{"Bearer.challenge({ resource_metadata, scope })"}</code>: the 401, with a
+				<code>WWW-Authenticate</code> header that says where the client learns how to get a token.
+			</li>
+			<li><code>{"Bearer.insufficient({ resource_metadata, scope })"}</code>: the 403 for a good token that lacks the scope.</li>
+			<li>
+				<code>{"Bearer.metadata({ resource, authorization_servers, scopes })"}</code>: the protected resource
+				metadata document (RFC 9728), to serve at
+				<code>routes/.well-known/oauth-protected-resource/+server.roc</code>.
 			</li>
 		</ul>
+		<Code
+			title="a middleware that asks for a token"
+			source={"bearer = Middleware.make(|request, context, next!|\n\tmatch Bearer.token(request.headers) {\n\t\tOk(token) if Tokens.good!(token) => next!(request, context)\n\t\t_ => McpHttp.response(Bearer.challenge({ resource_metadata: \"https://notes.example/.well-known/oauth-protected-resource\", scope: \"notes\" }))\n\t})"}
+			numbers={Bool.False}
+		/>
 		<p>
-			Not yet: issuing tokens. The platform has no authorization server of its own; that is a proposal.
+			Not yet: issuing tokens. The platform has no authorization server of its own; that is a proposal (3
+			in the package's <code>PROPOSALS.md</code>).
 		</p>
 		<p>
-			The package also refuses a request a browser sends from another site's page (by its
-			<code>Origin</code> header), so a web page can't reach an MCP server on the reader's own computer.
+			The package also refuses, with 403, a request a browser sends from another site's page (by its
+			<code>Origin</code> header), so a web page can't reach an MCP server on the reader's own computer (DNS
+			rebinding).
 		</p>
 
 		<Heading id="testing">Testing a server</Heading>
@@ -194,25 +281,27 @@ view! = |_|
 			<li>
 				<strong>2026-07-28</strong>, the current version, has no handshake. Each request states its version
 				and the client's capabilities in its <code>_meta</code>, and its headers repeat them
-				(<code>MCP-Protocol-Version</code>, <code>Mcp-Method</code>, <code>Mcp-Name</code>).
-				<code>server/discover</code> says what the server offers, and each list says how long a client may
-				keep it.
+				(<code>MCP-Protocol-Version</code>, <code>Mcp-Method</code>, <code>Mcp-Name</code>; a name that isn't
+				plain ASCII is sent as <code>=?base64?…?=</code>). <code>server/discover</code> says what the server
+				offers. Results carry <code>resultType</code>, and lists and reads say how long a client may keep
+				them (<code>ttlMs</code>, <code>cacheScope</code>).
 			</li>
 			<li>
-				<strong>2025-11-25, 2025-06-18 and 2025-03-26</strong> start with <code>initialize</code>, then
-				<code>notifications/initialized</code>. The server keeps no session between requests, as these
-				versions allow, so it sends no <code>Mcp-Session-Id</code>.
+				<strong>2025-11-25, 2025-06-18 and 2025-03-26</strong> start with <code>initialize</code>, answered
+				with the version asked for if the server speaks it, or else its latest earlier one. Then come
+				<code>notifications/initialized</code>, <code>ping</code> and the rest. The server keeps no session
+				between requests, as these versions allow, so it sends no <code>Mcp-Session-Id</code>.
 			</li>
 		</ul>
 		<TableWrap>
 			<table>
 				<thead><tr><th>A request</th><th>Is answered</th></tr></thead>
 				<tbody>
-					<tr><td>a notification (no id)</td><td>202, with an empty body</td></tr>
+					<tr><td>a notification (no id), or a response</td><td>202, with an empty body</td></tr>
 					<tr><td>a body that isn't JSON (by its <code>Content-Type</code>)</td><td>415</td></tr>
 					<tr><td>not one JSON-RPC message (invalid JSON, a batch, no method)</td><td>400, a JSON-RPC error</td></tr>
 					<tr><td>a version the server doesn't speak, a header that doesn't match the body, or <code>_meta</code> missing what it needs</td><td>400, a JSON-RPC error</td></tr>
-					<tr><td>a method that doesn't exist (current MCP)</td><td>404, a JSON-RPC error</td></tr>
+					<tr><td>a method that doesn't exist</td><td>404, a JSON-RPC error, in current MCP; a JSON-RPC error in a 200 in earlier MCP</td></tr>
 					<tr><td>an unknown tool, a bad cursor, a resource that doesn't exist</td><td>200, a JSON-RPC error</td></tr>
 					<tr><td>arguments that don't fit a tool, or a tool's refusal</td><td>200, a result the model reads (<code>isError</code>)</td></tr>
 					<tr><td>from a page of another site (its <code>Origin</code>)</td><td>403</td></tr>
@@ -225,7 +314,10 @@ view! = |_|
 		<p>
 			The protocol reads a request, checks it, and either answers it or says what to run. It has no effects:
 			tools, resources and prompts are functions the app gives it. <code>roc test packages/mcp/main.roc</code>
-			runs its <code>expect</code>s, including the spec's example messages; the README lists every function.
+			runs its <code>expect</code>s, including the spec's example messages, and <code>McpHttp</code>'s. The
+			package names packages/crypto (Base64), the OpenAPI and tools packages, and the server's platform
+			itself (<code>McpHttp</code> imports its <code>Server</code>, <code>Endpoint</code>,
+			<code>Events</code> and <code>Log</code>).
 		</p>
 		<p>
 			What a tool is (<code>Tool</code>), what it answers (<code>Content</code>) and <code>JsonValue</code>
@@ -237,41 +329,50 @@ view! = |_|
 			<table>
 				<thead><tr><th>Module</th><th>What it does</th></tr></thead>
 				<tbody>
-					<tr><td><code>Mcp</code></td><td><code>Mcp.Server(ctx)</code>, what a server offers. <code>handle!(server, incoming, ctx)</code> answers a request. <code>receive</code> does the same purely: it returns an answer, or what to run. <code>problems(server)</code> is for a test.</td></tr>
-					<tr><td><code>Resource</code></td><td><code>Resource.text(uri, name, mime, read!)</code> and <code>Resource.new(uri, name, read!)</code>: what reading a URI gives. <code>Resource.contents</code> is text or bytes.</td></tr>
-					<tr><td><code>Template</code></td><td><code>Template.new(pattern, name, read!)</code>: a family of resources. <code>read!</code> gets the values the URI gave the pattern's names.</td></tr>
-					<tr><td><code>Prompt</code></td><td><code>Prompt.new(name, description, arguments, get!)</code>: messages made from string arguments (<code>Prompt.argument</code>, <code>Prompt.optional</code>, <code>Prompt.user</code>, <code>Prompt.assistant</code>).</td></tr>
-					<tr><td><code>Bearer</code></td><td>The pieces of OAuth's answers, for the app's middleware (<a href="#access">above</a>).</td></tr>
-					<tr><td><code>Rpc</code></td><td>JSON-RPC 2.0: <code>read</code> one message; write a <code>result</code>, an <code>error</code> or a <code>notification</code>.</td></tr>
+					<tr><td><code>Mcp</code></td><td><code>Mcp.Server(ctx)</code>: what the server offers (<a href="#server">below</a>). <code>handle!(server, incoming, ctx)</code>: a request's answer. <code>receive(server, incoming)</code>: the same, pure: <code>Reply(answer)</code> or <code>Run(running)</code>. <code>progress(running, done, total, message)</code>: a progress notification. <code>problems(server)</code>: for the app's own test. <code>versions</code>: the versions it speaks, current first. Types: <code>Incoming</code>, <code>Answer</code>, <code>Era</code>, <code>Step</code>, <code>Running</code>, <code>Ran</code>.</td></tr>
+					<tr><td><code>Resource</code></td><td><code>Resource.text(uri, name, mime, read!)</code> and <code>Resource.new(uri, name, read!)</code>: what reading a URI gives. <code>titled</code>, <code>described</code>, <code>typed(mime)</code>. <code>Resource.contents(uri, mime, Text(…) or Blob(bytes))</code>.</td></tr>
+					<tr><td><code>Template</code></td><td><code>{"Template.new(\"notes://note/{id}\", name, read!)"}</code>: a family of resources; <code>read!</code> gets the values the URI gave the template's names, and the URI. <code>titled</code>, <code>described</code>, <code>typed(mime)</code>. <code>Template.matching(pattern, uri)</code>.</td></tr>
+					<tr><td><code>Prompt</code></td><td><code>Prompt.new(name, description, arguments, get!)</code>: messages made from string arguments. <code>Prompt.argument</code> (required), <code>Prompt.optional</code>; <code>Prompt.user</code>, <code>Prompt.assistant</code>; <code>titled</code>.</td></tr>
+					<tr><td><code>Bearer</code></td><td>The pieces of OAuth's answers, for the app's middleware: <code>token</code>, <code>challenge</code>, <code>insufficient</code>, <code>metadata</code> (<a href="#access">above</a>).</td></tr>
+					<tr><td><code>Rpc</code></td><td>JSON-RPC 2.0: <code>read</code> one message; write a <code>result</code>, an <code>error</code> or a <code>notification</code>; the error codes, MCP's own among them (<code>header_mismatch</code>, <code>missing_capability</code>, <code>unsupported_version</code>).</td></tr>
 				</tbody>
 			</table>
 		</TableWrap>
+		<Heading id="server">The server record</Heading>
 		<p><code>Mcp.Server(ctx)</code> needs only <code>name</code> and <code>version</code>. The rest have defaults:</p>
-		<ul>
-			<li><code>title</code>: the server's name for people;</li>
-			<li><code>instructions</code>: for the model, how the tools fit together;</li>
-			<li><code>tools</code>, <code>resources</code>, <code>templates</code>, <code>prompts</code>: none by default;</li>
-			<li><code>page_size</code>: how many items go in one page of a list (100);</li>
-			<li><code>ttl_ms</code>: how long a client may keep a list, in current MCP (5 minutes);</li>
-			<li>
-				<code>origins</code>: other sites' pages whose requests are answered. The server's own site's pages,
-				and requests from no page at all (an agent, <code>curl</code>), always are.
-			</li>
-		</ul>
-		<p>The package has no components: its readers are agents, not people.</p>
+		<TableWrap>
+			<table>
+				<thead><tr><th>Field</th><th>What it is</th></tr></thead>
+				<tbody>
+					<tr><td><code>name</code>, <code>version</code></td><td>The server's, as clients show them.</td></tr>
+					<tr><td><code>title</code></td><td>Its name for people.</td></tr>
+					<tr><td><code>instructions</code></td><td>For the model: how the tools fit together, what to do first.</td></tr>
+					<tr><td><code>tools</code>, <code>resources</code>, <code>templates</code>, <code>prompts</code></td><td>What it offers. None by default; the capabilities the server declares follow from which are given.</td></tr>
+					<tr><td><code>page_size</code></td><td>How many items of a list go in one answer, with a cursor for the next page (100; 0 for all).</td></tr>
+					<tr><td><code>ttl_ms</code></td><td>How long a client may keep a list, in current MCP (300000, 5 minutes).</td></tr>
+					<tr><td><code>origins</code></td><td>Pages of other sites whose requests are answered (<code>"https://app.example.com"</code>). A page of the server's own site always is, and so is a request from no page (an agent, <code>curl</code>).</td></tr>
+				</tbody>
+			</table>
+		</TableWrap>
+		<p>
+			<code>ctx</code> is what a tool, a resource or a prompt is given when it runs:
+			<code>McpHttp.Caller(c)</code> over HTTP. The package has no components: its readers are agents, not
+			people.
+		</p>
 
 		<Heading id="status">What is tested</Heading>
 		<ul>
 			<li>
-				The protocol, in both eras, by 93 <code>expect</code>s (what a tool is has its own, in
-				<a href={Paths.ecosystem_tools}>the tools package</a>).
+				The protocol, in both eras, by 93 <code>expect</code>s, and <code>McpHttp</code> by 2 (what a tool is
+				has its own, in <a href={Paths.ecosystem_tools}>the tools package</a>).
 			</li>
 			<li>
 				Over HTTP, in an app built with <code>rocx build</code> on the server platform, with the official
 				clients: the MCP Inspector's command line (2.16.0, speaking 2025-11-25) and the TypeScript SDK's
-				client (2.4.0) on 2026-07-28. Covered: tools from an endpoint (with its path's params among the
-				arguments), a function and a handler; refusals; resources; a template; a prompt; and a tool's
-				progress, streamed as events.
+				v2 client (<code>@modelcontextprotocol/client</code> 2.4.0), pinned to 2026-07-28 and in
+				<code>auto</code> mode (it asks <code>server/discover</code> and stays current). Covered: tools from
+				an endpoint (with its path's params among the arguments), a function and a handler; refusals; an
+				unknown tool; resources; a template; a prompt; and a tool's progress, streamed as events.
 			</li>
 			<li>
 				examples/notes, whose server is its route <code>routes/mcp/</code> and whose tests call its tools
@@ -281,8 +382,9 @@ view! = |_|
 		<p>Waiting on a proposal (in <code>packages/mcp/PROPOSALS.md</code>):</p>
 		<ul>
 			<li>
-				a tag union in a tool's arguments, which the schema calls "any value" until the generated
-				<code>Api</code> lists the tags it found;
+				a tag union in a tool's arguments, which the schema calls "any value" when none of its tags are
+				given in <code>About.tags</code>, until the generated <code>Api</code> lists the tags it found
+				(<code>Api.tags</code>);
 			</li>
 			<li>an endpoint's doc comment as its tool's description (today you repeat it);</li>
 			<li>an OAuth authorization server of the platform's own.</li>
@@ -291,8 +393,9 @@ view! = |_|
 		<Heading id="limits">Limits</Heading>
 		<ul>
 			<li>
-				Not yet: list-change notifications, resource subscriptions, completions, logging to the client, and
-				requests from the server to the client (sampling, asking the user).
+				Not yet: list-change notifications, resource subscriptions (<code>subscriptions/listen</code>),
+				completions (<code>completion/complete</code>), logging to the client, and requests from the server
+				to the client (sampling, elicitation, 2026-07-28's <code>input_required</code>).
 			</li>
 			<li>No sessions: nothing is kept between requests.</li>
 			<li>

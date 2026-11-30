@@ -8,7 +8,8 @@ import ../../../Ui/PageHero
 import ../../../Ui/TableWrap
 
 ## The email package: installing the plugin, sending a message from a job, several recipients and
-## the rest of a message, the SMTP server's URL, the dev mailbox, and what it can't do yet. Static:
+## the rest of a message, the SMTP server's URL, the dev mailbox, how it works, what it can't do yet,
+## and the reference (the types, the mailbox's paths, the Smtp and Mailbox modules). Static:
 ## the samples are server/test/app's, which the server's tests run.
 meta = {
 	title: "Email",
@@ -21,6 +22,7 @@ meta = {
 		{ id: "mailbox", label: "The dev mailbox" },
 		{ id: "inside", label: "How it works" },
 		{ id: "limits", label: "Not yet" },
+		{ id: "reference", label: "Reference" },
 	],
 }
 
@@ -65,8 +67,12 @@ view! = |_|
 				server's answer. <code>to</code> is an address, with or without a name
 				(<code>{"\"Ada Lovelace <ada@example.com>\""}</code>), or several (below). Leave out
 				<code>html</code>, or give <code>""</code>, for text only. It answers <code>{"Ok({})"}</code>, or
-				<code>EmailErr</code> with the reason: an address it can't read, a header it refuses, a server that
-				refuses the message or can't be reached, or no SMTP server outside <code>--dev</code>.
+				<code>EmailErr</code> with the reason: an address it can't read (which, and why: <code>to …</code>,
+				<code>cc …</code>, <code>bcc …</code>, <code>reply_to …</code>, <code>from …</code>), a <code>to</code>
+				with no address, a header it refuses (<code>header …</code>), a server that refuses the message or a
+				recipient or can't be reached, or no SMTP server outside <code>--dev</code> and <code>--debug</code>.
+				A recipient the server refuses fails the whole message before it goes, so nobody gets it, and a job
+				sending it tries it again: fix the address, or catch the error.
 			</p>
 			<p>
 				Send from a <a href={Paths.ecosystem_jobs}>job</a>, not from the request: the request doesn't wait for
@@ -82,7 +88,8 @@ view! = |_|
 				<p>
 					Under <code>--dev</code> (as <code>rocx dev</code> starts the server) or <code>--debug</code> (as
 					tests start it), with no SMTP server, <code>Email.send!</code> answers <code>{"Ok({})"}</code> and
-					keeps the message for the dev mailbox, logging <code>email: kept, not sent (no SMTP_URL)</code>.
+					keeps the message for the dev mailbox, logging <code>email: kept, not sent (no SMTP_URL)</code> at
+					info, with <code>to</code> and <code>subject</code> as fields.
 					Anywhere else the message would be lost, so a server that lists the plugin and has no SMTP server
 					exits at start with <code>{"email: SMTP_URL isn't set, so email can't be sent: …"}</code>. Without
 					the plugin, each <code>Email.send!</code> answers <code>EmailErr</code> saying the same.
@@ -113,6 +120,14 @@ view! = |_|
 				</table>
 			</TableWrap>
 			<p>
+				An address is bare (<code>ada@example.com</code>) or has a name
+				(<code>{"Ada Lovelace <ada@example.com>"}</code>), and <code>from</code> takes one in the same forms.
+				Several are separated by commas, as RFC 5322's address list has them. Unquoted,
+				<code>{"Lovelace, Ada <ada@example.com>"}</code> is two items, and <code>Lovelace</code> isn't an
+				address, so the send fails saying so. Empty places between commas are skipped. <code>to</code> must
+				name at least one address: for mail to Bcc alone, put your own address in <code>to</code>.
+			</p>
+			<p>
 				<code>to</code> stays a <code>Str</code>, so a message for one recipient is unchanged. For a list,
 				join it: <code>{"Str.join_with(addresses, \", \")"}</code>. The SMTP server is told each address in
 				<code>to</code>, <code>cc</code> and <code>bcc</code> once. If it refuses one, nobody gets the message,
@@ -123,8 +138,10 @@ view! = |_|
 				a new header, say a <code>Bcc</code> that quietly adds a recipient) is refused, as are the headers
 				the package writes (<code>From</code>, <code>To</code>, <code>Cc</code>, <code>Bcc</code>,
 				<code>Reply-To</code>, <code>Subject</code>, <code>Date</code>, <code>Message-ID</code>,
-				<code>MIME-Version</code>, <code>Content-*</code>): use the field instead. A value that isn't plain
-				ASCII is encoded, as the subject is.
+				<code>MIME-Version</code>, <code>Content-*</code>, in any case): use the field instead. So is a name
+				that is empty or isn't printable ASCII without a space or colon, and a header longer than the 998
+				bytes SMTP lets a line be. A value that isn't printable ASCII is an encoded word (RFC 2047), as the
+				subject is.
 			</p>
 			<Callout kind="note" title="A message you build first is an Email.Message">
 				<p>
@@ -180,14 +197,41 @@ view! = |_|
 
 			<Heading id="inside">How it works</Heading>
 			<p>
-				The package is Roc on what the server platform gives every plugin. <code>Email.roc</code> writes the
-				message: it reads every address first, encodes a subject or name that isn't plain ASCII (RFC 2047),
-				sends such a body as Base64, and makes text with HTML <code>multipart/alternative</code>.
-				<code>Smtp.roc</code> is a small SMTP client over the platform's <code>Tcp</code>, which has TLS: a
-				<code>RCPT TO</code> for each recipient, then the message, on a new connection for each send.
-				<code>Mailbox.roc</code> is the dev mailbox: paths a plugin answers before the app, only under
-				<code>--dev</code> or <code>--debug</code> (<a href={"${Paths.platform_server}#plugins"}>plugins</a>),
-				drawn in the <a href={Paths.ecosystem_admin}>admin's</a> look.
+				The package is Roc on what the server platform gives every plugin.
+			</p>
+			<ul>
+				<li>
+					<strong><code>Email.roc</code> writes the message</strong>: <code>Date</code>, <code>From</code>,
+					<code>To</code>, <code>Cc</code> and <code>Reply-To</code> (when it has them), <code>Subject</code>,
+					<code>Message-ID</code> and <code>MIME-Version</code> headers, your own, then the text alone
+					(<code>text/plain</code>) or the text and the HTML (<code>multipart/alternative</code>). Every
+					address is read first (commas outside quoted names part them), and a header of addresses is folded
+					onto lines that start with a space before one would pass 78 bytes. A subject, a header's value or a
+					name that isn't printable ASCII is an encoded word (RFC 2047), so a CR or LF in one (a name a user
+					typed) can't start a header of its own. A body that is ASCII with short lines is sent as it is
+					(7bit); any other is sent as Base64 (<a href={Paths.ecosystem_crypto}>packages/crypto</a>'s
+					<code>Base64.lines</code>).
+				</li>
+				<li>
+					<strong><code>Smtp.roc</code> is a small SMTP client</strong> over the platform's <code>Tcp</code>,
+					which has TLS: EHLO, STARTTLS or TLS from the start, <code>AUTH PLAIN</code>, <code>MAIL FROM</code>,
+					a <code>RCPT TO</code> for each address in <code>to</code>, <code>cc</code> and <code>bcc</code> (each
+					once), <code>DATA</code> (a line starting with a dot is doubled), <code>QUIT</code>. Each send opens
+					its own connection.
+				</li>
+				<li>
+					<strong><code>Mailbox.roc</code> is the dev mailbox</strong>: paths a plugin answers before the app,
+					only under <code>--dev</code> or <code>--debug</code>
+					(<a href={"${Paths.platform_server}#plugins"}>plugins</a>), drawn in the
+					<a href={Paths.ecosystem_admin}>admin's</a> look. Messages are kept in <code>Kv</code> under
+					<code>email:mailbox</code> (the last 100, newest first). A kept message is published on the live
+					topic <code>email:mailbox</code>, and an open mailbox page, which listens to a stream of events
+					(<code>/__rocx/mail?events</code>), updates.
+				</li>
+			</ul>
+			<p>
+				The package depends on packages/admin (the mailbox's look), <a href={Paths.ecosystem_time}>packages/time</a>
+				(the <code>Date</code> header, as RFC 5322 writes it) and packages/crypto (Base64).
 			</p>
 			<p>
 				Without the plugin, <code>Email.send!</code> still works, reading <code>SMTP_URL</code> and
@@ -198,10 +242,53 @@ view! = |_|
 			<Heading id="limits">Not yet</Heading>
 			<ul>
 				<li>No attachments.</li>
-				<li>No groups in an address list (<code>{"undisclosed-recipients:;"}</code>), and no comments in an address.</li>
+				<li>No groups in an address list (<code>{"undisclosed-recipients:;"}</code>), and no comments in an address (<code>ada@example.com (Ada)</code>).</li>
 			</ul>
-			<p>
-				The package's <code>README.md</code> (<code>packages/email/</code>) has the full reference.
-			</p>
+
+			<Heading id="reference">Reference</Heading>
+			<Code
+				title="Email"
+				source={"Email.Message := {\n\tto : Str,                          # one address, or several separated by commas\n\tsubject : Str,\n\ttext : Str,\n\thtml : Str ?? \"\",                  # \"\": text alone\n\tcc : List(Str) ?? [],              # each item one address or several, as `to`\n\tbcc : List(Str) ?? [],             # as `cc`; named in no header\n\treply_to : Str ?? \"\",              # \"\": replies go to who it is from\n\theaders : List((Str, Str)) ?? [],  # your own: (\"List-Unsubscribe\", \"<https://…>\")\n}\nEmail.send! : Email.Message => Try({}, [EmailErr(Str)])\n\nEmail.Options := {\n\tfrom : Str ?? \"\",                              # unless MAIL_FROM is set; \"\": \"rocx <rocx@localhost>\"\n\tsmtp_url! : ({} => Str) ?? (reads SMTP_URL),   # \"\": no SMTP server: --dev and --debug only\n}\nEmail.plugin : Email.Options -> Plugin.Value(context)"}
+				numbers={Bool.False}
+			/>
+
+			<h3 id="mailbox-paths">The dev mailbox's paths</h3>
+			<TableWrap>
+				<table>
+					<thead><tr><th>Path</th><th>Under</th><th>What it is</th></tr></thead>
+					<tbody>
+						<tr><td><code>GET /__rocx/mail</code></td><td><code>--dev</code></td><td>the messages kept, newest first (when, from, to with how many Cc and Bcc items, subject), with a <strong>Clear</strong> button; JSON when asked for (<code>accept: application/json</code>)</td></tr>
+						<tr><td><code>{"GET /__rocx/mail/<id>"}</code></td><td><code>--dev</code></td><td>one message: its headers (Cc, Bcc, marked as in no header, Reply-To and your own when it has them), its text, its HTML in a sandboxed frame (<code>{"<iframe sandbox srcdoc>"}</code>: no script runs in it, a link opens in a new tab), and the raw message</td></tr>
+						<tr><td><code>POST /__rocx/mail/clear</code></td><td><code>--dev</code></td><td>clears the mailbox, from its own page only: other origins get a 403</td></tr>
+						<tr><td><code>GET /__rocx/mail.json</code></td><td><code>--dev</code> or <code>--debug</code></td><td>every message, oldest first: <code>id</code>, <code>at</code>, <code>from</code>, <code>to</code>, <code>cc</code>, <code>bcc</code>, <code>reply_to</code>, <code>headers</code> (<code>{"{ name, value }"}</code>s), <code>subject</code>, <code>text</code>, <code>html</code>, <code>raw</code>; with <code>--debug</code> alone, <code>/__rocx/mail</code> answers this JSON too</td></tr>
+					</tbody>
+				</table>
+			</TableWrap>
+
+			<h3 id="smtp-module">Smtp</h3>
+			<TableWrap>
+				<table>
+					<thead><tr><th>Function</th><th>What it does</th></tr></thead>
+					<tbody>
+						<tr><td><code>{"Url : { tls : [Implicit, Required, Opportunistic, Never], host : Str, port : U16, user : Str, password : Str }"}</code></td><td>where to send, and how</td></tr>
+						<tr><td><code>{"parse : Str -> Try(Url, Str)"}</code></td><td>an <code>SMTP_URL</code>, or what is wrong with it</td></tr>
+						<tr><td><code>{"send! : Url, Str, List(Str), Str => Try({}, Str)"}</code></td><td>hands a message (its lines ending in CRLF) to the server, from one bare address to each of a list (a <code>RCPT TO</code> each; one refused fails it all, before the message goes)</td></tr>
+						<tr><td><code>{"check! : Url => Try({}, Str)"}</code></td><td>whether the server answers: its greeting, TLS if asked for, and a goodbye</td></tr>
+					</tbody>
+				</table>
+			</TableWrap>
+
+			<h3 id="mailbox-module">Mailbox</h3>
+			<TableWrap>
+				<table>
+					<thead><tr><th>Function</th><th>What it does</th></tr></thead>
+					<tbody>
+						<tr><td><code>{"Message : { at : I64, from : Str, to : Str, cc : List(Str), bcc : List(Str), reply_to : Str, headers : List({ name : Str, value : Str }), subject : Str, text : Str, html : Str, raw : Str }"}</code></td><td>a kept message: its addresses as the app gave them; <code>raw</code> is the whole message as SMTP's DATA would carry it (no header in it names <code>bcc</code>)</td></tr>
+						<tr><td><code>{"keep! : Message => {}"}</code></td><td>keeps a message (the last 100) and tells open mailbox pages</td></tr>
+						<tr><td><code>{"early : List(Plugin.Early)"}</code></td><td>the mailbox's paths, which the plugin answers before the app</td></tr>
+						<tr><td><code>{"respond! : Server.Request => Server.Response"}</code></td><td>answers one of those paths</td></tr>
+					</tbody>
+				</table>
+			</TableWrap>
 		</NoHydration>
 	</>

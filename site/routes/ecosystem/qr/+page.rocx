@@ -55,7 +55,9 @@ view! = |_|
 				(which <code>rocx dev</code> and <code>rocx build</code> run first) copies the component from the
 				package's <code>components/</code> into the app, as
 				<code>Generated/qr/QrCode.roc</code> (as for the <a href={Paths.ecosystem_charts}>charts</a>): a
-				package can't import the platform's <code>Html</code> for the server and the browser at once.
+				package can't import the platform's <code>Html</code> for the server and the browser at once. The
+				package's <code>main.roc</code> exposes <code>Qr</code> alone, and the component is its
+				<code>components/QrCode.rocx</code>. It isn't a plugin: there is nothing to register.
 			</p>
 
 			<Heading id="demo">A code that follows</Heading>
@@ -75,46 +77,69 @@ view! = |_|
 			</p>
 
 			<Heading id="props">Its props</Heading>
+			<p>
+				<code>{"<QrCode>"}</code> is an effectful component (<code>view!</code>). It encodes the text in a
+				memo, so the code follows <code>text</code> and <code>level</code> as they change.
+			</p>
 			<TableWrap>
 				<table>
-					<thead><tr><th>Prop</th><th>What it is</th></tr></thead>
+					<thead><tr><th>Prop</th><th>Type</th><th>Default</th><th>What it is</th></tr></thead>
 					<tbody>
-						<tr><td><code>text</code></td><td>What the code says: usually a URL. Like every value prop of an effectful component, it is a <a href={"${Paths.components}#passing"}>getter</a>, so the code follows it as it changes.</td></tr>
-						<tr><td><code>level</code></td><td>How much damage the code survives: <code>Low</code> (about 7%), <code>Medium</code> (15%, the default), <code>Quartile</code> (25%) or <code>High</code> (30%). The higher the level, the bigger the code for the same text.</td></tr>
-						<tr><td><code>label</code></td><td>What the code is, for screen readers. <code>"QR code"</code> by default.</td></tr>
-						<tr><td><code>class</code></td><td>More classes for the <code>{"<svg>"}</code>, besides <code>qr-code</code>.</td></tr>
+						<tr><td><code>text</code></td><td><code>Str</code></td><td>(required)</td><td>What the code says: usually a URL. Like every value prop of an effectful component, it is a <a href={"${Paths.components}#passing"}>getter</a>, so the code follows it as it changes.</td></tr>
+						<tr><td><code>level</code></td><td><code>Qr.Level</code></td><td><code>Medium</code></td><td>How much damage the code survives: <code>Low</code> (about 7%), <code>Medium</code> (15%), <code>Quartile</code> (25%) or <code>High</code> (30%). The higher the level, the bigger the code for the same text.</td></tr>
+						<tr><td><code>label</code></td><td><code>Str</code></td><td><code>"QR code"</code></td><td>What the code is, for screen readers: its <code>aria-label</code>, with <code>role="img"</code>.</td></tr>
+						<tr><td><code>class</code></td><td><code>Str</code></td><td><code>""</code></td><td>More classes for the <code>{"<svg>"}</code>, besides <code>qr-code</code>.</td></tr>
 					</tbody>
 				</table>
 			</TableWrap>
 			<p>
-				The component draws a square <code>{"<svg>"}</code> that fills its box's width, so give the box a
-				width. It is black on white, with the four-module quiet zone readers need. Its colours are CSS
-				(<code>.qr-light</code> and <code>.qr-dark</code>); keep them dark on light, as most readers can read
-				nothing else.
+				The component draws a square <code>{"<svg class=\"qr-code\">"}</code> that fills its box's width, so
+				give the box a width: a <code>{"<rect class=\"qr-light\">"}</code> behind a
+				<code>{"<path class=\"qr-dark\">"}</code>. It is black on white, with the four-module quiet zone readers
+				need. Its colours are CSS (<code>.qr-light</code> and <code>.qr-dark</code>); keep them dark on light,
+				with good contrast, as most readers can read nothing else.
 			</p>
 			<p>
-				Text too long for any code at the chosen level draws an empty code, labelled
-				<code>"…: the text is too long for a QR code"</code>.
+				Text longer than <code>Qr.capacity(level)</code> bytes draws an empty code, and its label becomes
+				<code>{"\"<label>: the text is too long for a QR code\""}</code>.
 			</p>
 
 			<Heading id="anywhere">Anywhere else</Heading>
 			<p>
 				Outside a page, call the encoder: <code>Qr.encode(text, level)</code> returns the code, or
-				<code>Err(TooLong)</code>. A code is a record: <code>size</code>, its side in modules, and
-				<code>dark</code>, its modules row by row (<code>Bool.True</code> for dark). Draw it with:
+				<code>Err(TooLong)</code>, and the functions below draw it.
 			</p>
-			<ul>
-				<li><code>Qr.svg(code)</code>: a whole SVG document, for an image in an email or a file</li>
-				<li><code>Qr.path(code)</code> and <code>Qr.view_box(code)</code>: every dark module as one SVG path, and the box around it, for markup of your own (this is what the component draws)</li>
-				<li><code>Qr.terminal(code)</code>: text for a terminal, two rows of modules per line, black on white whatever the terminal's colours</li>
-				<li><code>Qr.pbm(code)</code>: a PBM image, one pixel per module</li>
-				<li><code>Qr.is_dark(code, x, y)</code>: one module; <code>Qr.capacity(level)</code>: the most bytes a code holds at that level</li>
-			</ul>
 			<Code
 				title="A code for an email"
 				source={"match Qr.encode(\"https://example.com/tickets/17\", Medium) {\n\tOk(code) => Qr.svg(code)\n\tErr(TooLong) => \"\"\n}"}
 				numbers={Bool.False}
 			/>
+			<TableWrap>
+				<table>
+					<thead><tr><th>Function</th><th>What it does</th></tr></thead>
+					<tbody>
+						<tr><td><code>{"encode : Str, Level -> Try(Code, [TooLong])"}</code></td><td>The text's UTF-8 bytes as a code at that level, at the smallest version (1 to 40) that holds them; or <code>Err(TooLong)</code>.</td></tr>
+						<tr><td><code>{"svg : Code -> Str"}</code></td><td>A whole SVG document, one unit per module, the quiet zone included, black on white: an image in an email, or a file.</td></tr>
+						<tr><td><code>{"path : Code -> Str"}</code>, <code>{"view_box : Code -> Str"}</code></td><td>The dark modules as one SVG path's <code>d</code> (each row's run of dark modules a rectangle), and its <code>viewBox</code> (<code>{"0 0 <side> <side>"}</code>, quiet zone included), for an <code>{"<svg>"}</code> of your own. The component draws these.</td></tr>
+						<tr><td><code>{"terminal : Code -> Str"}</code></td><td>Text for a terminal: two rows of modules per line (half blocks), black on bright white by ANSI escapes whatever the terminal's own colours, quiet zone included.</td></tr>
+						<tr><td><code>{"pbm : Code -> Str"}</code></td><td>A PBM image (<code>P1</code>), one pixel per module, quiet zone included. The tests read these back.</td></tr>
+						<tr><td><code>{"is_dark : Code, U64, U64 -> Bool"}</code></td><td>Whether the module at column <code>x</code>, row <code>y</code> is dark; <code>Bool.False</code> outside the code (the quiet zone).</td></tr>
+						<tr><td><code>{"capacity : Level -> U64"}</code></td><td>The most bytes a code holds at that level, at version 40 (<a href="#sizes">how big</a>).</td></tr>
+					</tbody>
+				</table>
+			</TableWrap>
+			<p>The types:</p>
+			<ul>
+				<li><code>{"Level : [Low, Medium, Quartile, High]"}</code></li>
+				<li>
+					<code>{"Code : { size : U64, dark : List(Bool) }"}</code>: its side in modules, and its modules row by
+					row, <code>Bool.True</code> for dark. The quiet zone isn't in it; the drawing functions add it.
+				</li>
+			</ul>
+			<p>
+				<code>Qr</code> also exposes the encoder's steps (<code>version_for</code>, <code>bytes_held</code> and
+				the rest), which the tests and this page's demo use; an app needs only the functions above.
+			</p>
 			<p>
 				rocx uses the terminal drawing: <code>rocx dev --android --lan</code> prints a code for a phone on the
 				same Wi-Fi to scan.
@@ -148,15 +173,19 @@ view! = |_|
 			</p>
 			<ol>
 				<li>The text's bytes are encoded in byte mode, with the smallest version that holds them.</li>
-				<li>Reed–Solomon error correction is added, in the blocks the standard sets for each version and level.</li>
+				<li>
+					Reed–Solomon error correction over GF(256) is added, in the blocks the standard sets for each version
+					and level, interleaved.
+				</li>
 				<li>The finder, timing and alignment patterns are placed, and version information from version 7 on.</li>
-				<li>Each of the eight masks is tried, and the one the standard's penalty rules score lowest is kept.</li>
+				<li>Each of the eight masks is tried, and the one the standard's four penalty rules score lowest is kept.</li>
 			</ol>
 			<p>
 				<code>roc test packages/qr/main.roc</code> checks the standard's numbers: format and version bits,
 				capacities, where alignment patterns go, and the error-correction generator.
-				<code>packages/qr/test/decode.sh</code> has a real reader (zbar) read back a code at every version and
-				level, filled to capacity: all 160 read back as their text.
+				<code>packages/qr/test/decode.sh</code> builds <code>test/codes.roc</code>, which makes a code at every
+				version and level, each filled to capacity, and has a real reader (zbar, from Nix) read each back: all
+				160 read back as their text. Run it after a change to the encoder.
 			</p>
 
 			<Heading id="limits">Not yet</Heading>

@@ -1,9 +1,10 @@
 # forms: proposals for the platform
 
 What packages/forms would change outside its own folder, if the user agrees. The package works
-today without them (see README.md, "Status"). Proposal 1 is done in part. Each says the problem, the
-options weighed, the one recommended (with a sketch), what depends on it, and how it could be
-undone.
+today without them (see the docs site's Forms page,
+[Not yet](https://roc-solid.github.io/ecosystem/forms#status)). Proposal 1 is done in part. Each
+says the problem, the options weighed, the one recommended (with a sketch), what depends on it, and
+how it could be undone.
 
 ---
 
@@ -142,9 +143,10 @@ both), made a method. **What depends on it:** `LiveForm.filled!` would read it i
    match". Is that the voice wanted, or the browser's ("Please fill out this field.")?
 2. **Holding a submit back** (proposal 2): should a form the browser knows is invalid be sent at
    all? Today it is, and the endpoint answers with the same issues.
-3. **`novalidate`.** The README's page writes it, so only the package's messages show. Without it,
-   the browser also holds a submit back on what the attributes say, in its own words and language.
-   Which should the docs show first?
+3. **`novalidate`.** The docs site's page writes it
+   ([In the page](https://roc-solid.github.io/ecosystem/forms#page)), so only the package's messages
+   show. Without it, the browser also holds a submit back on what the attributes say, in its own
+   words and language. Which should the docs show first?
 4. **Trimming.** Text is read as typed unless a check says `Trim`, as zod and HTML do. Should
    `Form.text` trim by default?
 5. **Translations.** `Issues.key(code)` and `Issues.params(code)` are what packages/intl would key

@@ -51,8 +51,9 @@ post! = |{ request, body, .. }| IntlServer.remember_route!(request, "locale", bo
 ```
 
 **Cost.** intl's `main.roc` stops being on no platform: an app on another platform (the CLI's)
-would name `browser.roc`, which is. **Depends on it.** The README's middleware and endpoint, which
-the app now writes. `Content-Language` and `Vary` aren't sent unless the app adds them.
+would name `browser.roc`, which is. **Depends on it.** The endpoint on the docs site's Intl page
+([`<Language>`](https://roc-solid.github.io/ecosystem/intl#language)) and any middleware, which the
+app now writes. `Content-Language` and `Vary` aren't sent unless the app adds them.
 **Undo.** Delete the module and the header's platform.
 
 ## 2. Components that import their package's other components
@@ -180,7 +181,8 @@ for today's issues. Two things would make the words better:
 every `choose!`. An app with no server renders in the default, then switches once the page is drawn
 to the language picked before, else the device's (`Browser.languages!`, D-164). That switch mustn't
 be remembered, or the app stops following the device. examples/rack builds its store by hand (its
-layout, fifteen lines), as packages/intl's README shows.
+layout, fifteen lines), as the docs site's Intl page shows
+([With no server](https://roc-solid.github.io/ecosystem/intl#no-server)).
 
 **Options.**
 

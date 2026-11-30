@@ -1,7 +1,8 @@
 # Proposals: what the admin would like next
 
-The admin works today without any of these: every page, form and check in the README runs on the
-server platform as it is. Each proposal below makes it simpler to use.
+The admin works today without any of these: every page, form and check on its docs page
+(https://roc-solid.github.io/ecosystem/admin) runs on the server platform as it is. Each proposal
+below makes it simpler to use.
 
 ## Rows of any shape from `Db`
 

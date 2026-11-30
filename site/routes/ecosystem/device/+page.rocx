@@ -8,8 +8,8 @@ import ../../../Generated/Paths
 
 ## The device package: what a page asks of the device it runs on, from a handler or a component:
 ## sound files (`Audio.play!`), the vibration motor (`Vibrate.pattern!`) and signals kept on the
-## device (`Local.signal!`), each with a plugin whose script is the browser's half, and the phone's
-## halves by the same names.
+## device (`Local.signal!`), each with a plugin whose script is the browser's half; the API and the
+## name and JSON each sends; and the phone's halves by the same names.
 meta = {
 	title: "Device",
 	description: "packages/device, for Roc Solid apps: sound files from a handler, the phone's vibration motor, and signals that keep themselves on the device, in a browser and on Android and iOS. Each feature is a plugin of its own, whose script is the browser's half.",
@@ -18,6 +18,7 @@ meta = {
 		{ id: "audio", label: "Sounds" },
 		{ id: "vibrate", label: "Vibration" },
 		{ id: "local", label: "Signals that keep themselves" },
+		{ id: "api", label: "Its API" },
 		{ id: "phone", label: "On a phone" },
 		{ id: "limits", label: "Not yet" },
 	],
@@ -93,7 +94,9 @@ view! = |_|
 				<code>start.js</code>, so it is ready before the page wakes. It registers the browser effect
 				<code>audio.play</code> on <code>window.rocxEffects</code>, where <code>Browser.call!</code> looks. Each
 				play makes an HTML <code>Audio</code> element, sets its volume and rate (kept between 0 and 1, and
-				between 1/16 and 16), and plays it. The browser fetches a file on its first play, and caches it.
+				between 1/16 and 16, with <code>preservesPitch</code> off, so the pitch moves with the speed), and
+				plays it. The browser fetches a file on its first play, and caches it. A volume or rate no sound could
+				use (NaN, an infinity, below 0, above 1000) is 1 before it is sent.
 			</p>
 			<p>
 				<code>under</code>, which the runtime gives every effect, puts a path starting with <code>/</code>
@@ -190,8 +193,10 @@ view! = |_|
 				On a phone, which renders nothing in advance, that is at once.
 			</p>
 			<p>
-				<code>Local.loaded!</code> says when the kept values are in. A page shows a placeholder until then, not
-				its defaults, so a game in progress doesn't flash the start screen on the way. Rack's start page:
+				<code>Local.loaded!</code> says when the kept values are in: it is another <code>on_settled!</code>,
+				after the signals' reads, so ask for it after the page's <code>signal!</code>s. A page shows a
+				placeholder until then, not its defaults, so a game in progress doesn't flash the start screen on the
+				way. Rack's start page:
 			</p>
 			<Code title={"${Sources.local_use.file}, in part"} source={Sources.local_use.rocx} numbers={Bool.False} />
 
@@ -205,9 +210,51 @@ view! = |_|
 			<Code title={Sources.local_script.file} source={Sources.local_script.rocx} />
 			<p>
 				A browser that keeps nothing for the page (storage turned off, or full) answers that it didn't keep a
-				value. The signal still changes, and the value lives as long as the page. Two tabs of one app don't see
-				each other's changes until a reload.
+				value (<code>Err(NotKept)</code>). The signal still changes, and the value lives as long as the page,
+				as it does in an app that doesn't list the local plugin. Two tabs of one app don't see each other's
+				changes until a reload.
 			</p>
+
+			<Heading id="api">Its API</Heading>
+			<p>
+				<code>Audio</code>, <code>Vibrate</code> and <code>Local</code> are compiled by both halves
+				(<code>main.roc</code> and <code>browser.roc</code> list them); the plugins by the server's half alone
+				(<code>main.roc</code>). Each plugin takes <code>{"{}"}</code> though it has no options: a plugin is
+				generic in the app's context type, and in Roc a plain value can have only one type.
+			</p>
+			<TableWrap>
+				<table>
+					<thead><tr><th>Module</th><th>Function</th><th>What it does</th></tr></thead>
+					<tbody>
+						<tr><td><code>Audio</code></td><td><code>{"play! : Str => {}"}</code></td><td>plays the sound file at the URL, at its own volume and speed</td></tr>
+						<tr><td></td><td><code>{"play_with! : Str, { volume : F64, rate : F64 } => {}"}</code></td><td>plays it at a <code>volume</code> (0 to 1) and a <code>rate</code> (2.0 is twice as fast, and an octave higher)</td></tr>
+						<tr><td><code>AudioPlayer</code></td><td><code>{"plugin : {} -> Plugin.Value(context)"}</code></td><td>the audio plugin: <code>static/audio.js</code>, the player, at <code>/rocx/plugins/audio/audio.js</code></td></tr>
+						<tr><td><code>Vibrate</code></td><td><code>{"once! : U64 => {}"}</code></td><td>buzzes once for that many milliseconds: <code>pattern!([ms])</code></td></tr>
+						<tr><td></td><td><code>{"pattern! : List(U64) => {}"}</code></td><td>buzzes in a pattern: milliseconds on, off, on…, as <code>navigator.vibrate</code> takes them. Each step is cut to 10 s, and only the first 32 play</td></tr>
+						<tr><td><code>Vibrator</code></td><td><code>{"plugin : {} -> Plugin.Value(context)"}</code></td><td>the vibrate plugin: <code>static/vibrate.js</code>, at <code>/rocx/plugins/vibrate/vibrate.js</code></td></tr>
+						<tr><td><code>Local</code></td><td><code>{"signal! : Str, a => ((() => a), (a => {}))"}</code></td><td>a signal kept under the key: the default until what the device keeps is read (once the page is drawn), and when it keeps nothing there or something that isn't <code>a</code>'s JSON. Each <code>set!</code> keeps the value at once. <code>a</code> has <code>==</code> and JSON both ways</td></tr>
+						<tr><td></td><td><code>{"loaded! : {} => (() => Bool)"}</code></td><td>whether the page's kept signals hold what the device keeps: false while the server renders and a browser hydrates, true once the page is drawn. Ask for it after the page's <code>signal!</code>s</td></tr>
+						<tr><td></td><td><code>{"read! : Str => Try(a, [Missing, Unanswered, BadAnswer(Str)])"}</code></td><td>what the device keeps under the key, now</td></tr>
+						<tr><td></td><td><code>{"write! : Str, a => Try({}, [NotKept, Unanswered])"}</code></td><td>keeps the value under the key, now</td></tr>
+						<tr><td><code>LocalStore</code></td><td><code>{"plugin : {} -> Plugin.Value(context)"}</code></td><td>the local plugin: <code>static/local.js</code>, at <code>/rocx/plugins/local/local.js</code></td></tr>
+					</tbody>
+				</table>
+			</TableWrap>
+			<p>
+				Each feature is a name and JSON arguments, the same on every target, so a phone's half answers what a
+				browser's script does:
+			</p>
+			<TableWrap>
+				<table>
+					<thead><tr><th>Feature</th><th>The call</th><th>Its arguments</th><th>Its answer</th></tr></thead>
+					<tbody>
+						<tr><td><code>Audio.play!</code>, <code>Audio.play_with!</code></td><td><code>{"Browser.call!(\"audio.play\", …)"}</code></td><td><code>{"{ url, volume, rate }"}</code></td><td>none</td></tr>
+						<tr><td><code>Vibrate.once!</code>, <code>Vibrate.pattern!</code></td><td><code>{"Browser.call!(\"vibrate.pattern\", …)"}</code></td><td><code>{"{ pattern }"}</code></td><td>none</td></tr>
+						<tr><td><code>Local.read!</code>, <code>Local.signal!</code></td><td><code>{"Browser.ask!(\"local.get\", …)"}</code></td><td><code>{"{ key }"}</code></td><td>the text kept under the key, <code>""</code> for none</td></tr>
+						<tr><td><code>Local.write!</code>, a signal's <code>set!</code></td><td><code>{"Browser.ask!(\"local.set\", …)"}</code></td><td><code>{"{ key, value }"}</code> (the value's JSON)</td><td>whether it was kept</td></tr>
+					</tbody>
+				</table>
+			</TableWrap>
 
 			<Heading id="phone">On a phone</Heading>
 			<p>
@@ -221,23 +268,32 @@ view! = |_|
 					<tbody>
 						<tr><td><code>audio.play</code></td><td>a MediaPlayer plays the file, fetched from your app's server, at the same volume and rate</td><td>nothing yet</td></tr>
 						<tr><td><code>vibrate.pattern</code></td><td>Android's <code>Vibrator</code> plays the pattern as a waveform; the manifest asks for <code>android.permission.VIBRATE</code>, granted at install with no prompt</td><td>nothing yet</td></tr>
-						<tr><td><code>local.get</code>, <code>local.set</code></td><td>the app's <code>SharedPreferences</code></td><td>the app's <code>NSUserDefaults</code></td></tr>
+						<tr><td><code>local.get</code>, <code>local.set</code></td><td>the app's <code>SharedPreferences</code> (<code>rocx.local</code>), written to memory at once and to disk soon after</td><td>the app's <code>NSUserDefaults</code>, under <code>{"rocx.local.<key>"}</code></td></tr>
 					</tbody>
 				</table>
 			</TableWrap>
 			<p>
 				Kept values outlive the app being closed, and go when it is uninstalled. The
 				<a href={Paths.examples_pomodoro}>pomodoro example</a> plays its chime and buzzes on Android this way.
+				An app lists the plugins only for its browsers.
+			</p>
+			<p>
+				Android's halves are in <code>native/android/app/src/dev/rocx/phone/Calls.kt</code>
+				(<code>Calls.call</code> for <code>audio.play</code> and <code>vibrate.pattern</code>,
+				<code>Calls.answer</code> for <code>local.get</code> and <code>local.set</code>); iOS's in
+				<code>native/ios/src/shell.rs</code> (<code>Ios::ask</code>). The Mac runner, which the tests use
+				(<code>native/mac/src/main.rs</code>), prints each call and keeps values in memory for the run.
 			</p>
 
 			<Heading id="limits">Not yet</Heading>
 			<ul>
 				<li>A sound can't be stopped, paused or looped, and a play answers nothing: your code can't tell when a sound ends, or whether it played. The first play waits for the download.</li>
 				<li>iOS plays no sound and buzzes no motor.</li>
-				<li>Two tabs of one app don't see each other's kept values change until a reload.</li>
+				<li>Two tabs of one app don't see each other's kept values change until a reload, and a value is read and written whole.</li>
 			</ul>
 			<p>
-				The package's <code>README.md</code> (<code>packages/device/</code>) has the full reference.
+				What each waits on is in <code>packages/device/PROPOSALS.md</code>. Besides the pomodoro and Rack,
+				<a href={Paths.examples_quiz}>examples/quiz</a> plays its sounds, and so do the docs site's games.
 			</p>
 		</NoHydration>
 	</>

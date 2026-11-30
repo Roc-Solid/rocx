@@ -61,6 +61,18 @@ view! = |_|
 				way every time, so raising the share only adds people. An environment can have its own rule.
 			</p>
 			<Code title={Sources.flags_rule.file} source={Sources.flags_rule.rocx} numbers={Bool.False} />
+			<p>A rule, <code>Flag.Rule</code>, is <code>{"{ on, percent, users, groups }"}</code>:</p>
+			<ul>
+				<li><code>on</code>: when it is false, the flag is off for everyone, whatever the rest says (a kill switch).</li>
+				<li><code>users</code>: these users have it on.</li>
+				<li><code>groups</code>: and anyone in one of these groups.</li>
+				<li><code>percent</code>: and this share of everyone else who is signed in. At 100, everyone, signed in or not.</li>
+			</ul>
+			<p>
+				<code>Flags.on</code>, <code>Flags.off</code>, <code>Flags.rollout(25)</code> and
+				<code>Flags.only(users, groups)</code> make the usual ones, and
+				<code>{"{ ..Flags.rollout(25), groups: [\"staff\"] }"}</code> mixes them.
+			</p>
 			<p>
 				Who has it on, as <code>Flags.is_on</code> answered when this page was built. A user's bucket, 0 to
 				99, is that hash (<code>Flags.bucket</code>): a rollout of 25 takes those below 25.
@@ -69,20 +81,24 @@ view! = |_|
 				<FlagsRules />
 			</TableWrap>
 			<p>
-				ada is listed and bea is in staff, so they have it whatever their bucket. A signed-out visitor has
-				no id to hash, so a rollout reaches them only at 100. The environment is <code>APP_ENV</code> if
-				set, else <code>dev</code> under <code>--dev</code>, else <code>production</code>.
+				ada is listed and bea is in staff, so they have it whatever their bucket. Since the hash takes the
+				flag's name, two flags at 50% don't pick the same half. A signed-out visitor has no id to hash, so a
+				rollout reaches them only at 100. The environment, which picks among a flag's rules
+				(<code>in_env</code>), is <code>APP_ENV</code> if set, else <code>dev</code> under <code>--dev</code>,
+				else <code>production</code>.
 			</p>
 
 			<Heading id="overrides">Changed while the server runs</Heading>
 			<p>
 				The code's rule is the default; an admin page can override it until it is reset. Overrides live in
-				the server's memory (<a href={Paths.platform_kv}>Kv</a>), so a restart brings back the code's rules.
-				To keep them across restarts and deploys, an app with a database lists
-				<code>{"FeatureFlags.plugin({})"}</code>: each override is also a row of its table
-				(<code>flags_overrides</code>, for Postgres, SQLite and Turso), read back as the server starts. Only
-				admins may set a rule: in the example, <code>Middlewares.admins</code> answers anyone else
-				<code>403</code>.
+				the server's memory (<a href={Paths.platform_kv}>Kv</a>, under <code>flags:overrides</code>), so a
+				restart brings back the code's rules. To keep them across restarts and deploys, an app with a
+				database lists <code>{"FeatureFlags.plugin({})"}</code>: each override is also a row of its table
+				(<code>flags_overrides</code>, migration <code>flags/0001_overrides</code>, for Postgres, SQLite and
+				Turso), read back into memory as the server starts, and <code>set!</code> and <code>reset!</code>
+				write the row and memory in one transaction. The plugin needs a database: an app without one doesn't
+				list it, and keeps its overrides in memory alone. Only admins may set a rule: in the example,
+				<code>Middlewares.admins</code> answers anyone else <code>403</code>.
 			</p>
 			<Code title={Sources.flags_overrides.file} source={Sources.flags_overrides.rocx} />
 
@@ -91,9 +107,9 @@ view! = |_|
 				<code>{"FeatureFlags.is_on!(flag, { user, groups })"}</code> answers in an endpoint. Two middlewares
 				ride on a flag. <code>FeatureFlags.required(flag, who)</code> answers <code>404</code> to anyone
 				without it, as if the route weren't there. <code>{"FeatureFlags.maintenance({ flag, message, retry_after_s, except })"}</code>
-				answers every request <code>503</code> while its flag is on, with <code>Retry-After</code> and a small
-				page (text for a client that isn't a browser), except under the paths in <code>except</code>
-				(<code>/admin</code>, so you can turn it off again):
+				answers every request <code>503</code> while its flag is on (for anyone: <code>Flags.anyone</code>),
+				with <code>Retry-After</code> and a small page (text for a client that isn't a browser), except under
+				the paths in <code>except</code> (<code>/admin</code>, so you can turn it off again; <code>/health</code>):
 			</p>
 			<Code title={Sources.flags_middlewares.file} source={Sources.flags_middlewares.rocx} />
 
@@ -126,35 +142,63 @@ view! = |_|
 				</table>
 			</TableWrap>
 			<p>
-				<code>{"<FlagsContext value={…}>"}</code> is a <a href={"${Paths.components}#contexts"}>context</a>
-				that provides the flags to every <code>{"<Flagged>"}</code> under it (its file needs
-				<code>import pf.Context</code>). Without one, every flag is off. <code>Flags.enabled(values, name)</code>
-				reads one flag, where an <code>if</code> reads better.
+				<code>{"<FlagsContext value={…}>"}</code> is <code>Flagged.flags_context</code>, a
+				<a href={"${Paths.components}#contexts"}>context</a> of <code>Flags.Values</code> that provides the
+				flags to every <code>{"<Flagged>"}</code> under it (its file needs <code>import pf.Context</code>).
+				Without one, every flag is off. <code>Flags.enabled(values, name)</code> reads one flag, where an
+				<code>if</code> reads better: <code>{"{if (Flags.enabled(flags, \"beta\")) <Beta /> else <Old />}"}</code>.
 			</p>
 
 			<Heading id="modules">The modules</Heading>
+			<p>
+				The logic is plain Roc on no platform, so both halves of an app, and a test, can use it;
+				<code>browser.roc</code> lists <code>Flag</code> and <code>Flags</code> for the browser's half, and
+				<code>roc test packages/flags/main.roc</code> runs their <code>expect</code>s.
+				<code>FeatureFlags</code> is the server's half: it imports the server platform
+				(<code>Middleware</code>, <code>Server</code>, <code>Env</code>, <code>Log</code>, <code>Kv</code>,
+				<code>Db</code>, <code>Plugin</code>), so <code>main.roc</code> names it. The component is a
+				<code>.rocx</code> file, <code>components/Flagged.rocx</code>, which <code>rocx build</code> copies into
+				the app (into <code>Generated/flags/</code>).
+			</p>
 			<TableWrap>
 				<table>
 					<thead><tr><th>Module</th><th>What it does</th></tr></thead>
 					<tbody>
-						<tr><td><code>Flag</code></td><td>a flag in code: <code>Flag.define(name, about, rule)</code>, <code>.in_env(env, rule)</code></td></tr>
-						<tr><td><code>Flags</code></td><td>rules (<code>on</code>, <code>off</code>, <code>rollout(percent)</code>, <code>only(users, groups)</code>), <code>is_on</code>, <code>values</code>, <code>enabled</code>, <code>set</code> and <code>reset</code> for overrides, <code>describe</code> for an admin page</td></tr>
+						<tr><td><code>Flag</code></td><td>a flag in code: <code>Flag.define(name, about, rule)</code>, <code>.in_env(env, rule)</code>, <code>.rule_in(env)</code>; the <code>Rule</code> record</td></tr>
+						<tr><td><code>Flags</code></td><td>who has a flag on: rules (<code>on</code>, <code>off</code>, <code>rollout(percent)</code>, <code>only(users, groups)</code>), <code>anyone</code>; <code>is_on</code>, <code>decide</code>, <code>rule_for</code>, <code>bucket</code>; <code>values</code> and <code>enabled</code> (for a page); overrides (<code>set</code>, <code>reset</code>, <code>overrides_to_str</code>, <code>overrides_from_str</code>); <code>describe</code> (for an admin page)</td></tr>
 						<tr><td><code>FeatureFlags</code></td><td>the flags while the server runs: the plugin, the two middlewares, the overrides (the server compiles it alone)</td></tr>
 					</tbody>
 				</table>
 			</TableWrap>
+			<TableWrap>
+				<table>
+					<thead><tr><th><code>FeatureFlags</code></th><th>What it does</th></tr></thead>
+					<tbody>
+						<tr><td><code>{"plugin({})"}</code></td><td>the plugin: the <code>flags_overrides</code> table, loaded as the server starts</td></tr>
+						<tr><td><code>{"is_on!(flag, { user, groups })"}</code></td><td>whether <code>who</code> has the flag on now</td></tr>
+						<tr><td><code>values!(flags, who)</code></td><td>each flag decided for <code>who</code>: what a page sends the browser</td></tr>
+						<tr><td><code>describe!(flags)</code></td><td>each flag as an admin page shows it: the rule in force, the code's, and whether an override replaces it</td></tr>
+						<tr><td><code>set!(name, rule)</code>, <code>reset!(name)</code></td><td>an override, and dropping it; <code>Err(FlagErr(why))</code> when the database refuses</td></tr>
+						<tr><td><code>{"env!({})"}</code>, <code>{"overrides!({})"}</code>, <code>{"settings!({})"}</code></td><td>the environment, the overrides, and both together (<code>Flags.Settings</code>)</td></tr>
+						<tr><td><code>required(flag, who)</code>, <code>{"maintenance({ … })"}</code></td><td>the two middlewares (<a href="#server">On the server</a>)</td></tr>
+					</tbody>
+				</table>
+			</TableWrap>
 			<Code title={Sources.flags_api.file} source={Sources.flags_api.rocx} numbers={Bool.False} />
-			<p>
-				The <a href="https://github.com/Roc-Solid/rocx/blob/master/packages/flags/README.md">package's
-				README</a> has the whole API in one place.
-			</p>
 
 			<Heading id="status">Tested</Heading>
 			<p>
 				<code>Flag</code> and <code>Flags</code> are tested by their <code>expect</code>s, and the rest in
-				<code>packages/flags/example/</code>, asked over HTTP. Its admin endpoint answers <code>403</code> to
-				anyone but an admin. Overrides turn its feature route and maintenance mode on and off while it runs,
-				and outlive a restart in its SQLite file.
+				<code>packages/flags/example/</code>, asked over HTTP by <code>example/test/flags.test.mjs</code>
+				(<code>just test-server</code> runs it). Its admin endpoint answers <code>403</code> to anyone but an
+				admin. An admin's override turns maintenance mode on (<code>503</code>, but not under
+				<code>/admin</code>) and the feature route on for everyone, and a reset brings the code's rule back.
+				Overrides outlive a restart in its SQLite file, and a reset one stays reset.
+			</p>
+			<p>
+				Checked by hand when the package was built, with no automated test: a page with
+				<code>{"<Flagged>"}</code> rendering the right part for each user and hydrating in Chromium under
+				<a href={Paths.ecosystem_guard}>packages/guard</a>'s default CSP.
 			</p>
 		</NoHydration>
 	</>

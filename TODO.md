@@ -74,7 +74,7 @@ None known.
 - **Who signs in when `Auth.user_for!` can't make a row (D-134):** a returning user known by an
   app's own id from before, with no address or one another user has, gets no row, so
   `Auth.user!` answers `NotFound` and the example's middleware signs them out right after they sign
-  in (packages/auth's README says so). Sign them in anyway, or refuse at sign-in?
+  in (the docs site's auth page says so, under Users). Sign them in anyway, or refuse at sign-in?
 - **A form with `use_action!` alone (D-118):** the decision counts such a form as read, but
   the engine registers an endpoint only through `use_submission!`/`use_submissions!`, so the
   form goes as a plain form. The docs describe the code; change the code or the decision's wording?

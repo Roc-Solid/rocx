@@ -3,14 +3,16 @@
 Hashes, MACs, key derivation and the encodings their bytes travel in, for Roc Solid apps: SHA-256,
 HMAC-SHA256, HKDF-SHA256, Base64, hexadecimal and percent-decoding; SHA-1, HMAC-SHA1 and Base32, for
 authenticator apps' codes (TOTP, which packages/auth's two-factor sign-in uses); UUIDs, version 7
-and version 4, as text; and RSA signatures checked (RSASSA-PKCS1-v1_5 with SHA-256) with JSON Web
-Tokens signed so (`RS256`) read against a JSON Web Key Set, as OpenID Connect providers sign their
-ID tokens (packages/auth's native sign-in with Google, D-150). It is plain Roc on no platform, so
-the server, a page in the browser and an `expect` all run the same code.
+and version 4, as text; a small stable hash for buckets; and RSA signatures checked
+(RSASSA-PKCS1-v1_5 with SHA-256) with JSON Web Tokens signed so (`RS256`) read against a JSON Web
+Key Set, as OpenID Connect providers sign their ID tokens. It is plain Roc on no platform, so the
+server, a page in the browser and an `expect` all run the same code.
 
-The user guide is the docs site's [Crypto page](https://roc-solid.github.io/ecosystem/crypto); the
-server platform's [crypto page](https://roc-solid.github.io/platform/crypto) shows it with the
-platform's `Random` and `AesGcm`, for tokens, signed links and sealed secrets.
+The docs site's [Crypto page](https://roc-solid.github.io/ecosystem/crypto) is the reference: a
+signed link as an app writes one, the modules, every function's type, UUIDs, strict decoding,
+constant time, how it is tested and what isn't here. The server platform's
+[crypto page](https://roc-solid.github.io/platform/crypto) shows it with the platform's `Random`
+and `AesGcm`, for tokens, signed links and sealed secrets.
 
 ## Installing it
 
@@ -33,6 +35,9 @@ key = Hkdf.sha256(secret, salt, "links".to_utf8(), 32)?             # Try(List(U
 signature = Base64.url_encode(Hmac.sha256(key, message))            # a link's signature
 Hmac.verify_sha256(key, message, Base64.url_decode(given) ?? [])    # compared in constant time
 ```
+
+A package that uses it (storage, push, auth, stripe, email and others) names it in its own header,
+so an app that uses one of them doesn't have to name this one too.
 
 ## API
 
@@ -77,61 +82,3 @@ Hmac.verify_sha256(key, message, Base64.url_decode(given) ?? [])    # compared i
 | `Jwt` | `verify_rs256 : Str, List(Jwt.Key) -> Try(Str, [BadJwt, NotRs256, UnknownKey, BadSignature])` | A token's claims (their JSON text), if its header says `RS256` and one of the keys signed it: the key its `kid` names, or each key when the token or the key has no `kid`. `NotRs256` for any other `alg` (`none`, `HS256`: a token never chooses how it is checked); `UnknownKey` when no key has its `kid` (fetch the set again: the provider may have changed keys); `BadSignature` when none signed it. What the claims must say (issuer, audience, expiry, nonce) is the caller's to check. |
 | | `keys : Str -> Try(List(Jwt.Key), [BadKeys])` | The RSA keys of a JSON Web Key Set's JSON (`{"keys":[{"kty":"RSA","kid":…,"n":…,"e":…}]}`, RFC 7517). A set with a key of another kind in it (an elliptic curve's) isn't read. |
 | | `parse : Str -> Try(Jwt.Token, [BadJwt])` | A token's parts, unchecked: `alg`, `kid` ("" for none), the header and claims as JSON text, the bytes the signature covers, the signature. |
-
-**Constant time.** `Hmac.equal` compares two lists of the same length to the end, whatever their
-first difference, so the time it takes doesn't tell a forger how much of a signature was right.
-Lists of different lengths are unequal at once: a signature's length is no secret.
-
-**UUIDs.** Row ids an app makes: `Uuid.v7(Time.now_millis!({}), Random.bytes!(10))`.
-The module is given the time and the random bytes rather than reading them, as the rest of the
-package is plain Roc. A version 7 id leads with its time, so rows added by id go to the end of an
-index rather than anywhere in it, and sorting by id sorts by when they were made (to the
-millisecond: two in the same one are ordered by their random bits). It also tells anyone who sees
-the id when it was made; a version 4 id says nothing. Both are text of 36 characters, the same in
-SQLite's `text` and Postgres's `text` or `uuid`. A byte missing from the random ones counts as 0, so
-give each its full count.
-
-**Strict decoding.** Each value has exactly one text: only the alphabet asked for, no spaces or line
-breaks, padding either left out or exactly right, and the unused bits of the last character zero.
-Base32 and hex take either case, as people type them.
-
-## How it is tested
-
-Each module's `expect`s check it against published test vectors: NIST's SHA-256 and SHA-1 examples
-(FIPS 180-4), every test case of RFC 4231 (HMAC-SHA256) and RFC 2202 (HMAC-SHA1), RFC 5869's
-SHA-256 cases (HKDF), RFC 4648's (Base64, Base32, hex), RFC 9562's version 7 and version 4
-examples (UUIDs), and RFC 7515's RS256 example (appendix A.2: `Rsa` and `Jwt`), with keys of the tests'
-own of 2048, 3072 and 4096 bits (and one with `e` = 3) whose signatures and tokens Node's crypto made:
-each checks, and a changed message, a bit of the signature flipped, a signature of another key or
-length, a token naming another key, `alg` `none` or `HS256`, and a set with an elliptic curve's key
-don't. `roc test packages/crypto/main.roc` runs them (`just test-rocx` runs every
-package's). The server platform's tests
-(`server/test/server.test.mjs`) also compare SHA-256, HMAC-SHA256, HKDF, Base64 and hex with Node's
-`crypto`, through a running server, and packages/auth's example compares the authenticator codes
-made of `Sha1`, `Hmac.sha1` and `Base32` with codes Node makes. `Sha256` wraps Roc's builtin
-`Crypto.SHA256`; `Sha1` is Roc of its own (no builtin has it).
-
-## Used by
-
-`packages/storage` (S3's signatures, and the app's signed URLs), `packages/push` (Web Push's HKDF
-and base64url keys), `packages/auth` (tokens' SHA-256, PKCE, two-factor sign-in's TOTP on
-HMAC-SHA1, Base32 secrets and HKDF's sealing key, its users' version 7 ids, and the Google ID
-tokens a phone app posts, checked with `Jwt`),
-`packages/stripe` (webhook signatures checked with HMAC-SHA256, idempotency keys), `packages/email`
-(Base64 for SMTP sign-in and MIME bodies), `packages/headless` (Chromium's screenshots, sent as
-Base64), `packages/mcp`, `packages/tools` and `packages/ai` (images, audio and blobs as Base64),
-and `packages/forms`, `packages/admin`, `packages/otel`, `packages/mcp` and `packages/auth`'s
-sign-in errors (`Percent`, for queries, forms and URLs on no platform), and `packages/flags` and
-`packages/guard` (`Hash`: a user's place in a rollout, a key's shard). Each names this package in its own header, so an app that uses one of them doesn't have to
-name this one too.
-
-## What isn't here
-
-- Encryption and random bytes need the operating system, so they are the server platform's:
-  `AesGcm` (AES-256-GCM, by the host) and `Random` (bytes from the system's secure generator). A key
-  for `AesGcm` comes from `Random.bytes!(32)`, or from the app's secret through `Hkdf`.
-- Password hashing (bcrypt, scrypt, Argon2): not yet. SHA-256 and HKDF are too fast for passwords.
-- Public-key cryptography is the server platform's too, as much as Web Push needs: `P256` (ES256
-  signatures, ECDH with a key pair made for one call, D-080; and a new key pair, D-097). Here, in
-  plain Roc: RSA signatures checked (`Rsa`, `Jwt`'s RS256). Not yet: RSA signing or encryption, PSS,
-  ES256 tokens checked (`Jwt` reads RS256 alone), other curves.

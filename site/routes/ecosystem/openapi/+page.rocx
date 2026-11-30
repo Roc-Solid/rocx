@@ -6,7 +6,8 @@ import ../../../Ui/PageHero
 import ../../../Ui/TableWrap
 
 ## The OpenAPI package: the endpoints' document rocx writes, installing it, serving it from two route
-## files, what the document says, and what isn't here. Static.
+## files, what the document says, its functions and tests, and what isn't here: the package's
+## reference. Static.
 meta = {
 	title: "OpenAPI",
 	description: "The OpenAPI package for Roc Solid apps: the endpoints' OpenAPI 3.2 document, written by rocx from their types and comments, served from two route files of the app's, and a page that shows it in Swagger UI or Scalar.",
@@ -14,6 +15,7 @@ meta = {
 		{ id: "install", label: "Installing it" },
 		{ id: "document", label: "The document" },
 		{ id: "api", label: "The module" },
+		{ id: "tests", label: "Its tests" },
 		{ id: "limits", label: "What isn't here" },
 	],
 }
@@ -50,33 +52,54 @@ view! = |_|
 			/>
 			<p>
 				They are routes like any other: their folder's middleware runs around them, and
-				<code>rocx routes</code> lists them. An app that names no <code>Api.openapi</code> gets none, and
-				needs no package. One that names it without the package in its header is refused by
-				<code>rocx build</code>, which says what to add. This site serves both:
-				<a href="/openapi.html">its API, in Swagger UI</a>.
+				<code>rocx routes</code> lists them. Under <code>--dev</code> the server lists the page (else the
+				document) among the places to open. An app that names no <code>Api.openapi</code> gets none, and
+				needs no package: rocx leaves it out of <code>Generated/Api</code>, and reads no tag names for it.
+				One that names it without the package in its header is refused by <code>rocx build</code>, which
+				says what to add. This site serves both: <a href="/openapi.html">its API, in Swagger UI</a>.
+			</p>
+			<p>
+				The page loads Swagger UI or Scalar from jsDelivr, pinned to one version and checked against its
+				hash, and tells it not to call home: no validator for Swagger UI; no telemetry, fonts, developer
+				tools, agent or MCP panel for Scalar.
 			</p>
 
 			<Heading id="document">The document</Heading>
 			<ul>
 				<li>
-					<strong>Paths and params</strong>, each param a string, or of the type its handlers give it
-					(<code>{"params : { id : I64 }"}</code>).
+					<strong>Paths.</strong> Each route file with endpoints is a path, its params as OpenAPI writes them
+					(<code>{"/api/notes/{id}"}</code>), each a string, or of the type its handlers give it
+					(<code>{"params : { id : I64 }"}</code>: <code>typed_path</code>).
 				</li>
 				<li>
-					<strong>Each method</strong>, with its handler's <code>##</code> comment: the first sentence is the
-					summary a viewer lists it by.
+					<strong>Operations.</strong> Each method, with its handler's <code>##</code> comment: its first
+					sentence (without the method and path it may start with) is the summary Swagger UI and Scalar list
+					it by, the whole comment its description. A route's <code>get!</code> and <code>events!</code> are
+					one GET.
 				</li>
 				<li>
-					<strong>What each endpoint is sent and answers</strong>, as JSON Schemas of their types: a body a
-					form can send is listed as a form's too, a checked body by its rules, an answer of the handler's
-					own as any type, events as a stream.
+					<strong>Bodies.</strong> What a POST, PUT or PATCH is sent, as JSON; and when its type is one a form
+					has (a record of strings, numbers, yes-or-no, choices and lists of them), as a form too, URL-encoded
+					and multipart, the same schema but a yes-or-no and a list not required. A checked endpoint's is its
+					rules' schema, the same three ways.
+				</li>
+				<li>
+					<strong>Answers.</strong> The result's schema (JSON); an answer of the handler's own as any type,
+					with no schema; an endpoint's events as a stream of events, each one's data JSON with its schema,
+					then <code>end</code>. Any refusal is the <code>default</code> answer: text, or a form's issues as
+					JSON.
+				</li>
+				<li>
+					<strong>Tags.</strong> A tag union's parser doesn't say what its tags are, so the format tries each
+					capitalised name rocx found in the app's code (<code>tags</code>) and keeps the ones the union has.
+					A type that holds itself (a tree) is written five levels deep.
 				</li>
 			</ul>
 			<p>
 				Roc has no reflection, but a type's parser works with any format. <code>OpenApi.Schema</code> is a
-				format that reads nothing: it writes the schema of each shape it is asked to read. A tag union's
-				parser doesn't name its tags, so the format tries each capitalised name in your code.
-				<a href={"${Paths.routing}#openapi"}>Routing</a> has more on what the document says.
+				format that reads nothing: it writes the schema of each shape it is asked to read.
+				<a href={"${Paths.routing}#openapi"}>Routing</a> has more on what the document says, and how it is
+				made.
 			</p>
 
 			<Heading id="api">The module</Heading>
@@ -84,13 +107,31 @@ view! = |_|
 				<table>
 					<thead><tr><th><code>OpenApi.</code></th><th>What it is</th></tr></thead>
 					<tbody>
-						<tr><td><code>document_route(request, json)</code></td><td>The document, for a GET or HEAD; 405 for any other method.</td></tr>
-						<tr><td><code>page_route(request, viewer)</code></td><td>Swagger UI or Scalar, pinned on jsDelivr and checked against its hash, reading <code>openapi.json</code> beside it.</td></tr>
-						<tr><td><code>document</code>, <code>path</code>, <code>typed_path</code>, <code>operation</code></td><td>What <code>Generated/Api</code> writes the document with.</td></tr>
-						<tr><td><code>sent</code>, <code>body</code>, <code>answer</code>, <code>as_is</code>, <code>events</code></td><td>The schemas of what an endpoint is sent and answers. <a href={Paths.ecosystem_ai}>AI</a> and <a href={Paths.ecosystem_mcp}>MCP</a> use them for a tool's arguments and a typed answer.</td></tr>
+						<tr><td><code>document_route(request, json)</code></td><td>The answer at the document's route: <code>json</code> (<code>Api.openapi</code>) for a GET or HEAD; 405 for any other method.</td></tr>
+						<tr><td><code>page_route(request, Swagger | Scalar)</code></td><td>The answer at the page's route: the viewer's page, reading <code>openapi.json</code> beside it.</td></tr>
+						<tr><td><code>document(title, paths)</code></td><td>The document: its title and its paths (what <code>Api.openapi</code> is).</td></tr>
+						<tr><td><code>path(at, params, operations)</code>, <code>typed_path(at, api, tags, operations)</code></td><td>A path's entry, its params as strings, or of their types.</td></tr>
+						<tr><td><code>operation(verb, summary, doc, sent, contents)</code></td><td>A method at a path.</td></tr>
+						<tr><td><code>sent(endpoint, tags)</code>, <code>body(endpoint, tags)</code></td><td>What an endpoint is sent, as a request body's contents (JSON, and a form's), or its schema alone.</td></tr>
+						<tr><td><code>answer(endpoint, tags)</code>, <code>as_is(endpoint, tags)</code>, <code>events(endpoint, tags)</code></td><td>What it answers: JSON, an answer of its own, or events.</td></tr>
+						<tr><td><code>Schema</code></td><td>The format: a type's <code>parser_for(Schema.Default)</code> writes its schema.</td></tr>
 					</tbody>
 				</table>
 			</TableWrap>
+			<p>
+				Everything but the two routes is what <code>Generated/Api</code> calls. The
+				<a href={Paths.ecosystem_ai}>AI</a> package (<code>Ai.schema</code>: a structured answer's and a
+				tool's schemas) and the <a href={Paths.ecosystem_mcp}>MCP</a> package
+				(<code>{"McpHttp.openapi({})"}</code>: a tool's) use <code>body</code> and <code>answer</code> too,
+				and name this package themselves.
+			</p>
+
+			<Heading id="tests">Its tests</Heading>
+			<p>
+				<code>roc test packages/openapi/main.roc</code> runs its <code>expect</code>s: the schemas of
+				records, lists, tuples, dictionaries, tag unions, a type that holds itself, a form's body and a
+				checked one.
+			</p>
 
 			<Heading id="limits">What isn't here</Heading>
 			<ul>

@@ -303,7 +303,7 @@ unticked checkbox, the app's public address, a plain form's flash, guard's refus
    endpoint's route, in-process, with the MCP request's token (D-103), so the API's middleware
    (`api`) reads the token again for each call, and each call shows on the log beside the MCP
    request.
-2. **Every field of a tool's arguments is required** (packages/mcp's README), so an agent sends
+2. **Every field of a tool's arguments is required** (the MCP page's [Limits](https://roc-solid.github.io/ecosystem/mcp#limits)), so an agent sends
    `"tags": []` to `create_note`. The search box's `#tag` syntax keeps `search_notes` to one field.
 3. **guard's Content-Security-Policy refuses the OpenAPI page**, which loads Scalar from jsDelivr.
    `Middlewares.security` leaves `/openapi.html` out.

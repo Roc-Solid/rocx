@@ -6,7 +6,9 @@ with. It says how an app is laid out, the rules that keep it working, and where 
 
 - `.rocx/web/README.md`: components, reactivity, forms, navigation, the browser's runtime;
 - `.rocx/server/README.md`: endpoints, the database, settings, plugins, live data, running;
-- `.rocx/packages/<name>/README.md`: each package (auth, jobs, email, storage, ai, testing…);
+- `.rocx/packages/<name>/README.md`: each package in short (auth, jobs, email, storage, ai,
+  testing…): installing it, the settings it reads, the route files it wants and its main API, with
+  a link to its page on the docs site (`/ecosystem/<name>`), which has the rest;
 - the platform's modules, `.rocx/server/platform/*.roc`: every function's comment says what it does;
 - the guide online, https://roc-solid.github.io/, for the latest version (this file is the app's).
 
@@ -229,7 +231,8 @@ packages/auth can keep the app's users (`Auth.user_for!` in the app's `admit!`, 
 `rocx new`'s template still keeps a `users` table of its own) and their roles (`Roles.current!`).
 What a user may do is the app's own pure function of what the request knows
 (`Policy.can(context, Edit(post))`, and `Policy.need(context, Edit(post))?` in a route), never a
-stored list: auth's README, "What a user may do".
+stored list: the docs site's Auth page, "What a user may do"
+(https://roc-solid.github.io/ecosystem/auth#permissions).
 
 ## Deploying
 

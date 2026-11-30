@@ -8,8 +8,8 @@ import ../../../Ui/PageHero
 import ../../../Ui/TableWrap
 
 ## The websocket package: installing it, connecting, sending and receiving, a heartbeat loop (the
-## example's Feed.roc, which its tests run), what it refuses, how it works, and what it doesn't do
-## yet. Static.
+## example's Feed.roc, which its tests run), what it refuses, how it works, its API (the protocol's
+## modules too), its tests, and what it doesn't do yet: the package's reference. Static.
 meta = {
 	title: "WebSocket",
 	description: "packages/websocket, a WebSocket client for Roc Solid's server in plain Roc on the platform's Tcp: ws:// and wss://, text and binary messages, messages in parts joined, pings answered, a wait that ends in Quiet so a loop can send its heartbeat, and a limit on a message's size.",
@@ -19,6 +19,8 @@ meta = {
 		{ id: "heartbeat", label: "A heartbeat while it waits" },
 		{ id: "refused", label: "What it refuses" },
 		{ id: "inside", label: "How it works" },
+		{ id: "api", label: "Its API" },
+		{ id: "tests", label: "Its tests" },
 		{ id: "limits", label: "Not yet" },
 	],
 }
@@ -72,7 +74,7 @@ view! = |_|
 					<tbody>
 						<tr><td><code>Text(Str)</code>, <code>Binary(List(U8))</code></td><td>a whole message</td></tr>
 						<tr><td><code>Quiet</code></td><td>no whole message came in the time given; the socket is still open, and part of a message that came stays in it</td></tr>
-						<tr><td><code>{"Closed({ code, reason })"}</code></td><td>the server closed it, and was answered with the same code; 1006 when the connection just ended</td></tr>
+						<tr><td><code>{"Closed({ code, reason })"}</code></td><td>the server closed it, and was answered with the same code; 1005 when it gave no code, 1006 when the connection just ended</td></tr>
 					</tbody>
 				</table>
 			</TableWrap>
@@ -85,8 +87,9 @@ view! = |_|
 			</Callout>
 			<p>
 				A socket belongs to the call that opened it, like any <code>Tcp</code> connection, and closes when
-				that call ends. To keep one open for hours, open it in a background loop (a plugin's
-				<code>loops</code>), which runs as long as the server does.
+				that call ends: a request's handler, a job, or a background loop. To keep one open for hours, open
+				it in a background loop (a plugin's <code>loops</code>), which runs as long as the server does. A
+				job's time limit ends a wait in <code>receive!</code> as it ends any other.
 			</p>
 
 			<Heading id="heartbeat">A heartbeat while it waits</Heading>
@@ -108,16 +111,21 @@ view! = |_|
 					<thead><tr><th>Code</th><th>When</th></tr></thead>
 					<tbody>
 						<tr><td>1009</td><td>a message longer than 16 MiB (<code>WebSocket.max_message</code>), refused as soon as its header says so, before the rest is read</td></tr>
-						<tr><td>1002</td><td>a masked frame, reserved bits set, an unknown opcode, a control frame split or longer than 125 bytes, a part with no message to continue, a message begun before the last one ended</td></tr>
+						<tr><td>1002</td><td>a masked frame, reserved bits set, an unknown opcode, a control frame split or longer than 125 bytes, a part with no message to continue, a message begun before the last one ended, a close frame of one byte</td></tr>
 						<tr><td>1007</td><td>a text message that isn't UTF-8</td></tr>
 					</tbody>
 				</table>
 			</TableWrap>
 			<p>
-				<code>connect!</code> refuses, before it connects, a URL with a <code>#fragment</code> or a user in
-				it (send credentials in a header), a header with a line break, and the headers the handshake writes
-				itself. After connecting, it refuses an answer whose <code>Sec-WebSocket-Accept</code> isn't the one
-				for the key it sent, and an extension nobody asked for.
+				A socket used after it closed is <code>WsErr("the socket is closed")</code>.
+				<code>connect!</code> refuses, before it connects, a URL that isn't <code>ws://</code> or
+				<code>wss://</code>, has a <code>#fragment</code> or a user (<code>user@</code>: send credentials in
+				a header), or a port that isn't one; a header with a line break or a colon in its name; and the
+				headers the handshake writes itself (<code>Host</code>, <code>Upgrade</code>,
+				<code>Connection</code>, <code>Sec-WebSocket-Key</code>, <code>Sec-WebSocket-Version</code>,
+				<code>Sec-WebSocket-Extensions</code>). After connecting, it refuses an answer whose
+				<code>Sec-WebSocket-Accept</code> isn't the one for the key it sent, and an extension nobody asked
+				for.
 			</p>
 
 			<Heading id="inside">How it works</Heading>
@@ -129,10 +137,71 @@ view! = |_|
 				<code>expect</code>s check them against the RFC's own examples.
 			</p>
 			<p>
-				<code>receive!</code> reads with the platform's <code>Tcp.read_within!</code>, which waits only as long
-				as it is told and then answers <code>TimedOut</code>, losing nothing. That is how a quiet socket
-				(<code>Quiet</code>) is told from a broken one (<code>WsErr</code>, or <code>Closed</code> with 1006).
+				<code>connect!</code> opens a <code>Tcp</code> connection (<code>connect_tls!</code> for
+				<code>wss://</code>), writes the upgrade request with a <code>Sec-WebSocket-Key</code> of 16 bytes
+				from <code>pf.Random</code>, and reads the answer's head (64 KiB at most). The bytes after the head
+				are the start of the first frames, kept in the socket.
 			</p>
+			<p>
+				<code>receive!</code> decodes frames from the bytes it holds. When they don't make a whole frame, it
+				reads more with the platform's <code>Tcp.read_within!</code>, which waits only as long as it is told
+				and then answers <code>TimedOut</code>, losing nothing. That is how a loop wakes up to send a
+				heartbeat, and how a quiet socket (<code>Quiet</code>) is told from a broken one (<code>WsErr</code>,
+				or <code>Closed</code> with 1006).
+			</p>
+
+			<Heading id="api">Its API</Heading>
+			<TableWrap>
+				<table>
+					<thead><tr><th><code>WebSocket.</code></th><th>What it does</th></tr></thead>
+					<tbody>
+						<tr><td><code>{"connect! : Str, List({ name : Str, value : Str }) => Try(WebSocket, [WsErr(Str)])"}</code></td><td>Opens <code>ws://host[:port]/path?query</code> or <code>wss://…</code>, with these headers in the upgrade request. The answer must come within 10 s, as <code>101 Switching Protocols</code> with the <code>Sec-WebSocket-Accept</code> for the key sent; anything else is a <code>WsErr</code> that names the status (<code>the server answered 401 Unauthorized, not 101 Switching Protocols</code>).</td></tr>
+						<tr><td><code>{"send! : WebSocket, Str => Try({}, [WsErr(Str)])"}</code></td><td>Sends a text message, as one frame.</td></tr>
+						<tr><td><code>{"send_binary! : WebSocket, List(U8) => Try({}, [WsErr(Str)])"}</code></td><td>Sends a binary message.</td></tr>
+						<tr><td><code>{"ping! : WebSocket, List(U8) => Try({}, [WsErr(Str)])"}</code></td><td>Sends a ping (125 bytes at most). <code>receive!</code> passes over the server's pong.</td></tr>
+						<tr><td><code>{"receive! : WebSocket, U64 => Try({ socket : WebSocket, got : Got }, [WsErr(Str)])"}</code></td><td>The next message, waiting <code>ms</code> at most. Pings are answered on the way, pongs passed over, a message in parts joined.</td></tr>
+						<tr><td><code>{"close! : WebSocket, U16, Str => {}"}</code></td><td>Sends a close frame (code, reason), waits a second at most for the server's, and closes the connection.</td></tr>
+						<tr><td><code>{"Got : [Text(Str), Binary(List(U8)), Quiet, Closed({ code : U16, reason : Str })]"}</code></td><td>What <code>receive!</code> got (<a href="#use">above</a>).</td></tr>
+						<tr><td><code>max_message : U64</code></td><td>16 MiB: the longest message <code>receive!</code> takes.</td></tr>
+					</tbody>
+				</table>
+			</TableWrap>
+			<p>
+				The protocol's pure parts, which the package's <code>expect</code>s check against RFC 6455's own
+				examples where it has them:
+			</p>
+			<TableWrap>
+				<table>
+					<thead><tr><th>Function</th><th>What it does</th></tr></thead>
+					<tbody>
+						<tr><td><code>{"Frame.encode : { fin : Bool, op : Frame.Op, payload : List(U8), mask : List(U8) } -> List(U8)"}</code></td><td>A frame's bytes: the length in 7, 16 or 64 bits, the payload masked when <code>mask</code> is four bytes (a client's frame), as it is when <code>mask</code> is <code>[]</code> (a server's).</td></tr>
+						<tr><td><code>{"Frame.decode : List(U8), U64 -> [Whole(Frame.Decoded), Partial, TooLarge(U64), Broken(Str)]"}</code></td><td>The frame at the start of the bytes, its payload unmasked; <code>Partial</code> until all of it is there; <code>TooLarge</code> when its header says it is longer than the limit; <code>Broken</code> when it breaks the protocol.</td></tr>
+						<tr><td><code>Frame.apply_mask</code>, <code>Frame.close_payload</code>, <code>Frame.close_of</code></td><td>Masking (and unmasking); a close frame's payload written (the reason cut to fit 125 bytes) and read.</td></tr>
+						<tr><td><code>{"Handshake.target : Str -> Try(Handshake.Target, Str)"}</code></td><td>A URL read: TLS or not, host (an IPv6 address without its brackets), port (80 or 443 by default), resource, <code>Host</code> header.</td></tr>
+						<tr><td><code>Handshake.request</code>, <code>Handshake.accept_key</code>, <code>Handshake.head_end</code>, <code>Handshake.answer</code>, <code>Handshake.check</code></td><td>The upgrade request; the <code>Sec-WebSocket-Accept</code> a key must get; where the answer's head ends; the answer read; and checked.</td></tr>
+					</tbody>
+				</table>
+			</TableWrap>
+
+			<Heading id="tests">Its tests</Heading>
+			<ul>
+				<li>
+					<code>roc test packages/websocket/main.roc</code>: the frames (RFC 6455's examples, each length
+					form at its edges, partial frames, too large, broken) and the handshake (RFC 6455's key and
+					accept, URLs, requests, answers).
+				</li>
+				<li>
+					<code>example/test/websocket.test.mjs</code> (in <code>just test-server</code>): the example app
+					(Acme Ticker) against a WebSocket server written in the test with <code>node:http</code>'s
+					<code>upgrade</code> event, no npm dependencies. A header the server checks, text both ways, a
+					message in parts with a ping between them, 100,000 bytes each way (a 64-bit length), pings both
+					ways, a quiet socket answering <code>Quiet</code> in the time given and working after, the
+					server's close and a connection that just ends, a frame past 16 MiB and a masked frame refused, a
+					wrong accept key and a 401 refused, and the heartbeat loop. The server checks that every frame the
+					app sent was masked, each with a key of its own. Without <code>FEED_URL</code> the example doesn't
+					start (<code>Feed.url!</code>, in its <code>init!</code>).
+				</li>
+			</ul>
 
 			<Heading id="limits">Not yet</Heading>
 			<ul>

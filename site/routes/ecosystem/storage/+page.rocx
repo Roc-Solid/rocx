@@ -4,11 +4,12 @@ import ../../../Ui/Code
 import ../../../Generated/Sources
 import ../../../Generated/Paths
 import ../../../Ui/PageHero
+import ../../../Ui/TableWrap
 
 ## The storage package: a bucket made from a URL whose scheme is its backend (S3, files beside the
 ## server, the server's memory), keeping a file, a large one in parts, signed links, serving one,
-## the errors, and how it works. Static: the samples are server/test/app/Samples.roc's, which the
-## server's tests run on every backend.
+## the errors, every function, how it works and is tested. Static: the samples are
+## server/test/app/Samples.roc's, which the server's tests run on every backend.
 meta = {
 	title: "Storage",
 	description: "The storage package for Roc Solid apps: files kept in a bucket whose URL says where (any S3, files beside the server, or the server's memory for tests), put, read, described and deleted, uploaded in parts, linked to with signed URLs, and served to the browser without passing through Roc.",
@@ -19,7 +20,9 @@ meta = {
 		{ id: "signed", label: "Signed links" },
 		{ id: "serve", label: "Serving one" },
 		{ id: "errors", label: "Errors" },
+		{ id: "api", label: "Every function" },
 		{ id: "how", label: "How it works" },
+		{ id: "tested", label: "How it is tested" },
 		{ id: "limits", label: "Not yet" },
 	],
 }
@@ -54,7 +57,11 @@ view! = |_|
 				numbers={Bool.False}
 			/>
 			<p>
-				Then make a bucket from its URL, kept in the server's environment (here <code>STORAGE_URL</code>):
+				The package names the server platform itself (the host keeps a directory's and memory's files), so
+				only an app on the server platform can use it; the browser's half never imports it. It uses
+				<a href={Paths.ecosystem_crypto}>packages/crypto</a> (SHA-256 and HMAC, for S3's signatures and the
+				app's signed URLs), which it names itself. It has no plugin. Then make a bucket from its URL, kept in
+				the server's environment (here <code>STORAGE_URL</code>):
 			</p>
 			<Code title={"${Sources.platform_files.file}, in part"} source={Sources.platform_files.rocx} numbers={Bool.False} />
 			<p>
@@ -71,17 +78,19 @@ view! = |_|
 				<li>
 					<strong>S3</strong> (<code>s3://</code>). The URL's path is the bucket's name. <code>region</code>
 					is the region the keys sign for: <code>us-east-1</code> if left out, <code>auto</code> for R2.
-					<code>style=path</code> puts the bucket in the request's path, as rustfs and MinIO want; without it,
-					the bucket goes in the host name, as AWS and R2 prefer. <code>tls=no</code> uses plain
-					<code>http</code>. Write any character the URL would misread as <code>%XX</code>. Any other
-					parameter is refused, so a typo such as <code>stlye=path</code> fails at once.
+					<code>style=path</code> puts the bucket in the request's path (<code>HOST/BUCKET/KEY</code>), as
+					rustfs and MinIO want; without it, the bucket goes in the host name (<code>BUCKET.HOST/KEY</code>,
+					virtual-hosted), as AWS and R2 prefer. <code>tls=no</code> uses plain <code>http</code>. Write any
+					character the URL would misread as <code>%XX</code> (a <code>/</code> in the secret may stay as it
+					is). Any other parameter is refused, so a typo such as <code>stlye=path</code> fails at once.
 				</li>
 				<li>
 					<strong>A directory</strong> (<code>file:data/uploads</code>, relative to where the server starts;
-					created if missing). Each file is a real file at its key, written to a temporary file and then moved
-					into place, so a crash never leaves half a file. Its content type and ETag are kept beside it, in
-					<code>.storage/</code>. A directory suits an app on one server, as SQLite does
-					(<a href={Paths.platform_database}>the database</a>); in production, put it on a volume.
+					created if missing). Each file is a real file at its key (<code>data/uploads/videos/41</code>),
+					written to a temporary file and then moved into place, so a crash leaves the old file, never half of
+					the new one. Its content type and ETag are kept beside it, in <code>{"<dir>/.storage/"}</code>. A
+					directory suits an app on one server, as SQLite does (<a href={Paths.platform_database}>the
+					database</a>); in production, put it on a volume.
 				</li>
 				<li>
 					<strong>Memory</strong> (<code>memory:</code>, or <code>memory:name</code> for a separate bucket).
@@ -90,13 +99,14 @@ view! = |_|
 			</ul>
 			<p>
 				A directory or memory URL may also give <code>secret</code>, the key for its
-				<a href="#signed">signed links</a>. Without it, the server picks a random one at each start, and links
-				given out before a restart stop working.
+				<a href="#signed">signed links</a>. Without it, the server draws a random one when it first needs one
+				after each start, and links given out before a restart stop working.
 			</p>
 			<p>
 				<code>Storage.check!(bucket)</code> asks whether the bucket answers: for S3, that the keys work for
-				this bucket; for a directory, that it can be written to; memory always answers. Call it from a health
-				check, so a wrong URL shows before the first upload.
+				this bucket (it asks for a file that isn't there, <code>rocx-storage-check</code>); for a directory,
+				that it can be written to; memory always answers. Call it from a health check, so a wrong URL shows
+				before the first upload.
 			</p>
 
 			<Heading id="objects">Keeping a file</Heading>
@@ -121,11 +131,12 @@ view! = |_|
 				</li>
 				<li>
 					<code>{"Storage.get_range!(bucket, key, { offset, length })"}</code> reads a piece of a file and
-					answers the file's whole size, so you can read a large one piece by piece.
+					answers the file's whole size, so you can read a large one piece by piece. A <code>length</code> of 0
+					is no bytes and the size, on every backend.
 				</li>
 				<li>
 					<code>Storage.head!(bucket, key)</code> describes a file without reading it: its size, content type
-					and ETag. For a file put whole, the ETag is its MD5, on every backend.
+					and ETag (without its quotes). For a file put whole, the ETag is its MD5, on every backend.
 				</li>
 				<li>
 					<code>Storage.delete!(bucket, key)</code> deletes a file. Deleting a missing file is
@@ -134,8 +145,10 @@ view! = |_|
 			</ul>
 			<p>
 				On a directory or memory bucket, a key must be a plain path, so it can never reach outside the
-				directory. Refused: an empty key, an empty segment (a leading <code>/</code>, or <code>a//b</code>), a
-				<code>.</code> or <code>..</code> segment, and a key that starts with <code>.storage</code>.
+				directory or into the bucket's own files. Refused: an empty key, an empty segment (a leading
+				<code>/</code>, or <code>a//b</code>), a <code>.</code> or <code>..</code> segment, and a key whose first
+				segment is <code>.storage</code> or <code>.uploads</code> (what the bucket knows of each file, and its
+				uploads' parts). <code>serve!</code> answers such a key 404.
 			</p>
 
 			<Heading id="parts">A large file, in parts</Heading>
@@ -151,13 +164,17 @@ view! = |_|
 				</li>
 				<li>
 					<code>Storage.finish_upload!</code> joins the parts you list, in number order, into one file. A part
-					listed with an ETag that isn't its own is refused, and a part you don't list is dropped. The file's
-					ETag is the MD5 of the parts' MD5s and their count (<code>…-3</code>), as S3 makes it.
+					listed with an ETag that isn't its own is refused (<code>InvalidPart</code>), and a part you don't list
+					is dropped. The file's ETag is the MD5 of the parts' MD5s and their count (<code>…-3</code>), as S3
+					makes it. ETags come without their quotes.
 				</li>
 			</ol>
 			<p>
-				<code>Storage.abort_upload!</code> drops an upload and its parts. On S3, every part but the last must
-				be 5 MiB or more; S3 refuses a smaller one at the end with <code>EntityTooSmall</code>.
+				<code>Storage.abort_upload!</code> drops an upload and its parts; one that isn't there is
+				<code>Ok</code>, so a cleanup may run again. On S3, every part but the last must be 5 MiB or more; S3
+				refuses a smaller one at the end with <code>EntityTooSmall</code>. A
+				<code>CompleteMultipartUpload</code> that fails after S3 has answered 200 says so in its body, which
+				<code>finish_upload!</code> reads as the error it is.
 			</p>
 
 			<Heading id="signed">Signed links</Heading>
@@ -169,7 +186,7 @@ view! = |_|
 			<p>
 				<code>{"Storage.signed_url!(bucket, key, { method, expires_s })"}</code> makes a link for a
 				<code>GET</code> or a <code>PUT</code> of that key, valid for <code>expires_s</code> seconds, from 1
-				up to a week. Anything else is <code>BadExpiry</code>.
+				up to a week (604,800). Anything else is <code>BadExpiry</code>.
 			</p>
 			<ul>
 				<li>
@@ -178,21 +195,25 @@ view! = |_|
 				</li>
 				<li>
 					<strong>On a directory or memory</strong> it is a link to your own app, at <code>/_storage</code>
-					under its public URL (or the path you give as <code>at</code>,
-					<code>{"{ method: \"GET\", expires_s: 600, at: \"/files/signed\" }"}</code>). A route of yours
-					answers it there (D-116) by calling the package's handler. Each link is signed, so the route needs no
-					middleware of yours:
+					under its public URL (<code>Env.public_url!</code>), or at the path you give as <code>at</code>
+					(<code>{"{ method: \"GET\", expires_s: 600, at: \"/files/signed\" }"}</code>):
+					<code>{"/_storage?method=PUT&key=…&expires=…&signature=…"}</code>. A route of yours answers it there
+					(D-116) by calling the package's handler. The middleware of the folders it is in is around it; each
+					link is signed, so it needs none of yours, and they must let it through:
 				</li>
 			</ul>
 			<Code title="routes/_storage/+server.roc" source={"import storage.Storage\n\n# The signed links of the bucket STORAGE_URL names.\nrespond! = |{ request, .. }| Storage.signed_route!(request, \"STORAGE_URL\")"} numbers={Bool.False} />
 			<p>
-				The handler reads the bucket from the variable it is given (<code>STORAGE_URL</code> here). Before it
-				serves the file (ranges included) or keeps the one sent, it checks the link's method, its expiry and
-				its signature: an HMAC-SHA256 of the method, the key and the expiry, made with the bucket's
-				<code>secret</code>. A link it didn't make, a changed one or an expired one gets a 403. A
-				<code>PUT</code> through the route is an ordinary request body, so it is limited to 16 MiB unless the
-				server's <code>--max-body</code> allows more; send larger files in parts. For an S3 bucket the route
-				has nothing to answer: S3 answers its own links.
+				The handler reads the bucket from the variable it is given (<code>STORAGE_URL</code> here, or another
+				for another bucket). Before it serves the file (as <code>serve!</code> does, ranges included) or keeps
+				the one a <code>PUT</code> sent (with the request's content type), it checks the link's method (a
+				<code>HEAD</code> may use a <code>GET</code>'s link), its expiry and its signature: an HMAC-SHA256 of
+				the method, the key and the expiry, made with the bucket's <code>secret</code>. A link it didn't make,
+				a changed one, one used with another method and an expired one get a 403. A link signed for a method
+				other than <code>GET</code> or <code>PUT</code> gets a 405, and a variable that names no bucket a 503.
+				A <code>PUT</code> through the route is an ordinary request body, so it is limited to 16 MiB unless the
+				server's <code>--max-body</code> allows more; send larger files in parts, from the server. For an S3
+				bucket the route has nothing to answer (a 404): S3 answers its own links.
 			</p>
 
 			<Heading id="serve">Serving one</Heading>
@@ -203,17 +224,21 @@ view! = |_|
 			</p>
 			<ul>
 				<li>
-					From S3, the answer is a forward: the server streams the file from S3 to the browser as it arrives
+					From S3, the answer is a forward: the server asks S3 for the file, signed for a <code>GET</code> (a
+					<code>HEAD</code> for a <code>HEAD</code>), and streams it to the browser as it arrives
 					(<a href={"${Paths.platform_http}#forward"}>a body from elsewhere</a>).
 				</li>
 				<li>From a directory or memory, the server sends the file it keeps (<code>Server.stored</code>).</li>
 			</ul>
 			<p>
-				The request's <code>Range</code> and <code>If-None-Match</code> headers are passed on, so a video
-				player's range requests get 206s and a browser's cache gets its 304s. A missing file is a 404. An
-				empty <code>content_type</code> sends the type the file was stored with, and an empty
-				<code>cache_control</code> sends none. The headers come from the request record, so you can change
-				them first: <code>serve_whole!</code> above drops the range to always send the whole file.
+				The request's <code>Range</code> and <code>If-None-Match</code> headers (and, to S3,
+				<code>If-Range</code> and <code>If-Modified-Since</code> too) are passed on, so a video player's range
+				requests get 206s and a browser's cache gets its 304s. The answer is 200; 206 for a range; 416 for a
+				range past the end; 304 for a matching ETag; 404 for a file that isn't there, or an empty key. It
+				carries the file's length, range, ETag and last modified time. An empty <code>content_type</code>
+				sends the type the file was stored with, and an empty <code>cache_control</code> sends none. The
+				headers come from the request record, so you can change them first: <code>serve_whole!</code> above
+				drops the range to always send the whole file.
 			</p>
 
 			<Heading id="errors">Errors</Heading>
@@ -221,10 +246,13 @@ view! = |_|
 			<ul>
 				<li><code>NotFound</code>: no such file, or no such upload.</li>
 				<li>
-					<code>{"S3Err({ status, code, message })"}</code>: S3 answered with an error, such as
-					<code>AccessDenied</code>, <code>SignatureDoesNotMatch</code>, <code>NoSuchBucket</code>,
-					<code>EntityTooSmall</code>, <code>InvalidPart</code> or <code>InvalidRange</code>.
-					<code>Storage.said(refusal)</code> writes one as a line for the log.
+					<code>{"S3Err({ status, code, message })"}</code>: what S3's <code>{"<Error>"}</code> said, such as
+					<code>AccessDenied</code>, <code>SignatureDoesNotMatch</code>, <code>InvalidAccessKeyId</code>,
+					<code>NoSuchBucket</code>, <code>EntityTooSmall</code>, <code>InvalidPart</code> or
+					<code>InvalidRange</code>. <code>Storage.said(refusal)</code> writes one as a line for the log
+					(<code>403 SignatureDoesNotMatch: …</code>). An answer to a <code>HEAD</code> has no body, so its code
+					is empty, and a 404 to a <code>HEAD</code> is <code>NotFound</code> even when the bucket is what's
+					missing (<code>check!</code> tells them apart).
 				</li>
 				<li>
 					<code>StorageErr(why)</code>: S3 didn't answer, or answered too late; a file couldn't be written;
@@ -232,27 +260,72 @@ view! = |_|
 				</li>
 			</ul>
 			<p>
-				A directory or memory bucket gives a <code>StorageErr</code> where S3 gives an <code>S3Err</code> (a
-				part listed with the wrong ETag, say). A range that starts past a file's end is no bytes on a
-				directory or memory, and <code>InvalidRange</code> on S3.
+				A directory or memory bucket says in a <code>StorageErr</code> what S3 would say in an
+				<code>S3Err</code> (<code>InvalidPart: part 2 of … isn't one sent with that ETag</code>). A range that
+				starts past a file's end is no bytes, with the size, on a directory or memory, and
+				<code>InvalidRange</code> on S3.
+			</p>
+
+			<Heading id="api">Every function</Heading>
+			<p>
+				Everything is in the <code>Storage</code> module. A key is a file's name in the bucket, slashes
+				included (<code>videos/41</code>); bytes are <code>List(U8)</code>.
+			</p>
+			<TableWrap>
+				<table>
+					<thead><tr><th>Function</th><th>Answers</th><th>Errors</th></tr></thead>
+					<tbody>
+						<tr><td><code>from_url(url)</code></td><td><code>Bucket</code></td><td><code>StorageErr</code></td></tr>
+						<tr><td><code>{"put!(bucket, key, bytes, { content_type })"}</code></td><td><code>{"{}"}</code>; replaces what was there</td><td><code>S3Err</code>, <code>StorageErr</code></td></tr>
+						<tr><td><code>put_upload!(bucket, key, upload)</code></td><td><code>{"{}"}</code>; a file a form sent (<code>Server.file(request, "photo")</code>), its type the browser's (<code>application/octet-stream</code> if it gave none)</td><td><code>S3Err</code>, <code>StorageErr</code></td></tr>
+						<tr><td><code>get!(bucket, key)</code></td><td><code>List(U8)</code>, the whole file (on S3, 64 MiB at most: <code>StorageErr</code> beyond)</td><td><code>NotFound</code>, <code>S3Err</code>, <code>StorageErr</code></td></tr>
+						<tr><td><code>{"get_range!(bucket, key, { offset, length })"}</code></td><td><code>{"{ bytes, size }"}</code>: up to <code>length</code> bytes from <code>offset</code>, and the file's whole size</td><td><code>NotFound</code>, <code>S3Err</code>, <code>StorageErr</code></td></tr>
+						<tr><td><code>head!(bucket, key)</code></td><td><code>Info</code>: <code>{"{ size, content_type, etag }"}</code> (the ETag without quotes)</td><td><code>NotFound</code>, <code>S3Err</code>, <code>StorageErr</code></td></tr>
+						<tr><td><code>delete!(bucket, key)</code></td><td><code>{"{}"}</code>; a file that isn't there is <code>Ok</code></td><td><code>S3Err</code>, <code>StorageErr</code></td></tr>
+						<tr><td><code>{"start_upload!(bucket, key, { content_type })"}</code></td><td>the upload's id</td><td><code>S3Err</code>, <code>StorageErr</code></td></tr>
+						<tr><td><code>upload_part!(bucket, key, upload, number, bytes)</code></td><td>the part's ETag; <code>number</code> is 1 to 10,000, and sending a number again replaces that part</td><td><code>NotFound</code>, <code>S3Err</code>, <code>StorageErr</code></td></tr>
+						<tr><td><code>{"finish_upload!(bucket, key, upload, [{ number, etag }, …])"}</code></td><td><code>{"{}"}</code>; the parts listed, in any order, joined by number; a part not listed is dropped</td><td><code>NotFound</code>, <code>S3Err</code>, <code>StorageErr</code></td></tr>
+						<tr><td><code>abort_upload!(bucket, key, upload)</code></td><td><code>{"{}"}</code>; the upload and its parts gone; one that isn't there is <code>Ok</code></td><td><code>S3Err</code>, <code>StorageErr</code></td></tr>
+						<tr><td><code>{"signed_url!(bucket, key, { method, expires_s, at })"}</code></td><td>a URL for that one request (<code>GET</code> or <code>PUT</code>), valid for 1 s to a week; on a directory or memory bucket, to the app's route at <code>at</code> (<code>/_storage</code> unless given)</td><td><code>BadExpiry</code>, <code>StorageErr</code></td></tr>
+						<tr><td><code>{"serve!(bucket, key, request, { content_type, cache_control })"}</code></td><td>a <code>Server.Response</code> (<a href="#serve">serving one</a>)</td><td>none: a 404 for a missing file</td></tr>
+						<tr><td><code>check!(bucket)</code></td><td><code>{"{}"}</code> if the bucket answers</td><td><code>S3Err</code>, <code>StorageErr</code></td></tr>
+						<tr><td><code>said(refusal)</code></td><td>an <code>S3Err</code>'s refusal as a line: <code>403 SignatureDoesNotMatch: …</code></td><td></td></tr>
+						<tr><td><code>signed_route!(request, env)</code></td><td>the answer to a signed URL of the directory or memory bucket whose URL is the environment variable <code>env</code> (<code>"STORAGE_URL"</code>), for <code>routes/_storage/+server.roc</code> (or the route at <code>signed_url!</code>'s <code>at</code>)</td><td>none: a 403, 405 or 503 (<a href="#signed">signed links</a>)</td></tr>
+					</tbody>
+				</table>
+			</TableWrap>
+			<p>
+				Types: <code>Bucket</code> (<code>{"[S3(S3.Bucket), Kept({ root, secret })]"}</code>),
+				<code>Refusal</code> (<code>{"{ status, code, message }"}</code>), <code>Info</code>, and
+				<code>LinkOpts</code> (<code>{"{ method, expires_s, at ?? \"/_storage\" }"}</code>).
 			</p>
 
 			<Heading id="how">How it works</Heading>
 			<p>
 				For S3, the package signs each request itself with AWS Signature Version 4 (its <code>SigV4</code>
-				module, checked against AWS's worked examples) and sends it with the server platform's
-				<code>Http.fetch!</code> (<a href={"${Paths.platform_http}#out"}>asking another server</a>). Requests
-				time out after 30 seconds, or 5 minutes for one that carries or reads a file. <code>put!</code> signs
-				its body's SHA-256, so S3 refuses the file if anything changed on the way.
+				module, checked against AWS's worked examples and botocore's signatures) and sends it with the server
+				platform's <code>Http.fetch!</code> (<a href={"${Paths.platform_http}#out"}>asking another server</a>),
+				exactly as signed and without following redirects. S3's flavour of SigV4 encodes the path once and
+				never normalises it (<code>a//b</code> is a key of its own), and every request states its body's
+				SHA-256, or <code>UNSIGNED-PAYLOAD</code>. <code>put!</code> signs its body's SHA-256, so S3 refuses
+				the file if anything changed on the way; a part goes as <code>UNSIGNED-PAYLOAD</code>, with TLS
+				keeping it whole. Requests time out after 30 seconds, or 5 minutes for one that carries or reads a
+				file.
 			</p>
 			<p>
 				For a directory or memory, the server's host keeps the files (the platform's <code>Blobs</code>
 				module), reading and writing them on its threads for blocking work, so a call waiting on a file
-				doesn't hold up other Roc calls. A multipart upload keeps its parts under <code>.uploads/</code> until
-				it is finished or aborted.
+				doesn't hold up other Roc calls. A multipart upload keeps its parts under
+				<code>{".uploads/<upload>/"}</code>, joins them in order at the end, and then deletes them.
 			</p>
+
+			<Heading id="tested">How it is tested</Heading>
 			<p>
-				The full API, with each function's type, is in <code>packages/storage/README.md</code>.
+				<code>roc test packages/storage/main.roc</code> runs the <code>expect</code>s: the URLs, S3's XML,
+				SigV4 against AWS's examples, the app's signatures. <code>server/test/server.test.mjs</code> runs the
+				rest on memory and on a directory always, and against a real S3 bucket when <code>STORAGE_URL</code>
+				is set (rustfs in Docker, say, with a bucket made): keeping, reading, ranges, multipart, signed URLs
+				fetched by Node, serving with ranges and 304s, and S3's own refusals.
 			</p>
 
 			<Heading id="limits">Not yet</Heading>
@@ -265,6 +338,11 @@ view! = |_|
 				<li><strong>No listing</strong> of a bucket's files, and no copying a file to another key.</li>
 				<li><strong>A directory belongs to one server:</strong> two servers can't share one.</li>
 				<li><strong>S3's static keys only:</strong> no session tokens.</li>
+				<li>
+					<strong>Uploads through the server arrive whole:</strong> a file a browser sends through the app's
+					server is one request body, 16 MiB at most (<code>--max-body</code>). For larger files, use a signed
+					<code>PUT</code> to S3, or a multipart upload.
+				</li>
 			</ul>
 		</NoHydration>
 	</>

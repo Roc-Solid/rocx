@@ -7,7 +7,7 @@ import ../../../Generated/Paths
 
 ## The otel package: setting it up, every request timed by its route, the app's own counters,
 ## histograms and gauges, where they are sent, the server's JSON log for a collector, how it works,
-## and what it doesn't do yet.
+## its API, what it was checked against, and what it doesn't do yet: the package's reference.
 ## Static: a collector is a server.
 meta = {
 	title: "OpenTelemetry",
@@ -19,6 +19,8 @@ meta = {
 		{ id: "where", label: "Where they go" },
 		{ id: "logs", label: "Logs" },
 		{ id: "how", label: "How it works" },
+		{ id: "api", label: "Its API" },
+		{ id: "checked", label: "Checked against" },
 		{ id: "limits", label: "Not yet" },
 	],
 }
@@ -58,6 +60,12 @@ view! = |_|
 					<code>rocx dev</code> reads.
 				</li>
 			</ol>
+			<p>
+				Once started, the plugin logs where the metrics go (the <code>otel.metrics</code> check). Without the
+				plugin in the app's list, <code>Otel.record!</code> measures nothing, and says so once on the log.
+				The package's <code>example/</code> does all of this (<code>rocx dev</code>):
+				<code>{"GET /hello/<name>"}</code> counts <code>app.greetings</code>.
+			</p>
 
 			<Heading id="requests">Every request, timed</Heading>
 			<Code
@@ -68,12 +76,18 @@ view! = |_|
 			<p>
 				<code>Otel.middleware({"{}"})</code> times every request through it as
 				<code>http.server.request.duration</code>, a histogram in seconds, with the attributes of
-				OpenTelemetry's HTTP conventions:
+				OpenTelemetry's HTTP conventions. First in <code>routes/+middleware.roc</code>, it times every
+				request the app answers: every URL is a route file, a package's handlers and the OpenAPI document
+				included.
 			</p>
 			<ul>
-				<li><code>http.request.method</code>, or <code>_OTHER</code> for a method HTTP doesn't define;</li>
 				<li>
-					<code>http.route</code>, the route's pattern (<code>/posts/[id]</code>, never
+					<code>http.request.method</code>, or <code>_OTHER</code> for a method HTTP doesn't define (a
+					client can send any);
+				</li>
+				<li>
+					<code>http.route</code>, the route's pattern from <code>Server.Request</code>'s <code>route</code>
+					(<code>/posts/[id]</code>, never
 					<code>/posts/42</code>, so each post doesn't get a series of its own), left out when no route
 					matched;
 				</li>
@@ -87,7 +101,7 @@ view! = |_|
 			</p>
 			<Code
 				title="Anywhere on the server"
-				source={"signups = Metric.counter({ name: \"app.signups\", description: \"Members who signed up.\", unit: \"{member}\" })\nOtel.record!(signups, 1, [(\"plan\", \"pro\")])\n\ncheckout = Metric.histogram({ name: \"app.checkout.duration\", description: \"Checkout.\", unit: \"s\", buckets: Metric.seconds })\nOtel.record!(checkout, seconds, [(\"method\", \"card\")])\n\nup = Metric.gauge({ name: \"app.service.up\", description: \"Whether the service answered (1) or not (0).\", unit: \"1\" })\nOtel.record!(up, 1, [(\"service\", \"payments\")])"}
+				source={"signups = Metric.counter({ name: \"app.signups\", description: \"Members who signed up.\", unit: \"{member}\" })\nOtel.record!(signups, 1, [(\"plan\", \"pro\")])\n\ncheckout = Metric.histogram({ name: \"app.checkout.duration\", description: \"Checkout.\", unit: \"s\", buckets: Metric.seconds })\nstarted = Time.now_nanos!({})\n…\nOtel.record!(checkout, (Time.now_nanos!({}) - started).to_dec() / 1_000_000_000, [(\"method\", \"card\")])\n\nup = Metric.gauge({ name: \"app.service.up\", description: \"Whether the service answered (1) or not (0).\", unit: \"1\" })\nOtel.record!(up, 1, [(\"service\", \"payments\")])"}
 				numbers={Bool.False}
 			/>
 			<ul>
@@ -97,7 +111,8 @@ view! = |_|
 				</li>
 				<li>
 					A <strong>histogram</strong> counts values into buckets and sums them (how long a checkout took).
-					<code>Metric.seconds</code> is OpenTelemetry's buckets for durations, from 5 ms to 10 s.
+					Its <code>buckets</code> are upper bounds, smallest first; a value past every bound goes in the
+					last. <code>Metric.seconds</code> is OpenTelemetry's buckets for durations, from 5 ms to 10 s.
 				</li>
 				<li>
 					A <strong>gauge</strong> keeps the last value set, negative too (whether a service is up, how many
@@ -105,10 +120,12 @@ view! = |_|
 				</li>
 			</ul>
 			<p>
-				Each combination of attribute values is a separate series, so keep the values few: a user's id or a
-				full URL would make a series per user or URL. An instrument keeps at most 2000 series and drops new
-				ones past that. A name is one kind of instrument: a value recorded under a name another kind uses is
-				dropped.
+				Attributes are text, and one with an empty value is left out. Each combination of attribute values
+				is a separate series, so keep the values few: a user's id or a full URL would make a series per
+				user or URL. An instrument keeps at most 2000 series (<code>Points.limit</code>) and drops new ones
+				past that; the ones it has go on, and the log says how many were dropped at each export
+				(<code>otel: measurements were dropped</code>). A name is one kind of instrument: a value recorded
+				under a name another kind uses is dropped.
 			</p>
 
 			<Heading id="where">Where they go</Heading>
@@ -119,49 +136,127 @@ view! = |_|
 				<table>
 					<thead><tr><th>Variable</th><th>What it sets</th></tr></thead>
 					<tbody>
-						<tr><td><code>OTEL_EXPORTER_OTLP_ENDPOINT</code></td><td>the collector's address; <code>/v1/metrics</code> is added</td></tr>
-						<tr><td><code>OTEL_EXPORTER_OTLP_HEADERS</code></td><td>headers to send, <code>name=value,…</code>, such as a backend's key; or the plugin's <code>headers!</code>, a function called once as the server starts (<code>{"Otel.plugin({ headers!: |{}| Vault.otel_headers!({}) })"}</code>), so the key never sits in the code</td></tr>
-						<tr><td><code>OTEL_SERVICE_NAME</code>, <code>OTEL_RESOURCE_ATTRIBUTES</code></td><td>the service's name and attributes</td></tr>
-						<tr><td><code>OTEL_METRIC_EXPORT_INTERVAL</code></td><td>milliseconds between sends (60000)</td></tr>
-						<tr><td><code>OTEL_SDK_DISABLED=true</code></td><td>turns it off</td></tr>
+						<tr><td><code>OTEL_EXPORTER_OTLP_ENDPOINT</code></td><td>the collector's address; <code>/v1/metrics</code> is added (<code>http://localhost:4318</code>)</td></tr>
+						<tr><td><code>OTEL_EXPORTER_OTLP_METRICS_ENDPOINT</code></td><td>the full URL, used instead when set</td></tr>
+						<tr><td><code>OTEL_EXPORTER_OTLP_HEADERS</code>, <code>OTEL_EXPORTER_OTLP_METRICS_HEADERS</code></td><td>headers to send, <code>name=value,…</code>, such as a backend's key, each value percent-decoded (<code>Authorization=Basic%20…</code>); the second, if set, is used instead. Or the plugin's <code>headers!</code>, a function called once as the server starts (<code>{"Otel.plugin({ headers!: |{}| Vault.otel_headers!({}) })"}</code>), answering <code>name=value,…</code> as they do, so the key never sits in the code</td></tr>
+						<tr><td><code>OTEL_SERVICE_NAME</code>, <code>OTEL_RESOURCE_ATTRIBUTES</code></td><td>the service's name (or <code>service.name</code> in the attributes; <code>unknown_service</code> without either) and attributes (<code>key=value,…</code>)</td></tr>
+						<tr><td><code>OTEL_METRIC_EXPORT_INTERVAL</code></td><td>milliseconds between sends (60000, at least 1000)</td></tr>
+						<tr><td><code>OTEL_METRIC_EXPORT_TIMEOUT</code></td><td>milliseconds a send may take (30000)</td></tr>
+						<tr><td><code>OTEL_SDK_DISABLED=true</code>, <code>OTEL_METRICS_EXPORTER=none</code></td><td>turns it off</td></tr>
 					</tbody>
 				</table>
 			</TableWrap>
 			<p>
 				With no endpoint, metrics are off: nothing is measured, kept or sent, so it costs nothing while you
-				develop. The package's README lists the other variables it reads (a metrics-only endpoint and
-				headers, the send timeout, <code>OTEL_METRICS_EXPORTER=none</code>).
+				develop.
 			</p>
 
 			<Heading id="logs">Logs</Heading>
 			<p>
 				Logs need nothing from this package. The server's <a href={"${Paths.platform_server}#logging"}>log</a>
 				is JSON, one object a line (the platform's and the app's alike), when stderr isn't a terminal (as
-				where logs are collected), or with <code>ROCX_LOG=json</code>. The Collector's <code>filelog</code> receiver turns each line
-				into a log record: time, level as severity, message as body, and fields as attributes. The package's
-				README has the collector's configuration.
+				where logs are collected), or with <code>ROCX_LOG=json</code>:
 			</p>
+			<Code
+				source={"{\"time\":\"2026-11-21T20:14:52.100Z\",\"level\":\"warn\",\"msg\":\"gate failed\",\"path\":\"/admin\",\"error\":\"no session\"}"}
+				plain
+				numbers={Bool.False}
+			/>
+			<p>
+				The Collector's <code>filelog</code> receiver (in <code>otelcol-contrib</code>) turns each line into
+				a log record: <code>time</code> its timestamp, <code>level</code> its severity, <code>msg</code> its
+				body, and the other fields its attributes. Every line counts, the platform's own and a crash's
+				included; debug lines are written only with <code>ROCX_LOG=debug</code> (the server's lowest level
+				is info by default).
+			</p>
+			<Code
+				title="the collector's configuration"
+				source={"receivers:\n  filelog:\n    include: [/var/log/shop/*.log]\n    operators:\n      - type: json_parser\n        timestamp:\n          parse_from: attributes.time\n          layout_type: gotime\n          layout: \"2006-01-02T15:04:05.999Z07:00\"\n        severity:\n          parse_from: attributes.level\n      - type: move\n        from: attributes.msg\n        to: body\n      - type: remove\n        field: attributes.time\n      - type: remove\n        field: attributes.level\nprocessors:\n  resource:\n    attributes:\n      - { key: service.name, value: shop, action: upsert }"}
+				plain
+				numbers={Bool.False}
+			/>
+			<p>In Docker or Kubernetes, point <code>include</code> at the container's log files instead.</p>
 
 			<Heading id="how">How it works</Heading>
 			<p>
-				Recording a value puts it in the server's memory (<a href={Paths.platform_kv}>Kv</a>), so a request
-				never waits. Each second, the plugin's loop adds what is there to its sums; every export interval,
-				and once more as the server stops, it sends them all in one request (OTLP over HTTP, in JSON).
+				Recording a value puts it at the front of a list in the server's memory
+				(<a href={Paths.platform_kv}>Kv</a>'s <code>Kv.push!</code>, under <code>otel:measurements</code>,
+				its newest 20,000 kept: <code>Otel.buffered</code>), so a request never waits. Each second, the
+				plugin's loop (<code>otel.export</code>) takes that list (<code>Kv.take!</code>) and adds it to the
+				sums it keeps in its own memory (<code>Points</code>), oldest first. Every export interval, and once
+				more as the server stops, it sends them all in one request (OTLP over HTTP, in JSON:
+				<code>Otlp</code>).
 			</p>
 			<p>
-				The sums are cumulative, since the loop started, so a failed send loses nothing: the next carries it
-				all, and the failure is logged as a warning. Nothing goes to the database: a restart starts the sums
-				again with a new start time, which a collector reads as a reset counter.
+				Counters and histograms are cumulative sums, since the loop started, so a failed send loses nothing:
+				the next carries it all, and the failure is logged as a warning (<code>otel: the metrics couldn't be
+				sent</code>, or <code>otel: the collector refused the metrics</code> with its status). A gauge is sent
+				as OTLP's <code>gauge</code>, one data point per series with its last value (<code>asDouble</code>),
+				again at each export until it is set to another value. Nothing goes to the database: a restart starts
+				the sums again with a new start time, which a collector reads as a reset counter.
 			</p>
+			<p>
+				<strong>What it costs.</strong> One <code>Kv.push!</code> per value recorded, so two for a request
+				that records one of its own: no database write, and nothing in the request's way. A server that
+				records more than 20,000 values in a second loses the oldest of them.
+			</p>
+
+			<Heading id="api">Its API</Heading>
+			<p>
+				<code>Metric</code>, <code>Points</code>, <code>Otlp</code> and <code>Config</code> are plain Roc on
+				no platform (the browser's half of an app may import them: <code>browser.roc</code>);
+				<code>Otel</code> is on the server's platform, which the package names.
+			</p>
+			<TableWrap>
+				<table>
+					<thead><tr><th>Function</th><th>What it does</th></tr></thead>
+					<tbody>
+						<tr><td><code>{"Metric.counter({ name, description, unit })"}</code></td><td>A counter: the sum of what it is given. It can't go down; a negative value is dropped.</td></tr>
+						<tr><td><code>{"Metric.histogram({ name, description, unit, buckets })"}</code></td><td>A histogram: how many values fell in each bucket, how many in all, and their sum.</td></tr>
+						<tr><td><code>{"Metric.gauge({ name, description, unit })"}</code></td><td>A gauge: the last value set for each set of attributes, negative values too.</td></tr>
+						<tr><td><code>Metric.seconds</code></td><td>OpenTelemetry's buckets for durations in seconds, 5 ms to 10 s.</td></tr>
+						<tr><td><code>{"Otel.plugin({ headers! })"}</code></td><td>The plugin: reads the <code>OTEL_*</code> settings once at start (the headers from <code>headers!</code>, if the app gives it), says where the metrics go (the <code>otel.metrics</code> check, on the log), and runs the loop that adds them up and sends them.</td></tr>
+						<tr><td><code>Otel.record!(instrument, value, attributes)</code></td><td>Records a <code>Dec</code> value with <code>(key, value)</code> attributes. An attribute with an empty value is left out. Does nothing with metrics off.</td></tr>
+						<tr><td><code>{"Otel.middleware({})"}</code></td><td>Times every request it runs around (<a href="#requests">above</a>).</td></tr>
+						<tr><td><code>Otel.request_duration</code></td><td>The middleware's instrument, <code>http.server.request.duration</code>.</td></tr>
+					</tbody>
+				</table>
+			</TableWrap>
+			<p>
+				The other modules are what <code>Otel</code> is built on, and what its <code>expect</code>s test:
+				<code>Points</code> (the sums: <code>Points.empty</code>, <code>Points.add</code>,
+				<code>Points.limit</code>), <code>Otlp.metrics</code> (the sums as OTLP/HTTP JSON) and
+				<code>Config.from</code> (the settings the environment gives, or <code>Err(Off)</code>).
+			</p>
+
+			<Heading id="checked">Checked against</Heading>
+			<ul>
+				<li>
+					<code>roc test packages/otel/main.roc</code>: instruments, sums, buckets, gauges' last values, the
+					series limit (each instrument's), the state as JSON both ways, OTLP's JSON (sums, histograms,
+					gauges), the variables.
+				</li>
+				<li>
+					The uptime example's tests: the plugin sends every second to a stand-in collector; the latency
+					histogram, the request histogram, and a gauge that goes from 1 to 0.
+				</li>
+				<li>
+					The example, built native, sending to OpenTelemetry Collector 0.165.0 (<code>otlp</code> receiver,
+					<code>debug</code> exporter): sums, histograms, attributes, timestamps and the resource all read
+					back. Also run against Postgres, across a restart.
+				</li>
+				<li>The logs configuration above, with otelcol-contrib 0.165.0, on the server's own log.</li>
+			</ul>
 
 			<Heading id="limits">Not yet</Heading>
 			<ul>
 				<li>
-					<strong>Traces.</strong> They need to know which request a query or fetch runs for without the app
-					passing it by hand; Roc has no such context yet.
+					<strong>Traces.</strong> They need to know, in <code>Db.all!</code> and <code>Http.fetch!</code>,
+					which request they run for, without the app passing it by hand. Roc has no such context, so traces
+					wait on a talk with Roc's designers.
 				</li>
 				<li>Up-down counters, exemplars, and Prometheus's <code>/metrics</code> for pulling.</li>
-				<li>A job's duration and outcome.</li>
+				<li>A job's duration and outcome (a wrapper for <code>Job.define</code>).</li>
 			</ul>
 		</NoHydration>
 	</>

@@ -5,43 +5,29 @@ tabs; a `Tab` is used as a test or a renderer uses a page: going to a URL, runni
 waiting for something to be true, real clicks, typing and keys through the browser's input
 pipeline, its size, photographs of it, and what it threw. Under it is Chromium's DevTools protocol,
 on the CLI platform's `WebSocket`; nothing of Playwright's runs, though its downloaded headless
-shell is used when `$CHROME` names none.
+shell is used when `$CHROME` names none. It names the CLI platform (`cli/`), so programs on that
+platform use it: rocx itself (`rocx render`, D-128) and checks written in Roc. Apps don't import it;
+their tests in Node use packages/testing's browser, which drives the same headless shell.
 
-It names the CLI platform (`cli/`), so programs on that platform use it: rocx itself (`rocx render`
-films packages/video's players with it, D-128) and checks written in Roc (`test/main.roc`). Apps
-don't import it; their tests in Node use packages/testing's browser, which drives the same headless
-shell from JavaScript.
+The docs site's [Headless page](https://roc-solid.github.io/ecosystem/headless) is the reference: a
+first program, each function, who uses it, its tests and what isn't there yet.
+
+## Installing it
+
+Name it in the program's header, and import its two modules. It needs Chromium's headless shell:
+`$CHROME`, or the newest Playwright keeps in its cache (`npx playwright install --only-shell
+chromium`).
 
 ```roc
 app [main!] { pf: platform "…/cli/platform/main.roc", headless: "…/packages/headless/main.roc" }
 
-import pf.File
 import headless.Chrome
 import headless.Tab
-
-main! = |_| {
-	chrome = Chrome.launch!(Chrome.find!({})?)?
-	tab = Chrome.open!(chrome)?
-	photographed = counted!(tab)
-	Chrome.close!(chrome)
-	File.write_bytes!("page.png", photographed?)?
-	Ok({})
-}
-
-counted! : Tab => Try(List(U8), [Failed(Str)])
-counted! = |tab| {
-	Tab.goto!(tab, "http://127.0.0.1:8091/", 10_000)?
-	Tab.click!(tab, "button.add")?
-	Tab.wait!(tab, "document.querySelector('output').textContent === '1'", 2_000)?
-	Tab.viewport!(tab, { width: 1280, height: 720, scale: 2 })?
-	Tab.screenshot!(tab, Viewport)
-}
 ```
 
-Close the browser on every path. One the program leaves running is stopped when the program ends,
-but its profile stays in the temporary directory.
+## API
 
-## `Chrome`
+### `Chrome`
 
 | Function | What it does |
 |---|---|
@@ -50,7 +36,7 @@ but its profile stays in the temporary directory.
 | `Chrome.open!(chrome)` | A new tab at about:blank, on a socket of its own; the tabs share the profile's cookies |
 | `Chrome.close!(chrome)` | Asks it to close, makes it, and deletes its profile |
 
-## `Tab`
+### `Tab`
 
 Each function that can fail fails with `Failed(why)`: the protocol method and the browser's own
 message, what the page threw, or what timed out.
@@ -70,18 +56,4 @@ message, what the page threw, or what timed out.
 | `Tab.call!(tab, method, params)` | Any method of the DevTools protocol, with its params as a `JsonValue`: its result |
 | `Tab.close!(tab)` | Closes the tab |
 
-A tab's socket keeps the events the browser sends between calls (the CLI platform's `WebSocket`
-keeps each message until it is taken), so `errors!` reads the page's exceptions whenever it is
-asked, and nothing else needs a loop.
-
-## Tests
-
-`node --test 'packages/headless/test/*.test.mjs'` runs the WebSocket's unit tests
-(`cli/host/src/websocket.rs`), then builds `test/main.roc`, a program of checks on a page made for
-them, and runs it in the headless shell. Without one they skip; in CI, or with
-`ROCX_BROWSERS=required`, that is an error instead.
-
-## Not yet
-
-See [PROPOSALS.md](PROPOSALS.md): Gecko over WebDriver BiDi, drags and touch, the testing package's
-queries in a tab, and tests of an app written in Roc.
+`PROPOSALS.md` says what it waits on.

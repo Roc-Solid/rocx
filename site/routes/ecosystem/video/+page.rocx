@@ -10,7 +10,8 @@ import ../../../Generated/Sources
 
 ## The video package: a composition made of components, played live by <Player> and rendered to a
 ## file by `rocx render`; installing it, the demo (site/Demos/VideoDemo.rocx, hydrated), writing a
-## scene, the player, sequences, Timeline, rendering, the stories' transport, and what isn't there yet.
+## scene, the player and its clock, sequences, Timeline, rendering and its options, the stories'
+## transport, and what isn't there yet.
 meta = {
 	title: "Video",
 	description: "The video package for Roc Solid apps: videos made of your own components, played live in a page by <Player> or rendered frame by frame to MP4 and WebM, as Remotion does for React.",
@@ -56,8 +57,27 @@ view! = |_|
 				Then import <code>video.Player</code>, <code>video.Sequence</code> and <code>video.Timeline</code> in a
 				<code>.rocx</code> file. <code>rocx generate</code> (which <code>rocx dev</code> and <code>rocx build</code>
 				run first) copies the two components into the app (<code>Generated/video/</code>), as it does for the
-				<a href={Paths.ecosystem_charts}>charts</a>. The package isn't a plugin: it adds nothing to the server.
-				Rendering a file needs Chromium's headless shell and ffmpeg on the machine that renders.
+				<a href={Paths.ecosystem_charts}>charts</a>: they need the server's <code>Html</code> on the server and
+				the browser's in the browser, so they are compiled as part of the app. Nothing in the package needs
+				the host, so it is a package rather than part of the platform, and it isn't a plugin: it adds nothing
+				to the server. Rendering a file needs Chromium's headless shell and ffmpeg on the machine that
+				renders.
+			</p>
+			<ul>
+				<li>
+					<code>Timeline</code> (plain Roc, on no platform): where a frame is along a span, eased, sprung or
+					through keyframes, and what a number or a text is there.
+				</li>
+				<li><code>{"<Player>"}</code> and <code>{"<Sequence>"}</code>, in <code>components/</code>: the clock and its stretches.</li>
+				<li>
+					<code>rocx render</code> (in rocx, on <a href={Paths.ecosystem_headless}>packages/headless</a>) and
+					<code>clock.js</code>, the clock it runs in the page: the renderer.
+				</li>
+				<li>The stories' catalog, which plays every player it shows from one transport.</li>
+			</ul>
+			<p>
+				<code>packages/video/example</code> is an app with a video and a bar to scrub it, its stories, and
+				tests that play, seek and render it.
 			</p>
 
 			<Heading id="demo">A walk in eight seconds</Heading>
@@ -82,8 +102,9 @@ view! = |_|
 			<p>
 				A scene reads its clock with <code>{"Player.clock!({})"}</code> in its body: the frame, as a getter, and
 				the frames a second. It reads the frame where it is tracked, in a hole, a computed attribute or a
-				memo, so only what depends on it changes each frame. Inside a sequence, the frame counts from the
-				sequence's start, so a scene is written as if it starts at 0:
+				memo, so only what depends on it changes each frame; read in the component's body, it is read once.
+				Inside a sequence, the frame counts from the sequence's start, so a scene is written as if it starts
+				at 0:
 			</p>
 			<Code title={Sources.video_title.file} source={Sources.video_title.rocx} markup />
 			<p>Three things are worth knowing:</p>
@@ -91,13 +112,15 @@ view! = |_|
 				<li>
 					<strong>Give a pure component a memo, not the frame.</strong> A pure component given a value made from
 					the frame is made again when that value changes. Write <code>{"ticked! = create_memo!(|| frame!() >= 14)"}</code>
-					and pass <code>{"ticked!()"}</code>: a memo compares its value with <code>==</code>, so the component is
-					made once per change, and its own CSS transitions play.
+					and pass <code>{"ticked!()"}</code>: a memo computed again to the same value tells no one (D-109), so the
+					component is made once per change, and its own CSS transitions play.
 				</li>
 				<li>
 					<strong>A computed style doesn't multiply.</strong> A style's value may hold letters, digits, spaces
-					and <code>.,%#()-+</code>, so <code>calc(… * …)</code> is dropped. Pass the number as a custom property
-					(<code>{"style:--row={row!().to_str()}"}</code>) and do the arithmetic in the stylesheet.
+					and <code>.,%#()-+</code> (<code>safe_css</code>), so <code>calc(… * …)</code> and <code>a / b</code> are
+					dropped. Pass the number as a custom property (<code>{"style:--row={row!().to_str()}"}</code>) and do
+					the arithmetic in the stylesheet
+					(<code>transform: translateY(calc(var(--row) * (100% + 8px)))</code>).
 				</li>
 				<li>
 					<strong>Components keep their own motion.</strong> CSS transitions, <code>transition:in</code> and
@@ -109,30 +132,50 @@ view! = |_|
 			<Heading id="player">The player</Heading>
 			<p>
 				<code>{"<Player>"}</code> holds the frame and plays it. The server renders its poster frame, and so does
-				the browser as it hydrates. On its first animation frame it plays from the start, again and again,
-				unless told otherwise.
+				the browser as it hydrates. On its first animation frame (<code>on:frame.ms</code> on its stage) it is
+				live, and with <code>autoplay</code> it goes to frame 0 and plays: each animation frame adds its
+				milliseconds, and the frame is the time times <code>fps</code>, rounded down. A tab that comes back
+				after a while goes on where it was (the platform gives at most 100 ms a frame).
 			</p>
 			<TableWrap>
 				<table>
-					<thead><tr><th>Prop</th><th>What it is</th></tr></thead>
+					<thead><tr><th>Prop</th><th>Type</th><th>What it is</th></tr></thead>
 					<tbody>
-						<tr><td><code>frames</code></td><td>How long it is, in frames.</td></tr>
-						<tr><td><code>fps</code></td><td>Frames a second. 30 unless you set it.</td></tr>
-						<tr><td><code>width</code>, <code>height</code></td><td>The video's size, in CSS pixels: what a render films, and the stage's size when it is scaled. 1280 by 720 unless you set them.</td></tr>
-						<tr><td><code>fit</code></td><td><code>Flow</code> (the default) lays the composition out as any markup, at the player's width. <code>Scale</code> lays it out at its width and height and scales it to fit, as a video is.</td></tr>
-						<tr><td><code>autoplay</code>, <code>loop</code></td><td>Plays from the start once the page is live, and again when it ends. Both on unless you turn them off; without <code>loop</code>, it stops on its last frame.</td></tr>
-						<tr><td><code>poster</code></td><td>The frame shown before it plays, and where nothing plays it: <code>Start</code>, <code>End</code> (the default) or <code>{"Frame(n)"}</code>.</td></tr>
-						<tr><td><code>controls</code></td><td><code>Corner</code> (the default): a play and pause button in its corner. <code>Bar</code>: the button, a scrubber and the time. <code>Hidden</code>: nothing to see. Anything that moves by itself for more than five seconds needs a way to pause it, so keep one on a page.</td></tr>
-						<tr><td><code>label</code>, <code>class</code></td><td>Its <code>aria-label</code>, and classes added to <code>video</code>.</td></tr>
-						<tr><td>its children</td><td>The composition.</td></tr>
+						<tr><td><code>frames</code></td><td><code>U64</code></td><td>How long it is, in frames.</td></tr>
+						<tr><td><code>fps</code></td><td><code>U64 ?? 30</code></td><td>Frames a second (0 is taken as 30).</td></tr>
+						<tr><td><code>width</code>, <code>height</code></td><td><code>U64 ?? 1280</code>, <code>U64 ?? 720</code></td><td>The video's size, in CSS pixels: what a render films (with <code>Flow</code>), or the stage's size (with <code>Scale</code>).</td></tr>
+						<tr><td><code>fit</code></td><td><code>[Flow, Scale] ?? Flow</code></td><td><code>Flow</code>: the composition is laid out as any markup, at the player's width. <code>Scale</code>: it is laid out at <code>width</code> by <code>height</code> and scaled to the player's width (<code>on:viewport</code> measures it), as a video is.</td></tr>
+						<tr><td><code>autoplay</code></td><td><code>Bool ?? Bool.True</code></td><td>Plays from the start on its first animation frame.</td></tr>
+						<tr><td><code>loop</code></td><td><code>Bool ?? Bool.True</code></td><td>Plays again from the start when it ends; without, it stops on its last frame.</td></tr>
+						<tr><td><code>poster</code></td><td><code>[Start, End, Frame(U64)] ?? End</code></td><td>The frame the server renders, and the browser as it hydrates, and what shows where nothing plays it.</td></tr>
+						<tr><td><code>controls</code></td><td><code>[Corner, Bar, Hidden] ?? Corner</code></td><td>A play and pause button in its corner; a bar with the button, a scrubber and the time; or nothing to see. Anything that moves by itself for more than five seconds needs a way to pause it (WCAG 2.2.2): keep <code>Corner</code> on a page.</td></tr>
+						<tr><td><code>label</code></td><td><code>Str ?? ""</code></td><td>The player's <code>aria-label</code> (<code>role="group"</code>, <code>aria-roledescription="video"</code>).</td></tr>
+						<tr><td><code>class</code></td><td><code>Str ?? ""</code></td><td>Classes added to <code>video</code>.</td></tr>
+						<tr><td>children</td><td>markup</td><td>The composition.</td></tr>
 					</tbody>
 				</table>
 			</TableWrap>
 			<p>
-				Its element says where it is: <code>data-frame</code>, <code>data-playing</code>, and
-				<code>data-live</code> once the page is live. Its scrubber, <code>input.video-seek</code>, is there even
-				when hidden: set it to a frame and dispatch <code>input</code>, and the player goes there and pauses. The
-				stories' catalog, the renderer and tests drive it that way.
+				What a composition reads from <code>{"Player.clock!({})"}</code> (<code>Player.Clock</code>):
+			</p>
+			<TableWrap>
+				<table>
+					<thead><tr><th>Field</th><th>Type</th><th>What it is</th></tr></thead>
+					<tbody>
+						<tr><td><code>frame!</code></td><td><code>{"() => U64"}</code></td><td>The frame shown, from 0: a getter that tracks. Inside a <code>{"<Sequence>"}</code>, its frames from its start.</td></tr>
+						<tr><td><code>fps</code></td><td><code>U64</code></td><td>Frames a second.</td></tr>
+						<tr><td><code>frames</code></td><td><code>U64</code></td><td>How many frames in all (inside a <code>{"<Sequence>"}</code>, in it).</td></tr>
+					</tbody>
+				</table>
+			</TableWrap>
+			<p>
+				Its element says where it is, for whatever drives it from outside (the catalog, the renderer, a
+				test): <code>data-rocx-video</code>, <code>data-frame</code>, <code>data-playing</code>
+				(<code>yes</code> or <code>no</code>), <code>data-live</code> (<code>yes</code> from its first animation
+				frame: the page is live), <code>data-fps</code>, <code>data-frames</code>, <code>data-width</code> and
+				<code>data-height</code>. Every player has a scrubber, <code>input.video-seek</code>, shown with
+				<code>Bar</code> and hidden otherwise: set its value to a frame and dispatch <code>input</code>, and the
+				player goes there and pauses. The CSS custom property <code>--video-accent</code> colours the scrubber.
 			</p>
 
 			<Heading id="sequence">Sequences</Heading>
@@ -143,23 +186,40 @@ view! = |_|
 				<code>hold</code>, it shows all along instead: before its stretch as at its first frame, after it as at its
 				last. Three steps side by side use that to wait their turn and then stay done. Sequences nest.
 			</p>
+			<TableWrap>
+				<table>
+					<thead><tr><th>Prop</th><th>Type</th><th>What it is</th></tr></thead>
+					<tbody>
+						<tr><td><code>from</code></td><td><code>U64 ?? 0</code></td><td>The frame its stretch starts at.</td></tr>
+						<tr><td><code>frames</code></td><td><code>U64 ?? 0</code></td><td>How long its stretch is; 0 is to the end.</td></tr>
+						<tr><td><code>hold</code></td><td><code>Bool ?? Bool.False</code></td><td>Shows what is inside before its stretch (at its first frame) and after (at its last), instead of only during it: three steps side by side, each waiting its turn and staying done.</td></tr>
+						<tr><td>children</td><td>markup</td><td>What plays in the stretch, reading its clock (<code>frame!</code> from 0 at <code>from</code>).</td></tr>
+					</tbody>
+				</table>
+			</TableWrap>
 
 			<Heading id="timeline">Timeline</Heading>
 			<TableWrap>
 				<table>
 					<thead><tr><th>Function</th><th>What it gives</th></tr></thead>
 					<tbody>
-						<tr><td><code>{"progress(frame, from, to)"}</code></td><td>How far along the span the frame is: 0 at <code>from</code> and before, 1 at <code>to</code> and after.</td></tr>
-						<tr><td><code>{"eased(frame, from, to, Out)"}</code></td><td>The same, eased: <code>Linear</code>, <code>In</code>, <code>Out</code>, <code>InOut</code> or <code>Back</code> (past the goal and back).</td></tr>
-						<tr><td><code>{"tween(frame, from, to, a, b, easing)"}</code></td><td>A value going from <code>a</code> to <code>b</code> over the span.</td></tr>
-						<tr><td><code>{"keys(frame, [(0, 0.0), (10, 1.0)])"}</code></td><td>A value through keyframes, steadily from each to the next; <code>keys_with</code> eases each move.</td></tr>
-						<tr><td><code>{"spring(frame, fps)"}</code></td><td>A spring let go at frame 0: past 1 a little, settled in about a second. <code>spring_with</code> takes its stiffness, damping and mass.</td></tr>
-						<tr><td><code>{"since(frame, 30)"}</code></td><td>The frames since frame 30, and 0 before it: to start a spring there.</td></tr>
-						<tr><td><code>{"typed(text, share)"}</code></td><td>The first share of a text's characters, typed a character at a time.</td></tr>
-						<tr><td><code>mix</code>, <code>round</code>, <code>frames_of</code></td><td>A share of the way between two values, a count as it climbs, and seconds in frames.</td></tr>
+						<tr><td><code>progress(frame, from, to)</code></td><td>How far <code>frame</code> is along the span: 0 at <code>from</code> and before, 1 at <code>to</code> and after.</td></tr>
+						<tr><td><code>ease(share, easing)</code></td><td>A share eased: <code>Linear</code>, <code>In</code>, <code>Out</code>, <code>InOut</code> (cubic), <code>Back</code> (past the goal and back).</td></tr>
+						<tr><td><code>eased(frame, from, to, easing)</code></td><td><code>progress</code>, eased.</td></tr>
+						<tr><td><code>mix(a, b, share)</code></td><td>The value <code>share</code> of the way from <code>a</code> to <code>b</code>.</td></tr>
+						<tr><td><code>tween(frame, from, to, a, b, easing)</code></td><td>A value going from <code>a</code> to <code>b</code> over the span.</td></tr>
+						<tr><td><code>keys(frame, [(frame, value), …])</code></td><td>A value through keyframes, steadily from each to the next; held before the first and after the last.</td></tr>
+						<tr><td><code>keys_with(frame, points, easing)</code></td><td>The same, each move eased: a pointer that glides from place to place and rests at each.</td></tr>
+						<tr><td><code>spring(frame, fps)</code></td><td>A spring let go at frame 0, from 0 toward 1: past 1 a little, settled in about a second (stiffness 100, damping 10, mass 1).</td></tr>
+						<tr><td><code>{"spring_with(frame, fps, { stiffness, damping, mass })"}</code></td><td>Another spring.</td></tr>
+						<tr><td><code>since(frame, start)</code></td><td>The frames since <code>start</code>, 0 before it: <code>spring(since(frame, 30), fps)</code>.</td></tr>
+						<tr><td><code>frames_of(seconds, fps)</code></td><td>Seconds in whole frames.</td></tr>
+						<tr><td><code>round(value)</code>, <code>whole_u64(value)</code></td><td>A count as it climbs.</td></tr>
+						<tr><td><code>typed(text, share)</code></td><td>The first share of a text's characters: typed, a character at a time.</td></tr>
 					</tbody>
 				</table>
 			</TableWrap>
+			<p>Every function gives the same answer for the same frame.</p>
 
 			<Heading id="render">Rendering a file</Heading>
 			<Code
@@ -169,41 +229,104 @@ view! = |_|
 			/>
 			<p>
 				<code>rocx render</code> opens the page in Chromium's headless shell, driven from Roc by
-				<code>packages/headless</code>, and lets it load and hydrate. Then it
-				takes the page's clock over: <code>performance.now()</code>, <code>Date</code>, timers and animation
-				frames move only when it says. For each frame, it moves the clock on a frame, seeks the player there,
-				waits for the page to settle, and puts every running animation where the clock says. That includes the
-				platform's transitions and CSS's. Then it photographs the player's stage, and ffmpeg makes the pictures a video.
+				<code>packages/headless</code> (D-128). It takes the page's clock over before the page's own scripts
+				run (<code>clock.js</code>), lets it load and hydrate in real time, then freezes the clock:
+				<code>performance.now()</code>, <code>Date</code>, timers and animation frames move only when it says.
+				Then it films each frame in turn:
 			</p>
+			<ol>
+				<li>The clock moves on a frame: each timer due runs at its time, then each animation frame asked for.</li>
+				<li>The player is sought to the frame (its scrubber).</li>
+				<li>The page settles: a few turns of its tasks, its fonts and images.</li>
+				<li>
+					Every animation is put where the clock says (<code>document.getAnimations()</code>: the platform's
+					transitions, CSS transitions and animations, <code>element.animate</code>), held still that far in
+					since it was first seen, or finished once past its end. The first frame filmed is at rest: what its
+					seek started (a transition away from the poster frame) is finished first, so a render from frame 0,
+					or from <code>--from</code>, doesn't open on the poster fading out.
+				</li>
+				<li>The player's stage is photographed, its controls hidden, at <code>--scale</code> device pixels a CSS pixel.</li>
+			</ol>
 			<p>
-				So a frame doesn't depend on how long it took to film, and two renders of one composition are the same,
-				frame for frame. ffmpeg writes H.264 into <code>.mp4</code> and VP9 into <code>.webm</code>. A path ending
-				in <code>/</code> gets one PNG for each frame. <code>--scale 2</code> (the default) films at twice the CSS
-				size. <code>--player</code> picks a player by index or label, and <code>--from</code> and <code>--to</code>
-				film part of it. Chromium is <code>$CHROME</code> or Playwright's headless shell. ffmpeg is
-				<code>$FFMPEG</code>, the one on PATH, or Nix's.
+				A path ending in <code>/</code> gets a PNG a frame (<code>frame-00000.png</code>, numbered from the
+				video's start). For the video files the photographs wait in a temporary folder, and once the last is
+				taken one ffmpeg writes each file: <code>.mp4</code> in H.264 and <code>.webm</code> in VP9, both 4:2:0
+				and their size made even. A frame doesn't depend on how long it took to film, so two renders of one
+				composition are the same, frame for frame (the example's test renders twice and compares).
+			</p>
+			<TableWrap>
+				<table>
+					<thead><tr><th>Option</th><th>What it does</th></tr></thead>
+					<tbody>
+						<tr><td><code>{"-o <path>"}</code>, <code>{"--out <path>"}</code></td><td>A file to write, again for more: <code>.mp4</code>, <code>.webm</code>, or a folder ending in <code>/</code> (<code>video.mp4</code> when none).</td></tr>
+						<tr><td><code>{"--player <n|label>"}</code></td><td>The page's player to film: its index from 0, or its <code>aria-label</code>. The first unless it says.</td></tr>
+						<tr><td><code>{"--scale <n>"}</code></td><td>Device pixels a CSS pixel (2): a 1280 by 720 player filmed at 2560 by 1440.</td></tr>
+						<tr><td><code>{"--from <frame>"}</code>, <code>{"--to <frame>"}</code></td><td>A stretch of it (the last frame in it).</td></tr>
+						<tr><td><code>{"--crf <n>"}</code></td><td>H.264's quality (18; lower is better and bigger).</td></tr>
+					</tbody>
+				</table>
+			</TableWrap>
+			<p>
+				Chromium is <code>$CHROME</code>, else Playwright's newest headless shell, as the tests find it. ffmpeg
+				is <code>$FFMPEG</code>, else the <code>ffmpeg</code> on PATH, else Nix's
+				(<code>nix build nixpkgs#ffmpeg-headless</code>, fetched once). A page that throws while it is filmed
+				has its errors said at the end. <code>rocx help render</code> lists the options.
 			</p>
 
 			<Heading id="stories">In the stories</Heading>
 			<p>
-				A story with a player in it is a video; nothing else marks it. In the
-				<a href={"${Paths.tooling}#stories"}>stories' catalog</a>, a transport appears above it. It has play and
-				pause (Space), a frame back and on (← and →; a second with Shift), a scrubber, the time and the frame,
-				a speed and looping. Every player the catalog shows follows that one clock. A component's stories side by
-				side therefore play in step, and so do stories you compare.
+				A story with a <code>{"<Player>"}</code> in it is a video; nothing else marks it. In the
+				<a href={"${Paths.tooling}#stories"}>stories' catalog</a> (<code>/__rocx/stories</code>, under
+				<code>rocx dev</code>), a transport appears above the stage whenever a story it shows has a live
+				player:
 			</p>
+			<ul>
+				<li>
+					play and pause (Space), a frame back and on (← and →; a second with Shift), the start (Home), a
+					scrubber in time, the time and the frame, a speed (¼× to 2×), and looping;
+				</li>
+				<li>
+					one clock for every player shown: a component's stories side by side, or stories compared, play in
+					step, each sought to its frame at the same time (a shorter one keeps its last frame until the
+					longest ends);
+				</li>
+				<li>
+					<strong>Render</strong> copies the command that films each story shown into an MP4 and a WebM named
+					after it (<code>{"rocx render <url> -o <story>.mp4 -o <story>.webm"}</code>), when the app names this
+					package.
+				</li>
+			</ul>
 			<p>
-				To compare stories, pin any of them in the side (or press P on one), from any component and of either
-				kind. Then open "Compare … side by side". <strong>Render</strong> copies the command that films each
-				video shown into an MP4 and a WebM.
+				Comparing works for any stories, videos or not: the pin beside a story in the side (or P) picks it,
+				and "Compare N side by side" (or C) opens the picked ones together, from any component.
 			</p>
 
 			<Heading id="limits">Not yet</Heading>
 			<ul>
-				<li>A player plays whatever the reader's <code>prefers-reduced-motion</code> says, since Roc can't read a media query yet. Its button pauses it.</li>
-				<li>A player starts when the page goes live, not when it scrolls into view.</li>
-				<li>A demo is driven by its props from the frame, not by real clicks sent at given frames.</li>
-				<li>Rendering runs on your machine, not on the server with an app's data, and videos are silent.</li>
+				<li>
+					<strong>Reduced motion.</strong> A player plays whatever the reader's
+					<code>prefers-reduced-motion</code> says, since nothing in Roc can read a media query yet. Its corner
+					button pauses it. The smallest platform change is a read of the runtime's
+					<code>reducedMotion()</code> (one host function); then a player would rest on its poster.
+				</li>
+				<li>
+					<strong>Playing when seen.</strong> A player starts as the page goes live, not as it scrolls into
+					view; one further down plays its loop meanwhile. An event for an element coming into view would
+					start it there.
+				</li>
+				<li>
+					<strong>Scripted input.</strong> A demo is driven by its props from the frame (a pointer drawn
+					moving, a box ticked at a frame), not by real clicks dispatched at frames.
+				</li>
+				<li>
+					<strong>Encoding as it films.</strong> <code>rocx render</code> hands the frames to ffmpeg after the
+					last is taken: the CLI platform can't write to a child's stdin yet.
+				</li>
+				<li><strong>Audio.</strong> Videos are silent; ffmpeg could mix a track in.</li>
+				<li>
+					<strong>Rendering on the server</strong> with an app's data (a video per post): a plugin with
+					Chromium and ffmpeg beside the server.
+				</li>
 			</ul>
 		</NoHydration>
 	</>

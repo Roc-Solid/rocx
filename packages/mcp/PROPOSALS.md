@@ -89,7 +89,8 @@ primitive for RS256/ES256 verification only if an app needs (a) with JWTs.
 guarded : (Str => Try({ subject : Str, scopes : List(Str) }, [Invalid])), { resource_metadata : Str, scopes : List(Str) } -> Middleware(c, { token : { subject : Str, scopes : List(Str) }, context : c })
 ```
 
-**Depends on it.** Nothing in v1. With it, the README's middleware example becomes a line.
+**Depends on it.** Nothing in v1. With it, the docs page's middleware example
+([Who may ask](https://roc-solid.github.io/ecosystem/mcp#access)) becomes a line.
 
 **Undo.** Each part is additive: drop `guarded`, or the oauth package.
 

@@ -8,7 +8,8 @@ import ../../../Generated/Paths
 
 ## The slack package, a plugin: a Slack bot whose messages reach the app's handler with a client
 ## that has packages/chat's methods. Installing it, a Slack app from a manifest, how events arrive
-## (Socket Mode, or the Events API), what reaches the handler, the client, and the example. Static.
+## (Socket Mode, or the Events API), what reaches the handler, the client, Markdown as Slack's
+## mrkdwn, the modules, and the example. Static.
 meta = {
 	title: "Slack",
 	description: "packages/slack, a plugin for Roc Solid's server: a Slack bot over Socket Mode or the Events API, answering with a handler written for packages/chat, in plain Roc.",
@@ -18,6 +19,8 @@ meta = {
 		{ id: "events", label: "How events arrive" },
 		{ id: "handler", label: "What reaches the handler" },
 		{ id: "client", label: "The client" },
+		{ id: "mrkdwn", label: "Markdown to mrkdwn" },
+		{ id: "modules", label: "The modules" },
 		{ id: "example", label: "The example app" },
 	],
 }
@@ -51,7 +54,8 @@ view! = |_|
 				credential instead, as a function called once as the server starts
 				(<code>{"bot_token!: |{}| Vault.slack_token!({})"}</code>, <code>app_token!</code>,
 				<code>signing_secret!</code>), so a secret never sits in the code; <code>api_url</code>
-				(<code>SLACK_API_URL</code>) is a value. Once started it says who the bot is:
+				(<code>SLACK_API_URL</code>, <code>https://slack.com/api</code> unless set; the tests point it at their
+				stand-in) is a value. Once started it says who the bot is:
 			</p>
 			<Code source={"Slack bot @helpdesk (U0123ABC), hearing events over Socket Mode"} plain numbers={Bool.False} />
 
@@ -66,68 +70,122 @@ view! = |_|
 				numbers={Bool.False}
 			/>
 			<p>
-				Install it (the bot token, <code>xoxb-…</code>), make an app-level token with
-				<code>connections:write</code> under Basic Information (<code>xapp-…</code>), and invite the bot into a
-				channel. It answers whoever writes to it where it is invited, so where it is invited decides who may
-				reach it.
+				Install it (<strong>Install App</strong> gives the bot token, <code>xoxb-…</code>), make an app-level
+				token with <code>connections:write</code> under <strong>Basic Information → App-Level Tokens</strong>
+				(<code>xapp-…</code>), and invite the bot into a channel (<code>/invite @helpdesk</code>), or write to
+				it under <strong>Apps</strong> in Slack's sidebar. It answers whoever writes to it where it is invited,
+				so where it is invited decides who may reach it.
+			</p>
+			<p>
+				For the Events API instead (a deployed app with a public URL), set <code>socket_mode_enabled: false</code>
+				and add <code>request_url: https://example.com/slack/events</code> under
+				<code>event_subscriptions</code>. Slack checks the URL when it is saved, and the route answers its
+				challenge. The signing secret is under <strong>Basic Information</strong>.
 			</p>
 
 			<Heading id="events">How events arrive</Heading>
 			<ul>
 				<li>
-					<strong>Socket Mode</strong> (<code>SLACK_APP_TOKEN</code>): the plugin keeps a WebSocket open to
-					Slack, acknowledges each envelope at once, and connects again when Slack asks or the connection
-					breaks. No public URL: it works on a laptop.
+					<strong>Socket Mode</strong> (<code>SLACK_APP_TOKEN</code>): the plugin asks Slack for a connection
+					(<code>apps.connections.open</code>) and keeps a WebSocket open to it (loop <code>slack.socket</code>).
+					It acknowledges each envelope at once, and connects again when Slack asks (<code>disconnect</code>) or
+					the connection breaks, waiting longer each time, a minute at most. No public URL: it works on a
+					laptop.
 				</li>
 				<li>
 					<strong>The Events API</strong> (<code>SLACK_SIGNING_SECRET</code>): Slack POSTs each event to a route
-					of yours, which checks its signature and its age (five minutes at most), answers the URL's challenge,
-					and acknowledges at once:
+					of yours. <code>Slack.events_route!</code> checks its signature (<code>v0=</code> and the HMAC-SHA256,
+					under the signing secret, of <code>{"v0:<timestamp>:<body>"}</code>, compared in constant time) and its
+					age (five minutes at most): a request that fails either is a 401. It answers the URL's challenge, and
+					acknowledges each event with a 200 at once:
 				</li>
 			</ul>
 			<Code title={Sources.slack_example_route.file} source={Sources.slack_example_route.rocx} />
 			<p>
-				Either way the event waits in a queue in the server's memory, and the plugin's worker hands messages to
-				your handler one at a time, in order, so a long answer never keeps Slack waiting past its three seconds.
-				An event Slack sends again is handled once.
+				Either way the event waits in a queue in the server's memory (<a href={Paths.platform_kv}>Kv</a>, its
+				last 1,000), and the plugin's worker (loop <code>slack.worker</code>) hands messages to your handler one
+				at a time, in order, so a long answer never keeps Slack waiting past its three seconds. An event Slack
+				sends again (it retries what it thinks wasn't received, with the same id) is handled once.
 			</p>
 
 			<Heading id="handler">What reaches the handler</Heading>
 			<p>
-				A mention in a channel, answered in its own thread, and a direct message, answered where it was written.
-				The bot's own messages, other bots', edits and joins don't reach it. The text comes as Markdown, the
-				mention taken out; the writer's name is looked up and kept a day. The example's handler, which knows
-				nothing of Slack:
+				A mention in a channel (<code>app_mention</code>), answered in a thread of its own: the mention's, or
+				the thread the mention was in. A direct message (<code>message</code> in an <code>im</code>), answered at
+				the conversation's top level, or in the thread it was in. The bot's own messages, other bots', edits,
+				deletions and joins don't reach it, nor do messages in a channel that don't mention the bot; a mention
+				comes as its own <code>app_mention</code>, answered once.
+			</p>
+			<p>
+				Each comes as a <a href={"${Paths.ecosystem_chat}#message"}><code>Chat.Message</code></a>. The bot's
+				mention is taken out of the text, and Slack's markup is read back as Markdown:
+				<code>{"<url|label>"}</code> becomes <code>[label](url)</code>, <code>{"<#C1|general>"}</code> becomes
+				<code>#general</code>, and <code>{"&amp;"}</code>, <code>{"&lt;"}</code> and <code>{"&gt;"}</code> become
+				the characters. The writer's name is looked up (<code>users.info</code>: their display name, else their
+				real name, else their handle) and kept a day. The example's handler, which knows nothing of Slack:
 			</p>
 			<Code title={Sources.slack_example_helpdesk.file} source={Sources.slack_example_helpdesk.rocx} />
-			<p>A handler's <code>Err</code> is logged, and the next message goes on.</p>
+			<p>
+				A handler's <code>Err</code> is logged (<code>slack: the handler failed</code>, with the event and the
+				reason), and the next message goes on.
+			</p>
 
 			<Heading id="client">The client</Heading>
 			<TableWrap>
 				<table>
 					<thead><tr><th>Method</th><th>What it calls</th></tr></thead>
 					<tbody>
-						<tr><td><code>reply!</code></td><td><code>chat.postMessage</code> in the thread, the Markdown written as Slack's mrkdwn, links not unfurled</td></tr>
-						<tr><td><code>edit!</code>, <code>react!</code></td><td><code>chat.update</code>; <code>reactions.add</code> (<code>"👀"</code> or Slack's name)</td></tr>
-						<tr><td><code>working!</code></td><td>👀 on the message while the bot works, taken off after</td></tr>
-						<tr><td><code>history!</code></td><td><code>conversations.replies</code>, or a direct conversation's <code>conversations.history</code></td></tr>
-						<tr><td><code>download!</code></td><td>a file's private URL, with the bot's token</td></tr>
-						<tr><td><code>{"call!(method, fields)"}</code></td><td>any Web API method; a rate limit is waited out as <code>retry-after</code> says</td></tr>
+						<tr><td><code>name</code>, <code>max_length</code></td><td><code>"slack"</code>, and 3,500 bytes: Slack takes more, but cuts text off past about 4,000 characters in places</td></tr>
+						<tr><td><code>{"reply!(message, text)"}</code></td><td><code>chat.postMessage</code> in the message's thread (<code>thread_ts</code>), the Markdown written as Slack's mrkdwn (<a href="#mrkdwn">below</a>), links not unfurled</td></tr>
+						<tr><td><code>{"edit!(sent, text)"}</code></td><td><code>chat.update</code></td></tr>
+						<tr><td><code>{"react!(message, emoji)"}</code></td><td><code>reactions.add</code>: a character (<code>"👀"</code>, <code>"✅"</code>, <code>"👍"</code>, <code>"🎉"</code>, … the common ones) or Slack's name (<code>"eyes"</code>, <code>":tada:"</code>); one already there is fine</td></tr>
+						<tr><td><code>{"working!(message, on)"}</code></td><td>👀 on the message while the bot works, taken off after</td></tr>
+						<tr><td><code>{"history!(message, limit)"}</code></td><td><code>conversations.replies</code> for a thread, <code>conversations.history</code> for a direct conversation's top level; oldest first; <code>bot</code> on the bot's own</td></tr>
+						<tr><td><code>{"download!(file)"}</code></td><td>the file's private URL, read with the bot's token (32 MiB at most)</td></tr>
+						<tr><td><code>{"call!(method, fields)"}</code></td><td>any Web API method, its arguments as JSON's fields: its answer, or Slack's error (<code>channel_not_found</code>)</td></tr>
+						<tr><td><code>{"named!(message)"}</code></td><td>the message with its writer's name, as the worker gives it to the handler</td></tr>
 					</tbody>
 				</table>
 			</TableWrap>
 			<p>
 				<code>{"Slack.client!({})"}</code> is the client for a message the app sends on its own, a reminder or a
-				report.
+				report: <code>Err(Off)</code> without the plugin or a token. Every Web API call is a POST of JSON with
+				the bot's token. A rate limit (429) is waited out as <code>retry-after</code> says (30 s at most), twice
+				at most.
 			</p>
+
+			<Heading id="mrkdwn">Markdown to mrkdwn</Heading>
+			<p>A handler writes Markdown; <code>Mrkdwn.of_markdown(text)</code> writes it as Slack's mrkdwn:</p>
+			<ul>
+				<li><code>**bold**</code> (or <code>__bold__</code>) becomes <code>*bold*</code>; <code>*italic*</code> becomes <code>_italic_</code>; <code>~~struck~~</code> becomes <code>~struck~</code>.</li>
+				<li><code>[text](url)</code> becomes <code>{"<url|text>"}</code>.</li>
+				<li>A heading becomes a bold line, and a bullet becomes <code>•</code>.</li>
+				<li>Code spans and fenced blocks are kept as they are.</li>
+				<li><code>{"&"}</code>, <code>{"<"}</code> and <code>{">"}</code> are escaped everywhere, as Slack asks, except a quote's <code>{">"}</code> at the start of a line.</li>
+				<li>A lone <code>*</code> (<code>2 * 3</code>) and <code>snake_case</code> stay as written, and so does what Slack has no form for (a table, an image).</li>
+			</ul>
+
+			<Heading id="modules">The modules</Heading>
+			<TableWrap>
+				<table>
+					<thead><tr><th>Module</th><th>What it is</th></tr></thead>
+					<tbody>
+						<tr><td><code>Slack</code></td><td><code>plugin</code> and its <code>Options</code>, <code>client!</code>, <code>events_route!</code>, <code>call!</code>, packages/chat's methods, <code>named!</code></td></tr>
+						<tr><td><code>Events</code></td><td>what Slack sends, read: <code>signed</code>, <code>outer</code> (an Events API body), <code>envelope</code> and <code>ack</code> (Socket Mode), <code>message</code> (an event as a <code>Chat.Message</code>), <code>of_history</code></td></tr>
+						<tr><td><code>Mrkdwn</code></td><td><code>of_markdown</code>, <code>escaped</code></td></tr>
+					</tbody>
+				</table>
+			</TableWrap>
 
 			<Heading id="example">The example app</Heading>
 			<p>
 				<code>packages/slack/example</code> is Acme's helpdesk: <code>help</code>, <code>history</code> (the
 				thread's messages, counted), <code>long</code> (an answer in pieces), and anything else said back. Its
-				tests run it against a stand-in for Slack and check what it asked of Slack; they never call Slack. The
-				package's <code>README.md</code> is the reference, and its <code>PROPOSALS.md</code> what is next:
-				buttons, slash commands, a thread's replies without a mention, a workspace installing the app.
+				tests (<code>packages/slack/test</code>) run it against a stand-in for Slack
+				(<code>test/stand-in.mjs</code>) and check what it asked of Slack; they never call Slack. The package's
+				<code>PROPOSALS.md</code> says what is next: buttons and the actions they send, slash commands, a
+				thread's replies without a mention, more than one message answered at once, and a workspace installing
+				the app (OAuth) rather than one bot token.
 			</p>
 		</NoHydration>
 	</>

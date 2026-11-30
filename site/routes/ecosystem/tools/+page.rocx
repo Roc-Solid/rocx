@@ -66,7 +66,14 @@ view! = |_|
 				<code>McpHttp.respond!</code> gives its tools a <code>McpHttp.Caller(c)</code> (the request, who is
 				asking, <code>progress!</code>), so the same tools reach it through <code>Tool.with_context</code>,
 				which makes a tool's context from its caller's (<code>{"|_caller| {}"}</code> here;
-				<code>{"|caller| caller.context"}</code> passes on what the route's middleware handed on).
+				<code>{"|caller| caller.context"}</code> passes on what the route's middleware handed on). A
+				function that reads no context (<code>{"add! : { text : Str }, ctx => …"}</code>) can be made a
+				tool for both.
+			</p>
+			<p>
+				Each package sends what its side needs. An MCP client is told a tool's hints, its answer's schema
+				(<code>answers</code>) and whether it reports progress (<code>reporting</code>); Claude is sent a
+				tool's name, description and arguments' schema.
 			</p>
 
 			<Heading id="modules">The modules</Heading>
@@ -74,9 +81,9 @@ view! = |_|
 				<table>
 					<thead><tr><th>Module</th><th>What it has</th></tr></thead>
 					<tbody>
-						<tr><td><code>Tool</code></td><td><code>Tool.typed(name, description, schema, run!)</code> reads the arguments into a Roc type and writes the answer as JSON; <code>Tool.typed_with_params</code> reads two types from one object (an endpoint's path params and its body); <code>Tool.new</code> takes any JSON and answers with content. Hints for an MCP client: <code>read_only</code>, <code>additive</code>, <code>idempotent</code>, <code>closed_world</code>. Also <code>titled</code>, <code>answers(schema)</code> and <code>reporting</code>; <code>with_context</code>, the tool for a caller whose context is another (an MCP server's); <code>doing</code>, what a person is shown while it runs; <code>with_listener</code>, for a tool that tells its caller what it does and what it cost (an agent: <code>Tool.Listener</code>, <code>Tool.Ran</code>); and <code>Tool.Update</code>, what a page can show meanwhile.</td></tr>
-						<tr><td><code>Content</code></td><td>What a tool answers with: text, an image or a sound (bytes), a link to a resource, or a resource's contents held whole (<code>Content.Contents</code>). <code>Content.to_json</code> writes MCP's content block; the AI package writes the Messages API's from the same value.</td></tr>
-						<tr><td><code>JsonValue</code></td><td>Any JSON, read a field at a time (<code>parse</code>, <code>get</code>, <code>to_text</code>, <code>to_str</code>). <code>decode</code> turns it into a Roc type and <code>encode</code> makes one from a Roc value. A number keeps the text it came as, so an id or an <code>I64</code> goes back exactly.</td></tr>
+						<tr><td><code>Tool</code></td><td><code>Tool.typed(name, description, schema, run!)</code> reads the arguments into a Roc type and writes the answer as JSON. <code>Tool.typed_with_params(name, description, params_schema, body_schema, run!)</code> reads two types from one object (an endpoint's path params and its body), their schemas merged. <code>Tool.new(name, description, schema, run!)</code> takes any JSON and answers an <code>Outcome</code>: <code>Tool.text</code>, <code>Tool.structured</code>, <code>Tool.answer</code>. Hints for an MCP client: <code>read_only</code>, <code>additive</code>, <code>idempotent</code>, <code>closed_world</code>. Also <code>titled</code>, <code>answers(schema)</code> and <code>reporting</code>; <code>with_context(tool, from)</code>, the tool for a caller whose context is another (an MCP server's <code>McpHttp.Caller(c)</code>: <code>from</code> makes the tool's context from the caller's); <code>doing</code>, what a person is shown while it runs (<code>doing_of</code> reads it); <code>with_listener</code> and <code>listener_of</code>, for a tool that tells its caller what it does and what it cost (an agent: <code>Tool.Listener</code>, <code>Tool.Ran</code>); and <code>Tool.Update</code>, what a page can show meanwhile.</td></tr>
+						<tr><td><code>Content</code></td><td>What a tool answers with: <code>Text</code>, <code>Image</code> and <code>Audio</code> (bytes, sent as Base64), <code>Link</code> (to a resource), and <code>Embedded</code>, a resource's contents held whole (<code>Content.Contents</code>, which the MCP package's <code>Resource.Contents</code> is). Helpers: <code>Content.text</code>, <code>Content.image</code>, <code>Content.link</code>. <code>Content.to_json</code> writes MCP's content block; the AI package writes the Messages API's from the same value.</td></tr>
+						<tr><td><code>JsonValue</code></td><td>Any JSON, read a field at a time (<code>parse</code>, <code>get</code>, <code>to_text</code>, <code>is_object</code>, <code>to_str</code>). <code>decode</code> turns it into a Roc type and <code>encode</code> makes one from a Roc value, through <code>Json</code>. Written by hand: <code>int</code>, <code>uint</code>, <code>object_of</code> (an object of the fields given), <code>text_unless_empty</code>. A number keeps the text it came as, so an id or an <code>I64</code> goes back exactly.</td></tr>
 					</tbody>
 				</table>
 			</TableWrap>
@@ -88,10 +95,13 @@ view! = |_|
 			<p>
 				A tool can say what a person sees while it runs: <code>{"tool.doing(\"Looking for your info…\")"}</code>.
 				When a call asks the AI package for <a href={"${Paths.ecosystem_ai}#updates"}>updates</a>, each tool
-				that starts is a <code>Tool.Update</code> its page can show (<code>Using</code>, with that line), and
-				so is each note the model writes between tool calls (<code>Progress</code>). An agent used as a tool
-				runs with a listener (<code>with_listener</code>), so its own updates reach the page too, and it
-				answers what it cost (<code>Tool.Ran</code>), which its caller counts in its own.
+				that starts is a <code>Tool.Update</code> its page can show (<code>{"Using({ agent, tool, says })"}</code>,
+				with that line), and so is each note the model writes between tool calls
+				(<code>{"Progress({ agent, says })"}</code>). An agent used as a tool
+				runs with a listener (<code>with_listener</code>): given whether its caller wants its updates and
+				where to tell them (<code>Tool.Listener</code>), its own updates reach the page too, and it answers
+				what it cost in US dollars (<code>Tool.Ran</code>), which its caller counts in its own. An MCP server
+				runs a tool without a listener.
 			</p>
 
 			<Heading id="limits">What isn't here</Heading>

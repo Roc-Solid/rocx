@@ -12,7 +12,7 @@ in the browser's or the server's Roc: the host does it, as one hosted function
 checked, and in `engine/src/hosted.rs` if a page ever needs it (D-158: one place for every target).
 With it, the package adds `Auth.password!` (set or change one, signing out everywhere else) and a
 `POST /auth/password` that checks an address and a password, a refusal the same whether the address
-is known or not, and the guard's rate limit named in the README.
+is known or not, and the guard's rate limit named on the docs site's Auth page ("Safety").
 
 ## 2. Passkeys (WebAuthn)
 

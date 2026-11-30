@@ -122,25 +122,28 @@ view! = |_|
 			<p>
 				To colour code, <code>Markdown.highlight(lines)</code> makes a <code>code</code> hook from any
 				highlighter. <code>lines(text, lang)</code> returns the code's lines, each a list of tokens
-				(<code>{"{ kind : Str, text : Str }"}</code>). A token with a kind becomes a
-				<code>{"<span class=\"t-kind\">"}</code> for your CSS to colour.
+				(<code>Markdown.Token</code>, <code>{"{ kind : Str, text : Str }"}</code>, its kind <code>""</code>
+				for plain text). A token with a kind becomes a <code>{"<span class=\"t-kind\">"}</code> for your CSS
+				to colour. These docs' <code>Highlight</code> (<code>site/Ui/Highlight.roc</code>) gives exactly
+				these, though an app can't import it yet:
 			</p>
+			<Code source={"<Markdown source={doc} code={Markdown.highlight(|text, lang| if (lang == \"html\") Highlight.lines(text, Markup) else Highlight.lines(text, Code))} />"} numbers={Bool.False} />
 
 			<Heading id="props">{"<Markdown>"}</Heading>
 			<TableWrap>
 				<table>
-					<thead><tr><th>Prop</th><th>What it is</th></tr></thead>
+					<thead><tr><th>Prop</th><th>Default</th><th>What it is</th></tr></thead>
 					<tbody>
-						<tr><td><code>source : Str</code></td><td>The Markdown.</td></tr>
-						<tr><td><code>doc : List(Block)</code></td><td>Or the document, already parsed for something else too (a table of contents).</td></tr>
-						<tr><td><code>raw : [Escape, Drop]</code></td><td>Raw HTML in the source: shown as text (<code>Escape</code>, the default) or left out (<code>Drop</code>).</td></tr>
-						<tr><td><code>class : Str</code></td><td>The class of the <code>{"<div>"}</code> it renders in: <code>"markdown"</code> by default.</td></tr>
-						<tr><td><code>{"heading : Markdown.Heading -> Html"}</code></td><td>Draws a heading, given <code>{"{ level, id, text, children }"}</code>. The default is <code>{"<h2 id=\"…\">"}</code> for a level 2.</td></tr>
-						<tr><td><code>{"code : Markdown.Code -> Html"}</code></td><td>Draws a code block, given <code>{"{ lang, info, text }"}</code>. <code>lang</code> is the info string's first word (<code>roc</code> after three backticks), or <code>""</code>. The default is <code>{"<pre><code class=\"language-roc\">"}</code>.</td></tr>
-						<tr><td><code>{"link : Markdown.Link -> Html"}</code></td><td>Draws a link, given <code>{"{ url, title, children }"}</code>.</td></tr>
-						<tr><td><code>{"image : Markdown.Image -> Html"}</code></td><td>Draws an image, given <code>{"{ url, title, alt }"}</code>.</td></tr>
-						<tr><td><code>{"footnote : Markdown.Footnote -> Html"}</code></td><td>Draws a footnote's reference in the text, given <code>{"{ number, href, id }"}</code>.</td></tr>
-						<tr><td><code>{"notes : List(Markdown.Note) -> Html"}</code></td><td>Draws the notes at the end, given each one's <code>{"{ number, id, children, backs }"}</code>.</td></tr>
+						<tr><td><code>source : Str</code></td><td><code>""</code></td><td>The Markdown.</td></tr>
+						<tr><td><code>doc : List(Block)</code></td><td><code>[]</code></td><td>Or the document, already parsed for something else too (a table of contents). Used when it isn't empty.</td></tr>
+						<tr><td><code>raw : [Escape, Drop]</code></td><td><code>Escape</code></td><td>Raw HTML in the source: shown as text (<code>Escape</code>) or left out (<code>Drop</code>).</td></tr>
+						<tr><td><code>class : Str</code></td><td><code>"markdown"</code></td><td>The class of the <code>{"<div>"}</code> it renders in.</td></tr>
+						<tr><td><code>{"heading : Markdown.Heading -> Html"}</code></td><td><code>Markdown.heading</code></td><td>Draws a heading, given <code>{"{ level, id, text, children }"}</code>. The default is <code>{"<h2 id=\"…\">"}</code> for a level 2.</td></tr>
+						<tr><td><code>{"code : Markdown.Code -> Html"}</code></td><td><code>Markdown.code</code></td><td>Draws a code block, given <code>{"{ lang, info, text }"}</code>. <code>lang</code> is the info string's first word (<code>roc</code> after three backticks), or <code>""</code>. The default is <code>{"<pre><code class=\"language-roc\">"}</code>.</td></tr>
+						<tr><td><code>{"link : Markdown.Link -> Html"}</code></td><td><code>Markdown.link</code></td><td>Draws a link, given <code>{"{ url, title, children }"}</code>.</td></tr>
+						<tr><td><code>{"image : Markdown.Image -> Html"}</code></td><td><code>Markdown.image</code></td><td>Draws an image, given <code>{"{ url, title, alt }"}</code>.</td></tr>
+						<tr><td><code>{"footnote : Markdown.Footnote -> Html"}</code></td><td><code>Markdown.footnote</code></td><td>Draws a footnote's reference in the text, given <code>{"{ number, href, id }"}</code> (<code>#fn-salt</code>, <code>fnref-salt</code>). The default is <code>{"<sup class=\"footnote-ref\"><a …>1</a></sup>"}</code>.</td></tr>
+						<tr><td><code>{"notes : List(Markdown.Note) -> Html"}</code></td><td><code>Markdown.notes</code></td><td>Draws the notes at the end, given each one's <code>{"{ number, id, children, backs }"}</code> (<code>backs</code>: where each reference to it is, for links back). The default is <code>{"<section class=\"footnotes\"><ol>…</ol></section>"}</code>, with <code>↩</code> links labelled in English.</td></tr>
 					</tbody>
 				</table>
 			</TableWrap>
@@ -154,13 +157,34 @@ view! = |_|
 			<Heading id="footnotes">Footnotes</Heading>
 			<p>
 				Footnotes are GitHub's: <code>{"[^salt]"}</code> in the text refers to a note, and
-				<code>{"[^salt]: About 2% of the flour's weight."}</code> on its own line is the note. Notes are
-				numbered in the order the text first refers to them, and put at the end. A note nothing refers to is
-				left out; a reference to a missing note stays text, as on GitHub. The default hooks draw what GitHub
-				draws: a numbered <code>{"<sup>"}</code> link, and a list of notes, each with a link back
-				(<code>↩</code>) to every reference. The back links are labelled in English, so a page in another
-				language gives its own <code>notes</code> hook. <code>Md.footnote_problems(source)</code> lists what is
-				wrong with a file's footnotes, for a build or a test.
+				<code>{"[^salt]: About 2% of the flour's weight."}</code> on a line of its own, anywhere in the
+				document, is the note. A note's further lines are indented four spaces (or continue its paragraph),
+				so a note may hold paragraphs, lists or code:
+			</p>
+			<Code source={footnotes_sample} plain numbers={Bool.False} />
+			<p>
+				<code>Md.parse</code> numbers the notes in the order the text first refers to them, and puts them at
+				the end of the document as one <code>Footnotes</code> block. A reference is an
+				<code>Inline.Footnote</code>; its <code>nth</code> says which reference to its note it is. A note
+				nothing refers to is left out, a reference to a missing note stays text, and labels match without
+				case, as on GitHub.
+			</p>
+			<p>
+				<code>Md.to_html</code> writes them as cmark-gfm does:
+				<code>{"<sup class=\"footnote-ref\"><a href=\"#fn-salt\" id=\"fnref-salt\" data-footnote-ref>1</a></sup>"}</code>
+				in the text, then <code>{"<section class=\"footnotes\" data-footnotes>"}</code> with a link back
+				(<code>↩</code>) to each reference. The default hooks draw the same. The back links are labelled in
+				English, so a page in another language gives its own <code>notes</code> hook, with a heading and
+				labels in its language:
+			</p>
+			<Code source={notes_hook} numbers={Bool.False} />
+			<p>
+				<code>Md.footnotes(doc)</code> is the notes. <code>{"Md.footnote_id(\"salt\")"}</code> and
+				<code>{"Md.footnote_ref_id(\"salt\", 2)"}</code> are the anchors (<code>fn-salt</code>,
+				<code>fnref-salt-2</code>). <code>Md.footnote_problems(source)</code> lists what is wrong, for a
+				build's or a test's check of what writers write: a reference to a note that isn't there, a note
+				given twice, and a note nothing refers to (<code>{"[^cloth] is a note nothing refers to"}</code>).
+				<a href={Paths.examples_journal}>examples/journal</a> checks its posts this way.
 			</p>
 
 			<Heading id="safety">Safe by default</Heading>
@@ -179,10 +203,14 @@ view! = |_|
 				<MarkdownSafety drop={Bool.True} />
 			</div>
 			<p>
-				Either way, the link's <code>href</code> is <code>about:invalid#rocx-unsafe-url</code>. A URL may be
-				relative, or start with <code>http:</code>, <code>https:</code>, <code>mailto:</code> or
-				<code>tel:</code>. Anything else is replaced, even with tabs or line breaks hidden in it, as the
-				platform does for every <code>href</code> (<a href={Paths.safety}>Safety</a>).
+				Either way, the link's <code>href</code> is <code>about:invalid#rocx-unsafe-url</code>. A link's or an
+				image's URL may be relative, or start with <code>http:</code>, <code>https:</code>,
+				<code>mailto:</code> or <code>tel:</code>. Anything else (<code>javascript:</code>,
+				<code>data:</code>, <code>vbscript:</code>) is replaced, even with tabs or line breaks hidden in it.
+				<code>Md.to_html</code> checks with <code>Md.safe_url</code>; <code>{"<Markdown>"}</code> leaves it
+				to the platform's <code>Html</code>, which checks every URL it renders the same way
+				(<a href={Paths.safety}>Safety</a>) and, like any <code>{"<img>"}</code>, lets an image's
+				<code>data:image/…</code> URL through.
 			</p>
 			<p>
 				For HTML text from a source you wrote yourself, <code>Md.to_html_with(doc, {"{ raw: Trusted }"})</code>
@@ -213,9 +241,13 @@ view! = |_|
 			<p>
 				An entry is <code>{"{ id, data, body, doc }"}</code>: its path without <code>.md</code>, its
 				frontmatter, its body, and the body parsed. <code>Frontmatter.read(source)</code> does the same for one
-				file. The YAML reader covers what frontmatter uses: maps, lists (<code>- item</code> or
-				<code>[a, b]</code>), inline maps, quoted and plain text, <code>|</code> and <code>{">"}</code> blocks,
-				comments, and null, which leaves a field to its default. It doesn't read anchors, aliases or tags.
+				file. A missing field without a default, a value of the wrong kind, a tag the union doesn't have, a
+				key set twice or a line indented wrong is an error that says which, and where
+				(<code>Yaml.describe(problem)</code> words it). The YAML reader covers what frontmatter uses: maps,
+				lists (<code>- item</code> or <code>[a, b]</code>), inline maps (<code>{"{ a: 1 }"}</code>), quoted
+				and plain text, <code>|</code> and <code>{">"}</code> blocks, comments, and null (<code>~</code>,
+				<code>null</code>, or nothing), which leaves a field to its default. It doesn't read anchors,
+				aliases, tags, several documents, or keys that aren't scalars.
 			</p>
 			<Callout kind="note" title="In an app, rocx finds the files">
 				<p>
@@ -228,22 +260,41 @@ view! = |_|
 					for the app to read its own way.
 				</p>
 			</Callout>
+			<p>
+				A folder's module is named for it (<code>content/blog-posts/</code> is <code>BlogPosts</code>,
+				D-042). With one <code>.roc</code> file beside the Markdown, named for the frontmatter's type, the
+				module reads the files too:
+			</p>
+			<Code source={collection_tree} plain numbers={Bool.False} />
+			<Code source={collection_calls} numbers={Bool.False} />
+			<p>
+				<code>all</code> is read when the app is built, so a file whose frontmatter is wrong fails the build,
+				naming the file and the field (<code>content/posts/hello: title is missing</code>). A typed folder
+				needs the markdown package in the app's header; rocx says so if it's missing. A folder with no type
+				has <code>files</code> alone, for <code>Collection.load(Posts.files)</code>, or for several folders
+				of one type read together (<a href={Paths.examples_journal}>examples/journal</a> reads
+				<code>content/en/</code> and <code>content/pl/</code> as one collection of posts). The browser's copy
+				has the files too, for a component that reads one. Outside <code>content/</code>, list the files
+				yourself, each imported as text, as this page does above.
+			</p>
 
 			<Heading id="modules">The modules</Heading>
 			<p>
-				<code>roc test packages/markdown/main.roc</code> runs the package's tests, 202 of them examples from
-				the CommonMark and GitHub Flavored Markdown specs. The package's README has the full API.
+				The parser is plain Roc on no platform, so the server, a component in the browser and a test all use
+				the same functions. <code>roc test packages/markdown/main.roc</code> runs every module's
+				<code>expect</code>s, 202 of them examples from the CommonMark and GitHub Flavored Markdown specs.
 			</p>
 			<TableWrap>
 				<table>
 					<thead><tr><th>Module</th><th>What it does</th></tr></thead>
 					<tbody>
-						<tr><td><code>Md</code></td><td><code>parse(source)</code> makes the document. <code>to_html(doc)</code> writes it as HTML text (for a feed or an email), and <code>to_html_with(doc, {"{ raw, ids }"})</code> with options. Also <code>headings</code>, <code>slug</code>, <code>words</code>, <code>reading_minutes</code>, <code>safe_url</code>, <code>href</code>, <code>escape</code>, and the footnote helpers.</td></tr>
-						<tr><td><code>Block</code></td><td>A block: <code>Paragraph</code>, <code>Heading</code>, <code>Code</code>, <code>Quote</code>, <code>Unordered</code>, <code>Ordered</code>, <code>Table</code>, <code>Raw</code> (an HTML block), <code>Rule</code>, <code>Footnotes</code>. A list's item is <code>{"{ task : [None, Open, Done], blocks }"}</code>. <code>Block.plain(doc)</code> is the document's words.</td></tr>
-						<tr><td><code>Inline</code></td><td>What text is made of: <code>Text</code>, <code>Code</code>, <code>Emph</code>, <code>Strong</code>, <code>Strike</code>, <code>Link</code>, <code>Image</code>, <code>Raw</code>, <code>Footnote</code>, <code>Break</code>, <code>SoftBreak</code>. <code>Inline.plain</code> is the words.</td></tr>
-						<tr><td><code>Frontmatter</code></td><td><code>read(source)</code> decodes the frontmatter into your record and returns the body too; <code>split(source)</code> separates them without decoding.</td></tr>
+						<tr><td><code>Md</code></td><td><code>parse(source)</code> makes the document. <code>to_html(doc)</code> writes it as HTML text (a feed's, an email's), raw HTML escaped and headings without ids; <code>{"to_html_with(doc, { raw, ids })"}</code> with options (<code>raw : [Escape, Drop, Trusted]</code>, <code>ids : Bool</code>, both optional). <code>headings(doc)</code> (a table of contents: <code>{"{ level, id, text }"}</code>), <code>slug(text)</code>, <code>words(doc)</code>, <code>reading_minutes(doc)</code> (200 words a minute, rounded up), <code>safe_url(url)</code>, <code>href(url)</code> (percent-encodes what a URL can't hold), <code>escape(text)</code>. Footnotes: <code>footnotes(doc)</code>, <code>footnote_id(label)</code>, <code>footnote_ref_id(label, nth)</code>, <code>footnote_problems(source)</code>.</td></tr>
+						<tr><td><code>Block</code></td><td>A block: <code>Paragraph</code>, <code>{"Heading({ level, id, content })"}</code>, <code>{"Code({ lang, info, text })"}</code>, <code>Quote</code>, <code>{"Unordered({ tight, items })"}</code>, <code>{"Ordered({ start, tight, items })"}</code>, <code>{"Table({ align, head, rows })"}</code>, <code>Raw</code> (an HTML block), <code>Rule</code>, <code>Footnotes(List(Note))</code>. An item is <code>{"{ task : [None, Open, Done], blocks }"}</code>; a note is <code>{"{ label, number, refs, blocks }"}</code>. <code>Block.plain(doc)</code> is the document's words.</td></tr>
+						<tr><td><code>Inline</code></td><td>What text is made of: <code>Text</code>, <code>Code</code>, <code>Emph</code>, <code>Strong</code>, <code>Strike</code>, <code>{"Link({ url, title, content })"}</code>, <code>{"Image({ url, title, alt })"}</code>, <code>Raw</code>, <code>{"Footnote({ label, number, nth })"}</code>, <code>Break</code>, <code>SoftBreak</code>. <code>Inline.plain(content)</code> is the words.</td></tr>
+						<tr><td><code>Frontmatter</code></td><td><code>read(source)</code>: the YAML between the <code>---</code> lines at a file's start, decoded into your record, and the body. <code>split(source)</code>: the YAML, the body, and the body's first line number, undecoded.</td></tr>
 						<tr><td><code>Yaml</code></td><td>The YAML frontmatter is written in: <code>parse</code>, <code>decode</code> (into any type with a parser), <code>get</code>, <code>describe(problem)</code>.</td></tr>
-						<tr><td><code>Collection</code></td><td>Files as entries: <code>load</code>, <code>entry</code>, <code>find</code>, <code>describe</code>, and the type <code>Collection.Entry(data)</code>.</td></tr>
+						<tr><td><code>Collection</code></td><td>Files as entries: <code>load(files)</code>, <code>entry(path, source)</code>, <code>find(entries, id)</code>, <code>id(path)</code>, <code>describe(problem)</code>. <code>Collection.Entry(data)</code> is <code>{"{ id, data, body, doc }"}</code>.</td></tr>
+						<tr><td><code>Spec</code></td><td>Nothing to import: examples from the specs, as <code>expect</code>s.</td></tr>
 					</tbody>
 				</table>
 			</TableWrap>
@@ -269,23 +320,35 @@ view! = |_|
 					The parser passes 649 of CommonMark 0.31.2's 652 examples. The other three are bare links
 					(<code>https://…</code>, <code>www.…</code>, <code>someone@example.com</code>), which GitHub's
 					extension links and CommonMark leaves as text. Every GitHub extension example passes except the tag
-					filter.
+					filter (the specs' HTML passes raw HTML through, so they are checked with
+					<code>raw: Trusted</code>). <code>Spec.roc</code> runs 202 of these examples.
 				</li>
-				<li><code>{"<Markdown>"}</code>, its hooks and <code>Markdown.highlight</code>, on the server and in the browser.</li>
-				<li>Frontmatter read into a record, collections found under <code>content/</code>, and a bad file failing the build.</li>
+				<li><code>{"<Markdown>"}</code>, its hooks and <code>Markdown.highlight</code>, on the server and in the browser, whose wasm renders the same page as the server.</li>
+				<li>Frontmatter read into a record, collections found under <code>content/</code> (D-042), and a bad file failing the build.</li>
 			</ul>
 			<p>Not yet (each a proposal in <code>packages/markdown/PROPOSALS.md</code>):</p>
 			<ul>
 				<li>Trusted raw HTML in <code>{"<Markdown>"}</code>, or HTML from an allowlist.</li>
 				<li>The highlighter these docs use, in a package of its own, so any app can colour code.</li>
-				<li>An RSS or Atom feed for a collection. <code>examples/journal</code> writes its own Atom feed.</li>
+				<li>
+					An RSS or Atom feed for a collection. A package may have server modules (D-033); this one has none
+					yet. <code>examples/journal</code> writes its own Atom feed
+					(<code>routes/[lang]/feed.xml/+server.roc</code>).
+				</li>
 				<li>A component that never hydrates, so <code>{"<Markdown>"}</code> stays out of the wasm without <code>{"<NoHydration>"}</code> around it.</li>
 			</ul>
-			<p>
-				Limits: a reference's label is case folded for ASCII, Latin-1, Latin Extended-A, Greek, Cyrillic and
-				<code>ß</code>, not all of Unicode. No heading attributes (<code>{"{#id}"}</code>), smart quotes or
-				maths.
-			</p>
+			<p>Limits:</p>
+			<ul>
+				<li>
+					A reference's label is case folded for ASCII, Latin-1, Latin Extended-A, Greek, Cyrillic and
+					<code>ß</code>, not all of Unicode; emphasis knows Unicode's punctuation by its main blocks.
+				</li>
+				<li>No heading attributes (<code>{"{#id}"}</code>), smart quotes or maths.</li>
+				<li>
+					A footnote's label has no spaces or brackets in it. References inside a note number the notes they
+					refer to after the ones the text refers to.
+				</li>
+			</ul>
 			<details>
 				<summary>The component: <code>{Sources.markdown_component.file}</code></summary>
 				<Code title={Sources.markdown_component.file} source={Sources.markdown_component.rocx} />
@@ -300,6 +363,22 @@ view! = |_|
 			</details>
 		</NoHydration>
 	</>
+
+## A collection's folder, with its frontmatter's type beside the posts.
+collection_tree : Str
+collection_tree = "content/\n  posts/\n    Post.roc              Post := { title : Str, date : Str, tags : List(Str) ?? [], draft : Bool ?? Bool.False }.{ parser_for : _ }\n    hello.md\n    2026/\n      later.md"
+
+## What the module rocx writes for it gives.
+collection_calls : Str
+collection_calls = "import Generated/Content/Posts\n\nPosts.all                 # List(Collection.Entry(Post)), in the order of their paths\nPosts.get(\"2026/later\")   # Try(Collection.Entry(Post), [NotFound])\nPosts.files               # List({ path, source }): the files as text"
+
+## A note's further lines, indented four spaces: a second paragraph of the same note.
+footnotes_sample : Str
+footnotes_sample = "A loaf keeps for days[^salt], longer in a cloth[^cloth].\n\n[^salt]: About 2% of the flour's weight.\n[^cloth]: Linen, not plastic.\n\n    A second paragraph of the same note."
+
+## A `notes` hook: the notes under a heading, with links back labelled in the page's own words.
+notes_hook : Str
+notes_hook = "notes = |found|\n\t<section class=\"notes\" aria-labelledby=\"notes-title\">\n\t\t<h2 id=\"notes-title\">Notes</h2>\n\t\t<ol>{...found.map(|note| <li id={note.id}>{...note.children}{...note.backs.map(|href| <a href={href} aria-label=\"Back to the text\">↩</a>)}</li>)}</ol>\n\t</section>\n\n<Markdown source={post.body} notes={notes} />"
 
 <style>
 	/* What an example renders, in a box of its own, its label above it. */

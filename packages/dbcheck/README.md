@@ -8,7 +8,9 @@ For example, if a page reads `Db.all!("select id, note from notes", [])` into
 `List({ id : I64, note : Str })` and `notes.note` has no `not null`, the check fails at that call:
 the column may be null, so the field has to be `Db.Nullable(Str)`.
 
-The design is D-058 in `DECISIONS.md`.
+What the check reports, where it runs and what it can't read are on the docs site's
+[database page](https://roc-solid.github.io/platform/database#checked); this file is the reference
+for dbcheck's part in it. The design is D-058 in `DECISIONS.md`.
 
 ## How it is used
 
@@ -72,9 +74,10 @@ reader of its own. The engine names the columns, so it needs no SQL parser eithe
 - A row with a tag union whose tags aren't among the app's capitalized words. The probe tries those
   words as tag names; if none of them is one of the union's tags, the row isn't checked.
 
-The other gaps are rocx's, listed in `server/README.md`: SQL built by interpolation (`${…}`), SQL
-passed in a variable, and a row type rocx can't read from the annotation. `rocx check --sql` counts
-what it couldn't check.
+The other gaps are rocx's (the database page's
+[Not yet](https://roc-solid.github.io/platform/database#limits), and `server/README.md`): SQL built
+by interpolation (`${…}`), SQL passed in a variable, and a row type rocx can't read from the
+annotation. `rocx check --sql` counts what it couldn't check.
 
 ## Modules
 

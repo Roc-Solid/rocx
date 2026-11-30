@@ -6,9 +6,9 @@ import ../../../Generated/Paths
 import ../../../Ui/PageHero
 import ../../../Ui/TableWrap
 
-## The crypto package: installing it, a signed link as an app writes one, the modules, what they
-## are checked against, and what isn't here. Static: the sample is server/test/app/Samples.roc's,
-## which the server's tests run.
+## The crypto package: installing it, a signed link as an app writes one, the modules, every
+## function's type, what they are checked against, and what isn't here. Static: the sample is
+## server/test/app/Samples.roc's, which the server's tests run.
 meta = {
 	title: "Crypto",
 	description: "The crypto package for Roc Solid apps: SHA-256, HMAC-SHA256, HKDF-SHA256, Base64 and hex, SHA-1, HMAC-SHA1 and Base32 for authenticator apps' codes, and version 7 and version 4 UUIDs, in plain Roc on no platform, each checked against its RFC's test vectors.",
@@ -16,6 +16,7 @@ meta = {
 		{ id: "install", label: "Installing it" },
 		{ id: "links", label: "A signed link" },
 		{ id: "modules", label: "The modules" },
+		{ id: "api", label: "Every function" },
 		{ id: "checked", label: "How it is tested" },
 		{ id: "limits", label: "What isn't here" },
 	],
@@ -47,6 +48,14 @@ view! = |_|
 				and so on. <a href={Paths.platform_crypto}>The platform's crypto page</a> uses them with the server
 				platform's encryption and random bytes, for tokens and sealed secrets.
 			</p>
+			<p>
+				Packages that use it name it in their own headers, so an app that uses one of them doesn't have to
+				name this one too: storage (S3's signatures, signed URLs), push (Web Push's HKDF and keys), auth
+				(tokens' digests, PKCE, two-factor codes, sealing keys, users' ids, Google's ID tokens), stripe
+				(webhook signatures, idempotency keys), email (Base64 for SMTP and MIME), headless, mcp, tools and ai
+				(Base64), forms, admin, otel, mcp and auth (<code>Percent</code>), and flags and guard
+				(<code>Hash</code>).
+			</p>
 
 			<Heading id="links">A signed link</Heading>
 			<p>
@@ -71,6 +80,7 @@ view! = |_|
 						<tr><td><code>Sha1</code></td><td><code>hash</code> (the 20-byte digest) and <code>hex</code>: for authenticator apps' codes alone (below)</td></tr>
 						<tr><td><code>Hmac</code></td><td><code>sha256(key, message)</code>; <code>verify_sha256(key, message, signature)</code>; <code>sha1</code> and <code>verify_sha1</code>, the same over SHA-1; <code>equal</code>, a constant-time comparison of two byte lists</td></tr>
 						<tr><td><code>Hkdf</code></td><td><code>sha256(key, salt, info, length)</code>, which fails with <code>TooLong</code> past 8160 bytes; its two steps, <code>extract</code> and <code>expand</code></td></tr>
+						<tr><td><code>Hash</code></td><td><code>of(text)</code>, a small, stable hash of text, the same on every machine and in every build (not cryptographic); <code>bucket(text, count)</code>, the text's place among <code>count</code>: a user's place in a rollout, a key's shard</td></tr>
 						<tr><td><code>Base64</code></td><td><code>encode</code> and <code>decode</code> (standard alphabet, padded); <code>url_encode</code> (URL alphabet, unpadded) and <code>url_decode</code>; <code>encode_unpadded</code>, <code>url_encode_padded</code>; <code>lines</code> (76-character lines, as MIME wants)</td></tr>
 						<tr><td><code>Base32</code></td><td><code>encode</code> (padded), <code>encode_unpadded</code>, <code>decode</code> (either case, padded or not): how an authenticator app's secret is written</td></tr>
 						<tr><td><code>Hex</code></td><td><code>encode</code> (lowercase), <code>decode</code> (either case)</td></tr>
@@ -85,15 +95,18 @@ view! = |_|
 				Decoding is strict, so each value has exactly one text: only the alphabet asked for, no spaces or line
 				breaks, padding either left out or exactly right, and the last character's unused bits zero. Anything
 				else is an error (<code>InvalidBase64</code>, <code>InvalidBase32</code>, <code>InvalidHex</code>).
-				The package's <code>README.md</code> (<code>packages/crypto/</code>) lists every function's type.
+				Base32 and hex take either case, as people type them. <a href="#api">Every function</a> has its type
+				below.
 			</p>
 			<p>
 				A row's id: <code>{"Uuid.v7(Time.now_millis!({}), Random.bytes!(10))"}</code>, the time and
 				random bytes from the server platform, as the module is plain Roc. A version 7 id leads with when it
 				was made, so rows added by id go to the end of an index, and sorting by id sorts by time; it also
-				tells whoever sees it when that was, which a version 4 id doesn't. Both are 36 characters of text, the
-				same in SQLite and Postgres. <a href={"${Paths.ecosystem_auth}#users"}>The auth package's users</a>
-				get version 7 ids.
+				tells whoever sees it when that was, which a version 4 id doesn't. Two made in the same millisecond
+				are ordered by their random bits. Both are 36 characters of text, the same in SQLite's
+				<code>text</code> and Postgres's <code>text</code> or <code>uuid</code>. A byte missing from the random
+				ones counts as 0, so give each its full count. <a href={"${Paths.ecosystem_auth}#users"}>The auth
+				package's users</a> get version 7 ids.
 			</p>
 			<p>
 				SHA-1, HMAC-SHA1 and Base32 serve one job: an authenticator app's six-digit codes (TOTP, RFC 6238),
@@ -109,21 +122,86 @@ view! = |_|
 				(issuer, audience, expiry, nonce) is the caller's to check.
 			</p>
 
+			<Heading id="api">Every function</Heading>
+			<TableWrap>
+				<table>
+					<thead><tr><th>Module</th><th>Function</th><th>What it does</th></tr></thead>
+					<tbody>
+						<tr><td><code>Sha256</code></td><td><code>{"hash : List(U8) -> List(U8)"}</code></td><td>The 32-byte digest.</td></tr>
+						<tr><td></td><td><code>{"hex : List(U8) -> Str"}</code></td><td>The digest as 64 lowercase hex digits, as <code>sha256sum</code> and AWS SigV4 write it.</td></tr>
+						<tr><td></td><td><code>{"chunks : List(List(U8)) -> List(U8)"}</code></td><td>The digest of the pieces one after another, without joining them first.</td></tr>
+						<tr><td></td><td><code>block_size : U64</code></td><td>64, the bytes SHA-256 works on at a time (HMAC pads its key to this).</td></tr>
+						<tr><td><code>Sha1</code></td><td><code>{"hash : List(U8) -> List(U8)"}</code></td><td>The 20-byte SHA-1 digest, for HMAC-SHA1 (TOTP) alone: SHA-1 is broken for collisions, so never sign with it or keep a token's digest in it.</td></tr>
+						<tr><td></td><td><code>{"hex : List(U8) -> Str"}</code></td><td>The digest as 40 lowercase hex digits, as <code>sha1sum</code> writes it.</td></tr>
+						<tr><td></td><td><code>block_size : U64</code></td><td>64.</td></tr>
+						<tr><td><code>Hmac</code></td><td><code>{"sha256 : List(U8), List(U8) -> List(U8)"}</code></td><td>The 32-byte HMAC-SHA256 of a message (second) under a key (first).</td></tr>
+						<tr><td></td><td><code>{"verify_sha256 : List(U8), List(U8), List(U8) -> Bool"}</code></td><td>Whether a signature (third) is the HMAC of the message under the key, compared with <code>equal</code>.</td></tr>
+						<tr><td></td><td><code>{"sha1 : List(U8), List(U8) -> List(U8)"}</code></td><td>The 20-byte HMAC-SHA1: what TOTP and HOTP codes are made of (RFC 6238, RFC 4226). HMAC-SHA1 doesn't rest on SHA-1's collisions (RFC 6194), but use <code>sha256</code> for anything new.</td></tr>
+						<tr><td></td><td><code>{"verify_sha1 : List(U8), List(U8), List(U8) -> Bool"}</code></td><td>As <code>verify_sha256</code>, for HMAC-SHA1.</td></tr>
+						<tr><td></td><td><code>{"equal : List(U8), List(U8) -> Bool"}</code></td><td>Whether two byte lists are the same, in constant time (see below).</td></tr>
+						<tr><td><code>Hkdf</code></td><td><code>{"sha256 : List(U8), List(U8), List(U8), U64 -> Try(List(U8), [TooLong])"}</code></td><td><code>length</code> bytes of key material from a key, a salt and an <code>info</code> (the key's purpose): <code>expand(extract(key, salt), info, length)</code>. At most 255 × 32 = 8160 bytes; more is <code>TooLong</code>.</td></tr>
+						<tr><td></td><td><code>{"extract : List(U8), List(U8) -> List(U8)"}</code></td><td>The 32-byte pseudorandom key of a key and a salt. An empty salt means 32 zero bytes, as the RFC says.</td></tr>
+						<tr><td></td><td><code>{"expand : List(U8), List(U8), U64 -> Try(List(U8), [TooLong])"}</code></td><td><code>length</code> bytes from a pseudorandom key and <code>info</code>.</td></tr>
+						<tr><td><code>Hash</code></td><td><code>{"of : Str -> U64"}</code></td><td>A small, stable hash of text, the same on every machine and in every build: FNV-1a (64 bits), mixed by MurmurHash3's finalizer. Not cryptographic: for buckets and shards (packages/flags' rollouts, packages/guard's tallies).</td></tr>
+						<tr><td></td><td><code>{"bucket : Str, U64 -> U64"}</code></td><td>The text's place among <code>count</code> (0 up to <code>count - 1</code>); 0 when <code>count</code> is 0.</td></tr>
+						<tr><td><code>Base64</code></td><td><code>{"encode : List(U8) -> Str"}</code></td><td>The standard alphabet (<code>+</code>, <code>/</code>), padded with <code>=</code>.</td></tr>
+						<tr><td></td><td><code>{"encode_unpadded : List(U8) -> Str"}</code></td><td>The standard alphabet, without padding.</td></tr>
+						<tr><td></td><td><code>{"url_encode : List(U8) -> Str"}</code></td><td>The URL and filename alphabet (<code>-</code>, <code>_</code>), without padding: tokens in links.</td></tr>
+						<tr><td></td><td><code>{"url_encode_padded : List(U8) -> Str"}</code></td><td>The URL alphabet, padded.</td></tr>
+						<tr><td></td><td><code>{"decode : Str -> Try(List(U8), [InvalidBase64])"}</code></td><td>Standard Base64, padded or not.</td></tr>
+						<tr><td></td><td><code>{"url_decode : Str -> Try(List(U8), [InvalidBase64])"}</code></td><td>URL-alphabet Base64, padded or not.</td></tr>
+						<tr><td></td><td><code>{"lines : List(U8) -> Str"}</code></td><td><code>encode</code>, in lines of 76 characters split by CRLF, as MIME wants a body.</td></tr>
+						<tr><td><code>Base32</code></td><td><code>{"encode : List(U8) -> Str"}</code></td><td>RFC 4648's Base32 (<code>A</code>–<code>Z</code>, <code>2</code>–<code>7</code>), padded with <code>=</code>.</td></tr>
+						<tr><td></td><td><code>{"encode_unpadded : List(U8) -> Str"}</code></td><td>Without padding: an <code>otpauth://</code> URI's secret.</td></tr>
+						<tr><td></td><td><code>{"decode : Str -> Try(List(U8), [InvalidBase32])"}</code></td><td>Either case (a person may type a secret in lowercase), padded or not.</td></tr>
+						<tr><td><code>Hex</code></td><td><code>{"encode : List(U8) -> Str"}</code></td><td>Two lowercase digits per byte.</td></tr>
+						<tr><td></td><td><code>{"decode : Str -> Try(List(U8), [InvalidHex])"}</code></td><td>Either case; nothing else (no <code>0x</code>, no spaces).</td></tr>
+						<tr><td><code>Percent</code></td><td><code>{"decode : Str -> Str"}</code></td><td><code>%XX</code> as the byte it stands for, anything else as it is: a URL's part (a path's segment, a user or a password in a URL). Lenient, as browsers are: a <code>%</code> that two hex digits don't follow (<code>100%</code>, <code>%zz</code>, <code>%+f</code>) stays as written; bytes that aren't UTF-8 become U+FFFD.</td></tr>
+						<tr><td></td><td><code>{"form_decode : Str -> Str"}</code></td><td>As <code>decode</code>, and <code>+</code> as a space: a form's or a query's name or value (<code>application/x-www-form-urlencoded</code>). On the server platform, <code>Server.form_fields</code> reads a whole form so.</td></tr>
+						<tr><td><code>Uuid</code></td><td><code>{"v7 : U64, List(U8) -> Str"}</code></td><td>A version 7 UUID (RFC 9562) of a time (milliseconds since 1970, its low 48 bits) and the first 10 of the random bytes, in lowercase: ids made later sort after earlier ones.</td></tr>
+						<tr><td></td><td><code>{"v4 : List(U8) -> Str"}</code></td><td>A version 4 UUID of the first 16 of the random bytes.</td></tr>
+						<tr><td></td><td><code>{"is_uuid : Str -> Bool"}</code></td><td>Whether text is a UUID: hex digits (either case) in groups of 8, 4, 4, 4 and 12, with hyphens between.</td></tr>
+						<tr><td><code>Rsa</code></td><td><code>{"verify_pkcs1_sha256 : Rsa.PublicKey, List(U8), List(U8) -> Bool"}</code></td><td>Whether a signature (third) is the message (second) signed under the key with RSASSA-PKCS1-v1_5 and SHA-256 (RFC 8017, 8.2.2): the signature raised to <code>e</code> modulo <code>n</code> must be byte for byte the padding a signer makes of the digest, compared whole, never parsed. A modulus of 2048 to 8192 bits, odd; an exponent of at most 8 bytes, odd, at least 3; a signature of the modulus's length, below it. Anything else is <code>Bool.False</code>.</td></tr>
+						<tr><td></td><td><code>{"PublicKey : { n : List(U8), e : List(U8) }"}</code></td><td>The modulus and the public exponent, big-endian bytes (a JSON Web Key's <code>n</code> and <code>e</code>, Base64url-decoded); leading zeros don't matter.</td></tr>
+						<tr><td><code>Jwt</code></td><td><code>{"verify_rs256 : Str, List(Jwt.Key) -> Try(Str, [BadJwt, NotRs256, UnknownKey, BadSignature])"}</code></td><td>A token's claims (their JSON text), if its header says <code>RS256</code> and one of the keys signed it: the key its <code>kid</code> names, or each key when the token or the key has no <code>kid</code>. <code>NotRs256</code> for any other <code>alg</code> (<code>none</code>, <code>HS256</code>: a token never chooses how it is checked); <code>UnknownKey</code> when no key has its <code>kid</code> (fetch the set again: the provider may have changed keys); <code>BadSignature</code> when none signed it. What the claims must say (issuer, audience, expiry, nonce) is the caller's to check.</td></tr>
+						<tr><td></td><td><code>{"keys : Str -> Try(List(Jwt.Key), [BadKeys])"}</code></td><td>The RSA keys of a JSON Web Key Set's JSON (<code>{"{\"keys\":[{\"kty\":\"RSA\",\"kid\":…,\"n\":…,\"e\":…}]}"}</code>, RFC 7517). A set with a key of another kind in it (an elliptic curve's) isn't read.</td></tr>
+						<tr><td></td><td><code>{"parse : Str -> Try(Jwt.Token, [BadJwt])"}</code></td><td>A token's parts, unchecked: <code>alg</code>, <code>kid</code> ("" for none), the header and claims as JSON text, the bytes the signature covers, the signature.</td></tr>
+					</tbody>
+				</table>
+			</TableWrap>
+			<p>
+				<strong>Constant time.</strong> <code>Hmac.equal</code> compares two lists of the same length to the
+				end, whatever their first difference, so the time it takes doesn't tell a forger how much of a
+				signature was right. Lists of different lengths are unequal at once: a signature's length is no
+				secret.
+			</p>
+
 			<Heading id="checked">How it is tested</Heading>
 			<p>
 				Each module's <code>expect</code>s check it against published test vectors: NIST's SHA-256 and SHA-1
 				examples, every test case of RFC 4231 (HMAC-SHA256) and RFC 2202 (HMAC-SHA1), RFC 5869's SHA-256
-				cases (HKDF), RFC 4648's (Base64, Base32 and hex), RFC 9562's UUID examples, and RFC 7515's RS256
-				example (<code>Rsa</code>, <code>Jwt</code>), with keys of the tests' own whose signatures Node made.
+				cases (HKDF), RFC 4648's (Base64, Base32 and hex), RFC 9562's version 7 and version 4 examples
+				(UUIDs), and RFC 7515's RS256 example (appendix A.2: <code>Rsa</code>, <code>Jwt</code>), with keys of
+				the tests' own of 2048, 3072 and 4096 bits (and one with <code>e</code> = 3) whose signatures and
+				tokens Node's crypto made. Each checks, and a changed message, a bit of the signature flipped, a
+				signature of another key or length, a token naming another key, <code>alg</code> <code>none</code> or
+				<code>HS256</code>, and a set with an elliptic curve's key don't.
+				<code>roc test packages/crypto/main.roc</code> runs them (<code>just test-rocx</code> runs every
+				package's).
 				<code>Sha256</code> wraps Roc's builtin <code>Crypto.SHA256</code>; <code>Sha1</code> is the package's
-				own Roc. The server platform's tests
+				own Roc. The server platform's tests (<code>server/test/server.test.mjs</code>)
 				also compare SHA-256, HMAC, HKDF, Base64 and hex with Node's <code>crypto</code> through a running
 				server, and the auth package's tests compare authenticator codes with Node's.
 			</p>
 
 			<Heading id="limits">What isn't here</Heading>
 			<ul>
-				<li>Encryption and random bytes, which need the operating system: they are the server platform's <code>AesGcm</code> and <code>Random</code>.</li>
+				<li>
+					Encryption and random bytes, which need the operating system: they are the server platform's
+					<code>AesGcm</code> (AES-256-GCM, by the host) and <code>Random</code> (bytes from the system's secure
+					generator). A key for <code>AesGcm</code> comes from <code>Random.bytes!(32)</code>, or from the app's
+					secret through <code>Hkdf</code>.
+				</li>
 				<li>Password hashing (bcrypt, scrypt, Argon2): not yet. SHA-256 and HKDF are too fast to protect passwords.</li>
 				<li>
 					Public-key cryptography: the server platform's <code>P256</code> has what Web Push needs (ES256

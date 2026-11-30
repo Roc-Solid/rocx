@@ -26,8 +26,8 @@ Flag := { name : Str, about : Str, rule : Rule, environments : List({ env : Str,
 	define : Str, Str, Rule -> Flag
 	define = |name, about, rule| { name, about, rule, environments: [] }
 
-	## The flag with `rule` in the environment `env` (`dev`, `staging`, as the server says which it
-	## is in: see the package's README), and its own rule elsewhere.
+	## The flag with `rule` in the environment `env` (`dev`, `staging`: the server's `APP_ENV`, or
+	## else `dev` under `--dev`, or else `production`), and its own rule elsewhere.
 	in_env : Flag, Str, Rule -> Flag
 	in_env = |flag, env, rule| { ..flag, environments: flag.environments.keep_if(|each| each.env != env).append({ env, rule }) }
 

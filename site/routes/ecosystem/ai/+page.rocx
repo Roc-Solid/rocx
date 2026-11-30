@@ -10,7 +10,8 @@ import ../../../Generated/Paths
 ## The ai package, a plugin: Claude from an app's server. Installing it (the key, the model),
 ## asking, streaming an answer to a page, typed answers, images and PDFs, the app's functions as
 ## tools, agents (and agents as tools), conversations, steps kept to go on from, what it costs, what
-## can go wrong, what it sends, and the example app, file by file. Static: asking needs a server.
+## can go wrong, what it sends, the example app, file by file, and its modules: the package's
+## reference. Static: asking needs a server.
 meta = {
 	title: "AI",
 	description: "packages/ai, a plugin for Roc Solid's server: Claude through Anthropic's Messages API, in plain Roc. Answers whole or streamed to a page, answers read into Roc types, images and PDFs, the app's functions as tools, agents that other agents use as tools, and what each call cost.",
@@ -29,6 +30,7 @@ meta = {
 		{ id: "problems", label: "What went wrong" },
 		{ id: "sends", label: "What it sends" },
 		{ id: "example", label: "The example app" },
+		{ id: "modules", label: "Its modules" },
 	],
 }
 
@@ -62,8 +64,9 @@ view! = |_|
 			<p>
 				Then set <code>ANTHROPIC_API_KEY</code> (from
 				<a href="https://console.anthropic.com">console.anthropic.com</a>)
-				in the environment or in a <code>.env</code> where you run <code>rocx dev</code>
-				(<a href={"${Paths.platform_settings}#env"}>which passes it to the server</a>). Without a key the
+				in the environment, in the file <code>--env-file</code> names, or in a <code>.env</code> where you run
+				<code>rocx dev</code> (<a href={"${Paths.platform_settings}#env"}>which passes it to the server</a>).
+				Without a key the
 				server doesn't start, except under <code>--dev</code>, where it logs
 				<code>AI off: no ANTHROPIC_API_KEY</code> and each call answers <code>NoKey</code>.
 			</p>
@@ -176,7 +179,8 @@ view! = |_|
 			<p>
 				<code>events!</code> takes no body, so a page posts its question first, then listens on a path that
 				names it. The example's chat posts to <code>/api/chat/[chat]</code>, then listens there, in an
-				effect the page owns, so a page that goes stops listening and the model stops writing:
+				effect the page owns, so a page that goes stops listening and the model stops writing (a listen
+				started in a handler would run to the stream's end):
 			</p>
 			<Code title={"${Sources.ai_example_listen.file}, in part"} source={Sources.ai_example_listen.rocx} numbers={Bool.False} />
 			<p>
@@ -204,8 +208,8 @@ view! = |_|
 			<Code title={Sources.ai_example_meal.file} source={Sources.ai_example_meal.rocx} />
 			<ul>
 				<li>
-					<strong>The schema is the platform's</strong>, the one the
-					<a href={"${Paths.routing}#openapi"}>OpenAPI document</a> uses. <code>tags</code> lists the tags
+					<strong>The schema is the <a href={Paths.ecosystem_openapi}>OpenAPI package</a>'s</strong>, the one
+					the <a href={"${Paths.routing}#openapi"}>OpenAPI document</a> uses. <code>tags</code> lists the tags
 					of the
 					type's unions (<code>["Breakfast", "Lunch"]</code>; <code>[]</code> for none), because a union's
 					parser
@@ -253,8 +257,10 @@ view! = |_|
 			/>
 			<p>
 				Files go as base64 in the request: up to 32 MB a request, an image up to 8,000 pixels a side, a PDF up
-				to 600 pages. An image costs about its width times its height over 750 in tokens. A conversation keeps
-				its files and sends them again each turn (from the prompt cache once cached).
+				to 600 pages (100 on a model with a 200,000-token window). An image costs about its width times its
+				height over 750 in tokens; a PDF's page, its text and its picture. A conversation keeps its files and
+				sends them again each turn (from the prompt cache once cached), so a long chat about a large PDF is
+				kept smaller as a summary.
 			</p>
 
 
@@ -267,14 +273,16 @@ view! = |_|
 				<code>max_tokens</code>
 				ends the run; its half-written tool call is neither run nor kept, so the conversation can be sent
 				again.
-								A refused turn runs no tools. <code>heard!</code> gets <code>Text(piece)</code> as the model writes,
+								A refused turn runs no tools. <code>heard!</code> (an <code>Ai.Heard</code>) gets <code>Text(piece)</code> as the model writes,
 				<code>Calling(name)</code> before a tool runs, with <code>updates</code>, <code>Update(…)</code>
 				(<a href="#updates">below</a>), and once a turn's tools have run, <code>Step(…)</code>
 				(<a href="#steps">steps</a>).
 			</p>
 			<p>
 				A tool is <code>packages/tools</code>' <code>Tool</code>, which the <a href={Paths.ecosystem_mcp}>MCP
-				package</a> serves too, so one tool serves both. <code>Ai.tool</code> makes one from a name and
+				package</a> serves too, so one tool serves both: an MCP server behind <code>McpHttp.respond!</code>
+				gives its tools a <code>McpHttp.Caller(c)</code>, so it is given them through
+				<code>{"Tool.with_context(tool, |_caller| {})"}</code>. <code>Ai.tool</code> makes one from a name and
 				description for the model, a function of the app's (given the typed arguments and the context), and
 				the arguments' schema. The example's notes, and its notes keeper's three tools:
 			</p>
@@ -283,11 +291,12 @@ view! = |_|
 				Tools from <code>McpHttp.endpoint</code>, <code>McpHttp.tool</code> and <code>Tool.typed</code> work
 				too,
 				with their own context (an MCP tool's is <code>McpHttp.Caller(c)</code>: the request, the context,
-				<code>progress!</code>). A tool's input streams in, then is checked against its type before the tool
+				<code>progress!</code>). A tool's input streams in as the model writes it
+				(<code>eager_input_streaming</code>), then is read whole and checked against its type before the tool
 				runs. The model gets back:
 			</p>
 			<ul>
-				<li>the tool's answer, as JSON text;</li>
+				<li>the tool's answer, as JSON text (<code>Tool.answer</code>);</li>
 				<li>its <code>Err(why)</code>, as a tool error the model can read and act on;</li>
 				<li>arguments that don't fit the tool's type, input that isn't JSON, or an unknown tool, as tool
 				errors too;</li>
@@ -379,14 +388,20 @@ view! = |_|
 				</li>
 				<li>
 					<code>{"Using({ agent, tool, says })"}</code>: one of the app's tools starting, with what it
-					says it is
-					doing: <code>{"Ai.tool(…).doing(\"Looking through your notes…\")"}</code>, or an agent's
+					says it is doing (<code>says</code>, <code>""</code> when it says nothing):
+					<code>{"Ai.tool(…).doing(\"Looking through your notes…\")"}</code>, or an agent's
 					<code>doing</code> field.
 				</li>
 				<li>
-					Agents used as tools pass theirs up, each under its name (<code>agent</code>).
+					Agents used as tools are asked for their updates too, and pass them up
+					(<code>Tool.with_listener</code>), each under its name, so a team is heard all the way down.
 				</li>
 			</ul>
+			<p>
+				<code>agent</code> is the request's <code>label</code> (an agent's name), <code>""</code> for a call
+				that has none. The progress notes are asked for with <code>thinking</code>'s
+				<code>"display": "updates"</code> (<a href="#sends">what it sends</a>).
+			</p>
 			<p>
 				Your app decides where they go. The example's chat sends each as an event on its page's stream
 				(<a href="#stream">above</a>), shown as a status line: “Counting the calories…”, “Seeing to your
@@ -394,12 +409,13 @@ view! = |_|
 				<a href={"${Paths.platform_live}#channels"}>channel</a> instead:
 			</p>
 			<Code
-				source={"Agent.chat!(Team.assistant, conversation, {}, |heard|\n\tmatch heard {\n\t\tUpdate(update) => Ok(Endpoint.publish!(Api.channel_api_chat_chat_updates({ chat }), update))\n\t\t_ => Ok({})\n\t})"}
+				source={"# routes/api/chat/[chat]/updates/+server.roc: the channel (Generated/Api's channel_api_chat_chat_updates)\nchannel! : { request : Server.Request, params : { chat : Str }, context : Me } => Try(Channel(Str, Tool.Update, []), Endpoint.Refusal)\n\n# where the work runs\nAgent.chat!(Team.assistant, conversation, {}, |heard|\n\tmatch heard {\n\t\tUpdate(update) => Ok(Endpoint.publish!(Api.channel_api_chat_chat_updates({ chat }), update))\n\t\t_ => Ok({})\n\t})"}
 				numbers={Bool.False}
 			/>
 			<p>
-				Progress notes stay in the conversation and go back to the API. They are billed as output, shown or
-				not.
+				A progress note is a <code>thinking</code> block with text: it stays in the conversation, as the
+				model wrote it, and goes back to the API with it. Notes the model never wrote cost nothing; the ones
+				it writes are billed as output, shown or not.
 			</p>
 
 			<Heading id="conversations">Conversations</Heading>
@@ -430,7 +446,8 @@ view! = |_|
 				results, and what the run has used and cost. Keep it, and if the server stops in the middle of a run
 				(a deploy, a crash), send it again as a request's <code>messages</code>, with no <code>prompt</code>:
 				the model reads its tools' results and goes on. The example's chat keeps each step, and the page's
-				next listen goes on from there:
+				next listen goes on from there, since a conversation that ends with tools' results is waiting for the
+				model as much as one that ends with the user's message:
 			</p>
 			<Code
 				source={"Agent.chat!(Team.assistant, conversation, {}, |heard|\n\tmatch heard {\n\t\tStep({ messages, .. }) => Ok(Chats.save!(chat, messages))\n\t\tText(text) => said!(text)\n\t\t_ => Ok({})\n\t})"}
@@ -443,7 +460,8 @@ view! = |_|
 				</li>
 				<li>
 					<strong>A run stopped while its tools ran</strong> goes on from before that turn, so the model asks
-					for them again: a tool that changes something should be safe to run twice.
+					for them again: a tool that changes something should be safe to run twice (setting a value rather
+					than adding one, or looking first).
 				</li>
 				<li>
 					<strong>The final turn isn't a step</strong>: the reply's <code>messages</code> are the whole
@@ -458,23 +476,36 @@ view! = |_|
 			<Heading id="cost">What it costs</Heading>
 			<p>
 				Every reply has <code>cost_usd</code>: what its turns cost, in US dollars, at Anthropic's list prices
-				(the package's <code>Price</code> module, read from the pricing page on 2026-11-29).
-				<code>{"Price.usd(model, usage)"}</code> prices a usage you kept.
+				(the package's <code>Price</code> module, read from platform.claude.com's pricing page on 2026-11-29).
+				<code>{"Price.usd(model, usage)"}</code> prices a usage you kept;
+				<code>{"Price.rates(model, prompt)"}</code> gives a model's prices per million tokens.
 			</p>
 			<ul>
-				<li>A cache write is the 5-minute cache's, which the package asks for: 1.25 times the input's price.</li>
-				<li>Claude Haiku 5.5 costs five times as much for a prompt over 100,000 tokens.</li>
+				<li>
+					A cache write is the 5-minute cache's, which the package asks for: 1.25 times the input's price. A
+					cache read is a tenth of it on most models, a twentieth on Opus 5.5 and Sonnet 5.5, a fortieth on
+					Fable 5.2 and 5.1.
+				</li>
+				<li>
+					Claude Haiku 5.5 costs five times as much for a request whose prompt (its input, cache reads and
+					writes together) is over 100,000 tokens.
+				</li>
 				<li>
 					After a <a href="#sends">fallback</a>, each attempt is priced at its own model's prices. A decline
 					before any output is free, except in the categories the API bills then (<code>bio</code>,
 					<code>frontier_llm</code>, <code>reasoning_extraction</code>).
 				</li>
 				<li>
-					Not counted: an account's discount, fast mode, US-only inference and the Batch API, none of which the
-					package asks for.
+					A refusal is an <code>Err(Refused(…))</code>, with no reply; <code>run_with_cost!</code> still says
+					what it cost: nothing before any output, except in those categories.
 				</li>
 				<li>
-					A model <code>Price</code> doesn't know counts 0, with a warning on the log (<code>ai.price</code>).
+					Not counted: an account's discount, fast mode, US-only inference (1.1 times) and the Batch API's
+					half price, none of which the package asks for.
+				</li>
+				<li>
+					A model <code>Price</code> doesn't know (a newer one, or a proxy's own name) counts 0, with a warning
+					on the log (<code>ai.price</code>, its model).
 				</li>
 				<li>
 					An agent used as a tool counts in its caller's <code>cost_usd</code> and steps, all the way down a
@@ -536,7 +567,7 @@ view! = |_|
 						<tr><td><code>Refused(category)</code></td><td>the model declined (the API's category, as <code>"cyber"</code>; often <code>""</code>)</td></tr>
 						<tr><td><code>Truncated</code></td><td><code>extract!</code>'s answer reached <code>max_tokens</code> before its JSON ended</td></tr>
 						<tr><td><code>InvalidJson(why)</code></td><td><code>extract!</code>'s answer didn't fit its type</td></tr>
-						<tr><td><code>TooManyTurns(reply)</code></td><td><code>run!</code> took <code>max_turns</code> turns and the model still wanted its tools; <code>reply</code> is what it did (its <code>messages</code>, <code>usage</code> and <code>cost_usd</code>)</td></tr>
+						<tr><td><code>TooManyTurns(reply)</code></td><td><code>run!</code> took <code>max_turns</code> turns and the model still wanted its tools; <code>reply</code> is what it did (its <code>messages</code>, ending with the last tools' results, and every turn's <code>usage</code> and <code>cost_usd</code>)</td></tr>
 						<tr><td><code>Stopped(err)</code></td><td><code>heard!</code> answered <code>Err(err)</code>: from an endpoint's <code>events!</code>, the page went (<code>Stopped(Gone)</code>); at a step, a spending limit</td></tr>
 					</tbody>
 				</table>
@@ -547,7 +578,7 @@ view! = |_|
 				timeout, the API's own error), is retried twice
 				after <code>retry-after</code> (a minute at most; else half a second, then a second), each retry
 				logged (<code>ai.retry</code>). Nothing is retried once text has been passed on, or when the
-				connection fails (<code>Unreachable</code>).
+				connection fails (<code>Unreachable</code>; the package's <code>PROPOSALS.md</code>, 4).
 			</p>
 
 			<Heading id="sends">What it sends</Heading>
@@ -562,7 +593,7 @@ view! = |_|
 				With <code>updates</code>, on models that write progress notes, <code>thinking</code> is
 				<code>{"{\"type\": \"adaptive\", \"display\": \"updates\"}"}</code> and <code>anthropic-beta</code>
 				lists
-				<code>thinking-display-updates-2026-08-18</code>.
+				<code>thinking-display-updates-2026-08-18</code> (beside the fallback's, comma separated).
 			</p>
 			<p>
 				<code>effort</code> is always sent. Claude Opus 4.5 and every model from 4.6 on accept it; Claude
@@ -617,10 +648,24 @@ view! = |_|
 				under a tenth of a cent.
 			</p>
 			<p>
-				The package's <code>README.md</code> is the reference. Not built yet (see its
-				<code>PROPOSALS.md</code>):
-								files uploaded once (the Files API), batches, token counting, the API's own tools (web search, code
-				execution), and an agent's text streamed to its caller.
+				Not built yet (see the package's <code>PROPOSALS.md</code>): files uploaded once (the Files API),
+				batches, token counting, the API's own tools (web search, code execution), and an agent's text
+				streamed to its caller.
 			</p>
+
+			<Heading id="modules">Its modules</Heading>
+			<TableWrap>
+				<table>
+					<thead><tr><th>Module</th><th>What it is</th></tr></thead>
+					<tbody>
+						<tr><td><code>Ai</code></td><td><code>plugin</code> and its <code>Options</code>, <code>Request</code> and its <code>Effort</code>, <code>ask!</code>, <code>stream!</code>, <code>extract!</code> and <code>schema</code> (a <code>Schema</code>), <code>run!</code>, <code>run_with_cost!</code> and <code>tool</code>, <code>Heard</code>, <code>Reply</code>, <code>Problem</code>, <code>explain</code>, <code>without_calls</code> (a message without its tool calls, as <code>run!</code> keeps a turn cut off at <code>max_tokens</code>)</td></tr>
+						<tr><td><code>Agent</code></td><td>A model with its role and tools: <code>ask!</code>, <code>chat!</code>, <code>as_tool</code></td></tr>
+						<tr><td><code>Message</code></td><td>A conversation's message: <code>user</code>, <code>user_with</code> (its <code>Part</code>s: text, images, PDFs), <code>assistant</code>, <code>of_blocks</code>, <code>role_of</code>, <code>blocks</code>, <code>text</code>, <code>to_json</code>, <code>from_json</code>, <code>save</code>, <code>load</code>; <code>File</code>, what a request's <code>files</code> hold</td></tr>
+						<tr><td><code>Price</code></td><td>What a request costs at the API's list prices: <code>usd</code>, <code>rates</code>; <code>Rates</code></td></tr>
+						<tr><td><code>Turn</code></td><td>One turn put together from its stream's events: <code>start</code>, <code>step</code>, <code>stopped</code>, <code>stop_of</code>, <code>usage_of</code>, <code>model_of</code>, <code>billed</code> (each attempt, by its model, after a fallback), <code>message</code>, <code>calls</code>; <code>Heard</code>, <code>Stop</code>, <code>Usage</code></td></tr>
+						<tr><td><code>Sse</code></td><td>Server-sent events read from a stream's bytes as they come: <code>feed</code></td></tr>
+					</tbody>
+				</table>
+			</TableWrap>
 		</NoHydration>
 	</>

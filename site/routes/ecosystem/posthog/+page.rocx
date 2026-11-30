@@ -7,8 +7,9 @@ import ../../../Ui/PageHero
 import ../../../Ui/TableWrap
 
 ## The posthog package: an app's errors sent to PostHog's error tracking, from the app itself (a
-## middleware, two route handlers and a plugin's loop), grouped by fingerprints of its own; and the daily digest
-## that reads them. Static: PostHog is a server.
+## middleware, two route handlers and a plugin's loop), the events it sends, grouped by fingerprints
+## of its own; the daily digest that reads them; its API and tests: the package's reference. Static:
+## PostHog is a server.
 meta = {
 	title: "PostHog",
 	description: "packages/posthog, a plugin for Roc Solid's server: 5xx answers, errors the app deals with, jobs that failed for good and errors in the browser, sent to PostHog's error tracking, grouped into issues, with a daily digest that reads them.",
@@ -17,9 +18,12 @@ meta = {
 		{ id: "what", label: "What it reports" },
 		{ id: "capture", label: "An error the app handles" },
 		{ id: "where", label: "Where they go" },
+		{ id: "events", label: "The events" },
 		{ id: "issues", label: "Issues" },
 		{ id: "digest", label: "A daily digest" },
 		{ id: "limits", label: "Not reported" },
+		{ id: "api", label: "Its API" },
+		{ id: "tests", label: "Its tests" },
 	],
 }
 
@@ -74,7 +78,11 @@ view! = |_|
 			</ul>
 			<p>
 				For the browser's errors, add your route's script to the layout:
-				<code>{"<script src=\"/rocx-errors.js\" defer></script>"}</code>.
+				<code>{"<script src=\"/rocx-errors.js\" defer></script>"}</code>. Every page sends its errors to
+				<code>/rocx-errors</code>, so keep the two route files out of a folder whose middleware turns a
+				signed-out visitor away. The script sends to its own path without <code>.js</code>, so the two go
+				side by side, and the layout's <code>{"<script src>"}</code> names the first.
+				<code>packages/posthog/example/</code> is a whole app wired this way.
 			</p>
 
 			<Heading id="what">What it reports</Heading>
@@ -86,7 +94,7 @@ view! = |_|
 						<tr><td>an error the app dealt with</td><td><code>PostHog.capture!(message, fields)</code></td><td><code>Error</code></td><td>yes</td></tr>
 						<tr><td>a job that failed for good</td><td><code>on_failed!: PostHog.job_failed!</code></td><td><code>JobFailed</code></td><td>no</td></tr>
 						<tr><td>an error or a rejected promise nothing caught in a browser</td><td><code>/rocx-errors.js</code></td><td>the error's own (<code>TypeError</code>)</td><td>no</td></tr>
-						<tr><td>a page that wasn't what the app renders, so the runtime rendered <code>{"<body>"}</code> again (<a href={"${Paths.platform_browser}#hydration"}>a hydration mismatch</a>)</td><td><code>/rocx-errors.js</code></td><td><code>HydrationMismatch</code></td><td>no</td></tr>
+						<tr><td>a page that wasn't what the app renders, so the runtime rendered <code>{"<body>"}</code> again (<a href={"${Paths.platform_browser}#hydration"}>a hydration mismatch</a>, the runtime's <code>rocx:mismatch</code>)</td><td><code>/rocx-errors.js</code></td><td><code>HydrationMismatch</code></td><td>no</td></tr>
 					</tbody>
 				</table>
 			</TableWrap>
@@ -134,7 +142,35 @@ view! = |_|
 			</TableWrap>
 			<p>
 				Without a key nothing is kept or sent, as you want while developing. At start, the server logs where
-				errors go, or that reporting is off.
+				errors go, or <code>off: no POSTHOG_KEY</code> (the <code>posthog.reporting</code> check).
+			</p>
+
+			<Heading id="events">The events</Heading>
+			<p>Each error is one <code>$exception</code> event:</p>
+			<ul>
+				<li>
+					<code>$exception_list</code>: one exception, with its <code>type</code>, its message as
+					<code>value</code>, and <code>mechanism.handled</code>. When it happened somewhere with a name (a
+					route's pattern, a job's kind, a page's path), the exception also gets one frame
+					(<code>platform: custom</code>, <code>lang: roc</code> or <code>javascript</code>) naming that place.
+				</li>
+				<li><code>$exception_fingerprint</code>: which issue it belongs to (<a href="#issues">below</a>).</li>
+				<li>
+					<code>source</code> (<code>server</code>, <code>browser</code>, <code>job</code>),
+					<code>place</code>, <code>method</code>, <code>status</code>, <code>release</code>, and
+					<code>fields</code> (the app's, or a job's id and attempts). A browser's error also has its
+					<code>stack</code>.
+				</li>
+				<li>
+					<code>distinct_id</code>: the person, as the app names them. An error from nobody known uses the
+					event's own id instead, with <code>$process_person_profile: false</code>, so it creates no person in
+					PostHog.
+				</li>
+				<li><code>uuid</code>: the event's id, so an event sent twice is counted once.</li>
+			</ul>
+			<p>
+				A 5xx event's message is <code>{"answered <status>: <the first line of the answer's text>"}</code>,
+				or just <code>{"answered <status>"}</code> when the answer is HTML or empty.
 			</p>
 
 			<Heading id="issues">Issues</Heading>
@@ -149,25 +185,46 @@ view! = |_|
 				<li>a browser's error, by its type and message.</li>
 			</ul>
 			<p>
-				Parts that change between occurrences are taken out first: any word with a digit counts as the same
-				(<code>user 1234 not found</code> and <code>user 77 not found</code> are one issue), and so does text
-				in double quotes or backticks.
+				Parts that change between occurrences are taken out first: a word with a digit in it becomes
+				<code>{"<n>"}</code> (all digits) or <code>{"<id>"}</code> (a UUID, a hash, a date), and text in
+				double quotes or backticks becomes <code>{"<s>"}</code>. So <code>user 1234 not found</code> and
+				<code>user 77 not found</code> are one issue.
 			</p>
 			<p>
 				So a loop of errors can't flood the project, one issue is sent at most 20 times a minute, all
-				browsers together send at most 120 errors a minute, and each page load at most 10. A batch PostHog
+				browsers together send at most 120 errors a minute, and each page load at most 10. A page's report
+				may be at most 16 KiB; a message is cut to 2,000 bytes and a stack to 8,000. A batch PostHog
 				doesn't take (a 5xx, or no answer) is sent again next time; one it refuses (a 4xx, such as a wrong
 				key) is dropped, and the log says so.
 			</p>
 
 			<Heading id="digest">A daily digest</Heading>
 			<p>
-				PostHog's MCP server lists the issues and how many people each reached. A scheduled agent can read it
-				once a day, write a digest of what is new or came back, and for each top issue check out its
-				<code>release</code>, write a failing test from its route, method and fields, fix the bug on a branch
-				and open a pull request for a person to review.
-				The <a href="https://github.com/Roc-Solid/rocx/tree/master/packages/posthog">package's README</a> has
-				the steps.
+				Sending errors somewhere pays off when something reads them. PostHog's MCP server
+				(<code>https://mcp.posthog.com/mcp</code>, with a personal API key) lists the issues:
+				<code>query-error-tracking-issues-list</code> gives occurrences and people reached, and
+				<code>query-error-tracking-issue</code> gives one issue's details. A scheduled agent, once a day,
+				can:
+			</p>
+			<ol>
+				<li>
+					List the issues that are new or came back in the last 24 hours, ordered by people reached, and
+					write the digest: each issue's type, message, place, count, first and last seen, and release.
+				</li>
+				<li>
+					For each of the top issues with a <code>place</code>, check out its <code>release</code> and see
+					whether master still has the bug.
+				</li>
+				<li>
+					Write a failing test from the route, method and fields (an <code>expect</code>, or an HTTP test like
+					the package's own), fix the bug on a branch, and open a pull request for a person to review. It
+					never merges.
+				</li>
+				<li>Link the pull request on the issue in PostHog.</li>
+			</ol>
+			<p>
+				Set <code>POSTHOG_RELEASE</code> to the commit each build is from (a Docker build argument, say), so
+				step 2 can find it.
 			</p>
 
 			<Heading id="limits">Not reported</Heading>
@@ -181,6 +238,47 @@ view! = |_|
 					<strong>Some failures in the browser.</strong> A computation that fails with no
 					<code>{"<Errored>"}</code> around it, and a handler that fails, are written to the browser's console by
 					the runtime and never reach the script.
+				</li>
+				<li>
+					<strong>A phone's page errors.</strong> Android and iOS draw the pages as native views, with no
+					JavaScript, so the page's script doesn't run there. The server's half reports a phone's requests
+					as it does a browser's: its 5xx answers, <code>capture!</code> and failed jobs.
+				</li>
+			</ul>
+
+			<Heading id="api">Its API</Heading>
+			<p>All of it is in the <code>PostHog</code> module (<code>import posthog.PostHog</code>).</p>
+			<TableWrap>
+				<table>
+					<thead><tr><th>Function</th><th>What it does</th></tr></thead>
+					<tbody>
+						<tr><td><code>{"plugin : Options -> Plugin.Value(context)"}</code></td><td>The plugin: an interval that sends what was kept (and a last send as the server stops), and a check that logs, once the server has started, where errors go or <code>off: no POSTHOG_KEY</code> (<code>posthog.reporting</code>). No routes: the two below are the app's.</td></tr>
+						<tr><td><code>{"script_route : Server.Request -> Server.Response"}</code></td><td>The page's script, for <code>routes/rocx-errors.js/+server.roc</code>: a GET (HEAD too); 405 for any other method. It sends a page's uncaught errors, rejected promises and hydration mismatches to its own path without <code>.js</code>.</td></tr>
+						<tr><td><code>{"errors_route! : Server.Request => Server.Response"}</code></td><td>Where the script sends an error, for <code>routes/rocx-errors/+server.roc</code>: a POST of JSON (at most 16 KiB), kept to be sent; 405 for any other method.</td></tr>
+						<tr><td><code>{"middleware : (context -> Str) -> Middleware(context, context)"}</code></td><td>Reports every answer with a 5xx status that passes through it. The function names who asked, from the context the middleware before it handed on (<code>""</code> for nobody known).</td></tr>
+						<tr><td><code>{"capture! : Str, fields => {}"}</code></td><td>Reports an error the app dealt with, with fields (a record, as <code>Log.error!</code> takes them). While answering a request, the report also carries the request's path and method.</td></tr>
+						<tr><td><code>{"capture_for! : Str, Str, fields => {}"}</code></td><td><code>capture!</code> for a person the app knows (the first argument, as the app names them), so PostHog counts the people an issue reached.</td></tr>
+						<tr><td><code>{"job_failed! : { kind : Str, id : I64, attempts : U64, error : Str } => {}"}</code></td><td>Reports a job that failed for good. Give it to the jobs plugin as <code>on_failed!</code>.</td></tr>
+					</tbody>
+				</table>
+			</TableWrap>
+			<p>
+				The package also exposes <code>Event</code> (the <code>$exception</code> event and the batch body)
+				and <code>Fingerprint</code> (<code>of</code> and <code>normalized</code>), which the plugin uses and
+				its tests check.
+			</p>
+
+			<Heading id="tests">Its tests</Heading>
+			<ul>
+				<li><code>roc test packages/posthog/main.roc</code>: the fingerprints and the events' JSON.</li>
+				<li>
+					<code>packages/posthog/test/posthog.test.mjs</code> builds <code>example/</code>, starts it against a
+					fake PostHog, and checks that every kind of error arrives. In a browser, in each engine (Chromium,
+					and Gecko: Zen or Firefox), the example's page script throws an error nothing catches and rejects a
+					promise nothing catches: both arrive, the error as a <code>TypeError</code> in that engine's own
+					words, with its place and its stack, and the rejection as a <code>RangeError</code>, grouped with
+					its numbers taken out. It also covers the per-issue cap, a resend after a 503, and a server with no
+					key, which sends nothing. The job's test needs <code>DATABASE_URL</code>.
 				</li>
 			</ul>
 		</NoHydration>

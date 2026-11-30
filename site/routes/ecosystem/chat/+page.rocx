@@ -27,14 +27,16 @@ view! = |_|
 				title="One handler, every chat platform"
 			>
 				A message and where it came from, and what a bot does with it, the same on every platform. Each
-				platform is a package of its own: <a href={Paths.ecosystem_slack}>Slack</a> today.
+				platform is a package of its own: <a href={Paths.ecosystem_slack}>Slack</a> today. Plain Roc, on no
+				platform.
 			</PageHero>
 
 			<Heading id="handler">A handler for every platform</Heading>
 			<p>
 				A handler takes the message and the platform's client, and calls the client's methods. It names no
 				platform: each platform's plugin calls it with its own client, and Roc's static dispatch finds the
-				methods.
+				methods. Name <code>chat</code> in the app's header beside the platform's package, import
+				<code>chat.Chat</code> where the handler is, and give the handler to each platform's plugin:
 			</p>
 			<Code
 				source={"answer! = |message, client| {\n\tclient.working!(message, Bool.True)?\n\t_ = Chat.reply_long!(client, message, \"Hi \${message.user.name}, you said: _\${message.text}_\")?\n\tclient.working!(message, Bool.False)\n}\n\nprogram = App.program({\n\tinit!: |_started| Ok({}),\n\tplugins: [Slack.plugin({ on_message!: answer! })],\n})"}
@@ -63,12 +65,15 @@ view! = |_|
 						<tr><td><code>{"edit!(sent, text)"}</code></td><td>a message sent, rewritten</td></tr>
 						<tr><td><code>{"react!(message, emoji)"}</code></td><td>an emoji on a message: <code>"👀"</code></td></tr>
 						<tr><td><code>{"working!(message, on)"}</code></td><td>whether the bot is working on its answer, as the platform shows it</td></tr>
-						<tr><td><code>{"history!(message, limit)"}</code></td><td>the conversation the message is in, oldest first, the bot's own messages too</td></tr>
+						<tr><td><code>{"history!(message, limit)"}</code></td><td>the conversation the message is in, oldest first, at most <code>limit</code> messages, the bot's own too</td></tr>
 						<tr><td><code>{"download!(file)"}</code></td><td>a file's bytes</td></tr>
 					</tbody>
 				</table>
 			</TableWrap>
-			<p>Each answers a <code>Try</code>; an <code>Err</code> is the platform's reason, in words.</p>
+			<p>
+				Each answers a <code>Try</code>; an <code>Err</code> is the platform's reason, in words. Their exact
+				types are <a href="#platform">below</a>.
+			</p>
 
 			<Heading id="message">A message</Heading>
 			<TableWrap>
@@ -77,28 +82,42 @@ view! = |_|
 					<tbody>
 						<tr><td><code>id</code>, <code>space</code></td><td>the platform's id for it, and where it was written (a channel, a direct conversation)</td></tr>
 						<tr><td><code>thread</code></td><td>the thread replies go in; <code>""</code> for a direct message's top level</td></tr>
-						<tr><td><code>user</code></td><td><code>{"{ id, name }"}</code>: who wrote it</td></tr>
+						<tr><td><code>user</code></td><td><code>{"{ id, name }"}</code>: who wrote it, and the name they go by</td></tr>
 						<tr><td><code>text</code></td><td>what it says, as Markdown, the bot's own mention taken out</td></tr>
 						<tr><td><code>direct</code>, <code>mentioned</code>, <code>bot</code></td><td>written to the bot alone; naming the bot; written by the bot</td></tr>
-						<tr><td><code>files</code></td><td>what came with it: <code>{"{ id, name, mime, size, url }"}</code></td></tr>
+						<tr><td><code>files</code></td><td>what came with it, a <code>List(Chat.File)</code>: <code>{"{ id, name, mime, size, url }"}</code></td></tr>
 						<tr><td><code>raw</code></td><td>the platform's own JSON, for what this doesn't say</td></tr>
 					</tbody>
 				</table>
 			</TableWrap>
+			<p>
+				A message the bot sent, for <code>edit!</code>, is a <code>Chat.Sent</code>:
+				<code>{"{ space, thread, id }"}</code>.
+			</p>
 
 			<Heading id="helpers">Helpers</Heading>
 			<ul>
 				<li><code>{"Chat.reply_long!(client, message, text)"}</code>: as many replies as the text takes, each within <code>max_length</code>.</li>
-				<li><code>{"Chat.split(text, max)"}</code>: pieces cut between lines, then words, then characters; a code block cut in two is closed and opened again.</li>
+				<li><code>{"Chat.split(text, max)"}</code>: pieces of <code>max</code> bytes at most, cut between lines, then words, then characters; a code block cut in two is closed and opened again.</li>
 				<li><code>{"Chat.key(client, message)"}</code>: <code>{"\"<platform>:<space>:<thread>\""}</code>, where to keep a conversation (in <a href={Paths.platform_kv}>Kv</a>), so a thread finds what was said before.</li>
 			</ul>
 
 			<Heading id="platform">A new platform</Heading>
 			<p>
-				A platform's package gives its client type these methods, with these types, and a plugin whose options
-				take the app's handler for that type. Its plugin acknowledges the platform's events at once and calls the
-				handler in a loop of its own, so a long answer never keeps the platform waiting. packages/slack is the one
-				to copy; Telegram and Discord are next (the package's <code>PROPOSALS.md</code>).
+				A platform's package gives its client type these methods, with exactly these types (<code>c</code> is the
+				client):
+			</p>
+			<Code
+				title="The methods' types"
+				source={"name : c -> Str\nmax_length : c -> U64\nreply! : c, Chat.Message, Str => Try(Chat.Sent, Str)\nedit! : c, Chat.Sent, Str => Try({}, Str)\nreact! : c, Chat.Message, Str => Try({}, Str)\nworking! : c, Chat.Message, Bool => Try({}, Str)\nhistory! : c, Chat.Message, U64 => Try(List(Chat.Message), Str)\ndownload! : c, Chat.File => Try(List(U8), Str)"}
+				numbers={Bool.False}
+			/>
+			<p>
+				It also gives a plugin whose options take the app's handler for its own client type
+				(<code>{"on_message! : Chat.Message, Slack => Try({}, Str)"}</code>). Its plugin acknowledges the
+				platform's events at once and calls the handler in a loop of its own, so a long answer never keeps the
+				platform waiting. packages/slack is the one to copy; Telegram and Discord are next (the package's
+				<code>PROPOSALS.md</code>).
 			</p>
 		</NoHydration>
 	</>

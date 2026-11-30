@@ -8,8 +8,8 @@ import ../../../Generated/Paths
 import ../../../Ui/PageHero
 
 ## The jobs package: what it is for, installing the plugin, a job, queueing one, schedules,
-## attempts, time limits and keys, how the workers run jobs, reading the queue, the jobs console, and
-## what it doesn't do yet.
+## attempts, time limits and keys, how the workers run jobs, reading the queue, the jobs console,
+## what it doesn't do yet, and the reference (the plugin's types and the modules).
 meta = {
 	title: "Jobs and cron",
 	description: "packages/jobs, a plugin for Roc Solid's server: jobs queued in the app's database (Postgres or SQLite) and run by workers until they succeed, schedules, and a page of the queue.",
@@ -23,6 +23,7 @@ meta = {
 		{ id: "listing", label: "Reading the queue" },
 		{ id: "page", label: "The jobs console" },
 		{ id: "limits", label: "Not yet" },
+		{ id: "reference", label: "Reference" },
 	],
 }
 
@@ -71,10 +72,24 @@ view! = |_|
 				</table>
 			</TableWrap>
 			<p>
-				The plugin adds the queue's table, <code>rocx_jobs</code> (migration <code>jobs/0001_jobs</code>),
-				the workers, the schedules' loop and the sweep. At start it checks every schedule and queues again
-				the jobs a stop cut short. Without the plugin, queueing a job is an error that says to list it. An
-				app on SQLite (the default, <code>data/app.db</code>) always has its database. On Postgres with no
+				The plugin adds the queue's table, <code>rocx_jobs</code> (migration <code>jobs/0001_jobs</code>,
+				applied after the platform's migrations and before your app's); the workers (loops named
+				<code>jobs.worker</code>), the schedules' loop (<code>jobs.schedules</code>, when there is a schedule)
+				and the sweep (<code>jobs.sweep</code>), each ending at once without a database (a worker also without
+				a kind to run); and a call, <code>jobs.run</code>, in which each job runs, isolated
+				(<code>Plugin.isolated!</code>). At start it keeps the kinds and schedules (for
+				<code>Job.kinds!</code>, <code>Cron.schedules!</code> and the jobs console), checks every schedule (and a
+				<code>sweep_ms</code> of 0) and stops the server saying why if one is wrong, and queues again the jobs
+				a stop cut short. Under <code>--dev</code> or <code>--debug</code> it answers
+				<code>POST /__rocx/jobs/wake</code>, which tells the workers to look for a due job now, as queueing one
+				does: for a job another process wrote into <code>rocx_jobs</code> directly, which on SQLite can't wake
+				them (<a href={Paths.ecosystem_testing}>packages/testing</a>'s <code>enqueue</code> and
+				<code>settleJobs</code> use it).
+			</p>
+			<p>
+				Without the plugin, queueing a job is a <code>JobErr</code> that says to list it, rather than a job no
+				worker will run. An app on SQLite (the default, <code>data/app.db</code>) always has its database. On
+				Postgres with no
 				<code>DATABASE_URL</code>, the server doesn't start, and says why; under <code>--dev</code> and
 				<code>--debug</code> it starts with a warning, the plugin runs nothing, and queueing returns the
 				database's error.
@@ -90,8 +105,9 @@ view! = |_|
 			<p>
 				Define kinds at the top of a module's block, as here: <code>rocx generate</code> (and every build)
 				finds every <code>Job.define</code> and <code>Job.define_with</code> there and lists them in
-				<code>App.jobs</code>.
-				A program written by hand lists <code>Job.handler(kind)</code> for each kind instead.
+				<code>App.jobs</code>. A kind annotated <code>{"Job.Kind(_, input)"}</code>, or not annotated, takes the
+				context as your app has it. A program written by hand lists <code>Job.handler(kind)</code> for each
+				kind instead.
 			</p>
 
 			<Heading id="queue">Queueing one</Heading>
@@ -108,8 +124,13 @@ view! = |_|
 				transaction commits (<a href={"${Paths.platform_database}#transactions"}>transactions</a>).
 				<code>Job</code>'s errors are open unions (<code>[JobErr(Str), ..others]</code>), like <code>Db</code>'s.
 				So one transaction's body can use <code>?</code> on its statements, its jobs and your own errors
-				together, and its caller matches <code>JobErr</code> beside <code>DbErr</code>.
+				together, with nothing mapped from one to another, and its caller matches <code>JobErr</code> beside
+				<code>DbErr</code>:
 			</p>
+			<Code
+				source={"paused = Db.transaction!(|{}| {\n\tchanged = Db.run!(\"update monitors set paused = true where id = $1\", [Int(id)])?\n\tif changed == 0 {\n\t\tErr(NotFound)\n\t} else {\n\t\tJob.enqueue!(Jobs.paused, { monitor: id }, {})?\n\t\tOk({})\n\t}\n})\nmatch paused {\n\tOk({}) => …\n\tErr(NotFound) => …      # your own: no such monitor\n\tErr(DbErr(why)) => …    # a statement's\n\tErr(JobErr(why)) => …   # the queue's\n}"}
+				numbers={Bool.False}
+			/>
 
 			<Heading id="cron">On a schedule</Heading>
 			<Code source={"Cron.every(\"0 3 * * *\", nightly, {})       # five fields, UTC: at 03:00 each day\nCron.every(\"* * * * * *\", tick_job, {})    # six begin with seconds: every second"} numbers={Bool.False} />
@@ -117,13 +138,15 @@ view! = |_|
 				A schedule in <code>crons</code> queues its job, with its input, each time it comes round. Cron
 				syntax: five fields (<code>minute hour day month weekday</code>), or six with seconds first, always
 				UTC. A field is <code>*</code>, a number, a range (<code>1-5</code>), a
-				step (<code>*/15</code>) or a list of them (<code>1,15,30</code>). Months and weekdays may be named
-				(<code>JAN</code>, <code>MON</code>).
+				step (<code>*/15</code>, <code>0-30/10</code>) or a list of them (<code>1,15,30</code>). Months and
+				weekdays may be named (<code>JAN</code>, <code>MON</code>); 0 and 7 are Sunday. When both the day and
+				the weekday are given, either one matching is enough, as in Unix cron.
 			</p>
 			<p>
 				Each scheduled job is keyed by its schedule and due second, so a restart never queues it twice, and
-				a failed run is retried like any job. A schedule the parser (Roc too) can't read, or whose job the
-				plugin doesn't run, stops the server at start, saying why.
+				a failed run is retried like any job, as many times as its kind says. The loop
+				(<code>CronTicker.roc</code>), the parser and the clock are Roc. A schedule the parser can't read, or
+				whose job the plugin doesn't run, stops the server at start, saying why.
 			</p>
 
 			<Heading id="options">Attempts, time limits and keys</Heading>
@@ -138,7 +161,8 @@ view! = |_|
 					<strong>Keys.</strong> <code>{"Job.enqueue_keyed!(kind, input, { key })"}</code> (and
 					<code>when</code>, as for <code>enqueue!</code>) answers <code>Queued</code>, or <code>Exists</code>
 					and queues nothing when a job with that key is queued or running. The key is free again once that
-					job is done, failed or canceled. A key names what the job is for (<code>reminder:ada</code>), so you
+					job is done, failed or canceled (a unique index on <code>unique_key</code> where the state is
+					<code>queued</code> or <code>running</code>). A key names what the job is for (<code>reminder:ada</code>), so you
 					can find the job by it: <code>Job.cancel!(key)</code> cancels the queued ones (not a running one),
 					and <code>{"Job.move!(key, when)"}</code> moves the queued one to another time. Each says how many
 					jobs it changed and, inside a transaction, takes effect only if it commits.
@@ -155,22 +179,32 @@ view! = |_|
 				<li>
 					<strong>Woken, not polling.</strong> When its transaction commits, a queued job notifies
 					<code>rocx_jobs</code> (Postgres's <code>NOTIFY</code>, or <code>Db.notify!</code> on SQLite), which
-					wakes the workers. Otherwise a worker sleeps until the next delayed job or retry is due.
+					wakes the workers (<code>Db.listen!</code> hears it as the live topic <code>db:rocx_jobs</code>, and a
+					worker sleeps on it with <code>Live.next!</code>). Otherwise a worker sleeps until the next delayed
+					job or retry is due.
 				</li>
 				<li>
 					<strong>Again, and later.</strong> A failed job (an <code>Err</code>, a crash, or its time limit
-					passing) runs again after <code>retry_ms</code>, then twice that, and so on, until its kind's
-					attempts are used up. Then it is <code>failed</code>, with its last error, and stays in
-					<code>rocx_jobs</code> until you retry it or it is swept. Each failure is logged as a warning; a job
-					that failed for good is logged as an error, before <code>on_failed!</code> is called.
+					passing) runs again after <code>retry_ms</code>, then twice that, and so on (doubling at most twenty
+					times), until its kind's attempts are used up (five with <code>Job.define</code>). Then it is
+					<code>failed</code>, with its last error, and stays in <code>rocx_jobs</code> until you retry it
+					(<code>Job.retry!</code>) or it is swept. Each failure is a warning on the log (<code>rocx jobs: a job
+					failed, and runs again</code>, with its <code>kind</code>, <code>id</code>, <code>attempt</code>,
+					<code>of</code>, <code>again_in_ms</code> and <code>error</code>). A job that failed for good is an
+					error (<code>rocx jobs: a job failed for good</code>, with its <code>kind</code>, <code>id</code>,
+					<code>attempts</code> and <code>error</code>), and then <code>on_failed!</code> is called.
 				</li>
 				<li>
 					<strong>Within a time limit.</strong> <code>timeout_ms</code> is a deadline on each run. The first
-					effect waiting past it (a database statement, a socket, a request to another server) ends the run
-					like a crash, whatever the job does with errors: the statement is cancelled (on SQLite,
-					interrupted), its connection closed, the run's memory freed, and the job fails with
-					<code>timed out after …</code>. Roc that never waits (a loop with no effect) is stopped too: the
-					server interrupts its thread.
+					effect waiting past it (a database statement, a socket's read or write, a request to another
+					server, an actor's answer, a live topic) ends the run like a crash, whatever the job does with
+					errors: it jumps back to the call's guard rather than return an error the job could ignore. The
+					statement is cancelled (on SQLite, interrupted) and its connection closed rather than given back to
+					the pool, along with any transaction on it; what the run allocated is freed and what it held (its
+					transaction, sockets, rooms) given back. The job fails with
+					<code>{"timed out after <limit> ms"}</code>, and is tried again if it has attempts left. Roc that
+					never waits (a loop with no effect) is stopped too: the server interrupts its thread and ends the
+					call there.
 				</li>
 				<li>
 					<strong>Across restarts.</strong> A job running when the server stopped runs again at the next
@@ -180,15 +214,25 @@ view! = |_|
 					<strong>Swept when old.</strong> Finished rows stay for the jobs console and for retries, then are
 					deleted: done jobs <code>keep_done_ms</code> after finishing (a week), failed or canceled ones
 					<code>keep_failed_ms</code> after (30 days). The sweep runs at start and every <code>sweep_ms</code>
-					(an hour), a thousand rows a statement, on Postgres and SQLite. A schedule every ten seconds leaves
-					8,640 done jobs a day, so keep them for less (<code>keep_done_ms: 60 * 60 * 1000</code>). Queued and
-					running jobs are never swept.
+					(an hour), so a row outlives its keep by at most that. It deletes a thousand rows a statement, on
+					Postgres and SQLite (so on SQLite a large sweep lets other writes in between), and says on the log
+					how many went (<code>rocx jobs: finished jobs swept</code>). It sweeps every kind, a kind the app no
+					longer runs too. A schedule every ten seconds leaves 8,640 done jobs a day, so keep them for less
+					(<code>keep_done_ms: 60 * 60 * 1000</code>). Queued and running jobs are never swept.
 				</li>
 				<li>
 					<strong>Another plugin's jobs.</strong> A package can bring its own kind of job, as
-					<a href={Paths.ecosystem_push}>packages/push</a> does for sending. Its plugin lists
-					<code>Job.call(kind)</code> in its calls and <code>Job.adopt!(kind)</code> in its starts, and the
-					workers run those jobs too.
+					<a href={Paths.ecosystem_push}>packages/push</a> does for sending (<code>push.deliver</code>). Such a
+					kind isn't in <code>App.jobs</code>, which lists only your modules' kinds, so its plugin brings it:
+					<code>Job.call(kind)</code> in its <code>calls</code> (the call each of its jobs runs in, named as
+					the kind is, <code>{"<plugin>.<name>"}</code>), <code>Job.adopt!(kind)</code> in its
+					<code>starts</code> (the jobs plugin's registry lists the kind, so the workers take its jobs, the jobs
+					console shows it, and its jobs a stop cut short are queued again), and <code>Plugin("jobs")</code> in
+					its <code>needs</code>, so the jobs plugin starts first:
+					<Code
+						source={"deliver : Job.Kind(_, Input)\ndeliver = Job.define_with(\"push.deliver\", { attempts: 5, timeout_ms: 60_000 }, |_context, input| deliver!(input))\n\nplugin = |{}| { name: \"push\", calls: [Job.call(deliver)], starts: [|_context| Job.adopt!(deliver)], needs: [Plugin(\"jobs\")], … }"}
+						numbers={Bool.False}
+					/>
 				</li>
 			</ul>
 
@@ -199,14 +243,17 @@ view! = |_|
 				and <code>0</code> mean any. Each is a <code>Job.Row</code>: id, kind, input (as JSON), state
 				(<code>queued</code>, <code>running</code>, <code>done</code>, <code>failed</code> or
 				<code>canceled</code>), attempts and <code>max_attempts</code>, key, last error, and times in
-				milliseconds. Everything else the jobs console uses is there for your pages too:
+				milliseconds (<code>run_at</code>, <code>locked_at</code> when its last attempt began,
+				<code>finished_at</code>, <code>created_at</code>). A page goes on with <code>before_id</code> set to
+				the last row's id. Everything else the jobs console uses is there for your pages too:
 			</p>
 			<ul>
 				<li><code>Job.get!(id)</code> reads one job; <code>{"Job.counts!({})"}</code> counts the jobs of each kind in each state.</li>
 				<li><code>Job.retry!(id)</code> queues a failed or canceled job again, <code>Job.cancel_id!(id)</code> cancels a queued one, and <code>Job.run_now!(id)</code> makes a queued one due now.</li>
 				<li><code>{"Cron.schedules!({})"}</code> lists the schedules and when each comes round next; <code>Cron.run_now!(name)</code> queues a schedule's job now.</li>
-				<li><code>{"Job.kinds!({})"}</code> lists the kinds the plugin runs, <code>{"Job.keeps!({})"}</code> says how long it keeps finished jobs, and <code>Job.changes</code> is the live topic where the workers say what they start and finish.</li>
+				<li><code>{"Job.kinds!({})"}</code> lists the kinds the plugin runs, with their attempts and time limits, <code>{"Job.keeps!({})"}</code> says how long it keeps finished jobs (<code>{"{ keep_done_ms, keep_failed_ms }"}</code>), and <code>Job.changes</code> (<code>rocx:jobs</code>) is the live topic where the workers say what they start and finish: <code>{"<id> running"}</code>, <code>{"<id> done"}</code>, <code>{"<id> queued"}</code> and <code>{"<id> failed"}</code>.</li>
 			</ul>
+			<p>An action on a job in a state it doesn't apply to is a <code>JobErr</code> saying so.</p>
 
 			<Heading id="page">The jobs console</Heading>
 			<p>
@@ -263,8 +310,33 @@ view! = |_|
 					fail jobs a few times and for good, crash them, and cut them off at their time limit (on Postgres,
 					SQLite, a socket, another server, and in Roc looping forever without waiting), checking nothing is
 					left held. They queue, cancel and move jobs by key, list them, use the jobs console's handlers behind a
-					guard, leave alone a job another app queued, and run a schedule every second.
+					guard, leave alone a job another app queued, and run a schedule every second. They run the plugin on
+					Postgres and on SQLite, and the sweep on rows they age past a short keep.
+					<code>roc test packages/jobs/main.roc</code> runs the package's <code>expect</code>s: the cron parser,
+					the backoff, the sweep's cutoff.
 				</p>
 			</Callout>
+
+			<Heading id="reference">Reference</Heading>
+			<Code
+				title="The plugin"
+				source={"Job.Options(context) := {\n\tjobs : List(Job.Handler(context)),                                    # the kinds the workers run: App.jobs\n\tcrons : List({ name : Str, schedule : Str, job : Str, input : Str }) ?? [],   # Cron.every(…)\n\tworkers : U64 ?? 4,                                          # jobs run at once\n\tretry_ms : U64 ?? 1000,                                      # a failed job's first wait, doubled after\n\ton_failed! : (Job.Failure => {}) ?? ignored!,                # a job that failed for good\n\tkeep_done_ms : U64 ?? 604_800_000,                           # a done job kept a week after it finished\n\tkeep_failed_ms : U64 ?? 2_592_000_000,                       # a failed or canceled one, 30 days\n\tsweep_ms : U64 ?? 3_600_000,                                 # how often finished jobs are swept: an hour\n}\nJob.Failure : { kind : Str, id : I64, attempts : U64, error : Str }\nJob.plugin : Job.Options(context) -> Plugin.Value(context)"}
+				numbers={Bool.False}
+			/>
+			<Code
+				title="Queueing"
+				source={"Job.Opts := { when : When ?? Now }                    # Job.enqueue!'s third argument\nJob.KeyedOpts := { key : Str, when : When ?? Now }    # Job.enqueue_keyed!'s\n\nJob.enqueue!(Jobs.welcome, { member: 7 }, {})                                            # now\nJob.enqueue!(Jobs.welcome, { member: 7 }, { when: At(Time.now_millis!({}) + 60_000) })  # a minute from now\nJob.enqueue_keyed!(Jobs.reminder, { member: \"ada\" }, { key: \"reminder:ada\" })           # Ok(Queued), or Ok(Exists)\nJob.cancel!(\"reminder:ada\")                               # cancels the queued jobs with that key: how many\nJob.move!(\"reminder:ada\", At(due))                        # the queued one with that key runs then instead"}
+				numbers={Bool.False}
+			/>
+			<TableWrap>
+				<table>
+					<thead><tr><th>Module</th><th>What it has</th></tr></thead>
+					<tbody>
+						<tr><td><code>Job</code></td><td>kinds (<code>define</code>, <code>define_with</code>, <code>handler</code>; a plugin's, <code>call</code> and <code>adopt!</code>), queueing (<code>enqueue!</code>, <code>enqueue_keyed!</code>, <code>cancel!</code>, <code>move!</code>), reading and acting on the queue (<code>list!</code>, <code>get!</code>, <code>counts!</code>, <code>retry!</code>, <code>cancel_id!</code>, <code>run_now!</code>), <code>kinds!</code>, <code>keeps!</code>, <code>changes</code>, and the plugin (<code>Options</code>, <code>plugin</code>)</td></tr>
+						<tr><td><code>Cron</code></td><td><code>every</code>, the parser (<code>parse</code>, <code>after</code>), <code>check</code>, <code>schedules!</code>, <code>run_now!</code></td></tr>
+						<tr><td><code>JobWorker</code>, <code>CronTicker</code>, <code>JobSweeper</code>, <code>Registry</code>, <code>Queue</code></td><td>the package's own: the workers, the schedules' loop, the sweep, what the plugin keeps at start, and what the queue's statements share across the two databases</td></tr>
+					</tbody>
+				</table>
+			</TableWrap>
 		</NoHydration>
 	</>

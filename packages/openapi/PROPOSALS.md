@@ -14,6 +14,6 @@ site and the examples use it.
 
 ## 2. `Api.tags`, for packages/mcp and packages/ai
 
-packages/mcp's PROPOSALS.md 3: rocx writes the tag names a union's schema is tried with only inside
+packages/mcp's PROPOSALS.md 1: rocx writes the tag names a union's schema is tried with only inside
 `Api.openapi`, so a tool's schema has none. Writing them as `Api.tags` (still only for an app whose
 code names them) would serve both.

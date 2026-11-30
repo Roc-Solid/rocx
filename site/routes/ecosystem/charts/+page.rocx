@@ -59,8 +59,11 @@ view! = |_|
 			<Code source={"app [program] { charts: \"../packages/charts/main.roc\", pf: platform \"…/server/platform/main.roc\" }"} numbers={Bool.False} />
 			<p>
 				<code>rocx generate</code> (which <code>rocx dev</code> and <code>rocx build</code> run first) copies
-				each chart into your app; in a <code>.rocx</code> file, <code>import charts.BarChart</code> imports it (the <a href={"${Paths.ecosystem}#halves"}>ecosystem's
-				overview</a> explains why). A chart needs its data and a few words about it:
+				each chart into your app (<code>Generated/charts/BarChart.roc</code>); in a <code>.rocx</code> file,
+				<code>import charts.BarChart</code> imports it (the <a href={"${Paths.ecosystem}#halves"}>ecosystem's
+				overview</a> explains why). Its <code>{"<style>"}</code> joins the app's stylesheet, and the
+				compiler's reports point at the package's file. The arithmetic is plain Roc on no platform, so both
+				halves of the app, and tests, import it as it is. A chart needs its data and a few words about it:
 			</p>
 			<Code source={"import charts.BarChart\nimport charts.Format\n\n<BarChart data!={rain!()} label=\"Rain each month, in millimetres\" format={|mm| Format.num(mm, 0)} />"} numbers={Bool.False} />
 			<p>
@@ -79,8 +82,8 @@ view! = |_|
 				<li>
 					<code>format</code>, which writes a value as text for ticks and readouts:
 					<code>Format.short</code>
-					(<code>1.3k</code>) unless you give your own. <code>{"<LineChart>"}</code> also has
-					<code>format_x</code>;
+					(<code>1.3k</code>) unless you give your own. <code>{"<LineChart>"}</code> and
+					<code>{"<StackedAreaChart>"}</code> also have <code>format_x</code>;
 					<code>{"<ScatterChart>"}</code> has <code>format_x</code> and <code>format_y</code> instead;
 					<code>{"<Sparkline>"}</code> writes no values.
 				</li>
@@ -199,9 +202,11 @@ view! = |_|
 				from the least <code>x</code> to the greatest, ticked on round numbers, so points on irregular days
 				sit
 				as far apart as the days: <a href={Paths.examples_plate}>Plate</a> draws its weight so, each day a
-				number (<code>Date.to_days_since_epoch</code>, <a href={Paths.ecosystem_time}>packages/time</a>). Pointing along the chart shows the nearest point, its value over the
-				plot and its <code>x</code> on the axis. The pointer finds points by where the data puts them, not
-				where the line is drawn, so a gliding line doesn't move them.
+				number (<a href={Paths.ecosystem_time}>packages/time</a>'s <code>Date.to_days_since_epoch</code>,
+				and <code>Date.from_days_since_epoch</code> for its labels). Pointing along the chart shows the
+				nearest point, its value over the plot and its <code>x</code> on the axis, in place of the ticks.
+				The pointer finds points by strips worked out from where the data puts them
+				(<code>Scale.strips</code>), not where the line is drawn, so a gliding line doesn't move them.
 			</p>
 
 			<Heading id="area">{"<StackedAreaChart>"}</Heading>
@@ -222,8 +227,9 @@ view! = |_|
 								band for each part of the whole, a value at each point, stacked from the axis up in
 								order (the first at the bottom), so the top edge is the whole. New values glide the
 								bands to them; with more points or fewer, or other bands, the chart jumps. A value
-								below zero counts as zero. A band is in its <code>color</code> (any CSS colour), it and
-								its line in the legend; left out, it is the chart's colour for its place.
+								below zero, or a missing one, counts as zero. A band is in its <code>color</code> (any
+								CSS colour), it and its line in the legend; left out, it is the chart's colour for its
+								place (<code>--chart-1</code> for the first).
 							</td>
 						</tr>
 						<tr><td><code>label : Str</code></td><td>What the chart shows, for screen readers.</td></tr>
@@ -231,13 +237,15 @@ view! = |_|
 						<tr><td><code>{"format_x : (Dec -> Str) ?? Format.short"}</code></td><td>An <code>x</code> as text: on the ticks along the bottom, and the point's under the pointer.</td></tr>
 						<tr><td><code>{"smooth : Bool ?? Bool.False"}</code></td><td>Monotone curves through the points, as the line chart's.</td></tr>
 						<tr><td><code>{"resting : [Last, Sum] ?? Last"}</code></td><td>What the legend says while no point is pointed at: each band's value at the last point (<code>Last</code>, a running total's now), or all its points' added up (<code>Sum</code>, of a count each day the period's, as the demo's fortnight).</td></tr>
+						<tr><td><code>{"legend : Bool ?? Bool.True"}</code></td><td>Whether the legend is drawn over the chart. Without it (<code>Bool.False</code>, for a page that names the bands once for several charts), the point under the pointer gets a box beside its line instead, saying its <code>x</code> and each band's label, value and share there, as the legend would.</td></tr>
 					</tbody>
 				</table>
 			</TableWrap>
 			<p>
 				The side axis runs from zero to the highest whole, widened to round numbers; the bottom one as the line
-				chart's. The legend says each band's value and its share of the whole, in whole percents that add up
-				to 100 as a donut's do: at the point you point at, whose whole shows over the plot and whose
+				chart's. The legend says each band's label, its value and, with more than one band, its share of the
+				whole, in whole percents that add up to 100 as a donut's do (<code>{"<1%"}</code> for a sliver): at the
+				point you point at, whose whole shows over the plot and whose
 				<code>x</code> on the axis, or, while you point at none, as <code>resting</code> says. To a screen
 				reader the chart is one image, beside the legend's words.
 			</p>
@@ -291,23 +299,30 @@ view! = |_|
 						<tr><td><code>label : Str</code></td><td>What the chart shows, for screen readers.</td></tr>
 						<tr><td><code>{"format : (Dec -> Str) ?? Format.short"}</code></td><td>A value as text: the total, and each slice's value in the legend.</td></tr>
 						<tr><td><code>{"total : Str ?? \"Total\""}</code></td><td>The word under the total.</td></tr>
-						<tr><td><code>{"thickness : Dec ?? 52"}</code></td><td>The ring's width, out of a radius of 150. Blueprint's 24 is a thin ring; Paper's 150 is a pie. Above 90 there is no room in the middle, so the total isn't shown.</td></tr>
+						<tr><td><code>{"thickness : Dec ?? 52"}</code></td><td>The ring's width, out of a radius of 150 (SVG units). Blueprint's 24 is a thin ring; Paper's 150 is a pie. Above 90 there is no room in the middle, so the total isn't shown.</td></tr>
+						<tr><td><code>{"legend : Bool ?? Bool.True"}</code></td><td>Whether the legend is drawn beside the ring. Without it (<code>Bool.False</code>, for a page that names the slices once for several charts), the ring alone: the middle still says the total, and a slice pointed at or focused its share.</td></tr>
 					</tbody>
 				</table>
 			</TableWrap>
 			<p>
 				The middle shows the total, or a slice's share while you point at it, focus it (Tab reaches each) or
-				point at its legend line. Shares are whole percents that add up to 100, and
-				<code>{"<1%"}</code> for a value too small to make one. Its slice is still drawn, as a sliver; the
-				legend and the total keep the true values. A slice keeps its colour as others come and go; a new
+				point at its legend line. Shares are whole percents that add up to 100 (each rounded down, the points
+				left over to the largest remainders), and <code>{"<1%"}</code> for a value too small to make one. Its
+				slice is still drawn, as a sliver (a hundredth of the ring); the legend and the total keep the true
+				values. A slice keeps its colour as others come and go; a new
 				slice takes a colour no other has, unless the data gives each its own.
 			</p>
 			<p>
-				A bar or a slice may carry its colour in the data, as a slice for each party in its party's:
-				<code>{"{ label: party.name, value: party.seats, color: party.color }"}</code>. A record written where
-				the data is passed is the chart's type, with <code>color</code> or without; a list already typed as
-				plain records isn't, so name the chart's type in its annotation (<code>List(DonutChart.Slice)</code>),
-				or build the records where you pass them.
+				A bar, a slice or a stacked area chart's band may carry its colour in the data, as a slice for each
+				party in its party's (<code>color</code> left out, or <code>""</code>, for the chart's own):
+			</p>
+			<Code source={"<DonutChart data!={seats!().map(|party| { label: party.name, value: party.seats, color: party.color })} label=\"Seats by party\" />"} numbers={Bool.False} />
+			<p>
+				A record written where the data is passed is a <code>DonutChart.Slice</code> (or a
+				<code>BarChart.Bar</code>, a <code>StackedAreaChart.Band</code>), with <code>color</code> or without.
+				A list already typed as plain records (<code>{"List({ label : Str, value : Dec })"}</code>) isn't, so
+				name the chart's type in its annotation (<code>List(DonutChart.Slice)</code>), or build the records
+				where you pass them (<code>{".map(|{ label, value }| { label, value })"}</code>).
 			</p>
 
 			<Heading id="scatter">{"<ScatterChart>"}</Heading>
@@ -357,7 +372,7 @@ view! = |_|
 					<tbody>
 						<tr><td><code>{"data! : () => List(List(Dec))"}</code></td><td>A list of values for each row, one value per column. A cell's colour goes from <code>--chart-heat-low</code> at zero to <code>--chart-heat-high</code> at the greatest value.</td></tr>
 						<tr><td><code>{"rows : List(Str)"}</code></td><td>The rows' labels, down the side.</td></tr>
-						<tr><td><code>{"columns : List(Str)"}</code></td><td>The columns' labels. Each appears in the readout; along the bottom, at most eight are shown, evenly spaced.</td></tr>
+						<tr><td><code>{"columns : List(Str)"}</code></td><td>The columns' labels. Each appears in the readout; along the bottom, at most eight are shown, evenly spaced (every third of 24 hours).</td></tr>
 						<tr><td><code>label : Str</code></td><td>What the chart shows, for screen readers.</td></tr>
 						<tr><td><code>{"format : (Dec -> Str) ?? Format.short"}</code></td><td>A value as text: the scale's ends, and the cell pointed at.</td></tr>
 					</tbody>
@@ -379,9 +394,11 @@ view! = |_|
 				false, the element goes, and the frames stop. The line under each demo counts them.
 			</p>
 			<p>
-				Marks are kept by label, so new data moves the mark you see instead of making another. A mark that
-				comes or goes plays a <a href={"${Paths.components}#transitions"}>transition</a>, which the browser
-				runs. The heatmap leaves even the glide to the browser.
+				Marks are kept by label (<code>Keys.unique</code>), so new data moves the mark you see instead of
+				making another; two items with the same label are two marks. A mark that comes or goes plays a
+				platform <a href={"${Paths.components}#transitions"}>transition</a> (<code>grow</code>,
+				<code>fade</code>, <code>scale</code>), which the browser runs. The heatmap leaves even the glide to
+				the browser: its colours are a CSS transition.
 			</p>
 			<p>
 				The buttons are the demos', not the package's. Randomize sets the data's signal. Auto starts a
@@ -431,21 +448,19 @@ view! = |_|
 			<p>
 				The components draw with plain functions on no platform, which you can use for your own charts.
 				Numbers are <code>Dec</code>, so the ticks from 0 to 1 are exactly 0.2, 0.4, 0.6 and 0.8.
-				<code>roc test packages/charts/main.roc</code> runs their <code>expect</code>s; the
-				<a href={"https://github.com/Roc-Solid/rocx/tree/master/packages/charts"}>README</a>
-				lists every function.
+				<code>roc test packages/charts/main.roc</code> runs their <code>expect</code>s.
 			</p>
 			<TableWrap>
 				<table>
 					<thead><tr><th>Module</th><th>What it does</th></tr></thead>
 					<tbody>
-						<tr><td><code>Scale</code></td><td><code>Scale.linear(domain, range)</code> maps values to places: <code>scale.at(value)</code> is a place, <code>scale.invert(place)</code> a value. <code>.nice(count)</code> widens the domain to round numbers, <code>.ticks(count)</code> lists them, and <code>Scale.extent(values)</code> is the least and the greatest. <code>Scale.strips(places, range)</code> gives each place the stretch nearer it than its neighbours (how the line chart's pointer finds points).</td></tr>
-						<tr><td><code>Band</code></td><td><code>Band.band(count, range, padding)</code> gives a slot to each bar: <code>.at(slot)</code>, <code>.width()</code>, <code>.center(slot)</code>. A count and a slot may be fractions, as they are while a chart glides from seven bars to six.</td></tr>
-						<tr><td><code>Ticks</code></td><td>About <code>count</code> ticks at 1, 2 or 5 times a power of ten.</td></tr>
-						<tr><td><code>Path</code></td><td>SVG path data: <code>line</code>, <code>smooth</code> (monotone curves), <code>area</code>, <code>smooth_area</code>, and <code>arc</code> (a donut's slice).</td></tr>
-						<tr><td><code>Format</code></td><td>Numbers as labels: <code>num(x, places)</code> (<code>"2.5"</code>, not <code>"2.50"</code>), <code>short</code> (<code>"1.3k"</code>), <code>percent</code>, <code>shares</code> (whole percents that add up to 100, as a donut's legend says them), and <code>coord</code> (to hundredths, for SVG).</td></tr>
-						<tr><td><code>Ease</code></td><td><code>toward(from, to, ms, close)</code>: one frame's step of a glide, which finishes once it is within <code>close</code>.</td></tr>
-						<tr><td><code>Keys</code></td><td>What keeps a mark its own: <code>unique</code> (a key per label, <code>Jan#1</code> for a second <code>Jan</code>), <code>merge</code> (the new keys, with the ones on their way out kept where they were), <code>slots</code> (a colour that stays with its key).</td></tr>
+						<tr><td><code>Scale</code></td><td><code>Scale.linear(domain, range)</code>, a value in a domain at a place in a range (two scales are equal when their domains and ranges are, so a memo of one computed again the same tells no one); <code>scale.at(value)</code>, the place; <code>scale.invert(place)</code>, the value; <code>scale.nice(count)</code>, the domain widened to round numbers; <code>scale.ticks(count)</code>, about <code>count</code> round values across it; <code>Scale.extent(values)</code>, the least and the greatest (<code>(0, 0)</code> for none); <code>Scale.strips(places, (from, to))</code>, the stretch of <code>(from, to)</code> nearer each place than the places beside it (halfway to each neighbour; the first from <code>from</code>, the last to <code>to</code>), which a line chart's pointer finds its points by</td></tr>
+						<tr><td><code>Band</code></td><td><code>Band.band(count, range, padding)</code>, <code>count</code> equal slots across <code>range</code>, a <code>padding</code> share of each left empty (equal as <code>Scale</code>s are); <code>.at(slot)</code>, where a bar starts; <code>.width()</code>, a bar's width; <code>.slot()</code>, a slot's width; <code>.center(slot)</code>, where its label goes. A count and a slot may be fractions: a chart gliding from seven bars to six has six and a half slots on the way</td></tr>
+						<tr><td><code>Ticks</code></td><td><code>Ticks.step(from, to, count)</code>, the step between about <code>count</code> ticks, 1, 2 or 5 times a power of ten; <code>Ticks.between(from, to, count)</code>, the ticks; <code>Ticks.nice(from, to, count)</code>, the ends widened to ticks</td></tr>
+						<tr><td><code>Path</code></td><td>SVG path data for <code>{"<path d={…}>"}</code>: <code>line(points)</code>, <code>smooth(points)</code> (monotone curves, as D3's <code>curveMonotoneX</code>), <code>area(points, base)</code>, <code>smooth_area(points, base)</code>, <code>{"arc({ x, y, inner, outer, from, to })"}</code> (a donut's slice, or with <code>inner</code> 0 a pie's; <code>from</code> and <code>to</code> in turns, 0 at twelve o'clock)</td></tr>
+						<tr><td><code>Format</code></td><td><code>num(x, places)</code>, at most <code>places</code> decimals without trailing zeros (<code>"2.5"</code>, not <code>"2.50"</code> or <code>"2.5000000000000000"</code>); <code>short(x)</code>, <code>"1.3k"</code>, <code>"2.5M"</code>, <code>"3B"</code>; <code>percent(share, places)</code>, <code>"25.6%"</code>; <code>shares(values)</code>, each value's share of them all in whole percents that add up to 100 (<code>{"\"<1%\""}</code> for one too small to make one), as a donut's legend and a stacked area chart's say them; <code>coord(x)</code>, to hundredths, for SVG</td></tr>
+						<tr><td><code>Ease</code></td><td><code>toward(from, to, ms, close)</code>, one frame's step of a glide (a fifth of the way in a 16 ms frame, all of it in 80 ms or more, or once within <code>close</code>); <code>share(ms)</code>, that share</td></tr>
+						<tr><td><code>Keys</code></td><td><code>unique(labels)</code>, a key per label (<code>Jan#1</code> for a second <code>Jan</code>); <code>merge(was, now)</code>, the keys <code>now</code>, with each key only <code>was</code> has (one on its way out) kept after the key it followed; <code>slots(was, keys)</code>, a colour slot for each key that stays with it; <code>slot_of(slots, key)</code></td></tr>
 					</tbody>
 				</table>
 			</TableWrap>
@@ -469,7 +484,7 @@ view! = |_|
 				</li>
 				<li>
 					A line chart's ticks along the bottom fall on round numbers of its <code>x</code>: days since 1970
-					in steps of 1, 2, 5, 10 or 20, not each Monday or the first of each month.
+					in steps of 1, 2, 5, 10 or 20, hours in steps of 5, not each Monday or the first of each month.
 				</li>
 				<li>
 					rocx requires HTML tags in lower case, so SVG's camel-cased elements

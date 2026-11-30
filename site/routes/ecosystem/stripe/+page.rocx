@@ -7,9 +7,10 @@ import ../../../Ui/TableWrap
 import ../../../Generated/Sources
 import ../../../Generated/Paths
 
-## The stripe package, a plugin: the package's example app file by file, developing with the Stripe
-## CLI, how a payment goes, the webhook (signatures, once, out of order), who has paid, the portal,
-## testing without Stripe, the tables, safety, and what comes next. Static: paying needs a server.
+## The stripe package, a plugin, and its reference: the package's example app file by file,
+## developing with the Stripe CLI, how a payment goes, the webhook (signatures, once, out of order),
+## who has paid, a billing page of your own, testing without Stripe, the plugin's options, the API
+## with its types, the tables, safety, and what comes next. Static: paying needs a server.
 meta = {
 	title: "Stripe",
 	description: "Payments and subscriptions for Roc Solid apps through Stripe, as a plugin: hosted Checkout for one-time payments and subscriptions, the Customer Portal, a webhook that keeps the app's database in step (signed, handled once, in any order), and typed answers to who has paid for what.",
@@ -21,6 +22,8 @@ meta = {
 		{ id: "paid", label: "Who has paid" },
 		{ id: "billing-page", label: "A billing page of your own" },
 		{ id: "testing", label: "Testing without Stripe" },
+		{ id: "options", label: "The plugin's options" },
+		{ id: "api", label: "Its API" },
 		{ id: "tables", label: "The tables" },
 		{ id: "safety", label: "Safety" },
 		{ id: "status", label: "Status" },
@@ -40,36 +43,39 @@ view! = |_|
 			</PageHero>
 			<p>
 				The package handles the parts where small mistakes cost money: webhook signatures, events that come
-				twice or late, one customer per person, and a thank-you page that knows before the event arrives.
-				Your app keeps its prices (made in Stripe's Dashboard), its pages, and <code>on_event!</code>: what it
-				does when someone pays.
+				twice or late, one customer per person, idempotency keys, and a thank-you page that knows before the
+				event arrives. Your app keeps its prices (made in Stripe's Dashboard), its pages, and
+				<code>on_event!</code>: what it does when someone pays.
 			</p>
 
 			<Heading id="example">A first app</Heading>
 			<p>
 				Each file below is from <code>packages/stripe/example</code>, which sells a subscription (Basic or
-				Pro) and an e-book, with the <a href={Paths.ecosystem_auth}>auth package</a>'s dev sign-in. Its tests
-				pay every way, on SQLite and Postgres, against a stand-in for Stripe's API.
+				Pro, monthly) and an e-book, with the <a href={Paths.ecosystem_auth}>auth package</a>'s dev sign-in.
+				Its tests pay every way, on SQLite and Postgres, against a stand-in for Stripe's API.
 			</p>
 			<p>
 				<strong>1. The plugin and the webhook.</strong> List the plugin, for its tables. The server needs
 				<code>STRIPE_SECRET_KEY</code> and <code>STRIPE_WEBHOOK_SECRET</code> to start, or the plugin's
 				<code>secret_key!</code> and <code>webhook_secret!</code>, functions called once as it starts
 				(<code>{"Stripe.plugin({ secret_key!: |{}| Vault.stripe_key!({}) })"}</code>), so a secret never sits
-				in the code. Under <code>--dev</code> it starts without them, with Stripe off. The example's own <code>init!</code> refuses to start without
-				the prices it sells (<code>STRIPE_PRICE_BASIC</code> and the others). The webhook is your route (D-116),
-				calling the package's handler with your <code>on_event!</code>.
+				in the code. Under <code>--dev</code> it starts without them, with Stripe off
+				(<a href="#options">the plugin's options</a>). The example's own <code>init!</code> refuses to start
+				without the prices it sells (<code>STRIPE_PRICE_BASIC</code> and the others). The webhook is your
+				route (D-116), calling the package's handler with your <code>on_event!</code>, in a folder whose
+				middleware lets Stripe's servers through.
 			</p>
 			<Code title={Sources.stripe_example_main.file} source={Sources.stripe_example_main.rocx} />
 			<Code title="routes/stripe/webhook/+server.roc" source={"import stripe.Stripe\nimport ../../../Billing\n\nrespond! = |{ request, .. }| Stripe.webhook_route!(request, Billing.on_event!)"} numbers={Bool.False} />
 			<p>
 				<strong>2. Off to Checkout.</strong> A plan's button posts its price to your endpoint, which calls
 				<code>Stripe.checkout!</code> and redirects: every success is a redirect, so it answers a
-				<code>Server.Response</code> of its own. The button's form reads its refusal
-				(<code>use_submission!</code>) and shows it beside the button. The mode comes from your plan, never
-				the form. Each user gets one Stripe customer, made the first time. A price may be named by its
-				lookup key, set in the Dashboard: <code>{"Stripe.price!(\"pro_monthly\")"}</code> is its id, the
-				same key in test and live mode.
+				<code>Server.Response</code> of its own (D-106), and the runtime follows it to Checkout. The button's
+				form reads its refusal (<code>use_submission!</code>) and shows it beside the button: Stripe's words
+				when it refused, or why it couldn't be reached. The mode comes from your plan, never the form. Each
+				user gets one Stripe customer, made the first time. A price may be named by its lookup key, set in
+				the Dashboard: <code>{"Stripe.price!(\"pro_monthly\")"}</code> is its id, the same key in test and
+				live mode.
 			</p>
 			<Code title={Sources.stripe_example_checkout.file} source={Sources.stripe_example_checkout.rocx} />
 			<p>
@@ -85,8 +91,8 @@ view! = |_|
 			<Code title={Sources.stripe_example_billing.file} source={Sources.stripe_example_billing.rocx} />
 			<p>
 				<strong>5. Pages for those who paid.</strong> Middleware checks <code>Stripe.subscribed!</code> for
-				the subscribers' pages and <code>Stripe.paid_for!</code> for the e-book; anyone else goes to the
-				pricing page.
+				the subscribers' pages and <code>Stripe.paid_for!</code> for the e-book (each an
+				<code>Auth.required_with</code> with the check in its step); anyone else goes to the pricing page.
 			</p>
 			<Code title="Middlewares.roc, in part" source={Sources.stripe_example_gates.rocx} numbers={Bool.False} />
 			<p>
@@ -99,29 +105,66 @@ view! = |_|
 				comes back when they are done. Their changes arrive as events.
 			</p>
 			<Code title={Sources.stripe_example_portal.file} source={Sources.stripe_example_portal.rocx} />
+			<p>
+				<strong>Running it.</strong> Its pages: the pricing page, whose buttons post to
+				<code>/api/billing/checkout</code>; the page Checkout goes back to (<code>/billing/done</code>); the
+				account page, with the subscription (cancelled or kept from there), its card (changed in the portal
+				opened at it), the invoices, the orders and the portal's button; a page for subscribers
+				(<code>/pro</code>); and the e-book, for those who bought it (<code>/ebook</code>). Each button is a
+				plain form whose refusal shows beside it. People sign in with the dev sign-in, so it runs under
+				<code>rocx dev</code> only. It sells your test mode's prices:
+			</p>
+			<Code
+				source={"cd packages/stripe/example\nexport STRIPE_SECRET_KEY=sk_test_… STRIPE_WEBHOOK_SECRET=whsec_…   # the second from stripe listen\nexport STRIPE_PRICE_BASIC=price_… STRIPE_PRICE_PRO=price_… STRIPE_PRICE_EBOOK=price_…\nstripe listen --forward-to localhost:8080/stripe/webhook &\nrocx dev"}
+				plain
+				numbers={Bool.False}
+			/>
 
 			<Heading id="local">Developing with the Stripe CLI</Heading>
 			<p>
 				Use test mode: <code>sk_test_</code> keys, nothing charged, and the test card
 				<code>4242 4242 4242 4242</code> (any future date, any CVC). In the Dashboard, in test mode, make your
-				products and prices (<code>checkout!</code> takes their <code>price_…</code> ids), and save the
-				Customer Portal's settings once: until then, Stripe makes no portal sessions in test mode. Forward
-				events with the <a href="https://docs.stripe.com/stripe-cli">Stripe CLI</a>:
+				products and prices (Product catalog; <code>checkout!</code> takes their <code>price_…</code> ids), and
+				save the Customer Portal's settings once (Settings, Billing, Customer portal): until then, Stripe
+				makes no portal sessions in test mode. Forward events with the
+				<a href="https://docs.stripe.com/stripe-cli">Stripe CLI</a>:
 			</p>
 			<Code
-				source={"stripe listen --forward-to localhost:8080/stripe/webhook   # prints the webhook secret: whsec_…\nexport STRIPE_SECRET_KEY=sk_test_… STRIPE_WEBHOOK_SECRET=whsec_…\nrocx dev                                                 # in another terminal\nstripe trigger checkout.session.completed                # an event of your own"}
+				source={"stripe login\nstripe listen --forward-to localhost:8080/stripe/webhook   # prints the webhook secret: whsec_…\nexport STRIPE_SECRET_KEY=sk_test_… STRIPE_WEBHOOK_SECRET=whsec_…\nrocx dev                                                 # in another terminal\nstripe trigger checkout.session.completed                # an event of your own"}
 				plain
 				numbers={Bool.False}
 			/>
 			<p>
-				In production, add a webhook endpoint in the Dashboard (Developers, Webhooks) at
-				<code>{"<public URL>/stripe/webhook"}</code>, and give the server its signing secret. Send it the
-				<code>checkout.session.*</code>, <code>customer.subscription.*</code>, <code>invoice.paid</code>,
-				<code>invoice.payment_failed</code>, <code>customer.deleted</code>, <code>charge.refunded</code> and
-				<code>charge.dispute.*</code> events. A one-time payment refunded in full or disputed no longer
-				counts as paid (a dispute won gives it back). At start the server logs its keys' mode, and warns
-				about live keys under <code>--dev</code>.
+				<code>stripe listen</code> signs what it forwards with a secret of its own, the same from one run to
+				the next. It sends every event type, written in your account's API version unless given
+				<code>--latest</code>; the package reads either.
 			</p>
+			<p>
+				A restricted key (<code>rk_…</code>) will do in place of the secret key. It needs write access to
+				Customers, Checkout Sessions, Subscriptions (<code>cancel!</code>, <code>keep!</code>) and the Customer
+				Portal, and read access to Prices, Invoices and PaymentMethods (<code>price!</code>,
+				<code>invoices!</code>, <code>card!</code>).
+			</p>
+			<p>
+				In production, add a webhook endpoint in the Dashboard (Developers, Webhooks) at
+				<code>{"<public URL>/stripe/webhook"}</code>, and give the server its signing secret. Send it at least
+				these events:
+			</p>
+			<TableWrap>
+				<table>
+					<thead><tr><th>Event</th><th>The package</th><th>Usually, your <code>on_event!</code></th></tr></thead>
+					<tbody>
+						<tr><td><code>checkout.session.completed</code></td><td>the checkout complete, its customer linked to the user</td><td>fulfil a one-time payment that is <code>paid</code></td></tr>
+						<tr><td><code>checkout.session.async_payment_succeeded</code>, <code>…_failed</code></td><td>its payment paid (or not)</td><td>fulfil it now (or say it failed)</td></tr>
+						<tr><td><code>checkout.session.expired</code></td><td>the checkout expired</td><td></td></tr>
+						<tr><td><code>customer.subscription.created</code>, <code>.updated</code>, <code>.deleted</code> (and <code>.paused</code>, <code>.resumed</code>, <code>.trial_will_end</code>)</td><td>the subscription as the event says it</td><td>welcome, goodbye</td></tr>
+						<tr><td><code>invoice.paid</code>, <code>invoice.payment_failed</code></td><td></td><td>a receipt; ask them to update their card</td></tr>
+						<tr><td><code>customer.deleted</code></td><td>the user's customer forgotten</td><td></td></tr>
+						<tr><td><code>charge.refunded</code>, <code>charge.dispute.created</code>, <code>charge.dispute.closed</code></td><td>a one-time payment refunded in full is <code>refunded</code>, a disputed one <code>disputed</code> (and <code>paid</code> again when the dispute is won): neither is paid for</td><td>take back what it gave</td></tr>
+					</tbody>
+				</table>
+			</TableWrap>
+			<p>At start the server logs its keys' mode, and warns about live keys under <code>--dev</code>.</p>
 
 			<Heading id="how">How a payment goes</Heading>
 			<p>
@@ -147,30 +190,32 @@ view! = |_|
 					</tbody>
 				</table>
 			</TableWrap>
+			<p>Its type, with the defaults, and what it does in full are in <a href="#checkout">Its API</a>.</p>
 
 			<Heading id="webhook">The webhook</Heading>
 			<p>
 				<code>{"Stripe.webhook_route!(request, on_event!)"}</code> answers <code>POST /stripe/webhook</code>
 				from your route file, behind its folder's middleware, which must let Stripe's servers in. The
-				endpoint's URL to give Stripe is that route's. For each request:
+				endpoint's URL to give Stripe is that route's. Any method but POST is a 405. For each request:
 			</p>
 			<ul>
 				<li>
 					<strong>The signature.</strong> <code>Stripe-Signature</code> must hold the HMAC-SHA256, under your
 					webhook secret, of its timestamp and the exact body, at most five minutes old; anything else is a
-					400. While you roll a secret, Stripe signs with each; one match is enough.
+					400, and a warning on the log. While you roll a secret, Stripe signs with each; one match is enough.
 				</li>
 				<li>
 					<strong>Once.</strong> The event's id is recorded in the transaction that handles it. A repeat
-					(Stripe resends until answered) is answered, not handled again; two copies at once wait for each
-					other.
+					(Stripe resends until answered) is answered 200, not handled again; two copies at once wait for
+					each other.
 				</li>
 				<li>
 					<strong>Kept, then yours.</strong> The package keeps what the event says (a checkout's state, a
 					subscription's, a deleted customer), then gives <code>on_event!</code> the event, read: its type,
 					its user, and <code>Session</code>, <code>Subscription</code>, <code>Invoice</code> or
-					<code>Other</code>. Its <code>Err</code> rolls everything back and answers 500, so Stripe tries again
-					later, for up to three days.
+					<code>Other</code>. Its <code>Err</code>, or a database error, rolls everything back and answers 500,
+					so Stripe tries again later, for up to three days. Otherwise it answers 200. An app with nothing of
+					its own to do gives <code>{"|_| Ok({})"}</code>.
 				</li>
 				<li>
 					<strong>In any order.</strong> Stripe promises none. A subscription's row keeps the version, time and
@@ -182,6 +227,7 @@ view! = |_|
 				Keep slow work out of <code>on_event!</code>: queue a <a href={Paths.ecosystem_jobs}>job</a> for the
 				receipt or the email, and it commits with the event.
 			</Note>
+			<p>The event's types, the signature's form and how order is kept are in <a href="#events">Its API</a>.</p>
 
 			<Heading id="paid">Who has paid</Heading>
 			<p>
@@ -199,6 +245,11 @@ view! = |_|
 					</tbody>
 				</table>
 			</TableWrap>
+			<p>
+				<code>subscribed!</code> and <code>paid_for!</code> are a no when the database can't be read (and an
+				error on the log), so a page they guard stays shut. Every function, with its type, is in
+				<a href="#paid-api">Its API</a>.
+			</p>
 
 			<Heading id="billing-page">A billing page of your own</Heading>
 			<p>
@@ -219,44 +270,344 @@ view! = |_|
 				</table>
 			</TableWrap>
 			<p>
-				For the rest of Stripe's API (a refund, a plan changed), <code>Stripe.post!</code> and
-				<code>Stripe.get!</code> call it as the package does: the secret key, a pinned
-				<code>Stripe-Version</code>, an idempotency key on a create, a retry after a network error. That key
-				is new each call. When the app may ask twice (a job run again, a form sent twice),
-				<code>Stripe.post_with!</code> takes your own key, so Stripe creates once.
+				The example's account page has all of them (<code>/api/billing</code>, <code>/api/billing/cancel</code>,
+				<code>/api/billing/keep</code>, <code>/api/billing/card</code>). For the rest of Stripe's API (a refund,
+				a plan changed), <code>Stripe.post!</code> and <code>Stripe.get!</code> call it as the package does:
+				the secret key, a pinned <code>Stripe-Version</code>, an idempotency key on a create, a retry after a
+				network error. That key is new each call. When the app may ask twice (a job run again, a form sent
+				twice), <code>Stripe.post_with!</code> takes your own key, so Stripe creates once
+				(<a href="#other">Anything else of Stripe's API</a>).
 			</p>
 
 			<Heading id="testing">Testing without Stripe</Heading>
 			<p>
 				<code>STRIPE_API_URL</code> points the package at another server. The example's tests start a
 				stand-in for Stripe's API (<code>example/test/stand-in.mjs</code>, Node with no dependencies): the
-				endpoints the package calls, answering with Stripe's objects, and what paying on Checkout's page
-				would do (a subscription on a Visa ending 4242, with its first invoice), or a month's bill, or a
-				card saved in the portal. It keeps every request it was sent, for a test to look at. Each test
-				signs an event as Stripe does and sends it to the webhook. Copy it into your app's tests.
+				endpoints the package calls, answering with Stripe's objects. Each test signs an event as Stripe does
+				and sends it to the webhook. Copy the stand-in into your app's tests, or import it from where rocx
+				is. What it has:
+			</p>
+			<TableWrap>
+				<table>
+					<thead><tr><th>Of the stand-in</th><th>Is</th></tr></thead>
+					<tbody>
+						<tr><td><code>complete(id)</code></td><td>what paying on Checkout's page does: a subscription charged to a Visa ending 4242 (<code>CARD</code>), with its first invoice</td></tr>
+						<tr><td><code>update</code>, <code>deleteCustomer</code></td><td>a subscription changed; a customer deleted</td></tr>
+						<tr><td><code>bill(subscription)</code></td><td>a month's invoice</td></tr>
+						<tr><td><code>giveCard(customer)</code></td><td>a default card of the customer's own, as saved in the portal</td></tr>
+						<tr><td><code>failedInvoice(subscription)</code></td><td>an invoice whose payment failed</td></tr>
+						<tr><td><code>event(type, object)</code>, <code>sign(body)</code></td><td>an event, and its <code>Stripe-Signature</code> as Stripe makes it</td></tr>
+						<tr><td><code>requests</code>, <code>since(n)</code></td><td>every request it was sent (<code>{"{ method, path, form, query, headers }"}</code>), and those after the <code>n</code>th as <code>METHOD /path</code>, for a test to look at</td></tr>
+					</tbody>
+				</table>
+			</TableWrap>
+			<p>
+				The example's tests need no account: <code>node --test 'packages/stripe/example/test/*.test.mjs'</code>
+				builds it and runs it against the stand-in, with the stand-in's prices, on SQLite, and on Postgres too
+				with <code>DATABASE_URL</code> (<code>just test-server</code> runs them); its pages in a browser too, in
+				Chromium and Gecko. <code>stripe-mock</code>, Stripe's own, answers every endpoint with fixed objects,
+				but keeps no state.
+			</p>
+
+			<Heading id="options">The plugin's options</Heading>
+			<p>
+				The plugin reads its settings from the environment once, as the server starts, unless its options
+				give them (D-177). The secrets' options are functions, called once then, so a secret never sits in
+				the code:
+			</p>
+			<TableWrap>
+				<table>
+					<thead><tr><th>Variable</th><th>Or the option</th><th>What it is</th></tr></thead>
+					<tbody>
+						<tr><td><code>STRIPE_SECRET_KEY</code></td><td><code>{"secret_key! : {} => Str"}</code></td><td>the API's secret key (<code>sk_test_…</code>, <code>sk_live_…</code>, or a restricted <code>rk_…</code>); needed outside <code>--dev</code></td></tr>
+						<tr><td><code>STRIPE_WEBHOOK_SECRET</code></td><td><code>{"webhook_secret! : {} => Str"}</code></td><td>the webhook endpoint's signing secret (<code>whsec_…</code>); needed outside <code>--dev</code></td></tr>
+						<tr><td><code>STRIPE_API_URL</code></td><td></td><td>where Stripe's API is: Stripe's by default; a test's stand-in, or <code>stripe-mock</code></td></tr>
+					</tbody>
+				</table>
+			</TableWrap>
+			<p>
+				Outside <code>--dev</code> the server doesn't start without both secrets. Under <code>--dev</code> it
+				starts with Stripe off: each call to Stripe answers <code>StripeErr</code>, and the webhook refuses
+				every event with a 503. The plugin brings its tables (<a href="#tables">below</a>), and once the server
+				has started it logs the keys' mode (<code>stripe.keys</code>: <code>test mode, Stripe-Version …</code>),
+				with a warning for live keys under <code>--dev</code>.
+			</p>
+			<p>
+				The plugin has no routes (D-116): the webhook is where your route file is (the folder
+				<code>routes/stripe/webhook/</code>, say), and the endpoint's URL to give Stripe is that route's. The
+				plugin can't see your routes, so its log line doesn't name it, and no option repeats the route file's
+				path (<code>webhook_at</code> went, D-177). What your app does with each event is
+				<code>webhook_route!</code>'s argument, <code>on_event!</code>.
+			</p>
+
+			<Heading id="api">Its API</Heading>
+			<h3 id="checkout">Checkout</h3>
+			<Code
+				title="Stripe.checkout!"
+				source={"Stripe.Checkout := {\n\tuser : Str,                                          # your id for whoever pays\n\temail : Str ?? \"\",                                   # their address, for a customer made now\n\tmode : [Payment, Subscription],\n\tprices : List({ price : Str, quantity : U64 }),       # Stripe's price ids, and how many\n\tsuccess_url : Str,                                   # a path of this site, or a URL\n\tcancel_url : Str,\n\ttrial_days : U64 ?? 0,                               # a subscription's free days first\n\tpromotion_codes : Bool ?? Bool.False,                # whether a promotion code may be typed\n\tmetadata : List((Str, Str)) ?? [],                   # more of your own, on the session\n}\n\nStripe.checkout! : Stripe.Checkout => Try(Str, [StripeErr(Str), DbErr(Str), ..])"}
+				numbers={Bool.False}
+			/>
+			<p>
+				<code>checkout!</code> makes a Checkout Session and gives its URL, for your endpoint to redirect to.
+				Before it, the user's Stripe customer: the one kept for them, or one made now (their
+				<code>email</code>, and your id in its metadata as <code>app_user_id</code>), kept in
+				<code>stripe_customers</code>, so every checkout and the portal of one user is one customer. The
+				session carries the user as <code>client_reference_id</code>, and in its metadata and its
+				subscription's (or its payment's). A path (<code>/billing/done</code>) is put after the server's
+				public URL, and the success URL gets <code>{"session_id={CHECKOUT_SESSION_ID}"}</code> in its query
+				unless it names <code>{"{CHECKOUT_SESSION_ID}"}</code> itself: Stripe fills it in. The session is kept
+				(<code>stripe_checkouts</code>, with the prices it was for) until Stripe says how it ended.
+			</p>
+			<p>
+				<code>StripeErr</code> carries Stripe's own words (<code>No such price: 'price_x'</code>), or why it
+				couldn't be reached. A customer Stripe no longer has (deleted in the Dashboard, or test data cleared)
+				is forgotten and made again, and the session made with the new one.
+			</p>
+			<p>
+				Choose the mode from your own plan, never from the form: a price is Stripe's, but whether a button
+				subscribes or buys once is your app's. A user subscribed already changes plan in the portal; the
+				example's endpoint sends them to their account instead of to Checkout again.
+			</p>
+
+			<h3 id="price">Prices by their lookup key</h3>
+			<Code source={"Stripe.price! : Str => Try(Str, [NoPrice, StripeErr(Str), ..])"} numbers={Bool.False} />
+			<p>
+				<code>price!(key)</code> is the id of the active price whose lookup key is <code>key</code>, for
+				<code>checkout!</code>'s prices; <code>NoPrice</code> when no active price has it. A lookup key is a
+				name you set on a price in the Dashboard (<code>pro_monthly</code>). It is the same in test and live
+				mode, where the ids differ, so the app needs no setting for each mode; and when the price changes, you
+				make a new price and move the key to it (<code>transfer_lookup_key</code>), with no change to the
+				app. It asks Stripe each time, which a checkout can afford.
+			</p>
+			<p>
+				A price changed that way leaves the subscriptions on the old one on its id: ask whether someone pays
+				for the product (<code>{"paid_for!(user, \"prod_…\")"}</code>), or for anything
+				(<code>subscribed!</code>), rather than for a price id. What a subscriber pays is their
+				subscription's, not the key's: each of its items says its price's amount, currency, interval and
+				lookup key as Stripe sent them (<code>Stripe.Item</code>), so a page can say "$4.99 a month" to someone
+				who kept an older price, or tell a yearly plan from a monthly one by its lookup key, without asking
+				Stripe. A row kept before the package read these has 0 and <code>""</code> until Stripe's next event
+				about the subscription.
+			</p>
+
+			<h3 id="checkout-session">The page Checkout goes back to</h3>
+			<Code source={"Stripe.checkout_session! : Str, Str => Try(Stripe.Session, [NotYours, StripeErr(Str), DbErr(Str), ..])"} numbers={Bool.False} />
+			<p>
+				<code>{"checkout_session!(user, id)"}</code>, with the page's <code>?session_id=</code>, asks Stripe for
+				the session (and its subscription) and keeps both, so the page, and <code>subscribed!</code> after it,
+				already say what was bought. <code>NotYours</code> for a session of another user, or an id that isn't
+				one. The events still count when they come (their state is newer); <code>on_event!</code> runs for the
+				events alone, so fulfil there.
+			</p>
+
+			<h3 id="portal">The Customer Portal</h3>
+			<Code source={"Stripe.portal! : Str, Str => Try(Str, [NoCustomer, StripeErr(Str), DbErr(Str), ..])"} numbers={Bool.False} />
+			<p>
+				<code>{"portal!(user, return_url)"}</code> gives the URL of Stripe's portal for the user's customer:
+				their plan, their card, their invoices, cancelling. What they change there comes back as events.
+				<code>NoCustomer</code> when they have never checked out. What the portal offers is set in the
+				Dashboard.
+			</p>
+
+			<h3 id="billing">A billing page's functions</h3>
+			<Code
+				source={"Stripe.card! : Str => Try(Stripe.Card, [NoCard, StripeErr(Str), DbErr(Str), ..])\nStripe.invoices! : Str => Try(List(Stripe.Invoice), [StripeErr(Str), DbErr(Str), ..])\nStripe.cancel! : Str => Try(Stripe.Subscription, [NotSubscribed, StripeErr(Str), DbErr(Str), ..])\nStripe.keep! : Str => Try(Stripe.Subscription, [NotSubscribed, StripeErr(Str), DbErr(Str), ..])\nStripe.card_portal! : Str, Str => Try(Str, [NoCustomer, StripeErr(Str), DbErr(Str), ..])\n\nStripe.Card : { brand : Str, last4 : Str, exp_month : U64, exp_year : U64 }"}
+				numbers={Bool.False}
+			/>
+			<ul>
+				<li>
+					<code>card!(user)</code> is the card their subscription is charged to: the subscription that hasn't
+					ended, asked of Stripe with its <code>default_payment_method</code> (Checkout sets it to the card
+					typed there), else their customer's default
+					(<code>invoice_settings.default_payment_method</code>, set in the portal). <code>brand</code> as
+					Stripe writes it (<code>visa</code>, <code>mastercard</code>, <code>amex</code>). <code>NoCard</code>
+					when they have never checked out, or neither is a card (a bank account, Link).
+				</li>
+				<li>
+					<code>invoices!(user)</code> is their invoices, the newest first, the last 24: a subscription's first
+					(of nothing, for a trial) and each month's, drafts too (<code>status</code>). Each has its
+					<code>number</code>, <code>created_ms</code>, what was paid, the page where it can be seen and paid
+					(<code>hosted_url</code>) and its PDF (<code>pdf_url</code>). None when they have never checked out.
+				</li>
+				<li>
+					<code>cancel!(user)</code> sets their subscription that hasn't ended to end at its period's end
+					(<code>cancel_at_period_end</code>), as the portal's Cancel does: paid for until then, nothing more
+					charged; during a trial that is the trial's end, before the first charge. <code>keep!(user)</code>
+					undoes it (or an end set in the Dashboard, a <code>cancel_at</code>), so it goes on, charged as
+					before. Each keeps Stripe's answer at once, so <code>subscription!</code> (and so the page) says it
+					before the event comes; the <code>customer.subscription.updated</code> event still counts when it
+					does. <code>NotSubscribed</code> when they have no subscription that hasn't ended: one that has can't
+					be taken back, it is a new checkout.
+				</li>
+				<li>
+					<code>{"card_portal!(user, return_url)"}</code> is the portal opened at changing the card
+					(<code>{"flow_data[type]=payment_method_update"}</code>), coming back to <code>return_url</code> once it
+					is changed: the one thing such a page can't do itself, since cards are typed on Stripe's pages.
+				</li>
+			</ul>
+			<p>
+				<code>card!</code> and <code>invoices!</code> ask Stripe each time (the package keeps no cards or
+				invoices): read them on the billing page, not on every page.
+			</p>
+
+			<h3 id="paid-api">Who has paid</h3>
+			<p>All of these read the package's tables, never Stripe:</p>
+			<TableWrap>
+				<table>
+					<thead><tr><th>Function</th><th>Is</th></tr></thead>
+					<tbody>
+						<tr><td><code>{"subscribed! : Str => Bool"}</code></td><td>whether the user has a subscription that is <code>paying</code></td></tr>
+						<tr><td><code>{"paid_for! : Str, Str => Bool"}</code></td><td>whether they pay for a price or a product (<code>price_…</code>, <code>prod_…</code>): a <code>paying</code> subscription with it among its items, or a one-time payment for the price that was paid (and not refunded in full, nor disputed)</td></tr>
+						<tr><td><code>{"subscription! : Str => Try(Stripe.Subscription, [NotSubscribed, DbErr(Str), ..])"}</code></td><td>their subscription: the one that hasn't ended (the one changed last, if several), else the one that ended last</td></tr>
+						<tr><td><code>{"subscriptions! : Str => Try(List(Stripe.Subscription), [DbErr(Str), ..])"}</code></td><td>all of them, the one changed last first</td></tr>
+						<tr><td><code>{"payments! : Str => Try(List(Stripe.Payment), [DbErr(Str), ..])"}</code></td><td>their one-time payments that were paid (and not refunded in full, nor disputed), the newest first</td></tr>
+						<tr><td><code>{"customer! : Str => Try(Str, [NoCustomer, DbErr(Str), ..])"}</code></td><td>their Stripe customer (<code>cus_…</code>)</td></tr>
+						<tr><td><code>{"forget! : Str => Try({}, [StripeErr(Str), DbErr(Str), ..])"}</code></td><td>the user forgotten: their customer deleted at Stripe (their subscription ends), their rows gone (<a href="#forget">Deleting a user</a>)</td></tr>
+					</tbody>
+				</table>
+			</TableWrap>
+			<Code
+				title="what they answer"
+				source={"Stripe.Subscription : {\n\tid : Str, user : Str, customer : Str,\n\tstatus : Stripe.Status,\n\titems : List(Stripe.Item),\n\tcurrent_period_end_ms : I64,      # when it renews, or ends\n\tcancel_at_period_end : Bool,      # cancelled in the portal: it ends then\n\tcancel_at_ms : I64,               # when it is set to end (0: it isn't)\n\ttrial_end_ms : I64,               # 0: no trial\n}\n\nStripe.Item : {\n\tprice : Str, product : Str, quantity : U64,\n\tunit_amount : I64,                # what one costs, in the currency's smallest unit (499: $4.99)\n\tcurrency : Str,                   # \"usd\"\n\tinterval : Str,                   # \"day\", \"week\", \"month\" or \"year\"; \"\" for a one-time price\n\tinterval_count : U64,             # every how many of them (1)\n\tlookup_key : Str,                 # \"\" for none\n}\n\nStripe.Status : [Incomplete, IncompleteExpired, Trialing, Active, PastDue, Canceled, Unpaid, Paused, Other(Str)]\nStripe.Payment : { session : Str, prices : List({ price : Str, quantity : U64 }), amount_total : I64, currency : Str, paid_ms : I64 }"}
+				numbers={Bool.False}
+			/>
+			<p>
+				<code>Stripe.paying(status)</code> is <code>Active</code>, <code>Trialing</code> or
+				<code>PastDue</code>: a payment that failed keeps access while Stripe tries the card again, as the
+				account's settings say (Billing, Revenue recovery); then the subscription is <code>Unpaid</code> or
+				<code>Canceled</code>. An app stricter than that reads <code>status</code> itself.
+				<code>Stripe.ended(status)</code> is <code>Canceled</code> or <code>IncompleteExpired</code>.
+				<code>status_of</code> and <code>status_name</code> turn Stripe's words (<code>past_due</code>) into a
+				status and back. Amounts are in the currency's smallest unit (1500 for $15.00), times in milliseconds
+				since 1970.
+			</p>
+
+			<h3 id="events">The webhook's events</h3>
+			<Code
+				source={"Stripe.webhook_route! : Server.Request, (Stripe.Event => Try({}, Str)) => Server.Response\n\nStripe.Event : { id : Str, type : Str, created_ms : I64, livemode : Bool, user : Str, about : Stripe.About, object : Str }\nStripe.About : [Session(Stripe.Session), Subscription(Stripe.Subscription), Invoice(Stripe.Invoice), Other]\nStripe.Session : { id : Str, user : Str, customer : Str, mode : [Payment, Subscription, Setup], status : [Open, Complete, Expired], paid : Bool, amount_total : I64, currency : Str, subscription : Str, prices : List({ price : Str, quantity : U64 }), metadata : List((Str, Str)) }\nStripe.Invoice : { id : Str, customer : Str, subscription : Str, status : Str, amount_due : I64, amount_paid : I64, currency : Str, hosted_url : Str, attempt_count : U64, billing_reason : Str, created_ms : I64, number : Str, pdf_url : Str }"}
+				numbers={Bool.False}
+			/>
+			<p>
+				The middleware of the folders the route file is in is around it, <code>routes/+middleware.roc</code>
+				included. <code>Stripe-Signature</code> is <code>{"t=<seconds>,v1=<signature>[,v1=…]"}</code>. One
+				<code>v1</code> must be the HMAC-SHA256, under <code>STRIPE_WEBHOOK_SECRET</code>, of
+				<code>{"<t>."}</code> followed by the request's body as it came (the bytes: never parsed and written
+				again), compared in constant time, with <code>t</code> at most five minutes old, so a request someone
+				kept can't be sent again later. The event's id is recorded in <code>stripe_events</code>; what it says
+				is kept in the same transaction (a Checkout Session's state in <code>stripe_checkouts</code> and its
+				customer linked to its user, a subscription's in <code>stripe_subscriptions</code>, a deleted customer
+				forgotten), then <code>on_event!</code> runs. A handled event is answered 200,
+				<code>{"{\"received\":true}"}</code>.
+			</p>
+			<p>
+				<code>user</code> is your app's user the event is about: the session's
+				<code>client_reference_id</code>, or the user whose customer it names (<code>""</code> when the package
+				knows none: a customer made in the Dashboard). A session's <code>prices</code> are those it was made
+				with (none for one made elsewhere, a Payment Link's); <code>paid</code> is <code>paid</code> or
+				<code>no_payment_required</code>. <code>object</code> is the event's <code>data.object</code>, as Stripe
+				sent it: <code>{"StripeRules.text(event.object, [\"field\", \"inside\"])"}</code> reads anything else.
+				An <code>on_event!</code> that fulfils a one-time payment and queues a job for a failed one:
+			</p>
+			<Code
+				source={"on_event! : Stripe.Event => Try({}, Str)\non_event! = |event|\n\tmatch event.about {\n\t\tSession(session) if session.mode == Payment and session.paid and event.type == \"checkout.session.completed\" =>\n\t\t\tOrders.fulfil!(event.user, session).map_err(|DbErr(why)| why)\n\t\tInvoice(invoice) if event.type == \"invoice.payment_failed\" =>\n\t\t\tJob.enqueue!(Jobs.card_failed, { user: event.user, pay_at: invoice.hosted_url }, {}).map_err(|JobErr(why)| why)\n\t\t_ => Ok({})\n\t}"}
+				numbers={Bool.False}
+			/>
+			<p>On Turso, a transaction that loses to another's write runs again, and <code>on_event!</code> with it.</p>
+			<p>
+				<strong>Events out of order.</strong> A subscription's row keeps a version: the event's time in
+				seconds, four times over, plus its kind (<code>created</code> 0, any other 1, <code>deleted</code> 2).
+				An event changes the row only if its version is as high or higher, so one that comes late never puts
+				an older state back, and a subscription that has ended stays ended. Two changes in the same second
+				stand level: the package then asks Stripe for the subscription as it is now, and keeps that. A
+				Checkout Session only goes from <code>open</code> to <code>complete</code> or <code>expired</code>,
+				and stays <code>paid</code> once it is. What <code>checkout_session!</code> kept counts as older than
+				any event.
+			</p>
+			<p>
+				<strong>API versions.</strong> The package asks for <code>Stripe-Version: 2025-03-31.basil</code>
+				(<code>Stripe.api_version</code>). Events come in the webhook endpoint's own version; the package reads
+				a subscription's period end and an invoice's subscription from where either version keeps them (since
+				basil, on the items and on the invoice's <code>parent</code>).
+			</p>
+
+			<h3 id="other">Anything else of Stripe's API</h3>
+			<Code
+				source={"Stripe.post! : Str, List((Str, Str)) => Try(Str, [StripeErr(Str), ..])\nStripe.get! : Str, List((Str, Str)) => Try(Str, [StripeErr(Str), ..])\nStripe.post_with! : { path : Str, fields : List((Str, Str)), idempotency_key : Str } => Try(Str, [StripeErr(Str), ..])"}
+				numbers={Bool.False}
+			/>
+			<p>
+				<code>{"post!(path, fields)"}</code> and <code>{"get!(path, query)"}</code> ask Stripe's API as the
+				package does (the secret key, <code>Stripe-Version</code>, an <code>Idempotency-Key</code> on a POST,
+				tried again on a network error, a 409, a 429 or a 5xx, unless Stripe says not to): Stripe's JSON, or
+				<code>StripeErr</code>. <code>StripeRules.text</code>, <code>int</code>, <code>bool</code>,
+				<code>id_at</code>, <code>at</code> and <code>elements</code> read it.
+			</p>
+			<p>
+				<code>post!</code>'s idempotency key is new each call, so it guards against a retry of that call, not
+				against the app asking again (a job run again after a crash, a form sent twice). For a create the app
+				may ask twice, <code>post_with!</code> takes a key of the app's own, the same each time the same thing
+				is asked: Stripe answers a key it has seen (for 24 hours) as it did the first time, and makes nothing
+				more.
+			</p>
+			<Code source={"refund = Stripe.post_with!({ path: \"/v1/refunds\", fields: [(\"payment_intent\", intent)], idempotency_key: \"refund-order-\${order.id}\" })?"} numbers={Bool.False} />
+
+			<h3 id="forget">Deleting a user</h3>
+			<p>
+				<code>{"Stripe.forget!(user)"}</code> is for an app deleting someone (with the
+				<a href={"${Paths.ecosystem_auth}#users"}>auth package</a>'s <code>Auth.forget!</code> and its own rows).
+				It deletes their customer at Stripe, which ends any subscription of theirs there at once (no refund is
+				made: refund first, with <code>post_with!</code>, if one is owed), then their customer's, checkouts' and
+				subscriptions' rows, in one transaction. Their invoices stay at Stripe, which keeps them as tax law
+				wants. A customer Stripe doesn't have any more is forgotten all the same; someone who never checked out
+				has nothing to delete there. Ask it before deleting your own rows: if Stripe can't be reached, nothing
+				is deleted, and it can be asked again.
+			</p>
+			<p>
+				The customer's id is kept as forgotten (<code>stripe_forgotten</code>), so the events Stripe sends
+				after (the subscription's end, the customer's deletion, whose metadata still names the user) are taken
+				(a 200) and kept nowhere: they can't bring the user's rows back. <code>on_event!</code> is given them
+				with no user.
 			</p>
 
 			<Heading id="tables">The tables</Heading>
 			<p>
-				The plugin's migrations (<code>stripe/0001_stripe</code> to <code>stripe/0003_forgotten</code>) make
-				five tables, the same on SQLite and Postgres: <code>stripe_customers</code> (each user's Stripe
-				customer), <code>stripe_checkouts</code>, <code>stripe_subscriptions</code> (as the events last said),
-				<code>stripe_events</code> (those handled, swept after 30 days) and <code>stripe_forgotten</code>
-				(customers whose users were deleted). The package keeps no users: it knows them by your app's id.
+				The plugin's migrations, <code>stripe/0001_stripe</code>, <code>stripe/0002_refunds</code> and
+				<code>stripe/0003_forgotten</code>, make five tables, the same on SQLite and Postgres. Times are
+				milliseconds, given by the package. The package keeps no users: it knows them by your app's id.
 			</p>
-			<p>
-				Deleting someone, <code>{"Stripe.forget!(user)"}</code> deletes their customer at Stripe, which ends
-				their subscription there at once (no refund), then their rows here. Their invoices stay at Stripe, as
-				tax law wants. Stripe's events about that customer afterwards are taken and kept nowhere, so they
-				can't bring the rows back.
-			</p>
+			<TableWrap>
+				<table>
+					<thead><tr><th>Table</th><th>Columns</th></tr></thead>
+					<tbody>
+						<tr><td><code>stripe_customers</code></td><td><code>user_id</code>, <code>customer_id</code>, <code>created_at</code>: each user's Stripe customer</td></tr>
+						<tr><td><code>stripe_checkouts</code></td><td><code>id</code>, <code>user_id</code>, <code>customer_id</code>, <code>mode</code>, <code>prices</code> (JSON), <code>status</code>, <code>payment_status</code> (<code>paid</code>, or <code>refunded</code> and <code>disputed</code> once a charge's event says so), <code>amount_total</code>, <code>currency</code>, <code>subscription_id</code>, <code>payment_intent</code>, <code>created_at</code>, <code>updated_at</code></td></tr>
+						<tr><td><code>stripe_subscriptions</code></td><td><code>id</code>, <code>user_id</code>, <code>customer_id</code>, <code>status</code>, <code>items</code> (JSON), <code>current_period_end</code>, <code>cancel_at_period_end</code>, <code>cancel_at</code>, <code>trial_end</code>, <code>version</code>, <code>updated_at</code>: as the events last said</td></tr>
+						<tr><td><code>stripe_events</code></td><td><code>id</code>, <code>event_type</code>, <code>created_at</code>, <code>handled_at</code>: the events handled, swept after 30 days</td></tr>
+						<tr><td><code>stripe_forgotten</code></td><td><code>customer_id</code>, <code>forgotten_at</code>: customers whose users were forgotten</td></tr>
+					</tbody>
+				</table>
+			</TableWrap>
 
 			<Heading id="safety">Safety</Heading>
 			<ul>
 				<li>No card reaches your server: Checkout and the portal are Stripe's pages.</li>
-				<li>The webhook takes signed events only, compared in constant time, at most five minutes old.</li>
+				<li>
+					The webhook takes Stripe's word only: a signature of the very bytes it was sent, under the endpoint's
+					secret, compared in constant time, at most five minutes old. Without
+					<code>STRIPE_WEBHOOK_SECRET</code> nothing is accepted: outside <code>--dev</code> the server doesn't
+					start, and under <code>--dev</code> the webhook answers every event 503 (a signature under an empty
+					key is anyone's to make).
+				</li>
+				<li>
+					What your app reads is its own database, kept by signed events: a page that checks
+					<code>subscribed!</code> doesn't wait on Stripe, and nothing the browser sends decides who has paid.
+				</li>
 				<li>A checkout belongs to its user: the success page refuses another user's session.</li>
-				<li>Every create carries an idempotency key, so a retried request makes one customer, one session.</li>
+				<li>
+					Every create carries an idempotency key, so a request tried again after a network error makes one
+					customer, one session. A customer's key is the same for the same user and address, so two checkouts
+					at once make one customer.
+				</li>
 				<li>Test and live keys are told apart at start, and live keys under <code>--dev</code> are a warning.</li>
 			</ul>
 			<Note>
@@ -267,11 +618,13 @@ view! = |_|
 
 			<Heading id="status">Status</Heading>
 			<p>
-				Built and tested: Checkout (payments, subscriptions, trials, promotion codes), the Customer Portal,
-				the webhook, the checks for who has paid, refunds and disputes taking back a one-time payment, and a
-				billing page of your own (the card, the invoices, cancelling and keeping). Not yet, in the package's
-				<code>PROPOSALS.md</code>: Stripe Tax, metered billing, Connect, embedded Checkout and changing a plan
-				from the app.
+				Built and tested (D-082, D-129, D-131): Checkout (payments, subscriptions, trials, promotion codes),
+				the Customer Portal, the webhook (signatures, once, out of order), the tables on SQLite and Postgres,
+				the checks for who has paid, refunds and disputes taking back a one-time payment, your own idempotency
+				keys (<code>post_with!</code>), prices by their lookup key (<code>price!</code>), a billing page of
+				your own (the card, the invoices, cancelling and keeping, the portal at the card), and each item's
+				price terms. Not yet, in the package's <code>PROPOSALS.md</code>: Stripe Tax, metered billing,
+				Connect, embedded Checkout, changing a plan from the app, and refunds beyond <code>post!</code>.
 			</p>
 		</NoHydration>
 	</>

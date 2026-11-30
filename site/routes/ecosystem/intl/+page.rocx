@@ -1,6 +1,7 @@
 import pf.Html
 import time.Date
 import intl.Locales
+import intl.NumberFormat
 import intl.Plural
 import intl.Catalog
 import ../../../Demos/IntlDemo
@@ -17,9 +18,9 @@ import ../../../Ui/Demo
 ## The intl package: how to add it, a live demo (a language picker over numbers, money and dates),
 ## the same calls in each starter locale, how an app picks the reader's locale and hands it to its
 ## components, the formatting functions, messages and catalogs (the demo's message among them,
-## written at build time), a form's errors, the modules, the data, and what works today. Every
-## output on the page is written by the package as the site is built; every listing is picked from
-## a file that compiles.
+## written at build time), a form's errors, the modules, the data, how it differs from JavaScript's
+## `Intl`, and what works today. Every output on the page is written by the package as the site is
+## built; every listing is picked from a file that compiles.
 meta = {
 	title: "Intl",
 	description: "Numbers, money, dates, relative times and translated messages with plurals, as each locale writes them, for Roc Solid apps: the same text from the server and in the browser.",
@@ -34,6 +35,7 @@ meta = {
 		{ id: "forms", label: "A form's errors" },
 		{ id: "modules", label: "The modules" },
 		{ id: "data", label: "Locale data and size" },
+		{ id: "differences", label: "Differences from JavaScript's Intl" },
 		{ id: "status", label: "Status" },
 	],
 }
@@ -62,8 +64,8 @@ view! = |_|
 			<p>
 				The one component, <code>{"<Language>"}</code>, holds the reader's locale as a context and is a
 				picker. rocx copies it into your app when it writes the app's code
-				(<a href={"${Paths.ecosystem}#use"}>using a package</a>); <code>import intl.Language</code> imports
-				the copy.
+				(<code>Generated/intl/Language.roc</code>, <a href={"${Paths.ecosystem}#use"}>using a package</a>);
+				<code>import intl.Language</code> imports the copy.
 			</p>
 
 			<Heading id="demo">A first look</Heading>
@@ -160,16 +162,19 @@ view! = |_|
 				<table>
 					<thead><tr><th>Accept-Language</th><th>Read in, of en, en-GB, pl and de</th></tr></thead>
 					<tbody>
-						{...["pl-PL,pl;q=0.9,en;q=0.8", "en-GB,en;q=0.8", "en-US", "fr-CH, fr;q=0.9, de;q=0.7", "ja", ""].map(
+						{...["pl-PL,pl;q=0.9,en;q=0.8", "en-GB,en;q=0.8", "en-US", "en-AU", "fr-CH, fr;q=0.9, de;q=0.7", "ja", ""].map(
 							|header| <tr><td><code>{if (header == "") "(none)" else header}</code></td><td><code>{IntlSamples.chosen(header)}</code></td></tr>,
 						)}
 					</tbody>
 				</table>
 			</TableWrap>
 			<p>
-				Keep the app's locales and words in one module. A GET <a href={Paths.calls}>endpoint</a> answers
-				the request's locale, and the root layout reads it. The server renders in that locale and sends the
-				answer with the page, so the browser hydrates in the same one.
+				Keep the app's locales and words in one module; only the locales it names are compiled into the
+				app. A GET <a href={Paths.calls}>endpoint</a> answers the request's locale, and the root layout
+				reads it. The server renders in that locale and sends the answer with the page, so the browser
+				hydrates in the same one. <code>Locale.wanted</code> takes the platform's
+				<code>Server.Request</code> (or any record with its <code>headers</code>), so the package needs no
+				platform. A middleware can call it too, and hand the tag on in its context.
 			</p>
 			<Code title={Sources.intl_i18n.file} source={Sources.intl_i18n.rocx} />
 			<details>
@@ -212,14 +217,28 @@ view! = |_|
 				<summary>The component: <code>{Sources.intl_language.file}</code></summary>
 				<Code title={Sources.intl_language.file} source={Sources.intl_language.rocx} />
 			</details>
+			<h3 id="no-server">With no server</h3>
+			<p>
+				An app with no server (a static copy, a phone app built <code>--no-server</code>) has no request to
+				read a language from, and its HTML is rendered once, at build time, in the default. It asks the
+				device once the page is drawn: <code>Browser.languages!</code>
+				(<a href={Paths.platform_browser}>the browser</a>, D-164) gives the person's languages, and
+				<code>Intl.choose</code> the closest supported one. A pick is kept on the device
+				(<a href={Paths.ecosystem_device}>packages/device</a>), so only a pick is remembered and an unpicked
+				app follows the device. <code>Language.store!</code> calls <code>remember!</code> on every switch,
+				so such an app makes its store itself (proposal 7 in <code>packages/intl/PROPOSALS.md</code>).
+				<a href={Paths.examples_rack}>examples/rack</a>'s layout:
+			</p>
+			<Code title={"${Sources.intl_no_server.file}, in part"} source={Sources.intl_no_server.rocx} numbers={Bool.False} />
 
 			<Heading id="formatting">Formatting</Heading>
 			<p>
 				<code>Intl.new(Locales.pl)</code> makes an <code>Intl</code> for one locale,
 				<code>Intl.choose(supported, wanted)</code> for the closest of several, and
 				<code>Intl.for_tag(supported, tag)</code> for a tag (a cookie's). Numbers are <code>Dec</code>, Roc's
-				decimal, rounded half away from zero. A moment is milliseconds since the epoch, written in UTC or
-				at a fixed offset (<code>intl.in_offset(60)</code> for Central European winter time).
+				decimal, rounded half away from zero. A moment is milliseconds since the epoch
+				(<code>Time.now_millis!({"{}"}).to_i64_wrap()</code> on the server), written in UTC or at a fixed
+				offset (<code>intl.in_offset(60)</code> for Central European winter time).
 			</p>
 			<TableWrap>
 				<table>
@@ -227,6 +246,7 @@ view! = |_|
 					<tbody>
 						<tr><td><code>number(1234.5)</code></td><td><code>{IntlSamples.en.number(1234.5)}</code></td><td><code>{IntlSamples.pl.number(1234.5)}</code> (from five digits, Polish groups them)</td></tr>
 						<tr><td><code>number(-1234567.891)</code></td><td><code>{IntlSamples.en.number(-1234567.891)}</code></td><td><code>{IntlSamples.pl.number(-1234567.891)}</code></td></tr>
+						<tr><td><code>{"number_with(1234.5678, { ..NumberFormat.defaults, max_fraction: 2 })"}</code></td><td><code>{IntlSamples.en.number_with(1234.5678, { ..NumberFormat.defaults, max_fraction: 2 })}</code></td><td><code>{IntlSamples.pl.number_with(1234.5678, { ..NumberFormat.defaults, max_fraction: 2 })}</code></td></tr>
 						<tr><td><code>fixed(2.5, 2)</code></td><td><code>{IntlSamples.en.fixed(2.5, 2)}</code></td><td><code>{IntlSamples.pl.fixed(2.5, 2)}</code></td></tr>
 						<tr><td><code>int(12345)</code></td><td><code>{IntlSamples.en.int(12345)}</code></td><td><code>{IntlSamples.pl.int(12345)}</code></td></tr>
 						<tr><td><code>percent(0.256, 1)</code></td><td><code>{IntlSamples.en.percent(0.256, 1)}</code></td><td><code>{IntlSamples.pl.percent(0.256, 1)}</code></td></tr>
@@ -256,8 +276,10 @@ view! = |_|
 				<code>number_with(x, options)</code> takes the fraction digits and grouping
 				(<code>{"{ ..NumberFormat.defaults, min_fraction: 2 }"}</code>). <code>ago</code> picks the unit:
 				seconds under a minute, then minutes, hours, days (under a week), weeks (under 30 days), months
-				(under a year), years. Arabic follows CLDR 48: Latin digits, invisible marks that keep right-to-left
-				text in order, and its dual without a digit ("خلال ساعتين", "in two hours").
+				(under a year), years, rounded half away from zero. <code>locale()</code> is the
+				<code>Locale</code>, and <code>catalog()</code> the messages <code>t</code> looks in. Arabic follows
+				CLDR 48: Latin digits, invisible marks that keep right-to-left text in order, and its dual without a
+				digit ("خلال ساعتين", "in two hours"); its <code>direction()</code> is <code>"rtl"</code>.
 			</p>
 
 			<Heading id="messages">Messages</Heading>
@@ -267,7 +289,10 @@ view! = |_|
 				<code>I18n.rocx</code> above. <code>{"intl.t(key, args)"}</code> looks a key up in the reader's
 				locale, then its fallbacks (<code>pl-PL</code>, then <code>pl</code>), then the default. So a
 				regional set (<code>en-GB</code>) holds only what differs, and a missing translation shows the
-				default's words. A key no set has shows as itself, so you spot it.
+				default's words. A key no set has shows as itself, so you spot it. <code>intl.translated(key)</code>
+				says whether the locale has its own words for a key, and <code>intl.format(message, args)</code>
+				formats a message given inline rather than from the catalog. Each message in a catalog is read once,
+				when the catalog is made.
 			</p>
 			<p>
 				The demo's message, <code>files</code>, in five languages, and what
@@ -298,7 +323,9 @@ view! = |_|
 				Messages use a subset of ICU MessageFormat, which translators' tools read and write. Arguments are
 				name–value pairs: <code>{"(\"name\", Text(\"Ada\"))"}</code>,
 				<code>{"(\"count\", Int(3))"}</code>, <code>{"(\"price\", Num(9.99))"}</code> or
-				<code>{"(\"when\", Moment(ms))"}</code>.
+				<code>{"(\"when\", Moment(ms))"}</code>. <code>Message.Arg</code> is a plain tag union, so a
+				package that doesn't depend on this one can build them. A <code>Text</code> of ASCII digits counts
+				as a number in a plural or <code>number</code>, and an ISO date as a day in <code>date</code>.
 			</p>
 			<TableWrap>
 				<table>
@@ -315,6 +342,15 @@ view! = |_|
 					</tbody>
 				</table>
 			</TableWrap>
+			<p>
+				In a plural, <code>=0</code> is that exact number, tried before the categories, and <code>#</code>
+				is the number; <code>offset:</code> takes that much off <code>#</code> and the category, not off
+				<code>=N</code>. <code>{"{n, number, integer}"}</code> rounds to a whole number. A
+				<code>date</code> takes <code>short</code>, <code>medium</code>, <code>long</code> or
+				<code>full</code>, and a <code>time</code> <code>short</code> or <code>medium</code>. Apostrophes
+				are ICU's: <code>''</code> is one, and <code>{"'{"}</code> starts quoted text; any other apostrophe
+				is itself (<code>l'heure</code>).
+			</p>
 			<p>
 				A plural's cases are the locale's plural categories (<code>zero</code>, <code>one</code>,
 				<code>two</code>, <code>few</code>, <code>many</code>, <code>other</code>); <code>other</code> is
@@ -341,6 +377,11 @@ view! = |_|
 			<ul class="problems">
 				{...Catalog.problems(IntlSamples.typos).map(|problem| <li>{Catalog.explain(problem)}</li>)}
 			</ul>
+			<p>
+				<code>{"catalog.missing(\"pl\")"}</code> lists the keys still to translate, and
+				<code>Catalog.merge(base, top)</code> puts one catalog's messages over another's (the app's over a
+				package's).
+			</p>
 
 			<Heading id="forms">A form's errors</Heading>
 			<p>
@@ -372,30 +413,49 @@ view! = |_|
 				</table>
 			</TableWrap>
 			<p>
-				A number in the params picks the plural and is written the locale's way; a day
-				(<code>too_early</code>, <code>too_late</code>) as the locale writes dates.
+				A number in the params picks the plural and is written the locale's way (<code>1.500,5</code>); a
+				day (<code>too_early</code>, <code>too_late</code>) as the locale writes dates.
+				<code>{"intl.error({ code, args })"}</code> is the same lookup with <code>Message.Arg</code>s, for a
+				validator other than forms. Every key, and its params:
 			</p>
+			<TableWrap>
+				<table>
+					<thead><tr><th>Key</th><th>Params</th></tr></thead>
+					<tbody>
+						<tr><td><code>required</code>, <code>unchecked</code></td><td></td></tr>
+						<tr><td><code>too_short</code>, <code>too_long</code></td><td><code>min</code>, <code>max</code>: a count of characters</td></tr>
+						<tr><td><code>no_match</code>, <code>not_email</code>, <code>not_url</code>, <code>not_date</code>, <code>not_one_of</code>, <code>not_integer</code>, <code>not_number</code></td><td></td></tr>
+						<tr><td><code>too_small</code>, <code>too_large</code></td><td><code>min</code>, <code>max</code>: a number</td></tr>
+						<tr><td><code>not_step</code></td><td><code>below</code>, <code>above</code>: the nearest numbers allowed</td></tr>
+						<tr><td><code>too_early</code>, <code>too_late</code></td><td><code>min</code>, <code>max</code>: a day (<code>2026-01-31</code>)</td></tr>
+						<tr><td><code>too_few</code>, <code>too_many</code></td><td><code>min</code>, <code>max</code>: a count of items</td></tr>
+						<tr><td><code>not_same</code></td><td></td></tr>
+					</tbody>
+				</table>
+			</TableWrap>
 
 			<Heading id="modules">The modules</Heading>
 			<p>
 				Plain Roc, on no platform. <code>roc test packages/intl/main.roc</code> runs their
-				<code>expect</code>s. The <a href={"https://github.com/Roc-Solid/rocx/tree/master/packages/intl"}>README</a>
-				has every function.
+				<code>expect</code>s: every locale's numbers, money, dates, times and relative times against what
+				JavaScript's <code>Intl</code> writes for the same input, and every plural rule against
+				<code>Intl.PluralRules</code>, number by number.
 			</p>
 			<TableWrap>
 				<table>
 					<thead><tr><th>Module</th><th>What it does</th></tr></thead>
 					<tbody>
-						<tr><td><code>Intl</code></td><td>one locale's way of writing things, and its messages: <code>new</code>, <code>choose</code>, <code>for_tag</code>, <code>with_catalog</code>, <code>in_offset</code>, the functions above, <code>t</code>, <code>format</code> (a message given inline), <code>translated</code>, <code>issue</code>, <code>error</code></td></tr>
-						<tr><td><code>Locale</code></td><td>a BCP 47 tag: <code>Locale.parse("EN_us")</code> is <code>en-US</code>; <code>fallbacks</code>; <code>accept_language(header)</code>; <code>best(wanted, supported, default)</code>; <code>wanted(request, cookie)</code></td></tr>
-						<tr><td><code>Locales</code></td><td>each starter locale's data: <code>en</code>, <code>en_gb</code>, <code>de</code>, <code>fr</code>, <code>es</code>, <code>pl</code>, <code>cs</code>, <code>ru</code>, <code>ar</code>, <code>ja</code>, and <code>all</code></td></tr>
-						<tr><td><code>Plural</code></td><td>CLDR's categories, each language's cardinal and ordinal rules, and <code>Forms</code>, a word for each category</td></tr>
-						<tr><td><code>NumberFormat</code></td><td>numbers by a locale's <code>Symbols</code>: grouping, fraction digits (<code>Options</code>, <code>defaults</code>), percent, compact, currency</td></tr>
-						<tr><td><code>DateFormat</code></td><td>dates and times by CLDR's patterns (<code>d MMMM y</code>), in four styles</td></tr>
-						<tr><td><code>RelativeTime</code></td><td>"in 3 days", "3 dni temu"; <code>between(ms)</code>, the unit a difference is said in</td></tr>
-						<tr><td><code>Message</code></td><td>the ICU subset above: <code>parse</code>, <code>format</code>, <code>names</code>, <code>Arg</code></td></tr>
-						<tr><td><code>Catalog</code></td><td>messages for each locale: <code>new</code>, <code>empty</code>, <code>add</code>, <code>merge</code>, <code>find</code>, <code>keys</code>, <code>missing</code>, <code>problems</code>, <code>explain</code></td></tr>
-						<tr><td><code>Validation</code></td><td>the words for packages/forms' issues, in every starter locale</td></tr>
+						<tr><td><code>Intl</code></td><td>one locale's way of writing things, and its messages: <code>new</code>, <code>choose</code>, <code>for_tag</code>, <code>with_catalog</code>, <code>in_offset</code>, the functions <a href="#formatting">above</a>, <code>locale</code>, <code>catalog</code>, <code>t</code>, <code>format</code> (a message given inline), <code>translated</code>, <code>issue</code>, <code>error</code></td></tr>
+						<tr><td><code>Locale</code></td><td>a BCP 47 tag: <code>parse</code> (<code>Locale.parse("EN_us")</code> is <code>en-US</code>), <code>of</code> (a literal; crashes on a bad one), <code>tag</code>, <code>language_of</code>, <code>region_of</code>, <code>direction</code>; <code>fallbacks</code> (<code>pl-PL</code>, then <code>pl</code>); <code>accept_language(header)</code>; <code>best(wanted, supported, default)</code> and <code>lookup(wanted, supported)</code>; <code>wanted(request, cookie)</code>, what a request asks for</td></tr>
+						<tr><td><code>Locales</code></td><td>each starter locale's data, from CLDR 48: <code>en</code>, <code>en_gb</code>, <code>de</code>, <code>fr</code>, <code>es</code>, <code>pl</code>, <code>cs</code>, <code>ru</code>, <code>ar</code>, <code>ja</code>, and <code>all</code>. A <code>Locales.Data</code> holds a locale's tag, its name in its own language, its number symbols, date names and patterns, relative-time words, and its plural rules (<code>cardinal</code>, <code>ordinal</code>)</td></tr>
+						<tr><td><code>Plural</code></td><td>CLDR's categories (<code>Category : [Zero, One, Two, Few, Many, Other]</code>), each language's cardinal and ordinal rules, <code>operands</code> (a number's digits, as plural rules read them) and <code>of_dec</code>, <code>Forms</code> (a word for each category, <code>none</code> to spread) and <code>pick</code>, <code>name</code>, <code>from_name</code></td></tr>
+						<tr><td><code>NumberFormat</code></td><td>numbers by a locale's <code>Symbols</code>: <code>format</code> with <code>Options</code> (<code>{"{ min_fraction, max_fraction, grouping }"}</code>, <code>defaults</code> up to three fraction digits, grouped), <code>percent</code>, <code>compact</code>, <code>currency</code>, <code>currency_digits</code>, <code>digits</code></td></tr>
+						<tr><td><code>DateFormat</code></td><td>dates and times by CLDR's patterns (<code>d MMMM y</code>), in four styles (<code>Style : [Short, Medium, Long, Full]</code>)</td></tr>
+						<tr><td><code>RelativeTime</code></td><td>"in 3 days", "3 dni temu" (<code>Unit : [Second, Minute, Hour, Day, Week, Month, Year]</code>): <code>format</code>, <code>days</code> (yesterday, today, tomorrow), and <code>between(ms)</code>, the unit a difference is said in</td></tr>
+						<tr><td><code>Message</code></td><td>the ICU subset <a href="#messages">above</a>: <code>parse</code>, <code>format</code>, <code>names</code>, <code>literal</code>, and <code>Arg : [Text(Str), Int(I64), Num(Dec), Moment(I64)]</code></td></tr>
+						<tr><td><code>Catalog</code></td><td>translated messages, a set for each locale, with fallback to the default: <code>new</code>, <code>empty</code>, <code>add</code>, <code>merge</code>, <code>find</code>, <code>has_key</code>, <code>keys</code>, <code>locales</code>, <code>default_locale</code>, <code>missing</code>, <code>problems</code>, <code>explain</code></td></tr>
+						<tr><td><code>Validation</code></td><td><code>catalog</code>: the words for packages/forms' issues (<code>too_short</code>, <code>not_email</code>, …) in every starter locale</td></tr>
+						<tr><td><code>components/Language.rocx</code></td><td>the reader's <code>Intl</code> as a Solid context, and <code>{"<Language>"}</code>, a picker that switches the page in place (<a href="#language">above</a>)</td></tr>
 					</tbody>
 				</table>
 			</TableWrap>
@@ -406,22 +466,50 @@ view! = |_|
 				ICU: the symbols, patterns and names for numbers, money, dates and times, and relative-time words
 				for each plural category. Plural
 				rules are code, in <code>Plural.roc</code>. To add a locale, add it to the script's list (with its
-				plural rules if the language is new), run the script, and format the package with
-				<code>rocx fmt</code>.
+				plural rules if the language is new), run the script, and format the package:
 			</p>
+			<Code source={"node packages/intl/tools/locales.mjs > packages/intl/Locales.roc\nrocx fmt packages/intl"} plain numbers={Bool.False} />
 			<p>
 				An app's wasm holds only the locales it names, under 1 KB (brotli) each. The code is the larger part
-				and grows with what the app calls. Measured on 2026-11-21, before the browser's host moved to Rust:
-				numbers alone added 12.6 KB to a small app, all the formatting 22.1 KB, and messages too 34.5 KB.
+				and grows with what the app calls. Measured on 2026-11-21 (<code>--opt=size</code>, brotli), before
+				the browser's host moved to Rust (D-090): to a small app of 19.8 KB, numbers alone added 12.6 KB,
+				all the formatting 22.1 KB, messages too 34.5 KB, and <code>Validation.catalog</code> (nine
+				languages) too 39.1 KB.
 				The demo above added about 17 KB to this site's wasm (the store, the picker, numbers, money, dates
 				and relative times in five locales; three would have saved 1.2 KB).
 			</p>
 
+			<Heading id="differences">Differences from JavaScript's Intl</Heading>
+			<ul>
+				<li>
+					Numbers are <code>Dec</code>, rounded half away from zero, as <code>Intl</code> rounds. A negative
+					number that rounds to zero is <code>"0"</code>, not <code>"-0"</code>.
+				</li>
+				<li>
+					Plural rules see a <code>Dec</code> as its shortest digits: <code>plural(1.0)</code> is
+					<code>One</code> in English. For visible zeros ("1.0 files"), give the locale's rule
+					(<code>Locales.en.cardinal</code>) the digits as written, <code>Plural.operands("1.0")</code>: that
+					is <code>Other</code>.
+				</li>
+				<li>Time is UTC or a fixed offset, not a named time zone, so summer time isn't followed.</li>
+				<li>
+					Relative time has no quarters, and has words for "yesterday", "today" and "tomorrow" only
+					(<code>relative_day</code>). Compact numbers have only the short form.
+				</li>
+				<li>
+					A locale's fallbacks are its tag, shortened (<code>zh-Hant-TW</code>, <code>zh-Hant</code>,
+					<code>zh</code>), without CLDR's parent locales (<code>en-AU</code> to <code>en-001</code>).
+				</li>
+			</ul>
+
 			<Heading id="status">Status</Heading>
 			<p>
-				<strong>Works today</strong>, tested for the ten starter locales: everything above. The example app
-				renders on the server, hydrates, switches language in place and keeps the choice in a cookie
-				(checked by hand; it has no tests of its own).
+				<strong>Works today</strong>, tested for the ten starter locales: everything above. The example app,
+				which <code>just examples-release</code> builds and which has no tests of its own, was checked by
+				hand: it renders in Polish for <code>Accept-Language: pl</code> and in Arabic
+				(<code>dir="rtl"</code>) for a <code>locale=ar</code> cookie, hydrates without a warning, switches
+				language in place (in Chromium and Gecko), keeps the choice through <code>POST /locale</code>, and is
+				in it again after a reload.
 			</p>
 			<p><strong>Not yet</strong> (each has a proposal in <code>packages/intl/PROPOSALS.md</code>):</p>
 			<ul>
@@ -435,6 +523,9 @@ view! = |_|
 			</ul>
 		</NoHydration>
 	</>
+
+## How examples/rack's layout makes its store, with no server to ask: a pick is kept on the device,
+## and the device's languages are read once the page is drawn.
 
 <style>
 	/* Code in a table wraps at its spaces, so a long call or message keeps the columns in view; and a

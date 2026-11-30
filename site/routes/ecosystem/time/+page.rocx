@@ -8,7 +8,8 @@ import ../../../Ui/PageHero
 import ../../../Ui/TableWrap
 
 ## The time package: installing it, a day (`Date`) with its calls worked as the page renders, a day
-## in a form and in JSON, a moment's formats (`Moment`), the phone, and what isn't here. Static.
+## in a form and in JSON, a moment's formats (`Moment`), the phone, every function's type, how it
+## is tested, and what isn't here. Static.
 meta = {
 	title: "Time",
 	description: "The time package for Roc Solid apps: one Date (a day, read and written as ISO 8601, in forms and JSON, counted from 1970 both ways, moved by days and months) and a moment's formats (ISO 8601, HTTP dates, email dates), in plain Roc on no platform.",
@@ -18,6 +19,8 @@ meta = {
 		{ id: "forms", label: "In a form and in JSON" },
 		{ id: "moment", label: "A moment" },
 		{ id: "phone", label: "On a phone" },
+		{ id: "api", label: "Every function" },
+		{ id: "tested", label: "How it is tested" },
 		{ id: "limits", label: "What isn't here" },
 	],
 }
@@ -45,7 +48,9 @@ view! = |_|
 			<p>
 				Then <code>import time.Date</code> and <code>import time.Moment</code> where you use them.
 				<a href={Paths.ecosystem_forms}>Forms</a> and <a href={Paths.ecosystem_intl}>intl</a> name the package
-				themselves, so an app that only passes their days along doesn't have to.
+				themselves, so an app that only passes their days along doesn't have to; an app that names
+				<code>Date</code> in its own code does. The jobs, admin, email, posthog, storage and push packages
+				count their dates with it too.
 			</p>
 
 			<Heading id="day">A day</Heading>
@@ -56,9 +61,11 @@ view! = |_|
 			/>
 			<p>
 				A <code>Date</code> is a year, a month (1 for January) and a day, with no time and no zone, in the
-				proleptic Gregorian calendar: <code>date.year</code>, <code>date.month</code>, <code>date.day</code>.
-				Days compare with <code>{"=="}</code>, <code>{"<"}</code> and <code>{">"}</code>, and sort. Each call below is
-				worked as this page renders:
+				proleptic Gregorian calendar: a record underneath, <code>date.year</code>, <code>date.month</code>,
+				<code>date.day</code>. Days count from 1970-01-01 in both directions (Howard Hinnant's algorithms), so a
+				day before it is a negative count, and a chart's axis of days is a number. Days compare with
+				<code>{"=="}</code>, <code>{"<"}</code>, <code>{"<="}</code>, <code>{">"}</code> and <code>{">="}</code>, and
+				sort (<code>days.sort()</code>). Each call below is worked as this page renders:
 			</p>
 			<TableWrap>
 				<table>
@@ -78,24 +85,36 @@ view! = |_|
 			<p>
 				<code>from_iso_str</code> reads only a real day, written as ISO 8601 writes it and
 				<code>{"<input type=\"date\">"}</code> sends it: <code>2026-02-30</code> isn't one, nor
-				<code>2026-2-28</code>, nor text with a space around it. The package's <code>README.md</code>
-				(<code>packages/time/</code>) lists every function's type.
+				<code>2026-2-28</code>, nor text with a space around it. <a href="#api">Every function</a> has its
+				type below.
 			</p>
 
 			<Heading id="forms">In a form and in JSON</Heading>
 			<p>
 				A <code>Date</code> is read and written as its text, <code>"2026-11-21"</code>, by JSON and by a form's
-				fields, so a record that holds one is an endpoint's body like any other.
-				<a href={Paths.ecosystem_forms}>The forms package</a>'s <code>Value.date</code> reads a field into one,
-				with <code>Min</code> and <code>Max</code>, and <a href={Paths.ecosystem_intl}>intl</a> writes one as a
-				reader's language does: <code>intl.day(date, Long)</code> is "January 5, 2026" in English and
-				"5 stycznia 2026" in Polish.
+				fields (the platform's <code>FormBody</code>), so a record that holds one is an endpoint's body like
+				any other. Text that isn't a day is the format's invalid value.
+				<a href={Paths.ecosystem_forms}>The forms package</a>'s <code>Value.date</code> and
+				<code>Form.date</code> read a field into one, with <code>Min</code> and <code>Max</code>, as the
+				<a href={Paths.examples_tasks}>tasks example</a> does:
+			</p>
+			<Code
+				title="A form with an optional due date"
+				source={"Adding : { title : Str, due : Try(Date, [Missing]) }\n\nadding : Form(Adding)\nadding = { title: Form.text(\"title\", [Required]), due: Form.optional(\"due\", Value.date([Min(\"2026-01-01\")])) }.Form"}
+				numbers={Bool.False}
+			/>
+			<p>
+				<a href={Paths.ecosystem_intl}>Intl</a> writes a day as a reader's language does:
+				<code>intl.day(date, Long)</code> is "January 5, 2026" in English and "5 stycznia 2026" in Polish, and
+				<code>intl.month_year(date)</code> a calendar's heading. A moment in a reader's zone is intl's too
+				(<code>intl.date_time(ms, Medium, Short)</code>).
 			</p>
 
 			<Heading id="moment">A moment</Heading>
 			<p>
-				<code>Moment</code> writes and reads milliseconds since 1970-01-01 at midnight UTC, as the platforms'
-				<code>{"Time.now_millis!({})"}</code> gives them, in the formats that carry one. Each writes UTC:
+				<code>Moment</code> writes and reads milliseconds since 1970-01-01 at midnight UTC (before it, fewer
+				than none), as the platforms' <code>{"Time.now_millis!({})"}</code> gives them (a <code>U64</code>:
+				<code>.to_i64_wrap()</code> it), in the formats that carry one. Each writes UTC:
 			</p>
 			<TableWrap>
 				<table>
@@ -121,10 +140,62 @@ view! = |_|
 				answer.
 			</p>
 
+			<Heading id="api">Every function</Heading>
+			<h3 id="date-api">Date</h3>
+			<TableWrap>
+				<table>
+					<thead><tr><th>Function</th><th>Type</th><th>What it does</th></tr></thead>
+					<tbody>
+						<tr><td><code>ymd</code></td><td><code>{"I64, I64, I64 -> Date"}</code></td><td>The day <code>year</code>-<code>month</code>-<code>day</code>. A day or a month past its end rolls over: <code>ymd(2026, 2, 30)</code> is March 2nd.</td></tr>
+						<tr><td><code>from_iso_str</code></td><td><code>{"Str -> Try(Date, [InvalidDateFormat])"}</code></td><td>The day ISO 8601 text names, as <code>{"<input type=\"date\">"}</code> sends it: a year of four digits or more (from 1), two of month, two of day.</td></tr>
+						<tr><td><code>to_iso_str</code></td><td><code>{"Date -> Str"}</code></td><td><code>2026-01-09</code>.</td></tr>
+						<tr><td><code>from_days_since_epoch</code></td><td><code>{"I64 -> Date"}</code></td><td>The day <code>days</code> after 1970-01-01 (0 is that day, -1 the one before).</td></tr>
+						<tr><td><code>to_days_since_epoch</code></td><td><code>{"Date -> I64"}</code></td><td>The other way.</td></tr>
+						<tr><td><code>from_millis_since_epoch</code></td><td><code>{"I64 -> Date"}</code></td><td>The day a moment is on, in UTC. In a zone <code>offset</code> minutes east of UTC: <code>from_millis_since_epoch(ms + offset * 60_000)</code>. Today: <code>{"from_millis_since_epoch(Time.now_millis!({}).to_i64_wrap())"}</code>.</td></tr>
+						<tr><td><code>weekday</code></td><td><code>{"Date -> I64"}</code></td><td>0 for Sunday, 1 for Monday, to 6 for Saturday.</td></tr>
+						<tr><td><code>add_days</code></td><td><code>{"Date, I64 -> Date"}</code></td><td><code>count</code> days later (earlier when negative).</td></tr>
+						<tr><td><code>add_months</code></td><td><code>{"Date, I64 -> Date"}</code></td><td><code>count</code> months later, the day kept within its month: January 31st and one month is February 28th (29th in a leap year).</td></tr>
+						<tr><td><code>days_between</code></td><td><code>{"Date, Date -> I64"}</code></td><td>From the first to the second: 1 from one day to the next, fewer than none backwards.</td></tr>
+						<tr><td><code>days_in_month</code></td><td><code>{"I64, I64 -> I64"}</code></td><td>How many days a month of a year has.</td></tr>
+						<tr><td><code>is_leap</code></td><td><code>{"I64 -> Bool"}</code></td><td>Whether a year has February 29th.</td></tr>
+					</tbody>
+				</table>
+			</TableWrap>
+			<p>
+				Days compare through <code>is_eq</code>, <code>is_lt</code> and the rest, and sort through
+				<code>order_relative_to</code>.
+			</p>
+			<h3 id="moment-api">Moment</h3>
+			<TableWrap>
+				<table>
+					<thead><tr><th>Function</th><th>Type</th><th>What it does</th></tr></thead>
+					<tbody>
+						<tr><td><code>to_iso_str</code></td><td><code>{"I64 -> Str"}</code></td><td>ISO 8601 (RFC 3339), as JavaScript's <code>toISOString</code> writes it, to the millisecond: <code>2026-11-21T14:05:03.250Z</code>.</td></tr>
+						<tr><td><code>from_iso_str</code></td><td><code>{"Str -> Try(I64, [InvalidDateTimeFormat])"}</code></td><td>ISO 8601 text: a day, <code>T</code>, the hour and minute, its second and a fraction of it if it has them (digits past the millisecond are dropped), and the zone, <code>Z</code> or an offset (<code>+01:00</code>, <code>-0230</code>). Text with no zone isn't a moment.</td></tr>
+						<tr><td><code>to_http_date</code></td><td><code>{"I64 -> Str"}</code></td><td>As HTTP writes one (RFC 9110's IMF-fixdate: <code>Expires</code>, <code>Last-Modified</code>, <code>Retry-After</code>), to the second: <code>Sat, 21 Nov 2026 14:05:03 GMT</code>.</td></tr>
+						<tr><td><code>from_http_date</code></td><td><code>{"Str -> Try(I64, [InvalidDateTimeFormat])"}</code></td><td>The other way. HTTP's two older forms (<code>Saturday, 21-Nov-26 …</code>, C's <code>asctime</code>) aren't read.</td></tr>
+						<tr><td><code>to_email_date</code></td><td><code>{"I64 -> Str"}</code></td><td>As email writes one (RFC 5322, a message's <code>Date:</code> header), to the second: <code>Sat, 21 Nov 2026 14:05:03 +0000</code>.</td></tr>
+					</tbody>
+				</table>
+			</TableWrap>
+
+			<Heading id="tested">How it is tested</Heading>
+			<p>
+				<code>roc test packages/time/main.roc</code> runs the <code>expect</code>s (<code>just test-rocx</code>
+				runs every package's): ISO text both ways, and what isn't a day; leap years (2000, 1900, 2024); every
+				month's end; the epoch and days before it, back to the year 1; every day of four centuries counted
+				there and back; weekdays; months added past a month's end; sorting; JSON both ways; ISO moments with
+				offsets and fractions; and HTTP and email dates against known strings (RFC 9110's own example among
+				them).
+			</p>
+
 			<Heading id="limits">What isn't here</Heading>
 			<ul>
 				<li>Time zones by name (<code>Europe/Warsaw</code>): intl writes a moment at a fixed offset (<code>in_offset</code>).</li>
-				<li>A time of day on its own, durations, ISO weeks and days of the year: not yet.</li>
+				<li>
+					A time of day on its own, durations, ISO weeks and days of the year: not yet. The package's
+					<code>PROPOSALS.md</code> sketches them.
+				</li>
 				<li>A cookie's <code>Expires</code> is the server platform's own (<code>Server.set_cookie</code>), since a platform can't import a package.</li>
 			</ul>
 		</NoHydration>

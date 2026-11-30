@@ -21,8 +21,9 @@ program = App.program({
 	init!: |_started| Plans.needed!({}),
 	plugins: [
 		Auth.plugin({}),
-		# STRIPE_SECRET_KEY and STRIPE_WEBHOOK_SECRET, from the environment (README.md: the Stripe CLI's
-		# `stripe listen` gives the second).
+		# STRIPE_SECRET_KEY and STRIPE_WEBHOOK_SECRET, from the environment (the Stripe CLI's
+		# `stripe listen` gives the second: the docs site's Stripe page, "Developing with the
+		# Stripe CLI").
 		Stripe.plugin({}),
 	],
 	database: Sqlite("data/stripe.db"),

@@ -103,8 +103,8 @@ view! = |_|
 			</p>
 			<Code source={Sources.charts_use.rocx} numbers={Bool.False} />
 			<p>
-				Each package's page shows its header line, a first example and its limits. The
-				<code>README.md</code> in the package's directory is the full reference.
+				Each package's page is its reference: its header line, a first example, its whole API and its
+				limits. The <code>README.md</code> in the package's directory says how to add it, with its main API.
 			</p>
 
 			<Heading id="plugins">Plugins</Heading>

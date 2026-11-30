@@ -559,13 +559,14 @@ not part of the platform.
   SQLite. They use the database and its notifications, background loops, and isolated calls with
   time limits. A job is queued with `Job.enqueue!(kind, input, {})`, the options a record with
   defaults (`{ when: At(ms) }`, `{ key, … }` for `enqueue_keyed!`). The jobs console is
-  packages/admin's, a route tree the app mounts (`+mount.roc`, D-167). See
-  `packages/jobs/README.md`.
+  packages/admin's, a route tree the app mounts (`+mount.roc`, D-167). See the docs site's
+  [jobs page](https://roc-solid.github.io/ecosystem/jobs).
 - **Email** (packages/email, D-035): `Email.plugin({})` sends over SMTP (`SMTP_URL`, `MAIL_FROM`)
   on `Tcp` with TLS. Without an SMTP server it keeps mail in `Kv` only under `--dev` (the dev
   mailbox at `/__rocx/mail`, an early path) or `--debug` (for tests); anywhere else its start
   fails, so the server doesn't start rather than lose every email (D-079). It checks the SMTP
-  server once the server has started. See `packages/email/README.md`.
+  server once the server has started. See the docs site's
+  [email page](https://roc-solid.github.io/ecosystem/email).
 
 ## Requests to other servers: `Http`
 
@@ -693,8 +694,9 @@ a directory or memory it answers with `Stored` (`Server.stored(root, key, reques
 which the host sends as it is: with its length, type, ETag and `last-modified`; 206 for one
 `Range` (416 past the end); 304 for a matching `If-None-Match`. Signed URLs for a directory or
 memory are answered at `/_storage` (or the path `signed_url!`'s `at` gives) by the app's route
-file that calls `Storage.signed_route!` (D-116). `packages/storage/README.md` has the rest: URLs, operations, errors, signed URLs and
-limits.
+file that calls `Storage.signed_route!` (D-116). The docs site's
+[storage page](https://roc-solid.github.io/ecosystem/storage) has the rest: URLs, operations,
+errors, signed URLs and limits.
 
 ## Bodies as bytes: `request.body` and `Server.bytes`
 

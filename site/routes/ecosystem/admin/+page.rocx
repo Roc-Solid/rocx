@@ -11,8 +11,9 @@ import ../../../Ui/TableWrap
 
 ## The admin package: what it is for, installing it, a first admin (code the site's server
 ## compiles), its pages as the tree's components draw them (from made-up tables, while this page
-## renders), its paths, filters, access, options and widgets, how it works, the jobs console, its modules, and what
-## it doesn't do yet. All of it is static: the browser runs nothing here.
+## renders), its paths, filters, access, options and widgets, how it works, the jobs console, the
+## consoles' look, its modules, how it is tested and what it doesn't do yet. All of it is static: the
+## browser runs nothing here.
 meta = {
 	title: "Admin",
 	description: "A Django-style admin for a Roc Solid app's tables, on Postgres or SQLite: each table's rows with a search, a filter in every column, sorting and pages, and a form for each row, read from the database's own catalog.",
@@ -27,8 +28,9 @@ meta = {
 		{ id: "widgets", label: "Widgets" },
 		{ id: "how", label: "How it works" },
 		{ id: "jobs-page", label: "The jobs console" },
+		{ id: "one-look", label: "One look" },
 		{ id: "modules", label: "The modules" },
-		{ id: "limits", label: "Not yet" },
+		{ id: "limits", label: "Tested, and not yet" },
 	],
 }
 
@@ -77,14 +79,16 @@ view! = |_|
 			<p>
 				In your app, <code>routes/admin/db/+mount.roc</code> holds just the import and
 				<code>{"mount = Tables.mount({ … })"}</code>, at its top level. Here they are a module the compiler
-				checks, but nothing mounts it: the docs site has no database.
+				checks, but nothing mounts it: the docs site has no database. Nothing else of your app's may be in
+				the mount's folder or below it: the tree answers every path under it.
 			</p>
 			<Callout kind="note" title="A document of its own">
 				<p>
 					The tree is its own document: none of your layouts or styles reach it, and it brings its own (the
 					consoles' look, <code>Console</code>). A link between it and your pages loads the other document.
-					Its pages read and send to its endpoints, under <code>/admin/db/api</code>, behind the same
-					middleware.
+					Its pages read and send to its endpoints, under <code>/admin/db/api</code>
+					(<code>/admin/db/api/books?q=dune</code>), behind the same middleware: they answer JSON and run on
+					the server. <code>rocx routes</code> lists them all, with the middleware around each.
 				</p>
 			</Callout>
 
@@ -149,7 +153,8 @@ view! = |_|
 			</TableWrap>
 			<p>
 				Sending a form adds, changes or deletes the row, then shows the page that says so: the row's, saying
-				Added or Saved, or the list's, saying Deleted. A form works with no JavaScript too. An update writes
+				Added or Saved, or the list's, saying Deleted. A form works with no JavaScript too: the browser posts
+				it, and the server's redirect, or the form again with what was sent, is the answer. An update writes
 				only changed columns. If the database refuses (a price that isn't a number, an author books
 				still name), the form comes back with what you sent and the database's reason. A table without a
 				primary key is listed, but its rows can't be opened.
@@ -157,15 +162,15 @@ view! = |_|
 
 			<Heading id="filters">Filters</Heading>
 			<p>
-				Each column a list shows gets a filter under its heading, chosen by its type; a hidden column never
-				does. Filters can't be turned off: filtering a shown column reveals nothing a visitor can't already
-				see. To filter by a column, list it.
+				Each column a list shows gets a filter under its heading, chosen by its type as the catalog reports
+				it (a generated column's too); a hidden column never does. Filters can't be turned off: filtering a
+				shown column reveals nothing a visitor can't already see. To filter by a column, list it.
 			</p>
 			<TableWrap>
 				<table>
 					<thead><tr><th>Column</th><th>Filter</th><th>Query</th></tr></thead>
 					<tbody>
-						<tr><td><code>text</code>, <code>varchar</code>, <code>uuid</code>, <code>json</code> and any other type</td><td>the text it contains, in any case; <code>%</code> and <code>_</code> match themselves</td><td><code>has.title=cloud</code></td></tr>
+						<tr><td><code>text</code>, <code>varchar</code>, <code>uuid</code>, <code>json</code> and any other type</td><td>the text it contains, in any case (<code>ilike</code>; <code>%</code>, <code>_</code> and <code>{"\\"}</code> match themselves)</td><td><code>has.title=cloud</code></td></tr>
 						<tr><td>a number: <code>integer</code>, <code>bigint</code>, <code>numeric</code>, <code>real</code>, …</td><td>from, to, or both, inclusive</td><td><code>from.price=10&amp;to.price=20</code></td></tr>
 						<tr><td><code>date</code>, <code>timestamp</code>, <code>timestamptz</code> (in UTC), <code>time</code></td><td>from, to, or both, inclusive, with the browser's pickers</td><td><code>from.published_at=2026-03-01T00:00</code></td></tr>
 						<tr><td><code>boolean</code></td><td>a select: any, yes, no</td><td><code>f.in_print=true</code></td></tr>
@@ -177,14 +182,27 @@ view! = |_|
 			</TableWrap>
 			<p>
 				The filters are one GET form, no JavaScript: Enter in any of them, or the Filter button beside the
-				search, sends it. Filtering keeps the search and sort and returns to the first page; page links and
-				sorting keep the filters; Clear filters drops them all.
+				search, sends it. Filtering keeps the search and sort and returns to the first page; page links,
+				sorting and the search keep the filters; Clear filters drops them all. To build a link by hand:
 			</p>
+			<ul>
+				<li><code>{"f.<column>=<value>"}</code> (equal) works for any column the list shows, and wins over the column's other filters.</li>
+				<li>
+					<code>{"is.<column>"}</code> is <code>null</code>, <code>set</code>, or a value the column equals (a
+					select with empty and not empty among its values sends <code>is.state=draft</code>).
+					<code>null</code> replaces the column's other filters; <code>set</code> goes with them.
+				</li>
+				<li><code>{"has.<column>"}</code> (contains) applies to a text-like column, <code>{"from.<column>"}</code> and <code>{"to.<column>"}</code> to a range's.</li>
+				<li>A column the list doesn't show, or a search on a table with none, is ignored.</li>
+			</ul>
 			<p>
-				Each value is checked in Roc before it reaches SQL (a number for a number, <code>2026-03-14</code> for
-				a date, one of an enum's labels), and a range's value is cast to its column's type
-				(<code>{"\"price\" >= $3::numeric"}</code>). A wrong value is ignored and its filter says so (Ignored:
-				not a number), so a bad query never makes the page an error.
+				Each value is checked in Roc before it reaches SQL: a number for a number (a whole one, in its type's
+				range, for an integer), <code>2026-03-14</code> for a date (one that exists),
+				<code>2026-03-14T14:05</code> (seconds optional) for a moment, <code>14:05</code> for a time,
+				<code>true</code> or <code>false</code> for a boolean, a UUID's 36 characters, one of an enum's labels.
+				A range's value is cast to its column's type (<code>{"\"price\" >= $3::numeric"}</code>). A wrong value
+				is ignored and its filter says so (Ignored: not a number), so a bad query never makes the page an
+				error.
 			</p>
 
 			<Heading id="access">Who may use it</Heading>
@@ -227,9 +245,10 @@ view! = |_|
 				</table>
 			</TableWrap>
 			<p>
-				<code>Admin.Table</code> holds a table's options, naming columns as the table does. A table or column
-				the schema doesn't have stops the admin: its pages say what is wrong and show nothing else until it
-				is fixed, since a misspelt <code>hidden</code> would show the column it should hide.
+				<code>Admin.Table</code> holds a table's options, naming columns as the table does; only
+				<code>name</code> is required. A table or column the schema doesn't have stops the admin: its pages
+				say what is wrong (a 500, from <code>Admin.problems</code>) and show nothing else until it is fixed,
+				since a misspelt <code>hidden</code> would show the column it should hide.
 			</p>
 			<TableWrap>
 				<table>
@@ -238,15 +257,15 @@ view! = |_|
 						<tr><td><code>name : Str</code></td><td>(required)</td><td>the table</td></tr>
 						<tr><td><code>label : Str</code></td><td>its name, made readable: <code>book_tags</code> is Book tags</td><td>what the pages call it</td></tr>
 						<tr><td><code>list : List(Str)</code></td><td>its first seven columns</td><td>the columns its list of rows shows, each with a filter</td></tr>
-						<tr><td><code>search : List(Str)</code></td><td>no search box</td><td>the columns searched, for the text anywhere, in any case</td></tr>
-						<tr><td><code>ordering : List(Str)</code></td><td>its key, newest first</td><td>the list's order; <code>-</code> for descending: <code>["-published_at", "title"]</code></td></tr>
+						<tr><td><code>search : List(Str)</code></td><td>no search box</td><td>the columns searched, for the text anywhere, in any case (<code>ilike</code>)</td></tr>
+						<tr><td><code>ordering : List(Str)</code></td><td>its key, newest first</td><td>the list's order; <code>-</code> for descending: <code>["-published_at", "title"]</code>. A click on a heading sorts by that column instead</td></tr>
 						<tr><td><code>read_only : List(Str)</code></td><td>none</td><td>columns shown on the form, never written</td></tr>
 						<tr><td><code>hidden : List(Str)</code></td><td>none</td><td>columns never read, shown or written, such as a password's hash</td></tr>
 						<tr><td><code>labels : List((Str, Str))</code></td><td>each column's name, made readable</td><td>what to call its columns: <code>[("email", "Email address")]</code></td></tr>
-						<tr><td><code>title : Str</code></td><td>its first text column that isn't its key</td><td>the column that names a row: the heading of its page, and its name in a foreign key's select</td></tr>
+						<tr><td><code>title : Str</code></td><td>its first text column that isn't its key, else its key</td><td>the column that names a row: the heading of its page, and its name in a foreign key's select</td></tr>
 						<tr><td><code>per_page : U64</code></td><td>50</td><td>rows a page</td></tr>
 						<tr><td><code>widgets : List((Str, Widget.Kind))</code></td><td>the column's type's</td><td>another input for a column: <code>[("body", LongText)]</code></td></tr>
-						<tr><td><code>create : Bool</code>, <code>delete : Bool</code></td><td>yes</td><td>whether rows may be added or deleted</td></tr>
+						<tr><td><code>create : Bool</code>, <code>delete : Bool</code></td><td><code>Bool.True</code></td><td>whether rows may be added or deleted here</td></tr>
 					</tbody>
 				</table>
 			</TableWrap>
@@ -254,30 +273,30 @@ view! = |_|
 			<Heading id="widgets">Widgets</Heading>
 			<p>
 				A widget is a column's input on a row's form, chosen from the column's type in the catalog (for a
-				domain, its base type):
+				domain, its base type). Each is a <code>Widget.Kind</code>:
 			</p>
 			<TableWrap>
 				<table>
-					<thead><tr><th>Column</th><th>Widget</th></tr></thead>
+					<thead><tr><th>Column</th><th>Widget</th><th><code>Widget.Kind</code></th></tr></thead>
 					<tbody>
-						<tr><td>a foreign key to a table the admin shows</td><td>a select of that table's rows, by their title (an input, when there are more than 200), and a link to the row</td></tr>
-						<tr><td>an enum, or a check that it is one of a few values (<code>{"check (state in ('draft', 'published'))"}</code>)</td><td>a select of them</td></tr>
-						<tr><td><code>boolean</code></td><td>a checkbox; a select of yes, no and null when it may be null</td></tr>
-						<tr><td><code>smallint</code>, <code>integer</code>, <code>bigint</code></td><td>a number</td></tr>
-						<tr><td><code>numeric</code>, <code>real</code>, <code>double precision</code></td><td>a decimal's input</td></tr>
-						<tr><td><code>date</code>, <code>timestamp</code>, <code>timestamptz</code>, <code>time</code></td><td>the browser's pickers; a <code>timestamptz</code> in UTC</td></tr>
-						<tr><td><code>json</code>, <code>jsonb</code></td><td>a text area, in a monospace font</td></tr>
-						<tr><td><code>text</code>, <code>varchar(n)</code>, <code>uuid</code> and the rest</td><td>an input (with <code>maxlength</code> for a <code>varchar(n)</code>), or a text area for a value of several lines; the database reads what is typed as the column's type</td></tr>
-						<tr><td>a generated column, <code>bytea</code></td><td>shown, never written</td></tr>
+						<tr><td>a foreign key to a table the admin shows</td><td>a select of that table's rows, by their title (an input, when there are more than 200), and a link to the row</td><td><code>{"Reference({ table, column })"}</code></td></tr>
+						<tr><td>an enum, or a check that it is one of a few values (<code>{"check (state in ('draft', 'published'))"}</code>)</td><td>a select of them</td><td><code>Choice(values)</code></td></tr>
+						<tr><td><code>boolean</code></td><td>a checkbox; a select of yes, no and null when it may be null</td><td><code>Checkbox</code>, <code>MaybeBool</code></td></tr>
+						<tr><td><code>smallint</code>, <code>integer</code>, <code>bigint</code></td><td>a number</td><td><code>Integer</code></td></tr>
+						<tr><td><code>numeric</code>, <code>real</code>, <code>double precision</code></td><td>a decimal's input</td><td><code>Decimal</code></td></tr>
+						<tr><td><code>date</code>, <code>timestamp</code>, <code>timestamptz</code>, <code>time</code></td><td>the browser's pickers; a <code>timestamptz</code> in UTC</td><td><code>Day</code>, <code>Moment</code>, <code>MomentUtc</code>, <code>TimeOfDay</code></td></tr>
+						<tr><td><code>json</code>, <code>jsonb</code></td><td>a text area, in a monospace font</td><td><code>Json</code></td></tr>
+						<tr><td><code>uuid</code></td><td>an input of 36 characters</td><td><code>Uuid</code></td></tr>
+						<tr><td><code>text</code>, <code>varchar(n)</code> and the rest</td><td>an input (with <code>maxlength</code> for a <code>varchar(n)</code>), or a text area for a value of several lines or over 160 bytes; the database reads what is typed as the column's type</td><td><code>Text</code></td></tr>
+						<tr><td>a generated column, <code>bytea</code></td><td>shown, never written</td><td><code>ReadOnly</code></td></tr>
 					</tbody>
 				</table>
 			</TableWrap>
 			<p>
-				An empty input is null where the column allows it, else an empty text for a text column. In a new
-				row, an empty input leaves a column's default to the database. To change a column's widget, name it
-				in the table's <code>widgets</code>; the
-				<a href="https://github.com/Roc-Solid/rocx/blob/master/packages/admin/README.md#widgets">README</a>
-				lists every <code>Widget.Kind</code>.
+				To change a column's widget, name it in the table's <code>widgets</code>. <code>LongText</code>
+				(always a text area) is chosen only that way. An empty input is null where the column allows it,
+				else an empty text for a text column. In a new row, an empty input leaves a column's default to the
+				database.
 			</p>
 
 			<Heading id="how">How it works</Heading>
@@ -288,13 +307,24 @@ view! = |_|
 				reads <code>pragma_table_list</code>, <code>pragma_table_xinfo</code> and
 				<code>pragma_foreign_key_list</code>, and each table's checks from its <code>create table</code>. A
 				SQLite type is read as Postgres would name it (<code>integer</code> as <code>int8</code>,
-				<code>boolean</code> as <code>bool</code>), so it gets the same widget and filter.
+				<code>real</code> as <code>float8</code>, <code>boolean</code> as <code>bool</code>; <code>json</code>,
+				<code>date</code> and <code>timestamp</code> as they are), so it gets the same widget and filter. On
+				SQLite a boolean is written as 1 or 0, and a table has no row estimate and no comment.
 			</p>
 			<p>
-				A table or column a request names is looked up there, among those the app lets the admin show. Only
-				the catalog's names go into SQL, double-quoted; every value is a parameter:
+				Then <code>Tables</code> checks <code>access</code>, checks the options against the catalog
+				(<code>Admin.problems</code>), and answers the page's data or runs the form. A table or column a
+				request names is looked up in the catalog, among those the app lets the admin show. Only the
+				catalog's names go into SQL, double-quoted (<code>Sql.ident</code>); every value is a parameter:
 			</p>
 			<Code title={"${Sources.admin_ident.file}, in part"} source={Sources.admin_ident.rocx} numbers={Bool.False} />
+			<p>
+				A search's or a filter's <code>%</code> and <code>_</code> match themselves. A filter's value is
+				checked in Roc first, and a range's is cast to its column's type, whose name comes from a fixed list
+				(<code>::numeric</code>, <code>::date</code>, …), never from the catalog or the request. A hidden
+				column is never selected. Every value a page shows is text in its markup, never HTML, as on any Roc
+				Solid page.
+			</p>
 			<p>
 				A list is two statements built by <code>Sql</code>: a count, then the page's rows. These are the
 				statements for <code>{"?${AdminPreview.query}"}</code> above, built as this page rendered:
@@ -311,6 +341,15 @@ view! = |_|
 				(<code>GET /admin/db/api/books?…</code>), a row. Its pages go out with your app's headers, as its
 				other pages do, and ask search engines to pass them by (<code>noindex</code>).
 			</p>
+			<p>
+				The tree, <code>Tables/routes/</code>, is a Roc Solid app's routes in small: its root layout
+				(<code>+layout.rocx</code>, its own document: the sidebar of the tables from <code>GET api</code>, and
+				the frame), its pages (<code>+page.rocx</code>, the tables; <code>[table]/+page.rocx</code>, a list;
+				<code>[table]/row/</code> and <code>[table]/new/</code>, a row's form; <code>[table]/delete/</code>),
+				its error page, and its endpoints under <code>api/</code>. Their handlers are <code>Tables</code>'s,
+				which read what the mount gives (<code>Mount.config</code>) and where (<code>Mount.path</code>), and
+				call <code>Db</code> themselves.
+			</p>
 
 			<Heading id="jobs-page">The jobs console</Heading>
 			<p>
@@ -324,12 +363,56 @@ view! = |_|
 			</p>
 			<Code title="routes/(admin)/admin/jobs/+mount.roc" source={"import admin.Jobs\n\nmount = Jobs.mount({ back: { label: \"Status admin\", href: \"/admin\" } })"} numbers={Bool.False} />
 			<p>
-				The tables admin and the jobs console share one look (<code>Console</code>) and the package's
-				components; the dev mailbox of <a href={Paths.ecosystem_email}>packages/email</a> looks the same,
-				drawn as HTML for now (<code>AdminHtml</code>, on <code>Look</code>). Each has its own mark at the top
-				of its sidebar and in its tab, Roc Solid's bird: perched on a table here, on a conveyor belt in the
-				jobs console, a letter in its beak in the mailbox. Each sidebar ends with
-				<strong>Back to the app</strong>, to the front page, <code>/</code>. The stories catalog has it too.
+				Like the tables admin's, the tree is a Roc Solid app's routes in small: its root layout
+				(<code>+layout.rocx</code>, its own document, with <code>Console</code>'s stylesheet), its page
+				(<code>+page.rocx</code>: the console, its own parts as components of the file's, the package's
+				components for the shared ones), its error page, and its endpoints: <code>api/+server.roc</code>
+				(<code>get!</code>, the data for a query, a <code>JobsView.View</code>; <code>post!</code>, an action;
+				<code>events!</code>, its changes) and <code>api/jobs/[id]/+server.roc</code> (one job). Their handlers
+				are <code>Jobs</code>'s (<code>view!</code>, <code>act!</code>, <code>changes!</code>,
+				<code>detail!</code>), which read what the mount gives (<code>Mount.config</code>). The page reads its
+				data again when the stream says a job changed (not on its <code>quiet</code>, every 15 s), so only what
+				changed is drawn again; its filters and drawer navigate in place; its forms work without script.
+				<code>rocx routes</code> lists its routes with the middleware around them.
+			</p>
+
+			<Heading id="one-look">One look</Heading>
+			<p>
+				The tables admin and the jobs console share one look: <code>Console</code>, their stylesheet (the
+				shared rules of <code>Look</code>, then the tables admin's own, <code>Look.tables_rules</code>), and
+				the package's components, as <a href="#looks">the pages above</a> show.
+			</p>
+			<p>
+				The dev mailbox of <a href={Paths.ecosystem_email}>packages/email</a> looks the same, drawn as HTML
+				for now. <code>Look</code> has the look on no platform: the rules every admin page shares, part by
+				part (<code>Look.shared</code>: tokens for light and dark, the shell, the header, panels, tables,
+				buttons, an empty panel, narrow screens), and the helpers (<code>side</code>, <code>nav_link</code>,
+				<code>nav_label</code>, <code>header</code>, <code>panel</code>, <code>empty</code>, <code>icon</code>,
+				<code>button_with</code>, <code>escape</code>, <code>brand_mark</code>, <code>brand_icon</code>,
+				<code>brand_icon_url</code>, <code>brand_shapes</code>). <code>AdminHtml</code> (server only) draws the
+				mailbox's pages with the shared rules among theirs, plus a few lines of script: a stream of changes
+				that refreshes the page, times that count on, Escape to close a drawer, and its own links and forms
+				answered in place as View Transitions (the sidebar stays still, the page fades through, a drawer
+				slides in and out, the stream stays open; none when less motion is asked for). Without script the
+				page is the same, with a button that refreshes it, and its links load whole pages.
+			</p>
+			<p>
+				Each page names whose it is (<code>Look.Brand</code>), and shows that mark at the top of its sidebar
+				and as its tab's icon, inline in its head, so the browser asks the app for no
+				<code>/favicon.ico</code>. Each is Roc Solid's bird: perched on a table in the tables admin; on a
+				conveyor belt, a parcel riding it, in the jobs console; on its slab with a letter in its beak in the
+				dev mailbox. The stories catalog (<code>rocx dev</code>'s <code>/__rocx/stories</code>) has its own,
+				the bird on an open book (<code>Stories</code>, which <code>rocx-cli/catalog.html</code> copies). The
+				docs site's stories show them all together, as these pages draw them
+				(<code>site/stories/Marks.rocx</code>).
+			</p>
+			<p>
+				Each sidebar ends with <strong>Back to the app</strong>. The consoles' goes to the app's front page,
+				<code>/</code>. The dev mailbox's goes to the page of the app's the reader came from
+				(<code>Look.back_to_app</code>: this site's <code>Referer</code>, outside the mailbox, which its other
+				pages remember in a cookie, <code>rocx_back</code>, until the browser closes), or to <code>/</code>
+				when they came from nowhere (an address typed, a bookmark) or from another site. <code>back</code>,
+				where an app gives it, is a different link: to a place of the app's it names, first in the sidebar.
 			</p>
 
 			<Heading id="modules">The modules</Heading>
@@ -338,8 +421,12 @@ view! = |_|
 				rest is plain Roc on no platform, which the browser has too; <code>roc test
 				packages/admin/main.roc</code> runs their <code>expect</code>s. The consoles' pages are their route
 				trees' (<code>Tables/routes/</code>, <code>Jobs/routes/</code>), their parts the package's components
-				(<code>components/</code>: a list, a row's page and form, a field, a cell, a filter, the sidebar, its
-				links, icons).
+				(<code>components/</code>): <code>Side</code>, <code>NavLink</code>, <code>Panel</code>,
+				<code>Empty</code>, <code>Icon</code>, <code>Moment</code> and <code>Notice</code>, shared; and the
+				tables admin's <code>TablesList</code>, <code>ListFilter</code>, <code>Cell</code>,
+				<code>RowForm</code>, <code>RowPage</code> and <code>Field</code>. Those given only values
+				(<code>TablesList</code>, <code>RowPage</code> and what they draw) are pure, so a page draws them with
+				no runtime too (<code>Html.to_str</code>), as this page's previews are.
 			</p>
 			<TableWrap>
 				<table>
@@ -347,13 +434,13 @@ view! = |_|
 					<tbody>
 						<tr><td><code>Admin</code></td><td>the options (<code>Config</code>, <code>Table</code>, <code>Access</code>), what they name that the schema doesn't have (<code>problems</code>), and what they mean for a table: <code>showing</code>, <code>listed</code>, <code>searchable</code>, <code>writable</code>, <code>title</code>, <code>ordering</code>, <code>widget</code></td></tr>
 						<tr><td><code>Tables</code></td><td>the tables admin's mount (<code>mount(config)</code>, for a <code>+mount.roc</code>) and its endpoints' handlers: every page's frame (<code>frame!</code>), a list (<code>listed!</code>), a row (<code>row!</code>), a new row's form (<code>blank!</code>), the question before deleting one (<code>deleting!</code>), and the forms (<code>create!</code>, <code>update!</code>, <code>delete!</code>) (server only)</td></tr>
-						<tr><td><code>TablesView</code></td><td>the tables admin's data as its endpoints send it (<code>Frame</code>, <code>Listed</code>, <code>Row</code>, <code>Deleting</code>), made from the catalog and the options, and its links (<code>list_link</code>, <code>row_link</code>, <code>new_link</code>, <code>delete_link</code>)</td></tr>
-						<tr><td><code>Catalog</code></td><td>the statements that read the schema, on Postgres or SQLite, and <code>read</code> (<code>read_sqlite</code>), their rows as tables</td></tr>
-						<tr><td><code>Sql</code></td><td><code>ident</code>, <code>contains</code> (a search's or a filter's pattern), the conditions a list's rows meet, and the statements: <code>rows</code>, <code>count</code>, <code>one</code>, <code>insert</code>, <code>update</code>, <code>delete</code>, <code>titles</code></td></tr>
-						<tr><td><code>Widget</code></td><td>a column's widget from its type (<code>of</code>), its input (<code>input</code>), what a form's text writes (<code>param</code>), whether it changed (<code>same</code>), a new row's value (<code>initial</code>)</td></tr>
+						<tr><td><code>TablesView</code></td><td>the tables admin's data as its endpoints send it (<code>Frame</code>, <code>Listed</code>, <code>Row</code>, <code>Deleting</code>, and their parts: <code>Cell</code>, <code>Field</code>, <code>Filter</code>), made from the catalog and the options, and its links (<code>list_link</code>, <code>row_link</code>, <code>new_link</code>, <code>delete_link</code>) and words (<code>notice</code>, <code>row_title</code>, <code>described</code>)</td></tr>
+						<tr><td><code>Catalog</code></td><td>the statements that read the schema from <code>pg_catalog</code> (or SQLite's pragmas), and <code>read</code> (<code>read_sqlite</code>): their rows as tables, columns, keys, foreign keys, enums and a check's values</td></tr>
+						<tr><td><code>Sql</code></td><td><code>ident</code> (a quoted name), <code>contains</code> (a search's or a filter's pattern), the conditions a list's rows meet (<code>Equals</code>, <code>IsNull</code>, <code>NotNull</code>, <code>Contains</code>, <code>AtLeast</code>, <code>AtMost</code>, <code>Search</code>), and the statements: <code>rows</code>, <code>count</code>, <code>one</code>, <code>insert</code>, <code>update</code>, <code>delete</code>, <code>titles</code></td></tr>
+						<tr><td><code>Widget</code></td><td><code>Kind</code>; a column's widget from its type (<code>of</code>), its input (<code>input</code>), what a form's text writes (<code>param</code>), whether it changed (<code>same</code>), a new row's value (<code>initial</code>)</td></tr>
 						<tr><td><code>Listing</code></td><td>a list's search, filters, sort and page, read from the query and written back (<code>read</code>, <code>params</code>, <code>conditions</code>, <code>order</code>, <code>key</code>); each column's filter (<code>kind</code>) and the check of its values (<code>check</code>)</td></tr>
 						<tr><td><code>Paging</code></td><td><code>of(total, size, asked)</code>, <code>offset</code>, <code>shows</code>, <code>links</code>: the first two pages, three each side of this one, the last two</td></tr>
-						<tr><td><code>Look</code></td><td>the admin look as HTML, which the dev mailbox is drawn with: the rules every page shares (<code>shared</code>), its helpers (<code>side</code>, <code>header</code>, <code>panel</code>, <code>empty</code>, <code>icon</code>, <code>button_with</code>) and its document, light and dark; the marks (<code>Brand</code>, <code>brand_shapes</code>, <code>brand_icon_url</code>); and the tables admin's own rules (<code>tables_rules</code>)</td></tr>
+						<tr><td><code>Look</code></td><td>the admin look as HTML, which the dev mailbox is drawn with: the rules every page shares (<code>shared</code>), its helpers (<a href="#one-look">One look</a> lists them) and its document, light and dark; the marks (<code>Brand</code>, <code>brand_shapes</code>, <code>brand_icon_url</code>); and the tables admin's own rules (<code>tables_rules</code>)</td></tr>
 						<tr><td><code>Form</code></td><td>a query's or a form's fields, decoded, and links, encoded</td></tr>
 						<tr><td><code>Jobs</code></td><td>the jobs console's mount (<code>{"mount({ back })"}</code>, for a <code>+mount.roc</code>) and its endpoints' handlers: its data for a query (<code>view!</code>), one job (<code>detail!</code>), an action (<code>act!</code>), its stream of changes (<code>changes!</code>) (server only)</td></tr>
 						<tr><td><code>JobsView</code></td><td>the jobs console's data as its endpoints send it (<code>View</code>, <code>Row</code>, <code>Detail</code>, <code>Action</code>), and the words and numbers its pages say: times, spans, a schedule in words, a job's timeline, its input laid out</td></tr>
@@ -365,8 +452,13 @@ view! = |_|
 
 			<Heading id="limits">Not yet</Heading>
 			<p>
-				Everything above works on Postgres and SQLite, tested over HTTP on both: the index, a new row's form,
-				a row created, found by search and filter, changed and deleted. Not yet:
+				Everything above works on Postgres and SQLite. Besides the <code>expect</code>s, the server's tests
+				drive the tables admin's endpoints over HTTP on both (<code>server/test/admin-checks.mjs</code>): the
+				frame, a new row's form (a check's values and a foreign key's rows as choices, a boolean as a
+				checkbox), a row created, shown, found by a search and a filter, changed, refused and deleted. They
+				test the jobs console's handlers behind a guard too, and
+				<a href={Paths.examples_uptime}>examples/uptime</a>'s tests mount both trees and drive their pages, in
+				Chromium and Gecko. Not yet:
 			</p>
 			<ul>
 				<li>A list counts its rows (<code>count(*)</code>) and pages with <code>offset</code>: fine for
@@ -377,13 +469,13 @@ view! = |_|
 				takes a value.</li>
 				<li>A foreign key or a check over several columns gives no widget: each column is edited alone.</li>
 				<li>No actions on several rows at once, and no history of who changed what.</li>
+				<li>The catalog is read on each request (four small statements on Postgres).</li>
 				<li><strong>Back to the app</strong> goes to the front page, not yet to the page the reader came
-				from.</li>
+				from, as the dev mailbox's does.</li>
 			</ul>
 			<Note>
-				The <a href="https://github.com/Roc-Solid/rocx/tree/master/packages/admin">package's README</a> is
-				the full reference, with its proposals beside it in <code>packages/admin/</code>. The pages and code
-				above are the package's own.
+				The pages and code above are the package's own. What it waits on is in
+				<code>packages/admin/PROPOSALS.md</code>.
 			</Note>
 		</NoHydration>
 	</>

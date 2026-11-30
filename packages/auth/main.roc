@@ -6,5 +6,6 @@
 ## after, tokens and their hashes, the cookies, the OAuth state, PKCE, an ID token's claims,
 ## GitHub's answers, recovery codes); `Totp` authenticator apps' codes (RFC 6238, D-081). It names
 ## the server platform, so only the server's half of an app sees it.
-## README.md is the reference; PROPOSALS.md says what comes next.
+## The docs site's Auth page (https://roc-solid.github.io/ecosystem/auth) is the reference;
+## PROPOSALS.md says what comes next.
 package [Auth, AuthStore, Roles, Rules, SignInError, Totp] { crypto: "../crypto/main.roc", pf: platform "../../server/platform/main.roc" }

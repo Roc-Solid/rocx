@@ -7,10 +7,11 @@ import ../../../Ui/TableWrap
 import ../../../Generated/Sources
 import ../../../Generated/Paths
 
-## The auth package, a plugin: the package's example app file by file, how signing in goes (a mailed
-## link, a provider, the dev sign-in), who gets in, users, sessions and the middleware,
-## impersonation, roles, what a user may do, two-factor sign-in, the providers, phone apps signing in
-## through a browser tab, what a failed sign-in says, the tables, safety, and what comes next. Static: signing in needs a server.
+## The auth package, a plugin, and its reference: the package's example app file by file, how
+## signing in goes (a mailed link, a provider, the dev sign-in), who gets in, users, sessions and the
+## middleware, impersonation, roles, what a user may do, two-factor sign-in, the providers, phone apps
+## signing in through a browser tab, what a failed sign-in says, the plugin's options, the routes,
+## the API, the tables, safety, and what comes next. Static: signing in needs a server.
 meta = {
 	title: "Auth",
 	description: "Sign-in for Roc Solid apps, as a plugin: by a mailed link or at Google, GitHub and any OpenID Connect provider; two-factor sign-in with an authenticator app; the app's users, and sessions kept as hashed tokens, in its database; middleware that hands the signed-in user on; roles. No pages: the app's own.",
@@ -27,6 +28,9 @@ meta = {
 		{ id: "providers", label: "Providers" },
 		{ id: "phone", label: "Phone apps" },
 		{ id: "failed", label: "When it fails" },
+		{ id: "options", label: "The plugin's options" },
+		{ id: "routes", label: "The routes" },
+		{ id: "api", label: "Its API" },
 		{ id: "tables", label: "The tables" },
 		{ id: "safety", label: "Safety" },
 		{ id: "status", label: "Status" },
@@ -106,19 +110,25 @@ view! = |_|
 			<p>
 				<strong>By a mailed link.</strong> <code>{"Auth.link!(email, then)"}</code> stores the link (its
 				token's hash, the address, where it goes after, its expiry) and gives you the URL. A link works
-				once, for 15 minutes (<code>link_ms</code>). Your page posts its token to <code>/auth/link</code>;
-				without a <code>link_page</code>, the URL is <code>/auth/link</code> itself.
+				once, for 15 minutes (<code>link_ms</code>). With a <code>link_page</code>, the URL opens your page,
+				which shows whom it signs in (<code>{"Auth.link_for!(token)"}</code>, which doesn't use it) and
+				posts its token to <code>/auth/link</code> from a button. Without one, the URL is
+				<code>{"/auth/link?token=…"}</code>, and opening it signs in.
 			</p>
 			<p>
 				<strong>At a provider.</strong> Your button links to <code>{"/auth/<provider>?then=…"}</code>. The
 				plugin keeps a state, a PKCE verifier and a nonce in a cookie for ten minutes and sends the browser
 				to the provider. Back at <code>{"/auth/<provider>/callback"}</code>, the state must match this
-				browser's. The code is traded for who signed in: an ID token (OpenID Connect), or GitHub's API.
+				browser's. The code is traded at the provider's token endpoint, with the verifier and the client's
+				secret, for who signed in: an ID token (OpenID Connect: its issuer, audience, expiry and nonce
+				checked, and its address taken only when the provider says it is verified), or GitHub's API (the
+				user, and their primary verified address).
 			</p>
 			<p>
 				<strong>Under <code>--dev</code>.</strong> <code>POST /auth/dev</code> with any <code>email</code> signs
-				it in at once, with no mail. Without <code>--dev</code> the route answers 404. It is for trying the
-				app and for its tests: never start a server others can reach with <code>--dev</code>.
+				it in at once, with no mail. Without <code>--dev</code> the route answers 404, as if there were no
+				such route; <code>{"Auth.dev_sign_in!({})"}</code> tells your sign-in page whether it is open. It is
+				for trying the app and for its tests: never start a server others can reach with <code>--dev</code>.
 			</p>
 			<p>
 				<strong>Your own way.</strong> <code>{"Auth.sign_in!(answer, user)"}</code> starts a session for a user
@@ -126,9 +136,10 @@ view! = |_|
 				may sign people in this way alone, with no link or provider routes.
 			</p>
 			<p>
-				The other ways end alike: <code>admit!</code> is asked, a session starts, and the browser goes on,
-				with the session cookie, to where it was going. That is always a path on your site: a link or a
-				provider can't send anyone to another site.
+				The other ways end alike: the identity is looked up, <code>admit!</code> is asked, the identity is
+				recorded as the user's, a session starts, and the browser goes on, with the session cookie, to
+				where it was going (<code>then</code>). That is always a path on your site, or <code>home</code>: a
+				link or a provider can't send anyone to another site.
 			</p>
 
 			<Heading id="admit">Who gets in</Heading>
@@ -151,10 +162,14 @@ view! = |_|
 			</TableWrap>
 			<p>
 				It answers <code>Ok(user)</code>, their user's id (<a href="#users"><code>Auth.user_for!</code></a>
-				gives it), or <code>Err(why)</code>, which the sign-in page shows. It runs inside the transaction that
+				gives it), or <code>Err(why)</code>, which the sign-in page shows (so a database's error goes on the
+				log, not there, as the example's does). It runs inside the transaction that
 				starts the session, so its writes commit with the session (a new user's row, a welcome email queued
 				as a job) or with its refusal (a request to join a waiting list). A database error rolls it all
-				back. Keep slow work, such as a request to another server, out of it.
+				back. Keep slow work, such as a request to another server, out of it. A helper of yours that opens
+				its own <code>Db.transaction!</code> is fine inside it: it becomes a level of the sign-in's
+				transaction (a savepoint), whose <code>Err</code> undoes only what the helper wrote. On Turso, a
+				transaction that loses to another's write runs again, and <code>admit!</code> with it.
 			</p>
 
 			<Heading id="users">Users</Heading>
@@ -162,16 +177,24 @@ view! = |_|
 				The package keeps your users: <code>{"Auth.user_for!(identity)"}</code>, called from
 				<code>admit!</code>, gives the id of the user an identity is, and makes one if it is no one yet. An
 				identity that signed in before is its user, and when the provider gives another address, the user's
-				changes with it (unless another user has that address). A new identity is the user with its
-				address, so a mailed link and Google with the same verified address are one person, or else a new
-				user, whose id is a <a href={"${Paths.ecosystem_crypto}#modules"}>version 7 UUID</a>. A new
-				identity with no verified address is <code>NoAddress</code>, for you to refuse. Each user is a row
-				of <code>auth_users</code>: the id, the address as it is now, when they were made, when they last
-				signed in, and when they were last seen. Someone
-				you name before they sign in (an invitation to their address, an admin letting them in ahead) is
-				<code>{"Auth.user_with_address!(email)"}</code>, made if there is none; their first sign-in finds them.
-				An app with ids of its own from before keeps them: a returning identity whose user has no row gets
-				one, with that id.
+				changes with it (unless another user has that address); their sign-ins by a mailed link to the old
+				address end then, as an address given up may be someone else's later. A new identity is the user
+				with its address, so a mailed link and Google with the same verified address are one person, or
+				else a new user, whose id is a <a href={"${Paths.ecosystem_crypto}#modules"}>version 7 UUID</a>:
+				text of 36 characters that sorts by when it was made. A new identity with no verified address is
+				<code>NoAddress</code>, for you to refuse. Each user is a row of <code>auth_users</code>: the id, the
+				address as it is now, when they were made, when they last signed in, and when they were last seen.
+			</p>
+			<p>
+				<code>user_for!</code> is part of the sign-in's transaction, so a user it makes stays whether
+				<code>admit!</code> then lets them in or refuses them (call it after your own refusals, if a refused
+				person should leave no user); a database error undoes it. Someone you name before they sign in (an
+				invitation to their address, an admin letting them in ahead, a test account your own link signs in
+				as with <code>Auth.sign_in!</code>) is <code>{"Auth.user_with_address!(email)"}</code>, made if there
+				is none; their first sign-in finds them. An app with ids of its own from before keeps them: a
+				returning identity whose user has no row gets one, with that id and the identity's address. With no
+				address, or one another user has (said on the log), no row is made, and <code>Auth.user!</code>
+				answers <code>NotFound</code> for them.
 			</p>
 			<Code
 				title="the package's users"
@@ -184,39 +207,61 @@ view! = |_|
 				the package writes it. Their address stays out of your rows, so it changes in one place, and
 				deleting a person is <code>{"Auth.forget!(id)"}</code> and your own rows: it ends their sessions
 				(an admin acting as them is themselves again) and deletes their identities, links on their way,
-				authenticator, recovery codes, grants and row, all at once. Signing in again later makes a new user.
+				authenticator, recovery codes, sign-ins waiting for a code, grants of roles and row, in one
+				transaction, and says so on the log (<code>auth: user forgotten</code>). What names them in others'
+				rows (who granted a role) stays, naming no one now. Signing in again later makes a new user.
 			</p>
 			<p>
 				<strong>When someone last signed in and was last seen</strong> is the package's too, on their row
-				(<code>last_signed_in_at</code> and <code>last_seen_at</code>), for an admin's list of users or a
-				"seen 3 days ago". Every way in sets both, but the browser tab a phone app signs in for a flow. A
-				signed-in request through the package's middleware marks whoever is using the session (an admin
-				impersonating someone, not them) in the server's memory, at most once every 10 seconds
-				(<code>seen_ms</code>); the plugin's interval writes those marked every 10 seconds in one statement, and
-				once more as the server stops. So a request doesn't write, and the time is at most 10 seconds behind.
+				(<code>last_signed_in_at</code> and <code>last_seen_at</code>; a <code>User</code>'s
+				<code>last_signed_in_ms</code> and <code>last_seen_ms</code>, 0 for never), for an admin's list of
+				users or a "seen 3 days ago". Every way in sets both (a provider, a mailed link, the dev sign-in, a
+				code after it, your own <code>sign_in!</code>, a phone app's exchange), but the browser tab a phone
+				app signs in for a flow. A signed-in request that passes <code>optional</code>,
+				<code>required</code>, <code>required_with</code> or <code>renew!</code> marks whoever is using the
+				session (an admin impersonating someone, not them) in the server's memory, at most once every 10
+				seconds (<code>seen_ms</code>); the plugin's interval (<code>Process.set_interval!</code>) writes those
+				marked every 10 seconds in one statement, and once more as the server stops. So a request doesn't
+				write, and the time is at most 10 seconds behind; a crash loses at most that much.
 			</p>
 
 			<Heading id="sessions">Sessions and middleware</Heading>
 			<p>
-				A session is a random token in a cookie, and a database row that keeps only its SHA-256. It lasts
-				30 days (<code>session_ms</code>). Used in its second half, it is extended by as long again, so
-				requests don't write to the database each time.
+				A session is a random token (32 bytes) in a cookie, and a database row that keeps only its
+				SHA-256, so the table alone signs no one in. It lasts 30 days (<code>session_ms</code>). Used in its
+				second half, it is extended by as long again, its row and its cookie, at most once a half, so
+				requests don't write to the database each time. The cookie is <code>HttpOnly</code> and
+				<code>SameSite=Lax</code>, for the whole site, and on HTTPS (the server's public URL)
+				<code>Secure</code> and named <code>__Host-session</code>, so no other site under the same domain
+				can set it.
 			</p>
 			<ul>
 				<li>
-					<code>Auth.required</code> lets a signed-in request through. A signed-out page goes to your sign-in
-					page and comes back after (<code>?then=</code>); anything else gets a 401 with the plugin's
-					<code>refusal</code>.
+					<code>Auth.required</code> lets a signed-in request through, handing its session on (your function
+					puts it in the context). A signed-out request is answered as <code>Auth.signed_out!</code> says: a
+					page's GET goes to your sign-in page and comes back after (<code>?then=</code>); anything else gets
+					a 401 with the plugin's <code>refusal</code>.
 				</li>
 				<li>
-					<code>Auth.required_with</code> also reads what your routes need first (the example: the user and
-					their roles). A session whose user is gone ends and answers as signed out; an answer of its own
-					(the example's 503 when roles can't be read) keeps the session.
+					<code>Auth.required_with</code> also reads what your routes need first, in a step that may read the
+					database (the example: the user and their roles). <code>SignedOut</code> from it (the user is gone)
+					ends the session and answers as signed out; <code>Answer(response)</code> answers that and keeps
+					the session (the example's 503 when roles can't be read).
 				</li>
 				<li><code>Auth.optional</code> hands on <code>SignedIn(session)</code> or <code>SignedOut</code>.</li>
 				<li>
+					All three keep a session going (above). Your own middleware that reads
+					<code>Auth.session!</code> keeps it going with <code>Auth.renew!</code>, and answers a request it
+					finds signed out after all with <code>Auth.signed_out!</code>.
+				</li>
+				<li>
+					A session's <code>user</code> is whom it acts as, and <code>real_user</code> who signed in: the
+					same, but while an admin <a href="#impersonation">impersonates</a> someone.
+				</li>
+				<li>
 					<code>Auth.sessions!</code> lists a user's sessions, <code>Auth.revoke!</code> ends one, and
-					<code>Auth.sign_out_everywhere!</code> ends them all.
+					<code>Auth.sign_out_everywhere!</code> ends them all. That leaves this browser's cookie holding a
+					session that is gone, so answer with <code>Auth.sign_out!</code> too.
 				</li>
 				<li>A form that posts to <code>/auth/sign-out</code> signs out.</li>
 				<li>
@@ -233,8 +278,10 @@ view! = |_|
 			</p>
 			<ul>
 				<li>
-					The session stays the admin's (<code>session.real_user</code>). It goes back when its time runs
-					out or on <code>Auth.stop_impersonating!</code>, and each start and stop is logged with both users.
+					The session stays the admin's (<code>session.real_user</code>): signing out ends it, and
+					<code>Auth.sessions!</code> lists it under the admin, with <code>acting_as</code>. It goes back when
+					its time runs out or on <code>Auth.stop_impersonating!</code>, and each start and stop is logged
+					with both users. <code>Auth.impersonating(session)</code> says whether it acts as someone else.
 				</li>
 				<li>You decide who may impersonate before calling it; the example's <a href="#permissions">policy</a> allows the addresses in <code>ADMIN_EMAILS</code>.</li>
 				<li>Use <code>real_user</code> to record who did what, and to guard what only a person may change themselves.</li>
@@ -253,25 +300,46 @@ view! = |_|
 				<li>
 					Someone holds a role while any of their grants of it lasts, one grant for each reason: a
 					subscription that ends never takes away a gift, and a gift isn't cut short by a payment.
+					<code>revoke!</code> ends the grant for the reason it names, whoever gave it, and says whether one
+					lasted.
 				</li>
 				<li>
-					Granting again while a grant lasts moves its end, so a payment that grants until the next period's
-					end each month stays one grant. Two grants at once give one.
+					Granting again while a grant lasts changes its end (sooner or later), its <code>by</code> and its
+					note, in place: a grant is one unbroken stretch, so a payment that grants until the next period's
+					end each month stays one grant. A grant whose end has come is over; granting after it starts a new
+					one. Two grants at once give one (one statement takes the open row, on SQLite and on Postgres).
 				</li>
 				<li>
-					Nothing is deleted but by <code>forget!</code>: grants that ran out or were revoked stay, so
-					<code>of!</code> can show what ended when and who ended it, and you can tell someone had a trial
-					already (the example's <code>/trial</code> does).
+					Nothing is deleted but by <code>forget!</code>, for your deleting of a user
+					(<code>Auth.forget!</code> calls it): grants that ran out or were revoked stay, so <code>of!</code>
+					can show what ended when and who ended it, and you can tell someone had a trial already (the
+					example's <code>/trial</code> does).
 				</li>
 				<li>
-					You decide who may grant before calling it, as with impersonation; each grant and revoke is logged.
-					<code>has!</code> says no when the database can't be read, so what it guards stays shut.
+					<code>by</code> is who acted: an admin's id, or what gave it (<code>"stripe"</code>,
+					<code>"trial"</code>). You decide who may grant or revoke before calling it, as with impersonation;
+					each is logged (<code>auth: role granted</code>, <code>auth: role revoked</code>, with the user, the
+					role and reason as JSON, and <code>by</code>).
+				</li>
+				<li>
+					<code>current!</code> is what a request reads: the roles held now, each once, in one query, for the
+					middleware to put beside who the request is. <code>has!</code> is for a check outside a request (a
+					job). It says no when the database can't be read (and logs an error), so what it guards stays shut.
+					It reads the user it is given: a session's <code>user</code> for what the routes show (while an
+					admin impersonates someone, theirs), and <code>real_user</code> for what only an admin may do.
+				</li>
+				<li>
+					The tags are kept as their JSON (<code>"Pro"</code>), so a tag renamed in your app leaves its old
+					grants unread: <code>of!</code> and <code>current!</code> leave them out (said on the log), and
+					<code>has!</code> doesn't count them. Rename by updating the rows, as any stored value's.
 				</li>
 				<li>
 					Paid roles come from your payments: with <a href={Paths.ecosystem_stripe}>Stripe</a>, a function that
-					reads the user's subscription and grants Pro until its period's end, or revokes it once it ended, run
-					for every event about them. It reads the state, not the event, so events that come twice or out of
-					order change nothing.
+					reads the user's subscription (<code>Stripe.subscription!</code>) and grants Pro
+					<code>via: Paid</code> until its period's end (a few days more, for the card's retries), or revokes
+					it once it ended, run from <code>on_event!</code> for every event about them, and now and then for
+					everyone who pays. It reads the state, not the event, so events that come twice or out of order
+					change nothing, and a missed one is made up.
 				</li>
 			</ul>
 
@@ -280,8 +348,10 @@ view! = |_|
 				Roles are stored; what a user may do is not. It is a function of your own over what the request
 				knows: the roles its middleware read once with <code>Roles.current!</code>, and anything else (a
 				list of admins, the org they act in). A route asks for an action, not the roles behind it
-				(<code>Policy.need(context, UsePro)?</code>), so a rule changes in one place, and
-				<code>expect</code> tests it. The example's, beside its middleware's <code>Me</code> (above):
+				(<code>Policy.need(context, UsePro)?</code>), so a rule changes in one place, and, being pure,
+				<code>expect</code> tests it. The package has no type for it: the actions, the rules and who they
+				read are yours. The example's (<code>UsePro</code>, <code>Administer</code>, <code>Impersonate</code>,
+				<code>Grant</code>), beside its middleware's <code>Me</code> (above):
 			</p>
 			<Code title={Sources.auth_example_policy.file} source={Sources.auth_example_policy.rocx} />
 			<ul>
@@ -290,15 +360,21 @@ view! = |_|
 					record a job builds for someone (their roles from <code>current!</code>).
 				</li>
 				<li>
-					Each action can say its own refusal: a 402 that offers Pro for one, a 404 for an admin page.
+					Each action can say its own refusal: a 402 that offers Pro for one, a 404 for an admin page, so it
+					doesn't say it is there.
 				</li>
 				<li>
-					A check about a thing is an action that carries it, <code>Edit(post)</code>: the route reads the
-					post, then asks.
+					A check about a thing is an action that carries it, <code>Edit(post)</code>, ruled
+					<code>post.author == me.user or me.admin</code>: the route reads the post, then asks.
 				</li>
 				<li>
 					A folder of routes asks once, in its <code>+middleware.roc</code>. Behind impersonation, the roles
-					are the user acted as, and <code>admin</code> is who really signed in.
+					are the user acted as, and <code>admin</code> is who really signed in, so what only an admin may do
+					stays theirs.
+				</li>
+				<li>
+					Roles that can't be read are an error, not none: the example's middleware answers 503, so nobody is
+					let through as someone holding less than they do, or more.
 				</li>
 			</ul>
 
@@ -307,43 +383,63 @@ view! = |_|
 				With <code>two_factor: Bool.True</code> in the plugin's options, users may turn on two-factor
 				sign-in. Then, after their link or provider, they enter the six-digit code their authenticator app
 				shows (1Password, Google Authenticator, a phone's passwords app), or a recovery code. The codes are
-				TOTP (RFC 6238), which every authenticator app makes.
+				TOTP (RFC 6238: HMAC-SHA1, 30-second steps, six digits), which every authenticator app makes from an
+				<code>otpauth://</code> URI. Each way in waits for it: a link, a provider, the dev sign-in, and your
+				own <code>sign_in!</code>.
 			</p>
 			<p>
-				<strong>Turning it on.</strong> <code>{"Auth.two_factor_start!(user, account)"}</code> makes a secret and
-				gives you its <code>otpauth://</code> URI, to show as a QR code (<a href={Paths.ecosystem_qr}>packages/qr</a>'s
-				<code>QrCode</code>), and the secret as text for an app that can't scan. The first code the app
-				shows turns it on and gives ten recovery codes, each good once in place of a code. Show them once:
-				only their hashes are kept. The example's endpoints:
+				<strong>Turning it on.</strong> <code>{"Auth.two_factor_start!(user, account)"}</code> makes a secret (20
+				random bytes) and keeps it sealed, waiting for its first code. It gives you its
+				<code>otpauth://</code> URI, to show as a QR code (<a href={Paths.ecosystem_qr}>packages/qr</a>'s
+				<code>{"<QrCode>"}</code>), and the secret as text (Base32 in groups of four) for an app that can't
+				scan; <code>account</code> is what the app shows beside the issuer (their address).
+				<code>{"Auth.two_factor_pending!(user, account)"}</code> gives both again while it waits (the page
+				reloaded, or a wrong code). <code>{"Auth.two_factor_confirm!(user, code)"}</code> takes the first
+				code the app shows and turns it on: the answer is ten recovery codes
+				(<code>k7qx-m2pa-r4tz-b6wd</code>), each good once in place of a code. Show them once: only their
+				hashes are kept. The example's endpoints:
 			</p>
 			<Code title={Sources.auth_example_two_factor.file} source={Sources.auth_example_two_factor.rocx} />
 			<Code title={Sources.auth_example_two_factor_confirm.file} source={Sources.auth_example_two_factor_confirm.rocx} />
 			<p>
-				<code>Auth.two_factor_disable!</code> turns it off and <code>Auth.two_factor_regenerate!</code> makes new
-				recovery codes, each given a code the app shows now, or a recovery code.
+				<code>{"Auth.two_factor_disable!(user, code)"}</code> turns it off and
+				<code>{"Auth.two_factor_regenerate!(user, code)"}</code> makes new recovery codes, each given a code
+				the app shows now, or a recovery code. Their wrong codes count toward the user's ten in a row
+				(below); while those refuse their codes, each answers <code>TooManyTries</code> without looking at
+				the code, which your route answers with a 429.
 			</p>
 			<p>
 				<strong>Signing in.</strong> For a user with it on, the link or provider doesn't sign in yet: the
-				sign-in waits ten minutes for their code, and the browser goes to your code page
-				(<code>code_page</code>, <code>/sign-in/code</code>). Meanwhile your middleware treats them as signed
-				out, but sends a page to the code page, not the sign-in page. The code page posts the code to
-				<code>/auth/code</code>:
+				cookie holds a sign-in waiting for their code, for ten minutes, and the browser goes to your code
+				page (<code>code_page</code>, <code>/sign-in/code</code>, with <code>?then=</code> where it was going).
+				Meanwhile your middleware treats them as signed out, but sends a page to the code page, not the
+				sign-in page. The code page posts <code>code</code> (and <code>then</code>) to <code>/auth/code</code>.
+				<code>{"Auth.waiting!(request)"}</code> is the sign-in waiting in this browser (whose, where it goes,
+				how many more tries it has), for the page to say whom it signs in. The code page must not need a
+				signed-in user (it would send itself to itself), and a form on it posting to
+				<code>/auth/sign-out</code> cancels.
 			</p>
 			<Code title={Sources.auth_example_code_page.file} source={Sources.auth_example_code_page.rocx} />
 			<ul>
 				<li>
 					A code is good now or for 30 seconds either side (a phone's clock may be a little out), and works
-					once: a used code is refused, even in time.
+					once: it must be later than the last one this user used, so a used code is refused, even in time.
 				</li>
-				<li>A recovery code works once, and its use is logged.</li>
+				<li>A recovery code works once (it is used up), and its use is logged.</li>
 				<li>
 					A right code starts the session under a new token, so the token the browser waited with signs no
-					one in. A wrong one comes back with <code>?error=code</code>; the fifth ends the sign-in.
+					one in, and goes on to <code>then</code>. A wrong one comes back with <code>?error=code</code>; the
+					fifth ends the sign-in, and the sign-in page says <code>?error=attempts</code>.
 				</li>
 				<li>
 					A user's wrong codes also count across sign-ins, turning it off and making new recovery codes:
-					after ten in a row, their codes are refused for 15 minutes (<code>TooManyTries</code>,
-					<code>?error=locked</code>).
+					after ten in a row, their codes are refused for 15 minutes after the last, without being looked at.
+					A code then ends the sign-in, and the sign-in page says <code>?error=locked</code>; once the wait is
+					over, each wrong code starts it again.
+				</li>
+				<li>
+					A code posted after ten minutes, or with no sign-in waiting in this browser, goes to the sign-in
+					page, which says <code>?error=timeout</code>.
 				</li>
 			</ul>
 			<p>
@@ -354,10 +450,12 @@ view! = |_|
 			<Code title={Sources.auth_example_admin.file} source={Sources.auth_example_admin.rocx} />
 			<p>
 				<strong>The secret at rest</strong> is sealed with the platform's <code>AesGcm</code>, under a key derived
-				from <code>APP_SECRET</code> (32 characters or more: <code>openssl rand -hex 32</code>). With
-				two-factor on, the server won't start without it, except under <code>--dev</code>, where a
-				development secret stands in. Don't change it: every authenticator's codes would stop working, and
-				only recovery codes would sign in.
+				(HKDF-SHA256) from <code>APP_SECRET</code>, or the plugin's <code>app_secret!</code> (32 characters
+				or more: <code>openssl rand -hex 32</code>), with the user's id sealed beside it, so a row moved to
+				another user doesn't open. With two-factor on, the server won't start without it, except under
+				<code>--dev</code>, where a development secret stands in (said on the log). Don't change it: every
+				authenticator's secret would be unreadable and its codes would stop working; only recovery codes
+				would still sign in (and turn it off, to set it up again).
 			</p>
 			<Note>
 				The app <code>rocx new</code> makes has all of it: an account-page section that sets it up with a QR
@@ -367,8 +465,10 @@ view! = |_|
 			<Heading id="providers">Providers</Heading>
 			<p>
 				Register an app with the provider using the redirect URI below, after the server's public URL
-				(<code>PUBLIC_URL</code>), and give the server its client id and secret. A provider without a client
-				id isn't offered: <code>Auth.providers!</code> leaves its button out.
+				(<code>--public-url</code>, <code>PUBLIC_URL</code>; never a request's <code>Host</code>), and give the
+				server its client id and secret. A provider without a client id isn't offered:
+				<code>Auth.providers!</code> leaves its button out, and its route sends the browser back to the
+				sign-in page saying so.
 			</p>
 			<TableWrap>
 				<table>
@@ -376,7 +476,7 @@ view! = |_|
 					<tbody>
 						<tr>
 							<td><code>Auth.google</code></td>
-							<td><code>GOOGLE_CLIENT_ID</code>, <code>GOOGLE_CLIENT_SECRET</code>; redirect URI <code>/auth/google/callback</code>; for a phone's account sheet, an Android client too (below)</td>
+							<td><code>GOOGLE_CLIENT_ID</code>, <code>GOOGLE_CLIENT_SECRET</code>; redirect URI <code>/auth/google/callback</code>. It asks which account (<code>prompt=select_account</code>), and has Google's keys (<code>https://www.googleapis.com/oauth2/v3/certs</code>) for a phone's ID token; for a phone's account sheet, an Android client too (<a href="#phone-google">below</a>)</td>
 						</tr>
 						<tr>
 							<td><code>Auth.github</code></td>
@@ -384,60 +484,129 @@ view! = |_|
 						</tr>
 						<tr>
 							<td><code>{"Auth.oidc({ name, label, issuer, authorize_url, token_url, client_id!, client_secret! })"}</code></td>
-							<td>any OpenID Connect provider; redirect URI <code>{"/auth/<name>/callback"}</code></td>
+							<td>any OpenID Connect provider; redirect URI <code>{"/auth/<name>/callback"}</code>. It has no <code>keys_url</code>: <code>{"{ ..Auth.oidc({ … }), keys_url: \"<its jwks_uri>\" }"}</code> gives it one</td>
 						</tr>
 					</tbody>
 				</table>
 			</TableWrap>
 			<p>
-				The client id and secret are functions, which the plugin calls once as the server starts, so a
-				secret never sits in the code (D-177). A record update changes any part of one:
-				<code>{"{ ..Auth.google, client_id!: |{}| Vault.google_id!({}) }"}</code>. The app's secret is
-				the same: <code>APP_SECRET</code>, or the plugin's <code>app_secret!</code>.
+				The client id and secret are functions, which the plugin calls once as the server starts, keeping
+				what they answer, so a secret never sits in the code (D-177). A record update changes any part of
+				one: <code>{"{ ..Auth.google, client_id!: |{}| Vault.google_id!({}) }"}</code>, or
+				<code>{"|{}| Env.var!(\"ACME_GOOGLE_ID\") ?? \"\""}</code> for another variable. The app's secret is
+				the same: <code>APP_SECRET</code>, or the plugin's <code>app_secret!</code>. Don't name a provider
+				<code>link</code>, <code>code</code>, <code>dev</code>, <code>sign-out</code> or <code>app</code>: those
+				are the other steps' paths. The <a href="#api-types">provider's record</a> is below.
 			</p>
 
 			<Heading id="phone">Phone apps</Heading>
 			<p>
 				A phone app (the native host) can't sign in at Google inside its own views, and the phone's browser
-				doesn't share its cookies. So it signs in through a browser tab that comes back to it with a ticket,
-				as RFC 8252 has native apps do. The phone does its half by itself: a navigation whose redirects leave
+				doesn't share its cookies. So it signs in through a browser tab (Android's Custom Tab, over the app)
+				that runs the flow as any browser does, then comes back to it with a ticket, as RFC 8252 has native
+				apps do. The phone does its half by itself: a navigation whose redirects leave
 				your site opens a tab. Your server needs one route file, one middleware, and the app's URI:
 			</p>
-			<Code title="routes/auth/app/[step]/, routes/+middleware.roc, main.roc" source={"# routes/auth/app/[step]/+server.roc\nrespond! = |{ request, params, .. }| Auth.app_route!(request, Accounts.providers, params.step, Accounts.admit!)\n# routes/+middleware.roc\nmiddleware = Auth.back_to_app({})\n# main.roc (or AUTH_APPS where the server runs)\nAuth.plugin({ providers: Accounts.providers, apps: [\"dev.acme.app:/auth/app/back\"] })"} numbers={Bool.False} />
-			<ol>
-				<li>
-					The app keeps a PKCE verifier and, if it is signed in, asks <code>POST /auth/app/transfer</code> for
-					a ticket that signs the tab in as the same user (connecting an account needs them).
-				</li>
-				<li>
-					The tab opens at <code>/auth/app/start</code> with the verifier's challenge, the app's URI and where
-					the app was going (<code>/auth/google</code>), and runs that flow as any browser does.
-				</li>
-				<li>
-					At the first of your pages it comes back to, <code>back_to_app</code> sends the tab to the app's URI
-					with a ticket for whoever it signed in as, and ends the tab's session.
-				</li>
-				<li>
-					The app trades the ticket and its verifier at <code>POST /auth/app/exchange</code> for a session of
-					its own, and goes to that page.
-				</li>
-			</ol>
+			<Code title="routes/auth/app/[step]/, routes/+middleware.roc, main.roc" source={"# routes/auth/app/[step]/+server.roc\nrespond! = |{ request, params, .. }| Auth.app_route!(request, Accounts.providers, params.step, Accounts.admit!)\n# routes/+middleware.roc: around every request (or `.then` it into your own)\nmiddleware = Auth.back_to_app({})\n# main.roc (or AUTH_APPS where the server runs)\nAuth.plugin({ providers: Accounts.providers, apps: [\"dev.acme.app:/auth/app/back\"] })"} numbers={Bool.False} />
 			<p>
-				A ticket works once, for a minute, only with its verifier, and goes only to a URI the server lists.
-				A transfer ticket is taken only in a tab an app opened (Chrome's <code>android-app://</code>
-				referrer, which no web page can send). The browser's own session is never handed over. Your provider and connect routes don't change, and
-				neither do the pages a browser gets.
+				The app's URI is <code>{"<its package>:/auth/app/back"}</code>, a custom scheme its manifest registers
+				(rocx's <code>build.sh</code> says it as it builds the APK). With no app listed, the route answers 404
+				and the phone opens a provider in the system's browser instead. A gate of your own that turns
+				signed-out requests away must let <code>/auth/app/transfer</code>, <code>/auth/app/start</code>,
+				<code>/auth/app/exchange</code>, <code>/auth/app/nonce</code> and <code>/auth/app/id-token</code>
+				through. Your provider and connect routes don't change, and neither do the pages a browser gets.
+			</p>
+			<TableWrap>
+				<table>
+					<thead><tr><th>Step</th><th>Who</th><th>What</th></tr></thead>
+					<tbody>
+						<tr><td>1</td><td>the app</td><td>keeps a PKCE verifier (32 random bytes), and asks <code>POST /auth/app/transfer</code> with its session cookie: <code>{"{\"ticket\":\"…\"}"}</code>, a ticket that signs the tab in as the same user (good once, for a minute; connecting an account needs them), or <code>""</code> signed out</td></tr>
+						<tr><td>2</td><td>the tab</td><td>opens <code>{"GET /auth/app/start?challenge=<S256 of the verifier>&back=<the app's URI>&then=<the path that left the site>&ticket=…"}</code>: the challenge and URI kept in the tab's <code>auth-app</code> cookie for ten minutes, the session the browser had set aside, the tab signed in by the ticket (for those ten minutes, never kept longer), and on to <code>then</code> (<code>{"/auth/google?then=/"}</code>, <code>/accounts/youtube</code>)</td></tr>
+						<tr><td>3</td><td>the tab</td><td>runs the flow at the provider or the platform, back to your callback, as any browser does</td></tr>
+						<tr><td>4</td><td><code>back_to_app</code></td><td>at the first of your pages the tab is answered with (a GET whose answer is a page: where a sign-in goes, the sign-in page saying why not, the page a connected account goes back to), sends the tab to <code>{"<the app's URI>?ticket=…"}</code> instead: a ticket for whoever the tab signed in as since it opened (or no one), bound to the challenge, going to that page. The tab's session ends, and the browser's own is put back</td></tr>
+						<tr><td>5</td><td>the app</td><td>opened by its URI (the tab closes), posts <code>POST /auth/app/exchange</code> (<code>ticket</code>, <code>verifier</code>) as a navigation: its session ended and a new one started for the ticket's user, on to the page; else <code>/sign-in?error=app</code></td></tr>
+					</tbody>
+				</table>
+			</TableWrap>
+			<p>
+				A tab whose sign-in waits for its code (two-factor) shows the code page first; the page after it goes
+				back. A sign-in turned away goes back to the app with no one signed in, on to the sign-in page saying
+				why.
+			</p>
+			<h3 id="phone-safety">Safety</h3>
+			<ul>
+				<li>
+					Tickets are 32 random bytes, kept as their SHA-256 in <code>auth_handoffs</code>, used and deleted in
+					one statement, good for a minute. A return ticket goes only to a URI the server lists, and works only
+					with the verifier of the challenge the tab was opened with: another app that registered the same
+					scheme and caught the ticket can't use it, and a ticket that comes with the wrong verifier is used
+					up all the same.
+				</li>
+				<li>The verifier never leaves the app but to the server, in a POST; the tab sees only its challenge.</li>
+				<li>
+					A transfer ticket is a signed-in app's own (its session cookie, its <code>Origin</code>), for its
+					user; an admin acting as someone gets none (403). It is taken only in a tab an app opened: Chrome
+					says which (<code>{"Referer: android-app://<package>/"}</code>, which no web page can send), so a
+					page's link or redirect can't sign someone's browser in as whoever made the ticket (and have them
+					connect their account to that user); without it, 403. The tab's session it starts lasts the ten
+					minutes the flow may take, is never kept longer, and is ended when the tab goes back.
+				</li>
+				<li>
+					The session a browser had before is never handed to the app: only one the tab's flow started is. It
+					is put back in the browser when the tab goes back (while it lasts).
+				</li>
+				<li><code>then</code> and the page a ticket goes to are paths of your site, as every sign-in's.</li>
+				<li>
+					What a custom scheme can't stop (RFC 8252, §8.6): another app on the same phone that registered the
+					app's scheme may open a tab of its own and catch where it comes back. An
+					<a href="#app-link">App Link</a> closes that.
+				</li>
+			</ul>
+			<h3 id="phone-google">Google's own account sheet</h3>
+			<p>
+				On Android 14 and later with Google Play services (Credential Manager), an app built with the sheet's
+				part (<code>google=/auth/google</code> in its <code>android/app.properties</code>) signs in with Google
+				with no tab: Google's account sheet over the app, and an ID token from it. The same
+				<code>admit!</code>, the same users and sessions; connecting an account at a platform keeps the tab
+				(platforms have no such sheet).
+			</p>
+			<TableWrap>
+				<table>
+					<thead><tr><th>Step</th><th>Who</th><th>What</th></tr></thead>
+					<tbody>
+						<tr><td>1</td><td>the app</td><td><code>POST /auth/app/nonce</code> (<code>provider=google</code>): <code>{"{\"client_id\":\"…\",\"nonce\":\"…\"}"}</code>, the provider's client id (the web's, <code>GOOGLE_CLIENT_ID</code>: the token's audience) and a nonce (32 random bytes, kept by its hash in the server's Kv for five minutes, and in the phone's <code>auth-nonce</code> cookie). 404 for a provider not in the list, or without a <code>keys_url</code> or a client id: the phone goes through the tab</td></tr>
+						<tr><td>2</td><td>the phone</td><td>shows Google's sheet for that client id and nonce; Google gives an ID token signed by its key</td></tr>
+						<tr><td>3</td><td>the app</td><td>posts <code>POST /auth/app/id-token</code> (<code>provider</code>, <code>credential</code>, <code>then</code>) as a navigation: the token checked, who signed in given to <code>admit!</code> as the callback gives them, signed in (or the code page, with two-factor), on to <code>then</code>; else the sign-in page, <code>?error=provider</code> with why (<code>?error=refused</code> for <code>admit!</code>'s no)</td></tr>
+					</tbody>
+				</table>
+			</TableWrap>
+			<p>
+				What is checked: the RS256 signature (packages/crypto's <code>Jwt</code>; <code>none</code> or
+				<code>HS256</code> never taken), by the key its <code>kid</code> names among the provider's (fetched
+				from <code>keys_url</code>, kept in Kv for as long as their <code>cache-control</code> says, an hour
+				without one; a <code>kid</code> the kept set hasn't fetches them anew, at most once a minute); the
+				issuer (<code>accounts.google.com</code>, with or without <code>https://</code>); the audience, your
+				client id; the expiry and when it was issued, with a minute's leeway either way; the nonce, the
+				phone's cookie's, then used up in Kv (a token is taken once, and only from the phone that asked); and
+				the address only if <code>email_verified</code>. Closing the sheet leaves the app where it was; no
+				Google account on the phone, Google refusing the app (its package and key not registered), or a
+				server without the step: the tab, as above.
 			</p>
 			<p>
-				<strong>Google's own account sheet.</strong> On Android 14 and later, an app built with it
-				(<code>google=/auth/google</code> in its <code>android/app.properties</code>) signs in with Google
-				with no tab: Google's account sheet over the app. The phone asks <code>POST /auth/app/nonce</code>
-				for your client id and a nonce, the sheet gives it an ID token, and it posts the token to
-				<code>POST /auth/app/id-token</code>. The server checks the token's RS256 signature by Google's keys
-				(fetched once and kept), its issuer, audience, expiry and nonce (used once), then signs in through
-				the same <code>admit!</code>. A phone with no Google account, or anything else that fails, goes
-				through the tab instead; closing the sheet stays put. In Google Cloud, beside your web client, add an
-				<em>Android</em> OAuth client with the app's package and signing key's SHA-1 (the build prints both).
+				In Google Cloud, the web OAuth client the server has (<code>GOOGLE_CLIENT_ID</code>) is the token's
+				audience, and an <em>Android</em> OAuth client in the same project names the app's package and its
+				signing key's SHA-1 (rocx's <code>build.sh</code> prints both): Google gives a token only to that app.
+				The Android client's id and secret are never used.
+			</p>
+			<h3 id="app-link">In production: an App Link</h3>
+			<p>
+				A custom scheme is what any app may register (PKCE is why that is safe). An https App Link
+				(<code>https://acme.example/auth/app/back</code>, your app's own origin, listed in <code>apps</code>)
+				opens only the app that <code>/.well-known/assetlinks.json</code> names (its package and its signing
+				key's SHA-256); the app's manifest has an <code>autoVerify</code> intent filter for that host and
+				path. A phone without the app, or a browser that doesn't hand the link over, opens that path's page
+				instead: give it one ("open the app"). Check it on a phone with the release key. The PKCE binding
+				stays either way.
 			</p>
 
 			<Heading id="failed">When it fails</Heading>
@@ -449,9 +618,9 @@ view! = |_|
 				<table>
 					<thead><tr><th><code>error</code></th><th>Means</th></tr></thead>
 					<tbody>
-						<tr><td><code>link</code></td><td>the link has been used or has expired (an expired one still says where it was going)</td></tr>
+						<tr><td><code>link</code></td><td>the link has been used, has expired, or isn't one (an expired one still says where it was going)</td></tr>
 						<tr><td><code>refused</code></td><td><code>admit!</code> said no; <code>{"&reason="}</code> is what it said, <code>{"&email="}</code> the address it turned away</td></tr>
-						<tr><td><code>provider</code></td><td>the provider refused, couldn't be reached, or isn't set up; <code>{"&reason="}</code> says which</td></tr>
+						<tr><td><code>provider</code></td><td>the provider refused, couldn't be reached, or isn't set up, or a phone's ID token didn't pass; <code>{"&reason="}</code> says which</td></tr>
 						<tr><td><code>state</code></td><td>back from a provider too late, or in another browser</td></tr>
 						<tr><td><code>unavailable</code></td><td>the database couldn't take it just then</td></tr>
 						<tr><td><code>attempts</code></td><td>the fifth wrong code ended a sign-in waiting for its code</td></tr>
@@ -464,52 +633,243 @@ view! = |_|
 			<p>A wrong code goes back to your code page with <code>?error=code</code>.</p>
 			<p>
 				<code>auth.SignInError</code> words them: <code>SignInError.message(query)</code> gives the sentence for
-				a sign-in page's query, and <code>SignInError.field(query, "then")</code> reads a field. It names no
-				platform, so it works in the browser too.
+				a sign-in page's query (its <code>error</code> and <code>reason</code>), and
+				<code>SignInError.field(query, "then")</code> reads a field (<code>then</code>, <code>email</code>); the
+				code page uses it too. It names no platform (the package's <code>browser.roc</code> lists it), so it
+				works in the browser too.
 			</p>
+
+			<Heading id="options">The plugin's options</Heading>
+			<p>
+				<code>Auth.plugin</code> takes one record, whose fields all have defaults:
+			</p>
+			<Code
+				title="Auth.Options"
+				source={"Auth.Options := {\n\tat : Str ?? \"/auth\",                       # where your route files for its steps are (routes/auth/)\n\tsign_in : Str ?? \"/sign-in\",               # your sign-in page\n\thome : Str ?? \"/\",                         # where a sign-in goes when it wasn't going anywhere\n\tproviders : List(Auth.Provider) ?? [],     # where else one may sign in: the list the provider routes get too\n\tsession_ms : U64 ?? 2_592_000_000,         # how long a session lasts (30 days)\n\tlink_ms : U64 ?? 900_000,                  # how long a mailed link is good for (15 minutes)\n\tlink_page : Str ?? \"\",                     # your page a mailed link opens (\"\": /auth/link)\n\tcookie : Str ?? \"session\",                 # the session cookie's name\n\trefusal : Str ?? \"Sign in first.\",         # the words of required's 401\n\ttwo_factor : Bool ?? Bool.False,           # may users turn on two-factor sign-in\n\tcode_page : Str ?? \"/sign-in/code\",        # your page a sign-in waiting for its code goes to\n\tissuer : Str ?? \"\",                        # the name authenticator apps show (\"\": the public URL's host)\n\tapp_secret! : ({} => Str) ?? (APP_SECRET), # the app's secret, which the sealing key is derived from\n\tapps : List(Str) ?? [],                    # phone apps signing in through a browser tab, by the URI each goes back to, with AUTH_APPS's\n\tseen_ms : U64 ?? 10_000,                   # how often who was seen is written (last_seen_at)\n}"}
+				numbers={Bool.False}
+			/>
+			<p>
+				The plugin reads its secrets from the environment as the server starts, once, unless you give a
+				function of your own, so a secret never sits in the code:
+			</p>
+			<TableWrap>
+				<table>
+					<thead><tr><th>Variable</th><th>Or</th><th>What it is</th></tr></thead>
+					<tbody>
+						<tr><td><code>APP_SECRET</code></td><td><code>{"app_secret! : {} => Str"}</code></td><td>the app's secret, at least 32 characters, for <a href="#two-factor">two-factor sign-in</a></td></tr>
+						<tr><td><code>GOOGLE_CLIENT_ID</code>, <code>GOOGLE_CLIENT_SECRET</code></td><td><code>Auth.google</code>'s <code>client_id!</code>, <code>client_secret!</code></td><td>its OAuth client (<a href="#providers">providers</a>)</td></tr>
+						<tr><td><code>GITHUB_CLIENT_ID</code>, <code>GITHUB_CLIENT_SECRET</code></td><td><code>Auth.github</code>'s <code>client_id!</code>, <code>client_secret!</code></td><td>its OAuth app</td></tr>
+						<tr><td><code>AUTH_APPS</code></td><td><code>apps</code> (both count)</td><td>more phone apps that sign in through a browser tab, commas between (<a href="#phone">phone apps</a>)</td></tr>
+					</tbody>
+				</table>
+			</TableWrap>
+			<p>
+				<code>at</code> is where your route files are: the plugin makes its links (a mailed link's URL) and a
+				provider's redirect URI with it. It doesn't move the routes; the files' folder does. Keep
+				<code>providers</code> in a module the provider routes import too (<code>Accounts.providers</code>), so
+				both see one list. An app that checks a password of its own, or lets people pick who they are, has no
+				route for a link, a provider or the dev sign-in, so nobody signs in that way: it starts sessions with
+				<code>Auth.sign_in!</code> and uses the rest (the middleware, signing out, the sessions' table).
+			</p>
+
+			<Heading id="routes">The routes</Heading>
+			<p>
+				Each step is a handler you call from a route file of your own, in <code>routes/auth/</code> for the
+				default <code>at</code>, so the middleware of the folder it is in is around it, as around any route,
+				and <code>rocx routes</code> lists it. Write only the files for the steps you use (the app
+				<code>rocx new</code> makes has all but the phone app's). Each answers with a redirect, and a method
+				it doesn't take with a 405.
+			</p>
+			<Code
+				title="the handlers"
+				source={"Auth.provider_route! : Server.Request, List(Auth.Provider), Str => Server.Response\nAuth.callback_route! : Server.Request, List(Auth.Provider), Str, (Auth.Identity => Try(Str, Str)) => Server.Response\nAuth.link_route! : Server.Request, (Auth.Identity => Try(Str, Str)) => Server.Response\nAuth.dev_route! : Server.Request, (Auth.Identity => Try(Str, Str)) => Server.Response\nAuth.code_route! : Server.Request => Server.Response\nAuth.sign_out_route! : Server.Request => Server.Response\nAuth.app_route! : Server.Request, List(Auth.Provider), Str, (Auth.Identity => Try(Str, Str)) => Server.Response"}
+				numbers={Bool.False}
+			/>
+			<TableWrap>
+				<table>
+					<thead><tr><th>Route file and its call</th><th>Answers</th></tr></thead>
+					<tbody>
+						<tr><td><code>routes/auth/link/+server.roc</code>: <code>{"Auth.link_route!(request, Accounts.admit!)"}</code></td><td><code>{"GET /auth/link?token=…"}</code>, <code>POST /auth/link</code> (<code>token</code>): uses a mailed link: signed in, on to where it was going</td></tr>
+						<tr><td><code>routes/auth/[provider]/+server.roc</code>: <code>{"Auth.provider_route!(request, Accounts.providers, params.provider)"}</code></td><td><code>{"GET /auth/<provider>?then=…"}</code>: off to the provider (404 for a name the list hasn't)</td></tr>
+						<tr><td><code>routes/auth/[provider]/callback/+server.roc</code>: <code>{"Auth.callback_route!(request, Accounts.providers, params.provider, Accounts.admit!)"}</code></td><td><code>{"GET /auth/<provider>/callback"}</code>: back from it: signed in, on to <code>then</code></td></tr>
+						<tr><td><code>routes/auth/sign-out/+server.roc</code>: <code>{"Auth.sign_out_route!(request)"}</code></td><td><code>POST /auth/sign-out</code> (<code>then</code>): the session ended, its cookie gone, on to <code>then</code> (else <code>home</code>)</td></tr>
+						<tr><td><code>routes/auth/dev/+server.roc</code>: <code>{"Auth.dev_route!(request, Accounts.admit!)"}</code></td><td><code>POST /auth/dev</code> (<code>email</code>, <code>then</code>): under <code>--dev</code> only (404 otherwise): that address signed in</td></tr>
+						<tr><td><code>routes/auth/code/+server.roc</code>: <code>{"Auth.code_route!(request)"}</code></td><td><code>POST /auth/code</code> (<code>code</code>, <code>then</code>): a sign-in's second factor: signed in, on to <code>then</code>; or back to the code page</td></tr>
+						<tr><td><code>routes/auth/app/[step]/+server.roc</code>: <code>{"Auth.app_route!(request, Accounts.providers, params.step, Accounts.admit!)"}</code></td><td><code>POST /auth/app/transfer</code>, <code>GET /auth/app/start</code>, <code>POST /auth/app/exchange</code>: a phone app's sign-in through a browser tab; <code>POST /auth/app/nonce</code>, <code>POST /auth/app/id-token</code>: with Google's own account sheet on the phone (<a href="#phone">phone apps</a>)</td></tr>
+					</tbody>
+				</table>
+			</TableWrap>
+			<p>
+				Each file's <code>respond!</code> is <code>{"|{ request, .. }| …"}</code>, and the provider and app routes
+				read the path's <code>params</code> too (<code>{"|{ request, params, .. }| …"}</code>). Each imports
+				<code>auth.Auth</code> and your module (<code>import ../../../Accounts</code> from
+				<code>routes/auth/link/</code>). These are how one signs in, so no folder they are in may turn a
+				signed-out request away: keep them out of a group whose middleware is <code>Auth.required</code>.
+			</p>
+
+			<Heading id="api">Its API</Heading>
+			<TableWrap>
+				<table>
+					<thead><tr><th>Function</th><th>Does</th></tr></thead>
+					<tbody>
+						<tr><td><code>{"plugin : Options -> Plugin.Value(context)"}</code></td><td>the plugin: its tables, its settings, and the interval that writes who was seen (<code>Process</code>; no routes)</td></tr>
+						<tr><td><code>provider_route!</code>, <code>callback_route!</code>, <code>link_route!</code>, <code>code_route!</code>, <code>sign_out_route!</code>, <code>dev_route!</code>, <code>app_route!</code></td><td>the steps, for your route files (<a href="#routes">the routes</a>)</td></tr>
+						<tr><td><code>{"back_to_app : {} -> Middleware(context, context)"}</code></td><td>a phone app's browser tab sent back to it, for the root folder's middleware (<a href="#phone">phone apps</a>)</td></tr>
+						<tr><td><code>{"link! : Str, Str => Try(Str, [NotAnAddress, DbErr(Str), ..])"}</code></td><td>a sign-in link for an address, going on to <code>then</code>: the URL to mail</td></tr>
+						<tr><td><code>{"link_for! : Str => Try({ email, then }, [Gone])"}</code></td><td>whom a link signs in, without using it</td></tr>
+						<tr><td><code>{"session! : Server.Request => Try(Session, [SignedOut])"}</code></td><td>the request's session</td></tr>
+						<tr><td><code>required</code>, <code>required_with</code>, <code>optional</code></td><td>the middleware</td></tr>
+						<tr><td><code>{"signed_out! : Server.Request => Server.Response"}</code></td><td>what <code>required</code> answers a signed-out request</td></tr>
+						<tr><td><code>{"renew! : Server.Request, Session, Server.Response => Server.Response"}</code></td><td>a session in its second half kept for as long again</td></tr>
+						<tr><td><code>{"sign_in! : Server.Response, Str => Try(Server.Response, [DbErr(Str), ..])"}</code></td><td>a new session for a user on an answer (your own way in)</td></tr>
+						<tr><td><code>{"switch! : Server.Request, Server.Response, Str => Try(Server.Response, [DbErr(Str), ..])"}</code></td><td>the request's session ended and one for a user started, in one step (one <code>Set-Cookie</code>: a person picked anew)</td></tr>
+						<tr><td><code>{"path! : Str => Str"}</code></td><td>where a sign-in may go after: the path, or <code>home</code></td></tr>
+						<tr><td><code>impersonate!</code>, <code>stop_impersonating!</code>, <code>impersonating</code></td><td>an admin acting as someone (<a href="#impersonation">impersonation</a>)</td></tr>
+						<tr><td><code>{"sign_out! : Server.Request, Server.Response => Server.Response"}</code></td><td>the request's session ended, its cookie gone</td></tr>
+						<tr><td><code>{"sign_out_everywhere! : Str => Try(U64, [DbErr(Str), ..])"}</code></td><td>every session of a user ended</td></tr>
+						<tr><td><code>{"sessions! : Str => Try(List({ id, created_ms, expires_ms, acting_as }), …)"}</code></td><td>a user's sessions, the newest first</td></tr>
+						<tr><td><code>{"revoke! : Str, Str => Try(U64, [DbErr(Str), ..])"}</code></td><td>one of a user's sessions ended</td></tr>
+						<tr><td><code>{"identities! : Str => Try(List({ provider, subject, email }), …)"}</code></td><td>the identities a user signs in with</td></tr>
+						<tr><td><code>{"user_for! : Identity => Try(Str, [NoAddress, DbErr(Str), BadRow(Str), ..])"}</code></td><td>for <code>admit!</code>: the id of the identity's user, made if there is none (<a href="#users">users</a>)</td></tr>
+						<tr><td><code>{"user! : Str => Try(User, [NotFound, ..])"}</code>, <code>{"user_by_email! : Str => Try(User, [NotFound, ..])"}</code></td><td>a user, by id or by address</td></tr>
+						<tr><td><code>{"user_with_address! : Str => Try(Str, [NotAnAddress, DbErr(Str), BadRow(Str), ..])"}</code></td><td>the user with an address, made if there is none: someone named before they sign in</td></tr>
+						<tr><td><code>{"forget! : Str => Try({}, [DbErr(Str), ..])"}</code></td><td>everything the package keeps for a user, deleted</td></tr>
+						<tr><td><code>{"providers! : {} => List({ name, label, path })"}</code></td><td>the providers set up, for the sign-in page's buttons</td></tr>
+						<tr><td><code>{"dev_sign_in! : {} => Bool"}</code></td><td>whether <code>POST /auth/dev</code> is open (<code>--dev</code>)</td></tr>
+						<tr><td><code>two_factor!</code>, <code>two_factor_start!</code>, <code>two_factor_pending!</code>, <code>two_factor_confirm!</code>, <code>two_factor_disable!</code>, <code>two_factor_regenerate!</code>, <code>waiting!</code></td><td>two-factor sign-in (<a href="#two-factor">above</a>)</td></tr>
+						<tr><td><code>google</code>, <code>github</code>, <code>oidc</code></td><td><a href="#providers">providers</a></td></tr>
+					</tbody>
+				</table>
+			</TableWrap>
+			<h3 id="api-types">Their types</h3>
+			<p>The users' are <a href="#users">above</a>, and the identity <code>admit!</code> is given in <a href="#admit">who gets in</a>.</p>
+			<Code
+				title="sessions and the middleware"
+				source={"Auth.Session : { user : Str, id : Str, expires_ms : I64, real_user : Str }\nAuth.Signed : [SignedOut, SignedIn(Auth.Session)]\n\nAuth.required : (ctx, Auth.Session -> out) -> Middleware(ctx, out)\nAuth.required_with : (ctx, Auth.Session => Try(out, [SignedOut, Answer(Server.Response)])) -> Middleware(ctx, out)\nAuth.optional : (ctx, Auth.Signed -> out) -> Middleware(ctx, out)\nAuth.session! : Server.Request => Try(Auth.Session, [SignedOut])\nAuth.signed_out! : Server.Request => Server.Response\nAuth.renew! : Server.Request, Auth.Session, Server.Response => Server.Response"}
+				numbers={Bool.False}
+			/>
+			<Code
+				title="impersonation"
+				source={"Auth.impersonate! : Server.Request, Str, U64 => Try({}, [SignedOut, DbErr(Str), ..])\nAuth.stop_impersonating! : Server.Request => Try({}, [SignedOut, DbErr(Str), ..])\nAuth.impersonating : Auth.Session -> Bool"}
+				numbers={Bool.False}
+			/>
+			<Code
+				title="Roles"
+				source={"Roles.Grant(role, via) := { user : Str, role : role, via : via, by : Str, ends : Roles.Ends ?? Never, note : Str ?? \"\" }\nRoles.Ends : [Never, At(I64)]\nRoles.Held(role, via) : { role : role, via : via, by : Str, since_ms : I64, ends : Roles.Ends, note : Str, state : Roles.State }\nRoles.State : [Current, Ended, Revoked({ at_ms : I64, by : Str })]\n\nRoles.grant! : Roles.Grant(role, via) => Try({}, [DbErr(Str), ..])\nRoles.revoke! : { user : Str, role : role, via : via, by : Str } => Try(Bool, [DbErr(Str), ..])\nRoles.has! : Str, role => Bool\nRoles.current! : Str => Try(List(role), [DbErr(Str), BadRow(Str), ..])\nRoles.of! : Str => Try(List(Roles.Held(role, via)), [DbErr(Str), BadRow(Str), ..])\nRoles.forget! : Str => Try(U64, [DbErr(Str), ..])"}
+				numbers={Bool.False}
+			/>
+			<Code
+				title="two-factor sign-in"
+				source={"Auth.TwoFactor : [Off, Pending, On({ since_ms : I64, recovery_codes : U64 })]\n\nAuth.two_factor! : Str => Try(TwoFactor, [DbErr(Str), BadRow(Str), ..])\nAuth.two_factor_start! : Str, Str => Try({ secret : Str, uri : Str }, [AlreadyOn, NotOffered, DbErr(Str), BadRow(Str), ..])\nAuth.two_factor_pending! : Str, Str => Try({ secret : Str, uri : Str }, [NotPending, DbErr(Str), BadRow(Str), ..])\nAuth.two_factor_confirm! : Str, Str => Try(List(Str), [WrongCode, NotStarted, AlreadyOn, DbErr(Str), BadRow(Str), ..])\nAuth.two_factor_disable! : Str, Str => Try({}, [WrongCode, NotOn, TooManyTries, DbErr(Str), BadRow(Str), ..])\nAuth.two_factor_regenerate! : Str, Str => Try(List(Str), [WrongCode, NotOn, TooManyTries, DbErr(Str), BadRow(Str), ..])\nAuth.waiting! : Server.Request => Try({ user : Str, then : Str, tries_left : U64 }, [SignedOut])"}
+				numbers={Bool.False}
+			/>
+			<Code
+				title="Auth.Provider"
+				source={"Auth.Provider : {\n\tname : Str,                                 # its routes: /auth/<name>, /auth/<name>/callback\n\tlabel : Str,                                # for your button\n\tflow : [Oidc(List(Str)), GitHub(Str)],      # the ID token's issuers, or GitHub's API\n\tauthorize_url : Str,\n\ttoken_url : Str,\n\tscopes : List(Str),\n\tparams : List((Str, Str)),                  # more for its authorization endpoint\n\tclient_id! : {} => Str,                     # the client's id, called once as the server starts\n\tclient_secret! : {} => Str,                 # and its secret\n\tkeys_url : Str,                             # its signing keys (a JWK Set): a phone's ID tokens checked by them; \"\" none\n}"}
+				numbers={Bool.False}
+			/>
+			<h3 id="modules">Its other modules</h3>
+			<ul>
+				<li>
+					<code>Rules</code> is what is plain Roc, with its <code>expect</code>s: where a sign-in may go after
+					(<code>path</code>), a token's shape and hash, the cookies' names, an address as it is kept, the
+					state cookie, PKCE's challenge, the URL to a provider, an ID token's claims, GitHub's answers,
+					recovery codes and the sealing key.
+				</li>
+				<li>
+					<code>Totp</code> is authenticator apps' codes (<code>code</code>, <code>matching</code>,
+					<code>uri</code>, <code>grouped</code>), checked against RFC 6238's and RFC 4226's own vectors.
+				</li>
+				<li><code>AuthStore</code> holds the statements, the same on SQLite and on Postgres.</li>
+				<li><code>SignInError</code> words a failed sign-in, in the browser too (<a href="#failed">above</a>).</li>
+			</ul>
 
 			<Heading id="tables">The tables</Heading>
 			<p>
-				The plugin's migrations make its tables, the same on SQLite and Postgres:
-				<code>auth_sessions</code>, <code>auth_links</code> (links on their way),
-				<code>auth_identities</code> (which of your users each identity signed in as), and for two-factor
-				<code>auth_two_factor</code> (sealed secrets), <code>auth_recovery_codes</code> (their hashes) and
-				<code>auth_waiting</code> (sign-ins waiting for a code), <code>auth_roles</code> (every grant,
-				past ones too), <code>auth_handoffs</code> (phone apps' tickets, by their hashes), and <code>auth_users</code> (<a href="#users">your users</a>: an id, an address,
-				when they were made). Everything else about a person is yours, in your tables, by their id.
+				The plugin's migrations (<code>auth/0001_auth</code>, <code>auth/0002_impersonation</code>,
+				<code>auth/0003_two_factor</code>, <code>auth/0004_two_factor_misses</code>,
+				<code>auth/0005_roles</code>, <code>auth/0006_users</code>, <code>auth/0007_handoffs</code> and
+				<code>auth/0008_seen</code>) make its tables, the same on SQLite and Postgres. Times are
+				milliseconds, given by the package. Everything else about a person is yours, in your tables, by
+				their id.
 			</p>
+			<TableWrap>
+				<table>
+					<thead><tr><th>Table</th><th>Columns</th></tr></thead>
+					<tbody>
+						<tr><td><code>auth_sessions</code></td><td><code>id</code> (the token's hash), <code>user_id</code>, <code>created_at</code>, <code>expires_at</code>, and while impersonating <code>acting_as</code> and <code>acting_until</code></td></tr>
+						<tr><td><code>auth_links</code></td><td>links on their way: <code>id</code> (the token's hash), <code>email</code>, <code>return_to</code>, <code>expires_at</code></td></tr>
+						<tr><td><code>auth_identities</code></td><td>which of your users each identity signed in as: <code>provider</code>, <code>subject</code>, <code>user_id</code>, <code>email</code>, <code>created_at</code></td></tr>
+						<tr><td><code>auth_two_factor</code></td><td><code>user_id</code>, <code>secret</code> (sealed), <code>enabled_at</code> (null while it waits for its first code), <code>last_step</code> (the last 30-second step a code was used at), <code>created_at</code>, <code>misses</code> (wrong codes in a row) and <code>missed_at</code> (the last)</td></tr>
+						<tr><td><code>auth_recovery_codes</code></td><td><code>user_id</code>, <code>id</code> (the code's SHA-256), <code>created_at</code></td></tr>
+						<tr><td><code>auth_waiting</code></td><td>sign-ins waiting for a code: <code>id</code> (the token's hash), <code>user_id</code>, <code>return_to</code>, <code>attempts</code>, <code>expires_at</code></td></tr>
+						<tr><td><code>auth_roles</code></td><td>every grant, past ones too: <code>id</code>, <code>user_id</code>, <code>role</code> and <code>via</code> (your tags, as JSON), <code>granted_by</code>, <code>granted_at</code>, <code>ends_at</code> (null: for good), <code>note</code>, <code>closed_at</code> (null on the one open grant for a user, role and reason: a unique index), <code>revoked_by</code> (null unless revoked)</td></tr>
+						<tr><td><code>auth_users</code></td><td><a href="#users">your users</a>: <code>id</code> (a version 7 UUID, or an id the app had before), <code>email</code> (lower-cased, unique), <code>created_at</code>, <code>last_signed_in_at</code> and <code>last_seen_at</code> (null: never; when <code>0008_seen</code> was applied, each user's newest session said both)</td></tr>
+						<tr><td><code>auth_handoffs</code></td><td><a href="#phone">phone apps'</a> tickets: <code>id</code> (the ticket's hash), <code>kind</code> (<code>transfer</code> or <code>return</code>), <code>user_id</code> (null: no one), <code>challenge</code> (PKCE's), <code>return_to</code>, <code>expires_at</code></td></tr>
+					</tbody>
+				</table>
+			</TableWrap>
+			<p>Expired sessions, links, waiting sign-ins and phone apps' tickets are swept as sessions start.</p>
 
 			<Heading id="safety">Safety</Heading>
 			<ul>
-				<li>Tokens are 32 random bytes, kept only as their SHA-256: a leaked table signs no one in.</li>
-				<li>A link is used and deleted in one statement, so two clicks can't both sign in.</li>
+				<li>
+					Tokens are 32 random bytes, kept only as their SHA-256: a leaked table signs no one in. A link is
+					used and deleted in one statement, so two clicks at once can't both sign in.
+				</li>
 				<li>
 					Cookies are <code>HttpOnly</code> and <code>SameSite=Lax</code>, and on HTTPS <code>Secure</code>
 					and <code>__Host-</code>, so no other site under your domain can set them.
 				</li>
 				<li>
-					OAuth's state is compared in constant time, PKCE binds the code to the browser that asked, and the
-					nonce binds the ID token to it. The ID token's issuer, audience and expiry are checked, and an
-					address counts only if the provider says it is verified.
+					The posts its routes answer come from your pages: the platform refuses one another site's page
+					sends (<code>cross_site: Refused</code>, the default; <a href={"${Paths.safety}#origin"}>why</a>). An
+					app that says <code>cross_site: Allowed</code> puts <code>{"Middleware.same_origin({})"}</code> in
+					the middleware of the folder its <code>auth/</code> routes are in.
 				</li>
-				<li>Links in mail use the server's public URL, never a request's <code>Host</code>.</li>
 				<li>
-					An authenticator's secret is sealed (AES-256-GCM) and never kept in clear; recovery codes are 80
-					random bits, kept as their SHA-256.
+					Where a sign-in goes after is a path of your site, or <code>home</code>: never
+					<code>//elsewhere</code>, <code>{"/\\elsewhere"}</code>, <code>{"https://…"}</code>, or a path with a
+					control character in it (a tab, a line break: a browser drops them from a URL as it reads one, so
+					<code>{"/<tab>/elsewhere"}</code> would go to <code>//elsewhere</code>).
+				</li>
+				<li>
+					OAuth's state is compared in constant time, and the state cookie goes whatever happens. PKCE (S256)
+					binds the code to the browser that asked, and the nonce binds the ID token to it. The ID token comes
+					straight from the provider's token endpoint over TLS, which OpenID Connect accepts in place of
+					checking its signature (Core 1.0, 3.1.3.7). Its issuer, audience, expiry and nonce are checked, and
+					when it was issued, with a minute's leeway for clocks; an address counts only if the provider says
+					it is verified. A phone's ID token (posted, not from the token endpoint) has its RS256 signature
+					checked first (<a href="#phone-google">Google's sheet</a>).
+				</li>
+				<li>Links in mail use the server's public URL, never a request's <code>Host</code>, which whoever asks can set.</li>
+				<li>
+					An authenticator's secret is sealed (AES-256-GCM, under a key from <code>APP_SECRET</code>) and never
+					kept in clear. A code is compared in constant time and is good once (the last step used is kept).
+					Recovery codes are 80 random bits each, kept as their SHA-256, and used up in one statement.
+				</li>
+				<li>
+					Five wrong codes end a sign-in, which waits ten minutes at most, and the session that follows has a
+					new token. A user's wrong codes are counted across sign-ins too, and turning it off or making new
+					recovery codes: ten in a row and their codes are refused for a quarter of an hour (one more guess
+					each quarter after that). Each code is counted before it is looked at, so codes sent at once can't
+					get past the count. Whoever holds a user's first factor can keep them waiting that way; they
+					couldn't sign in as them anyway.
 				</li>
 			</ul>
 			<Note>
-				A form on another site can't post to yours: the platform refuses it
-				(<a href={"${Paths.safety}#origin"}>why</a>). Put a <a href={Paths.ecosystem_guard}>rate limit</a>
-				on your sign-in endpoint, per address and per client (its directory's <code>+middleware.roc</code>),
-				so nobody can mail an address a hundred links. The app <code>rocx new</code> makes has it.
+				Rate limits are yours: put a <a href={Paths.ecosystem_guard}>rate limit</a> on your sign-in endpoint,
+				per address and per client (<code>Guard.rate_limit</code>, in its directory's
+				<code>+middleware.roc</code>), so nobody can mail an address a hundred links. The app
+				<code>rocx new</code> makes has them: 5 a minute from each client, 5 an hour to each address.
 			</Note>
 
 			<Heading id="status">Status</Heading>
 			<p>
 				Everything above is built and tested. Passwords come next: they need a slow hash (Argon2) that the
 				server's host will compute. Passkeys come later: they need the host to verify a P-256 signature,
-				which it can make but not yet check. Both are in the package's <code>PROPOSALS.md</code>.
+				which it can make but not yet check. Finding a provider's endpoints from its issuer (OpenID Connect's
+				discovery) isn't built either. All three are in the package's <code>PROPOSALS.md</code>.
 			</p>
 		</NoHydration>
 	</>

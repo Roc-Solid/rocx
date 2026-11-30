@@ -10,7 +10,8 @@ import ../../../Generated/Sources
 
 ## The virtual package: installing it, a live list of a hundred thousand rows (a thousand, a
 ## million), its props, how it works (the box, the server, very tall lists), writing signals from
-## what it measures, and its limits. The demo is the site's (site/Demos/RowsDemo.rocx), hydrated.
+## what it measures, the Rows arithmetic, its limits and tests. The demo is the site's
+## (site/Demos/RowsDemo.rocx), hydrated.
 meta = {
 	title: "Virtual lists",
 	description: "The virtual package for Roc Solid apps: <VirtualList>, a list of any length that renders only the rows that show, made of the platform's <Repeat> and on:viewport.",
@@ -22,7 +23,9 @@ meta = {
 		{ id: "server", label: "On the server" },
 		{ id: "signals", label: "Writing signals from on_view!" },
 		{ id: "tall", label: "Lists taller than a browser allows" },
+		{ id: "rows", label: "Rows, the arithmetic" },
 		{ id: "limits", label: "Limits" },
+		{ id: "tested", label: "How it is tested" },
 	],
 }
 
@@ -54,7 +57,9 @@ view! = |_|
 				Then <code>import virtual.VirtualList</code> in a <code>.rocx</code> file. It isn't a plugin and adds
 				nothing to the server. <code>rocx generate</code> (which <code>rocx dev</code> and <code>rocx build</code>
 				run first) copies the component into the app (<code>Generated/virtual/</code>), as for the
-				<a href={Paths.ecosystem_charts}>charts</a>.
+				<a href={Paths.ecosystem_charts}>charts</a>: a package's header names one platform, and the
+				component needs the server's <code>Html</code> on the server and the browser's in the browser, so it
+				is compiled as part of the app.
 			</p>
 			<p>
 				It is built from two platform features any component can use: <code>{"<Repeat>"}</code> renders a
@@ -74,43 +79,55 @@ view! = |_|
 		</Demo>
 		<NoHydration>
 			<p>
-				The row is a function child: given an index, it returns the row's markup. The demo's list, in part:
+				The row is a function child: given an index, it returns the row's markup. It is the component's only
+				child, and rocx passes it as the <code>children</code> prop of the component's <code>view!</code>. The
+				demo's list, in part:
 			</p>
 			<Code title={"${Sources.virtual_use.file}, in part"} source={Sources.virtual_use.rocx} numbers={Bool.False} />
 
 			<Heading id="props">Its props</Heading>
 			<TableWrap>
 				<table>
-					<thead><tr><th>Prop</th><th>What it is</th></tr></thead>
+					<thead><tr><th>Prop</th><th>Type</th><th>What it is</th></tr></thead>
 					<tbody>
-						<tr><td><code>count</code></td><td>How many rows there are. Like every value prop of an effectful component, it is a <a href={"${Paths.components}#passing"}>getter</a>: when <code>{"count={rows!()}"}</code> changes, the list follows.</td></tr>
-						<tr><td><code>row_height</code></td><td>Each row's height, in pixels. Every row is this high.</td></tr>
-						<tr><td><code>overscan</code></td><td>How many rows to render beyond those that show, on each side, so a quick scroll shows rows instead of a gap. 4 unless you set it.</td></tr>
-						<tr><td><code>first_height</code></td><td>The box height, in pixels, to render rows for before the box is measured: on the server, and until the page hydrates. 800 unless you set it.</td></tr>
-						<tr><td><code>class</code></td><td>Classes for the box, added to <code>virtual-list</code>. Give the box its height here.</td></tr>
-						<tr><td><code>label</code></td><td>The box's <code>aria-label</code>. Left out when empty.</td></tr>
-						<tr><td><code>on_view!</code></td><td>Called with each measure of the box, an <code>Html.Viewport</code>: <code>top</code>, <code>left</code>, <code>width</code> and <code>height</code>, in pixels.</td></tr>
-						<tr><td>the child</td><td><code>{"{|index| …}"}</code>: a row, given its index from 0. It runs once, when the row is made, as an effectful component does.</td></tr>
+						<tr><td><code>count</code></td><td><code>U64</code></td><td>How many rows there are. Like every value prop of an effectful component, it is a <a href={"${Paths.components}#passing"}>getter</a>: when <code>{"count={rows!()}"}</code> changes, the list follows.</td></tr>
+						<tr><td><code>row_height</code></td><td><code>U64</code></td><td>Each row's height, in pixels. Every row is this high (0 counts as 1).</td></tr>
+						<tr><td><code>overscan</code></td><td><code>{"U64 ?? 4"}</code></td><td>How many rows to render beyond those that show, on each side, so a quick scroll shows rows instead of a gap.</td></tr>
+						<tr><td><code>first_height</code></td><td><code>{"U64 ?? 800"}</code></td><td>The box height, in pixels, to render rows for before the box is measured: on the server, and until the page hydrates.</td></tr>
+						<tr><td><code>class</code></td><td><code>{"Str ?? \"\""}</code></td><td>Classes for the box, added to <code>virtual-list</code>. Give the box its height here.</td></tr>
+						<tr><td><code>label</code></td><td><code>{"Str ?? \"\""}</code></td><td>The box's <code>aria-label</code>. Left out when empty. The box has <code>role="group"</code>.</td></tr>
+						<tr><td><code>on_view!</code></td><td><code>{"(Html.Viewport => {}) ?? (|_| {})"}</code></td><td>Called with each measure of the box: <code>top</code>, <code>left</code>, <code>width</code> and <code>height</code>, in pixels. The box's width, say, to lay rows out by.</td></tr>
+						<tr><td>the child</td><td><code>{"U64 => Html"}</code></td><td><code>{"{|index| …}"}</code>: a row, given its index from 0. It runs once, when the row is made, as an effectful component does.</td></tr>
 					</tbody>
 				</table>
 			</TableWrap>
 
 			<Heading id="box">The scrolling box</Heading>
 			<p>
-				The list is a <code>{"<div>"}</code> that scrolls (<code>overflow-y: auto</code>), so <strong>give it
-				a height</strong> through its class. Inside, a second <code>{"<div>"}</code> as tall as all the rows
-				(<code>count × row_height</code> pixels) gives the scrollbar its full length; the rendered rows sit in
-				it at their places.
+				The list is the component's own <code>{"<div>"}</code>, which scrolls (<code>overflow-y: auto;
+				position: relative</code>), so <strong>give it a height</strong> through its class. Inside it:
 			</p>
+			<ul>
+				<li>
+					<code>div.virtual-list-space</code> is as tall as all the rows together, <code>count × row_height</code>
+					pixels (at most 10 million: <a href="#tall">below</a>). It gives the scrollbar its full length.
+				</li>
+				<li>
+					<code>div.virtual-list-rows</code> holds the rows that are rendered, moved down to where they belong
+					with a <code>{"transform: translateY(…)"}</code>.
+				</li>
+			</ul>
 			<p>
 				A box with no height grows to fit all its rows and never scrolls, so the list renders only the rows
-				in the first 4,096 pixels and leaves the rest blank.
+				in the first 4,096 pixels (<code>Rows.most_shown</code>) and leaves the rest blank, rather than render
+				every row.
 			</p>
 
 			<Heading id="server">On the server</Heading>
 			<p>
 				The server can't measure the box, so it renders the rows the first <code>first_height</code> pixels
-				would show, and the browser hydrates the same rows. Then <code>on:viewport</code> measures the box,
+				would show, and the browser hydrates the same rows. Then <code>on:viewport</code> measures the box
+				(once it is on the page, then each time it scrolls or changes size, at most once an animation frame),
 				and the rows that really show replace them. So the first rows are in the page's HTML before any wasm
 				runs.
 			</p>
@@ -118,7 +135,7 @@ view! = |_|
 			<Heading id="signals">Writing signals from on_view!</Heading>
 			<p>
 				<code>on_view!</code> runs on every scroll, at most once per animation frame. A signal's setter
-				doesn't compare values (a memo does): every write re-runs whatever reads the signal, changed or not. So write a
+				doesn't compare values (a memo does, D-109): every write re-runs whatever reads the signal, changed or not. So write a
 				signal from <code>on_view!</code> only when the part of the view you use has changed. The
 				<a href={Paths.examples_checkboxes}>checkboxes example</a> fits as many boxes in a row as the list's
 				width allows, and writes the column count only when it changes:
@@ -129,8 +146,8 @@ view! = |_|
 				numbers={Bool.False}
 			/>
 			<p>
-				The list does the same: it writes its view only when the range of rows changes, so scrolling within
-				a row writes nothing.
+				The list does the same: it writes its view only when the range of rows changes (the result of
+				<code>Rows.shown</code>), so scrolling within a row writes nothing.
 			</p>
 
 			<Heading id="tall">Lists taller than a browser allows</Heading>
@@ -139,8 +156,30 @@ view! = |_|
 				million. The demo's million 36-pixel rows are 36 million. So a list taller than 10 million pixels is
 				scaled: its inner <code>{"<div>"}</code> is 10 million pixels tall, and each pixel scrolled moves
 				through more than a pixel of rows, so scrolling to the end shows the last row. The row at the box's
-				top is always placed where it should be.
+				top is always placed where it should be, and the rendered rows move a little faster than the
+				scrollbar. Because a scaled list's rows move with every scroll, its view changes with every scroll
+				too.
 			</p>
+
+			<Heading id="rows">Rows, the arithmetic</Heading>
+			<p>
+				<code>Rows</code> (exposed by the package's <code>main.roc</code>) is the list's arithmetic, plain Roc on
+				no platform. Use it when you need to know, outside the list, which rows it renders: the demo above
+				prints them this way.
+			</p>
+			<TableWrap>
+				<table>
+					<thead><tr><th>Function</th><th>What it answers</th></tr></thead>
+					<tbody>
+						<tr><td><code>{"shown : { count, row_height, top, height, overscan } -> { first, end, offset }"}</code></td><td>The rows a box scrolled <code>top</code> pixels down and <code>height</code> pixels high renders: from <code>first</code> up to, not including, <code>end</code> (with <code>overscan</code> more each side), the first of them <code>offset</code> pixels down the space. <code>height</code> is capped at <code>most_shown</code>, and <code>top</code> at the end of the space (a list that got shorter is scrolled back by the browser, which doesn't report it).</td></tr>
+						<tr><td><code>{"real_top : U64, U64, U64, U64 -> U64"}</code></td><td>Where in the rows a box scrolled <code>top</code> pixels down is (count, row height, top, height): <code>top</code> itself, unless the list is scaled.</td></tr>
+						<tr><td><code>{"space : U64, U64 -> U64"}</code></td><td>How tall the space is made for <code>count</code> rows of <code>row_height</code>: <code>count * row_height</code>, at most <code>most_space</code>.</td></tr>
+						<tr><td><code>{"scaled : U64, U64 -> Bool"}</code></td><td>Whether the list is drawn scaled: its rows together are taller than <code>most_space</code>.</td></tr>
+						<tr><td><code>{"most_space : U64"}</code></td><td>10,000,000 pixels.</td></tr>
+						<tr><td><code>{"most_shown : U64"}</code></td><td>4,096 pixels, the most a box is taken to show.</td></tr>
+					</tbody>
+				</table>
+			</TableWrap>
 
 			<Heading id="limits">Limits</Heading>
 			<ul>
@@ -156,9 +195,19 @@ view! = |_|
 					In a scaled list, the scrollbar reaches to within a few rows of any row, not to one exact pixel.
 				</li>
 			</ul>
-			<p>
-				The package's <a href="https://github.com/Roc-Solid/rocx/tree/master/packages/virtual">README</a> has
-				the full reference, including <code>Rows</code>, the plain-Roc arithmetic behind the list.
-			</p>
+
+			<Heading id="tested">How it is tested</Heading>
+			<ul>
+				<li><code>Rows</code>' <code>expect</code>s: <code>roc test packages/virtual/main.roc</code>.</li>
+				<li>
+					The platform's <code>{"<Repeat>"}</code> and <code>on:viewport</code>: the scroller test in
+					<code>web/test/platform.test.mjs</code>, in Chromium and Gecko. It renders on the server, hydrates, measures,
+					scrolls and resizes, and checks that the rows still in range are kept.
+				</li>
+				<li>
+					The list in an app: the <a href={Paths.examples_checkboxes}>checkboxes example</a> (a million
+					checkboxes, over HTTP and in a browser), and this page's demo, in the site's tests.
+				</li>
+			</ul>
 		</NoHydration>
 	</>

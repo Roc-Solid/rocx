@@ -103,7 +103,8 @@ the server renders once, and writing `<NoHydration>` around each one is easy to 
 
 **Options.**
 
-1. Document `<NoHydration>` (done: README, "In the browser").
+1. Document `<NoHydration>` (done: the docs site's Markdown page,
+   [In the browser](https://roc-solid.github.io/ecosystem/markdown#browser)).
 2. Let a component say it renders on the server only: rocx writes each `<Markdown …/>` tag as if it
    were inside `<NoHydration>`, its call gone from the browser's copy. A live preview still has the
    function, `{Markdown.view({ source: draft!() })}`, which isn't a tag and hydrates.

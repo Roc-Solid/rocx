@@ -14,7 +14,8 @@ import ../../../Generated/Paths
 ## The testing package: a first test in Roc (a pure component, its expects, and what the queries
 ## answer, asked as this page renders), the four ways to test an app, the queries, then the same
 ## queries from Node against the app's server, a database of a test's own and a real browser; the
-## JavaScript modules; and what is not there yet. Static: nothing on it hydrates.
+## JavaScript modules, each in full; and how it is tested and what is not there yet. Static: nothing
+## on it hydrates.
 meta = {
 	title: "Testing",
 	description: "Tests that find things in a page as a person does, by role and name, label and text: in Roc expects, and from node:test against the app's server, a database of the test's own (Postgres or SQLite) and a real browser.",
@@ -120,7 +121,9 @@ view! = |_|
 						<td>
 							elements with that ARIA role, either written (<code>role="tab"</code>) or implied by the tag: a
 							<code>{"<button>"}</code> is a button, an <code>{"<a href>"}</code> a link, an <code>{"<h2>"}</code> a
-							heading, a <code>{"<ul>"}</code> a list, an <code>{"<input type=\"checkbox\">"}</code> a checkbox
+							heading, an <code>{"<input type=\"checkbox\">"}</code> a checkbox, a <code>{"<ul>"}</code> a list, an
+							<code>{"<li>"}</code> a listitem, a <code>{"<nav>"}</code> navigation, an <code>{"<output>"}</code> a
+							status…
 						</td>
 					</tr>
 					<tr>
@@ -151,28 +154,37 @@ view! = |_|
 			skip what a reader can't see: an element marked <code>hidden</code> or <code>aria-hidden="true"</code>,
 			or styled <code>display: none</code> or <code>visibility: hidden</code>, with everything inside it;
 			and <code>{"<head>"}</code>, <code>{"<script>"}</code>, <code>{"<style>"}</code>,
-			<code>{"<template>"}</code> and <code>{"<noscript>"}</code>. In JavaScript, a name or text may also be
+			<code>{"<template>"}</code>, <code>{"<noscript>"}</code> and <code>{"<input type=\"hidden\">"}</code>.
+			In JavaScript, a name or text may also be
 			a <code>RegExp</code>, and <code>getByRole</code> also takes a heading's <code>level</code> and
 			<code>{"{ hidden: true }"}</code>.
 		</p>
 
 		<Heading id="dom">Dom, in Roc</Heading>
 		<p>
-			<code>Dom.parse(html)</code> reads HTML into a tree. It expects closed elements, as Roc Solid writes
-			them and a browser serializes them. A query on an element looks only inside it, and two
-			<code>Dom</code>s compare with <code>==</code>.
+			<code>Dom.parse(html)</code> reads HTML into a tree. It expects HTML that closes its elements, as Roc
+			Solid writes it and a browser serializes it: void elements (<code>{"<br>"}</code>,
+			<code>{"<input>"}</code>) need no end tag, and an end tag closes the elements still open inside it. A
+			query on an element (<code>{"list.count(Role(\"listitem\"))"}</code>) looks only inside it. Two
+			<code>Dom</code>s compare with <code>==</code>: their tags, their attributes in order, their text and
+			their comments.
 		</p>
 		<TableWrap>
 			<table>
-				<thead><tr><th>Function</th><th>Gives</th></tr></thead>
+				<thead><tr><th>Function</th><th>Answers</th></tr></thead>
 				<tbody>
-					<tr><td><code>page.get(query)</code></td><td><code>{"Try(Dom, [NotFound(Str), TooMany(Str)])"}</code>: the one element, or why not</td></tr>
-					<tr><td><code>page.first(query)</code>, <code>page.all(query)</code></td><td>the first match; every match, in the page's order</td></tr>
-					<tr><td><code>page.contains(query)</code>, <code>page.count(query)</code></td><td>whether anything matches; how many do</td></tr>
-					<tr><td><code>page.text_of(query)</code>, <code>page.texts(query)</code></td><td>the text of the one match; the text of each</td></tr>
-					<tr><td><code>node.text()</code></td><td>what a reader reads in it, whitespace collapsed</td></tr>
-					<tr><td><code>node.attr(name)</code>, <code>node.tag()</code>, <code>node.has_class(class)</code></td><td>an attribute (<code>Err(Missing)</code> when there is none); its tag; whether it has that class</td></tr>
-					<tr><td><code>page.roles()</code></td><td>every role and name a reader can reach: print it with <code>dbg</code> when a query finds nothing</td></tr>
+					<tr><td><code>Dom.parse(html)</code></td><td><code>Dom</code>: the document, or a fragment of one</td></tr>
+					<tr><td><code>node.get(query)</code></td><td><code>Try(Dom, [NotFound(Str), TooMany(Str)])</code>: the one element, or an error that says what there is instead, or how many matched</td></tr>
+					<tr><td><code>node.first(query)</code></td><td><code>Try(Dom, [NotFound(Str)])</code>: the first match</td></tr>
+					<tr><td><code>node.all(query)</code></td><td><code>List(Dom)</code>: every match, in the page's order</td></tr>
+					<tr><td><code>node.contains(query)</code>, <code>node.count(query)</code></td><td>whether anything matches; how many do</td></tr>
+					<tr><td><code>node.text_of(query)</code></td><td><code>Try(Str, [NotFound(Str), TooMany(Str)])</code>: the text of the one match</td></tr>
+					<tr><td><code>node.texts(query)</code></td><td><code>List(Str)</code>: the text of each match (a list's items, a column's cells)</td></tr>
+					<tr><td><code>node.text()</code></td><td>what a reader reads in it, without <code>{"<script>"}</code>, <code>{"<style>"}</code> and <code>{"<template>"}</code>, whitespace collapsed</td></tr>
+					<tr><td><code>node.attr(name)</code></td><td><code>Try(Str, [Missing])</code>; <code>""</code> for an attribute written bare, as <code>checked</code></td></tr>
+					<tr><td><code>node.tag()</code></td><td>its tag name in lower case; <code>""</code> for text, a comment or the document</td></tr>
+					<tr><td><code>node.has_class(class)</code></td><td>whether <code>class</code> is one of its classes</td></tr>
+					<tr><td><code>node.roles()</code></td><td><code>List((Str, Str))</code>: the role and accessible name of every element a reader can reach, in order (Testing Library's <code>logRoles</code>)</td></tr>
 				</tbody>
 			</table>
 		</TableWrap>
@@ -182,12 +194,20 @@ view! = |_|
 			For what a pure component can't show (pages, forms, endpoints, the database), test the running app
 			from <code>node:test</code>. <code>buildForTests</code> builds the app as a deploy does
 			(<code>rocx generate</code>, the browser's wasm, the server); a markup problem, type error or warning
-			throws, reported at its line in the <code>.rocx</code> file. The server is a quick dev build unless
-			<code>ROCX_TEST_OPT=speed</code> asks for a release's. The files of one <code>node --test</code> run
-			share one build: the first builds while the others wait. <code>startServer</code> starts that
-			server on a free port, usually once for a file's tests:
+			throws, reported at its line in the <code>.rocx</code> file. The server is a quick dev build
+			(<code>--opt=dev</code>) unless <code>opt</code> or <code>ROCX_TEST_OPT=speed</code> asks for a
+			release's, where some compiler bugs show that a dev build hides (<code>just examples-release</code> runs
+			every example's tests so). The files of one <code>node --test</code> run, each in a process of its own,
+			share one build: the first builds while the others wait, so no file rebuilds what another's server is
+			serving. A file run on its own builds each time. <code>startServer</code> starts that server on a free
+			port, usually once for a file's tests:
 		</p>
 		<Code title={Sources.testing_node_setup.file} source={Sources.testing_node_setup.rocx} numbers={Bool.False} />
+		<p>
+			The JavaScript is a set of <code>.mjs</code> files with no dependencies, imported by path, all at once
+			from <code>index.mjs</code> or one module at a time:
+		</p>
+		<Code source={"import { buildForTests, startServer, testSqlite, launchBrowser } from \"../packages/testing/index.mjs\";"} numbers={Bool.False} />
 		<p>
 			<code>app.client()</code> is one person at a browser, with their own cookie jar. Every answer has its
 			<code>status</code>, its <code>text</code>, and a <code>dom</code> with the queries:
@@ -199,9 +219,9 @@ view! = |_|
 		<ul>
 			<li>
 				<code>post</code> sends it as a browser does without the runtime: the endpoint answers with a
-				redirect back to the page and a flash holding its result, which the test reads with
-				<code>client.flash</code> (a test's server runs with <code>--debug</code>, so it tells the test what
-				the flash holds).
+				303 back to the page and a flash holding its result, which the test reads with
+				<code>client.flash</code> (a test's server runs with <code>--debug</code>, so it says what the flash
+				holds in an <code>x-rocx-flash</code> header).
 			</li>
 			<li>
 				<code>submit</code> sends it as the runtime does once the page has hydrated, and gets the
@@ -215,15 +235,23 @@ view! = |_|
 		<Code title={Sources.testing_node_form.file} source={Sources.testing_node_form.rocx} numbers={Bool.False} />
 		<p>
 			With no <code>SMTP_URL</code>, the <a href={"${Paths.ecosystem_email}#mailbox"}>email plugin</a> keeps
-			the last 100 messages in the server's memory instead of sending them, under <code>--debug</code>
-			(which <code>startServer</code> passes) as under <code>--dev</code>. So each test server starts with
-			an empty mailbox. <code>app.mail()</code> reads the messages (each with <code>to</code>,
-			<code>cc</code>, <code>bcc</code>, <code>reply_to</code>, <code>headers</code>, <code>subject</code>,
-			<code>text</code>, <code>html</code>, and the <code>raw</code> message, in which no header names the
-			Bcc); <code>waitForMail</code> waits for one that matches (a list such as <code>cc</code> matches when
-			one of its addresses does); <code>links</code> finds a message's links:
+			the last 100 messages, oldest first, in the server's memory (<code>Kv</code>, with or without a
+			database) instead of sending them, under <code>--debug</code> (which <code>startServer</code> passes)
+			as under <code>--dev</code>, and serves them as JSON at <code>/__rocx/mail.json</code>. So each test
+			server starts with an empty mailbox, and a restart forgets it. <code>app.mail()</code> reads the
+			messages, each <code>{"{ id, at, from, to, cc, bcc, reply_to, headers, subject, text, html, raw }"}</code>:
+			<code>to</code> and <code>reply_to</code> as the app wrote them (<code>to</code> may name several),
+			<code>cc</code> and <code>bcc</code> lists, <code>headers</code> the app's own as
+			<code>{"{ name, value }"}</code>s, and <code>raw</code> the message as SMTP would carry it, in which no
+			header names the Bcc. <code>waitForMail</code> waits for one that matches (a list's field matches when
+			one of its items does: <code>{"waitForMail({ bcc: \"archive@example.com\" })"}</code>);
+			<code>links</code> finds a message's links:
 		</p>
 		<Code title={Sources.testing_node_mail.file} source={Sources.testing_node_mail.rocx} numbers={Bool.False} />
+		<p>
+			<code>rocx routes --server</code>, in the app's folder, lists its endpoints, each with its method, path
+			and middleware, which helps when writing requests by hand.
+		</p>
 
 		<Heading id="database">A database, and jobs</Heading>
 		<p>
@@ -236,10 +264,14 @@ view! = |_|
 				<code>DATABASE_URL</code>.
 			</li>
 			<li>
-				On SQLite, <code>testSqlite()</code> makes a database file in its own temporary directory, read and
-				written with Node's <code>node:sqlite</code>. Pass the database itself to the server,
-				<code>{"startServer(server, { database: db })"}</code>, so it can wake the server's job workers
-				(SQLite can't tell another process that a row changed). Without one, an app that names no database
+				On SQLite, which needs no database server, <code>testSqlite()</code> makes a database file in its
+				own temporary directory. Its <code>url</code> (<code>{"sqlite:<file>"}</code>) is for the server, and
+				the test reads and writes the same file with Node's <code>node:sqlite</code>; the server makes the
+				file and its tables when it starts. Pass the database itself to the server,
+				<code>{"startServer(server, { database: db })"}</code>: it passes the URL on, and the database learns
+				which server to ask to wake its job workers (SQLite tells only its own process that a row changed),
+				with <code>POST /__rocx/jobs/wake</code>, which the <a href={Paths.ecosystem_jobs}>jobs plugin</a>
+				answers under <code>--debug</code>. Without a database of its own, an app that names no database
 				writes <code>data/app.db</code> where the server starts.
 			</li>
 		</ul>
@@ -260,32 +292,62 @@ view! = |_|
 		<p>
 			A browser test is written once and runs in Chromium and in Gecko (Firefox, Zen).
 			<code>{"eachEngine(title, options, suite)"}</code> calls <code>suite(engine)</code> in a suite of its
-			own for each engine; the suite starts that engine's browser with <code>{"launchBrowser({ engine })"}</code>,
-			and its own server when its tests change what a server holds. <code>ROCX_ENGINES=chromium</code> (or
-			<code>gecko</code>) runs one of them; both run when it is unset.
+			own for each engine, <code>in Chromium</code> and <code>in Gecko</code>, under <code>title</code>; the
+			suite starts that engine's browser with <code>{"launchBrowser({ engine })"}</code> in its own
+			<code>before</code>, and its own server when its tests change what a server holds.
+			<code>options</code> are node:test's for the suite (<code>skip</code>, <code>timeout</code>), and
+			<code>parallel: true</code> runs the two engines' suites side by side, each one's tests still in
+			order, for suites that share nothing (a browser shows one tab at a time).
+			<code>ROCX_ENGINES=chromium</code> (or <code>gecko</code>) runs one of them, and the engine it leaves
+			out is a skipped suite that says so; both run when it is unset.
 		</p>
 		<p>
 			Chromium is the headless shell (<code>$CHROME</code>, or Playwright's cached one), Gecko a headless
 			Zen or Firefox (<code>$GECKO</code>, or Playwright's), driven over WebDriver BiDi. With no such
 			browser, its suite is skipped, and the run says so once. In CI (<code>CI</code> set, as GitHub
 			Actions does) or with <code>ROCX_BROWSERS=required</code>, a missing browser is an error, so a broken
-			browser install fails CI instead of skipping its browser tests. <code>ROCX_BROWSERS=optional</code>
-			lets them skip in CI too.
+			browser install fails CI instead of skipping its browser tests. Install the browsers in CI
+			(<code>npx playwright install --with-deps --only-shell chromium firefox</code>), or set
+			<code>ROCX_BROWSERS=optional</code> where the browser tests may skip.
 		</p>
 		<p>
 			<code>browser.open(url)</code> opens a tab and waits until the page hydrates, strictly: if the server's
 			page isn't what the browser's half renders, it throws. The tab has the same queries; each element
-			found can be clicked, typed in and filled through the browser's own input. <code>findBy…</code> keeps
-			looking until the page shows what it asks for.
+			found can be clicked, typed in and filled through the browser's own input. A click waits for its
+			element to hold still first (a scroll or a glide under way would move it), and presses the middle of
+			its first box (a link that wraps onto two lines has two, and the middle of the box around both may be
+			another link). <code>findBy…</code> keeps looking until the page shows what it asks for. A tab is 800
+			by 600 CSS pixels in both engines unless <code>open</code>'s <code>viewport</code> says otherwise. In
+			Gecko, each tab it goes to is made the shown one, so its transitions run (a hidden headless tab gets
+			about one frame a second).
 		</p>
 		<Code title={Sources.testing_node_browser.file} source={Sources.testing_node_browser.rocx} numbers={Bool.False} />
 		<p>
-			<code>{"tab.drag(source, target)"}</code> drags one element onto another as a mouse does, firing
-			dragstart, drag, dragenter, dragover, drop (if the target accepts it) and dragend, each with its
-			coordinates. Chromium uses its own drag and drop. Gecko never finishes a drag that WebDriver starts,
-			so there <code>drag</code> fires the DOM's drag events itself, carrying one <code>DataTransfer</code>.
-			<code>{"tab.touchDrag(source, target)"}</code> drags with a finger, with real touch input in both
-			browsers.
+			The tabs of one browser share their cookies, as one person's browser does, so <code>open</code> clears
+			them first. To test two people at once (two players, two editors of one board), launch two browsers,
+			as the <a href={Paths.examples_board}>board</a> example's tests do.
+		</p>
+		<p>
+			<code>{"tab.drag(source, target)"}</code> presses <code>source</code>'s middle and drops it on
+			<code>target</code>'s (each an element the tab found, or a CSS selector), as a mouse does. It fires
+			dragstart, drag, dragenter and dragover; then drop if the target accepts it (its dragover's default
+			prevented), or else dragleave; then dragend; each with its coordinates. In Chromium these are the
+			browser's own drag and drop, through real pointer input. Gecko never ends a drag that WebDriver's
+			pointer starts, headless or not (Mozilla's bug 1515879), so there <code>drag</code> fires the DOM's
+			own drag events, untrusted, with one <code>DataTransfer</code> carried through them, and no pointer or
+			mouse events. With <code>{"{ drop: false }"}</code> the drag stays over the target until
+			<code>tab.finish()</code>, or <code>{"tab.finish({ cancel: true })"}</code> (dragleave and dragend in
+			Gecko, dragend alone in Chromium).
+		</p>
+		<p>
+			<code>{"tab.touchDrag(source, target)"}</code> drags by touch, as on a phone. A finger goes down on
+			<code>source</code>'s middle and is held 400 ms (<code>{"{ hold }"}</code>; the runtime starts a drag of
+			its own after a quarter second held still, and <code>hold: 0</code> is a swipe, which scrolls
+			instead). It then moves to <code>target</code>'s middle a frame at a time, and lifts. It is real touch
+			input in both engines (touch events, and the pointer events the browser makes of them): the DevTools
+			protocol's <code>Input.dispatchTouchEvent</code> in Chromium, WebDriver's touch actions in Gecko. With
+			<code>{"{ lift: false }"}</code> the finger stays down on the target until <code>tab.lift()</code>, so a
+			test can look at the page mid-drag.
 		</p>
 		<p>
 			<code>Html.to_str</code> can't render a component with signals: its holes need the runtime. Test it
@@ -297,69 +359,159 @@ view! = |_|
 		<Heading id="javascript">The JavaScript modules</Heading>
 		<p>
 			Plain <code>.mjs</code> files with no dependencies, each usable alone; <code>index.mjs</code> exports
-			them all. The package's <a href="https://github.com/Roc-Solid/rocx/blob/master/packages/testing/README.md">README</a>
-			lists every function and option.
+			them all. Each in full:
 		</p>
-		<TableWrap>
-			<table>
-				<thead><tr><th>Module</th><th>Gives a test</th></tr></thead>
-				<tbody>
-					<tr>
-						<td><code>dom.mjs</code></td>
-						<td>
-							<code>screen(html)</code>, or <code>parse(html)</code> and <code>within(node)</code>: the queries,
-							each as <code>getBy…</code> (one, or it throws), <code>queryBy…</code> (one, or <code>null</code>),
-							<code>getAllBy…</code> and <code>queryAllBy…</code>. A node has <code>text</code>,
-							<code>attr(name)</code>, <code>role</code>, <code>name</code> and <code>hasClass(name)</code>
-						</td>
-					</tr>
-					<tr>
-						<td><code>server.mjs</code></td>
-						<td>
-							<code>{"startServer(executable, { statics, database, dev, flags, env })"}</code>; its
-							<code>client()</code>, with <code>get</code>, <code>post</code>, <code>submit</code>,
-							<code>json</code>, <code>put</code>, <code>read</code>, <code>events</code> and <code>flash</code>;
-							<code>mail()</code>, <code>waitForMail</code>, <code>logs()</code> and <code>stop()</code>; and
-							<code>links</code>, <code>until</code> and <code>storyPath</code>
-						</td>
-					</tr>
-					<tr>
-						<td><code>postgres.mjs</code></td>
-						<td>
-							<code>testDatabase()</code>: <code>url</code>, <code>query</code>, <code>{"sql`…\${value}`"}</code>
-							(each value written as a literal), <code>jobs</code>, <code>enqueue</code>, <code>settleJobs</code>
-							and <code>drop</code>, over a small Postgres client of its own
-						</td>
-					</tr>
-					<tr>
-						<td><code>sqlite.mjs</code></td>
-						<td>
-							<code>testSqlite()</code>: <code>url</code>, <code>path</code>, <code>query</code>,
-							<code>{"sql`…\${value}`"}</code> (each value a parameter), <code>jobs</code>, <code>enqueue</code>,
-							<code>settleJobs</code> and <code>drop</code>, over <code>node:sqlite</code>
-						</td>
-					</tr>
-					<tr>
-						<td><code>browser.mjs</code></td>
-						<td>
-							<code>{"eachEngine(title, options, suite)"}</code>, <code>{"launchBrowser({ engine })"}</code>, <code>{"browser.open(url, { strict, cookies, script })"}</code>: a tab with the
-							queries, <code>findBy…</code>, <code>waitFor</code>, <code>errors</code>, <code>console</code>,
-							<code>screenshot</code>, <code>drag</code> and <code>touchDrag</code>; elements with
-							<code>click</code>, <code>fill</code>, <code>type</code>, <code>press</code> and <code>value</code>
-						</td>
-					</tr>
-					<tr><td><code>build.mjs</code></td><td><code>{"buildForTests(dir, { client, dev, opt })"}</code>: the app built; its server, and the directories it serves</td></tr>
-				</tbody>
-			</table>
-		</TableWrap>
+		<h3 id="dom-mjs"><code>dom.mjs</code></h3>
+		<p>
+			<code>parse(html)</code>, <code>within(node)</code> and <code>screen(html)</code>
+			(<code>within(parse(html))</code>): Testing Library's queries,
+			<code>{"getByRole(role, { name, level, hidden })"}</code>, <code>getByText</code>,
+			<code>getByLabelText</code>, <code>getByTestId</code>, each also as <code>queryBy…</code>
+			(null for none), <code>getAllBy…</code> and <code>queryAllBy…</code> (<code>[]</code> for
+			none). <code>getBy…</code> and <code>queryBy…</code> throw a <code>QueryError</code> when
+			more than one matches; <code>getBy…</code> and <code>getAllBy…</code> throw one, saying what
+			there is instead, when none does. A name or text is a string, matched whole with its
+			whitespace collapsed, or a <code>RegExp</code>.
+		</p>
+		<p>
+			A <code>Node</code> has <code>tag</code>, <code>text</code>, <code>attr(name)</code>,
+			<code>role</code>, <code>name</code>, <code>hasClass(name)</code> and <code>elements</code>.
+			The rules are <code>Dom.roc</code>'s. Also <code>roles(node)</code>,
+			<code>isHidden(node)</code>, <code>normalize(text)</code>, <code>decode(text)</code>,
+			<code>serialize(node)</code>.
+		</p>
+		<h3 id="server-mjs"><code>server.mjs</code></h3>
+		<p>
+			<code>startServer(executable, options)</code>: the server on a free port, resolved once it
+			listens. Options: <code>statics</code> (directories it serves), <code>database</code> (a
+			URL, or a test's own database: its <code>url</code>, and the database then knows the
+			server), <code>dev</code> (<code>--dev</code>), <code>debug</code> (<code>--debug</code>, on
+			by default), <code>context</code> (<code>--context-file</code>), <code>flags</code>,
+			<code>env</code> (added to the environment; <code>ROCX_LOG</code> is <code>json</code>
+			unless it says otherwise), <code>cwd</code>.
+		</p>
+		<p>
+			A <code>Server</code> has <code>url</code>, <code>client()</code>, <code>mail()</code> (each
+			message's <code>to</code>, <code>cc</code>, <code>bcc</code>, <code>reply_to</code>,
+			<code>headers</code>, …), <code>{"waitForMail(match, { after, ms })"}</code> (a list's field
+			matches when one item does), <code>logs()</code> (the JSON log, parsed) and
+			<code>stop()</code>.
+		</p>
+		<p>
+			A <code>Client</code> is one person's cookie jar: <code>get</code> (a page),
+			<code>post</code> (a plain form, from the last page), <code>submit</code> (as the runtime
+			sends a form), <code>json(path, value, method)</code>, <code>put(path, bytes)</code>,
+			<code>read(path)</code> (a GET endpoint, as a page reads it; a <code>ReadError</code> unless
+			200), <code>events(path)</code> (an <code>Events</code> stream: <code>next()</code>,
+			<code>take(n)</code>, <code>close()</code>, or <code>for await</code>),
+			<code>{"request(path, { method, headers, body })"}</code>, <code>cookies</code> and
+			<code>flash</code>.
+		</p>
+		<p>
+			Each <code>Answer</code> has <code>status</code>, <code>headers</code>,
+			<code>location</code>, <code>text</code>, <code>bytes</code>, <code>json()</code>,
+			<code>dom</code> and <code>follow()</code>. Also <code>links(message)</code>,
+			<code>{"until(check, { ms })"}</code> and <code>storyPath(module, name)</code>.
+		</p>
+		<h3 id="postgres-mjs"><code>postgres.mjs</code></h3>
+		<p>
+			<code>{"testDatabase(url = DATABASE_URL, { template, prefix })"}</code>: a database of the
+			test's own (with <code>template</code>, a copy of that database), with <code>url</code>,
+			<code>name</code>, <code>query(text)</code>, <code>{"sql`…\${value}`"}</code> (values
+			written as literals), <code>{"jobs({ kind, state })"}</code>,
+			<code>{"enqueue(kind, input, { key, attempts })"}</code>,
+			<code>{"settleJobs({ later, ms })"}</code>, <code>close()</code> and <code>drop()</code>.
+		</p>
+		<p>
+			<code>connect(url)</code> opens one connection with the same methods. A client of its own,
+			over Node's sockets: the simple query protocol; SCRAM-SHA-256, MD5 or a clear-text password;
+			rows as objects of numbers, booleans, JSON and text.
+		</p>
+		<h3 id="sqlite-mjs"><code>sqlite.mjs</code></h3>
+		<p>
+			<code>{"testSqlite({ prefix })"}</code>: a SQLite file of the test's own, with
+			<code>url</code>, <code>path</code>, <code>query(sql, params)</code>,
+			<code>{"sql`…\${value}`"}</code> (values as parameters: a boolean as 1 or 0, a date as ISO
+			text, an object as JSON), <code>jobs</code>, <code>enqueue</code>, <code>settleJobs</code>
+			(the workers woken through the server), <code>close()</code> and <code>drop()</code>, over
+			<code>node:sqlite</code>.
+		</p>
+		<h3 id="browser-mjs"><code>browser.mjs</code></h3>
+		<p>
+			<code>{"eachEngine(title, { skip, timeout, parallel }, suite)"}</code> (a suite for each
+			engine, <code>suite(engine)</code>), <code>engines()</code> (<code>ROCX_ENGINES</code>'s,
+			both by default), <code>{"launchBrowser({ engine })"}</code> (<code>"chromium"</code> by
+			default, or <code>"gecko"</code>; <code>null</code> when there is none, said once on the
+			console; an error where browsers are required), <code>findChrome()</code>,
+			<code>findGecko()</code> (the same), <code>browsersRequired()</code>
+			(<code>ROCX_BROWSERS=required</code>, or <code>CI</code> set unless
+			<code>ROCX_BROWSERS=optional</code>).
+		</p>
+		<p>
+			<code>{"browser.open(url, { strict, cookies, script, timeout, viewport })"}</code> and
+			<code>browser.close()</code>.
+		</p>
+		<p>
+			A <code>Tab</code> has the queries (async), <code>findBy…</code> and <code>findAllBy…</code>
+			(<code>{"(query, options, { ms })"}</code>), <code>{"waitFor(check, { ms })"}</code>,
+			<code>goto(url)</code>, <code>dom()</code>, <code>text()</code>, <code>requested()</code>,
+			<code>errors</code>, <code>console</code>,
+			<code>{"screenshot({ width, height, full, dark })"}</code>,
+			<code>{"drag(source, target, { drop })"}</code>, <code>{"finish({ cancel })"}</code>,
+			<code>{"touchDrag(source, target, { hold, lift })"}</code>, <code>lift()</code>,
+			<code>close()</code>, and <code>page</code>, the driver's page (web/test/browser.mjs:
+			<code>eval</code>, <code>wait</code>, <code>reload</code>, <code>setViewport</code>,
+			<code>emulateMedia</code>, <code>moveTo</code>, <code>mouseDrag</code>, <code>tap</code>,
+			<code>nextDialog</code>, <code>answerDialog</code>, the same in both engines).
+		</p>
+		<p>
+			Each <code>Element</code> has <code>tag</code>, <code>text</code>, <code>role</code>,
+			<code>name</code>, <code>attr(name)</code>, <code>click()</code>, <code>focus()</code>,
+			<code>fill(text)</code>, <code>type(text)</code>,
+			<code>{"press(key, { modifiers })"}</code>, <code>value()</code>, <code>checked()</code> and
+			<code>selector()</code>.
+		</p>
+		<h3 id="build-mjs"><code>build.mjs</code></h3>
+		<p>
+			<code>{"buildForTests(dir, { out, client, dev, opt, specialize })"}</code>:
+			<code>rocx generate</code>, the browser's wasm and the server, into <code>out</code>
+			(<code>{"<dir>/build/test"}</code>); answers <code>{"{ server, statics }"}</code>.
+			<code>client: false</code> skips the browser's half; <code>dev: true</code> adds the
+			stories; <code>opt</code> is the server's optimization (<code>"dev"</code>, or
+			<code>"speed"</code>, built without lambda-set specialization unless <code>specialize</code>
+			or <code>ROCX_SPECIALIZE=yes</code>), by default <code>ROCX_TEST_OPT</code>, else
+			<code>"dev"</code>. Built once for all the files of a <code>node --test</code> run, under
+			the app's build lock.
+		</p>
+		<p>
+			<code>withBuildLock(dir, fn)</code>: <code>fn()</code> while this process holds that lock
+			(<code>{"<dir>/build/.building"}</code>), for a test that writes the app's Generated/ some
+			other way (<code>rocx build --static</code>). Also <code>repo</code>, the repository it
+			uses.
+		</p>
 
 		<Heading id="status">Status and limits</Heading>
 		<p>
 			Everything above works and is tested: <code>roc test packages/testing/main.roc</code> runs
-			<code>Dom</code>'s <code>expect</code>s, and <code>node --test</code> runs the JavaScript against a
-			small app it builds, with Postgres and Chromium when they are there. The examples' tests use it too,
-			such as <a href={Paths.examples_tasks}>tasks</a> and <a href={Paths.examples_board}>board</a>.
+			<code>Dom</code>'s <code>expect</code>s, and <code>{"node --test 'packages/testing/test/*.test.mjs'"}</code>
+			(part of <code>just test</code>) runs the JavaScript's. The examples' tests use it too, such as
+			<a href={Paths.examples_tasks}>tasks</a> and <a href={Paths.examples_board}>board</a>.
 		</p>
+		<TableWrap>
+			<table>
+				<thead><tr><th>File</th><th>Tests</th><th>Needs</th></tr></thead>
+				<tbody>
+					<tr><td><code>dom.test.mjs</code></td><td>HTML parsing and the queries</td><td>nothing</td></tr>
+					<tr><td><code>server.test.mjs</code></td><td>the client, against a stand-in server</td><td>nothing</td></tr>
+					<tr><td><code>postgres.test.mjs</code></td><td>the Postgres client, and a database of a test's own</td><td><code>DATABASE_URL</code></td></tr>
+					<tr><td><code>sqlite.test.mjs</code></td><td>a SQLite file of a test's own, read, written and removed</td><td>nothing</td></tr>
+					<tr><td><code>roc.test.mjs</code></td><td>an app's <code>expect</code>s using <code>testing.Dom</code>, and a failing one reported at its <code>.rocx</code> line</td><td>Roc</td></tr>
+					<tr><td><code>build.test.mjs</code></td><td><code>buildForTests</code> throwing on a type error, and on a warning alone</td><td>the toolchain, and the server's host built</td></tr>
+					<tr><td><code>browser.test.mjs</code></td><td><code>tab.drag</code> in each engine; no browser, skipped outside CI and an error in it; <code>ROCX_ENGINES</code>'s suites</td><td>nothing</td></tr>
+					<tr><td><code>app.test.mjs</code></td><td>everything above against a real app it builds (<code>test/fixture.mjs</code>), with Postgres when it is there, and Chromium and Gecko (required in CI)</td><td>the toolchain, and the platforms' hosts built</td></tr>
+				</tbody>
+			</table>
+		</TableWrap>
 		<p>
 			Not yet (each needs a change outside the package, written up in
 			<code>packages/testing/PROPOSALS.md</code>):
@@ -400,9 +552,11 @@ view! = |_|
 				<code>{"<p>one<p>two"}</code> is read as one paragraph inside another.
 			</li>
 			<li>
-				The JavaScript uses the Roc Solid repository it is in (or the one <code>ROCX_ROOT</code> names): its
-				compiler, its browser driver, and its platforms' hosts, which must be built first (<code>just test</code>
-				builds them). An installed release doesn't have it: tests from Node need a clone.
+				The JavaScript uses the Roc Solid repository it is in (or the one <code>ROCX_ROOT</code> names), by
+				path: its compiler, its <code>bin/rocx</code> (through <code>server/build.mjs</code>), its browser
+				driver (<code>web/test/browser.mjs</code>), and its platforms' hosts, which must be built first
+				(<code>just test</code> builds them). An installed release has no <code>.mjs</code> files: tests from
+				Node need a clone.
 			</li>
 		</ul>
 	</NoHydration>

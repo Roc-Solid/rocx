@@ -74,8 +74,11 @@ view! = |_|
 			<p>
 				A limit says how many requests a client may send, in how long. <code>RateLimit.per_minute(5)</code>
 				is a token bucket: 5 at once, then one every 12 seconds. <code>.sliding()</code> counts a sliding
-				window instead: never more than 5 in any minute. Both are plain functions: a client's state and
-				the time go in; whether the request may go on, and the client's next state, come out.
+				window instead: never more than 5 in any minute, and no burst at a window's edge.
+				<code>per_second(n)</code>, <code>per_hour(n)</code> and <code>per(n, window_ms)</code> make the
+				others. Both kinds are plain functions: a client's state and the time go in; whether the request may
+				go on, and the client's next state, come out. Every number is whole (milliseconds), so nothing drifts
+				however long the server runs.
 			</p>
 			<Code title={Sources.guard_limits.file} source={Sources.guard_limits.rocx} numbers={Bool.False} />
 			<p>
@@ -89,8 +92,8 @@ view! = |_|
 				In the bucket, a refused request costs nothing, so hammering doesn't delay the next allowed one. The
 				sliding window refuses
 				everything after the fifth until the five weigh less: its count is this minute's requests plus last
-				minute's, weighted by how much of last minute the window still covers. So it keeps two numbers per
-				client, however high the limit.
+				minute's, weighted by how much of last minute the window still covers (as Cloudflare and nginx
+				count). So it keeps two numbers per client, however high the limit.
 			</p>
 
 			<Heading id="try">Try a limit</Heading>
@@ -112,7 +115,11 @@ view! = |_|
 			<p>
 				<code>Guard.rate_limit(name, limit, key)</code> counts each key separately. The
 				<code>name</code> keeps one limit's counts apart from another's (<code>"login"</code>,
-				<code>"api"</code>). The key says who a request counts as:
+				<code>"api"</code>). Put a limit in the <code>+middleware.roc</code> of the directory it guards
+				(<code>routes/api/+middleware.roc</code> for the whole API). Every URL is a route file, a package's
+				handlers included, so each is in a directory that can hold a limit; <code>Guard.under</code> in a
+				middleware above them limits a path and those under it, whichever directories (groups) their files
+				are in. The key, any <code>{"Server.Request, context -> Str"}</code>, says who a request counts as:
 			</p>
 			<TableWrap>
 				<table>
@@ -132,23 +139,27 @@ view! = |_|
 				An allowed answer carries <code>RateLimit-Limit</code>, <code>RateLimit-Remaining</code>,
 				<code>RateLimit-Reset</code> (seconds until the whole limit is back) and
 				<code>RateLimit-Policy</code> (<code>5;w=60</code>: 5 in 60 seconds). A refusal is a <code>429</code>
-				with those headers, <code>Retry-After</code> (seconds until one more is allowed) and a line of text.
-				A form posted without the runtime goes back to its page with what was typed and a flash of the
-				<code>429</code>, shown where the form shows any refusal.
+				with those headers, <code>Retry-After</code> (exactly the seconds until one more is allowed) and a
+				line of text: <code>Too many requests: try again in 12 s.</code> A browser's form posted without the
+				runtime (<code>Endpoint.posted_by</code> is <code>PlainForm</code>) is refused as an endpoint refuses
+				one: a <code>303</code> back to its page, with what was typed and a flash of the <code>429</code> and
+				that line (<code>Server.flash_back!</code>), so the form shows it where it shows any refusal.
 			</p>
 
 			<h3>Memory stays bounded</h3>
 			<p>
-				Each limit keeps at most 10,000 clients (<code>Guard.rate_limit_with</code> takes another number).
+				Each limit keeps at most 10,000 clients (<code>Guard.rate_limit_with</code> takes another number,
+				<code>max_keys</code>).
 				Clients whose limit is whole again are forgotten first, which changes nothing; past that, the client
 				seen longest ago is forgotten and starts again. Each limit's clients are split into 64 tallies, so a
 				request reads and writes about 150 of them at most.
 			</p>
 			<p>
-				The counts live in the server's memory (<a href={Paths.platform_kv}>Kv</a>), never in the database.
-				A request reads its tally and swaps the next one in, reading again if another request changed it
-				first, so no hit is lost. If a tally can't be changed after many tries, the request goes on and the
-				log says why: a failing limiter shouldn't take the site down. A restart resets every limit.
+				The counts live in the server's memory (<a href={Paths.platform_kv}>Kv</a>), each tally under
+				<code>{"guard:<limit>/<shard>"}</code>, never in the database. A request reads its tally and swaps the
+				next one in (<code>Kv.swap!</code>), reading again if another request changed it first, so no hit is
+				lost. If the tally changes under it 50 tries in a row, the request goes on and the log says so: a
+				failing limiter shouldn't take the site down. A restart resets every limit.
 			</p>
 
 			<Heading id="proxies">Behind a proxy</Heading>
@@ -157,7 +168,8 @@ view! = |_|
 				client can write anything in that header too, so it is read only as far as the app says its own
 				proxies wrote it. Take a request from 10.0.0.2, the app's proxy, whose
 				<code>X-Forwarded-For</code> is <code>6.6.6.6, 198.51.100.4</code>: the client wrote the first
-				address, the proxy added the second. Who the client is, by each way to trust, as
+				address, the proxy added the second. The connection's address is the request's <code>peer</code>
+				(<code>Server.Request</code>). Who the client is, by each way to trust, as
 				<code>ClientIp.of</code> worked it out when this page was built:
 			</p>
 			<TableWrap>
@@ -172,7 +184,7 @@ view! = |_|
 					It checks the connection came from one of them, so a client reaching the server directly can't
 					name anyone it likes.
 				</li>
-				<li><code>Header(name)</code> reads one header a proxy sets, such as <code>fly-client-ip</code> or <code>cf-connecting-ip</code>.</li>
+				<li><code>Header(name)</code> reads one header a proxy sets in place of the client's, such as <code>fly-client-ip</code>, <code>cf-connecting-ip</code> or <code>x-real-ip</code>.</li>
 			</ul>
 			<p>
 				<code>Proxies(Ip.private)</code> is right both with no proxy in front and behind one in the server's
@@ -190,7 +202,7 @@ view! = |_|
 						<tr><td><code>{"Guard.methods([\"GET\", \"POST\"])"}</code></td><td>refuses any other method, <code>405</code>, with <code>Allow</code></td></tr>
 						<tr><td><code>{"Guard.hosts([\"example.com\", \"*.example.com\"])"}</code></td><td>refuses any other <code>Host</code>, <code>400</code></td></tr>
 						<tr><td><code>{"Guard.ips({ allow, deny, trust })"}</code></td><td>refuses an address in <code>deny</code>, or not in <code>allow</code> when it lists any, <code>403</code></td></tr>
-						<tr><td><code>{"Guard.under(\"/api\", guard)"}</code></td><td>runs <code>guard</code> for paths under <code>/api</code> only</td></tr>
+						<tr><td><code>{"Guard.under(\"/api\", guard)"}</code></td><td>runs <code>guard</code> for <code>/api</code> and the paths under it only (not <code>/apiary</code>), whichever directories their files are in</td></tr>
 					</tbody>
 				</table>
 			</TableWrap>
@@ -203,7 +215,10 @@ view! = |_|
 				The Content-Security-Policy fits a Roc Solid app: scripts and WebAssembly from the site's own
 				origin (a page needs <code>'wasm-unsafe-eval'</code> to start its wasm under a CSP), inline styles
 				(components write <code>{"style=\"…\""}</code>), and calls to the site's own server.
-				<code>Security.directive</code> changes one directive (to allow images from another host, say).
+				<code>Security.directive</code> changes one directive, to allow images from another host, say:
+			</p>
+			<Code source={"{ ..Security.defaults, content_security_policy: Security.csp(Security.directive(Security.directives, \"img-src\", [\"'self'\", \"https://images.example.com\"])) }"} numbers={Bool.False} />
+			<p>
 				Under <code>--dev</code> there is no <code>Strict-Transport-Security</code>, and the CSP only
 				reports: a violation shows in the console instead of breaking the page. The dev server's reload
 				script is the site's own file (<code>/__reload.js</code>), so it is no violation.
@@ -218,31 +233,34 @@ view! = |_|
 				<table>
 					<thead><tr><th>Module</th><th>What it does</th></tr></thead>
 					<tbody>
-						<tr><td><code>RateLimit</code></td><td>a limit: <code>per_second</code>, <code>per_minute</code>, <code>per_hour</code>, <code>per(n, window_ms)</code>, <code>.sliding()</code>; <code>fresh</code>, <code>check(state, now)</code>, <code>idle</code>, <code>headers</code>, <code>explain</code></td></tr>
-						<tr><td><code>Tally</code></td><td>many clients' states by key, bounded: <code>Tally.hit(tally, limit, key, now, room)</code>; <code>to_str</code>, <code>from_str</code>, <code>shard</code></td></tr>
-						<tr><td><code>ClientIp</code></td><td><code>ClientIp.of(trust, peer, headers)</code>, by <code>Direct</code>, <code>Header(name)</code>, <code>Hops(n)</code> or <code>Proxies(cidrs)</code></td></tr>
-						<tr><td><code>Ip</code></td><td>IPv4 and IPv6 addresses and ranges: <code>parse</code>, <code>to_str</code>, <code>cidr</code>, <code>cidrs</code>, <code>within</code>, <code>within_any</code>, <code>key</code>, <code>private</code></td></tr>
-						<tr><td><code>Security</code></td><td>security headers: <code>defaults</code>, <code>directives</code>, <code>directive</code>, <code>csp</code>, <code>headers</code></td></tr>
-						<tr><td><code>Checks</code></td><td>checks on a request: <code>methods</code>, <code>hosts</code>, <code>body_size</code>, <code>ips</code></td></tr>
+						<tr><td><code>RateLimit</code></td><td>a limit, as arithmetic: <code>per_second(n)</code>, <code>per_minute(n)</code>, <code>per_hour(n)</code>, <code>per(n, window_ms)</code> (token buckets), <code>.sliding()</code>; <code>fresh(now)</code>, <code>check(state, now)</code>, <code>idle(state, now)</code>; <code>headers</code> and <code>explain</code> for a refusal; the <code>State</code> and <code>Decision</code> records</td></tr>
+						<tr><td><code>Tally</code></td><td>many clients' states by key, bounded: <code>Tally.empty</code>, <code>Tally.hit(tally, limit, key, now, room)</code>, <code>len</code>, <code>keeps</code>, <code>to_str</code>, <code>from_str</code>, <code>shard(key, count)</code></td></tr>
+						<tr><td><code>ClientIp</code></td><td>who sent a request, behind the proxies the app trusts: <code>ClientIp.of(trust, peer, headers)</code>, with a <code>Trust</code> of <code>Direct</code>, <code>Header(name)</code>, <code>Hops(n)</code> or <code>Proxies(cidrs)</code>; <code>forwarded_for(headers)</code></td></tr>
+						<tr><td><code>Ip</code></td><td>IPv4 and IPv6 addresses and ranges: <code>parse</code>, <code>to_str</code>, <code>cidr</code>, <code>cidrs</code>, <code>within</code>, <code>within_any</code>, <code>key</code> (an IPv6 client by its /64), <code>private</code></td></tr>
+						<tr><td><code>Security</code></td><td>security headers: <code>defaults</code>, the CSP's <code>directives</code>, <code>directive</code> to change one, <code>csp</code>, <code>{"headers(config, { dev })"}</code>, <code>added</code></td></tr>
+						<tr><td><code>Checks</code></td><td>plain checks on a request, each <code>{"Ok({})"}</code> or a <code>Refusal</code> (status, headers, body): <code>methods</code>, <code>hosts</code>, <code>body_size</code>, <code>ips</code></td></tr>
 					</tbody>
 				</table>
 			</TableWrap>
 			<p>
-				The server half: <code>Guard</code> holds the guards, and <code>Kept</code> the rate limits' tallies.
-				Only the server compiles these two. A tally's shard is crypto's <code>Hash</code>.
+				The server half: <code>Guard</code> holds the guards, and <code>Kept</code> the rate limits' tallies
+				between requests. They import the server platform (<code>Middleware</code>, <code>Server</code>,
+				<code>Endpoint</code>, <code>Time</code>, <code>Env</code>, <code>Log</code>, <code>Kv</code>), so only
+				the server compiles these two, and the browser's half sees only <code>browser.roc</code>'s modules. A
+				tally's shard is crypto's <code>Hash</code> (<code>Hash.bucket(key, count)</code>), which the package
+				names in its own header, so the app doesn't have to.
 			</p>
 			<Code title={Sources.guard_middleware_api.file} source={Sources.guard_middleware_api.rocx} numbers={Bool.False} />
-			<p>
-				The <a href="https://github.com/Roc-Solid/rocx/blob/master/packages/guard/README.md">package's
-				README</a> has the whole API in one place.
-			</p>
 
 			<Heading id="status">Tested, and limits</Heading>
 			<p>
 				Every module is tested by its <code>expect</code>s, and the middleware in
-				<code>packages/guard/example/</code>, asked over HTTP. Its login limit answers <code>429</code> on
-				the sixth try with the headers above, also to clients whose <code>X-Forwarded-For</code> isn't an
-				address (they share one count).
+				<code>packages/guard/example/</code>, asked over HTTP by <code>example/test/guard.test.mjs</code>
+				(<code>just test-server</code> runs it). Its login limit answers <code>429</code> on the sixth try
+				with <code>Retry-After</code> and <code>RateLimit-Policy</code>, and a plain form's refusal goes back
+				to its page with a flash. Clients whose <code>X-Forwarded-For</code> isn't an address share one count
+				(<code>unknown</code>), so the sixth of them is refused too. Checked by hand when the package was
+				built, with no automated test: the <code>/api</code> limit counting users and addresses apart.
 			</p>
 			<Note>
 				The server reads a request's body, up to 16 MiB (or its <code>--max-body</code>), before any

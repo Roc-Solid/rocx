@@ -111,8 +111,11 @@ view! = |_|
 				in both copies
 				(<code>{"Endpoint.checked(Endpoint.remote(\"POST\", \"/api/signup\"), Signup.form)"}</code>), so a
 				page's submission is read with the form too, and <code>/openapi.json</code> documents the body with
-				the form's schema. A handler refuses what only it can check (a name already taken) with
-				<code>Issues.refusal</code>. This site's handler:
+				the form's schema. The form's record is the endpoint's arg, read and written as JSON like any other;
+				a day (<a href={Paths.ecosystem_time}>packages/time</a>'s <code>Date</code>) is its text. A handler
+				refuses what only it can check (a name already taken) with the same shape:
+				<code>{"Err(Issues.refusal([Issues.at_field(\"name\", Custom(\"taken\", \"That name is taken\"))]))"}</code>.
+				This site's handler:
 			</p>
 			<Code title={Sources.forms_endpoint.file} source={Sources.forms_endpoint.rocx} />
 			<p>
@@ -147,14 +150,34 @@ view! = |_|
 			</p>
 			<Code title={Sources.forms_demo.file} source={Sources.forms_demo.rocx} />
 			<p>
-				An app's page posts to its endpoint instead: make the live form with
-				<code>LiveForm.of!(Signup.form, Api.post_api_signup({"{}"}))</code> and write
-				<code>{"<form method=\"post\" action={live.url()} novalidate>"}</code>, with no
-				<code>on:submit</code>. With the runtime, the form is sent in the background; the page stays and shows
-				the endpoint's issues at their fields. Without it, the browser posts the form, and the page comes
-				back with what was typed (passwords aside) and the issues (a
-				<a href={"${Paths.calls}#forms"}>submission</a> read from the flash).
+				An app's page posts to its endpoint instead, with no <code>on:submit</code>. A
+				<code>{"<select>"}</code> has no component: hand its changes to the live form, as here for a plan
+				(<code>{"Form.choice(\"plan\", [(\"free\", Free), (\"pro\", Pro)])"}</code>).
+				<code>pending!()</code> is true while the form is on its way:
 			</p>
+			<Code title="routes/signup/+page.rocx, in part" source={signup_page} numbers={Bool.False} />
+			<p>
+				<code>novalidate</code> turns off the browser's own bubbles, so only the package's messages show.
+				Leave it out, and the browser also holds a send back on what the inputs' attributes say, in its own
+				words. Either way, the endpoint has the last word.
+			</p>
+			<p>
+				With the runtime, the form is sent with <code>fetch</code>, since the live form reads its endpoint's
+				submission (a form nothing reads is posted as the browser would, D-118). The page stays, unless the
+				endpoint redirects, and shows the endpoint's issues at their fields. Without the runtime, the browser
+				posts the form, and the page comes back with what was typed (passwords aside) and the issues (a
+				<a href={"${Paths.calls}#forms"}>submission</a> read from the flash). When an issue shows:
+			</p>
+			<ul>
+				<li>A field's own issues show once you leave the field, and from then on change as you type.</li>
+				<li>Every field's issues show once the form has been sent.</li>
+				<li>The endpoint's issues stay at a field until you type in it again.</li>
+				<li>
+					After a plain post (no runtime) that the endpoint refused, the page comes back with what was typed
+					and the endpoint's issues. After one it accepted, the form starts afresh, with its
+					<code>values</code> if it was <code>filled!</code>.
+				</li>
+			</ul>
 			<p>
 				An edit form starts filled in:
 				<code>{"LiveForm.filled!(TaskForm.editing, save, [(\"title\", task.title), (\"notes\", task.notes)])"}</code>.
@@ -162,12 +185,22 @@ view! = |_|
 				issue, keeping the inputs and focus (Start again, in the demo).
 			</p>
 			<p>
-				The runtime empties a form whose send succeeded: its inputs go back to what the page wrote in them,
-				and the <code>LiveForm</code> starts afresh with them, so an add form is ready for the next, and
-				<code>accepted!()</code> stays true for a "Saved" to show. An edit form that stays on its page
-				after a save says <code>data-rocx-keep</code> on its <code>{"<form>"}</code>, to keep what was
-				saved, in its inputs and in the live form alike.
-				<a href={Paths.examples_tasks}>examples/tasks</a> has an add form and an edit form.
+				The runtime empties a form whose send succeeded (D-122): its inputs go back to what the page wrote in
+				them, and the <code>LiveForm</code> starts afresh with them (<code>Submission.emptied!</code>), so an
+				add form is ready for the next, and <code>accepted!()</code> stays true for a "Saved" to show. An edit
+				form that stays on its page after a save says <code>data-rocx-keep</code> on its
+				<code>{"<form>"}</code>, to keep what was saved, in its inputs and in the live form alike. An edit form
+				whose endpoint redirects needs neither. <a href={Paths.examples_tasks}>examples/tasks</a> has both
+				kinds: <code>TaskForm.roc</code> is the schema, <code>components/AddTask.rocx</code> the add form,
+				and <code>routes/api/lists/[id]/+server.roc</code> the endpoint; its task page's edit form goes back
+				to the list.
+			</p>
+			<p>
+				A <code>Secret</code> field is never written back into a page. When a plain post is refused, the
+				platform keeps the flash (what was typed, and the refusal) in the server's memory for a minute; the
+				cookie holds only its id. The page never fills an <code>{"<input type=\"password\">"}</code> in again,
+				and leaves such a field out of what it notes for the browser. <code>LiveForm</code> leaves
+				<code>form.secrets()</code> out of what it types in again, so the person types the password again.
 			</p>
 
 			<Heading id="values">Values and their checks</Heading>
@@ -186,21 +219,19 @@ view! = |_|
 							<td><code>Str</code>, as typed</td>
 							<td>
 								<code>Trim</code>, <code>Lowercase</code>, <code>CollapseSpaces</code> (each changes
-								the text for
-								the checks after it); <code>Required</code>; <code>MinLength(n)</code>,
-								<code>MaxLength(n)</code>
-								(characters); <code>Matches(pattern)</code> (the whole text); <code>Email</code> (as
-								<code>{"<input type=\"email\">"}</code> checks one); <code>Url</code>
-								(<code>http</code> or
-								<code>https</code>); <code>OneOf(options)</code>; <code>Secret</code> (a password,
-								never written
-								back into a page)
+								the text for the checks after it, and for what is read); <code>Required</code>;
+								<code>MinLength(n)</code>, <code>MaxLength(n)</code> (in characters: code points);
+								<code>Matches(pattern)</code> (the whole text, as the <code>pattern</code> attribute
+								checks it); <code>Email</code> (as <code>{"<input type=\"email\">"}</code> checks one);
+								<code>Url</code> (<code>http</code> or <code>https</code>, a host, no spaces);
+								<code>OneOf(options)</code>; <code>Secret</code> (a password:
+								<code>type="password"</code>, never written back into a page)
 							</td>
 						</tr>
-						<tr><td><code>Value.int(checks)</code></td><td><code>I64</code>: <code>42</code>, <code>-3</code>, <code>+7</code></td><td><code>Min(n)</code>, <code>Max(n)</code>, <code>Step(n)</code> (counted from the <code>Min</code>, or from 0, as a browser's <code>step</code> is)</td></tr>
-						<tr><td><code>Value.dec(checks)</code></td><td><code>Dec</code>: <code>2.5</code>, <code>.5</code>; no exponent</td><td><code>Min(x)</code>, <code>Max(x)</code>, <code>Step(x)</code></td></tr>
+						<tr><td><code>Value.int(checks)</code></td><td><code>I64</code>: <code>42</code>, <code>-3</code>, <code>+7</code>, with white space around it allowed</td><td><code>Min(n)</code>, <code>Max(n)</code>, <code>Step(n)</code> (counted from the <code>Min</code>, or from 0, as a browser's <code>step</code> is)</td></tr>
+						<tr><td><code>Value.dec(checks)</code></td><td><code>Dec</code>: <code>2.5</code>, <code>.5</code>, <code>-0.75</code>; a <code>.</code> before the decimals, no exponent</td><td><code>Min(x)</code>, <code>Max(x)</code>, <code>Step(x)</code></td></tr>
 						<tr><td><code>Value.checkbox(checks)</code></td><td><code>Bool</code>: sent or not</td><td><code>[Required]</code>: it must be ticked</td></tr>
-						<tr><td><code>Value.choice(options)</code></td><td>what the option stands for: <code>{"[(\"free\", Free), (\"pro\", Pro)]"}</code></td><td>one of them</td></tr>
+						<tr><td><code>Value.choice(options)</code></td><td>what the chosen option stands for: <code>{"[(\"free\", Free), (\"pro\", Pro)]"}</code> reads <code>"pro"</code> as <code>Pro</code></td><td>one of them</td></tr>
 						<tr><td><code>Value.date(checks)</code></td><td>a <code>Date</code> (<a href={Paths.ecosystem_time}>packages/time</a>'s): <code>2026-11-21</code></td><td><code>Min("2026-01-01")</code>, <code>Max(…)</code></td></tr>
 					</tbody>
 				</table>
@@ -210,10 +241,15 @@ view! = |_|
 				<code>.check(ok, code)</code> adds your own check, and <code>.map</code> and <code>.try_map</code>
 				turn
 				the value into another type (a <code>Username</code>, an <code>Isbn</code>) or an issue.
+				<code>value.parse(raw)</code> reads one value on its own:
 			</p>
+			<Code source={value_checks} numbers={Bool.False} />
 			<p>
-				A bad pattern crashes where the value is made. Roc computes top-level values at compile time, so a
-				typo in a top-level form's pattern stops the build instead of reaching a user.
+				A value also says what a browser's constraint attributes are for it (<code>.attributes()</code>),
+				its JSON Schema (<code>.schema()</code>), and whether it must be given (<code>.is_required()</code>).
+				A bad pattern, or a bad day in a date's <code>Min</code> or <code>Max</code>, crashes where the value
+				is made. Roc computes top-level values at compile time, so a typo in a top-level form's pattern stops
+				the build instead of reaching a user.
 			</p>
 
 			<Heading id="forms">Putting fields together</Heading>
@@ -221,16 +257,22 @@ view! = |_|
 				<table>
 					<thead><tr><th>Function</th><th>What it does</th></tr></thead>
 					<tbody>
-						<tr><td><code>Form.text(name, checks)</code>, <code>int</code>, <code>dec</code>, <code>checkbox</code>, <code>choice</code>, <code>date</code></td><td>the field posted as <code>name</code>, read as that kind of value</td></tr>
-						<tr><td><code>Form.field(name, value)</code></td><td>the same, for any <code>Value</code></td></tr>
-						<tr><td><code>Form.optional(name, value)</code></td><td><code>Err(Missing)</code> when left empty, otherwise read</td></tr>
-						<tr><td><code>Form.list(name, value, [MinItems(n), MaxItems(n)])</code></td><td>every value posted as <code>name</code> (boxes that share a name); an item's issues at <code>name[i]</code></td></tr>
+						<tr><td><code>Form.field(name, value)</code></td><td>the field posted as <code>name</code>, read as <code>value</code> says (its first value; <code>""</code> if it wasn't sent)</td></tr>
+						<tr><td><code>Form.text(name, checks)</code>, <code>int</code>, <code>dec</code>, <code>checkbox</code>, <code>choice</code>, <code>date</code></td><td>short for <code>Form.field(name, Value.text(checks))</code>, and so on</td></tr>
+						<tr><td><code>Form.optional(name, value)</code></td><td><code>Err(Missing)</code> when left empty (or only white space), otherwise read: a <code>Try(a, [Missing])</code></td></tr>
+						<tr><td><code>Form.list(name, value, [MinItems(n), MaxItems(n)])</code></td><td>every value posted as <code>name</code> (boxes that share a name, a <code>{"<select multiple>"}</code>), empty ones left out. An item's issues are at <code>name[i]</code>, the list's own at <code>name</code></td></tr>
 						<tr><td><code>{"{ a: …, b: … }.Form"}</code></td><td>the record builder: every field read, all their issues kept</td></tr>
-						<tr><td><code>.check(ok, code)</code>, <code>.check_at(field, ok, code)</code></td><td>a check of your own, its issue at the form's own field, or at another one: a check across fields</td></tr>
-						<tr><td><code>.map(f)</code>, <code>.try_map(f)</code>, <code>.message(text)</code></td><td>what was read, made into another value; its issues with this message</td></tr>
-						<tr><td><code>.parse(fields)</code>, <code>.parse_body(body)</code>, <code>.issues(fields)</code></td><td>the record, or every issue: from fields (as <code>Server.form_fields</code> reads them) or from a form's body</td></tr>
-						<tr><td><code>.attributes(name)</code>, <code>.json_schema()</code></td><td>the attributes a browser checks a field by; the form as JSON Schema</td></tr>
-						<tr><td><code>.names()</code>, <code>.is_list(name)</code>, <code>.secrets()</code></td><td>its fields; whether one takes several values; the <code>Secret</code> ones</td></tr>
+						<tr><td><code>Form.always(value)</code></td><td>a form with no fields that reads as <code>value</code>: a constant in a record builder</td></tr>
+						<tr><td><code>.check(ok, code)</code></td><td>adds <code>code</code> unless <code>ok(value)</code>, at the form's own field (a field's name; <code>""</code> for a whole form, an issue to show above it)</td></tr>
+						<tr><td><code>.check_at(field, ok, code)</code></td><td>the same, with the issue at <code>field</code>: a check across fields. It runs once every field can be read, even if some have issues</td></tr>
+						<tr><td><code>.map(f)</code>, <code>.try_map(f)</code></td><td>what was read, made into another value (<code>try_map</code>: or into an issue)</td></tr>
+						<tr><td><code>.message(text)</code></td><td>its issues, with this message instead (the code stays)</td></tr>
+						<tr><td><code>.parse(fields)</code>, <code>.parse_body(body)</code></td><td>the record, or every issue: from fields (<code>{"List({ name : Str, value : Str })"}</code>, as <code>Server.form_fields</code> reads them), or from a URL-encoded body</td></tr>
+						<tr><td><code>.issues(fields)</code></td><td>what is wrong, <code>[]</code> if nothing</td></tr>
+						<tr><td><code>.attributes(name)</code></td><td>what a browser's constraint attributes say of a field: <code>{"{ type, required, minlength, maxlength, pattern, min, max, step }"}</code>, each text one <code>""</code> when there is none, for <code>??=</code></td></tr>
+						<tr><td><code>.json_schema()</code></td><td>the form as a JSON Schema object: each field's type and checks (<code>minLength</code>, <code>pattern</code>, <code>format</code>, <code>minimum</code>, <code>enum</code>…), and the fields it requires</td></tr>
+						<tr><td><code>.names()</code>, <code>.is_list(name)</code>, <code>.secrets()</code></td><td>its fields' names; whether one takes several values; the <code>Secret</code> ones</td></tr>
+						<tr><td><code>Form.decode(body)</code></td><td>a URL-encoded body (<code>name=Ada+L&amp;tag=a&amp;tag=b</code>) as fields, in order</td></tr>
 					</tbody>
 				</table>
 			</TableWrap>
@@ -251,16 +293,30 @@ view! = |_|
 				</table>
 			</TableWrap>
 			<p>
-				<code>Issues.at(issues, field)</code> picks out a field's issues, and <code>Issues.under</code> a
-				list's, its items' too. <code>Issues.refusal</code> is an endpoint's <code>422</code>, and
-				<code>Issues.from_problem</code> reads one back from a submission's <code>error!()</code> or an
-				endpoint's <code>send!</code>.
+				The numbers in <code>TooSmall</code>, <code>TooLarge</code> and <code>NotStep</code> are
+				<code>Dec</code>s, so a code says the same whether its field reads an <code>I64</code> or a
+				<code>Dec</code>. <code>NotStep(below, above)</code> carries the nearest values that fit.
 			</p>
+			<TableWrap>
+				<table>
+					<thead><tr><th>Function</th><th>What it does</th></tr></thead>
+					<tbody>
+						<tr><td><code>Issues.at_field(field, code)</code></td><td>an issue at <code>field</code>, with the code's English: what a handler refuses with, after the form</td></tr>
+						<tr><td><code>Issues.status</code></td><td><code>422</code>, the status a refusal of invalid input has</td></tr>
+						<tr><td><code>Issues.english(code)</code></td><td>the default English, a short sentence with no full stop: <code>"Use at least 3 characters"</code></td></tr>
+						<tr><td><code>Issues.key(code)</code>, <code>Issues.params(code)</code></td><td>what a table of translations is keyed by: <code>"too_short"</code>, <code>{"[{ name: \"min\", value: \"3\" }]"}</code>; a custom code's own key</td></tr>
+						<tr><td><code>Issues.at(issues, field)</code>, <code>under</code>, <code>messages</code></td><td>a field's issues (<code>under</code>: its list items' too, <code>tags[0]</code>, <code>tags[1]</code>…), and their messages</td></tr>
+						<tr><td><code>Issues.to_json</code>, <code>Issues.from_json</code></td><td>the issues as JSON, and back</td></tr>
+						<tr><td><code>Issues.refusal(issues)</code></td><td>an endpoint's refusal: <code>Json(422, json)</code>, which is an <code>Endpoint.Refusal</code> sent as <code>application/json</code></td></tr>
+						<tr><td><code>Issues.from_problem(problem)</code></td><td>the issues of a <code>422</code>, from the <code>Server.Problem</code> that a submission's <code>error!()</code> or an endpoint's <code>send!</code> gives; <code>[]</code> for any other problem</td></tr>
+					</tbody>
+				</table>
+			</TableWrap>
 
 			<Heading id="regex">Patterns</Heading>
 			<p>
 				Roc has no regular expressions, so the package has an engine in plain Roc. A pattern compiles once,
-				to a program; a Pike VM runs it over the text, following every possible match at once, one step per
+				to a program (a Thompson NFA); a Pike VM runs it over the text, following every possible match at once, one step per
 				character, so no pattern or text can make it slow. The price: no backreferences, no lookaround. The
 				syntax is JavaScript's, so a pattern means the same in an input's <code>pattern</code> attribute:
 				characters and
@@ -280,35 +336,82 @@ view! = |_|
 				The last row is the classic trap: a backtracking engine (JavaScript's, say) tries hundreds of
 				millions of ways to split those a's into groups before saying no. Here it is one step per character.
 				<code>Regex.compile</code> says what is wrong with a pattern, and where;
-				<code>Regex.must</code> crashes instead, which in a top-level value stops the build.
+				<code>Regex.must</code> crashes instead, which in a top-level value stops the build, and
+				<code>regex.source()</code> is the pattern as it was written. The syntax:
+			</p>
+			<TableWrap>
+				<table>
+					<thead><tr><th>Syntax</th><th>Matches</th></tr></thead>
+					<tbody>
+						<tr><td><code>a</code>, <code>\.</code>, <code>\\</code>, <code>\n</code>, <code>\t</code>, <code>\xE9</code>, <code>é</code>, <code>{"\\u{1F600}"}</code></td><td>that character</td></tr>
+						<tr><td><code>.</code></td><td>any character but a line break</td></tr>
+						<tr><td><code>[abc]</code>, <code>[a-z0-9_]</code>, <code>[^,;]</code></td><td>one of them; one that isn't</td></tr>
+						<tr><td><code>\d</code> <code>\w</code> <code>\s</code>, <code>\D</code> <code>\W</code> <code>\S</code></td><td>a digit, a word character (<code>[A-Za-z0-9_]</code>), white space (JavaScript's); and their opposites</td></tr>
+						<tr><td><code>^</code>, <code>$</code></td><td>the start, the end of the text</td></tr>
+						<tr><td><code>\b</code>, <code>\B</code></td><td>a word's edge; anywhere else</td></tr>
+						<tr><td><code>(…)</code>, <code>(?:…)</code></td><td>a group</td></tr>
+						<tr><td><code>a|b</code></td><td>either, the first preferred</td></tr>
+						<tr><td><code>*</code>, <code>+</code>, <code>?</code>, <code>{"{2}"}</code>, <code>{"{2,}"}</code>, <code>{"{2,5}"}</code></td><td>so many times; with <code>?</code> after (<code>*?</code>), as few as can be</td></tr>
+					</tbody>
+				</table>
+			</TableWrap>
+			<Code source={regex_calls} numbers={Bool.False} />
+			<p>
+				A character is a code point (<code>.</code> matches <code>é</code> whole). A repeat is at most 1000
+				times, and a program at most 20000 steps. There are no flags (write <code>[A-Za-z]</code> for any
+				case) and no captures (<code>find</code> gives the whole match). A browser compiles
+				<code>pattern</code> with the <code>v</code> flag, which wants <code>-</code>, <code>(</code>,
+				<code>)</code>, <code>[</code>, <code>{"{"}</code>, <code>{"}"}</code>, <code>/</code> and
+				<code>|</code> escaped inside a class. Escape them, and both sides agree.
 			</p>
 
 			<Heading id="components">The components</Heading>
 			<p>
 				rocx copies the components into your app (<code>Generated/forms/</code>), as it does the
-				<a href={Paths.ecosystem_charts}>charts</a>. <code>import forms.TextField</code> imports the copy.
+				<a href={Paths.ecosystem_charts}>charts</a>, so each half of the app compiles them on its own
+				platform. <code>import forms.TextField</code> imports the copy.
 			</p>
 			<TableWrap>
 				<table>
 					<thead><tr><th>Component</th><th>Props</th></tr></thead>
 					<tbody>
-						<tr><td><code>{"<TextField>"}</code></td><td><code>live</code>, <code>name</code>, <code>label</code>; <code>hint</code>, <code>type</code> (when the checks don't give one: <code>tel</code>, <code>search</code>), <code>autocomplete</code></td></tr>
+						<tr><td><code>{"<TextField>"}</code></td><td><code>live</code>, <code>name</code>, <code>label</code>; <code>hint</code> (shown under the label, and read with the input), <code>type</code> (the input's, when its checks don't give one: <code>tel</code>, <code>search</code>), <code>autocomplete</code></td></tr>
 						<tr><td><code>{"<CheckboxField>"}</code></td><td><code>live</code>, <code>name</code>, <code>label</code></td></tr>
-						<tr><td><code>{"<IssueSummary>"}</code></td><td><code>live</code>, <code>title</code>: once the form is sent, its issues, each a link to its field; <code>labels</code>, the fields' labels by name, so a link says which field it is about (<code>Name: Fill this in</code>)</td></tr>
+						<tr><td><code>{"<IssueSummary>"}</code></td><td><code>live</code>, <code>title</code>: once the form is sent and has issues, a list of them, each a link to its field (<code>role="alert"</code>); <code>labels</code> (<code>{"[(\"name\", \"Name\")]"}</code>), the fields' labels by name, so a link says which field it is about (<code>Name: Fill this in</code>)</td></tr>
 					</tbody>
 				</table>
 			</TableWrap>
+			<p>
+				A field's input carries the attributes its checks give (<code>type="email"</code>,
+				<code>required</code>, <code>minlength</code>, <code>pattern</code>, <code>min</code>,
+				<code>max</code>, <code>step</code>), <code>aria-invalid</code>, and <code>aria-describedby</code>
+				naming its hint and its issues. A field keeps room under its input for an issue, so an issue that
+				appears as you leave the field (by pressing Send, say) moves nothing below it, and the press still
+				lands on Send.
+			</p>
+			<p>
+				<code>LiveForm.of!(form, endpoint)</code> is the form's state in a component: what is typed, which
+				fields were left, whether it was sent, and what the endpoint refused (through
+				<code>Router.use_submission!</code>). Call it once, where the component makes its signals.
+			</p>
 			<TableWrap>
 				<table>
 					<thead><tr><th>LiveForm</th><th>What it is</th></tr></thead>
 					<tbody>
-						<tr><td><code>LiveForm.of!(form, endpoint)</code></td><td>a form that posts to <code>endpoint</code> (through <code>Router.use_submission!</code>): the endpoint's issues show at their fields</td></tr>
-						<tr><td><code>LiveForm.filled!(form, endpoint, values)</code></td><td>the same, starting with <code>values</code> typed in, field by field (<code>[("title", task.title)]</code>; a ticked box is <code>("done", "on")</code>)</td></tr>
-						<tr><td><code>LiveForm.local!(form)</code>, <code>local_filled!(form, values)</code></td><td>a form that posts nowhere, checked as it is typed, for an <code>on:submit</code> handler to read</td></tr>
-						<tr><td><code>live.reset!()</code>, <code>accepted!()</code></td><td>from a handler, start afresh where it is, issues forgotten; whether the endpoint accepted what was last sent (the live form starts afresh as the runtime empties the form then)</td></tr>
-						<tr><td><code>live.value!(name)</code>, <code>input!(name, value)</code>, <code>leave!(name)</code></td><td>what a field holds; for <code>on:input.value</code>; for <code>on:blur</code></td></tr>
-						<tr><td><code>live.issues!(name)</code>, <code>invalid!(name)</code>, <code>all_issues!()</code></td><td>the issues to show now: a field's once it is left, every field's once the form is sent</td></tr>
-						<tr><td><code>live.show_all!()</code>, <code>fields!()</code>, <code>url()</code></td><td>show every issue from now on; what is typed, for <code>form.parse</code>; the form's <code>action</code></td></tr>
+						<tr><td><code>LiveForm.of!(form, endpoint)</code></td><td>a live form that posts to <code>endpoint</code>, empty</td></tr>
+						<tr><td><code>LiveForm.filled!(form, endpoint, values)</code></td><td>the same, starting with <code>values</code> typed in, field by field: an edit form's record as it is now, <code>{"[(\"title\", task.title), (\"notes\", task.notes)]"}</code>. A ticked box is <code>{"(\"done\", \"on\")"}</code>; leave out one that isn't</td></tr>
+						<tr><td><code>LiveForm.local!(form)</code>, <code>local_filled!(form, values)</code></td><td>a live form that posts nowhere, for an <code>on:submit</code> handler that shows every issue (<code>show_all!</code>) and reads the form (<code>form.parse(live.fields!())</code>), then sends it itself (<code>Api.x(params).send!(arg)</code>) or keeps it in the browser</td></tr>
+						<tr><td><code>live.reset!()</code></td><td>from a handler: starts afresh where it is. What it started with is typed in again, no field is left, nothing is sent, and the endpoint's answer is forgotten, so no issue shows. The inputs stay, and so does focus</td></tr>
+						<tr><td><code>live.accepted!()</code></td><td>whether the endpoint accepted what the runtime last sent (answered with its result, not a refusal), until <code>reset!</code>: a "Saved" to show. The live form starts afresh as the runtime empties the form then</td></tr>
+						<tr><td><code>live.url()</code></td><td>the endpoint's URL, for the form's <code>action</code> (<code>""</code> for a local form)</td></tr>
+						<tr><td><code>live.value!(name)</code>, <code>values!(name)</code>, <code>checked!(name, value)</code></td><td>what is typed in a field; all of a list's values; whether a box is ticked</td></tr>
+						<tr><td><code>live.input!(name, value)</code></td><td>from <code>on:input.value</code>: what a field holds now</td></tr>
+						<tr><td><code>live.toggle!(name, value, ticked)</code></td><td>from <code>on:change.checked</code> (<code>"on"</code> for a lone box)</td></tr>
+						<tr><td><code>live.leave!(name)</code></td><td>from <code>on:blur</code>: the field's issues show from now on</td></tr>
+						<tr><td><code>live.show_all!()</code>, <code>live.fields!()</code></td><td>every field's issues show from now on, as after a send; what is typed, as the form would post it</td></tr>
+						<tr><td><code>live.issues!(name)</code>, <code>invalid!(name)</code></td><td>the issues to show at a field now, and whether it has any (for <code>aria-invalid</code>)</td></tr>
+						<tr><td><code>live.all_issues!()</code>, <code>sent!()</code>, <code>pending!()</code></td><td>every issue to show (the form's own first); whether it was sent; whether it is on its way</td></tr>
+						<tr><td><code>live.attributes(name)</code>, <code>LiveForm.field_id(name)</code></td><td>a field's constraint attributes; its input's <code>id</code> (<code>field-email</code>)</td></tr>
 					</tbody>
 				</table>
 			</TableWrap>
@@ -316,33 +419,50 @@ view! = |_|
 				Colours come from <code>--form-invalid</code>, <code>--form-border</code>, <code>--form-muted</code>
 				and
 				<code>--form-radius</code>; the demo sets them from this site's tokens.
-				The <a href="https://github.com/Roc-Solid/rocx/blob/master/packages/forms/README.md">package's
-				README</a> lists every function, and when each issue shows.
+				<a href="#page">In the page</a> says when each issue shows.
 			</p>
 
 			<Heading id="status">Not yet</Heading>
 			<p>
-				Everything above works today; <code>roc test packages/forms/main.roc</code> runs the package's
-				<code>expect</code>s. Waiting on proposals in <code>packages/forms/PROPOSALS.md</code>:
+				Everything above works today. The rules are plain Roc on no platform, so the browser's half and the
+				server's run the same code, and <code>roc test packages/forms/main.roc</code> runs their
+				<code>expect</code>s with nothing else. Waiting on proposals in
+				<code>packages/forms/PROPOSALS.md</code>:
 			</p>
 			<ul>
 				<li>
 					The platform's own refusal with field issues (RFC 9457 problem details). Today it is a
 					<code>422</code> with the issues' JSON (<code>application/json</code>), which
-					<code>Issues.from_problem</code> reads back.
+					<code>Issues.from_problem</code> reads back. <code>Server.explain</code> would show that JSON to a
+					person.
 				</li>
 				<li>
 					Holding back a send in the browser when the form has issues. Today it always reaches the endpoint,
 					which refuses it with the same issues.
 				</li>
 			</ul>
-			<p>
-				And for now: decimals use a <code>.</code>; patterns have no flags or captures;
-				<code>form.parse_body(text)</code> (for a page holding a form's text) reads URL-encoded only (the
-				platform reads an endpoint's body for the form, JSON too). <code>LiveForm</code> shows a
-				<code>422</code>'s issues; another refusal (a <code>403</code>, a <code>500</code>) is the
-				submission's <code>error!()</code> to show.
-			</p>
+			<p>And for now:</p>
+			<ul>
+				<li>
+					<code>form.parse_body(text)</code> reads a URL-encoded body only. An endpoint's body checked by a
+					form (<code>post_body</code>) is read by the platform, multipart and JSON too: a JSON object of
+					fields (text, numbers, yes-or-no, lists of them); a record inside a field is a <code>400</code>.
+				</li>
+				<li>Decimals are written with a <code>.</code>, and no exponent. A locale's <code>1,5</code> is for a translation layer.</li>
+				<li>A pattern has no flags, no captures, and no backreferences or lookaround.</li>
+				<li><code>Url</code> takes <code>http</code> and <code>https</code> only, and checks no more of a host than that it has no spaces.</li>
+				<li>
+					<code>LiveForm</code> shows a <code>422</code>'s issues. Any other refusal (a guard's
+					<code>403</code> or <code>429</code>, a crash's <code>500</code>) shows nothing at the fields:
+					read it from the same submission, <code>use_submission!(endpoint).error!()</code>, and show it
+					with <code>Server.explain</code>.
+				</li>
+				<li>
+					A <code>check_at</code> across fields runs when the whole form can be read, so a number left empty
+					elsewhere keeps it from running. Put the fields it compares in a form of their own (as the
+					passwords <a href="#schema">above</a>), and it runs whenever those can be read.
+				</li>
+			</ul>
 			<details>
 				<summary>The demo: <code>{Sources.forms_demo_file.file}</code></summary>
 				<Code title={Sources.forms_demo_file.file} source={Sources.forms_demo_file.rocx} />
@@ -374,6 +494,18 @@ good_json = "{\"name\":\"Ada\",\"email\":\"ada@example.com\",\"age\":36,\"passwo
 ## What an app's route file says for the endpoint.
 signup_route : Str
 signup_route = "import pf.Server\nimport pf.Endpoint\nimport ../../../Signup\n\n## What POST /api/signup is sent: an account, read and checked by the form.\npost_body = Signup.form\n\npost! : { request : Server.Request, params : {}, context : c, body : Signup.Account } => Try({ welcome : Str }, Endpoint.Refusal)\npost! = |{ body, .. }| Ok({ welcome: \"Welcome, \${body.name}\" })"
+
+## A value checked and changed by the app's own functions, and one read on its own.
+value_checks : Str
+value_checks = "username = Value.text([Trim, Required]).check(|name| !reserved.contains(name), Custom(\"reserved\", \"That name is taken\"))\nisbn = Value.text([Trim, Required]).try_map(|text| Isbn.from_str(text) ?? Err(Custom(\"isbn\", \"Enter an ISBN\")))\n\nValue.int([Min(18)]).parse(\"16\")   # Err([TooSmall(18)])"
+
+## `Regex`'s functions, each with what it gives.
+regex_calls : Str
+regex_calls = "zip = Regex.must(\"\\\\d{2}-\\\\d{3}\")\nzip.matches(\"12-345\")          # Bool.True: the whole text, as a `pattern` attribute checks it\nzip.found_in(\"at 12-345, PL\")  # Bool.True: anywhere, as JavaScript's `test`\nzip.find(\"at 12-345\")          # Ok({ start: 3, end: 9, text: \"12-345\" }): the leftmost match, in bytes\nRegex.must(\"\\\\d+\").find_all(\"1 22 333\")  # [\"1\", \"22\", \"333\"]\nRegex.compile(\"(ab\")           # Err(InvalidRegex(\"at 1: a ( with no ) after it\"))"
+
+## What an app's page says for the form, in part: a live form that posts to the endpoint.
+signup_page : Str
+signup_page = "live = LiveForm.of!(Signup.form, Api.post_api_signup({}))\n<form method=\"post\" action={live.url()} novalidate>\n\t<TextField live={live} name=\"name\" label=\"Name\" autocomplete=\"name\" />\n\t…\n\t<label for=\"field-plan\">Plan</label>\n\t<select id=\"field-plan\" name=\"plan\" on:change.value={|picked| live.input!(\"plan\", picked)}>\n\t\t<option value=\"\">Choose…</option>\n\t\t<option value=\"free\" selected?={live.value!(\"plan\") == \"free\"}>Free</option>\n\t\t<option value=\"pro\" selected?={live.value!(\"plan\") == \"pro\"}>Pro</option>\n\t</select>\n\t<button type=\"submit\" disabled?={live.pending!()}>Sign up</button>\n</form>"
 
 ## The endpoint's answer to a body (a form's, or JSON's when it starts with `{`), as the server
 ## answers it (`Endpoint.respond!`): its status, its type when it is JSON, and what it sends.
