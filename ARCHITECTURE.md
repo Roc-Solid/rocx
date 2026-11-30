@@ -267,6 +267,7 @@ details; one marked superseded doesn't.
   D-127, D-132, D-134, D-147).
 - **rocx and the build:** D-062 (rocx on its own platform, after D-032), D-107 and D-172 (the
   commands), D-042 (content), D-044 (the browser's copy), D-064, D-073, D-075, D-078, D-099, D-104,
-  D-108 (the agents' files), D-111; the compiler's pin: D-157, and CI: D-069.
+  D-108 (the agents' files), D-111, D-174 (rocx alone builds itself and the hosts; server/platform's
+  copies of web/platform's modules untracked); the compiler's pin: D-157, and CI: D-069.
 - **Phones:** D-063 (in part), D-137 to D-142 (D-138's page documents replaced by D-160's pages
   drawn from the app), D-144, D-150, D-154 to D-156, D-160 to D-162.
