@@ -5,12 +5,12 @@ import ../../../../../../../../../Middlewares
 import ../../../../../../../../../News
 import ../../../../../../../../../Store
 
-## POST /api/b/<board>/cards/<card>/archive (`archived`: `"true"` or `"false"`): the card off the board
-## (kept, with its place in its column, in the board's archive), or back where it was.
-post! : { request : Server.Request, params : { board : Str, card : Str }, context : Middlewares.Member, body : { archived : Str } } => Try(Str, Endpoint.Refusal)
+## POST /api/b/<board>/cards/<card>/archive (`archived`, yes or no): the card off the board (kept,
+## with its place in its column, in the board's archive), or back where it was.
+post! : { request : Server.Request, params : { board : Str, card : I64 }, context : Middlewares.Member, body : { archived : Bool } } => Try(Str, Endpoint.Refusal)
 post! = |{ params, context, body, .. }| {
-	Lease.editable!(params.card, context.me)?
-	archived = body.archived == "true"
+	Lease.editable!(params.card.to_str(), context.me)?
+	archived = body.archived
 	match Store.card!(params.board, params.card) {
 		Err(problem) => Err(Store.refused(problem))
 		Ok(card) =>

@@ -7,9 +7,9 @@ import ../../../../../../../../../Store
 
 ## POST /api/b/<board>/cards/<card>/delete: an archived card gone for good. A card on the board is
 ## archived first: two steps, so a slip of the hand loses nothing.
-post! : { request : Server.Request, params : { board : Str, card : Str }, context : Middlewares.Member, body : {} } => Try(Str, Endpoint.Refusal)
+post! : { request : Server.Request, params : { board : Str, card : I64 }, context : Middlewares.Member, body : {} } => Try(Str, Endpoint.Refusal)
 post! = |{ params, context, .. }| {
-	Lease.editable!(params.card, context.me)?
+	Lease.editable!(params.card.to_str(), context.me)?
 	match Store.card!(params.board, params.card) {
 		Err(problem) => Err(Store.refused(problem))
 		Ok(card) if !card.archived => Err(Conflict("Archive a card before deleting it."))

@@ -1,0 +1,59 @@
+import pf.Html
+import Shared
+
+## What the server refused, said where the change was made: each refusal's why, and a ✕ that forgets
+## it (its submission's `clear!`). Nothing while there are none. A form or a control whose refusals
+## nothing reads would show nothing, so each of the board's has one of these beside it.
+Refusals := [].{
+	view! : { refused! : () => List(Shared.Refused), forget! : U64 => {} } => Html
+	view! = |{ refused!, forget! }|
+		<>{if (refused!().is_empty()) {
+			<></>
+		} else {
+			<div class="refusals">
+				{...refused!().map(|each|
+					<p key={each.id} class="refused" role="alert">
+						<span class="why">{each.why}</span>
+						<button type="button" class="dismiss" aria-label="Dismiss" title="Dismiss" on:click={|| forget!(each.id)}>✕</button>
+					</p>
+				)}
+			</div>
+		}}</>
+
+	<style>
+		.refusals {
+			display: grid;
+			gap: 0.35rem;
+			margin-top: 0.5rem;
+		}
+
+		.refused {
+			display: flex;
+			align-items: center;
+			gap: 0.5rem;
+			margin: 0;
+			padding: 0.3rem 0.3rem 0.3rem 0.65rem;
+			border-radius: 8px;
+			background: var(--danger-soft);
+			color: var(--danger);
+			font-size: 0.8rem;
+			font-weight: 600;
+			pointer-events: auto;
+		}
+
+		.why {
+			flex: 1;
+			min-width: 0;
+			overflow-wrap: anywhere;
+		}
+
+		.dismiss {
+			flex: none;
+			padding: 0.1rem 0.4rem;
+			border: 0;
+			background: none;
+			color: inherit;
+			font-size: 0.8rem;
+		}
+	</style>
+}

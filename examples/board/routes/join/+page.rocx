@@ -1,8 +1,7 @@
 import pf.Html
 import pf.Endpoint
 import pf.Server
-import pf.Router exposing [use_submission!]
-import pf.Router
+import pf.Router exposing [use_search_params!, use_submission!]
 import ../../Board
 import ../../Generated/Api
 import ../../Ui/Avatar
@@ -12,13 +11,14 @@ import ../../Ui/Avatar
 ## has loaded, and without it. `?then=` says where to go after.
 meta = { title: "Join · Board" }
 
-## Everyone who has joined (`GET /api/join`). Its type is said here: in the browser's copy of the app,
-## an endpoint has none.
+## Everyone who has joined (`GET /api/join`): the quick picks.
 people! : {} => List(Board.Person)
 people! = |{}| Api.get_api_join({}).read!()
 
 view! = |_| {
-	then = Board.after_join(then_in(Router.location!({}).query))
+	search = use_search_params!({})
+	# Where `?then=` says to go after, if it is a path on this site; the front page otherwise.
+	then! = || Board.after_join(search.get!("then") ?? "")
 	joining = use_submission!(Api.post_api_join({}))
 	<main class="join">
 		<h1><span class="mark" aria-hidden="true">▲</span> Board</h1>
@@ -32,7 +32,7 @@ view! = |_| {
 							<form method="post" action={Endpoint.url_of(Api.post_api_join({}))}>
 								<input type="hidden" name="name" value={person.name} />
 								<input type="hidden" name="color" value={person.color} />
-								<input type="hidden" name="then" value={then} />
+								<input type="hidden" name="then" value={then!()} />
 								<button type="submit" class="person">
 									{Avatar.view({ person: person, label: "" })}
 									{person.name}
@@ -45,7 +45,7 @@ view! = |_| {
 		}}
 		<form class="new" method="post" action={Endpoint.url_of(Api.post_api_join({}))}>
 			<h2>Someone new</h2>
-			<input type="hidden" name="then" value={then} />
+			<input type="hidden" name="then" value={then!()} />
 			<label for="join-name">Your name</label>
 			<input id="join-name" name="name" maxlength="40" required autocomplete="nickname" value={joining.field!("name")} />
 			<fieldset class="colors">
@@ -60,14 +60,6 @@ view! = |_| {
 		</form>
 	</main>
 }
-
-## Where `?then=` says to go after (`%XX`-decoded), or `""`.
-then_in : Str -> Str
-then_in = |query|
-	match query.split_on("&").find_first(|pair| pair.starts_with("then=")) {
-		Ok(pair) => Server.decode_segment(pair.drop_prefix("then="))
-		Err(_) => ""
-	}
 
 <style>
 	.join {

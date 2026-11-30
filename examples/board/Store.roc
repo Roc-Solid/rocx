@@ -11,8 +11,10 @@ import Rank
 ##
 ## Ids are integers in SQLite and strings everywhere else: a query reads them as
 ## `cast(id as text)`, and a parameter sent as text is compared with an integer column, or written
-## to one, as the number it spells (the column's affinity). A moment is milliseconds since the
-## epoch, given from Roc (`Time.now_millis!`).
+## to one, as the number it spells (the column's affinity). A card's id in a route's path is a
+## number already (`card : I64`, D-092: a path whose part isn't one is a 404 before anything runs),
+## sent as `Int(card)`. A moment is milliseconds since the epoch, given from Roc
+## (`Time.now_millis!`).
 Store := [].{
 
 	## What a query can fail with: no such row, or the database's own error.
@@ -190,100 +192,93 @@ Store := [].{
 	## The card's title and its new column's name, for the news.
 	move! : Str, Board.Move => Try(Store.Named, Store.Problem)
 	move! = |slug, move|
-		if I64.from_str(move.card).is_err() or I64.from_str(move.column).is_err() {
-			Err(NotFound)
-		} else {
-			Db.transaction!(
-				|{}| {
-					place = Store.lock_column!(slug, move.column)?
-					card = Store.card!(slug, move.card)?
-					rank = Board.rank_for(Store.spots!(move.column)?, move)
-					_ = Db.run!("update cards set column_id = $2, rank = $3, updated_at = $4 where id = $1", [Text(move.card), Text(move.column), Text(rank), Int(now!({}))])?
-					Ok({ title: card.title, column: place.name })
-				},
-			)
+		match (I64.from_str(move.card), I64.from_str(move.column)) {
+			(Ok(id), Ok(_)) =>
+				Db.transaction!(
+					|{}| {
+						place = Store.lock_column!(slug, move.column)?
+						card = Store.card!(slug, id)?
+						rank = Board.rank_for(Store.spots!(move.column)?, move)
+						_ = Db.run!("update cards set column_id = $2, rank = $3, updated_at = $4 where id = $1", [Int(id), Text(move.column), Text(rank), Int(now!({}))])?
+						Ok({ title: card.title, column: place.name })
+					},
+				)
+			_ => Err(NotFound)
 		}
 
 	## A card of the board's, by id: its title, whether it is archived.
-	card! : Str, Str => Try({ id : Str, title : Str, archived : Bool }, Store.Problem)
-	card! = |slug, card|
-		if I64.from_str(card).is_err() {
-			Err(NotFound)
-		} else {
-			found : Try({ id : Str, title : Str, archived : Bool }, Store.Problem)
-			found = Db.one!("select cast(id as text) as id, title, archived from cards where id = $2 and board_id = (select id from boards where slug = $1)", [Text(slug), Text(card)])
-			found
-		}
+	card! : Str, I64 => Try({ id : Str, title : Str, archived : Bool }, Store.Problem)
+	card! = |slug, card| Db.one!("select cast(id as text) as id, title, archived from cards where id = $2 and board_id = (select id from boards where slug = $1)", [Text(slug), Int(card)])
 
 	## What a card says, written: its title, description, assignee (`""`: no one) and due date
 	## (`""`: none).
-	save_card! : Str, Str, { title : Str, description : Str, assignee : Str, due : Str } => Try({}, Store.Problem)
+	save_card! : Str, I64, { title : Str, description : Str, assignee : Str, due : Str } => Try({}, Store.Problem)
 	save_card! = |slug, card, fields| {
 		changed = Db.run!(
 			"update cards set title = $3, description = $4, assignee_id = nullif($5, ''), due = nullif($6, ''), updated_at = $7 where id = $2 and board_id = (select id from boards where slug = $1)",
-			[Text(slug), Text(card), Text(fields.title), Text(fields.description), Text(fields.assignee), Text(fields.due), Int(now!({}))],
+			[Text(slug), Int(card), Text(fields.title), Text(fields.description), Text(fields.assignee), Text(fields.due), Int(now!({}))],
 		)?
 		if (changed == 0) Err(NotFound) else Ok({})
 	}
 
 	## The card with label `label`, or without it (`on`): its labels are a JSON list, added to at its
 	## end, or kept but for `label`, in their order.
-	set_label! : Str, Str, Str, Bool => Try({}, Store.Problem)
+	set_label! : Str, I64, Str, Bool => Try({}, Store.Problem)
 	set_label! = |slug, card, label, on| {
 		changed = Db.run!(
 			"update cards set labels = case when $4 then (case when exists (select 1 from json_each(labels) where value = $3) then labels else json_insert(labels, '$[#]', $3) end) else (select json_group_array(value order by key) from json_each(labels) where value <> $3) end, updated_at = $5 where id = $2 and board_id = (select id from boards where slug = $1)",
-			[Text(slug), Text(card), Text(label), Bool(on), Int(now!({}))],
+			[Text(slug), Int(card), Text(label), Bool(on), Int(now!({}))],
 		)?
 		if (changed == 0) Err(NotFound) else Ok({})
 	}
 
 	## The card archived (off the board, kept, with its place), or back.
-	set_archived! : Str, Str, Bool => Try({}, Store.Problem)
+	set_archived! : Str, I64, Bool => Try({}, Store.Problem)
 	set_archived! = |slug, card, archived| {
 		changed = Db.run!(
 			"update cards set archived = $3, updated_at = $4 where id = $2 and board_id = (select id from boards where slug = $1)",
-			[Text(slug), Text(card), Bool(archived), Int(now!({}))],
+			[Text(slug), Int(card), Bool(archived), Int(now!({}))],
 		)?
 		if (changed == 0) Err(NotFound) else Ok({})
 	}
 
 	## The card gone for good, its checklist with it.
-	delete_card! : Str, Str => Try({}, Store.Problem)
+	delete_card! : Str, I64 => Try({}, Store.Problem)
 	delete_card! = |slug, card| {
-		changed = Db.run!("delete from cards where id = $2 and board_id = (select id from boards where slug = $1)", [Text(slug), Text(card)])?
+		changed = Db.run!("delete from cards where id = $2 and board_id = (select id from boards where slug = $1)", [Text(slug), Int(card)])?
 		if (changed == 0) Err(NotFound) else Ok({})
 	}
 
 	# ---- Checklists ----
 
 	## A new line at the end of the card's checklist.
-	add_item! : Str, Str, Str => Try({}, Store.Problem)
+	add_item! : Str, I64, Str => Try({}, Store.Problem)
 	add_item! = |slug, card, text| {
 		_ = Store.card!(slug, card)?
-		_ = Db.run!("insert into checklist_items (card_id, text) values ($1, $2)", [Text(card), Text(text)])?
+		_ = Db.run!("insert into checklist_items (card_id, text) values ($1, $2)", [Int(card), Text(text)])?
 		Ok({})
 	}
 
 	## A line of the card's checklist ticked, or not.
-	tick_item! : Str, Str, Str, Bool => Try({}, Store.Problem)
+	tick_item! : Str, I64, Str, Bool => Try({}, Store.Problem)
 	tick_item! = |slug, card, item, done| {
 		_ = Store.card!(slug, card)?
 		if I64.from_str(item).is_err() {
 			Err(NotFound)
 		} else {
-			changed = Db.run!("update checklist_items set done = $3 where id = $2 and card_id = $1", [Text(card), Text(item), Bool(done)])?
+			changed = Db.run!("update checklist_items set done = $3 where id = $2 and card_id = $1", [Int(card), Text(item), Bool(done)])?
 			if (changed == 0) Err(NotFound) else Ok({})
 		}
 	}
 
 	## A line of the card's checklist gone.
-	delete_item! : Str, Str, Str => Try({}, Store.Problem)
+	delete_item! : Str, I64, Str => Try({}, Store.Problem)
 	delete_item! = |slug, card, item| {
 		_ = Store.card!(slug, card)?
 		if I64.from_str(item).is_err() {
 			Err(NotFound)
 		} else {
-			changed = Db.run!("delete from checklist_items where id = $2 and card_id = $1", [Text(card), Text(item)])?
+			changed = Db.run!("delete from checklist_items where id = $2 and card_id = $1", [Int(card), Text(item)])?
 			if (changed == 0) Err(NotFound) else Ok({})
 		}
 	}

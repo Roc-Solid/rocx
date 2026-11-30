@@ -3,20 +3,22 @@ import pf.Channel
 import pf.Endpoint
 import pf.Errored
 import pf.HttpStatusCode
+import pf.Server
 import pf.Title
 import pf.Solid exposing [create_effect!, create_memo!, create_signal!, is_pending!, refresh!]
 import pf.Router exposing [use_action!, use_search_params!, use_submissions!]
-import pf.Router
 import presence.AvatarStack
 import presence.Presence
 import presence.Wire
 import ../../../../Board
 import ../../../../Generated/Api
+import ../../../../Generated/Paths
 import ../../../../Ui/AddColumn
 import ../../../../Ui/Archive
 import ../../../../Ui/Avatar
 import ../../../../Ui/CardPanel
 import ../../../../Ui/ColumnView
+import ../../../../Ui/Refusals
 import ../../../../Ui/Shared
 
 ## A board: its columns of cards, which everyone on it moves, and sees moved, as it happens.
@@ -29,9 +31,12 @@ import ../../../../Ui/Shared
 ##   board again when it hears that something changed. A card that moves glides to its new place
 ##   (`transition:move`, D-031) on every page, since each tile has its card's id as its `key`.
 ## - Who is here, and which card each has open, is the board's presence room (packages/presence).
-## - The card open is the address's (`?card=12`), read in a memo: a card's link opens it in place
-##   (D-040), an entry pushed, so Back closes it; closing it takes `card` out of the query
-##   (`use_search_params!`). A shared link, or a page loaded without JavaScript, opens it as well.
+## - The card open is the address's (`?card=12`, `search.get!("card")`), read in a memo: a card's
+##   link opens it in place (D-040), an entry pushed, so Back closes it; closing it takes `card` out
+##   of the query (`use_search_params!`). A shared link, or a page loaded without JavaScript, opens
+##   it as well.
+## - A move the server refuses (someone deleted the card, the rate limit) goes back where it was, and
+##   the page says why, in the corner where the news is.
 meta = { title: "Board" }
 
 ## For members only (its group's middleware), as the board's endpoints are.
@@ -52,7 +57,13 @@ view! = |{ params }| {
 	(dragging!, set_dragging!) = create_signal!("")
 	(over!, set_over!) = create_signal!(Shared.nowhere)
 	search = use_search_params!({})
-	open! = create_memo!(|| Board.card_in_query(Router.location!({}).query))
+	# A card's id, or `""`: what isn't a number opens nothing.
+	open! = create_memo!(
+		|| {
+			card = search.get!("card") ?? ""
+			if (I64.from_str(card).is_ok()) card else ""
+		},
+	)
 	set_open! = |card| search.set!([("card", card)])
 
 	# The board's channel: read the board again whenever it changes, and say who changed what.
@@ -90,7 +101,7 @@ view! = |{ params }| {
 		open!,
 		set_open!,
 		others!: here.others!,
-		adding!: || adds.pending_inputs!(),
+		adds,
 		add!,
 	}
 	<Errored fallback={|why, _| <Missing why={why} />}>
@@ -98,12 +109,12 @@ view! = |{ params }| {
 			<Title>{board!().name} · Board</Title>
 			<Document on:visibilitychange.visible={here.visible!} />
 			<header class="top">
-				<a class="brand" href="/"><span class="mark" aria-hidden="true">▲</span> Board</a>
+				<a class="brand" href={Paths.root}><span class="mark" aria-hidden="true">▲</span> Board</a>
 				<h1>{board!().name}</h1>
 				<div class="people">
 					<span class="live" class:on={live!()} role="status">{if (live!()) "Live" else "Connecting…"}</span>
 					<AvatarStack faces!={(here.others!)().map(Wire.face)} max={5} />
-					<a class="me" href={"/join?then=/b/${board}"} title="Not you? Pick another name">
+					<a class="me" href={"${Paths.join}?then=${Server.encode_segment(Paths.b_board({ board: board }))}"} title="Not you? Pick another name">
 						{Avatar.view({ person: board!().me, label: "" })}
 						<span class="name"><span class="hidden">{"You are "}</span>{board!().me.name}</span>
 					</a>
@@ -116,7 +127,10 @@ view! = |{ params }| {
 				<AddColumn board={board} />
 			</main>
 			<Archive shared={shared} />
-			<p class="news" role="status" aria-live="polite" class:shown={!news!().is_empty()}>{news!()}</p>
+			<div class="corner">
+				<p class="news" role="status" aria-live="polite" class:shown={!news!().is_empty()}>{news!()}</p>
+				<Refusals refused!={|| Shared.refused(moves.all!())} forget!={|id| moves.clear!(id)} />
+			</div>
 			{# A panel for each card opened (its lease, its actions, its typing the card's): a row keyed by it. }
 			{...(if (open!().is_empty()) [] else [open!()]).map(|card|
 				<CardPanel key={card} card={card} shared={shared} />
@@ -125,16 +139,19 @@ view! = |{ params }| {
 	</Errored>
 }
 
-## A board that isn't there (a 404), or that couldn't be read (a 500).
+## A board that isn't there (its read refused with a 404), or that couldn't be read (a 500): the
+## status its read's failure stands for (`Errored.status_of`).
 Missing := [].{
 
 	view! : { why : Str } => Html
-	view! = |{ why }|
+	view! = |{ why }| {
+		status = Errored.status_of(why)
 		<main class="missing">
-			<HttpStatusCode code={if (why.contains("404")) 404 else 500} />
-			<h1>{if (why.contains("404")) "There's no board here" else "The board couldn't be shown"}</h1>
-			<p><a href="/">All boards</a></p>
+			<HttpStatusCode code={status} />
+			<h1>{if (status == 404) "There's no board here" else "The board couldn't be shown"}</h1>
+			<p><a href={Paths.root}>All boards</a></p>
 		</main>
+	}
 
 	<style>
 		.missing {
@@ -244,12 +261,21 @@ Missing := [].{
 		opacity: 0.92;
 	}
 
-	.news {
+	/* The news, and the moves refused, in the corner: above an open card's panel, which covers a
+	   phone's screen. */
+	.corner {
 		position: fixed;
 		left: 1.25rem;
 		bottom: 1.25rem;
-		z-index: 10;
-		max-width: min(28rem, calc(100vw - 2.5rem));
+		z-index: 30;
+		display: grid;
+		gap: 0.5rem;
+		width: min(28rem, calc(100vw - 2.5rem));
+		pointer-events: none;
+	}
+
+	.news {
+		justify-self: start;
 		margin: 0;
 		padding: 0.6rem 0.9rem;
 		border-radius: var(--radius);

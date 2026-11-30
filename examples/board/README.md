@@ -75,7 +75,9 @@ or set the variables. Behind a proxy that speaks TLS, set `PUBLIC_URL=https://�
 
 | Feature | Where to look |
 |---|---|
-| A page that reads an endpoint as it renders (`Api.get_api_b_board({ board: board })`, then `.read!()`), and a 404 page for a board that isn't there. A page's endpoints are under `api/`, at the page's path (`GET /b/launch` is the page, `GET /api/b/launch` the board as JSON): a path is a page or an endpoint, never both | `routes/(members)/b/[board]/+page.rocx` (`board!`, `Missing`), `routes/(members)/api/b/[board]/+server.roc` (`get!`) |
+| A page that reads an endpoint as it renders (`Api.get_api_b_board({ board: board })`, then `.read!()`), and a 404 page for a board that isn't there (`Missing`, answered with the status its read's failure stands for: `Errored.status_of`). A page's endpoints are under `api/`, at the page's path (`GET /b/launch` is the page, `GET /api/b/launch` the board as JSON): a path is a page or an endpoint, never both | `routes/(members)/b/[board]/+page.rocx` (`board!`, `Missing`), `routes/(members)/api/b/[board]/+server.roc` (`get!`) |
+| A card's id in its endpoints' paths is a number (`params : { board : Str, card : I64 }`, D-092): a path whose part isn't one is a 404 before anything runs, and the id goes to SQL as `Int(card)` | `routes/(members)/api/b/[board]/(writes)/cards/[card]/`, `Store.roc`, `Board.card_number` |
+| Links from `Paths`, which rocx writes from the routes: `Paths.b_board({ board: slug })`, and `Paths.join` with `?then=` after it | `routes/(members)/+page.rocx`, `routes/(members)/b/[board]/+page.rocx`, `routes/(members)/api/+server.roc` |
 | Drag and drop: tiles are dragged, a whole column is a drop target, and the card lands where the drag last was. Touch works too, with the same markup | `Ui/CardTile.rocx` (`on:dragstart`, `on:dragenter`), `Ui/ColumnView.rocx` (`on:drop`) |
 | A move shown before the server has it: the server's board with the moves still on their way applied (`use_action!`, `use_submissions!`), then the board read again | `routes/(members)/b/[board]/+page.rocx` (`board!`), `Board.moved`, `routes/(members)/api/b/[board]/(writes)/move/+server.roc` |
 | The board dimmed while it is read again (`is_pending!`) | `routes/(members)/b/[board]/+page.rocx` (`class:stale`) |
@@ -87,25 +89,27 @@ or set the variables. Behind a proxy that speaks TLS, set `PUBLIC_URL=https://�
 | A card's changes shown before the server has them, as moves are | `Ui/CardPanel.rocx` (`card!`), `Board.saved`, `Board.labelled`, `Board.ticked` |
 | Timers and lifecycle in a component: renew every 10 s (`set_interval!`), focus the title once it shows (`on_settled!`, `Browser.focus!`), let the lease go when closed (`on_cleanup!`) | `Ui/CardPanel.rocx` (`Editor`) |
 | Keyboard: Alt+↑ and Alt+↓ move the open card, Escape anywhere closes it | `Ui/CardPanel.rocx` (`on:keydown.Alt+ArrowUp`, `<Document on:keydown.Escape>`) |
-| The open card in the address: a link opens it in place and adds a history entry, so Back closes it | `routes/(members)/b/[board]/+page.rocx` (`open!`, `use_search_params!`), `Board.card_in_query` |
+| The open card in the address: a link opens it in place and adds a history entry, so Back closes it | `routes/(members)/b/[board]/+page.rocx` (`open!`, `use_search_params!`: `search.get!("card")`) |
 | Fractional ranks: a move writes one row, and two cards dropped into one gap at once each get a rank of their own (below) | `Rank.roc`, `Board.rank_for`, `Store.move!` |
 | The rules both halves share: the order cards show in, where a move puts a card, a move applied to the page's copy, validation | `Board.roc` |
 | Middleware by folder: security headers on every request (`routes/+middleware.roc`), a member check around the boards (the `(members)` group, which adds nothing to the paths: the join page and its endpoint sit outside it), and a rate limit on a board's changes (the `(writes)` group inside `api/b/[board]/`: its cards, columns and moves, but not a card's edit lease, which a page renews while it is open; packages/guard); a change sent by another site's page the platform refuses | `Middlewares.roc` (`default`, `member`, `writes`); `routes/+middleware.roc`, `routes/(members)/+middleware.roc` |
 | Who you are: a name and a colour, kept as a session by packages/auth's plugin, with none of its sign-in routes (D-116: nobody signs in by a link or a provider). Joining starts it and ends the one the browser had (`Auth.switch!`), `Auth.required_with` reads it and sends a page asked for without one to join, and a channel's check reads it from the stream's cookies. The people are the app's own table (`people`: a name and a colour, no address), not packages/auth's users, which are kept by address (D-134) | `main.roc` (`Auth.plugin`), `routes/api/join/+server.roc`, `Middlewares.member`, `Store.join!` |
 | SQLite in the server's process: migrations, transactions that take turns, a `json` column, every query in one module | `main.roc`, `migrations/`, `Store.roc` |
 | A seed that can run twice: three people and a board that looks lived in | `migrations/0002_seed.sql` |
-| Forms that work without JavaScript: each has `method="post"` and an `action`. With JavaScript, each is sent with `fetch` and the page stays: most through an action (`on:submit`), the rest by the runtime, which sends any form to one of the app's endpoints itself (D-095), their answers read with `use_submission!` | every `<form>` |
+| Forms that work without JavaScript: each has `method="post"` and an `action`. With JavaScript, each is sent with `fetch` and the page stays: most through an action (`on:submit`), the rest by the runtime, which sends any form to one of the app's endpoints itself (D-095), their answers read with `use_submission!`. A yes or no (a label's `on`, a line's `done`, `archived`) is a `Bool`: JSON's `true`, or a plain form's `on=true`, read by the body's type (D-038) | every `<form>`, `Board.LabelSet`, `Board.Tick` |
+| What the server refuses (someone else is editing the card: 409; the rate limit: 429; what someone deleted meanwhile: 404), said where the change was made: beside its form, on the card's tile for an archiving (its panel closes as it is sent), in the page's corner for a move. Each reads its submissions (`use_submissions!(…).all!()`), keeps those with an error (`Shared.refused`) and forgets one with its ✕ (`clear!`). Without JavaScript, the page a plain form comes back to says it too | `Ui/Refusals.rocx`, `Ui/Shared.roc`; `Ui/ColumnView.rocx`, `Ui/AddColumn.rocx`, `Ui/CardPanel.rocx`, `Ui/CardTile.rocx`, `Ui/Archive.rocx`, the page's `.corner` |
 | Pure and effectful components: `view` for what only shows its props, `view!` for what keeps state | `Ui/Avatar.rocx` (pure); `Ui/ColumnView.rocx`, `Ui/CardTile.rocx`, `Ui/CardPanel.rocx` (effectful) |
 | Scoped styles, light and dark | each component's `<style>`; the colour tokens in `routes/+layout.rocx` |
 
 ## How the parts fit
 
 The board's page makes the state its parts share once, in `routes/(members)/b/[board]/+page.rocx`, and hands
-it to each component as `shared` (`Ui/Shared.roc` says what is in it). Each entry is an accessor or
-a setter: `board!` (the board as it shows), `dragging!` and `over!` (the card being dragged and where
-it would land), `open!` (the card that is open), `others!` (who else is on the board), `adding!`
-(new cards on their way, shown dimmed at their column's end). A part that reads one of them is
-patched when it changes, and only that part.
+it to each component as `shared` (`Ui/Shared.roc` says what is in it). Each entry is an accessor, a
+setter or the page's submissions: `board!` (the board as it shows), `dragging!` and `over!` (the card
+being dragged and where it would land), `open!` (the card that is open), `others!` (who else is on
+the board), `adds` (the new cards sent: those on their way shown dimmed at their column's end, each
+a row keyed by its submission's id, so two cards of one title are two rows; those refused beside the
+column's form). A part that reads one of them is patched when it changes, and only that part.
 
 ### Moves before the server has them
 
@@ -119,9 +123,10 @@ server (`Store.move!`) and the page (`Board.moved`) both work out the card's ran
 
 ### Opening a card
 
-The open card is in the address: `?card=12`. A tile's title is a link to it. With JavaScript, the
-link opens the card in place and adds a history entry, so Back closes it. Closing it takes `card`
-out of the query (`search.set!([("card", "")])`). Without JavaScript, in a new tab, or from a shared
+The open card is in the address: `?card=12`, which the page reads with `search.get!("card")`
+(`search` is `use_search_params!({})`). A tile's title is a link to it. With JavaScript, the link
+opens the card in place and adds a history entry, so Back closes it. Closing it takes `card` out of
+the query (`search.set!([("card", "")])`). Without JavaScript, in a new tab, or from a shared
 link, the same address loads the page with the card open.
 
 The page renders the panel as a list of at most one row, keyed by the card's id:
@@ -193,8 +198,8 @@ To run the parts yourself:
 
 ```sh
 bin/rocx check examples/board                      # build it, type-check both programs; problems at their .rocx lines
-.tools/roc-active test examples/board/main.roc     # the expects: ranks, moves, validation (after a build)
-node --test 'examples/board/test/*.test.mjs'       # a SQLite file each; the browser test needs Chromium
+bin/rocx test examples/board                       # the expects: ranks, moves, validation
+node --test 'examples/board/test/*.test.mjs'       # a SQLite file each; the browser tests in Chromium and Gecko
 ```
 
 - `Rank.roc` and `Board.roc` have the `expect`s: ranks always between their neighbours and never
@@ -207,23 +212,28 @@ node --test 'examples/board/test/*.test.mjs'       # a SQLite file each; the bro
   (taken, refused to someone else, renewed, released, running out, and a late take after a release
   taking nothing), the channel (members hear each change, a visitor is refused), presence (the card
   a page has open is its typed data, kept as its status changes; a status that isn't one of the
-  four, or data past a kibibyte, refused), labels, the checklist, archiving and deleting, the forms
-  without JavaScript, and the rate limit.
-- `test/browser.test.mjs` puts two people in two browsers on one board: Ada in headless Gecko (Zen
-  or Firefox) when there is one, Bo in Chromium. It checks that each sees the other; that a card Ada
-  drags moves at once on her page and glides on Bo's; that Bo sees which card Ada has open and that
-  she is editing it, and gets to edit it once she closes it; that a card saved and closed at once
-  stays free even though a renewal was still on its way; that opening a second card gives a panel
-  whose lease and save are the second card's; that a third person opening a card updates the tile's
-  avatar stack in place; that touch drags work in both engines; and that a hidden tab shows as away.
+  four, or data past a kibibyte, refused), labels, the checklist, archiving and deleting (a yes or no
+  a JSON boolean, a card's id that isn't a number a 404), the forms without JavaScript (and the
+  refusal the page they come back to shows, in the column the card was for), and the rate limit.
+- `test/browser.test.mjs` puts two people in two browsers on one board, in a suite for each engine
+  (`eachEngine`): Ada in that suite's engine, Bo in the other (Chromium, and Gecko: Zen or Firefox),
+  so each one's part runs in both. The suites have a board each and run side by side; an engine
+  whose browser isn't installed is skipped. It checks that each sees the other; that a card Ada drags
+  moves at once on her page and glides on Bo's; that Bo sees which card Ada has open and that she is
+  editing it, and gets to edit it once she closes it; that a card saved and closed at once stays free
+  even though a renewal was still on its way; that opening a second card gives a panel whose lease
+  and save are the second card's; that a third person opening a card updates the tile's avatar stack
+  in place; that a delete refused while someone else edits the card says why, until it is dismissed;
+  that touch drags work; and that a hidden tab shows as away.
 
 The test files build the app once between them. Each starts a server of its own on its own SQLite
 file.
 
-Why Gecko: headless Chromium never runs CSS transitions, so the glides are checked in Gecko.
-Headless Gecko, in turn, never ends a drag that WebDriver's pointer starts (Mozilla's bug 1515879),
-so in Gecko packages/testing's `drag` fires the DOM's own drag events, in the browser's order, with
-one `DataTransfer` carried through them. In Chromium it is the browser's own drag and drop.
+Each suite checks the glides on both pages, so in both engines: the runtime notes each glide it
+plays (`window.__glides`). Headless Gecko never ends a drag that WebDriver's pointer starts
+(Mozilla's bug 1515879), so in Gecko packages/testing's `drag` fires the DOM's own drag events, in
+the browser's order, with one `DataTransfer` carried through them. In Chromium it is the browser's
+own drag and drop.
 
 ## Product calls
 

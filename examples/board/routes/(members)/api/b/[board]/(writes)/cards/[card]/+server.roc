@@ -9,9 +9,9 @@ import ../../../../../../../../Store
 ## POST /api/b/<board>/cards/<card>, from an open card's form: its title, description, assignee (a
 ## person's id, or `""`) and due date (`2026-11-30`, or `""`). Refused while someone else is
 ## editing it (`Lease`).
-post! : { request : Server.Request, params : { board : Str, card : Str }, context : Middlewares.Member, body : Board.Fields } => Try(Str, Endpoint.Refusal)
+post! : { request : Server.Request, params : { board : Str, card : I64 }, context : Middlewares.Member, body : Board.Fields } => Try(Str, Endpoint.Refusal)
 post! = |{ params, context, body, .. }| {
-	Lease.editable!(params.card, context.me)?
+	Lease.editable!(params.card.to_str(), context.me)?
 	match Board.fields_of(body) {
 		Err(why) => Err(BadRequest(why))
 		Ok(fields) =>

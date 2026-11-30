@@ -6,7 +6,7 @@ import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { until } from "../../../packages/testing/index.mjs";
+import { until, within } from "../../../packages/testing/index.mjs";
 import { as, dir, ids, noDatabase, started, titles } from "./app.mjs";
 
 describe("Board over HTTP", { skip: noDatabase }, () => {
@@ -27,6 +27,8 @@ describe("Board over HTTP", { skip: noDatabase }, () => {
 		assert.deepEqual((await visitor.read("/api/join")).map((person) => person.name), ["Ada", "Bo", "Cyd"]);
 		const page = await visitor.get("/join?then=%2Fb%2Flaunch");
 		page.dom.getByRole("button", { name: "Ada" });
+		// Each form sends where to go after, from the query (`use_search_params!`).
+		assert.equal(page.text.match(/<input [^>]*name="then" value="\/b\/launch">/g)?.length, 4);
 		page.dom.getByLabelText("Your name");
 
 		const joined = await visitor.post("/api/join", { name: " Dee ", color: "#0b7285", then: "/b/launch" });
@@ -165,7 +167,7 @@ describe("Board over HTTP", { skip: noDatabase }, () => {
 
 		// While Ada edits it, Bo can't change it; Ada can.
 		assert.equal((await bo.json(`/api/b/launch/cards/${card}`, fields)).status, 409);
-		assert.equal((await bo.json(`/api/b/launch/cards/${card}/labels`, { label: "bug", on: "true" })).status, 409);
+		assert.equal((await bo.json(`/api/b/launch/cards/${card}/labels`, { label: "bug", on: true })).status, 409);
 		assert.equal((await ada.json(`/api/b/launch/cards/${card}`, fields)).status, 200);
 		// Moving it isn't editing it.
 		assert.equal((await bo.json("/api/b/launch/move", { card, column: seeded.columns.Doing, before: "" })).status, 200);
@@ -280,16 +282,20 @@ describe("Board over HTTP", { skip: noDatabase }, () => {
 		const cyd = await as(app, db, "Cyd");
 		const card = seeded.cards["Rehearse the countdown"];
 		const read = async () => (await cyd.read("/api/b/launch")).cards.find((each) => each.id === card);
-		for (const _ of [1, 2]) assert.equal((await cyd.json(`/api/b/launch/cards/${card}/labels`, { label: "urgent", on: "true" })).status, 200);
+		for (const _ of [1, 2]) assert.equal((await cyd.json(`/api/b/launch/cards/${card}/labels`, { label: "urgent", on: true })).status, 200);
 		assert.deepEqual((await read()).labels, ["ops", "urgent"]);
-		await cyd.json(`/api/b/launch/cards/${card}/labels`, { label: "ops", on: "false" });
+		await cyd.json(`/api/b/launch/cards/${card}/labels`, { label: "ops", on: false });
 		assert.deepEqual((await read()).labels, ["urgent"]);
-		assert.equal((await cyd.json(`/api/b/launch/cards/${card}/labels`, { label: "nope", on: "true" })).status, 400);
+		assert.equal((await cyd.json(`/api/b/launch/cards/${card}/labels`, { label: "nope", on: true })).status, 400);
+		// A yes or no is a JSON boolean (D-038 reads a form's `on=true` by the same type).
+		assert.equal((await cyd.json(`/api/b/launch/cards/${card}/labels`, { label: "urgent", on: "true" })).status, 400);
+		// A card's id in the path is a number (`card : I64`, D-092): anything else is a 404 before anything runs.
+		assert.equal((await cyd.json("/api/b/launch/cards/x/labels", { label: "urgent", on: true })).status, 404);
 
 		await cyd.json(`/api/b/launch/cards/${card}/checklist`, { text: "T minus ten" });
 		await cyd.json(`/api/b/launch/cards/${card}/checklist`, { text: "Lift-off" });
 		const [first, second] = (await read()).checklist;
-		for (const _ of [1, 2]) await cyd.json(`/api/b/launch/cards/${card}/checklist/tick`, { item: first.id, done: "true" });
+		for (const _ of [1, 2]) await cyd.json(`/api/b/launch/cards/${card}/checklist/tick`, { item: first.id, done: true });
 		await cyd.json(`/api/b/launch/cards/${card}/checklist/delete`, { item: second.id });
 		assert.deepEqual((await read()).checklist, [{ id: first.id, text: "T minus ten", done: true }]);
 		assert.equal((await cyd.json(`/api/b/launch/cards/${card}/checklist`, { text: "  " })).status, 400);
@@ -301,11 +307,11 @@ describe("Board over HTTP", { skip: noDatabase }, () => {
 
 		// Deleting is for archived cards; archived, it is off the board, and can come back.
 		assert.equal((await cyd.json(`/api/b/launch/cards/${card}/delete`, {})).status, 409);
-		await cyd.json(`/api/b/launch/cards/${card}/archive`, { archived: "true" });
+		await cyd.json(`/api/b/launch/cards/${card}/archive`, { archived: true });
 		assert.equal((await read()).archived, true);
-		await cyd.json(`/api/b/launch/cards/${card}/archive`, { archived: "false" });
+		await cyd.json(`/api/b/launch/cards/${card}/archive`, { archived: false });
 		assert.equal((await read()).archived, false);
-		await cyd.json(`/api/b/launch/cards/${card}/archive`, { archived: "true" });
+		await cyd.json(`/api/b/launch/cards/${card}/archive`, { archived: true });
 		assert.equal((await cyd.json(`/api/b/launch/cards/${card}/delete`, {})).status, 200);
 		assert.equal(await read(), undefined);
 		assert.deepEqual(await db.sql`select id from checklist_items where card_id = ${card}`, []);
@@ -323,8 +329,17 @@ describe("Board over HTTP", { skip: noDatabase }, () => {
 		assert.match(added.location, /\/b\/launch$/);
 		assert.deepEqual([bo.flash.status, bo.flash.body], [200, '"added"']);
 		(await added.follow()).dom.getByRole("link", { name: "Mission patch" });
-		await bo.post("/api/b/launch/cards", { column: seeded.columns.Ideas, title: "" });
+		const empty = await bo.post("/api/b/launch/cards", { column: seeded.columns.Ideas, title: "" });
 		assert.deepEqual([bo.flash.status, bo.flash.body], [400, "A card needs a title."]);
+		// The page it comes back to says why, in the column the card was for, and only there.
+		const back = await empty.follow();
+		assert.match(within(back.dom.getByRole("region", { name: "Ideas" })).getByRole("alert").text, /A card needs a title\./);
+		assert.equal(back.dom.getAllByRole("alert").length, 1);
+		// A plain form's yes or no, `archived=true`, is read by the endpoint's type (D-038).
+		const archived = await bo.post(`/api/b/launch/cards/${seeded.cards["Paint the rocket"]}/archive`, { archived: "true" });
+		assert.deepEqual([archived.status, bo.flash.status, bo.flash.body], [303, 200, '"archived"']);
+		await bo.post(`/api/b/launch/cards/${seeded.cards["Paint the rocket"]}/archive`, { archived: "false" });
+		assert.deepEqual([bo.flash.status, bo.flash.body], [200, '"restored"']);
 
 		const open = await bo.get(`/b/launch?card=${seeded.cards["Paint the rocket"]}`);
 		assert.equal(open.dom.getByRole("heading", { level: 2, name: "Paint the rocket" }).tag, "h2");

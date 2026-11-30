@@ -1,7 +1,8 @@
 import pf.Html
 import pf.Solid exposing [untrack!]
 import pf.Endpoint
-import pf.Router exposing [use_action!]
+import pf.Router exposing [use_action!, use_submissions!]
+import Refusals
 import Shared
 import ../Board
 import ../Generated/Api
@@ -57,32 +58,41 @@ Archive := [].{
 	</style>
 }
 
-## An archived card: its title, and what can be done with it.
+## An archived card: its title, and what can be done with it. A restore or a delete the server
+## refuses (someone else is editing the card) says why below it.
 Archived := [].{
 
 	view! : { card! : () => Board.Card, board : Str } => Html
 	view! = |{ card!, board }| {
 		# Its card's: a row per card id, so the id read once is meant.
-		at = { board: board, card: untrack!(|| card!().id) }
+		at = { board: board, card: Board.card_number(untrack!(|| card!().id)) }
 		restore! = use_action!(Api.post_api_b_board_cards_card_archive(at))
 		delete! = use_action!(Api.post_api_b_board_cards_card_delete(at))
+		# The card's tile says why an archiving was refused; its row here, a restore's and a delete's.
+		restores = use_submissions!(Api.post_api_b_board_cards_card_archive(at))
+		deletes = use_submissions!(Api.post_api_b_board_cards_card_delete(at))
 		<li class="archived">
 			<span class="title">{card!().title}</span>
-			<form method="post" action={Endpoint.url_of(Api.post_api_b_board_cards_card_archive(at))} on:submit={|| restore!({ archived: "false" })}>
+			<form method="post" action={Endpoint.url_of(Api.post_api_b_board_cards_card_archive(at))} on:submit={|| restore!({ archived: Bool.False })}>
 				<input type="hidden" name="archived" value="false" />
 				<button type="submit" aria-label={"Bring back “${card!().title}”"}>Bring back</button>
 			</form>
 			<form method="post" action={Endpoint.url_of(Api.post_api_b_board_cards_card_delete(at))} on:submit={|| delete!({})}>
 				<button type="submit" class="danger" aria-label={"Delete “${card!().title}” for good"}>Delete</button>
 			</form>
+			<div class="said">
+				<Refusals refused!={|| Shared.refused(restores.all!().keep_if(|sent| sent.input.map_ok(|input| !input.archived) ?? Bool.False))} forget!={|sent| restores.clear!(sent)} />
+				<Refusals refused!={|| Shared.refused(deletes.all!())} forget!={|sent| deletes.clear!(sent)} />
+			</div>
 		</li>
 	}
 
 	<style>
 		.archived {
 			display: flex;
+			flex-wrap: wrap;
 			align-items: center;
-			gap: 0.5rem;
+			column-gap: 0.5rem;
 			padding: 0.5rem 0.75rem;
 			border: 1px solid var(--line);
 			border-radius: var(--radius);
@@ -93,6 +103,11 @@ Archived := [].{
 			flex: 1;
 			min-width: 0;
 			overflow-wrap: anywhere;
+		}
+
+		/* What the server refused, on a line of its own: nothing, until it does. */
+		.said {
+			flex: 1 0 100%;
 		}
 	</style>
 }

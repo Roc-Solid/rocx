@@ -2,10 +2,13 @@ import pf.Html
 import pf.Endpoint
 import pf.Solid exposing [create_signal!]
 import pf.Router exposing [use_action!, use_submissions!]
+import Refusals
+import Shared
 import ../Board
 import ../Generated/Api
 
-## The board's last place: a form for a new column.
+## The board's last place: a form for a new column. A name it can tell is wrong is said at once;
+## one the server refuses says why below it.
 AddColumn := [].{
 
 	view! : { board : Str } => Html
@@ -30,6 +33,7 @@ AddColumn := [].{
 			<input id="new-column" name="name" placeholder="Review, Blocked…" maxlength="60" autocomplete="off" value={draft!()} on:input.value={set_draft!} />
 			<button type="submit">{if (adds.pending!()) "Adding…" else "Add column"}</button>
 			<p class="problem" role="status">{problem!()}</p>
+			<Refusals refused!={|| Shared.refused(adds.all!())} forget!={|sent| adds.clear!(sent)} />
 		</form>
 	}
 

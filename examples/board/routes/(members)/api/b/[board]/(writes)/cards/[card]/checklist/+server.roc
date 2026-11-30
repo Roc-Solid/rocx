@@ -7,9 +7,9 @@ import ../../../../../../../../../News
 import ../../../../../../../../../Store
 
 ## POST /api/b/<board>/cards/<card>/checklist (`text`): a new line at the end of the card's checklist.
-post! : { request : Server.Request, params : { board : Str, card : Str }, context : Middlewares.Member, body : { text : Str } } => Try(Str, Endpoint.Refusal)
+post! : { request : Server.Request, params : { board : Str, card : I64 }, context : Middlewares.Member, body : { text : Str } } => Try(Str, Endpoint.Refusal)
 post! = |{ params, context, body, .. }| {
-	Lease.editable!(params.card, context.me)?
+	Lease.editable!(params.card.to_str(), context.me)?
 	match Board.item_of(body.text) {
 		Err(why) => Err(BadRequest(why))
 		Ok(text) =>

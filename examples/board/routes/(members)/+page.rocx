@@ -4,6 +4,7 @@ import pf.Server
 import pf.Router exposing [use_submission!]
 import ../../Board
 import ../../Generated/Api
+import ../../Generated/Paths
 import ../../Ui/Avatar
 
 ## The front page: every board, and a form for a new one. For members only (its group's middleware,
@@ -21,7 +22,7 @@ view! = |_| {
 	<div class="home">
 		<header class="top">
 			<span class="brand"><span class="mark" aria-hidden="true">▲</span> Board</span>
-			<a class="me" href="/join?then=/" title="Not you? Pick another name">
+			<a class="me" href={"${Paths.join}?then=${Server.encode_segment(Paths.root)}"} title="Not you? Pick another name">
 				{Avatar.view({ person: home!({}).me, label: "" })}
 				<span><span class="hidden">{"You are "}</span>{home!({}).me.name}</span>
 			</a>
@@ -31,7 +32,7 @@ view! = |_| {
 			<ul class="boards">
 				{...home!({}).boards.map(|each|
 					<li key={each.slug}>
-						<a href={"/b/${each.slug}"}>
+						<a href={Paths.b_board({ board: each.slug })}>
 							<span class="name">{each.name}</span>
 							<span class="cards">{if (each.cards == 1) "1 card" else "${each.cards.to_str()} cards"}</span>
 						</a>

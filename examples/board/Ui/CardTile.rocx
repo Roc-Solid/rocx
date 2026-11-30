@@ -1,22 +1,31 @@
 import pf.Html
 import pf.Transition
+import pf.Solid exposing [untrack!]
+import pf.Router exposing [use_submissions!]
 import presence.AvatarStack
 import presence.Stack
 import presence.Wire
 import Avatar
+import Refusals
 import Shared
 import ../Board
+import ../Generated/Api
 
 ## A card on the board, as its column shows it: its title (a link that opens it, in place: D-040), its labels, when
 ## it is due, how far its checklist is, who it is assigned to, who else has it open, and who is
 ## editing it. It is dragged to another place (D-029), and glides there when the board changes
 ## around it (`transition:move`, D-031): when it moves to another column, the tile that leaves one
 ## column and the tile that comes into the other have the same `key`, so it glides between them.
+## An archiving the server refused (its panel closed as it was sent) says why on the tile, as the
+## card stays on the board.
 CardTile := [].{
 
 	view! : { card! : () => Board.Card, shared : Shared.State } => Html
 	view! = |{ card!, shared }| {
-		{ board!, dragging!, set_dragging!, over!, set_over!, others!, .. } = shared
+		{ board, board!, dragging!, set_dragging!, over!, set_over!, others!, .. } = shared
+		# Its card's: a row per card id, so the id read once is meant.
+		archives = use_submissions!(Api.post_api_b_board_cards_card_archive({ board: board, card: Board.card_number(untrack!(|| card!().id)) }))
+		refused_archives! = || Shared.refused(archives.all!().keep_if(|sent| sent.input.map_ok(|input| input.archived) ?? Bool.False))
 		# The drag's end, whether dropped or called off (Escape). A drop that moves this tile to
 		# another column removes it before its dragend: the column's drop handler clears these too.
 		ended! = || {
@@ -54,6 +63,7 @@ CardTile := [].{
 				{CardTile.assignee(board!().people, card!().assignee)}
 			</div>
 			{CardTile.editing(board!(), card!().id)}
+			<Refusals refused!={refused_archives!} forget!={|sent| archives.clear!(sent)} />
 		</li>
 	}
 

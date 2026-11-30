@@ -5,6 +5,7 @@ import pf.Server
 import pf.Time
 import pf.Solid exposing [create_effect!, create_signal!, on_cleanup!, on_settled!, set_interval!, untrack!]
 import pf.Router exposing [use_action!, use_submissions!]
+import Refusals
 import Shared
 import ../Board
 import ../Generated/Api
@@ -14,6 +15,8 @@ import ../Generated/Api
 ## says who is editing, and it takes the lease as soon as it is free. It renews the lease while it
 ## is open, and lets it go when it is closed. Each change is sent without the page waiting
 ## (`use_action!`) and shown at once (the card, with the changes on their way applied), as a move is.
+## A change the server refuses (someone else is editing the card, the rate limit) goes back, and says
+## why beside its form; an archiving's refusal shows on the card's tile, as the panel closes.
 ##
 ## Every form here posts to its endpoint without JavaScript too (the page opens a card from its
 ## address, `?card=12`), and the endpoint sends the browser back. A card that opens takes the
@@ -120,7 +123,7 @@ Editor := [].{
 		{ board, board!, move!, set_open!, .. } = shared
 		# Its card's: the page makes a panel for each card opened, so the id read once is meant.
 		id = untrack!(|| found!().id)
-		at = { board: board, card: id }
+		at = { board: board, card: Board.card_number(id) }
 		# Each change, sent without waiting, and every one of them on its way, each typed by its
 		# endpoint's contract (Generated/Api).
 		saves = use_submissions!(Api.post_api_b_board_cards_card(at))
@@ -131,6 +134,7 @@ Editor := [].{
 		tick! = use_action!(Api.post_api_b_board_cards_card_checklist_tick(at))
 		additions = use_submissions!(Api.post_api_b_board_cards_card_checklist(at))
 		add_item! = use_action!(Api.post_api_b_board_cards_card_checklist(at))
+		deletions = use_submissions!(Api.post_api_b_board_cards_card_checklist_delete(at))
 		delete_item! = use_action!(Api.post_api_b_board_cards_card_checklist_delete(at))
 		archive! = use_action!(Api.post_api_b_board_cards_card_archive(at))
 		release! = use_action!(Api.post_api_b_board_cards_card_lease_release(at))
@@ -222,7 +226,7 @@ Editor := [].{
 			}
 		}
 		archived! = || {
-			archive!({ archived: "true" })
+			archive!({ archived: Bool.True })
 			close!()
 		}
 		column_name! = || {
@@ -276,6 +280,7 @@ Editor := [].{
 						<button type="submit" class="primary">Save</button>
 						<span class="saving" role="status">{if (saves.pending!()) "Saving…" else problem!()}</span>
 					</div>
+					<Refusals refused!={|| Shared.refused(saves.all!())} forget!={|sent| saves.clear!(sent)} />
 				</form>
 
 				<section class="labels" aria-labelledby="labels-title">
@@ -283,7 +288,7 @@ Editor := [].{
 					<ul>
 						{...Board.labels.map(|label|
 							<li key={label.key}>
-								<form method="post" action={Endpoint.url_of(Api.post_api_b_board_cards_card_labels(at))} on:submit={|| set_label!({ label: label.key, on: if (card!().labels.contains(label.key)) "false" else "true" })}>
+								<form method="post" action={Endpoint.url_of(Api.post_api_b_board_cards_card_labels(at))} on:submit={|| set_label!({ label: label.key, on: !card!().labels.contains(label.key) })}>
 									<input type="hidden" name="label" value={label.key} />
 									<input type="hidden" name="on" value={if (card!().labels.contains(label.key)) "false" else "true"} />
 									<button type="submit" class="label-toggle" data-label={label.key} aria-pressed={if (card!().labels.contains(label.key)) "true" else "false"}>{label.name}</button>
@@ -291,6 +296,7 @@ Editor := [].{
 							</li>
 						)}
 					</ul>
+					<Refusals refused!={|| Shared.refused(labels.all!())} forget!={|sent| labels.clear!(sent)} />
 				</section>
 
 				<section class="checklist" aria-labelledby="checklist-title">
@@ -299,7 +305,7 @@ Editor := [].{
 					<ul>
 						{...card!().checklist.map(|item|
 							<li key={item.id} class:done={item.done}>
-								<form method="post" action={Endpoint.url_of(Api.post_api_b_board_cards_card_checklist_tick(at))} on:submit={|| tick!({ item: item.id, done: if (item.done) "false" else "true" })}>
+								<form method="post" action={Endpoint.url_of(Api.post_api_b_board_cards_card_checklist_tick(at))} on:submit={|| tick!({ item: item.id, done: !item.done })}>
 									<input type="hidden" name="item" value={item.id} />
 									<input type="hidden" name="done" value={if (item.done) "false" else "true"} />
 									<button type="submit" class="tick" role="checkbox" aria-checked={if (item.done) "true" else "false"}>
@@ -313,10 +319,13 @@ Editor := [].{
 								</form>
 							</li>
 						)}
-						{...additions.pending_inputs!().map(|each|
-							<li key={each.text} class="adding" aria-busy="true"><span class="text">{each.text}</span></li>
+						{...additions.all!().keep_if(|sent| sent.pending).map(|sent|
+							<li key={sent.id} class="adding" aria-busy="true"><span class="text">{sent.input.map_ok(|input| input.text) ?? ""}</span></li>
 						)}
 					</ul>
+					<Refusals refused!={|| Shared.refused(ticks.all!())} forget!={|sent| ticks.clear!(sent)} />
+					<Refusals refused!={|| Shared.refused(deletions.all!())} forget!={|sent| deletions.clear!(sent)} />
+					<Refusals refused!={|| Shared.refused(additions.all!())} forget!={|sent| additions.clear!(sent)} />
 					<form class="add-line" method="post" action={Endpoint.url_of(Api.post_api_b_board_cards_card_checklist(at))} on:submit={add_line!}>
 						<label class="hidden" for="new-line">New checklist line</label>
 						<input id="new-line" name="text" placeholder="Add a line…" maxlength="200" autocomplete="off" value={item_draft!()} on:input.value={set_item_draft!} />
@@ -625,6 +634,7 @@ Editor := [].{
 		.add-line {
 			display: flex;
 			gap: 0.4rem;
+			margin-top: 0.5rem;
 		}
 
 		.add-line input {

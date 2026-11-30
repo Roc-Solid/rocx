@@ -5,7 +5,8 @@ import Rank
 ## `GET /api/b/<board>`; the page reads it there, and applies the moves still on their way to it
 ## (`moved`), so a dragged card shows where it was dropped before the server has it.
 ##
-## Ids are strings here (SQLite's integers, as text): they are keys on the page and in JSON.
+## Ids are strings here (SQLite's integers, as text): they are keys on the page and in JSON. A
+## card's endpoints read its id in their paths as a number (`card_number`).
 Board := [].{
 
 	## Someone on the board: the name and colour they picked when they joined.
@@ -66,11 +67,12 @@ Board := [].{
 	## due date (`2026-11-30`, or `""`).
 	Fields : { title : Str, description : Str, assignee : Str, due : Str }
 
-	## A label put on a card (`on`: `"true"`), or taken off (`"false"`): form fields are text.
-	LabelSet : { label : Str, on : Str }
+	## A label put on a card (`on`), or taken off. A plain form sends `on` as `true` or `false`: its
+	## fields are read by this type (D-038).
+	LabelSet : { label : Str, on : Bool }
 
-	## A checklist line ticked (`done`: `"true"`), or not (`"false"`).
-	Tick : { item : Str, done : Str }
+	## A checklist line ticked (`done`), or not.
+	Tick : { item : Str, done : Bool }
 
 	## How often an open card renews its edit lease (`Lease.roc`, which keeps it for 30 s).
 	renew_every : U64
@@ -166,12 +168,12 @@ Board := [].{
 	labelled : Board.Card, Board.LabelSet -> Board.Card
 	labelled = |card, set| {
 		without = card.labels.drop_if(|label| label == set.label)
-		{ ..card, labels: if (set.on == "true") without.append(set.label) else without }
+		{ ..card, labels: if (set.on) without.append(set.label) else without }
 	}
 
 	## The card with a checklist line ticked or not (twice is once).
 	ticked : Board.Card, Board.Tick -> Board.Card
-	ticked = |card, tick| { ..card, checklist: card.checklist.map(|item| if (item.id == tick.item) { ..item, done: tick.done == "true" } else item) }
+	ticked = |card, tick| { ..card, checklist: card.checklist.map(|item| if (item.id == tick.item) { ..item, done: tick.done } else item) }
 
 	## A card up or down its column by one, as its card's buttons move it (for a keyboard, or a
 	## touch screen that drags nothing): the move, or `Stays` at the column's top or end.
@@ -272,16 +274,10 @@ Board := [].{
 	after_join : Str -> Str
 	after_join = |then| if (then.starts_with("/") and !then.starts_with("//") and !then.contains("\\") and !then.to_utf8().any(|byte| byte < 0x20 or byte == 0x7f)) then else "/"
 
-	## The card a page's query opens (`?card=12`), or `""`.
-	card_in_query : Str -> Str
-	card_in_query = |query|
-		match query.split_on("&").find_first(|pair| pair.starts_with("card=")) {
-			Ok(pair) => {
-				id = pair.drop_prefix("card=")
-				if (I64.from_str(id).is_ok()) id else ""
-			}
-			Err(_) => ""
-		}
+	## A card's id as its endpoints' paths read it (`card : I64`, D-092): the number it spells, as
+	## every card's id does (0 for text that isn't one, which no card has).
+	card_number : Str -> I64
+	card_number = |id| I64.from_str(id) ?? 0
 
 	## Whether a card is late: past its due date (`""`: none), and not in the board's last column,
 	## where finished work goes.
@@ -430,9 +426,8 @@ expect Board.after_join("//elsewhere.example") == "/"
 expect Board.after_join("https://elsewhere.example") == "/"
 expect Board.after_join("/\\elsewhere.example") == "/"
 expect Board.after_join("/\t/elsewhere.example") == "/"
-expect Board.card_in_query("card=12") == "12"
-expect Board.card_in_query("x=1&card=7") == "7"
-expect Board.card_in_query("card=evil") == ""
+expect Board.card_number("12") == 12
+expect Board.card_number("evil") == 0
 expect Board.short_date("2026-11-30") == "30 Nov"
 expect Board.short_date("2027-01-05") == "5 Jan"
 expect Board.due_of("2026-11-30") == Ok("2026-11-30")
@@ -449,8 +444,9 @@ expect Board.nudged(sample.cards, "10", Up) == Err(Stays)
 expect Board.nudged(sample.cards, "12", Down) == Err(Stays)
 expect ids(Board.moved(sample, Board.nudged(sample.cards, "10", Down) ?? { card: "", column: "", before: "" }), "1") == ["11", "10", "12"]
 
-expect Board.labelled(Board.labelled(card("1", "1", "i"), { label: "bug", on: "true" }), { label: "bug", on: "true" }).labels == ["bug"]
-expect Board.labelled({ ..card("1", "1", "i"), labels: ["bug", "ops"] }, { label: "bug", on: "false" }).labels == ["ops"]
+expect Board.labelled(Board.labelled(card("1", "1", "i"), { label: "bug", on: Bool.True }), { label: "bug", on: Bool.True }).labels == ["bug"]
+expect Board.labelled({ ..card("1", "1", "i"), labels: ["bug", "ops"] }, { label: "bug", on: Bool.False }).labels == ["ops"]
+expect Board.ticked({ ..card("1", "1", "i"), checklist: [{ id: "5", text: "a", done: Bool.False }] }, { item: "5", done: Bool.True }).checklist == [{ id: "5", text: "a", done: Bool.True }]
 
 # Late: due before today, unless it is in the last column (done).
 expect Board.is_overdue(sample, { ..card("1", "1", "i"), due: "2026-11-21" })

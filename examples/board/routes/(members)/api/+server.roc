@@ -1,6 +1,7 @@
 import pf.Server
 import pf.Endpoint
 import ../../../Board
+import ../../../Generated/Paths
 import ../../../Middlewares
 import ../../../Store
 
@@ -23,7 +24,7 @@ post! = |{ body, .. }|
 				Err(BadRequest("A board's name needs a letter or a digit in it."))
 			} else {
 				match Store.create_board!(slug, name) {
-					Ok({}) => Ok(Server.redirect("/b/${slug}"))
+					Ok({}) => Ok(Server.redirect(Paths.b_board({ board: slug })))
 					Err(Taken) => Err(Conflict("There is a board called that already."))
 					Err(DbErr(why)) => Err(Store.refused(DbErr(why)))
 				}
