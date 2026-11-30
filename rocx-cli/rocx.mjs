@@ -66,12 +66,8 @@ const plain = (value) => (value instanceof Map ? Object.fromEntries(value) : val
 
 // ---- the transpiler (Transpile.roc, Styles.roc) ----
 
-/** The last lines of every generated file start with this; tools tell generated files by it. */
-export const MARKER = "# rocx: generated from";
-export const rocString = (text) => call("rocString", text);
 export const transpile = (source, file = "input.rocx", options = {}) => call("transpile", source, file, options);
 export const transpileModule = (source, file = "input.rocx", options = {}) => call("transpileModule", source, file, options);
-export const markupSpans = (source, file = "input.rocx", options = {}) => call("markupSpans", source, file, options);
 export const viewsDefined = (source) => call("viewsDefined", source);
 export const contextsDefined = (source) => call("contextsDefined", source);
 export const pascalCase = (name) => call("pascalCase", name);
@@ -86,8 +82,6 @@ export function scopeCss(css, scope, fail = (reason) => { throw new Error(reason
 		return fail(error.message, error.offset);
 	}
 }
-/** Elements that are never styled, so get no class: what goes in <head>, and the raw-text ones. */
-export const UNSCOPED_ELEMENTS = new Set(["head", "meta", "title", "link", "base", "script", "style"]);
 
 // ---- rocx check, rocx fmt (Remap.roc, Format.roc) ----
 
@@ -98,18 +92,11 @@ export const rocFmt = (code, { roc = "roc", file = "<stdin>" } = {}) => call("ro
 // ---- stories (Stories.roc) ----
 
 export const STORIES_PATH = "/__rocx/stories";
-export const STORIES_DIR = "stories";
 export const storyIds = (stories) => call("storyIds", stories);
-export const storiesModule = (stories, { title = "app", root = process.cwd(), render = "" } = {}) => call("storiesModule", stories, { title, root, render });
 export const catalogHtml = (stories, { title = "app", root = process.cwd(), render = "" } = {}) => call("catalogHtml", stories, { title, root, render });
 
 // ---- routes (Routes.roc) ----
 
-export const ROUTE_FILE = /^\+(page|layout|error|server)\.(rocx|roc)$/;
-export const METHODS = ["get!", "post!", "put!", "patch!", "delete!", "events!"];
-export const GENERATED = "Generated";
-export const ROOT = "Root";
-export const APP = "App";
 export const findRouteFiles = (routes) => call("findRouteFiles", routes);
 export const routeTable = (paths) => call("routeTable", paths);
 export const definitions = (source) => call("definitions", source);
@@ -117,7 +104,6 @@ export const definitions = (source) => call("definitions", source);
 export const definitionsOf = (sources) => callMany(sources.map((source) => ["definitions", source]));
 export const tagNames = (codes) => call("tagNames", codes);
 export const routeModule = (code, where) => call("routeModule", code, where);
-export const hasPages = (table) => table.pages.length > 0 || Boolean(table.error);
 export const viewProblems = (table, sources) => call("viewProblems", table, plain(sources));
 export const metaProblems = (table, sources) => call("metaProblems", table, plain(sources));
 export const middlewareProblems = (table, sources) => call("middlewareProblems", table, plain(sources));

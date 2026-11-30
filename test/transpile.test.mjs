@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { RocxError, rocString, transpile, transpileModule, viewsDefined } from "../rocx-cli/rocx.mjs";
+import { RocxError, transpile, transpileModule, viewsDefined } from "../rocx-cli/rocx.mjs";
 import { remap } from "../rocx-cli/rocx.mjs";
 import { scopeClass } from "../rocx-cli/rocx.mjs";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
@@ -680,10 +680,6 @@ const failureOf = (render) => {
 	}
 	assert.fail("expected the source to be refused");
 };
-
-test("rocString escapes what Roc would read differently", () => {
-	assert.equal(rocString('a"b\\c${d}\ne\t\u0001'), '"a\\"b\\\\c\\${d}\\ne\\t\\u(1)"');
-});
 
 test("unsafe or unclear markup is refused at its line and column", () => {
 	assert.deepEqual(failure(`x =\n\t<a onclick="go()">x</a>`), { reason: "inline event handlers (onclick) aren't allowed: in a component, write on:click={…}", line: 2, column: 5 });

@@ -4,7 +4,6 @@ import pf.Stdin
 import pf.Stdout
 import pf.Stderr
 import pf.Env
-import Text
 import Value
 import Fs
 import Transpile
@@ -16,7 +15,6 @@ import Remap
 import Commands
 import Build
 import CheckSql
-import Sql
 import Dev
 import Agents
 import Site
@@ -360,10 +358,6 @@ call! = |name, args| {
 	if known(formatted) {
 		return formatted
 	}
-	checked = Sql.rpc!(name, args)
-	if known(checked) {
-		return checked
-	}
 	site = Site.rpc!(Hosts.home!({}), name, args)
 	if known(site) {
 		return site
@@ -415,25 +409,5 @@ call! = |name, args| {
 				Err(Problem(message)) => Err(Failed(Value.problem(message)))
 			}
 	}
-	helper(name, args)
-}
-
-## The helpers' own calls, for checking them against Node's.
-helper : Str, List(Value) -> Try(Value, [Failed(Value), Unknown(Str)])
-helper = |name, args| {
-	arg = |i| args.get(i) ?? Null
-	match name {
-		"rocString" => Ok(Text(Text.roc_string(Value.str(arg(0)))))
-		"jsonString" => Ok(Text(Text.json_string(Value.str(arg(0)))))
-		"path.join" => Ok(Text(Fs.join(Value.items(arg(0)).map(Value.str))))
-		"path.resolve" => Ok(Text(Fs.resolve(Value.str(arg(0)), Value.items(arg(1)).map(Value.str))))
-		"path.relative" => Ok(Text(Fs.relative(Value.str(arg(0)), Value.str(arg(1)))))
-		"path.dirname" => Ok(Text(Fs.dirname(Value.str(arg(0)))))
-		"path.basename" => Ok(Text(Fs.basename(Value.str(arg(0)))))
-		"path.normalize" => Ok(Text(Fs.normalize(Value.str(arg(0)))))
-		"text.localeSort" => Ok(Value.strs(Value.items(arg(0)).map(Value.str).sort_with(Text.locale_order)))
-		"text.column" => Ok(Value.count(Text.column(Value.str(arg(0)).to_utf8(), Value.int_or(arg(1), 0).to_u64_wrap())))
-		"text.trim" => Ok(Text(Text.trim(Value.str(arg(0)))))
-		_ => Err(Unknown(name))
-	}
+	Err(Unknown(name))
 }

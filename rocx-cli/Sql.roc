@@ -968,19 +968,6 @@ Sql := [].{
 		Str.join_with($out, " ")
 	}
 
-	## `rows` as JSON, and back.
-	rows_value : Rows -> Value
-	rows_value = |checked| {
-		pairs = |list| Array(list.map(|each| Object([{ key: "at", value: Text(each.at) }, { key: "said", value: Text(each.said) }])))
-		Object([{ key: "checked", value: Value.count(checked.checked) }, { key: "refused", value: pairs(checked.refused) }, { key: "skipped", value: pairs(checked.skipped) }, { key: "failed", value: Value.strs(checked.failed) }])
-	}
-
-	rows_of : Value -> Rows
-	rows_of = |value| {
-		pairs = |key| Value.items(Value.field(value, key)).map(|each| { at: Value.str(Value.field(each, "at")), said: Value.str(Value.field(each, "said")) })
-		{ checked: Value.int_or(Value.field(value, "checked"), 0).to_u64_wrap(), refused: pairs("refused"), skipped: pairs("skipped"), failed: Value.items(Value.field(value, "failed")).map(Value.str) }
-	}
-
 	## `n` things: `1 call`, `2 calls`.
 	counted : U64, Str, Str -> Str
 	counted = |n, one, many| "${n.to_str()} ${if (n == 1) one else many}"
@@ -1038,84 +1025,6 @@ Sql := [].{
 				}
 				$out
 			}
-		}
-	}
-
-	## `found` as JSON, for `rocx internal`.
-	found_value : Found -> Value
-	found_value = |each| {
-		sql =
-			match each.sql {
-				Literal(text) => Object([{ key: "literal", value: Text(text) }])
-				Interpolated => Text("interpolated")
-				Variable => Text("variable")
-				Unchecked => Text("unchecked")
-			}
-		given =
-			match each.given {
-				Count(n) => Value.count(n)
-				Unknown => Null
-			}
-		Object([
-			{ key: "file", value: Text(each.file) },
-			{ key: "line", value: Value.count(each.line) },
-			{ key: "column", value: Value.count(each.column) },
-			{ key: "call", value: Text(each.call) },
-			{ key: "sql", value: sql },
-			{ key: "given", value: given },
-			{ key: "row", value: Text(each.row) },
-			{ key: "qualified", value: Boolean(each.qualified) },
-		])
-	}
-
-	## A call back from JSON (`found_value`).
-	found_of : Value -> Found
-	found_of = |value| {
-		sql_value = Value.field(value, "sql")
-		sql =
-			match Value.str(sql_value) {
-				"interpolated" => Interpolated
-				"variable" => Variable
-				"unchecked" => Unchecked
-				_ => Literal(Value.str(Value.field(sql_value, "literal")))
-			}
-		given = if (Value.is_null(Value.field(value, "given"))) Unknown else Count(Value.int_or(Value.field(value, "given"), 0).to_u64_wrap())
-		{
-			file: Value.str(Value.field(value, "file")),
-			line: Value.int_or(Value.field(value, "line"), 0).to_u64_wrap(),
-			column: Value.int_or(Value.field(value, "column"), 0).to_u64_wrap(),
-			call: Value.str(Value.field(value, "call")),
-			sql,
-			given,
-			row: Value.str(Value.field(value, "row")),
-			qualified: Value.bool_or(Value.field(value, "qualified"), Bool.False),
-		}
-	}
-
-	## `rocx internal`'s calls: `sqlScan(dir)` (the calls, and the statements to describe) and
-	## `sqlReport(found, described, { verbose })`.
-	rpc! : Str, List(Value) => Try(Value, [Failed(Value), Unknown(Str)])
-	rpc! = |name, args| {
-		arg = |i| args.get(i) ?? Null
-		match name {
-			"sqlScan" => {
-				found = Sql.scan!(Value.str(arg(0)))
-				Ok(Object([{ key: "found", value: Array(found.map(Sql.found_value)) }, { key: "statements", value: Value.strs(Sql.statements(found)) }]))
-			}
-			"sqlCheckApp" => {
-				made = Sql.check_app!(Value.str(arg(0)), Value.items(arg(1)).map(Sql.found_of), arg(2), Fs.relative(Value.str(arg(0)), Fs.join([Value.str(arg(3)), "packages", "dbcheck", "main.roc"])))
-				Ok(Object([{ key: "text", value: Text(made.text) }, { key: "entries", value: Array(made.entries.map(|entry| Object([{ key: "line", value: Value.count(entry.line) }, { key: "at", value: Text(entry.at) }]))) }]))
-			}
-			"sqlRows" => {
-				entries = Value.items(arg(1)).map(|entry| { line: Value.int_or(Value.field(entry, "line"), 0).to_u64_wrap(), at: Value.str(Value.field(entry, "at")) })
-				Ok(Sql.rows_value(Sql.rows(Value.str(arg(0)), Value.int_or(arg(2), 1).to_i32_wrap(), Value.str(arg(3)), entries)))
-			}
-			"sqlScanText" => Ok(Array(Sql.scan_text(Value.str(arg(0)), Value.str(arg(1))).map(Sql.found_value)))
-			"sqlReport" => {
-				reported = Sql.report(Value.items(arg(0)).map(Sql.found_of), arg(1), Sql.rows_of(Value.field(arg(2), "rows")), Value.bool_or(Value.field(arg(2), "verbose"), Bool.False))
-				Ok(Object([{ key: "lines", value: Value.strs(reported.lines) }, { key: "ok", value: Boolean(reported.ok) }]))
-			}
-			_ => Err(Unknown(name))
 		}
 	}
 }

@@ -229,7 +229,6 @@ Stories := [].{
 					Err(Problem(message)) => Err(Failed(Value.problem(message)))
 				}
 			}
-			"storiesModule" => Ok(Text(Stories.stories_module(Value.items(arg(0)).map(Stories.listed_of), title, root, render)))
 			"catalogHtml" => Ok(Text(Stories.catalog_html(Value.items(arg(0)).map(Stories.listed_of), title, root, render)))
 			_ => Err(Unknown(name))
 		}

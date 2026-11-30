@@ -3585,15 +3585,6 @@ Transpile := [].{
 						)
 					Err(problem) => Err(Failed(Transpile.problem_value(problem)))
 				}
-			"markupSpans" => {
-				source = Value.str(arg(0))
-				bytes = source.to_utf8()
-				units = |offset| Value.count(Text.utf16_units(Text.slice(bytes, 0, offset)))
-				match Transpile.markup_spans(source, file_arg, Transpile.options_of(arg(2))) {
-					Ok(spans) => Ok(Array(spans.map(|s| Object([{ key: "kind", value: Text(s.kind) }, { key: "from", value: units(s.from) }, { key: "to", value: units(s.to) }]))))
-					Err(problem) => Err(Failed(Transpile.problem_value(problem)))
-				}
-			}
 			"viewsDefined" => Ok(Object(Transpile.views_defined(Value.str(arg(0))).map(|v| { key: v.key, value: Text(v.value) })))
 			"contextsDefined" => Ok(Array(Transpile.contexts_defined(Value.str(arg(0))).map(|c| Object([{ key: "name", value: Text(c.name) }, { key: "shared", value: Boolean(c.shared) }]))))
 			"pascalCase" => Ok(Text(Transpile.pascal_case(Value.str(arg(0)))))

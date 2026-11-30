@@ -468,3 +468,7 @@ Text := [].{
 	sorted : List(Str) -> List(Str)
 	sorted = |list| list.sort_with(Text.order)
 }
+
+# What Roc would read differently, escaped: a quote, a backslash, an interpolation, a newline, a tab
+# and a control character.
+expect Text.roc_string("a\"b\\c\${d}\ne\t\u(1)") == "\"a\\\"b\\\\c\\\${d}\\ne\\t\\u(1)\""
