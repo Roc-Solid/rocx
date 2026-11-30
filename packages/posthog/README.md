@@ -167,9 +167,12 @@ wrong key) drops it, and says so on the log.
 
 - `roc test packages/posthog/main.roc`: the fingerprints and the events' JSON.
 - `packages/posthog/test/posthog.test.mjs` builds `example/`, starts it against a fake PostHog, and
-  checks that every kind of error arrives, in Chromium too. It also covers the per-issue cap, a
-  resend after a 503, and a server with no key, which sends nothing. The job's test needs
-  `DATABASE_URL`.
+  checks that every kind of error arrives. In a browser, in each engine (Chromium, and Gecko: Zen or
+  Firefox), the example's page script throws an error nothing catches and rejects a promise nothing
+  catches: both arrive, the error as a `TypeError` in that engine's own words, with its place and
+  its stack, and the rejection as a `RangeError`, grouped with its numbers taken out. It also covers
+  the per-issue cap, a resend after a 503, and a server with no key, which sends nothing. The job's
+  test needs `DATABASE_URL`.
 
 ## A daily digest that fixes what it can
 
