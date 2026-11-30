@@ -56,7 +56,8 @@ PaymentIntent from the package's table, and the refund's state kept as `charge.r
 
 ## Open questions
 
-- Should `past_due` count as paying (`Stripe.paying`)? It does now: Stripe tries the card again for
-  a while, as the account's settings say, and cutting someone off at the first failed payment is
-  harsh. An app can read `status` itself to be stricter.
+- ~~Should `past_due` count as paying (`Stripe.paying`)?~~ Answered (the maintainer, 2026-11-30):
+  yes, as it does: Stripe tries the card again for a while, as the account's settings say, and
+  cutting someone off at the first failed payment is harsh. An app reads `status` itself to be
+  stricter.
 - Should `rocx new` offer the plugin (a pricing page and an account page with the portal's button)?

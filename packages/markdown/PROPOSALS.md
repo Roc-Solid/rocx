@@ -136,6 +136,8 @@ handler in its props is refused, as inside `<NoHydration>`.
 2. **Server-only by default.** Should `<Markdown>` render on the server only unless used as a
    function in a hole (proposal 3)? It saves about 225 KB of wasm on every page that forgets
    `<NoHydration>`, and costs nothing for live previews, which call `Markdown.view` anyway.
+   **Answered (the maintainer, 2026-11-30): no**, `<Markdown>` stays a component like any other;
+   a page keeps it out of the wasm with `<NoHydration>`.
 3. **Where a collection's type lives.** Built as a `.roc` file beside its Markdown
    (`content/posts/Post.roc`, D-042). Keep that, or one file declaring every collection, as Astro's
    `content.config.ts` does?

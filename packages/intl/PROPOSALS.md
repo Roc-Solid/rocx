@@ -177,6 +177,9 @@ for today's issues. Two things would make the words better:
 
 ## 7. A store for an app with no server
 
+**Decided (the maintainer, 2026-11-30):** `Language.device_store!`, as recommended below; to build
+(TODO.md, "Decided by the maintainer on 2026-11-30").
+
 **Problem.** `Language.store!` takes the language the server chose (`tag`) and calls `remember!` on
 every `choose!`. An app with no server renders in the default, then switches once the page is drawn
 to the language picked before, else the device's (`Browser.languages!`, D-164). That switch mustn't

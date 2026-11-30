@@ -18,26 +18,6 @@ None known.
 
 ## Waiting on the maintainer's decision
 
-- **`on:frame.ms` as a hook, `on_frame!(|ms| …)`** (from the 2026-11-30 audit; Solid 2.0 has no
-  frame primitive, Solid Primitives' `createRAF` is `(running, start, stop)`). Every use (packages/
-  charts' seven, packages/video's Player, the site's Snake and Birds) runs frames only while
-  something moves, by an `if` around an empty element; a hook needs `create_memo!` and
-  `create_effect!` for that (as `set_interval!`'s docs show). The engine tells the page which element
-  ran a frame (the site's per-demo meters and `site/test`'s frame counts read it), and a component
-  has no element: a hook's frames need another notion of where they are. Then: `Host.frames!` in
-  `engine/src/hosted.rs` (each target's frames are already driven by `wants_frames`), glue for both
-  platforms, `Static.features!` reading `on_frame!`.
-- **Name/value pairs elsewhere (D-170):** headers are `{ name, value }` records everywhere now, but
-  `Http.Init`'s `query`, `Http.form`'s fields, `Endpoint.with_query`'s pairs (D-171) and
-  packages/email's `headers` (a mail's) are still `(name, value)` tuples. Records for them too, or
-  tuples where they aren't HTTP headers.
-- **The examples' optimistic values (D-171's options 3a, 3b, 3c):** every example folds
-  `pending_inputs!` over the server's data (examples/board's page and `Ui/CardPanel`,
-  examples/journal's `Ui/ReactionBar`, examples/plate's `components/Diary` and recipe page,
-  examples/tasks' list page, site/Demos/Planner). (a) moves them to one `create_optimistic!` each
-  (a refused write shows until the writes sent with it are done; news under a guess waits), (b)
-  keeps the fold for lists several submissions change at once, (c) builds a keyed optimistic list
-  (`createOptimisticStore`) first. Then agents/guide.md, README and the components page say which.
 - **examples/rack's start screen** (`examples/rack/stories/Intros.rocx`): the app's (a card for a
   new game and one for the games played, with the last game's result) or a plainer draft (two
   buttons). The other goes, and the file with it.
@@ -45,49 +25,6 @@ None known.
   drafts: the board's colours on the tiles, labels under them, the points counted). The one picked
   goes into components/Spelled.rocx and the file goes; each letter's bonus is already in
   `Rack.Face`.
-- **packages/intl's store for an app with no server** (PROPOSALS.md, 7; D-164): one that renders
-  in the default, then settles on the language kept or the device's, keeping only a pick
-  (`Language.device_store!`, recommended, or a `follow!` on today's store). examples/rack builds
-  its own store meanwhile.
-- **The browser's download on the one engine** (D-158; spike/one-runtime/REPORT.md, 2026-11-29;
-  what it costs is in `web/README.md`'s "Not yet"): each app's wasm has only the engine's features
-  its code uses and start.js only what that reaches. Open: opt-level z for the engine (16% less brotli
-  on the wasm, about 10% slower on js-framework-benchmark: not taken, speed first); an installed
-  rocx builds every app on the whole host (its bundle has no web/host Rust): objects per feature set
-  in the bundle, the engine's crates built when cargo is there, or the engine split into objects
-  that link together.
-- **A checked endpoint sent its arg as JSON (D-093):** its JSON is read as its form's fields (their
-  names, a choice's option text), so `send!(arg)` or `use_action!` of an arg whose record's names or
-  tags differ from its form's is refused with a 422 (examples/plate's amount: `count` and `Lunch`
-  where the form reads `amount` and `lunch`; its test "a checked body sent as JSON" says so). Options:
-  the browser's copy writes a checked endpoint's arg as its form's fields (a `Form` that writes a value
-  back, an inverse per `Value`); the server reads the arg's own JSON and checks the typed value (a
-  `Form`'s checks on a record, which it can't run today); or the contract gives a checked endpoint's
-  `send!` the fields' type, so a typed arg doesn't compile.
-- **A row that may be absent, as a value (D-096):** with every single row read by `Db.one!`, a
-  read whose missing row is an answer (`Missing`, a default) and whose errors go on takes a match of
-  four arms; packages/auth and packages/stripe each have a `found` helper for it (`NotFound` as
-  `Missing`), and uptime's `record!`, sqlite-vs-turso's `Workers` and the template's `Accounts`
-  match `Err(NotFound)` by hand (tasks, board and plate keep `Db.all!` with `.first() ?? default`
-  for theirs). D-096 made an absent row an error on purpose; a `Db.maybe!` answering
-  `Try([Found(row), Missing], …)` would be the platform's own `found`.
-- **Who signs in when `Auth.user_for!` can't make a row (D-134):** a returning user known by an
-  app's own id from before, with no address or one another user has, gets no row, so
-  `Auth.user!` answers `NotFound` and the example's middleware signs them out right after they sign
-  in (the docs site's auth page says so, under Users). Sign them in anyway, or refuse at sign-in?
-- **A form with `use_action!` alone (D-118):** the decision counts such a form as read, but
-  the engine registers an endpoint only through `use_submission!`/`use_submissions!`, so the
-  form goes as a plain form. The docs describe the code; change the code or the decision's wording?
-- **packages/testing's JS half in a release:** `release/pack.sh` ships no `.mjs`, so an installed
-  Roc Solid has no `buildForTests`/`startServer` (open question 3 in its PROPOSALS.md).
-- **The examples' and tests' wasm, specialized?** It is built `--opt=size` alone (`just
-  example-apps`, test/e2e, web/test, README's build line), which is boxy by the compiler's default,
-  while the site's, a release's and packages/testing's `buildForTests`' (as `rocx build` builds it,
-  since spike/one-runtime's size work) are `--specialize=yes` (D-064). Specialized, journal's is
-  24% smaller with brotli (144.0 to 109.4 KB) and board's 8%, and both render faster; their builds
-  take twice as long (board 5 to 11 s). Switching means measuring `just example-apps` again.
-- **Link-time optimization of the server's host (D-104)**, measured: `lto = "fat"`, one codegen unit:
-  12 MB less on disk and 2.6 MB less to send on the full host, for minutes more per host build.
 - **Two small example choices:** examples/journal could use the platform's `PUBLIC_URL`
   (`Env.public_url!`) in place of its own `ORIGIN`; examples/quiz's reveal could colour each bar as
   its choice (`color`, D-130).
@@ -112,9 +49,8 @@ None known.
 - **packages/ai's next users (D-085).** examples/notes' assistant on its MCP tools (`Ai.run!` over
   `Agents.server.tools`, one tool for both), and Plate's meal from words or a photo (`Ai.extract!`,
   `files`: D-146).
-- **packages/markdown:** open questions 1, 2, 4 and 5 in its `PROPOSALS.md`:
+- **packages/markdown:** open questions 1, 4 and 5 in its `PROPOSALS.md`:
   - trusted HTML;
-  - `<Markdown>` server-only by default;
   - heading ids;
   - whether the CommonMark/GFM spec examples (CC BY-SA 4.0) stay in a public repo.
 - **packages/guard:** a question in its `PROPOSALS.md`: the rate-limit headers.
@@ -125,8 +61,8 @@ None known.
   (§1) and passkeys (§2) wait there too.
 - **packages/presence:** the questions at the end of its `PROPOSALS.md` (a room by the page's path,
   the timeout).
-- **packages/stripe (D-082):** the questions at the end of its `PROPOSALS.md` (whether `past_due`
-  counts as paying; `rocx new` offering it), and one run of its example against Stripe's own test
+- **packages/stripe (D-082):** the question at the end of its `PROPOSALS.md` (`rocx new` offering
+  it; `past_due` keeps counting as paying, the maintainer's answer of 2026-11-30), and one run of its example against Stripe's own test
   mode (test keys, `stripe listen`, the prices its README names): its tests met only a stand-in
   written from Stripe's reference, so an object Stripe writes otherwise would show there first. Its
   proposals (fulfilling from the page Checkout goes back to, Stripe Tax, metered billing, plan
@@ -154,11 +90,46 @@ None known.
     `concurrent-sale` and `concurrent-sale-job` (a sale in one transaction, with its receipt job and
     without) aren't in `site/sqlite-vs-turso.json`, so the docs page doesn't show them: `just
     db-bench`.
-- **Old branches kept on purpose:** `native-server`, `solid-signals` and
-  `refs/scrub-backup/native-server`, kept until about 2026-11-28, wait for the maintainer's OK to
-  delete them.
-
 ## Next work
+
+### Decided by the maintainer on 2026-11-30, to build
+
+- **`on_frame!(|ms| …)` and `on_frame_with!(|ms| …, { running: moving! })`, in place of `on:frame`**:
+  a hook in a component's body, frames for as long as it lives, or while `running` (an accessor,
+  the signal passed as it is) is true; `on:frame` goes, its uses (packages/charts' seven,
+  packages/video's Player, the site's Snake and Birds) move to it, the `if` around an empty element
+  with them. The engine names the component's first element as the one that ran a frame (the site's
+  meters, `site/test`'s counts). Then `Host.frames!` in `engine/src/hosted.rs`, glue for both
+  platforms, `Static.features!` reading `on_frame!`. Roc has no optional positional arguments, so
+  the option is a `_with!` variant, as `create_signal_with!`'s and `create_effect_with!`'s.
+- **An optimistic store first (Solid 2.0's `createOptimisticStore`), then the examples on it**
+  (D-171's option c): a keyed list whose rows each show their own guess until their write is done;
+  then examples/board, journal, plate, tasks and site/Demos/Planner move from folding
+  `pending_inputs!`, and agents/guide.md, README and the components page say so.
+- **`{ name, value }` records for every name/value pair** (D-170's way): `Http.Init`'s `query`,
+  `Http.form`'s fields, `Endpoint.with_query`'s pairs and packages/email's headers.
+- **A checked endpoint's typed arg written as its form's fields by the browser** (D-093): its
+  `Form` writes a value back (an inverse per `Value`), so `send!(arg)` and `use_action!` of a typed
+  arg reach the server as a form post's fields and are checked by the one path (examples/plate's
+  amount, its test "a checked body sent as JSON").
+- **`Db.maybe!`**, answering `Try([Found(row), Missing], err)` (D-096): packages/auth's and
+  packages/stripe's `found` helpers, uptime's `record!`, sqlite-vs-turso's `Workers` and the
+  template's `Accounts` move to it.
+- **A sign-in that `Auth.user_for!` can't make a row for is refused** (D-134): it stops with a
+  clear message and a log line saying why, instead of a session that is signed out at once.
+- **A form bound to `use_action!` alone is sent by the engine** (D-118): registered as
+  `use_submission!`'s are, no page load, as the decision says.
+- **An installed rocx builds the engine's crates when cargo is there** (D-158): the app's features
+  only, as a build from a clone; with no cargo, the whole engine as now. opt-level z for the engine
+  is not taken (speed first).
+- **The examples' and tests' wasm specialized** (`--specialize=yes`, D-064), as the site's, a
+  release's and `buildForTests`' are: `just example-apps`, test/e2e, web/test, README's build line;
+  then `just example-apps` measured again.
+- **Link-time optimization of the server's host for release builds only** (D-104: `lto = "fat"`,
+  one codegen unit; 12 MB less on disk, 2.6 MB less to send), dev and test builds as now.
+- **packages/intl's `Language.device_store!`** for an app with no server (its PROPOSALS.md, 7;
+  D-164): renders in the default, then settles on the language kept or the device's, keeping only
+  a pick; examples/rack drops its own store for it.
 
 ### The engine and the browser
 

@@ -358,4 +358,6 @@ browser for each person).
    than checked out? Today it is a path into the repository (`../packages/testing/index.mjs`), and
    an installed release has no `.mjs` of any package (`release/pack.sh` leaves them out), so the JS
    half is only in a clone. An npm package `@roc-solid/testing`, the `.mjs` files in the release, or
-   a copy that `rocx new` writes, are the choices.
+   a copy that `rocx new` writes, are the choices. **Answered (the maintainer, 2026-11-30): none of
+   them**: an installed Roc Solid's apps wait for tests in Roc (packages/headless, `Dom` queries in a
+   tab), and the JS half stays the repository's.
