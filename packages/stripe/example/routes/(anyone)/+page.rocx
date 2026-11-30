@@ -1,45 +1,52 @@
 import pf.Html
-import pf.Router
+import pf.Endpoint
+import pf.Server
+import pf.Solid exposing [create_memo!]
+import pf.Router exposing [use_search_params!, use_submission!]
 import ../../Generated/Api
 
 ## The pricing page: what there is to buy, each with a button that posts its price to
 ## /api/billing/checkout, which sends the browser to Stripe's Checkout. Plain forms, so they work
-## before the page's JavaScript has loaded. Signed out, a link to sign in first.
+## before the page's JavaScript has loaded; a refusal (Stripe's words, when it refused or couldn't
+## be reached) shows by the plan's button. Signed out, a link to sign in first.
 meta = { title: "Pricing" }
-
-## What the page shows (`GET /api`).
-offer! : {} => { email : Str, plans : List({ name : Str, price : Str, subscription : Bool, cost : Str, blurb : Str }), current : Str }
-offer! = |{}| Api.get_api({}).read!()
 
 ## A plan's button.
 label : Bool -> Str
 label = |subscription| if (subscription) "Subscribe" else "Buy"
 
 view! = |_| {
-	offer = offer!({})
-	asked = Router.location!({}).query.contains("subscribe=1")
+	# What the page shows (`GET /api`).
+	offer! = create_memo!(|| Api.get_api({}).read!())
+	search = use_search_params!({})
+	checkout = Api.post_api_billing_checkout({})
+	buying = use_submission!(checkout)
 	<main>
 		<h1>Pricing</h1>
-		{if asked {
+		{if (search.get!("subscribe") ?? "") == "1" {
 			<p role="status">The pro pages are for subscribers.</p>
 		}}
-		{if offer.email.is_empty() {
+		{if offer!().email.is_empty() {
 			<p><a href="/sign-in?then=%2F">Sign in</a> to buy.</p>
 		} else {
-			<p>Signed in as <strong>{offer.email}</strong>. <a href="/account">Your account</a></p>
+			<p>Signed in as <strong>{offer!().email}</strong>. <a href="/account">Your account</a></p>
 		}}
-		{if !offer.current.is_empty() {
-			<p>You're subscribed to {offer.current}: <a href="/pro">the pro pages</a>.</p>
+		{if !offer!().current.is_empty() {
+			<p>You're subscribed to {offer!().current}: <a href="/pro">the pro pages</a>.</p>
 		}}
 		<ul>
-			{...offer.plans.map(|plan|
+			{...offer!().plans.map(|plan|
 				<li key={plan.price}>
 					<h2>{plan.name}</h2>
 					<p>{plan.blurb} {plan.cost}</p>
-					{if !offer.email.is_empty() {
-						<form method="post" action="/api/billing/checkout">
+					{if !offer!().email.is_empty() {
+						<form method="post" action={Endpoint.url_of(checkout)}>
 							<input type="hidden" name="price" value={plan.price} />
-							<button type="submit">{label(plan.subscription)}</button>
+							<button type="submit" disabled?={buying.pending!()}>{label(plan.subscription)}</button>
+							{match buying.error!() {
+								Ok(problem) if buying.field!("price") == plan.price => <p role="alert">{Server.explain(problem)}</p>
+								_ => <></>
+							}}
 						</form>
 					}}
 				</li>

@@ -6,10 +6,10 @@ import ../../../../../Middlewares
 ## POST /api/billing/cancel: the subscription ends at its period's end (`Stripe.cancel!`), and the
 ## account page says so at once; back to /account. Someone with no subscription that hasn't ended
 ## goes there too.
-post! : { request : Server.Request, params : {}, context : Middlewares.Me, body : {} } => Try({}, Endpoint.Refusal)
+post! : { request : Server.Request, params : {}, context : Middlewares.Me, body : {} } => Try(Server.Response, Endpoint.Refusal)
 post! = |{ context, .. }|
 	match Stripe.cancel!(context.user) {
-		Ok(_) | Err(NotSubscribed) => Err(Answer(Server.redirect("/account")))
+		Ok(_) | Err(NotSubscribed) => Ok(Server.redirect("/account"))
 		Err(StripeErr(why)) => Err(Status(502, why))
 		Err(DbErr(why)) => Err(Failed(why))
 	}

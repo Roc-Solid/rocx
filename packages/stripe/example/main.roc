@@ -8,14 +8,17 @@
 ## Its pages: the pricing page (`/`), Checkout's way back (`/billing/done`), the account (`/account`:
 ## the subscription, cancelled or kept from there, its card and invoices, the orders, a button to
 ## the portal), a page for subscribers (`/pro`) and the e-book, for those who bought it (`/ebook`).
-app [program] { auth: "../../auth/main.roc", crypto: "../../crypto/main.roc", pf: platform "../../../server/platform/main.roc", stripe: "../main.roc" }
+app [program] { auth: "../../auth/main.roc", crypto: "../../crypto/main.roc", intl: "../../intl/main.roc", pf: platform "../../../server/platform/main.roc", stripe: "../main.roc" }
 
 import auth.Auth
 import stripe.Stripe
 import Generated/App
+import Plans
 
 program = App.program({
-	init!: |_started| Ok({}),
+	# STRIPE_PRICE_BASIC, STRIPE_PRICE_PRO and STRIPE_PRICE_EBOOK, your prices: the server doesn't start
+	# without them.
+	init!: |_started| Plans.needed!({}),
 	plugins: [
 		Auth.plugin({}),
 		# STRIPE_SECRET_KEY and STRIPE_WEBHOOK_SECRET, from the environment (README.md: the Stripe CLI's

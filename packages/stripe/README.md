@@ -55,16 +55,21 @@ Postgres against a stand-in for Stripe's API (`example/test/stand-in.mjs`), neve
    `StripeErr`, and the webhook refuses every event with a 503. Once started, it logs the keys' mode
    (`stripe.keys`).
 
-4. Send the browser to Checkout from an endpoint of the app's (a plan's button posts to it):
+4. Send the browser to Checkout from an endpoint of the app's (a plan's button posts to it). Its
+   every success is a redirect, so it answers a `Server.Response` of its own (D-106):
 
    ```roc
+   post! : { request : Server.Request, params : {}, context : Middlewares.Me, body : { price : Str } } => Try(Server.Response, Endpoint.Refusal)
    post! = |{ context, body, .. }|
        match Stripe.checkout!({ user: context.user, email: context.email, mode: Subscription, prices: [{ price: body.price, quantity: 1 }], success_url: "/billing/done", cancel_url: "/pricing" }) {
-           Ok(url) => Err(Answer(Server.redirect(url)))
+           Ok(url) => Ok(Server.redirect(url))
            Err(StripeErr(why)) => Err(Status(502, why))
            Err(DbErr(why)) => Err(Failed(why))
        }
    ```
+
+   The button's form reads its refusal (`use_submission!`) and shows it beside the button: Stripe's
+   words when it refused, or couldn't be reached. The runtime follows the redirect to Checkout.
 
 5. Ask who has paid: `Stripe.subscribed!(user)`, `Stripe.paid_for!(user, "price_…")` (or a
    product), `Stripe.subscription!(user)`, `Stripe.payments!(user)`. And write `on_event!` for what
@@ -114,9 +119,10 @@ Send it at least these events:
 `/api/billing/checkout`, the page Checkout goes back to (`/billing/done`), an account page with the
 subscription (cancelled or kept from there), its card (changed in the portal opened at it), the
 invoices, the orders and the portal's button, a page for subscribers (`/pro`) and the e-book for
-those who bought it (`/ebook`). `Billing.on_event!` writes an order when an e-book is paid. People
-sign in with packages/auth's dev sign-in, so it runs under `rocx dev` only. With your test mode's
-prices:
+those who bought it (`/ebook`). Each button is a plain form whose refusal shows beside it
+(`use_submission!`). `Billing.on_event!` writes an order when an e-book is paid. People sign in with
+packages/auth's dev sign-in, so it runs under `rocx dev` only. It sells your test mode's prices, and
+doesn't start without them (`Plans.needed!`, in its `init!`):
 
 ```sh
 cd packages/stripe/example
@@ -126,9 +132,9 @@ stripe listen --forward-to localhost:8080/stripe/webhook &
 rocx dev
 ```
 
-Its tests need none of that: `node --test 'packages/stripe/example/test/*.test.mjs'` builds it and
-runs it against the stand-in, on SQLite, and on Postgres too with `DATABASE_URL` (`just test-server`
-runs them).
+Its tests need no account: `node --test 'packages/stripe/example/test/*.test.mjs'` builds it and
+runs it against the stand-in, with the stand-in's prices, on SQLite, and on Postgres too with
+`DATABASE_URL` (`just test-server` runs them); its pages in a browser too, in Chromium and Gecko.
 
 ## The plugin's options
 

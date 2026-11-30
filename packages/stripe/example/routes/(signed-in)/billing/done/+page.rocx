@@ -1,7 +1,6 @@
 import pf.Html
-import pf.Router
+import pf.Router exposing [use_search_params!]
 import pf.Server
-import auth.SignInError
 import ../../../../Generated/Api
 
 ## Where Stripe's Checkout comes back to once it is paid (`?session_id=`): what was bought, and
@@ -24,9 +23,9 @@ said = |done|
 	}
 
 view! = |_| {
-	id = SignInError.field(Router.location!({}).query, "session_id")
+	search = use_search_params!({})
 	<main>
-		{match bought!(id) {
+		{match bought!(search.get!("session_id") ?? "") {
 			Ok(done) =>
 				<div>
 					<h1>Thank you</h1>

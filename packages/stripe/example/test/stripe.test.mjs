@@ -6,9 +6,12 @@
 // late one never puts an older state back; two in one second are asked of Stripe), the success page
 // settling a checkout before the events come, a one-time payment fulfilled by the app's `on_event!`
 // (and rolled back when that fails), the Customer Portal (and opened at the card), a deleted customer
-// forgotten, billing from the app (the card, the invoices, cancelling and keeping), and the pages only
-// payers see. The example is built for SQLite (always) and for Postgres (when
-// DATABASE_URL is set), each in build/<database>/app.
+// forgotten, billing from the app (the card, the invoices, cancelling and keeping), the pages only
+// payers see, and the example refusing to start without the prices it sells (STRIPE_PRICE_*, here the
+// stand-in's). And in a browser, in each engine, on SQLite: the page Checkout comes back to, the
+// account page's buttons (each form read by its page, its redirect followed in place), and a refusal
+// shown beside the plan's button that was sent. The example is built for SQLite (always, with its
+// browser's half) and for Postgres (when DATABASE_URL is set), each in build/<database>/app.
 //
 //   node --test 'packages/stripe/example/test/*.test.mjs'
 import { describe, test, before, after } from "node:test";
@@ -16,7 +19,7 @@ import assert from "node:assert/strict";
 import { cpSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { buildForTests, startServer, testDatabase, testSqlite, until } from "../../../testing/index.mjs";
+import { buildForTests, eachEngine, launchBrowser, startServer, testDatabase, testSqlite, until } from "../../../testing/index.mjs";
 import { API_VERSION, SECRET_KEY, WEBHOOK_SECRET, now, sign, standIn } from "./stand-in.mjs";
 
 /** A route the tests add: a refund asked of Stripe (`Stripe.post_with!`) with the app's own idempotency key, as a job run again after a crash would ask it. */
@@ -88,6 +91,9 @@ function app(database) {
 
 const databases = ["sqlite", ...(process.env.DATABASE_URL ? ["postgres"] : [])];
 
+/** The prices the example sells (`Plans`), the stand-in's: the server doesn't start without them. */
+const PRICES_ENV = { STRIPE_PRICE_BASIC: "price_basic", STRIPE_PRICE_PRO: "price_pro", STRIPE_PRICE_EBOOK: "price_ebook" };
+
 /** The Checkout Session a redirect to Stripe's Checkout is for. */
 const sessionOf = (location) => /\/c\/pay\/(cs_test_[0-9a-z]+)/.exec(location)?.[1];
 
@@ -100,9 +106,9 @@ for (const database of databases) {
 
 		before(async () => {
 			stripe = await standIn();
-			built = await buildForTests(app(database), { client: false, opt: process.env.ROCX_TEST_OPT ?? "dev" });
+			built = await buildForTests(app(database), { client: database === "sqlite", opt: process.env.ROCX_TEST_OPT ?? "dev" });
 			db = database === "sqlite" ? testSqlite() : await testDatabase();
-			server = await startServer(built.server, { database: db.url, dev: true, env: { STRIPE_SECRET_KEY: SECRET_KEY, STRIPE_WEBHOOK_SECRET: WEBHOOK_SECRET, STRIPE_API_URL: stripe.origin } });
+			server = await startServer(built.server, { database: db.url, dev: true, statics: built.statics, env: { STRIPE_SECRET_KEY: SECRET_KEY, STRIPE_WEBHOOK_SECRET: WEBHOOK_SECRET, STRIPE_API_URL: stripe.origin, ...PRICES_ENV } });
 		});
 
 		after(async () => {
@@ -147,7 +153,7 @@ for (const database of databases) {
 		});
 
 		test("without its keys: under --dev the server starts with Stripe off (the webhook refuses every event, 503, a signature under an empty key too; a checkout says why); outside --dev it doesn't start", async () => {
-			const empty = { STRIPE_SECRET_KEY: "", STRIPE_WEBHOOK_SECRET: "", STRIPE_API_URL: stripe.origin };
+			const empty = { STRIPE_SECRET_KEY: "", STRIPE_WEBHOOK_SECRET: "", STRIPE_API_URL: stripe.origin, ...PRICES_ENV };
 			const offDb = database === "sqlite" ? testSqlite() : await testDatabase();
 			const off = await startServer(built.server, { database: offDb.url, dev: true, env: empty });
 			try {
@@ -171,6 +177,16 @@ for (const database of databases) {
 				await assert.rejects(startServer(built.server, { database: stoppedDb.url, dev: false, env: empty }), /STRIPE_SECRET_KEY and STRIPE_WEBHOOK_SECRET not set/);
 			} finally {
 				await stoppedDb.drop();
+			}
+		});
+
+		test("without the prices it sells, the example doesn't start, under --dev too, and says which are missing", async () => {
+			const unpricedDb = database === "sqlite" ? testSqlite() : await testDatabase();
+			try {
+				const env = { STRIPE_SECRET_KEY: SECRET_KEY, STRIPE_WEBHOOK_SECRET: WEBHOOK_SECRET, STRIPE_API_URL: stripe.origin, ...PRICES_ENV, STRIPE_PRICE_PRO: "", STRIPE_PRICE_EBOOK: " " };
+				await assert.rejects(startServer(built.server, { database: unpricedDb.url, dev: true, env }), /STRIPE_PRICE_PRO, STRIPE_PRICE_EBOOK not set/);
+			} finally {
+				await unpricedDb.drop();
 			}
 		});
 
@@ -589,5 +605,69 @@ for (const database of databases) {
 			assert.deepEqual(stripe.since(from), []);
 			assert.equal((await account(client)).status, "canceled");
 		});
+
+		// The pages in a browser (the browser's half is built for SQLite only): their forms sent by the
+		// runtime, each read by its page (`use_submission!`), whose redirect is followed and whose
+		// refusal shows beside its button.
+		if (database === "sqlite") {
+			eachEngine("in a browser", (engine) => {
+				let browser;
+
+				before(async () => {
+					browser = await launchBrowser({ engine });
+				});
+
+				after(async () => {
+					await browser?.close();
+				});
+
+				test("the page Checkout comes back to reads its ?session_id=; the account page cancels and keeps from its buttons, in place: back on the page, which reads the subscription again", async () => {
+					const { client } = await signedIn(`${engine}-account@example.com`);
+					const id = await checkout(client, "price_pro");
+					const { subscription } = stripe.complete(id);
+					const done = await browser.open(`${server.url}/billing/done?session_id=${id}`, { cookies: client.cookies });
+					assert.equal((await done.findByRole("status")).text, "You're subscribed to Pro.");
+					assert.deepEqual(done.errors, []);
+					await done.close();
+					assert.equal((await deliver(stripe.event("customer.subscription.created", subscription))).status, 200);
+					const tab = await browser.open(`${server.url}/account`, { cookies: client.cookies });
+					assert.match(await tab.text(), /Pro, active\. It renews on \d{4}-\d{2}-\d{2}\./);
+					await (await tab.findByRole("button", { name: "Cancel at the period's end" })).click();
+					await tab.findByRole("button", { name: "Keep it" }, { ms: 10_000 });
+					assert.match(await tab.text(), /Pro, active\. It ends on \d{4}-\d{2}-\d{2}\./);
+					assert.equal(stripe.subscriptions.get(subscription.id).cancel_at_period_end, true, "Stripe told");
+					await (await tab.findByRole("button", { name: "Keep it" })).click();
+					await tab.findByRole("button", { name: "Cancel at the period's end" }, { ms: 10_000 });
+					assert.equal(stripe.subscriptions.get(subscription.id).cancel_at_period_end, false);
+					assert.equal(await tab.page.eval("location.pathname"), "/account");
+					assert.deepEqual(tab.errors, []);
+				});
+
+				test("with Stripe off (--dev without its keys), a plan's button shows why beside it, and the pricing page says why it was sent there", async () => {
+					const offDb = testSqlite();
+					const off = await startServer(built.server, { database: offDb.url, dev: true, statics: built.statics, env: { STRIPE_SECRET_KEY: "", STRIPE_WEBHOOK_SECRET: "", STRIPE_API_URL: stripe.origin, ...PRICES_ENV } });
+					let tab;
+					try {
+						const client = off.client();
+						assert.equal((await client.post("/auth/dev", { email: `${engine}-off@example.com`, then: "/" })).status, 303);
+						tab = await browser.open(`${off.url}/?subscribe=1`, { cookies: client.cookies });
+						assert.equal((await tab.findByRole("status")).text, "The pro pages are for subscribers.");
+						const [, pro] = await tab.findAllByRole("button", { name: "Subscribe" });
+						await pro.click();
+						const alert = await tab.findByRole("alert", {}, { ms: 10_000 });
+						assert.equal(alert.text, "Stripe couldn't be reached: STRIPE_SECRET_KEY isn't set");
+						assert.equal(await tab.page.eval(`[...document.querySelectorAll("li")].findIndex((li) => li.querySelector('[role="alert"]'))`), 1, "beside the Pro plan's button, the one sent");
+						assert.equal((await tab.queryAllByRole("alert")).length, 1);
+						assert.equal(await tab.page.eval("location.pathname"), "/");
+						assert.deepEqual(tab.errors, []);
+					} finally {
+						// Its streams closed first: the server's stop waits for them.
+						await tab?.close();
+						await off.stop();
+						await offDb.drop();
+					}
+				});
+			});
+		}
 	});
 }

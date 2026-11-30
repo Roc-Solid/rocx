@@ -1,19 +1,15 @@
 import pf.Html
+import pf.Endpoint
+import pf.Server
+import pf.Solid exposing [create_memo!]
+import pf.Router exposing [use_submission!]
 import ../../../Generated/Api
 
 ## The account: the subscription (cancelled, or kept after all, from here; the plan changed in
 ## Stripe's Customer Portal, from a button), the card it is charged to (changed in the portal,
 ## opened at the card), the invoices, the e-books bought, and signing out. Signed in only
-## (`Middlewares.signed_in`).
+## (`Middlewares.signed_in`). Each button is a plain form, its refusal shown beside it.
 meta = { title: "Your account" }
-
-## The account, as `GET /api/account` says.
-account! : {} => { email : Str, plan : Str, status : Str, until : Str, ending : Bool, customer : Bool, orders : List({ id : Str, what : Str, day : Str }) }
-account! = |{}| Api.get_api_account({}).read!()
-
-## The card and the invoices, as `GET /api/billing` says (asked of Stripe).
-billing! : {} => { card : Str, invoices : List({ id : Str, number : Str, status : Str, amount_paid : I64, currency : Str, day : Str, pdf : Str }) }
-billing! = |{}| Api.get_api_billing({}).read!()
 
 ## An amount in the currency's smallest unit, as people read it: `15.00 USD`.
 amount : I64, Str -> Str
@@ -27,52 +23,79 @@ period : Bool -> Str
 period = |ending| if (ending) "It ends on" else "It renews on"
 
 view! = |_| {
-	me = account!({})
-	paid = billing!({})
-	live = !me.plan.is_empty() and me.status != "canceled" and me.status != "incomplete_expired"
+	# The account, as `GET /api/account` says.
+	me! = create_memo!(|| Api.get_api_account({}).read!())
+	# The card and the invoices, as `GET /api/billing` says (asked of Stripe).
+	paid! = create_memo!(|| Api.get_api_billing({}).read!())
+	# A subscription that hasn't ended, which may be cancelled or kept.
+	live! = create_memo!(|| !me!().plan.is_empty() and me!().status != "canceled" and me!().status != "incomplete_expired")
+	keep = Api.post_api_billing_keep({})
+	keeping = use_submission!(keep)
+	cancel = Api.post_api_billing_cancel({})
+	cancelling = use_submission!(cancel)
+	portal = Api.post_api_billing_portal({})
+	opening = use_submission!(portal)
+	card = Api.post_api_billing_card({})
+	changing = use_submission!(card)
 	<main>
 		<h1>Your account</h1>
-		<p>Signed in as <strong>{me.email}</strong>.</p>
+		<p>Signed in as <strong>{me!().email}</strong>.</p>
 		<h2>Subscription</h2>
-		{if me.plan.is_empty() {
+		{if me!().plan.is_empty() {
 			<p>None yet. <a href="/">See the plans</a>.</p>
 		} else {
-			<p><strong>{me.plan}</strong>, <span class="status">{me.status}</span>. {period(me.ending)} {me.until}.</p>
+			<p><strong>{me!().plan}</strong>, <span class="status">{me!().status}</span>. {period(me!().ending)} {me!().until}.</p>
 		}}
-		{if live and me.ending {
-			<form method="post" action="/api/billing/keep">
+		{if live!() and me!().ending {
+			<form method="post" action={Endpoint.url_of(keep)}>
 				<button type="submit">Keep it</button>
+				{match keeping.error!() {
+					Ok(problem) => <p role="alert">{Server.explain(problem)}</p>
+					Err(_) => <></>
+				}}
 			</form>
-		} else if live {
-			<form method="post" action="/api/billing/cancel">
+		} else if live!() {
+			<form method="post" action={Endpoint.url_of(cancel)}>
 				<button type="submit">Cancel at the period's end</button>
+				{match cancelling.error!() {
+					Ok(problem) => <p role="alert">{Server.explain(problem)}</p>
+					Err(_) => <></>
+				}}
 			</form>
 		}}
-		{if me.customer {
-			<form method="post" action="/api/billing/portal">
+		{if me!().customer {
+			<form method="post" action={Endpoint.url_of(portal)}>
 				<button type="submit">Manage billing</button>
+				{match opening.error!() {
+					Ok(problem) => <p role="alert">{Server.explain(problem)}</p>
+					Err(_) => <></>
+				}}
 			</form>
 		}}
 		<h2>Card</h2>
-		{if paid.card.is_empty() {
+		{if paid!().card.is_empty() {
 			<p class="card">None on file.</p>
 		} else {
-			<p class="card">{paid.card}.</p>
+			<p class="card">{paid!().card}.</p>
 		}}
-		{if me.customer {
-			<form method="post" action="/api/billing/card">
+		{if me!().customer {
+			<form method="post" action={Endpoint.url_of(card)}>
 				<button type="submit">Change card</button>
+				{match changing.error!() {
+					Ok(problem) => <p role="alert">{Server.explain(problem)}</p>
+					Err(_) => <></>
+				}}
 			</form>
 		}}
 		<h2>Invoices</h2>
 		<ul class="invoices">
-			{...paid.invoices.map(|invoice|
+			{...paid!().invoices.map(|invoice|
 				<li key={invoice.id}>{invoice.day}, {invoice.number}: {amount(invoice.amount_paid, invoice.currency)}, {invoice.status}{if (invoice.pdf.is_empty()) "" else " "}{if (invoice.pdf.is_empty()) <></> else <a href={invoice.pdf}>PDF</a>}</li>
 			)}
 		</ul>
 		<h2>Orders</h2>
 		<ul class="orders">
-			{...me.orders.map(|order|
+			{...me!().orders.map(|order|
 				<li key={order.id}>{order.what}, {order.day}: <a href="/ebook">read it</a></li>
 			)}
 		</ul>
