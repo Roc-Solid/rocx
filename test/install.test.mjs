@@ -45,6 +45,10 @@ function makeRelease(dir, version) {
 		mkdirSync(dirname(join(dir, file)), { recursive: true });
 		copyFileSync(join(root, file), join(dir, file));
 	}
+	// The server platform's copies of web/platform's modules, which git ignores (D-174), as a release
+	// packs them: web/platform's, by the names server/platform/.gitignore gives (rocxBinary() wrote it).
+	const shared = readFileSync(join(root, "server", "platform", ".gitignore"), "utf8").split("\n").flatMap((line) => /^\/(.+)\.roc$/.exec(line)?.[1] ?? []);
+	for (const name of shared) copyFileSync(join(root, "web", "platform", `${name}.roc`), join(dir, "server", "platform", `${name}.roc`));
 	mkdirSync(join(dir, "web", "platform", "targets", "wasm32"), { recursive: true });
 	copyFileSync(hosts[1], join(dir, "web", "platform", "targets", "wasm32", "host.wasm"));
 	// The server's host and, for a musl target, the C runtime beside it.
