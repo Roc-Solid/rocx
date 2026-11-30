@@ -13,24 +13,23 @@ import ./PostCard
 ## a page past the last, a tag no post has, a writer who isn't one) is the 404.
 Listings := [].{
 
-	## Page `number` of the language's index.
-	index : Str, Str -> Html
-	index = |lang, number| {
+	## Page `page` of the language's index.
+	index : Str, U64 -> Html
+	index = |lang, page| {
 		pages = Posts.pages(lang)
-		match U64.from_str(number) {
-			Ok(page) if I18n.known(lang) and page >= 1 and page <= pages => {
-				intl = I18n.intl(lang)
-				<section class="listing" aria-labelledby="listing-title">
-					<header class="intro">
-						<h1 id="listing-title">{intl.t("index.title", [])}</h1>
-						<p>{intl.t("site.description", [])}</p>
-						{if (pages > 1) <p class="where">{intl.t("index.page", [("page", Int(page.to_i64_wrap())), ("pages", Int(pages.to_i64_wrap()))])}</p>}
-					</header>
-					{Listings.cards(lang, Posts.page(lang, page))}
-					<Pagination lang={lang} page={page} pages={pages} />
-				</section>
-			}
-			_ => Listings.missing(lang)
+		if I18n.known(lang) and page >= 1 and page <= pages {
+			intl = I18n.intl(lang)
+			<section class="listing" aria-labelledby="listing-title">
+				<header class="intro">
+					<h1 id="listing-title">{intl.t("index.title", [])}</h1>
+					<p>{intl.t("site.description", [])}</p>
+					{if (pages > 1) <p class="where">{intl.t("index.page", [("page", Int(page.to_i64_wrap())), ("pages", Int(pages.to_i64_wrap()))])}</p>}
+				</header>
+				{Listings.cards(lang, Posts.page(lang, page))}
+				<Pagination lang={lang} page={page} pages={pages} />
+			</section>
+		} else {
+			Listings.missing(lang)
 		}
 	}
 

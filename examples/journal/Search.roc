@@ -1,4 +1,3 @@
-import pf.Server
 import Listing
 
 ## Search as you type, over titles and tags. Plain Roc, so the server renders a search's results
@@ -31,17 +30,6 @@ Search := [].{
 		in_title = |each| wanted.all(|word| Search.fold(each.title).contains(word))
 		found.keep_if(in_title).concat(found.drop_if(in_title))
 	}
-
-	## The search a page's query string asks for: its `q`, decoded (`q=night+trains` is
-	## `night trains`).
-	query_of : Str -> Str
-	query_of = |query|
-		query
-			.split_on("&")
-			.keep_if(|pair| pair.starts_with("q="))
-			.first()
-			.map_ok(|pair| Server.decode_segment(pair.drop_prefix("q=").replace_each("+", " ")))
-			?? ""
 
 	## A title in pieces, each marked when it is part of a word of the query, for `<mark>`.
 	pieces : Str, Str -> List({ text : Str, hit : Bool })
@@ -110,7 +98,5 @@ expect !Search.matches(Search.words("kot"), listed("Żółw w ogrodzie", ["ogrod
 expect Search.matches(Search.words("ogr"), listed("Notatki", ["ogrod", "pory-roku"]))
 expect Search.results("bread", [listed("A loaf", ["bread"]), listed("Bread at dawn", []), listed("Tides", [])]).map(|found| found.title) == ["Bread at dawn", "A loaf"]
 expect Search.results("", [listed("A", []), listed("B", [])]).len() == 2
-expect Search.query_of("lang=pl&q=night+trains%21") == "night trains!"
-expect Search.query_of("") == ""
 expect Search.pieces("Ogród zimą", "ogrod") == [{ text: "Ogród", hit: Bool.True }, { text: " zimą", hit: Bool.False }]
 expect Search.pieces("Night trains, again", "train") == [{ text: "Night ", hit: Bool.False }, { text: "train", hit: Bool.True }, { text: "s, again", hit: Bool.False }]

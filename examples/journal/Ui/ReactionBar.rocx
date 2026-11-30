@@ -49,7 +49,7 @@ ReactionBar := [].{
 										class="kind"
 										class:mine={Reaction.given(tally, kind.id)}
 										aria-pressed={if (Reaction.given(tally, kind.id)) "true" else "false"}
-										on:click.prevent={|| toggle!({ kind: kind.id, on: if (Reaction.given(tally, kind.id)) "false" else "true" })}
+										on:click.prevent={|| toggle!({ kind: kind.id, on: !Reaction.given(tally, kind.id) })}
 									>
 										<span class="emoji" aria-hidden="true">{kind.emoji}</span>
 										<span class="label">{intl.t("react.${kind.id}", [])}</span>

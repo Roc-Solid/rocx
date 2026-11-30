@@ -1,6 +1,6 @@
 import pf.Html
-import pf.Solid exposing [create_memo!, create_signal!]
-import pf.Router
+import pf.Solid exposing [create_memo!, create_signal!, untrack!]
+import pf.Router exposing [use_search_params!]
 import ../I18n
 import ../Search
 import ../Generated/Api
@@ -8,20 +8,23 @@ import ../Generated/Paths
 import ./PostCard
 
 ## The search page's island: a field, and the posts whose titles and tags match what is typed, the
-## matching letters marked, filtered again on every key. A signal (what is typed) and a memo (the
-## results) are all it keeps. The posts come from the JSON API (`GET /api/posts?lang=en`), read as
-## the server renders the page and carried in it, so typing asks the server nothing.
+## matching letters marked, filtered again on every key. A signal (what is typed) and two memos (the
+## posts and the results) are all it keeps. The posts come from the JSON API
+## (`GET /api/posts?lang=en`), read in a memo as the server renders the page and carried in it, so
+## typing asks the server nothing.
 ##
 ## Without JavaScript it is a plain form: `GET /en/search?q=bread`, and the server renders the
-## results for `q`, as the browser would.
+## results for `q`, as the browser would. The field starts with the address's `q`
+## (`use_search_params!`), read once: after that it is what is typed.
 SearchBox := [].{
 	view! : { lang : Str } => Html
 	view! = |{ lang }| {
 		intl = I18n.intl(lang)
-		# Read once, where the page is rendered.
-		posts = Api.get_api_posts({}).with_query("lang=${lang}").read!()
-		(query!, set_query!) = create_signal!(Search.query_of(Router.location!({}).query))
-		found! = create_memo!(|| Search.results(query!(), posts))
+		read = Api.get_api_posts({}).with_query("lang=${lang}")
+		posts! = create_memo!(|| read.read!())
+		search = use_search_params!({})
+		(query!, set_query!) = create_signal!(untrack!(|| search.get!("q") ?? ""))
+		found! = create_memo!(|| Search.results(query!(), posts!()))
 		said! = || {
 			count = Int(found!().len().to_i64_wrap())
 			if (query!().trim().is_empty()) intl.t("search.all", [("count", count)]) else intl.t("search.found", [("count", count), ("query", Text(query!().trim()))])

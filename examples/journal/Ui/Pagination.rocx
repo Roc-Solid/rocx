@@ -9,7 +9,7 @@ Pagination := [].{
 	view : { lang : Str, page : U64, pages : U64 } -> Html
 	view = |{ lang, page, pages }| {
 		intl = I18n.intl(lang)
-		url = |number| if (number <= 1) Paths.lang({ lang: lang }) else Paths.lang_page_number({ lang, number: number.to_str() })
+		url = |number| if (number <= 1) Paths.lang({ lang: lang }) else Paths.lang_page_number({ lang, number })
 		numbers = List.repeat(0, pages.to_u64()).map_with_index(|_, index| index + 1)
 		if pages <= 1 {
 			<></>

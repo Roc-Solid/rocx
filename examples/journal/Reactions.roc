@@ -24,13 +24,13 @@ Reactions := [].{
 		{ counts: $counts, mine: $mine }
 	}
 
-	## A reader's toggle: `on: "true"` gives the kind (once, however often it is sent),
-	## `"false"` takes it back. The counts after it.
+	## A reader's toggle: `on: Bool.True` gives the kind (once, however often it is sent),
+	## `Bool.False` takes it back. The counts after it.
 	toggle! : Str, Str, Reaction.Toggle => Reaction.Tally
 	toggle! = |slug, reader, { kind, on }| {
 		_ = count!(slug, kind)
 		key = mark_key(slug, kind, reader)
-		if on == "true" {
+		if on {
 			match Kv.add!(key, Bool.True, {}) {
 				Ok({}) => {
 					_ = Kv.increment!(count_key(slug, kind), 1, {})

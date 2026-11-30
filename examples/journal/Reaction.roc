@@ -19,18 +19,14 @@ Reaction := [].{
 	## this reader has given.
 	Tally : { counts : List({ kind : Str, count : I64 }), mine : List(Str) }
 
-	## What a reader sends: a kind, and whether it is to be given (`"true"`) or taken back
-	## (`"false"`). Text, not a `Bool`, so a plain form posts the same fields when there is no
-	## JavaScript.
-	Toggle : { kind : Str, on : Str }
+	## What a reader sends: a kind, and whether it is to be given (`on`) or taken back. A plain form
+	## posts the same fields when there is no JavaScript, `on` as `true` or `false`: a form's fields
+	## are read by the body's type (D-038).
+	Toggle : { kind : Str, on : Bool }
 
 	## Whether `id` is one of the kinds.
 	known : Str -> Bool
 	known = |id| Reaction.kinds.any(|kind| kind.id == id)
-
-	## Whether a toggle says to give (`"true"`) or take back (`"false"`): anything else is neither.
-	direction : Str -> Try(Bool, [Neither])
-	direction = |on| if (on == "true") Ok(Bool.True) else if (on == "false") Ok(Bool.False) else Err(Neither)
 
 	## How many of `kind` the post has.
 	count_of : Reaction.Tally, Str -> I64
@@ -45,15 +41,13 @@ Reaction := [].{
 	## giving what is given, or taking back what isn't, is no change.
 	apply : Reaction.Tally, Reaction.Toggle -> Reaction.Tally
 	apply = |tally, { kind, on }| {
-		had = Reaction.given(tally, kind)
-		match Reaction.direction(on) {
-			Ok(wanted) if wanted != had => {
-				step = if (wanted) 1 else -1
-				counts = tally.counts.map(|each| if (each.kind == kind) { kind, count: I64.max(each.count + step, 0) } else each)
-				mine = if (wanted) tally.mine.append(kind) else tally.mine.drop_if(|each| each == kind)
-				{ counts, mine }
-			}
-			_ => tally
+		if on == Reaction.given(tally, kind) {
+			tally
+		} else {
+			step = if (on) 1 else -1
+			counts = tally.counts.map(|each| if (each.kind == kind) { kind, count: I64.max(each.count + step, 0) } else each)
+			mine = if (on) tally.mine.append(kind) else tally.mine.drop_if(|each| each == kind)
+			{ counts, mine }
 		}
 	}
 
@@ -70,11 +64,10 @@ Reaction := [].{
 empty : Reaction.Tally
 empty = { counts: Reaction.kinds.map(|kind| { kind: kind.id, count: 2 }), mine: [] }
 
-expect Reaction.count_of(Reaction.apply(empty, { kind: "clap", on: "true" }), "clap") == 3
-expect Reaction.given(Reaction.apply(empty, { kind: "clap", on: "true" }), "clap")
-expect Reaction.apply(Reaction.apply(empty, { kind: "clap", on: "true" }), { kind: "clap", on: "true" }) == Reaction.apply(empty, { kind: "clap", on: "true" })
-expect Reaction.apply(Reaction.apply(empty, { kind: "idea", on: "true" }), { kind: "idea", on: "false" }) == empty
-expect Reaction.apply(empty, { kind: "heart", on: "false" }) == empty
-expect Reaction.apply(empty, { kind: "heart", on: "maybe" }) == empty
+expect Reaction.count_of(Reaction.apply(empty, { kind: "clap", on: Bool.True }), "clap") == 3
+expect Reaction.given(Reaction.apply(empty, { kind: "clap", on: Bool.True }), "clap")
+expect Reaction.apply(Reaction.apply(empty, { kind: "clap", on: Bool.True }), { kind: "clap", on: Bool.True }) == Reaction.apply(empty, { kind: "clap", on: Bool.True })
+expect Reaction.apply(Reaction.apply(empty, { kind: "idea", on: Bool.True }), { kind: "idea", on: Bool.False }) == empty
+expect Reaction.apply(empty, { kind: "heart", on: Bool.False }) == empty
 expect Reaction.seed("slow-bread", "clap") == Reaction.seed("slow-bread", "clap") and Reaction.seed("slow-bread", "clap") >= 4
 expect Reaction.known("smile") and !Reaction.known("boo")

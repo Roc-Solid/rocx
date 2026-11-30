@@ -107,7 +107,7 @@ Each row names a feature and the file to read for it. Paths are from `examples/j
 | Content rules a type can't say: a real day, a known writer, one to five slug tags, a described cover, no `#` headings in the body, every footnote with its note and every note used (`Md.footnote_problems`), a translation by the same writer. `Posts.all` checks them as the app compiles and crashes on a problem, so a wrong post fails the build with every problem named | [`Rules.roc`](Rules.roc) (with expects), [`Posts.roc`](Posts.roc) (`all`), [`test/content.test.mjs`](test/content.test.mjs) |
 | `<Markdown>` with hooks: heading anchors, labelled code blocks that scroll on their own, images as captioned figures, footnotes as superscripts and notes under a heading in the post's language. The typography reaches the elements `<Markdown>` makes through `:global(…)` under a scoped `.prose` | [`Ui/Prose.rocx`](Ui/Prose.rocx) |
 | Reading time, a table of contents, and the newer and older posts | [`Posts.roc`](Posts.roc) (an entry's `minutes`, `newer`, `older`), [`Ui/Toc.rocx`](Ui/Toc.rocx), [`Ui/Article.rocx`](Ui/Article.rocx) |
-| An index with pages; tags, tag and writer pages; generated `Paths` for every link | [`Ui/Listings.rocx`](Ui/Listings.rocx), [`Ui/Pagination.rocx`](Ui/Pagination.rocx), [`routes/[lang]/`](routes/[lang]) |
+| An index with pages, its page number a typed param (`Params : { number : U64 }`, D-092: `/en/page/two` is a 404 before anything runs); tags, tag and writer pages; generated `Paths` for every link | [`Ui/Listings.rocx`](Ui/Listings.rocx), [`Ui/Pagination.rocx`](Ui/Pagination.rocx), [`routes/[lang]/`](routes/[lang]), [`routes/[lang]/page/[number]/+page.rocx`](routes/[lang]/page/[number]/+page.rocx) |
 
 ### Two languages
 
@@ -116,7 +116,7 @@ Each row names a feature and the file to read for it. Paths are from `examples/j
 | packages/intl: dates ("February 8, 2026", "8 lutego 2026"), numbers, plurals ("5 min read", "5 minut czytania"; "12 wpisów"), and every interface word in both languages. The expects check the catalog and the plurals | [`I18n.roc`](I18n.roc) |
 | The language in the URL (`routes/[lang]/…`), and `<html lang>` computed from the address | [`routes/+layout.rocx`](routes/+layout.rocx) |
 | The switcher and the `hreflang` alternates, which know which posts are translated | [`Links.roc`](Links.roc), [`Ui/Masthead.rocx`](Ui/Masthead.rocx) |
-| `/` redirected by `Accept-Language`, in a route that answers with a whole response (`respond!`) | [`routes/+server.roc`](routes/+server.roc) |
+| `/` redirected by `Accept-Language`, in an endpoint whose answer is a response of its own: a `get!` annotated `=> Try(Server.Response, Endpoint.Refusal)`, answering `Ok(Server.redirect(…))` (D-106) | [`routes/+server.roc`](routes/+server.roc) |
 | A 404 page in the address's language, for a path no route has and for a post, tag or writer that isn't there (one component, with `<HttpStatusCode code={404} />`) | [`routes/+error.rocx`](routes/+error.rocx), [`Ui/NotFound.rocx`](Ui/NotFound.rocx) |
 
 ### Pages and islands
@@ -124,8 +124,8 @@ Each row names a feature and the file to read for it. Paths are from `examples/j
 | Feature | Where |
 |---|---|
 | Pages rendered by the server alone: everything but the islands is inside `<NoHydration>`, so the posts and the Markdown parser stay out of the browser's wasm. A post's `<Title>` is set from inside it | every page in [`routes/`](routes), [`routes/+layout.rocx`](routes/+layout.rocx) |
-| Island 1, search as you type: a signal (what is typed) and a memo (the results) over the JSON API's answer. The page reads the API once as the server renders it and carries the answer in the page, so typing asks the server nothing. The results reuse the server's pure `PostCard` | [`Ui/SearchBox.rocx`](Ui/SearchBox.rocx), [`Search.roc`](Search.roc), [`Ui/PostCard.rocx`](Ui/PostCard.rocx) |
-| Island 2, reactions. A click sends an action (`use_action!`) and shows at once: the counts shown are the server's (`counts.send!({})`, its refusal a value: a post without counts shows nothing), with the toggles still on their way applied (`use_submissions!`, `Reaction.apply`). Refusals show, and can be dismissed. Each button is also a plain form, for no JavaScript; with it, `on:click.prevent` takes the click over | [`Ui/ReactionBar.rocx`](Ui/ReactionBar.rocx), [`Reaction.roc`](Reaction.roc) |
+| Island 1, search as you type: a memo of the JSON API's answer (`posts!`), a signal (what is typed, starting from the address's `q`: `use_search_params!`, read once in `untrack!`) and a memo (the results). The server reads the API as it renders the page and carries the answer in it, so typing asks the server nothing. The results reuse the server's pure `PostCard` | [`Ui/SearchBox.rocx`](Ui/SearchBox.rocx), [`Search.roc`](Search.roc), [`Ui/PostCard.rocx`](Ui/PostCard.rocx) |
+| Island 2, reactions. A click sends an action (`use_action!`) and shows at once: the counts shown are the server's (`counts.send!({})`, its refusal a value: a post without counts shows nothing), with the toggles still on their way applied (`use_submissions!`, `Reaction.apply`). Refusals show, and can be dismissed. A toggle says which way it goes (`{ kind, on }`, `on` a `Bool`), so sending it twice is sending it once. Each button is also a plain form, for no JavaScript, whose fields (`on=true`) are read by the same type (D-038); with JavaScript, `on:click.prevent` takes the click over | [`Ui/ReactionBar.rocx`](Ui/ReactionBar.rocx), [`Reaction.roc`](Reaction.roc) |
 | Images as `<img enhanced:src>` (D-125): for a photo the server makes smaller WebP copies and writes their `srcset`; the journal's pictures are SVGs, which keep their `src`. The mark and a post's cover load first (`loading="eager"`, `fetchpriority="high"`); the cards' and the posts' own images load lazily | [`Ui/Masthead.rocx`](Ui/Masthead.rocx), [`Ui/Article.rocx`](Ui/Article.rocx), [`Ui/PostCard.rocx`](Ui/PostCard.rocx), [`Ui/Prose.rocx`](Ui/Prose.rocx) |
 | Pure `view` components (cards, lists, the article) and effectful `view!` ones (the islands, and `NotFound`, which sets the status) | [`Ui/`](Ui) |
 | Stories for the components, at `/__rocx/stories` in a dev build | `<story>` in [`Ui/*.rocx`](Ui) |
@@ -135,8 +135,8 @@ Each row names a feature and the file to read for it. Paths are from `examples/j
 
 | Feature | Where |
 |---|---|
-| Atom feeds and a sitemap: `+server.roc` files that answer with `respond!`, in directories named for the file they serve (`feed.xml`, `sitemap.xml`) | [`routes/[lang]/feed.xml/+server.roc`](routes/[lang]/feed.xml/+server.roc), [`routes/sitemap.xml/+server.roc`](routes/sitemap.xml/+server.roc), [`Xml.roc`](Xml.roc) |
-| A typed JSON API of posts, with its OpenAPI document and Scalar page, two route files of the app's (D-116): `OpenApi.document_route(request, Api.openapi)` and `OpenApi.page_route(request, Scalar)` | [`routes/api/posts/`](routes/api/posts), [`Listing.roc`](Listing.roc), [`routes/openapi.json/+server.roc`](routes/openapi.json/+server.roc), [`routes/openapi.html/+server.roc`](routes/openapi.html/+server.roc) |
+| Atom feeds and a sitemap: `+server.roc` files in directories named for the file they serve (`feed.xml`, `sitemap.xml`), whose `get!` answers a response of its own (`Ok(Server.response(200, …))`), or `Err(NotFound)` for a language the journal isn't written in. rocx answers a HEAD as a GET, and another method with its 405 | [`routes/[lang]/feed.xml/+server.roc`](routes/[lang]/feed.xml/+server.roc), [`routes/sitemap.xml/+server.roc`](routes/sitemap.xml/+server.roc), [`Xml.roc`](Xml.roc) |
+| A typed JSON API of posts, with its OpenAPI document and Scalar page, two route files of the app's (D-116): `OpenApi.document_route(request, Api.openapi)` and `OpenApi.page_route(request, Scalar)`. Each handler's `##` comment is its description, starting with its method and path (`## GET /api/posts: …`); the document lists the redirect, the feeds and the sitemap too. The query's fields are read with `Server.form_fields(request.query)` | [`routes/api/posts/`](routes/api/posts), [`Listing.roc`](Listing.roc), [`routes/openapi.json/+server.roc`](routes/openapi.json/+server.roc), [`routes/openapi.html/+server.roc`](routes/openapi.html/+server.roc) |
 | `Kv` with atomic operations: counters (`increment!`), a reader's mark that only one request can set (`add!`) or take back (`take!`), and seeding that is safe to repeat (`add!` of each counter's seed) | [`Reactions.roc`](Reactions.roc) |
 | A middleware around every request (`routes/+middleware.roc`): the `reader` cookie, given on a first page, in every handler's `context`; writes from other sites are refused by the platform | [`Middlewares.roc`](Middlewares.roc), [`routes/+middleware.roc`](routes/+middleware.roc) |
 | packages/guard: security headers (a CSP) on every answer, and a rate limit on sending reactions (20 a minute a reader, then 429 with `Retry-After`), its counts in `Kv`. The limit is the reactions' directory's middleware (its `+middleware.roc`: `middleware = Middlewares.reactions_limit`) | [`Middlewares.roc`](Middlewares.roc), [`routes/api/posts/[lang]/[slug]/reactions/+middleware.roc`](routes/api/posts/[lang]/[slug]/reactions/+middleware.roc) |
@@ -159,14 +159,16 @@ node --test 'examples/journal/test/*.test.mjs'   # HTTP, browser, content
   footnotes).
 - **[`test/http.test.mjs`](test/http.test.mjs)** asks the server what a browser and other programs
   ask. It covers the redirect from `/`, each language's index and pages, dates and plurals, a post's
-  parts, the switcher, tag and writer pages, every kind of 404, both feeds and the sitemap (checked
-  to be well-formed XML), the JSON API, OpenAPI and its page, and search without JavaScript. For
+  parts, the switcher, tag and writer pages, every kind of 404, both feeds (a HEAD answered, another
+  method a 405) and the sitemap (checked to be well-formed XML), the JSON API, OpenAPI and its page,
+  and search without JavaScript. For
   reactions, it checks that each is counted once, can be taken back, is refused when wrong (400,
   403, 404), works as a plain form, and is rate limited (429).
-- **[`test/browser.test.mjs`](test/browser.test.mjs)** uses headless Chromium, and skips when there
-  is none. It types into the search, with strict hydration and nothing fetched. Then it clicks a
-  reaction: the reaction shows at once, the server keeps it across a reload, and a second click
-  takes it back.
+- **[`test/browser.test.mjs`](test/browser.test.mjs)** runs in each engine (`eachEngine`: a suite
+  in headless Chromium and one in headless Gecko, Zen or Firefox), each with a server of its own,
+  and skips an engine whose browser isn't installed. It types into the search, with strict hydration
+  and nothing fetched. Then it clicks a reaction: the reaction shows at once, the server keeps it
+  across a reload, and a second click takes it back.
 - **[`test/content.test.mjs`](test/content.test.mjs)** copies the journal, breaks one post at a
   time, and checks that the build refuses it, naming the file and each problem.
 

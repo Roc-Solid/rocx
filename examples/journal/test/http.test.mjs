@@ -156,6 +156,11 @@ test("an Atom feed for each language, well-formed, every post whole", async () =
 	assert.match(en, new RegExp(`<entry><title>How this journal is made</title><link rel="alternate" type="text/html" href="${app.url}/en/posts/how-this-journal-is-made"/>`));
 	assert.match(en, /&lt;section class=&quot;footnotes&quot; data-footnotes&gt;/);
 	assert.equal((await client.request("/xx/feed.xml")).status, 404);
+	// A HEAD is answered as a GET is; another method is rocx's 405, which says what is allowed.
+	assert.equal((await client.request("/en/feed.xml", { method: "HEAD" })).status, 200);
+	const wrong = await client.request("/en/feed.xml", { method: "DELETE" });
+	assert.equal(wrong.status, 405);
+	assert.match(wrong.headers.get("allow"), /GET/);
 });
 
 test("sitemap.xml lists every page with its translations as hreflang alternates", async () => {
@@ -207,12 +212,17 @@ test("OpenAPI: the document and Scalar's page, from routes of the app's (D-116)"
 	const client = app.client();
 	const document = await client.read("/openapi.json");
 	assert.equal(document.openapi, "3.2.0");
-	assert.deepEqual(Object.keys(document.paths).sort(), ["/api/posts", "/api/posts/{lang}/{slug}", "/api/posts/{lang}/{slug}/reactions"]);
+	// The JSON API, and the routes whose answer is a response of their own (D-106): `/`'s redirect,
+	// the feeds and the sitemap.
+	assert.deepEqual(Object.keys(document.paths).sort(), ["/", "/api/posts", "/api/posts/{lang}/{slug}", "/api/posts/{lang}/{slug}/reactions", "/sitemap.xml", "/{lang}/feed.xml"]);
 	const react = document.paths["/api/posts/{lang}/{slug}/reactions"].post;
-	assert.match(react.description, /A reader's reaction/);
-	assert.deepEqual(react.requestBody.content["application/json"].schema.required, ["kind", "on"]);
-	// What the no-JavaScript buttons send: the same fields as a form (D-054).
-	assert.deepEqual(react.requestBody.content["application/x-www-form-urlencoded"].schema, react.requestBody.content["application/json"].schema);
+	assert.match(react.summary, /^A reader's reaction/);
+	const json = react.requestBody.content["application/json"].schema;
+	assert.equal(json.properties.on.type, "boolean");
+	assert.deepEqual(json.required, ["kind", "on"]);
+	// What the no-JavaScript buttons send: the same fields as a form (D-054), read by their types
+	// (D-038), where a yes or no left out is no, as a box left unticked sends nothing.
+	assert.deepEqual(react.requestBody.content["application/x-www-form-urlencoded"].schema, { ...json, required: ["kind"] });
 	assert.ok(react.requestBody.content["multipart/form-data"]);
 	const page = await client.request("/openapi.html");
 	assert.equal(page.status, 200);
@@ -242,11 +252,11 @@ test("reactions: counted once per reader, taken back, refused when wrong", async
 	const claps = (tally) => tally.counts.find((each) => each.kind === "clap").count;
 	assert.deepEqual(before.mine, []);
 
-	const given = (await reader.json(url, { kind: "clap", on: "true" })).json();
+	const given = (await reader.json(url, { kind: "clap", on: true })).json();
 	assert.equal(claps(given), claps(before) + 1);
 	assert.deepEqual(given.mine, ["clap"]);
 	// Given again: no change. The Polish page counts the same post.
-	assert.equal(claps((await reader.json(url, { kind: "clap", on: "true" })).json()), claps(before) + 1);
+	assert.equal(claps((await reader.json(url, { kind: "clap", on: true })).json()), claps(before) + 1);
 	assert.equal(claps(await reader.read("/api/posts/pl/winter-garden/reactions")), claps(before) + 1);
 	// Another reader sees the count, but not as theirs.
 	const other = app.client();
@@ -255,7 +265,7 @@ test("reactions: counted once per reader, taken back, refused when wrong", async
 	assert.equal(claps(seen), claps(before) + 1);
 	assert.deepEqual(seen.mine, []);
 	// Taken back.
-	const taken = (await reader.json(url, { kind: "clap", on: "false" })).json();
+	const taken = (await reader.json(url, { kind: "clap", on: false })).json();
 	assert.equal(claps(taken), claps(before));
 	assert.deepEqual(taken.mine, []);
 
@@ -263,10 +273,10 @@ test("reactions: counted once per reader, taken back, refused when wrong", async
 		const answer = await client.json(path, body);
 		return [answer.status, answer.text];
 	};
-	assert.deepEqual((await refused(reader, url, { kind: "boo", on: "true" }))[0], 400);
+	assert.deepEqual((await refused(reader, url, { kind: "boo", on: true }))[0], 400);
 	assert.deepEqual((await refused(reader, url, { kind: "clap", on: "maybe" }))[0], 400);
-	assert.deepEqual((await refused(reader, "/api/posts/pl/rain-sounds/reactions", { kind: "clap", on: "true" }))[0], 404);
-	const stranger = await refused(app.client(), url, { kind: "clap", on: "true" });
+	assert.deepEqual((await refused(reader, "/api/posts/pl/rain-sounds/reactions", { kind: "clap", on: true }))[0], 404);
+	const stranger = await refused(app.client(), url, { kind: "clap", on: true });
 	assert.equal(stranger[0], 403);
 	assert.match(stranger[1], /reader cookie/);
 });
@@ -292,9 +302,9 @@ test("reactions are rate limited by guard: 20 a minute from each reader", async 
 	await reader.get("/en/posts/truing-a-wheel");
 	const url = "/api/posts/en/truing-a-wheel/reactions";
 	const statuses = [];
-	for (let i = 0; i < 20; i++) statuses.push((await reader.json(url, { kind: "smile", on: i % 2 === 0 ? "true" : "false" })).status);
+	for (let i = 0; i < 20; i++) statuses.push((await reader.json(url, { kind: "smile", on: i % 2 === 0 })).status);
 	assert.deepEqual(statuses, Array(20).fill(200));
-	const limited = await reader.json(url, { kind: "smile", on: "true" });
+	const limited = await reader.json(url, { kind: "smile", on: true });
 	assert.equal(limited.status, 429);
 	assert.ok(Number(limited.headers.get("retry-after")) > 0);
 	assert.equal(limited.headers.get("ratelimit-policy"), "20;w=60");
@@ -302,11 +312,11 @@ test("reactions are rate limited by guard: 20 a minute from each reader", async 
 	assert.equal((await reader.request(url, { headers: { accept: "application/json" } })).status, 200);
 	const other = app.client();
 	await other.get("/en/posts/truing-a-wheel");
-	assert.equal((await other.json(url, { kind: "smile", on: "true" })).status, 200);
+	assert.equal((await other.json(url, { kind: "smile", on: true })).status, 200);
 	// Without the cookie, guard counts the connection's address (`request.peer`): each is refused
 	// (403) until the limit is reached, and then 429.
 	const strangers = [];
-	for (let i = 0; i < 21 && !strangers.includes(429); i++) strangers.push((await app.client().json(url, { kind: "smile", on: "true" })).status);
+	for (let i = 0; i < 21 && !strangers.includes(429); i++) strangers.push((await app.client().json(url, { kind: "smile", on: true })).status);
 	assert.equal(strangers.at(-1), 429, strangers.join(" "));
 	assert.ok(strangers.slice(0, -1).every((status) => status === 403), strangers.join(" "));
 });

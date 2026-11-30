@@ -17,7 +17,7 @@ Links := [].{
 		match parts {
 			[_, "page", number] =>
 				match U64.from_str(number) {
-					Ok(page) if page >= 1 and page <= Posts.pages(lang) => Paths.lang_page_number({ lang, number })
+					Ok(page) if page >= 1 and page <= Posts.pages(lang) => Paths.lang_page_number({ lang, number: page })
 					_ => home
 				}
 			[_, "posts", slug] => if (Posts.find(lang, slug).is_ok()) Paths.lang_posts_slug({ lang, slug }) else home
