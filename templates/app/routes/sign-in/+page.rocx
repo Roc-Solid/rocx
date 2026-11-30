@@ -3,6 +3,7 @@ import pf.Endpoint
 import pf.Router
 import pf.Server
 import pf.Router exposing [use_submission!]
+import pf.Solid exposing [create_memo!]
 import auth.SignInError
 import ../../Generated/Api
 
@@ -21,7 +22,8 @@ view! = |_| {
 	then = SignInError.field(query, "then")
 	failed = SignInError.message(query)
 	sending = use_submission!(Api.post_api_sign_in_mail({}))
-	offers = offered!({})
+	# Read in a memo and shown where it is read, not in the body: only what shows it waits for it.
+	offers! = create_memo!(|| offered!({}))
 	<section class="sign-in card">
 		{match sending.result!() {
 			Ok(sent) =>
@@ -45,15 +47,15 @@ view! = |_| {
 					}}
 				</form>
 		}}
-		{if !offers.providers.is_empty() {
+		{if !offers!().providers.is_empty() {
 			<div class="providers">
 				<p class="or">or</p>
-				{...offers.providers.map(|provider|
+				{...offers!().providers.map(|provider|
 					<a key={provider.name} class="button" href={"${provider.path}?then=${Server.encode_segment(then)}"}>Continue with {provider.label}</a>
 				)}
 			</div>
 		}}
-		{if offers.dev {
+		{if offers!().dev {
 			<form class="dev" method="post" action="/auth/dev">
 				<h2>Dev sign-in</h2>
 				<p>Under <code>rocx dev</code> only: any address, signed in at once.</p>

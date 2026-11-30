@@ -166,7 +166,10 @@ export function describeApp(app, { browser = false } = {}) {
 		const listed = (await first.read("/api/account")).sessions;
 		assert.equal(listed.length, 2);
 		assert.equal(listed.filter((session) => session.current).length, 1);
-		await first.get("/account");
+		// A plain form the browser posts (data-rocx-reload): a whole load after, every state dropped.
+		const form = (await first.get("/account")).dom.getByRole("button", { name: "Sign out everywhere" }).parent;
+		assert.equal(form.tag, "form");
+		assert.equal(form.attr("data-rocx-reload"), "");
 		const out = await first.post("/api/account", {});
 		assert.equal(out.status, 303, out.text);
 		assert.equal(out.location, "/sign-in");
@@ -312,7 +315,7 @@ export function describeApp(app, { browser = false } = {}) {
 			let opened = null;
 			after(() => opened?.close());
 
-			test("the sign-in page hydrates under the CSP and sends the link without leaving; the account page hydrates, and turns two-factor sign-in on", async () => {
+			test("the sign-in page hydrates under the CSP and sends the link without leaving; the account page hydrates, turns two-factor sign-in on, and signs out everywhere", async () => {
 				const { server } = app();
 				// Someone of this engine's own: the other's has two-factor sign-in on already.
 				const email = `tab-${engine}@example.com`;
@@ -341,6 +344,9 @@ export function describeApp(app, { browser = false } = {}) {
 				await account.findByText(/^On: signing in asks for the code/);
 				assert.equal((await account.findAllByText(/^[a-z2-7]{4}(-[a-z2-7]{4}){3}$/)).length, 10, "the recovery codes");
 				assert.deepEqual(account.errors, []);
+				// Signing out everywhere is the browser's post, and it lands on the sign-in page.
+				await (await account.getByRole("button", { name: "Sign out everywhere" })).click();
+				await account.findByRole("heading", { name: "Sign in" });
 				await account.close();
 			});
 		});

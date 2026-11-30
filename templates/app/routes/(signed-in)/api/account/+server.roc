@@ -36,10 +36,11 @@ two_factor! = |user|
 	}
 
 ## POST /api/account, from the account page's "Sign out everywhere" form: signed out everywhere,
-## this browser too, and on to the sign-in page.
-post! : { request : Server.Request, params : {}, context : Middlewares.Me, body : {} } => Try({}, Endpoint.Refusal)
+## this browser too, and on to the sign-in page. Its answer is its own (a redirect that clears the
+## session's cookie), so the page posts a form to it and reads nothing back.
+post! : { request : Server.Request, params : {}, context : Middlewares.Me, body : {} } => Try(Server.Response, Endpoint.Refusal)
 post! = |{ request, context, .. }|
 	match Auth.sign_out_everywhere!(context.user.id) {
-		Ok(_) => Err(Answer(Auth.sign_out!(request, Server.redirect("/sign-in"))))
+		Ok(_) => Ok(Auth.sign_out!(request, Server.redirect("/sign-in")))
 		Err(DbErr(why)) => Err(Failed(why))
 	}

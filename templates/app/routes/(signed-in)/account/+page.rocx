@@ -2,6 +2,7 @@ import pf.Html
 import pf.Endpoint
 import pf.Server
 import pf.Router exposing [use_submission!]
+import pf.Solid exposing [create_memo!]
 import qr.QrCode
 import ../../../Generated/Api
 
@@ -19,28 +20,28 @@ account! : {} => { email : Str, sessions : List({ id : Str, current : Bool, star
 account! = |{}| Api.get_api_account({}).read!()
 
 view! = |_| {
-	me = account!({})
-	# Read where it is shown, so it is read again after each of the two-factor forms.
-	two_factor! = || account!({}).two_factor
+	# Read in a memo and shown where it is read, so it is read again after each of the forms.
+	me! = create_memo!(|| account!({}))
+	two_factor! = || me!().two_factor
 	setting_up = use_submission!(Api.post_api_account_two_factor({}))
 	confirming = use_submission!(Api.post_api_account_two_factor_confirm({}))
 	stopping = use_submission!(Api.post_api_account_two_factor_off({}))
 	<>
 		<section class="who">
 			<h1>Your account</h1>
-			<p>You sign in as <strong>{me.email}</strong>.</p>
+			<p>You sign in as <strong>{me!().email}</strong>.</p>
 		</section>
 		<section class="sessions card" aria-labelledby="sessions-title">
 			<h2 id="sessions-title">Where you're signed in</h2>
 			<ul>
-				{...me.sessions.map(|session|
+				{...me!().sessions.map(|session|
 					<li key={session.id}>
 						<span>{if (session.current) "This browser" else "Another browser"}</span>
 						<span class="when">signed in {session.started}</span>
 					</li>
 				)}
 			</ul>
-			<form method="post" action={Endpoint.url_of(Api.post_api_account({}))}>
+			<form method="post" action={Endpoint.url_of(Api.post_api_account({}))} data-rocx-reload>
 				<button type="submit">Sign out everywhere</button>
 			</form>
 		</section>
@@ -87,6 +88,10 @@ view! = |_| {
 					<form method="post" action={Endpoint.url_of(Api.post_api_account_two_factor({}))}>
 						<p>Off. Turned on, signing in asks for a code from an authenticator app on your phone too, so a stolen email account isn't enough to get in.</p>
 						<button type="submit" disabled?={setting_up.pending!()}>Set up</button>
+						{match setting_up.error!() {
+							Ok(problem) => <p class="problem" role="alert">{Server.explain(problem)}</p>
+							Err(_) => <></>
+						}}
 					</form>
 			}}
 		</section>

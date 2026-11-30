@@ -11,7 +11,8 @@ get! = |{ request, .. }|
 		Ok(waiting) =>
 			match Accounts.user!(waiting.user) {
 				Ok(Found(user)) => Ok({ email: user.email })
-				_ => Err(Status(410, "Sign in again."))
+				Ok(Missing) => Err(Status(410, "Sign in again."))
+				Err(DbErr(why)) | Err(BadRow(why)) => Err(Failed(why))
 			}
 		Err(SignedOut) => Err(Status(410, "No sign-in is waiting for a code here. Sign in again."))
 	}
