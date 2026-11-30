@@ -52,7 +52,7 @@ view! = |_| {
 						)}
 					</ul>
 				</div>
-				<button type="submit" disabled?={live.pending!()}>Save the set</button>
+				<button type="submit" disabled={live.pending!()}>Save the set</button>
 			</form>
 			<aside class="preview" aria-labelledby="preview-title">
 				<h2 id="preview-title">As it will play</h2>

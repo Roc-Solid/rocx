@@ -108,7 +108,7 @@ Chat := [].{
 				</ol>
 				<form on:submit={send!}>
 					<input aria-label="Message" placeholder="Remember that the dentist is on Tuesday" autocomplete="off" value={draft!()} on:input.value={set_draft!} />
-					<button type="submit" disabled?={state!() == Thinking}>Send</button>
+					<button type="submit" disabled={state!() == Thinking}>Send</button>
 				</form>
 				{match state!() {
 					Failed(why) => <p class="problem">{why}</p>

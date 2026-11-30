@@ -45,8 +45,8 @@ view! = |_|
 				<Feature title="Checked by Roc">
 					<p>
 						Every <code>{"{hole}"}</code> is a Roc expression the compiler checks: a hole shows text, a
-						number or markup; a list hole takes a <code>List(Html)</code>, an attribute a <code>Str</code>,
-						a handler a function of the right type. Errors point at your <code>.rocx</code> line, quoting
+						number or markup; a list hole takes a <code>List(Html)</code>, an attribute text, a number or
+						a <code>Bool</code>, a handler a function of the right type. Errors point at your <code>.rocx</code> line, quoting
 						your code.
 					</p>
 				</Feature>
@@ -100,7 +100,7 @@ view! = |_|
 			</p>
 			<Code
 				title="Counter.roc, as rocx build writes it"
-				source={"view! : { start_value : () => I64 } => Html\nview! = |{ start_value: start_value! }| {\n\t(count!, set_count!) = create_signal!(start_value!())\n\tHtml.element(\"div\", [Html.attr_literal(\"class\", \"counter rx-49lxy6\"), Html.class_of(\"negative\", || count!() < 0),], [\n\t\tHtml.element(\"button\", [Html.attr_literal(\"type\", \"button\"), Html.on(\"click\", || set_count!(count!() - 1)), Html.attr_literal(\"aria-label\", \"One less\"), Html.attr_literal(\"class\", \"rx-49lxy6\"),], [Html.text(\"−\"),]), Html.text(\" \"),\n\t\tHtml.element(\"output\", [Html.attr_literal(\"class\", \"rx-49lxy6\"),], [Html.hole_of(|| Html.hole(count!().to_str())),]), Html.text(\" \"),\n\t\tHtml.element(\"button\", [Html.attr_literal(\"type\", \"button\"), Html.on(\"click\", || set_count!(count!() + 1)), Html.attr_literal(\"aria-label\", \"One more\"), Html.attr_literal(\"class\", \"rx-49lxy6\"),], [Html.text(\"+\"),]), Html.text(\" \"),\n\t\tHtml.element(\"button\", [Html.attr_literal(\"type\", \"button\"), Html.attr_literal(\"class\", \"reset rx-49lxy6\"), Html.on(\"click\", || set_count!(0)), Html.flag_of(\"disabled\", || count!() == 0),], [\n\t\t\tHtml.text(\"Reset\"),\n\t\t]),\n\t])\n}"}
+				source={"view! : { start_value : () => I64 } => Html\nview! = |{ start_value: start_value! }| {\n\t(count!, set_count!) = create_signal!(start_value!())\n\tHtml.element(\"div\", [Html.attr_literal(\"class\", \"counter rx-49lxy6\"), Html.class_of(\"negative\", || count!() < 0),], [\n\t\tHtml.element(\"button\", [Html.attr_literal(\"type\", \"button\"), Html.on(\"click\", || set_count!(count!() - 1)), Html.attr_literal(\"aria-label\", \"One less\"), Html.attr_literal(\"class\", \"rx-49lxy6\"),], [Html.text(\"−\"),]), Html.text(\" \"),\n\t\tHtml.element(\"output\", [Html.attr_literal(\"class\", \"rx-49lxy6\"),], [Html.hole_of(|| Html.hole(count!().to_str())),]), Html.text(\" \"),\n\t\tHtml.element(\"button\", [Html.attr_literal(\"type\", \"button\"), Html.on(\"click\", || set_count!(count!() + 1)), Html.attr_literal(\"aria-label\", \"One more\"), Html.attr_literal(\"class\", \"rx-49lxy6\"),], [Html.text(\"+\"),]), Html.text(\" \"),\n\t\tHtml.element(\"button\", [Html.attr_literal(\"type\", \"button\"), Html.attr_literal(\"class\", \"reset rx-49lxy6\"), Html.on(\"click\", || set_count!(0)), Html.attr_of(\"disabled\", || Html.attr_value(count!() == 0)),], [\n\t\t\tHtml.text(\"Reset\"),\n\t\t]),\n\t])\n}"}
 				first={9}
 			/>
 			<ul>

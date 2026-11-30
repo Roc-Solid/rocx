@@ -83,9 +83,9 @@ PresenceDemo := [].{
 			</LiveCursors>
 			<TypingIndicator names!={Wire.names(members!(), (typing.who!)())} />
 			<div class="buttons">
-				<button type="button" class="join" on:click={|| act!(Join)} disabled?={members!().len() >= cast.len()}>Someone joins</button>
-				<button type="button" class="leave" on:click={|| act!(Leave)} disabled?={members!().len() <= 1}>Someone leaves</button>
-				<button type="button" class="type" on:click={|| act!(Type)} disabled?={members!().len() <= 1}>Someone types</button>
+				<button type="button" class="join" on:click={|| act!(Join)} disabled={members!().len() >= cast.len()}>Someone joins</button>
+				<button type="button" class="leave" on:click={|| act!(Leave)} disabled={members!().len() <= 1}>Someone leaves</button>
+				<button type="button" class="type" on:click={|| act!(Type)} disabled={members!().len() <= 1}>Someone types</button>
 				<button type="button" class="auto" aria-pressed={if (PresenceDemo.is_on(auto!())) "true" else "false"} on:click={toggle!}>Auto</button>
 			</div>
 		</div>

@@ -26,7 +26,7 @@ UpdateForm := [].{
 			<label for={"${field}-body"}>What is happening</label>
 			<textarea id={"${field}-body"} name="body" rows="3" required maxlength="2000" placeholder="We have found the cause and are rolling back the change."></textarea>
 			<div class="row">
-				<button disabled?={submission.pending!()}>{if (submission.pending!()) "Posting…" else "Post update"}</button>
+				<button disabled={submission.pending!()}>{if (submission.pending!()) "Posting…" else "Post update"}</button>
 				{match submission.result!() { Ok(said) => <span class="said" role="status">{said}</span>, Err(_) => <></> }}
 				{match submission.error!() { Ok(problem) => <span class="problem" role="alert">{Server.explain(problem)}</span>, Err(_) => <></> }}
 			</div>

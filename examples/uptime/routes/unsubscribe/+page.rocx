@@ -21,7 +21,7 @@ view! = |_| {
 				<p>You get an email from this status page when an incident opens or closes. You can subscribe again on the status page whenever you like.</p>
 				<form method="post" action={Endpoint.url_of(unsubscribe)}>
 					<input type="hidden" name="token" value={search.get!("token") ?? ""} />
-					<button disabled?={submission.pending!()}>Unsubscribe</button>
+					<button disabled={submission.pending!()}>Unsubscribe</button>
 				</form>
 			</>
 		}}

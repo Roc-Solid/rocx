@@ -16,7 +16,7 @@ SubscribeForm := [].{
 			<label for="subscribe-email">Get an email when an incident opens or closes</label>
 			<div class="row">
 				<input id="subscribe-email" name="email" type="email" required autocomplete="email" placeholder="you@example.com" value={submission.field!("email")} />
-				<button disabled?={submission.pending!()}>{if (submission.pending!()) "Subscribing…" else "Subscribe"}</button>
+				<button disabled={submission.pending!()}>{if (submission.pending!()) "Subscribing…" else "Subscribe"}</button>
 			</div>
 			{match submission.result!() { Ok(said) => <p class="said" role="status">{said}</p>, Err(_) => <></> }}
 			{match submission.error!() { Ok(problem) => <p class="problem" role="alert">{Server.explain(problem)}</p>, Err(_) => <></> }}

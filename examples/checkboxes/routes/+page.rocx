@@ -87,7 +87,7 @@ view! = |_| {
 						{|column|
 							<input
 								type="checkbox"
-								checked?={Grid.checked(boxes!(), row * columns!() + column)}
+								checked={Grid.checked(boxes!(), row * columns!() + column)}
 								aria-label={Grid.label(row * columns!() + column)}
 								on:change.checked={|on| toggle!(row * columns!() + column, on)}
 							/>}

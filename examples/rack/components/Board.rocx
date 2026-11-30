@@ -195,7 +195,7 @@ Board := [].{
 						</div>
 						{if (menu!()) {
 							<div id="game-menu" class="menu" role="group" aria-label={intl!().t("menu", [])} on:keydown.Escape={close_menu!}>
-								<button type="button" on:click={undo!} disabled?={game.moves.is_empty()}>{intl!().t("undo", [])}</button>
+								<button type="button" on:click={undo!} disabled={game.moves.is_empty()}>{intl!().t("undo", [])}</button>
 								<button type="button" on:click={end!}>{intl!().t("end", [])}</button>
 								<button type="button" class="quiet" on:click={throw_away!}>{intl!().t("quit", [])}</button>
 							</div>
@@ -203,7 +203,7 @@ Board := [].{
 						{if (stage!() == Playing and Rack.picking(game)) <p class="draw">{if (game.moves.is_empty()) intl!().t("board.first", []) else intl!().t("board.next", [])}</p>}
 						{if (stage!() != Playing) <p class="draw">{intl!().t("board.editing.hint", [])}</p>}
 						<p class="from">{Board.from(intl!(), place!())}</p>
-						<input id="word" class="typing" type="text" autocomplete="off" autocapitalize="characters" spellcheck="false" enterkeyhint="done" value={draft!()} maxlength??={Board.longest(board!(), place!())} disabled?={place!() == NoStart} aria-label={Board.typing(intl!(), place!())} aria-describedby="said" on:input.value={type!} on:keydown.Escape={drop!} />
+						<input id="word" class="typing" type="text" autocomplete="off" autocapitalize="characters" spellcheck="false" enterkeyhint="done" value={draft!()} maxlength??={Board.longest(board!(), place!())} disabled={place!() == NoStart} aria-label={Board.typing(intl!(), place!())} aria-describedby="said" on:input.value={type!} on:keydown.Escape={drop!} />
 						{if (Board.laid(attempt!()).len() > 0) {
 							<div class="blanks">
 								<span id="blanks-label">{intl!().t("board.blanks", [])}</span>
@@ -220,7 +220,7 @@ Board := [].{
 							Fits => <></>
 						}}
 						<div class="actions">
-							<button type="submit" class="primary" disabled?={attempt!() == Nothing}>{Board.play_label(intl!(), attempt!(), stage!())}</button>
+							<button type="submit" class="primary" disabled={attempt!() == Nothing}>{Board.play_label(intl!(), attempt!(), stage!())}</button>
 							<button type="button" on:click={pass!}>{intl!().t("board.pass", [])}</button>
 							<button type="button" on:click={exchange!}>{intl!().t("board.exchange", [])}</button>
 							{if (stage!() != Playing) <button type="button" on:click={leave!}>{intl!().t("board.leave", [])}</button>}

@@ -11,7 +11,7 @@ ListFilter := [].{
 		select = |given|
 			<select class??={given.class} name={given.field} aria-label={given.label} aria-invalid??={if (given.invalid) "true" else ""}>
 				<option value="">any</option>
-				{...given.options.map(|(value, text)| <option key={value} value={value} selected?={value == given.selected}>{text}</option>)}
+				{...given.options.map(|(value, text)| <option key={value} value={value} selected={value == given.selected}>{text}</option>)}
 			</select>
 			<>
 				{match filter.kind {

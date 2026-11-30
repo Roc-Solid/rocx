@@ -59,7 +59,7 @@ view! = |_| {
 					<TextField live={live} name="barcode" label="Barcode" hint="The digits under its lines." autocomplete="off" />
 				</div>
 			</fieldset>
-			<button class="button" type="submit" disabled?={live.pending!()}>{if (live.pending!()) "Saving…" else "Save the food"}</button>
+			<button class="button" type="submit" disabled={live.pending!()}>{if (live.pending!()) "Saving…" else "Save the food"}</button>
 		</form>
 	</section>
 }

@@ -26,7 +26,7 @@ Shelf := [].{
 						<li key={thing.name} class:taken={taken!(thing)}>
 							<span class="shelf-name">{thing.name}</span>
 							<span class="shelf-price">{thing.price.to_str()} €</span>
-							<button type="button" on:click={|| put!(thing)} disabled?={taken!(thing)}>
+							<button type="button" on:click={|| put!(thing)} disabled={taken!(thing)}>
 								{if (taken!(thing)) "In the bag" else "Put in the bag"}
 							</button>
 						</li>

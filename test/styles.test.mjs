@@ -110,7 +110,7 @@ test("styles: a component's <style> goes, its lines kept, and each element in it
 	const lines = code.split("\n");
 	assert.equal(lines[5], `\t\tHtml.element("div", [Html.attr_literal("class", "counter ${scope}"), Html.class_of("negative", || start!() < 0),], [`);
 	assert.equal(lines[6], '\t\t\tHtml.component(|| Heading.view!({ text: || "Count", })), Html.text(" "),', "a component it renders has its own file's styles");
-	assert.equal(lines[7], `\t\t\tHtml.element("output", [Html.attr_of("class", || Str.concat(if (start!() > 9) "big" else "", " ${scope}")),], [Html.hole_of(|| Html.hole(start!().to_str())),]), Html.text(" "),`);
+	assert.equal(lines[7], `\t\t\tHtml.element("output", [Html.attr_of("class", || Html.attr_value(Str.concat(if (start!() > 9) "big" else "", " ${scope}"))),], [Html.hole_of(|| Html.hole(start!().to_str())),]), Html.text(" "),`);
 	assert.equal(lines[8], '\t\t\tHtml.element("style", [], [Html.source_text("p { color: red }"),]),', "a <style> in markup is as written");
 	assert.deepEqual(lines.slice(11, 15), ["", "", "", "}"], "the <style>'s lines, blank");
 	assert.deepEqual(styles, [{ css: `.counter.${scope} { display: flex }`, line: 12, component: "Counter" }]);
@@ -164,7 +164,7 @@ test("styles: a page's <style>, at the file's top level, styles the file; not wh
 	const { code, styles } = transpileModule(page, "routes/+layout.rocx", { module: "Generated/Layout" });
 	assert.match(code, new RegExp(`Html\\.element\\("html", \\[Html\\.attr_literal\\("class", "${scope}"\\),\\]`));
 	assert.match(code, /Html\.element\("head", \[\], \[Html\.element\("title", \[\], /);
-	assert.match(code, new RegExp(`Html\\.element\\("body", \\[Html\\.attr_of\\("class", \\|\\| Str\\.concat\\(theme!\\(\\), " ${scope}"\\)\\),\\]`), "a layout's prop is a getter (D-039): the class follows it");
+	assert.match(code, new RegExp(`Html\\.element\\("body", \\[Html\\.attr_of\\("class", \\|\\| Html\\.attr_value\\(Str\\.concat\\(theme!\\(\\), " ${scope}"\\)\\)\\),\\]`), "a layout's prop is a getter (D-039): the class follows it");
 	assert.match(code, new RegExp(`Html\\.void\\("br", \\[Html\\.attr_literal\\("class", "${scope}"\\),\\]\\)`));
 	assert.deepEqual(styles, [{ css: `body.${scope} { margin: 0 }`, line: 9, component: null }]);
 });

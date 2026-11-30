@@ -25,7 +25,7 @@ Editor := [].{
 				<input id="tags" name="tags" value={tags} placeholder="work, ideas" autocomplete="off" aria-describedby="tags-hint" />
 				<span id="tags-hint" class="hint">Separated by commas: letters, digits and dashes.</span>
 			</div>
-			<div class="tabs" role="tablist" aria-label="Editor" hidden?={!ready!()}>
+			<div class="tabs" role="tablist" aria-label="Editor" hidden={!ready!()}>
 				<button type="button" role="tab" aria-selected={if (previewing!()) "false" else "true"} aria-controls="write" on:click={|| set_previewing!(Bool.False)}>Write</button>
 				<button type="button" role="tab" aria-selected={if (previewing!()) "true" else "false"} aria-controls="preview" on:click={|| set_previewing!(Bool.True)}>Preview</button>
 			</div>

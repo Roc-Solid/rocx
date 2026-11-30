@@ -33,13 +33,13 @@ Todos := [].{
 					on:input.value={set_draft!}
 					on:keydown.Escape={|| set_draft!("")}
 				/>
-				<button type="submit" disabled?={draft!().trim().is_empty()}>Add</button>
+				<button type="submit" disabled={draft!().trim().is_empty()}>Add</button>
 			</form>
 			<ul>
 				{...shown(items!(), filter!()).map(|item|
 					<li key={item.id} class:done={item.done}>
 						<label>
-							<input type="checkbox" checked?={item.done} on:change.checked={|done| tick!(item.id, done)} />
+							<input type="checkbox" checked={item.done} on:change.checked={|done| tick!(item.id, done)} />
 							{item.text}
 						</label>
 						<button type="button" class="remove" aria-label={"Remove ${item.text}"} on:click={|| remove!(item.id)}>×</button>

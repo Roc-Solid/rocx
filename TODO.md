@@ -199,8 +199,8 @@ None known.
 
 - **D-070's leftovers.** `{...x}` is still a list's own hole: a `List` encodes through a
   container protocol (`encode_list`) that a hole's format could join, which would make it `{x}` too.
-  An attribute (`value={count}`) still takes a `Str`. A hole's error for a value it can't show names
-  `encode`; `rocx check` could add a hint there, as it does for `{...record}`. A match arm's name
+  A hole's error for a value it can't show names `encode`; `rocx check` could add a hint there, as
+  it does for `{...record}` and for a `Bool` on an `aria-*` attribute (D-180). A match arm's name
   getter ends in `_ => Html.unmatched!(…)`, which a one-variant type would call redundant.
 - **`rocx check --sql`'s blind spots** (D-058, built; `spike/db-checked/DESIGN.md`, §12, phase 5;
   `server/README.md`, "Not yet"), looked at again on 2026-11-29:

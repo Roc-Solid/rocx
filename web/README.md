@@ -202,10 +202,10 @@ Attributes are arrays, their kind first:
 
 | Kind | Written by |
 | --- | --- |
-| `v`, `vo` | `Html.attr` (and `Html.attr_literal`, a value written in the file), `Html.attr_of` (computed: a box) |
+| `v`, `vo` | `Html.attr` (and `Html.attr_literal`, a value written in the file), `Html.attr_of` (computed: a box, its value through `Html.attr_value`), given text or a number |
 | `o`, `oo` | `Html.optional`, `Html.optional_of`: there only while not empty (`name??={…}`) |
 | `sv`, `so` | `Html.style_var`, `Html.style_of`: `style:color`, `style:--size` |
-| `f`, `fo` | `Html.flag`, `Html.flag_of`: a boolean attribute |
+| `f`, `fo` | `Html.attr`, `Html.attr_of` given a `Bool`: a boolean attribute, there while true (D-180) |
 | `ci`, `co` | `Html.class_if`, `Html.class_of`: `class:name={…}` |
 | `on` | `Html.on`, `on_value`, `on_checked` (and `on_visible`, written as one), `on_named_key` (a fourth item: the key, `"Shift+Enter"`), `on_data` (`".data"`), `on_files` (`".files"`) |
 | `onk` | `Html.on_keys` (a fourth item, `"keys"`) |
@@ -247,6 +247,18 @@ rocx decides how to write a hole from what it calls:
 - A hole that calls something named with `!` is a computation: `Html.hole_of(|| Html.hole(x))`.
   `Html.hole` shows text, a number or markup, picked by `x`'s type through Roc's encoding
   (`Html.Hole`). A value of any other type, a record or a `Bool`, is a compile error at the hole.
+- An attribute's value is picked the same way, in the same format (D-180): `Html.attr(name, x)`
+  and `Html.attr_of(name, || Html.attr_value(x))` encode `x` in `Html.Hole`, which makes text or a
+  number's digits a `Valued` (`v`, `vo`) and a `Bool` a `Flagged` (`f`, `fo`: there while true, as
+  Solid's `setAttribute` does); markup is a `Markup`, which only a hole takes. One format and one
+  result for both is what lets a value whose type isn't known yet (an unannotated prop) be shown
+  in a hole and given to an attribute: Roc gives a type one `encode`. For a computed attribute, the
+  compiler picks the kind from the type alone (`Valued.computed` or `Flagged.computed`), so the
+  engine is told which before it ever runs. The value is encoded inside the closure rocx writes,
+  as a hole's is, and the closure is kept as it is: wrapping each in a closure of the platform's
+  made a browser's build (lambda-set specialization) take minutes on a page with hundreds of them. An `aria-*` attribute, `draggable`, `spellcheck`,
+  `contenteditable` and `translate` take their state spelled out: rocx writes their value through
+  `Html.token`, which takes no `Bool`, so one there is a compile error at its line.
 
 The transpiler can't always tell. A hole that calls a getter (a prop, D-039) is a computation, even
 when the prop was given a constant. So the engine checks after the first run (D-052): a run that

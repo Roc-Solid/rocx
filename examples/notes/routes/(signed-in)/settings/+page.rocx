@@ -57,7 +57,7 @@ view! = |_| {
 										<td>
 											<form method="post" action={Endpoint.url_of(Api.post_api_settings_revoke({}))}>
 												<input type="hidden" name="id" value={token.id.to_str()} />
-												<button type="submit" class="danger" disabled?={revoking.pending!()} aria-label={"Revoke ${token.name}"}>Revoke</button>
+												<button type="submit" class="danger" disabled={revoking.pending!()} aria-label={"Revoke ${token.name}"}>Revoke</button>
 											</form>
 										</td>
 									</tr>
@@ -78,7 +78,7 @@ view! = |_| {
 					<label for="token-name">Name</label>
 					<input id="token-name" name="name" maxlength="60" required placeholder="Laptop: Claude Code" value={making.field!("name")} />
 					<label class="choice"><input type="checkbox" name="write" /> It may write too (it always searches and reads)</label>
-					<button type="submit" class="primary" disabled?={making.pending!()}>Make a token</button>
+					<button type="submit" class="primary" disabled={making.pending!()}>Make a token</button>
 					{match making.error!() {
 						Ok(problem) => <p class="problem" role="alert">{Server.explain(problem)}</p>
 						Err(_) => <></>

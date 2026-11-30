@@ -155,14 +155,14 @@ Player := [].{
 				<ClockContext value={{ frame!: frame!, fps: rate, frames: frames }}>{...children}</ClockContext>
 			</div>
 			<div class={"video-controls video-controls-${Player.controls_name(controls)}"}>
-				<button class="video-toggle" type="button" on:click={toggle!} aria-label={if (playing!()) "Pause" else "Play"} hidden?={controls == Hidden}>
+				<button class="video-toggle" type="button" on:click={toggle!} aria-label={if (playing!()) "Pause" else "Play"} hidden={controls == Hidden}>
 					{if (playing!())
 						<svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><rect x="6" y="5" width="4" height="14" rx="1" /><rect x="14" y="5" width="4" height="14" rx="1" /></svg>
 					else
 						<svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M8 5.5v13a1 1 0 0 0 1.5.86l10.5-6.5a1 1 0 0 0 0-1.72L9.5 4.64A1 1 0 0 0 8 5.5Z" /></svg>}
 				</button>
-				<input class="video-seek" type="range" min="0" max={last.to_str()} step="1" value={frame!().to_str()} aria-label="Position" aria-valuetext={Player.time(frame!(), rate)} on:input.value={seek!} hidden?={controls != Bar} />
-				<span class="video-time" hidden?={controls != Bar}>{"${Player.time(frame!(), rate)} / ${Player.time(frames, rate)}"}</span>
+				<input class="video-seek" type="range" min="0" max={last.to_str()} step="1" value={frame!().to_str()} aria-label="Position" aria-valuetext={Player.time(frame!(), rate)} on:input.value={seek!} hidden={controls != Bar} />
+				<span class="video-time" hidden={controls != Bar}>{"${Player.time(frame!(), rate)} / ${Player.time(frames, rate)}"}</span>
 			</div>
 		</div>
 	}

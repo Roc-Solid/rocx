@@ -50,7 +50,7 @@ Language := [].{
 		{ intl!, choose!, supported } = use_context!(language_context)
 		<select class="language" aria-label={label} on:input.value={choose!}>
 			{...supported.map(|data|
-				<option key={data.tag} value={data.tag} lang={data.tag} selected?={data.tag == intl!().tag()}>{data.name}</option>
+				<option key={data.tag} value={data.tag} lang={data.tag} selected={data.tag == intl!().tag()}>{data.name}</option>
 			)}
 		</select>
 	}

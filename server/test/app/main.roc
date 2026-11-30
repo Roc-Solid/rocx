@@ -2239,7 +2239,7 @@ probe! = |{}| {
 	shouted! = Solid.create_memo!(|| shout!("hello"))
 	Html.element(
 		"div",
-		[Html.attr("class", "probe"), Html.class_of("big", || count!() > 40), Html.attr_of("title", || "count ${count!().to_str()}")],
+		[Html.attr("class", "probe"), Html.class_of("big", || count!() > 40), Html.attr_of("title", || Html.attr_value("count ${count!().to_str()}"))],
 		[
 			Html.element("p", [], [Html.text_of(|| (count!() + 1).to_str())]),
 			Html.element("p", [], [Html.text_of(|| doubled!().to_str())]),
@@ -2270,7 +2270,7 @@ probe! = |{}| {
 				fallback: |problem, _| Html.element("p", [Html.attr("class", "failed")], [Html.text_of(|| problem)]),
 				children: [Html.element("p", [], [Html.text_of(|| Solid.use_context!(missing).name)])],
 			}),
-			Html.void("input", [Html.flag("disabled", Bool.True), Html.attr("value", "a & b")]),
+			Html.void("input", [Html.attr("disabled", Bool.True), Html.attr("value", "a & b")]),
 			# An endpoint behind its middleware, read while the server renders: answered by its route,
 			# in-process, with the page's cookies; refused, the <Errored> shows why.
 			Errored.view!({
@@ -2451,7 +2451,7 @@ unnamed! = |{}| {
 				"body",
 				[],
 				[
-					Html.element("p", [Html.attr("class", "kept"), Html.attr("onclick", "alert(1)"), Html.attr(from_data, "y"), Html.attr("data-ok", "1"), Html.attr_of("ONLOAD", || said!()), Html.flag("onfocus", Bool.True), Html.optional("a\"b", "z"), Html.flag_of("x>y", || Bool.True)], [Html.text("plain")]),
+					Html.element("p", [Html.attr("class", "kept"), Html.attr("onclick", "alert(1)"), Html.attr(from_data, "y"), Html.attr("data-ok", "1"), Html.attr_of("ONLOAD", || Html.attr_value(said!())), Html.attr("onfocus", Bool.True), Html.optional("a\"b", "z"), Html.attr_of("x>y", || Html.attr_value(Bool.True))], [Html.text("plain")]),
 					Html.element("img src=x onerror=alert(1)", [], [Html.text("gone")]),
 					Html.void("svg/onload=alert(1)", []),
 					Html.element("script", [], [Html.text_of(|| said!())]),
@@ -2584,8 +2584,8 @@ signing_in! = |{}| {
 						"form",
 						[Html.attr("method", "post"), Html.attr("action", Endpoint.url_of(join_endpoint))],
 						[
-							Html.void("input", [Html.attr("name", "name"), Html.attr_of("value", || submission.field!("name"))]),
-							Html.void("input", [Html.attr("type", "password"), Html.attr("name", "secret"), Html.attr_of("value", || submission.field!("secret"))]),
+							Html.void("input", [Html.attr("name", "name"), Html.attr_of("value", || Html.attr_value(submission.field!("name")))]),
+							Html.void("input", [Html.attr("type", "password"), Html.attr("name", "secret"), Html.attr_of("value", || Html.attr_value(submission.field!("secret")))]),
 						],
 					),
 					Html.element("p", [Html.attr("class", "problem")], [Html.text(problem)]),
@@ -2632,7 +2632,7 @@ joining! = |{}| {
 					Html.element(
 						"form",
 						[Html.attr("method", "post"), Html.attr("action", Endpoint.url_of(join_endpoint))],
-						[Html.void("input", [Html.attr("name", "name"), Html.attr_of("value", || submission.field!("name"))])],
+						[Html.void("input", [Html.attr("name", "name"), Html.attr_of("value", || Html.attr_value(submission.field!("name")))])],
 					),
 					Html.element("p", [Html.attr("class", "problem")], [Html.text(problem)]),
 					Html.element("p", [Html.attr("class", "welcome")], [Html.text(welcome)]),

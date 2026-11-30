@@ -91,7 +91,7 @@ own go to the endpoint either way.)
 
 1. The engine holds back a submit of a form marked held: in `submitted`
    (engine/src/engine/submissions.rs), a form with `data-rocx-hold` is prevented and not sent. An app
-   writes `data-rocx-hold?={…}`, which rocx already writes as a computed boolean attribute. A `click`
+   writes `data-rocx-hold={…}`, which rocx already writes as a computed boolean attribute. A `click`
    on the submit button still runs (pressing Enter in a field clicks the default button too), which
    is where a component learns that a submit was tried.
 2. A handler that answers whether to go on (`on:submit.go={|| valid!()}`): Bool-answering handlers
@@ -112,7 +112,7 @@ if with(|engine| engine.dom.attr(form, "data-rocx-hold").is_some()) {
 
 **What depends on it.** `LiveForm` would gain `tried!()` (from the submit button's `on:click`) and
 a `<SubmitButton live={live}>` that marks it; the page's form would write
-`data-rocx-hold?={live.held!()}`, held while any field has issues.
+`data-rocx-hold={live.held!()}`, held while any field has issues.
 **Undo.** Remove the line; a held form is sent as any other.
 
 ---

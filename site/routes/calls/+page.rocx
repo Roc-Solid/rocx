@@ -309,7 +309,7 @@ view! = |_|
 			</p>
 			<Code
 				title="A form that shows its refusal"
-				source={"import pf.Router exposing [use_submission!]\n\njoin = Api.post_api_members_join({})\nsubmission = use_submission!(join)\n<form method=\"post\" action={Endpoint.url_of(join)}>\n\t<input name=\"name\" value={submission.field!(\"name\")} />\n\t<button disabled?={submission.pending!()}>Join</button>\n\t{match submission.error!() {\n\t\tOk(problem) => <p class=\"problem\">{Server.explain(problem)}</p>\n\t\tErr(_) => <></>\n\t}}\n</form>"}
+				source={"import pf.Router exposing [use_submission!]\n\njoin = Api.post_api_members_join({})\nsubmission = use_submission!(join)\n<form method=\"post\" action={Endpoint.url_of(join)}>\n\t<input name=\"name\" value={submission.field!(\"name\")} />\n\t<button disabled={submission.pending!()}>Join</button>\n\t{match submission.error!() {\n\t\tOk(problem) => <p class=\"problem\">{Server.explain(problem)}</p>\n\t\tErr(_) => <></>\n\t}}\n</form>"}
 				numbers={Bool.False}
 			/>
 			<ul>

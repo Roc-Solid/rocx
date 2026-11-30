@@ -1315,7 +1315,7 @@
 		"<p>1 < 2</p>",
 		"<p>&bogus;</p>",
 		"<DIV>Hi</DIV>",
-		"<input checked?=\"yes\" />",
+		"<button aria-pressed>Bold</button>",
 		"<p style:font_size={c}>Hi</p>",
 		"<p on:click.files={f}>Hi</p>"
 	]

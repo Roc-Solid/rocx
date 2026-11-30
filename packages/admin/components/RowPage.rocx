@@ -46,7 +46,7 @@ RowPage := [].{
 					</div>
 					<div class="panel-foot buttons">
 						<a class="btn" href={row.list}><Icon name="back" />Back to the list</a>
-						<span class="act act-primary"><button disabled?={pending}>{if (row.creating) "Add" else "Save"}</button></span>
+						<span class="act act-primary"><button disabled={pending}>{if (row.creating) "Add" else "Save"}</button></span>
 					</div>
 				</form>
 			} else {

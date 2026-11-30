@@ -50,9 +50,9 @@ view! = |_| {
 			<input id="join-name" name="name" maxlength="40" required autocomplete="nickname" value={joining.field!("name")} />
 			<fieldset class="colors">
 				<legend>Your colour</legend>
-				{...Board.colors.map_with_index(|color, index| <label class="swatch" style:--swatch={color}><input type="radio" name="color" value={color} checked?={index == 0} /><span class="hidden">{"Colour ${(index + 1).to_str()}"}</span></label>)}
+				{...Board.colors.map_with_index(|color, index| <label class="swatch" style:--swatch={color}><input type="radio" name="color" value={color} checked={index == 0} /><span class="hidden">{"Colour ${(index + 1).to_str()}"}</span></label>)}
 			</fieldset>
-			<button type="submit" class="primary" disabled?={joining.pending!()}>Join</button>
+			<button type="submit" class="primary" disabled={joining.pending!()}>Join</button>
 			{match joining.error!() {
 				Ok(problem) => <p class="problem" role="alert">{Server.explain(problem)}</p>
 				Err(_) => <></>

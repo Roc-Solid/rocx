@@ -97,7 +97,7 @@ view! = |_|
 		</p>
 		{...McpTemperatures.exchanges!({}).map_with_index(
 			|exchange, index|
-				<details class="mcp-exchange" open?={index == 0}>
+				<details class="mcp-exchange" open={index == 0}>
 					<summary>{exchange.title}</summary>
 					<div class="mcp-pair">
 						<Code title="Request" source={exchange.request} numbers={Bool.False} />

@@ -45,7 +45,7 @@ view! = |{ params }| {
 				<a class="btn" href={asked!().keep}><Icon name="back" />No, keep it</a>
 				<form class="act act-danger" method="post" action={Endpoint.url_of(remove)}>
 					{...asked!().key.map(|(column, value)| <input key={column} type="hidden" name={"k.${column}"} value={value} />)}
-					<button disabled?={sent.pending!()}><Icon name="trash" />Delete</button>
+					<button disabled={sent.pending!()}><Icon name="trash" />Delete</button>
 				</form>
 			</div>
 		</section>

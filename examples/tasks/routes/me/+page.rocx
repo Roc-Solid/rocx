@@ -27,7 +27,7 @@ view! = |_| {
 				<legend>The team</legend>
 				{...team!().people.map(|person|
 					<label key={person.id} class="person">
-						<input type="radio" name="person" value={person.id} checked?={team!().me == person.id} required />
+						<input type="radio" name="person" value={person.id} checked={team!().me == person.id} required />
 						{Avatar.view({ name: person.name })}
 						<span>{person.name}</span>
 					</label>

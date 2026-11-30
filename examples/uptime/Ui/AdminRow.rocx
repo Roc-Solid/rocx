@@ -32,10 +32,10 @@ AdminRow := [].{
 			<td>
 				<div class="actions">
 				<form method="post" action={Endpoint.url_of(check)}>
-					<button disabled?={checked.pending!() or monitor!().paused} aria-label={"Check ${monitor!().name} now"}>Check now</button>
+					<button disabled={checked.pending!() or monitor!().paused} aria-label={"Check ${monitor!().name} now"}>Check now</button>
 				</form>
 				<form method="post" action={Endpoint.url_of(pause)}>
-					<button class="quiet" disabled?={paused.pending!()} aria-label={"${if (monitor!().paused) "Resume" else "Pause"} ${monitor!().name}"}>{if (monitor!().paused) "Resume" else "Pause"}</button>
+					<button class="quiet" disabled={paused.pending!()} aria-label={"${if (monitor!().paused) "Resume" else "Pause"} ${monitor!().name}"}>{if (monitor!().paused) "Resume" else "Pause"}</button>
 				</form>
 				{match checked.result!() { Ok(said) => <span class="said" role="status">{said}</span>, Err(_) => <></> }}
 				{match checked.error!() { Ok(problem) => <span class="problem" role="alert">{Server.explain(problem)}</span>, Err(_) => <></> }}

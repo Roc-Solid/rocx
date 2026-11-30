@@ -26,7 +26,7 @@ IntlDemo := [].{
 			<div class="intl-demo">
 				<div class="controls">
 					<Language label="Language" />
-					<button type="button" class="fewer" aria-label="One fewer" on:click={|| set_count!(count!() - 1)} disabled?={count!() == 0}>−</button>
+					<button type="button" class="fewer" aria-label="One fewer" on:click={|| set_count!(count!() - 1)} disabled={count!() == 0}>−</button>
 					<output class="count">n = {intl!().int(count!())}</output>
 					<button type="button" class="more" aria-label="One more" on:click={|| set_count!(count!() + 1)}>+</button>
 				</div>

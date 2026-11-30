@@ -276,15 +276,16 @@ spike's record, behind D-158, is `spike/one-runtime/REPORT.md` and `MERGE.md`.
 - D-052 Solid 2.0's primitives: untrack, its dev warning, latest, merge and omit, static holes (changed by D-171)
 - D-053 Solid 2.0's control flow and stores: keyed `<Show>`, `<Switch>`/`<Match>`, `createStore`; pure components stay values (changed by D-070, D-071 and D-171)
 - D-055 Drags by touch and a pen, what a drag carries and shows, files dropped, moves that resize, presence's cursor and away
-- D-070 One hole, and a hole's own `if` and `match` as control flow (changed by D-169)
+- D-070 One hole, and a hole's own `if` and `match` as control flow (changed by D-169 and D-180)
 - D-071 A hole's `.map` as a list's rows; `<For>` gone
 - D-083 `create_selector!`
 - D-084 A `.map`'s row is a template
 - D-094 A setter's function form: `update!`
 - D-109 A memo computed again to the same value tells no one
 - D-145 A signal given the value it has tells no one; `create_signal_with!` takes Solid's `equals`
-- D-169 One way to write each thing in markup: a component is a type, and what did nothing is refused
+- D-169 One way to write each thing in markup: a component is a type, and what did nothing is refused (changed by D-180)
 - D-171 The client platform, trimmed: stores, `latest!`, `with_fields` and `Call` gone; `with_query` takes pairs; optimistic writes entangle
+- D-180 An attribute's kind comes from its value's type: a `Bool` makes a boolean attribute, and `name?=` is refused
 
 ### Navigation and forms
 

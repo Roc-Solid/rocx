@@ -87,7 +87,7 @@ view! = |_| {
 				_ =>
 					<form method="post" action={Endpoint.url_of(Api.post_api_account_two_factor({}))}>
 						<p>Off. Turned on, signing in asks for a code from an authenticator app on your phone too, so a stolen email account isn't enough to get in.</p>
-						<button type="submit" disabled?={setting_up.pending!()}>Set up</button>
+						<button type="submit" disabled={setting_up.pending!()}>Set up</button>
 						{match setting_up.error!() {
 							Ok(problem) => <p class="problem" role="alert">{Server.explain(problem)}</p>
 							Err(_) => <></>

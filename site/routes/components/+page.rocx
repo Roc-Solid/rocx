@@ -170,7 +170,7 @@ view! = |_|
 				</li>
 			</ol>
 			<p>
-				Attributes are holes too (<code>{"disabled?={count!() == 0}"}</code>,
+				Attributes are holes too (<code>{"disabled={count!() == 0}"}</code>,
 				<code>{"class:negative={count!() < 0}"}</code>, <code>{"style:--size={…}"}</code>). A hole that calls
 				nothing ending in <code>!</code> can't change, so rocx writes it once, with no computation
 				(<code>{"{label}"}</code>, a pure component's prop). A hole that ran and read nothing that changes

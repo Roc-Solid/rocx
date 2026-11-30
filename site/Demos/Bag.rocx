@@ -43,7 +43,7 @@ Bag := [].{
 				<p class="bag-empty">Nothing yet.</p>
 			}}
 			<p class="bag-total">{total(things!())}</p>
-			<button type="button" on:click={|| set_things!([])} disabled?={things!().is_empty()}>Empty the bag</button>
+			<button type="button" on:click={|| set_things!([])} disabled={things!().is_empty()}>Empty the bag</button>
 		</div>
 	}
 

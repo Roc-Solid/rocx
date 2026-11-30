@@ -59,7 +59,7 @@ Timers := [].{
 				<p class="timer-face"><b>{watch_time(tenths!())}</b> s</p>
 				<div class="timer-actions">
 					<button type="button" class:running={running(watch!())} on:click={toggle!}>{if (running(watch!())) "Stop" else "Start"}</button>
-					<button type="button" on:click={|| set_tenths!(0)} disabled?={tenths!() == 0}>Reset</button>
+					<button type="button" on:click={|| set_tenths!(0)} disabled={tenths!() == 0}>Reset</button>
 				</div>
 			</section>
 			<section class="timer">
@@ -76,7 +76,7 @@ Timers := [].{
 			<section class="timer">
 				<h3>Gone with its part</h3>
 				<label class="timer-check">
-					<input type="checkbox" checked?={clock!()} on:change.checked={set_clock!} />
+					<input type="checkbox" checked={clock!()} on:change.checked={set_clock!} />
 					Show the clock
 				</label>
 				{if clock!() {

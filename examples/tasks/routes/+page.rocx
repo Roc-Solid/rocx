@@ -40,7 +40,7 @@ view! = |_| {
 			<h2 id="new-list-title">New list</h2>
 			<form method="post" action={live.url()} novalidate>
 				<TextField live={live} name="name" label="Name" hint="A project, a week, a place: whatever its tasks share." autocomplete="off" />
-				<button type="submit" disabled?={live.pending!()}>Make the list</button>
+				<button type="submit" disabled={live.pending!()}>Make the list</button>
 			</form>
 		</section>
 		<section class="team" aria-labelledby="team-title">

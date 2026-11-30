@@ -1,9 +1,9 @@
 import Text
 
-## Code an app may still have from APIs Roc Solid has taken away (D-170, D-171, D-176, D-177), each
-## found at its line with what to write instead. `rocx build` (and so `rocx check`) says these before
-## the compiler does, whose errors (a module the platform or a package doesn't expose, a field the
-## program doesn't have) don't say what replaced them. A line of comment is passed over.
+## Code an app may still have from APIs Roc Solid has taken away (D-170, D-171, D-176, D-177,
+## D-180), each found at its line with what to write instead. `rocx build` (and so `rocx check`) says
+## these before the compiler does, whose errors (a module the platform or a package doesn't expose, a
+## field the program doesn't have) don't say what replaced them. A line of comment is passed over.
 Retired := [].{
 
 	## What a module's code still uses that is gone: each at its line (from 1).
@@ -62,6 +62,7 @@ retired_in = |line, http| {
 		(["logs: { format:", "logs: {format:"], "the program has no logs field now (D-170): ROCX_LOG=json or ROCX_LOG=pretty sets the log's format where the server runs, else it is pretty on a terminal and JSON elsewhere"),
 		(["Log.line!("], "Log.line! is gone (D-170): Log.info!(message, {})"),
 		(["Server.without_cookie("], "Server.without_cookie is gone (D-170): Server.clear_cookie(answer, name, Server.cookie_defaults)"),
+		(["Html.flag(", "Html.flag_of("], "Html.flag and Html.flag_of are gone (D-180): Html.attr(name, is_on) and Html.attr_of(name, || Html.attr_value(is_on)) take a Bool, there while it is true and left out while it is false, as name={…} is in markup"),
 		(old_http, fetch),
 		(["import guard.FlagStore", "import guard.Flag", "import guard.Flags", "import guard.Flagged", "FlagStore."], "feature flags are packages/flags now (D-177): name flags: \"…/packages/flags/main.roc\" in the app's header, import flags.Flag, flags.Flags and flags.Flagged, and flags.FeatureFlags for what FlagStore was (FeatureFlags.plugin({}), FeatureFlags.set!)"),
 		(["import audio.Audio", "import audio.AudioPlayer", "import vibrate.Vibrate", "import vibrate.Vibrator", "import local.Local", "import local.LocalStore", "packages/audio/main.roc", "packages/vibrate/main.roc", "packages/local/main.roc"], "packages/audio, packages/vibrate and packages/local are packages/device now (D-177): name device: \"…/packages/device/main.roc\" in the app's header in their place, and import device.Audio, device.Vibrate and device.Local, and their plugins (device.AudioPlayer, device.Vibrator, device.LocalStore)"),
@@ -106,6 +107,8 @@ expect Retired.problems("## Was pf.OpenApi: import pf.OpenApi\n").is_empty()
 expect Retired.problems("program = {\n\tlogs: { format: Auto },\n}\n").map(|found| found.line) == [2]
 expect Retired.problems("Log.line!(\"hi\")\n").len() == 1
 expect Retired.problems("answer = Server.without_cookie(given, \"session\")\n").len() == 1
+expect Retired.problems("x = Html.void(\"input\", [Html.flag(\"checked\", on), Html.flag_of(\"disabled\", || busy!())])\n").len() == 1
+expect Retired.problems("x = Html.attr(\"checked\", on)\ny = Html.flagged(1)\n").is_empty()
 expect Retired.problems("import pf.Http\n\nres = Http.send!(Http.get(url), Http.defaults)\n").map(|found| found.line) == [3]
 expect Retired.problems("import pf.Http as Client\n\nres = Client.send!(request, { ..Client.defaults, timeout_ms: 5 })\n").len() == 1
 expect Retired.problems("import pf.Http\n\nres : Http.Response\nres = Http.fetch!(url, {})?\n").is_empty()

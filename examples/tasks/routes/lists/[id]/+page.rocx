@@ -128,7 +128,7 @@ Board := [].{
 				<h1 id="list-name">{sheet!().name}</h1>
 				<p class="status" aria-live="polite">
 					{Tasks.open_label(tasks!())}
-					<span class="saving" hidden?={!saving!()}>Saving…</span>
+					<span class="saving" hidden={!saving!()}>Saving…</span>
 				</p>
 			</header>
 			<FilterTabs path={Paths.lists_id({ id: list })} current={filter!()} counts!={counts!()} />

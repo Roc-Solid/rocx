@@ -29,7 +29,7 @@ SyntaxTour := [].{
 			<ul>
 				{...books!().map(|b|
 					<li key={b.id} class:done={b.done}>
-						<input type="checkbox" checked?={b.done} on:change={|| tick!(b.id)} />
+						<input type="checkbox" checked={b.done} on:change={|| tick!(b.id)} />
 						{b.title}
 					</li>
 				)}

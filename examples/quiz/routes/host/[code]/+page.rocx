@@ -92,7 +92,7 @@ Screen := [].{
 						<Lobby players={current!().players} max={14} />
 						{
 							if hosting {
-								<button type="button" class="big go" disabled?={current!().players.is_empty()} on:click={|| (room.say!)(Start)}>
+								<button type="button" class="big go" disabled={current!().players.is_empty()} on:click={|| (room.say!)(Start)}>
 									{if (current!().players.is_empty()) "Waiting for players…" else "Start the game"}
 								</button>
 							} else {

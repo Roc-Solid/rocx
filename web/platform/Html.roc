@@ -31,11 +31,11 @@ Html :: [
 	Attr := [
 		Value(Str, Str),
 		Literal(Str, Str),
-		ValueOf(Str, () => Str),
+		ValueOf(Str, () => Html.Valued),
 		Optional(Str, Str),
 		OptionalOf(Str, () => Str),
 		Flag(Str, Bool),
-		FlagOf(Str, () => Bool),
+		FlagOf(Str, () => Html.Flagged),
 		ClassIf(Str, Bool),
 		ClassOf(Str, () => Bool),
 		StyleVar(Str, Str),
@@ -111,13 +111,15 @@ Html :: [
 	## What a hole (`{x}`, D-070) shows of its value, by its type: text (escaped), a number's digits
 	## (`{count}`), or markup as it is. rocx writes `Html.shown(x)` for a hole that reads nothing
 	## that changes, and `Html.hole_of(|| Html.hole(x))` for one that does; the compiler picks what to do from
-	## `x`'s type, through Roc's encoding: `Str.encode(Hole)` is `Hole.encode_str`, a number's is
-	## its `encode_*`, and `Html.encode` is the markup itself. A value of another type (a record, a
-	## `Bool`) is a compile error at the hole: it has no `encode`, or `Hole` no `encode_*` for it.
-	hole : a -> Html where [a.encode : a, Html.Hole -> Try(Html, [])]
+	## `x`'s type, through Roc's encoding: `x.encode(Hole)` is a `Valued` for text and numbers
+	## (`Hole.encode_str`, its `encode_*`) and a `Markup` for markup (`Html.encode`), whose `in_hole`
+	## is what shows. An attribute's value is encoded the same way (`Html.attr`, D-180), so one value
+	## may be both. A value of another type is a compile error at the hole: a record has no `encode`,
+	## and a `Bool` (a `Flagged`, for an attribute) no `in_hole`.
+	hole : a -> Html where [a.encode : a, Html.Hole -> Try(given, []), given.in_hole : given -> Html]
 	hole = |value|
 		match value.encode(Hole) {
-			Ok(markup) => markup
+			Ok(given) => given.in_hole()
 		}
 
 	## A hole that reads what changes, run again when it does: rocx writes `Html.hole_of(|| Html.hole(x))`.
@@ -129,7 +131,7 @@ Html :: [
 	## A hole that reads nothing that changes (`{x}`, written once): what `Html.hole` shows, marked as a
 	## value, not markup written in the file, so a template (`Html.template`) takes it as one of its
 	## parts. rocx writes this.
-	shown : a -> Html where [a.encode : a, Html.Hole -> Try(Html, [])]
+	shown : a -> Html where [a.encode : a, Html.Hole -> Try(given, []), given.in_hole : given -> Html]
 	shown = |value| Shown(Html.hole(value))
 
 	## A `.map`'s row as a template (D-084): `site` names where it is written (the module, and where in
@@ -150,54 +152,88 @@ Html :: [
 		crash "unreachable: fail! doesn't return"
 	}
 
-	## Markup in a hole is itself.
-	encode : Html, Html.Hole -> Try(Html, [])
-	encode = |self, _| Ok(self)
+	## Markup in a hole is itself (`Html.hole`); an attribute takes none.
+	encode : Html, Html.Hole -> Try(Html.Markup, [])
+	encode = |self, _| Ok(Markup(self))
 
-	## The format a hole encodes its value in (`Html.hole`): text as a text node, a number as its
-	## digits. Nothing else: a hole showing a `Bool` or a record is a compile error.
+	## Markup given to a hole (`Html.encode`'s), which shows it as it is. It has no `fixed`: an
+	## attribute's value is never markup.
+	Markup := [Markup(Html)].{
+		in_hole : Html.Markup -> Html
+		in_hole = |Markup(markup)| markup
+	}
+
+	## The format a hole's value is encoded in (`Html.hole`), and an attribute's (`Html.attr`): text
+	## as it is and a number as its digits (a `Valued`), a `Bool` as whether an attribute is there (a
+	## `Flagged`). Nothing else: a record is a compile error.
 	Hole := [Hole].{
-		encode_str : Html.Hole, Str -> Try(Html, [])
-		encode_str = |_, words| Ok(Text(words))
+		encode_str : Html.Hole, Str -> Try(Html.Valued, [])
+		encode_str = |_, words| Ok(Valued(words))
 
-		encode_u8 : Html.Hole, U8 -> Try(Html, [])
-		encode_u8 = |_, number| Ok(Text(number.to_str()))
+		encode_bool : Html.Hole, Bool -> Try(Html.Flagged, [])
+		encode_bool = |_, is_on| Ok(Flagged(is_on))
 
-		encode_u16 : Html.Hole, U16 -> Try(Html, [])
-		encode_u16 = |_, number| Ok(Text(number.to_str()))
+		encode_u8 : Html.Hole, U8 -> Try(Html.Valued, [])
+		encode_u8 = |_, number| Ok(Valued(number.to_str()))
 
-		encode_u32 : Html.Hole, U32 -> Try(Html, [])
-		encode_u32 = |_, number| Ok(Text(number.to_str()))
+		encode_u16 : Html.Hole, U16 -> Try(Html.Valued, [])
+		encode_u16 = |_, number| Ok(Valued(number.to_str()))
 
-		encode_u64 : Html.Hole, U64 -> Try(Html, [])
-		encode_u64 = |_, number| Ok(Text(number.to_str()))
+		encode_u32 : Html.Hole, U32 -> Try(Html.Valued, [])
+		encode_u32 = |_, number| Ok(Valued(number.to_str()))
 
-		encode_u128 : Html.Hole, U128 -> Try(Html, [])
-		encode_u128 = |_, number| Ok(Text(number.to_str()))
+		encode_u64 : Html.Hole, U64 -> Try(Html.Valued, [])
+		encode_u64 = |_, number| Ok(Valued(number.to_str()))
 
-		encode_i8 : Html.Hole, I8 -> Try(Html, [])
-		encode_i8 = |_, number| Ok(Text(number.to_str()))
+		encode_u128 : Html.Hole, U128 -> Try(Html.Valued, [])
+		encode_u128 = |_, number| Ok(Valued(number.to_str()))
 
-		encode_i16 : Html.Hole, I16 -> Try(Html, [])
-		encode_i16 = |_, number| Ok(Text(number.to_str()))
+		encode_i8 : Html.Hole, I8 -> Try(Html.Valued, [])
+		encode_i8 = |_, number| Ok(Valued(number.to_str()))
 
-		encode_i32 : Html.Hole, I32 -> Try(Html, [])
-		encode_i32 = |_, number| Ok(Text(number.to_str()))
+		encode_i16 : Html.Hole, I16 -> Try(Html.Valued, [])
+		encode_i16 = |_, number| Ok(Valued(number.to_str()))
 
-		encode_i64 : Html.Hole, I64 -> Try(Html, [])
-		encode_i64 = |_, number| Ok(Text(number.to_str()))
+		encode_i32 : Html.Hole, I32 -> Try(Html.Valued, [])
+		encode_i32 = |_, number| Ok(Valued(number.to_str()))
 
-		encode_i128 : Html.Hole, I128 -> Try(Html, [])
-		encode_i128 = |_, number| Ok(Text(number.to_str()))
+		encode_i64 : Html.Hole, I64 -> Try(Html.Valued, [])
+		encode_i64 = |_, number| Ok(Valued(number.to_str()))
 
-		encode_f32 : Html.Hole, F32 -> Try(Html, [])
-		encode_f32 = |_, number| Ok(Text(number.to_str()))
+		encode_i128 : Html.Hole, I128 -> Try(Html.Valued, [])
+		encode_i128 = |_, number| Ok(Valued(number.to_str()))
 
-		encode_f64 : Html.Hole, F64 -> Try(Html, [])
-		encode_f64 = |_, number| Ok(Text(number.to_str()))
+		encode_f32 : Html.Hole, F32 -> Try(Html.Valued, [])
+		encode_f32 = |_, number| Ok(Valued(number.to_str()))
 
-		encode_dec : Html.Hole, Dec -> Try(Html, [])
-		encode_dec = |_, number| Ok(Text(number.to_str()))
+		encode_f64 : Html.Hole, F64 -> Try(Html.Valued, [])
+		encode_f64 = |_, number| Ok(Valued(number.to_str()))
+
+		encode_dec : Html.Hole, Dec -> Try(Html.Valued, [])
+		encode_dec = |_, number| Ok(Valued(number.to_str()))
+	}
+
+	## Text, or a number's digits (`Html.Hole`'s): a text node in a hole, and an attribute written
+	## with it.
+	Valued := [Valued(Str)].{
+		in_hole : Html.Valued -> Html
+		in_hole = |Valued(words)| Text(words)
+
+		fixed : Html.Valued, Str -> Attr
+		fixed = |Valued(words), name| Value(name, words)
+
+		computed : Str, (() => Html.Valued) -> Attr
+		computed = |name, compute| ValueOf(name, compute)
+	}
+
+	## A `Bool` (`Html.Hole`'s): an attribute written bare while true (`disabled`), left out while
+	## false. A hole doesn't show one.
+	Flagged := [Flagged(Bool)].{
+		fixed : Html.Flagged, Str -> Attr
+		fixed = |Flagged(is_on), name| Flag(name, is_on)
+
+		computed : Str, (() => Html.Flagged) -> Attr
+		computed = |name, compute| FlagOf(name, compute)
 	}
 
 	list_of : (() => List(Html)) -> Html
@@ -221,19 +257,57 @@ Html :: [
 	void : Str, List(Attr) -> Html
 	void = |tag, attrs| Void(tag, attrs)
 
-	## An attribute. Its name must be a plain one (an ASCII letter, then letters, digits, `-`, `_`,
-	## `.` and `:`), and not `on…`, an inline handler (a handler is `on`'s): one that isn't is never
-	## written (D-079). `optional`, `flag` and the computed ones' names are the same.
-	attr : Str, Str -> Attr
-	attr = |name, value| Value(name, value)
+	## An attribute (`name={x}`, D-180), by its value's type, as Solid 2.0 sets one: text as it is,
+	## a number's digits, and a `Bool` whether it is there at all (`disabled` while true, left out
+	## while false). The compiler picks which from `x`'s type, through Roc's encoding, as a hole's
+	## (D-070): `x.encode(Hole)` is a `Valued` or a `Flagged`, whose `fixed` makes the attribute. A
+	## value of another type is a compile error: a record has no `encode`, and markup no `fixed`. Its
+	## name must be a plain one (an ASCII letter, then letters, digits, `-`, `_`, `.` and `:`), and
+	## not `on…`, an inline handler (a handler is `on`'s): one that isn't is never written (D-079).
+	## `optional` and the computed ones' names are the same.
+	attr : Str, a -> Attr where [a.encode : a, Html.Hole -> Try(given, []), given.fixed : given, Str -> Attr]
+	attr = |name, value|
+		match value.encode(Hole) {
+			Ok(given) => given.fixed(name)
+		}
 
 	## An attribute written in the file (`class="row"`): a template's skeleton holds it. rocx writes
 	## this; anything else is `Html.attr`.
 	attr_literal : Str, Str -> Attr
 	attr_literal = |name, value| Literal(name, value)
 
-	attr_of : Str, (() => Str) -> Attr
-	attr_of = |name, compute| ValueOf(name, compute)
+	## The same as `attr`, computed (`name={x}` reading what changes), patched as it changes: rocx
+	## writes `Html.attr_of(name, || Html.attr_value(x))`. Which it is comes from `x`'s type alone
+	## (`Valued.computed` or `Flagged.computed`), before it ever runs. The value is encoded inside the
+	## closure the file wrote, as a hole's is (`Html.hole_of(|| Html.hole(x))`), and that closure is
+	## kept as it is: wrapped in another one, each of a page's computed attributes would be a closure
+	## of its own around a different one, which a build with lambda-set specialization (the
+	## browser's) takes minutes over on a large page.
+	attr_of : Str, (() => given) -> Attr where [given.computed : Str, (() => given) -> Attr]
+	attr_of = |name, compute| {
+		Kind : given
+		Kind.computed(name, compute)
+	}
+
+	## A computed attribute's value (`Html.attr_of`'s), encoded in `Html.Hole`'s format as
+	## `Html.attr`'s is: text and numbers a `Valued`, a `Bool` a `Flagged`.
+	attr_value : a -> given where [a.encode : a, Html.Hole -> Try(given, [])]
+	attr_value = |value|
+		match value.encode(Hole) {
+			Ok(given) => given
+		}
+
+	## The value of an attribute that takes its state spelled out (`"true"`, `"false"`, `"mixed"`):
+	## an `aria-*` one, `draggable`, `spellcheck`, `contenteditable` and `translate` (D-180). Text or
+	## a number, never a `Bool`: Solid's `false` leaves an attribute out and its `true` writes it
+	## empty, which for these is another state than the one meant (`aria-expanded` left out says the
+	## element doesn't expand at all). rocx writes `Html.attr(name, Html.token(x))` for them, so a
+	## `Bool` there is a compile error at the attribute.
+	token : a -> Str where [a.encode : a, Html.Hole -> Try(Html.Valued, [])]
+	token = |value|
+		match value.encode(Hole) {
+			Ok(Valued(words)) => words
+		}
 
 	## An `<img>` whose `src` is a photo of this site the server makes smaller copies of
 	## (`enhanced:src`, D-125): once they are made, the server writes their `srcset`, `sizes` and the
@@ -263,12 +337,6 @@ Html :: [
 	## The same, computed (`style:color={…}` reading a signal), patched as it changes.
 	style_of : Str, (() => Str) -> Attr
 	style_of = |name, compute| StyleOf(name, compute)
-
-	flag : Str, Bool -> Attr
-	flag = |name, is_on| Flag(name, is_on)
-
-	flag_of : Str, (() => Bool) -> Attr
-	flag_of = |name, compute| FlagOf(name, compute)
 
 	## The class `name` when `is_on` is true (`class:name={…}`), joining the element's other classes.
 	class_if : Str, Bool -> Attr
@@ -806,9 +874,15 @@ filled_attributes! = |attrs| {
 	for attribute in attrs {
 		now =
 			match attribute {
-				ValueOf(name, compute) => Value(name, compute())
+				ValueOf(name, compute) =>
+					match compute() {
+						Valued(words) => Value(name, words)
+					}
 				OptionalOf(name, compute) => Optional(name, compute())
-				FlagOf(name, compute) => Flag(name, compute())
+				FlagOf(name, compute) =>
+					match compute() {
+						Flagged(is_on) => Flag(name, is_on)
+					}
 				ClassOf(name, compute) => ClassIf(name, compute())
 				StyleOf(name, compute) => StyleVar(name, compute())
 				other => other
@@ -948,7 +1022,14 @@ attribute! = |tag, attribute|
 	match attribute {
 		Value(name, value) => "[\"v\",${json_str(name)},${json_str(safe_value(tag, name, value))}]"
 		Literal(name, value) => "[\"v\",${json_str(name)},${json_str(safe_value(tag, name, value))}]"
-		ValueOf(name, compute) => "[\"vo\",${json_str(name)},${keep!(|| json_str(safe_value(tag, name, compute())))}]"
+		ValueOf(name, compute) =>
+			"[\"vo\",${json_str(name)},${
+				keep!(
+					|| match compute() {
+						Valued(words) => json_str(safe_value(tag, name, words))
+					},
+				)
+			}]"
 		Optional(name, value) => "[\"o\",${json_str(name)},${json_str(safe_value(tag, name, value))}]"
 		OptionalOf(name, compute) => "[\"oo\",${json_str(name)},${keep!(|| json_str(safe_value(tag, name, compute())))}]"
 		StyleVar(name, value) => "[\"sv\",${json_str(name)},${json_str(safe_style(name, value))}]"
@@ -959,7 +1040,14 @@ attribute! = |tag, attribute|
 				"[\"sv\",${json_str(name)},\"\"]"
 			}
 		Flag(name, is_on) => "[\"f\",${json_str(name)},${if (is_on) "true" else "false"}]"
-		FlagOf(name, compute) => "[\"fo\",${json_str(name)},${keep!(|| if (compute()) "true" else "false")}]"
+		FlagOf(name, compute) =>
+			"[\"fo\",${json_str(name)},${
+				keep!(
+					|| match compute() {
+						Flagged(is_on) => if (is_on) "true" else "false"
+					},
+				)
+			}]"
 		ClassIf(name, is_on) => "[\"ci\",${json_str(name)},${if (is_on) "true" else "false"}]"
 		ClassOf(name, compute) => "[\"co\",${json_str(name)},${keep!(|| if (compute()) "true" else "false")}]"
 		On(event, handler) => "[\"on\",${json_str(event)},${keep!(|| handled!(handler))}]"
@@ -1146,7 +1234,7 @@ plain_name = |name, attribute| {
 
 expect plain_name("custom-element", Bool.False) and plain_name("linearGradient", Bool.False) and !plain_name("img src=x", Bool.False) and !plain_name("a_b", Bool.False) and !plain_name("", Bool.False)
 expect plain_name("data-id", Bool.True) and plain_name("xml:lang", Bool.True) and plain_name("viewBox", Bool.True) and !plain_name("onclick", Bool.True) and !plain_name("ONLOAD", Bool.True) and !plain_name("a\"b", Bool.True) and !plain_name("x y", Bool.True) and !plain_name("_x", Bool.True)
-expect Html.to_str(Html.element("p", [Html.attr("onclick", "go()"), Html.attr("x onmouseover", "y"), Html.flag("onfocus", Bool.True), Html.attr("data-ok", "1")], [Html.element("img src=x", [], []), Html.element("script", [], [Html.text("go()")]), Html.element("script", [], [Html.source_text("go()")])])) == "<p data-ok=\"1\"><script>go()</script></p>"
+expect Html.to_str(Html.element("p", [Html.attr("onclick", "go()"), Html.attr("x onmouseover", "y"), Html.attr("onfocus", Bool.True), Html.attr("data-ok", "1")], [Html.element("img src=x", [], []), Html.element("script", [], [Html.text("go()")]), Html.element("script", [], [Html.source_text("go()")])])) == "<p data-ok=\"1\"><script>go()</script></p>"
 
 ## Text as HTML: `<`, `>`, `&` and quotes as entities.
 escape : Str -> Str
@@ -1383,7 +1471,8 @@ expect frame_ms("16667") > 16.6 and frame_ms("16667") < 16.7 and frame_ms("50000
 expect Html.to_str(Html.join([Html.doctype({}), Html.element("p", [], [Html.text("Tom & 'Jerry' <b>"), Html.empty({})])])) == "<!doctype html><p>Tom &amp; &#39;Jerry&#39; &lt;b&gt;</p>"
 expect Html.to_str(Html.element("style", [], [Html.source_text("p > a { color: red }")])) == "<style>p > a { color: red }</style>"
 expect Html.to_str(Html.element("li", [Html.attr("id", "a"), Html.attr("class", "row"), Html.class_if("active", Bool.True), Html.class_if("gone", Bool.False)], [])) == "<li class=\"row active\" id=\"a\"></li>"
-expect Html.to_str(Html.void("input", [Html.attr("type", "checkbox"), Html.flag("checked", Bool.True), Html.flag("disabled", Bool.False), Html.optional("name", ""), Html.optional("title", "a \"b\"")])) == "<input type=\"checkbox\" checked title=\"a &quot;b&quot;\">"
+expect Html.to_str(Html.void("input", [Html.attr("type", "checkbox"), Html.attr("checked", Bool.True), Html.attr("disabled", Bool.False), Html.optional("name", ""), Html.optional("title", "a \"b\"")])) == "<input type=\"checkbox\" checked title=\"a &quot;b&quot;\">"
+expect Html.to_str(Html.void("input", [Html.attr("type", "range"), Html.attr("max", 10.U64), Html.attr("step", 0.5), Html.attr("aria-valuenow", Html.token(-3.I32)), Html.attr("aria-label", Html.token("Volume"))])) == "<input type=\"range\" max=\"10\" step=\"0.5\" aria-valuenow=\"-3\" aria-label=\"Volume\">"
 expect Html.to_str(Html.element("a", [Html.attr("href", " java\tscript:alert(1)"), Html.optional("formaction", "javascript:x")], [Html.text("x")])) == "<a href=\"about:invalid#rocx-unsafe-url\" formaction=\"about:invalid#rocx-unsafe-url\">x</a>"
 expect Html.to_str(Html.join([Html.void("link", [Html.attr("rel", "icon"), Html.attr("href", "data:image/svg+xml,<svg/>")]), Html.element("iframe", [Html.attr("src", "data:image/svg+xml,<svg/>")], [])])) == "<link rel=\"icon\" href=\"data:image/svg+xml,&lt;svg/&gt;\"><iframe src=\"about:invalid#rocx-unsafe-url\"></iframe>"
 expect Html.to_str(Html.element("span", [Html.style_var("--size", "32px"), Html.attr("style", "color: red"), Html.style_var("--bad", "1px; background: url(x)")], [])) == "<span style=\"--size: 32px; color: red\"></span>"

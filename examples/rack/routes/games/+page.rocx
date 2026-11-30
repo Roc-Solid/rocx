@@ -96,10 +96,10 @@ Replay := [].{
 				<Grid cells!={cells!} cursor!={|| (0, 0)} playing={Bool.False} pick!={|_, _| {}} move!={|_| {}} />
 				<p class="step" aria-live="polite">{Played.step_said(intl!(), game, turns!(), shown!())}</p>
 				<div class="steps" role="group" aria-labelledby="replay-title">
-					<button type="button" disabled?={shown!() == 0} on:click={|| go!(0)}>{intl!().t("games.first", [])}</button>
-					<button type="button" disabled?={shown!() == 0} on:click={|| go!(shown!() - 1)}>{intl!().t("games.back", [])}</button>
-					<button type="button" disabled?={shown!() >= game.moves.len()} on:click={|| go!(shown!() + 1)}>{intl!().t("games.next", [])}</button>
-					<button type="button" disabled?={shown!() >= game.moves.len()} on:click={|| go!(game.moves.len())}>{intl!().t("games.last", [])}</button>
+					<button type="button" disabled={shown!() == 0} on:click={|| go!(0)}>{intl!().t("games.first", [])}</button>
+					<button type="button" disabled={shown!() == 0} on:click={|| go!(shown!() - 1)}>{intl!().t("games.back", [])}</button>
+					<button type="button" disabled={shown!() >= game.moves.len()} on:click={|| go!(shown!() + 1)}>{intl!().t("games.next", [])}</button>
+					<button type="button" disabled={shown!() >= game.moves.len()} on:click={|| go!(game.moves.len())}>{intl!().t("games.last", [])}</button>
 				</div>
 			</div>
 			<h2>{intl!().t("moves", [])}</h2>

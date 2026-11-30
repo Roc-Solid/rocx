@@ -20,7 +20,7 @@ Page := [].{
 			</ul>
 			<p>{if (posts.len() < 2) "Few posts" else "Many posts"} &middot; {posts.len().to_str()}</p>
 			<form method="post">
-				<input type="checkbox" name="notify" checked?={posts.is_empty()} required />
+				<input type="checkbox" name="notify" checked={posts.is_empty()} required />
 				<Button label="Save" />
 			</form>
 			<script>

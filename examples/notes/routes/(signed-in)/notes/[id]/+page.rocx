@@ -49,17 +49,17 @@ view! = |{ params }| {
 						{if !note!().archived {
 							<form method="post" action={action}>
 								<input type="hidden" name="action" value={if (note!().pinned) "unpin" else "pin"} />
-								<button type="submit" disabled?={acting.pending!()}>{if (note!().pinned) "Unpin" else "Pin"}</button>
+								<button type="submit" disabled={acting.pending!()}>{if (note!().pinned) "Unpin" else "Pin"}</button>
 							</form>
 						}}
 						<form method="post" action={action}>
 							<input type="hidden" name="action" value={if (note!().archived) "restore" else "archive"} />
-							<button type="submit" disabled?={acting.pending!()}>{if (note!().archived) "Restore" else "Archive"}</button>
+							<button type="submit" disabled={acting.pending!()}>{if (note!().archived) "Restore" else "Archive"}</button>
 						</form>
 						{if note!().archived {
 							<form method="post" action={action}>
 								<input type="hidden" name="action" value="delete" />
-								<button type="submit" class="danger" disabled?={acting.pending!()}>Delete for good</button>
+								<button type="submit" class="danger" disabled={acting.pending!()}>Delete for good</button>
 							</form>
 						}}
 					</div>

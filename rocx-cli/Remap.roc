@@ -28,6 +28,15 @@ Remap := [].{
 	signal_hint : Str
 	signal_hint = "Hint: create_signal!'s setter compares the value it is given with the one the signal has (==, D-145), so the value must compare. For a value that holds a function (a timer's clear!, a Leave) or a type without is_eq, write create_signal_with!(value, { equals: |_, _| Bool.False }), which writes whatever it is given; or give the type an is_eq."
 
+	## What it adds to a report that `Html.token` was given a `Bool` (D-180): an `aria-*` attribute
+	## (or `draggable`, `spellcheck`, `contenteditable`, `translate`) given one.
+	token_hint : Str
+	token_hint = "Hint: an aria-* attribute, and draggable, spellcheck, contenteditable and translate, take their state spelled out, never a Bool: left out (false) or empty (true), the attribute says another state than the one meant (D-180). Write aria-pressed={if (on) \"true\" else \"false\"}."
+
+	## What it adds to a report that a hole was given a `Bool` (`Html.Flagged` has no `in_hole`).
+	flag_hint : Str
+	flag_hint = "Hint: a hole shows text, a number or markup; a Bool is an attribute's value (disabled={…}, D-180). To show one, say what it means: {if (done) \"Done\" else \"To do\"}."
+
 	## A generated file's lines and its .rocx file's, and the .rocx file's path as reports name it.
 	Entry : { rocx : Str, generated : List(Str), source : List(Str) }
 
@@ -382,7 +391,7 @@ Remap := [].{
 				}
 			}
 		}
-		Str.join_with(Remap.hint_signal(Remap.hint_spread($out)), "\n")
+		Str.join_with(Remap.hint_values(Remap.hint_signal(Remap.hint_spread($out))), "\n")
 	}
 
 	## Where a spread's hint goes (`hint_spread`): lines no report has.
@@ -452,6 +461,37 @@ Remap := [].{
 			$out = $out.append(line)
 		}
 		if ($equality and $signal) $out.concat(["", Remap.signal_hint]) else $out
+	}
+
+	## Adds a hint at the end of each report about a `Bool` where a value can't be one (D-180):
+	## `token_hint` where `Html.Hole`'s `encode_bool` isn't the type `Html.token` needs (an attribute
+	## that takes its state spelled out), `flag_hint` where `Html.Flagged` has no `in_hole` (a hole).
+	hint_values : List(Str) -> List(Str)
+	hint_values = |lines| {
+		hint_of = |report|
+			if report.token {
+				[Remap.token_hint]
+			} else if report.in_hole and report.flagged {
+				[Remap.flag_hint]
+			} else {
+				[]
+			}
+		var $out = []
+		var $report = { token: Bool.False, in_hole: Bool.False, flagged: Bool.False }
+		for line in lines {
+			if line.starts_with("── ") {
+				$out = $out.concat(hint_of($report).fold([], |shown, hint| shown.concat(["", hint, ""])))
+				$report = { token: Bool.False, in_hole: Bool.False, flagged: Bool.False }
+			} else {
+				$report = {
+					token: $report.token or line.contains("Hole, Bool -> Try(Html.Valued"),
+					in_hole: $report.in_hole or line.contains("in_hole"),
+					flagged: $report.flagged or line.contains("Html.Flagged"),
+				}
+			}
+			$out = $out.append(line)
+		}
+		$out.concat(hint_of($report).fold([], |shown, hint| shown.concat(["", hint])))
 	}
 
 	## `rocx internal`'s calls of this module's functions (rocx-cli/rocx.mjs names them), by name.

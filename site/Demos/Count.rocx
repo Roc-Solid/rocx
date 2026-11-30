@@ -37,7 +37,7 @@ Count := [].{
 					Count to
 					<input type="number" aria-label="Count to (1 to 20: the server refuses others)" value={to!()} on:input.value={set_to!} />
 				</label>
-				<button type="submit" disabled?={state!() == Listening}>{button(state!())}</button>
+				<button type="submit" disabled={state!() == Listening}>{button(state!())}</button>
 				<output class={"echo-answer stream ${kind(state!())}"}>{status(state!(), heard!().len())}</output>
 			</form>
 			<ol class="counted" aria-live="polite">

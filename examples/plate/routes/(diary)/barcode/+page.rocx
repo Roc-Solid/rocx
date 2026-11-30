@@ -31,7 +31,7 @@ view! = |_| {
 			<input type="hidden" name="then_day" value={day!()} />
 			<input type="hidden" name="then_meal" value={meal!()} />
 			<TextField live={live} name="barcode" label="Barcode" hint="8 to 14 digits, as EAN-13: 5000159484695." autocomplete="off" />
-			<button class="button" type="submit" disabled?={live.pending!()}>{if (live.pending!()) "Looking it up…" else "Look it up"}</button>
+			<button class="button" type="submit" disabled={live.pending!()}>{if (live.pending!()) "Looking it up…" else "Look it up"}</button>
 		</form>
 		{if !live.issues!("barcode").is_empty() {
 			<p>

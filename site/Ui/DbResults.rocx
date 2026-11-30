@@ -92,7 +92,7 @@ DbResults := [].{
 		<div class="series">
 			<div class="picks">
 				<span class="picks-label">Runs in a row</span>
-				<div class="buttons">{...shown.map(|n| <label class={"l${n.to_str()}"}><input type="radio" class={"pick p${n.to_str()}"} name={"${id}-runs"} checked?={n == last} />{n.to_str()}</label>)}</div>
+				<div class="buttons">{...shown.map(|n| <label class={"l${n.to_str()}"}><input type="radio" class={"pick p${n.to_str()}"} name={"${id}-runs"} checked={n == last} />{n.to_str()}</label>)}</div>
 				<label class="skip-label"><input type="checkbox" class="skip" /><span class="box" aria-hidden="true"></span>Leave out the first run</label>
 			</div>
 			{...shown.map(|n| <div class={"view n${n.to_str()}"}>{DbResults.table(workloads, n, Bool.False)}</div>)}

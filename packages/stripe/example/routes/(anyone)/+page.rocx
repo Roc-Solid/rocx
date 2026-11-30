@@ -42,7 +42,7 @@ view! = |_| {
 					{if !offer!().email.is_empty() {
 						<form method="post" action={Endpoint.url_of(checkout)}>
 							<input type="hidden" name="price" value={plan.price} />
-							<button type="submit" disabled?={buying.pending!()}>{label(plan.subscription)}</button>
+							<button type="submit" disabled={buying.pending!()}>{label(plan.subscription)}</button>
 							{match buying.error!() {
 								Ok(problem) if buying.field!("price") == plan.price => <p role="alert">{Server.explain(problem)}</p>
 								_ => <></>

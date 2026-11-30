@@ -30,7 +30,7 @@ Form := [].{
 				<body>
 					<form class="join" method="post" action={Endpoint.url_of(Form.join)}>
 						<input name="name" value={submission.field!("name")} />
-						<button type="submit" disabled?={submission.pending!()}>{if (submission.pending!()) "Joining…" else "Join"}</button>
+						<button type="submit" disabled={submission.pending!()}>{if (submission.pending!()) "Joining…" else "Join"}</button>
 					</form>
 					<p class="typed">{typed!()}</p>
 					{match submission.result!() { Ok(welcome) => <p class="welcome">{welcome}</p>, Err(_) => <></> }}

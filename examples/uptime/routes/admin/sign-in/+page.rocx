@@ -24,7 +24,7 @@ view! = |_| {
 			<label for="password">Admin password</label>
 			<input id="password" name="password" type="password" required autocomplete="current-password" />
 			<input type="hidden" name="then" value={search.get!("then") ?? "/admin"} />
-			<button disabled?={submission.pending!()}>{if (submission.pending!()) "Signing in…" else "Sign in"}</button>
+			<button disabled={submission.pending!()}>{if (submission.pending!()) "Signing in…" else "Sign in"}</button>
 			{match submission.error!() { Ok(problem) => <p class="problem" role="alert">{Server.explain(problem)}</p>, Err(_) => <></> }}
 		</form>
 	</section>

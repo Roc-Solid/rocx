@@ -50,7 +50,7 @@ PlannerDay := [].{
 					<li class="plan" key={plan.id} draggable="true" class:dragged={dragging!() == plan.id} transition:move={Transition.glide.ms(320)} on:dragstart={|| set_dragging!(plan.id)} on:dragend={|| set_dragging!("")}>
 						<span class="title">{plan.title}</span>
 						<select aria-label={"Move ${plan.title} to another day"} on:change.value={|to| move!({ plan: plan.id, day: to })}>
-							{...PlannerDay.days.map(|other| <option value={other.id} selected?={other.id == plan.day}>{other.name}</option>)}
+							{...PlannerDay.days.map(|other| <option value={other.id} selected={other.id == plan.day}>{other.name}</option>)}
 						</select>
 					</li>
 				)}

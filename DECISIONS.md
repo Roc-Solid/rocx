@@ -4524,7 +4524,8 @@ skipped one; `check` and `site` run none, so no job changed.
 
 ## D-070 One hole, and a hole's own `if` and `match` as control flow
 
-**Status.** Changed by D-169 (2026-11-30: `{=x}` is refused).
+**Status.** Changed by D-169 (2026-11-30: `{=x}` is refused) and D-180 (2026-11-30: an attribute's
+value is encoded in a hole's format).
 
 **Context.** A hole said what it held by how it opened: `{x}` a `Str`, `{=x}` one `Html`, `{...x}`
 a list of it, because rocx runs before the compiler and can't see a type. So a branch of markup was
@@ -10459,7 +10460,8 @@ app" goes to `/`, not to the page the reader came from (as the jobs console's, D
 
 ## D-169 One way to write each thing in markup: a component is a type, and what did nothing is refused
 
-**Status.** Current (2026-11-30).
+**Status.** Changed by D-180 (2026-11-30: `name?={…}` is refused, and `bool:x` and `bind:checked`
+point at `x={…}`).
 
 From an audit of the transpiler the maintainer approved. Dropping function components written as
 tags is the maintainer's choice: fewer ways to do one thing.
@@ -11294,3 +11296,75 @@ Upstream's main (67e986d8bf, 2026-11-30) has both. Neither has an issue or a PR 
 **Tests.** On this branch rebased on master 0e10a80, every step on rocx-fixes-8's compiler (the worktree's own .tools): just check; just test-server (the server's 243 passed and 9 skipped; the packages' and examples' 211, and packages/guard's example's 2 run without a Postgres DATABASE_URL, which a SQLite app refuses to start with; templates 43); just conformance --check (0 differing steps over 26 pages); just examples (13); just examples-release (25 of 25 ok); just compiler-bugs (21 repros on the pin: replayed-use-shared-receiver and warm-cache-stale-slice fixed by it, rigid-row-rematch and unboxed-model-constant-specialize still open). Before the rebase, on the commit that held D-180 (rocx-03's session): just test-engine, just test-rocx 182 of 183 (1 skipped), just test-web 259 of 259. The fork's compilers for macOS arm64 and Linux arm64 and x86_64 published as the release roc-fork-4abc379d9a, their SHA-256s in the Justfile.
 
 **Reversible:** yes. The pin goes back to a6628342f1, and D-180 with it.
+
+## D-180 An attribute's kind comes from its value's type: a `Bool` makes a boolean attribute, and `name?=` is refused
+
+**Status.** Current (2026-11-30).
+
+**Context.** An attribute's `{expr}` had to be a `Str`. A boolean attribute had a syntax of its own,
+`name?={bool}` (`Html.flag`, `Html.flag_of`), which only rocx has. Solid 2.0 sets an attribute by
+its value's type: a string or a number is written, `true` writes the attribute bare, and `false`
+leaves it out. A hole already picks what it shows by its value's type, through Roc's encoding
+(`Html.Hole`, D-070). One case differs: an `aria-*` attribute, and the enumerated `draggable`,
+`spellcheck`, `contenteditable` and `translate`, take their state spelled out (`"true"`,
+`"false"`, `"mixed"`). Solid's `false` leaves such an attribute out and its `true` writes it empty,
+each another state than the one meant (`aria-expanded` left out says the element doesn't expand at
+all), so Solid's lint refuses a boolean there.
+
+**Options.**
+1. Keep `name?={bool}`.
+2. `name={x}` by type, with a format of its own for attributes beside `Html.Hole`. A value whose
+   type isn't known yet (an unannotated prop), shown in a hole and given to an attribute, then needs
+   two `encode` methods, which Roc refuses by design (test/compiler-bugs/two-formats-one-where).
+3. `name={x}` by type, in the hole's own format. `x.encode(Hole)` gives a `Valued` (text, a
+   number's digits), a `Flagged` (a `Bool`) or a `Markup` (`Html`), and a method of that makes the
+   result: `in_hole` for a hole (`Flagged` has none, so a `Bool` in a hole stays a compile error),
+   `fixed` or `computed` for an attribute (`Markup` has neither).
+
+**Choice.** 3. It needs D-179's compiler: the pin before it left the encoded value unresolved in
+some definitions.
+
+- **`name={x}`** is `Html.attr(name, x)`, or `Html.attr_of(name, || Html.attr_value(x))` when it
+  reads what changes: text as it is, a number's digits, and a `Bool` bare while true and left out
+  while false. For a computed one the kind comes from the type alone (`Valued.computed` or
+  `Flagged.computed`), so the engine is told `ValueOf` or `FlagOf` as before (`vo`, `fo`). The HTML
+  is byte for byte what `?=` wrote, and nothing outside `Html.roc` and the transpiler changes.
+- **A computed value is encoded inside the closure rocx writes**, as a hole's is
+  (`Html.hole_of(|| Html.hole(x))`), and `Html.attr_of` keeps that closure as it is. Wrapped in a
+  closure of the platform's instead, each computed attribute of a page was a closure of its own
+  around a different one, and a build with lambda-set specialization (the browser's wasm, and
+  `roc build --opt=speed` by default) took minutes over a large page: the page of
+  test/compiler-bugs/huge-frame-opt-speed, with 241 computed attributes, hadn't built after 25
+  minutes, and builds in 10 seconds this way, as it did before.
+- **`name?={…}` is refused** at its line, on an element or a component:
+
+  ```
+  checked?= is gone: write checked={…}, which is there while a Bool is true and left out while it is false, as in Solid (D-180)
+  ```
+
+- **An `aria-*` attribute** (and `draggable`, `spellcheck`, `contenteditable`, `translate`) gets
+  its value through `Html.token`, which takes text or a number, never a `Bool`. A `Bool` there is a
+  compile error at the attribute, and `rocx check` adds a hint:
+  `aria-pressed={if (on) "true" else "false"}`. One written bare (`<button aria-pressed>`) is
+  refused: write `aria-pressed="true"`. This is Solid's lint as a compile error; Solid itself
+  writes such an attribute as it does any other.
+- **A `Bool` in a hole** is still a compile error, now with a hint: say what it means,
+  `{if (done) "Done" else "To do"}`.
+- **`Html.flag` and `Html.flag_of` are gone.** `rocx check` names a use of either at its line, with
+  what to write (`Html.attr(name, is_on)`).
+- **`name??={str}` stays**: a `Str`'s type can't say "left out while empty", since `alt=""` is meant.
+- D-169's refusals of `bool:x` and `bind:checked` point at `x={…}` and `checked={…}`.
+
+**Why.** The type already says which kind an attribute is, as a hole's type says what it shows, so
+`?=` was a second way to write one thing (D-169). Solid writes `disabled={busy()}`, and so does Roc
+Solid now. Sharing the hole's format means a value whose type isn't known yet can be shown and
+given to an attribute alike, which a second format can't.
+
+**Costs.** Old `.rocx` files fail `rocx check` at each `?=`. The move is mechanical, `perl -pi -e
+'s/(?<=[A-Za-z0-9_-])\?=(?=[{"])/=/g'` on an app's `.rocx` files (outside `build/` and `.rocx/`),
+then a `Bool` given to an `aria-*` attribute spelled out. A record given to an attribute is
+reported as having no `encode`, and markup as having no `fixed`, not as "expected a `Str`".
+
+**Tests.** On the commit before a docs-only rebase (rocx-03's session): just check; just test-rocx 182 of 183 (1 skipped); just test-web 259 of 259; the huge-frame repro's page building in 9 s with master's frame size (28,672 bytes), where the first Html.attr_of took over 25 minutes; Chromium and Gecko by hand. On this branch rebased on master 0e10a80 (this session): just check; just test-server (the server's 243 passed, 9 skipped; the packages' 211 and packages/guard's example's 2; templates 43); just conformance --check (0 differing steps over 26 pages); just examples (13); just examples-release (25 of 25 ok).
+
+**Reversible:** yes; the transpiler and `Html.roc`.

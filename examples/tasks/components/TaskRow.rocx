@@ -72,7 +72,7 @@ TaskRow := [].{
 			<form method="post" action={toggle}>
 				<input type="hidden" name="id" value={id!().to_str()} />
 				<input type="hidden" name="done" value={if (task!().done) "false" else "true"} />
-				<button class="check" type="submit" role="checkbox" aria-checked={if (task!().done) "true" else "false"} aria-labelledby={title_id!()} disabled?={Tasks.is_saving(task!())}>
+				<button class="check" type="submit" role="checkbox" aria-checked={if (task!().done) "true" else "false"} aria-labelledby={title_id!()} disabled={Tasks.is_saving(task!())}>
 					<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 8.5l3 3 6-7" /></svg>
 				</button>
 			</form>
@@ -96,10 +96,10 @@ TaskRow := [].{
 			{if !Tasks.is_saving(task!()) {
 				<form class="tools" method="post" action={move}>
 					<input type="hidden" name="id" value={id!().to_str()} />
-					<button type="submit" name="to" value={(above!() ?? 0).to_str()} disabled?={above!().is_err()} aria-label={"Move up: ${task!().title}"}>
+					<button type="submit" name="to" value={(above!() ?? 0).to_str()} disabled={above!().is_err()} aria-label={"Move up: ${task!().title}"}>
 						<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 12.5v-9M4 7.5l4-4 4 4" /></svg>
 					</button>
-					<button type="submit" name="to" value={(below!() ?? 0).to_str()} disabled?={below!().is_err()} aria-label={"Move down: ${task!().title}"}>
+					<button type="submit" name="to" value={(below!() ?? 0).to_str()} disabled={below!().is_err()} aria-label={"Move down: ${task!().title}"}>
 						<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 3.5v9M4 8.5l4 4 4-4" /></svg>
 					</button>
 					<button type="submit" formaction={remove} class="delete" aria-label={"Delete: ${task!().title}"}>

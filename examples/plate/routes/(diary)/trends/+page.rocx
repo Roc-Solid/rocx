@@ -85,7 +85,7 @@ view! = |_| {
 			<form class="weigh" method="post" action={weigh.url()} novalidate data-rocx-keep>
 				<TextField live={weigh} name="kg" label="Weight (kg)" />
 				<TextField live={weigh} name="day" label="Day" type="date" />
-				<button class="button" type="submit" disabled?={weigh.pending!()}>Log it</button>
+				<button class="button" type="submit" disabled={weigh.pending!()}>Log it</button>
 			</form>
 		</section>
 	</section>

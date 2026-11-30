@@ -25,7 +25,7 @@ view! = |_| {
 					Err(_) => <></>
 				}}
 				<div class="buttons">
-					<button type="submit" class="primary" disabled?={saving.pending!()}>{if (saving.pending!()) "Saving…" else "Save note"}</button>
+					<button type="submit" class="primary" disabled={saving.pending!()}>{if (saving.pending!()) "Saving…" else "Save note"}</button>
 					<a class="button quiet" href={Paths.root}>Cancel</a>
 				</div>
 			</form>

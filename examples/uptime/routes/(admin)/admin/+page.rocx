@@ -67,7 +67,7 @@ view! = |_| {
 		</section>
 		<section aria-labelledby="open">
 			<h2 id="open">Open incidents</h2>
-			<p class="quiet" hidden?={!admin!().incidents.is_empty()}>None. Incidents open on their own after a monitor fails enough checks in a row.</p>
+			<p class="quiet" hidden={!admin!().incidents.is_empty()}>None. Incidents open on their own after a monitor fails enough checks in a row.</p>
 			<ul class="incidents">
 				{...admin!().incidents.map(|incident|
 					<li key={incident.id}>
@@ -84,7 +84,7 @@ view! = |_| {
 			</p>
 			<form method="post" action={Endpoint.url_of(demo)}>
 				<input type="hidden" name="broken" value={if (admin!().broken) "no" else "yes"} />
-				<button class={if (admin!().broken) "mend" else "break"} disabled?={switched.pending!()}>{if (admin!().broken) "Mend it" else "Break it"}</button>
+				<button class={if (admin!().broken) "mend" else "break"} disabled={switched.pending!()}>{if (admin!().broken) "Mend it" else "Break it"}</button>
 				{match switched.error!() { Ok(problem) => <span class="problem" role="alert">{Server.explain(problem)}</span>, Err(_) => <></> }}
 			</form>
 		</section>

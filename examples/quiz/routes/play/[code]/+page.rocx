@@ -69,7 +69,7 @@ Entering := [].{
 			<IssueSummary live={live} title="Check this, then join again" labels={[("name", "Your name")]} />
 			<form method="post" action={live.url()} novalidate>
 				<TextField live={live} name="name" label="Your name" hint="What the room will see." autocomplete="nickname" />
-				<button type="submit" class="go" disabled?={live.pending!()}>Join</button>
+				<button type="submit" class="go" disabled={live.pending!()}>Join</button>
 			</form>
 		</section>
 	}
@@ -271,7 +271,7 @@ Choosing := [].{
 						class:chosen={mine!() == Ok(index)}
 						class:faded={mine!().is_ok() and mine!() != Ok(index)}
 						aria-pressed={if (mine!() == Ok(index)) "true" else "false"}
-						disabled?={mine!().is_ok() or (clock.over!)()}
+						disabled={mine!().is_ok() or (clock.over!)()}
 						on:click={|| pick!(asking!().index, index)}
 					>
 						<Mark index={index} />

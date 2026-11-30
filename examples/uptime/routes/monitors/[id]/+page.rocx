@@ -112,7 +112,7 @@ view! = |{ params }| {
 			</section>
 			<section aria-labelledby="incidents">
 				<h2 id="incidents">Incidents, last 90 days</h2>
-				<p class="quiet" hidden?={!detail!().incidents.is_empty()}>None. 🎉</p>
+				<p class="quiet" hidden={!detail!().incidents.is_empty()}>None. 🎉</p>
 				<ul class="incidents">
 					{...detail!().incidents.map(|incident|
 						<li key={incident.id}>{<IncidentCard incident={incident} link={Bool.True} />}</li>

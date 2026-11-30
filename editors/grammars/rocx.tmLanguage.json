@@ -158,8 +158,8 @@
 			"patterns": [
 				{ "include": "#hole" },
 				{
-					"comment": "name=, class:active=, on:keydown.Mod+K=, style:--size=, text!=, checked?=, rel??=",
-					"match": "([A-Za-z_][A-Za-z0-9_\\-]*)(?:(:)([A-Za-z0-9_\\-.+]+))?(!)?\\s*(\\?\\??)?(=)",
+					"comment": "name=, class:active=, on:keydown.Mod+K=, style:--size=, text!=, rel??=",
+					"match": "([A-Za-z_][A-Za-z0-9_\\-]*)(?:(:)([A-Za-z0-9_\\-.+]+))?(!)?\\s*(\\?\\?)?(=)",
 					"captures": {
 						"1": { "name": "entity.other.attribute-name.rocx" },
 						"2": { "name": "punctuation.separator.namespace.rocx" },

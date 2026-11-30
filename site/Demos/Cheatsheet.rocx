@@ -8,10 +8,11 @@ Cheatsheet := [].{
 
 	rows : List(Row)
 	rows = [
-		{ write: "<tag attr=\"text\" other={expr}>…</tag>", means: "An element; {expr} must be a Str, and is escaped." },
+		{ write: "<tag attr=\"text\" other={expr}>…</tag>", means: "An element; {expr} is text (escaped), a number or a Bool, as its type says." },
 		{ write: "{expr}", means: "Text (escaped), a number or markup, as the expression's type says. In a component, it runs again when a signal it read changes, and patches its node." },
 		{ write: "{...expr}", means: "A List(Html), joined: what .map makes." },
-		{ write: "checked?={bool}", means: "A boolean attribute, there when true." },
+		{ write: "checked={bool}", means: "A Bool: the attribute is there while true, left out while false." },
+		{ write: "aria-pressed={\"true\"}", means: "An aria-* attribute takes its state spelled out; a Bool there doesn't compile." },
 		{ write: "required", means: "A boolean attribute that is always on." },
 		{ write: "rel??={str}", means: "An attribute left out when the string is empty." },
 		{ write: "class:active={bool}", means: "Adds a class when true; all classes end up in one class attribute." },

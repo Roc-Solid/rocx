@@ -124,8 +124,11 @@ post! : { request : Server.Request, params : {}, context : Gate.Member, body : {
   hole make a part that's made again only when the branch changes.
 - **Key every row of a list that changes by a stable id** (`key={post.id}`; `key={i}` with
   `map_with_index` for rows by position). A changing list without keys is refused.
-- Attributes: `name={expr}`, `name?={bool}`, `name??={str}` (left out when empty),
-  `class:name={bool}`, `style:--var={str}`, `on:click={handler!}`. No inline `onclick="…"`, no
+- Attributes: `name={expr}` by its type (text, a number's digits, or a `Bool`: bare while true,
+  left out while false, as `disabled={busy!()}`), `name??={str}` (left out when empty),
+  `class:name={bool}`, `style:--var={str}`, `on:click={handler!}`. An `aria-*` attribute (and
+  `draggable`, `spellcheck`, `contenteditable`, `translate`) takes text, never a `Bool`:
+  `aria-pressed={if (on!()) "true" else "false"}`. No inline `onclick="…"`, no
   `style={…}` computed whole, no `@click`, `bind:value` or `use:`: rocx refuses them and says what
   to write.
 - A `view!`'s props are getters: it reads the newest value where it uses one. A pure `view`'s are

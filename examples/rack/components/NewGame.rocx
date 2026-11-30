@@ -122,7 +122,7 @@ NewGame := [].{
 				</div>
 				<p class="hint">{intl!().t("new.tiles.hint", [])}</p>
 			</section>
-			<button type="button" class="start" disabled?={chosen!().len() < Rack.fewest} on:click={begin!}>{intl!().t("new.start", [])}</button>
+			<button type="button" class="start" disabled={chosen!().len() < Rack.fewest} on:click={begin!}>{intl!().t("new.start", [])}</button>
 		</section>
 	}
 

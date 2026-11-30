@@ -40,7 +40,7 @@ view! = |_| {
 					<input type="hidden" name="then" value={then} />
 					<label for="email">Email address</label>
 					<input id="email" name="email" type="email" required autocomplete="email" placeholder="you@example.com" value={sending.field!("email")} />
-					<button type="submit" class="primary" disabled?={sending.pending!()}>{if (sending.pending!()) "Sending…" else "Email me a link"}</button>
+					<button type="submit" class="primary" disabled={sending.pending!()}>{if (sending.pending!()) "Sending…" else "Email me a link"}</button>
 					{match sending.error!() {
 						Ok(problem) => <p class="problem" role="alert">{Server.explain(problem)}</p>
 						Err(_) => <></>

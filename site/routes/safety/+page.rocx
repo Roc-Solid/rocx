@@ -74,8 +74,8 @@ view! = |_|
 			<Heading id="names">Names in hand-written Roc</Heading>
 			<p>
 				Plain Roc can build markup with <code>Html.element</code>, <code>Html.void</code> and
-				<code>Html.attr</code> (and <code>Html.optional</code>, <code>Html.flag</code> and their computed
-				forms), where a tag or attribute name is a <code>Str</code> that could come from data. Text and
+				<code>Html.attr</code> (and <code>Html.optional</code> and their computed forms), where a tag or
+				attribute name is a <code>Str</code> that could come from data. Text and
 				values are escaped as in a file, and every renderer (the server's, the browser's,
 				<code>Html.to_str</code>) leaves out a name that isn't plain:
 			</p>

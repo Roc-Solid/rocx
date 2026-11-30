@@ -22,7 +22,7 @@ PushButton := [].{
 		<span class="push-button" data-push-state on:pushstate.value={set_said!}>
 			<button
 				type="button"
-				disabled?={state!().is_stuck()}
+				disabled={state!().is_stuck()}
 				aria-pressed={if (state!().is_on()) "true" else "false"}
 				on:click={|| Browser.call!(if (state!().is_on()) "push.unsubscribe" else "push.subscribe", { api: api })}
 			>

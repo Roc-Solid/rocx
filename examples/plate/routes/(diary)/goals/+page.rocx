@@ -76,7 +76,7 @@ Profile := [].{
 					<TextField live={live} name="timezone" label="Time zone" hint="As Europe/Berlin or America/New_York: when your day starts." autocomplete="off" />
 				</div>
 				<p class="saved" aria-live="polite">{if (live.accepted!()) "Saved." else ""}</p>
-				<button class="button" type="submit" disabled?={live.pending!()}>{if (live.pending!()) "Saving…" else "Save"}</button>
+				<button class="button" type="submit" disabled={live.pending!()}>{if (live.pending!()) "Saving…" else "Save"}</button>
 			</form>
 			<p class="quiet small">
 				The energy a day is the Mifflin–St Jeor estimate of the energy you use at rest, times a factor for how active you are, then less or more for your goal; never under 1,200 kcal. Protein, carbs and fat are 25%, 45% and 30% of it. It's an estimate: your weight over a few weeks says how right it is.
@@ -98,7 +98,7 @@ Choice := [].{
 		<div class="choice">
 			<label for={LiveForm.field_id(name)}>{label}</label>
 			<select id={LiveForm.field_id(name)} name={name} on:change.value={|picked| live.input!(name, picked)}>
-				{...options.map(|(value, said)| <option value={value} selected?={live.value!(name) == value}>{said}</option>)}
+				{...options.map(|(value, said)| <option value={value} selected={live.value!(name) == value}>{said}</option>)}
 			</select>
 		</div>
 

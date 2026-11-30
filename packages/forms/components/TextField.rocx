@@ -26,14 +26,14 @@ TextField := [].{
 		described! = || Str.join_with([if (hint.is_empty()) "" else told, if (live.invalid!(name)) said else ""].keep_if(|part| !part.is_empty()), " ")
 		<div class="field" class:invalid={live.invalid!(name)}>
 			<label for={id}>{label}</label>
-			<p id={told} class="hint" hidden?={hint.is_empty()}>{hint}</p>
+			<p id={told} class="hint" hidden={hint.is_empty()}>{hint}</p>
 			<input
 				id={id}
 				name={name}
 				type={if (type.is_empty()) attributes.type else type}
 				autocomplete??={autocomplete}
 				value={live.value!(name)}
-				required?={attributes.required}
+				required={attributes.required}
 				minlength??={attributes.minlength}
 				maxlength??={attributes.maxlength}
 				pattern??={attributes.pattern}

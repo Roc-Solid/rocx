@@ -37,8 +37,8 @@ Birds := [].{
 		<div class="flock">
 			<div class="flock-bar">
 				<div class="flock-size" role="group" aria-label="How many birds">
-					<button type="button" class="round" on:click={|| resize!(less(wanted!(), 5))} disabled?={wanted!() == 0} aria-label="Five birds fewer">−5</button>
-					<button type="button" class="round" on:click={|| resize!(less(wanted!(), 1))} disabled?={wanted!() == 0} aria-label="One bird fewer">−1</button>
+					<button type="button" class="round" on:click={|| resize!(less(wanted!(), 5))} disabled={wanted!() == 0} aria-label="Five birds fewer">−5</button>
+					<button type="button" class="round" on:click={|| resize!(less(wanted!(), 1))} disabled={wanted!() == 0} aria-label="One bird fewer">−1</button>
 					<input
 						class="flock-count"
 						type="number"
@@ -54,12 +54,12 @@ Birds := [].{
 							}}
 						on:change={|| set_wanted!(wanted!())}
 					/>
-					<button type="button" class="round" on:click={|| resize!(wanted!() + 1)} disabled?={wanted!() >= most} aria-label="One more bird">+1</button>
-					<button type="button" class="round" on:click={|| resize!(wanted!() + 5)} disabled?={wanted!() >= most} aria-label="Five more birds">+5</button>
+					<button type="button" class="round" on:click={|| resize!(wanted!() + 1)} disabled={wanted!() >= most} aria-label="One more bird">+1</button>
+					<button type="button" class="round" on:click={|| resize!(wanted!() + 5)} disabled={wanted!() >= most} aria-label="Five more birds">+5</button>
 				</div>
 				<span class="flock-label">{if (wanted!() == 1) "bird" else "birds"} · {flock!().bounces.to_str()} bounces</span>
 				<span class="flock-actions">
-					<button type="button" on:click={|| send!(Shake)} disabled?={wanted!() == 0}>Shake</button>
+					<button type="button" on:click={|| send!(Shake)} disabled={wanted!() == 0}>Shake</button>
 					<button type="button" on:click={|| send!(Mute)} aria-pressed={if (flock!().muted) "true" else "false"}>{if (flock!().muted) "Sound off" else "Sound on"}</button>
 				</span>
 			</div>

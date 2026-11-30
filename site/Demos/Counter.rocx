@@ -13,7 +13,7 @@ Counter := [].{
 			<button type="button" on:click={|| set_count!(count!() - 1)} aria-label="One less">−</button>
 			<output>{count!().to_str()}</output>
 			<button type="button" on:click={|| set_count!(count!() + 1)} aria-label="One more">+</button>
-			<button type="button" class="reset" on:click={|| set_count!(0)} disabled?={count!() == 0}>
+			<button type="button" class="reset" on:click={|| set_count!(0)} disabled={count!() == 0}>
 				Reset
 			</button>
 		</div>

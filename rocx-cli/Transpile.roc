@@ -2110,7 +2110,7 @@ Transpile := [].{
 					} else if before == "bind" {
 						Some(
 							if after == "checked" {
-								"${name}: rocx binds nothing both ways: give the value and take its changes, checked?={on!()} on:change.checked={set_on!}"
+								"${name}: rocx binds nothing both ways: give the value and take its changes, checked={on!()} on:change.checked={set_on!}"
 							} else {
 								"${name}: rocx binds nothing both ways: give the value and take its changes, ${after}={draft!()} on:input.value={set_draft!}"
 							},
@@ -2121,10 +2121,8 @@ Transpile := [].{
 						Some("${name}: write transition:move={…}, which glides the element to its new place")
 					} else if before == "use" {
 						Some("${name}: rocx has no directives: what it would do goes in a handler (on:event={…}), or in the page's own script, which a handler calls (Browser.call!)")
-					} else if before == "prop" or before == "attr" {
+					} else if before == "prop" or before == "attr" or before == "bool" {
 						Some("${name}: write ${after}={…}")
-					} else if before == "bool" {
-						Some("${name}: write ${after}?={…}")
 					} else {
 						Some("${name}: rocx knows no ${before}: namespace, so this would be a plain attribute doing nothing: write on:, class:, style:, transition:, drag: or enhanced:, or a name with no colon (SVG's xlink:, xml: and xmlns: are written as they are)")
 					}
@@ -2188,11 +2186,14 @@ Transpile := [].{
 				banged = component and Text.at(src, name_end) == '!'
 				name = if (banged) Text.cut(src, pos, name_end + 1) else Text.cut(src, pos, name_end)
 				after_name = if (banged) name_end + 1 else name_end
-				# `name?={bool}` is a boolean attribute, `name??={str}` one left out when the string is empty.
+				# `name??={str}` is an attribute left out when the string is empty. `name?={bool}` was a
+				# boolean attribute: `name={…}` is one when its value is a `Bool` (D-180).
 				optional = Text.starts_with_at(src, "??=".to_utf8(), after_name)
-				flag = !optional and Text.starts_with_at(src, "?=".to_utf8(), after_name)
-				eq = if (optional) after_name + 2 else if (flag) after_name + 1 else after_name
+				eq = if (optional) after_name + 2 else after_name
 				oops = |reason| Transpile.fail(cfg, reason, name_start)
+				if !optional and Text.starts_with_at(src, "?=".to_utf8(), after_name) {
+					return Err(oops("${name}?= is gone: write ${name}={…}, which is there while a Bool is true and left out while it is false, as in Solid (D-180)"))
+				}
 				if !component {
 					match Transpile.name_refused(name) {
 						Some(reason) => return Err(oops(reason))
@@ -2222,7 +2223,7 @@ Transpile := [].{
 						return Err(oops("${name} is inside ${never}, so no drag of it starts: put <${tag}> outside <NoHydration>"))
 					}
 				}
-				if handler and (flag or optional) {
+				if handler and optional {
 					return Err(oops("${name} takes {a handler}: write ${name}={…}"))
 				}
 				if !component and !handler and Transpile.caseless_at(name.to_utf8(), "on", 0) {
@@ -2234,7 +2235,7 @@ Transpile := [].{
 					if !(name == "drag:data" or name == "drag:image") {
 						return Err(oops("${name}: write drag:data={[(type, value), …]} (what a drag of it carries) or drag:image={id} (the element it shows)"))
 					}
-					if flag or optional or Text.at(src, eq) != '=' or (Text.at(src, eq + 1) != '{' and !(name == "drag:image" and (Text.at(src, eq + 1) == '"' or Text.at(src, eq + 1) == '\''))) {
+					if optional or Text.at(src, eq) != '=' or (Text.at(src, eq + 1) != '{' and !(name == "drag:image" and (Text.at(src, eq + 1) == '"' or Text.at(src, eq + 1) == '\''))) {
 						return Err(oops(if (name == "drag:data") "drag:data needs {a list of (type, value)}: write drag:data={[(\"text/plain\", title)]}" else "drag:image needs an element's id: write drag:image=\"ghost\" or drag:image={id}"))
 					}
 				}
@@ -2247,7 +2248,7 @@ Transpile := [].{
 					if tag != "img" {
 						return Err(oops("enhanced:src is an <img>'s: <${tag}> has no photo to make copies of"))
 					}
-					if flag or optional or Text.at(src, eq) != '=' or !(Text.at(src, eq + 1) == '{' or Text.at(src, eq + 1) == '"' or Text.at(src, eq + 1) == '\'') {
+					if optional or Text.at(src, eq) != '=' or !(Text.at(src, eq + 1) == '{' or Text.at(src, eq + 1) == '"' or Text.at(src, eq + 1) == '\'') {
 						return Err(oops("enhanced:src needs a path of this site: write enhanced:src=\"/images/harbour.jpg\" or enhanced:src={photo}"))
 					}
 					$enhanced = Bool.True
@@ -2261,7 +2262,7 @@ Transpile := [].{
 					if !(name == "transition" or name == "transition:in" or name == "transition:out" or name == "transition:move") {
 						return Err(oops("${name}: write transition={…} (both ways), transition:in={…}, transition:out={…} or transition:move={…}"))
 					}
-					if flag or optional or Text.at(src, eq) != '=' or Text.at(src, eq + 1) != '{' {
+					if optional or Text.at(src, eq) != '=' or Text.at(src, eq + 1) != '{' {
 						return Err(oops("${name} needs {a Transition}: write ${name}={Transition.fade}"))
 					}
 				}
@@ -2279,9 +2280,6 @@ Transpile := [].{
 					# Passed over: the row's key is read where its rows are (`read_rows`).
 					$st = { ..$st, pos: Getters.matching(src, eq + 1) + 1, keyed: $st.keyed.append({ tag, at: at_pos, key_at: name_start }) }
 				} else if Text.at(src, eq) != '=' or eq >= src.len() {
-					if flag {
-						return Err(oops("${name}?= needs {a Bool}"))
-					}
 					if optional {
 						return Err(oops("${name}??= needs {a Str}"))
 					}
@@ -2297,15 +2295,15 @@ Transpile := [].{
 					if name.starts_with("style:") {
 						return Err(oops("${name} needs {a value}: write ${name}={…}"))
 					}
-					$attrs = $attrs.append(Item(if (component) "${name}: ${Transpile.static_prop(getters, name, "Bool.True")}" else "Html.flag(${Text.roc_string(name)}, Bool.True)"))
+					if !component and Transpile.spelled_out(name) {
+						return Err(oops("${name} takes its state spelled out, never on its own: write ${name}=\"true\" (D-180)"))
+					}
+					$attrs = $attrs.append(Item(if (component) "${name}: ${Transpile.static_prop(getters, name, "Bool.True")}" else "Html.attr(${Text.roc_string(name)}, Bool.True)"))
 					$st = { ..$st, pos: eq }
 				} else {
 					vpos = eq + 1
 					quote = Text.at(src, vpos)
 					if (quote == '"' or quote == '\'') and vpos < src.len() {
-						if flag {
-							return Err(oops("${name}?= needs {a Bool}, not a string"))
-						}
 						if optional {
 							return Err(oops("${name}??= needs {a Str}; a static value is always there"))
 						}
@@ -2360,7 +2358,7 @@ Transpile := [].{
 						}
 						# A computed class is the whole attribute, set again when it changes: the file's class goes in it.
 						expr =
-							if scoped and name == "class" and !flag and !optional {
+							if scoped and name == "class" and !optional {
 								$classed = Bool.True
 								"Str.concat(${inner.out}, ${Text.roc_string(" ${scopes}")})"
 							} else {
@@ -2398,14 +2396,12 @@ Transpile := [].{
 								fn_name = if (name == "drag:data") "drag_data" else "drag_image"
 								Ok(if (computed) "Html.${fn_name}_of(|| ${expr})" else "Html.${fn_name}(${expr})")
 							} else if enhanced {
-								Ok(if (computed) "Html.attr_of(\"src\", || ${expr}), Html.enhanced" else "Html.attr(\"src\", ${expr}), Html.enhanced")
+								Ok(if (computed) "Html.attr_of(\"src\", || Html.attr_value(${expr})), Html.enhanced" else "Html.attr(\"src\", ${expr}), Html.enhanced")
 							} else if name == "key" and cfg.row_key == At(name_start) {
 								# The row's own key, on its root: read once, as the row is made (D-071).
 								Ok("Html.key(${expr})")
 							} else if computed or handler or name == "key" {
-								Transpile.reactive_attribute(cfg, name, expr, flag, optional, name_start, computed)
-							} else if flag {
-								Ok("Html.flag(${Text.roc_string(name)}, ${expr})")
+								Transpile.reactive_attribute(cfg, name, expr, optional, name_start, computed)
 							} else if optional {
 								Ok("Html.optional(${Text.roc_string(name)}, ${expr})")
 							} else if name.starts_with("class:") {
@@ -2415,7 +2411,7 @@ Transpile := [].{
 							} else if name == "style" {
 								Err(oops("style takes a static value: change classes, not styles, with data"))
 							} else {
-								Ok("Html.attr(${Text.roc_string(name)}, ${expr})")
+								Ok("Html.attr(${Text.roc_string(name)}, ${Transpile.attribute_value(name, expr)})")
 							}
 						$attrs = $attrs.append(Item(attr?))
 					} else {
@@ -2704,8 +2700,8 @@ Transpile := [].{
 	}
 
 	## An attribute from an expression, reactive: a computation, or a handler that is an effect.
-	reactive_attribute : Cfg, Str, Str, Bool, Bool, U64, Bool -> Try(Str, [Rocx(RocxError), Crash(Str)])
-	reactive_attribute = |cfg, attr, expr, flag, optional, name_start, computed| {
+	reactive_attribute : Cfg, Str, Str, Bool, U64, Bool -> Try(Str, [Rocx(RocxError), Crash(Str)])
+	reactive_attribute = |cfg, attr, expr, optional, name_start, computed| {
 		if attr == "key" {
 			return Ok(if (computed) "Html.key_of(|| ${expr})" else "Html.key(${expr})")
 		}
@@ -2729,9 +2725,7 @@ Transpile := [].{
 				}
 			}
 		}
-		if flag {
-			Ok("Html.flag_of(${Text.roc_string(attr)}, || ${expr})")
-		} else if optional {
+		if optional {
 			Ok("Html.optional_of(${Text.roc_string(attr)}, || ${expr})")
 		} else if attr.starts_with("class:") {
 			Ok("Html.class_of(${Text.roc_string(attr.drop_prefix("class:"))}, || ${expr})")
@@ -2744,9 +2738,24 @@ Transpile := [].{
 		} else if attr == "style" {
 			Err(Transpile.fail(cfg, "style takes a static value: change classes, not styles, with data", name_start))
 		} else {
-			Ok("Html.attr_of(${Text.roc_string(attr)}, || ${expr})")
+			Ok("Html.attr_of(${Text.roc_string(attr)}, || Html.attr_value(${Transpile.attribute_value(attr, expr)}))")
 		}
 	}
+
+	## Whether an attribute takes its state spelled out (`"true"`, `"false"`, `"mixed"`), never a
+	## `Bool` (D-180): an `aria-*` one, and the enumerated ones Solid's lint names (`draggable`,
+	## `spellcheck`, `contenteditable`, `translate`). Solid's `false` leaves an attribute out and its
+	## `true` writes it empty, which for these is another state than the one meant.
+	spelled_out : Str -> Bool
+	spelled_out = |name| {
+		lower = Text.lower(name)
+		lower.starts_with("aria-") or ["draggable", "spellcheck", "contenteditable", "translate"].contains(lower)
+	}
+
+	## An attribute's value as rocx writes it (`Html.attr`'s): as it is, or through `Html.token` for
+	## one that takes its state spelled out, so a `Bool` there is a compile error at its line.
+	attribute_value : Str, Str -> Str
+	attribute_value = |name, expr| if (Transpile.spelled_out(name)) "Html.token(${expr})" else expr
 
 	## `{x}` or `{...list}` among children.
 	read_hole : Cfg, St -> Try({ st : St, parts : List(Part) }, [Rocx(RocxError), Crash(Str)])

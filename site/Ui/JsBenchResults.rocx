@@ -150,7 +150,7 @@ JsBenchResults := [].{
 				|each| {
 					id = "versus-${each.entry.entry.replace_each("/", "-")}"
 					<>
-						<input type="radio" name="versus" class="pick" id={id} checked?={each.entry.entry == "keyed/solid"} />
+						<input type="radio" name="versus" class="pick" id={id} checked={each.entry.entry == "keyed/solid"} />
 						<label for={id}>{each.entry.name}</label>
 						<div class="panel">{JsBenchResults.against(entries, each.at)}</div>
 					</>

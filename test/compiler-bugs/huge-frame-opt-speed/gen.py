@@ -66,7 +66,7 @@ for p in range(pages):
     w(f'\t\t\tHtml.element("h1", [], [Html.text("Page {p}")]),')
     if wide:
         w('\t\t\tHtml.element("p", [], [Html.text_of(|| Str.join_with([' + ', '.join(f'wide.f{k}' for k in range(wide)) + '], count!().to_str()))]),')
-    lis = [f'Html.element("li", [Html.attr("class", "item-{p}-{i}"), Html.attr_of("data-n", || {attr_hole(p, i)})], [Html.element("b", [], [Html.text_of(|| {text_hole(p, i)})]), Html.element("a", [Html.attr("href", "/{p}/{i}")], [Html.text("more")])])' for i in range(items)]
+    lis = [f'Html.element("li", [Html.attr("class", "item-{p}-{i}"), Html.attr_of("data-n", || Html.attr_value({attr_hole(p, i)}))], [Html.element("b", [], [Html.text_of(|| {text_hole(p, i)})]), Html.element("a", [Html.attr("href", "/{p}/{i}")], [Html.text("more")])])' for i in range(items)]
     if fanout:
         # The items as a tree, FANOUT children an element: no list holds more than FANOUT values.
         level = lis
@@ -105,7 +105,7 @@ w('')
 w('## The layout: the document, its title the page meta\'s (a getter).')
 w('layout! : { meta : () => { title : Str, description : Str, toc : List({ id : Str, label : Str }) }, children : List(Html) } => Html')
 w('layout! = |{ meta, children }|')
-w('\tHtml.element("html", [], [Html.element("head", [], [Html.element("title", [], [Html.text_of(|| meta().title)]), Html.void("meta", [Html.attr_of("content", || meta().description)])]), Html.element("body", [], [Html.element("main", [], children), Html.element("aside", [], [Html.list_of(|| meta().toc.map(|link| Html.element("a", [Html.attr("href", "#${link.id}")], [Html.text(link.label)])))])])])')
+w('\tHtml.element("html", [], [Html.element("head", [], [Html.element("title", [], [Html.text_of(|| meta().title)]), Html.void("meta", [Html.attr_of("content", || Html.attr_value(meta().description))])]), Html.element("body", [], [Html.element("main", [], children), Html.element("aside", [], [Html.list_of(|| meta().toc.map(|link| Html.element("a", [Html.attr("href", "#${link.id}")], [Html.text(link.label)])))])])])')
 w('')
 w('level! : (() => Route) => Html')
 w('level! = |route!| Html.switched(|| Ok(key_of(route!())), || made!(route!), Html.empty({}))')

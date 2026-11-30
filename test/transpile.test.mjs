@@ -22,7 +22,7 @@ function failure(source) {
 
 test("elements, attributes, text and holes", () => {
 	assert.equal(roc(`x = <a href={link} title="Hi">{caption}</a>`), `x = Html.element("a", [Html.attr("href", link), Html.attr_literal("title", "Hi"),], [Html.shown(caption),])`);
-	assert.equal(roc(`x = <div class:on={a} hidden?={b} required></div>`), `x = Html.element("div", [Html.class_if("on", a), Html.flag("hidden", b), Html.flag("required", Bool.True),], [])`);
+	assert.equal(roc(`x = <div class:on={a} hidden={b} required></div>`), `x = Html.element("div", [Html.class_if("on", a), Html.attr("hidden", b), Html.attr("required", Bool.True),], [])`);
 	assert.equal(roc(`x = <p>{pill} {...rows}</p>`), `x = Html.element("p", [], [Html.shown(pill), Html.text(" "), Html.join(rows),])`);
 	assert.equal(roc(`x = <br />`), `x = Html.void("br", [])`);
 	assert.equal(roc(`x = <div />`), `x = Html.element("div", [], [])`);
@@ -176,7 +176,7 @@ test("on: a component's handlers are effects, given what the event says", () => 
 	assert.equal(component(`x = <div tabindex="0" on:keydown.ArrowUp={up!} on:keydown.w={up!} />`), `x = Html.element("div", [Html.attr_literal("tabindex", "0"), Html.on_named_key("keydown", "ArrowUp", up!), Html.on_named_key("keydown", "w", up!),], [])`);
 	assert.match(refused(`x = <b on:click="go()" />`), /not a string: a handler is Roc, never script/);
 	assert.match(refused(`x = <b on:click />`), /on:click needs \{a handler\}/);
-	assert.match(refused(`x = <b on:click?={a} />`), /takes \{a handler\}/);
+	assert.match(refused(`x = <b on:click??={a} />`), /takes \{a handler\}/);
 	assert.match(refused(`x = <b on:Click={a} />`), /write on:event=\{a handler\}/);
 	assert.match(refused(`x = <b on:input.blob={a} />`), /takes .value, .checked, .keys, .point, .visible, .data or .files, a key's name \(.Enter, .ArrowUp, .w\) after any modifier keys \(.Shift\+Enter, .Mod\+K\), or .prevent, not .blob/);
 	// Key combinations: the modifier keys held, each once, then the key; `.keys` gives them all.
@@ -199,7 +199,7 @@ test("on: a component's handlers are effects, given what the event says", () => 
 	assert.equal(component(`import Document\n\nx = <Document title="t" />`), `import Document\n\nx = Html.component(|| Document.view!({ title: || "t", }))`, "a module of the file's own by that name is a component, its value props getters (D-039)");
 	// <Meta>, <Link> and <Style> (D-054): elements in the document's <head>, written as a <meta>'s, a
 	// <link>'s and a <style>'s are; <Style>'s CSS static, as written.
-	assert.equal(component(`x = <Meta name="description" content={summary!()} />`), `x = Html.document_head(Html.void("meta", [Html.attr_literal("name", "description"), Html.attr_of("content", || summary!()),]))`);
+	assert.equal(component(`x = <Meta name="description" content={summary!()} />`), `x = Html.document_head(Html.void("meta", [Html.attr_literal("name", "description"), Html.attr_of("content", || Html.attr_value(summary!())),]))`);
 	assert.equal(component(`x = <Link rel="canonical" href="/posts" />`), `x = Html.document_head(Html.void("link", [Html.attr_literal("rel", "canonical"), Html.attr_literal("href", "/posts"),]))`);
 	assert.equal(component(`x = <Style>p { color: red }</Style>`), `x = Html.document_head(Html.element("style", [], [Html.source_text("p { color: red }")]))`);
 	assert.match(refused(`x = <Style />`), /<Style> holds its CSS/);
@@ -235,7 +235,7 @@ test("on: a component's handlers are effects, given what the event says", () => 
 test("enhanced:src (D-125): an <img>'s photo, its src and the server's mark, lazy unless it says", () => {
 	assert.equal(roc(`x = <img enhanced:src="/images/harbour.jpg" alt="The harbour" />`), `x = Html.void("img", [Html.attr_literal("src", "/images/harbour.jpg"), Html.enhanced, Html.attr_literal("alt", "The harbour"), Html.attr_literal("loading", "lazy"), Html.attr_literal("decoding", "async"),])`);
 	assert.equal(roc(`x = <img enhanced:src={post.cover} alt="" width="120" />`), `x = Html.void("img", [Html.attr("src", post.cover), Html.enhanced, Html.attr_literal("alt", ""), Html.attr_literal("width", "120"), Html.attr_literal("loading", "lazy"), Html.attr_literal("decoding", "async"),])`);
-	assert.equal(roc(`x = <img enhanced:src={photo!()} alt="" />`), `x = Html.void("img", [Html.attr_of("src", || photo!()), Html.enhanced, Html.attr_literal("alt", ""), Html.attr_literal("loading", "lazy"), Html.attr_literal("decoding", "async"),])`);
+	assert.equal(roc(`x = <img enhanced:src={photo!()} alt="" />`), `x = Html.void("img", [Html.attr_of("src", || Html.attr_value(photo!())), Html.enhanced, Html.attr_literal("alt", ""), Html.attr_literal("loading", "lazy"), Html.attr_literal("decoding", "async"),])`);
 	// The page's first photo loads at once, as written; one that says how it decodes is left so.
 	assert.equal(roc(`x = <img enhanced:src="/a.jpg" alt="" fetchpriority="high" decoding="sync" />`), `x = Html.void("img", [Html.attr_literal("src", "/a.jpg"), Html.enhanced, Html.attr_literal("alt", ""), Html.attr_literal("fetchpriority", "high"), Html.attr_literal("decoding", "sync"),])`);
 	assert.equal(roc(`x = <img enhanced:src="/a.jpg" alt="" loading="eager" />`), `x = Html.void("img", [Html.attr_literal("src", "/a.jpg"), Html.enhanced, Html.attr_literal("alt", ""), Html.attr_literal("loading", "eager"), Html.attr_literal("decoding", "async"),])`);
@@ -315,12 +315,25 @@ test("rocx check: a report that a signal's value doesn't compare gets a hint, cr
 	assert.equal(hinted(equality("type mismatch", "(n!, set_n!) = create_signal!(0)", "This expression is used in an unexpected way.")), -1, "another report about a signal, no hint");
 });
 
+test("rocx check: a report that an aria-* attribute was given a Bool gets a hint, the state spelled out (D-180)", () => {
+	const report = (needed) =>
+		remap(["── ✗ type mismatch ──── Menu.roc:3:10", "", "The encode_bool method on Html.Hole has an incompatible type.", "", "x = 1", "^^^^", "", "The method encode_bool has the type:", "", "    Html.Hole, Bool -> Try(Html.Flagged, [])", "", "But I need it to have the type:", "", `    ${needed}`, "", "── 1 errors and 0 warnings ──"].join("\n")).split("\n");
+	const hinted = (lines) => lines.findIndex((line) => line.startsWith("Hint: an aria-* attribute"));
+	const aria = report("Html.Hole, Bool -> Try(Html.Valued, [])");
+	assert.ok(hinted(aria) > 0 && hinted(aria) < aria.indexOf("── 1 errors and 0 warnings ──"), aria.join("\n"));
+	assert.equal(hinted(report("Html.Hole, Bool -> Try(Html.Other, [])")), -1, "another mismatch, no hint");
+	const hole = (type) => remap(["── ✗ missing method ──── Done.roc:3:10", "", "A where clause requires the in_hole method here, but the type being used", "doesn't have that method.", "", "x = 1", "^^^^", "", "The value's type, which does not have a method named in_hole, is:", "", `    ${type}`, "", "── 1 errors and 0 warnings ──"].join("\n")).split("\n");
+	const shown = (lines) => lines.findIndex((line) => line.startsWith("Hint: a hole shows text, a number or markup; a Bool"));
+	assert.ok(shown(hole("Html.Flagged")) > 0, "a Bool in a hole");
+	assert.equal(shown(hole("Html.Other")), -1, "another type, no hint");
+});
+
 test("components: holes and attributes are computations, handlers effects", () => {
 	const reactive = (source) => transpile(source, "T.rocx").replace(/\n\n# rocx: generated from[^\n]*\n$/, "");
 	assert.equal(reactive(`x = <p title="Hi" class:on={a.get!()}>Hi {name.get!()}</p>`), `x = Html.element("p", [Html.attr_literal("title", "Hi"), Html.class_of("on", || a.get!()),], [Html.text("Hi "), Html.hole_of(|| Html.hole(name.get!())),])`);
 	assert.equal(reactive(`x = <ul>{...items.get!().map(|i| <li key={i}>{i}</li>)}</ul>`), `x = Html.element("ul", [], [Html.rows!(|| items.get!(), |i| i, |i!, _| Html.template("T:0",  Html.element("li", [Html.key(i!()),], [Html.hole_of(|| Html.hole(i!())),]))),])`, "its rows (D-071): `{i}` reads the row's item now");
-	assert.equal(reactive(`x = <button on:click={|| n.set!(1)} disabled?={busy.get!()}>Go</button>`), `x = Html.element("button", [Html.on("click", || n.set!(1)), Html.flag_of("disabled", || busy.get!()),], [Html.text("Go"),])`);
-	assert.equal(reactive(`x = <input on:input.value={|v| draft.set!(v)} value={draft.get!()} />`), `x = Html.void("input", [Html.on_value("input", |v| draft.set!(v)), Html.attr_of("value", || draft.get!()),])`);
+	assert.equal(reactive(`x = <button on:click={|| n.set!(1)} disabled={busy.get!()}>Go</button>`), `x = Html.element("button", [Html.on("click", || n.set!(1)), Html.attr_of("disabled", || Html.attr_value(busy.get!())),], [Html.text("Go"),])`);
+	assert.equal(reactive(`x = <input on:input.value={|v| draft.set!(v)} value={draft.get!()} />`), `x = Html.void("input", [Html.on_value("input", |v| draft.set!(v)), Html.attr_of("value", || Html.attr_value(draft.get!())),])`);
 	// Frames, keys' names, custom properties and optional attributes.
 	const more = reactive;
 	assert.equal(more(`x = <p style:--a={b!()}></p>`), `x = Html.element("p", [Html.style_of("--a", || b!()),], [])`);
@@ -354,15 +367,20 @@ test("components: a hole or attribute that calls nothing named with ! is static"
 	assert.equal(reactive(`x = <div>{if (big) <b>{n}</b> else <i>{m!()}</i>}</div>`), `x = Html.element("div", [], [Html.hole_of(|| Html.hole(if (big) Html.element("b", [], [Html.shown(n),]) else Html.element("i", [], [Html.hole_of(|| Html.hole(m!())),]))),])`, "a hole is computed if anything in it is");
 	// Every kind of attribute.
 	assert.equal(
-		reactive(`x = <input value={v} title??={t} disabled?={off} class:on={on} style:--w={w} class={c} />`),
-		`x = Html.void("input", [Html.attr("value", v), Html.optional("title", t), Html.flag("disabled", off), Html.class_if("on", on), Html.style_var("--w", w), Html.attr("class", c),])`,
+		reactive(`x = <input value={v} title??={t} disabled={off} class:on={on} style:--w={w} class={c} />`),
+		`x = Html.void("input", [Html.attr("value", v), Html.optional("title", t), Html.attr("disabled", off), Html.class_if("on", on), Html.style_var("--w", w), Html.attr("class", c),])`,
 	);
 	assert.equal(
-		reactive(`x = <input value={v!()} title??={t!()} disabled?={off!()} class:on={on!()} class={c!()} />`),
-		`x = Html.void("input", [Html.attr_of("value", || v!()), Html.optional_of("title", || t!()), Html.flag_of("disabled", || off!()), Html.class_of("on", || on!()), Html.attr_of("class", || c!()),])`,
+		reactive(`x = <input value={v!()} title??={t!()} disabled={off!()} class:on={on!()} class={c!()} />`),
+		`x = Html.void("input", [Html.attr_of("value", || Html.attr_value(v!())), Html.optional_of("title", || t!()), Html.attr_of("disabled", || Html.attr_value(off!())), Html.class_of("on", || on!()), Html.attr_of("class", || Html.attr_value(c!())),])`,
+	);
+	// An attribute that takes its state spelled out takes no Bool (D-180): its value goes through Html.token.
+	assert.equal(
+		reactive(`x = <button aria-pressed={p} aria-expanded={open!()} draggable={d} aria-label="Bold" />`),
+		`x = Html.element("button", [Html.attr("aria-pressed", Html.token(p)), Html.attr_of("aria-expanded", || Html.attr_value(Html.token(open!()))), Html.attr("draggable", Html.token(d)), Html.attr_literal("aria-label", "Bold"),], [])`,
 	);
 	// A ! anywhere in it makes it a computation: in a string's interpolation, a lambda, a field.
-	assert.equal(reactive('x = <p title={"${n!()} left"}>{"${n!()} left"}</p>'), 'x = Html.element("p", [Html.attr_of("title", || "${n!()} left"),], [Html.hole_of(|| Html.hole("${n!()} left")),])');
+	assert.equal(reactive('x = <p title={"${n!()} left"}>{"${n!()} left"}</p>'), 'x = Html.element("p", [Html.attr_of("title", || Html.attr_value("${n!()} left")),], [Html.hole_of(|| Html.hole("${n!()} left")),])');
 	assert.equal(reactive(`x = <p>{xs.map(|x| f!(x))}</p>`), `x = Html.element("p", [], [Html.hole_of(|| Html.hole(xs.map(|x| f!(x)))),])`);
 	assert.equal(reactive(`x = <p>{props.title!()}</p>`), `x = Html.element("p", [], [Html.hole_of(|| Html.hole(props.title!())),])`);
 	// But not in a string, a character or a comment, and not `!=` or `!cond`.
@@ -390,7 +408,7 @@ test("components: transition, transition:in, transition:out and transition:move 
 	assert.match(failure(`x = <li transition:fade={Transition.fade}></li>`).reason, /write transition=\{…\} \(both ways\), transition:in=\{…\}, transition:out=\{…\} or transition:move=\{…\}/);
 	assert.throws(() => reactive(`x = <li transition="fade"></li>`), /transition needs \{a Transition\}: write transition=\{Transition\.fade\}/);
 	assert.throws(() => reactive(`x = <li transition:out></li>`), /transition:out needs \{a Transition\}/);
-	assert.throws(() => reactive(`x = <li transition?={on}></li>`), /transition needs \{a Transition\}/);
+	assert.throws(() => reactive(`x = <li transition??={on}></li>`), /transition needs \{a Transition\}/);
 });
 
 test("components: a doctype, and <script> and <style> in markup, are the platform's raw text", () => {
@@ -407,7 +425,7 @@ test("components: a doctype, and <script> and <style> in markup, are the platfor
 	assert.deepEqual(styles, [{ css: `.a.${scope} { color: red }`, line: 6, component: "Card" }]);
 	// A computed class keeps the scope class, in the computation.
 	const computed = transpileModule("import pf.Html\n\nCard := [].{\n\tview! = |{}| <p class={c!()}></p>\n\t<style>p {}</style>\n}\n", "Card.rocx", { module: "Card" }).code;
-	assert.equal(computed.split("\n")[3], `\tview! = |{}| Html.element("p", [Html.attr_of("class", || Str.concat(c!(), " ${scope}")),], [])`);
+	assert.equal(computed.split("\n")[3], `\tview! = |{}| Html.element("p", [Html.attr_of("class", || Html.attr_value(Str.concat(c!(), " ${scope}"))),], [])`);
 });
 
 test("components: one runs where it is rendered; a context is named, and provided by its own tag", () => {
@@ -442,10 +460,10 @@ test("components: a component's value props are getters inside it (D-039): its t
 	assert.equal(shows[1], "\tview! : { label : () => Str, n : () => U64 } => Html", "its type: getters");
 	assert.equal(shows[2], "\tview! = |{ label: label!, n: n! }| {", "its pattern binds the getters");
 	assert.equal(shows[3], "\t\tfirst = label!()", "a read in its body: once, as it runs");
-	assert.equal(shows[4], `\t\tHtml.element("p", [Html.attr_of("title", || label!()), Html.on("click", || say!(label!())),], [Html.hole_of(|| Html.hole(label!())), Html.text(" "), Html.shown(first), Html.text(" "), Html.hole_of(|| Html.hole(n!().to_str())),])`, "a read in a hole or an attribute is a computation's; a handler's when it runs; what the body read is static");
+	assert.equal(shows[4], `\t\tHtml.element("p", [Html.attr_of("title", || Html.attr_value(label!())), Html.on("click", || say!(label!())),], [Html.hole_of(|| Html.hole(label!())), Html.text(" "), Html.shown(first), Html.text(" "), Html.hole_of(|| Html.hole(n!().to_str())),])`, "a read in a hole or an attribute is a computation's; a handler's when it runs; what the body read is static");
 	const props = code(["Card := [].{", "\tProps := { title : Str, max : U64 ?? 5, pick! : Str => {}, children : List(Html) }", "", "\tview! : Props => Html", "\tview! = |{ title, max, pick!, children }| <div class={title}>{max.to_str()}{...children}</div>", "}"].join("\n")).split("\n");
 	assert.equal(props[1], "\tProps := { title : () => Str, max : (() => U64) ?? (|| 5), pick! : Str => {}, children : List(Html) }", "the block's Props: getters, a default as one");
-	assert.equal(props[4], `\tview! = |{ title: title!, max: max!, pick!, children }| Html.element("div", [Html.attr_of("class", || title!()),], [Html.hole_of(|| Html.hole(max!().to_str())), Html.join(children),])`);
+	assert.equal(props[4], `\tview! = |{ title: title!, max: max!, pick!, children }| Html.element("div", [Html.attr_of("class", || Html.attr_value(title!())),], [Html.hole_of(|| Html.hole(max!().to_str())), Html.join(children),])`);
 	const markup = code(["Gate := [].{", "\tProps := { open : Bool, fallback : Html ?? <></>, note : Html ?? <em>{\"none\"}</em>, n : U64 ?? 1 }", "", "\tview! : Props => Html", "\tview! = |{ open, fallback, note, n }| <p>{if (open) note else fallback}</p>", "}"].join("\n")).split("\n");
 	assert.equal(markup[1], `\tProps := { open : () => Bool, fallback : (() => Html) ?? (|| Html.join([])), note : (() => Html) ?? (|| Html.element("em", [], [Html.shown("none"),])), n : (() => U64) ?? (|| 1) }`, "markup in a default, as anywhere");
 	const whole = code(["Chart := [].{", "\tview! : { label : Str, data! : () => List(U64) } => Html", "\tview! = |props| {", "\t\tdata! = props.data!", "\t\t<p>{props.label}</p>", "\t}", "}"].join("\n")).split("\n");
@@ -697,20 +715,27 @@ test("unsafe or unclear markup is refused at its line and column", () => {
 	assert.match(failure(`x = <button @click={go!}>Go</button>`).reason, /^@click: write on:click=\{…\}, a handler$/);
 	assert.match(failure(`x = <b _x="1" />`).reason, /^_x: an attribute's name starts with a letter/);
 	assert.match(failure(`x = <input bind:value={v} />`).reason, /^bind:value: rocx binds nothing both ways: .*value=\{draft!\(\)\} on:input\.value=\{set_draft!\}/);
-	assert.match(failure(`x = <input bind:checked={v} />`).reason, /checked\?=\{on!\(\)\} on:change\.checked=\{set_on!\}/);
+	assert.match(failure(`x = <input bind:checked={v} />`).reason, /checked=\{on!\(\)\} on:change\.checked=\{set_on!\}/);
 	assert.match(failure(`x = <p in:fade={t} />`).reason, /^in:fade: write transition:in=\{…\}/);
 	assert.match(failure(`x = <p out:fade={t} />`).reason, /^out:fade: write transition:out=\{…\}/);
 	assert.match(failure(`x = <li animate:flip={t} />`).reason, /^animate:flip: write transition:move=\{…\}/);
 	assert.match(failure(`x = <div use:tooltip={t} />`).reason, /^use:tooltip: rocx has no directives/);
 	assert.match(failure(`x = <input prop:value={v} />`).reason, /^prop:value: write value=\{…\}$/);
-	assert.match(failure(`x = <input bool:hidden={v} />`).reason, /^bool:hidden: write hidden\?=\{…\}$/);
+	assert.match(failure(`x = <input bool:hidden={v} />`).reason, /^bool:hidden: write hidden=\{…\}$/);
 	assert.match(failure(`x = <p data:x="1" />`).reason, /^data:x: rocx knows no data: namespace, so this would be a plain attribute doing nothing/);
 	assert.equal(roc(`x = <svg xmlns:xlink="http://www.w3.org/1999/xlink" xml:lang="en"><use xlink:href="#a" /></svg>`), `x = Html.element("svg", [Html.attr_literal("xmlns:xlink", "http://www.w3.org/1999/xlink"), Html.attr_literal("xml:lang", "en"),], [Html.element("use", [Html.attr_literal("xlink:href", "#a"),], []),])`, "SVG's and XML's namespaces are written as they are");
 	assert.match(failure(`x = <Div>x</Div>`).reason, /^<Div> isn't a component here/, "a capitalised tag is a component, and there is none of that name");
 	assert.match(failure(`x = <DIV>x</DIV>`).reason, /lower case/);
 	assert.match(failure(`x = <p>never closed`).reason, /<p> is never closed/);
 	assert.match(failure(`import Pill\nx = <Pill data-x="1" />`).reason, /props are Roc field names/);
-	assert.match(failure(`x = <input checked?="yes" />`).reason, /needs \{a Bool\}/);
+	// `name?={bool}` is gone (D-180): `name={…}` is a boolean attribute when its value is a Bool.
+	assert.match(failure(`x = <input checked?={done} />`).reason, /^checked\?= is gone: write checked=\{…\}, which is there while a Bool is true and left out while it is false, as in Solid \(D-180\)$/);
+	assert.match(failure(`x = <input checked?="yes" />`).reason, /^checked\?= is gone: write checked=\{…\}/);
+	assert.match(failure(`import Pill\nx = <Pill shown?={on} />`).reason, /^shown\?= is gone: write shown=\{…\}/, "on a component too");
+	assert.match(failure(`x = <b on:click?={a} />`).reason, /^on:click\?= is gone/);
+	assert.match(failure(`x = <button aria-pressed>B</button>`).reason, /^aria-pressed takes its state spelled out, never on its own: write aria-pressed="true" \(D-180\)$/);
+	assert.match(failure(`x = <div draggable />`).reason, /^draggable takes its state spelled out/);
+	assert.equal(roc(`x = <img alt={a} width={w} />`), `x = Html.void("img", [Html.attr("alt", a), Html.attr("width", w),])`, "text and numbers are the same call, picked by type");
 	assert.equal(roc(`x = <p style:color={c} />`), `x = Html.element("p", [Html.style_var("color", c),], [])`, "a property of the style, from data");
 	assert.match(failure(`x = <p style:background:url={c} />`).reason, /a style property's name is letters and dashes/);
 	assert.match(failure(`x = <a class:card-link>x</a>`).reason, /class:card-link needs \{a Bool\}/, "not a literal attribute");

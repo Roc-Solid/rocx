@@ -256,7 +256,7 @@ Editor := [].{
 				}}
 			</header>
 
-			<fieldset class="body" disabled?={locked!()}>
+			<fieldset class="body" disabled={locked!()}>
 				<legend class="hidden">The card's details</legend>
 				<form class="fields" method="post" action={Endpoint.url_of(Api.post_api_b_board_cards_card(at))} on:submit={save_fields!}>
 					<label for="card-title">Title</label>
@@ -267,8 +267,8 @@ Editor := [].{
 						<div>
 							<label for="card-assignee">Assignee</label>
 							<select id="card-assignee" name="assignee" on:change.value={|value| set_assignee!(Ok(value))}>
-								<option value="" selected?={fields!().assignee.is_empty()}>No one</option>
-								{...board!().people.map(|person| <option key={person.id} value={person.id} selected?={person.id == fields!().assignee}>{person.name}</option>)}
+								<option value="" selected={fields!().assignee.is_empty()}>No one</option>
+								{...board!().people.map(|person| <option key={person.id} value={person.id} selected={person.id == fields!().assignee}>{person.name}</option>)}
 							</select>
 						</div>
 						<div>
@@ -348,7 +348,7 @@ Editor := [].{
 					<label for="card-column">To the end of</label>
 					<div class="pick">
 						<select id="card-column" name="column" on:change.value={|value| set_to!(Ok(value))}>
-							{...Board.columns_in_order(board!().columns).map(|column| <option key={column.id} value={column.id} selected?={column.id == to_column!()}>{column.name}</option>)}
+							{...Board.columns_in_order(board!().columns).map(|column| <option key={column.id} value={column.id} selected={column.id == to_column!()}>{column.name}</option>)}
 						</select>
 						<button type="submit">Move</button>
 					</div>
@@ -356,11 +356,11 @@ Editor := [].{
 				<div class="nudge">
 					<form method="post" action={Endpoint.url_of(Api.post_api_b_board_move({ board: board }))} on:submit={|| nudge!(Up)}>
 						{Editor.nudge_fields(Board.nudged(board!().cards, id, Up))}
-						<button type="submit" disabled?={Board.nudged(board!().cards, id, Up).is_err()}>↑ Up</button>
+						<button type="submit" disabled={Board.nudged(board!().cards, id, Up).is_err()}>↑ Up</button>
 					</form>
 					<form method="post" action={Endpoint.url_of(Api.post_api_b_board_move({ board: board }))} on:submit={|| nudge!(Down)}>
 						{Editor.nudge_fields(Board.nudged(board!().cards, id, Down))}
-						<button type="submit" disabled?={Board.nudged(board!().cards, id, Down).is_err()}>↓ Down</button>
+						<button type="submit" disabled={Board.nudged(board!().cards, id, Down).is_err()}>↓ Down</button>
 					</form>
 				</div>
 			</section>

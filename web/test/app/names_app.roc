@@ -15,7 +15,7 @@ main! = |{}| {
 		"section",
 		[Html.attr("class", "names")],
 		[
-			Html.element("p", [Html.attr("class", "kept"), Html.attr("onclick", "window.clicked = 1"), Html.attr(from_data, "y"), Html.attr("data-ok", "1"), Html.attr_of("ONLOAD", || said!()), Html.attr_of("data-said", || said!()), Html.flag("onfocus", Bool.True), Html.optional("a\"b", "z")], [Html.text("plain")]),
+			Html.element("p", [Html.attr("class", "kept"), Html.attr("onclick", "window.clicked = 1"), Html.attr(from_data, "y"), Html.attr("data-ok", "1"), Html.attr_of("ONLOAD", || Html.attr_value(said!())), Html.attr_of("data-said", || Html.attr_value(said!())), Html.attr("onfocus", Bool.True), Html.optional("a\"b", "z")], [Html.text("plain")]),
 			Html.element("img src=x onerror=alert(1)", [], [Html.text("gone")]),
 			Html.element("script", [], [Html.text_of(|| said!())]),
 			Html.element("SCRIPT", [Html.attr("src", "/evil.js")], []),

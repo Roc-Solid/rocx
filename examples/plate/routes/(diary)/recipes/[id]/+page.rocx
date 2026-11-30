@@ -147,7 +147,7 @@ Kitchen := [].{
 					<TextField live={edit} name="name" label="Name" autocomplete="off" />
 					<TextField live={edit} name="servings" label="Servings" hint="How many it makes." />
 					<TextField live={edit} name="notes" label="Notes" hint="How it's made, or where it's from." autocomplete="off" />
-					<button class="button quiet" type="submit" disabled?={edit.pending!()}>{if (edit.accepted!()) "Saved" else "Save"}</button>
+					<button class="button quiet" type="submit" disabled={edit.pending!()}>{if (edit.accepted!()) "Saved" else "Save"}</button>
 				</form>
 			</section>
 		</article>

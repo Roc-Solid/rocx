@@ -37,7 +37,7 @@ view! = |_| {
 			<form method="post" action={live.url()} novalidate>
 				<TextField live={live} name="name" label="Name" autocomplete="off" />
 				<TextField live={live} name="servings" label="Servings" hint="How many it makes." />
-				<button class="button" type="submit" disabled?={live.pending!()}>Make it</button>
+				<button class="button" type="submit" disabled={live.pending!()}>Make it</button>
 			</form>
 		</section>
 	</section>

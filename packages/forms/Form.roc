@@ -288,7 +288,7 @@ Form(a) := { read : Posted -> Parsed(a), fields : List(Field), at : Str }.{
 	is_list = |form, name| form.fields.any(|each| each.name == name and each.many)
 
 	## What a browser's constraint attributes say of the field `name` (`Value.Attributes`), for its
-	## input: `required?={attributes.required} minlength??={attributes.minlength}`. A browser then
+	## input: `required={attributes.required} minlength??={attributes.minlength}`. A browser then
 	## checks it as this does, without the runtime too.
 	attributes : Form(a), Str -> Value.Attributes
 	attributes = |form, name|

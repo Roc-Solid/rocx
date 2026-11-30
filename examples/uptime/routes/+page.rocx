@@ -70,7 +70,7 @@ view! = |_| {
 		</div>
 		<section class="past" aria-labelledby="past">
 			<h2 id="past">Past incidents</h2>
-			<p class="quiet" hidden?={overview!().incidents.any(|incident| !incident.open)}>No incidents in the last 14 days.</p>
+			<p class="quiet" hidden={overview!().incidents.any(|incident| !incident.open)}>No incidents in the last 14 days.</p>
 			<ul class="incidents">
 				{...overview!().incidents.keep_if(|incident| !incident.open).map(|incident|
 					<li key={incident.id}>{<IncidentCard incident={incident} link={Bool.True} />}</li>

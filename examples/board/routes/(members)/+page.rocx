@@ -43,7 +43,7 @@ view! = |_| {
 				<label for="board-name">A new board</label>
 				<div class="row">
 					<input id="board-name" name="name" placeholder="Q1 roadmap" maxlength="60" required value={creating.field!("name")} />
-					<button type="submit" class="primary" disabled?={creating.pending!()}>Make it</button>
+					<button type="submit" class="primary" disabled={creating.pending!()}>Make it</button>
 				</div>
 				{match creating.error!() {
 					Ok(problem) => <p class="problem" role="alert">{Server.explain(problem)}</p>

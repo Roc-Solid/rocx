@@ -69,8 +69,8 @@ FoodPage := [].{
 					<div class="field">
 						<label for="field-unit">Of</label>
 						<select id="field-unit" name="unit" on:change.value={|picked| live.input!("unit", picked)}>
-							{...food!().portions.map_with_index(|portion, index| <option key={index} value={index.to_str()} selected?={live.value!("unit") == index.to_str()}>{"${portion.label} (${Plate.grams_label(portion.grams)})"}</option>)}
-							<option value="g" selected?={live.value!("unit") == "g"}>grams</option>
+							{...food!().portions.map_with_index(|portion, index| <option key={index} value={index.to_str()} selected={live.value!("unit") == index.to_str()}>{"${portion.label} (${Plate.grams_label(portion.grams)})"}</option>)}
+							<option value="g" selected={live.value!("unit") == "g"}>grams</option>
 						</select>
 					</div>
 				</div>
@@ -78,7 +78,7 @@ FoodPage := [].{
 					<div class="field">
 						<label for="field-meal">Meal</label>
 						<select id="field-meal" name="meal" on:change.value={|picked| live.input!("meal", picked)}>
-							{...Plate.meals.map(|each| <option value={Plate.meal_id(each)} selected?={live.value!("meal") == Plate.meal_id(each)}>{Plate.meal_name(each)}</option>)}
+							{...Plate.meals.map(|each| <option value={Plate.meal_id(each)} selected={live.value!("meal") == Plate.meal_id(each)}>{Plate.meal_name(each)}</option>)}
 						</select>
 					</div>
 					<TextField live={live} name="day" label="Day" type="date" />
@@ -87,7 +87,7 @@ FoodPage := [].{
 					<strong>{"${Plate.whole(eaten!().kcal)} kcal"}</strong>
 					<span>{"in ${Plate.grams_label(grams!())} · protein ${Plate.grams_label(eaten!().protein)} · carbs ${Plate.grams_label(eaten!().carbs)} · fat ${Plate.grams_label(eaten!().fat)}"}</span>
 				</p>
-				<button class="button" type="submit" disabled?={live.pending!()}>
+				<button class="button" type="submit" disabled={live.pending!()}>
 					{if (live.pending!()) "Adding…" else "Add to ${Plate.meal_name(Plate.meal_of(live.value!("meal")))}"}
 				</button>
 			</form>
