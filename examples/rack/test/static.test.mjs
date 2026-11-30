@@ -26,7 +26,7 @@ before(async () => {
 	host = mkdtempSync(join(tmpdir(), "rack-static-"));
 	const { DATABASE_URL: _postgres, ...env } = process.env;
 	// Under the build lock: the other test file's build writes the same Generated/.
-	const ran = await withBuildLock(dir, async () => spawnSync(rocxBinary(), ["build", dir, "--static", join(host, "rack"), "--base", "/rack/"], { env: { ...env, ROC: roc() }, encoding: "utf8" }));
+	const ran = await withBuildLock(dir, async () => spawnSync(rocxBinary(), ["build", dir, "--static", "--out", join(host, "rack"), "--base", "/rack/"], { env: { ...env, ROC: roc() }, encoding: "utf8" }));
 	built = { status: ran.status, out: ran.stdout, err: ran.stderr };
 	site = await serve(host);
 });
