@@ -1,5 +1,6 @@
 import pf.Html
 import pf.Context
+import pf.Router exposing [use_action!]
 import intl.Language
 import ../I18n
 import ../Generated/Styles
@@ -8,11 +9,10 @@ import ../Generated/Api
 ## The document, in the reader's language: `lang` and `dir` follow the store, and everything inside
 ## reads it from the context.
 view! = |{ children, .. }| {
-	# A reader's pick is kept in the `locale` cookie (POST /locale), so the next page is in it too.
-	remember! = |tag| {
-		_kept = Api.post_locale({}).send!({ tag: tag })
-		{}
-	}
+	# A reader's pick is kept in the `locale` cookie (POST /locale), so the next page is in it too:
+	# sent from the picker's handler, which doesn't wait for it.
+	keep! = use_action!(Api.post_locale({}))
+	remember! = |tag| keep!({ tag: tag })
 	# The reader's locale: GET /locale, answered as the server renders the page, carried in it.
 	tag = Api.get_locale({}).read!()
 	store = Language.store!({ supported: I18n.supported, catalog: I18n.catalog, tag, remember! })

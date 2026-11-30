@@ -187,8 +187,9 @@ view! = |_|
 			<Code title={Sources.intl_basket.file} source={Sources.intl_basket.rocx} />
 			<p>
 				Picking a language switches the page at once, then calls <code>remember!</code>. Here it sends the
-				tag to an app endpoint that sets the <code>locale</code> cookie, so the next page is in it too. Its
-				<code>post!</code> sets the cookie on an answer of its own, <code>Answer(…)</code>:
+				tag (<code>use_action!</code>) to an app endpoint that sets the <code>locale</code> cookie, so the
+				next page is in it too. Every success of its <code>post!</code> is an answer of its own with the
+				cookie, so it answers <code>{"Try(Server.Response, Endpoint.Refusal)"}</code>:
 			</p>
 			<Code title={Sources.intl_endpoint.file} source={Sources.intl_endpoint.rocx} />
 			<TableWrap>

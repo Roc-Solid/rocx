@@ -133,17 +133,17 @@ page turns right to left for Arabic:
 # routes/+layout.rocx
 import pf.Html
 import pf.Context
+import pf.Router exposing [use_action!]
 import intl.Language
 import ../I18n
 import ../Generated/Styles
 import ../Generated/Api
 
 view! = |{ children, .. }| {
-	# A reader's pick is kept in the `locale` cookie (POST /locale), so the next page is in it too.
-	remember! = |tag| {
-		_kept = Api.post_locale({}).send!({ tag: tag })
-		{}
-	}
+	# A reader's pick is kept in the `locale` cookie (POST /locale), so the next page is in it too:
+	# sent from the picker's handler, which doesn't wait for it.
+	keep! = use_action!(Api.post_locale({}))
+	remember! = |tag| keep!({ tag: tag })
 	# The reader's locale: GET /locale, answered as the server renders the page, carried in it.
 	tag = Api.get_locale({}).read!()
 	store = Language.store!({ supported: I18n.supported, catalog: I18n.catalog, tag, remember! })
@@ -188,22 +188,25 @@ Basket := [].{
 ```
 
 `<Language label="…" />` is a `<select>` of the supported locales, each named in its own language
-("English", "polski", "العربية"). Picking one switches the page at once, then calls `remember!`.
-The endpoint that keeps the choice is the app's own. It sets the cookie on an answer of its own,
-`Answer(…)`:
+("English", "polski", "العربية"). Picking one switches the page at once, then calls `remember!`,
+which the layout above sends with `use_action!`. The endpoint that keeps the choice is the app's
+own. Every success of its is an answer of its own with the cookie, so it answers
+`Try(Server.Response, Endpoint.Refusal)`: a form's post goes back to its page, and the picker's
+reads nothing again (`Router.revalidate!([])`), as the page has switched already:
 
 ```roc
 # routes/locale/+server.roc
 ## POST /locale, `tag=pl` (a form) or `{"tag":"pl"}` (the picker): the reader's choice, kept a year.
-post! : { request : Server.Request, params : {}, context : c, body : { tag : Str } } => Try({}, Endpoint.Refusal)
+post! : { request : Server.Request, params : {}, context : c, body : { tag : Str } } => Try(Server.Response, Endpoint.Refusal)
 post! = |{ request, body, .. }|
 	match Locale.parse(body.tag) {
 		Ok(locale) => {
 			kept = |answer| Server.set_cookie(answer, "locale", locale.tag(), { ..Server.cookie_defaults, max_age_s: 365 * 86400 })
 			if Server.wants_html(request) {
-				Err(Answer(kept(Server.redirect(Server.header(request, "referer") ?? "/"))))
+				Ok(kept(Server.redirect(Server.header(request, "referer") ?? "/")))
 			} else {
-				Err(Answer(kept(Server.response(204, [], ""))))
+				Router.revalidate!([])
+				Ok(kept(Server.response(200, [], "")))
 			}
 		}
 		Err(_) => Err(BadRequest("not a language tag: ${body.tag}"))
@@ -399,8 +402,8 @@ compact numbers, dates and times, relative times, messages and catalogs, and for
 ten starter locales. The `Language` context and picker work in the example app, which
 `just examples-release` builds and which has no tests of its own. Checked by hand: it renders in
 Polish for `Accept-Language: pl` and in Arabic (`dir="rtl"`) for a `locale=ar` cookie, hydrates
-without a warning, switches language in place, keeps the choice through `POST /locale`, and is in
-it again after a reload.
+without a warning, switches language in place (in Chromium and Gecko), keeps the choice through
+`POST /locale`, and is in it again after a reload.
 
 Not yet (each has a proposal in `PROPOSALS.md`): a middleware and an endpoint shipped by the
 package (today the app writes the dozen lines above); message keys checked by the compiler; named
