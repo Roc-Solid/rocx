@@ -94,13 +94,13 @@ SiteDev := [].{
 	}
 
 	## A source file that changed: the site's, rocx's, a platform's or a package's (.rocx, .roc,
-	## .zig, .rs, .c, .js, .mjs, .css, .svg, .toml), not a test's, and not one the build writes
-	## itself: a .roc rocx wrote (beside its .rocx, or ending with its marker) or the server
-	## platform's copy of a module both platforms have.
+	## .zig, .rs, .c, .js, .mjs, .css, .svg, .toml, and site/sources.json, what the pages show of
+	## which file), not a test's, and not one the build writes itself: a .roc rocx wrote (beside its
+	## .rocx, or ending with its marker) or the server platform's copy of a module both platforms have.
 	edited! : Str, Str => Bool
 	edited! = |rocx, path| {
 		rel = Fs.relative(rocx, path)
-		source = [".rocx", ".roc", ".zig", ".rs", ".c", ".js", ".mjs", ".css", ".svg", ".toml"].any(|ext| rel.ends_with(ext))
+		source = [".rocx", ".roc", ".zig", ".rs", ".c", ".js", ".mjs", ".css", ".svg", ".toml"].any(|ext| rel.ends_with(ext)) or rel == "site/sources.json"
 		if !source or rel.ends_with(".tmp") or rel.starts_with("test/") or rel.contains("/test/") {
 			return Bool.False
 		}

@@ -8,8 +8,8 @@
 ##    benchmarks/jsframework/run.mjs's): before rocx build, which copies them into the browser's copy;
 ## 2. rocx build site --client site/build/client (with the stories, for a dev build);
 ## 3. the server platform's copy of the modules both platforms have;
-## 4. site/Generated/Sources.roc (SiteSources), which quotes what rocx build wrote, and the
-##    browser's copy of it.
+## 4. site/Generated/Sources.roc (SiteSources, from the parts site/sources.json lists), which quotes
+##    what rocx build wrote, and the browser's copy of it.
 ##
 ## A file that would be written as it is stays untouched, so a watcher doesn't build again. Builds
 ## share site/build, so this holds site/build/building.lock while it writes (site/build.mjs's lock,

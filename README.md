@@ -1256,8 +1256,19 @@ app). `site/main.roc` is its program.
   of birds, frame by frame, with sounds (files in `site/static/sounds`, made by `site/sounds.mjs`,
   played with `Audio.play!`). The docs' prose and code listings are inside `<NoHydration>`, so the
   browser downloads no code for them.
+- **Code it shows.** A page shows the repository's own files, not copies of them: each example in
+  `site/examples` beside the Roc rocx wrote for it, and the parts `site/sources.json` lists. A part
+  is a name, a file and what to show of it: the whole file, its first lines, definitions by name, or
+  the lines found by how they start (each start finds the next line that starts with it):
+
+  ```json
+  { "name": "signals_rename", "file": "web/test/app/Profile.rocx", "pick": ["rename! = || {", "_ = Api.rename!", "refresh!(user!)", "}"] }
+  ```
+
+  A page shows it as `Sources.signals_rename`. `rocx-cli/SiteSources.roc` says what each key does.
+  Changing what a page shows is an edit to `site/sources.json`, which rebuilds no rocx.
 - **Building.** `site/build.mjs` builds it: `.rocx` to `.roc`, and `site/Generated/Sources.roc`, the
-  sources the pages show (both by `rocx site prepare`); the browser's wasm (`app.wasm`, from the copy
+  code the pages show (both by `rocx site prepare`); the browser's wasm (`app.wasm`, from the copy
   in `site/build/client`); the server, native; then it measures the wasm. `just site` then writes
   the static copy with `rocx build --static` (from that build, `--built site/build`): every page
   the server answers, into `site/dist`, with what the demos ask for besides

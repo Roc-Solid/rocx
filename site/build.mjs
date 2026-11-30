@@ -18,9 +18,9 @@
 //      and the program (site/Generated/App.roc), and the browser's copy of the site
 //      (site/build/client), with its main.roc
 //   2. site/Generated/Sources.roc: the sources, refusals and report the pages show
-//      (rocx-cli/SiteSources.roc); and, before step 1 copies the site,
-//      site/Generated/PlatformReference.roc: every module the server platform exposes, read from
-//      its source (rocx-cli/SiteReference.roc), for the reference page, and
+//      (rocx-cli/SiteSources.roc, from the parts site/sources.json lists); and, before step 1
+//      copies the site, site/Generated/PlatformReference.roc: every module the server platform
+//      exposes, read from its source (rocx-cli/SiteReference.roc), for the reference page, and
 //      site/Generated/ExampleApps.roc: the example apps' sizes and the server's benchmark, from
 //      site/example-apps.json (which site/example-apps.mjs measures), for the examples page, and
 //      site/Generated/DbBench.roc: SQLite against Turso, from site/sqlite-vs-turso.json (which
