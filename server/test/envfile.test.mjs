@@ -2,8 +2,8 @@
 // `.env` beside it isn't read unless named), into its environment before anything else starts, so
 // `Env.var!` sees it (server/test/envfile, an app that answers `GET /env/<NAME>`). A variable the
 // environment has keeps its value; the log names what was set and kept, never a value; a line that
-// isn't a setting, or a named file that isn't there, stops the server, saying which. And the
-// parser's own tests (`dotenv.rs`).
+// isn't a setting, or a named file that isn't there, stops the server, saying which. The parser's
+// own tests are `dotenv.rs`'s, which `just test-engine` runs (`cargo test` in server/host).
 //
 // ROCX_TEST_OPT=speed builds the app optimized (`--opt=speed`) instead.
 import { test, before, after } from "node:test";
@@ -12,7 +12,7 @@ import { spawn } from "node:child_process";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { buildApp, buildHost, hasRust, hostUnitTests, roc, root } from "../build.mjs";
+import { buildApp, buildHost, hasRust, roc, root } from "../build.mjs";
 
 let hasRoc = true;
 try {
@@ -75,12 +75,6 @@ before(() => {
 
 after(() => {
 	if (dir) rmSync(dir, { recursive: true, force: true });
-});
-
-test("the parser: lines, comments, export, quotes, escapes, a name twice, what isn't a setting", { skip }, () => {
-	const ran = hostUnitTests("dotenv.rs", join(dir, "dotenv-unit-tests"));
-	assert.equal(ran.status, 0, ran.stdout + ran.stderr);
-	assert.match(ran.stdout, /test result: ok\. 5 passed/);
 });
 
 test("--env-file's file is in its environment; the environment's own value wins; the log names what it set and kept", { skip }, async () => {

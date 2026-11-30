@@ -104,7 +104,8 @@ async fn described(config: http::Config, mut given: std::collections::HashMap<St
 }
 
 /// The executable's entry: Roc links the app against this library, and the app has no `main` of
-/// its own. (Not under `cargo test`, whose harness has the `main`.)
+/// its own. Not under `cargo test`, whose harness has the `main`: the test executable keeps nothing
+/// that calls into an app, so it links with none (`just test-engine` runs the host's tests).
 #[cfg_attr(not(test), unsafe(no_mangle))]
 pub extern "C" fn main(argc: c_int, argv: *const *const c_char) -> c_int {
     // Rust's own `main` would do this: a write to a client that has gone must be an error, not a

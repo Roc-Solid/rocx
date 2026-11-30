@@ -2,6 +2,7 @@
 //! signal came. `next` waits on it; files changed back to back are given as one event.
 
 use std::collections::VecDeque;
+use std::sync::atomic::{AtomicI32, Ordering};
 use std::sync::{Condvar, Mutex};
 use std::time::{Duration, Instant};
 
@@ -52,12 +53,14 @@ pub fn next(timeout_ms: u64) -> Option<Event> {
 
 // ---- Signals ----
 
-static mut PIPE_WRITE: i32 = -1;
+/// The pipe's end the handler writes to: -1 until `catch_signals` has made it. An atomic, which a
+/// signal handler may read (a lock-free load), set before any handler is installed.
+static PIPE_WRITE: AtomicI32 = AtomicI32::new(-1);
 
 extern "C" fn on_signal(signal: i32) {
     // Only what a signal handler may do: one write to a pipe, read by the thread below.
     let byte = signal as u8;
-    unsafe { libc::write(PIPE_WRITE, &byte as *const u8 as *const libc::c_void, 1) };
+    unsafe { libc::write(PIPE_WRITE.load(Ordering::Relaxed), &byte as *const u8 as *const libc::c_void, 1) };
 }
 
 /// SIGINT, SIGTERM and SIGHUP become events: the app decides what to do (stop its children, exit).
@@ -66,7 +69,7 @@ pub fn catch_signals() {
     if unsafe { libc::pipe(fds.as_mut_ptr()) } != 0 {
         return;
     }
-    unsafe { PIPE_WRITE = fds[1] };
+    PIPE_WRITE.store(fds[1], Ordering::Relaxed);
     for signal in [libc::SIGINT, libc::SIGTERM, libc::SIGHUP] {
         unsafe {
             let mut action: libc::sigaction = std::mem::zeroed();

@@ -51,14 +51,14 @@ The Rust host (`host/src/`):
 | `render.rs` | Renders a page of components with the one engine (`engine/`, rocx-engine's server mode, `engine/src/server.rs`, which writes the HTML and the document): hands it the server's Roc (`HOOKS`) and a platform per render that answers a page's endpoint reads in-process; `Host.fetch!` and `<Navigate>`'s redirect. The engine's `hosted.rs` is the server's symbols for web/platform's part of `Host.roc` (signals, memos, rows, contexts…). |
 | `db/` | The database: `mod.rs` (the shared interface), `postgres.rs`, `sqlite.rs`, `turso.rs`, and `check.rs` (`--describe-sql`, D-058). |
 | `client.rs` | `Http`: requests to other servers, kept-alive connections, redirects, and the body of a `Forward`. |
-| `proxy.rs` | Which proxy an outgoing request takes (plain Rust; its tests compile alone). |
+| `proxy.rs` | Which proxy an outgoing request takes. |
 | `tls.rs` | The rustls configuration every outgoing TLS connection uses. |
 | `tcp.rs` | `Tcp`: sockets that belong to one call. |
 | `live.rs` | `Live`: topics and rooms in memory. |
 | `channels.rs` | Channels: the tab's stream `GET /rocx/live` and `POST /rocx/live/send` (D-020, D-057). |
 | `actors.rs` | Actors: the router task, one mailbox per awake actor, timers. |
 | `timers.rs` | `Process`: intervals and stop hooks set at the start, run as calls of their own (D-151). |
-| `kv.rs` | `Kv`: values by key in memory (its tests compile alone). |
+| `kv.rs` | `Kv`: values by key in memory. |
 | `blobs.rs` | Objects for packages/storage's `file:` and `memory:` buckets (D-047). |
 | `files.rs` | Plugins' files and the scripts every page loads (D-050). |
 | `images.rs` | `enhanced:src`'s smaller copies of photos: the queue, its two workers, the directory (D-125). |
@@ -1767,7 +1767,7 @@ check or a hook.
 
 A crash ends the call it happened in, not the server. Roc's ABI says `roc_crashed` must never
 return: it may end the process, or `longjmp` out of the Roc code that called it. The host does the
-second. The guard (`host/src/guard.c`) sets a jump target around every call, and `roc_crashed`
+second. The guard (`engine/src/guard.c`) sets a jump target around every call, and `roc_crashed`
 jumps back to it. Then the request is answered 500 (with the message under `--dev`), a stream ends,
 an actor's turn fails, or a job runs again later.
 
@@ -1996,8 +1996,7 @@ too, and a level that loses to another's write on Turso's MVCC).
 `GET /env/<NAME>`, and starts it in directories of its own (D-088, D-098): `--env-file`'s file read
 into its environment, the environment's own value winning, no file without the flag (a `.env` where
 it starts neither, `ROCX_ENV_FILE` neither), the log's line naming what was set and kept in the
-app's format, a bad line or a missing named file stopping the server; and `dotenv.rs`'s own parser
-tests.
+app's format, a bad line or a missing named file stopping the server.
 
 **`server/test/host-entries.test.mjs`** builds nothing: it reads the host's sources and checks that
 every function Roc can call (the glue's runtime and hosted symbols, every exported function, the
@@ -2006,6 +2005,13 @@ of the engine's (`engine/src/hosted.rs`, the server's symbols for web/platform's
 with `let _host = roc::entered();`, which sets the same flag through the server's hooks. It also
 checks that `platform/Host.roc` declares each of web/platform's `Host.roc` hosted functions with
 the same type: its signals section is a copy, and the engine defines them once for both.
+
+**The host's own Rust tests** (`#[test]`s in `host/src`) run with `cargo test` in `host/`, which
+`just test-engine` runs, with the CLI host's (`cli/host`): a socket's read given up on losing no
+bytes, plain and over TLS (`tcp.rs`), the proxy a request takes (`proxy.rs`), the log's settings
+(`logging.rs`), `Kv` (`kv.rs`), `.env`'s parser (`dotenv.rs`), photos' copies (`images.rs`) and the
+version in the scripts' URLs (`http.rs`, D-148). The library's `main` is left out of a test build, and the test
+executable keeps nothing that calls into an app, so it links without one.
 
 Elsewhere: `site/test/site.test.mjs` runs the docs site on this platform, in Chromium, and compares
 its pages with the site's browser half rendering them in Node (the same engine, in wasm); `test/check-sql.test.mjs` covers

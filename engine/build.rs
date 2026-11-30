@@ -1,4 +1,4 @@
-// The crash guard is C (server/host/src/guard.c's): Rust can't call `setjmp`, and a hosted function
+// The crash guard is C (src/guard.c, the server's too): Rust can't call `setjmp`, and a hosted function
 // that ends the running computation (a read that waits, a failure) jumps back to its guard. setjmp
 // and longjmp are no OS calls: the engine stays one thread with nothing asked of the system.
 //

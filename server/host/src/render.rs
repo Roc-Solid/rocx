@@ -44,6 +44,26 @@ fn engine_host() -> rocx_engine::abi::RocHost {
     unsafe { std::mem::transmute::<crate::abi::RocHost, rocx_engine::abi::RocHost>(roc::host()) }
 }
 
+// The transmute above holds only while the two copies have one layout: the same size, alignment
+// and fields in the same places, or the server doesn't build (a glue that changed one copy alone).
+const _: () = {
+    use std::mem::{align_of, offset_of, size_of};
+    type Server = crate::abi::RocHost;
+    type Engine = rocx_engine::abi::RocHost;
+    assert!(size_of::<Server>() == size_of::<Engine>(), "RocHost: the server's and the engine's sizes differ");
+    assert!(align_of::<Server>() == align_of::<Engine>(), "RocHost: the server's and the engine's alignments differ");
+    assert!(
+        offset_of!(Server, env) == offset_of!(Engine, env)
+            && offset_of!(Server, roc_alloc) == offset_of!(Engine, roc_alloc)
+            && offset_of!(Server, roc_dealloc) == offset_of!(Engine, roc_dealloc)
+            && offset_of!(Server, roc_realloc) == offset_of!(Engine, roc_realloc)
+            && offset_of!(Server, roc_dbg) == offset_of!(Engine, roc_dbg)
+            && offset_of!(Server, roc_expect_failed) == offset_of!(Engine, roc_expect_failed)
+            && offset_of!(Server, roc_crashed) == offset_of!(Engine, roc_crashed),
+        "RocHost: the server's and the engine's fields are in different places"
+    );
+};
+
 /// A computation the engine runs: its answer, or why it ended (a failure a hosted function or a
 /// read ended it with, `roc::fail`; else Roc crashed).
 fn engine_run(callable: rocx_engine::abi::RocErasedCallable) -> Result<String, Abort> {

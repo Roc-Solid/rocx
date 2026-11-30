@@ -3,7 +3,7 @@
 # and runs on them.
 
 # The toolchain is pinned: Roc's new compiler changes fast, and the glue the hosts are built
-# with (web/host/src/roc_platform_abi.rs, among them) must match the compiler that links against it.
+# with (engine/src/roc_platform_abi.rs, among them) must match the compiler that links against it.
 # roc_commit is upstream's main the fork is on, where `just setup` takes the glue spec from;
 # roc_nightly is the nearest nightly, which a release's notices read Roc's license from (and `just
 # compiler-bugs` can compare the fork with).
@@ -383,7 +383,7 @@ deploy-pages: site
 # example's, against an app each builds (once the server's host is). One file at a time: the web
 # platform's tests and the site's both build its host. The browser tests run in Chromium and in Gecko (see web/test/browser.mjs; ROCX_ENGINES runs
 # one); the server platform's Postgres, jobs, cron and actors tests, and packages/testing's and
-# packages/posthog's database tests, DATABASE_URL (`just db`). Last, the engine's and the phones' Rust (`test-engine`). In four parts,
+# packages/posthog's database tests, DATABASE_URL (`just db`). Last, the Rust crates' own tests: the engine's, the hosts' and the phones' (`test-engine`). In four parts,
 # in this order, each a recipe of its own (CI runs the server's as a job of its own).
 test: test-rocx test-web test-server test-engine
 
@@ -417,14 +417,18 @@ test-server: server-host web-host
     ROC={{ roc }} node --test 'templates/test/*.test.mjs'
 
 # `just test`'s fourth part: rocx-engine's own tests (engine/, D-158) as the phones' dev client
-# builds it (`dynamic`) and as the server renders with it (`server`), and rocx-native's (native/core:
-# the phones' renderer and services), on this machine. No app, no Roc: cargo alone.
+# builds it (`dynamic`) and as the server renders with it (`server`), the hosts' (server/host and
+# cli/host: a test build leaves out the `main` each defines for Roc, and links with no app), and
+# rocx-native's (native/core: the phones' renderer and services), on this machine. No app, no Roc:
+# cargo alone.
 test-engine:
     #!/usr/bin/env bash
     set -euo pipefail
     if ! command -v cargo >/dev/null; then export RUSTUP_HOME=$PWD/.tools/rust/rustup CARGO_HOME=$PWD/.tools/rust/cargo PATH=$PWD/.tools/rust/cargo/bin:$PATH; fi
     cargo test -q --manifest-path engine/Cargo.toml --features dynamic
     cargo test -q --manifest-path engine/Cargo.toml --features server
+    cargo test -q --manifest-path server/host/Cargo.toml
+    cargo test -q --manifest-path cli/host/Cargo.toml
     cargo test -q --manifest-path native/Cargo.toml -p rocx-native --features dynamic
 
 # Type-checks the site, both programs, with reports pointed into .rocx files: the server's, and the
@@ -699,6 +703,20 @@ glue:
     {{ roc }} glue .tools/glue/src/RustGlue.roc server/host/src/ server/platform/main.roc
     {{ roc }} glue .tools/glue/src/RustGlue.roc cli/host/src/ cli/platform/main.roc
     {{ roc }} glue .tools/glue/src/RustGlue.roc engine/src/ web/platform/main.roc
+
+# Fails when the glue the repository holds isn't what the headers make now (a header changed without
+# `just glue`, or the pin moved): `just glue`, then any difference in the three files, listed. CI
+# runs it after `just check`. It writes the glue it compares, as `just glue` does.
+glue-check: glue
+    #!/usr/bin/env bash
+    set -euo pipefail
+    if [ -n "$(git status --porcelain -- '*roc_platform_abi.rs')" ]; then
+        git status --short -- '*roc_platform_abi.rs' >&2
+        git diff --stat -- '*roc_platform_abi.rs' >&2
+        echo "The glue above isn't what the platforms' headers make: run \`just glue\` and commit what it writes." >&2
+        exit 1
+    fi
+    echo "The glue is what the headers make."
 
 # A release of rocx (spike/install/DESIGN.md §3; .github/workflows/release.yml runs these), all in
 # release/out/ (gitignored): what is built per target (`release-hosts`), the fork's pinned

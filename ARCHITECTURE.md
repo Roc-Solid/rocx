@@ -98,7 +98,7 @@ browser, on the phones, and in the server's render. It keeps the signals, memos,
 boundaries, and a document of its own (`dom.rs`), built from the JSON that `Html.serialize!`
 writes (`json.rs`), with navigation (`nav.rs`), live updates (`live.rs`), forms, actions and the
 optimistic writes and stores' guesses their transitions hold (`engine/src/engine/submissions.rs`).
-Each of web/platform's hosted functions (`Host.roc`, 69) is
+Each hosted function that web/platform's `Host.roc` declares is
 written once, in `engine/src/hosted.rs`; the server gives its own for what only it has (the
 request, its status, a read while rendering: `server/host`). What
 the engine can't do itself it asks of its front end's `Platform` (`engine/src/platform.rs`: a

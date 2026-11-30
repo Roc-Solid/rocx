@@ -3,7 +3,7 @@
 // a request) and opened in each browser engine (Chromium, and Gecko), at a directory and at its
 // index.html. rocx's own helpers (`page_file`, `under_base`, `links`, the arguments) are tested by
 // its expects (rocx-cli/Static.roc), the HTTP client the CLI platform has for it by its unit tests
-// (cli/host/src/http.rs), run here.
+// (cli/host/src/http.rs), which `just test-engine` runs.
 //
 // Needs the toolchain (`just setup`: Roc, Rust for the server's host, Zig for the browser's) and
 // the browsers (web/test/browser.mjs).
@@ -13,7 +13,7 @@ import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, relative } from "node:path";
-import { hasRust, hostUnitTests, roc, root, rocxBinary } from "../server/build.mjs";
+import { hasRust, roc, root, rocxBinary } from "../server/build.mjs";
 import { eachEngine, launchEngine } from "../web/test/browser.mjs";
 import { serve } from "../web/test/serve.mjs";
 
@@ -178,17 +178,6 @@ test("rocx build --static: a server that won't start fails the copy, saying what
 	assert.match(failed.err, /unknown argument --no-such-option/);
 	assert.ok(existsSync(join(copy, "about", "index.html")), "the copy before is still there");
 	assert.ok(!existsSync(`${copy}.building`));
-});
-
-test("the CLI host's HTTP client (cli/host/src/http.rs): a body by its length, a chunked one put together, one read to the end, and an answer cut short is an error", { skip: !hasRust() && "no Rust (run `just setup`)" }, () => {
-	const dir = mkdtempSync(join(tmpdir(), "rocx-http-"));
-	try {
-		const ran = hostUnitTests("http.rs", join(dir, "http-unit-tests"), join(root, "cli", "host"));
-		assert.equal(ran.status, 0, ran.stdout + ran.stderr);
-		assert.match(ran.stdout, /test result: ok\. 4 passed/);
-	} finally {
-		rmSync(dir, { recursive: true, force: true });
-	}
 });
 
 test("rocx generate --client --dev: the engine's page side as it is written, to read and debug; without --dev, minified", { skip }, () => {

@@ -317,7 +317,7 @@ The user's choice (2026-11-23): native code for the app's Roc, no over-the-air u
   it and runs `pump` (answers in, a flush, one batch out).
 - **A read that isn't in yet** (`Endpoint.read!` before the answer, a memo without its first value)
   ends its computation the way the server's host ends a failed one: the hosted function notes why
-  and `longjmp`s back to the computation's guard (`guard.c`, the server's). The engine then does
+  and `longjmp`s back to the computation's guard (`engine/src/guard.c`). The engine then does
   what runtime.js does with `NotReady`: the nearest `<Loading>` shows its fallback, and the
   computation runs again once the answer is in. A handler that waits (`Endpoint.send!`) has its
   writes dropped and runs again with the answer, so the POST is typed end to end.

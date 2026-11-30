@@ -106,7 +106,11 @@ fn roc_list(values: &[String]) -> RocList<RocStr> {
 
 // ---- Starting and ending ----
 
-#[unsafe(no_mangle)]
+/// The executable's entry: Roc links the program against this library, and the program has no
+/// `main` of its own. Not under `cargo test`, whose harness has the `main`: the test executable keeps
+/// nothing that calls into a program, so it links with none (`just test-engine` runs the host's
+/// tests).
+#[cfg_attr(not(test), unsafe(no_mangle))]
 pub extern "C" fn main(argc: c_int, argv: *const *const c_char) -> c_int {
     events::catch_signals();
     let args: Vec<String> = (1..argc as isize).map(|i| unsafe { CStr::from_ptr(*argv.offset(i)) }.to_string_lossy().into_owned()).collect();

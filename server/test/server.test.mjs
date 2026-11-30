@@ -39,7 +39,7 @@ import { createServer as createHttpsServer } from "node:https";
 import { connect as tcpConnect, createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { buildApp, buildHost, hasRust, hostUnitTests, roc, root } from "../build.mjs";
+import { buildApp, buildHost, hasRust, roc, root } from "../build.mjs";
 import { testDatabase } from "../../packages/testing/postgres.mjs";
 import { adminWorks } from "./admin-checks.mjs";
 import { nestedTests } from "./nested-checks.mjs";
@@ -2445,12 +2445,6 @@ test("http: fetch_chunks! hands the answer over as it comes, its head and then e
 	}
 });
 
-test("http: which proxy a request takes, its own unit tests (proxy.rs, compiled alone): a proxy's URL and credentials, each scheme's variable, upper case first, loopback direct, NO_PROXY's domains, addresses, ranges and ports", { skip }, () => {
-	const ran = hostUnitTests("proxy.rs", join(dir, "proxy-unit-tests"));
-	assert.equal(ran.status, 0, ran.stdout + ran.stderr);
-	assert.match(ran.stdout, /test result: ok\. 6 passed/);
-});
-
 test("http: a request over the internet, over TLS checked against the web's authorities", { skip: skipInternet }, async () => {
 	const answer = await (await ask("https://example.com/")).text();
 	assert.match(answer, /^200 /);
@@ -3119,12 +3113,6 @@ const kv = async (path, of = server) => {
 	return [response.status, await response.text()];
 };
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
-
-test("kv: the store's own unit tests (kv.rs, compiled alone): expiry, eviction, atomic increments from many threads, a swap that only one of many wins", { skip }, () => {
-	const ran = hostUnitTests("kv.rs", join(dir, "kv-unit-tests"));
-	assert.equal(ran.status, 0, ran.stdout + ran.stderr);
-	assert.match(ran.stdout, /test result: ok\. 7 passed/);
-});
 
 test("kv: a value kept, read, taken once, deleted; a JSON number reads back as an I64, a string doesn't", { skip }, async () => {
 	const key = `${run}-kv-a`;

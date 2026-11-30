@@ -178,7 +178,7 @@ them, what the build makes, and which decisions still hold.
 | `just setup` | The toolchain into `.tools/` (Zig and Rust if need be, the pinned Roc nightly, the Roc fork), then `bin/rocx` |
 | `just dev [port]` | The docs site at http://localhost:8080: its native server answers each page; it is rebuilt, restarted and reloaded on save |
 | `just check` | Checks formatting and that no package is copied into an app by hand (`test/no-copies.test.mjs`), then type-checks the site's two programs (errors at `.rocx` lines; its prepare step refuses `Html.source_text` in its hand-written Roc) and checks every example app and every package's example (`rocx check`: `just examples-check`) |
-| `just test` | Everything, in four parts: `just test-rocx` (the transpiler, routing, the `rocx` commands, every Roc module's `expect`s), `just test-web` (the hosts' shared memory, `web/memory`; the browser platform in Node and in both browser engines; the docs site in both), `just test-server` (the server platform, the packages' own test suites and examples, packages/headless, and `rocx new`'s template on each database), `just test-engine` (rocx-engine's and the phones' Rust tests) |
+| `just test` | Everything, in four parts: `just test-rocx` (the transpiler, routing, the `rocx` commands, every Roc module's `expect`s), `just test-web` (the hosts' shared memory, `web/memory`; the browser platform in Node and in both browser engines; the docs site in both), `just test-server` (the server platform, the packages' own test suites and examples, packages/headless, and `rocx new`'s template on each database), `just test-engine` (the Rust crates' own tests: rocx-engine's, the server's and the CLI's hosts', the phones') |
 | `just examples [name…]` | Builds, checks and tests every example app, or the ones named |
 | `just examples-release [name…]` | Every example app and package example as it is deployed: `rocx build`, then its tests against a server built `--opt=speed` (`ROCX_TEST_OPT=speed`), where compiler bugs a dev build hides show. Run it before a compiler pin bump |
 | `just fmt` | Formats the Roc in every `.rocx` file and hand-written `.roc` file |
@@ -198,6 +198,7 @@ them, what the build makes, and which decisions still hold.
 | `just roc-fork-linux [arch]`, `just publish-roc-fork` | Cross-build the fork's compiler for Linux, and publish the compilers built here for `just setup` to download (maintainers, with the fork) |
 | `just rocx-bootstrap` | Builds `bin/rocx` from nothing, without Node (`just setup` runs it when needed) |
 | `just glue` | Regenerates the platforms' glue after a change to a platform's header |
+| `just glue-check` | `just glue`, then fails if the glue the repository holds differs from what it wrote (CI runs it after `just check`) |
 
 In a clone, `rocx` is `bin/rocx`, a native executable built from its Roc (`rocx-cli/`). `just setup`
 builds it, and every recipe and script builds it again when `rocx-cli/` has changed: `bin/rocx
@@ -476,8 +477,12 @@ just test
   over still held).
 - `just test-engine` runs the engine's own Rust tests, with the features the phones' dev client and
   the server build it with (`cargo test --features dynamic` and `--features server` in `engine/`),
-  and the phones' (`cargo test -p rocx-native --features dynamic` in `native/`: the projection, CSS,
-  layout).
+  the hosts' (`cargo test` in `server/host` and in `cli/host`: a socket's read given up on losing
+  no bytes, plain and over TLS, the proxy a request takes, the log's settings, `Kv`, `.env`'s
+  parser, photos' copies, the scripts' version; the CLI's HTTP client and WebSocket), and the
+  phones' (`cargo test -p rocx-native --features dynamic` in `native/`: the projection, CSS,
+  layout). A host's library defines `main` for Roc, so a test build leaves it out, and links with
+  no app, as nothing the tests run calls into one.
 - `just conformance` (`test/conformance/`) runs web/test's pages step by step on each target: the
   browser on the engine in Chromium and in Gecko, and the phone's engine through
   the phones' runner (`native/mac`, on macOS or Linux), comparing the documents after each step with
@@ -499,9 +504,7 @@ just test
   (`context.test.mjs`), `--env-file` (`envfile.test.mjs`), and the host's entries from Roc
   (`host-entries.test.mjs`, which also checks that `server/platform/Host.roc` declares
   web/platform's hosted functions as web/platform's `Host.roc` does). The server host's own Rust
-  tests (`server/host`: a socket's read given up on losing no bytes, plain and over TLS, and the
-  proxy, log, `Kv`, `.env`, photo and static file modules' own) aren't part of it: `cargo test
-  --lib` in `server/host` runs them.
+  tests are `just test-engine`'s.
 - `packages/testing/test/` tests that package's helpers against an app it builds; posthog, slack,
   and the guard, flags, push, auth, stripe, ai, video and websocket packages' examples, have tests of their
   own (stripe's against a stand-in for Stripe's API, ai's against one for Anthropic's Messages API,
@@ -534,7 +537,7 @@ its element to hold still and presses the middle of its first box that is it (a 
 
 **CI** (`.github/workflows/ci.yml`) runs six jobs side by side on every push to master and every
 pull request, on GitHub's Linux runners on arm64, with the fork's compiler prebuilt for them:
-`just check`; `just site`; `just test-rocx` and `just test-web` (with Chromium and Firefox);
+`just check` and `just glue-check`; `just site`; `just test-rocx` and `just test-web` (with Chromium and Firefox);
 `just test-server` (with a Postgres); `just test-engine` and `just conformance --check`; and `just
 examples`. Each job sets up with `.github/actions/setup`: Rust at the Justfile's `rust_version`, and
 `bin/rocx` with its CLI host from a cache keyed on what they are built from (the fork's commit,

@@ -8,9 +8,8 @@
 //! list, by commas: `*` (every host), an IP address, a CIDR range (`10.0.0.0/8`), a domain
 //! (`example.com`: it and every name under it; `.example.com` or `*.example.com`: only the names
 //! under it), each with a `:port` if it names only that port.
-//!
-//! Plain Rust, with no dependency: its tests compile alone (`rustc --test src/proxy.rs`).
 
+use rocx_engine::url::decode;
 use std::net::IpAddr;
 use std::sync::OnceLock;
 
@@ -67,7 +66,8 @@ pub fn parse(url: &str, name: &str) -> Result<Proxy, String> {
     };
     let authorization = credentials.map(|credentials| {
         let (user, password) = credentials.split_once(':').unwrap_or((credentials, ""));
-        format!("Basic {}", base64(format!("{}:{}", percent_decoded(user), percent_decoded(password)).as_bytes()))
+        // `%xx` in either stands for the byte it names.
+        format!("Basic {}", base64(format!("{}:{}", decode(user, false), decode(password, false)).as_bytes()))
     });
     let shown_host = if host.contains(':') { format!("[{host}]") } else { host.clone() };
     Ok(Proxy { tls, shown: format!("{}://{shown_host}:{port}", if tls { "https" } else { "http" }), host: host.to_ascii_lowercase(), port, authorization, key: given.to_string() })
@@ -206,28 +206,6 @@ fn within(ip: IpAddr, range: IpAddr, bits: u8) -> bool {
         }
         _ => false,
     }
-}
-
-/// `%xx` in a URL's user or password, as the bytes they stand for: rocx-engine's `url::decode`, which
-/// this module, compiled alone, can't call.
-fn percent_decoded(text: &str) -> String {
-    let bytes = text.as_bytes();
-    let mut out = Vec::with_capacity(bytes.len());
-    let mut at = 0;
-    while at < bytes.len() {
-        let hex = |at: usize| bytes.get(at).and_then(|byte| (*byte as char).to_digit(16));
-        match (bytes[at], hex(at + 1), hex(at + 2)) {
-            (b'%', Some(high), Some(low)) => {
-                out.push((high * 16 + low) as u8);
-                at += 3;
-            }
-            (byte, _, _) => {
-                out.push(byte);
-                at += 1;
-            }
-        }
-    }
-    String::from_utf8_lossy(&out).into_owned()
 }
 
 /// Standard Base64, padded: what `Basic` credentials are written in.

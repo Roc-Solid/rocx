@@ -1,8 +1,9 @@
-//! Roc's side of the native host: the memory Roc allocates, what happens when it crashes, and the
-//! calls into the app (`mount`, `run`).
+//! Roc's side of the engine, on every target: the memory Roc allocates, what happens when it
+//! crashes, and the calls into the app (`mount`, `run`).
 //!
-//! Every call into Roc is guarded (`guarded`): it runs with a jump target set (`guard.c`, the
-//! server's). A hosted function that ends the running computation (a read whose value isn't in yet,
+//! Every call into Roc is guarded (`guarded`): it runs with a jump target set (this crate's
+//! `guard.c`; in a browser, web/host's `rocx_guarded`, a `try` in the page's JavaScript, as wasm has
+//! no setjmp). A hosted function that ends the running computation (a read whose value isn't in yet,
 //! a failure) notes why (`abort`) and jumps back to it, as the browser's runtime throws through the
 //! wasm frames, and so does a crash (`roc_crashed`). The frames it skips are Roc's and the
 //! trampoline's, which hold nothing to drop; a hosted function jumps only once it has let go of

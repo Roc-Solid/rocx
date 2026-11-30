@@ -1,9 +1,9 @@
 # The checks a change lands with (README, "Working on this repository"), on GitHub's Linux runners on arm64
 # (ubuntu-24.04-arm), with the Roc fork's compiler prebuilt for them (`just setup` downloads it).
-# Six jobs, side by side: `just check` (then `just check-times`: how long checking takes, against
-# the last green master run); `just site`; `just test` as three (`test-rocx` and `test-web`, with
-# Chromium and Firefox; `test-server`, with a Postgres too; `test-engine`, the engine's and the
-# phones' Rust, with the conformance suite); and `just examples`. The site's and the examples' jobs
+# Six jobs, side by side: `just check` (then `just glue-check`, and `just check-times`: how long
+# checking takes, against the last green master run); `just site`; `just test` as three (`test-rocx`
+# and `test-web`, with Chromium and Firefox; `test-server`, with a Postgres too; `test-engine`, the
+# engine's, the hosts' and the phones' Rust, with the conformance suite); and `just examples`. The site's and the examples' jobs
 # end with `just sizes`: each app's browser download, against master's last run, in the summary.
 name: CI
 
@@ -45,6 +45,9 @@ jobs:
       - uses: actions/checkout@v7
       - uses: ./.github/actions/setup
       - run: just check
+      # The platforms' glue (`just glue`'s three roc_platform_abi.rs) against their headers: made
+      # again, and no difference.
+      - run: just glue-check
       # How long checking each example and the site takes, in the job's summary, against the last
       # green master run's (its artifact, which carries the master runs before it): a warning, not a
       # failure, when one got slower.
@@ -109,8 +112,8 @@ jobs:
       - if: ${{ !cancelled() }}
         run: .github/watch.sh just test-web
 
-  # `just test`'s fourth part, the engine's and the phones' Rust (cargo alone), then the conformance
-  # suite: the test apps' pages, step by step, in Chromium and in Firefox on the engine (and, on
+  # `just test`'s fourth part, the engine's, the hosts' and the phones' Rust (cargo alone), then the
+  # conformance suite: the test apps' pages, step by step, in Chromium and in Firefox on the engine (and, on
   # Linux, the phone's engine through the runner), each document against the recorded reference.
   # Every job that runs browser tests runs them in both (web/test/browser.mjs's eachEngine).
   test-engine:
