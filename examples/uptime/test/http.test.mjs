@@ -174,7 +174,7 @@ test("the admin: sign-in required, a wrong password refused and never sent back,
 	assert.match(page.text, /<form[^>]* method="post" action="\/auth\/sign-out"><input[^>]* type="hidden" name="then" value="\/">/, "signing out posts to packages/auth");
 	const data = await person.read("/api/admin");
 	assert.ok(data.monitors.some((monitor) => monitor.url === "/demo/flaky"));
-	const tables = await person.get("/admin/db?table=monitors");
+	const tables = await person.get("/admin/db/monitors");
 	assert.equal(tables.status, 200);
 	const jobs = await person.get("/admin/jobs");
 	assert.equal(jobs.status, 200);
@@ -182,13 +182,20 @@ test("the admin: sign-in required, a wrong password refused and never sent back,
 	// Its sidebar names the database the queue is in: uptime's is SQLite.
 	assert.match(jobs.text, /The queue, in SQLite/);
 	// packages/admin's pages lead back to the app's own admin, first in their sidebars (`back`).
-	assert.match(tables.text, /<nav class="side-nav" aria-label="[^"]+"><a class="back" href="\/admin">.*?<span class="label">Status admin<\/span><\/a>/);
+	assert.match(tables.text, /<a class="back" href="\/admin"[^>]*>/);
+	assert.match(tables.text, /<span class="label">(<!--[^>]*-->)*Status admin(<!--[^>]*-->)*<\/span>/);
 	assert.match(jobs.text, /<a class="back" href="\/admin"[^>]*>/);
 	assert.match(jobs.text, /<span class="label">(<!--[^>]*-->)*Status admin(<!--[^>]*-->)*<\/span>/);
 	// Its own mark, the bird on a conveyor belt: its tab's icon, inline, and its sidebar's.
 	assert.match(jobs.text, /<link rel="icon" href="data:image\/svg\+xml,%3Csvg [^"]*class=(?:'|&#39;)mark-belt/);
 	assert.match(jobs.text, /<a class="brand" href="\/admin\/jobs"[^>]*><svg class="mark" viewBox="0 0 64 64" aria-hidden="true">.*?<rect class="mark-belt"/);
-	// The jobs console is a tree mounted at /admin/jobs (D-167): its data is its endpoint's.
+	// The tables admin's own mark, the bird on a table, and its sidebar names the database it reads.
+	assert.match(tables.text, /<link rel="icon" href="data:image\/svg\+xml,%3Csvg [^"]*class=(?:'|&#39;)mark-top/);
+	assert.match(tables.text, /<a class="brand" href="\/admin\/db"[^>]*><svg class="mark" viewBox="0 0 64 64" aria-hidden="true">.*?<polygon class="mark-top"/);
+	assert.match(tables.text, /Tables, in SQLite/);
+	// Both are trees, mounted at /admin/db (D-168) and /admin/jobs (D-167): their data is their endpoints'.
+	const frame = await person.read("/admin/db/api");
+	assert.ok(frame.items.some((item) => item.name === "monitors" && item.href === "/admin/db/monitors"));
 	const console = await person.read("/admin/jobs/api");
 	assert.ok(console.jobs.some((job) => job.kind === "check"));
 

@@ -1996,8 +1996,8 @@ it over HTTP:
   SQLite tests); an app with tables and no database refused at start, or started with a line on the
   log under `--debug`;
   `--describe-sql` on Postgres (a scratch database, `--sql-database`, `CREATEDB`); a SQLite or
-  Turso URL refused for a Postgres app; packages/admin's tables admin (`admin-checks.mjs`, shared
-  with the SQLite tests); roc-pg (`server/examples/roc-pg`).
+  Turso URL refused for a Postgres app; packages/admin's tables admin's endpoints (`admin-checks.mjs`,
+  shared with the SQLite tests; each test app answers them with `Tables`'s handlers); roc-pg (`server/examples/roc-pg`).
 - **Plugins:** the fixture plugin package's (`server/test/fixture`) handlers on the app's routes
   (D-116), early path, files and scripts (served before an app that refuses everything,
   `server/test/refusing`), table, call, loop, start, check and need; an app whose plugins break

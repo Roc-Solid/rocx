@@ -1,0 +1,62 @@
+import pf.Html
+import admin.TablesView
+import Field
+import Icon
+import Notice
+
+## The tables admin's page of a row (`TablesView.Row`, D-167): its heading over the trail back to its
+## table (the admin's `title` and front page, `home`), what a form just did, why a form wasn't done
+## (`problem`, a title and why; "" for none), its fields (a form posting to `action` for someone who
+## may change it, each showing what was `sent` before a refusal, else the row's; else its values),
+## and the way back to the list and to deleting it. Pure, so the docs draw it too (`Html.to_str`);
+## `RowForm` gives it what a form's submission says.
+##
+##     <RowPage row={row} title="Database" home="/admin/db" action="/admin/db/api/books/row" problem={{ title: "", why: "" }} sent={[]} pending={Bool.False} />
+RowPage := [].{
+	view : { row : TablesView.Row, title : Str, home : Str, action : Str, problem : { title : Str, why : Str }, sent : List((Str, Str)), pending : Bool } -> Html
+	view = |{ row, title, home, action, problem, sent, pending }| {
+		value = |field|
+			match sent.find_first(|(name, _)| name == field.name) {
+				Ok((_, typed)) => typed
+				Err(_) => field.value
+			}
+		<>
+			<header class="top">
+				<div class="top-title">
+					<p class="eyebrow"><a href={home}>{title}</a> · <a href={row.list}>{row.label}</a></p>
+					<h1>{row.heading}</h1>
+				</div>
+				<div class="top-actions">
+					{if !row.delete.is_empty() {
+						<a class="btn danger" href={row.delete}><Icon name="trash" />Delete</a>
+					}}
+				</div>
+			</header>
+			{if !row.notice.is_empty() {
+				<Notice tone="good" icon="check" title="" text={row.notice} />
+			}}
+			{if !problem.why.is_empty() {
+				<Notice tone="bad" icon="alert" title={problem.title} text={problem.why} />
+			}}
+			{if row.writes {
+				<form class="edit panel" method="post" action={action}>
+					{...row.key.map(|(column, key_value)| <input type="hidden" name={"k.${column}"} value={key_value} />)}
+					<div class="fields">
+						{...row.fields.map(|field| <div class="field"><Field field={field} value={value(field)} /></div>)}
+					</div>
+					<div class="panel-foot buttons">
+						<a class="btn" href={row.list}><Icon name="back" />Back to the list</a>
+						<span class="act act-primary"><button disabled?={pending}>{if (row.creating) "Add" else "Save"}</button></span>
+					</div>
+				</form>
+			} else {
+				<section class="panel">
+					<div class="fields">
+						{...row.fields.map(|field| <div class="field"><Field field={field} value={field.value} /></div>)}
+					</div>
+					<div class="panel-foot buttons"><a class="btn" href={row.list}><Icon name="back" />Back to the list</a></div>
+				</section>
+			}}
+		</>
+	}
+}

@@ -1,0 +1,35 @@
+import pf.Html
+import pf.Endpoint
+import pf.Router exposing [use_submission!]
+import pf.Server
+import admin.TablesView
+import RowPage
+
+## The tables admin's page of a row, its form posted to `send` (the tree's endpoint, D-167):
+## `RowPage`, given what the form's latest submission says: why it was refused, with its fields as
+## they were sent, and whether it is on its way.
+##
+##     <RowForm row={row!()} title={frame!().title} home={Paths.root} send={Api.post_api_table_row({ table })} />
+RowForm := [].{
+	view! : { row : TablesView.Row, title : Str, home : Str, send : Endpoint(c, {}, Server.Response) } => Html
+	view! = |{ row, title, home, send }| {
+		submitted = use_submission!(send)
+		problem! = ||
+			match submitted.error!() {
+				Ok(Refused(_, why)) => { title: if (row.creating) "Not added" else "Not saved", why }
+				Ok(HttpErr(why)) => { title: "Not sent", why }
+				Ok(BadAnswer(why)) => { title: "Not read", why }
+				Err(_) => { title: "", why: "" }
+			}
+		sent! = || {
+			var $typed = []
+			if !problem!().why.is_empty() {
+				for field in row.fields {
+					$typed = $typed.append((field.name, submitted.field!(field.name)))
+				}
+			}
+			$typed
+		}
+		<RowPage row={row} title={title} home={home} action={Endpoint.url_of(send)} problem={problem!()} sent={sent!()} pending={submitted.pending!()} />
+	}
+}

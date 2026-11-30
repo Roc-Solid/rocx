@@ -220,16 +220,20 @@ const PRESS_POINT = `const point = () => {
  * Playwright picks a point: a link that wraps onto two lines has two boxes, and the middle of the
  * box around both may be another link's (the nav test's "Item 8, deep", 8 px text in a box 12em
  * wide, wraps in Gecko with Linux's fonts). If no box's middle is it (it is covered, or out of
- * view), the middle of its box.
+ * view), the middle of its box. Still but out of view, it is scrolled into view again: Gecko goes on
+ * with a smooth scroll to a field's caret after the caller's instant `scrollIntoView`, and leaves a
+ * button below the form out of view (examples/uptime's tables admin, Save after typing).
  */
 export const HOLD_STILL = `const frame = () => new Promise((resolve) => { requestAnimationFrame(resolve); setTimeout(resolve, 100); });
 		${PRESS_POINT}
+		const seen = (at) => at.x >= 0 && at.y >= 0 && at.x < innerWidth && at.y < innerHeight;
 		const until = performance.now() + 500;
 		let last = "";
 		for (;;) {
 			const at = point();
 			const now = at.x + "," + at.y;
-			if (now === last || performance.now() > until) return at;
+			if ((now === last && seen(at)) || performance.now() > until) return at;
+			if (now === last) element.scrollIntoView({ block: "center", behavior: "instant" });
 			last = now;
 			await frame();
 		}`;

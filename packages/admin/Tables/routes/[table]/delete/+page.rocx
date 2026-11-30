@@ -1,0 +1,52 @@
+import pf.Html
+import pf.Solid exposing [create_memo!]
+import pf.Endpoint
+import pf.Router exposing [use_submission!]
+import pf.Title
+import admin.TablesView
+import admin.Icon
+import admin.Notice
+import ../../../Generated/Api
+import ../../../Generated/Paths
+
+## The question before deleting a row (`?k.id=7`, its key), and the button that deletes it; what
+## the database refused (a row others refer to), it says.
+view! = |{ params }| {
+	asked! : () => TablesView.Deleting
+	asked! = create_memo!(|| Endpoint.with_query(Api.get_api_table_delete({ table: params.table }), Router.location!({}).query).read!())
+	frame! : () => TablesView.Frame
+	frame! = create_memo!(|| Api.get_api({}).read!())
+	remove = Api.post_api_table_delete({ table: params.table })
+	sent = use_submission!(remove)
+	<>
+		<Title>{"Delete ${asked!().title} · ${frame!().title}"}</Title>
+		<header class="top">
+			<div class="top-title">
+				<p class="eyebrow"><a href={Paths.root}>{frame!().title}</a> · <a href={asked!().list}>{asked!().label}</a> · <a href={asked!().keep}>{asked!().title}</a></p>
+				<h1>{"Delete ${asked!().title}?"}</h1>
+			</div>
+		</header>
+		{match sent.error!() {
+			Ok(Refused(_, why)) => <Notice tone="bad" icon="alert" title="Not deleted" text={why} />
+			Ok(HttpErr(why)) => <Notice tone="bad" icon="alert" title="Not sent" text={why} />
+			Ok(BadAnswer(why)) => <Notice tone="bad" icon="alert" title="Not read" text={why} />
+			Err(_) => <></>
+		}}
+		<section class="panel confirm">
+			<div class="callout tone-bad">
+				<Icon name="alert" />
+				<div>
+					<strong>This can't be undone</strong>
+					<p>{"The row of ${asked!().label} whose ${asked!().described} goes, for good. If other rows refer to it, their foreign keys say whether they go with it or keep it from going."}</p>
+				</div>
+			</div>
+			<div class="panel-foot buttons">
+				<a class="btn" href={asked!().keep}><Icon name="back" />No, keep it</a>
+				<form class="act act-danger" method="post" action={Endpoint.url_of(remove)}>
+					{...asked!().key.map(|(column, value)| <input key={column} type="hidden" name={"k.${column}"} value={value} />)}
+					<button disabled?={sent.pending!()}><Icon name="trash" />Delete</button>
+				</form>
+			</div>
+		</section>
+	</>
+}

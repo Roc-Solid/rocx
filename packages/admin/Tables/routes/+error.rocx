@@ -1,0 +1,22 @@
+import pf.Html
+import admin.Icon
+import ../Generated/Paths
+
+## What the tables admin shows where nothing is, or where its page failed: a table or a row that
+## isn't there (404), a page that isn't for the visitor (403), or what the database said; and the
+## way back to all the tables.
+view! = |{ status, problem }|
+	<>
+		<header class="top">
+			<div class="top-title">
+				<p class="eyebrow">{if (status == 403) "Not for you" else if (status == 404) "Not here" else "The tables"}</p>
+				<h1>{if (status == 403) "Not for you" else if (status == 404) "Nothing is here" else "That couldn't be shown"}</h1>
+			</div>
+		</header>
+		<section class="panel">
+			<div class="callout tone-bad"><Icon name="alert" /><div><p class="problem">{if (status == 403) "This isn't open to you." else problem}</p></div></div>
+			{if status != 403 {
+				<div class="panel-foot"><a class="btn" href={Paths.root}><Icon name="back" />All tables</a></div>
+			}}
+		</section>
+	</>

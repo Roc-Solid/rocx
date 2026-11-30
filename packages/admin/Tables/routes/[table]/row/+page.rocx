@@ -1,0 +1,21 @@
+import pf.Html
+import pf.Solid exposing [create_memo!]
+import pf.Endpoint
+import pf.Router
+import pf.Title
+import admin.TablesView
+import admin.RowForm
+import ../../../Generated/Api
+import ../../../Generated/Paths
+
+## A row's page (`?k.id=7`, its key): its form, or its values for someone who may only look.
+view! = |{ params }| {
+	row! : () => TablesView.Row
+	row! = create_memo!(|| Endpoint.with_query(Api.get_api_table_row({ table: params.table }), Router.location!({}).query).read!())
+	frame! : () => TablesView.Frame
+	frame! = create_memo!(|| Api.get_api({}).read!())
+	<>
+		<Title>{"${row!().heading} · ${frame!().title}"}</Title>
+		<RowForm row={row!()} title={frame!().title} home={Paths.root} send={Api.post_api_table_row({ table: params.table })} />
+	</>
+}

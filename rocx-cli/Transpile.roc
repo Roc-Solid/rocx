@@ -3061,9 +3061,14 @@ Transpile := [].{
 				"Html.rows!(|| ${list.out}, |${found.item}| ${key_line}, |${item_param}, ${index_param}|"
 			}
 		# The row a template (D-084), named by its module and how many `.map`s come before it there
-		# (which formatting doesn't change, as it does where in the file it is).
+		# (which formatting doesn't change, as it does where in the file it is). A row that is an `if` or
+		# a `match` is one shape or another, row by row, where a template is one skeleton for every
+		# row: it is built node by node.
 		site = Text.roc_string("${cfg.module_path}:${Transpile.maps_before(src, found.list.from).to_str()}")
-		out = head.concat(Transpile.newlines_in(src, found.list.to, found.body.from)).concat(" Html.template(${site}, ").concat(body.out).concat(")").concat(Transpile.newlines_in(src, found.body.to, to)).concat(")")
+		root_code = Text.trim(Text.cut(src, found.body.from, found.body.to))
+		branches = root_code.starts_with("if ") or root_code.starts_with("if(") or root_code.starts_with("match ")
+		templated = if (branches) " ${body.out}" else " Html.template(${site}, ${body.out})"
+		out = head.concat(Transpile.newlines_in(src, found.list.to, found.body.from)).concat(templated).concat(Transpile.newlines_in(src, found.body.to, to)).concat(")")
 		Ok(Rowed({ st: body.st, out }))
 	}
 

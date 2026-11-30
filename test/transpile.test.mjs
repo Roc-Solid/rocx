@@ -548,6 +548,8 @@ test("a hole's .map (D-071): a list that changes is its rows, by the root's key,
 	const line = (source) => transpile(source, "T.rocx").split("\n")[0];
 	assert.equal(line(`x = <ul>{...posts!().map(|post| <li key={post.id}>{post.title}</li>)}</ul>`), `x = Html.element("ul", [], [Html.rows!(|| posts!(), |post| post.id, |post!, _| Html.template("T:0",  Html.element("li", [Html.key(post!().id),], [Html.hole_of(|| Html.hole(post!().title)),]))),])`);
 	assert.equal(line(`x = <ul>{...names!().map_with_index(|name, i| <li key={i}>{i.to_str()} {name}</li>)}</ul>`), `x = Html.element("ul", [], [Html.rows_at!(|| names!(), |name!, i| Html.template("T:0",  Html.element("li", [Html.key(i),], [Html.shown(i.to_str()), Html.text(" "), Html.hole_of(|| Html.hole(name!())),]))),])`);
+	// A row that is an if (or a match) is one shape or another: no template, which is one skeleton for every row.
+	assert.equal(line(`x = <tr>{...cells!().map_with_index(|cell, i| if i == 0 { <th key={i}>{cell}</th> } else { <td key={i}><a href="/">{cell}</a></td> })}</tr>`), `x = Html.element("tr", [], [Html.rows_at!(|| cells!(), |cell!, i|  if i == 0 { Html.element("th", [Html.key(i),], [Html.hole_of(|| Html.hole(cell!())),]) } else { Html.element("td", [Html.key(i),], [Html.element("a", [Html.attr_literal("href", "/"),], [Html.hole_of(|| Html.hole(cell!())),]),]) }),])`);
 	// A component's key is the row's, never a prop.
 	assert.match(line(`x = <ul>{...xs!().map(|x| <Row key={x.id} label={x.name} />)}</ul>`), /Html\.rows!\(\|\| xs!\(\), \|x\| x\.id, \|x!, _\| .*\{ label: x!\(\)\.name, \}/);
 	assert.equal(line(`x = <ul>{...names.map(|name| <li>{name}</li>)}</ul>`), `x = Html.element("ul", [], [Html.join(names.map(|name| Html.element("li", [], [Html.shown(name),]))),])`);

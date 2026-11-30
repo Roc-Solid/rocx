@@ -14,9 +14,6 @@ and what is parked, with why.
 
 ## Bugs
 
-- **The tables admin says "Tables, in Postgres" on SQLite and Turso too** (packages/admin/View.roc,
-  `View.side`'s note, written as text): it should name the app's database as the jobs page's does
-  (`JobsPage.queue_note`, from `Db.engine!`), through `View.Frame`.
 - **The first tap after a touch drag does nothing** (web/engine.js, `pointerDragEnd`): it adds a
   one-time capturing listener that cancels the click a lifted finger makes, but neither engine
   makes that click after a drag, so the listener cancels the next real click instead (a card on
@@ -287,13 +284,16 @@ and what is parked, with why.
   `use_search_params!` where used. packages/stripe's account page goes down whole on a 502 from
   `GET /api/billing`: an `<Errored>` of its own around that part would hold it. packages/intl's
   example has no tests.
-- **The rest of the admin pages as Roc Solid pages (D-167), in this order:** packages/admin's tables
-  admin as a mounted tree (`AdminPage`, `View` and `Look`'s HTML strings; the docs site's
-  `<iframe srcdoc>` previews of it become live components); then the dev mailbox
+- **The rest of the admin pages as Roc Solid pages (D-167), in this order:** the dev mailbox
   (packages/email's `/__rocx/mail`) and the stories catalog (`rocx-cli/catalog.html`, vanilla JS) as
-  trees rocx mounts under `/__rocx/` in a dev build, after which `AdminHtml` and a plugin's HTML
-  `early` pages go; then guard's maintenance page (a 503 the app's `+error.rocx` draws) and the
-  OpenAPI viewer (a component in a page, not `OpenApi.page_route`'s HTML).
+  trees rocx mounts under `/__rocx/` in a dev build, after which `AdminHtml`, `Look`'s HTML helpers
+  and a plugin's HTML `early` pages go; then guard's maintenance page (a 503 the app's
+  `+error.rocx` draws) and the OpenAPI viewer (a component in a page, not `OpenApi.page_route`'s
+  HTML).
+- **"Back to the app" in packages/admin's consoles goes to `/`** (`Side`'s `to_app` in
+  `Jobs/routes/+page.rocx` and `Tables/routes/+layout.rocx`): the HTML pages it replaced went back to
+  the app's page the reader came from (`Look.back_to_app`, a cookie kept from the document's
+  `Referer`), which a tree's page can't see. The dev mailbox still does it.
 - **Mounted trees' limits (D-167):** on a phone a link into a tree opens the system's browser (the
   phone navigates by the app's table alone: give it each tree's); a static copy leaves trees out; no
   mount under a `[param]`; `rocx dev` watches only the trees mounted when it started. The jobs

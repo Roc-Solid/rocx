@@ -1,0 +1,44 @@
+import pf.Html
+import pf.Solid exposing [create_memo!]
+import pf.Title
+import admin.TablesView
+import admin.Empty
+import admin.Icon
+import admin.Panel
+import ../Generated/Api
+
+## The tables admin's front page: each table, about how many rows it has, what it is, and a way to
+## add a row where rows are added here.
+view! = |_| {
+	frame! : () => TablesView.Frame
+	frame! = create_memo!(|| Api.get_api({}).read!())
+	<>
+		<Title>{frame!().title}</Title>
+		<header class="top"><div class="top-title"><p class="eyebrow">Overview</p><h1>{frame!().title}</h1></div></header>
+		<Panel eyebrow={if (frame!().note.ends_with("SQLite")) "Rows are SQLite's counts" else "Rows are Postgres's estimates"} title="Tables" aside={<span>{if (frame!().items.len() == 1) "1 table" else "${frame!().items.len().to_str()} tables"}</span>}>
+			{if frame!().items.is_empty() {
+				<Empty icon="table" title="No tables to show" line="The app lists them (tables), or shows every one (include: All)." />
+			} else {
+				<div class="table-wrap">
+					<table class="tables">
+						<thead><tr><th>Table</th><th class="n">Rows</th><th>About</th><th></th></tr></thead>
+						<tbody>
+							{...frame!().items.map(|item|
+								<tr key={item.name}>
+									<td class="name"><a href={item.href}>{item.label}</a><code class="muted">{item.name}</code></td>
+									<td class="n nowrap">{if (item.estimate < 0) <span class="muted">—</span> else <>{"≈ ${item.estimate.to_str()}"}</>}</td>
+									<td class="about">{item.comment}</td>
+									<td class="actions">
+										{if !item.add.is_empty() {
+											<a class="btn" href={item.add}><Icon name="plus" />Add</a>
+										}}
+									</td>
+								</tr>
+							)}
+						</tbody>
+					</table>
+				</div>
+			}}
+		</Panel>
+	</>
+}

@@ -29,17 +29,6 @@ Look := [].{
 	## site's stories/Marks.rocx shows them together).
 	Brand : [Roc, Jobs, Mailbox, Tables, Stories]
 
-	## The headers every page is sent with: HTML, never kept by a cache, never in another site's
-	## frame, and no script, no request elsewhere, no form sent elsewhere.
-	headers : List({ name : Str, value : Str })
-	headers = [
-		{ name: "content-type", value: "text/html; charset=utf-8" },
-		{ name: "cache-control", value: "no-store" },
-		{ name: "x-frame-options", value: "DENY" },
-		{ name: "content-security-policy", value: "default-src 'none'; style-src 'unsafe-inline'; img-src 'self' data:; form-action 'self'; base-uri 'none'; frame-ancestors 'none'" },
-		{ name: "referrer-policy", value: "same-origin" },
-	]
-
 	## The sidebar: a brand (the page's mark, `Look.brand_mark`, then `name`, a `note` under it, a
 	## link `home`), the navigation's links (`Look.nav_link`, `Look.nav_label`) and, at its foot, "Back
 	## to the app" (to `to_app`, as `Look.back_to_app` says; "" for none) and a line (`foot`, HTML; ""
@@ -378,6 +367,11 @@ Look := [].{
 			"",
 		),
 	}
+
+	## The tables admin's own rules (`stylesheet`'s, after the shared ones): what a console's
+	## stylesheet adds for its pages (`Console`, D-167).
+	tables_rules : Str
+	tables_rules = own
 
 	## The tables admin's stylesheet: the shared rules, then its own.
 	stylesheet : Str

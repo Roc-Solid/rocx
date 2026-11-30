@@ -3,12 +3,13 @@
 A Django-style admin for a Roc Solid app's tables, on Postgres or SQLite: an index of tables, each
 table's rows with a search, a filter in every column, sorting and pages, and a form for each row to
 add, change or delete it. It reads the tables from the database's own catalog on each request, so
-there is no code to generate and nothing to keep in step with the schema. You mount it with one
-route file, behind your app's own middleware.
+there is no code to generate and nothing to keep in step with the schema. Its pages are a route
+tree of the package's (D-167), Roc Solid pages like the app's own, which you mount with one file,
+`+mount.roc`, behind your app's own middleware.
 
 The package also has the jobs console ([below](#the-jobs-console)), which shows the queue of
-packages/jobs: a route tree of its own that an app mounts with a `+mount.roc`. The docs site's page, `/ecosystem/admin`, shows the admin's pages rendered
-from made-up tables.
+packages/jobs: a route tree of its own, mounted the same way. The docs site's page,
+`/ecosystem/admin`, shows the admin's pages drawn from made-up tables.
 
 ```roc
 # routes/admin/+middleware.roc: who is asking, around every route under admin/
@@ -18,26 +19,17 @@ middleware = Middlewares.staff
 ```
 
 ```roc
-# routes/admin/db/+server.roc
-import pf.Db
-import pf.Random
-import pf.Server
-import admin.Admin
-import admin.AdminPage
+# routes/admin/db/+mount.roc: the tables admin at /admin/db and below it
+import admin.Tables
 
-respond! : { request : Server.Request, params : {}, context : { user : Str, staff : Bool } } => Server.Response
-respond! = |{ request, context, .. }| AdminPage.respond!(request, context, admin, { all!: Db.all!, run!: Db.run!, random!: Random.bytes!, backend!: Db.backend! })
-
-admin : Admin.Config({ user : Str, staff : Bool })
-admin = {
-    mount: "/admin/db",
+mount = Tables.mount({
     access: |context| if (context.staff) Edit else Refused,
     tables: [
         { name: "books", list: ["id", "title", "author_id", "state", "price"], search: ["title"], ordering: ["-published_at"] },
         { name: "authors", title: "name", hidden: ["password_hash"] },
         { name: "tags" },
     ],
-}
+})
 ```
 
 ## Setting it up
@@ -48,28 +40,25 @@ admin = {
    app [program] { admin: "../packages/admin/main.roc", pf: platform "…/server/platform/main.roc" }
    ```
 
-   The package names the server platform (for the jobs console), so its `pf` must be the same platform
+   The package names the server platform (for its endpoints), so its `pf` must be the same platform
    file the app names. The browser's half of the app sees `browser.roc` instead, which lists only
-   the modules that use no platform. The browser never compiles the admin itself, since nothing in
-   the browser imports a `+server.roc`.
+   the modules that use no platform: the pages' data (`TablesView`, `JobsView`), the look and the
+   package's components.
 
-2. Add a route file at the path the admin should have (`routes/admin/db/+server.roc` is
-   `/admin/db`), with a `respond!` that hands the request to `AdminPage.respond!`, as above. Set
-   `mount` to that path. Every page is that path plus a query (`/admin/db?table=books&k.id=7`), so
-   one route file is enough.
+2. Add a `+mount.roc` in the folder at the path the admin should have (`routes/admin/db/+mount.roc`
+   is `/admin/db`), with `mount = Tables.mount({ … })` of its options, as above. Nothing else of the
+   app's may be in that folder or below it: the tree answers every path under it. The folders above
+   it guard it with their middleware, as they guard any page.
 
-3. Hand it the effects it runs on: `{ all!: Db.all!, run!: Db.run!, random!: Random.bytes!, backend!: Db.backend! }`.
-   `backend!` tells it whether the database is Postgres or SQLite, so it writes its statements for
-   that one.
-
-**Why the effects are handed in.** `AdminPage` and the modules it uses are plain Roc, on no
-platform, so a page in either half of an app can import them (the docs site renders the admin's
-pages that way). A module on no platform can't call `Db`, so the route passes the server platform's
-effects, and the compiler checks that they fit.
+The tree is its own document: none of the app's layouts or styles reach it, and it brings its own
+(`Console`'s stylesheet). A link between it and the app's pages loads the other document. Its pages
+read and send to its endpoints, under the mount's `api/` (`/admin/db/api/books?q=dune`), which
+answer JSON (`TablesView`'s records) and run on the server (`Tables`'s handlers, which call `Db`
+themselves). `rocx routes` lists them all, with the middleware around each.
 
 ## Who may use it
 
-The middleware of the route's directories runs first, as it does for any route, so it can send a
+The middleware of the mount's folders runs first, as it does for any route, so it can send a
 stranger to sign in.
 Then `access` decides, from the context the middleware handed on:
 
@@ -79,29 +68,31 @@ Then `access` decides, from the context the middleware handed on:
 | `ReadOnly` | the tables, rows and values; no forms |
 | `Refused` | a 403, and nothing is read |
 
-A form's POST must come from a page of the same site (its `Origin` header) and send back the token
-its page was given. The admin keeps that token in a cookie, `rocx_admin_csrf` (`Path` the admin's
-path, `HttpOnly`, `SameSite=Lax`). Any other POST is refused with a 403 before a table is read. The
-admin answers GET, HEAD and POST; any other method is a 405.
+A form's POST must come from a page of the app's own (its `Origin` header): one from another site's
+page is refused with a 403 before a table is read. The platform checks that for every app, and the
+tree's endpoints check it again (`Middleware.same_origin({})`, in `Tables/routes/api/+middleware.roc`),
+so an app that lets other sites post to it (`cross_site: Allowed`) keeps its admin's forms its own.
 
 ## Pages
 
-| Query | Page |
+| Path | Page |
 |---|---|
-| (none) | the tables, each with roughly how many rows it has (Postgres's estimate; none on SQLite), its comment, and a link to add a row |
-| `?table=books` | its rows, 50 a page (`page=2`), counted and paged by the database (`limit`, `offset`); a search box (`q=`), a filter under each column's heading (`has.title=dune`, `from.price=10`, `f.state=draft`, `is.mood=null`: [Filters](#filters)), and a sort when you click a column's heading (`sort=title`, `sort=-title`) |
-| `?table=books&k.id=7` | a row's form; `k.<column>` for each column of its primary key, so a table whose key is two columns works too |
-| `?table=books&new` | a new row's form, with its constant defaults filled in (`true`, `'draft'`, `0`) |
-| `?table=books&k.id=7&delete` | the question before a row is deleted |
+| `/admin/db` | the tables, each with roughly how many rows it has (Postgres's estimate; none on SQLite), its comment, and a link to add a row |
+| `/admin/db/books` | its rows, 50 a page (`?page=2`), counted and paged by the database (`limit`, `offset`); a search box (`q=`), a filter under each column's heading (`has.title=dune`, `from.price=10`, `f.state=draft`, `is.mood=null`: [Filters](#filters)), and a sort when you click a column's heading (`sort=title`, `sort=-title`) |
+| `/admin/db/books/row?k.id=7` | a row's form; `k.<column>` for each column of its primary key, so a table whose key is two columns works too |
+| `/admin/db/books/new` | a new row's form, with its constant defaults filled in (`true`, `'draft'`, `0`) |
+| `/admin/db/books/delete?k.id=7` | the question before a row is deleted |
 
-Every page is drawn in the admin look (`Look`), which the dev mailbox shares (and the jobs console has, as `Console`): the
-tables in a sidebar (a row of links across the top on a phone), a header with the page's actions
-(Add, Delete), panels, light or dark to match the reader's system, and no script.
+Every page is drawn in the consoles' look (`Console`), which the jobs console has too: the tables in
+a sidebar (a row of links across the top on a phone), a header with the page's actions (Add,
+Delete), panels, and light or dark to match the reader's system.
 
-Sending a form adds, changes or deletes the row, then goes on to the row's page, which says
-"Saved.". An update writes only the columns that changed. When the database refuses (a value that
-isn't a number, a row that another row's foreign key still needs), the form comes back with what was
-sent and the database's reason.
+Sending a form adds, changes or deletes the row, then goes on to the page that says so: the row's
+("Added.", "Saved.") or, for a row deleted, the list's ("Deleted."). An update writes only the
+columns that changed. When the database refuses (a value that isn't a number, a row that another
+row's foreign key still needs), the form comes back with what was sent and the database's reason.
+The forms work without script too: the browser posts them, and the server's redirect, or the form
+again with what was sent, is the answer.
 
 A table without a primary key is listed, but its rows can't be opened.
 
@@ -150,11 +141,10 @@ it.
 
 ## Options
 
-`Admin.Config(context)`: only `mount` and `access` are required.
+`Admin.Config(context)`, which `Tables.mount` takes: only `access` is required.
 
 | Field | Default | What it is |
 |---|---|---|
-| `mount : Str` | (required) | the route's path |
 | `access : context -> [Edit, ReadOnly, Refused]` | (required) | what someone may do, from the middleware's context |
 | `tables : List(Admin.Table)` | `[]` | the tables it shows, in order, with their options |
 | `include : [Listed, All]` | `Listed` | `Listed`: only those tables; `All`: every other table of the schema too, with default options, except the platform's own (`rocx_…`) |
@@ -214,14 +204,20 @@ not. In a new row, an empty input for a column with a default leaves the default
   filter's value is checked in Roc first, and a range's is cast to its column's type, whose name
   comes from a fixed list (`::numeric`, `::date`, …), never from the catalog or the request.
 - A hidden column is never selected.
-- Pages are sent with `Content-Security-Policy: default-src 'none'` (no script, nothing loaded from
-  elsewhere, forms only to this site), `X-Frame-Options: DENY` and `Cache-Control: no-store`, and
-  every value is escaped.
+- Every value a page shows is text in its markup, never HTML, as on any Roc Solid page. The pages go
+  out with the app's headers and ask search engines to pass them by (`noindex`).
 
 ## How it works
 
-On each request, `AdminPage.respond!` checks `access` and the form's token, reads the catalog, checks
-the options against it (`Admin.problems`), then draws the page or runs the form.
+On each request to its endpoints, `Tables` checks `access`, reads the catalog, checks the options
+against it (`Admin.problems`), then answers the page's data (`TablesView`) or runs the form.
+
+- **The tree.** `Tables/routes/`: its root layout (`+layout.rocx`, its own document, the sidebar of
+  the tables from `GET api`, the frame), its pages (`+page.rocx`, the tables; `[table]/+page.rocx`,
+  a list, `TablesList`; `[table]/row/`, `[table]/new/`, a row's form, `RowForm`; `[table]/delete/`),
+  its error page, and its endpoints under `api/`, whose handlers are `Tables`'s (`frame!`,
+  `listed!`, `row!`, `blank!`, `deleting!`, `create!`, `update!`, `delete!`), reading what the mount
+  gives (`Mount.config`) and where (`Mount.path`).
 
 - **The catalog.** On Postgres, four small statements over `pg_catalog`; on SQLite,
   `pragma_table_list`, `pragma_table_xinfo`, `pragma_foreign_key_list`, and each table's
@@ -272,12 +268,13 @@ drawn again; its filters and drawer navigate in place; its forms work without sc
 
 ## One look
 
-The tables admin and the dev mailbox (packages/email) share one look, which the jobs console has
-too (`Console`, its stylesheet, and the package's components). `Look` has it,
-on no platform: the rules every admin page shares, part by part (`Look.shared`: tokens for light
-and dark, the shell, the header, panels, tables, buttons, an empty panel, narrow screens), and the
-helpers (`side`, `nav_link`, `back_link`, `nav_label`, `header`, `panel`, `empty`, `icon`, `button`,
-`button_with`, `escape`, `brand_mark`, `brand_icon`, `brand_icon_url`, `brand_shapes`). The tables admin's stylesheet is the shared rules plus its own. `AdminHtml`
+The tables admin and the jobs console share one look: `Console`, their stylesheet (the shared rules
+of `Look`, then the tables admin's own, `Look.tables_rules`), and the package's components. The dev
+mailbox (packages/email) looks the same, drawn as HTML for now: `Look` has the look on no platform,
+the rules every admin page shares, part by part (`Look.shared`: tokens for light and dark, the
+shell, the header, panels, tables, buttons, an empty panel, narrow screens), and the helpers
+(`side`, `nav_link`, `back_link`, `nav_label`, `header`, `panel`, `empty`, `icon`, `button`,
+`button_with`, `escape`, `brand_mark`, `brand_icon`, `brand_icon_url`, `brand_shapes`). `AdminHtml`
 (server only) draws the dev mailbox's pages with the shared rules among theirs, plus a few lines of
 script: a stream of changes that refreshes the page, times that count on, Escape to close a
 drawer, and its own links and forms answered in place as View Transitions (the sidebar stays still,
@@ -293,45 +290,48 @@ dev`'s `/__rocx/stories`) has its own too, the bird on an open book (`Stories`, 
 rocx-cli/catalog.html copies). The docs site's stories show them all together, as these pages draw
 them (`site/stories/Marks.rocx`, in `just dev`'s catalog).
 
-Each page's sidebar ends with **Back to the app** (`Look.back_to_app`): to the page of the app's the
-reader came from (this site's `Referer`, outside the page's `mount`), which the page's other pages
-remember (a cookie for `mount`'s path, `rocx_back`, until the browser closes); to the app's front
-page, `/`, when they came from nowhere (an address typed, a bookmark) or from another site. `back`,
-where an app gives it, is a different link: to a place of the app's it names, first in the sidebar.
+Each sidebar ends with **Back to the app**. The consoles' goes to the app's front page, `/`. The
+dev mailbox's goes to the page of the app's the reader came from (`Look.back_to_app`: this site's
+`Referer`, outside the mailbox, which its other pages remember in a cookie, `rocx_back`, until the
+browser closes), or to `/` when they came from nowhere (an address typed, a bookmark) or from
+another site. `back`, where an app gives it, is a different link: to a place of the app's it names,
+first in the sidebar.
 
 ## Modules
 
-`AdminPage` is the one module with effects, and they are the ones the route hands it. `Jobs` and
-`AdminHtml` run on the server platform. The others are plain Roc: `roc test packages/admin/main.roc`
-runs their `expect`s.
+`Tables`, `Jobs` and `AdminHtml` run on the server platform. The others are plain Roc, which the
+browser has too: `roc test packages/admin/main.roc` runs their `expect`s.
 
 | Module | What it does |
 |---|---|
 | `Admin` | the options (`Config`, `Table`, `Access`), what they name that the schema doesn't have (`problems`), and what they mean for a table: `showing`, `listed`, `searchable`, `writable`, `title`, `ordering`, `widget` |
-| `AdminPage` | `respond!(request, context, config, effects)`: the access check, the token, the catalog, then the page or the form; `Effects`, what the route hands it |
+| `Tables` | the tables admin's mount (`mount(config)`, for a `+mount.roc`) and its endpoints' handlers: `frame!`, `listed!`, `row!`, `blank!`, `deleting!`, `create!`, `update!`, `delete!` (server only) |
+| `TablesView` | the tables admin's data as its endpoints send it (`Frame`, `Listed`, `Row`, `Deleting`, and their parts: `Cell`, `Field`, `Filter`), made from the catalog and the options, and its links (`list_link`, `row_link`, `new_link`, `delete_link`) and words (`notice`, `row_title`, `described`) |
 | `Catalog` | the statements that read the schema from `pg_catalog` (or SQLite's pragmas), and `read` (`read_sqlite`): their rows as tables, columns, keys, foreign keys, enums and a check's values |
 | `Sql` | `ident` (a quoted name), `contains` (a search's or a filter's pattern), the conditions (`Equals`, `IsNull`, `NotNull`, `Contains`, `AtLeast`, `AtMost`, `Search`), and the statements: `rows`, `count`, `one`, `insert`, `update`, `delete`, `titles` |
 | `Widget` | `Kind`; a column's widget from its type (`of`), its input (`input`), what a form's text writes (`param`), whether it changed (`same`), a new row's value (`initial`) |
 | `Listing` | a list's search, filters, sort and page, read from the query and written back (`read`, `params`, `conditions`, `order`); each column's filter (`kind`) and the check of its values (`check`) |
 | `Paging` | `of(total, size, asked)`, `offset`, `shows`, `links` (Django's: the first two, three each side, the last two) |
-| `View` | each page's HTML (`index_page`, `list_page`, `row_page`, `delete_page`, `problem_page`, and `problems_page` for options that name what the schema doesn't have), a list's row of filters, and the sidebar of tables (`side`) |
-| `Look` | the admin look (`shared`, the rules every admin page shares, and the helpers), the tables admin's own rules, its `document` and its `headers` |
+| `Look` | the admin look as HTML (`shared`, the rules every admin page shares, the helpers and `document`), the marks (`Brand`), and the tables admin's own rules (`tables_rules`) |
 | `Form` | a query's or a form's fields, decoded; links, encoded |
 | `Jobs` | the jobs console's mount (`mount({ back })`, for a `+mount.roc`) and its endpoints' handlers: `view!`, `detail!`, `act!`, `changes!` (server only) |
 | `JobsView` | the jobs console's data as its endpoints send it (`View`, `Row`, `Detail`, `Action`), and the words and numbers its pages say |
-| `Console` | the jobs console's stylesheet |
+| `Console` | the consoles' stylesheet: the jobs console's and the tables admin's |
 | `AdminHtml` | the dev mailbox's pages, on `Look`: a page, a stream of changes, times, links (server only) |
 
-The jobs console's tree is `Jobs/routes/`; the parts it shares are components (`components/`: `Side`,
-`NavLink`, `Panel`, `Empty`, `Icon`, `Moment`).
+The consoles' trees are `Jobs/routes/` and `Tables/routes/`; their parts are components
+(`components/`): `Side`, `NavLink`, `Panel`, `Empty`, `Icon`, `Moment` and `Notice`, shared; and the
+tables admin's `TablesList`, `ListFilter`, `Cell`, `RowForm`, `RowPage` and `Field`. Those given only
+values (`TablesList`, `RowPage` and what they draw) are pure, so a page draws them with no runtime
+too (`Html.to_str`: the docs site's previews).
 
 ## Tests
 
-Besides the `expect`s, the server's tests drive the admin over HTTP on Postgres and on SQLite
-(`server/test/admin-checks.mjs`): the index, a new row's form (a check's values and a foreign key's
-rows as choices, a boolean as a checkbox), a row created, shown, found by a search and a filter,
-changed and deleted, each form sent with its cookie's token. They test the jobs console's handlers
-behind a guard too, and examples/uptime's browser tests the console itself, in Chromium and Gecko.
+Besides the `expect`s, the server's tests drive the tables admin's endpoints over HTTP on Postgres
+and on SQLite (`server/test/admin-checks.mjs`): the frame, a new row's form (a check's values and a
+foreign key's rows as choices, a boolean as a checkbox), a row created, shown, found by a search and
+a filter, changed, refused and deleted. They test the jobs console's handlers behind a guard too,
+and examples/uptime's tests mount both trees and drive their pages, in Chromium and Gecko.
 
 ## Limits, for now
 
@@ -343,5 +343,5 @@ behind a guard too, and examples/uptime's browser tests the console itself, in C
 - A foreign key or a check over several columns gives no widget; each column is edited alone.
 - No actions on several rows at once, and no history of changes.
 - The catalog is read on each request (four small statements on Postgres).
-- Every route passes the effects. A server-only module could pass them itself, so a route would be
-  `respond!(request, context, admin)`; PROPOSALS.md has it.
+- **Back to the app** in the consoles goes to the front page, not to the page the reader came from
+  (as the dev mailbox's does).

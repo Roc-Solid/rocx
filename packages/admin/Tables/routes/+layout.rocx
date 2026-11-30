@@ -1,0 +1,88 @@
+import pf.Html
+import pf.Solid exposing [create_memo!]
+import pf.Router
+import pf.HttpStatusCode
+import pf.Errored
+import admin.Console
+import admin.Look
+import admin.TablesView
+import admin.Icon
+import admin.NavLink
+import admin.Side
+import ../Generated/Api
+import ../Generated/Paths
+import ../Generated/Styles
+
+## The tables admin's document (D-167): its own, so none of the app's layouts or styles reach it.
+## Its icon in the browser's tab (the bird perched on a table), the console's look (`Console`), the
+## sidebar of the tables (the frame, `GET api`), and the page. While the app's options name what the
+## schema doesn't have, it shows only those (500); a visitor the app refuses, or a database that
+## can't be read, gets why, with that status (403, 500).
+view! = |{ children, .. }| {
+	frame! : () => TablesView.Frame
+	frame! = create_memo!(|| Api.get_api({}).read!())
+	# The table the page is about: the path's part after the admin's.
+	on! = create_memo!(|| (Router.location!({}).path.drop_prefix(Paths.root).split_on("/").keep_if(|part| !part.is_empty()).first()) ?? "")
+	<>
+		<!doctype html>
+		<html lang="en">
+			<head>
+				<meta charset="utf-8" />
+				<meta name="viewport" content="width=device-width, initial-scale=1" />
+				<meta name="color-scheme" content="light dark" />
+				<meta name="robots" content="noindex" />
+				<title>Tables</title>
+				<link rel="icon" href={Look.brand_icon_url(Tables)} />
+				<NoHydration>{Html.element("style", [], [Html.source_text(Console.css)])}</NoHydration>
+				<NoHydration>{Styles.style}</NoHydration>
+			</head>
+			<body class="rocx-admin">
+				<Errored fallback={|problem, _retry|
+					<div class="shell bare">
+						<main>
+							{Html.component(|| HttpStatusCode.view!({ code: Errored.status_of(problem) }))}
+							<header class="top"><div class="top-title"><p class="eyebrow">Tables</p><h1>{if (Errored.status_of(problem) == 403) "Not for you" else "The tables can't be shown"}</h1></div></header>
+							<section class="panel"><div class="callout tone-bad"><Icon name="alert" /><div><p class="problem">{if (Errored.status_of(problem) == 403) "This admin isn't open to you." else problem}</p></div></div></section>
+						</main>
+					</div>
+				}>
+				<div class="shell">
+					<Side brand={Tables} name={frame!().title} note={frame!().note} home={Paths.root} to_app="/" foot={if (frame!().edit) "Changes are written to the database as each form is sent." else "Read only: you may look here, not change anything."}>
+						{if !frame!().back.href.is_empty() {
+							<a class="back" href={frame!().back.href}><Icon name="back" /><span class="label">{frame!().back.label}</span></a>
+						}}
+						{if !frame!().items.is_empty() {
+							<>
+								<NavLink href={Paths.root} icon="overview" tone="accent" count="" on={on!().is_empty()}>All tables</NavLink>
+								<p class="nav-label">Tables</p>
+							</>
+						}}
+						{...frame!().items.map(|item|
+							<NavLink key={item.name} href={item.href} icon="table" tone="neutral" count="" on={on!() == item.name}>{item.label}</NavLink>
+						)}
+					</Side>
+					<main>
+						{if frame!().problems.is_empty() {
+							<>{...children}</>
+						} else {
+							<>
+								<HttpStatusCode code={500} />
+								<header class="top"><div class="top-title"><p class="eyebrow">{frame!().title}</p><h1>The admin's options</h1></div></header>
+								<section class="panel">
+									<div class="callout tone-bad">
+										<Icon name="alert" />
+										<div>
+											<p class="problem">They name what the schema doesn't have, so the admin shows nothing until they are mended:</p>
+											<ul class="problem">{...frame!().problems.map(|problem| <li key={problem}>{problem}</li>)}</ul>
+										</div>
+									</div>
+								</section>
+							</>
+						}}
+					</main>
+				</div>
+				</Errored>
+			</body>
+		</html>
+	</>
+}

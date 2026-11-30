@@ -3,29 +3,6 @@
 The admin works today without any of these: every page, form and check in the README runs on the
 server platform as it is. Each proposal below makes it simpler to use.
 
-## `AdminPage` taking `Db` itself
-
-**Status (2026-11-28).** Open, and small now. A package may name the server platform since D-033,
-and list the modules the browser can compile in `browser.roc`. This one does, for the jobs console's
-server code (D-034, D-167). `AdminPage` stays on no platform, its effects handed in, so a page in the browser can still
-show the tables admin (the docs site does).
-
-**Problem.** Every route hands the same record in:
-
-```roc
-respond! = |{ request, context, .. }| AdminPage.respond!(request, context, admin, { all!: Db.all!, run!: Db.run!, random!: Random.bytes!, backend!: Db.backend! })
-```
-
-It is checked by the compiler, but every app writes it, and `AdminPage` can't use what only the
-server has (`Log`, to note who changed what).
-
-**Proposal.** A server-only module beside `Jobs` (in `main.roc`, not in `browser.roc`), say
-`AdminRoute.respond!(request, context, config)`, which calls `AdminPage.respond!` with the server's
-effects. `AdminPage` keeps its four arguments for a page that shows the admin without a server.
-Nothing outside this package changes.
-
-**What depends on it.** The README's route file, and the docs site's admin page.
-
 ## Rows of any shape from `Db`
 
 **Problem.** `Db.all!` decodes each row into a record the caller names, which an admin can't: its
@@ -65,6 +42,12 @@ themselves, and `Sql.text_of` would keep only its formatting of moments.
 - **The jobs console is a route tree** (D-167): Roc Solid pages in its own document, mounted by the
   app's `+mount.roc`, not HTML a route's handler wrote. Its look is `Console` (the shared rules, as
   one stylesheet) and the package's components.
+- **The tables admin is a route tree too** (D-167): its pages are `Tables/routes/`, mounted by a
+  `+mount.roc`, and its endpoints' handlers (`Tables`) run on the server and call `Db` themselves,
+  so an app hands in no effects (what the proposal "`AdminPage` taking `Db` itself" asked). Its
+  pages' data is `TablesView`, on no platform, and the docs site draws its pages with its pure
+  components. Its paths name the table (`/admin/db/books/row?k.id=7`), which the tree's own
+  folders give, with no routing feature (the old open question on URLs).
 - **A package, not a platform feature** (D-034): nothing in the admin needs the host, most of it is
   pure Roc with `expect`s, and an app that doesn't use it doesn't build it. The jobs console moved here,
   not the admin into the platform.
@@ -80,9 +63,6 @@ themselves, and `Sql.text_of` would keep only its formatting of moments.
 - **A foreign key in a list.** It shows the value (`author_id` 1, a link to the author), not the
   author's name; showing names costs a join for each foreign key. Worth it by default?
 - **History.** Django's admin keeps a log of who changed what. The admin could write one through
-  `Log.info!` (with `AdminPage` taking `Db` itself, above), or to a table of its own (a migration of the package's,
+  `Log.info!` (`Tables` runs on the server), or to a table of its own (a migration of the package's,
   which a plugin can bring now, as packages/jobs does; the admin would have to become one). Which,
   if any?
-- **URLs.** Its pages are one path and a query (`/admin/db?table=books&k.id=7`), so an app needs one
-  route file. With a rest param in routes (`routes/admin/db/[...rest]/+server.roc`), they could be
-  `/admin/db/books/7`. Is that worth a routing feature?

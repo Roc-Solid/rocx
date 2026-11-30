@@ -10,8 +10,8 @@ import ../../../Ui/PageHero
 import ../../../Ui/TableWrap
 
 ## The admin package: what it is for, installing it, a first admin (code the site's server
-## compiles), its pages as the package renders them (from made-up tables, while this page renders),
-## its URLs, filters, access, options and widgets, how it works, the jobs console, its modules, and what
+## compiles), its pages as the tree's components draw them (from made-up tables, while this page
+## renders), its paths, filters, access, options and widgets, how it works, the jobs console, its modules, and what
 ## it doesn't do yet. All of it is static: the browser runs nothing here.
 meta = {
 	title: "Admin",
@@ -45,9 +45,9 @@ view! = |_|
 				no code to generate, nothing to keep in step with your schema.
 			</PageHero>
 			<p>
-				Mount it with one route file, behind your app's middleware. The package also draws the
-				<a href={"#jobs-page"}>jobs console</a>, the queue of <a href={Paths.ecosystem_jobs}>packages/jobs</a>,
-				on a route file of yours too.
+				Mount it with one file, behind your app's middleware: its pages are a route tree of the package's,
+				Roc Solid pages like your own. The package's <a href={"#jobs-page"}>jobs console</a>, the queue of
+				<a href={Paths.ecosystem_jobs}>packages/jobs</a>, is mounted the same way.
 			</p>
 
 			<Heading id="install">Installing it</Heading>
@@ -57,53 +57,45 @@ view! = |_|
 			</p>
 			<Code title={Sources.admin_header.file} source={Sources.admin_header.rocx} numbers={Bool.False} />
 			<p>
-				The package names the server platform (for the jobs console), so its <code>pf</code> must be your app's
-				platform file. The admin runs only on the server: nothing in the browser imports a
-				<code>+server.roc</code>, so the browser's half never compiles it.
+				The package names the server platform (for its endpoints), so its <code>pf</code> must be your app's
+				platform file. Its pages run in the browser too, where the app's half compiles only the package's
+				modules on no platform (its <code>browser.roc</code>).
 			</p>
 
 			<Heading id="first">A first admin</Heading>
 			<p>
-				Add a route file at the admin's path: <code>routes/admin/db/+server.roc</code> is
-				<code>/admin/db</code>. Its <code>respond!</code> hands every request to
-				<code>AdminPage.respond!</code> with:
+				Mount the package's route tree at the admin's path:
+				<code>routes/admin/db/+mount.roc</code> puts its pages at <code>/admin/db</code> and below it
+				(<a href={"${Paths.routing}#mounts"}>mounting a tree</a>). Its <code>mount</code> is
+				<code>Tables.mount</code> of the options: only <code>access</code> is required, and per table only
+				its <code>name</code>. <code>access</code> reads the context the folder's
+				<a href={"${Paths.routing}#middleware"}>middleware</a> handed on (here
+				<code>routes/admin/+middleware.roc</code>, <code>middleware = Middlewares.staff</code>, says who is
+				asking).
 			</p>
-			<ul>
-				<li>
-					the context from the route's <a href={"${Paths.routing}#middleware"}>middleware</a> (its
-					directory's
-					<code>+middleware.roc</code>, <code>middleware = Middlewares.staff</code>, says who is asking);
-				</li>
-				<li>
-					the options: only <code>mount</code> (the route's path) and <code>access</code> are required,
-					and per
-					table only its <code>name</code>;
-				</li>
-				<li>the effects the admin runs on: <code>Db.all!</code>, <code>Db.run!</code>,
-				<code>Random.bytes!</code> and <code>Db.backend!</code>.</li>
-			</ul>
 			<Code title={Sources.admin_route.file} source={Sources.admin_route.rocx} />
 			<p>
-				In your app these go in the route file. Here they are a module the compiler checks, but nothing
-				answers with them: the docs site has no database.
+				In your app, <code>routes/admin/db/+mount.roc</code> holds just the import and
+				<code>{"mount = Tables.mount({ … })"}</code>, at its top level. Here they are a module the compiler
+				checks, but nothing mounts it: the docs site has no database.
 			</p>
-			<Callout kind="note" title="Why you hand it Db.all!">
+			<Callout kind="note" title="A document of its own">
 				<p>
-					<code>AdminPage</code> uses no platform, so either half of an app can import the admin's modules
-					(this page renders the admin's pages that way, below). A module on no platform can't call
-					<code>Db</code>, so your route passes it the server's effects, and the compiler checks they fit.
-					<code>Db.backend!</code> tells the admin whether to write its statements for Postgres or SQLite.
+					The tree is its own document: none of your layouts or styles reach it, and it brings its own (the
+					consoles' look, <code>Console</code>). A link between it and your pages loads the other document.
+					Its pages read and send to its endpoints, under <code>/admin/db/api</code>, behind the same
+					middleware.
 				</p>
 			</Callout>
 
 			<Heading id="looks">What it looks like</Heading>
 			<p>
-				The package's <code>View</code> rendered these with this page, from a made-up catalog
-				(<code>books</code> and <code>authors</code>) and the options above. No database is asked, and the
-				frames are sandboxed: links and forms do nothing. Like the
-				<a href={"${Paths.ecosystem_jobs}#page"}>jobs
-				page</a>, they use the admin look: tables in a sidebar (across the top when narrow), a header with the
-				page's actions, panels, and light or dark to match your system.
+				The tree's own components (<code>TablesList</code>, <code>RowPage</code>) drew these as this page
+				rendered, from a made-up catalog (<code>books</code> and <code>authors</code>) and the options above.
+				No database is asked, and the frames are sandboxed: links and forms do nothing. Like the
+				<a href={"${Paths.ecosystem_jobs}#page"}>jobs console</a>, they use the consoles' look: tables in a
+				sidebar (across the top when narrow), a header with the page's actions, panels, and light or dark to
+				match your system.
 			</p>
 			<figure class="admin-preview">
 				<iframe class="list" title="The admin's list of books, as the package renders it" srcdoc={AdminPreview.list_page} sandbox="" loading="lazy"></iframe>
@@ -130,18 +122,18 @@ view! = |_|
 
 			<Heading id="pages">Its pages</Heading>
 			<p>
-				Every page is the admin's path plus a query, so one route file is enough. A query can name only the
-				tables and columns the app lets the admin show.
+				Each page is a path under the admin's, and what a list shows is its query. A path or a query can
+				name only the tables and columns the app lets the admin show.
 			</p>
 			<TableWrap>
 				<table>
-					<thead><tr><th>Query</th><th>Page</th></tr></thead>
+					<thead><tr><th>Path</th><th>Page</th></tr></thead>
 					<tbody>
-						<tr><td>(none)</td><td>the tables, each with its estimated row count (Postgres only), its comment, and a link to add a row</td></tr>
+						<tr><td><code>/admin/db</code></td><td>the tables, each with its estimated row count (Postgres only), its comment, and a link to add a row</td></tr>
 						<tr>
-							<td><code>?table=books</code></td>
+							<td><code>/admin/db/books</code></td>
 							<td>
-								its rows, 50 a page (<code>page=2</code>), counted and paged by the database; a search
+								its rows, 50 a page (<code>?page=2</code>), counted and paged by the database; a search
 								(<code>q=cloud</code>), a filter in each column (<code>has.title=cloud</code>,
 								<code>from.price=10</code>, <code>f.state=draft</code>,
 								<code>is.author_id=null</code>: see
@@ -149,15 +141,16 @@ view! = |_|
 								<code>sort=-price</code> for descending)
 							</td>
 						</tr>
-						<tr><td><code>?table=books&amp;k.id=21</code></td><td>a row's form: <code>k.</code> plus each primary-key column, so two-column keys work too</td></tr>
-						<tr><td><code>?table=books&amp;new</code></td><td>a new row's form, with its constant defaults filled in (<code>true</code>, <code>'draft'</code>, <code>0</code>)</td></tr>
-						<tr><td><code>?table=books&amp;k.id=21&amp;delete</code></td><td>a confirmation, and the button that deletes the row</td></tr>
+						<tr><td><code>/admin/db/books/row?k.id=21</code></td><td>a row's form: <code>k.</code> plus each primary-key column, so two-column keys work too</td></tr>
+						<tr><td><code>/admin/db/books/new</code></td><td>a new row's form, with its constant defaults filled in (<code>true</code>, <code>'draft'</code>, <code>0</code>)</td></tr>
+						<tr><td><code>/admin/db/books/delete?k.id=21</code></td><td>a confirmation, and the button that deletes the row</td></tr>
 					</tbody>
 				</table>
 			</TableWrap>
 			<p>
-				Sending a form adds, changes or deletes the row, then shows the row's page saying Saved. An update
-				writes only changed columns. If the database refuses (a price that isn't a number, an author books
+				Sending a form adds, changes or deletes the row, then shows the page that says so: the row's, saying
+				Added or Saved, or the list's, saying Deleted. A form works with no JavaScript too. An update writes
+				only changed columns. If the database refuses (a price that isn't a number, an author books
 				still name), the form comes back with what you sent and the database's reason. A table without a
 				primary key is listed, but its rows can't be opened.
 			</p>
@@ -196,7 +189,7 @@ view! = |_|
 
 			<Heading id="access">Who may use it</Heading>
 			<p>
-				The route's middleware runs first, so it can send a stranger to sign in. Then <code>access</code>
+				The folder's middleware runs first, so it can send a stranger to sign in. Then <code>access</code>
 				decides from the context it handed on:
 			</p>
 			<TableWrap>
@@ -210,20 +203,20 @@ view! = |_|
 				</table>
 			</TableWrap>
 			<p>
-				A form's POST must come from the same site (its <code>Origin</code> header) and send back its page's
-				token. The token lives in a cookie, <code>rocx_admin_csrf</code>: sent only to the admin's path,
-				unreadable by scripts (<code>HttpOnly</code>), and not sent with another site's form
-				(<code>SameSite=Lax</code>). Any other POST gets a 403 before a table is read.
+				A form's POST must come from a page of your app's own (its <code>Origin</code> header): one from
+				another site's page gets a 403 before a table is read. The platform checks that for every app
+				(<a href={"${Paths.safety}#origin"}>requests from other sites</a>), and the tree's endpoints check it
+				again (<code>{"Middleware.same_origin({})"}</code> in its <code>api/</code> folder), so an app that
+				lets other sites post to it (<code>cross_site: Allowed</code>) keeps its admin's forms its own.
 			</p>
 
 			<Heading id="options">Options</Heading>
-			<p><code>Admin.Config(context)</code> configures the admin. Only <code>mount</code> and
-			<code>access</code> are required.</p>
+			<p><code>Admin.Config(context)</code> configures the admin, and <code>Tables.mount</code> takes it.
+			Only <code>access</code> is required.</p>
 			<TableWrap>
 				<table>
 					<thead><tr><th>Field</th><th>What it is</th></tr></thead>
 					<tbody>
-						<tr><td><code>mount : Str</code></td><td>the route's path</td></tr>
 						<tr><td><code>{"access : context -> [Edit, ReadOnly, Refused]"}</code></td><td>what someone may do, decided from the middleware's context</td></tr>
 						<tr><td><code>tables : List(Admin.Table)</code></td><td>the tables it shows, in order, with their options (none by default)</td></tr>
 						<tr><td><code>include : [Listed, All]</code></td><td><code>Listed</code> (the default) shows only those tables; <code>All</code> adds every other table of the schema, with default options, except the platform's own (<code>rocx_…</code>)</td></tr>
@@ -313,9 +306,10 @@ view! = |_|
 				cells to 81 characters, so the page can tell one was cut; a key is never cut.
 			</p>
 			<p>
-				Pages go out with <code>Content-Security-Policy: default-src 'none'</code> (no script, nothing loaded
-				from elsewhere, forms sent only to this site), <code>X-Frame-Options: DENY</code> and
-				<code>Cache-Control: no-store</code>, and every value is escaped.
+				Each page reads its data from the tree's endpoints as JSON, built by <code>TablesView</code>: every
+				page's frame (<code>GET /admin/db/api</code>: the title, the tables), a list
+				(<code>GET /admin/db/api/books?…</code>), a row. Its pages go out with your app's headers, as its
+				other pages do, and ask search engines to pass them by (<code>noindex</code>).
 			</p>
 
 			<Heading id="jobs-page">The jobs console</Heading>
@@ -330,40 +324,40 @@ view! = |_|
 			</p>
 			<Code title="routes/(admin)/admin/jobs/+mount.roc" source={"import admin.Jobs\n\nmount = Jobs.mount({ back: { label: \"Status admin\", href: \"/admin\" } })"} numbers={Bool.False} />
 			<p>
-				The tables admin and the dev mailbox of <a href={Paths.ecosystem_email}>packages/email</a> share one
-				look (<code>Look</code>, and <code>AdminHtml</code> on it), which the jobs console has too
-				(<code>Console</code>). Each has its own mark at the top of its sidebar and in its tab, Roc Solid's
-				bird: perched on a table here, on a conveyor belt in the jobs console, a letter in its beak in the
-				mailbox. Each sidebar ends with <strong>Back to the app</strong>; the tables admin's goes to the app
-				page the reader came from (kept in a cookie until the browser closes, so the page's filters and forms
-				keep it), or to the front page, <code>/</code>, when they came from nowhere (a typed address, a
-				bookmark) or another site. The stories catalog has it too.
+				The tables admin and the jobs console share one look (<code>Console</code>) and the package's
+				components; the dev mailbox of <a href={Paths.ecosystem_email}>packages/email</a> looks the same,
+				drawn as HTML for now (<code>AdminHtml</code>, on <code>Look</code>). Each has its own mark at the top
+				of its sidebar and in its tab, Roc Solid's bird: perched on a table here, on a conveyor belt in the
+				jobs console, a letter in its beak in the mailbox. Each sidebar ends with
+				<strong>Back to the app</strong>, to the front page, <code>/</code>. The stories catalog has it too.
 			</p>
 
 			<Heading id="modules">The modules</Heading>
 			<p>
-				<code>AdminPage</code> is the one module with effects: those your route hands it.
-				<code>Jobs</code> and <code>AdminHtml</code> run on the server platform. The rest is plain Roc on
-				no platform; <code>roc test packages/admin/main.roc</code> runs their <code>expect</code>s. The jobs
-				console's pages are its route tree's, its parts the package's components (<code>components/</code>).
+				<code>Tables</code>, <code>Jobs</code> and <code>AdminHtml</code> run on the server platform. The
+				rest is plain Roc on no platform, which the browser has too; <code>roc test
+				packages/admin/main.roc</code> runs their <code>expect</code>s. The consoles' pages are their route
+				trees' (<code>Tables/routes/</code>, <code>Jobs/routes/</code>), their parts the package's components
+				(<code>components/</code>: a list, a row's page and form, a field, a cell, a filter, the sidebar, its
+				links, icons).
 			</p>
 			<TableWrap>
 				<table>
 					<thead><tr><th>Module</th><th>What it does</th></tr></thead>
 					<tbody>
 						<tr><td><code>Admin</code></td><td>the options (<code>Config</code>, <code>Table</code>, <code>Access</code>), what they name that the schema doesn't have (<code>problems</code>), and what they mean for a table: <code>showing</code>, <code>listed</code>, <code>searchable</code>, <code>writable</code>, <code>title</code>, <code>ordering</code>, <code>widget</code></td></tr>
-						<tr><td><code>AdminPage</code></td><td><code>respond!(request, context, config, effects)</code>: the access check, the token, the catalog, then the page or the form</td></tr>
+						<tr><td><code>Tables</code></td><td>the tables admin's mount (<code>mount(config)</code>, for a <code>+mount.roc</code>) and its endpoints' handlers: every page's frame (<code>frame!</code>), a list (<code>listed!</code>), a row (<code>row!</code>), a new row's form (<code>blank!</code>), the question before deleting one (<code>deleting!</code>), and the forms (<code>create!</code>, <code>update!</code>, <code>delete!</code>) (server only)</td></tr>
+						<tr><td><code>TablesView</code></td><td>the tables admin's data as its endpoints send it (<code>Frame</code>, <code>Listed</code>, <code>Row</code>, <code>Deleting</code>), made from the catalog and the options, and its links (<code>list_link</code>, <code>row_link</code>, <code>new_link</code>, <code>delete_link</code>)</td></tr>
 						<tr><td><code>Catalog</code></td><td>the statements that read the schema, on Postgres or SQLite, and <code>read</code> (<code>read_sqlite</code>), their rows as tables</td></tr>
 						<tr><td><code>Sql</code></td><td><code>ident</code>, <code>contains</code> (a search's or a filter's pattern), the conditions a list's rows meet, and the statements: <code>rows</code>, <code>count</code>, <code>one</code>, <code>insert</code>, <code>update</code>, <code>delete</code>, <code>titles</code></td></tr>
 						<tr><td><code>Widget</code></td><td>a column's widget from its type (<code>of</code>), its input (<code>input</code>), what a form's text writes (<code>param</code>), whether it changed (<code>same</code>), a new row's value (<code>initial</code>)</td></tr>
 						<tr><td><code>Listing</code></td><td>a list's search, filters, sort and page, read from the query and written back (<code>read</code>, <code>params</code>, <code>conditions</code>, <code>order</code>, <code>key</code>); each column's filter (<code>kind</code>) and the check of its values (<code>check</code>)</td></tr>
 						<tr><td><code>Paging</code></td><td><code>of(total, size, asked)</code>, <code>offset</code>, <code>shows</code>, <code>links</code>: the first two pages, three each side of this one, the last two</td></tr>
-						<tr><td><code>View</code></td><td>each page's HTML: <code>index_page</code>, <code>list_page</code>, <code>row_page</code>, <code>delete_page</code>, <code>problem_page</code>, <code>problems_page</code>, and the sidebar (<code>side</code>)</td></tr>
-						<tr><td><code>Look</code></td><td>the admin look: the rules every admin page shares (<code>shared</code>) and its helpers (<code>side</code>, <code>header</code>, <code>panel</code>, <code>empty</code>, <code>icon</code>, <code>button_with</code>), light and dark; the tables admin's own rules, its document, and the headers it is sent with</td></tr>
+						<tr><td><code>Look</code></td><td>the admin look as HTML, which the dev mailbox is drawn with: the rules every page shares (<code>shared</code>), its helpers (<code>side</code>, <code>header</code>, <code>panel</code>, <code>empty</code>, <code>icon</code>, <code>button_with</code>) and its document, light and dark; the marks (<code>Brand</code>, <code>brand_shapes</code>, <code>brand_icon_url</code>); and the tables admin's own rules (<code>tables_rules</code>)</td></tr>
 						<tr><td><code>Form</code></td><td>a query's or a form's fields, decoded, and links, encoded</td></tr>
 						<tr><td><code>Jobs</code></td><td>the jobs console's mount (<code>{"mount({ back })"}</code>, for a <code>+mount.roc</code>) and its endpoints' handlers: its data for a query (<code>view!</code>), one job (<code>detail!</code>), an action (<code>act!</code>), its stream of changes (<code>changes!</code>) (server only)</td></tr>
 						<tr><td><code>JobsView</code></td><td>the jobs console's data as its endpoints send it (<code>View</code>, <code>Row</code>, <code>Detail</code>, <code>Action</code>), and the words and numbers its pages say: times, spans, a schedule in words, a job's timeline, its input laid out</td></tr>
-						<tr><td><code>Console</code></td><td>the jobs console's stylesheet, which its tree's root layout puts in its head</td></tr>
+						<tr><td><code>Console</code></td><td>the consoles' stylesheet (the jobs console's and the tables admin's), which each tree's root layout puts in its head</td></tr>
 						<tr><td><code>AdminHtml</code></td><td>the dev mailbox's pages, on <code>Look</code>: a page with its stream of changes, times, links (server only)</td></tr>
 					</tbody>
 				</table>
@@ -383,10 +377,8 @@ view! = |_|
 				takes a value.</li>
 				<li>A foreign key or a check over several columns gives no widget: each column is edited alone.</li>
 				<li>No actions on several rows at once, and no history of who changed what.</li>
-				<li>
-					Every route passes the effects. A server-only module could pass them itself, so a route would be
-					<code>respond!(request, context, admin)</code>; the package's <code>PROPOSALS.md</code> has it.
-				</li>
+				<li><strong>Back to the app</strong> goes to the front page, not yet to the page the reader came
+				from.</li>
 			</ul>
 			<Note>
 				The <a href="https://github.com/Roc-Solid/rocx/tree/master/packages/admin">package's README</a> is

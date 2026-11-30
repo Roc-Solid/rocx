@@ -128,7 +128,7 @@ the server names the server platform there and lists what the browser may import
 development paths under `/__rocx/`. A plugin adds no routes: a package exports `*_route!` handlers,
 and the app's own route files call them, so every URL is a route file behind its folder's
 middleware; a package with pages of its own ships a route tree, which the app's `+mount.roc` puts
-at a path (D-167: packages/admin's jobs console). Something goes into a platform only if it needs the host or the transpiler.
+at a path (D-167, D-168: packages/admin's jobs console and tables admin). Something goes into a platform only if it needs the host or the transpiler.
 
 ## A request on the server
 

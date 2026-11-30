@@ -1,0 +1,123 @@
+import pf.Html
+import admin.TablesView
+import Cell
+import Empty
+import Icon
+import ListFilter
+import Notice
+
+## The tables admin's list of a table's rows (`TablesView.Listed`, D-167): its heading over the trail
+## back (the admin's `title` and front page, `home`), what a form just did, its search, a filter under
+## each column's heading (a form of them, with a button that sends it), a click on a heading to sort,
+## its rows, each a link to its page, and its pages. Every link and form is the list with another
+## query. Pure, so the docs draw it too (`Html.to_str`).
+##
+##     <TablesList listed={listed!()} title={frame!().title} home={Paths.root} />
+TablesList := [].{
+	view : { listed : TablesView.Listed, title : Str, home : Str } -> Html
+	view = |{ listed, title, home }|
+		<>
+			<header class="top">
+				<div class="top-title">
+					<p class="eyebrow"><a href={home}>{title}</a> · <code>{listed.table}</code></p>
+					<h1>
+						{listed.label}
+						{if !listed.comment.is_empty() {
+							<span class="meta">{listed.comment}</span>
+						}}
+					</h1>
+				</div>
+				<div class="top-actions">
+					{if !listed.add.is_empty() {
+						<a class="btn primary" href={listed.add}><Icon name="plus" />Add</a>
+					}}
+				</div>
+			</header>
+			{if !listed.notice.is_empty() {
+				<Notice tone="good" icon="check" title="" text={listed.notice} />
+			}}
+			<section class="panel rows-panel">
+				{if listed.search.shown or !listed.heads.is_empty() {
+					<div class="tools">
+						{if listed.search.shown {
+							<form class="search" method="get" action={listed.list}>
+								{...listed.search.kept.map(|(name, value)| <input key={name} type="hidden" name={name} value={value} />)}
+								<input type="search" name="q" value={listed.search.value} aria-label="Search" placeholder={listed.search.placeholder} />
+								<button class="btn"><Icon name="search" />Search</button>
+								{if !listed.search.clear.is_empty() {
+									<>{" "}<a href={listed.search.clear}>Clear</a></>
+								}}
+							</form>
+						}}
+						{if !listed.heads.is_empty() {
+							<span class="filtering">
+								<button class="btn" form="filters"><Icon name="filter" />Filter</button>
+								{if !listed.filters.clear.is_empty() {
+									<>{" "}<a href={listed.filters.clear}>Clear filters</a></>
+								}}
+							</span>
+						}}
+					</div>
+				}}
+				{if listed.heads.is_empty() {
+					<Empty icon="table" title="No columns to show" line="The app's options for this table list none, or hide them all." />
+				} else {
+					<form id="filters" class="filters" method="get" action={listed.list}>
+						{...listed.filters.kept.map(|(name, value)| <input key={name} type="hidden" name={name} value={value} />)}
+						<div class="rows">
+							<table>
+								<thead>
+									<tr>
+										{...listed.heads.map(|head|
+											<th key={head.label}><a class:on={!head.arrow.is_empty()} href={head.href}>{head.label}{if (head.arrow.is_empty()) "" else " ${head.arrow}"}</a></th>
+										)}
+									</tr>
+									<tr class="filter">
+										{...listed.heads.map(|head| <td key={head.label}><ListFilter filter={head.filter} /></td>)}
+									</tr>
+								</thead>
+								<tbody>
+									{if listed.rows.is_empty() {
+										<tr><td class="none" colspan={listed.heads.len().to_str()}>{listed.empty}</td></tr>
+									} else {
+										<>
+											{...listed.rows.map_with_index(|row, i|
+												<tr key={i}>
+													{...row.cells.map_with_index(|cell, at|
+														if at == 0 and !row.href.is_empty() {
+															# The first cell opens the row: its text alone, a foreign key's link would be a link in a link.
+															<td key={at}><a href={row.href}>{if (cell.null) "null" else if (cell.text.is_empty()) "(empty)" else cell.text}</a></td>
+														} else if cell.null {
+															<td key={at} class="null">null</td>
+														} else {
+															<td key={at}><Cell cell={cell} /></td>
+														}
+													)}
+												</tr>
+											)}
+										</>
+									}}
+								</tbody>
+							</table>
+						</div>
+					</form>
+				}}
+				{if listed.pages.total > 0 {
+					<div class="panel-foot">
+						<span>{"${listed.pages.first.to_str()}–${listed.pages.last.to_str()} of ${listed.pages.total.to_str()}"}</span>
+						{if !listed.pages.links.is_empty() {
+							<nav class="pager" aria-label="Pages">
+								{...listed.pages.links.map_with_index(|link, i|
+									if link.gap {
+										<span key={i} class="gap">…</span>
+									} else {
+										<a key={i} class:on={link.on} aria-current??={if (link.on) "page" else ""} href={link.href}>{link.label}</a>
+									}
+								)}
+							</nav>
+						}}
+					</div>
+				}}
+			</section>
+		</>
+}

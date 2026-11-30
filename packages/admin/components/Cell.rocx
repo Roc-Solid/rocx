@@ -1,0 +1,24 @@
+import pf.Html
+import admin.TablesView
+
+## A value as the tables admin shows it (`TablesView.Cell`, D-167): its text, `null` muted, a moment
+## in UTC with `UTC` after it, JSON in a monospace font, and a link to the row a foreign key refers
+## to.
+##
+##     <Cell cell={row.cells.first() ?? none} />
+Cell := [].{
+	view : { cell : TablesView.Cell } -> Html
+	view = |{ cell }| {
+		shown =
+			if cell.null {
+				<span class="null">null</span>
+			} else if cell.code {
+				<code>{cell.text}</code>
+			} else if cell.utc {
+				<>{cell.text} <span class="muted">UTC</span></>
+			} else {
+				<>{cell.text}</>
+			}
+		if (cell.href.is_empty() or cell.null) shown else <a href={cell.href}>{shown}</a>
+	}
+}

@@ -10155,3 +10155,56 @@ came from (it goes to `/`).
 
 **Reversible:** yes: a tree's files become route files of the app's again, or its HTML returns to a
 handler.
+
+## D-168 The tables admin is a mounted tree too: paths for its pages, JSON from its endpoints, the platform's origin check for its forms
+
+**Status.** Built (2026-11-30), the second step of D-167, which the maintainer asked for: every admin
+page a Roc Solid page.
+
+**Context.** packages/admin's tables admin was a `+server.roc` an app wrote, whose `respond!` handed
+every request to `AdminPage.respond!` with four effects (`Db.all!`, `Db.run!`, `Random.bytes!`,
+`Db.backend!`), so that `AdminPage` could stay on no platform. It answered whole HTML documents built
+from strings (`View`, `Look`), at one path plus a query (`/admin/db?table=books&k.id=7`), guarded its
+forms with a token in a cookie (`rocx_admin_csrf`), and sent its pages with a policy that forbade any
+script. The docs site showed its pages by calling `View` and putting the HTML in `<iframe srcdoc>`.
+Its sidebar's note said "Tables, in Postgres" on SQLite too.
+
+**Decision.** The admin is `Tables/routes/`, mounted by `mount = Tables.mount({ … })` in a
+`+mount.roc` (the options are `Admin.Config` less its `mount`, as the tree knows where it is).
+
+- **Pages.** A path each, from the tree's folders: `/admin/db`, `/admin/db/books` (its search,
+  filters, sort and page still the query), `/admin/db/books/row?k.id=7`, `/admin/db/books/new`,
+  `/admin/db/books/delete?k.id=7`. The root layout draws the sidebar from `GET api` (the frame:
+  title, the database it reads, the tables, what the visitor may do) and a page per path. A form is
+  `use_submission!` over a typed endpoint, and works as a plain form too (the server's redirect, or
+  the form again with what was sent).
+- **Endpoints.** Under `api/`, answering `TablesView`'s records as JSON (`Frame`, `Listed`, `Row`,
+  `Deleting`): their handlers are `Tables`'s, on the server platform, calling `Db` themselves, so an
+  app hands in nothing. A refusal is a status (403, 404, 409, 422), a done form a redirect to the page
+  that says so (`?done=saved`).
+- **Forms from other sites.** The token goes. The platform refuses a POST from another site's page
+  for every app (D-103), and the tree's `api/+middleware.roc` (`Middleware.same_origin({})`) checks
+  it again, so an app with `cross_site: Allowed` keeps the admin's forms its own.
+- **Its parts are the package's components.** `TablesList`, `RowPage`, `Field`, `Cell`,
+  `ListFilter` and `Notice` take values only, so they are pure (`view`), and `Html.to_str` renders
+  them: the docs site's previews are the tree's own markup, in the console's look, with no copy.
+  `RowForm` is the effectful one, giving `RowPage` what a submission says.
+- **On the way.** The transpiler wrapped a `.map` row in `Html.template` even when the row's root was
+  an `if` or a `match`; a template's skeleton is one per place in the file, so rows whose branches
+  differed hydrated against the wrong skeleton (empty cells). Such a row is now its markup alone. The
+  note under the sidebar's title names the database the app runs on. The test driver (D-166): a
+  point that holds still but is outside the viewport is scrolled into view again before a click, as
+  Gecko goes on with a smooth scroll to a field's caret after the caller's instant `scrollIntoView`
+  and left the row form's Save button out of view.
+
+**Why.** The same as D-167's: the admin's pages are written and checked as an app's are, navigate in
+place and update only what changed, and the app says where with one file. Paths read better than a
+query for which page it is, and the folders give them for free.
+
+**Costs.** The admin's pages are in the app's wasm. Its pages are sent with the app's headers, no
+longer with a policy that forbids script (they are pages of the app's, script and all). "Back to the
+app" goes to `/`, not to the page the reader came from (as the jobs console's, D-167). `AdminPage`,
+`View` and `Look.headers` are gone; an app's `+server.roc` for the admin fails to build (no
+`admin.AdminPage`), and its links to `?table=` go to the index.
+
+**Reversible:** yes, as D-167's.

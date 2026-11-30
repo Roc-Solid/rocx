@@ -209,9 +209,10 @@ post! : { request : Server.Request, params : {}, context : Gate.Member, body : {
 sessions (packages/auth), AI (packages/ai) and more. A plugin adds no routes (D-116): every URL is a
 file under `routes/`. A package that answers requests (auth's sign-in steps, storage's signed links)
 offers handlers a route file calls with a one-line `respond!`; one with pages of its own (packages/
-admin's jobs console) offers a route tree, which a `+mount.roc` puts at its folder's path, behind
-that folder's middleware: `mount = Jobs.mount({ back: { label: "Admin", href: "/admin" } })` with
-`import admin.Jobs` (D-167). The tree has its own document; none of your layouts reach into it. Each
+admin's jobs console and tables admin) offers a route tree, which a `+mount.roc` puts at its
+folder's path, behind that folder's middleware: `mount = Jobs.mount({ back: { label: "Admin", href:
+"/admin" } })` with `import admin.Jobs`, or `mount = Tables.mount({ access, tables })` with
+`import admin.Tables` (D-167, D-168). The tree has its own document; none of your layouts reach into it. Each
 package's README says what it adds, the settings it reads and the route files it wants. Import a
 package's module by its name (`import auth.Auth`); never copy a package's code into the app.
 

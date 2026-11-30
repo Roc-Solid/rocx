@@ -1,0 +1,19 @@
+import pf.Html
+import pf.Solid exposing [create_memo!]
+import pf.Title
+import admin.TablesView
+import admin.RowForm
+import ../../../Generated/Api
+import ../../../Generated/Paths
+
+## A new row's form: each column a new row's form writes, its default where that is a constant.
+view! = |{ params }| {
+	row! : () => TablesView.Row
+	row! = create_memo!(|| Api.get_api_table_new({ table: params.table }).read!())
+	frame! : () => TablesView.Frame
+	frame! = create_memo!(|| Api.get_api({}).read!())
+	<>
+		<Title>{"${row!().heading} · ${frame!().title}"}</Title>
+		<RowForm row={row!()} title={frame!().title} home={Paths.root} send={Api.post_api_table_new({ table: params.table })} />
+	</>
+}

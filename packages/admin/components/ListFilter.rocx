@@ -1,0 +1,28 @@
+import pf.Html
+import admin.TablesView
+
+## A column's filter, under its heading in the tables admin's list (`TablesView.Filter`, D-167): an input of a text it contains or
+## is, a range's two, or a select of its values; a select of empty or not; and a note of a value
+## the list ignored.
+ListFilter := [].{
+	view : { filter : TablesView.Filter } -> Html
+	view = |{ filter }| {
+		input = |given| <input type={given.type} step??={given.step} name={given.field} value={given.value} aria-label={given.label} placeholder??={given.placeholder} aria-invalid??={if (given.invalid) "true" else ""} />
+		select = |given|
+			<select class??={given.class} name={given.field} aria-label={given.label} aria-invalid??={if (given.invalid) "true" else ""}>
+				<option value="">any</option>
+				{...given.options.map(|(value, text)| <option key={value} value={value} selected?={value == given.selected}>{text}</option>)}
+			</select>
+			<>
+				{match filter.kind {
+					"range" => <div class="range"><span>from</span>{input(filter.from)}<span>to</span>{input(filter.to)}</div>
+					"select" => select(filter.select)
+					_ => input(filter.text)
+				}}
+				{if !filter.nulls.field.is_empty() {
+					select(filter.nulls)
+				}}
+				{...filter.notes.map(|note| <span key={note} class="note">{note}</span>)}
+			</>
+	}
+}

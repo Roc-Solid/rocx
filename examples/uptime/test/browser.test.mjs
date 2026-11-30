@@ -2,7 +2,8 @@
 // hydrated strictly: the status page follows a monitor down and up again without a reload, through
 // the live channel; the subscribe form answers in place; and packages/admin's jobs console, the
 // tree mounted at /admin/jobs (D-167), opens a job's drawer and filters in place, follows the queue
-// live and runs a schedule now, on a SQLite file of its own. Each engine has a server and a target
+// live and runs a schedule now; its tables admin, the tree at /admin/db (D-168), searches and sorts
+// a list in place and saves, refuses, adds and deletes rows; each on a SQLite file of its own. Each engine has a server and a target
 // of its own; an engine whose browser isn't there is skipped.
 import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
@@ -118,6 +119,86 @@ eachEngine("the jobs console in a browser", (engine) => {
 		assert.equal(await tab.page.eval("performance.getEntriesByType('navigation').length"), loads, "no reload, all along");
 
 		// The link back to the app's own admin: another tree's page, its document loaded.
+		await (await tab.getByRole("link", { name: "Status admin" })).click();
+		await tab.findByRole("heading", { level: 1, name: "Admin" });
+		assert.notEqual(await tab.page.eval("document.body.className"), "rocx-admin", "the app's layout again");
+		assert.deepEqual(tab.errors, []);
+	});
+});
+
+eachEngine("the tables admin in a browser", (engine) => {
+	let target;
+	let running;
+	let browser;
+	before(async () => {
+		browser = await launchBrowser({ engine });
+		target = await fakeTarget();
+		running = await start(await build(), target);
+	});
+	after(async () => {
+		await browser?.close();
+		await running?.stop();
+		await target?.close();
+	});
+
+	test("packages/admin's tables admin, a tree mounted at /admin/db (D-168): a list searched and sorted in place; a row saved, refused with what was sent kept, added and deleted, each saying so, with no reload", async () => {
+		const { app, db } = running;
+		const id = await watch(db, target, { name: "Acme Ledger", path: "/ledger" });
+		const person = await admin(app);
+		const tab = await browser.open(`${app.url}/admin/db/monitors`, { cookies: person.cookies });
+		await tab.findByRole("heading", { level: 1, name: /^Monitors/ });
+		assert.equal(await tab.page.eval("document.body.className"), "rocx-admin", "the tree's own document, none of the app's layout");
+		const loads = await tab.page.eval("performance.getEntriesByType('navigation').length");
+		const at = () => tab.page.eval("location.pathname + location.search");
+		const names = () => tab.page.eval(`[...document.querySelectorAll("tbody tr")].map((row) => row.cells[1]?.textContent.trim()).join("|")`);
+		const notice = () => tab.page.eval(`document.querySelector(".notice")?.textContent.trim() ?? ""`);
+
+		// The search, in place.
+		await (await tab.getByRole("searchbox", { name: "Search" })).fill("ledger");
+		await (await tab.getByRole("button", { name: "Search" })).click();
+		await tab.waitFor(async () => (await at()) === "/admin/db/monitors?q=ledger" && (await names()) === "Acme Ledger", { ms: 8000 });
+
+		// A heading sorts, and again the other way.
+		await (await tab.getByRole("link", { name: "Clear" })).click();
+		await tab.waitFor(async () => (await at()) === "/admin/db/monitors" && (await names()).includes("|"), { ms: 8000 });
+		const arrow = () => tab.page.eval(`document.querySelector("thead a.on")?.textContent ?? ""`);
+		await tab.page.click("thead th:nth-child(2) a");
+		// The list read again, and its links with it, before the heading is clicked again.
+		await tab.waitFor(async () => (await at()).includes("sort=name") && (await arrow()).includes("▲"), { ms: 8000 });
+		await tab.page.click("thead th:nth-child(2) a");
+		await tab.waitFor(async () => (await at()).includes("sort=-name"), { ms: 8000 });
+		await tab.waitFor(async () => {
+			const shown = (await names()).split("|");
+			return shown.length > 1 && shown.join("|") === [...shown].sort().reverse().join("|");
+		}, { ms: 8000 });
+
+		// A row's form: saved, then refused by the table's check, what was typed kept.
+		await (await tab.getByRole("link", { name: String(id) })).click();
+		await tab.findByRole("heading", { level: 1, name: "Acme Ledger" });
+		await (await tab.getByLabelText("Name")).fill("Acme Ledger EU");
+		await (await tab.getByRole("button", { name: "Save" })).click();
+		await tab.waitFor(async () => (await at()) === `/admin/db/monitors/row?k.id=${id}&done=saved` && (await notice()) === "Saved.", { ms: 8000 });
+		assert.equal((await db.sql`select name from monitors where id = ${id}`)[0].name, "Acme Ledger EU");
+		await (await tab.getByLabelText("Expected status")).fill("99");
+		await (await tab.getByRole("button", { name: "Save" })).click();
+		const refused = await tab.findByRole("alert", {}, { ms: 8000 });
+		assert.match(refused.node.text, /Not saved/);
+		assert.equal(await tab.page.eval(`document.querySelector("input[name='v.expected_status']").value`), "99", "what was sent, kept");
+
+		// A subscriber added, then deleted.
+		await (await tab.getByRole("link", { name: "Subscribers" })).click();
+		await tab.findByRole("heading", { level: 1, name: /^Subscribers/ });
+		await (await tab.getByRole("link", { name: "Add" })).click();
+		await (await tab.findByLabelText("Email")).fill("grace@example.com");
+		await (await tab.getByRole("button", { name: "Add" })).click();
+		await tab.waitFor(async () => (await at()).includes("done=created") && (await notice()) === "Added.", { ms: 8000 });
+		await (await tab.getByRole("link", { name: "Delete" })).click();
+		await (await tab.findByRole("button", { name: "Delete" })).click();
+		await tab.waitFor(async () => (await at()) === "/admin/db/subscribers?done=deleted" && (await notice()) === "Deleted.", { ms: 8000 });
+		assert.equal((await db.sql`select count(*) as n from subscribers where email = ${"grace@example.com"}`)[0].n, 0);
+		assert.equal(await tab.page.eval("performance.getEntriesByType('navigation').length"), loads, "no reload, all along");
+
+		// The link back to the app's own admin: its document loaded.
 		await (await tab.getByRole("link", { name: "Status admin" })).click();
 		await tab.findByRole("heading", { level: 1, name: "Admin" });
 		assert.notEqual(await tab.page.eval("document.body.className"), "rocx-admin", "the app's layout again");

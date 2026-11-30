@@ -1,26 +1,31 @@
+import pf.Html
 import admin.Admin
 import admin.Catalog
+import admin.Console
 import admin.Form
 import admin.Listing
 import admin.Look
 import admin.Paging
+import admin.RowPage
 import admin.Sql
-import admin.View
+import admin.TablesList
+import admin.TablesView
 import AdminRoute
 
-## The admin's pages as the docs show them: rendered with the page, by the package's own `View`,
-## from a made-up catalog (what Postgres's would say of two tables, `books` and `authors`) and
-## made-up rows, with the options the docs show (`AdminRoute.admin`). Nothing here asks a database.
+## The tables admin's pages as the docs show them: drawn with the page, by the package's own
+## components (`TablesList`, `RowPage`, as its tree's pages draw them), from a made-up catalog (what
+## Postgres's would say of two tables, `books` and `authors`) and made-up rows, with the options
+## the docs show (`AdminRoute.mount`). Nothing here asks a database.
 AdminPreview := [].{
 
 	## The list of books with a filter on, `price` from 10, as a whole HTML document, for a
 	## sandboxed frame: the made-up rows it keeps, and their count.
 	list_page : Str
 	list_page = {
-		state = Listing.read(books, Form.fields("table=books&from.price=10"))
+		state = Listing.read(books, Form.fields("from.price=10"))
 		kept = book_rows.keep_if(|each| (Dec.from_str(Catalog.cell(each, 4)) ?? 0) >= 10)
-		body = View.list_page(frame, { shown: books, state, page: Paging.of(kept.len(), 8, 1), rows: kept, notice: "" })
-		framed(Look.document({ brand: Tables, title: "Books · Database", sidebar: View.side(frame, Table("books")), body }))
+		listed = TablesView.listed({ mount: base, tables: shown_tables, access: Edit, shown: books, state, page: Paging.of(kept.len(), 8, 1), rows: kept, notice: "" })
+		framed("Books", TablesList.view({ listed, title: frame.title, home: frame.home }))
 	}
 
 	## A book's form, just saved, as a whole HTML document.
@@ -36,23 +41,22 @@ AdminPreview := [].{
 			("published_at", "2026-03-14T09:30:00"),
 			("blurb", "Cumulus, stratus and the rest,\nwith a chapter on fog."),
 		]
-		body = View.row_page(
-			frame,
-			{
-				shown: books,
-				key: [("id", "21")],
-				values: values.map(|(name, value)| { name, value, null: Bool.False }),
-				options: [{ column: "author_id", options: [("3", "Ines Hart"), ("1", "Mara Quill"), ("2", "Tomas Reed")] }],
-				problem: "",
-				notice: View.notice("saved"),
-			},
-		)
-		framed(Look.document({ brand: Tables, title: "A field guide to clouds · Database", sidebar: View.side(frame, Table("books")), body }))
+		shown_row = TablesView.row({
+			mount: base,
+			tables: shown_tables,
+			access: Edit,
+			shown: books,
+			key: [("id", "21")],
+			values: values.map(|(name, value)| { name, value, null: Bool.False }),
+			options: [{ column: "author_id", options: [("3", "Ines Hart"), ("1", "Mara Quill"), ("2", "Tomas Reed")] }],
+			notice: "saved",
+		})
+		framed("A field guide to clouds", RowPage.view({ row: shown_row, title: frame.title, home: frame.home, action: "${base}/api/books/row", problem: { title: "", why: "" }, sent: [], pending: Bool.False }))
 	}
 
 	## The query the statements are for.
 	query : Str
-	query = "table=books&q=cloud&f.state=published&from.price=10&sort=-price&page=2"
+	query = "q=cloud&f.state=published&from.price=10&sort=-price&page=2"
 
 	## The two statements the list runs for `query`: how many rows there are, then the page's.
 	statements : Str
@@ -108,14 +112,19 @@ catalog =
 
 ## The tables the docs' admin shows, with its options.
 shown_tables : List(Admin.Shown)
-shown_tables = Admin.showing(AdminRoute.admin, catalog)
+shown_tables = Admin.showing(AdminRoute.mount, catalog)
 
 books : Admin.Shown
 books = Admin.find(shown_tables, "books") ?? Admin.pair({ name: "books", comment: "", estimate: 0, columns: [], key: [] }, { name: "books" })
 
-## What each page knows: the admin's path, someone who may edit, and a form's token.
-frame : View.Frame
-frame = { mount: AdminRoute.admin.mount, title: AdminRoute.admin.title, tables: shown_tables, access: Edit, token: "3f9c0e7a51d24b8e9a6c2d417b0e85f1", back: AdminRoute.admin.back, to_app: "" }
+## Where the docs' admin is mounted (`routes/admin/db/+mount.roc`).
+base : Str
+base = "/admin/db"
+
+## What every page knows (the tree's `GET api`): the admin's title, the tables, and that the
+## visitor may edit.
+frame : TablesView.Frame
+frame = TablesView.frame({ mount: base, title: "Database", dialect: Postgres, back: { label: "", href: "" }, access: Edit, tables: shown_tables, problems: [] })
 
 ## The first page of books, as `Sql.rows` reads them: the listed columns, then the key.
 book_rows : List(Catalog.Row)
@@ -131,14 +140,21 @@ book_rows =
 		["16", "Letters from the coast", "1", "draft", "0.00"],
 	].map(|cells| { cells: cells.append(cells.first() ?? ""), nulls: cells.map(|cell| cell.is_empty()).append(Bool.False) })
 
-## A page in a frame of its own: its links open nowhere (a sandboxed frame opens no window).
-framed : Str -> Str
-framed = |document| document.replace_first("<head>", "<head><base target=\"_blank\">")
+## A page as the tree's root layout draws it, a whole HTML document for a frame of its own: the
+## console's look, the sidebar of the tables (books on), and the page. Its links open nowhere (a
+## sandboxed frame opens no window).
+framed : Str, Html -> Str
+framed = |title, page| {
+	tables = frame.items.map(|item| Look.nav_link({ href: item.href, icon: "table", tone: "neutral", label: Look.escape(item.label), count: "", on: item.name == "books" }))
+	nav = "${Look.nav_link({ href: frame.home, icon: "overview", tone: "accent", label: "All tables", count: "", on: Bool.False })}${Look.nav_label("Tables")}${Str.join_with(tables, "")}"
+	side = Look.side({ brand: Tables, name: frame.title, note: frame.note, home: frame.home, nav, to_app: "/", foot: "Changes are written to the database as each form is sent." })
+	"<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><meta name=\"color-scheme\" content=\"light dark\"><base target=\"_blank\"><title>${Look.escape(title)} · ${Look.escape(frame.title)}</title><style>${Console.css}</style></head><body class=\"rocx-admin\"><div class=\"shell\">${side}<main>${Html.to_str(page)}</main></div></body></html>"
+}
 
 ## A statement and its parameters, as SQL and a comment.
 said : Sql.Statement -> Str
 said = |statement| {
-	params = statement.params.map_with_index(|param, at| "$${(at + 1).to_str()} = ${param_text(param)}")
+	params = statement.params.map_with_index(|param, i| "$${(i + 1).to_str()} = ${param_text(param)}")
 	sql = statement.sql.replace_each(" from ", "\nfrom ").replace_each(" where ", "\nwhere ").replace_each(" order by ", "\norder by ").replace_each(" limit ", "\nlimit ")
 	"${sql}\n-- ${Str.join_with(params, ", ")}"
 }
@@ -153,6 +169,6 @@ param_text = |param|
 		Bool(yes) => if (yes) "true" else "false"
 	}
 
-expect AdminPreview.list_page.contains("<h1>Books</h1>") and AdminPreview.list_page.contains("1–6 of 6") and AdminPreview.list_page.contains("name=\"from.price\" value=\"10\"")
+expect AdminPreview.list_page.contains("<h1>Books") and AdminPreview.list_page.contains("1–6 of 6") and AdminPreview.list_page.contains("name=\"from.price\" value=\"10\"")
 expect AdminPreview.row_page.contains("<h1>A field guide to clouds</h1>") and AdminPreview.row_page.contains("Saved.")
 expect AdminPreview.statements.contains("\"price\" >= $3::numeric") and AdminPreview.statements.contains("-- $1 = '%cloud%', $2 = 'published', $3 = '10'")

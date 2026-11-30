@@ -35,8 +35,8 @@ view! = |_| {
 		<header>
 			<h1>Admin</h1>
 			<nav aria-label="Admin">
-				<a href="/admin/db?table=monitors&new">Add a monitor</a>
-				<a href="/admin/db?table=monitors">Edit monitors</a>
+				<a href="/admin/db/monitors/new">Add a monitor</a>
+				<a href="/admin/db/monitors">Edit monitors</a>
 				<a href="/admin/db">All tables</a>
 				<a href="/admin/jobs">Jobs</a>
 				<a href="/__rocx/mail">Mailbox (dev)</a>
@@ -91,7 +91,7 @@ view! = |_| {
 			<p>
 				{if (admin!().subscribers == 1) "1 address gets" else "${admin!().subscribers.to_str()} addresses get"}
 				{" an email when an incident opens or closes. "}
-				<a href="/admin/db?table=subscribers">See them</a>
+				<a href="/admin/db/subscribers">See them</a>
 			</p>
 		</section>
 	</div>

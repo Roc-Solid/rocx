@@ -1,0 +1,23 @@
+import pf.Html
+import Icon
+
+## What a form did (`Saved.`), or why it wasn't done, over a page of an admin console (D-167): its
+## tone (`good`, `bad`), its icon, a title ("" for none) and its text. A screen reader says it
+## (`role`: `status`, or `alert` for a problem).
+##
+##     <Notice tone="bad" icon="alert" title="Not saved" text={why} />
+Notice := [].{
+	view : { tone : Str, icon : Str, title : Str, text : Str } -> Html
+	view = |{ tone, icon, title, text }|
+		<section class="panel">
+			<div class={"callout tone-${tone}"} role={if (tone == "bad") "alert" else "status"}>
+				<Icon name={icon} />
+				<div>
+					{if !title.is_empty() {
+						<strong>{title}</strong>
+					}}
+					<p class={if (tone == "bad") "problem" else "notice"}>{text}</p>
+				</div>
+			</div>
+		</section>
+}

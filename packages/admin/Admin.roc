@@ -2,20 +2,19 @@ import Catalog
 import Sql
 import Widget
 
-## What the app says about its admin: where it is, who may use it and how, and which tables it
-## shows, each with its options. Only `name` is needed for a table, `mount` and `access` for the
-## admin; the rest have defaults.
+## What the app says about its admin (the tables tree it mounts, D-167): who may use it and how,
+## and which tables it shows, each with its options. Only `name` is needed for a table, `access`
+## for the admin; the rest have defaults.
 ##
 ## ```roc
-## admin : Admin.Config({ user : Str, staff : Bool })
-## admin = {
-##     mount: "/admin/db",
+## # routes/admin/db/+mount.roc
+## mount = Tables.mount({
 ##     access: |context| if (context.staff) Edit else Refused,
 ##     tables: [
 ##         { name: "books", list: ["id", "title", "state", "price"], search: ["title"], ordering: ["-id"] },
 ##         { name: "authors", title: "name", hidden: ["password_hash"] },
 ##     ],
-## }
+## })
 ## ```
 Admin := [].{
 
@@ -58,11 +57,10 @@ Admin := [].{
 	## change, delete), `ReadOnly` (look), or nothing (`Refused`: a 403).
 	Access : [Edit, ReadOnly, Refused]
 
-	## The admin:
+	## The admin, which is at the path its `+mount.roc` is (`routes/admin/db/+mount.roc`: `/admin/db`,
+	## each table's list at `/admin/db/books`):
 	##
-	## - `mount`: the path it is at (the route file's: `routes/admin/db/+server.roc` is
-	##   `"/admin/db"`). Its pages are that path and a query (`?table=books&k.id=7`).
-	## - `access`: what someone may do, from the context the route's middleware hands on.
+	## - `access`: what someone may do, from the context the folders' middleware hands on.
 	## - `tables`: the tables it shows, in order, with their options; `include: All` shows every
 	##   other table of the schema too, with no options (but the platform's own, `rocx_…`, unless
 	##   listed). `Listed` by default: a table no one listed (one of passwords) stays out.
@@ -70,7 +68,6 @@ Admin := [].{
 	## - `back`: a link back to the app's own pages, first in every page's sidebar
 	##   (`{ label: "Status", href: "/admin" }`); none unless the app says (`href` "").
 	Config(context) := {
-		mount : Str,
 		access : context -> Access,
 		tables : List(Table) ?? [],
 		include : [Listed, All] ?? Listed,
@@ -262,17 +259,17 @@ tables = [books, { ..books, name: "authors" }, { ..books, name: "rocx_jobs" }, {
 
 expect {
 	config : Admin.Config({})
-	config = { mount: "/db", access: |_| Edit, tables: [{ name: "tags" }, { name: "nope" }, { name: "books", label: "Our books" }] }
+	config = { access: |_| Edit, tables: [{ name: "tags" }, { name: "nope" }, { name: "books", label: "Our books" }] }
 	Admin.showing(config, tables).map(|each| each.table.name) == ["tags", "books"]
 }
 expect {
 	config : Admin.Config({})
-	config = { mount: "/db", access: |_| Edit, tables: [{ name: "books", list: ["id", "title"], ordering: ["-id"], hidden: ["secret"], labels: [("len", "Length")], title: "title" }, { name: "tags" }] }
+	config = { access: |_| Edit, tables: [{ name: "books", list: ["id", "title"], ordering: ["-id"], hidden: ["secret"], labels: [("len", "Length")], title: "title" }, { name: "tags" }] }
 	Admin.problems(config, tables) == []
 }
 expect {
 	config : Admin.Config({})
-	config = { mount: "/db", access: |_| Edit, tables: [{ name: "books", hidden: ["secrett"], ordering: ["-nope"], widgets: [("body", LongText)] }, { name: "athors" }] }
+	config = { access: |_| Edit, tables: [{ name: "books", hidden: ["secrett"], ordering: ["-nope"], widgets: [("body", LongText)] }, { name: "athors" }] }
 	Admin.problems(config, tables)
 		== [
 			"`nope`, in books's `ordering`, isn't a column of books.",
@@ -283,7 +280,7 @@ expect {
 }
 expect {
 	config : Admin.Config({})
-	config = { mount: "/db", access: |_| Edit, tables: [{ name: "tags" }], include: All }
+	config = { access: |_| Edit, tables: [{ name: "tags" }], include: All }
 	Admin.showing(config, tables).map(|each| each.table.name) == ["tags", "books", "authors"]
 }
 expect {

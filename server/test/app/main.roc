@@ -19,7 +19,7 @@ import guard.Security
 import jobs.Cron
 import jobs.Job
 import admin.Admin
-import admin.AdminPage
+import admin.Tables
 import admin.Jobs
 import admin.JobsView
 import email.Email
@@ -269,7 +269,7 @@ route! = |request, context| {
 	match (request.method, request.path) {
 		("GET", "/") => text(200, "Hello from Roc, natively.")
 		# packages/admin's tables admin, on the app's Postgres.
-		(_, "/admin/db") => AdminPage.respond!(request, context, db_admin, { all!: Db.all!, run!: Db.run!, random!: Random.bytes!, backend!: Db.backend! })
+		(_, path) if path == "/admin/db/api" or path.starts_with("/admin/db/api/") => tables_answer!(request, context)
 		("GET", "/context") => text(200, context)
 		("GET", "/echo") => text(200, "${request.method} ${request.path}?${request.query} ${Server.text_of(request)}")
 		# ---- The connection's address, as the host hands it over, and as `Server.request!` reads it again ----
@@ -1433,9 +1433,27 @@ described_job = |row| {
 ## Admins only: a request saying `x-admin: yes`; anyone else is refused (403).
 ## packages/admin's tables admin at /admin/db (`server/test/admin-checks.mjs`), open to all: an
 ## author, and books with a foreign key, a check that is a choice, a boolean, a number and JSON.
+## packages/admin's tables admin's endpoints at /admin/db/api (D-167), as its tree answers them
+## (`Tables`'s handlers), open to all: the frame, a table's list, a new row's form and its post, a
+## row and its post, and a delete (`server/test/admin-checks.mjs`).
+tables_answer! : Server.Request, Str => Server.Response
+tables_answer! = |request, context| {
+	at = "/admin/db"
+	parts = request.path.drop_prefix("${at}/api").split_on("/").keep_if(|part| !part.is_empty())
+	match (request.method, parts) {
+		("GET", []) => Endpoint.respond!(Endpoint.local("GET", request.path, |_, handed, {}| Tables.frame!(db_admin, handed, at)), request, context)
+		("GET", [table]) => Endpoint.respond!(Endpoint.local("GET", request.path, |asked, handed, {}| Tables.listed!(db_admin, handed, at, table, asked.query)), request, context)
+		("GET", [table, "new"]) => Endpoint.respond!(Endpoint.local("GET", request.path, |_, handed, {}| Tables.blank!(db_admin, handed, at, table)), request, context)
+		("POST", [table, "new"]) => Endpoint.respond_as_is!(Endpoint.local("POST", request.path, |asked, handed, {}| Tables.create!(db_admin, handed, at, table, Server.text_of(asked))), request, context)
+		("GET", [table, "row"]) => Endpoint.respond!(Endpoint.local("GET", request.path, |asked, handed, {}| Tables.row!(db_admin, handed, at, table, asked.query)), request, context)
+		("POST", [table, "row"]) => Endpoint.respond_as_is!(Endpoint.local("POST", request.path, |asked, handed, {}| Tables.update!(db_admin, handed, at, table, Server.text_of(asked))), request, context)
+		("POST", [table, "delete"]) => Endpoint.respond_as_is!(Endpoint.local("POST", request.path, |asked, handed, {}| Tables.delete!(db_admin, handed, at, table, Server.text_of(asked))), request, context)
+		_ => Server.refused(404, "nothing at ${request.path}")
+	}
+}
+
 db_admin : Admin.Config(Str)
 db_admin = {
-	mount: "/admin/db",
 	access: |_| Edit,
 	tables: [
 		{ name: "admin_books", list: ["id", "title", "author_id", "state", "done", "price"], search: ["title"] },

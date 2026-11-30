@@ -1513,16 +1513,16 @@ test("admin: its page shows the package's own pages, rendered with the page into
 		assert.match(tag, /\ssandbox=""/, "sandboxed: no script runs, no form is sent, no link opens");
 		return decoded(/\ssrcdoc="([^"]*)"/.exec(tag)[1]);
 	});
-	// The package's View, from the made-up catalog (site/Demos/AdminPreview.rocx), as a whole document.
-	assert.match(list, /^<!doctype html>[\s\S]*<h1>Books<\/h1>[\s\S]*1–6 of 6/);
+	// The tree's own components (TablesList, RowPage), from the made-up catalog (site/Demos/AdminPreview.rocx), as a whole document.
+	assert.match(list, /^<!doctype html>[\s\S]*<h1>Books\s*<\/h1>[\s\S]*1–6 of 6/);
 	// A filter under each column's heading, one of them on; the check's values as a select.
 	const filters = /<tr class="filter">([\s\S]*?)<\/tr>/.exec(list)?.[1] ?? "";
 	assert.equal(filters.split("<td>").length - 1, 5, "id, title, author_id, state, price");
 	assert.match(filters, /name="from.price" value="10"/, "a filter on");
-	assert.match(filters, /<select name="f.state" aria-label="State"><option value="">any<\/option><option value="draft">draft<\/option><option value="published">published<\/option><option value="out of print">out of print<\/option><\/select>/, "the check's values, as a filter");
+	assert.match(filters, /<select name="f.state" aria-label="State"><option value="">any<\/option>\s*<option value="draft">draft<\/option><option value="published">published<\/option><option value="out of print">out of print<\/option><\/select>/, "the check's values, as a filter");
 	assert.match(list, /<button class="btn" form="filters"><svg[^>]*>[\s\S]*?<\/svg>Filter<\/button>/);
-	// In the platform's admin look: the tables in its sidebar, this one marked; no panel of filters beside the rows.
-	assert.match(list, /<aside class="side">[\s\S]*<a href="\/admin\/db\?table=books" aria-current="page">/);
+	// In the consoles' look: the tables in its sidebar, this one marked; no panel of filters beside the rows.
+	assert.match(list, /<aside class="side">[\s\S]*<a href="\/admin\/db\/books" aria-current="page">/);
 	assert.doesNotMatch(list, /<aside>/, "no panel of filters beside the rows");
 	assert.match(row, /<h1>A field guide to clouds<\/h1>/);
 	assert.match(row, /Saved\./);

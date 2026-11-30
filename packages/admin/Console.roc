@@ -1,6 +1,7 @@
 import Look
 
-## The admin consoles' look (D-167): the jobs console's (`Jobs/routes/`), in light or dark as the
+## The admin consoles' look (D-167): the jobs console's (`Jobs/routes/`) and the tables admin's
+## (`Tables/routes/`), in light or dark as the
 ## reader's scheme is, a sidebar beside the main part, panels, tables, buttons, a drawer. A console's
 ## root layout puts it in its `<head>`, beside its own stylesheet (`Generated/Styles`, its components'):
 ##
@@ -245,6 +246,14 @@ Console := [].{
 				"@media (max-width:820px){table.jobs thead{display:none}table.jobs tbody tr{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:6px 12px;padding:12px 14px;border-bottom:1px solid var(--line)}table.jobs tbody tr:last-child{border-bottom:0}table.jobs td{padding:0;border:0}table.jobs td:nth-child(3),table.jobs td:nth-child(5),table.jobs td.actions:empty{display:none}table.jobs td.job{grid-column:1;grid-row:1;width:auto;max-width:none;min-width:0}table.jobs td:nth-child(2){grid-column:2;grid-row:1;text-align:right;align-self:start}table.jobs td.when{grid-column:1;grid-row:2}table.jobs td.actions{grid-column:2;grid-row:2}}",
 				"@media (prefers-reduced-motion:reduce){*{animation:none!important}}",
 				".drawer:focus,main h1:focus{outline:none}",
+				# The tables admin's own: a trail in an eyebrow, its forms, a list's search, filters and pages.
+				Look.tables_rules,
+				# A row's field as the tree draws it: its label and its input in a wrapper of their own (a
+				# keyed row), which the form's grid sees through.
+				".fields>.field{display:contents}",
+				".fields>.field>label,.fields>.field>.label{padding-top:6px;font-weight:600}",
+				".fields>.field>div{min-width:0}",
+				"@media (max-width:820px){.fields>.field>div{margin-bottom:10px}.fields>.field>label,.fields>.field>.label{padding-top:0}}",
 			],
 			"\n",
 		)
