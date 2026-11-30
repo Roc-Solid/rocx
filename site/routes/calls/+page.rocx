@@ -126,7 +126,7 @@ view! = |_|
 
 			<Heading id="problems">When a read fails</Heading>
 			<p>
-				An answer other than 200 fails the memo or hole that read it, and the nearest
+				An answer that isn't a success (a 2xx) fails the memo or hole that read it, and the nearest
 				<a href={"${Paths.components}#waiting"}><code>{"<Errored>"}</code></a> shows its fallback, given why
 				as text (<code>GET /api/notes/9: 404: Not found</code>) and a function that tries again. To handle a
 				refusal yourself, use <code>{"Api.get_….send!({})"}</code> instead, which returns

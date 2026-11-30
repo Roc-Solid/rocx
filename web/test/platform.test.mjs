@@ -1227,13 +1227,18 @@ window.hydrated = true;
 		assert.ok((await log()).includes("drop deep"), `${engine}: the list at the end of the box that scrolled`);
 	}
 
-	test("drags by touch (D-055): held, a drag of the runtime's own in the events D-029 handles, its drag:data on it and its drag:image under the finger; a swipe scrolls and a tap clicks; a box that scrolls scrolls under a finger at its edge; drag:data and drag:image on a mouse's drag too; files dropped (.files), read by their blob: URLs while the list is there; .point and .visible", async () => {
+	test("drags by touch (D-055): held, a drag of the runtime's own in the events D-029 handles, its drag:data on it and its drag:image under the finger; a swipe scrolls and a tap clicks, the first after a drag too; a box that scrolls scrolls under a finger at its edge; drag:data and drag:image on a mouse's drag too; files dropped (.files), read by their blob: URLs while the list is there; .point and .visible", async () => {
 		const { tab, log, close } = await openDrags(browser);
 		try {
 			assert.deepEqual(tab.console, [], "hydrated without a mismatch");
 			await touchDrags(tab, log, engine);
+			// The first tap after a drag does what a tap does: a box ticks (the engine waits for a click
+			// the lifted finger makes, which neither engine makes, and lets the next press end the wait).
+			await tab.eval("document.querySelector('.scroller').scrollTop = 0; const box = document.createElement('input'); box.type = 'checkbox'; box.id = 'after'; box.style.cssText = 'position: fixed; top: 8px; right: 8px; width: 32px; height: 32px; margin: 0'; document.body.append(box)");
+			const box = await tab.center("#after");
+			await tab.tap(box.x, box.y);
+			await tab.wait("document.getElementById('after').checked", 3000);
 			// A tap clicks.
-			await tab.eval("document.querySelector('.scroller').scrollTop = 0");
 			const at = await tab.center("#card");
 			await tab.tap(at.x, at.y);
 			await tab.wait("document.querySelector('.log').textContent.endsWith('click')");
@@ -2627,7 +2632,7 @@ window.mounted = true;
 
 	// ---- Solid Router's actions, createOptimistic and @solidjs/meta's head elements (D-054) ----
 
-	test("actions (D-054): <Meta>, <Link> and <Style> in <head>, rendered by the server, kept by hydration strictly, following their holes, a later <Meta> in an earlier's place, gone with their part; a result reads again only the reads its answer names, or none, a handler's revalidate! its own; a form's fields given ahead of time; retry!; an optimistic value shown at once, held until its action is done, then the server's with no frame of the old, back at once when refused or with nothing sent, two update!s of it in one handler composing; a form with a file and an action given a file's URL go as multipart", async () => {
+	test("actions (D-054): <Meta>, <Link> and <Style> in <head>, rendered by the server, kept by hydration strictly, following their holes, a later <Meta> in an earlier's place, gone with their part; a result reads again only the reads its answer names, or none, a handler's revalidate! its own; a 204 taken as a result is, every read read again; a form's fields given ahead of time; retry!; an optimistic value shown at once, held until its action is done, then the server's with no frame of the old, back at once when refused or with nothing sent, two update!s of it in one handler composing; a form with a file and an action given a file's URL go as multipart", async () => {
 		server.tallies = { count: 0, other: 0 };
 		const posted = [];
 		const uploads = [];
@@ -2642,6 +2647,7 @@ window.mounted = true;
 				if (fields.note === "slow") await new Promise((resolve) => (release = resolve));
 				if (fields.note === "refuse") return { status: 409, body: "too many" };
 				if (fields.note === "flaky" && flaky++ === 0) return { status: 503, body: "try again" };
+				if (fields.note === "empty") return { status: 204, body: "" };
 				server.tallies.count += Number(fields.by);
 				server.tallies.other += 1;
 				const headers = { "content-type": "application/json" };
@@ -2714,6 +2720,11 @@ window.mounted = true;
 			await tab.wait("document.querySelector('.adds').textContent.includes('2/flaky:done')", 3000);
 			assert.equal((await textOf(tab, ".adds")).match(/2\/flaky/g).length, 1, "the same submission, sent again");
 			assert.equal(await textOf(tab, ".count"), "9");
+			// Answered with nothing (a 204): taken, as any 2xx is, so every read is read again; no refusal.
+			mark = asked.length;
+			await tab.click(".empty");
+			await tab.wait("document.querySelector('.adds').textContent.includes('3/empty:done')", 3000);
+			assert.deepEqual(reads(mark).sort(), ["/api/tally/count", "/api/tally/other"], "a 204: every read, as a result's");
 
 			// An optimistic value: at once, held while its action is on its way, then the server's.
 			await tab.eval("window.counts = []; new MutationObserver(() => window.counts.push(document.querySelector('.count').textContent)).observe(document.querySelector('.count'), { subtree: true, characterData: true, childList: true })");

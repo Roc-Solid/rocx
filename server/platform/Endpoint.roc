@@ -436,13 +436,14 @@ Endpoint(context, arg, result) :: { method : Str, url : Str, run : Server.Reques
 			{ method: endpoint.method, url: endpoint.url, headers: [{ name: "accept", value: "application/json" }], body: "" }
 		}
 
-	## Its answer, from the response to that request.
+	## Its answer, from the response to that request: its result from a success's body (any 2xx),
+	## else its refusal.
 	answer : Endpoint(context, arg, result), Try({ status : U16, headers : List({ name : Str, value : Str }), body : Str }, [HttpErr(Str)]) -> Try(result, Server.Problem)
 		where [result.Json.Parseable([InvalidJson(Str)])]
 	answer = |_, response|
 		match response {
 			Ok(answered) =>
-				if answered.status == 200 {
+				if answered.status >= 200 and answered.status <= 299 {
 					match Json.parse(answered.body) {
 						Ok(result) => Ok(result)
 						Err(InvalidJson(why)) => Err(BadAnswer(why))
@@ -922,6 +923,7 @@ shout = Endpoint.local("POST", "/shout", |_, _, said| if (said.is_empty()) Err(B
 
 expect Endpoint.to_request(shout, "hi") == { method: "POST", url: "/shout", headers: [{ name: "content-type", value: "application/json" }], body: "\"hi\"" }
 expect Endpoint.answer(shout, Ok({ status: 200, headers: [], body: "\"HI\"" })) == Ok("HI")
+expect Endpoint.answer(shout, Ok({ status: 201, headers: [], body: "\"HI\"" })) == Ok("HI")
 expect Endpoint.answer(shout, Ok({ status: 400, headers: [], body: "say something" })) == Err(Refused(400, "say something"))
 expect Endpoint.refused(NotFound) == (404, "Not found")
 expect {

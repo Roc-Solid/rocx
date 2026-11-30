@@ -5027,9 +5027,10 @@ pub fn answered(id: u64, result: Result<Answered, String>) {
                         return;
                     }
                     let plain = with(|engine| engine.submissions.get(&key).and_then(|source| source.list.iter().find(|each| each.id == entry)).is_some_and(|each| each.plain));
-                    if status == 200 {
-                        // The reads the answer names (`x-rocx-revalidate`, `Router.revalidate!` in
-                        // the endpoint, D-054), or every one.
+                    if (200..300).contains(&status) {
+                        // Taken (any 2xx: a 204 has no result): the reads the answer names
+                        // (`x-rocx-revalidate`, `Router.revalidate!` in the endpoint, D-054), or
+                        // every one.
                         let _ = headers;
                         revalidate(Finish::Result { key, entry, status, body }, revalidating, None);
                     } else if plain {

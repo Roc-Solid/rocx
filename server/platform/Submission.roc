@@ -53,12 +53,12 @@ Submission(arg, result) :: { url : Str, form : List({ name : Str, value : Str })
 	field! : Submission(arg, result), Str => Str
 	field! = |submission, name| {
 		state = latest!(submission)
-		succeeded =
+		took =
 			match state {
-				Done(_, 200, _) => Bool.True
+				Done(_, status, _) => succeeded(status)
 				_ => Bool.False
 			}
-		if succeeded and Submission.emptied!(submission) {
+		if took and Submission.emptied!(submission) {
 			return ""
 		}
 		match sent_of(state) {
@@ -81,11 +81,12 @@ Submission(arg, result) :: { url : Str, form : List({ name : Str, value : Str })
 	emptied! : Submission(arg, result) => Bool
 	emptied! = |submission| was_emptied!(Submission.url_of(submission))
 
-	## The endpoint's result, once it is in. `Err(NoResult)` before, without one, or after a refusal.
+	## The endpoint's result, once it is in. `Err(NoResult)` before, without one (a success with no
+	## body, such as a 204), or after a refusal.
 	result! : Submission(arg, result) => Try(result, [NoResult]) where [result.Json.Parseable([InvalidJson(Str)])]
 	result! = |submission|
 		match latest!(submission) {
-			Done(_, 200, body) =>
+			Done(_, status, body) if succeeded(status) =>
 				match Json.parse(body) {
 					Ok(parsed) => Ok(parsed)
 					Err(InvalidJson(_)) => Err(NoResult)
@@ -94,12 +95,12 @@ Submission(arg, result) :: { url : Str, form : List({ name : Str, value : Str })
 		}
 
 	## What went wrong, once the answer is in: the endpoint's refusal (`Refused(status, why)`), or
-	## none at all (`HttpErr`). `Err(NoError)` before, without one, or after a result.
+	## none at all (`HttpErr`). `Err(NoError)` before, without one, or after a success (any 2xx).
 	error! : Submission(arg, result) => Try(Server.Problem, [NoError])
 	error! = |submission|
 		match latest!(submission) {
 			Done(_, 0, why) => Ok(HttpErr(why))
-			Done(_, 200, _) => Err(NoError)
+			Done(_, status, _) if succeeded(status) => Err(NoError)
 			Done(_, status, why) => Ok(Refused(status, why))
 			_ => Err(NoError)
 		}
@@ -175,7 +176,7 @@ was_emptied! = |url| {
 	live = Host.submission!(url)
 	if live.is_empty() {
 		match Server.flash!({}) {
-			Ok(flash) => flash.url == url and flash.status == 200
+			Ok(flash) => flash.url == url and succeeded(flash.status)
 			Err(NoFlash) => Bool.False
 		}
 	} else {
@@ -185,6 +186,10 @@ was_emptied! = |url| {
 		}
 	}
 }
+
+## Whether an answer's status says the endpoint took what was sent: any 2xx (a 204 has no body).
+succeeded : U16 -> Bool
+succeeded = |status| status >= 200 and status <= 299
 
 ## The runtime's submission, as it gives it.
 parsed : Str -> Try({ state : Str, input : Str, json : Bool, status : U16, body : Str, emptied : Bool }, [InvalidJson(Str)])

@@ -79,13 +79,13 @@ Submissions(arg, result) :: { url : Str, form : List({ name : Str, value : Str }
 	url_of = |submissions| submissions.url
 }
 
-## A submission as the runtime has it: its result once it is answered with one (200), its refusal
-## otherwise (`HttpErr` with no answer at all).
+## A submission as the runtime has it: its result once it is answered with one (a 2xx: none for a
+## 204's empty body), its refusal otherwise (`HttpErr` with no answer at all).
 sent_of : U64, Bool, Try(arg, [NoInput]), U16, Str -> { id : U64, pending : Bool, input : Try(arg, [NoInput]), result : Try(result, [NoResult]), error : Try(Server.Problem, [NoError]) }
 	where [result.Json.Parseable([InvalidJson(Str)])]
 sent_of = |id, pending, input, status, body| {
 	result =
-		if pending or status != 200 {
+		if pending or !succeeded(status) {
 			Err(NoResult)
 		} else {
 			match Json.parse(body) {
@@ -94,7 +94,7 @@ sent_of = |id, pending, input, status, body| {
 			}
 		}
 	error =
-		if pending or status == 200 {
+		if pending or succeeded(status) {
 			Err(NoError)
 		} else if status == 0 {
 			Ok(HttpErr(body))
@@ -122,6 +122,10 @@ listed! = |url| {
 	}
 }
 
+## Whether an answer's status says the endpoint took what was sent: any 2xx (`Submission`'s rule).
+succeeded : U16 -> Bool
+succeeded = |status| status >= 200 and status <= 299
+
 ## The runtime's submissions, as it gives them.
 parsed : Str -> Try({ cleared : Bool, list : List({ id : U64, state : Str, input : Str, json : Bool, status : U16, body : Str }) }, [InvalidJson(Str)])
 parsed = |live| Json.parse(live)
@@ -129,3 +133,19 @@ parsed = |live| Json.parse(live)
 expect parsed("{\"cleared\":false,\"list\":[{\"id\":3,\"state\":\"pending\",\"input\":\"{}\",\"json\":true,\"status\":0,\"body\":\"\"}]}") == Ok({ cleared: Bool.False, list: [{ id: 3, state: "pending", input: "{}", json: Bool.True, status: 0, body: "" }] })
 # The runtime's entries say whether each emptied its form too (`Submission.emptied!`): read past.
 expect parsed("{\"cleared\":false,\"list\":[{\"body\":\"\",\"emptied\":false,\"id\":3,\"input\":\"{}\",\"json\":true,\"state\":\"pending\",\"status\":0}]}").is_ok()
+# Any 2xx is a success: a 204 is no refusal, and has no result.
+expect {
+	empty : { id : U64, pending : Bool, input : Try({}, [NoInput]), result : Try({}, [NoResult]), error : Try(Server.Problem, [NoError]) }
+	empty = sent_of(1, Bool.False, Err(NoInput), 204, "")
+	empty.error == Err(NoError) and empty.result == Err(NoResult)
+}
+expect {
+	created : { id : U64, pending : Bool, input : Try({}, [NoInput]), result : Try({}, [NoResult]), error : Try(Server.Problem, [NoError]) }
+	created = sent_of(1, Bool.False, Err(NoInput), 201, "{}")
+	created.result == Ok({}) and created.error == Err(NoError)
+}
+expect {
+	refused : { id : U64, pending : Bool, input : Try({}, [NoInput]), result : Try({}, [NoResult]), error : Try(Server.Problem, [NoError]) }
+	refused = sent_of(1, Bool.False, Err(NoInput), 409, "taken")
+	refused.error == Ok(Refused(409, "taken"))
+}

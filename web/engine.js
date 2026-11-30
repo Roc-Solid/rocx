@@ -2340,9 +2340,20 @@ export class Engine {
 		for (const [, zone] of drag.over) if (zone.leave) this.send(zone.id, "dragleave", "", false);
 		this.send(drag.id, "dragend", "", true);
 		this.zones = null;
-		// The click a lifted finger makes isn't a tap.
-		this.page.addEventListener("click", (event) => event.preventDefault(), { capture: true, once: true });
-		setTimeout(() => (this.suppressing = false), 0);
+		// A click the lifted finger makes isn't a tap. Neither engine makes one after a drag, so the
+		// wait ends at the next press (a finger's, or a key's): it never takes a later tap's click.
+		const prevent = (event) => {
+			done();
+			event.preventDefault();
+		};
+		const done = () => {
+			this.page.removeEventListener("click", prevent, true);
+			this.page.removeEventListener("pointerdown", done, true);
+			this.page.removeEventListener("keydown", done, true);
+		};
+		this.page.addEventListener("click", prevent, true);
+		this.page.addEventListener("pointerdown", done, true);
+		this.page.addEventListener("keydown", done, true);
 	}
 
 	/** The engine's node nearest up from `node`. */
@@ -2588,7 +2599,7 @@ export class Engine {
 					}
 					// A submission that succeeded: the server's regions that read its data, as the page's
 					// document has them now (D-120).
-					if (init.headers["x-rocx-submission"] !== undefined && response.status === 200 && !response.redirected && !response.headers.has("x-rocx-redirect")) this.refreshRegionsFromServer();
+					if (init.headers["x-rocx-submission"] !== undefined && response.ok && !response.redirected && !response.headers.has("x-rocx-redirect")) this.refreshRegionsFromServer();
 				},
 				(error) => {
 					if (error?.name === "AbortError") return;

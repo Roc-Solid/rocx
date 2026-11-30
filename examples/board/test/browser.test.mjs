@@ -263,28 +263,6 @@ eachEngine("Board in two browsers", { skip: noDatabase, parallel: true }, (engin
 		await (await ada.getByRole("button", { name: "Done" })).click();
 	});
 
-	test("a change the server refuses says why where it was made, until it is dismissed: Ada deletes a card Cyd is editing", async () => {
-		// Before the touch drags: after a finger's drag the engine still waits for the click the lifted
-		// finger makes, and drops the next one when none came (web/engine.js, `pointerDragEnd`).
-		const title = "Order the fuel";
-		const card = seeded.cards[title];
-		// Cyd, over HTTP, archives the card and opens it: its edit lease is hers.
-		const cyd = await as(running.app, running.db, "Cyd");
-		assert.equal((await cyd.json(`/api/b/launch/cards/${card}/archive`, { archived: true })).status, 200);
-		assert.equal((await cyd.json(`/api/b/launch/cards/${card}/lease`, { token: "cyd-1" })).status, 200);
-		await ada.page.wait("document.querySelector('details.archive:not(.empty)')", 5000);
-		await ada.page.eval("document.querySelector('details.archive').open = true");
-		await (await ada.getByRole("button", { name: `Delete “${title}” for good` })).click();
-		// Refused (409): the row says why, and the card stays in the archive.
-		await ada.findByText("Cyd is editing this card.", undefined, { ms: 5000 });
-		assert.equal((await ada.getByRole("alert")).text.includes("Cyd is editing this card."), true);
-		await (await ada.getByRole("button", { name: "Dismiss" })).click();
-		await ada.page.wait("!document.querySelector('[role=alert]')", 5000);
-		const [row] = await running.db.sql`select archived from cards where id = ${card}`;
-		assert.ok(row, "the card is still there");
-		await cyd.json(`/api/b/launch/cards/${card}/lease/release`, { token: "cyd-1" });
-	});
-
 	test("by touch, as on a phone (D-055): Bo drags a card to another column with his finger, and Ada with hers; each moves at once, and on the other's page", async () => {
 		const confetti = seeded.cards["Confetti cannon at lift-off"];
 		const countdown = seeded.cards["Live countdown on the website"];
@@ -311,6 +289,27 @@ eachEngine("Board in two browsers", { skip: noDatabase, parallel: true }, (engin
 		const rows = await running.db.sql`select c.name from cards join columns c on c.id = cards.column_id where cards.id in (${confetti}, ${countdown})`;
 		assert.deepEqual(rows.map((row) => row.name), ["To do", "To do"]);
 		for (const tab of [ada, bo]) await tab.page.wait(still, 5000);
+	});
+
+	test("a change the server refuses says why where it was made, until it is dismissed: Ada deletes a card Cyd is editing", async () => {
+		// After Ada's touch drag: her next clicks are clicks (web/engine.js, `pointerDragEnd`).
+		const title = "Order the fuel";
+		const card = seeded.cards[title];
+		// Cyd, over HTTP, archives the card and opens it: its edit lease is hers.
+		const cyd = await as(running.app, running.db, "Cyd");
+		assert.equal((await cyd.json(`/api/b/launch/cards/${card}/archive`, { archived: true })).status, 200);
+		assert.equal((await cyd.json(`/api/b/launch/cards/${card}/lease`, { token: "cyd-1" })).status, 200);
+		await ada.page.wait("document.querySelector('details.archive:not(.empty)')", 5000);
+		await ada.page.eval("document.querySelector('details.archive').open = true");
+		await (await ada.getByRole("button", { name: `Delete “${title}” for good` })).click();
+		// Refused (409): the row says why, and the card stays in the archive.
+		await ada.findByText("Cyd is editing this card.", undefined, { ms: 5000 });
+		assert.equal((await ada.getByRole("alert")).text.includes("Cyd is editing this card."), true);
+		await (await ada.getByRole("button", { name: "Dismiss" })).click();
+		await ada.page.wait("!document.querySelector('[role=alert]')", 5000);
+		const [row] = await running.db.sql`select archived from cards where id = ${card}`;
+		assert.ok(row, "the card is still there");
+		await cyd.json(`/api/b/launch/cards/${card}/lease/release`, { token: "cyd-1" });
 	});
 
 	test("Bo's tab hidden (D-055: <Document on:visibilitychange.visible>), Ada sees him away; shown again, he is back", async () => {

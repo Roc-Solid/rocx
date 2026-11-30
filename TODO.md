@@ -14,12 +14,7 @@ and what is parked, with why.
 
 ## Bugs
 
-- **The first tap after a touch drag does nothing** (web/engine.js, `pointerDragEnd`): it adds a
-  one-time capturing listener that cancels the click a lifted finger makes, but neither engine
-  makes that click after a drag, so the listener cancels the next real click instead (a card on
-  examples/board's phone). Drop the listener at the next `pointerdown`, so it can only take a click
-  that comes before any new touch. examples/board's browser test runs its refusal test before its
-  touch drag because of it.
+None known.
 
 ## Waiting on the maintainer's decision
 
@@ -277,9 +272,7 @@ and what is parked, with why.
   entry and ingredient delete bodies are `{ id : Str }` read by `number`: `I64`, as its paths are.
   examples/board's pages read endpoints in plain functions called in markup (`home!`, `people!`),
   where the guide shows a memo.
-- **What the package examples' sweep left:** `use_action!` counts any answer but a 200 as a refusal
-  (engine/src/engine.rs, where a submission's answer is read), so a 204 warns on the console:
-  packages/intl's example answers its picker 200 for it. packages/auth's example's link and code
+- **What the package examples' sweep left:** packages/auth's example's link and code
   pages read `?token=` and `?then=` once in their body (`SignInError.field(Router.location!…)`):
   `use_search_params!` where used. packages/stripe's account page goes down whole on a 502 from
   `GET /api/billing`: an `<Errored>` of its own around that part would hold it. packages/intl's
