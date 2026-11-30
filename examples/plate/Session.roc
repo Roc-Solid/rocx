@@ -1,5 +1,4 @@
 import pf.Env
-import pf.Kv
 import pf.Server
 import auth.Auth
 import crypto.Hmac
@@ -9,10 +8,8 @@ import crypto.Hmac
 ## (`Auth.sign_in!`, the plugin main.roc lists): a random token in a cookie (`plate_session`,
 ## HttpOnly, 90 days, kept going while the diary is used), whose SHA-256 is kept in the
 ## database (`auth_sessions`), so a phone stays signed in across restarts and the table alone
-## signs nobody in.
-##
-## Wrong passwords are counted for all clients together, not each client's address (which the
-## server does give: `request.peer`): ten tries a minute in all, then the form says to wait.
+## signs nobody in. The tries are limited before they reach this, for all clients together
+## (`Middlewares.sign_in_limit`, packages/guard).
 Session := [].{
 
 	## The diary's one user, as the sessions' table names them: there are no accounts.
@@ -29,13 +26,11 @@ Session := [].{
 
 	## Signs in with `password`, going on to `then` (a path of this site, else `/`): the answer that
 	## does, with the new session's cookie.
-	sign_in! : Str, Str => Try(Server.Response, [Wrong, Open, TooMany, DbErr(Str)])
-	sign_in! = |password, then| {
-		tries = Kv.increment!("plate:sign-in-tries", 1, { ttl_ms: 60_000 }) ?? 0
+	sign_in! : Str, Str => Try(Server.Response, [Wrong, Open, DbErr(Str)])
+	sign_in! = |password, then|
 		match Env.var!("PLATE_PASSWORD") {
 			Err(NotFound) => Err(Open)
 			Ok("") => Err(Open)
-			Ok(_) if tries > 10 => Err(TooMany)
 			Ok(wanted) =>
 				if Hmac.equal(wanted.to_utf8(), password.to_utf8()) {
 					Auth.sign_in!(Server.redirect(Auth.path!(then)), Session.me)
@@ -43,5 +38,4 @@ Session := [].{
 					Err(Wrong)
 				}
 		}
-	}
 }

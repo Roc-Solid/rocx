@@ -5,9 +5,9 @@ import ../../../../../PlateForm
 import ../../../../../Query
 import ../../../../../Store
 
-## GET /api/recipes/:id, for JSON: the recipe, its ingredients each with what its amount has, and
-## the foods a search for another ingredient finds (`?q=`; the recipe itself left out).
-get! : { request : Server.Request, params : { id : Str }, context : {} } => Try(Plate.Kitchen, Endpoint.Refusal)
+## GET /api/recipes/:id: the recipe, its ingredients each with what its amount has, and the foods a
+## search for another ingredient finds (`?q=`; the recipe itself left out).
+get! : { request : Server.Request, params : { id : I64 }, context : {} } => Try(Plate.Kitchen, Endpoint.Refusal)
 get! = |{ request, params, .. }| {
 	recipe = Store.recipe!(params.id).map_err(Store.refusal)?
 	query = Query.value(request.query, "q").trim()
@@ -19,6 +19,6 @@ get! = |{ request, params, .. }| {
 ## `PlateForm.recipe_edit` (D-093).
 post_body = PlateForm.recipe_edit
 
-## POST /api/recipes/:id, from the recipe's form: its name, servings and notes changed.
-post! : { request : Server.Request, params : { id : Str }, context : {}, body : PlateForm.RecipeEdit } => Try({}, Endpoint.Refusal)
+## POST /api/recipes/:id: the recipe's name, servings and notes changed, from its page's form.
+post! : { request : Server.Request, params : { id : I64 }, context : {}, body : PlateForm.RecipeEdit } => Try({}, Endpoint.Refusal)
 post! = |{ params, body, .. }| Store.save_recipe!(params.id, body).map_err(Store.refusal)

@@ -1,6 +1,6 @@
 import pf.Html
 import pf.Solid exposing [create_memo!, untrack!]
-import pf.Router
+import pf.Router exposing [use_search_params!]
 import pf.Server
 import pf.Title
 import pf.HttpStatusCode
@@ -8,7 +8,6 @@ import forms.LiveForm
 import forms.TextField
 import ../../../../Plate
 import ../../../../PlateForm
-import ../../../../Query
 import ../../../../Links
 import ../../../../Generated/Api
 import ../../../../Generated/Paths
@@ -19,6 +18,9 @@ import ../../../../components/HitRow
 ## its nutrition facts, and where its data came from. The form starts at the day and meal the
 ## address says (`?day=…&meal=…`, from the add page), and at the food's first portion, or 100 g.
 meta = { title: "A food" }
+
+## A food's id is a number: `/foods/nope` is a 404 before the page runs (D-092, D-101).
+Params : { id : I64 }
 
 view! = |{ params, .. }| {
 	read = Api.get_api_foods_id({ id: params.id })
@@ -32,13 +34,14 @@ view! = |{ params, .. }| {
 
 ## The food, once it has been read.
 FoodPage := [].{
-	view! : { id : Str, pick! : () => Plate.Pick } => Html
+	view! : { id : I64, pick! : () => Plate.Pick } => Html
 	view! = |{ id, pick! }| {
-		location = Router.location!({})
+		address = use_search_params!({})
 		food! = || pick!().food
-		asked_day = Query.value(location.query, "day")
-		asked_meal = Query.value(location.query, "meal")
-		# Where the form starts: the food as it was first read (one read, meant), not as it is read again.
+		# Where the form starts: the day and meal the address asks for, and the food as it was first
+		# read (one read each, meant), not as they change.
+		asked_day = untrack!(|| address.get!("day") ?? "")
+		asked_meal = untrack!(|| address.get!("meal") ?? "")
 		start = untrack!(|| pick!())
 		day = if (asked_day.is_empty()) start.today else asked_day
 		meal = if (asked_meal.is_empty()) start.meal else asked_meal

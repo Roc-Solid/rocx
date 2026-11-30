@@ -14,6 +14,6 @@ Links := [].{
 	add = |{ day, meal, query }| Query.link(Paths.add, Query.of([("day", day), ("meal", meal), ("q", query)]))
 
 	## A food's page, with the day and meal its form starts at.
-	food : Str, { day : Str, meal : Str } -> Str
+	food : I64, { day : Str, meal : Str } -> Str
 	food = |id, { day, meal }| Query.link(Paths.foods_id({ id: id }), Query.of([("day", day), ("meal", meal)]))
 }

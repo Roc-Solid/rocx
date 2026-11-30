@@ -6,9 +6,10 @@
 ## routes/'s: `+middleware.roc` around every request, and the diary's): what every request's context
 ## starts as, its database, SQLite (D-045), and packages/auth, which keeps the sessions when the
 ## diary has a password (`PLATE_PASSWORD`: Session.roc checks it, and starts a session itself, since
-## the app has no routes for links or providers and nobody signs in that way). The browser's program
-## is the same pages, compiled to WebAssembly from the copy rocx writes of them.
-app [program] { auth: "../../packages/auth/main.roc", charts: "../../packages/charts/main.roc", crypto: "../../packages/crypto/main.roc", forms: "../../packages/forms/main.roc", pf: platform "../../server/platform/main.roc", testing: "../../packages/testing/main.roc", tools: "../../packages/tools/main.roc" }
+## the app has no routes for links or providers and nobody signs in that way). packages/guard limits
+## the tries at the password (`routes/api/sign-in/+middleware.roc`). The browser's program is the
+## same pages, compiled to WebAssembly from the copy rocx writes of them.
+app [program] { auth: "../../packages/auth/main.roc", charts: "../../packages/charts/main.roc", crypto: "../../packages/crypto/main.roc", forms: "../../packages/forms/main.roc", guard: "../../packages/guard/main.roc", pf: platform "../../server/platform/main.roc", testing: "../../packages/testing/main.roc", tools: "../../packages/tools/main.roc" }
 
 import auth.Auth
 import Generated/App

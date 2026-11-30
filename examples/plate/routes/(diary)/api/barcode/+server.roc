@@ -11,7 +11,7 @@ import ../../../../Store
 ## What POST /api/barcode is sent: a barcode, read and checked by `PlateForm.barcode` (D-093).
 post_body = PlateForm.barcode
 
-## POST /api/barcode, from the barcode form: the food with that barcode, and on to its page. One the
+## POST /api/barcode: the food with a barcode, from the barcode form, and on to its page. One the
 ## diary has already is found in the database; any other is asked of Open Food Facts once, and kept
 ## as a food (source `off`). One Open Food Facts doesn't know, or can't give the energy of, is
 ## refused under the field (422), and the page offers to make it yourself.

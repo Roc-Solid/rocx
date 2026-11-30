@@ -1,11 +1,12 @@
 import pf.Html
-import pf.Solid exposing [create_memo!, create_signal!, is_pending!]
-import pf.Router exposing [use_submissions!]
+import pf.Solid exposing [create_memo!, create_render_effect!, create_signal!, is_pending!, untrack!]
+import pf.Router exposing [use_search_params!, use_submission!, use_submissions!]
 import pf.Endpoint
 import pf.Server
 import pf.Title
 import pf.HttpStatusCode
 import pf.Transition
+import forms.Issues
 import forms.LiveForm
 import forms.TextField
 import ../../../../Plate
@@ -18,12 +19,19 @@ import ../../../../Generated/Paths
 ## A recipe: what a serving has, its ingredients, a search that adds more, and its name, servings
 ## and notes. Its data is its endpoint's (`GET /api/recipes/:id`), with the search's words (`?q=`):
 ## the search box is a form that asks this page again, so it works without JavaScript; with it,
-## typing sets a signal that the memo reads, so the foods found follow the typing.
+## typing sets a signal that the memo reads, so the foods found follow the typing. The signal
+## starts at the address's words and follows them when they change (a search sent, Back), the page
+## kept in place (`use_search_params!`).
 meta = { title: "A recipe" }
 
+## A recipe's id is a number: `/recipes/nope` is a 404 before the page runs (D-092, D-101).
+Params : { id : I64 }
+
 view! = |{ params, .. }| {
-	location = Router.location!({})
-	(query!, set_query!) = create_signal!(Query.value(location.query, "q"))
+	address = use_search_params!({})
+	words! = || address.get!("q") ?? ""
+	(query!, set_query!) = create_signal!(untrack!(words!))
+	create_render_effect!(words!, set_query!)
 	kitchen! : () => Try(Plate.Kitchen, Server.Problem)
 	kitchen! = create_memo!(|| Api.get_api_recipes_id({ id: params.id }).with_query(Query.of([("q", query!())])).send!({}))
 	search = { query!, set_query! }
@@ -35,7 +43,7 @@ view! = |{ params, .. }| {
 
 ## The recipe, once it has been read.
 Kitchen := [].{
-	view! : { id : Str, kitchen! : () => Plate.Kitchen, search : { query! : () => Str, set_query! : Str => {} }, stale! : () => Bool } => Html
+	view! : { id : I64, kitchen! : () => Plate.Kitchen, search : { query! : () => Str, set_query! : Str => {} }, stale! : () => Bool } => Html
 	view! = |{ id, kitchen!, search, stale! }| {
 		{ query!, set_query! } = search
 		recipe! = || kitchen!().recipe
@@ -51,8 +59,18 @@ Kitchen := [].{
 		whole! = || Plate.sum(ingredients!().map(|each| each.nutrients))
 		serving! = || Plate.per_serving(whole!(), recipe!().servings)
 		weight! = || ingredients!().fold(0.0, |sum, each| sum + each.grams)
-		edit = LiveForm.filled!(PlateForm.recipe_edit, Api.post_api_recipes_id({ id: id }), [("name", recipe!().name), ("servings", recipe!().servings.to_str()), ("notes", recipe!().notes)])
+		# The form starts at the recipe as it was first read (one read, meant), not as it is read again.
+		edit = LiveForm.filled!(PlateForm.recipe_edit, Api.post_api_recipes_id({ id: id }), untrack!(|| [("name", recipe!().name), ("servings", recipe!().servings.to_str()), ("notes", recipe!().notes)]))
+		# Each food found is a form posting here. One the endpoint refuses (grams outside 0.1 to
+		# 20,000) says why under that food's form: the latest submission's refusal, by the food it sent.
+		adding = use_submission!(Api.post_api_recipes_id_ingredients({ id: id }))
 		add = Endpoint.url_of(Api.post_api_recipes_id_ingredients({ id: id }))
+		refused! : I64 => Try(Str, [NotRefused])
+		refused! = |food|
+			match adding.error!() {
+				Ok(problem) if adding.field!("food") == food.to_str() => Ok(Kitchen.why(problem))
+				_ => Err(NotRefused)
+			}
 		remove = Endpoint.url_of(Api.post_api_ingredients_delete({}))
 		<article class="kitchen" class:stale={stale!()}>
 			<Title>{recipe!().name} · Plate</Title>
@@ -106,15 +124,19 @@ Kitchen := [].{
 					{...kitchen!().hits.map(|hit|
 						<li key={hit.id}>
 							<form class="pick" method="post" action={add}>
-								<input type="hidden" name="food" value={hit.id} />
+								<input type="hidden" name="food" value={hit.id.to_str()} />
 								<span class="name">
 									{Plate.full_name(hit.name, hit.brand)}
 									<span class="quiet">{"${Plate.whole(hit.kcal)} kcal / 100 g"}</span>
 								</span>
-								<input class="grams-input" name="grams" value="100" inputmode="decimal" aria-label={"Grams of ${hit.name}"} />
+								<input class="grams-input" name="grams" value="100" inputmode="decimal" aria-label={"Grams of ${hit.name}"} aria-invalid={if (refused!(hit.id).is_ok()) "true" else "false"} />
 								<span class="unit">g</span>
 								<button class="button quiet" type="submit">Add</button>
 							</form>
+							{match refused!(hit.id) {
+								Ok(said) => <p class="refused" role="alert">{said}</p>
+								Err(_) => <></>
+							}}
 						</li>
 					)}
 				</ul>
@@ -130,6 +152,15 @@ Kitchen := [].{
 			</section>
 		</article>
 	}
+
+	## Why an ingredient wasn't added, as the page says it: the form's issues (a 422: grams it
+	## doesn't take), or what else went wrong.
+	why : Server.Problem -> Str
+	why = |problem|
+		match Issues.from_problem(problem) {
+			[] => Server.explain(problem)
+			issues => Str.join_with(issues.map(|issue| issue.message), " ")
+		}
 }
 
 ## "1 serving", "4 servings".
@@ -323,6 +354,16 @@ NoRecipe := [].{
 
 	.unit {
 		color: var(--ink-faint);
+	}
+
+	.refused {
+		margin: 0.25rem 0 0;
+		color: var(--over);
+		font-size: 0.85rem;
+	}
+
+	.grams-input[aria-invalid="true"] {
+		border-color: var(--over);
 	}
 
 	.about {

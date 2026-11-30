@@ -1,24 +1,31 @@
 import pf.Html
-import pf.Router
+import pf.Router exposing [use_search_params!, use_submission!]
 import forms.LiveForm
 import forms.TextField
 import ../../PlateForm
-import ../../Query
 import ../../Generated/Api
 
 ## Signing in, when the diary has a password (`PLATE_PASSWORD`): one field, and back to where you
-## were going (`?then=/trends`). The browser stays signed in for 90 days.
+## were going (`?then=/trends`). The browser stays signed in for 90 days. A wrong password is the
+## endpoint's issue, under the field (`LiveForm`); after too many tries, the limit around the
+## endpoint refuses before it runs (429, `Middlewares.sign_in_limit`), and the page says when to
+## try again, there too.
 meta = { title: "Sign in" }
 
 view! = |_| {
-	location = Router.location!({})
+	address = use_search_params!({})
 	live = LiveForm.of!(PlateForm.password, Api.post_api_sign_in({}))
+	signing_in = use_submission!(Api.post_api_sign_in({}))
 	<section class="sign-in card">
 		<h1>Plate</h1>
 		<p class="quiet">This diary has a password.</p>
 		<form method="post" action={live.url()} novalidate>
-			<input type="hidden" name="then" value={Query.value(location.query, "then")} />
+			<input type="hidden" name="then" value={address.get!("then") ?? ""} />
 			<TextField live={live} name="password" label="Password" type="password" autocomplete="current-password" />
+			{match signing_in.error!() {
+				Ok(Refused(429, why)) => <p class="refused" role="alert">{why}</p>
+				_ => <></>
+			}}
 			<button class="button" type="submit" disabled?={live.pending!()}>Sign in</button>
 		</form>
 	</section>
@@ -43,5 +50,11 @@ view! = |_| {
 
 	button {
 		justify-self: start;
+	}
+
+	.refused {
+		margin: 0 0 0.75rem;
+		color: var(--form-invalid);
+		font-size: 0.875rem;
 	}
 </style>

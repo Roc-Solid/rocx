@@ -109,12 +109,15 @@ Each row names a feature and the file to read for it. Paths are from `examples/p
 
 | Feature | Where |
 |---|---|
-| A layout with the sections as tabs (along the bottom on a phone), and an error page | [`routes/+layout.rocx`](routes/+layout.rocx), [`routes/+error.rocx`](routes/+error.rocx) |
+| A layout with the sections as tabs (along the bottom on a phone), and an error page. Where the page is, it reads in memos where that is used, so a navigation keeps it; the runtime marks the tab of the section you are in (`aria-current`), and the diary's tab, whose days are under `/days/`, says its own | [`routes/+layout.rocx`](routes/+layout.rocx), [`routes/+error.rocx`](routes/+error.rocx) |
 | One component for two routes: today at `/`, and any day at `/days/:day` | [`components/Diary.rocx`](components/Diary.rocx), [`routes/(diary)/+page.rocx`](routes/(diary)/+page.rocx), [`routes/(diary)/days/[day]/+page.rocx`](routes/(diary)/days/[day]/+page.rocx) |
 | A page's own 404 when what it shows isn't there (`<HttpStatusCode code={404} />`): a day, a food or a recipe | [`routes/(diary)/days/[day]/+page.rocx`](routes/(diary)/days/[day]/+page.rocx), [`routes/(diary)/foods/[id]/+page.rocx`](routes/(diary)/foods/[id]/+page.rocx), [`routes/(diary)/recipes/[id]/+page.rocx`](routes/(diary)/recipes/[id]/+page.rocx) |
 | A search that follows the typing: a signal holds the words, and a memo reads the endpoint with them (`Endpoint.with_query`). `is_pending!` dims the results while new ones are read. Without JavaScript it is a plain `GET` form | [`routes/(diary)/add/+page.rocx`](routes/(diary)/add/+page.rocx), [`routes/(diary)/recipes/[id]/+page.rocx`](routes/(diary)/recipes/[id]/+page.rocx) |
+| The address's query read where it's used (`use_search_params!`): a link that changes the query alone (a meal's chip, a range on Trends, a search sent, Back) leaves the page where it is, and only what reads it follows, its endpoint asked again | [`routes/(diary)/add/+page.rocx`](routes/(diary)/add/+page.rocx), [`routes/(diary)/trends/+page.rocx`](routes/(diary)/trends/+page.rocx), [`routes/(diary)/recipes/[id]/+page.rocx`](routes/(diary)/recipes/[id]/+page.rocx) |
+| A path's id typed as a number (`params : { id : I64 }` in the endpoints, `Params : { id : I64 }` in the pages, D-092): `/foods/nope` is a 404 before anything runs, and `Paths.foods_id` takes the number | [`routes/(diary)/foods/[id]/+page.rocx`](routes/(diary)/foods/[id]/+page.rocx), [`routes/(diary)/api/foods/[id]/+server.roc`](routes/(diary)/api/foods/[id]/+server.roc), [`Links.roc`](Links.roc) |
 | A form whose result is worked out as you type, by the same function the server uses | [`routes/(diary)/foods/[id]/+page.rocx`](routes/(diary)/foods/[id]/+page.rocx) (the preview), [`routes/(diary)/goals/+page.rocx`](routes/(diary)/goals/+page.rocx) (the targets) |
-| A form's starting values read once, on purpose (`untrack!`), and a row per position (`.map_with_index(\|portion, index\| <option key={index} …>)`) | [`routes/(diary)/foods/[id]/+page.rocx`](routes/(diary)/foods/[id]/+page.rocx) |
+| A form's starting values read once, on purpose (`untrack!`), and a row per position (`.map_with_index(\|portion, index\| <option key={index} …>)`) | [`routes/(diary)/foods/[id]/+page.rocx`](routes/(diary)/foods/[id]/+page.rocx), and each form `LiveForm.filled!` starts |
+| A refusal shown by the form it was for: many forms post to one endpoint, and the page reads its latest submission (`use_submission!`), showing `error!()` under the food it sent | [`routes/(diary)/recipes/[id]/+page.rocx`](routes/(diary)/recipes/[id]/+page.rocx) |
 | Optimistic removal (`use_submissions!`): an entry or an ingredient goes at once. Entries are keyed rows that fade in and out (`transition:in`, `transition:out`) | [`components/Diary.rocx`](components/Diary.rocx), [`components/MealPart.rocx`](components/MealPart.rocx), [`routes/(diary)/recipes/[id]/+page.rocx`](routes/(diary)/recipes/[id]/+page.rocx) |
 | Charts from packages/charts: energy each day (`BarChart`), weight on the days it was logged, each to scale (`LineChart`, a day a number: `Plate.weight_points`, `Plate.day_at`), in the app's colours (`--chart-color` on the chart's box). `Plate.bars` is plain Roc on no platform, so the page makes the chart's own `BarChart.Bar` records of it as it passes them (D-130) | [`routes/(diary)/trends/+page.rocx`](routes/(diary)/trends/+page.rocx) |
 | An SVG ring drawn from data (`stroke-dasharray`), and bars sized by a CSS variable (`style:--share`) | [`components/Summary.rocx`](components/Summary.rocx) |
@@ -143,7 +146,7 @@ Each row names a feature and the file to read for it. Paths are from `examples/p
 | `Http.fetch!` to another service, its JSON read a field at a time (packages/tools' `JsonValue`), and the result kept | [`OpenFoodFacts.roc`](OpenFoodFacts.roc), [`routes/(diary)/api/barcode/+server.roc`](routes/(diary)/api/barcode/+server.roc) |
 | A stand-in for that service in the tests, through `OFF_URL` | [`test/plate.test.mjs`](test/plate.test.mjs) |
 | Why the database failed goes on the log (the refusal `Failed(why)`, which the platform logs with the request), never to the client, which gets a plain 500: the database's words can name the app's tables and values. A middleware logs each answer, its status and its time | [`Store.roc`](Store.roc) (`refusal`), [`Middlewares.roc`](Middlewares.roc) (`logged`) |
-| A password, only when one is set (`PLATE_PASSWORD`), compared in constant time; wrong ones are limited with a `Kv` counter. The session is packages/auth's (`Auth.sign_in!`; the app has none of its sign-in routes, D-116, so nobody signs in by a link or a provider): a random token in the `plate_session` cookie (`__Host-plate_session` and `Secure` when the public URL is HTTPS), kept as its hash in the database (`auth_sessions`) for 90 days and renewed while it is used. The diary's middleware (`routes/(diary)/+middleware.roc`, a group around everything but the sign-in page and its endpoint) lets everything through when the diary is open, and is `Auth.required` otherwise: a browser without a session goes to sign in, and back to where it was going after. Signing out is a form posting to `/auth/sign-out`, the app's route file calling `Auth.sign_out_route!` | [`main.roc`](main.roc), [`routes/auth/sign-out/`](routes/auth/sign-out), [`Session.roc`](Session.roc), [`Middlewares.roc`](Middlewares.roc), [`routes/sign-in/`](routes/sign-in), [`routes/api/sign-in/`](routes/api/sign-in), [`migrations/0003_auth_sessions.sql`](migrations/0003_auth_sessions.sql) |
+| A password, only when one is set (`PLATE_PASSWORD`), compared in constant time; its tries are limited by packages/guard's `Guard.rate_limit`, in the sign-in endpoint's own `+middleware.roc` (ten at once, then one every six seconds, for all clients together), whose 429 the sign-in page shows under its field. The session is packages/auth's (`Auth.sign_in!`; the app has none of its sign-in routes, D-116, so nobody signs in by a link or a provider): a random token in the `plate_session` cookie (`__Host-plate_session` and `Secure` when the public URL is HTTPS), kept as its hash in the database (`auth_sessions`) for 90 days and renewed while it is used. The diary's middleware (`routes/(diary)/+middleware.roc`, a group around everything but the sign-in page and its endpoint) lets everything through when the diary is open, and is `Auth.required` otherwise: a browser without a session goes to sign in, and back to where it was going after. Signing out is a form posting to `/auth/sign-out`, the app's route file calling `Auth.sign_out_route!`: a route that answers by hand (`respond!`), so the browser posts the form itself and loads the answer whole | [`main.roc`](main.roc), [`routes/auth/sign-out/`](routes/auth/sign-out), [`Session.roc`](Session.roc), [`Middlewares.roc`](Middlewares.roc) (`sign_in_limit`), [`routes/sign-in/`](routes/sign-in), [`routes/api/sign-in/`](routes/api/sign-in), [`migrations/0003_auth_sessions.sql`](migrations/0003_auth_sessions.sql) |
 
 ## Test it
 
@@ -170,13 +173,17 @@ Over HTTP, they cover:
 - a day's totals and the days either side, and taking an entry off;
 - a food of your own (per 100 g, found first, its barcode taken);
 - a barcode asked of the stand-in once and kept, and one it doesn't know;
-- a recipe (its food, its serving, logged, changed);
+- a recipe (its food, its serving, logged, changed; grams refused, said under their food; the
+  section's tab marked; an id that isn't a number a 404);
 - goals (the targets, and a time zone refused), trends and weights, and the password: signing
   in, the session's row in `auth_sessions` (the token's hash, 90 days), a session that outlives a
-  restart, and signing out at `/auth/sign-out`.
+  restart, signing out at `/auth/sign-out`, and the tries limited (the next one refused, 429, and
+  shown on the page).
 
-In Chromium (skipped when there is none): a search that follows the typing, a food's preview as its
-amount is typed, logging it, and an entry taken off at once.
+In a browser, in each engine (Chromium, and Gecko: Zen or Firefox; an engine whose browser isn't
+there is skipped): a search that follows the typing, a food's preview as its amount is typed,
+logging it, a range on Trends that changes the query alone (no page fetched), and an entry taken
+off at once.
 
 ## Product calls
 

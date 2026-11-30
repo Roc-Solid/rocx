@@ -10,7 +10,7 @@ import ../../../../../Store
 ## `PlateForm.food` (D-093).
 post_body = PlateForm.food
 
-## POST /api/foods/new, from the food form: a food of your own, as its packet says it, kept as what
+## POST /api/foods/new: a food of your own, from the food form, as its packet says it, kept as what
 ## 100 g of it has; then on to its page, to log it to the day and meal the form was opened for
 ## (its `then_day` and `then_meal` fields). A barcode another food has already is refused.
 post! : { request : Server.Request, params : {}, context : {}, body : PlateForm.Food } => Try(Server.Response, Endpoint.Refusal)

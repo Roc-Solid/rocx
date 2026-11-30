@@ -20,9 +20,10 @@ Plate := [].{
 
 	## A food, as its page shows it. `source` is where it came from: `usda` (FoodData Central),
 	## `off` (Open Food Facts, by its barcode), `mine` (made in the app) or `recipe` (one of your
-	## recipes, whose page is `recipe`'s); `source_id` is its id there (an FDC id, a barcode).
+	## recipes, whose page is `recipe`'s, 0 for any other food); `source_id` is its id there (an FDC
+	## id, a barcode). Ids are numbers, as the database has them and the pages' paths take them.
 	Food : {
-		id : Str,
+		id : I64,
 		name : Str,
 		brand : Str,
 		group : Str,
@@ -31,23 +32,23 @@ Plate := [].{
 		per100 : Plate.Nutrients,
 		extras : List(Plate.Extra),
 		portions : List(Plate.Portion),
-		recipe : Str,
+		recipe : I64,
 	}
 
 	## A food in a search's results: its energy per 100 g, and its first portion ("" when it has
 	## none), to say what a usual amount is.
-	Hit : { id : Str, name : Str, brand : Str, source : Str, kcal : Dec, portion : Str }
+	Hit : { id : I64, name : Str, brand : Str, source : Str, kcal : Dec, portion : Str }
 
 	## A meal of the day.
 	Meal : [Breakfast, Lunch, Dinner, Snacks]
 
 	## An entry in the diary: what was eaten, how much (`amount`, as it was said, and `grams`), and
 	## what that had, worked out when it was logged. Kept as it was, so a food changed later
-	## doesn't change what a past day says.
+	## doesn't change what a past day says. `food` is the food's id, 0 once that food is gone.
 	Entry : {
 		id : Str,
 		meal : Str,
-		food : Str,
+		food : I64,
 		name : Str,
 		amount : Str,
 		grams : Dec,
@@ -88,17 +89,17 @@ Plate := [].{
 	Pick : { food : Plate.Food, today : Str, meal : Str }
 
 	## What goes into a recipe: a food, how many grams, and what that has.
-	Ingredient : { id : Str, food : Str, name : Str, grams : Dec, nutrients : Plate.Nutrients }
+	Ingredient : { id : Str, food : I64, name : Str, grams : Dec, nutrients : Plate.Nutrients }
 
 	## A recipe: its ingredients, how many servings they make, and the food that logs a serving.
-	Recipe : { id : Str, food : Str, name : Str, servings : I64, notes : Str, ingredients : List(Plate.Ingredient) }
+	Recipe : { id : I64, food : I64, name : Str, servings : I64, notes : Str, ingredients : List(Plate.Ingredient) }
 
 	## A recipe's page (`GET /api/recipes/:id`): the recipe, and the foods a search for an
 	## ingredient found (`?q=`).
 	Kitchen : { recipe : Plate.Recipe, query : Str, hits : List(Plate.Hit) }
 
 	## A recipe in the list: what a serving has.
-	Card : { id : Str, food : Str, name : Str, servings : I64, kcal : Dec, ingredients : I64 }
+	Card : { id : I64, food : I64, name : Str, servings : I64, kcal : Dec, ingredients : I64 }
 
 	## The goals page (`GET /api/goals`): the profile, this year (for its age), and whether the
 	## diary has a password (so it has a way to sign out).

@@ -1,4 +1,5 @@
 import pf.Html
+import pf.Solid exposing [create_memo!]
 import pf.Router
 import ../Generated/Paths
 import ../Generated/Styles
@@ -6,10 +7,18 @@ import ../Generated/Styles
 ## The document around every page: the app's name and its sections. On a wide screen they are
 ## across the top; on a phone, where the diary is mostly used, they are a bar of tabs along the
 ## bottom, in reach of a thumb. A story (a dev build's catalog, `/__rocx/stories/…`) is the
-## component alone, in the page's frame.
+## component alone, in the page's frame. Where it is, it reads where that is used (`story!`,
+## `diary!`), not once in its body, so a navigation keeps it (D-040). The runtime marks the tab of
+## the section you are in (`aria-current`, D-086: `page` on its page, `true` on one under it, as
+## `/recipes/7`); the diary's tab says its own, since its days (`/days/…`) aren't under `/`.
 view! = |{ meta, children, .. }| {
-	path = Router.location!({}).path
-	story = path.starts_with("/__rocx/stories/")
+	story! = create_memo!(|| Router.location!({}).path.starts_with("/__rocx/stories/"))
+	diary! = create_memo!(
+		|| {
+			path = Router.location!({}).path
+			path == Paths.root or path.starts_with("/days/")
+		},
+	)
 	<>
 		<!doctype html>
 		<html lang="en">
@@ -23,7 +32,7 @@ view! = |{ meta, children, .. }| {
 				<NoHydration>{Styles.style}</NoHydration>
 			</head>
 			<body>
-				{if !story {
+				{if !story!() {
 					<>
 						<a class="skip" href="#main">Skip to the page</a>
 						<header class="bar">
@@ -36,28 +45,33 @@ view! = |{ meta, children, .. }| {
 								Plate
 							</a>
 							<nav class="tabs" aria-label="Sections">
-								{Tab.view({ href: Paths.root, label: "Diary", icon: "M4 5h16M4 12h16M4 19h10", current: path == Paths.root or path.starts_with("/days/") })}
-								{Tab.view({ href: Paths.recipes, label: "Recipes", icon: "M6 3v8a3 3 0 006 0V3M9 3v18M17 3c-2 2-2 7 0 9v9", current: path.starts_with(Paths.recipes) })}
-								{Tab.view({ href: Paths.trends, label: "Trends", icon: "M4 19l5-6 4 3 7-9M4 4v15h16", current: path.starts_with(Paths.trends) })}
-								{Tab.view({ href: Paths.goals, label: "Goals", icon: "M12 21a9 9 0 110-18 9 9 0 010 18zM12 16a4 4 0 110-8 4 4 0 010 8z", current: path.starts_with(Paths.goals) })}
+								<a class="tab" href={Paths.root} aria-current??={if (diary!()) "page" else ""}>{Tab.face({ label: "Diary", icon: "M4 5h16M4 12h16M4 19h10" })}</a>
+								{Tab.view({ href: Paths.recipes, label: "Recipes", icon: "M6 3v8a3 3 0 006 0V3M9 3v18M17 3c-2 2-2 7 0 9v9" })}
+								{Tab.view({ href: Paths.trends, label: "Trends", icon: "M4 19l5-6 4 3 7-9M4 4v15h16" })}
+								{Tab.view({ href: Paths.goals, label: "Goals", icon: "M12 21a9 9 0 110-18 9 9 0 010 18zM12 16a4 4 0 110-8 4 4 0 010 8z" })}
 							</nav>
 						</header>
 					</>
 				}}
-				<main id="main" class:story={story}>{...children}</main>
+				<main id="main" class:story={story!()}>{...children}</main>
 			</body>
 		</html>
 	</>
 }
 
-## A section's tab: its icon (one SVG path) and its name.
+## A section's tab: its icon (one SVG path) and its name, a link the runtime marks when you are in
+## its section.
 Tab := [].{
-	view : { href : Str, label : Str, icon : Str, current : Bool } -> Html
-	view = |{ href, label, icon, current }|
-		<a class="tab" href={href} aria-current??={if (current) "page" else ""}>
+	view : { href : Str, label : Str, icon : Str } -> Html
+	view = |{ href, label, icon }| <a class="tab" href={href}>{Tab.face({ label, icon })}</a>
+
+	## What a tab shows: its icon over (or beside) its name.
+	face : { label : Str, icon : Str } -> Html
+	face = |{ label, icon }|
+		<>
 			<svg viewBox="0 0 24 24" aria-hidden="true"><path d={icon} /></svg>
 			<span>{label}</span>
-		</a>
+		</>
 }
 
 <style>
@@ -307,7 +321,7 @@ Tab := [].{
 		color: var(--ink);
 	}
 
-	.tab[aria-current="page"] {
+	.tab[aria-current] {
 		background: var(--accent-soft);
 		color: var(--accent-strong);
 	}

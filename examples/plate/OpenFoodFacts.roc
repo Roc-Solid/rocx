@@ -9,8 +9,8 @@ import Plate
 ## food's page says where it came from and links to the product there.
 ##
 ## A barcode is asked for once: what comes back is kept as a food (`Store.add_food!`, source
-## `off`), so the next time it is found in Postgres, and Open Food Facts' limits (100 product reads
-## a minute) are never near. `OFF_URL` points it somewhere else (the tests' stand-in).
+## `off`), so the next time it is found in the database, and Open Food Facts' limits (100 product
+## reads a minute) are never near. `OFF_URL` points it somewhere else (the tests' stand-in).
 ##
 ## Its JSON names nutrients with dashes (`energy-kcal_100g`), which a Roc record's fields can't
 ## have, so it is read a field at a time with packages/tools' `JsonValue`.

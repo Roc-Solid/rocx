@@ -1,6 +1,6 @@
 import pf.Html
-import pf.Solid exposing [create_memo!, create_signal!, is_pending!]
-import pf.Router
+import pf.Solid exposing [create_memo!, create_render_effect!, create_signal!, is_pending!, untrack!]
+import pf.Router exposing [use_search_params!]
 import pf.Title
 import ../../../Plate
 import ../../../Query
@@ -15,16 +15,21 @@ import ../../../components/HitRow
 ##
 ## The search box is a form that asks this page again (`?q=…`), so it works without JavaScript;
 ## with it, each letter typed sets a signal, and the memo that reads `GET /api/add` reads it again
-## with the new words, so results follow the typing.
+## with the new words, so results follow the typing. The day, the meal and the words are the
+## address's, read where they're used (`use_search_params!`): a meal's chip, a search sent or Back
+## changes the query alone, and the page stays, reading again only what follows it.
 meta = { title: "Add food" }
 
 view! = |_| {
-	location = Router.location!({})
-	asked_day = Query.value(location.query, "day")
-	asked_meal = Query.value(location.query, "meal")
-	(query!, set_query!) = create_signal!(Query.value(location.query, "q"))
+	address = use_search_params!({})
+	asked_day! = || address.get!("day") ?? ""
+	asked_meal! = || address.get!("meal") ?? ""
+	words! = || address.get!("q") ?? ""
+	# What is typed: the address's words to start with, and again whenever they change.
+	(query!, set_query!) = create_signal!(untrack!(words!))
+	create_render_effect!(words!, set_query!)
 	found! : () => Plate.Search
-	found! = create_memo!(|| Api.get_api_add({}).with_query(Query.of([("q", query!()), ("day", asked_day), ("meal", asked_meal)])).read!())
+	found! = create_memo!(|| Api.get_api_add({}).with_query(Query.of([("q", query!()), ("day", asked_day!()), ("meal", asked_meal!())])).read!())
 	meal! = || Plate.meal_of(found!().meal)
 	where! = || { day: found!().day, meal: found!().meal }
 	<section class="add">
@@ -39,7 +44,7 @@ view! = |_| {
 			</div>
 		</header>
 		<nav class="meals" aria-label="Meal">
-			{...Plate.meals.map(|meal| <a class="chip" href={Links.add({ day: asked_day, meal: Plate.meal_id(meal), query: query!() })} aria-current??={if (meal!() == meal) "true" else ""}>{Plate.meal_name(meal)}</a>)}
+			{...Plate.meals.map(|meal| <a class="chip" href={Links.add({ day: asked_day!(), meal: Plate.meal_id(meal), query: query!() })} aria-current??={if (meal!() == meal) "true" else ""}>{Plate.meal_name(meal)}</a>)}
 		</nav>
 		<form class="search" method="get" action={Paths.add} role="search">
 			<input type="hidden" name="day" value={found!().day} />

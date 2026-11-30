@@ -24,7 +24,7 @@ MealPart := [].{
 					{...entries!().map(|entry|
 						<li key={entry.id} class="entry" transition:in={Transition.fade} transition:out={Transition.fade}>
 							<div class="what">
-								{if !entry.food.is_empty() {
+								{if entry.food > 0 {
 									<a class="name" href={Query.link(Paths.foods_id({ id: entry.food }), Query.of([("day", day), ("meal", id)]))}>{entry.name}</a>
 								} else {
 									<span class="name">{entry.name}</span>

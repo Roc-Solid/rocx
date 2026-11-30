@@ -1,7 +1,6 @@
 import pf.Html
-import pf.Solid exposing [create_memo!, is_pending!]
-import pf.Endpoint
-import pf.Router
+import pf.Solid exposing [create_memo!, is_pending!, untrack!]
+import pf.Router exposing [use_search_params!]
 import charts.BarChart
 import charts.LineChart
 import charts.Format
@@ -15,18 +14,21 @@ import ../../../Generated/Paths
 
 ## How the days have gone: energy eaten each day of the last week, month or three months
 ## (`?days=7`, `30`, `90`) against the target, the average day's energy and macronutrients, and
-## weight over the same time (each on its day, to scale), with a form that logs today's. The range is an address, a link
-## each, so it can be shared and works without JavaScript.
+## weight over the same time (each on its day, to scale), with a form that logs today's. The range is
+## an address, a link each, so it can be shared and works without JavaScript. With it, a range's link
+## changes the query alone: the page stays, and the memo that reads `?days=` reads the trends again
+## (`use_search_params!`), the last ones showing, dimmed, until they're in.
 meta = { title: "Trends" }
 
 view! = |_| {
-	location = Router.location!({})
-	read = Endpoint.with_query(Api.get_api_trends({}), location.query)
+	address = use_search_params!({})
+	days! = || address.get!("days") ?? ""
 	trends! : () => Plate.Trends
-	trends! = create_memo!(|| read.read!())
+	trends! = create_memo!(|| Api.get_api_trends({}).with_query(Query.of([("days", days!())])).read!())
 	average! = || Plate.average(trends!().totals)
 	logged! = || Plate.logged(trends!().totals).len()
-	weigh = LiveForm.filled!(PlateForm.weight, Api.post_api_weights({}), [("day", trends!().today), ("kg", trends!().weights.last().map_ok(|weight| Plate.number(weight.kg)) ?? "")])
+	# The form starts at today and the latest weight as first read (one read, meant).
+	weigh = LiveForm.filled!(PlateForm.weight, Api.post_api_weights({}), untrack!(|| [("day", trends!().today), ("kg", trends!().weights.last().map_ok(|weight| Plate.number(weight.kg)) ?? "")]))
 	<section class="trends" class:stale={is_pending!(trends!)}>
 		<h1>Trends</h1>
 		<nav class="ranges" aria-label="How far back">

@@ -69,7 +69,7 @@ Store := [].{
 		sides = Db.one!("select date($1, '-1 day') as previous, date($1, '+1 day') as next", [Text(day)])?
 		entries : List(Plate.Entry)
 		entries = Db.all!(
-			"select cast(id as text) as id, meal, coalesce(cast(food_id as text), '') as food, name, amount, grams, kcal, protein, carbs, fat from entries where day = $1 order by id",
+			"select cast(id as text) as id, meal, coalesce(food_id, 0) as food, name, amount, grams, kcal, protein, carbs, fat from entries where day = $1 order by id",
 			[Text(day)],
 		)?
 		today = Store.today!({})?
@@ -79,7 +79,7 @@ Store := [].{
 
 	## The food `food` logged on `day` at `meal`: `count` of its portion `unit` (or grams, `g`).
 	## What that amount has is worked out here, from the food as it is now, and kept with the entry.
-	log! : { food : Str, day : Str, meal : Plate.Meal, count : Dec, unit : Str } => Try(Str, Problem)
+	log! : { food : I64, day : Str, meal : Plate.Meal, count : Dec, unit : Str } => Try(Str, Problem)
 	log! = |{ food, day, meal, count, unit }| {
 		found = Store.food!(food)?
 		grams = Plate.grams_of(count, unit, found.portions)
@@ -90,7 +90,7 @@ Store := [].{
 			[
 				Text(day),
 				Text(Plate.meal_id(meal)),
-				Int(number(food)?),
+				Int(food),
 				Text(Plate.full_name(found.name, found.brand)),
 				Text(Plate.amount_label(count, unit, found.portions)),
 				dec(grams),
@@ -115,16 +115,15 @@ Store := [].{
 	# ---- Foods ----
 
 	## The food `id`: what 100 g of it has, the extras its data gives, and its portions.
-	food! : Str => Try(Plate.Food, Problem)
+	food! : I64 => Try(Plate.Food, Problem)
 	food! = |id| {
-		key = number(id)?
-		row : { id : I64, name : Str, brand : Str, food_group : Str, source : Str, source_id : Str, kcal : Dec, protein : Dec, carbs : Dec, fat : Dec, fiber : Db.Nullable(Dec), sugars : Db.Nullable(Dec), sat_fat : Db.Nullable(Dec), sodium : Db.Nullable(Dec), recipe : Str }
+		row : { id : I64, name : Str, brand : Str, food_group : Str, source : Str, source_id : Str, kcal : Dec, protein : Dec, carbs : Dec, fat : Dec, fiber : Db.Nullable(Dec), sugars : Db.Nullable(Dec), sat_fat : Db.Nullable(Dec), sodium : Db.Nullable(Dec), recipe : I64 }
 		row = Db.one!(
-			"select f.id, f.name, f.brand, f.food_group, f.source, f.source_id, f.kcal, f.protein, f.carbs, f.fat, f.fiber, f.sugars, f.sat_fat, f.sodium, coalesce(cast(r.id as text), '') as recipe from foods f left join recipes r on r.food_id = f.id where f.id = $1",
-			[Int(key)],
+			"select f.id, f.name, f.brand, f.food_group, f.source, f.source_id, f.kcal, f.protein, f.carbs, f.fat, f.fiber, f.sugars, f.sat_fat, f.sodium, coalesce(r.id, 0) as recipe from foods f left join recipes r on r.food_id = f.id where f.id = $1",
+			[Int(id)],
 		)?
 		portions : List(Plate.Portion)
-		portions = Db.all!("select label, grams from portions where food_id = $1 order by position, id", [Int(key)])?
+		portions = Db.all!("select label, grams from portions where food_id = $1 order by position, id", [Int(id)])?
 		extras = [
 			("Fibre", row.fiber, "g"),
 			("Sugars", row.sugars, "g"),
@@ -139,7 +138,7 @@ Store := [].{
 					},
 			)
 		Ok({
-			id: row.id.to_str(),
+			id: row.id,
 			name: row.name,
 			brand: row.brand,
 			group: row.food_group,
@@ -155,16 +154,16 @@ Store := [].{
 	## Foods whose name or brand has words starting with each of `query`'s ("chick brea" finds
 	## chicken breast): those logged most first, then your recipes and foods, then the shortest
 	## names (the plainest: "Bananas, raw" before "Bananas, dehydrated, or banana powder"). `except`
-	## leaves one food out (a recipe searching for its own ingredients).
-	search! : Str, { limit : U64, except : Str } => Try(List(Plate.Hit), Problem)
+	## leaves one food out (a recipe searching for its own ingredients; 0 leaves none out).
+	search! : Str, { limit : U64, except : I64 } => Try(List(Plate.Hit), Problem)
 	search! = |query, { limit, except }| {
 		asked = Store.words(query)
 		if asked.is_empty() {
 			Ok([])
 		} else {
 			Db.all!(
-				"select cast(f.id as text) as id, f.name, f.brand, f.source, f.kcal, coalesce((select label from portions p where p.food_id = f.id order by position, id limit 1), '') as portion from food_words join foods f on f.id = food_words.rowid left join (select food_id, count(*) as used from entries where food_id is not null group by food_id) u on u.food_id = f.id where food_words match $1 and cast(f.id as text) <> $3 order by coalesce(u.used, 0) desc, case f.source when 'recipe' then 0 when 'mine' then 1 when 'off' then 2 else 3 end, length(f.name), f.name limit $2",
-				[Text(Str.join_with(asked.map(|word| "\"${word}\"*"), " ")), Int(limit.to_i64_wrap()), Text(except)],
+				"select f.id, f.name, f.brand, f.source, f.kcal, coalesce((select label from portions p where p.food_id = f.id order by position, id limit 1), '') as portion from food_words join foods f on f.id = food_words.rowid left join (select food_id, count(*) as used from entries where food_id is not null group by food_id) u on u.food_id = f.id where food_words match $1 and f.id <> $3 order by coalesce(u.used, 0) desc, case f.source when 'recipe' then 0 when 'mine' then 1 when 'off' then 2 else 3 end, length(f.name), f.name limit $2",
+				[Text(Str.join_with(asked.map(|word| "\"${word}\"*"), " ")), Int(limit.to_i64_wrap()), Int(except)],
 			)
 				.map_err(Store.widen)
 		}
@@ -184,22 +183,22 @@ Store := [].{
 	recent! : U64 => Try(List(Plate.Hit), Problem)
 	recent! = |limit|
 		Db.all!(
-			"select cast(f.id as text) as id, f.name, f.brand, f.source, f.kcal, coalesce((select label from portions p where p.food_id = f.id order by position, id limit 1), '') as portion from foods f join (select food_id, max(id) as last from entries where food_id is not null group by food_id) r on r.food_id = f.id order by r.last desc limit $1",
+			"select f.id, f.name, f.brand, f.source, f.kcal, coalesce((select label from portions p where p.food_id = f.id order by position, id limit 1), '') as portion from foods f join (select food_id, max(id) as last from entries where food_id is not null group by food_id) r on r.food_id = f.id order by r.last desc limit $1",
 			[Int(limit.to_i64_wrap())],
 		)
 			.map_err(Store.widen)
 
 	## The food with the barcode `code`, if there is one.
-	by_barcode! : Str => Try(Str, Problem)
+	by_barcode! : Str => Try(I64, Problem)
 	by_barcode! = |code| {
 		row : { id : I64 }
 		row = Db.one!("select id from foods where barcode = $1", [Text(code)])?
-		Ok(row.id.to_str())
+		Ok(row.id)
 	}
 
 	## A new food: from Open Food Facts (`off`, by its barcode) or made in the app (`mine`), with
 	## what 100 g of it has and maybe a portion. Its id.
-	add_food! : { source : Str, name : Str, brand : Str, barcode : Str, per100 : Plate.Nutrients, extras : List(Plate.Extra), portion : Try(Plate.Portion, [Missing]) } => Try(Str, Problem)
+	add_food! : { source : Str, name : Str, brand : Str, barcode : Str, per100 : Plate.Nutrients, extras : List(Plate.Extra), portion : Try(Plate.Portion, [Missing]) } => Try(I64, Problem)
 	add_food! = |food|
 		Db.transaction!(
 			|{}| {
@@ -229,7 +228,7 @@ Store := [].{
 					}
 					Err(Missing) => {}
 				}
-				Ok(row.id.to_str())
+				Ok(row.id)
 			},
 		)
 
@@ -240,29 +239,28 @@ Store := [].{
 	recipes! = |{}| {
 		rows : List(Plate.Card)
 		rows = Db.all!(
-			"select cast(r.id as text) as id, cast(r.food_id as text) as food, r.name, r.servings, round(coalesce((select sum(i.grams * f.kcal / 100) from ingredients i join foods f on f.id = i.food_id where i.recipe_id = r.id), 0) * 1.0 / r.servings, 2) as kcal, (select count(*) from ingredients i where i.recipe_id = r.id) as ingredients from recipes r order by lower(r.name), r.id",
+			"select r.id, r.food_id as food, r.name, r.servings, round(coalesce((select sum(i.grams * f.kcal / 100) from ingredients i join foods f on f.id = i.food_id where i.recipe_id = r.id), 0) * 1.0 / r.servings, 2) as kcal, (select count(*) from ingredients i where i.recipe_id = r.id) as ingredients from recipes r order by lower(r.name), r.id",
 			[],
 		)?
 		Ok(rows)
 	}
 
 	## The recipe `id`: its ingredients, each with what its amount has.
-	recipe! : Str => Try(Plate.Recipe, Problem)
+	recipe! : I64 => Try(Plate.Recipe, Problem)
 	recipe! = |id| {
-		key = number(id)?
-		recipe : { food : Str, name : Str, servings : I64, notes : Str }
-		recipe = Db.one!("select cast(food_id as text) as food, name, servings, notes from recipes where id = $1", [Int(key)])?
-		parts : List({ id : Str, food : Str, name : Str, brand : Str, grams : Dec, kcal : Dec, protein : Dec, carbs : Dec, fat : Dec })
+		recipe : { food : I64, name : Str, servings : I64, notes : Str }
+		recipe = Db.one!("select food_id as food, name, servings, notes from recipes where id = $1", [Int(id)])?
+		parts : List({ id : Str, food : I64, name : Str, brand : Str, grams : Dec, kcal : Dec, protein : Dec, carbs : Dec, fat : Dec })
 		parts = Db.all!(
-			"select cast(i.id as text) as id, cast(f.id as text) as food, f.name, f.brand, i.grams, f.kcal, f.protein, f.carbs, f.fat from ingredients i join foods f on f.id = i.food_id where i.recipe_id = $1 order by i.position, i.id",
-			[Int(key)],
+			"select cast(i.id as text) as id, f.id as food, f.name, f.brand, i.grams, f.kcal, f.protein, f.carbs, f.fat from ingredients i join foods f on f.id = i.food_id where i.recipe_id = $1 order by i.position, i.id",
+			[Int(id)],
 		)?
 		ingredients = parts.map(|part| { id: part.id, food: part.food, name: Plate.full_name(part.name, part.brand), grams: part.grams, nutrients: Plate.scaled({ kcal: part.kcal, protein: part.protein, carbs: part.carbs, fat: part.fat }, part.grams) })
 		Ok({ id, food: recipe.food, name: recipe.name, servings: recipe.servings, notes: recipe.notes, ingredients })
 	}
 
 	## A new recipe, of no ingredients yet: its id.
-	add_recipe! : { name : Str, servings : I64 } => Try(Str, Problem)
+	add_recipe! : { name : Str, servings : I64 } => Try(I64, Problem)
 	add_recipe! = |{ name, servings }|
 		Db.transaction!(
 			|{}| {
@@ -271,37 +269,35 @@ Store := [].{
 				recipe : { id : I64 }
 				recipe = Db.one!("insert into recipes (food_id, name, servings) values ($1, $2, $3) returning id", [Int(food.id), Text(name), Int(servings)])?
 				_ = Db.run!("update foods set source_id = $2 where id = $1", [Int(food.id), Text(recipe.id.to_str())])?
-				Ok(recipe.id.to_str())
+				Ok(recipe.id)
 			},
 		)
 
 	## The recipe `id` renamed, its servings and notes changed.
-	save_recipe! : Str, { name : Str, servings : I64, notes : Str } => Try({}, Problem)
+	save_recipe! : I64, { name : Str, servings : I64, notes : Str } => Try({}, Problem)
 	save_recipe! = |id, { name, servings, notes }|
 		Db.transaction!(
 			|{}| {
-				key = number(id)?
-				changed = Db.run!("update recipes set name = $2, servings = $3, notes = $4 where id = $1", [Int(key), Text(name), Int(servings), Text(notes)])?
+				changed = Db.run!("update recipes set name = $2, servings = $3, notes = $4 where id = $1", [Int(id), Text(name), Int(servings), Text(notes)])?
 				if changed == 0 {
 					Err(NotFound)
 				} else {
-					_ = Db.run!("update foods set name = $2 where id = (select food_id from recipes where id = $1)", [Int(key), Text(name)])?
-					Store.mix!(key)
+					_ = Db.run!("update foods set name = $2 where id = (select food_id from recipes where id = $1)", [Int(id), Text(name)])?
+					Store.mix!(id)
 				}
 			},
 		)
 
 	## `grams` of the food `food` added to the recipe `id`, last.
-	add_ingredient! : Str, { food : Str, grams : Dec } => Try({}, Problem)
+	add_ingredient! : I64, { food : Str, grams : Dec } => Try({}, Problem)
 	add_ingredient! = |id, { food, grams }|
 		Db.transaction!(
 			|{}| {
-				key = number(id)?
 				changed = Db.run!(
 					"insert into ingredients (recipe_id, food_id, grams, position) select r.id, f.id, $3, (select coalesce(max(position) + 1, 0) from ingredients where recipe_id = r.id) from recipes r join foods f on f.id = $2 and f.id <> r.food_id where r.id = $1",
-					[Int(key), Int(number(food)?), dec(grams)],
+					[Int(id), Int(number(food)?), dec(grams)],
 				)?
-				if (changed == 0) Err(NotFound) else Store.mix!(key)
+				if (changed == 0) Err(NotFound) else Store.mix!(id)
 			},
 		)
 
@@ -425,7 +421,8 @@ Store := [].{
 		}
 }
 
-## An id from a URL or a form: a number, or nothing there.
+## An id from a form's field (an entry's, an ingredient's, a food picked): a number, or nothing there.
+## A path's ids are typed by their routes (`params : { id : I64 }`, D-092) and come as numbers.
 number : Str -> Try(I64, [NotFound])
 number = |text| I64.from_str(text.trim()).map_err(|_| NotFound)
 

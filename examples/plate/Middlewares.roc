@@ -3,11 +3,14 @@ import pf.Server
 import pf.Log
 import pf.Time
 import auth.Auth
+import guard.Guard
+import guard.RateLimit
 import Session
 
 ## What runs around the requests, named by directory (D-103): `default` around every one
-## (routes/+middleware.roc), and `gate` around the diary (routes/(diary)/, a group that adds nothing
-## to the paths: everything but the sign-in page and its endpoint).
+## (routes/+middleware.roc), `gate` around the diary (routes/(diary)/, a group that adds nothing
+## to the paths: everything but the sign-in page and its endpoint), and `sign_in_limit` around
+## signing in (routes/api/sign-in/).
 Middlewares := [].{
 
 	## Around every request (a change sent from another site's page the platform refuses first, 403):
@@ -29,6 +32,14 @@ Middlewares := [].{
 				Middleware.run!(Middlewares.signed_in, request, context, next!)
 			},
 	)
+
+	## The tries at the password: ten at once, then one every six seconds, for all clients together
+	## (packages/guard's `Guard.rate_limit`, counted in the server's memory). Counted together, not by
+	## each client's address, since there is one password to guess: guesses from many addresses are
+	## limited as guesses from one are. One past the limit is answered 429, with when to try again,
+	## which the sign-in page shows under its field; a plain form goes back to the page with it.
+	sign_in_limit : Middleware({}, {})
+	sign_in_limit = Guard.rate_limit("sign-in", RateLimit.per_minute(10), |_request, _context| "everyone")
 
 	## Someone signed in (a session of packages/auth's), or the way to sign in.
 	signed_in : Middleware({}, {})

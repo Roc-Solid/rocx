@@ -100,7 +100,7 @@ Facts := [].{
 
 banana : Plate.Food
 banana = {
-	id: "1",
+	id: 1,
 	name: "Bananas, raw",
 	brand: "",
 	group: "Fruits and Fruit Juices",
@@ -109,7 +109,7 @@ banana = {
 	per100: { kcal: 89.0, protein: 1.09, carbs: 22.84, fat: 0.33 },
 	extras: [{ name: "Fibre", amount: 2.6, unit: "g" }, { name: "Sodium", amount: 1.0, unit: "mg" }],
 	portions: [],
-	recipe: "",
+	recipe: 0,
 }
 
 table : Dec -> Dom

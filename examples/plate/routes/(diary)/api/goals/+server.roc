@@ -7,8 +7,8 @@ import ../../../../PlateForm
 import ../../../../Session
 import ../../../../Store
 
-## GET /api/goals, for JSON: the profile the targets are worked out from, this year (for its age),
-## and whether the diary has a password.
+## GET /api/goals: the profile the targets are worked out from, this year (for its age), and whether
+## the diary has a password.
 get! : { request : Server.Request, params : {}, context : {} } => Try(Plate.Goals, Endpoint.Refusal)
 get! = |_| {
 	profile = Store.profile!({}).map_err(Store.refusal)?
@@ -20,9 +20,9 @@ get! = |_| {
 ## What POST /api/goals is sent: the profile, read and checked by `PlateForm.profile` (D-093).
 post_body = PlateForm.profile
 
-## POST /api/goals, from the profile's form: the profile changed, and with it every day's targets
-## (a past day's too: they're worked out as a day is read). A time zone Postgres doesn't know is
-## refused under its field.
+## POST /api/goals: the profile changed, from its form, and with it every day's targets (a past
+## day's too: they're worked out as a day is read). A time zone the platform doesn't know
+## (`Time.offset!` has no offset for it) is refused under its field.
 post! : { request : Server.Request, params : {}, context : {}, body : Plate.Profile } => Try({}, Endpoint.Refusal)
 post! = |{ body, .. }|
 	match Store.save_profile!(body) {

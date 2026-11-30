@@ -1,5 +1,5 @@
 import pf.Html
-import pf.Router
+import pf.Router exposing [use_search_params!]
 import forms.LiveForm
 import forms.TextField
 import ../../../PlateForm
@@ -13,13 +13,13 @@ import ../../../Generated/Paths
 meta = { title: "Barcode" }
 
 view! = |_| {
-	location = Router.location!({})
-	day = Query.value(location.query, "day")
-	meal = Query.value(location.query, "meal")
+	address = use_search_params!({})
+	day! = || address.get!("day") ?? ""
+	meal! = || address.get!("meal") ?? ""
 	live = LiveForm.of!(PlateForm.barcode, Api.post_api_barcode({}))
 	<section class="barcode">
 		<header>
-			<a class="back" href={Links.add({ day, meal, query: "" })} aria-label="Back to the search">
+			<a class="back" href={Links.add({ day: day!(), meal: meal!(), query: "" })} aria-label="Back to the search">
 				<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M10 3L5 8l5 5" /></svg>
 			</a>
 			<div>
@@ -28,14 +28,14 @@ view! = |_| {
 			</div>
 		</header>
 		<form class="card" method="post" action={live.url()} novalidate>
-			<input type="hidden" name="then_day" value={day} />
-			<input type="hidden" name="then_meal" value={meal} />
+			<input type="hidden" name="then_day" value={day!()} />
+			<input type="hidden" name="then_meal" value={meal!()} />
 			<TextField live={live} name="barcode" label="Barcode" hint="8 to 14 digits, as EAN-13: 5000159484695." autocomplete="off" />
 			<button class="button" type="submit" disabled?={live.pending!()}>{if (live.pending!()) "Looking it up…" else "Look it up"}</button>
 		</form>
 		{if !live.issues!("barcode").is_empty() {
 			<p>
-				<a class="button quiet" href={Query.link(Paths.foods_new, Query.of([("barcode", live.value!("barcode").trim()), ("day", day), ("meal", meal)]))}>Make the food yourself</a>
+				<a class="button quiet" href={Query.link(Paths.foods_new, Query.of([("barcode", live.value!("barcode").trim()), ("day", day!()), ("meal", meal!())]))}>Make the food yourself</a>
 			</p>
 		}}
 	</section>

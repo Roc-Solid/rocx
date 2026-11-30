@@ -1,5 +1,5 @@
 import pf.Html
-import pf.Solid exposing [create_memo!]
+import pf.Solid exposing [create_memo!, untrack!]
 import forms.LiveForm
 import forms.TextField
 import ../../../Plate
@@ -21,11 +21,14 @@ view! = |_| {
 }
 
 ## The profile's form, once it has been read. It keeps what was saved in its fields
-## (`data-rocx-keep`, D-122), as the profile is now.
+## (`data-rocx-keep`, D-122), as the profile is now. Signing out posts to `/auth/sign-out`, a route
+## that answers by hand (`respond!`, not a `post!`), so the browser posts it itself and loads its
+## answer whole, every state on the page dropped.
 Profile := [].{
 	view! : { goals! : () => Plate.Goals } => Html
 	view! = |{ goals! }| {
-		profile = goals!().profile
+		# The form starts at the profile as it was first read (one read, meant), not as it is read again.
+		profile = untrack!(|| goals!().profile)
 		live = LiveForm.filled!(
 			PlateForm.profile,
 			Api.post_api_goals({}),
@@ -45,7 +48,7 @@ Profile := [].{
 			typed = Query.of(live.fields!().map(|field| (field.name, field.value)))
 			match PlateForm.profile.parse_body(typed) {
 				Ok(changed) => Plate.aim(changed, goals!().year)
-				Err(_) => Plate.aim(profile, goals!().year)
+				Err(_) => Plate.aim(goals!().profile, goals!().year)
 			}
 		}
 		<section class="goals">

@@ -218,7 +218,7 @@ test("a food of your own: as its label says it, kept per 100 g, found first", { 
 	assert.deepEqual(pick.food.portions, [{ label: "1 bar", grams: 40 }]);
 	assert.deepEqual(pick.food.extras.map((extra) => extra.name), ["Fibre"]);
 	// Yours come before the USDA's.
-	assert.equal((await person.read("/api/add?q=oat+bar")).hits[0].id, id);
+	assert.equal((await person.read("/api/add?q=oat+bar")).hits[0].id, Number(id));
 	// Another with its barcode, or with more macronutrients than weight, is refused.
 	assert.equal((await person.submit("/api/foods/new", fields)).status, 422);
 	const heavy = await person.submit("/api/foods/new", { ...fields, barcode: "", fat: "70" });
@@ -274,12 +274,22 @@ test("a recipe: its ingredients make a food, and a serving is logged like one", 
 	await person.get(`/recipes/${id}`);
 	assert.equal((await person.post(`/api/recipes/${id}/ingredients`, { food: oats.id, grams: "80" })).status, 303);
 	assert.equal((await person.submit(`/api/recipes/${id}/ingredients`, { food: milk.id, grams: "300" })).status, 200);
+	// Grams the form doesn't take are refused (422), and the page says why under the food they
+	// were for: here as a plain form's, back to the page with its search.
+	assert.equal((await person.submit(`/api/recipes/${id}/ingredients`, { food: milk.id, grams: "0" })).status, 422);
+	const searched = await person.get(`/recipes/${id}?q=${encodeURIComponent("milk reduced fat fluid 2% milkfat vitamin")}`);
+	searched.dom.getByRole("textbox", { name: `Grams of ${milk.name}` });
+	const tooMuch = await person.post(`/api/recipes/${id}/ingredients`, { food: milk.id, grams: "99999" });
+	assert.equal(tooMuch.status, 303);
+	const told = await tooMuch.follow();
+	assert.match(told.dom.getByRole("alert").text, /^Enter 20000 or less$/);
+	assert.equal(told.dom.getByRole("textbox", { name: `Grams of ${milk.name}` }).attr("aria-invalid"), "true");
 	const kitchen = await person.read(`/api/recipes/${id}`);
 	assert.deepEqual(kitchen.recipe.ingredients.map((each) => each.grams), [80, 300]);
 	// Its food: what 100 g of the mix has, and a serving of half its weight.
 	const pick = await person.read(`/api/foods/${kitchen.recipe.food}`);
 	assert.equal(pick.food.source, "recipe");
-	assert.equal(pick.food.recipe, id);
+	assert.equal(pick.food.recipe, Number(id));
 	assert.deepEqual(pick.food.portions, [{ label: "1 serving", grams: 190 }]);
 	const whole = kitchen.recipe.ingredients.reduce((sum, each) => sum + each.nutrients.kcal, 0);
 	assert.ok(Math.abs(pick.food.per100.kcal - (whole * 100) / 380) < 0.01);
@@ -301,7 +311,12 @@ test("a recipe: its ingredients make a food, and a serving is logged like one", 
 	// The list says what a serving has.
 	const page = await person.get("/recipes");
 	page.dom.getByRole("link", { name: /^Oats, soaked \d+ kcal a serving · 1 serving$/ });
+	// The runtime marks the section's tab (`aria-current`): the page itself, or one under it.
+	assert.equal(page.dom.getByRole("link", { name: "Recipes" }).attr("aria-current"), "page");
+	assert.equal((await person.get(`/recipes/${id}`)).dom.getByRole("link", { name: "Recipes" }).attr("aria-current"), "true");
 	assert.equal((await person.get("/recipes/999999")).status, 404);
+	// A recipe's id is a number (D-092): anything else is no page at all.
+	assert.equal((await person.get("/recipes/nope")).status, 404);
 });
 
 test("goals: the targets follow the profile, and a time zone it doesn't know is refused", { skip }, async () => {
@@ -410,6 +425,22 @@ test("with PLATE_PASSWORD set, the diary is for whoever signs in", { skip }, asy
 		assert.equal((await stale.get("/")).status, 303);
 		// Signing out without a session (one that ran out, say) still lands on signing in.
 		assert.equal((await locked.client().post("/auth/sign-out", { then: "/sign-in" })).location, "/sign-in");
+		// Ten tries at the password at once, for all clients together (packages/guard, counted since
+		// the restart): the next is refused before the password is looked at, the right one too.
+		const guesser = locked.client();
+		await guesser.get("/sign-in");
+		for (let guess = 0; guess < 10; guess++) {
+			assert.equal((await guesser.submit("/api/sign-in", { password: `guess ${guess}`, then: "/" })).status, 422);
+		}
+		const limited = await locked.client().submit("/api/sign-in", { password: "open sesame", then: "/" });
+		assert.equal(limited.status, 429);
+		assert.match(limited.text, /^Too many requests: try again in \d+ s\.$/);
+		// A plain form goes back to the page, which says it where it says a wrong password.
+		const again = await guesser.post("/api/sign-in", { password: "open sesame", then: "/" });
+		assert.equal(again.status, 303);
+		assert.equal(guesser.flash.status, 429);
+		assert.match((await again.follow()).dom.getByRole("alert").text, /^Too many requests: try again in \d+ s\.$/);
+		assert.ok(!guesser.cookies.has("plate_session"), "not signed in");
 	} finally {
 		await locked.stop();
 	}
@@ -483,6 +514,23 @@ eachEngine("in a browser", { skip, parallel: true }, (engine) => {
 		const rows = await db.sql`select amount from entries where name = 'Bananas, raw' and meal = 'snacks' and day = ${await today(app.client())}`;
 		assert.equal(rows.length, 1);
 		assert.match(rows[0].amount, /^2 × /);
+		assert.deepEqual(tab.errors, []);
+		await tab.close();
+	});
+
+	test("a range on the trends page changes the query alone: the page stays, and reads the trends again", async () => {
+		const tab = await browser.open(`${app.url}/trends`);
+		await tab.findByText(/ of 7 days logged$/);
+		assert.equal((await tab.getByRole("link", { name: "Trends" })).attr("aria-current"), "page");
+		await (await tab.getByRole("link", { name: "Month" })).click();
+		await until(async () => (await tab.page.eval("location.search")) === "?days=30", { what: "the address's range" });
+		await tab.findByText(/ of 30 days logged$/);
+		assert.equal((await tab.getByRole("link", { name: "Month" })).attr("aria-current"), "page");
+		assert.equal((await tab.getByRole("link", { name: "Trends" })).attr("aria-current"), "page");
+		// Only the trends were asked for again: no page was fetched for the new address.
+		const requested = await tab.requested();
+		assert.ok(requested.includes("/api/trends"), requested.join(" "));
+		assert.ok(!requested.includes("/trends"), requested.join(" "));
 		assert.deepEqual(tab.errors, []);
 		await tab.close();
 	});

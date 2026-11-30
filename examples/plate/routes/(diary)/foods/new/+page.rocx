@@ -1,9 +1,9 @@
 import pf.Html
-import pf.Router
+import pf.Router exposing [use_search_params!]
+import pf.Solid exposing [untrack!]
 import forms.LiveForm
 import forms.TextField
 import ../../../../PlateForm
-import ../../../../Query
 import ../../../../Links
 import ../../../../Generated/Api
 
@@ -13,13 +13,13 @@ import ../../../../Generated/Api
 meta = { title: "Make a food" }
 
 view! = |_| {
-	location = Router.location!({})
-	day = Query.value(location.query, "day")
-	meal = Query.value(location.query, "meal")
-	live = LiveForm.filled!(PlateForm.food, Api.post_api_foods_new({}), [("per", "100"), ("barcode", Query.value(location.query, "barcode"))])
+	address = use_search_params!({})
+	day! = || address.get!("day") ?? ""
+	meal! = || address.get!("meal") ?? ""
+	live = LiveForm.filled!(PlateForm.food, Api.post_api_foods_new({}), untrack!(|| [("per", "100"), ("barcode", address.get!("barcode") ?? "")]))
 	<section class="new-food">
 		<header>
-			<a class="back" href={Links.add({ day, meal, query: "" })} aria-label="Back to the search">
+			<a class="back" href={Links.add({ day: day!(), meal: meal!(), query: "" })} aria-label="Back to the search">
 				<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M10 3L5 8l5 5" /></svg>
 			</a>
 			<div>
@@ -28,8 +28,8 @@ view! = |_| {
 			</div>
 		</header>
 		<form class="card" method="post" action={live.url()} novalidate>
-			<input type="hidden" name="then_day" value={day} />
-			<input type="hidden" name="then_meal" value={meal} />
+			<input type="hidden" name="then_day" value={day!()} />
+			<input type="hidden" name="then_meal" value={meal!()} />
 			<fieldset>
 				<legend>The food</legend>
 				<div class="pair">
