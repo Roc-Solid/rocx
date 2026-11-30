@@ -140,8 +140,8 @@ None known.
   handler is given) and of `server/README.md` (the server's render). The work on them:
   - The browser's download: what is left is the engine's core, the same in every app (about 330 KB
     raw of hello's wasm): smaller only by writing it otherwise (maps per value type, less inlining
-    in `run` and `build`), each a speed question; opt-level z and an installed rocx's hosts are
-    above, under "Waiting on the maintainer's decision".
+    in `run` and `build`), each a speed question; an installed rocx's hosts are above, under
+    "Decided by the maintainer on 2026-11-30, to build", which also says opt-level z is not taken.
   - The browser's speed and memory: on js-framework-benchmark (2026-11-29), 3 of 10 samples of
     updating every tenth row take about 42 ms where the rest take 15 (runtime.js 17): find what
     lands in those (the idle sweep, a GC, memory growing) under the runner's 16x slowdown. Swapping
@@ -423,7 +423,7 @@ None known.
   2026-11-24 section): the median page's first load 174 KB brotli against 310 today, but data stays
   in main (72 KB) until the fork keeps relocations through the final link. To pick up: the fork's
   `--keep-temp` fix and kept relocations, then rocx's build step, manifest, loader and render check
-  (a decision, D-068 or the next free number). The spike's code (its scripts, `split2/` and the
+  (a decision, its number from `just next-decision`). The spike's code (its scripts, `split2/` and the
   parked copy, which builds the browser's host from Zig, which D-090 made Rust, and holds
   runtime.js, which D-158 removed) is in git at 32ebb26: `git show 32ebb26:spike/wasm-split/…`
   (the report's "The code, in history" says what each part is).

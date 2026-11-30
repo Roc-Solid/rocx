@@ -27,8 +27,8 @@ first.
   Check an item against master before you act on it.
 - `web/README.md`, `server/README.md`: references for the two platforms. Each has a "Not yet"
   section.
-- `packages/<name>/`: each package has a `README.md`, a `PROPOSALS.md` (what it is waiting on), and
-  a page on the docs site.
+- `packages/<name>/`: each package has a `README.md` and a page on the docs site (dbcheck, which no
+  app imports, is on the database page), and a `PROPOSALS.md` when it is waiting on something.
 - `engine/`: rocx-engine, the one engine every target runs (D-158). Its crate's comments explain
   each module; `web/README.md` says how the browser uses it, `server/README.md` the server.
 - `native/`: the phones' hosts (Android, and iOS on the simulator), an experiment. Its

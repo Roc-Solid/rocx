@@ -262,7 +262,8 @@ document). What the
 person keeps on the device (settings, a draft, a game) is packages/device's `Local.signal!`, read once
 the page is drawn (`Local.loaded!`): in a browser too, with no server. An app with no server picks
 its language from `Browser.languages!` (the device's, most wanted first), asked in `on_settled!`
-as anything of the device's is; examples/rack shows it with packages/intl.
+as anything of the device's is; packages/intl's page shows how
+(https://roc-solid.github.io/ecosystem/intl#no-server).
 
 ## Mistakes to avoid
 

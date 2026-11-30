@@ -130,7 +130,8 @@ that the runtime's latest submission comes first.
 2. Leave it: `LiveForm` reads the flash, and keeps what is typed in its own signal after that.
 
 **Recommended: 1**: `Server.form_fields` of what `latest!(submission)` sent (`Submission.roc` has
-both), made a method. **What depends on it:** `LiveForm.filled!` would read it instead of
+both; that `latest!` is the module's own helper, not `Solid.latest!`, which D-171 removed), made a
+method. **What depends on it:** `LiveForm.filled!` would read it instead of
 `Server.flash!`.
 **Undo:** remove the method.
 

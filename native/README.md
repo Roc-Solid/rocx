@@ -31,21 +31,22 @@ native/phone-hello/routes/+page.rocx
 
 ## What it is
 
-- **`native/core`** (Rust, no Android code), with the engine now in **`engine/`**: web/platform's 68
+- **`native/core`** (Rust, no Android code), with the engine now in **`engine/`**: web/platform's 69
   hosted functions (`engine/src/hosted.rs`), and the reactive engine they drive, a port of
   `web/runtime.js` without the DOM when this was written, every target's since D-158
   (`engine/src/engine.rs`): computations, signals, memos and their waits, `<Loading>`, `<Errored>`,
-  `<Show>`, `<For>`, contexts, effects and render effects, cleanups, handlers that wait for the
+  a hole's `if` and `match` and its `.map`'s keyed rows (D-070, D-071), contexts, effects and
+  render effects, cleanups, handlers that wait for the
   server and run again, actions and submissions (`engine/src/engine/submissions.rs`), timers,
   titles. It builds a document of its own, as the browser builds the DOM (`engine/src/dom.rs`:
-  elements, text, the comment pairs that mark a hole's range, fragments), so it can follow
+  elements, text, the comment pairs that mark a hole's range, fragments), as it did to follow
   runtime.js step by step. After each flush the document
   is projected onto native views and compared with what was sent last (`src/native.rs`), laid out by
   Taffy (`src/layout.rs`, D-137), and what changed sent as ops. The page's CSS (`src/css.rs`,
   `src/values.rs`) is resolved as a browser resolves it, for the subset a phone does (below, CSS and
   layout). An HTTP/1.1 client (`src/http.rs`) asks the server on threads of its own, with a cookie
   jar (`src/cookies.rs`); navigation (`engine/src/nav.rs`) and live updates (`engine/src/live.rs`)
-  are runtime.js's, on a phone (below, Pages, sessions and the server). Images' files
+  are the engine's, the browser's too (below, Pages, sessions and the server). Images' files
   (`src/media.rs`) and what a browser does with a page's controls (`src/controls.rs`: a tap's
   default action, a form's validation and files) are D-139's (below, Controls, media and custom
   elements' phone halves); an app's page halves' questions and hooks (`src/pages.rs`) are D-141's
@@ -226,7 +227,7 @@ The computer's address is `ipconfig getifaddr en0` (en1, en2; Linux's `hostname 
 - **The dev client** (`build.sh --dev-client`: `rocx-dev.apk`, `dev.rocx.devclient`, 2.8 MB since
   D-150: the shell's dex and Kotlin's library's, whole) is the
   Kotlin shell with the host as `libhost.so` (`native/android-dev`: native/android's `dev` feature
-  and native/core's `dynamic` one, the engine's), which exports the 68 hosted functions and Roc's memory
+  and native/core's `dynamic` one, the engine's), which exports the 69 hosted functions and Roc's memory
   functions, and no app. Every 150 ms it asks the server for `/rocx/android/latest.json`; a new
   build's library is downloaded into the app's files and loaded in place of the last
   (`Rocx.reload`: `dlopen`, `roc_mount` and `roc_run` from `dlsym`).
@@ -802,28 +803,29 @@ All of it in [evidence/](evidence/), made by `evidence/run.sh` and `evidence/web
   (`evidence/web-tests.txt`, through `/tmp/rocx-gate.sh`), and master's whole gate when it landed.
 - Beyond the screen, two of `web/test/app`'s pages built for the Mac and driven by `native/mac`
   behave as they do in the browser: `effects_app.roc` (an effect's runs and cleanups in order, an
-  interval counting until its `<Show>` hides it, `Browser.call!` and the `listen!` stub failing
-  with why) and `picks_app.roc` (a keyed `<For>` keeping and moving its rows on reverse, adding,
-  its fallback when empty, an unkeyed one by position, `<Show>`, a context).
+  interval counting until a hole's `if` hides it, `Browser.call!` and the `listen!` stub failing
+  with why) and `picks_app.roc` (a keyed `.map` keeping and moving its rows on reverse, adding,
+  its fallback when empty, one keyed by position, a hole's `if` and `match`, a context).
 
 ## The hosted functions
 
 All 63 were there when it landed (2026-11-24): 49 when the spike was built, and 14 that master's
-D-040, D-053 and D-054 brought. web/platform has 68 now (`Host.roc`), each written once in
-`engine/src/hosted.rs` for every front end since D-158. 47 do what runtime.js's imports do: `keep!`, `signal_new!`, `signal_get!`,
+D-040, D-053 and D-054 brought. web/platform has 69 now (`Host.roc`), each written once in
+`engine/src/hosted.rs` for every front end since D-158. 46 do what runtime.js's imports did: `keep!`, `signal_new!`, `signal_get!`,
 `signal_set!`, `memo_new!`, `memo_done!`, `memo_get!`, `refresh!`, `is_pending!`, `fail!`,
 `event_value!`, `boundary!`, `problem!`, `retry!`, `for_new!`, `row_index!`, `row_set!`,
 `row_get!`, `context_value!`, `context_find!`, `context_get!`, `location!` (tracked, D-138),
 `fetch!`, `timeout!`, `interval!`, `clear_timer!`, `now_millis!`, `now_nanos!`, `effect_new!`,
 `effect_options!`, `cleanup!`, `action!`, `submission!`, `submissions!`, `submission_clear!`,
-`submission_drop!`, `submit!`, `title!` (the activity's title), `untrack!`, `read_at!`; stores and
-`<For compared>`'s (D-053: `memo_last!`, `row_last!`, `signal_latest!`, `tracking!`, and the
-`same` that `memo_done!` and `row_set!` take); the router actions' (D-054: `revalidate!` by URL, as
-an answer's `x-rocx-revalidate` too, `submission_retry!`, and `optimistic_set!`, whose writes a
-transition holds until the submissions sent with them are done). A keyed `<Show>` (`Html.switched`:
-a `<Switch>`, a route's level) is made anew when its case's name changes. The screen uses about
-half of them; the others are ported but untested until phase 0's conformance suite runs
-`web/test/app` on both engines.
+`submission_drop!`, `submit!`, `title!` (the activity's title), `untrack!`, `read_at!`; what values
+are compared with (`memo_last!`, a memo's last, D-109; `row_last!`, a `.map` row's, D-071;
+`signal_latest!`, a setter's, D-145; and the `same` that `memo_done!` and `row_set!` take); the
+router actions' (D-054: `revalidate!` by URL, as an answer's `x-rocx-revalidate` too,
+`submission_retry!`, and `optimistic_set!`, whose writes a transition holds until the submissions
+sent with them are done). A hole's `if` or `match` (`Html.switched`, as a route's level is) is made
+anew when its case's name changes. The screen uses about half of them; the conformance suite
+(`just conformance`) runs `web/test/app`'s pages on the phone's engine (`native/mac`) and in the
+browser, and compares them.
 
 Navigation's (D-040, as a phone does it since D-138: below): `app!` (the route table: its pages and
 the endpoints that take a POST), `location!` (tracked), `navigate!`, `is_routing!` (tracked),

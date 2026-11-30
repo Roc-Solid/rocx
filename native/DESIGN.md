@@ -1,4 +1,14 @@
-# Design: iOS and Android apps from the same .rocx files (D-063, Proposed)
+# Design: iOS and Android apps from the same .rocx files (D-063, changed by D-158)
+
+> **History since D-158 (2026-11-29).** The phones no longer run a Rust port of `runtime.js`'s
+> engine: every target runs one engine, rocx-engine (`engine/`), the one engine §2 and §14 left for
+> later, and `web/runtime.js` and `server/host/src/signals.rs` are gone. So §0's two hosts and its
+> diagram, §2's Engine row, what §3 says of `signals.rs`, §4.2's `native/core` as the engine (it is
+> rocx-native now, the renderer and services under rocx-engine), §5, and what §4.3, §7, §13, §14
+> and §16 say of `runtime.js` are history, as are the `<Show>` and `<For>` of §3 and §5 (D-070,
+> D-071: a hole's `if`, `match` and `.map`). The design as it is now: [README.md](README.md),
+> ARCHITECTURE.md ("Phones"), D-158 in DECISIONS.md, and the comments of `engine/` and
+> `native/core`.
 
 > **Status (2026-11-23):** the Android spike is built, on branch `nxy7/native-android`: one screen
 > (`native/phone-hello`) runs as native Android views on the emulator, with typed calls
