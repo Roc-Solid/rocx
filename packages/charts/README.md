@@ -111,6 +111,7 @@ the hours before now; the docs' demo is a day's visits, hour by hour, `LineChart
 | `format_x : (Dec -> Str) ?? Format.short` | An `x` as text: on the ticks along the bottom, and the point's under the pointer. |
 | `smooth : Bool ?? Bool.False` | Monotone curves through the points, as a line chart's. |
 | `resting : [Last, Sum] ?? Last` | What the legend says while no point is pointed at: each band's value at the last point (`Last`: a running total's now), or all its points' added up (`Sum`: of a count each day, the period's). |
+| `legend : Bool ?? Bool.True` | Whether the legend is drawn over the chart. Without it (`Bool.False`, for a page that names the bands once for several charts), the point under the pointer gets a box beside its line instead, saying its `x` and each band's label, value and share there, as the legend would. |
 
 The axis up the side runs from zero to the highest whole, widened to round numbers; the one along
 the bottom as a line chart's. The legend over the chart says each band's label, its value and,
@@ -148,6 +149,7 @@ number. It spans its values' range, so it shows their shape, not their size.
 | `format : (Dec -> Str) ?? Format.short` | A value as text: the total, and each slice's value in the legend. |
 | `total : Str ?? "Total"` | The word under the total. |
 | `thickness : Dec ?? 52` | The ring's width, out of a radius of 150 (SVG units). 150 is a pie. Above 90 the middle has no room, and the total isn't shown. |
+| `legend : Bool ?? Bool.True` | Whether the legend is drawn beside the ring. Without it (`Bool.False`, for a page that names the slices once for several charts), the ring alone: the middle still says the total, and a slice pointed at or focused its share. |
 
 The middle shows the total, or, while a slice is pointed at or focused (each can be reached with
 Tab) or its line in the legend is pointed at, that slice's share. Shares are whole percents that add

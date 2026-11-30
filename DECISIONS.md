@@ -10710,3 +10710,44 @@ copies from a checkout until its next build writes them back.
 
 **Reversible:** yes: build.mjs's builders are in git (D-174's parent), and the copies can be
 committed again.
+
+## D-175 A chart's legend can be left out: the donut's and the stacked area's
+
+**Status.** Built (2026-11-30).
+
+**Context.** A page showing several charts of the same parts (views each day by channel as a stacked
+area, each channel's share as a donut, more below them) names the parts once, in one place of its
+own, which also picks which parts the page shows. Each chart's legend then says again what that
+place says. `<DonutChart>` and `<StackedAreaChart>` always drew theirs, and the stacked area's is
+also its readout: while a point is pointed at, it says each band's value and share there.
+
+**Options.**
+1. Leave it: the page hides the legends with its own CSS, reaching into the component (and loses
+   the stacked area's readout).
+2. A `legend : Bool ?? Bool.True` prop on both, the legend gone with it off.
+3. 2, and without its legend the stacked area says the point pointed at in a box beside the
+   point's line instead.
+
+**Decision.** 3. `legend : Bool ?? Bool.True` on `<DonutChart>` and `<StackedAreaChart>`; on, as
+before. Off, the donut is the ring alone: its middle still says the total, or a slice's share while
+it is pointed at or focused. Off, the stacked area draws no legend over it; while a point is
+pointed at, a box by its line (on the right of it, or past the plot's middle on its left, at the
+plot's top, never in the pointer's way) says the point's `x` (`format_x`) and each band's swatch,
+label, value and share there, what the legend would have said; the box is there only while a
+point is. It is drawn in `--chart-surface` with a ring in `--chart-grid`. The legend left out is
+still written, hidden (`.legend.off`), rather than under an `{if}` on the prop: a branch on a value
+that never changes leaves empty comments in a page reached by navigating in place that the server
+doesn't write, so that page isn't the one a load renders (D-040's check). The box's branch reads `spotted!()`
+first: `{if !legend and spotted!() {` was taken as fixed in the same way, `{if spotted!() and
+!legend {` is not. Each component has a story
+with and one without.
+
+**Why.** Whether to name the parts beside a chart is the page's to say, and a prop says it without
+reaching into the component's markup. The stacked area's legend is how its values are read, so
+leaving it out can't leave out the readout too.
+
+**Costs.** Two props more; a hidden legend's markup still sent, and kept up to date, when it is
+left out. The empty comments of a branch on a fixed value are the platform's to fix, apart from
+this.
+
+**Reversible:** yes: drop the prop, and the legend is always drawn again.

@@ -20,7 +20,8 @@ import charts.Path
 ## smallest into "Other".
 ## `label` names the chart for screen readers, `format` writes a value (`Format.short` unless
 ## said), `total` is the word under the total ("Total" unless said), and `thickness` is the ring's,
-## in the SVG's units, of its 150 radius (52 unless said; 150 is a pie).
+## in the SVG's units, of its 150 radius (52 unless said; 150 is a pie). `legend` (on unless said)
+## can leave the legend out, for a page that names the slices elsewhere: the ring and its middle stay.
 DonutChart := [].{
 
 	## A slice of the ring: what it is, how much, and its colour, the chart's own when left out.
@@ -42,7 +43,7 @@ DonutChart := [].{
 	## Where a slice is drawn, in turns: 0 is twelve o'clock, 1 all the way round.
 	Arc : { key : Str, from : Dec, to : Dec }
 
-	Props := { data! : () => List(DonutChart.Slice), label : Str, format : (Dec -> Str) ?? Format.short, total : Str ?? "Total", thickness : Dec ?? 52.0 }
+	Props := { data! : () => List(DonutChart.Slice), label : Str, format : (Dec -> Str) ?? Format.short, total : Str ?? "Total", thickness : Dec ?? 52.0, legend : Bool ?? Bool.True }
 
 	view! : Props => Html
 	view! = |props| {
@@ -109,7 +110,7 @@ DonutChart := [].{
 					<text class="small" x="160" y="160" dy="1.9em">{small!()}</text>
 				</g>
 			</svg>
-			<ul class="legend" aria-hidden="true">
+			<ul class="legend" class:off={!props.legend} aria-hidden="true">
 				{...rows!().map(|row|
 					<li key={row.key}
 						class:active={hover!() == Ok(row.key)}
@@ -193,6 +194,14 @@ DonutChart := [].{
 		}
 		{ slices: $slices, slots: Keys.slots(drawn.slots, $slices.map(|slice| slice.key)) }
 	}
+
+	<story name="With its legend">
+		<DonutChart data!={|| story_slices} label="Languages by lines" />
+	</story>
+
+	<story name="Without a legend">
+		<DonutChart data!={|| story_slices} label="Languages by lines" legend={Bool.False} />
+	</story>
 
 	<style>
 		/* The ring and its legend share a row; in a narrow box the legend wraps under it and the
@@ -289,6 +298,11 @@ DonutChart := [].{
 			font-variant-numeric: tabular-nums;
 		}
 
+		/* Left out (`legend={Bool.False}`): the page names the slices itself. */
+		.legend.off {
+			display: none;
+		}
+
 		.legend li {
 			display: grid;
 			grid-column: 1 / -1;
@@ -331,6 +345,10 @@ outer = 150.0
 ## seen.
 least : Dec
 least = 0.01
+
+## The stories' slices.
+story_slices : List(DonutChart.Slice)
+story_slices = [{ label: "Roc", value: 6200.0 }, { label: "Zig", value: 2400.0 }, { label: "Rust", value: 1300.0 }, { label: "C", value: 40.0 }]
 
 ## How many colours the slices have (`--chart-1` to `--chart-5`).
 colors : U64

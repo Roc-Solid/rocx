@@ -24,7 +24,9 @@ import charts.Ticks
 ## the edges (monotone, as `<LineChart>`'s), and `resting` is what the legend says while no point is
 ## pointed at: the bands' values at the last point (`Last`, unless said: a running total's now), or
 ## all their points' added up (`Sum`: of a count each day, the whole period's). A value below zero
-## counts as zero, and a missing one as zero too.
+## counts as zero, and a missing one as zero too. `legend` (on unless said) can leave the legend out,
+## for a page that names the bands elsewhere: then what it would say of the point pointed at shows
+## in a box beside the point's line, with the point's `x`.
 StackedAreaChart := [].{
 
 	## A band: what it is, its value at each of the points (left to right), and its colour, the
@@ -50,10 +52,10 @@ StackedAreaChart := [].{
 	## What a band says in the legend.
 	Said : { key : Str, value : Str, share : Str }
 
-	Props := { data! : () => StackedAreaChart.Data, label : Str, format : (Dec -> Str) ?? Format.short, format_x : (Dec -> Str) ?? Format.short, smooth : Bool ?? Bool.False, resting : [Last, Sum] ?? Last }
+	Props := { data! : () => StackedAreaChart.Data, label : Str, format : (Dec -> Str) ?? Format.short, format_x : (Dec -> Str) ?? Format.short, smooth : Bool ?? Bool.False, resting : [Last, Sum] ?? Last, legend : Bool ?? Bool.True }
 
 	view! : Props => Html
-	view! = |{ data!, label, format, format_x, smooth, resting }| {
+	view! = |{ data!, label, format, format_x, smooth, resting, legend }| {
 		goal! = create_memo!(|| StackedAreaChart.place(data!()))
 		(drawn!, set_drawn!) = create_signal!(untrack!(goal!))
 		(hover!, set_hover!) = create_signal!(Err(None))
@@ -113,7 +115,7 @@ StackedAreaChart := [].{
 				Err(_) => ""
 			}
 		<figure class="area-chart">
-			<ul class="legend">
+			<ul class="legend" class:off={!legend}>
 				{...keys!().map(|key|
 					<li key={key} data-slot={slot_of!(key)} style:--band={layer_of!(key).color}>
 						<span class="swatch"></span>
@@ -160,6 +162,22 @@ StackedAreaChart := [].{
 						<span key={i} style:left={share(from - left)} style:width={share(to - from)} on:pointerenter={|| set_hover!(Ok(i))}></span>
 					)}
 				</div>
+				{# Without the legend, what it would say of the point pointed at, beside it, while one is (`spotted!()` first: a condition opening with a fixed value is taken as fixed, see D-175). }
+				{if spotted!() and !legend {
+					<div class="tip" class:flip={StackedAreaChart.flips(spot_x!())} style:left={StackedAreaChart.tip_left(spot_x!())} aria-hidden="true">
+						<div class="when">{spot_text!(|_, at| format_x(at))}</div>
+						<ul>
+							{...keys!().map(|key|
+								<li key={key} data-slot={slot_of!(key)} style:--band={layer_of!(key).color}>
+									<span class="swatch"></span>
+									<span class="name">{layer_of!(key).label}</span>
+									<strong class="amount">{said_of!(key).value}</strong>
+									<span class="share">{said_of!(key).share}</span>
+								</li>
+							)}
+						</ul>
+					</div>
+				}}
 			</div>
 			{# Frames only while something moves: once the bands and the axes are where the data says, none. }
 			{if drawn!() != goal!() {
@@ -275,6 +293,15 @@ StackedAreaChart := [].{
 		}
 	}
 
+	## Where a point at `x` (in the SVG's units) is across the whole chart, as a share of its width:
+	## where the tooltip without a legend stands.
+	tip_left : Dec -> Str
+	tip_left = |x| "${Format.num(x * 100.0 / width, 3)}%"
+
+	## Whether the tooltip goes on the point's left: past the plot's middle, so it stays in the chart.
+	flips : Dec -> Bool
+	flips = |x| x > (left + right) / 2.0
+
 	## An axis's ticks.
 	ticks : (Dec, Dec) -> List(Dec)
 	ticks = |(from, to)| Ticks.between(from, to, tick_count)
@@ -282,6 +309,15 @@ StackedAreaChart := [].{
 	## Whether a tick is off its axis as drawn: one the axis is gliding toward, faded until it is on.
 	outside : (Dec, Dec), Dec -> Bool
 	outside = |(from, to), tick| tick < Dec.min(from, to) or tick > Dec.max(from, to)
+
+	<story name="With its legend">
+		<StackedAreaChart data!={|| story_data} label="Visits each day by source" resting={Sum} />
+	</story>
+
+	# Point at the chart: the day's values show in a box by the line.
+	<story name="Without a legend">
+		<StackedAreaChart data!={|| story_data} label="Visits each day by source" resting={Sum} legend={Bool.False} />
+	</story>
 
 	<style>
 		.area-chart {
@@ -296,6 +332,11 @@ StackedAreaChart := [].{
 			padding: 0;
 			list-style: none;
 			font-size: 0.875em;
+		}
+
+		/* Left out (`legend={Bool.False}`): the page names the bands itself. */
+		.legend.off {
+			display: none;
 		}
 
 		.legend li {
@@ -436,6 +477,52 @@ StackedAreaChart := [].{
 			position: relative;
 		}
 
+		/* Without a legend: the point's values in a box by the line, on its right, or past the
+		   middle on its left, over the plot's top and never in the pointer's way. */
+		.tip {
+			position: absolute;
+			top: 7.5%;
+			z-index: 1;
+			padding: 0.5rem 0.65rem;
+			border-radius: 8px;
+			background: var(--chart-surface, white);
+			box-shadow: 0 0 0 1px var(--chart-grid, color-mix(in srgb, currentColor 12%, transparent)), 0 6px 18px color-mix(in srgb, currentColor 14%, transparent);
+			font-size: 0.8125em;
+			white-space: nowrap;
+			transform: translateX(12px);
+			pointer-events: none;
+		}
+
+		.tip.flip {
+			transform: translateX(calc(-100% - 12px));
+		}
+
+		.tip .when {
+			margin-bottom: 0.35rem;
+			font-weight: 600;
+		}
+
+		.tip ul {
+			display: grid;
+			grid-template-columns: auto auto auto auto;
+			gap: 0.2rem 0.5rem;
+			margin: 0;
+			padding: 0;
+			list-style: none;
+		}
+
+		.tip li {
+			display: grid;
+			grid-column: 1 / -1;
+			grid-template-columns: subgrid;
+			align-items: center;
+		}
+
+		.tip .amount,
+		.tip .share {
+			text-align: right;
+		}
+
 		/* Over the plot (48 to 620 of the SVG's 640 across, 24 to 288 of its 320 down); each strip
 		   placed across by Roc, in shares of the plot's width. */
 		.strips {
@@ -467,6 +554,21 @@ top = 24.0
 
 bottom : Dec
 bottom = 288.0
+
+## The stories' data: a week of visits from three sources.
+story_data : StackedAreaChart.Data
+story_data = {
+	xs: [0.0, 1.0, 2.0, 3.0, 4.0, 5.0, 6.0],
+	bands: [
+		{ label: "Search", values: [40.0, 44.0, 38.0, 52.0, 47.0, 61.0, 58.0] },
+		{ label: "Social", values: [22.0, 30.0, 26.0, 21.0, 35.0, 40.0, 33.0] },
+		{ label: "Email", values: [8.0, 12.0, 9.0, 14.0, 10.0, 6.0, 11.0] },
+	],
+}
+
+## The whole SVG's width, in its units.
+width : Dec
+width = 640.0
 
 tick_count : U64
 tick_count = 5
@@ -532,3 +634,8 @@ expect {
 	moved = (halfway.layers.first() ?? { key: "", label: "", values: [], color: "" }).values
 	moved.get(1) == Ok(90.0) and StackedAreaChart.glide(from, other, 16.0) == other
 }
+
+# Without a legend, the tooltip stands at the point, as a share of the chart's width, and goes on
+# its left past the plot's middle.
+expect StackedAreaChart.tip_left(320.0) == "50%" and StackedAreaChart.tip_left(48.0) == "7.5%"
+expect !StackedAreaChart.flips(left) and !StackedAreaChart.flips(334.0) and StackedAreaChart.flips(335.0) and StackedAreaChart.flips(right)
