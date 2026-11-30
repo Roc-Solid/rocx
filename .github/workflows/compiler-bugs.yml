@@ -1,5 +1,5 @@
 # Which of the Roc compiler bugs rocx has met (test/compiler-bugs/) upstream's newest nightly still has:
-# `just compiler-bugs-upstream` runs each repro with the fork rocx builds with (the pin) and with the
+# `just compiler-bugs` runs each repro with the fork rocx builds with (the pin) and with the
 # nightly, and says which the nightly treats as the fork does, so which of the fork's fixes are
 # upstream and can go at the next pin. Weekly, and by hand (with a nightly's tag, or the newest). On
 # macOS on Apple silicon, where every repro runs (two read Mach-O objects). Its report is the job's
@@ -20,14 +20,14 @@ permissions:
 
 jobs:
   upstream:
-    name: just compiler-bugs-upstream
+    name: just compiler-bugs
     runs-on: macos-15
     timeout-minutes: 90
     steps:
       - uses: actions/checkout@v7
       - uses: ./.github/actions/setup
-      - name: just compiler-bugs-upstream
+      - name: just compiler-bugs
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ inputs.tag }}
-        run: just compiler-bugs-upstream "$TAG"
+        run: just compiler-bugs "$TAG"

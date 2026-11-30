@@ -1423,10 +1423,10 @@ test("middleware: the site's default around every answer; a route's own guards i
 
 
 test("middleware, in the server built with --opt=speed as the site ships: every step of each chain runs, and every guarded route refuses", { skip }, async () => {
-	// Under --opt=speed, the pinned compiler drops the last step of a chain of three or more effectful
-	// closures composed with `then` (test/compiler-bugs/middleware-skipped-opt-speed). The site's
-	// chains are two steps at most: its default (same_origin, then headers) around every request, and
-	// a route's own inside it. This checks each step ran, in the optimized server every test here uses.
+	// The site's chains: its default (same_origin, then headers) around every request, and a route's
+	// own inside it. This checks each step ran, in the optimized server every test here uses (a
+	// compiler before the pin's once dropped the last of three effectful closures composed with
+	// `then` under --opt=speed).
 	assert.equal(process.env.ROC_OPT ?? "speed", "speed", "the site's server is built with --opt=speed");
 	const headersOf = (response) => ({ sniff: response.headers.get("x-content-type-options"), referrer: response.headers.get("referrer-policy") });
 	const both = { sniff: "nosniff", referrer: "same-origin" };

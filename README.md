@@ -184,8 +184,7 @@ them, what the build makes, and which decisions still hold.
 | `just db` | A Postgres in Docker for the server platform's Postgres tests; prints its `DATABASE_URL`. SQLite apps need none |
 | `just site` | The docs site as static files in `site/dist`, every page as its server renders it |
 | `just deploy-pages` | Builds that and publishes it to roc-solid.github.io (maintainers) |
-| `just compiler-bugs` | Runs each Roc compiler bug rocx has met, with the nightly and with the fork |
-| `just compiler-bugs-upstream [tag]` | Each of those bugs with the fork and with upstream's newest nightly (or one named): which of the fork's fixes upstream has (a weekly CI workflow runs it) |
+| `just compiler-bugs [tag]` | Each Roc compiler bug rocx has met, with the fork and with upstream's newest nightly (or the one named): which of the fork's fixes upstream has (a weekly CI workflow runs it) |
 | `just grammar-check`, `just vscode-extension`, `just orca-plugin` | Editor support (see [In an editor](#in-an-editor)) |
 | `just example-apps`, `just example-shots`, `just db-bench` | Measure the example apps, take their screenshots and run the SQLite-against-Turso benchmark, for the docs' examples pages |
 | `just conformance` | The same pages, step by step, in the browser and on the phone's engine, their documents compared with a recorded reference ([Tests](#tests)) |
@@ -1284,7 +1283,7 @@ examples`. After `just check`, it times checking (`just check-times`: each examp
 master run, and warns when a check got slower by half. After `just site` and `just examples`, `just
 sizes` puts each app's browser download, raw and compressed, in the job's summary against master's
 last run: information, never a failure. A scheduled workflow (`.github/workflows/compiler-bugs.yml`,
-weekly and by hand, on macOS) runs `just compiler-bugs-upstream`: each compiler bug's repro with the
+weekly and by hand, on macOS) runs `just compiler-bugs`: each compiler bug's repro with the
 fork and with upstream's newest nightly, saying which of the fork's fixes upstream has. A change to `roc_fork_commit` in the Justfile needs its compilers published first, on the machine
 with the fork: `just setup` (the Mac's), `just roc-fork-linux` (Linux's on arm64, cross-built by
 Zig; `just roc-fork-linux x86_64` too, for a release), `just publish-roc-fork`, then the SHA-256s it

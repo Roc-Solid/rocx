@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Each compiler bug's repro (test/compiler-bugs/<bug>/repro.sh) run with two compilers, the fork rocx
 // builds with (the pin: `.tools/roc-active`, or --pin) and another (--with: upstream's newest nightly,
-// as `just compiler-bugs-upstream` gives it), and what each said compared, times, scratch paths and
+// as `just compiler-bugs [tag]` gives it), and what each said compared, times, scratch paths and
 // ports aside. Said the same as the pin: that compiler does what the fork does, so a bug the fork fixes
 // is fixed there too (the fork's fix can go once the pin moves there), and an open one (the README's
 // table says **open:**) is still there. Said otherwise: it still has the bug, or does something else
@@ -42,9 +42,11 @@ const bugs = readdirSync(here)
 	.filter((name) => named.length === 0 || named.includes(name))
 	.sort();
 
-/** What a repro says, with what changes from run to run taken out: times, scratch paths, ports, ids. */
+/** What a repro says, with what changes from run to run, or from compiler to compiler, taken out:
+ * the compiler's version (a repro may print it first), times, scratch paths, ports, ids. */
 const normal = (text) =>
 	text
+		.replace(/^Roc compiler version .*$/gm, "Roc compiler version <version>")
 		.replace(/\b\d+(\.\d+)?\s?(ms|µs|ns|s|m)\b/g, "<time>")
 		.replace(/<time>(\s<time>)+/g, "<time>")
 		.replace(/(\/private)?\/(tmp|var\/folders)\/[^\s:'")]+/g, "<tmp>")

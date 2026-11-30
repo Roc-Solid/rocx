@@ -2,8 +2,9 @@
 
 Each folder is one bug: the smallest program that shows it, a `repro.sh` that runs it (`ROC=…/roc
 ./repro.sh` picks the compiler), and a README that says it in one sentence, then like you're five,
-then what goes wrong, why, and the fix. `just compiler-bugs` runs every repro on the pinned nightly
-and on the fork rocx builds with.
+then what goes wrong, why, and the fix. `just compiler-bugs [tag]` runs every repro with the fork
+rocx builds with and with a nightly of upstream's (the newest, or the one named), and says which of
+the fork's fixes upstream has.
 
 rocx builds with a fork of Roc (`~/roc-fork`, private; the compiler binary is published per pin,
 D-069). Each fix there is a branch of two commits: a test that fails, then the fix.
@@ -34,13 +35,9 @@ fixes on that main, each two commits. An arrow in the pin's column is what `rocx
 | [unboxed-model-constant-specialize](unboxed-model-constant-specialize/) | **open:** a constant read into a Model the platform passes unboxed has no instance under `--specialize=yes` (a debug compiler stops; a release one builds) | – | – | – | debug stops |
 | [rigid-row-rematch](rigid-row-rematch/) | **open:** handing on a rigid row's error by hand (`Err(e) => Err(e)`) is refused; `?` works | ✗ | ✗ | ✗ | ✗ |
 | [literal-misaligned-arm64mac-dev](literal-misaligned-arm64mac-dev/) | a `--opt=dev` archive for arm64mac put its read-only data 4 bytes off when its code's size isn't a multiple of 8, and letting go of a long string literal wrote to a read-only page (SIGBUS); upstream's #13568, fixed in rocx-fixes-7 | crash | crash | crash | **crash** → ✓ |
-| [lambda-solve-specialize-wasm](lambda-solve-specialize-wasm/) | specializing crashes when a function's closure is reached from two binding groups | crash | crash | ✓ | ✓ |
 | [huge-frame-opt-speed](huge-frame-opt-speed/) | specialized stack frames grow with the page (`./repro.sh`'s largest frame) | – | 41,744 B | **276,192 B** | 28,672 B |
 | [json-to-str-try-nominal](json-to-str-try-nominal/) | writing a record holding a nominal type to JSON crashes the compiler | crash | ✓ | crash | ✓ |
-| [try-json-codec](try-json-codec/) | the builtin `Try` has no JSON encoder or parser | ✗ | ✓ | ✓ | ✓ |
 | [list-map-reuse-opt-speed](list-map-reuse-opt-speed/) | `List.map` writes past its items under `--opt=speed` | crash | ✓ | crash | ✓ |
-| [middleware-skipped-opt-speed](middleware-skipped-opt-speed/) | a chain of three effectful closures skips its last step under `--opt=speed` | crash | ✓ | ✓ | ✓ |
-| [two-guarded-routes-opt-speed](two-guarded-routes-opt-speed/) | two routes sharing a middleware that remembers something crash a server at start | crash | ✓ | ✓ | ✓ |
 
 ✗ is a wrong answer (a type error that shouldn't be, or a wrong result); crash is the compiler or
 the built program crashing; wrong is a program built without a word that computes the wrong thing.
@@ -50,7 +47,7 @@ On the nightly, the `--opt=speed` server repros now crash while compiling (`lamb
 they can show their own bug. On upstream's main their `--opt=dev` builds crash the compiler
 (`boxy_lowering`); the table reads their `--opt=speed` builds.
 
-So upstream's main still has seventeen of the twenty-one the pin fixes, seven of which it brought
+So upstream's main still has every one of the seventeen the pin fixes, seven of which it brought
 with PR #13549's polymorphic constants (the `constant-*`, `recursive-constant-*` and `weak-value-*`
 folders): every fix of the fork is still needed there. Its slot-lifetime change (d48d0123aa) marks
 only slots passed to a call, which is why its frames are about ten times the pin's
@@ -58,13 +55,22 @@ only slots passed to a call, which is why its frames are about ten times the pin
 890d6c8), `rocx-fixes-4` (it with the first fixes), `rocx-fixes-5` (on main at bec95b9f4a) and
 `rocx-fixes-6` (that rebased onto f79ae91d2f, never pinned).
 
+Retired on 2026-11-30, as fixed on both upstream's main (nightly-2026-11-27-f79ae91, the pin's base)
+and the pin: `lambda-solve-specialize-wasm` (specializing crashed when a function's closure was
+reached from two binding groups; rocx's fallback to a boxy browser build went with it),
+`try-json-codec` (the builtin `Try` had no JSON codec), `middleware-skipped-opt-speed` (a chain of
+three effectful closures skipped its last step under `--opt=speed`) and
+`two-guarded-routes-opt-speed` (two routes sharing a capturing middleware crashed a server at
+start). Their repros and READMEs are in git at 32ebb26.
+
 ## Running them
 
-    just compiler-bugs                      # every repro, on the nightly and the fork
+    just compiler-bugs                                # every repro, with the fork and upstream's newest nightly
+    just compiler-bugs nightly-2026-11-26-890d6c8     # with that nightly (the Justfile's roc_nightly: not downloaded again)
     ROC=…/roc test/compiler-bugs/<bug>/repro.sh
 
 The server repros (`*-opt-speed`) build apps on `server/platform`, so its host must be built (`just
-test` or `node server/build.mjs`) for the compiler's glue. This checkout's platform serves the pin
+server-host`, which `just compiler-bugs` runs first) for the compiler's glue. This checkout's platform serves the pin
 and upstream's main, whose glue is the same.
 
 `literal-misaligned-arm64mac-dev` links what it builds with the system's `cc`, so it needs macOS on

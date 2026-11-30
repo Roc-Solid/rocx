@@ -5,8 +5,8 @@
 # The toolchain is pinned: Roc's new compiler changes fast, and the glue the hosts are built
 # with (web/host/src/roc_platform_abi.rs, among them) must match the compiler that links against it.
 # roc_commit is upstream's main the fork is on, where `just setup` takes the glue spec from;
-# roc_nightly is the nearest nightly, which `just compiler-bugs` compares against and a release's
-# notices read Roc's license from.
+# roc_nightly is the nearest nightly, which a release's notices read Roc's license from (and `just
+# compiler-bugs` can compare the fork with).
 roc_nightly := "nightly-2026-11-26-890d6c8"
 roc_commit := "f79ae91d2f6aa4a25df8b96096d6bb8d7f6388e0"
 zig_version := "0.17.1"
@@ -21,7 +21,7 @@ rust_version := "1.100.0"
 # and links it as .tools/roc-active: the compiler every script uses (`roc` here; site/build.mjs,
 # server/build.mjs and the tests), or, without it, the one ROC names; never the `roc` on PATH,
 # which may lack the fixes. test/compiler-bugs/ has each bug it fixes, and `just compiler-bugs`
-# shows which the nightly still has. The nightly stays in .tools/roc/.
+# shows which a nightly still has. The nightly stays in .tools/roc/.
 roc_fork := env_var_or_default("ROC_FORK", env_var("HOME") + "/roc-fork")
 roc_fork_commit := "a6628342f1ba2ddd350f91f5436c8aaf091d746c"
 # Where there is no fork to build it from (CI's machine, a newcomer's), `just setup` downloads the
@@ -243,26 +243,14 @@ publish-roc-fork:
     fi
     echo "Published to $release: put the SHA-256s above in the Justfile."
 
-# Each Roc compiler bug rocx has met (test/compiler-bugs/*/repro.sh), with the pinned nightly and
-# with the fork rocx builds with: what the fork fixes, and, with a newer nightly, what it still needs.
-compiler-bugs:
-    #!/usr/bin/env bash
-    set -uo pipefail
-    nightly="$PWD/$(ls -d .tools/roc/roc_nightly-*/roc)"
-    for repro in test/compiler-bugs/*/repro.sh; do
-        echo "== ${repro%/repro.sh}"
-        echo "-- the nightly ($("$nightly" version))"
-        ROC="$nightly" "$repro"
-        echo "-- the fork ($(.tools/roc-active version))"
-        ROC="$PWD/.tools/roc-active" "$repro"
-    done
-
-# Each compiler bug's repro with the fork rocx builds with and with upstream's newest nightly (or the
-# one `tag` names, e.g. nightly-2026-11-27-f79ae91): which ones the nightly treats as the fork does,
-# so which of the fork's fixes upstream has, and the fork can drop at the next pin
-# (test/compiler-bugs/compare.mjs; a report, never a failure). The nightly is downloaded into
-# .tools/roc-nightly/<tag>/. A scheduled CI workflow runs it weekly (.github/workflows/compiler-bugs.yml).
-compiler-bugs-upstream tag="": server-host
+# Each Roc compiler bug rocx has met (test/compiler-bugs/*/repro.sh) with the fork rocx builds with
+# (the pin) and with a nightly of upstream's: the newest, or the one `tag` names (e.g.
+# nightly-2026-11-27-f79ae91; `roc_nightly`, the one `just setup` keeps, isn't downloaded again).
+# Which ones the nightly treats as the fork does, so which of the fork's fixes upstream has, and the
+# fork can drop at the next pin, and which it still needs (test/compiler-bugs/compare.mjs; a report,
+# never a failure). A nightly is downloaded into .tools/roc-nightly/<tag>/. A scheduled CI workflow
+# runs it weekly (.github/workflows/compiler-bugs.yml).
+compiler-bugs tag="": server-host
     #!/usr/bin/env bash
     set -euo pipefail
     case "$(uname -s)-$(uname -m)" in
@@ -278,14 +266,19 @@ compiler-bugs-upstream tag="": server-host
         if [ -n "${GH_TOKEN:-}" ]; then auth=(-H "Authorization: Bearer $GH_TOKEN"); fi
         tag=$(curl -fsSL ${auth[@]+"${auth[@]}"} https://api.github.com/repos/roc-lang/nightlies/releases/latest | python3 -I -c 'import json, sys; print(json.load(sys.stdin)["tag_name"])')
     fi
-    dir=".tools/roc-nightly/$tag"
-    if ! ls "$dir"/*/roc >/dev/null 2>&1; then
-        mkdir -p "$dir"
-        curl -fsSL -o "$dir/roc.tar.gz" "https://github.com/roc-lang/nightlies/releases/download/$tag/roc_nightly-$roc_os-${tag#nightly-}.tar.gz"
-        tar -xzf "$dir/roc.tar.gz" -C "$dir"
-        rm "$dir/roc.tar.gz"
+    if [ "$tag" = "{{ roc_nightly }}" ] && ls .tools/roc/roc_nightly-*/roc >/dev/null 2>&1; then
+        nightly="$PWD/$(ls -d .tools/roc/roc_nightly-*/roc | head -1)"
+    else
+        dir=".tools/roc-nightly/$tag"
+        if ! ls "$dir"/*/roc >/dev/null 2>&1; then
+            mkdir -p "$dir"
+            curl -fsSL -o "$dir/roc.tar.gz" "https://github.com/roc-lang/nightlies/releases/download/$tag/roc_nightly-$roc_os-${tag#nightly-}.tar.gz"
+            tar -xzf "$dir/roc.tar.gz" -C "$dir"
+            rm "$dir/roc.tar.gz"
+        fi
+        nightly="$(ls -d "$PWD/$dir"/*/roc | head -1)"
     fi
-    node test/compiler-bugs/compare.mjs --with "$(ls -d "$PWD/$dir"/*/roc | head -1)" --label "$tag"
+    node test/compiler-bugs/compare.mjs --with "$nightly" --label "$tag"
 
 # The docs site at http://localhost:8080: its server (site/main.roc, native, on the server
 # platform) answering every page as it is asked for, rebuilt, restarted and reloaded on save. With

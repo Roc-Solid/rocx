@@ -390,12 +390,10 @@ None known.
 - **The pin is `rocx-fixes-7`** (a6628342f1, D-157): upstream's main at f79ae91d2f, not a nightly
   (the fixes go upstream as PRs against main), with the fork's fixes, each a two-commit branch (a
   failing test, then the fix) with a repro and a plain-words README in `test/compiler-bugs/` (the
-  index is its README.md). Upstream's main still has seventeen of the twenty-one bugs the pin fixes
-  (its #13568 among them); seven are regressions of PR #13549's polymorphic constants that rocx met
-  on main, and one of them (`recursive-constant-generic-member`) was partly the fork's own: its
-  nested-lambda-literal-default fix exposed a gap a follow-up closes. `Static.browser_build!`'s
-  fallback to a boxy wasm can be reconsidered (`lambda-solve-specialize-wasm`, fixed upstream, was
-  what it caught).
+  index is its README.md). Upstream's main still has all seventeen bugs the pin fixes (its #13568
+  among them); seven are regressions of PR #13549's polymorphic constants that rocx met on main, and
+  one of them (`recursive-constant-generic-member`) was partly the fork's own: its
+  nested-lambda-literal-default fix exposed a gap a follow-up closes.
 - **Still open in the compiler:**
   - With `--specialize=yes`, a debug compiler stops in Monotype on a constant read into a Model the
     platform passes unboxed (`unboxed-model-constant-specialize`); a release compiler builds it

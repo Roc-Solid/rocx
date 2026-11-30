@@ -126,10 +126,7 @@ function build(page, { tree = root, native = false, tag = "" } = {}) {
 	}
 	if (native) {
 		built.archive = join(dir, "app-native.a");
-		// --opt=speed: the dev backend's arm64mac objects crashed on some pages (picks, props, echo,
-		// …) in roc_builtins_decref_data_ptr, writing a constant's refcount on a read-only page
-		// (test/compiler-bugs/literal-misaligned-arm64mac-dev, fixed in the pin since).
-		run(roc, ["build", `--target=${nativeTarget()}`, "--opt=speed", `--output=${built.archive}`, built.client], { cwd: tree });
+		run(roc, ["build", `--target=${nativeTarget()}`, "--opt=dev", `--output=${built.archive}`, built.client], { cwd: tree });
 		run("cargo", ["build", "-q", "-p", "rocx-native-mac"], { cwd: join(tree, "native"), env: { ...process.env, ROCX_APP_ARCHIVE: built.archive } });
 		built.runner = join(dir, "rocx-native-mac");
 		copyFileSync(join(tree, "native", "target", "debug", "rocx-native-mac"), built.runner);

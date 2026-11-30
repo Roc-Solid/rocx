@@ -217,26 +217,10 @@ Static := [].{
 
 	## The browser's wasm, at `level` (`size` for a release, D-111: `rocx build --opt` may say
 	## another) with its lambda sets specialized (smaller with brotli), on the platform `replaced`
-	## says (a host with fewer features, `browser!`); when the compiler crashes specializing them (its
-	## own fault, not the app's: Roc's lambda-set solving still has crashes on some large apps), built
-	## without (boxy, as the server is), said so.
+	## says (a host with fewer features, `browser!`).
 	browser_build! : Dev.Tools, Str, Str, Str, List(Str) => Try({}, [Failed(Str)])
 	browser_build! = |tools, client_main, wasm, level, replaced|
-		match Static.roc_build!(tools, ["--target=wasm32", "--opt=${level}", "--specialize=yes", "--output=${wasm}", client_main].concat(replaced), "the browser's build") {
-			Ok({}) => Ok({})
-			Err(Failed(why)) if Static.compiler_crashed(why) => {
-				Term.note!("  rocx: the compiler crashed specializing the browser's program (a bug of Roc's, not the app's): building it without specializing")
-				Static.roc_build!(tools, ["--target=wasm32", "--opt=${level}", "--specialize=no", "--output=${wasm}", client_main].concat(replaced), "the browser's build")
-			}
-			Err(failed) => Err(failed)
-		}
-
-	## Whether a build's output says the compiler crashed, rather than refusing the program: a
-	## segfault, a panic (an internal compiler error, "guarded list invalidated" among them) or a
-	## stack overflow, each of which Roc words its own way.
-	compiler_crashed : Str -> Bool
-	compiler_crashed = |said|
-		["in the Roc compiler", "Segmentation fault", "panicked", "internal compiler error", "overflowed its stack"].any(|words| said.contains(words))
+		Static.roc_build!(tools, ["--target=wasm32", "--opt=${level}", "--specialize=yes", "--output=${wasm}", client_main].concat(replaced), "the browser's build")
 
 	## start.js with only what the app's wasm reaches (`Shake`, D-087): web/engine.js's members no
 	## import the wasm has and no kept code names, and the lines of the features it doesn't use
@@ -786,8 +770,3 @@ expect !Static.holds("/work/app/dist", ["/work/app", "/work"])
 expect Static.holds("/", ["/x"])
 
 expect Static.example_path("/blog/[slug]/[page]") == "/blog/<slug>/<page>"
-
-expect Static.compiler_crashed("Segmentation fault (SIGSEGV) in the Roc compiler.\nFault address: 0x74")
-expect !Static.compiler_crashed("── ✗ type mismatch ── routes/+page.rocx:3:5")
-expect Static.compiler_crashed("Roc hit an internal compiler error. This is a bug in the compiler, not in your code.\nthread 1 panic: guarded list invalidated: monotype_lifted.Program.branches")
-expect Static.compiler_crashed("The Roc compiler overflowed its stack memory and had to exit.")
