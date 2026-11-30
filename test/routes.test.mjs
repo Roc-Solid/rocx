@@ -8,7 +8,7 @@ import { dirname, join, relative } from "node:path";
 import { build } from "../rocx-cli/rocx.mjs";
 import { actorsIn, apiModule, appModule, clientMainModule, contractProblems, definitions, findRouteFiles, handlersModule, idleMiddlewares, jobsIn, matches, metaProblems, middlewareProblems, migrationsIn, pathsModule, rootModule, routeList, routeModule, routesModule, routesTable, routeTable, tagNames, viewProblems } from "../rocx-cli/rocx.mjs";
 
-const files = ["+layout.rocx", "+page.rocx", "+error.rocx", "blog/+layout.rocx", "blog/+page.rocx", "blog/[slug]/+page.rocx", "blog/[slug]/+server.rocx", "blog/new/+page.rocx", "getting-started/+page.rocx", "feed/+server.roc"];
+const files = ["+layout.rocx", "+page.rocx", "+error.rocx", "blog/+layout.rocx", "blog/+page.rocx", "blog/[slug]/+page.rocx", "api/blog/[slug]/+server.rocx", "blog/new/+page.rocx", "getting-started/+page.rocx", "feed/+server.roc"];
 
 test("routes: each page's path, params, name and layouts; the fixed tried before params", () => {
 	const table = routeTable(files);
@@ -128,33 +128,34 @@ test("routes: a route file's own components see its definitions, each one it use
 });
 
 test("routes: Routes answers a request: a page (Root's) for a browser's GET; an endpoint for its method; 405, 404", () => {
-	const guarded = files.concat(["blog/new/+middleware.roc", "blog/[slug]/+middleware.roc"]);
+	const guarded = files.concat(["blog/new/+middleware.roc", "blog/[slug]/+middleware.roc", "api/blog/[slug]/+middleware.roc"]);
 	const table = routeTable(guarded);
-	const methods = { "blog/[slug]/+server.rocx": ["get!", "put!"], "feed/+server.roc": ["get!"] };
-	const middleware = { "blog/new/+middleware.roc": "Guards.writer", "blog/[slug]/+middleware.roc": "Guards.member" };
+	const methods = { "api/blog/[slug]/+server.rocx": ["get!", "put!"], "feed/+server.roc": ["get!"] };
+	const middleware = { "blog/new/+middleware.roc": "Guards.writer", "blog/[slug]/+middleware.roc": "Guards.member", "api/blog/[slug]/+middleware.roc": "Guards.member" };
 	// The post's handlers' types, as their annotations give them; the feed's, none (a source made by hand).
 	const typed = {
-		"blog/[slug]/+server.rocx": {
+		"api/blog/[slug]/+server.rocx": {
 			handlers: { "get!": { line: 6, body: "", answer: "Post.Full" }, "put!": { line: 9, body: "Post.Edit", answer: "{}" } },
-			imports: ["import pf.Server", "import pf.Endpoint", "import ../../../Post", "import ../../../Guards"],
+			imports: ["import pf.Server", "import pf.Endpoint", "import ../../../../Post", "import ../../../../Guards"],
 		},
 	};
 	const sources = new Map(guarded.map((file) => [file, { view: file.endsWith("+middleware.roc") ? null : "view!", meta: file.endsWith("+page.rocx"), methods: methods[file] ?? [], middleware: middleware[file] ?? null, ...typed[file] }]));
 	const routes = routesModule(table, { sources });
 	assert.match(routes, /if \(segments == \["blog", "new"\]\) \{\n\t\t\tif \(method == "GET"\) \{\n\t\t\t\tMiddleware\.run!\(BlogNewMiddleware\.middleware, request, context, \|_passed, _handed\| Routes\.page\(200\)\)/, "its directory's middleware, before Root renders the page");
-	assert.match(routes, /else if \(segments\.len\(\) == 2 and segments\.get\(0\) == Ok\("blog"\)\) \{\n\t\t\tparams = \{ slug: segments\.get\(1\) \?\? "" \}/);
-	// A page and endpoints at one path, in one directory: both behind its middleware (D-103), each
-	// answer chosen by Accept and saying so (D-100).
-	assert.match(routes, /if \(method == "GET" and wants_html\) \{\n\t\t\t\tRoutes\.by_accept\(Middleware\.run!\(BlogSlugMiddleware\.middleware, request, context, \|_passed, _handed\| Routes\.page\(200\)\)\)\n\t\t\t\} else if \(method == "GET"\) \{\n\t\t\t\tRoutes\.by_accept\(Middleware\.run!\(BlogSlugMiddleware\.middleware, request, context, \|passed, handed\| Endpoint\.respond!\(Handlers\.get_blog_slug\(params\), passed, handed\)\)\)\n\t\t\t\} else if \(method == "PUT"\) \{\n\t\t\t\tRoutes\.by_accept\(Middleware\.run!\(BlogSlugMiddleware\.middleware, request, context, \|passed, handed\| Endpoint\.respond!\(Handlers\.put_blog_slug\(params\), passed, handed\)\)\)\n\t\t\t\} else \{\n\t\t\t\tRoutes\.by_accept\(Endpoint\.not_allowed\(request, \["GET", "PUT"\]\)\)/);
+	// A page, and its endpoints under api/ (D-172): each behind its own directory's middleware
+	// (D-103), and neither chosen by Accept.
+	assert.match(routes, /else if \(segments\.len\(\) == 2 and segments\.get\(0\) == Ok\("blog"\)\) \{\n\t\t\tif \(method == "GET"\) \{\n\t\t\t\tMiddleware\.run!\(BlogSlugMiddleware\.middleware, request, context, \|_passed, _handed\| Routes\.page\(200\)\)\n\t\t\t\} else \{\n\t\t\t\tEndpoint\.not_allowed\(request, \["GET"\]\)/, "a page reads no params: Root reads them");
+	assert.match(routes, /else if \(segments\.len\(\) == 3 and segments\.get\(0\) == Ok\("api"\) and segments\.get\(1\) == Ok\("blog"\)\) \{\n\t\t\tparams = \{ slug: segments\.get\(2\) \?\? "" \}\n\t\t\tif \(method == "GET"\) \{\n\t\t\t\tMiddleware\.run!\(ApiBlogSlugMiddleware\.middleware, request, context, \|passed, handed\| Endpoint\.respond!\(Handlers\.get_api_blog_slug\(params\), passed, handed\)\)\n\t\t\t\} else if \(method == "PUT"\) \{\n\t\t\t\tMiddleware\.run!\(ApiBlogSlugMiddleware\.middleware, request, context, \|passed, handed\| Endpoint\.respond!\(Handlers\.put_api_blog_slug\(params\), passed, handed\)\)\n\t\t\t\} else \{\n\t\t\t\tEndpoint\.not_allowed\(request, \["GET", "PUT"\]\)/);
+	assert.doesNotMatch(routes, /and wants_html|Routes\.by_accept\((Middleware|Endpoint|Routes\.page\(200)/, "Accept chooses nothing but the 404");
 	assert.match(routes, /if \(segments == \["feed"\]\) \{\n\t\t\tparams = \{\}\n\t\t\tif \(method == "GET"\) \{\n\t\t\t\tEndpoint\.respond!\(Handlers\.get_feed\(params\), request, context\)/, "an endpoint with no page, and no middleware of its own");
 	assert.match(routes, /if \(wants_html\) \{\n\t\t\t\tRoutes\.by_accept\(Routes\.page\(404\)\)/, "the 404 is chosen by Accept: Vary says so");
 	assert.match(routes, /^import pf\.Server\nimport pf\.Endpoint\nimport pf\.Middleware\nimport Handlers\nimport Root\n/m, "the platform's modules; each endpoint with its handler (Handlers); no Html: no page is rendered here");
 	assert.doesNotMatch(routes, /^import Api$/m, "Api only for a channel's hooks");
-	assert.match(routes, /^import BlogNewMiddleware\nimport BlogSlugMiddleware$/m, "the directories' middleware");
-	assert.doesNotMatch(routes, /^import (FeedServer|BlogSlugServer)$/m, "an endpoint's module only for its respond! or a channel's hooks");
+	assert.match(routes, /^import ApiBlogSlugMiddleware\nimport BlogNewMiddleware\nimport BlogSlugMiddleware$/m, "the directories' middleware");
+	assert.doesNotMatch(routes, /^import (FeedServer|ApiBlogSlugServer)$/m, "an endpoint's module only for its respond! or a channel's hooks");
 	assert.deepEqual(
 		routeList(table, sources).map((row) => [row.method, row.path, row.file, row.middleware].join(" ")),
-		["GET / routes/+page.rocx ", "GET /blog routes/blog/+page.rocx ", "GET /blog/[slug] routes/blog/[slug]/+page.rocx Guards.member", "GET /blog/[slug] routes/blog/[slug]/+server.rocx Guards.member", "PUT /blog/[slug] routes/blog/[slug]/+server.rocx Guards.member", "GET /blog/new routes/blog/new/+page.rocx Guards.writer", "GET /feed routes/feed/+server.roc ", "GET /getting-started routes/getting-started/+page.rocx ", "* (anything else) routes/+error.rocx "],
+		["GET / routes/+page.rocx ", "GET /api/blog/[slug] routes/api/blog/[slug]/+server.rocx Guards.member", "PUT /api/blog/[slug] routes/api/blog/[slug]/+server.rocx Guards.member", "GET /blog routes/blog/+page.rocx ", "GET /blog/[slug] routes/blog/[slug]/+page.rocx Guards.member", "GET /blog/new routes/blog/new/+page.rocx Guards.writer", "GET /feed routes/feed/+server.roc ", "GET /getting-started routes/getting-started/+page.rocx ", "* (anything else) routes/+error.rocx "],
 	);
 	const paths = pathsModule(table);
 	assert.match(paths, /^import pf\.Server$/m);
@@ -165,11 +166,11 @@ test("routes: Routes answers a request: a page (Root's) for a browser's GET; an 
 	// Api, the contract (D-037): each endpoint's method, URL and types, the handler's annotation's;
 	// the same in the browser's copy, but for the OpenAPI document. No route file.
 	const api = apiModule(table, { sources });
-	assert.match(api, /\t## PUT \/blog\/\[slug\], from routes\/blog\/\[slug\]\/\+server\.rocx\n\tput_blog_slug : \{ slug : Str \} -> Endpoint\(context, Post\.Edit, \{\}\)\n\tput_blog_slug = \|params\| Endpoint\.remote\("PUT", "\/blog\/\$\{Server\.encode_segment\(params\.slug\)\}"\)\n/, "its params, its body, its answer; any context");
-	assert.match(api, /\tget_blog_slug : \{ slug : Str \} -> Endpoint\(context, \{\}, Post\.Full\)\n/, "a GET is sent nothing");
+	assert.match(api, /\t## PUT \/api\/blog\/\[slug\], from routes\/api\/blog\/\[slug\]\/\+server\.rocx\n\tput_api_blog_slug : \{ slug : Str \} -> Endpoint\(context, Post\.Edit, \{\}\)\n\tput_api_blog_slug = \|params\| Endpoint\.remote\("PUT", "\/api\/blog\/\$\{Server\.encode_segment\(params\.slug\)\}"\)\n/, "its params, its body, its answer; any context");
+	assert.match(api, /\tget_api_blog_slug : \{ slug : Str \} -> Endpoint\(context, \{\}, Post\.Full\)\n/, "a GET is sent nothing");
 	assert.match(api, /\t## GET \/feed, from routes\/feed\/\+server\.roc\n\tget_feed = \|_params\| Endpoint\.remote\("GET", "\/feed"\)\n/, "a handler whose types rocx doesn't have: no annotation (rocx build refuses one)");
 	assert.match(api, /^import pf\.Endpoint\nimport pf\.Server\nimport \.\.\/Post\n\nApi := /m, "the module its types name, from Generated/; not Guards, which they don't; no route file; no OpenApi, as nothing names Api.openapi");
-	assert.doesNotMatch(api, /BlogSlugServer|FeedServer/, "nothing a handler does");
+	assert.doesNotMatch(api, /ApiBlogSlugServer|FeedServer/, "nothing a handler does");
 	const browser = apiModule(table, { sources, client: true });
 	assert.match(browser, /^import pf\.Endpoint\nimport pf\.Server\nimport \.\.\/Post\n\n/m);
 	const documented = apiModule(table, { sources, openapi: "openapi" });
@@ -177,26 +178,34 @@ test("routes: Routes answers a request: a page (Root's) for a browser's GET; an 
 	assert.equal(browser.slice(browser.indexOf("Api := ")), api.slice(api.indexOf("Api := ")), "and the server's whole, when the app serves no document");
 	// Handlers: each of Api's endpoints with its handler, the server's alone.
 	const handlers = handlersModule(table, { sources });
-	assert.match(handlers, /^import pf\.Endpoint\nimport Api\nimport BlogSlugServer\nimport FeedServer\n\nHandlers := /m);
-	assert.match(handlers, /\tput_blog_slug = \|params\| Endpoint\.bind\(Api\.put_blog_slug\(params\), \|request, context, body\| BlogSlugServer\.put!\(\{ request: request, params: params, context: context, body: body \}\)\)\n/);
+	assert.match(handlers, /^import pf\.Endpoint\nimport Api\nimport ApiBlogSlugServer\nimport FeedServer\n\nHandlers := /m);
+	assert.match(handlers, /\tput_api_blog_slug = \|params\| Endpoint\.bind\(Api\.put_api_blog_slug\(params\), \|request, context, body\| ApiBlogSlugServer\.put!\(\{ request: request, params: params, context: context, body: body \}\)\)\n/);
 	assert.match(handlers, /\tget_feed = \|params\| Endpoint\.bind\(Api\.get_feed\(params\), \|request, context, \{\}\| FeedServer\.get!\(\{ request: request, params: params, context: context \}\)\)\n/);
 });
 
-test("routes: events! answers a GET that asks for events; beside a page and get!, each GET goes to what it accepts", () => {
-	const table = routeTable(["+page.rocx", "live/+page.rocx", "live/+server.roc", "ticks/+server.roc"]);
-	const methods = { "live/+server.roc": ["get!", "events!"], "ticks/+server.roc": ["events!"] };
-	const sources = new Map(["+page.rocx", "live/+page.rocx", "live/+server.roc", "ticks/+server.roc"].map((file) => [file, { view: "view!", meta: false, methods: methods[file] ?? [], middleware: null }]));
+test("routes: events! answers a GET that asks for events; beside get!, a GET that asks for them is events!'s, any other get!'s", () => {
+	const table = routeTable(["+page.rocx", "live/+page.rocx", "api/live/+server.roc", "ticks/+server.roc"]);
+	const methods = { "api/live/+server.roc": ["get!", "events!"], "ticks/+server.roc": ["events!"] };
+	const sources = new Map(["+page.rocx", "live/+page.rocx", "api/live/+server.roc", "ticks/+server.roc"].map((file) => [file, { view: "view!", meta: false, methods: methods[file] ?? [], middleware: null }]));
 	const routes = routesModule(table, { sources });
 	assert.match(
 		routes,
-		/if \(method == "GET" and wants_html\) \{\n\t\t\t\tRoutes\.by_accept\(Routes\.page\(200\)\)\n\t\t\t\} else if \(method == "GET" and wants_events\) \{\n\t\t\t\tRoutes\.by_accept\(Endpoint\.stream!\(Handlers\.events_live\(params\), request, context\)\)\n\t\t\t\} else if \(method == "GET"\) \{\n\t\t\t\tRoutes\.by_accept\(Endpoint\.respond!\(Handlers\.get_live\(params\), request, context\)\)\n\t\t\t\} else \{\n\t\t\t\tRoutes\.by_accept\(Endpoint\.not_allowed\(request, \["GET"\]\)\)/,
+		/if \(segments == \["api", "live"\]\) \{\n\t\t\tparams = \{\}\n\t\t\tif \(method == "GET" and wants_events\) \{\n\t\t\t\tEndpoint\.stream!\(Handlers\.events_api_live\(params\), request, context\)\n\t\t\t\} else if \(method == "GET"\) \{\n\t\t\t\tEndpoint\.respond!\(Handlers\.get_api_live\(params\), request, context\)\n\t\t\t\} else \{\n\t\t\t\tEndpoint\.not_allowed\(request, \["GET"\]\)/,
 	);
+	assert.match(routes, /if \(segments == \["live"\]\) \{\n\t\t\tif \(method == "GET"\) \{\n\t\t\t\tRoutes\.page\(200\)\n/, "the page, a GET of its own");
 	assert.match(routes, /if \(segments == \["ticks"\]\) \{\n\t\t\tparams = \{\}\n\t\t\tif \(method == "GET"\) \{\n\t\t\t\tEndpoint\.stream!\(Handlers\.events_ticks\(params\), request, context\)/, "alone, events! answers any GET");
 	assert.match(routes, /\t\twants_events = \(Server\.header\(request, "accept"\) \?\? ""\)\.contains\("text\/event-stream"\)/);
 	assert.doesNotMatch(routesModule(routeTable(["feed/+server.roc"]), { sources: new Map([["feed/+server.roc", { view: null, meta: false, methods: ["get!"], middleware: null }]]) }), /wants_events|wants_html/, "neither, where nothing reads them");
 	assert.match(apiModule(table, { sources }), /\t## GET \/ticks, its events \(`Endpoint\.listen!`\), from routes\/ticks\/\+server\.roc\n\tevents_ticks = \|_params\| Endpoint\.remote\("GET", "\/ticks"\)/);
 	assert.match(handlersModule(table, { sources }), /\tevents_ticks = \|params\| Endpoint\.bind\(Api\.events_ticks\(params\), \|request, context, \{\}\| TicksServer\.events!\(\{ request: request, params: params, context: context \}\)\)/);
-	assert.deepEqual(routeList(table, sources).map((row) => `${row.method} ${row.path}`), ["GET /", "GET /live", "GET /live", "EVENTS /live", "EVENTS /ticks"]);
+	assert.deepEqual(routeList(table, sources).map((row) => `${row.method} ${row.path}`), ["GET /", "GET /api/live", "EVENTS /api/live", "GET /live", "EVENTS /ticks"]);
+});
+
+test("routes: a page and an endpoint at one path are refused, saying where the endpoint goes: api/ at the page's folders, groups left out (D-172)", () => {
+	assert.throws(() => routeTable(["lists/[id]/+page.rocx", "lists/[id]/+server.roc"]), /routes\/lists\/\[id\]\/\+page\.rocx and routes\/lists\/\[id\]\/\+server\.roc are a page and an endpoint at one path \(\/lists\/\[id\]\): a path is one or the other, and a page's endpoints go under api\/: move the endpoint to routes\/api\/lists\/\[id\]\/\+server\.roc/);
+	assert.throws(() => routeTable(["(members)/team/+page.rocx", "team/+server.roc"]), /move the endpoint to routes\/api\/team\/\+server\.roc/, "in two groups, still one path");
+	assert.throws(() => routeTable(["+page.rocx", "+server.roc"]), /move the endpoint to routes\/api\/\+server\.roc/);
+	assert.equal(routeTable(["lists/[id]/+page.rocx", "api/lists/[id]/+server.roc"]).paths.length, 2);
 });
 
 test("routes: what each method's comment says: the ## lines right above it, or, with one method, the file's", () => {
@@ -246,21 +255,21 @@ test("routes: the names that could be tags: capitalized, outside comments and st
 });
 
 test("routes: Api.openapi, the endpoints' OpenAPI document, which the app serves from route files of its own (D-116)", () => {
-	const table = routeTable(["+page.rocx", "live/+page.rocx", "live/+server.roc", "blog/[slug]/+server.roc"]);
+	const table = routeTable(["+page.rocx", "live/+page.rocx", "api/live/+server.roc", "blog/[slug]/+server.roc"]);
 	const sources = new Map([
 		["+page.rocx", { view: "view!", meta: false, methods: [], middleware: null, docs: {} }],
 		["live/+page.rocx", { view: "view!", meta: false, methods: [], middleware: null, docs: {} }],
-		["live/+server.roc", { view: null, meta: false, methods: ["get!", "events!"], middleware: null, docs: { "get!": "The count.", "events!": "Each tick, as it comes." } }],
+		["api/live/+server.roc", { view: null, meta: false, methods: ["get!", "events!"], middleware: null, docs: { "get!": "The count.", "events!": "Each tick, as it comes." } }],
 		["blog/[slug]/+server.roc", { view: null, meta: false, methods: ["put!", "delete!"], middleware: null, docs: { "put!": 'The post, "edited": ${not code}.' } }],
 	]);
 	const api = apiModule(table, { sources, tags: ["Gone", "Red"], title: "blog", openapi: "openapi" });
 	assert.match(api, /^import openapi\.OpenApi$/m, "packages/openapi, by the name the app's header gives it");
 	assert.doesNotMatch(apiModule(table, { sources, tags: ["Gone", "Red"], title: "blog" }), /OpenApi|openapi :/, "an app whose code doesn't name Api.openapi has none, and needs no package");
 	assert.match(api, /\topenapi : Str\n\topenapi = \{\n\t\ttags = \[\n\t\t\t"Gone", "Red",\n\t\t\]\n\t\tOpenApi\.document\("blog", \[/);
-	assert.match(api, /\t\t\tOpenApi\.path\("\/live", \[\], \[\n\t\t\t\tOpenApi\.operation\("get", "The count\.", "The count\.\\n\\nEach tick, as it comes\.", "", \[OpenApi\.answer\(Api\.get_live\(\{\}\), tags\), OpenApi\.events\(Api\.events_live\(\{\}\), tags\)\]\),\n\t\t\t\]\),/, "get! and events! are one GET");
+	assert.match(api, /\t\t\tOpenApi\.path\("\/api\/live", \[\], \[\n\t\t\t\tOpenApi\.operation\("get", "The count\.", "The count\.\\n\\nEach tick, as it comes\.", "", \[OpenApi\.answer\(Api\.get_api_live\(\{\}\), tags\), OpenApi\.events\(Api\.events_api_live\(\{\}\), tags\)\]\),\n\t\t\t\]\),/, "get! and events! are one GET");
 	assert.match(api, /\t\t\tOpenApi\.path\("\/blog\/\{slug\}", \["slug"\], \[\n\t\t\t\tOpenApi\.operation\("put", "The post, \\"edited\\": \\\$\{not code\}\.", "The post, \\"edited\\": \\\$\{not code\}\.", OpenApi\.sent\(Api\.put_blog_slug\(\{ slug: "" \}\), tags\), \[OpenApi\.answer\(Api\.put_blog_slug\(\{ slug: "" \}\), tags\)\]\),\n\t\t\t\tOpenApi\.operation\("delete", "", "", "", \[OpenApi\.answer\(Api\.delete_blog_slug\(\{ slug: "" \}\), tags\)\]\),/);
-	const routed = new Map([...sources, ["live/+server.roc", { ...sources.get("live/+server.roc"), docs: { "get!": "GET /live: the count, as it is now. It changes.", "events!": "Each tick." } }]]);
-	assert.match(apiModule(table, { sources: routed, openapi: "openapi" }), /OpenApi\.operation\("get", "The count, as it is now\.", "GET \/live: the count, as it is now\. It changes\.\\n\\nEach tick\.", /, "the summary: the comment's first sentence, without the method and path it starts with; the description, the whole comment");
+	const routed = new Map([...sources, ["api/live/+server.roc", { ...sources.get("api/live/+server.roc"), docs: { "get!": "GET /api/live: the count, as it is now. It changes.", "events!": "Each tick." } }]]);
+	assert.match(apiModule(table, { sources: routed, openapi: "openapi" }), /OpenApi\.operation\("get", "The count, as it is now\.", "GET \/api\/live: the count, as it is now\. It changes\.\\n\\nEach tick\.", /, "the summary: the comment's first sentence, without the method and path it starts with; the description, the whole comment");
 	assert.doesNotMatch(apiModule(table, { sources, client: true, openapi: "openapi" }), /OpenApi|openapi/, "the browser's copy has no document");
 	const routes = routesModule(table, { sources });
 	assert.doesNotMatch(routes, /openapi/, "the router doesn't serve it: an app's route file does (D-116)")
@@ -291,11 +300,11 @@ test("no server functions (D-023): Routes answers nothing at /rocx/call/, and im
 const component = (extra = {}) => ({ view: "view!", meta: false, methods: [], middleware: null, docs: {}, ...extra });
 
 test("Root: the page at where it is, as levels (D-040): the root layout, its <Errored>, then a keyed part for each layout below it and the page", () => {
-	const files = ["+layout.rocx", "+page.rocx", "+error.rocx", "blog/+layout.rocx", "blog/[slug]/+page.rocx", "blog/new/+page.rocx", "feed/+server.roc", "blog/[slug]/+server.roc"];
+	const files = ["+layout.rocx", "+page.rocx", "+error.rocx", "blog/+layout.rocx", "blog/[slug]/+page.rocx", "blog/new/+page.rocx", "feed/+server.roc", "api/blog/[slug]/+server.roc"];
 	const table = routeTable(files);
 	const takes = new Set(["+layout.rocx"]);
 	const metas = new Set(["+page.rocx", "blog/[slug]/+page.rocx", "blog/new/+page.rocx", "+error.rocx"]);
-	const methods = { "feed/+server.roc": ["get!"], "blog/[slug]/+server.roc": ["post!", "delete!"] };
+	const methods = { "feed/+server.roc": ["get!"], "api/blog/[slug]/+server.roc": ["post!", "delete!"] };
 	const sources = new Map(files.map((file) => [file, file.endsWith("+server.roc") ? { view: null, meta: false, methods: methods[file], middleware: null, docs: {} } : component({ meta: metas.has(file), takesMeta: takes.has(file) })]));
 	const root = rootModule(table, { sources });
 	assert.match(root, /^import pf\.Html\nimport pf\.Router\nimport pf\.Solid\nimport pf\.Server\nimport pf\.Errored\nimport pf\.HttpStatusCode\nimport BlogLayout\nimport BlogNewPage\nimport BlogSlugPage\nimport RootError\nimport RootLayout\nimport RootPage\n\nRoot := \[\]\.\{$/m, "the component route files; no endpoint");
@@ -337,7 +346,7 @@ test("Root: the page at where it is, as levels (D-040): the root layout, its <Er
 			{ path: "/blog/[slug]", levels: [{ code: "RootLayout", path: "/" }, { code: "BlogLayout", path: "/blog" }, { code: "BlogSlugPage", path: "/blog/[slug]" }] },
 		],
 		error: "RootError",
-		posts: ["/blog/[slug]"],
+		posts: ["/api/blog/[slug]"],
 	});
 	assert.match(rootModule(table, { sources, build: "7f3a91c2", dev: true }), /Router\.app!\(\{ build: Root\.build, dev: Bool\.True, routes: Root\.routes \}\)\n[\s\S]*\tbuild = "7f3a91c2"/, "a dev build says so");
 	// A layout under a param is given that param alone; one level deep, no depth.
@@ -391,14 +400,15 @@ test("Root's meta (D-040): a layout that takes it is given one type for every pa
 });
 
 test("Routes: a component page's GET is Root's page, after its directory's middleware; a path nothing has, Root's 404 for a browser", () => {
-	const files = ["+layout.rocx", "+page.rocx", "+error.rocx", "members/+middleware.roc", "members/+page.rocx", "blog/[slug]/+page.rocx", "blog/[slug]/+server.roc"];
+	const files = ["+layout.rocx", "+page.rocx", "+error.rocx", "members/+middleware.roc", "members/+page.rocx", "blog/[slug]/+page.rocx", "api/blog/[slug]/+server.roc"];
 	const table = routeTable(files);
 	const sources = new Map(files.map((file) => [file, file.endsWith("+server.roc") ? { view: null, meta: false, methods: ["put!"], middleware: null, docs: {} } : component(file === "members/+middleware.roc" ? { view: null, middleware: "Guards.member" } : {})]));
 	const routes = routesModule(table, { sources });
 	assert.match(routes, /^import pf\.Server\nimport pf\.Endpoint\nimport pf\.Middleware\nimport Handlers\nimport Root\nimport MembersMiddleware\n\nRoutes := /m, "no Html (no page is rendered here); the directory's middleware");
 	assert.match(routes, /\t\t\} else if \(segments == \["members"\]\) \{\n\t\t\tif \(method == "GET"\) \{\n\t\t\t\tMiddleware\.run!\(MembersMiddleware\.middleware, request, context, \|_passed, _handed\| Routes\.page\(200\)\)\n/);
 	assert.match(routes, /\} else if \(segments == \[\]\) \{\n\t\t\tif \(method == "GET"\) \{\n\t\t\t\tRoutes\.page\(200\)\n/, "no params read: Root reads them");
-	assert.match(routes, /\} else if \(segments\.len\(\) == 2 and segments\.get\(0\) == Ok\("blog"\)\) \{\n\t\t\tparams = \{ slug: segments\.get\(1\) \?\? "" \}\n\t\t\tif \(method == "GET"\) \{\n\t\t\t\tRoutes\.page\(200\)\n\t\t\t\} else if \(method == "PUT"\) \{\n\t\t\t\tEndpoint\.respond!\(Handlers\.put_blog_slug\(params\), request, context\)/, "a page and an endpoint at one path");
+	assert.match(routes, /\} else if \(segments\.len\(\) == 2 and segments\.get\(0\) == Ok\("blog"\)\) \{\n\t\t\tif \(method == "GET"\) \{\n\t\t\t\tRoutes\.page\(200\)\n\t\t\t\} else \{\n\t\t\t\tEndpoint\.not_allowed\(request, \["GET"\]\)/, "a page with params: Root reads them");
+	assert.match(routes, /\} else if \(segments\.len\(\) == 3 and segments\.get\(0\) == Ok\("api"\) and segments\.get\(1\) == Ok\("blog"\)\) \{\n\t\t\tparams = \{ slug: segments\.get\(2\) \?\? "" \}\n\t\t\tif \(method == "PUT"\) \{\n\t\t\t\tEndpoint\.respond!\(Handlers\.put_api_blog_slug\(params\), request, context\)/, "its endpoint, under api/");
 	assert.match(routes, /\t\t\} else \{\n\t\t\tif \(wants_html\) \{\n\t\t\t\tRoutes\.by_accept\(Routes\.page\(404\)\)\n\t\t\t\} else \{\n\t\t\t\tRoutes\.by_accept\(Routes\.text\(404, "nothing at \$\{request\.path\}"\)\)\n\t\t\t\}\n\t\t\}/);
 	assert.match(routes, /\tpage : U16 -> Server\.Response\n\tpage = \|status\| \{ status: status, headers: \[\], body: Page\(Root\.view!\) \}/);
 	assert.doesNotMatch(routes, /Routes\.html|\thtml :|RootLayout|RootError/);
@@ -420,12 +430,12 @@ test("Routes.pattern: the route that answers a path, as its directory names it, 
 });
 
 test("routes: a +middleware.roc runs around every route file in its directory and below, outermost first; routes/'s is App's; a group adds nothing to the path (D-103)", () => {
-	const files = ["+layout.rocx", "+page.rocx", "+error.rocx", "+middleware.roc", "(members)/+middleware.roc", "(members)/+layout.rocx", "(members)/account/+page.rocx", "(members)/account/edit/+page.rocx", "(members)/api/account/+server.roc", "(members)/admin/+middleware.roc", "(members)/admin/+page.rocx", "open/+page.rocx", "open/+server.roc"];
+	const files = ["+layout.rocx", "+page.rocx", "+error.rocx", "+middleware.roc", "(members)/+middleware.roc", "(members)/+layout.rocx", "(members)/account/+page.rocx", "(members)/account/edit/+page.rocx", "(members)/api/account/+server.roc", "(members)/admin/+middleware.roc", "(members)/admin/+page.rocx", "open/+page.rocx", "api/open/+server.roc"];
 	const table = routeTable(files);
 	const said = { "+middleware.roc": "Middlewares.default", "(members)/+middleware.roc": "Middlewares.signed_in", "(members)/admin/+middleware.roc": "Middlewares.admin" };
 	const sources = new Map(
 		files.map((file) => {
-			const defs = said[file] ? { view: null, middleware: said[file] } : { "(members)/api/account/+server.roc": { view: null, methods: ["get!"] }, "open/+server.roc": { view: null, methods: ["post!"] } }[file];
+			const defs = said[file] ? { view: null, middleware: said[file] } : { "(members)/api/account/+server.roc": { view: null, methods: ["get!"] }, "api/open/+server.roc": { view: null, methods: ["post!"] } }[file];
 			return [file, component(defs ?? {})];
 		}),
 	);
@@ -462,20 +472,20 @@ test("routes: a +middleware.roc runs around every route file in its directory an
 			"GET /account/edit routes/(members)/account/edit/+page.rocx Middlewares.default → Middlewares.signed_in",
 			"GET /admin routes/(members)/admin/+page.rocx Middlewares.default → Middlewares.signed_in → Middlewares.admin",
 			"GET /api/account routes/(members)/api/account/+server.roc Middlewares.default → Middlewares.signed_in",
+			"POST /api/open routes/api/open/+server.roc Middlewares.default",
 			"GET /open routes/open/+page.rocx Middlewares.default",
-			"POST /open routes/open/+server.roc Middlewares.default",
 			"* (anything else) routes/+error.rocx Middlewares.default",
 		],
 		"rocx routes says what runs around each, outermost first",
 	);
 	assert.deepEqual(middlewareProblems(table, sources), []);
-	const named = new Map([...sources, ["+layout.rocx", component({ middleware: "Middlewares.signed_in" })], ["open/+server.roc", component({ view: null, methods: ["post!"], middleware: "Middlewares.signed_in" })], ["(members)/admin/+middleware.roc", component({ view: null })]]);
+	const named = new Map([...sources, ["+layout.rocx", component({ middleware: "Middlewares.signed_in" })], ["api/open/+server.roc", component({ view: null, methods: ["post!"], middleware: "Middlewares.signed_in" })], ["(members)/admin/+middleware.roc", component({ view: null })]]);
 	assert.deepEqual(
 		middlewareProblems(table, named).map((line) => line.split(": ")[0]),
-		["routes/(members)/admin/+middleware.roc", "routes/open/+server.roc", "routes/+layout.rocx"],
+		["routes/(members)/admin/+middleware.roc", "routes/api/open/+server.roc", "routes/+layout.rocx"],
 		"a +middleware.roc that names none; a route file that names its own",
 	);
-	assert.match(middlewareProblems(table, named)[1], /names its own middleware, which a directory's \+middleware\.roc names now \(D-103\): move the line to routes\/open\/\+middleware\.roc/);
+	assert.match(middlewareProblems(table, named)[1], /names its own middleware, which a directory's \+middleware\.roc names now \(D-103\): move the line to routes\/api\/open\/\+middleware\.roc/);
 	// A +middleware.roc with no route file in its directory or below it guards nothing: a warning.
 	assert.deepEqual(idleMiddlewares(table), []);
 	const emptied = routeTable([...files, "(gone)/+middleware.roc", "(gone)/+layout.rocx", "(members)/old/+middleware.roc"]);
@@ -607,7 +617,7 @@ test("App: the actors' methods the app's modules define (found by rocx build), e
 	}
 });
 
-test("rocx build --client, for an app of component pages: the browser's main.roc and what a page loads; Root in both copies, App in the server's", () => {
+test("rocx generate --client, for an app of component pages: the browser's main.roc and what a page loads; Root in both copies, App in the server's", () => {
 	const dir = mkdtempSync(join(tmpdir(), "rocx-client-"));
 	const put = (path, text) => {
 		mkdirSync(dirname(join(dir, path)), { recursive: true });
@@ -691,7 +701,7 @@ test("rocx build --client, for an app of component pages: the browser's main.roc
 	}
 });
 
-test("rocx build --client: a directory's middleware (+middleware.roc) is the server's alone; a page that names its own is refused (D-103)", () => {
+test("rocx generate --client: a directory's middleware (+middleware.roc) is the server's alone; a page that names its own is refused (D-103)", () => {
 	const dir = mkdtempSync(join(tmpdir(), "rocx-client-middleware-"));
 	const put = (path, text) => {
 		mkdirSync(dirname(join(dir, path)), { recursive: true });
@@ -737,7 +747,7 @@ test("rocx build --client: a directory's middleware (+middleware.roc) is the ser
 	}
 });
 
-test("rocx build --client: a module the browser's copy reaches that imports what only the server has (pf.Db) is a warning, at the import its author wrote; what the browser doesn't reach isn't", () => {
+test("rocx generate --client: a module the browser's copy reaches that imports what only the server has (pf.Db) is a warning, at the import its author wrote; what the browser doesn't reach isn't", () => {
 	const dir = mkdtempSync(join(tmpdir(), "rocx-client-server-only-"));
 	const put = (path, text) => {
 		mkdirSync(dirname(join(dir, path)), { recursive: true });
@@ -769,7 +779,7 @@ test("rocx build --client: a module the browser's copy reaches that imports what
 	}
 });
 
-test("rocx build --client, for an app of endpoints alone: the browser's copy has no main.roc (the app's own is the server's program, left out), and the build says so", () => {
+test("rocx generate --client, for an app of endpoints alone: the browser's copy has no main.roc (the app's own is the server's program, left out), and the build says so", () => {
 	const dir = mkdtempSync(join(tmpdir(), "rocx-client-endpoints-"));
 	const put = (path, text) => {
 		mkdirSync(dirname(join(dir, path)), { recursive: true });
@@ -801,7 +811,7 @@ test("rocx build --client, for an app of endpoints alone: the browser's copy has
 	}
 });
 
-test("rocx build --client: an app of components with no routes is checked from its own app on the web platform", () => {
+test("rocx generate --client: an app of components with no routes is checked from its own app on the web platform", () => {
 	const dir = mkdtempSync(join(tmpdir(), "rocx-client-components-"));
 	const put = (path, text) => {
 		mkdirSync(dirname(join(dir, path)), { recursive: true });
@@ -870,7 +880,7 @@ test("routes: .well-known is routed, and no other directory starting with a dot;
 		rmSync(dir, { recursive: true, force: true });
 	}
 	assert.throws(() => routeTable([".hidden/+page.rocx"]), /a directory is a path's part in lower case/);
-	const files = [".well-known/oauth-authorization-server/+server.roc", "mcp/+server.roc", "mounted/+page.rocx", "mounted/+server.roc", "mcp/+middleware.roc"];
+	const files = [".well-known/oauth-authorization-server/+server.roc", "mcp/+server.roc", "mounted/+page.rocx", "api/mounted/+server.roc", "mcp/+middleware.roc"];
 	const table = routeTable(files);
 	const known = table.servers.find((server) => server.file.startsWith(".well-known"));
 	assert.deepEqual([known.path, known.name, known.module], ["/.well-known/oauth-authorization-server", "well_known_oauth_authorization_server", "WellKnownOauthAuthorizationServerServer"]);
@@ -890,27 +900,16 @@ test("routes: .well-known is routed, and no other directory starting with a dot;
 		/if \(segments == \["mcp"\]\) \{\n\t\t\tparams = \{\}\n\t\t\tif \(method == "POST"\) \{\n[^\n]*Handlers\.post_mcp[^\n]*\n\t\t\t\} else \{\n\t\t\t\tMiddleware\.run!\(McpMiddleware\.middleware, request, context, \|passed, handed\| McpServer\.respond!\(\{ request: passed, params: params, context: handed \}\)\)\n\t\t\t\}/,
 		"post! for a POST; every other method, respond!, behind its directory's middleware",
 	);
-	assert.match(
-		routes,
-		/if \(segments == \["mounted"\]\) \{\n\t\t\tparams = \{\}\n\t\t\tif \(method == "GET" and wants_html\) \{\n\t\t\t\tRoutes\.by_accept\(Routes\.page\(200\)\)\n\t\t\t\} else \{\n\t\t\t\tRoutes\.by_accept\(MountedServer\.respond!\(\{ request: request, params: params, context: context \}\)\)\n\t\t\t\}/,
-		"beside a page, a browser's GET is the page's, and anything else respond!'s",
-	);
-	assert.match(routes, /^import McpServer\nimport MountedServer$/m, "a file with respond! is imported; a page, only for its middleware");
+	assert.match(routes, /if \(segments == \["api", "mounted"\]\) \{\n\t\t\tparams = \{\}\n\t\t\tApiMountedServer\.respond!\(\{ request: request, params: params, context: context \}\)\n\t\t\}/, "respond! alone answers every method");
+	assert.match(routes, /^import ApiMountedServer\nimport McpMiddleware\nimport McpServer$/m, "a file with respond! is imported; a page, only for its middleware");
 	assert.deepEqual(
 		routeList(table, sources).map((row) => `${row.method} ${row.path} ${row.middleware ?? "-"}`),
-		["GET /.well-known/oauth-authorization-server -", "POST /mcp Guards.bearer", "* /mcp Guards.bearer", "GET /mounted -", "* /mounted -"],
+		["GET /.well-known/oauth-authorization-server -", "* /api/mounted -", "POST /mcp Guards.bearer", "* /mcp Guards.bearer", "GET /mounted -"],
 	);
 	assert.doesNotMatch(apiModule(table, { sources }), /respond/, "respond! isn't an endpoint in Api");
-	// Beside a component page (Root renders it), a browser's GET is Root's page; anything else respond!'s.
-	const live = routeTable(["live/+page.rocx", "live/+server.roc"]);
-	const liveSources = new Map([
-		["live/+page.rocx", component()],
-		["live/+server.roc", { view: null, meta: false, methods: [], middleware: null, docs: {}, respond: true }],
-	]);
-	assert.match(
-		routesModule(live, { sources: liveSources }),
-		/if \(segments == \["live"\]\) \{\n\t\t\tparams = \{\}\n\t\t\tif \(method == "GET" and wants_html\) \{\n\t\t\t\tRoutes\.by_accept\(Routes\.page\(200\)\)\n\t\t\t\} else \{\n\t\t\t\tRoutes\.by_accept\(LiveServer\.respond!\(\{ request: request, params: params, context: context \}\)\)\n\t\t\t\}/,
-	);
+	// A respond! is an endpoint too: never beside a page (D-172).
+	assert.throws(() => routeTable(["live/+page.rocx", "live/+server.roc"]), /a page and an endpoint at one path \(\/live\)/);
+
 });
 
 test("channels: a +server.roc's channel! is Api's channel_<path> (CHANNEL, its URL; the browser's copy that alone); Routes answers the host's asks about it behind its directories' middleware, with its hooks, and App its end outside it; a path a channel alone is at answers no HTTP", () => {
@@ -935,13 +934,12 @@ test("channels: a +server.roc's channel! is Api's channel_<path> (CHANNEL, its U
 	assert.deepEqual(definitions(room).methods, [], "a channel is no HTTP method");
 	assert.deepEqual(definitions("get! = |_| Ok(1)\n").channel, undefined);
 	assert.deepEqual(definitions("on_open! = |_| []\n").hooks, ["on_open!"], "a hook with no channel, for rocx build to refuse");
-	const table = routeTable(["+page.rocx", "rooms/+middleware.roc", "rooms/[room]/+server.roc", "news/+server.roc", "news/+page.rocx"]);
+	const table = routeTable(["+page.rocx", "rooms/+middleware.roc", "rooms/[room]/+server.roc", "news/+server.roc"]);
 	const sources = new Map([
 		["+page.rocx", { view: "view!", meta: false, methods: [], middleware: null, docs: {} }],
 		["rooms/+middleware.roc", { view: null, meta: false, methods: [], middleware: "Members.signed_in", docs: {} }],
 		["rooms/[room]/+server.roc", { view: null, meta: false, methods: [], middleware: null, docs: {}, channel: { hooks: ["receive!", "on_open!", "on_close!"] }, handlers: definitions(room).handlers, imports: definitions(room).imports }],
 		["news/+server.roc", { view: null, meta: false, methods: ["get!"], middleware: null, docs: {}, channel: { hooks: [] } }],
-		["news/+page.rocx", { view: "view!", meta: false, methods: [], middleware: null, docs: {} }],
 	]);
 	const api = apiModule(table, { sources, title: "app", openapi: "openapi" });
 	assert.match(api, /\t## The channel at \/rooms\/\[room\], from routes\/rooms\/\[room\]\/\+server\.roc \(`Endpoint\.subscribe!`, `Endpoint\.publish!`\)\n\tchannel_rooms_room : \{ room : Str \} -> Endpoint\(context, \{\}, Channel\(Str, Str, Str\)\)\n\tchannel_rooms_room = \|params\| Endpoint\.remote\("CHANNEL", "\/rooms\/\$\{Server\.encode_segment\(params\.room\)\}"\)\n/, "its Channel(who, message, said), from channel!'s annotation");
@@ -969,7 +967,7 @@ test("channels: a +server.roc's channel! is Api's channel_<path> (CHANNEL, its U
 		"on_close!, for the channels that have it, outside any middleware",
 	);
 	assert.doesNotMatch(routes, /if \(segments\.len\(\) == 2 and segments\.get\(0\) == Ok\("rooms"\)\) \{\n\t\t\tparams = \{ room: segments\.get\(1\) \?\? "" \}\n\t\t\tif \(method/, "a path a channel alone is at answers no HTTP request: nothing is there");
-	assert.match(routes, /if \(segments == \["news"\]\) \{\n\t\t\tparams = \{\}\n\t\t\tif \(method == "GET" and wants_html\)/, "a channel beside a page and an endpoint leaves them as they were");
+	assert.match(routes, /if \(segments == \["news"\]\) \{\n\t\t\tparams = \{\}\n\t\t\tif \(method == "GET"\) \{\n\t\t\t\tEndpoint\.respond!\(Handlers\.get_news\(params\), request, context\)/, "a channel beside an endpoint's methods leaves them as they were");
 	const none = routesModule(routeTable(["+page.rocx"]), { sources: new Map([["+page.rocx", { view: "view!", meta: false, methods: [], middleware: null }]]) });
 	assert.match(none, /\t\tif \(Endpoint\.channel_asked\(request\) != ""\) \{\n\t\t\tRoutes\.text\(404, "no channel at \$\{request\.path\}"\)\n\t\t\} else /, "with no channels, every ask is a 404");
 	assert.doesNotMatch(none, /\tchannel! = /, "and no channel! to ask");
@@ -1087,29 +1085,30 @@ test("the contract (D-037): Api's types are copied from each handler's annotatio
 });
 
 test("typed path params (D-092): the types handlers give a path's params are Api's, Paths', Root's and Routes'; a part that doesn't read as its type is no route", () => {
-	const files = ["notes/[id]/+page.rocx", "notes/[id]/+server.roc", "notes/[id]/edit/+page.rocx", "notes/[id]/tags/[tag]/+server.roc", "tags/[tag]/+page.rocx", "tags/[tag]/+server.roc"];
+	// A page and its endpoints beside it, under it (D-172): the param is the directory's, wherever it is read.
+	const files = ["notes/[id]/+page.rocx", "notes/[id]/json/+server.roc", "notes/[id]/edit/+page.rocx", "notes/[id]/tags/[tag]/+server.roc", "tags/[tag]/+page.rocx", "tags/[tag]/feed/+server.roc"];
 	const page = { view: "view!", meta: false, methods: [], middleware: null, docs: {} };
 	const handler = (method, params, answer = "Str") => `${method} : { request : Server.Request, params : ${params}, context : c${method === "delete!" || method === "get!" || method === "channel!" ? "" : ", body : {}"} } => Try(${answer}, Endpoint.Refusal)\n${method} = |_| Ok(x)\n`;
 	const sources = new Map([
 		["notes/[id]/+page.rocx", page],
 		["notes/[id]/edit/+page.rocx", page],
 		["tags/[tag]/+page.rocx", page],
-		["notes/[id]/+server.roc", definitions(handler("get!", "{ id : I64 }") + "\n" + handler("channel!", "{ id : I64 }", "Channel(Str, Str, [])"))],
+		["notes/[id]/json/+server.roc", definitions(handler("get!", "{ id : I64 }") + "\n" + handler("channel!", "{ id : I64 }", "Channel(Str, Str, [])"))],
 		["notes/[id]/tags/[tag]/+server.roc", definitions(handler("delete!", "{ id : I64, tag : [Work, Home] }", "{}"))],
-		["tags/[tag]/+server.roc", definitions(handler("get!", "{ tag : Str }"))],
+		["tags/[tag]/feed/+server.roc", definitions(handler("get!", "{ tag : Str }"))],
 	]);
-	assert.equal(sources.get("notes/[id]/+server.roc").handlers["get!"].params, "{ id : I64 }", "the params' type, from the annotation");
+	assert.equal(sources.get("notes/[id]/json/+server.roc").handlers["get!"].params, "{ id : I64 }", "the params' type, from the annotation");
 	const table = routeTable(files);
 	assert.deepEqual(contractProblems(table, sources), []);
 
 	const api = apiModule(table, { sources, openapi: "openapi" });
-	assert.match(api, /\tget_notes_id : \{ id : I64 \} -> Endpoint\(context, \{\}, Str\)\n\tget_notes_id = \|params\| Endpoint\.remote\("GET", "\/notes\/\$\{Server\.encode_param\(params\.id\)\}"\)/, "a typed param's part, as FormBody reads it back");
+	assert.match(api, /\tget_notes_id_json : \{ id : I64 \} -> Endpoint\(context, \{\}, Str\)\n\tget_notes_id_json = \|params\| Endpoint\.remote\("GET", "\/notes\/\$\{Server\.encode_param\(params\.id\)\}\/json"\)/, "a typed param's part, as FormBody reads it back");
 	assert.match(api, /\tdelete_notes_id_tags_tag : \{ id : I64, tag : \[Work, Home\] \} -> /);
 	assert.match(api, /"\/notes\/\$\{Server\.encode_param\(params\.id\)\}\/tags\/\$\{Server\.encode_param\(params\.tag\)\}"/);
-	assert.match(api, /\tget_tags_tag : \{ tag : Str \} -> Endpoint\(context, \{\}, Str\)\n\tget_tags_tag = \|params\| Endpoint\.remote\("GET", "\/tags\/\$\{Server\.encode_segment\(params\.tag\)\}"\)/, "a Str param as before");
-	assert.match(api, /OpenApi\.typed_path\("\/notes\/\{id\}", Api\.get_notes_id, tags, \[\n\t+OpenApi\.operation\("get", "", "", "", \[OpenApi\.answer\(Api\.get_notes_id\(\{ id: 0 \}\), tags\)\]\),/, "its params' schemas from their types; a value of each to name the endpoint with");
+	assert.match(api, /\tget_tags_tag_feed : \{ tag : Str \} -> Endpoint\(context, \{\}, Str\)\n\tget_tags_tag_feed = \|params\| Endpoint\.remote\("GET", "\/tags\/\$\{Server\.encode_segment\(params\.tag\)\}\/feed"\)/, "a Str param as before");
+	assert.match(api, /OpenApi\.typed_path\("\/notes\/\{id\}\/json", Api\.get_notes_id_json, tags, \[\n\t+OpenApi\.operation\("get", "", "", "", \[OpenApi\.answer\(Api\.get_notes_id_json\(\{ id: 0 \}\), tags\)\]\),/, "its params' schemas from their types; a value of each to name the endpoint with");
 	assert.match(api, /Api\.delete_notes_id_tags_tag\(\{ id: 0, tag: Work \}\)/);
-	assert.match(api, /OpenApi\.path\("\/tags\/\{tag\}", \["tag"\], \[/);
+	assert.match(api, /OpenApi\.path\("\/tags\/\{tag\}\/feed", \["tag"\], \[/);
 
 	const paths = pathsModule(table, { sources });
 	assert.match(paths, /\tnotes_id : \{ id : I64 \} -> Str\n\tnotes_id = \|params\| "\/notes\/\$\{Server\.encode_param\(params\.id\)\}"/);
@@ -1122,7 +1121,7 @@ test("typed path params (D-092): the types handlers give a path's params are Api
 	assert.match(routes, /\t\t\t\tErr\(_\) => if \(wants_html\) \{\n\t+Routes\.by_accept\(Routes\.page\(404\)\)/, "a part that doesn't read: the 404 a path nothing has gets");
 	assert.match(routes, /read : Try\(\{ id : I64, tag : \[Work, Home\] \}, Str\)/);
 	assert.match(routes, /Ok\(_params\) => \{\n\t+if \(method == "GET"\) \{\n\t+Routes\.page\(200\)/, "a page's path alone, its params read for the match");
-	assert.match(routes, /segments\.len\(\) == 2 and segments\.get\(0\) == Ok\("tags"\)\) \{\n\t\t\tparams = \{ tag: segments\.get\(1\) \?\? "" \}/, "a Str param read as before");
+	assert.match(routes, /segments\.len\(\) == 3 and segments\.get\(0\) == Ok\("tags"\) and segments\.get\(2\) == Ok\("feed"\)\) \{\n\t\t\tparams = \{ tag: segments\.get\(1\) \?\? "" \}/, "a Str param read as before");
 	assert.match(routes, /Err\(_\) => Routes\.text\(404, "no channel at/, "a channel's");
 
 	const root = rootModule(table, { sources });
@@ -1136,10 +1135,10 @@ test("typed path params (D-092): the types handlers give a path's params are Api
 	// What rocx build refuses: one param given two types, and a type a part isn't read as.
 	const refused = (more) => contractProblems(table, new Map([...sources, ...more]));
 	assert.deepEqual(refused([["notes/[id]/tags/[tag]/+server.roc", definitions(handler("delete!", "{ id : Str, tag : [Work, Home] }", "{}"))]]), [
-		"routes/notes/[id]/tags/[tag]/+server.roc:2: delete! gives the param id the type Str, and routes/notes/[id]/+server.roc's get! gives it I64: a path's param has one type wherever it is read (D-092)",
+		"routes/notes/[id]/tags/[tag]/+server.roc:2: delete! gives the param id the type Str, and routes/notes/[id]/json/+server.roc's get! gives it I64: a path's param has one type wherever it is read (D-092)",
 	]);
-	assert.deepEqual(refused([["tags/[tag]/+server.roc", definitions(handler("get!", "{ tag : Tags.Tag }"))]]), [
-		"routes/tags/[tag]/+server.roc:2: get! gives the param tag the type Tags.Tag: a path's param is Str, a number (U64, I64, Dec…), Bool, or a union of tags written out ([Low, High]), which every module rocx writes can name (D-092)",
+	assert.deepEqual(refused([["tags/[tag]/feed/+server.roc", definitions(handler("get!", "{ tag : Tags.Tag }"))]]), [
+		"routes/tags/[tag]/feed/+server.roc:2: get! gives the param tag the type Tags.Tag: a path's param is Str, a number (U64, I64, Dec…), Bool, or a union of tags written out ([Low, High]), which every module rocx writes can name (D-092)",
 	]);
 });
 
@@ -1166,11 +1165,11 @@ test("a page's own Params (D-101): its path's params typed where its endpoints a
 	assert.match(apiModule(table, { sources }), /\tget_api_monitors_id : \{ id : I64 \} -> Endpoint/, "the endpoint's, from its handler, as before");
 	// Without its Params, the page's param is Str: rocx never reads a type from the api/ directory.
 	assert.match(pathsModule(table, { sources: new Map([...sources, ["monitors/[id]/+page.rocx", plainPage]]) }), /\tmonitors_id : \{ id : Str \} -> Str\n/);
-	// One type per param, as D-092's: a page's Params and a handler in its directory agree, and a
+	// One type per param, as D-092's: a page's Params and a handler below its directory agree, and a
 	// type a path's part isn't read as is refused.
-	const paired = routeTable(["monitors/[id]/+page.rocx", "monitors/[id]/+server.roc"]);
-	assert.deepEqual(contractProblems(paired, new Map([["monitors/[id]/+page.rocx", definitions(pageSource.replace("I64", "Str"))], ["monitors/[id]/+server.roc", definitions(handler)]])), [
-		"routes/monitors/[id]/+page.rocx:3: Params gives the param id the type Str, and routes/monitors/[id]/+server.roc's get! gives it I64: a path's param has one type wherever it is read (D-092)",
+	const below = routeTable(["monitors/[id]/+page.rocx", "monitors/[id]/checks/+server.roc"]);
+	assert.deepEqual(contractProblems(below, new Map([["monitors/[id]/+page.rocx", definitions(pageSource.replace("I64", "Str"))], ["monitors/[id]/checks/+server.roc", definitions(handler)]])), [
+		"routes/monitors/[id]/+page.rocx:3: Params gives the param id the type Str, and routes/monitors/[id]/checks/+server.roc's get! gives it I64: a path's param has one type wherever it is read (D-092)",
 	]);
 	const odd = contractProblems(table, new Map([...sources, ["monitors/[id]/+page.rocx", definitions(pageSource.replace("I64", "Monitors.Id"))]]));
 	assert.match(odd[0], /^routes\/monitors\/\[id\]\/\+page\.rocx:3: Params gives the param id the type Monitors\.Id: a path's param is Str/);

@@ -30,69 +30,15 @@ Image := [].{
 	usage : Str
 	usage = "usage: rocx build [dir] --image [--out <name>.tar] [--tag name:tag] [--target arm64musl|x64musl] [--opt speed|size|dev]"
 
-	## What `rocx build … --image` was asked: the app's directory, the file, the image's name and
-	## tag, and the target (`""`: this machine's Linux). Paths are absolute.
+	## What `rocx build … --image` was asked (`BuildArgs.read`): the app's directory, the file, the
+	## image's name and tag, the target (`""`: this machine's Linux) and the level. Paths are absolute.
 	Asked : { dir : Str, file : Str, tag : Str, target : Str, opt : Str }
 
-	## The words after `rocx build`, read, with paths from `cwd`; `Usage` says what is wrong.
-	options : List(Str), Str -> Try(Asked, [Usage(Str)])
-	options = |args, cwd| {
-		var $file = ""
-		var $tag = ""
-		var $target = ""
-		var $opt = ""
-		var $dirs = []
-		var $i = 0
-		while $i < args.len() {
-			arg = args.get($i) ?? ""
-			value = args.get($i + 1) ?? ""
-			if arg == "--opt" {
-				if !Release.levels.contains(value) {
-					return Err(Usage("rocx build --opt: one of ${Str.join_with(Release.levels, ", ")}\n${Image.usage}"))
-				}
-				$opt = value
-				$i = $i + 2
-			} else if arg == "--image" or arg == "--tag" or arg == "--target" {
-				if value.is_empty() or value.starts_with("--") {
-					return Err(Usage("rocx build ${arg}: give it a value\n${Image.usage}"))
-				}
-				if arg == "--image" {
-					$file = value
-				} else if arg == "--tag" {
-					$tag = value
-				} else if value == "arm64musl" or value == "x64musl" {
-					$target = value
-				} else {
-					return Err(Usage("rocx build --image --target: arm64musl or x64musl (a container is Linux), not ${value}"))
-				}
-				$i = $i + 2
-			} else if arg.starts_with("-") {
-				return Err(Usage("rocx build --image: not with ${arg}\n${Image.usage}"))
-			} else {
-				$dirs = $dirs.append(arg)
-				$i = $i + 1
-			}
-		}
-		if $dirs.len() != 1 or $file.is_empty() {
-			return Err(Usage("rocx build --image: one directory, the app's, and the file the image goes to\n${Image.usage}"))
-		}
-		dir = Fs.resolve(cwd, [$dirs.first() ?? "."])
-		tag = if ($tag.is_empty()) "${Image.name_of(Fs.basename(dir))}:latest" else if (Image.has_tag($tag)) $tag else "${$tag}:latest"
-		Ok({ dir, file: Fs.resolve(cwd, [$file]), tag, target: $target, opt: $opt })
-	}
-
-	## `rocx build <dir> --image <file> …` (the words after `build`), with the home of this rocx: exit
-	## 2 for arguments it can't take, 1 when the build fails.
-	run! : List(Str), Str => Try({}, [Exit(I32)])
-	run! = |args, rocx| {
+	## `rocx build [dir] --image …`, as `BuildArgs.read` read it, with the home of this rocx: exit 1
+	## when the build fails.
+	run! : Asked, Str => Try({}, [Exit(I32)])
+	run! = |asked, rocx| {
 		cwd = Fs.cwd!()
-		asked = match Image.options(args, cwd) {
-			Ok(read) => read
-			Err(Usage(message)) => {
-				_ = Stderr.line!(message)
-				return Err(Exit(2))
-			}
-		}
 		styled = Term.styled!({})
 		target = if (asked.target.is_empty()) Image.linux_of(Image.machine!({})) else asked.target
 		shown = Static.shown(cwd, asked.file)
@@ -549,13 +495,3 @@ expect Image.name_of("Acme Notes") == "acmenotes"
 expect Image.iso_time(0) == "1970-01-01T00:00:00Z"
 expect Image.iso_time(1_795_716_245_000) == "2026-11-26T18:04:05Z" and Image.iso_time(951_782_400_000) == "2000-02-29T00:00:00Z"
 expect Image.megabytes(23_456_789) == "23.4 MB"
-expect Image.options(["app", "--image", "out/app.tar"], "/w") == Ok({ dir: "/w/app", file: "/w/out/app.tar", tag: "app:latest", target: "", opt: "" })
-expect Image.options(["app", "--image", "a.tar", "--tag", "ghcr.io/x/app", "--target", "x64musl"], "/w") == Ok({ dir: "/w/app", file: "/w/a.tar", tag: "ghcr.io/x/app:latest", target: "x64musl", opt: "" })
-expect Image.options(["app", "--image", "a.tar", "--opt", "size"], "/w") == Ok({ dir: "/w/app", file: "/w/a.tar", tag: "app:latest", target: "", opt: "size" })
-expect {
-	read = Image.options(["app", "--image", "a.tar", "--target", "arm64mac"], "/w")
-	match read {
-		Err(Usage(_)) => Bool.True
-		Ok(_) => Bool.False
-	}
-}

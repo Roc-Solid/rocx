@@ -1,4 +1,4 @@
-// `rocx build <dir> --static <out>` (D-073), end to end: test/static/app built and asked for its
+// `rocx build <dir> --static --out <out>` (D-073), end to end: test/static/app built and asked for its
 // pages by rocx, written as files under a base (/base/), then served as plain files (nothing answers
 // a request) and opened in each browser engine (Chromium, and Gecko), at a directory and at its
 // index.html. rocx's own helpers (`page_file`, `under_base`, `links`, the arguments) are tested by
@@ -55,7 +55,7 @@ before(async () => {
 	mkdirSync(copy);
 	writeFileSync(join(copy, "index.html"), "an older copy");
 	writeFileSync(join(copy, "stale.txt"), "from an older copy");
-	built = rocx("test/static/app", "--static", relative(root, copy), "--base", "/base/", "--route", "/tags/roc");
+	built = rocx("test/static/app", "--static", "--out", relative(root, copy), "--base", "/base/", "--route", "/tags/roc");
 	site = await serve(host);
 });
 
@@ -148,17 +148,21 @@ eachEngine("rocx build --static: the copy in a browser", { skip, parallel: true 
 
 test("rocx build --static refuses: arguments it can't take (exit 2); a copy where the app is, or over a directory that isn't a copy (exit 1)", { skip }, () => {
 	assert.equal(rocx("test/static/app", "--static", "--out").status, 2);
-	assert.equal(rocx("test/static/app", "test/e2e/app", "--static", "dist").status, 2);
-	assert.equal(rocx("test/static/app", "--static", "dist", "--base", "base").status, 2);
-	assert.equal(rocx("test/static/app", "--static", "dist", "--route", "tags/roc").status, 2);
-	assert.equal(rocx("test/static/app", "--static", "dist", "--dev").status, 2);
-	const inside = rocx("test/static/app", "--static", "test/static");
+	assert.equal(rocx("test/static/app", "test/e2e/app", "--static", "--out", "dist").status, 2);
+	assert.equal(rocx("test/static/app", "--static", "--out", "dist", "--base", "base").status, 2);
+	assert.equal(rocx("test/static/app", "--static", "--out", "dist", "--route", "tags/roc").status, 2);
+	assert.equal(rocx("test/static/app", "--static", "--out", "dist", "--dev").status, 2);
+	// The words before D-107 are refused, saying what to write (D-172).
+	const old = rocx("test/static/app", "--static", "dist");
+	assert.equal(old.status, 2);
+	assert.match(old.err, /rocx build test\/static\/app --static --out dist/);
+	const inside = rocx("test/static/app", "--static", "--out", "test/static");
 	assert.equal(inside.status, 1);
 	assert.match(inside.err, /holds the app or this directory/);
 	const other = mkdtempSync(join(tmpdir(), "rocx-static-other-"));
 	try {
 		writeFileSync(join(other, "notes.txt"), "mine");
-		const over = rocx("test/static/app", "--static", other);
+		const over = rocx("test/static/app", "--static", "--out", other);
 		assert.equal(over.status, 1);
 		assert.match(over.err, /isn't empty and has no index\.html/);
 		assert.equal(readFileSync(join(other, "notes.txt"), "utf8"), "mine", "left as it was");
@@ -168,7 +172,7 @@ test("rocx build --static refuses: arguments it can't take (exit 2); a copy wher
 });
 
 test("rocx build --static: a server that won't start fails the copy, saying what it said, and leaves the copy before", { skip }, () => {
-	const failed = rocx("test/static/app", "--static", relative(root, copy), "--base", "/base/", "--built", "test/static/app/build/static", "--", "--no-such-option");
+	const failed = rocx("test/static/app", "--static", "--out", relative(root, copy), "--base", "/base/", "--built", "test/static/app/build/static", "--", "--no-such-option");
 	assert.equal(failed.status, 1);
 	assert.match(failed.err, /the app's server ended \(exit 2\) before it listened/);
 	assert.match(failed.err, /unknown argument --no-such-option/);
@@ -187,12 +191,13 @@ test("the CLI host's HTTP client (cli/host/src/http.rs): a body by its length, a
 	}
 });
 
-test("rocx build --client --dev: the engine's page side as it is written, to read and debug; without --dev, minified", { skip }, () => {
+test("rocx generate --client --dev: the engine's page side as it is written, to read and debug; without --dev, minified", { skip }, () => {
 	const dir = mkdtempSync(join(tmpdir(), "rocx-client-"));
+	const generate = (...args) => spawnSync(rocxBinary(), ["generate", ...args], { cwd: root, encoding: "utf8" });
 	try {
-		assert.equal(rocx("test/static/app", "--client", join(dir, "dev"), "--dev").status, 0);
+		assert.equal(generate("test/static/app", "--client", join(dir, "dev"), "--dev").status, 0);
 		assert.ok(readFileSync(join(dir, "dev", "static", "rocx", "start.js"), "utf8").startsWith(readFileSync(join(root, "web", "engine.js"), "utf8")));
-		assert.equal(rocx("test/static/app", "--client", join(dir, "shipped")).status, 0);
+		assert.equal(generate("test/static/app", "--client", join(dir, "shipped")).status, 0);
 		assert.ok(readFileSync(join(dir, "shipped", "static", "rocx", "start.js")).length < readFileSync(join(root, "web", "engine.js")).length * 0.7);
 	} finally {
 		rmSync(dir, { recursive: true, force: true });

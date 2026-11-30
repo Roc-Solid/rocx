@@ -33,16 +33,17 @@ rocx changes. Write the app's own notes outside that block.
   save, its SQL checked after each start. It passes the folder's `.env` to the server.
   `--android` sends each build to the Android dev client too, on a phone or an emulator over
   adb (`--lan`: a phone on the same Wi-Fi); an experiment, it needs the Android SDK and NDK.
-- `rocx check`: rocx's own checks, then the compiler on the server's program and the browser's;
-  each problem is reported at its `.rocx` line. Exit 1 on an error, 2 on warnings alone. Run it
-  before saying a change is done. `rocx check --sql` checks the SQL against the app's engine
+- `rocx check`: rocx's own checks (among them, no `Html.source_text` in hand-written Roc), then the
+  compiler on the server's program and the browser's; each problem is reported at its `.rocx`
+  line. Exit 1 on an error, 2 on warnings alone. Run it before saying a change is done. `rocx check --sql` checks the SQL against the app's engine
   (`rocx check --sql -- --env-file .env` for the settings in `.env`).
 - `rocx test`: the app's `expect`s. HTTP and browser tests use packages/testing; a browser test is
   written once and runs in Chromium and in Gecko (`eachEngine`).
 - `rocx fmt <paths>`: formats `.roc` and `.rocx` files; `--check` only reports.
 - `rocx routes`: every route with its methods and the middleware around it; `--server` lists only
   the endpoints, `--client` only the pages.
-- `rocx build`: the release in `dist/`; `--image` a container image; `--static` plain files.
+- `rocx build`: the release in `dist/`; `--image` a container image; `--static` plain files;
+  `--out` puts it elsewhere.
 - `rocx generate`: writes `Generated/` and the browser's copy without building, for editors.
 - `rocx agents`: rewrites the rocx block in AGENTS.md (this guide's summary).
 
@@ -50,9 +51,10 @@ rocx changes. Write the app's own notes outside that block.
 
 - A folder is a path part; `[id]` is a param; `(name)` is a group, which adds nothing to the path
   and gives its files a `+middleware.roc` and a `+layout.rocx` of their own.
-- **A path is a page or an endpoint, not both.** A page's data and its forms' actions live at the
-  same path under `routes/api/`: the page `routes/lists/[id]/+page.rocx` reads
-  `routes/api/lists/[id]/+server.roc` (`Api.get_api_lists_id`) and its forms post there.
+- **A path is a page or an endpoint, not both** (every build refuses a folder with both). A page's
+  data and its forms' actions live at the same path under `routes/api/`: the page
+  `routes/lists/[id]/+page.rocx` reads `routes/api/lists/[id]/+server.roc` (`Api.get_api_lists_id`)
+  and its forms post there.
   Endpoints whose URL is fixed by someone else (a webhook, an OAuth callback, `/.well-known/…`)
   stay where their URL must be.
 - Params are `Str` unless a type says otherwise: a handler's `params : { id : I64 }`, and a page's

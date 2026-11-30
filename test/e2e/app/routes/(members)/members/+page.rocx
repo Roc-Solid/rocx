@@ -1,13 +1,13 @@
 import pf.Html
-import ../../Generated/Api
+import ../../../Generated/Api
 
-## Members only: it runs behind its directory's middleware (routes/members/+middleware.roc, D-103).
+## Members only: it runs behind its group's middleware (routes/(members)/+middleware.roc, D-103).
 meta = { title: "Members" }
 
-## Who is asking: this path's endpoint (`GET /members`, for JSON), behind the same middleware,
+## Who is asking: the page's endpoint (`GET /api/members`, for JSON), behind the same middleware,
 ## which says who. The server answers it as it renders the page, and the page carries the answer.
 who! : {} => Str
-who! = |{}| Api.get_members({}).read!()
+who! = |{}| Api.get_api_members({}).read!()
 
 view! = |_|
 	<>

@@ -264,10 +264,8 @@ view! = |_|
 			<ul>
 				<li>
 					<strong>A path is a page or an endpoint.</strong> A page's endpoints live under
-					<code>routes/api/</code>, at the page's path. A directory holding both still works: a browser's GET
-					(accepting HTML) gets the page, anything else the endpoints, each answer saying
-					<code>Vary: Accept</code>. An unanswered method is a 405 listing the answered ones
-					(<code>Allow</code>).
+					<code>routes/api/</code>, at the page's path; a directory holding both is refused by every build.
+					An unanswered method is a 405 listing the answered ones (<code>Allow</code>).
 				</li>
 				<li>
 					<strong>Behind middleware.</strong> A POST, PUT, PATCH or DELETE from another site's page (its

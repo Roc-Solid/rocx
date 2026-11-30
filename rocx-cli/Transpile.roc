@@ -47,7 +47,7 @@ Transpile := [].{
 		file : Str,
 		module_path : Str,
 		client : Bool,
-		# A dev build's (`rocx build --dev`): accessors a component's body calls say where they are
+		# A dev build's (`rocx generate --dev`): accessors a component's body calls say where they are
 		# (`Html.read_at!`, D-052).
 		dev : Bool,
 		scopes : List({ scope : Str, from : U64, to : U64 }),

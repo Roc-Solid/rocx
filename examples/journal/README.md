@@ -144,7 +144,7 @@ Each row names a feature and the file to read for it. Paths are from `examples/j
 ## Test it
 
 ```sh
-just examples journal                            # build, type-check, lint, check the SQL, run the expects and the tests
+just examples journal                            # build, check, check the SQL, run the expects and the tests
 just examples-release journal                    # as deployed: rocx build, then the node tests against a server built for speed
 bin/rocx check examples/journal                  # type-check both programs
 bin/rocx test examples/journal                   # the expects

@@ -208,7 +208,7 @@ builds) wait for the next try, the last 2,000 at most.
 
 **Phones on Wi-Fi: `--lan`.** The server listens on this network (`--host 0.0.0.0`: the app, its
 dev pages and endpoints are open to it while rocx dev runs), and rocx dev prints a QR code (the ecosystem's
-`packages/qr`, plain Roc, which pages use too; `rocx qr <text>` prints one) for its page,
+`packages/qr`, plain Roc, which pages use too) for its page,
 `http://<this computer>:<port>/rocx/android/connect.html`. The page opens the dev client at that
 address (its `rocx-dev://connect?origin=…` link, through Chrome's `intent:`), or, where the client
 isn't installed, downloads it (`rocx-dev.apk`, served beside the page, with Android's APK type).

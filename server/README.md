@@ -263,8 +263,8 @@ what `events!` streams). Its context type is left open. It imports the modules t
 and no route file. So a store module, a job, an actor or another route can import it and call
 `Api.channel_api_b_board({ board }).publish!(news)` with full types.
 
-A page's endpoints are under `api/` at the page's path (D-100): a path is a page or an endpoint.
-A pair at one path still answers, with `Vary: Accept`.
+A page's endpoints are under `api/` at the page's path (D-100): a path is a page or an endpoint,
+and a folder with both is refused by every build (D-172).
 
 `rocx build` refuses, at the handler's line: a handler without an annotation, an annotation it
 can't read, and a type defined in the route file itself (Api can't import the route file, so move

@@ -151,7 +151,7 @@ Each row names a feature and the file to read for it. Paths are from `examples/p
 ## Test it
 
 ```sh
-just examples plate                            # build, type-check, lint, check the SQL, run the expects and the tests
+just examples plate                            # build, check, check the SQL, run the expects and the tests
 just examples-release plate                    # rocx build, then the tests against a server built --opt=speed
 bin/rocx fmt --check examples/plate            # the formatting
 bin/rocx check examples/plate                  # build, then type-check both programs

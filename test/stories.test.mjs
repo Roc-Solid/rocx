@@ -312,7 +312,7 @@ test("stories: a dev build's Routes answers them: the catalog, and each story, t
 	assert.doesNotMatch(rootModule(table, { sources }), /__rocx/, "without stories, nothing");
 });
 
-test("stories: rocx build --dev writes the catalog, the routes and stories/; without --dev, none of them", () => {
+test("stories: rocx generate --dev writes the catalog, the routes and stories/; without --dev, none of them", () => {
 	const dir = mkdtempSync(join(tmpdir(), "rocx-stories-"));
 	try {
 		const file = (path, content) => {

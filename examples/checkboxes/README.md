@@ -95,7 +95,7 @@ Then open http://localhost:18160. `rocx build --image` makes a container image i
 From the repository's root:
 
 ```sh
-just examples checkboxes           # build, type-check both programs, lint, the expects and the node tests
+just examples checkboxes           # build, check both programs, the expects and the node tests
 just examples-release checkboxes   # rocx build, then the node tests against a server built --opt=speed
 ```
 

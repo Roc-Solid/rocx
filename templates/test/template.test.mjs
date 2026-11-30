@@ -2,9 +2,9 @@
 // templates/build/<database>/app (generate.mjs: its packages and platform at the path back to this
 // repository, its name `acme`, its title `Acme`), then for each database it can be on (SQLite
 // always; Turso, on a file; Postgres when DATABASE_URL is set): `rocx check` (both programs
-// type-checked), `rocx lint`, `rocx check --sql` (its SQL against the engine), its Roc expects (what
-// `rocx test` runs), then built (the browser's half too, on SQLite) and started, and asked as people
-// use it (app.mjs), in Chromium too on SQLite.
+// type-checked, its hand-written Roc refused where it calls Html.source_text), `rocx check --sql`
+// (its SQL against the engine), its Roc expects (`rocx test`), then built (the browser's half too,
+// on SQLite) and started, and asked as people use it (app.mjs), in Chromium too on SQLite.
 //
 //   ROC=.tools/roc-active node --test 'templates/test/*.test.mjs'
 //   ROCX_TEST_OPT=speed builds the server optimized (`--opt=speed`).
@@ -74,13 +74,11 @@ for (const { database, name } of flavors) {
 			assert.match(main, { sqlite: /database: Sqlite\("data\/app\.db"\),/, turso: /database: Turso\("data\/app\.db"\),/, postgres: /database: Postgres,/ }[database]);
 		});
 
-		test("rocx check (both programs), rocx lint, rocx check --sql and the Roc expects pass", async () => {
+		test("rocx check (both programs), rocx check --sql and rocx test pass", async () => {
 			const relative = join("templates", "build", database, "app");
 			await rocx("check", relative);
-			await rocx("lint", relative);
 			assert.match(await rocx("check", "--sql", relative), /no problems/);
-			const { roc } = await serverBuild();
-			assert.match(await rocx("check", "--", roc(), "test", join(relative, "main.roc")), /tests passed/);
+			assert.match(await rocx("test", relative), /tests passed/);
 		});
 
 		if (database === "sqlite") {

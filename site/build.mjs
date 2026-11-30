@@ -432,7 +432,7 @@ export async function prerender(dir, { base = "/" } = {}) {
 		throw new Error(`rocx site: site/build is a dev build (${relative(root, context)} doesn't say dev=no), and site/dist is published: only \`just site\` writes it`);
 	}
 	const routes = STATIC_GETS.flatMap((route) => ["--route", route]);
-	const ran = spawnSync(rocxBinary(), ["build", site, "--static", dir, "--base", base, "--built", out, ...routes, "--", "--context-file", context], { cwd: root, encoding: "utf8" });
+	const ran = spawnSync(rocxBinary(), ["build", site, "--static", "--out", dir, "--base", base, "--built", out, ...routes, "--", "--context-file", context], { cwd: root, encoding: "utf8" });
 	if (ran.status !== 0) throw new Error(`rocx build --static failed (${ran.status}):\n${ran.stderr}${ran.stdout}`);
 	return ran.stderr.trimEnd().split("\n");
 }

@@ -102,7 +102,7 @@ export function entries() {
 	const version = commit();
 	for (const kind of ["keyed", "non-keyed"]) {
 		const out = join(clone, "frameworks", kind, "roc-solid");
-		const built = spawnSync(rocxBinary(), ["build", join(here, kind), "--static", out, "--base", `/frameworks/${kind}/roc-solid/`], { cwd: root, encoding: "utf8" });
+		const built = spawnSync(rocxBinary(), ["build", join(here, kind), "--static", "--out", out, "--base", `/frameworks/${kind}/roc-solid/`], { cwd: root, encoding: "utf8" });
 		if (built.status !== 0) throw new Error(`rocx build --static (${kind}) failed:\n${built.stderr}${built.stdout}`);
 		console.error(built.stderr.trimEnd());
 		const name = `js-framework-benchmark-${kind}-roc-solid`;

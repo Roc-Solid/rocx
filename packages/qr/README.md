@@ -77,7 +77,7 @@ The types:
 and the site's demo use; an app needs only the functions above.
 
 rocx itself uses `Qr.terminal`: `rocx dev --android --lan` prints a code a phone on the same Wi-Fi
-scans, and `rocx qr <text>` prints a code of any text (`rocx qr --pbm <text>` writes a PBM).
+scans.
 
 ## How it is made
 

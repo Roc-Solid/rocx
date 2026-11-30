@@ -54,7 +54,7 @@ Routes := [].{
 	## params and the layouts above it, outermost first. (The error page has no path or params.)
 	Entry : { file : Str, kind : Str, parts : List(Str), dirs : List(Str), module_name : Str, name : Str, path : Str, params : List(Param), layouts : List(Layout) }
 
-	## A path something answers: its page, its endpoints, or both.
+	## A path something answers: its page or its endpoints, never both (D-172).
 	At : { path : Str, parts : List(Str), params : List(Param), name : Str, page : [Some(Entry), None], server : [Some(Entry), None] }
 
 	## The routes: the pages and endpoints in the order they are tried, the layouts, the
@@ -585,23 +585,24 @@ Routes := [].{
 		by_route = |a, b| Routes.route_order(a.params.len(), a.parts.len(), a.path, b.params.len(), b.parts.len(), b.path)
 		pages = unsorted_pages.sort_with(by_route)
 		servers = unsorted_servers.sort_with(by_route)
-		var $answered = []
-		for entry in pages.concat(servers) {
-			match $answered.find_first_index(|at| at.path == entry.path) {
-				Ok(i) => {
-					$answered = $answered.update(i, |at| if (entry.kind == "page") { ..at, page: Some(entry) } else { ..at, server: Some(entry) }) ?? $answered
+		# A path is a page or an endpoint, not both (D-172): a page's endpoints go under api/, at the
+		# page's folders (groups left out).
+		for page in pages {
+			match servers.find_first(|server| server.path == page.path) {
+				Ok(server) => {
+					moved = Str.join_with(["api"].concat(server.dirs.drop_if(Routes.is_group)).map(|each| "${each}/"), "")
+					return Err(Problem("routes/${page.file} and routes/${server.file} are a page and an endpoint at one path (${page.path}): a path is one or the other, and a page's endpoints go under api/: move the endpoint to routes/${moved}+server.roc"))
 				}
-				Err(_) => {
-					$answered = $answered.append({ path: entry.path, parts: entry.parts, params: entry.params, name: entry.name, page: if (entry.kind == "page") Some(entry) else None, server: if (entry.kind == "page") None else Some(entry) })
-				}
+				Err(_) => {}
 			}
 		}
+		answered = pages.concat(servers).map(|entry| { path: entry.path, parts: entry.parts, params: entry.params, name: entry.name, page: if (entry.kind == "page") Some(entry) else None, server: if (entry.kind == "page") None else Some(entry) })
 		error =
 			match errors.first() {
 				Ok(entry) => Some({ file: entry.file, kind: entry.kind, parts: entry.parts, dirs: entry.dirs, module_name: entry.module_name, name: entry.name, path: "", params: [], layouts: Routes.above(layouts, []) })
 				Err(_) => None
 			}
-		Ok({ pages, servers, layouts, middlewares, error, paths: $answered.sort_with(by_route), mounts, files: paths })
+		Ok({ pages, servers, layouts, middlewares, error, paths: answered.sort_with(by_route), mounts, files: paths })
 	}
 
 	# ---- what a route file defines ----
@@ -1982,26 +1983,21 @@ Routes := [].{
 					Some(defs) => defs.methods
 					None => []
 				}
-			page_get =
-				match at.page {
-					Some(_) => ["GET"]
-					None => []
-				}
-			allowed = Text.unique(page_get.concat(methods.map(Routes.verb_of)))
 			respond =
 				match server_defs {
 					Some(defs) => defs.respond
 					None => Bool.False
 				}
+			# A page answers a GET; an endpoint each of its methods, a GET that asks for events its
+			# events! when it has a get! too (or a respond!), and anything else its respond!.
 			gets =
-				(
-					match at.page {
-						Some(page) => [{ accepts: "wants_html", then: page_answer(page) }]
-						None => []
-					}
-				)
-					.concat(if (methods.contains("events!")) [{ accepts: "wants_events", then: endpoint(at, "events!") }] else [])
-					.concat(if (methods.contains("get!")) [{ accepts: "", then: endpoint(at, "get!") }] else [])
+				match at.page {
+					Some(page) => [{ accepts: "", then: page_answer(page) }]
+					None =>
+						(if (methods.contains("events!")) [{ accepts: "wants_events", then: endpoint(at, "events!") }] else [])
+							.concat(if (methods.contains("get!")) [{ accepts: "", then: endpoint(at, "get!") }] else [])
+				}
+			allowed = if (at.page == None) Text.unique(methods.map(Routes.verb_of)) else ["GET"]
 			get_arms = gets.map_with_index(|get, i| { test: if (!get.accepts.is_empty() and (i + 1 < gets.len() or respond)) "method == \"GET\" and ${get.accepts}" else "method == \"GET\"", then: get.then })
 			other_arms = methods.keep_if(|method| Routes.verb_of(method) != "GET").map(|method| { test: "method == ${Text.json_string(Routes.verb_of(method))}", then: endpoint(at, method) })
 			server = Routes.server_of(at)
@@ -2011,10 +2007,7 @@ Routes := [].{
 				} else {
 					"Endpoint.not_allowed(request, [${Str.join_with(allowed.map(Text.json_string), ", ")}])"
 				}
-			# A page and an endpoint at one path answer by `Accept`: every answer says so (`Vary`), so a cache
-			# keeps the page and the data apart.
-			shared = at.page != None and (gets.len() > 1 or respond)
-			arms = get_arms.concat(other_arms).append({ test: "", then: last_arm }).map(|arm| if (shared) { ..arm, then: "Routes.by_accept(${arm.then})" } else arm)
+			arms = get_arms.concat(other_arms).append({ test: "", then: last_arm })
 			dispatch = Str.join_with(
 				arms.map_with_index(
 					|arm, i|
@@ -2131,7 +2124,7 @@ Routes := [].{
 		story_function =
 			if storied {
 				[
-					"\t## A dev build's stories (`<story>` in a component's block; rocx build --dev): the catalog at",
+					"\t## A dev build's stories (`<story>` in a component's block; rocx generate --dev): the catalog at",
 					"\t## ${Routes.stories_path}, and each story at ${Routes.stories_path}/<id>, in the root layout (`Root`).",
 					"\tstory = |id, request| {",
 					"\t\tif (id == \"\") {",
@@ -2243,8 +2236,8 @@ Routes := [].{
 					"\ttext : U16, Str -> Server.Response",
 					"\ttext = |status, body| Server.response(status, [{ name: \"content-type\", value: \"text/plain; charset=utf-8\" }], body)",
 					"",
-					"\t## An answer chosen by the request's `Accept` (a page and an endpoint at one path, or the error",
-					"\t## page): `Vary: Accept`, so a cache keeps each kind apart.",
+					"\t## An answer chosen by the request's `Accept` (the error page, or text where nothing is):",
+					"\t## `Vary: Accept`, so a cache keeps each kind apart.",
 					"\tby_accept : Server.Response -> Server.Response",
 					"\tby_accept = |answer| { ..answer, headers: answer.headers.append({ name: \"vary\", value: \"Accept\" }) }",
 					"}",
@@ -3802,12 +3795,12 @@ Routes := [].{
 		Str.join_with(lines, "\n")
 	}
 
-	## The browser's app (`rocx build --client <out>`, `<out>/main.roc`).
+	## The browser's app (`rocx generate --client <out>`, `<out>/main.roc`).
 	client_main_module : { web : Str, package_lines : List(Str), dir : Str } -> Str
 	client_main_module = |input|
 		Str.join_with(
 			[
-				"## The browser's app, written by rocx build --client from ${input.dir}: the app's page (`Generated/Root`),",
+				"## The browser's app, written by rocx generate --client from ${input.dir}: the app's page (`Generated/Root`),",
 				"## which the browser hydrates (web/start.js), on the web platform. Don't edit it.",
 				"app [main!] { ${Str.join_with(input.package_lines.append("pf: platform ${Text.json_string(input.web)}"), ", ")} }",
 				"",
@@ -3817,7 +3810,7 @@ Routes := [].{
 				"main! : {} => Html",
 				"main! = |{}| ${Routes.root_name}.view!({})",
 				"",
-				"${Routes.marker} the routes: rocx build --client writes it.",
+				"${Routes.marker} the routes: rocx generate --client writes it.",
 				"",
 			],
 			"\n",

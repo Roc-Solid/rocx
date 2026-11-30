@@ -17,7 +17,7 @@ it.
 
 **Problem.** `<Markdown>` can show raw HTML as text or leave it out, never as HTML. The platform's
 `Html` is opaque, so nothing outside it can make a string markup, and that is on purpose. The one
-way in, `Html.source_text`, is rocx's for a `<script>`'s or `<style>`'s text: `rocx lint` refuses it
+way in, `Html.source_text`, is rocx's for a `<script>`'s or `<style>`'s text: `rocx check` refuses it
 in hand-written code, the server writes it as is, but the browser's runtime builds it as a text node
 and, hydrating, takes the one text node it expects. HTML in it would show as text when the browser
 renders the page, and break hydration.
@@ -53,7 +53,7 @@ The engine (`engine/src/engine.rs`) would build a `trusted` node as a range whos
 parses (a new op for web/engine.js; a phone reads it with `engine/src/html.rs`), and hydrating would
 claim the range and pass over what is inside, as it does a `<NoHydration>`.
 
-`rocx lint` would warn on `Html.trusted` as it refuses `Html.source_text`, and `<Markdown>`'s `raw`
+`rocx check` would warn on `Html.trusted` as it refuses `Html.source_text`, and `<Markdown>`'s `raw`
 would gain `Trusted`.
 
 **Depends on it in the package:** nothing today. **Undo:** remove the variant; `raw` goes back to

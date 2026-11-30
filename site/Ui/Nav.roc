@@ -29,7 +29,7 @@ Nav := [].{
 					{ path: Paths.components, label: "Components", blurb: "Signals, and pages that hydrate" },
 					{ path: Paths.calls, label: "Talking to the server", blurb: "Endpoints, channels, events" },
 					{ path: Paths.safety, label: "Safety", blurb: "What can't reach the page, and why" },
-					{ path: Paths.tooling, label: "Tooling", blurb: "Build, check, lint, and errors at your lines" },
+					{ path: Paths.tooling, label: "Tooling", blurb: "Build, check, test, and errors at your lines" },
 				],
 			},
 		],

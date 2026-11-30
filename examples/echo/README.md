@@ -70,7 +70,7 @@ server for its cores. `just example-apps --bench` runs the benchmark for the doc
 ## Test it
 
 ```sh
-just examples echo                          # build, type-check, lint, run the expects and the tests
+just examples echo                          # build, check, run the expects and the tests
 just examples-release echo                  # rocx build, then the tests against a server built --opt=speed
 node --test 'examples/echo/test/*.test.mjs'
 ```

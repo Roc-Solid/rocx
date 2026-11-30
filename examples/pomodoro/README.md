@@ -108,7 +108,7 @@ TODO.md.
 From the repository's root:
 
 ```sh
-just examples pomodoro           # build, type-check, lint, the SQL, the expects and the node tests
+just examples pomodoro           # build, check, the SQL, the expects and the node tests
 just examples-release pomodoro   # rocx build, then the node tests against a server built --opt=speed
 ```
 

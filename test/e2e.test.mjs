@@ -77,25 +77,43 @@ test("a markup error stops the build at its line", () => {
 	}
 });
 
-test("lint refuses Html.source_text in hand-written Roc", () => {
+test("rocx check refuses Html.source_text in hand-written Roc, a call and not a mention; every build refuses a page and an endpoint at one path; rocx lint is gone (D-172)", { skip: !hasRoc && "no Roc (run `just setup`, or set ROC)" }, () => {
 	const dir = mkdtempSync(join(here, "e2e", "run-"));
+	cpSync(join(here, "e2e", "routes"), dir, { recursive: true });
 	try {
 		writeFileSync(join(dir, "Sneaky.roc"), 'x = Html.source_text("<script>")\n');
-		assert.equal(run("lint", dir).status, 1);
+		const refused = run("check", dir);
+		assert.equal(refused.status, 1, refused.stdout + refused.stderr);
+		assert.match(refused.stdout, /^✗ \S*Sneaky\.roc:1: Html\.source_text puts text in a page as markup; only rocx may write it$/m);
 		writeFileSync(join(dir, "Sneaky.roc"), 'x = "calls Html.source_text(…)" # Html.source_text\ny =\n\t\\\\ Html.source_text\n');
-		assert.equal(run("lint", dir).status, 0, "a mention in a string or a comment is not a call");
-		// A page and an endpoint at one path (D-100): a warning, a failure, or nothing, as asked.
+		const mentioned = run("check", dir);
+		assert.equal(mentioned.status, 0, mentioned.stdout + mentioned.stderr);
+		assert.doesNotMatch(mentioned.stdout, /Sneaky\.roc/, "a mention in a string or a comment is not a call");
+		// A page and an endpoint at one path: refused by the build, saying where the endpoint goes.
 		mkdirSync(join(dir, "routes", "(members)", "lists", "[id]"), { recursive: true });
 		writeFileSync(join(dir, "routes", "(members)", "lists", "[id]", "+page.rocx"), "view! = |_| <p>A list</p>\n");
-		writeFileSync(join(dir, "routes", "(members)", "lists", "[id]", "+server.roc"), "get! = |_| Ok(\"a list\")\n");
-		const warned = run("lint", dir);
-		assert.equal(warned.status, 0);
-		assert.equal(warned.stderr, `⚠ ${dir}/routes/(members)/lists/[id]/: a page and an endpoint at one path (/lists/[id]), which a cache can mix up, the page guarded by what guards the endpoint: a page's endpoints go under api/ (D-100): move its +server.roc to ${dir}/routes/api/lists/[id]/\n`);
-		assert.equal(run("lint", "--pairs", "error", dir).status, 1);
-		assert.equal(run("lint", "--pairs", "off", dir).stderr, "");
+		writeFileSync(join(dir, "routes", "(members)", "lists", "[id]", "+server.roc"), 'get! = |_| Ok("a list")\n');
+		const paired = run("generate", dir);
+		assert.equal(paired.status, 1);
+		assert.match(paired.stdout + paired.stderr, /routes\/\(members\)\/lists\/\[id\]\/\+page\.rocx and routes\/\(members\)\/lists\/\[id\]\/\+server\.roc are a page and an endpoint at one path \(\/lists\/\[id\]\): a path is one or the other, and a page's endpoints go under api\/: move the endpoint to routes\/api\/lists\/\[id\]\/\+server\.roc/);
+		const lint = run("lint", dir);
+		assert.equal(lint.status, 2);
+		assert.match(lint.stderr, /rocx lint is gone: rocx check <dir> refuses Html\.source_text/);
 	} finally {
 		rmSync(dir, { recursive: true, force: true });
 	}
+});
+
+test("rocx check reads --sql wherever it is before --, and a command only after a -- with nothing before it (D-172)", () => {
+	const missing = run("check", "nosuchapp", "--sql");
+	assert.equal(missing.status, 2);
+	assert.match(missing.stderr, /^rocx check --sql: nosuchapp has no main\.roc/, "the app's SQL, not nosuchapp run as a command");
+	const unmarked = run("check", "roc", "check", "x/main.roc");
+	assert.equal(unmarked.status, 2, "a command needs its --");
+	assert.match(unmarked.stderr, /usage: rocx check \[dir\]/);
+	const before = run("check", "app", "--", "roc", "check", "x/main.roc");
+	assert.equal(before.status, 2);
+	assert.match(before.stderr, /nothing before the --/);
 });
 
 test("a file that mentions the marker isn't taken for one rocx wrote", () => {
@@ -318,10 +336,10 @@ describe("an app of components", { skip: appSkip }, () => {
 		assert.match(thing.html, /<p class="thing"><!--x-->Thing 1<!--\/x--><\/p>/);
 		const gone = await get("/things/gone");
 		assert.equal(gone.status, 404, "not a 500: the data isn't there");
-		assert.match(gone.html, /<title>A thing<\/title>.*<main><!--errored:failed--><section class="error"><h1>404<\/h1> <p class="problem">GET \/things\/gone: 404: Not found<\/p><\/section><!--\/errored--><\/main>/, "the app's error page, with the status and why");
+		assert.match(gone.html, /<title>A thing<\/title>.*<main><!--errored:failed--><section class="error"><h1>404<\/h1> <p class="problem">GET \/api\/things\/gone: 404: Not found<\/p><\/section><!--\/errored--><\/main>/, "the app's error page, with the status and why");
 		const down = await get("/things/down");
 		assert.equal(down.status, 500);
-		assert.match(down.html, /<h1>500<\/h1> <p class="problem">GET \/things\/down: 503: the shelf is down<\/p>/);
+		assert.match(down.html, /<h1>500<\/h1> <p class="problem">GET \/api\/things\/down: 503: the shelf is down<\/p>/);
 		assert.deepEqual([(await get("/members")).status, (await get("/members")).html], [401, "members only"]);
 		// The jobs console, packages/admin's route tree mounted in the (staff) group (D-167): behind
 		// the app's middleware (its header), then the group's, its pages and its endpoints alike.
@@ -334,9 +352,9 @@ describe("an app of components", { skip: appSkip }, () => {
 		assert.match(jobsPage.html, /The queue can't be read/);
 		const member = await get("/members", { cookie: "member=Ada" });
 		assert.equal(member.status, 200);
-		assert.match(member.html, /<p class="who"><!--x-->Welcome, Ada<!--\/x--><\/p>/, "its endpoint, read as the page renders, answered by its route behind its directory's middleware, in-process");
+		assert.match(member.html, /<p class="who"><!--x-->Welcome, Ada<!--\/x--><\/p>/, "its endpoint, read as the page renders, answered by its route behind its group's middleware, in-process");
 		const carried = JSON.parse(/<script type="application\/json" class="rocx-answers">(.*?)<\/script>/s.exec(member.html)[1]);
-		assert.deepEqual(carried, [["GET /members", "", JSON.stringify({ status: 200, body: JSON.stringify("Welcome, Ada") })]], "and recorded, once, though read twice");
+		assert.deepEqual(carried, [["GET /api/members", "", JSON.stringify({ status: 200, body: JSON.stringify("Welcome, Ada") })]], "and recorded, once, though read twice");
 		assert.match(member.html, /<!--nohydration:read--><p class="again">Welcome, Ada, said once<\/p><!--\/nohydration-->/, "read inside a <NoHydration> too (so marked, D-120): the browser never reads it there");
 		// A component's story is the app's page: Root renders it in the root layout, with the front
 		// page's meta; the catalog lists every story; one that isn't there is 404.
@@ -348,13 +366,11 @@ describe("an app of components", { skip: appSkip }, () => {
 		assert.match(story.html, /<title>Home<\/title>.*<main><!--errored--><!--show--><button class="count" type="button">Clicked <!--x-->10<!--\/x--><\/button><!--\/show--><!--\/errored--><\/main> <footer class="at"><!--x-->\/__rocx\/stories\/Counter\/at-ten<!--\/x--><\/footer>/);
 		assert.match((await get("/__rocx/stories/Ui/Badge/label")).html, /<main><!--errored--><!--show--><span class="badge">story<\/span><!--\/show--><!--\/errored--><\/main>/);
 		assert.equal((await get("/__rocx/stories/Counter/nothing")).status, 404);
-		const answered = await fetch(`${server.url}/members`, { headers: { accept: "application/json", cookie: "member=Grace" } });
+		const answered = await fetch(`${server.url}/api/members`, { headers: { accept: "application/json", cookie: "member=Grace" } });
 		assert.deepEqual([answered.status, await answered.text()], [200, '"Welcome, Grace"'], "the same endpoint, over HTTP, for JSON");
-		// A page and an endpoint at one path answer by Accept, and say so, so a cache keeps them apart.
-		assert.equal(answered.headers.get("vary"), "Accept");
-		assert.equal((await fetch(`${server.url}/members`, { headers: { accept: "text/html", cookie: "member=Grace" } })).headers.get("vary"), "Accept");
-		assert.equal((await fetch(`${server.url}/nowhere-at-all`)).headers.get("vary"), "Accept", "the 404 is chosen by Accept too");
-		assert.equal((await fetch(`${server.url}/members`, { headers: { accept: "application/json" } })).status, 401);
+		assert.equal(answered.headers.get("vary"), null, "a path is a page or an endpoint (D-172): nothing to choose by Accept");
+		assert.equal((await fetch(`${server.url}/nowhere-at-all`)).headers.get("vary"), "Accept", "the 404 is chosen by Accept: the error page or text, and says so");
+		assert.equal((await fetch(`${server.url}/api/members`, { headers: { accept: "application/json" } })).status, 401, "behind the members' group's middleware too");
 
 		// A <NoHydration>'s children, and the import only they used, are the server's alone.
 		const wasmBytes = readFileSync(join(client, "static", "rocx", "app.wasm"));

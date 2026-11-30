@@ -68,7 +68,7 @@ dev_client=""
 host_only=""
 halves_out=""
 # --stories: the browser copy as `rocx generate --dev` writes it (the components' stories in it), so
-# the phone asks for the stylesheet a server built that way (`rocx build --dev`, an app's own dev
+# the phone asks for the stylesheet a server built that way (`rocx generate --dev`, an app's own dev
 # build) has: the stylesheet's name is a hash of what it holds, and the stories' styles are in it.
 generate_dev=""
 # --handoff: the app's server's path for signing in through a browser tab (D-144: packages/auth's

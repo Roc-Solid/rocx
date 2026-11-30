@@ -149,11 +149,11 @@ and compare the engines with each other rather than with another machine's numbe
 ## Test it
 
 ```sh
-just examples sqlite-vs-turso           # build, type-check, lint, the SQL, the expects and the test
+just examples sqlite-vs-turso           # build, check, the SQL, the expects and the test
 just examples-release sqlite-vs-turso   # rocx build, then the test against a server built --opt=speed
 ```
 
-`just examples` builds the app, type-checks it, lints it, checks its SQL (`rocx check --sql`), and
+`just examples` builds the app, checks it, checks its SQL (`rocx check --sql`), and
 runs the `expect`s and `test/bench.test.mjs`. The test runs the benchmark small (size 1, and the big run at
 2,000 orders) on all three engines, each on a file of its own: SQLite, Turso in MVCC mode, and Turso
 in WAL mode. It checks that every workload answers with what it did, and that the transactions'

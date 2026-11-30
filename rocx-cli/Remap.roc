@@ -209,7 +209,7 @@ Remap := [].{
 					source: Fs.read_or_empty!(path).split_on("\n"),
 				})
 			_ =>
-			# A file of a browser's copy (`rocx build --client`), which has no .rocx files: the app's,
+			# A file of a browser's copy (`rocx generate --client`), which has no .rocx files: the app's,
 			# where the copy's `.rocx-client` says the app is. A file rocx wrote there for a .rocx file
 			# keeps its lines; any other is the app's, copied as it is.
 				match Remap.app_of!(Fs.resolve(cwd, [file])) {

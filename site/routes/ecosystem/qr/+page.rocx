@@ -117,7 +117,7 @@ view! = |_|
 			/>
 			<p>
 				rocx uses the terminal drawing: <code>rocx dev --android --lan</code> prints a code for a phone on the
-				same Wi-Fi to scan, and <code>{"rocx qr <text>"}</code> prints any text's code.
+				same Wi-Fi to scan.
 			</p>
 
 			<Heading id="sizes">How big</Heading>

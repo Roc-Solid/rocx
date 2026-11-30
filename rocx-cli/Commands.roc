@@ -1,11 +1,11 @@
-## `rocx check` and `rocx lint`.
+## `rocx check`: a command's reports pointed into .rocx files, and the app's hand-written Roc
+## refused where it calls `Html.source_text`.
 import pf.Cmd
 import pf.Stdout
 import pf.Stderr
 import Fs
 import Text
 import Remap
-import Routes
 
 Commands := [].{
 
@@ -139,77 +139,35 @@ Commands := [].{
 		Bool.False
 	}
 
-	## `rocx lint [--pairs warn|error|off] <dir>…`: refuses Html.source_text in hand-written .roc files
-	## (a call, not a mention: comments, `\\` lines and string literals don't count), and says where an
-	## app's page and endpoint answer one path (D-100: a warning, or with `--pairs error` a failure,
-	## or with `--pairs off` nothing). 1 if anything failed.
-	lint! : List(Str) => I32
-	lint! = |given| {
-		(paired, dirs) =
-			match given {
-				["--pairs", "error", .. as rest] => (Error, rest)
-				["--pairs", "off", .. as rest] => (Off, rest)
-				["--pairs", "warn", .. as rest] => (Warn, rest)
-				_ => (Warn, given)
-			}
-		var $failed = Bool.False
-		for dir in dirs {
-			if !Fs.is_dir!(dir) {
-				_ = Stderr.line!("✗ ${dir}: no such directory")
-				$failed = Bool.True
-			}
-			for pair in Commands.pairs(Routes.find_route_files!(Fs.join([dir, "routes"]))) {
-				said = "${dir}/routes/${pair.folder}: a page and an endpoint at one path (${pair.path}), which a cache can mix up, the page guarded by what guards the endpoint: a page's endpoints go under api/ (D-100): move its +server.roc to ${dir}/routes/${pair.moved}"
-				match paired {
-					Error => {
-						_ = Stderr.line!("✗ ${said}")
-						$failed = Bool.True
-					}
-					Warn => {
-						_ = Stderr.line!("⚠ ${said}")
-						{}
-					}
-					Off => {}
-				}
-			}
-			for path in Fs.files!(dir, ".roc", |_| Bool.False) {
-				text = Fs.read_or_empty!(path)
-				if !Commands.is_generated(text) {
-					for numbered in text.split_on("\n").map_with_index(|line, i| { line, n: i + 1 }) {
-						if Commands.calls_source_text(Commands.code_of(numbered.line)) {
-							_ = Stderr.line!("✗ ${path}:${numbered.n.to_str()}: Html.source_text puts text in a page as markup; only rocx may write it")
-							$failed = Bool.True
-						}
-					}
-				}
-			}
-		}
-		if ($failed) 1 else 0
-	}
+	## A call of `Html.source_text` found at `path`'s `line`, as `rocx check` says it.
+	source_text_said : Str, U64 -> Str
+	source_text_said = |path, line| "✗ ${path}:${line.to_str()}: Html.source_text puts text in a page as markup; only rocx may write it"
 
-	## The folders under `routes/` (its files, as `Routes.find_route_files!` lists them) where a page
-	## and an endpoint answer one path (D-100): the folder, the path, and where the endpoint goes
-	## (`api/` and the page's folders, groups left out). None when the routes don't make a table
-	## (`rocx build` says why).
-	pairs : List(Str) -> List({ folder : Str, path : Str, moved : Str })
-	pairs = |files|
-		match Routes.route_table(files) {
-			Ok(table) =>
-				table.paths.keep_oks(
-					|at|
-						match (at.page, at.server) {
-							(Some(page), Some(_)) => {
-								dirs = page.file.split_on("/").drop_last(1)
-								folders = dirs.drop_if(|each| each.starts_with("("))
-								Ok({ folder: Str.join_with(dirs.map(|each| "${each}/"), ""), path: at.path, moved: Str.join_with(["api"].concat(folders).map(|each| "${each}/"), "") })
-							}
-							_ => Err(NotAPair)
-						},
-				)
-			Err(_) => []
+	## Where the hand-written .roc files under the app's `dir` call `Html.source_text`, which puts
+	## text in a page as markup and only rocx may write (a call, not a mention: comments, `\\` lines
+	## and string literals don't count): each file and line (from 1). What rocx wrote (a file that
+	## ends with its marker, Generated/, the app's build/ and dist/) and folders starting with a dot
+	## (an app's `.rocx` link) are passed over.
+	source_texts! : Str => List({ path : Str, line : U64 })
+	source_texts! = |dir| {
+		skip = |path| path == Fs.join([dir, "build"]) or path == Fs.join([dir, "dist"]) or Fs.basename(path) == "Generated"
+		var $found = []
+		for path in Fs.files!(dir, ".roc", skip) {
+			text = Fs.read_or_empty!(path)
+			if !Commands.is_generated(text) {
+				for numbered in text.split_on("\n").map_with_index(|line, i| { line, n: i + 1 }) {
+					if Commands.calls_source_text(Commands.code_of(numbered.line)) {
+						$found = $found.append({ path, line: numbered.n })
+					}
+				}
+			}
 		}
+		$found
+	}
 }
 
-expect Commands.pairs(["lists/[id]/+page.rocx", "lists/[id]/+server.roc", "about/+page.rocx", "api/about/+server.roc"]).map(|pair| (pair.folder, pair.moved)) == [("lists/[id]/", "api/lists/[id]/")]
-expect Commands.pairs(["(members)/team/+page.rocx", "(members)/team/+server.roc"]).map(|pair| pair.moved) == ["api/team/"]
-expect Commands.pairs(["+page.rocx", "+server.roc"]).map(|pair| (pair.folder, pair.moved)) == [("", "api/")]
+expect Commands.source_text_said("app/Sneaky.roc", 1) == "✗ app/Sneaky.roc:1: Html.source_text puts text in a page as markup; only rocx may write it"
+expect Commands.calls_source_text(Commands.code_of("x = Html.source_text(\"<script>\")"))
+expect !Commands.calls_source_text(Commands.code_of("x = \"calls Html.source_text(…)\" # Html.source_text"))
+expect !Commands.calls_source_text(Commands.code_of("\t\\\\ Html.source_text"))
+expect !Commands.calls_source_text(Commands.code_of("x = Html.source_texts(y)"))

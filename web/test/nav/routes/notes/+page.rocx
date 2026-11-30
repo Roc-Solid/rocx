@@ -4,7 +4,7 @@ import ../../Api
 meta = { title: "Notes", look: "notes" }
 
 ## Forms that post, none of whose submissions any component reads (D-095, D-118: each answered as a
-## plain form, in place): to this path's endpoint (said well, said with a redirect, refused), to an
+## plain form, in place): to the notes' endpoint (said well, said with a redirect, refused), to an
 ## item's (a path with a param), into a frame, and to a path no endpoint has. What the server says
 ## of the notes. And one the server fails on (D-121), one the browser posts (`data-rocx-reload`,
 ## D-124), and one that keeps what was typed (`data-rocx-keep`, D-122).
@@ -12,36 +12,36 @@ view! = |_|
 	<section class="notes">
 		<h1>Notes</h1>
 		<p class="said">{Api.say!("notes")}</p>
-		<form class="fine" method="post" action="/notes">
+		<form class="fine" method="post" action="/api/notes">
 			<input name="note" value="fine" />
 			<button type="submit">Add</button>
 		</form>
-		<form class="away" method="post" action="/notes">
+		<form class="away" method="post" action="/api/notes">
 			<input name="note" value="away" />
 			<button type="submit">Add, then away</button>
 		</form>
-		<form class="refused" method="post" action="/notes">
+		<form class="refused" method="post" action="/api/notes">
 			<input name="note" value="refuse" />
 			<button type="submit">Add, refused</button>
 		</form>
-		<form class="item" method="post" action="/items/3?star=yes">
+		<form class="item" method="post" action="/api/items/3?star=yes">
 			<input name="note" value="starred" />
 			<button type="submit">Star item 3</button>
 		</form>
 		<iframe name="sink" title="Where a framed form goes"></iframe>
-		<form class="framed" method="post" action="/notes" target="sink">
+		<form class="framed" method="post" action="/api/notes" target="sink">
 			<input name="note" value="framed" />
 			<button type="submit">Add, into the frame</button>
 		</form>
-		<form class="crash" method="post" action="/notes">
+		<form class="crash" method="post" action="/api/notes">
 			<input name="note" value="crash" />
 			<button type="submit">Add, and the server fails</button>
 		</form>
-		<form class="reloaded" method="post" action="/notes" data-rocx-reload>
+		<form class="reloaded" method="post" action="/api/notes" data-rocx-reload>
 			<input name="note" value="reloaded" />
 			<button type="submit">Add, the browser's way</button>
 		</form>
-		<form class="keep" method="post" action="/notes" data-rocx-keep>
+		<form class="keep" method="post" action="/api/notes" data-rocx-keep>
 			<input name="note" value="keep" />
 			<button type="submit">Add, keeping what was typed</button>
 		</form>

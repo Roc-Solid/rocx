@@ -42,7 +42,7 @@ function run(command, args) {
  * backend and optimized, the others as the server's half (dev backend) or the browser's (for size). */
 if (!skip) {
 	run(rocxBinary(), ["generate", join(here, "app"), "--client", join(out, "app-client")]);
-	// A dev build of D-052's component (`rocx build --dev`), for the warning of a read in a
+	// A dev build of D-052's component (`rocx generate --dev`), for the warning of a read in a
 	// component's body: a copy of it, the platform named from where the copy is.
 	const devApp = join(out, "dev-app");
 	rmSync(devApp, { recursive: true, force: true });

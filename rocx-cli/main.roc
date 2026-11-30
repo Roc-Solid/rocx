@@ -31,7 +31,6 @@ import Help
 import Render
 import BuildArgs
 import Term
-import qr.Qr
 
 main! = |args| {
 	words = args
@@ -65,16 +64,9 @@ main! = |args| {
 		Ok("upgrade") => Versions.upgrade!(words.drop_first(1), home)
 		Ok("new") => New.run!(words.drop_first(1), home)
 		Ok("agents") => Agents.run!(words.drop_first(1), home)
-		Ok("check") if words.get(1) == Ok("--sql") => CheckSql.run!(words.drop_first(2), home)
-		# `rocx check [dir]`: an app, checked from its sources; `rocx check -- <command>`, a command's
-		# reports pointed into .rocx files.
-		Ok("check") if words.len() == 1 or (words.len() == 2 and words.get(1) != Ok("--")) => Dev.check_app!(words.drop_first(1), home)
-		Ok("check") => {
-			given = words.drop_first(1)
-			exit_with(Commands.check!(if (given.first() == Ok("--")) given.drop_first(1) else given))
-		}
+		Ok("check") => check!(words.drop_first(1), home)
 		Ok("test") => Dev.test_app!(words.drop_first(1), home)
-		Ok("lint") if words.len() > 1 => exit_with(Commands.lint!(words.drop_first(1)))
+		Ok("lint") => retired!("rocx lint", "rocx check <dir> refuses Html.source_text in hand-written Roc now, and every build refuses a page and an endpoint at one path")
 		Ok("routes") => routes!(words.drop_first(1))
 		Ok("build") => build_command!(words.drop_first(1), home)
 		Ok("generate") => build!(words.drop_first(1), home)
@@ -84,7 +76,7 @@ main! = |args| {
 		Ok("site") if words.get(1) == Ok("dev") => SiteDev.run!(words.drop_first(2), home)
 		Ok("self-build") if !Hosts.is_clone!(home) => clone_only!("rocx self-build", home)
 		Ok("self-build") => self_build!(home)
-		Ok("qr") if words.len() >= 2 => qr!(words.drop_first(1))
+		Ok("qr") => retired!("rocx qr", "packages/qr's Qr.terminal(code) prints a code from Roc (rocx dev --android --lan still prints the server's)")
 		Ok("render") => Render.run!(words.drop_first(1))
 		Ok("fmt") if words.drop_first(1).any(|arg| arg != "--check") => fmt!(words.drop_first(1), home)
 		Ok(command) => usage!(command)
@@ -99,20 +91,48 @@ usage! = |command| {
 	Err(Exit(2))
 }
 
+## `rocx check …` (the words after `check`): with `--sql` before any `--`, the app's SQL (`CheckSql`,
+## what follows `--` going to its server); else `-- <command>` alone, the command's reports pointed
+## into .rocx files; else `[dir]`, the app checked from its sources.
+check! : List(Str), Str => Try({}, [Exit(I32)])
+check! = |args, home| {
+	before = BuildArgs.until_dashes(args)
+	if before.contains("--sql") {
+		CheckSql.run!(before.drop_if(|word| word == "--sql").concat(args.drop_first(before.len())), home)
+	} else if before.len() < args.len() {
+		if before.is_empty() {
+			exit_with(Commands.check!(args.drop_first(1)))
+		} else {
+			_ = Stderr.line!("rocx check -- <command>: nothing before the --, which the command follows (rocx help check)")
+			Err(Exit(2))
+		}
+	} else {
+		Dev.check_app!(args, home)
+	}
+}
+
 ## `rocx build [dir] [--image|--static] [--out PATH] …` (D-107): the release, the image or the
-## static copy, by `BuildArgs`; the words before D-107 too.
-build_command! = |args, home| {
-	read = BuildArgs.read(args)
-	cwd = Fs.cwd!()
-	match read.mode {
-		Generate => build!(args, home)
-		Release => Release.run!([read.dir, "--release", if (read.out.is_empty()) Fs.join([read.dir, "dist"]) else read.out].concat(read.rest), home)
-		Static => Static.run!([read.dir, "--static", if (read.out.is_empty()) Fs.join([read.dir, "dist"]) else read.out].concat(read.rest), home)
-		Image => {
-			name = Image.name_of(Fs.basename(Fs.real!(Fs.resolve(cwd, [read.dir]))))
-			Image.run!([read.dir, "--image", if (read.out.is_empty()) Fs.join([read.dir, "${name}.tar"]) else read.out].concat(read.rest), home)
+## static copy, as `BuildArgs.read` reads the words (the words from before D-107 refused, saying
+## what to write).
+build_command! : List(Str), Str => Try({}, [Exit(I32)])
+build_command! = |args, home|
+	match BuildArgs.read(args, Fs.cwd!()) {
+		Ok(Release(asked)) => Release.run!(asked, home)
+		Ok(Image(asked)) => Image.run!(asked, home)
+		Ok(Static(asked)) => Static.run!(asked, home)
+		Err(Usage(said)) => {
+			_ = Stderr.line!(said)
+			Err(Exit(2))
 		}
 	}
+
+## A command rocx no longer has (`what`, `rocx lint`): what does its job now (`instead`), on standard
+## error; exit 2.
+retired! : Str, Str => Try({}, [Exit(I32)])
+retired! = |what, instead| {
+	styled = Term.styled!({})
+	_ = Stderr.line!("${Term.red(styled, "${what} is gone")}: ${instead}")
+	Err(Exit(2))
 }
 
 ## A command for working on rocx itself (`what`), which an installed version (`home`) doesn't have:
@@ -121,23 +141,6 @@ clone_only! : Str, Str => Try({}, [Exit(I32)])
 clone_only! = |what, home| {
 	_ = Stderr.line!("${what} works on rocx itself, in a clone of its repo; this rocx is installed (${home})")
 	Err(Exit(2))
-}
-
-## `rocx qr [--pbm] <text>`: `text` as a QR code in the terminal (what `rocx dev --android --lan`
-## prints), or as a PBM image (`--pbm`), for checking it with a reader.
-qr! = |args| {
-	pbm = args.contains("--pbm")
-	text = Str.join_with(args.keep_if(|arg| arg != "--pbm"), " ")
-	match Qr.encode(text, Medium) {
-		Ok(code) => {
-			Stdout.line!(if (pbm) Qr.pbm(code) else Qr.terminal(code))?
-			Ok({})
-		}
-		Err(TooLong) => {
-			Stderr.line!("rocx qr: a QR code here holds 2,331 bytes at most")?
-			Err(Exit(2))
-		}
-	}
 }
 
 ## `rocx self-build`, for the repo's Justfile: rocx itself (bin/rocx) built again when its Roc, the

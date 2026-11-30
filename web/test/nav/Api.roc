@@ -21,14 +21,15 @@ Api := [].{
 	poke : {} -> Endpoint({}, Str, Str)
 	poke = |{}| Endpoint.remote("POST", "/api/poke")
 
-	## POST /drafts: a draft, saved; a form whose submission the drafts page reads, emptied once it
-	## succeeds (D-122).
+	## POST /api/drafts: a draft, saved; a form whose submission the drafts page reads, emptied once
+	## it succeeds (D-122).
 	draft : {} -> Endpoint({}, { note : Str }, Str)
-	draft = |{}| Endpoint.remote("POST", "/drafts")
+	draft = |{}| Endpoint.remote("POST", "/api/drafts")
 
-	## POST /drafts/kept: a draft, saved, from a form that keeps what was typed (`data-rocx-keep`).
+	## POST /api/drafts/kept: a draft, saved, from a form that keeps what was typed
+	## (`data-rocx-keep`).
 	kept : {} -> Endpoint({}, { note : Str }, Str)
-	kept = |{}| Endpoint.remote("POST", "/drafts/kept")
+	kept = |{}| Endpoint.remote("POST", "/api/drafts/kept")
 
 	## The channel at /news/nav: what page A hears while it is there.
 	news : {} -> Endpoint({}, {}, Channel(Str, Str, Str))

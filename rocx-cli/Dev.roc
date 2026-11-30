@@ -315,10 +315,12 @@ Dev := [].{
 
 	## `rocx check [dir]`: the app in `dir` (or here) checked from its sources, so a check never reads
 	## what an older build left: `rocx build` as `rocx dev` builds it (Generated/, and the browser's copy
-	## in build/client, a dev build's: its stories too), its problems said at their lines; then the
-	## compiler `rocx dev` builds with type-checks the server's program (main.roc) and, for an app of
-	## pages, the browser's (build/client/main.roc), every report pointed into the .rocx files. Exit 1
-	## on an error (rocx build's or the compiler's), 2 on warnings alone, 0 when all is well.
+	## in build/client, a dev build's: its stories too), its problems said at their lines (a page and
+	## an endpoint at one path among them, D-172); its hand-written Roc refused where it calls
+	## `Html.source_text`; then the compiler `rocx dev` builds with type-checks the server's program
+	## (main.roc) and, for an app of pages, the browser's (build/client/main.roc), every report pointed
+	## into the .rocx files. Exit 1 on an error (rocx build's, a call of `Html.source_text`, or the
+	## compiler's), 2 on warnings alone, 0 when all is well.
 	check_app! : List(Str), Str => Try({}, [Exit(I32)])
 	check_app! = |args, rocx| {
 		# At a terminal: a header, a step for each program, and what was found (D-107); elsewhere (an
@@ -330,9 +332,15 @@ Dev := [].{
 		ready = Dev.from_sources!(args, rocx, "rocx check")?
 		client_main = Fs.join([ready.client, "main.roc"])
 		programs = [{ path: ready.main, what: "server program" }].concat(if (File.exists!(client_main)) [{ path: client_main, what: "browser program" }] else [])
+		# Html.source_text in the app's hand-written Roc (D-172, what `rocx lint` refused): an error at
+		# its line.
+		raw = Commands.source_texts!(Fs.dirname(ready.main))
+		for found in raw {
+			_ = Stdout.line!(Commands.source_text_said(Fs.relative(Fs.cwd!(), found.path), found.line))
+		}
 		# rocx build's own warnings (`⚠ file:line:col: …`, D-070's arm values read once) count as the
 		# compiler's do: 2.
-		var $code = if (ready.warned) 2 else 0
+		var $code = if (!raw.is_empty()) 1 else if (ready.warned) 2 else 0
 		for program in programs {
 			step = if (styled) Some(Term.begin!(styled, program.what)) else None
 			match Commands.checked!(ready.tools.roc, ["check", program.path]) {
@@ -422,7 +430,7 @@ Dev := [].{
 			if (way.is_empty()) "." else way
 		}
 		if !File.is_dir!(Fs.join([dir, "routes"])) {
-			return Dev.fail!("${label}: ${shown} has no routes/: an app is a directory with routes/ in it (rocx check -- <command> checks with a command of your own)")
+			return Dev.fail!("${label}: ${shown} has no routes/: an app is a directory with routes/ in it: make routes/+page.rocx (the page at /)")
 		}
 		main = Fs.join([dir, "main.roc"])
 		if !File.exists!(main) {

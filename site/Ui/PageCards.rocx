@@ -14,7 +14,7 @@ PageCards := [].{
 				{ path: "#", label: "Syntax", blurb: "Markup wherever an expression can stand" },
 				{ path: "#", label: "Routing", blurb: "A page is a file: +page.rocx, +layout.rocx" },
 				{ path: "#", label: "Components", blurb: "Signals, and the pages that hydrate" },
-				{ path: "#", label: "Tooling", blurb: "Build, check, lint, and errors at your lines" },
+				{ path: "#", label: "Tooling", blurb: "Build, check, test, and errors at your lines" },
 			]}
 		/>
 	</story>

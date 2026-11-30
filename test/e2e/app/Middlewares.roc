@@ -3,7 +3,7 @@ import pf.Middleware
 import pf.Server
 
 ## The app's middleware: `default` runs around every request (routes/+middleware.roc); `member`
-## around the members' page and endpoint (routes/members/+middleware.roc), after it.
+## around the members' page and its endpoint (routes/(members)/+middleware.roc), after it.
 Middlewares := [].{
 
 	## Around every request: its answer says so.

@@ -162,7 +162,7 @@ async function navSite({ base = "/" } = {}) {
 			await sleep(150);
 			return { status: 200, headers: { "content-type": "application/json" }, body: JSON.stringify("now") };
 		}
-		if (method === "POST" && (at === "/notes" || at.startsWith("/items/") || at === "/nowhere" || at.startsWith("/drafts"))) {
+		if (method === "POST" && (at === "/api/notes" || at.startsWith("/api/items/") || at === "/nowhere" || at.startsWith("/api/drafts"))) {
 			const inPlace = request.headers["x-rocx-in-place"] ?? null;
 			site.posted.push({ url: `${at}${new URL(url, "http://x").search}`, body, submission: request.headers["x-rocx-submission"] ?? null, inPlace });
 			if (at === "/nowhere") return { status: 303, headers: { location: `${base}a` }, body: "" };
@@ -1020,7 +1020,7 @@ eachEngine("navigation in place", { skip, parallel: true }, (engine) => {
 			await tab.click(".fine button");
 			await until(() => site.posted.length === 1);
 			await until(() => back() > before);
-			assert.deepEqual(site.posted[0], { url: "/notes", body: "note=fine", submission: null, inPlace: "1" });
+			assert.deepEqual(site.posted[0], { url: "/api/notes", body: "note=fine", submission: null, inPlace: "1" });
 			assert.equal(await kept(tab), true, "no load");
 			await tab.wait("window.ready.runtime.navigation === null");
 			assert.equal(await tab.eval("window.section === document.querySelector('.notes')"), true, "the page kept, not made anew");
@@ -1030,7 +1030,7 @@ eachEngine("navigation in place", { skip, parallel: true }, (engine) => {
 			await tab.click(".item button");
 			await until(() => site.posted.length === 2);
 			await until(() => back() > before);
-			assert.deepEqual(site.posted[1], { url: "/items/3?star=yes", body: "note=starred", submission: null, inPlace: "1" });
+			assert.deepEqual(site.posted[1], { url: "/api/items/3?star=yes", body: "note=starred", submission: null, inPlace: "1" });
 			assert.equal(await kept(tab), true);
 			// A refusal nothing reads: back to the page as a plain post's is, where its flash shows it;
 			// nothing for the console to say.
@@ -1043,7 +1043,7 @@ eachEngine("navigation in place", { skip, parallel: true }, (engine) => {
 			// Into a frame: the browser's, with no x-rocx-submission.
 			await tab.click(".framed button");
 			await until(() => site.posted.length === 4);
-			assert.deepEqual(site.posted[3], { url: "/notes", body: "note=framed", submission: null, inPlace: null });
+			assert.deepEqual(site.posted[3], { url: "/api/notes", body: "note=framed", submission: null, inPlace: null });
 			assert.equal(await kept(tab), true, "the page stays: the frame took the answer");
 			// A redirect of the endpoint's own: followed in place.
 			await tab.click(".away button");
@@ -1085,13 +1085,13 @@ eachEngine("navigation in place", { skip, parallel: true }, (engine) => {
 			await tab.click(".crash button");
 			await until(() => site.posted.length === 3);
 			await tab.wait("document.querySelector('.error .problem')?.textContent.includes('the notes broke')");
-			assert.match(await tab.eval("document.querySelector('.error .problem').textContent"), /^POST \/notes: 500: the notes broke$/);
+			assert.match(await tab.eval("document.querySelector('.error .problem').textContent"), /^POST \/api\/notes: 500: the notes broke$/);
 			assert.equal(await kept(tab), true, "no load");
 			// data-rocx-reload: the browser posts it, and loads what it answers.
 			const other = await open(site, "/notes");
 			await other.click(".reloaded button");
 			await until(() => site.posted.some((each) => each.body === "note=reloaded"));
-			assert.deepEqual(site.posted.find((each) => each.body === "note=reloaded"), { url: "/notes", body: "note=reloaded", submission: null, inPlace: null });
+			assert.deepEqual(site.posted.find((each) => each.body === "note=reloaded"), { url: "/api/notes", body: "note=reloaded", submission: null, inPlace: null });
 			// And a link so marked: loaded.
 			const linked = await open(site, "/");
 			site.asked.length = 0;
@@ -1121,7 +1121,7 @@ eachEngine("navigation in place", { skip, parallel: true }, (engine) => {
 			await tab.click(".emptying button");
 			await tab.wait(`document.querySelector(".emptying .state").textContent === "emptied"`);
 			assert.equal(await value("emptying"), "");
-			assert.deepEqual(site.posted.map((each) => [each.url, each.body, each.submission]), [["/drafts", "note=typed", "1"]], "sent by the runtime, for the page that reads it");
+			assert.deepEqual(site.posted.map((each) => [each.url, each.body, each.submission]), [["/api/drafts", "note=typed", "1"]], "sent by the runtime, for the page that reads it");
 			// Kept: what was typed stays in the input, and field!() gives it, so the hole bound to it doesn't take it away.
 			await type("keeping", "still typed");
 			await tab.click(".keeping button");

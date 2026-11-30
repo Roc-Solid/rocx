@@ -1,4 +1,4 @@
-// `rocx build <dir> --image <file.tar>` (D-099): an app's release as a container image that rocx
+// `rocx build <dir> --image --out <file.tar>` (D-099): an app's release as a container image that rocx
 // writes itself, with no Dockerfile and no Docker. On a small app beside this clone (its `.rocx`
 // links here), for this machine's Linux (arm64musl or x64musl): the file is an OCI image layout in a
 // tar with Docker's manifest.json beside it; every blob is named by its SHA-256 and has the size its
@@ -105,7 +105,7 @@ after(() => {
 });
 
 test("rocx build --image: an OCI image of the app's release, with no Dockerfile, that docker loads and runs", { skip, timeout: 30 * 60 * 1000 }, async () => {
-	const built = spawnSync(rocxBinary(), ["build", app, "--image", image, "--tag", "rocx-image-test:1"], { encoding: "utf8", env: { ...process.env, NO_COLOR: "1" } });
+	const built = spawnSync(rocxBinary(), ["build", app, "--image", "--out", image, "--tag", "rocx-image-test:1"], { encoding: "utf8", env: { ...process.env, NO_COLOR: "1" } });
 	assert.equal(built.status, 0, built.stdout + built.stderr);
 	assert.match(built.stderr, new RegExp(`rocx build --image · Shop App → \\S*shop\\.tar · rocx-image-test:1 · linux/${arch}`));
 	assert.match(built.stderr, /✓ image · one layer, gzipped\s+[\d.]+ s/);

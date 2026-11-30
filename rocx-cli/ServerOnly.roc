@@ -1,4 +1,4 @@
-## What the browser's copy of an app (`rocx build --client`) can't compile: a module it reaches that
+## What the browser's copy of an app (`rocx generate --client`) can't compile: a module it reaches that
 ## imports what only the server has: a module the server platform exposes and the browser's doesn't
 ## (`pf.Db`, `pf.Env`), or a module of a package that names the server platform and that its
 ## `browser.roc` doesn't list (`jobs.Job`). The browser's build would fail on it, far from the

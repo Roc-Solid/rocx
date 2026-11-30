@@ -259,6 +259,15 @@ None known.
   - packages' SQL checked per backend (packages/jobs, packages/push, packages/admin, packages/auth:
     their SQL is in no app's sources); the checks in the app's own compile; a check at run time
     (blocked by `test/compiler-bugs/two-formats-one-where`).
+- **A lock on bin/rocx's build left by a killed Node process holds for ten minutes:**
+  server/build.mjs's `rocxBinary()` makes bin/.rocx-building a directory with no pid in it, which its
+  `deadHolder` reads as rocx's pid file (`Hosts.rocx_binary!` writes one) and can't, so only the
+  ten minutes take it over. Node could write its pid in it as rocx does.
+- **`rocx internal` ignores SIGTERM:** the CLI host turns the signal into an event that `internal!`
+  never reads, so only `kill -9` stops a stuck call.
+- **spawnSync's `input` can stop part-way on macOS** (Node 24, an input past the socket's 8 KiB; it
+  hung test/format.test.mjs, and `rocx-cli/rocx.mjs`'s `call` gives rocx its input as a file since
+  D-172): benchmarks/measure/common.mjs still pipes a tar archive to `tar` that way.
 - **`rocx check` checks the dev build**, whose `Html.read_at!` reads kept
   `effectful-closure-dec-default` from showing; a failure only the release program meets shows in
   `rocx build` alone. rocx could also check the release build's program.

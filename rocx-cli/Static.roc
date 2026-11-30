@@ -36,84 +36,16 @@ Static := [].{
 	usage : Str
 	usage = "usage: rocx build [dir] --static [--out dist] [--base /path/] [--route <path>]… [--built <build>] [-- server options…]"
 
-	## What `rocx build … --static` was asked: the app's directory, where the copy goes, the base it is
-	## served under (`/` or `/docs/`), paths to ask for besides the pages, the build to use (none:
-	## build one), and the server's own options. Paths are absolute.
+	## What `rocx build … --static` was asked (`BuildArgs.read`): the app's directory, where the copy
+	## goes, the base it is served under (`/` or `/docs/`), paths to ask for besides the pages, the
+	## build to use (none: build one), and the server's own options. Paths are absolute.
 	Asked : { dir : Str, out : Str, base : Str, routes : List(Str), built : [Some(Str), None], flags : List(Str) }
 
-	## The words after `rocx build`, read, with paths from `cwd`; `Usage` says what is wrong.
-	options : List(Str), Str -> Try(Asked, [Usage(Str)])
-	options = |args, cwd| {
-		var $own = []
-		var $flags = []
-		var $after = Bool.False
-		for arg in args {
-			if $after {
-				$flags = $flags.append(arg)
-			} else if arg == "--" {
-				$after = Bool.True
-			} else {
-				$own = $own.append(arg)
-			}
-		}
-		var $out = ""
-		var $base = "/"
-		var $routes = []
-		var $built = None
-		var $dirs = []
-		var $i = 0
-		while $i < $own.len() {
-			arg = $own.get($i) ?? ""
-			value = $own.get($i + 1) ?? ""
-			if arg == "--static" or arg == "--base" or arg == "--route" or arg == "--built" {
-				if value.is_empty() or value.starts_with("--") {
-					return Err(Usage("rocx build ${arg}: give it a value\n${Static.usage}"))
-				}
-				if arg == "--static" {
-					$out = value
-				} else if arg == "--base" {
-					$base = value
-				} else if arg == "--route" {
-					$routes = $routes.append(value)
-				} else {
-					$built = Some(Fs.resolve(cwd, [value]))
-				}
-				$i = $i + 2
-			} else if arg == "--dev" {
-				return Err(Usage("rocx build --static: a static copy is a production build; --dev is rocx dev's"))
-			} else if arg.starts_with("-") {
-				return Err(Usage(Static.usage))
-			} else {
-				$dirs = $dirs.append(arg)
-				$i = $i + 1
-			}
-		}
-		if $dirs.len() != 1 or $out.is_empty() {
-			return Err(Usage("rocx build --static: one directory, the app's, and where its copy goes\n${Static.usage}"))
-		}
-		if !$base.starts_with("/") or !$base.ends_with("/") {
-			return Err(Usage("rocx build --base: a base begins and ends with / (/ or /docs/): ${$base}"))
-		}
-		match $routes.find_first(|route| !route.starts_with("/") or route.starts_with("//")) {
-			Ok(route) => return Err(Usage("rocx build --route: a path of this site, from its root (/feed.xml): ${route}"))
-			Err(_) => {}
-		}
-		Ok({ dir: Fs.resolve(cwd, [$dirs.first() ?? "."]), out: Fs.resolve(cwd, [$out]), base: $base, routes: $routes, built: $built, flags: $flags })
-	}
-
-	## `rocx build <dir> --static <out> …` (the words after `build`), with the home of this rocx
-	## (`rocx`; the app's root, `Hosts.root_of!`, builds it): exit 2 for arguments it can't take, 1
-	## when the build or a page fails.
-	run! : List(Str), Str => Try({}, [Exit(I32)])
-	run! = |args, rocx| {
+	## `rocx build [dir] --static …`, as `BuildArgs.read` read it, with the home of this rocx
+	## (`rocx`; the app's root, `Hosts.root_of!`, builds it): exit 1 when the build or a page fails.
+	run! : Asked, Str => Try({}, [Exit(I32)])
+	run! = |asked, rocx| {
 		cwd = Fs.cwd!()
-		asked = match Static.options(args, cwd) {
-			Ok(read) => read
-			Err(Usage(message)) => {
-				_ = Stderr.line!(message)
-				return Err(Exit(2))
-			}
-		}
 		styled = Term.styled!({})
 		Term.header!(styled, "rocx build --static", ["${Fs.basename(Fs.real!(asked.dir))} → ${Static.shown(cwd, asked.out)}/", if (asked.base == "/") "" else "for ${asked.base}"])
 		match Static.made!(asked, cwd, rocx) {
@@ -854,16 +786,6 @@ expect !Static.holds("/work/app/dist", ["/work/app", "/work"])
 expect Static.holds("/", ["/x"])
 
 expect Static.example_path("/blog/[slug]/[page]") == "/blog/<slug>/<page>"
-
-expect {
-	read = Static.options(["site", "--static", "dist", "--base", "/docs/", "--route", "/a.json", "--route", "/b", "--", "--context-file", "c.txt"], "/w")
-	read == Ok({ dir: "/w/site", out: "/w/dist", base: "/docs/", routes: ["/a.json", "/b"], built: None, flags: ["--context-file", "c.txt"] })
-}
-expect Static.options(["site", "--static", "dist", "--base", "docs"], "/w").is_err()
-expect Static.options(["site", "--static"], "/w").is_err()
-expect Static.options(["a", "b", "--static", "dist"], "/w").is_err()
-expect Static.options(["a", "--static", "dist", "--route", "x"], "/w").is_err()
-expect Static.options(["a", "--static", "dist", "--dev"], "/w").is_err()
 
 expect Static.compiler_crashed("Segmentation fault (SIGSEGV) in the Roc compiler.\nFault address: 0x74")
 expect !Static.compiler_crashed("── ✗ type mismatch ── routes/+page.rocx:3:5")

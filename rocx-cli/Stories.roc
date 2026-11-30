@@ -1,7 +1,7 @@
 ## Stories: the ways a component looks, written beside it (`<story name="Tip">…</story>` in its
 ## block), and a dev build's catalog of them at /__rocx/stories, Storybook's job. The transpiler
 ## makes each story a definition in its place (`story_tip`), which every build checks and only a
-## dev build (`rocx build --dev`) calls: Generated/Routes answers /__rocx/stories/<id> with the
+## dev build (`rocx generate --dev`) calls: Generated/Routes answers /__rocx/stories/<id> with the
 ## story in the app's layout, and /__rocx/stories with this file's catalog, a page of its own.
 ##
 ## A story is a component's. An app's stories/ directory holds modules of stories alone, of drafts
@@ -124,13 +124,13 @@ Stories := [].{
 		Str.join_with(
 			[
 				"## A dev build's catalog of the app's stories (`<story>` in a component's block): the page",
-				"## Generated/Routes answers /__rocx/stories with. Written by rocx build --dev.",
+				"## Generated/Routes answers /__rocx/stories with. Written by rocx generate --dev.",
 				"Stories := [].{",
 				"\tcatalog : Str",
 				"\tcatalog = Str.join_with([\n${quoted}\n\t], \"\\n\")",
 				"}",
 				"",
-				"${Stories.marker} the app's stories: rocx build --dev writes it.",
+				"${Stories.marker} the app's stories: rocx generate --dev writes it.",
 				"",
 			],
 			"\n",

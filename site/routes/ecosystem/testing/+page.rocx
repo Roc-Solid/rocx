@@ -62,9 +62,8 @@ view! = |_|
 		<p>Its tests sit in the same file, under the component:</p>
 		<Code title={Sources.testing_inbox_expects.file} source={Sources.testing_inbox_expects.rocx} numbers={Bool.False} />
 		<p>
-			After <code>rocx generate</code>, <code>roc test main.roc</code> runs them with every other
-			<code>expect</code> in the app. Through <code>rocx check -- roc test main.roc</code>, a failing
-			<code>expect</code> is reported at its line in the <code>.rocx</code> file
+			<code>rocx test</code> builds the app and runs them with every other <code>expect</code> in it, a
+			failing <code>expect</code> reported at its line in the <code>.rocx</code> file
 			(<a href={"${Paths.tooling}#errors"}>errors at your lines</a>). This site's tests run the ones above.
 		</p>
 		<p>

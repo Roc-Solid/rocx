@@ -1,6 +1,8 @@
 ## rocx's help (D-107): `rocx`, `rocx help` or `rocx --help`, the commands by what they're for; and
-## `rocx help <command>` or `rocx <command> --help`, one command's options. Written to standard
-## output, its headings bold at a terminal.
+## `rocx help <command>` or `rocx <command> --help`, one command's page. Written to standard output,
+## its headings bold at a terminal. The pages are the one place the commands are described: the
+## docs site's tooling page shows them too (`rocx site prepare` writes them into the site,
+## SiteReference's `commands_text`), and README points here (D-172).
 import pf.Env
 import pf.Stdout
 import Term
@@ -31,10 +33,9 @@ Help := [].{
 		{
 			title: "Check",
 			entries: [
-				{ usage: "check [dir]", what: "type-check the app, each problem at its .rocx line" },
+				{ usage: "check [dir]", what: "check the app, each problem at its .rocx line" },
 				{ usage: "check --sql [dir]", what: "check its SQL on its own database engine" },
 				{ usage: "test [dir]", what: "run its tests" },
-				{ usage: "lint <dir>…", what: "refuse Html.source_text in hand-written Roc; a page and an endpoint at one path" },
 				{ usage: "routes [dir]", what: "list its routes and the middleware around each" },
 				{ usage: "fmt [--check] <path>…", what: "format .roc and .rocx files" },
 			],
@@ -46,221 +47,250 @@ Help := [].{
 				{ usage: "upgrade [version]", what: "move the app to another version of rocx" },
 				{ usage: "agents [dir]", what: "rocx's rules for coding agents, in the app's AGENTS.md" },
 				{ usage: "render <url>", what: "a video on the page (packages/video's <Player>) as MP4 and WebM" },
-				{ usage: "qr <text>", what: "a QR code in the terminal" },
 				{ usage: "--version", what: "this rocx's version, and the Roc compiler it runs" },
 			],
 		},
 	]
 
+	## An option of a command: how it is written (`--port N`), and what it does.
+	Option : { flag : Str, what : Str }
+
+	## A command's page: its name, how it is written (a line each), what it does (paragraphs, code
+	## in backticks), and its options, in groups.
+	Page : { name : Str, usage : List(Str), about : List(Str), options : List(List(Option)) }
+
+	## Every command's page, in the order the docs site shows them.
+	pages : List(Page)
+	pages = [
+		{
+			name: "new",
+			usage: ["rocx new [dir] [--db sqlite|postgres|turso]"],
+			about: [
+				"A new app in `dir`, new or empty (asked for at a terminal when not given), from rocx's template: pages, sign-in into the app's own users table (packages/auth: an email link; Google and GitHub once their keys are set; any address under `rocx dev`; two-factor for those who turn it on), guard's security headers, other sites' posts refused, sign-in mail rate limited, `AGENTS.md` and `CLAUDE.md` (`rocx agents`), and a `README.md` that says what to change first.",
+				"`.rocx-version` names the app's version of rocx (commit it); `.rocx` is the link its header reaches the platform and the packages through (gitignore it). From a clone of the repository, `.rocx` links to the clone and there is no `.rocx-version`.",
+			],
+			options: [
+				[
+					{ flag: "--db sqlite", what: "a file beside the server, `data/app.db` (the default; asked for at a terminal)" },
+					{ flag: "--db postgres", what: "a Postgres server, at `DATABASE_URL`" },
+					{ flag: "--db turso", what: "Turso's engine on a SQLite file (writes at the same time)" },
+				],
+			],
+		},
+		{
+			name: "dev",
+			usage: ["rocx dev [dir] [--port 8080] [--opt dev|size|speed] [--android [--lan]] [-- server options…]"],
+			about: [
+				"The app in `dir` (here by default: a directory with `routes/`) built and served in development mode at http://localhost:8080. Each save builds it again, restarts the server and reloads open pages; a failing build's errors show at their `.rocx` lines while the last good build keeps running. An app without a `main.roc` gets the smallest one. After each start the app's SQL is checked (`rocx check --sql`).",
+				"Development mode adds the stories (`/__rocx/stories`), plugins' development pages (the email package's mailbox) and crashes' messages in 500 answers. At a terminal it opens with the app's address and database, and the places to open under it. A `.env` in the directory it runs in goes to the server and its SQL check (`--env-file .env`); the environment wins.",
+			],
+			options: [
+				[
+					{ flag: "--port N", what: "where it listens (else `PORT`, else 8080)" },
+					{ flag: "--opt L", what: "how hard the compiler works on both programs: dev (seconds, the default), or size or speed, as a release builds them, to try what ships" },
+					{ flag: "--android", what: "each build for Android's dev client too, on an emulator or a phone over USB, which reloads on each save (it needs the Android SDK and NDK; examples/pomodoro runs this way)" },
+					{ flag: "--lan", what: "the server on this network too, and a QR code for a phone on its Wi-Fi" },
+					{ flag: "-- …", what: "what follows goes to the app's server (`--database-url postgres://…`, `--debug`…)" },
+				],
+			],
+		},
+		{
+			name: "build",
+			usage: [
+				"rocx build [dir] [--out dist] [--target arm64mac|x64mac|arm64musl|x64musl] [--opt L]",
+				"rocx build [dir] --image [--out <name>.tar] [--tag name:tag] [--target arm64musl|x64musl]",
+				"                 [--opt L]",
+				"rocx build [dir] --static [--out dist] [--base /path/] [--route <path>]… [--built <build>]",
+				"                 [-- server options…]",
+			],
+			about: [
+				"The app in `dir` (here by default) built to deploy: its server optimized for speed, with the database engine its program names alone (SQLite if none) and, for Linux, no debug info; the browser's wasm optimized for size, carrying only the runtime code its pages reach. The build replaces where it goes only once it is complete, and that must be empty or an earlier build.",
+			],
+			options: [
+				[
+					{ flag: "(no mode)", what: "`dist/server` and `dist/static` (the app's `static/` and the browser's files): run `dist/server --static dist/static` behind a proxy that speaks TLS" },
+					{ flag: "--image", what: "a container image of it, written by rocx (no Dockerfile, no Docker): one layer, `/app/server` and `/app/static`, a user to run as (65532), `/tmp`, and `/app/data` for a volume (a SQLite app's `data/app.db`); it runs in `/app` on PORT 8080, its settings environment variables. `<name>.tar`, after the app's directory: `docker load -i` takes it" },
+					{ flag: "--static", what: "every page as a file, for a host with no server (GitHub Pages, a CDN): `/`, each page whose path has no params and each page they link to, as `<path>/index.html`, each with the answers to its reads; `404.html`, the app's `static/` and `rocx/` beside them. What only a server answers (writes, events, channels, pages behind a directory's middleware) is listed, and left out" },
+				],
+				[
+					{ flag: "--out PATH", what: "where it goes (`dist`, or `<name>.tar` for --image)" },
+					{ flag: "--target T", what: "for another machine (a musl one is a static Linux executable); this one's by default (its Linux for --image)" },
+					{ flag: "--tag name:tag", what: "the image's name (the directory's, `:latest`, by default)" },
+					{ flag: "--opt L", what: "both programs at one level (speed, size or dev), where by default the server is built for speed and the browser's wasm for size" },
+					{ flag: "--base /path/", what: "where a static copy is served from, every URL under it (`/` by default)" },
+					{ flag: "--route PATH", what: "a path a static copy has though no link reaches it: a page with params (`/blog/hello`), an endpoint's answer as a file (`/feed.xml`); again for more" },
+					{ flag: "--built DIR", what: "a static copy of a build already made (its `server` and `client/static`)" },
+					{ flag: "-- …", what: "what follows goes to a static copy's server while it answers" },
+				],
+			],
+		},
+		{
+			name: "generate",
+			usage: ["rocx generate [dir]… [--client <out>] [--dev]"],
+			about: [
+				"Writes what rocx makes from apps' sources, and builds nothing, as `rocx dev`, `rocx check` and `rocx build` do first: the `.roc` beside each `.rocx` file, its markup as calls to the platform's `Html`; and for an app, `Generated/`: `Routes` (the router), `Paths` (typed links), `Api` and `Handlers` (the endpoints' contract and handlers), `Styles`, `App` (which `main.roc` completes), `Root` for an app with pages, `Content/<Name>` for each folder under `content/`, and packages' components in `Generated/<package>/`. For editors and scripts.",
+				"A file is written only when what it says changes, so watchers don't loop; a `.roc` file it wrote whose `.rocx` is gone is deleted. It stops at the first markup problem, with its line and column, and refuses a folder with both a page and an endpoint: a page's endpoints go under `routes/api/`, at its path.",
+			],
+			options: [
+				[
+					{ flag: "--client OUT", what: "the browser's copy of the app too, into `OUT` (one app only): its endpoints without their handlers, `<NoHydration>`s without children, its `main.roc` and `static/rocx/` (start.js, the runtime, the stylesheet)" },
+					{ flag: "--dev", what: "the copy for `rocx dev`: the components' stories in it, the runtime not minified" },
+				],
+			],
+		},
+		{
+			name: "check",
+			usage: [
+				"rocx check [dir]",
+				"rocx check --sql [dir] [--engine sqlite|turso] [--verbose] [-- server options…]",
+			],
+			about: [
+				"The app in `dir` (here by default) checked from its sources, never an older build's files: `rocx generate` as `rocx dev` runs it, its hand-written Roc refused where it calls `Html.source_text` (only rocx puts text in a page as markup), then the compiler on the server's program and the browser's, each problem at its `.rocx` line. Exit 1 on an error, 2 on warnings alone. Run it in CI.",
+				"With --sql, the app's SQL is checked by its own database engine, and its rows by the compiler: each statement written as a string at a `Db.all!`, `Db.one!` or `Db.run!` is prepared on a scratch database built from the app's migrations (a temporary file for SQLite and Turso; for Postgres, a database made and then dropped on the server `--database-url` names). SQL the engine refuses, parameters that don't match their statement and rows that don't fit their record are said at their lines; exit 1.",
+			],
+			options: [
+				[
+					{ flag: "--sql", what: "the app's SQL, as above" },
+					{ flag: "--engine E", what: "ask Turso about a SQLite app, or SQLite about a Turso app" },
+					{ flag: "--verbose", what: "list the calls it can't check too (SQL built at run time)" },
+					{ flag: "-- …", what: "with --sql, what follows goes to the app's server (`--database-url`, `--env-file .env`): it reads no `.env` of its own" },
+				],
+			],
+		},
+		{
+			name: "test",
+			usage: ["rocx test [dir]"],
+			about: [
+				"The app built from its sources as `rocx check` builds it, then its `expect`s run by rocx's compiler (`roc test main.roc`), each failure at its `.rocx` line: an app needs no `roc` of its own. Exit 1 if one fails.",
+			],
+			options: [],
+		},
+		{
+			name: "routes",
+			usage: ["rocx routes [dir] [--server] [--client]"],
+			about: ["The app's routes: each method and path, and the middleware around it, outermost first."],
+			options: [
+				[
+					{ flag: "--server", what: "only the endpoints" },
+					{ flag: "--client", what: "only the pages (the error page too)" },
+				],
+			],
+		},
+		{
+			name: "fmt",
+			usage: ["rocx fmt [--check] <path>…"],
+			about: [
+				"Formats the Roc in each `.rocx` file, and each `.roc` file rocx didn't write, under the paths, with `roc fmt`: rocx's compiler (an installed version's, a clone's `.tools/roc-active`, else `$ROC`), else the `roc` on the PATH. Markup and the Roc in its holes stay as written: markup moves only with the code around it, and a `<pre>`'s or `<textarea>`'s text never moves.",
+			],
+			options: [[{ flag: "--check", what: "only say which files aren't formatted; exit 1 if any" }]],
+		},
+		{
+			name: "agents",
+			usage: ["rocx agents [dir] [--force]"],
+			about: [
+				"Writes rocx's rules for coding agents into the app's `AGENTS.md` (made if missing), as a block between two markers, and a `CLAUDE.md` that imports `AGENTS.md` when the app has none. The block points at `.rocx/agents/guide.md`, the guide for the version of rocx the app builds with. Run it again after an upgrade: it rewrites the block and nothing outside it. `rocx check` says when the block is another version's, or was edited. `rocx new` writes both files.",
+			],
+			options: [[{ flag: "--force", what: "replace a block that was edited since rocx wrote it" }]],
+		},
+		{
+			name: "render",
+			usage: [
+				"rocx render <url> [-o out.mp4] [-o out.webm] [-o frames/] [--player n|label]",
+				"                  [--scale 2] [--from n] [--to n] [--crf 18]",
+			],
+			about: [
+				"Films the video on the page at `url` (packages/video's `<Player>`) a frame at a time in Chromium's headless shell: each frame is the same however long it took to draw, so two renders are the same. ffmpeg writes `.mp4` (H.264) and `.webm` (VP9); a folder gets PNGs. Chromium is `$CHROME`, else Playwright's headless shell; ffmpeg is `$FFMPEG`, the one on the PATH, or Nix's (nixpkgs#ffmpeg-headless). The stories' catalog copies this command for a story.",
+			],
+			options: [
+				[
+					{ flag: "-o PATH", what: "a file to write (again for more): `.mp4`, `.webm`, or a folder ending in `/` for the frames as PNGs; `video.mp4` when none is given" },
+					{ flag: "--player N|L", what: "the page's player to film: its index from 0, or its `aria-label` (the first by default)" },
+					{ flag: "--scale N", what: "device pixels to a CSS pixel (2 by default: 1280 wide is 2560)" },
+					{ flag: "--from N, --to N", what: "the stretch to film, by frame (the whole video by default)" },
+					{ flag: "--crf N", what: "H.264's quality (18 by default; lower is better and bigger)" },
+				],
+			],
+		},
+		{
+			name: "upgrade",
+			usage: ["rocx upgrade [version]"],
+			about: [
+				"Installs a version of rocx (the latest by default) into `~/.rocx` and makes it the default; in an app (a `.rocx-version` here), moves the app onto it: its `.rocx-version` and its `.rocx` link. Every command on an app runs the version the app names, installed first if need be, so a team shares one version through its repository. A rocx from Nix leaves upgrading to Nix.",
+			],
+			options: [],
+		},
+		{
+			name: "help",
+			usage: ["rocx help [command]"],
+			about: ["The commands by what they are for, or one command's page (`rocx <command> --help` too)."],
+			options: [],
+		},
+		{
+			name: "--version",
+			usage: ["rocx --version"],
+			about: ["Which rocx this is (an installed version's number, or a clone's commit), then the Roc compiler it runs and where it is."],
+			options: [],
+		},
+	]
+
+	## How wide a page's text is, at most, for a terminal.
+	width : U64
+	width = 96
+
+	## Where an option's text starts, past its flag.
+	flag_column : U64
+	flag_column = 19
+
 	## Whether `name` is a command the help has a page for.
 	knows : Str -> Bool
-	knows = |name| Help.page(name) != ""
+	knows = |name| Help.pages.any(|each| each.name == name)
 
-	## One command's page: its usage lines, what it does, and its options; "" for a name that isn't one.
+	## One command's page as text: its usage lines, what it does, and its options; "" for a name that
+	## isn't one.
 	page : Str -> Str
 	page = |name|
-		match name {
-			"new" =>
-				Str.join_with(
-					[
-						"rocx new [dir] [--db sqlite|postgres|turso]",
-						"",
-						"A new app in `dir`, new or empty (asked for at a terminal when not given), from rocx's",
-						"template: pages, sign-in, its users' table, security headers, AGENTS.md and a README that",
-						"says what to change first. It asks which database at a terminal; SQLite without one.",
-						"",
-						"  --db sqlite      a file beside the server, data/app.db (the default)",
-						"  --db postgres    a Postgres server, at DATABASE_URL",
-						"  --db turso       Turso's engine on a SQLite file (writes at the same time)",
-					],
-					"\n",
-				)
-			"dev" =>
-				Str.join_with(
-					[
-						"rocx dev [dir] [--port 8080] [--opt dev|size|speed] [--android [--lan]] [-- server options…]",
-						"",
-						"The app in `dir` (here by default) built and served under --dev at http://localhost:8080,",
-						"built again and its server restarted as you save; open pages reload. After each start",
-						"its SQL is checked (rocx check --sql). An app without a main.roc gets one. A .env in the",
-						"directory it runs in goes to the server and the check (--env-file .env).",
-						"",
-						"  --port N         where it listens (PORT; 8080 by default)",
-						"  --opt L          how hard the compiler works on both programs: dev (seconds, the",
-						"                   default), or size or speed, as a release builds them",
-						"  --android        each build for the phone's dev client too",
-						"  --lan            the server on this network too, for a phone on its Wi-Fi",
-						"  -- …             what follows is given to the app's server (--database-url, --debug…)",
-					],
-					"\n",
-				)
-			"build" =>
-				Str.join_with(
-					[
-						"rocx build [dir] [--out dist] [--target arm64mac|x64mac|arm64musl|x64musl] [--opt L]",
-						"rocx build [dir] --image [--out <name>.tar] [--tag name:tag] [--target arm64musl|x64musl]",
-						"                 [--opt L]",
-						"rocx build [dir] --static [--out dist] [--base /path/] [--route <path>]… [--built <build>]",
-						"                 [-- server options…]",
-						"",
-						"The app in `dir` (here by default) built to deploy: its server optimized for speed, with",
-						"the database engine its program names alone, and the browser's wasm optimized for size.",
-						"",
-						"  (no mode)        dist/server and dist/static: run dist/server --static dist/static",
-						"                   behind a proxy that speaks TLS",
-						"  --image          a container image, written by rocx (no Dockerfile, no Docker):",
-						"                   <name>.tar, for docker load -i; its server runs on PORT 8080, with",
-						"                   /app/data for a volume",
-						"  --static         every page rendered to a file, for a static host (GitHub Pages)",
-						"",
-						"  --out PATH       where it goes (dist, or <name>.tar for --image)",
-						"  --target T       for another machine; this one's by default (its Linux for --image)",
-						"  --tag name:tag   the image's name (the directory's, :latest, by default)",
-						"  --opt L          both programs at one level (speed, size or dev), where by default the",
-						"                   server is built for speed and the browser's wasm for size",
-						"  --base /path/    where a static copy is served from (/ by default)",
-						"  --route PATH     a path a static copy has though no link reaches it (repeatable)",
-						"  --built DIR      a static copy of a build already made (its server, client/static)",
-					],
-					"\n",
-				)
-			"generate" =>
-				Str.join_with(
-					[
-						"rocx generate [dir]… [--client <out>] [--dev]",
-						"",
-						"Writes what rocx makes from an app's sources, and builds nothing: the .roc beside each",
-						"component's .rocx and its Generated/ modules (the routes, the program, the contract), as",
-						"rocx dev and rocx build do first. For editors and scripts.",
-						"",
-						"  --client OUT     the browser's copy of the app too, into OUT (one app only)",
-						"  --dev            the copy for rocx dev: the components' stories in it",
-					],
-					"\n",
-				)
-			"check" =>
-				Str.join_with(
-					[
-						"rocx check [dir]",
-						"rocx check --sql [dir] [--engine sqlite|turso] [--verbose] [-- server options…]",
-						"rocx check -- <command>…",
-						"",
-						"The app in `dir` (here by default) checked from its sources: rocx generate, then the",
-						"compiler on the server's program and the browser's, each problem at its .rocx line.",
-						"Exit 1 on an error, 2 on warnings alone.",
-						"",
-						"  --sql            each statement prepared on a scratch database of the app's engine,",
-						"                   built from its migrations: its parameters and columns against the",
-						"                   records the app reads them into; what follows -- goes to the app's",
-						"                   server (--database-url, --env-file .env)",
-						"  --engine E       ask Turso about a SQLite app, or SQLite about a Turso app",
-						"  --verbose        list the calls it can't check too (SQL built at run time)",
-						"  -- command       run a command (roc check…) with its reports pointed into .rocx files",
-					],
-					"\n",
-				)
-			"test" =>
-				Str.join_with(
-					[
-						"rocx test [dir]",
-						"",
-						"The app built from its sources as rocx check builds it, then its expects run by the",
-						"compiler (roc test), what fails pointed into the .rocx files.",
-					],
-					"\n",
-				)
-			"lint" =>
-				Str.join_with(
-					[
-						"rocx lint [--pairs warn|error|off] <dir>…",
-						"",
-						"Refuses Html.source_text in hand-written .roc files (only rocx may write it), and says",
-						"where a folder under routes/ has both a page and an endpoint (D-100: a page's endpoints",
-						"go under routes/api/): a warning, or a failure with --pairs error, or nothing with",
-						"--pairs off. Exit 1 if anything failed.",
-					],
-					"\n",
-				)
-			"routes" =>
-				Str.join_with(
-					[
-						"rocx routes [dir] [--server] [--client]",
-						"",
-						"The app's routes, each with its method and the middleware around it, outermost first.",
-						"",
-						"  --server         only the endpoints",
-						"  --client         only the pages (the error page too)",
-					],
-					"\n",
-				)
-			"fmt" =>
-				Str.join_with(
-					[
-						"rocx fmt [--check] <path>…",
-						"",
-						"Formats each .rocx file (its markup kept as written) and each hand-written .roc file under",
-						"the paths. --check only says which aren't formatted.",
-					],
-					"\n",
-				)
-			"upgrade" =>
-				Str.join_with(
-					[
-						"rocx upgrade [version]",
-						"",
-						"Installs another version of rocx (the latest by default) and makes it the default; in an",
-						"app (a .rocx-version here), moves the app onto it.",
-					],
-					"\n",
-				)
-			"agents" =>
-				Str.join_with(
-					[
-						"rocx agents [dir] [--force]",
-						"",
-						"Writes rocx's rules for coding agents into the app's AGENTS.md (made if missing), as a",
-						"block between two markers, and a CLAUDE.md that imports AGENTS.md when the app has none.",
-						"Run it again after an upgrade: it rewrites the block and nothing outside it. The block",
-						"points at .rocx/agents/guide.md, the guide for the rocx the app builds with. rocx check",
-						"says when the block is from another rocx.",
-						"",
-						"  --force          replace a block that was edited since rocx wrote it",
-					],
-					"\n",
-				)
-			"render" =>
-				Str.join_with(
-					[
-						"rocx render <url> [-o out.mp4] [-o out.webm] [-o frames/] [--player n|label]",
-						"                  [--scale 2] [--from n] [--to n] [--crf 18]",
-						"",
-						"Films the video on the page at `url` (packages/video's <Player>) a frame at a time in",
-						"Chromium's headless shell: each frame is the same however long it took, so two renders",
-						"are the same. ffmpeg writes .mp4 (H.264) and .webm (VP9); a folder gets PNGs.",
-						"Chromium is $CHROME, or Playwright's headless shell; ffmpeg is $FFMPEG, the one on",
-						"PATH, or Nix's (nixpkgs#ffmpeg-headless). The stories' catalog copies this command.",
-						"",
-						"  -o PATH          a file to write (again for more): .mp4, .webm, or a folder ending",
-						"                   in / for the frames as PNGs; video.mp4 when none is given",
-						"  --player N|L     the page's player to film: its index from 0, or its aria-label",
-						"                   (the first by default)",
-						"  --scale N        device pixels to a CSS pixel (2 by default: 1280 wide is 2560)",
-						"  --from N, --to N the stretch to film, by frame (the whole video by default)",
-						"  --crf N          H.264's quality (18 by default; lower is better and bigger)",
-					],
-					"\n",
-				)
-			"qr" =>
-				Str.join_with(
-					[
-						"rocx qr [--pbm] <text>",
-						"",
-						"`text` as a QR code in the terminal (or as a PBM image).",
-					],
-					"\n",
-				)
-			_ => ""
+		match Help.pages.find_first(|each| each.name == name) {
+			Ok(found) => Help.text(found)
+			Err(_) => ""
 		}
+
+	## A page as a terminal shows it: its text wrapped, its backticks gone.
+	text : Page -> Str
+	text = |found| {
+		plain = |said| said.replace_each("`", "")
+		about = found.about.join_map(|paragraph| [""].concat(Help.wrap(plain(paragraph), Help.width)))
+		option = |each| {
+			lines = Help.wrap(plain(each.what), Help.width - Help.flag_column)
+			flag = "  ${each.flag}"
+			first =
+				if Text.length(flag) < Help.flag_column {
+					"${Term.pad(flag, Help.flag_column)}${lines.first() ?? ""}"
+				} else {
+					"${flag} ${lines.first() ?? ""}"
+				}
+			[first].concat(lines.drop_first(1).map(|line| "${Str.repeat(" ", Help.flag_column)}${line}"))
+		}
+		options = found.options.join_map(|group| [""].concat(group.join_map(option)))
+		Str.join_with(found.usage.concat(about).concat(options), "\n")
+	}
+
+	## `text`'s words in lines of at most `columns` (a word longer than that, on a line of its own).
+	wrap : Str, U64 -> List(Str)
+	wrap = |said, columns| {
+		var $lines = []
+		var $line = ""
+		for word in said.split_on(" ").keep_if(|each| !each.is_empty()) {
+			if $line.is_empty() {
+				$line = word
+			} else if Text.length($line) + 1 + Text.length(word) <= columns {
+				$line = "${$line} ${word}"
+			} else {
+				$lines = $lines.append($line)
+				$line = word
+			}
+		}
+		if ($line.is_empty()) $lines else $lines.append($line)
+	}
 
 	## The overview: what rocx is, the commands by section, and where to read more.
 	overview : Bool -> Str
@@ -284,8 +314,8 @@ Help := [].{
 	show! : Str => {}
 	show! = |name| {
 		styled = Stdout.is_terminal!({}) and (Env.var!("NO_COLOR") ?? "").is_empty()
-		text = if (Help.knows(name)) Help.page(name) else Help.overview(styled)
-		_ = Stdout.line!(text)
+		shown = if (Help.knows(name)) Help.page(name) else Help.overview(styled)
+		_ = Stdout.line!(shown)
 		{}
 	}
 }
@@ -293,4 +323,10 @@ Help := [].{
 expect Help.knows("build")
 expect Help.knows("render")
 expect !Help.knows("nope")
+expect !Help.knows("lint") and !Help.knows("qr")
 expect Help.overview(Bool.False).contains("  rocx build [dir]")
+expect Help.wrap("one two three four", 9) == ["one two", "three", "four"]
+expect Help.page("routes") == "rocx routes [dir] [--server] [--client]\n\nThe app's routes: each method and path, and the middleware around it, outermost first.\n\n  --server         only the endpoints\n  --client         only the pages (the error page too)"
+# Every page fits a terminal of `width` columns, and every command the overview names has one.
+expect Help.pages.all(|each| Text.lines(Help.text(each)).all(|line| Text.length(line) <= Help.width))
+expect Help.sections.join_map(|section| section.entries).all(|entry| Help.knows(entry.usage.split_on(" ").first() ?? ""))

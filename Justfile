@@ -434,16 +434,16 @@ test-engine:
     cargo test -q --manifest-path engine/Cargo.toml --features server
     cargo test -q --manifest-path native/Cargo.toml -p rocx-native --features dynamic
 
-# Type-checks the site, both programs, with reports pointed into .rocx files, and lints its markup:
-# the server's, and the browser's, built from the copy of the site in which a route file has no
-# middleware and a <NoHydration> no children (site/build/client, whose main.roc rocx build writes).
-# Then the example apps' two programs (`examples-check`; `just examples` builds and tests them too).
-# First, that everything is formatted (`just fmt` formats it), and that no package is copied into
-# an app by hand (test/no-copies.test.mjs: an app imports a package's module by the package's name).
+# Type-checks the site, both programs, with reports pointed into .rocx files: the server's, and the
+# browser's, built from the copy of the site in which a route file has no middleware and a
+# <NoHydration> no children (site/build/client, whose main.roc rocx build writes). Its prepare step
+# builds it, refusing Html.source_text in its hand-written Roc as `rocx check` does an app's (D-172).
+# Then the example apps (`examples-check`; `just examples` builds and tests them too). First, that
+# everything is formatted (`just fmt` formats it), and that no package is copied into an app by hand
+# (test/no-copies.test.mjs: an app imports a package's module by the package's name).
 check: (fmt "--check")
     node --test test/no-copies.test.mjs
     {{ rocx }} site prepare
-    {{ rocx }} lint site web/test/app
     {{ rocx }} check -- {{ roc }} check site/main.roc
     {{ rocx }} check -- {{ roc }} check site/build/client/main.roc
     just examples-check
@@ -518,11 +518,12 @@ orca-plugin:
 examples := `git ls-files 'examples/*/main.roc' | xargs -n1 dirname | tr '\n' ' '`
 
 # Builds, checks and tests every example app (or the ones named: `just examples tasks echo`), as
-# each one's README says to: `rocx build` (and the browser's copy), its server program type-checked,
-# and its browser program when it has one (component pages: the build writes the copy's main.roc;
-# an app of endpoints alone, as echo is, has none, and the build says so), each with reports at .rocx lines;
-# `rocx lint`; its SQL, checked by its database engine (`rocx check --sql`, D-058); its expects
-# (`roc test`); and its node tests, examples/<name>/test/*.test.mjs, when
+# each one's README says to: `rocx check` (rocx generate, and the browser's copy; its hand-written
+# Roc refused where it calls Html.source_text; its server program type-checked, and its browser
+# program when it has one: component pages, for which the build writes the copy's main.roc; an app
+# of endpoints alone, as echo is, has none, and the build says so), each with reports at .rocx
+# lines; its SQL, checked by its database engine (`rocx check --sql`, D-058); its expects
+# (`rocx test`); and its node tests, examples/<name>/test/*.test.mjs, when
 # it has them (a glob: `node --test <dir>` doesn't find them on Node 24; helper modules there
 # don't end in .test.mjs). They need nothing for their database, all on SQLite (each test makes a
 # file of its own), and the browsers (Chromium and Gecko) for their browser tests, which skip
@@ -532,7 +533,7 @@ examples := `git ls-files 'examples/*/main.roc' | xargs -n1 dirname | tr '\n' ' 
 #
 # Not part of `just test`: each example's tests build its wasm and its server (about a minute for
 # the five here, more as examples come), and `just test` is already the long one. `just check` does
-# the quick half (`examples-check`: build, type-check both programs, lint), so a change to the
+# the quick half (`examples-check`: `rocx check`), so a change to the
 # platform that breaks an example's code fails `just check`; run `just examples` before landing a
 # change to the platforms, the packages or an example, to see each app still work.
 examples *names: server-host web-host
@@ -545,7 +546,7 @@ examples *names: server-host web-host
         echo "== $name"
         if just examples-check "$name" \
             && ROC={{ roc }} {{ rocx }} check --sql "$dir" \
-            && {{ rocx }} check -- {{ roc }} test "$dir/main.roc" \
+            && {{ rocx }} test "$dir" \
             && { ! compgen -G "$dir/test/*.test.mjs" >/dev/null || ROC={{ roc }} node --test "$dir/test/*.test.mjs"; }; then
             echo "== $name: ok"
         else
@@ -600,17 +601,17 @@ server-host:
 web-host:
     node -e 'import("./server/build.mjs").then((build) => build.buildWebHost())'
 
-# The quick half of `examples` (every one, or those named): `rocx check` (rocx build with the
-# browser's copy in examples/<name>/build/client, then both programs type-checked with reports at
-# .rocx lines, the browser's when the build wrote one) and rocx lint. No wasm, no server, no tests.
+# The quick half of `examples` (every one, or those named): `rocx check` (rocx generate with the
+# browser's copy in examples/<name>/build/client, the app's hand-written Roc refused where it calls
+# Html.source_text, then both programs type-checked with reports at .rocx lines, the browser's when
+# the build wrote one). No wasm, no server, no tests.
 examples-check *names:
     #!/usr/bin/env bash
     set -euo pipefail
     for dir in {{ if names == "" { examples } else { names } }}; do
         dir="examples/${dir#examples/}"
-        # rocx build, then the compiler on the server's program and the browser's, from the sources.
+        # rocx generate, then the compiler on the server's program and the browser's, from the sources.
         {{ rocx }} check "$dir"
-        {{ rocx }} lint "$dir"
     done
 
 # What each app's browser downloads as a release ships it (test/sizes.mjs): each example's wasm and

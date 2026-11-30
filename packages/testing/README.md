@@ -71,9 +71,8 @@ expect page({ name: "Ada", unread: [] }).get(Label("Say something")).map_ok(|inp
 expect page({ name: "Ada", unread: [] }).contains(Named("button", "Wave"))
 ```
 
-After `rocx generate` (which writes `Generated/`), `roc test main.roc` runs every module's
-`expect`s. Run it as `rocx check -- roc test main.roc` and a failing `expect` is reported at its line
-in the `.rocx` file.
+`rocx test` builds the app from its sources and runs every module's `expect`s with rocx's compiler,
+a failing `expect` reported at its line in the `.rocx` file.
 
 When a query finds nothing, `get` says what there is instead, for example
 `NotFound("nothing is a button named \"Save\"; the buttons here: \"Add\", \"Clear all\"")`.

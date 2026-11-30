@@ -176,7 +176,7 @@ them, what the build makes, and which decisions still hold.
 |---|---|
 | `just setup` | The toolchain into `.tools/` (Zig and Rust if need be, the pinned Roc nightly, the Roc fork), then `bin/rocx` |
 | `just dev [port]` | The docs site at http://localhost:8080: its native server answers each page; it is rebuilt, restarted and reloaded on save |
-| `just check` | Checks formatting and that no package is copied into an app by hand (`test/no-copies.test.mjs`), then type-checks the site's two programs (errors at `.rocx` lines) and every example's (`just examples-check`), and lints them |
+| `just check` | Checks formatting and that no package is copied into an app by hand (`test/no-copies.test.mjs`), then type-checks the site's two programs (errors at `.rocx` lines; its prepare step refuses `Html.source_text` in its hand-written Roc) and checks every example (`rocx check`: `just examples-check`) |
 | `just test` | Everything, in four parts: `just test-rocx` (the transpiler, routing, the `rocx` commands, every Roc module's `expect`s), `just test-web` (the hosts' shared memory, `web/memory`; the browser platform in Node and in both browser engines; the docs site in both), `just test-server` (the server platform, the packages' own test suites and examples, packages/headless, and `rocx new`'s template on each database), `just test-engine` (rocx-engine's and the phones' Rust tests) |
 | `just examples [name…]` | Builds, checks and tests every example app, or the ones named |
 | `just examples-release [name…]` | Every example app and package example as it is deployed: `rocx build`, then its tests against a server built `--opt=speed` (`ROCX_TEST_OPT=speed`), where compiler bugs a dev build hides show. Run it before a compiler pin bump |
@@ -553,11 +553,11 @@ routes/sitemap.xml/+server.roc       /sitemap.xml (a directory may name a file)
 routes/+error.rocx                   where nothing is
 ```
 
-A path is a page or an endpoint, not both (D-100): a page's endpoints (its data, its forms'
+A path is a page or an endpoint, not both (D-100, D-172): a page's endpoints (its data, its forms'
 actions) live under `routes/api/`, at the page's path, so `/blog/:slug` is the page and
-`/api/blog/:slug` its data. A directory may still hold both, and then a browser's GET is the page and
-anything else the endpoint's, each answer saying `Vary: Accept` so a cache keeps them apart; the
-examples and the template keep them apart.
+`/api/blog/:slug` its data. Every build refuses a folder that has both, saying where its endpoint
+goes. One URL, one answer: no cache mixes the page and its data up, and the page's guard is its
+folder's.
 
 A directory is a part of the path in lower case (`blog`, `getting-started`), with dots between
 letters or digits for a file's name (`sitemap.xml`, whose name in `Api` and `Paths` is
@@ -973,7 +973,7 @@ read it with `Api.get_…(params).read!()` where you would have called it.
   console.
 - The browser's page side (`web/engine.js`) builds elements with `createElement` and sets text and
   attributes as such.
-- `rocx lint` refuses `Html.source_text` (raw HTML) in hand-written `.roc` files.
+- `rocx check` refuses `Html.source_text` (raw HTML) in hand-written `.roc` files.
 - The platform refuses a change (a POST, a PUT…) that another site's page sends, before any
   middleware, unless the app says `cross_site: Allowed` (then `Middleware.same_origin` puts the
   check back in a directory's `+middleware.roc`).
@@ -983,101 +983,20 @@ The docs site's [safety page](https://roc-solid.github.io/safety) shows each rul
 
 ## Commands
 
-`rocx help` lists them by what they're for, and `rocx help <command>` (or `rocx <command> --help`)
-gives one's options.
+`rocx help` lists the commands by what they're for, and `rocx help <command>` (or
+`rocx <command> --help`) shows one's page: how it is written, what it does, and its options. The
+docs site's [tooling page](https://roc-solid.github.io/tooling#commands) shows the same pages
+(`rocx-cli/Help.roc` is their one source).
 
-```sh
-rocx new [dir]           # a new app from rocx's template (sign-in, its users, security headers,
-                         # AGENTS.md), its .rocx link made, and its .rocx-version (an installed rocx's
-                         # version; from a clone, none, and .rocx links to the clone); the directory
-                         # asked for at a terminal when not given
-  --db sqlite            # its database: sqlite (the default), postgres or turso; asked at a terminal
-rocx dev [dir]           # build the app (a directory with routes/) and serve it at :8080 with the
-                         # server's --dev; rebuilt and restarted on each save, open pages reloaded;
-                         # a mistake shown at its .rocx line; writes the smallest main.roc if there is
-                         # none; checks the app's SQL after each start (as rocx check --sql); gives
-                         # the server the .env where it runs (--env-file .env)
-  --port 8080            # where (or PORT)
-  --opt dev              # how hard the compiler works on both programs: dev (the default, seconds),
-                         # or size or speed, as a release builds them, to try what ships
-  --android [--lan]      # each build for the Android dev client too (a phone or emulator over adb;
-                         # --lan: phones on this Wi-Fi, a QR code shows the way); see examples/pomodoro
-  -- <server options>    # given to the app's server (--database-url URL, …; below)
-rocx build [dir]         # the app (here, or in dir) built to deploy: dist/server (optimized for
-                         # speed) and dist/static (the app's static/ and the browser's files, its wasm
-                         # optimized for size); run dist/server --static dist/static behind a proxy
-                         # that speaks TLS; its host has the database engine the program names
-                         # alone, and a Linux one no debug info
-  --out dist             # where it goes
-  --target arm64musl     # for another machine (arm64mac, x64mac, arm64musl, x64musl: a musl one is
-                         # a static Linux executable); this one's by default
-  --opt speed            # both programs at this level (speed, size or dev); without it, the
-                         # server for speed and the browser's wasm for size
-rocx build [dir] --image # the release as a container image, which rocx writes itself (no Dockerfile,
-                         # no Docker): <name>.tar, one layer, /app/server and /app/static, run as
-                         # 65532 in /app on PORT 8080, /app/data for a volume; docker load -i it
-  --out app.tar          # where it goes
-  --tag name:tag         # the image's name (the directory's, :latest, by default)
-  --target x64musl       # arm64musl or x64musl; this machine's processor by default
-  --opt speed            # as above
-rocx build [dir] --static  # the app as static files in dist/, for a host with no server: every page
-                         # its server answers, as <path>/index.html, with 404.html, static/ and rocx/
-  --out dist             # where it goes
-  --base /docs/          # every URL under a path
-  --route /feed.xml      # also ask for a path no page links to (a page with params, a file)
-  --built <build>        # use a build already made (its server and client/static)
-  -- <server options>    # given to the app's server while it answers
-rocx generate [dir]…     # what rocx build and rocx dev do first, and nothing else: each .rocx file
-                         # under the directories becomes the .roc file beside it; an app's routes/
-                         # become Generated/ (Routes, Paths, Styles, App; Api and Handlers for an app
-                         # with endpoints, Root for one with pages); each folder under content/
-                         # becomes Generated/Content/<Name>.roc
-                         # (its Markdown files: packages/markdown's README)
-  --client <out>         # and the browser's copy of the app in <out> (main.roc, static/rocx/)
-  --dev                  # and the stories, served at /__rocx/stories
-rocx check [dir]         # the app (here, or in dir) checked from its sources: rocx generate as rocx
-                         # dev runs it, then the compiler on the server's program and the browser's, each
-                         # problem at its .rocx line; exit 1 on an error, 2 on warnings alone
-rocx check -- <command>  # run a command (roc check …), its reports pointed into .rocx files
-rocx check --sql [dir]   # the app's SQL checked by its own database engine, and its rows by the
-                         # compiler: each literal statement at a Db.all!/one!/run! is prepared on a
-                         # scratch database built from the app's migrations; what the engine refuses,
-                         # parameters that don't match the call, and a row record that doesn't fit the
-                         # columns (a missing field, a type, a nullable column read as a plain value)
-                         # are reported at their lines; exit 1 if any
-  --engine turso         # on Turso (for a SQLite app), or sqlite (for a Turso app), instead
-  --verbose              # also list the calls it can't check (interpolated SQL, SQL in a variable,
-                         # Db.unchecked)
-  -- <server options>    # given to the app's server (--database-url, --env-file .env, or
-                         # --sql-database for Postgres)
-rocx test [dir]          # rocx generate as rocx check runs it, then the app's expects (roc test main.roc,
-                         # with the compiler rocx has), each failure at its .rocx line
-rocx lint <dir>…         # refuse Html.source_text in hand-written .roc files; warn of a page and
-                         # an endpoint at one path (--pairs error: fail on it; --pairs off)
-rocx routes [dir]        # list an app's routes: method, path, and the middleware around it
-  --server               # only the endpoints
-  --client               # only the pages (the error page too)
-rocx fmt <path>…         # format the Roc in .rocx files and hand-written .roc files with roc fmt
-  --check                # only say which files aren't formatted
-rocx agents [dir]        # rocx's rules for coding agents in the app's AGENTS.md: a block between two
-                         # markers, rewritten as rocx changes (nothing outside it), and a CLAUDE.md
-                         # importing AGENTS.md where there is none; rocx check says when the block is
-                         # another rocx's (D-108)
-  --force                # replace a block that was edited since rocx wrote it
-rocx render <url>        # film the video on a page (packages/video's <Player>) a frame at a time in
-                         # Chromium's headless shell, to MP4 and WebM by ffmpeg (D-128)
-  -o out.mp4             # a file to write, again for more: .mp4, .webm, or a folder/ for PNGs
-  --player 0             # the page's player, by index or aria-label (the first by default)
-  --scale 2              # device pixels to a CSS pixel
-  --from 0 --to 120      # the frames to film (the whole video by default)
-  --crf 18               # H.264's quality (lower is better and bigger)
-rocx qr <text>           # the text as a QR code in the terminal (--pbm: as a PBM image)
-rocx upgrade [<version>] # install a version of rocx (the latest by default) and make it the default;
-                         # in an app, move the app onto it (.rocx-version, .rocx)
-rocx --version           # which rocx this is (an installed version's VERSION; a clone's commit)
-                         # and the Roc compiler it runs (`roc rocx-fork-… (<path>)`)
-rocx help [command]      # the commands, or one command's options (rocx <command> --help too)
-```
+- **Start:** `rocx new [dir]` makes an app from rocx's template; `rocx dev [dir]` serves it,
+  rebuilt and reloaded as you save.
+- **Ship:** `rocx build [dir]` builds it to deploy (`dist/server` and `dist/static`), `--image` as
+  a container image, `--static` as plain files; `--out` says where.
+- **Check:** `rocx check [dir]` (rocx's rules and the compiler's, each problem at its `.rocx`
+  line), `rocx check --sql [dir]` (its SQL on its own database engine), `rocx test [dir]` (its
+  `expect`s), `rocx routes [dir]`, `rocx fmt [--check] <path>…`.
+- **More:** `rocx generate [dir]…` (the code alone, for editors and scripts), `rocx upgrade
+  [version]`, `rocx agents [dir]`, `rocx render <url>`, `rocx --version`.
 
 At a terminal, rocx draws each step of a build as it runs (`◌`, then `✓` and its time) in colour;
 in a pipe, in CI, or with `NO_COLOR` set, the same lines come as plain text, one each.
@@ -1085,9 +1004,10 @@ in a pipe, in CI, or with `NO_COLOR` set, the same lines come as plain text, one
 An app outside this repository names the version of rocx it is built with in `.rocx-version`
 (committed), and reaches the platform and the packages through `.rocx`, a link to that version
 (gitignored): its header says `pf: platform "./.rocx/server/platform/main.roc"`. Every command on an
-app (`dev`, `build`, `generate`, `check`, `test`, `routes`, `lint`) makes the link (and mends it), and when the
-app wants another version than the one running, that version runs the command instead, installed
-first if it isn't (into `ROCX_HOME`, `~/.rocx` by default). rocx from a clone links apps to the clone.
+app (`dev`, `build`, `generate`, `check`, `test`, `routes`, `agents`) makes the link (and mends it),
+and when the app wants another version than the one running, that version runs the command
+instead, installed first if it isn't (into `ROCX_HOME`, `~/.rocx` by default). rocx from a clone
+links apps to the clone.
 
 In a clone, `rocx` is `bin/rocx`, a native executable built from its Roc (`rocx-cli/`). `just
 setup` builds it, and any script in this repository builds it again when `rocx-cli/` has changed.
@@ -1096,18 +1016,10 @@ gets its path from `rocxBinary()` (`import { rocxBinary } from "<repo>/server/bu
 builds it if it is missing or stale. An install's is `~/.rocx/bin/rocx`, which runs the default
 version (`~/.rocx/current`).
 
-- Code generation (`generate`, and the first step of `dev`, `check` and `build`) writes a file only
-  when its content changes, deletes `.roc` files it wrote whose `.rocx` is gone, and stops at the
-  first markup problem with its line and column.
-- Because the lines match, the compiler's reports are already at the right line. `check` rewrites
-  `Page.roc:22:48` to the `.rocx` file and column, quotes the `.rocx` line, and moves the caret onto
-  the same code there.
-- `fmt` runs `roc fmt` (the compiler rocx builds with: an installed version's, a clone's
-  `.tools/roc-active`, else `$ROC` or the `roc` on the PATH) on
-  each `.rocx` file under the paths and each `.roc` file rocx didn't write. Markup, and the Roc in its
-  holes, are left as written: markup moves only with the code around it, and the text of a `<pre>`
-  or `<textarea>` never moves. `just fmt` formats this repository, and `just check` fails on a file
-  that isn't formatted.
+A generated `.roc` file's lines match its `.rocx` file's, so the compiler's reports are already at
+the right line. `rocx check` and `rocx dev` rewrite `Page.roc:22:48` to the `.rocx` file and column,
+quote the `.rocx` line, and move the caret onto the same code there. `just fmt` formats this
+repository (`rocx fmt`), and `just check` fails on a file that isn't formatted.
 
 **The server's options.** An app's server is one executable (`build/server` under `rocx dev`). Its
 options, each also read from the environment variable in parentheses:
@@ -1344,8 +1256,8 @@ just test
   speak: Chromium alone there).
 - `templates/test/template.test.mjs` makes an app from `templates/app` as `rocx new` would, for
   each database (SQLite, Turso, and Postgres with `DATABASE_URL`), checks it (`rocx check`,
-  `rocx lint`, `rocx check --sql`, its expects), then builds and starts it and signs in as people
-  do, in a browser too on SQLite.
+  `rocx check --sql`, `rocx test`), then builds and starts it and signs in as people do, in a
+  browser too on SQLite.
 - `release/test-install.sh` (`just release-test`) installs a release from its own archives and
   takes a first app from `rocx new` to signed in: the release workflow's smoke test.
 

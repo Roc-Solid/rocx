@@ -97,7 +97,7 @@ Html :: [
 	text_of = |compute| TextOf(compute)
 
 	## The static text of a `.rocx` file's `<script>` or `<style>`, as written. Only rocx writes this,
-	## and `rocx lint` refuses it in hand-written code: it is source, never data.
+	## and `rocx check` refuses it in an app's hand-written code: it is source, never data.
 	source_text : Str -> Html
 	source_text = |content| Raw(content)
 

@@ -44,7 +44,7 @@ Build := [].{
 	build! : List(Str), { client : [Some(Str), None], cwd : Str, dev : Bool, rocx : Str } => Try({ ok : Bool, said : List(Str) }, [Problem(Str)])
 	build! = |dirs, options| {
 		match options.client {
-			Some(_) if dirs.len() > 1 => return Err(Problem("rocx build --client: one directory, the app's"))
+			Some(_) if dirs.len() > 1 => return Err(Problem("rocx generate --client: one directory, the app's"))
 			_ => {}
 		}
 		var $state = { failed: Bool.False, written: 0, said: [] }
@@ -1120,7 +1120,7 @@ Build := [].{
 			None => {}
 		}
 		# Where the app is, from here: rocx check points a report about the copy at the app's file.
-		_ = Fs.write!(ours, "The browser's copy of an app, written by rocx build --client: don't edit.\n${Build.client_app_lead}${Fs.relative(target, root)}\n")
+		_ = Fs.write!(ours, "The browser's copy of an app, written by rocx generate --client: don't edit.\n${Build.client_app_lead}${Fs.relative(target, root)}\n")
 		Ok({})
 	}
 

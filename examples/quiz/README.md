@@ -149,16 +149,16 @@ From the repository's root:
 just examples quiz
 ```
 
-That builds the app, type-checks both programs, lints it, checks its SQL against SQLite
+That builds the app, checks it (both programs type-checked), checks its SQL against SQLite
 (`rocx check --sql`), runs the `expect`s and the node tests. `just examples-release quiz` builds it
 as it is deployed (`rocx build`) and runs the node tests against a server built with `--opt=speed`.
 To run the parts yourself:
 
 ```sh
 bin/rocx fmt --check examples/quiz
-bin/rocx check examples/quiz   # build it, type-check both programs; problems at their .rocx lines
-bin/rocx check -- .tools/roc-active test examples/quiz/main.roc   # the expects: rules, scoring, components
-node --test 'examples/quiz/test/*.test.mjs'                      # over HTTP and channels, and in Chromium and Gecko; a SQLite file each
+bin/rocx check examples/quiz                  # build it, type-check both programs; problems at their .rocx lines
+bin/rocx test examples/quiz                   # the expects: rules, scoring, components
+node --test 'examples/quiz/test/*.test.mjs'   # over HTTP and channels, and in Chromium and Gecko; a SQLite file each
 ```
 
 - **`expect`s** (about a hundred): `Game.roc` plays games on a clock it chooses (joining, starting,

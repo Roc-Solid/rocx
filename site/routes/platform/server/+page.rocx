@@ -156,7 +156,7 @@ view! = |_|
 			<p>
 				An app whose pages need no server once rendered (docs, a blog, a landing page) can be deployed as
 				files: <code>rocx build app --static</code> writes every page, its data and what it loads, for
-				GitHub Pages or a CDN (<a href={"${Paths.tooling}#static"}>a static copy</a>).
+				GitHub Pages or a CDN (<a href={"${Paths.tooling}#build"}>a static copy</a>).
 			</p>
 
 			<Heading id="layers">What is Rust, what is Roc</Heading>

@@ -216,8 +216,8 @@ if newcomer "$apps" new shop --db sqlite && [ -f "$apps/shop/.rocx-version" ] &&
 		# shellcheck disable=SC2086
 		if newcomer "$shop" $step; then pass "rocx $step in the new app"; else sed 's/^/  | /' "$tmp/newcomer.log" >&2; fail "rocx $step in the new app"; fi
 	done
-	if newcomer "$shop" build . --release dist --target "$target" && [ -x "$shop/dist/server" ]; then
-		pass "rocx build . --release dist ($target)"
+	if newcomer "$shop" build . --target "$target" && [ -x "$shop/dist/server" ]; then
+		pass "rocx build . ($target): dist/"
 		(cd "$shop" && exec ./dist/server --port 0 --static dist/static --dev) 2> "$tmp/shop.log" &
 		app_pid=$!
 		url=""
@@ -242,7 +242,7 @@ if newcomer "$apps" new shop --db sqlite && [ -f "$apps/shop/.rocx-version" ] &&
 		app_pid=""
 	else
 		sed 's/^/  | /' "$tmp/newcomer.log" >&2
-		fail "rocx build . --release dist"
+		fail "rocx build ."
 	fi
 else
 	sed 's/^/  | /' "$tmp/newcomer.log" >&2

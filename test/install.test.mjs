@@ -222,14 +222,14 @@ test("an app with no main.roc gets one that names the platform through its link"
 	rmSync(join(app, "Greeting.roc"));
 	writeFileSync(join(app, "routes", "+page.rocx"), `import pf.Html\n\nview! = |_| <main>Hi</main>\n`);
 	rmSync(join(app, "routes", "hello"), { recursive: true });
-	const built = bare(rocx, ["build", ".", "--release", "dist"], { cwd: app });
+	const built = bare(rocx, ["build", "."], { cwd: app });
 	assert.equal(built.code, 0, built.said);
 	assert.match(readFileSync(join(app, "main.roc"), "utf8"), /pf: platform "\.\/\.rocx\/server\/platform\/main\.roc"/);
 });
 
-test("rocx build --release: the server and what it serves, which starts and answers", { skip }, async () => {
+test("rocx build: the server and what it serves, which starts and answers", { skip }, async () => {
 	const app = makeApp(join(work, "released"), { to: release });
-	const built = bare(rocx, ["build", ".", "--release", "dist"], { cwd: app });
+	const built = bare(rocx, ["build", "."], { cwd: app });
 	assert.equal(built.code, 0, built.said);
 	assert.match(built.said, /dist\/server --static dist\/static/);
 	const dist = join(app, "dist");
@@ -238,7 +238,7 @@ test("rocx build --release: the server and what it serves, which starts and answ
 	// A directory that isn't a build of rocx's is never replaced.
 	mkdirSync(join(app, "kept"));
 	writeFileSync(join(app, "kept", "notes.txt"), "mine");
-	const refused = bare(rocx, ["build", ".", "--release", "kept"], { cwd: app });
+	const refused = bare(rocx, ["build", ".", "--out", "kept"], { cwd: app });
 	assert.equal(refused.code, 1, refused.said);
 	assert.ok(existsSync(join(app, "kept", "notes.txt")));
 	// The template's app is a SQLite one (D-105): a Postgres DATABASE_URL in the environment isn't its.
@@ -294,6 +294,12 @@ test("an app that wants another version is run by it: installed, or installed fi
 	assert.equal(ran.code, 0, ran.said);
 	assert.match(ran.said, /\/hello/);
 	assert.equal(real(join(app, ".rocx")), real(other));
+	// rocx agents too: the block of the version the app wants, which its rocx check compares with.
+	mkdirSync(join(other, "agents"), { recursive: true });
+	writeFileSync(join(other, "agents", "block.md"), "The rules of the version this app wants.\n");
+	const agents = bare(rocx, ["agents", "."], { cwd: app, env: { ROCX_HOME: home } });
+	assert.equal(agents.code, 0, agents.said);
+	assert.match(readFileSync(join(app, "AGENTS.md"), "utf8"), /The rules of the version this app wants\./);
 	// Not installed: its install.sh, from a releases directory, installs it; `current` stays.
 	const fresh = installRoot(join(work, "home-fresh"), [[VERSION, release]]);
 	const releases = makeReleases(join(work, "releases"), OTHER, other);

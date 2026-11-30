@@ -45,67 +45,15 @@ Release := [].{
 	known_targets : List(Str)
 	known_targets = ["arm64mac", "x64mac", "arm64musl", "x64musl"]
 
-	## What `rocx build … --release` was asked: the app's directory, where the build goes, and the
-	## target (`""`: this machine's). Paths are absolute.
+	## What `rocx build` was asked (`BuildArgs.read`): the app's directory, where the build goes, the
+	## target (`""`: this machine's) and the level (`""`: each program's own). Paths are absolute.
 	Asked : { dir : Str, out : Str, target : Str, opt : Str }
 
-	## The words after `rocx build`, read, with paths from `cwd`; `Usage` says what is wrong.
-	options : List(Str), Str -> Try(Asked, [Usage(Str)])
-	options = |args, cwd| {
-		var $out = ""
-		var $target = ""
-		var $opt = ""
-		var $dirs = []
-		var $i = 0
-		while $i < args.len() {
-			arg = args.get($i) ?? ""
-			value = args.get($i + 1) ?? ""
-			if arg == "--opt" {
-				if !Release.levels.contains(value) {
-					return Err(Usage("rocx build --opt: one of ${Str.join_with(Release.levels, ", ")}\n${Release.usage}"))
-				}
-				$opt = value
-				$i = $i + 2
-			} else if arg == "--release" or arg == "--target" {
-				if value.is_empty() or value.starts_with("--") {
-					return Err(Usage("rocx build ${arg}: give it a value\n${Release.usage}"))
-				}
-				if arg == "--release" {
-					$out = value
-				} else if Release.known_targets.contains(value) {
-					$target = value
-				} else {
-					return Err(Usage("rocx build --target: one of ${Str.join_with(Release.known_targets, ", ")}, not ${value}"))
-				}
-				$i = $i + 2
-			} else if arg == "--dev" or arg == "--static" or arg == "--client" {
-				return Err(Usage("rocx build --release: a release is a production build of its own (not with ${arg})\n${Release.usage}"))
-			} else if arg.starts_with("-") {
-				return Err(Usage(Release.usage))
-			} else {
-				$dirs = $dirs.append(arg)
-				$i = $i + 1
-			}
-		}
-		if $dirs.len() != 1 or $out.is_empty() {
-			return Err(Usage("rocx build --release: one directory, the app's, and where its build goes\n${Release.usage}"))
-		}
-		Ok({ dir: Fs.resolve(cwd, [$dirs.first() ?? "."]), out: Fs.resolve(cwd, [$out]), target: $target, opt: $opt })
-	}
-
-	## `rocx build <dir> --release <out> …` (the words after `build`), with the home of this rocx
-	## (`rocx`; the app's root, `Hosts.root_of!`, builds it): exit 2 for arguments it can't take, 1
-	## when the build fails.
-	run! : List(Str), Str => Try({}, [Exit(I32)])
-	run! = |args, rocx| {
+	## `rocx build [dir] …`, as `BuildArgs.read` read it, with the home of this rocx (`rocx`; the
+	## app's root, `Hosts.root_of!`, builds it): exit 1 when the build fails.
+	run! : Asked, Str => Try({}, [Exit(I32)])
+	run! = |asked, rocx| {
 		cwd = Fs.cwd!()
-		asked = match Release.options(args, cwd) {
-			Ok(read) => read
-			Err(Usage(message)) => {
-				_ = Stderr.line!(message)
-				return Err(Exit(2))
-			}
-		}
 		styled = Term.styled!({})
 		target = if (asked.target.is_empty()) Hosts.native_target!({}) else asked.target
 		Term.header!(styled, "rocx build", ["${Fs.basename(Fs.real!(asked.dir))} → ${Static.shown(cwd, asked.out)}/", target])
@@ -288,24 +236,5 @@ Release := [].{
 	engines_said = |engines| {
 		names = engines.map(|engine| if (engine == "turso") "Turso" else if (engine == "postgres") "Postgres" else engine)
 		if (engines == Hosts.all_engines) "every database engine" else Str.join_with(["SQLite"].concat(names), " and ")
-	}
-}
-
-expect Release.options(["app", "--release", "dist"], "/w") == Ok({ dir: "/w/app", out: "/w/dist", target: "", opt: "" })
-expect Release.options(["app", "--release", "dist", "--target", "arm64musl"], "/w") == Ok({ dir: "/w/app", out: "/w/dist", target: "arm64musl", opt: "" })
-expect Release.options(["app", "--release", "dist", "--opt", "dev"], "/w") == Ok({ dir: "/w/app", out: "/w/dist", target: "", opt: "dev" })
-expect Release.options(["app", "--release", "dist", "--opt", "fast"], "/w").is_err()
-expect {
-	read = Release.options(["app", "--release", "dist", "--target", "windows"], "/w")
-	match read {
-		Err(Usage(_)) => Bool.True
-		Ok(_) => Bool.False
-	}
-}
-expect {
-	read = Release.options(["app", "--release"], "/w")
-	match read {
-		Err(Usage(_)) => Bool.True
-		Ok(_) => Bool.False
 	}
 }

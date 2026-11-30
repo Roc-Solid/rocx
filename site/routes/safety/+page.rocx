@@ -15,7 +15,7 @@ import ../../Ui/Refusals
 
 meta = {
 	title: "Safety",
-	description: "How rocx keeps data out of markup: an opaque Html type, escaping, names checked in hand-written markup, safe URLs, refused attributes, handlers that are never script, a same-origin check for requests, cookies that are Secure behind HTTPS, and rocx lint.",
+	description: "How rocx keeps data out of markup: an opaque Html type, escaping, names checked in hand-written markup, safe URLs, refused attributes, handlers that are never script, a same-origin check for requests, cookies that are Secure behind HTTPS, and rocx check.",
 	toc: [
 		{ id: "opaque", label: "Html is opaque" },
 		{ id: "names", label: "Names in hand-written Roc" },
@@ -24,7 +24,7 @@ meta = {
 		{ id: "refused", label: "What the build refuses" },
 		{ id: "handlers", label: "Handlers aren't script" },
 		{ id: "origin", label: "Requests from other sites" },
-		{ id: "lint", label: "rocx lint" },
+		{ id: "check", label: "rocx check" },
 	],
 }
 
@@ -95,7 +95,7 @@ view! = |_|
 				<li>
 					<strong>A <code>{"<script>"}</code></strong> is written only as a <code>.rocx</code> file has
 					it, with its text as written there (<code>Html.source_text</code>, which
-					<a href="#lint"><code>rocx lint</code></a> refuses in hand-written Roc). One built from text, a
+					<a href="#check"><code>rocx check</code></a> refuses in hand-written Roc). One built from text, a
 					hole, or only a <code>src</code> is left out.
 				</li>
 			</ul>
@@ -188,14 +188,14 @@ view! = |_|
 				<code>rocx new</code> makes has it in <code>routes/+middleware.roc</code>.
 			</p>
 
-			<Heading id="lint">rocx lint</Heading>
+			<Heading id="check">rocx check</Heading>
 			<p>
 				<code>Html.source_text</code> is how rocx writes a <code>{"<script>"}</code>'s or
 				<code>{"<style>"}</code>'s text from the file. In hand-written Roc it would put any string in a page
-				as markup, so <code>rocx lint</code> refuses it there. Run it in CI beside <code>rocx check</code>
-				(<a href={"${Paths.tooling}#commands"}>tooling</a>).
+				as markup, so <code>rocx check</code> refuses it there, a call and not a mention (in a comment or a
+				string). Run it in CI (<a href={"${Paths.tooling}#check"}>tooling</a>).
 			</p>
-			<Code source={"$ rocx lint app\n✗ app/Sneaky.roc:1: Html.source_text puts text in a page as markup; only rocx may write it"} numbers={Bool.False} plain />
+			<Code source={"$ rocx check app\n✗ app/Sneaky.roc:1: Html.source_text puts text in a page as markup; only rocx may write it"} numbers={Bool.False} plain />
 		</NoHydration>
 	</>
 

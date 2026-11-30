@@ -397,7 +397,7 @@ export function links(message) {
 }
 
 /**
- * The path of a component's story in a dev build's catalog (`rocx build --dev`): `module` as rocx
+ * The path of a component's story in a dev build's catalog (`rocx generate --dev`): `module` as rocx
  * names it (`Ui/Callout`), the story's `name` ("Tip"), and its `component` when it isn't the module's.
  * A story is the component as it looks, in the app's layout: a test can fetch it, or open it.
  */

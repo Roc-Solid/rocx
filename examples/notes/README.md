@@ -210,11 +210,11 @@ http://127.0.0.1:8080/api/me`), and http://127.0.0.1:8080/openapi.html describes
 ## Test it
 
 ```sh
-just examples notes           # build, type-check, lint, the SQL, the expects and the node tests
+just examples notes           # build, check, the SQL, the expects and the node tests
 just examples-release notes   # rocx build, then the node tests against a server built --opt=speed
 ```
 
-`just examples` builds the app, type-checks the server's and the browser's programs, lints it,
+`just examples` builds the app, checks it (the server's and the browser's programs type-checked),
 checks its SQL (`rocx check --sql`), and runs the `expect`s and the node tests. For a quick type
 check alone, run `../../bin/rocx check` in `examples/notes` (exit 1 on an error, 2 on warnings).
 

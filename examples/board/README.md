@@ -191,7 +191,7 @@ From the repository's root:
 just examples board
 ```
 
-That builds the app, type-checks both programs, lints it, checks its SQL against SQLite
+That builds the app, checks it (both programs type-checked), checks its SQL against SQLite
 (`rocx check --sql`), runs the `expect`s and the node tests. `just examples-release board` builds it
 as it is deployed (`rocx build`) and runs the node tests against a server built with `--opt=speed`.
 To run the parts yourself:

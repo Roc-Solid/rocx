@@ -2,11 +2,13 @@
 ## needs of site/, written before the site's wasm and server are built (`just dev`, `just site`,
 ## the tests). In order:
 ##
-## 1. site/Generated/PlatformReference.roc (SiteReference), ExampleApps.roc (from
+## 1. site/Generated/PlatformReference.roc and CommandReference.roc (SiteReference: the platform's
+##    `##` comments, and rocx help's pages), ExampleApps.roc (from
 ##    site/example-apps.json, which site/example-apps.mjs measures), DbBench.roc (from
 ##    site/sqlite-vs-turso.json) and JsBench.roc (from site/js-framework-benchmark.json,
 ##    benchmarks/jsframework/run.mjs's): before rocx build, which copies them into the browser's copy;
-## 2. rocx build site --client site/build/client (with the stories, for a dev build);
+## 2. rocx generate site --client site/build/client (with the stories, for a dev build), and its
+##    hand-written Roc refused where it calls `Html.source_text`, as `rocx check` refuses an app's;
 ## 3. the server platform's copy of the modules both platforms have;
 ## 4. site/Generated/Sources.roc (SiteSources, from the parts site/sources.json lists), which quotes
 ##    what rocx build wrote, and the browser's copy of it.
@@ -21,7 +23,9 @@ import pf.File
 import pf.Stderr
 import pf.Time
 import Build
+import Commands
 import Fs
+import Help
 import SiteReference
 import SiteSources
 import Text
@@ -50,6 +54,7 @@ Site := [].{
 	prepare_unlocked! = |root, rocx, dev| {
 		generated = Fs.join([root, "site", "Generated"])
 		Site.write_if_changed!(Fs.join([generated, "PlatformReference.roc"]), SiteReference.module_text(SiteReference.platform_reference!(root)?))
+		Site.write_if_changed!(Fs.join([generated, "CommandReference.roc"]), SiteReference.commands_text(Help.pages))
 		facts = Value.parse(Fs.read_or_empty!(Fs.join([root, "site", "example-apps.json"]))) ?? Null
 		Site.write_if_changed!(Fs.join([generated, "ExampleApps.roc"]), Site.example_apps_module(facts, Site.shot_files!(Fs.join([root, "site", "static", "shots"]))))
 		bench = Value.parse(Fs.read_or_empty!(Fs.join([root, "site", "sqlite-vs-turso.json"]))) ?? Null
@@ -60,6 +65,12 @@ Site := [].{
 		built = Build.build!(["site"], { client: Some("site/build/client"), cwd: root, dev, rocx: root })?
 		if !built.ok {
 			return Err(Problem("rocx build failed:\n${Str.join_with(built.said, "\n")}"))
+		}
+		# Html.source_text in the site's hand-written Roc, refused as `rocx check` refuses an app's
+		# (D-172): `just check` type-checks the site after this step.
+		raw = Commands.source_texts!(Fs.join([root, "site"]))
+		if !raw.is_empty() {
+			return Err(Problem(Str.join_with(raw.map(|found| Commands.source_text_said(Fs.relative(root, found.path), found.line)), "\n")))
 		}
 		Site.sync_shared!(root)
 		# The sources the pages show, which quote what rocx build wrote, so they come after it; and

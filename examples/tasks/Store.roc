@@ -5,7 +5,7 @@ import Tasks
 
 ## The app's data in SQLite, a file beside the server (the tables are
 ## `migrations/0001_tables.sql`). Only the endpoints (`routes/**/+server.roc`) use it: it imports
-## `pf.Db`, which only the server has, so no page or component may import it (`rocx build --client`
+## `pf.Db`, which only the server has, so no page or component may import it (`rocx generate --client`
 ## warns if one does).
 Store := [].{
 

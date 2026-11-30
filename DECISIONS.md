@@ -10537,3 +10537,110 @@ it are done, and a member's news only once one's own moves are; (c) would be bui
 
 **Reversible:** yes: each is an addition back (a store over memos, `latest!` as `read!()`,
 `with_fields` writing a query), and the entanglement a rule in `end_transition`.
+
+## D-172 rocx's commands, trimmed: `rocx build` read once, `rocx lint` in `rocx check`, a page and an endpoint never at one path, no `rocx qr`, each command described once
+
+**Status.** Built (2026-11-30), from an audit of the framework that the maintainer approved; refusing
+a page and an endpoint at one path, folding `rocx lint` into `rocx check`, dropping `rocx qr` and
+making the docs' command reference from `rocx help` were the maintainer's calls during it. It
+supersedes D-100's pairs (a page and an endpoint answering one path by `Accept`, with `Vary`) and
+D-100's lint (`rocx lint --pairs`).
+
+**Context.**
+- `rocx build` read its words three times: `BuildArgs.read` made them the D-107 words, `main.roc`
+  turned those back into the words from before D-107 (`dir --release out`, `dir --static out`,
+  `dir --image out.tar`), and `Release.options`, `Static.options` and `Image.options` each read them
+  again. The old words still worked, and `--client`, `--dev` or two directories ran `rocx generate`
+  instead, saying nothing.
+- `rocx check` took `--sql` only right after `check`: `rocx check app --sql` ran `app` as a command.
+  The `--` of `rocx check -- <command>` could be left out, for the same reason.
+- `rocx lint` refused `Html.source_text` in hand-written Roc, and warned of a page and an endpoint
+  at one path (`--pairs error` failed on it, `--pairs off` said nothing). Every caller ran it beside
+  `rocx check` (`just check`, `just examples-check`, the template's test), and the safety page told
+  apps to. A pair still answered, chosen by `Accept`, with `Vary: Accept` on every answer: code in
+  the router that only test fixtures used.
+- `rocx agents` wasn't one of the commands that run the version an app names, so it wrote the running
+  rocx's block, while `rocx check` compared the app's with its own version's: an app on another
+  version was told to run `rocx agents` every time it was checked.
+- `rocx qr` printed a QR code, and nothing ran it: `rocx dev --android --lan` draws its code with
+  packages/qr itself.
+- The commands were described in three places, each in its own words, which had drifted apart:
+  `rocx help`'s pages (Help.roc), README's "Commands" block, and the docs' tooling page.
+- The docs' excerpts (which part of which file a page shows) were specs in rocx (SiteSources.roc's
+  `specs`, and a `Pattern` union named after site content), so changing one listing meant rebuilding
+  rocx.
+
+**Options.**
+1. *A page and an endpoint at one path:* keep answering them by `Accept`, with a lint an app sets
+   (D-100); or refuse them in every build.
+2. *The source_text lint:* a command of its own; part of `rocx check`; or refused by every build.
+   Every build was ruled out: server/test/app, the server platform's own test program, calls
+   `Html.source_text` on purpose.
+3. *The commands' docs:* three places written by hand; or one, Help's pages, which the site's
+   reference is made from (as D-015's platform reference is made from the `##` comments).
+
+**Decision.** Refuse the pairs in every build; the lint is `rocx check`'s; Help's pages are the one
+description.
+
+- **`rocx build`** reads its words once, in `BuildArgs.read`, into what the build was asked:
+  `Release(Release.Asked)`, `Image(Image.Asked)` or `Static(Static.Asked)`, which `Release.run!`,
+  `Image.run!` and `Static.run!` take as they are. The words from before D-107 are refused, each
+  saying what to write instead: `--release <out>`, `--image <file.tar>` and `<dir> --static <out>`
+  are `--out`'s; `--client`, `--dev` and several directories are `rocx generate`'s. A flag the build
+  doesn't take (`--tag` without `--image`, `--base` without `--static`, `--opt` with it) is refused.
+- **`rocx check`** reads `--sql` anywhere before `--`. `rocx check -- <command>` has nothing before
+  its `--`, and is for the repository's scripts (packages/testing, `just check`'s site, check-times,
+  the site's report): it leaves the help and the docs, which give `rocx test` for an app's
+  `expect`s.
+- **A path is a page or an endpoint.** `Routes.route_table` refuses a folder with both (two groups'
+  folders at one path too), saying where the endpoint goes (`routes/api/` and the page's folders,
+  groups left out), so `rocx dev`, `rocx check`, `rocx build` and `rocx generate` all refuse it. The
+  router chooses by `Accept` (and says `Vary`) only where nothing is: the error page for a browser,
+  text for the rest. The test fixtures' endpoints moved under `api/`: test/e2e/app's members' (with
+  the page in a `(members)` group, which guards both) and things', web/test/nav's notes', drafts' and
+  items'.
+- **`rocx check`** refuses `Html.source_text` in the app's hand-written Roc (a call, not a mention in
+  a comment or a string), at its line, before the compiler runs: exit 1. The docs site's prepare step
+  refuses it in the site's own Roc, which `just check` then type-checks. `rocx lint` is gone and says
+  what does its job; it stays among the commands that run an app's version, so an app on a rocx from
+  before still runs its own.
+- **`rocx agents`** runs the version the app names, as `dev`, `build`, `generate`, `check`, `test`
+  and `routes` do.
+- **`rocx qr`** is gone and says so: packages/qr's `Qr.terminal` prints a code from Roc.
+- **Each command is described once**, in Help.roc's pages, which are records now (its usage lines,
+  paragraphs with code in backticks, and groups of options): `rocx help <command>` wraps them for a
+  terminal, and `rocx site prepare` writes them as site/Generated/CommandReference.roc
+  (SiteReference's `commands_text`), which the tooling page shows. README lists the commands and
+  points at both.
+- **The docs' excerpts are site/sources.json's**, which `rocx site prepare` reads: each a name, a file,
+  and what to show of it (the whole file, its first lines, definitions by name, a header's entries,
+  or lines found by how they start: `pick`, `picks`, `lines`, `excerpt`). Each pattern became the
+  starts of the lines it matched. site/Generated/Sources.roc came out byte for byte the same.
+
+| Before | Now |
+| --- | --- |
+| `rocx build . --release dist` | `rocx build` (or `--out dist`) |
+| `rocx build app --image app.tar` | `rocx build app --image --out app.tar` |
+| `rocx build site --static site/dist` | `rocx build site --static --out site/dist` |
+| `rocx build app --client out`, `--dev`, `rocx build a b` | `rocx generate app --client out`, `--dev`, `rocx generate a b` |
+| `rocx check app --sql` (ran `app`) | the app's SQL, as `rocx check --sql app` |
+| `rocx lint app` | `rocx check app` |
+| `routes/lists/[id]/+page.rocx` beside `+server.roc` | the endpoint in `routes/api/lists/[id]/+server.roc` |
+| `rocx check -- roc test main.roc` | `rocx test` |
+| `rocx qr <text>` | `Qr.terminal` (packages/qr) |
+
+**Why.** One way to do each thing: one reader of a command's words, one place for the rules a check
+holds an app to, one description of each command. A URL that answers one thing gives a cache nothing
+to mix up, and a page's guard is its own folder's. A rule every caller ran as an error is part of
+the check, not an option of a second command. What a docs page shows is the site's content, so it
+is the site's file.
+
+**Costs.** An app with a pair moves its endpoint (the build says where to). Scripts with the old
+`rocx build` words, `rocx lint` or `rocx qr` change (each says what to write). A new function in
+packages/guard shows on its docs page only once site/sources.json lists it. The tooling page's
+command reference is Help's prose, plainer than the cards it replaces (no links inside a command's
+text). web/test/app, the browser platform's test programs, isn't linted any more: it was the one
+folder that wasn't an app that `just check` linted, and server/test/app, the server platform's,
+never was.
+
+**Reversible:** yes: each is an addition back.

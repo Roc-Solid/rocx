@@ -47,8 +47,8 @@ dist/server --static dist/static   # on PORT, 8080 unless set
 ```
 
 `rocx build --image` makes a container image instead, `hello.tar`. hello has no tests of its own;
-`just examples hello`, from the repository's root, builds, checks and lints it as the repository's
-checks do.
+`just examples hello`, from the repository's root, builds and checks it as the repository's checks
+do.
 
 ## Change something first
 

@@ -12,12 +12,12 @@ view! = |_| {
 	keeping = use_submission!(Api.kept({}))
 	<section class="drafts">
 		<h1>Drafts</h1>
-		<form class="emptying" method="post" action="/drafts">
+		<form class="emptying" method="post" action="/api/drafts">
 			<input name="note" value={emptying.field!("note")} />
 			<button type="submit">Save</button>
 			<p class="state">{if (emptying.emptied!()) "emptied" else "as typed"}</p>
 		</form>
-		<form class="keeping" method="post" action="/drafts/kept" data-rocx-keep>
+		<form class="keeping" method="post" action="/api/drafts/kept" data-rocx-keep>
 			<input name="note" value={keeping.field!("note")} />
 			<button type="submit">Save, keeping it</button>
 			<p class="state">{if (keeping.emptied!()) "emptied" else "as typed"}</p>

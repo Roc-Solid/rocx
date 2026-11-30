@@ -2,6 +2,9 @@
 // into bin/rocx): each function here is one of rocx's, run by `rocx internal` with its arguments as
 // JSON, its answer back as JSON.
 import { spawnSync } from "node:child_process";
+import { closeSync, mkdtempSync, openSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { rocxBinary } from "../server/build.mjs";
 
 /** A problem in a .rocx file, at a line and column (both from 1). */
@@ -18,9 +21,26 @@ export class RocxError extends Error {
 /** `roc fmt` couldn't read the code: its reasons, at the file's lines. */
 export class FormatError extends Error {}
 
-/** One of rocx's functions, by name, given `args`; what it answers, or what it throws. */
+/** One of rocx's functions, by name, given `args`; what it answers, or what it throws. The call is
+ * rocx's stdin as a file, not spawnSync's `input`: on macOS, Node can stop writing an input bigger
+ * than the socket's buffer (8 KiB) partway and wait for ever, while rocx waits for the rest (it hung
+ * test/format.test.mjs; `/bin/cat` hangs the same way). */
 export function call(fn, ...args) {
-	const run = spawnSync(rocxBinary(), ["internal"], { input: JSON.stringify({ fn, args }), encoding: "utf8", maxBuffer: 1 << 30 });
+	const dir = mkdtempSync(join(tmpdir(), "rocx-call-"));
+	let input;
+	try {
+		writeFileSync(join(dir, "call.json"), JSON.stringify({ fn, args }));
+		input = openSync(join(dir, "call.json"), "r");
+	} finally {
+		// Gone at once: the open file is read through `input`.
+		rmSync(dir, { recursive: true, force: true });
+	}
+	let run;
+	try {
+		run = spawnSync(rocxBinary(), ["internal"], { stdio: [input, "pipe", "pipe"], encoding: "utf8", maxBuffer: 1 << 30 });
+	} finally {
+		closeSync(input);
+	}
 	if (run.error) throw run.error;
 	let answer;
 	try {

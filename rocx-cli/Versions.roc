@@ -19,9 +19,11 @@ import Text
 
 Versions := [].{
 
-	## The commands that work on an app, and so run the version it wants.
+	## The commands that work on an app, and so run the version it wants: `agents` too, whose block
+	## `rocx check` holds to that version's; and `lint`, gone since D-172, which an app on a rocx from
+	## before runs there.
 	app_commands : List(Str)
-	app_commands = ["dev", "build", "generate", "check", "test", "routes", "lint"]
+	app_commands = ["dev", "build", "generate", "check", "test", "routes", "agents", "lint"]
 
 	## Where releases come from: `ROCX_RELEASES` (a URL, or a directory laid out as one), else
 	## GitHub's.
@@ -328,17 +330,13 @@ Versions := [].{
 	## (`--server`, `--client`) take no value.
 	app_dir : Str, List(Str) -> Str
 	app_dir = |command, words| {
-		valued = if (command == "routes") [] else ["--port", "--client", "--base", "--route", "--built", "--release", "--target", "--engine", "--server", "--out", "--tag"]
+		valued = if (command == "routes") [] else ["--port", "--opt", "--client", "--base", "--route", "--built", "--target", "--engine", "--server", "--out", "--tag"]
 		var $value_next = Bool.False
-		var $previous = ""
 		for word in words {
-			# `--image <file.tar>` (before D-107): the file isn't the app.
-			skip = $previous == "--image" and word.ends_with(".tar")
-			$previous = word
 			if word == "--" {
 				return "."
 			}
-			if $value_next or skip {
+			if $value_next {
 				$value_next = Bool.False
 			} else if valued.contains(word) {
 				$value_next = Bool.True
@@ -354,7 +352,7 @@ expect Versions.app_dir("dev", ["--port", "9000", "app", "--", "--dev"]) == "app
 expect Versions.app_dir("check", ["--sql", "examples/notes", "--engine", "turso"]) == "examples/notes"
 expect Versions.app_dir("check", ["--", "roc", "check", "x/main.roc"]) == "."
 expect Versions.app_dir("dev", []) == "."
-expect Versions.app_dir("build", ["site", "--release", "out", "--target", "arm64musl"]) == "site"
+expect Versions.app_dir("build", ["site", "--out", "out", "--target", "arm64musl"]) == "site"
 expect Versions.app_dir("build", ["--client", "out", "site"]) == "site"
 expect Versions.app_dir("routes", ["--client", "site"]) == "site"
 expect Versions.first_word("2026.11.25 1714d3c rocx-fork-4674b5973d\n") == "2026.11.25"
@@ -362,7 +360,9 @@ expect Versions.is_version("2026.11.25.2")
 expect !Versions.is_version("../x")
 expect !Versions.is_version("1.0/2")
 expect !Versions.is_version("")
-expect Versions.app_dir("build", ["--image", "build/app.tar", "--tag", "app:1"]) == "."
+expect Versions.app_dir("build", ["--image", "--out", "build/app.tar", "--tag", "app:1"]) == "."
+expect Versions.app_dir("build", ["--opt", "speed", "app"]) == "app"
+expect Versions.app_dir("agents", ["--force", "app"]) == "app"
 expect Versions.app_dir("build", ["--static", "--out", "site/dist", "site"]) == "site"
 
 expect Versions.compiler_name("Roc compiler version rocx-fork-a1714c98de\n") == "rocx-fork-a1714c98de"

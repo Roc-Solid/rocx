@@ -3,13 +3,14 @@ import ../../Ui/Heading
 import ../../Ui/Callout
 import ../../Ui/Code
 import ../../Generated/Sources
+import ../../Generated/CommandReference
 import ../../Generated/Paths
 import ../../Ui/PageHero
 import ../../Ui/TableWrap
 
 meta = {
 	title: "Tooling",
-	description: "The rocx command: new, dev, build (a release, an image, a static copy), generate, check (an app, its SQL, a command's reports), test, lint, routes, fmt, agents, render, qr and upgrade; compiler errors reported at your .rocx lines; editor support; stories; how an app is built for production.",
+	description: "The rocx command: new, dev, build (a release, an image, a static copy), generate, check (an app and its SQL), test, routes, fmt, agents, render and upgrade, as rocx help says them; compiler errors reported at your .rocx lines; editor support; stories; how an app is built for production.",
 	toc: [
 		{ id: "commands", label: "Commands" },
 		{ id: "errors", label: "Errors at your lines" },
@@ -35,301 +36,15 @@ view! = |_|
 			<Heading id="commands">Commands</Heading>
 			<p>
 				<code>dir</code> is an app's folder (the one with <code>routes/</code>), the current one by
-				default. <code>rocx</code> or <code>rocx --help</code> lists the commands; <code>rocx help build</code>
-				or <code>rocx build --help</code> shows one command's options. At a terminal, each build step
-				shows a <code>✓</code> and its time; in a pipe, in CI or with <code>NO_COLOR</code> set, the
-				output is plain text.
+				default. <code>rocx</code> or <code>rocx --help</code> lists the commands by what they're for;
+				<code>rocx help build</code> or <code>rocx build --help</code> shows one command's page, which is
+				what this list is made from. At a terminal, each build step shows a <code>✓</code> and its time;
+				in a pipe, in CI or with <code>NO_COLOR</code> set, the output is plain text.
 			</p>
-			<div class="commands">
-				<div class="command">
-					<p class="command-usage">rocx new {"[dir]"}<span>--db sqlite|postgres|turso</span></p>
-					<p>
-						Makes an app from rocx's template in <code>dir</code>, which must be empty or new (asked for
-						at a terminal). People sign in with the <a href={Paths.ecosystem_auth}>auth package</a> (an
-						email link; Google and GitHub once their keys are set; any address under
-						<code>rocx dev</code>; two-factor for those who turn it on), into the app's own users table.
-						Other sites' posts are refused, guard's security headers are on, and sign-in mail is rate
-						limited. The database is SQLite unless you pick another (it asks at a terminal).
-						<code>.rocx-version</code> names the app's rocx version (commit it); <code>.rocx</code> is the
-						link the app's header reaches the platform and packages through (gitignore it). From a clone
-						of the repository, <code>.rocx</code> links to the clone and there is no
-						<code>.rocx-version</code>. It also writes <code>AGENTS.md</code> and <code>CLAUDE.md</code>
-						(<a href="#agents">rocx agents</a>). The app's <code>README.md</code> says what to change
-						first.
-					</p>
-				</div>
-				<div class="command">
-					<p class="command-usage">rocx dev {"[dir]"}<span>--port 8080</span><span>--opt dev|size|speed</span><span>--android {"[--lan]"}</span><span>-- {"<server options>"}</span></p>
-					<div>
-						<p>
-							Serves the app at <code>http://localhost:8080</code> in development mode. Each save rebuilds
-							it, restarts the server and reloads open pages. A failing build's errors show at their
-							<code>.rocx</code> lines while the last good build keeps running. The first run writes the
-							smallest <code>main.roc</code> if there is none. Each start also checks the app's SQL
-							(<code>rocx check --sql</code>). At a terminal it opens with the app's address and database,
-							and the server lists the places to open under it (the stories, the mailbox, the sign-in
-							page, the OpenAPI page).
-						</p>
-						<p>
-							The port is <code>--port</code>, else <code>PORT</code>, else 8080. Options after
-							<code>--</code> go to the server (<code>--database-url postgres://…</code>), which also reads
-							its environment (<code>DATABASE_URL</code>). A <code>.env</code> in the folder you run it in
-							(<code>SMTP_URL=…</code> lines) goes to the server and its SQL check as
-							<code>--env-file .env</code>; the environment wins. Development mode adds the
-							<a href="#stories">stories</a> (<code>/__rocx/stories</code>), plugins' development pages
-							(the email package's <a href={"${Paths.ecosystem_email}#mailbox"}>mailbox</a>) and crash
-							messages in 500 answers.
-						</p>
-						<p>
-							Builds use Roc's fast-compiling development backend (<code>--opt dev</code>: seconds).
-							<code>--opt size</code> or <code>--opt speed</code> builds both programs as a release does,
-							to try what ships.
-						</p>
-						<p>
-							<code>--android</code> also builds for Android: it installs a development client on an
-							emulator or a USB-connected phone, and reloads it on each save. <code>--lan</code> also
-							serves the app on your network and prints a QR code for a phone on the same Wi-Fi. This
-							needs the Android SDK and NDK; the <a href={Paths.examples_pomodoro}>pomodoro</a> example
-							runs this way.
-						</p>
-					</div>
-				</div>
-				<div class="command">
-					<p class="command-usage">rocx build {"[dir]"}<span>--out dist</span><span>--target arm64musl</span><span>--opt speed|size|dev</span></p>
-					<p>
-						Builds the app to deploy: <code>dist/server</code>, optimized for speed, and
-						<code>dist/static</code>, the app's <code>static/</code> and the browser's files (wasm
-						optimized for size). Run <code>dist/server --static dist/static</code> behind a TLS proxy
-						(Caddy, say). <code>--target</code> is <code>arm64mac</code>, <code>x64mac</code>, or
-						<code>arm64musl</code> or <code>x64musl</code> (static Linux executables for a container).
-						<code>--opt</code> builds both programs at one level. The server has only the database engine
-						the program names (SQLite if none); a Linux build has no debug info. The build replaces
-						<code>dist</code> (or <code>--out</code>) only when complete; that folder must be empty or an
-						earlier build (with a <code>server</code>).
-					</p>
-				</div>
-				<div class="command">
-					<p class="command-usage">rocx build {"[dir]"} --image<span>--out {"<name>.tar"}</span><span>--tag name:tag</span></p>
-					<p>
-						The release as a container image, which rocx writes itself: no Dockerfile, no Docker. The
-						server is a static Linux executable with its TLS roots inside, so the image has no base and
-						one layer: <code>/app/server</code>, <code>/app/static</code>, a user to run as (65532),
-						<code>/tmp</code>, and <code>/app/data</code> for a volume (a SQLite app's
-						<code>data/app.db</code>). It runs in <code>/app</code> on <code>PORT</code> 8080. The output is
-						an OCI image tar, <code>{"<name>.tar"}</code> after the app's folder (or <code>--out</code>),
-						for <code>docker load -i</code> or podman. <code>--tag</code> defaults to the folder's name,
-						<code>:latest</code>; <code>--target</code> is <code>arm64musl</code> or <code>x64musl</code>
-						(default: this machine's processor). <code>--opt</code> works as above. Settings are
-						environment variables (<code>docker run -e PUBLIC_URL=…</code>).
-					</p>
-				</div>
-				<div class="command" id="static">
-					<p class="command-usage">rocx build {"[dir]"} --static<span>--out dist</span><span>--base /path/</span><span>--route {"<path>"}</span><span>--built {"<build>"}</span><span>-- {"<server options>"}</span></p>
-					<div>
-						<p>
-							Writes the app as static files into <code>dist/</code> (or <code>--out</code>) for a host
-							with no server: GitHub Pages, a CDN, any web server. It builds for production, runs the
-							server on a free port, and saves <code>/</code>, every page whose path has no params, and
-							every page they link to, each as <code>{"<path>/index.html"}</code>. Beside them go
-							<code>404.html</code> (for paths nothing answers), the app's <code>static/</code>, and
-							<code>rocx/</code> (the runtime and the wasm). Each page carries the answers to its reads, so
-							its data needs no server. This site is built this way.
-						</p>
-						<p>
-							<code>--base</code> puts every URL under a path (<code>--base /docs/</code> for
-							<code>example.github.io/docs/</code>). <code>--route</code> adds a path no page links to: a
-							page with params (<code>/blog/hello</code>) or an endpoint's answer as a file
-							(<code>/feed.xml</code>). <code>--built</code> uses a build you made (its
-							<code>server</code> and <code>client/static</code>). The copy replaces its folder only when
-							complete; the folder must be empty or an earlier copy.
-						</p>
-						<p>
-							The build lists what only a server can answer, which the copy leaves out: methods that write
-							(<code>post!</code>), events and channels, pages behind a directory's middleware (it runs per
-							request), pages with params no link or <code>--route</code> reached, and links to paths that
-							answered an error.
-						</p>
-					</div>
-				</div>
-				<div class="command">
-					<p class="command-usage">rocx generate {"[dir]…"}<span>--client {"<out>"}</span><span>--dev</span></p>
-					<div>
-						<p>
-							Only the code generation <code>rocx build</code> and <code>rocx dev</code> start with, for
-							editors and scripts. Each <code>.rocx</code> file under the folders becomes a
-							<code>.roc</code> file beside it, its markup as calls to the platform's <code>Html</code>.
-							For an app it also writes <code>Generated/</code>: <code>Routes.roc</code> (the router),
-							<code>Paths.roc</code> (typed links), <code>Api.roc</code> and <code>Handlers.roc</code> (the
-							endpoints' contract and handlers), <code>Styles.roc</code> (the stylesheet),
-							<code>App.roc</code> (which <code>main.roc</code> completes), <code>Root.roc</code> for an app
-							with pages (the page at the browser's path, in its layouts), and route files' own Roc.
-							Packages' components are copied into <code>{"Generated/<package>/"}</code>, and each folder
-							under <code>content/</code> becomes <code>{"Generated/Content/<Name>.roc"}</code>, listing its
-							Markdown files.
-						</p>
-						<p>
-							<code>--client</code> also writes the browser's copy of the app into
-							<code>{"<out>"}</code>: endpoints without their handlers (method, URL and types kept),
-							<code>{"<NoHydration>"}</code>s without children, and only the imports still used. For an app
-							with pages, it adds the browser's <code>main.roc</code> and <code>static/rocx/</code>:
-							<code>start.js</code>, the runtime, and the stylesheet named by its content
-							(<code>styles-<var>hash</var>.css</code>). The runtime is minified (about half the size with
-							brotli), except in a <code>--dev</code> build. A build to deploy (<code>rocx build</code>, with
-							or without <code>--image</code> or <code>--static</code>) ships only the runtime code the app's
-							wasm and pages reach:
-							in-place navigation only for an app of several pages (or one that navigates), and drags,
-							pointer positions and glides only where its markup has them. An app of endpoints alone has no
-							browser program, and the build says so. When the browser's copy reaches a module that
-							imports something server-only (<code>pf.Db</code>, directly or not), the build warns at the
-							page's or component's import, before the browser's build fails far from it.
-						</p>
-						<p><code>--dev</code> also builds the <a href="#stories">stories</a> and their catalog.</p>
-					</div>
-				</div>
-				<div class="command">
-					<p class="command-usage">rocx check {"[dir]"}</p>
-					<p>
-						Builds the app from its sources (never an older build's files) as <code>rocx dev</code> does,
-						then type-checks the server's program and, for an app with pages, the browser's. Each problem
-						shows at its <code>.rocx</code> line. Exits 0 when clean, 1 on an error, 2 on warnings only,
-						rocx's own included: a <code>match</code> arm's value or a list row's item given to a
-						component that reads it once (<a href={"${Paths.components}#control"}>if, match and .map</a>).
-						Needs a <code>main.roc</code>. Run it in CI.
-					</p>
-				</div>
-				<div class="command">
-					<p class="command-usage">rocx test {"[dir]"}</p>
-					<p>
-						Builds the app as <code>rocx check</code> does, then runs its <code>expect</code>s with rocx's
-						compiler, each failure at its <code>.rocx</code> line. Exits 1 if one fails.
-					</p>
-				</div>
-				<div class="command">
-					<p class="command-usage">rocx check -- {"<command>"}</p>
-					<p>
-						Runs a command (<code>roc check</code>, <code>roc build</code>, <code>just check</code>) and
-						points the compiler reports it prints at the <code>.rocx</code> files
-						(<a href="#errors">errors at your lines</a>). Exits with the command's code.
-					</p>
-				</div>
-				<div class="command">
-					<p class="command-usage">rocx check --sql {"[dir]"}<span>--engine sqlite|turso</span><span>--verbose</span><span>-- {"<server options>"}</span></p>
-					<div>
-						<p>
-							Checks the app's SQL with its own database engine, and its row types with the compiler.
-							Each string statement at a <code>Db.all!</code>, <code>Db.one!</code> or
-							<code>Db.run!</code> is prepared on a scratch database built from the migrations: a
-							temporary file for SQLite or Turso, or a database created, then dropped, on the Postgres
-							server <code>--database-url</code> (or <code>DATABASE_URL</code>) names. It reports SQL the
-							engine refuses, parameters that don't match their statement and row types that don't fit,
-							at their lines, and exits 1 (<a href={"${Paths.platform_database}#checked"}>how it
-							works</a>).
-						</p>
-						<p>
-							<code>--engine</code> checks a SQLite app on Turso, or a Turso app on SQLite.
-							<code>--verbose</code> also lists the calls it couldn't check, such as SQL built at run
-							time. It reads no <code>.env</code> by itself: <code>-- --env-file .env</code> gives it
-							one.
-						</p>
-					</div>
-				</div>
-				<div class="command">
-					<p class="command-usage">rocx lint {"[--pairs warn|error|off] <dir>…"}</p>
-					<p>
-						Refuses <code>Html.source_text</code> in hand-written <code>.roc</code> files under the
-						folders: it puts any string in a page as markup (<a href={"${Paths.safety}#lint"}>why</a>).
-						Mentions in comments or strings don't count. Exits 1 if a file calls it. It also warns of a
-						folder under <code>routes/</code> with both a page and an endpoint, saying where the endpoint
-						goes under <code>routes/api/</code> (<a href={"${Paths.routing}#endpoints"}>a path is one or
-						the other</a>): <code>--pairs error</code> fails on it, <code>--pairs off</code> says nothing.
-					</p>
-				</div>
-				<div class="command">
-					<p class="command-usage">rocx routes {"[dir]"}<span>--server</span><span>--client</span></p>
-					<p>
-						Lists an app's routes: each method and path, and the middleware around it, outermost first
-						(<a href={"${Paths.routing}#middleware"}>what runs, in what order</a>). <code>--server</code>
-						lists only the endpoints; <code>--client</code> only the pages (the error page too).
-					</p>
-				</div>
-				<div class="command">
-					<p class="command-usage">rocx fmt {"<path>…"}<span>--check</span></p>
-					<p>
-						Formats the Roc in each <code>.rocx</code> file, and each <code>.roc</code> file rocx didn't
-						write, under the paths, with <code>roc fmt</code>: rocx's compiler (an installed version's, a
-						clone's <code>.tools/roc-active</code>, else the one <code>ROC</code> names), else the
-						<code>roc</code> on your <code>PATH</code>. Markup and the Roc in its holes stay as written:
-						markup moves only with the code around it, and <code>{"<pre>"}</code> or
-						<code>{"<textarea>"}</code> text never moves. <code>--check</code> lists unformatted files, and
-						exits 1 if there are any.
-					</p>
-				</div>
-				<div class="command" id="render">
-					<p class="command-usage">rocx render {"<url>"}<span>-o out.mp4</span><span>-o out.webm</span><span>-o frames/</span><span>--player n|label</span><span>--scale 2</span><span>--from n --to n</span><span>--crf 18</span></p>
-					<div>
-						<p>
-							Films the video on the page at <code>url</code> (the
-							<a href={Paths.ecosystem_video}>video package</a>'s <code>{"<Player>"}</code>) a frame at a
-							time in Chromium's headless shell. Each frame is the same however long it took to draw, so
-							two renders are the same. ffmpeg writes <code>.mp4</code> (H.264) and <code>.webm</code>
-							(VP9); a folder (ending in <code>/</code>) gets the frames as PNGs. Without
-							<code>-o</code>, it writes <code>video.mp4</code>.
-						</p>
-						<p>
-							<code>--player</code> picks the page's player by its index from 0 or its
-							<code>aria-label</code> (the first by default). <code>--scale</code> is device pixels to a
-							CSS pixel (2: a 1280-wide video is 2560). <code>--from</code> and <code>--to</code> film a
-							stretch, by frame. <code>--crf</code> is H.264's quality (lower is better and bigger).
-							Chromium is <code>$CHROME</code>, else Playwright's headless shell; ffmpeg is
-							<code>$FFMPEG</code>, the one on your <code>PATH</code>, or Nix's. The
-							<a href="#stories">stories' catalog</a> copies this command for a story.
-						</p>
-					</div>
-				</div>
-				<div class="command">
-					<p class="command-usage">rocx qr {"<text>"}<span>--pbm</span></p>
-					<p>
-						Prints the text as a QR code in the terminal (as <code>rocx dev --android --lan</code> does),
-						or as a PBM image with <code>--pbm</code>. A code holds at most 2,331 bytes.
-					</p>
-				</div>
-				<div class="command">
-					<p class="command-usage">rocx upgrade {"[version]"}</p>
-					<p>
-						Installs rocx (the latest, or the version you name) into <code>~/.rocx</code> as the default.
-						In an app, it also moves the app's <code>.rocx-version</code> and <code>.rocx</code> link to
-						it. Every command on an app runs the version the app names, installing it if needed, so a team
-						shares one version through the repository. A rocx from Nix leaves upgrading to Nix.
-					</p>
-				</div>
-				<div class="command" id="agents">
-					<p class="command-usage">rocx agents {"[dir]"}<span>--force</span></p>
-					<p>
-						Writes rocx's rules for coding agents into the app's <code>AGENTS.md</code>, as a block
-						between two markers, and a <code>CLAUDE.md</code> that imports it if there is none. The block
-						points at <code>.rocx/agents/guide.md</code>, the guide for the app's rocx version. Run it again
-						after an upgrade: it rewrites only the block, so the app's own notes stay. It refuses an edited
-						block without <code>--force</code>. <code>rocx check</code> says when the block is from
-						another version. <code>rocx new</code> writes both files.
-					</p>
-				</div>
-				<div class="command">
-					<p class="command-usage">rocx help {"[command]"}</p>
-					<p>The commands, or one command's usage and options (<code>rocx {"<command>"} --help</code> too).</p>
-				</div>
-				<div class="command">
-					<p class="command-usage">rocx --version</p>
-					<p>
-						Which rocx this is (an installed version's number, or a clone's commit), then the Roc
-						compiler it runs and where it is.
-					</p>
-				</div>
-			</div>
+			<div class="commands">{...CommandReference.commands.map(command_view)}</div>
 			<p>
-				Code generation (<code>rocx generate</code>, and the first step of <code>rocx dev</code>,
-				<code>rocx check</code> and <code>rocx build</code>) writes a file only when its content changes,
-				so watchers don't loop. It deletes the <code>.roc</code> files it wrote whose <code>.rocx</code>
-				file is gone, and stops at the first markup problem, with its line and column. Generated files end with a
+				Generated files (<code>rocx generate</code>'s, the first step of <code>rocx dev</code>,
+				<code>rocx check</code> and <code>rocx build</code>) end with a
 				<code># rocx: generated from …</code> line. Keep them out of version control: ignore
 				<code>Generated/</code>, <code>build/</code> and the <code>.roc</code> files beside your
 				<code>.rocx</code> files.
@@ -352,7 +67,7 @@ view! = |_|
 			</p>
 			<p>A file with a type mistake:</p>
 			<Code title="Posts.rocx" source={Sources.check_source} />
-			<p>and what <code>rocx check -- roc check Posts.roc</code> printed for it when this page was built:</p>
+			<p>and what <code>rocx check</code> printed for it when this page was built:</p>
 			<div class="report"><Code title="The compiler, through rocx check" source={Sources.check_report} numbers={Bool.False} plain /></div>
 			<Callout kind="tip" title="Reading a report">
 				<p>
@@ -528,7 +243,7 @@ view! = |_|
 				request, on GitHub's Linux runners on arm64.
 			</p>
 			<Code
-				source={"just setup   # the Roc fork, the pinned nightly, Zig and Rust if need be, into .tools/; then bin/rocx\njust db      # a Postgres in Docker, for the server platform (prints its DATABASE_URL)\njust test    # everything: the transpiler, both platforms, the packages, rocx new's template, the site in Chromium\njust check   # formatting, no package copied by hand, lint, and the site's and examples' type checks\njust dev     # this site, rendered per request, rebuilt and reloaded on save\njust site    # the static site, in site/dist"}
+				source={"just setup   # the Roc fork, the pinned nightly, Zig and Rust if need be, into .tools/; then bin/rocx\njust db      # a Postgres in Docker, for the server platform (prints its DATABASE_URL)\njust test    # everything: the transpiler, both platforms, the packages, rocx new's template, the site in Chromium\njust check   # formatting, no package copied by hand, and the site's and examples' checks\njust dev     # this site, rendered per request, rebuilt and reloaded on save\njust site    # the static site, in site/dist"}
 				numbers={Bool.False}
 			/>
 			<p>
@@ -539,6 +254,35 @@ view! = |_|
 			</p>
 		</NoHydration>
 	</>
+
+## A command, as `rocx help <command>` says it: how it is written, what it does, and its options.
+command_view = |command|
+	<div class="command" id={command.name}>
+		<div class="command-usage">{...command.usage.map(usage_view)}</div>
+		<div class="command-about">
+			{...command.about.map(|pieces| <p>{...pieces.map(inline_view)}</p>)}
+			{...command.options.map(|group| <dl class="command-options">{...group.map(option_view)}</dl>)}
+		</div>
+	</div>
+
+## A way to write it: the command, then each option on a line of its own.
+usage_view = |usage|
+	<p>
+		{usage.head}
+		{...usage.options.map(|option| <span>{option}</span>)}
+	</p>
+
+option_view = |option|
+	<div>
+		<dt><code>{option.flag}</code></dt>
+		<dd>{...option.what.map(inline_view)}</dd>
+	</div>
+
+inline_view = |piece|
+	match piece {
+		Text(text) => Html.text(text)
+		Mono(code) => <code>{code}</code>
+	}
 
 <style>
 	/* The commands, a card each: how it is written, and what it does. */
@@ -563,19 +307,55 @@ view! = |_|
 		font: 600 var(--size-sm) / 1.6 var(--mono);
 	}
 
+	/* A way to write it each: the command, then its options, a line each. */
+	.command-usage p {
+		margin: 0;
+	}
+
+	.command-usage p + p {
+		margin-top: var(--space-3);
+	}
+
 	.command-usage span {
 		display: block;
 		color: var(--text-muted);
 		font-weight: 400;
 	}
 
-	.command p:not(.command-usage) {
+	/* Its options: each flag, and what it does after it. */
+	.command-options {
+		margin: var(--space-3) 0 0;
+		color: var(--text-muted);
+		font-size: var(--size-sm);
+	}
+
+	.command-options div + div {
+		margin-top: var(--space-1);
+	}
+
+	.command-options dt,
+	.command-options dd {
+		display: inline;
+		margin: 0;
+	}
+
+	.command-options dt {
+		margin-right: 0.5ch;
+	}
+
+	.command-options dt code {
+		color: var(--text);
+		white-space: nowrap;
+	}
+
+	/* What it does, and its options. */
+	.command-about p {
 		margin: 0;
 		color: var(--text-muted);
 		font-size: var(--size-sm);
 	}
 
-	.command p:not(.command-usage) + p {
+	.command-about p + p {
 		margin-top: var(--space-2);
 	}
 

@@ -6,6 +6,7 @@
 ## (site/routes/platform/reference), and the site's test holds every effect to a doc comment
 ## (`undocumented`, through `rocx internal`), so neither can drift from the code.
 import Fs
+import Help
 import Text
 import Value
 
@@ -395,6 +396,92 @@ SiteReference := [].{
 		Str.join_with(lines, "\n")
 	}
 
+	## A command's usage lines as a page shows them: a line a terminal's width broke (one starting
+	## with spaces) joined to the one before.
+	usage_lines : List(Str) -> List(Str)
+	usage_lines = |lines|
+		lines.fold(
+			[],
+			|so_far, line|
+				if line.starts_with(" ") and !so_far.is_empty() {
+					so_far.drop_last(1).append("${so_far.last() ?? ""} ${Text.trim(line)}")
+				} else {
+					so_far.append(line)
+				},
+		)
+
+	## A usage line's parts as a page shows them: the command and what it takes (`rocx build [dir]
+	## --image`), then each option, its brackets gone (`--out <name>.tar`; `--route <path>…` for one
+	## that may come again).
+	usage_parts : Str -> { head : Str, options : List(Str) }
+	usage_parts = |line| {
+		bytes = line.to_utf8()
+		var $groups = []
+		var $start = 0
+		var $depth = 0
+		var $i = 0
+		while $i < bytes.len() {
+			b = Text.at(bytes, $i)
+			if b == '[' {
+				$depth = $depth + 1
+			} else if b == ']' and $depth > 0 {
+				$depth = $depth - 1
+			} else if b == ' ' and $depth == 0 {
+				if $i > $start {
+					$groups = $groups.append(Text.cut(bytes, $start, $i))
+				}
+				$start = $i + 1
+			}
+			$i = $i + 1
+		}
+		groups = if (bytes.len() > $start) $groups.append(Text.rest(bytes, $start)) else $groups
+		is_option = |group| group.starts_with("[-")
+		option = |group| {
+			again = if (group.ends_with("]…")) "…" else ""
+			"${group.drop_prefix("[").drop_suffix(again).drop_suffix("]")}${again}"
+		}
+		{ head: Str.join_with(groups.drop_if(is_option), " "), options: groups.keep_if(is_option).map(option) }
+	}
+
+	## rocx's commands as `rocx help` says them (Help's pages, D-172), as a Roc module
+	## (site/Generated/CommandReference.roc), for the docs' tooling page to show: each command's
+	## usage lines, its paragraphs and its options, their code in backticks as `Mono`.
+	commands_text : List(Help.Page) -> Str
+	commands_text = |pages| {
+		q = Text.roc_string
+		inline_list = |text| "[${Str.join_with(SiteReference.inlines(text).map(|piece| "${piece.kind}(${q(piece.text)})"), ", ")}]"
+		option = |each| "{ flag: ${q(each.flag)}, what: ${inline_list(each.what)} }"
+		group = |each| "[${Str.join_with(each.map(option), ", ")}]"
+		usage = |line| {
+			parts = SiteReference.usage_parts(line)
+			"{ head: ${q(parts.head)}, options: [${Str.join_with(parts.options.map(q), ", ")}] }"
+		}
+		command = |page| [
+			"\t\t{",
+			"\t\t\tname: ${q(page.name)},",
+			"\t\t\tusage: [${Str.join_with(SiteReference.usage_lines(page.usage).map(usage), ", ")}],",
+			"\t\t\tabout: [${Str.join_with(page.about.map(inline_list), ", ")}],",
+			"\t\t\toptions: [${Str.join_with(page.options.map(group), ", ")}],",
+			"\t\t},",
+		]
+		lines =
+			[
+				"## Written by `rocx site prepare` (rocx-cli/SiteReference.roc): rocx's commands as `rocx help`",
+				"## says them. Edit their pages in rocx-cli/Help.roc, not this one.",
+				"CommandReference := [].{",
+				"\tInline : [Text(Str), Mono(Str)]",
+				"\tOption : { flag : Str, what : List(Inline) }",
+				"\tUsage : { head : Str, options : List(Str) }",
+				"\tCommand : { name : Str, usage : List(Usage), about : List(List(Inline)), options : List(List(Option)) }",
+				"",
+				"\tcommands : List(Command)",
+				"\tcommands = [",
+			]
+				.concat(pages.join_map(command))
+				.concat(["\t]", "}", ""])
+		Str.join_with(lines, "\n")
+	}
+
 	# ---- As JSON, for the site's test (rocx internal) ----
 
 	item_value : Item -> Value
@@ -436,6 +523,11 @@ SiteReference := [].{
 		}
 }
 
+expect SiteReference.usage_lines(["rocx a [x]", "       [y]", "rocx a --b"]) == ["rocx a [x] [y]", "rocx a --b"]
+expect SiteReference.usage_parts("rocx build [dir] --image [--out <name>.tar] [--tag name:tag]") == { head: "rocx build [dir] --image", options: ["--out <name>.tar", "--tag name:tag"] }
+expect SiteReference.usage_parts("rocx fmt [--check] <path>…") == { head: "rocx fmt <path>…", options: ["--check"] }
+expect SiteReference.usage_parts("rocx build [dir] --static [--route <path>]… [-- server options…]") == { head: "rocx build [dir] --static", options: ["--route <path>…", "-- server options…"] }
+expect SiteReference.usage_parts("rocx dev [dir] [--android [--lan]]") == { head: "rocx dev [dir]", options: ["--android [--lan]"] }
 expect SiteReference.is_header("Middleware(given, handed) ::", "Middleware")
 expect SiteReference.is_header("Env := [].{", "Env")
 expect !SiteReference.is_header("HttpResponse := [].{", "Http")

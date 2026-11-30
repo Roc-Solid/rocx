@@ -140,7 +140,7 @@ Each row names a feature and the file to read for it. Paths are from `examples/t
 ## Test it
 
 ```sh
-just examples tasks                            # build, type-check, lint, check the SQL, run the expects and the tests
+just examples tasks                            # build, check, check the SQL, run the expects and the tests
 just examples-release tasks                    # as deployed: rocx build, then the node tests against a server built for speed
 bin/rocx fmt --check examples/tasks            # the formatting
 bin/rocx check examples/tasks                  # type-check the server's and the browser's programs
