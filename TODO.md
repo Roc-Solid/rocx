@@ -280,6 +280,13 @@ and what is parked, with why.
   entry and ingredient delete bodies are `{ id : Str }` read by `number`: `I64`, as its paths are.
   examples/board's pages read endpoints in plain functions called in markup (`home!`, `people!`),
   where the guide shows a memo.
+- **What the package examples' sweep left:** `use_action!` counts any answer but a 200 as a refusal
+  (engine/src/engine.rs, where a submission's answer is read), so a 204 warns on the console:
+  packages/intl's example answers its picker 200 for it. packages/auth's example's link and code
+  pages read `?token=` and `?then=` once in their body (`SignInError.field(Router.location!…)`):
+  `use_search_params!` where used. packages/stripe's account page goes down whole on a 502 from
+  `GET /api/billing`: an `<Errored>` of its own around that part would hold it. packages/intl's
+  example has no tests.
 - **The rest of the admin pages as Roc Solid pages (D-167), in this order:** packages/admin's tables
   admin as a mounted tree (`AdminPage`, `View` and `Look`'s HTML strings; the docs site's
   `<iframe srcdoc>` previews of it become live components); then the dev mailbox

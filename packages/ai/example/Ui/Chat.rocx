@@ -1,5 +1,5 @@
 import pf.Html
-import pf.Solid exposing [create_memo!, create_signal!]
+import pf.Solid exposing [create_effect!, create_memo!, create_signal!]
 import pf.Endpoint
 import pf.Server as Http
 import ../Generated/Api
@@ -56,6 +56,16 @@ Chat := [].{
 					}
 				Failed(problem) => set_state!(Failed(explain(problem)))
 			}
+		# The turn the server is answering, one more for each message it took. Its events are listened
+		# to in an effect, which the page owns: a page that goes stops listening, and the server stops
+		# writing (a listen started in a handler would run to the stream's end).
+		(turn!, set_turn!) = create_signal!(0.U64)
+		create_effect!(
+			|| turn!(),
+			|turn| if turn > 0 {
+				Endpoint.listen!(Api.events_api_chat_chat({ chat: chat }), heard!)
+			},
+		)
 		send! = || {
 			text = draft!().trim()
 			if !text.is_empty() and state!() != Thinking {
@@ -68,7 +78,7 @@ Chat := [].{
 				match posted {
 					Ok({}) => {
 						set_state!(Thinking)
-						Endpoint.listen!(Api.events_api_chat_chat({ chat: chat }), heard!)
+						set_turn!(turn!() + 1)
 					}
 					Err(problem) => set_state!(Failed(explain(problem)))
 				}

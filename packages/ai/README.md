@@ -116,8 +116,8 @@ cached), so a long chat about a large PDF is kept smaller as a summary.
 ## Streaming to a page
 
 `Ai.stream!(request, heard!)` gives `heard!` each piece of text as the model writes it. From an
-endpoint's `events!`, each piece is an event the page listens to (`Endpoint.listen!`). When the page
-goes, `send!` answers `Err(Gone)`, `heard!` passes it on, and the request to the API is closed: the
+endpoint's `events!`, each piece is an event the page listens to (`Endpoint.listen!`, in an effect,
+which the page owns: one started in a handler would run to the stream's end). When the page goes, `send!` answers `Err(Gone)`, `heard!` passes it on, and the request to the API is closed: the
 model stops writing, and stops costing.
 
 ```roc

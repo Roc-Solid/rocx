@@ -173,7 +173,8 @@ view! = |_|
 			</Callout>
 			<p>
 				<code>events!</code> takes no body, so a page posts its question first, then listens on a path that
-				names it. The example's chat posts to <code>/api/chat/[chat]</code>, then listens there:
+				names it. The example's chat posts to <code>/api/chat/[chat]</code>, then listens there, in an
+				effect the page owns, so a page that goes stops listening and the model stops writing:
 			</p>
 			<Code title={"${Sources.ai_example_listen.file}, in part"} source={Sources.ai_example_listen.rocx} numbers={Bool.False} />
 			<p>

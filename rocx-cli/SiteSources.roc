@@ -211,7 +211,7 @@ SiteSources := [].{
 		Whole("ai_example_main", "packages/ai/example/main.roc"),
 		Whole("ai_example_summary", "packages/ai/example/routes/api/notes/summary/+server.roc"),
 		Whole("ai_example_chat", "packages/ai/example/routes/api/chat/[chat]/+server.roc"),
-		Pick("ai_example_listen", "packages/ai/example/Ui/Chat.rocx", ["send! = || {", "text = draft!().trim()", "if !text.is_empty() and state!() != Thinking {", "posted : Try({}, Http.Problem)", "posted = Api.post_api_chat_chat({ chat: chat }).send!({ text: text })", "match posted {", "Ok({}) => {", "set_state!(Thinking)", "Endpoint.listen!(", "}", "Err(problem) => set_state!(Failed(explain(problem)))", "}", "}", "}"]),
+		Pick("ai_example_listen", "packages/ai/example/Ui/Chat.rocx", ["# The turn the server", "# to in an effect", "# writing (a listen", "(turn!, set_turn!) = ", "create_effect!(", "|| turn!(),", "|turn| if turn > 0 {", "Endpoint.listen!(", "},", ")", "send! = || {", "text = draft!().trim()", "if !text.is_empty() and state!() != Thinking {", "posted : Try({}, Http.Problem)", "posted = Api.post_api_chat_chat({ chat: chat }).send!({ text: text })", "match posted {", "Ok({}) => {", "set_state!(Thinking)", "set_turn!(", "}", "Err(problem) => set_state!(Failed(explain(problem)))", "}", "}", "}"]),
 		Whole("ai_example_meal", "packages/ai/example/routes/api/meal/+server.roc"),
 		Whole("ai_example_notes", "packages/ai/example/Notes.roc"),
 		Whole("ai_example_team", "packages/ai/example/Team.roc"),
