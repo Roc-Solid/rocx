@@ -1,16 +1,17 @@
 import pf.Html
-import pf.Solid exposing [create_memo!, create_signal!, is_pending!]
+import pf.Solid exposing [create_optimistic_store!, create_signal!, is_pending!]
 import pf.Router exposing [use_action!, use_submissions!]
 import pf.Server
 import PlannerDay
 import ../Generated/Api
 
 ## A week's plans, dragged from day to day (D-029 to D-031). A move shows at once: the week is the
-## server's (`GET /api/planner`), with the moves on their way applied (`use_submissions!`). It is
-## sent without the handler waiting (`use_action!`) to an endpoint that takes 800 ms and refuses a
-## full day or the dentist; once it is in, the week is read again, and the server's takes the place
-## of the one shown, the week a little dimmed while it is read again (`is_pending!`). A refused move
-## goes back, and says why. Plans glide from day to day.
+## server's (`GET /api/planner`) in an optimistic store (`create_optimistic_store!`, D-181), and the
+## handler that sends a move writes it there as a guess of its own. It is sent without the handler
+## waiting (`use_action!`) to an endpoint that takes 800 ms and refuses a full day or the dentist;
+## once it is in, the week is read again, and the server's takes the place of the guess, the week a
+## little dimmed while it is read again (`is_pending!`). A refused move goes back at once, while the
+## others on their way stay, and says why (`use_submissions!`). Plans glide from day to day.
 Planner := [].{
 
 	## Why a move was refused, as the page says it.
@@ -30,16 +31,15 @@ Planner := [].{
 	view! : {} => Html
 	view! = |{}| {
 		moves = use_submissions!(Api.post_api_planner_move({}))
-		move! = use_action!(Api.post_api_planner_move({}))
+		send! = use_action!(Api.post_api_planner_move({}))
 		(dragging!, set_dragging!) = create_signal!("")
 		(over!, set_over!) = create_signal!("")
 		week = Api.get_api_planner({})
-		plans! = create_memo!(
-			|| {
-				server = week.read!()
-				moves.pending_inputs!().fold(server, PlannerDay.moved)
-			},
-		)
+		(plans!, set_plans!) = create_optimistic_store!(|| week.read!())
+		move! = |move| {
+			set_plans!(|plans| PlannerDay.moved(plans, move))
+			send!(move)
+		}
 		board = { plans!, dragging!, set_dragging!, over!, set_over!, move! }
 		<div class="planner">
 			<div class="week" class:stale={is_pending!(plans!)}>

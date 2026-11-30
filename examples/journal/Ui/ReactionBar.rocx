@@ -1,5 +1,5 @@
 import pf.Html
-import pf.Solid exposing [create_memo!]
+import pf.Solid exposing [create_optimistic_store!]
 import pf.Router exposing [use_action!, use_submissions!]
 import pf.Endpoint
 import pf.Server
@@ -8,11 +8,13 @@ import ../Reaction
 import ../Generated/Api
 
 ## A post's reactions (👏 ❤️ 💡 😄), the one island on its page. A click shows at once: the counts
-## are the server's (`GET …/reactions`), with the toggles still on their way applied
-## (`use_submissions!`'s `pending_inputs!`, folded with `Reaction.apply`). The toggle is sent
-## without the click waiting for it (`use_action!`); once it is in, the counts are read again and
-## the server's take the place of the ones shown. A refusal (too many at once: guard's rate limit)
-## takes the toggle back, and says why.
+## are the server's (`GET …/reactions`) in an optimistic store (`create_optimistic_store!`, D-181),
+## and the click's handler writes its toggle as a guess of its own over them (`Reaction.apply`,
+## which says whether this reader has given the kind, so applied again to counts that have it
+## already it changes nothing). The toggle is sent without the click waiting for it
+## (`use_action!`); once it is in, the counts are read again and the server's take the place of the
+## guess. A refusal (too many at once: guard's rate limit) takes that toggle back at once, the
+## others on their way staying, and says why (`use_submissions!`).
 ##
 ## Each button is also a plain form, so without JavaScript a click posts the toggle and comes back
 ## to the page (`Endpoint.respond!`'s flash); with it, the click is taken over (`on:click.prevent`).
@@ -24,14 +26,13 @@ ReactionBar := [].{
 		counts = Api.get_api_posts_lang_slug_reactions({ lang, slug })
 		sender = Api.post_api_posts_lang_slug_reactions({ lang, slug })
 		toggles = use_submissions!(sender)
-		toggle! = use_action!(sender)
-		shown! = create_memo!(
-			|| {
-				server = counts.send!({})
-				pending = toggles.pending_inputs!()
-				server.map_ok(|tally| pending.fold(tally, Reaction.apply))
-			},
-		)
+		send! = use_action!(sender)
+		# The server's counts, each toggle on its way a guess over them.
+		(shown!, set_shown!) = create_optimistic_store!(|| counts.send!({}))
+		toggle! = |toggle| {
+			set_shown!(|shown| shown.map_ok(|tally| Reaction.apply(tally, toggle)))
+			send!(toggle)
+		}
 		# Shown once the server's counts are in: a post that isn't there has none, and nothing shows.
 		# The arm's `tally` reads the newest counts, and its rows are a .map of their own.
 		<>{match shown!() {

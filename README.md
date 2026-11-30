@@ -294,7 +294,8 @@ together and kept as you navigate is ARCHITECTURE.md's
 A route's `+server.roc` is the one way an app talks to its server. Its endpoints are typed at both
 ends: a component reads one as a plain value (`Api.get_api_shelf({}).read!()`, answered as the
 server renders the page and carried in it), and a handler or a form sends to one (`.send!(arg)`,
-`use_submission!`, `use_action!`, optimistic values; a form works without JavaScript too). Events
+`use_submission!`, `use_action!`, and an optimistic store whose guesses, written in the handler
+that sends a change, show it before the server has it; a form works without JavaScript too). Events
 and channels carry live data. There are no server functions. The docs site's
 [Talking to the server](https://roc-solid.github.io/calls) page has a live demo of each, and its
 [live page](https://roc-solid.github.io/platform/live) covers channels.

@@ -9,8 +9,8 @@ PlannerDay := [].{
 	Move : { plan : Str, day : Str }
 	Day : { id : Str, name : Str }
 
-	## What the days share: the week as it shows (the server's, with the moves on their way), the plan
-	## being dragged, the day a drag is over, and how a plan moves.
+	## What the days share: the week as it shows (the server's, with the moves on their way guessed),
+	## the plan being dragged, the day a drag is over, and how a plan moves (shown, then sent).
 	Board : {
 		plans! : () => List(Plan),
 		dragging! : () => Str,

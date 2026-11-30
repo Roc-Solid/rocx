@@ -1,5 +1,5 @@
 import pf.Html
-import pf.Solid exposing [create_memo!, create_signal!, is_pending!, refresh!]
+import pf.Solid exposing [create_memo!, create_optimistic_store!, create_signal!, is_pending!, refresh!]
 import pf.Router exposing [use_action!, use_search_params!, use_submissions!]
 import pf.Endpoint
 import pf.Server
@@ -14,7 +14,8 @@ import ../../../components/FilterTabs
 ## A list: its tasks, filtered by the address (`?show=open`), with a box to tick on each, buttons
 ## to move and delete, and the form that adds one. Its data is its endpoint's (`GET /api/lists/:id`,
 ## in routes/api/lists/[id]/+server.roc), read in a memo: once a change is in, the runtime reads it
-## again, and shows the server's list in place of the one it guessed. A list that isn't there is
+## again, and shows the server's list in place of the one it guessed (an optimistic store, D-181).
+## A list that isn't there is
 ## the app's error page, a 404: its endpoint refuses it (`NotFound`), and `read!` fails the page;
 ## so is a path whose id isn't a number (`Params`, D-092), before anything runs. The filter is the
 ## address's `show`, read where it is used (`use_search_params!`): a filter's link changes the query
@@ -38,34 +39,44 @@ view! = |{ params, .. }| {
 Board := [].{
 	view! : { list : I64, sheet! : () => Tasks.Sheet, stale! : () => Bool, reload! : () => {}, filter! : () => Tasks.Filter } => Html
 	view! = |{ list, sheet!, stale!, reload!, filter! }| {
-		# Every change this page sends, each to its endpoint: every form a row has posts to one of
-		# these, which the runtime sends with fetch (D-095), and the page reads their submissions
-		# here. Each is typed by its endpoint's contract (Generated/Api): what it sends, what it answers.
+		# Every change this page sends, each to its endpoint, and each typed by its endpoint's
+		# contract (Generated/Api): what it sends, what it answers. A row's forms post to these
+		# without JavaScript; with it, a row's handlers send them as actions, and the page reads
+		# their submissions here (on their way, refused).
 		adds = use_submissions!(Api.post_api_lists_id({ id: list }))
 		toggles = use_submissions!(Api.post_api_tasks_toggle({}))
 		moves = use_submissions!(Api.post_api_tasks_move({}))
 		removes = use_submissions!(Api.post_api_tasks_delete({}))
-		# A drop has no form to post: it sends the move as an action, from its handler.
-		move! = use_action!(Api.post_api_tasks_move({}))
+		send_toggle! = use_action!(Api.post_api_tasks_toggle({}))
+		send_move! = use_action!(Api.post_api_tasks_move({}))
+		send_remove! = use_action!(Api.post_api_tasks_delete({}))
 		# The task being dragged, and the one it is over: 0 for none (no task's id).
 		(dragging!, set_dragging!) = create_signal!(0.I64)
 		(over!, set_over!) = create_signal!(0.I64)
 
-		# What the page shows: the server's tasks, with every change on its way applied. A change
-		# shows at once, and gives way to the server's list once that has been read again; one
-		# refused is no longer applied, so it is undone.
-		tasks! = create_memo!(
-			||
-				Tasks.showing(
-					sheet!().tasks,
-					{
-						toggles: toggles.pending_inputs!(),
-						moves: moves.pending_inputs!(),
-						removes: removes.pending_inputs!(),
-						adds: adds.pending_inputs!(),
-					},
-				),
-		)
+		# The server's tasks, each toggle, move and delete on its way a guess of its own over them
+		# (D-181), written in the handler that sends it: it shows at once, and gives way to the
+		# server's list once that has been read again; one refused goes at once, the others staying.
+		# Each says where things end up (`Tasks.Toggle`), so applied again to a list read after the
+		# server has it, it changes nothing.
+		(guessed!, set_tasks!) = create_optimistic_store!(|| sheet!().tasks)
+		toggle! = |toggle| {
+			set_tasks!(|tasks| Tasks.toggled(tasks, toggle))
+			send_toggle!(toggle)
+		}
+		move! = |move| {
+			set_tasks!(|tasks| Tasks.moved(tasks, move))
+			send_move!(move)
+		}
+		remove! = |gone| {
+			set_tasks!(|tasks| Tasks.removed(tasks, gone))
+			send_remove!(gone)
+		}
+		# What the page shows: those, and the new tasks on their way at the end, shown as such
+		# ("Saving…", not yet a link). An add isn't a guess: its form is sent by the runtime, as
+		# its `LiveForm` checks it and starts afresh once it is in (D-122), so the page reads what
+		# that form sent (`pending_inputs!`), and the task has no id until the server gives it one.
+		tasks! = create_memo!(|| Tasks.added(guessed!(), adds.pending_inputs!()))
 		shown! = create_memo!(|| Tasks.visible(tasks!(), filter!(), sheet!().me))
 		counts! = || {
 			all = tasks!()
@@ -116,7 +127,9 @@ Board := [].{
 			toggle: Endpoint.url_of(Api.post_api_tasks_toggle({})),
 			move: Endpoint.url_of(Api.post_api_tasks_move({})),
 			remove: Endpoint.url_of(Api.post_api_tasks_delete({})),
+			toggle!,
 			move!,
+			remove!,
 			dragging!,
 			set_dragging!,
 			over!,

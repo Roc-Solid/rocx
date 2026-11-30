@@ -7,10 +7,11 @@ import Avatar
 
 ## One task on a list: a box to tick, its title (a link to its page), when it is due and who has
 ## it, and buttons to move it up or down or delete it. Every control is a plain `<form>` that posts
-## to an endpoint, so the list works without JavaScript; with it, the runtime sends the form with
-## `fetch` instead (as it sends every form to an endpoint of the app's, D-095), and since the list
-## reads that endpoint's submissions (`use_submissions!`), the change shows at once. Rows can also be dragged onto each other, which only a browser running
-## the page can do: that sends the same move as an action (`use_action!`).
+## to an endpoint, so the list works without JavaScript; with it, its handler takes it over (a
+## form's `on:submit`, or a button's `on:click.prevent` where one form has several), and calls the
+## list's `toggle!`, `move!` or `remove!`: the change shows at once, a guess in the list's
+## optimistic store, and is sent as an action (`use_action!`). Rows can also be dragged onto each
+## other, which only a browser running the page can do: that is the same `move!`.
 TaskRow := [].{
 
 	## What every row shares, from the list (`routes/lists/[id]/+page.rocx`): the task being
@@ -23,7 +24,9 @@ TaskRow := [].{
 		toggle : Str,
 		move : Str,
 		remove : Str,
+		toggle! : Tasks.Toggle => {},
 		move! : Tasks.Move => {},
+		remove! : Tasks.Remove => {},
 		dragging! : () => I64,
 		set_dragging! : I64 => {},
 		over! : () => I64,
@@ -32,11 +35,17 @@ TaskRow := [].{
 
 	view! : { task! : () => Tasks.Task, board : TaskRow.Board } => Html
 	view! = |{ task!, board }| {
-		{ tasks!, shown!, people!, today!, toggle, move, remove, move!, dragging!, set_dragging!, over!, set_over! } = board
+		{ tasks!, shown!, people!, today!, toggle, move, remove, toggle!, move!, remove!, dragging!, set_dragging!, over!, set_over! } = board
 		id! = || task!().id
 		title_id! = || "task-${id!().to_str()}"
 		above! = || Tasks.place_above(tasks!(), shown!(), id!())
 		below! = || Tasks.place_below(tasks!(), shown!(), id!())
+		# Up or down a place, from its button (disabled where there is none).
+		moved! = |place|
+			match place {
+				Ok(to) => move!({ id: id!(), to })
+				Err(_) => {}
+			}
 		# A task dragged here takes this one's place.
 		dropped! = || {
 			dragged = dragging!()
@@ -69,7 +78,7 @@ TaskRow := [].{
 			on:dragenter={|| set_over!(id!())}
 			on:drop={dropped!}
 		>
-			<form method="post" action={toggle}>
+			<form method="post" action={toggle} on:submit={|| toggle!({ id: id!(), done: !task!().done })}>
 				<input type="hidden" name="id" value={id!().to_str()} />
 				<input type="hidden" name="done" value={if (task!().done) "false" else "true"} />
 				<button class="check" type="submit" role="checkbox" aria-checked={if (task!().done) "true" else "false"} aria-labelledby={title_id!()} disabled={Tasks.is_saving(task!())}>
@@ -96,13 +105,13 @@ TaskRow := [].{
 			{if !Tasks.is_saving(task!()) {
 				<form class="tools" method="post" action={move}>
 					<input type="hidden" name="id" value={id!().to_str()} />
-					<button type="submit" name="to" value={(above!() ?? 0).to_str()} disabled={above!().is_err()} aria-label={"Move up: ${task!().title}"}>
+					<button type="submit" name="to" value={(above!() ?? 0).to_str()} disabled={above!().is_err()} aria-label={"Move up: ${task!().title}"} on:click.prevent={|| moved!(above!())}>
 						<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 12.5v-9M4 7.5l4-4 4 4" /></svg>
 					</button>
-					<button type="submit" name="to" value={(below!() ?? 0).to_str()} disabled={below!().is_err()} aria-label={"Move down: ${task!().title}"}>
+					<button type="submit" name="to" value={(below!() ?? 0).to_str()} disabled={below!().is_err()} aria-label={"Move down: ${task!().title}"} on:click.prevent={|| moved!(below!())}>
 						<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 3.5v9M4 8.5l4 4 4-4" /></svg>
 					</button>
-					<button type="submit" formaction={remove} class="delete" aria-label={"Delete: ${task!().title}"}>
+					<button type="submit" formaction={remove} class="delete" aria-label={"Delete: ${task!().title}"} on:click.prevent={|| remove!({ id: id!() })}>
 						<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8" /></svg>
 					</button>
 				</form>

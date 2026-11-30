@@ -183,7 +183,22 @@ post! : { request : Server.Request, params : {}, context : Gate.Member, body : {
   answers, write it in the same handler: `create_optimistic!` for one value the handler knows, and
   `create_optimistic_store!` for a list several submissions change at once, each write a function
   that is its own guess (`set_cards!(|cards| cards.map(|c| if (c.id == id) { ..c, day } else c))`),
-  undone on its own when its submission is refused. Write what a row becomes, not a step.
+  undone on its own when its submission is refused. Write what a row becomes, not a step, and add a
+  row only if it isn't there. A plain form shows its change the same way: its `on:submit` (or its
+  button's `on:click.prevent`) writes the guess and sends it with `use_action!`; without
+  JavaScript it posts.
+
+  ```roc
+  (cards!, set_cards!) = create_optimistic_store!(|| board.read!())
+  send_move! = use_action!(Api.post_move({}))
+  move! = |move| {
+      set_cards!(|cards| cards.map(|c| if (c.id == move.card) { ..c, day: move.day } else c))
+      send_move!(move)
+  }
+  ```
+- To show what is on its way as such (a new row dimmed while the server makes its id, a count of
+  what is waiting), or for a form the runtime sends itself, which has no handler to guess in, read
+  `use_submissions!(endpoint)`: `pending_inputs!()` is what those still on their way sent.
 
 ## Navigation
 

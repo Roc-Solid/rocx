@@ -5,7 +5,7 @@ import pf.Errored
 import pf.HttpStatusCode
 import pf.Server
 import pf.Title
-import pf.Solid exposing [create_effect!, create_memo!, create_signal!, is_pending!, refresh!]
+import pf.Solid exposing [create_effect!, create_memo!, create_optimistic_store!, create_signal!, is_pending!, refresh!]
 import pf.Router exposing [use_action!, use_search_params!, use_submissions!]
 import presence.AvatarStack
 import presence.Presence
@@ -23,10 +23,14 @@ import ../../../../Ui/Shared
 
 ## A board: its columns of cards, which everyone on it moves, and sees moved, as it happens.
 ##
-## - The board is the server's (`GET /api/b/<board>`, read as the page renders and carried in it), with
-##   the moves and new cards on their way applied (`use_submissions!`, D-030): a card dropped in
-##   another column shows there at once, and stays there while the server takes it and the board is
-##   read again.
+## - The board is the server's (`GET /api/b/<board>`, read as the page renders and carried in it), in
+##   an optimistic store (`create_optimistic_store!`, D-181): a move is a guess of its own, written in
+##   the handler that sends it, so a card dropped in another column shows there at once, and stays
+##   there while the server takes it and the board is read again. Each guess goes with its own move:
+##   one refused goes back at once while the others on their way stay, and what others change
+##   meanwhile (heard on the channel, read again) shows under the guesses. A new card shows dimmed at
+##   the end of its column while it is on its way (`use_submissions!`): it has no id until the server
+##   gives it one.
 ## - Everyone else hears about it on the board's channel (D-020): each page subscribes, and reads the
 ##   board again when it hears that something changed. A card that moves glides to its new place
 ##   (`transition:move`, D-031) on every page, since each tile has its card's id as its `key`.
@@ -44,16 +48,17 @@ view! = |{ params }| {
 	board = params.board
 	read = Api.get_api_b_board({ board: board })
 	moves = use_submissions!(Api.post_api_b_board_move({ board: board }))
-	move! = use_action!(Api.post_api_b_board_move({ board: board }))
+	send_move! = use_action!(Api.post_api_b_board_move({ board: board }))
 	adds = use_submissions!(Api.post_api_b_board_cards({ board: board }))
 	add! = use_action!(Api.post_api_b_board_cards({ board: board }))
-	# The board as it shows: the server's, with the moves on their way applied.
-	board! = create_memo!(
-		|| {
-			server = read.read!()
-			moves.pending_inputs!().fold(server, Board.moved)
-		},
-	)
+	# The board as it shows: the server's, each move on its way a guess of its own over it (D-181).
+	(board!, set_board!) = create_optimistic_store!(|| read.read!())
+	# A move, from a drop, a card's form or its keys: shown at once (`Board.moved` says where the card
+	# ends up, so applying it to a board read again that has it already changes nothing), and sent.
+	move! = |move| {
+		set_board!(|data| Board.moved(data, move))
+		send_move!(move)
+	}
 	(dragging!, set_dragging!) = create_signal!("")
 	(over!, set_over!) = create_signal!(Shared.nowhere)
 	search = use_search_params!({})

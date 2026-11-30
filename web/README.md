@@ -912,7 +912,11 @@ on_drop! = |day| {
 - On the server no handler runs, so there are no guesses: the page hydrates as rendered.
 
 The D-030 memo over `pending_inputs!` (Solid Router's submissions' `input`) does what the store
-does from what the submissions sent, and the examples still use it.
+does from what the submissions sent. The examples show a change ahead of the server with the store,
+each guess written in the handler that sends it. They read the submissions (`pending_inputs!`,
+`all!`) where what is on its way shows as such: a form the runtime sends itself has no handler to
+guess in (examples/tasks' add form, its `LiveForm` emptied once it is in), and a row the server
+hasn't given an id yet shows dimmed (examples/board's new cards and checklist lines).
 
 ### The flash
 

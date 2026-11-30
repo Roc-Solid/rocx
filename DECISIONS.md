@@ -11378,7 +11378,9 @@ reported as having no `encode`, and markup as having no `fixed`, not as "expecte
 The maintainer's pick among D-171's ways for the examples' optimistic values: (c), Solid 2.0's
 `createOptimisticStore`, built first, then the examples moved onto it. This entry is the store: the
 platform, the engine and web/test's planner. examples/board, journal, plate, tasks and
-site/Demos/Planner still fold `pending_inputs!`, and move next (TODO.md). It changes D-171's
+site/Demos/Planner moved onto it next (2026-12-01), each guess written in the handler that sends
+it; they read their submissions where what is on its way shows as such (examples/tasks' add form,
+which the runtime sends, and rows the server hasn't given an id yet). It changes D-171's
 optimistic part.
 
 **Context.**

@@ -1,6 +1,6 @@
 import pf.Html
-import pf.Solid exposing [create_memo!, create_render_effect!, create_signal!, is_pending!, untrack!]
-import pf.Router exposing [use_search_params!, use_submission!, use_submissions!]
+import pf.Solid exposing [create_memo!, create_optimistic_store!, create_render_effect!, create_signal!, is_pending!, untrack!]
+import pf.Router exposing [use_action!, use_search_params!, use_submission!]
 import pf.Endpoint
 import pf.Server
 import pf.Title
@@ -48,14 +48,15 @@ Kitchen := [].{
 		{ query!, set_query! } = search
 		recipe! = || kitchen!().recipe
 		# Every form on this page posts to an endpoint, which the runtime sends with fetch (D-095),
-		# reading the recipe again once it's in. The removes show at once, from their submissions.
-		removes = use_submissions!(Api.post_api_ingredients_delete({}))
-		ingredients! = create_memo!(
-			|| {
-				gone = removes.pending_inputs!().map(|sent| sent.id)
-				recipe!().ingredients.drop_if(|each| gone.contains(each.id))
-			},
-		)
+		# reading the recipe again once it's in. A remove's handler takes its form over: it writes the
+		# removal as a guess of its own in an optimistic store over the ingredients (D-181), so it
+		# shows at once, and sends it.
+		(ingredients!, set_ingredients!) = create_optimistic_store!(|| recipe!().ingredients)
+		send_remove! = use_action!(Api.post_api_ingredients_delete({}))
+		removed! = |gone| {
+			set_ingredients!(|ingredients| ingredients.drop_if(|each| each.id == gone))
+			send_remove!({ id: gone })
+		}
 		whole! = || Plate.sum(ingredients!().map(|each| each.nutrients))
 		serving! = || Plate.per_serving(whole!(), recipe!().servings)
 		weight! = || ingredients!().fold(0.0, |sum, each| sum + each.grams)
@@ -100,7 +101,7 @@ Kitchen := [].{
 								<a class="name" href={Links.food(each.food, { day: "", meal: "" })}>{each.name}</a>
 								<span class="grams">{Plate.grams_label(each.grams)}</span>
 								<span class="kcal">{"${Plate.whole(each.nutrients.kcal)} kcal"}</span>
-								<form method="post" action={remove}>
+								<form method="post" action={remove} on:submit={|| removed!(each.id)}>
 									<input type="hidden" name="id" value={each.id} />
 									<button class="remove" type="submit" aria-label={"Take out ${each.name}"}>
 										<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8" /></svg>

@@ -7,11 +7,11 @@ import ../Generated/Paths
 ## A meal on a day of the diary: what was eaten, each with its amount and energy and a button that
 ## takes it off, the meal's energy together, and the way to add to it. Each remove button is a
 ## plain form that posts to `/api/entries/delete`, so the diary works without JavaScript; with it,
-## the runtime sends it with `fetch` (D-095), and the entry goes at once (the diary reads that
-## endpoint's submissions).
+## its handler takes it over (`removed!`, the diary's): the entry goes at once, and the removal is
+## sent with `fetch`.
 MealPart := [].{
-	view! : { meal : Plate.Meal, entries! : () => List(Plate.Entry), day : Str, remove : Str } => Html
-	view! = |{ meal, entries!, day, remove }| {
+	view! : { meal : Plate.Meal, entries! : () => List(Plate.Entry), day : Str, remove : Str, removed! : Str => {} } => Html
+	view! = |{ meal, entries!, day, remove, removed! }| {
 		id = Plate.meal_id(meal)
 		name = Plate.meal_name(meal)
 		<section class="meal card" aria-labelledby={"meal-${id}"}>
@@ -32,7 +32,7 @@ MealPart := [].{
 								<span class="amount">{if (entry.amount.ends_with(" g")) entry.amount else "${entry.amount} · ${Plate.grams_label(entry.grams)}"}</span>
 							</div>
 							<span class="entry-kcal">{Plate.whole(entry.kcal)}</span>
-							<form method="post" action={remove}>
+							<form method="post" action={remove} on:submit={|| removed!(entry.id)}>
 								<input type="hidden" name="id" value={entry.id} />
 								<button class="remove" type="submit" aria-label={"Remove ${entry.name}"}>
 									<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8" /></svg>

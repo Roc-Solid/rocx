@@ -368,8 +368,9 @@ view! = |_|
 					<strong>Every submission, and optimistic values.</strong> <code>use_submissions!(endpoint)</code>
 					(<code>useSubmissions</code>) lists every submission to an endpoint, from forms or actions:
 					<code>all!()</code>, <code>pending!()</code>, <code>pending_inputs!()</code>, <code>clear!(id)</code>
-					and <code>retry!(id)</code>. An optimistic value is a memo of the endpoint's data with
-					<code>pending_inputs!()</code> applied: see
+					and <code>retry!(id)</code>. To show a change before the server has it, the handler that sends it
+					writes it as a guess in an optimistic store over the endpoint's data
+					(<code>{"create_optimistic_store!(|| board.read!())"}</code>): see
 					<a href={"${Paths.components}#actions"}>actions and optimistic values</a>, live on the components
 					page.
 				</li>

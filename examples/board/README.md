@@ -79,7 +79,7 @@ or set the variables. Behind a proxy that speaks TLS, set `PUBLIC_URL=https://â€
 | A card's id in its endpoints' paths is a number (`params : { board : Str, card : I64 }`, D-092): a path whose part isn't one is a 404 before anything runs, and the id goes to SQL as `Int(card)` | `routes/(members)/api/b/[board]/(writes)/cards/[card]/`, `Store.roc`, `Board.card_number` |
 | Links from `Paths`, which rocx writes from the routes: `Paths.b_board({ board: slug })`, and `Paths.join` with `?then=` after it | `routes/(members)/+page.rocx`, `routes/(members)/b/[board]/+page.rocx`, `routes/(members)/api/+server.roc` |
 | Drag and drop: tiles are dragged, a whole column is a drop target, and the card lands where the drag last was. Touch works too, with the same markup | `Ui/CardTile.rocx` (`on:dragstart`, `on:dragenter`), `Ui/ColumnView.rocx` (`on:drop`) |
-| A move shown before the server has it: the server's board with the moves still on their way applied (`use_action!`, `use_submissions!`), then the board read again | `routes/(members)/b/[board]/+page.rocx` (`board!`), `Board.moved`, `routes/(members)/api/b/[board]/(writes)/move/+server.roc` |
+| A move shown before the server has it: the server's board in an optimistic store (`create_optimistic_store!`, D-181), each move a guess of its own written in the handler that sends it (`use_action!`), then the board read again; a refused move goes back at once, the others on their way staying. An open card's changes are guesses in a store over that card | `routes/(members)/b/[board]/+page.rocx` (`board!`, `move!`), `Ui/CardPanel.rocx` (`card!`), `Board.moved`, `routes/(members)/api/b/[board]/(writes)/move/+server.roc` |
 | The board dimmed while it is read again (`is_pending!`) | `routes/(members)/b/[board]/+page.rocx` (`class:stale`) |
 | Cards gliding to their new place, between columns too (`transition:move`, with the card's id as the tile's `key`) | `Ui/CardTile.rocx` |
 | Lists that change, as rows kept by their `key` (a `.map` in a list hole, each row's root with `key={â€¦}`) | the columns in `routes/(members)/b/[board]/+page.rocx`, the cards in `Ui/ColumnView.rocx`, the labels in `Ui/CardTile.rocx`, the checklist and people in `Ui/CardPanel.rocx`, the archive in `Ui/Archive.rocx` |
@@ -113,13 +113,31 @@ column's form). A part that reads one of them is patched when it changes, and on
 
 ### Moves before the server has them
 
-`board!` is a memo: the board as the server last sent it (`read.read!()`, where `read` is
-`Api.get_api_b_board({ board: board })`), with every move still on its way applied to it
-(`moves.pending_inputs!().fold(server, Board.moved)`). A drop calls `move!`,
-an action that posts the move without the page waiting. The card shows in its new place at once,
-stays there while the post is on its way, and the board is read again once the server has it. The
-server (`Store.move!`) and the page (`Board.moved`) both work out the card's rank with
-`Board.rank_for`, so the two agree on where a card goes.
+`board!` is an optimistic store (`create_optimistic_store!`, D-181): the board as the server last
+sent it (`read.read!()`, where `read` is `Api.get_api_b_board({ board: board })`), with each move
+still on its way applied to it as a guess of its own. A drop, a card's Move form or its Up and Down
+buttons call `move!`, which writes the guess and sends the move as an action, without the page
+waiting:
+
+```roc
+move! = |move| {
+    set_board!(|data| Board.moved(data, move))
+    send_move!(move)
+}
+```
+
+The card shows in its new place at once, stays there while the post is on its way, and the board is
+read again once the server has it. Each guess goes with its own move: with two on their way and one
+refused, that card goes back at once and the other stays. A guess is applied again to each board
+read meanwhile (another's move, heard on the channel), so it says where the card ends up, not a step:
+applied to a board that has the move already, `Board.moved` changes nothing. The server
+(`Store.move!`) and the page (`Board.moved`) both work out the card's rank with `Board.rank_for`, so
+the two agree on where a card goes.
+
+An open card (`Ui/CardPanel.rocx`) does the same over that card: its form's fields, a label and a
+checklist line ticked are guesses in one store (`card!`), each written in the handler that sends it.
+A new card, and a checklist line being added, are shown from their submissions instead
+(`adds.all!()`), dimmed while they are on their way: the server gives them their ids.
 
 ### Opening a card
 

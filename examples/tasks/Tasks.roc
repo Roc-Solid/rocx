@@ -4,7 +4,8 @@ import TaskForm
 ## The app's rules: what a task is, which tasks a filter shows, and what each change the page
 ## sends (a toggle, a move, a delete, an add) does to a list. Plain Roc on no platform, so the
 ## server and the browser run the same functions: the page shows a change at once, before the
-## server has it (`Tasks.showing`), and the server makes the very same change (`Store`).
+## server has it (`toggled`, `moved` and `removed`, each a guess in an optimistic store; `added`),
+## and the server makes the very same change (`Store`).
 Tasks := [].{
 
 	## A task, as the endpoints send it. Its `id` is the database's, a number, as its page's path
@@ -37,15 +38,11 @@ Tasks := [].{
 	## these types (`done=true` a `Bool`, `to=2` a `U64`: D-038), and an action (`use_action!`)
 	## sends the same record as JSON, so one endpoint answers both. Each says where things end up
 	## (done or not, at which place), not "one more", so applying one twice changes nothing: the
-	## page applies the changes still on their way to data the server may already have changed
-	## (DECISIONS.md, D-030).
+	## page applies each change still on its way, a guess, to data the server may already have
+	## changed (DECISIONS.md, D-181).
 	Toggle : { id : I64, done : Bool }
 	Move : { id : I64, to : U64 }
 	Remove : { id : I64 }
-
-	## The changes on their way to the server, as `use_submissions!` lists them: an add as its form
-	## reads it (`TaskForm.adding`, which its endpoint's body is checked by, D-093).
-	Pending : { toggles : List(Toggle), moves : List(Move), removes : List(Remove), adds : List(TaskForm.Adding) }
 
 	## How soon a task is due, for its badge.
 	Due : { label : Str, tone : [Overdue, Today, Soon, Later] }
@@ -111,22 +108,16 @@ Tasks := [].{
 			Err(_) => tasks
 		}
 
-	## Tasks being added, at the end, as they will be once the server has them. Until then each has
-	## an id of its own, -1, -2…, which no task in the database has (`Tasks.is_saving`).
+	## Tasks being added, at the end, as they will be once the server has them: the adds on their
+	## way, as their form sent them (`use_submissions!`'s `pending_inputs!`, read by
+	## `TaskForm.adding`, which its endpoint's body is checked by, D-093). Until then each has an id
+	## of its own, -1, -2…, which no task in the database has (`Tasks.is_saving`).
 	added : List(Task), List(TaskForm.Adding) -> List(Task)
 	added = |tasks, adding| tasks.concat(adding.map_with_index(|new, index| { id: -1 - index.to_i64_wrap(), title: new.title, notes: "", due: new.due.map_ok(Date.to_iso_str) ?? "", assignee: new.assignee ?? "", done: Bool.False }))
 
 	## Whether a task is on its way to the server, not in it yet.
 	is_saving : Task -> Bool
 	is_saving = |task| task.id < 0
-
-	## What the page shows: the server's tasks with every change still on its way applied.
-	showing : List(Task), Pending -> List(Task)
-	showing = |tasks, pending| {
-		with_toggles = pending.toggles.fold(tasks, Tasks.toggled)
-		with_moves = pending.moves.fold(with_toggles, Tasks.moved)
-		Tasks.added(pending.removes.fold(with_moves, Tasks.removed), pending.adds)
-	}
 
 	## Where a task dropped on `target` goes: to the target's place, so it ends up just past it,
 	## whichever way it came from.
@@ -251,8 +242,8 @@ expect Tasks.place_above(sample, sample, 1) == Err(Top)
 expect ids(Tasks.moved(sample, { id: 1, to: (Tasks.place_below(sample, Tasks.visible(sample, Open, ""), 1) ?? 0) })) == "2,3,1,4"
 expect Tasks.place_below(sample, sample, 4) == Err(Bottom)
 
-expect ids(Tasks.showing(sample, { toggles: [], moves: [{ id: 3, to: 0 }], removes: [{ id: 2 }], adds: [{ title: "Milk", due: Err(Missing), assignee: Err(Missing) }] })) == "3,1,4,-1"
-expect Tasks.showing(sample, { toggles: [], moves: [], removes: [], adds: [{ title: "Milk", due: Err(Missing), assignee: Ok("jun") }] }).last().map_ok(|each| (each.title, each.due, each.assignee)) == Ok(("Milk", "", "jun"))
+expect ids(Tasks.added(Tasks.removed(Tasks.moved(sample, { id: 3, to: 0 }), { id: 2 }), [{ title: "Milk", due: Err(Missing), assignee: Err(Missing) }])) == "3,1,4,-1"
+expect Tasks.added(sample, [{ title: "Milk", due: Err(Missing), assignee: Ok("jun") }]).last().map_ok(|each| (each.title, each.due, each.assignee)) == Ok(("Milk", "", "jun"))
 
 expect Tasks.due("2026-11-20", "2026-11-22") == Ok({ label: "Overdue · Nov 20", tone: Overdue })
 expect Tasks.due("2026-11-22", "2026-11-22") == Ok({ label: "Today", tone: Today })

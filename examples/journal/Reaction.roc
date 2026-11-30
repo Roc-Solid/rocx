@@ -1,7 +1,7 @@
 ## Reactions to a post (👏 ❤️ 💡 😄): the kinds, what the server answers, what a reader sends, and how
 ## a toggle still on its way changes what is shown. Plain Roc, shared: the server counts with it
 ## (`Reactions.roc`, in `Kv`) and the browser's island shows a toggle before the server has it
-## (`apply`, over `use_submissions!`'s inputs on their way).
+## (`apply`, a guess in an optimistic store, applied again to each tally read until it is in).
 Reaction := [].{
 
 	## A kind of reaction: its id (the catalog's `react.<id>` names it) and its emoji.
@@ -37,8 +37,8 @@ Reaction := [].{
 	given = |tally, kind| tally.mine.contains(kind)
 
 	## The tally with a toggle applied, as the server will have it. Applying it twice changes
-	## nothing more (the page may read the server's new tally while a toggle is still on its way):
-	## giving what is given, or taking back what isn't, is no change.
+	## nothing more (the page applies a toggle on its way to each tally it reads, which may have it
+	## already): giving what is given, or taking back what isn't, is no change.
 	apply : Reaction.Tally, Reaction.Toggle -> Reaction.Tally
 	apply = |tally, { kind, on }| {
 		if on == Reaction.given(tally, kind) {

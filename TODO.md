@@ -102,18 +102,17 @@ None known.
   meters, `site/test`'s counts). Then `Host.frames!` in `engine/src/hosted.rs`, glue for both
   platforms, `Static.features!` reading `on_frame!`. Roc has no optional positional arguments, so
   the option is a `_with!` variant, as `create_signal_with!`'s and `create_effect_with!`'s.
-- **An optimistic store first (Solid 2.0's `createOptimisticStore`), then the examples on it**
-  (D-171's option c): phase 1 landed, `create_optimistic_store!` (D-181: each write a function that
-  is a guess of its own, no key), with web/test's planner on it. Next, examples/board (its page and
-  `CardPanel`), journal (`ReactionBar`), plate (`Diary`, the recipe page), tasks and
-  site/Demos/Planner move from folding `pending_inputs!` to it, each guess written in the handler
-  that sends it, and README and the components page's planner demo say so.
 - **`{ name, value }` records for every name/value pair** (D-170's way): `Http.Init`'s `query`,
   `Http.form`'s fields, `Endpoint.with_query`'s pairs and packages/email's headers.
 - **A checked endpoint's typed arg written as its form's fields by the browser** (D-093): its
   `Form` writes a value back (an inverse per `Value`), so `send!(arg)` and `use_action!` of a typed
   arg reach the server as a form post's fields and are checked by the one path (examples/plate's
-  amount, its test "a checked body sent as JSON").
+  amount, its test "a checked body sent as JSON"). Then examples/tasks' add form can be a guess in
+  its list's optimistic store too (D-181): its `on:submit` checks it with its `LiveForm`, guesses
+  the task with a key made in the browser, sends it with `use_action!` and starts the form afresh
+  (an action's form isn't emptied, D-122); the endpoint keeps the key (a column of its own), so
+  the server's row takes the guessed row's place instead of fading in anew. Until then it shows
+  from `pending_inputs!`, as a row still saving.
 - **`Db.maybe!`**, answering `Try([Found(row), Missing], err)` (D-096): packages/auth's and
   packages/stripe's `found` helpers, uptime's `record!`, sqlite-vs-turso's `Workers` and the
   template's `Accounts` move to it.

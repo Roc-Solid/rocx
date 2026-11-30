@@ -545,8 +545,8 @@ eachEngine("in a browser", { skip, parallel: true }, (engine) => {
 		await remove.click();
 		await tab.waitFor((dom) => !dom.queryByRole("button", { name: /^Remove Pears, raw/ }));
 		await until(async () => (await db.sql`select id from entries where name like 'Pears, raw%' and day = ${now}`).length === 0, { what: "the entry gone from the database" });
-		// Sent by the runtime with fetch: the page didn't load again.
-		await until(async () => (await tab.requested()).includes("/api/entries/delete"), { what: "the runtime's post" });
+		// Sent by its handler's action with fetch: the page didn't load again.
+		await until(async () => (await tab.requested()).includes("/api/entries/delete"), { what: "the action's post" });
 		assert.deepEqual(tab.errors, []);
 		await tab.close();
 	});

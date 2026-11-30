@@ -3,7 +3,7 @@ import pf.Browser
 import pf.Endpoint
 import pf.Server
 import pf.Time
-import pf.Solid exposing [create_effect!, create_signal!, on_cleanup!, on_settled!, set_interval!, untrack!]
+import pf.Solid exposing [create_effect!, create_optimistic_store!, create_signal!, on_cleanup!, on_settled!, set_interval!, untrack!]
 import pf.Router exposing [use_action!, use_submissions!]
 import Refusals
 import Shared
@@ -14,7 +14,9 @@ import ../Generated/Api
 ## card's edit lease (`Lease.roc`); while someone else holds it, everything here is read-only and
 ## says who is editing, and it takes the lease as soon as it is free. It renews the lease while it
 ## is open, and lets it go when it is closed. Each change is sent without the page waiting
-## (`use_action!`) and shown at once (the card, with the changes on their way applied), as a move is.
+## (`use_action!`) and shown at once (a guess in an optimistic store over the card, D-181), as a
+## move is. A checklist line being added shows dimmed at the list's end until the server has given
+## it an id (`use_submissions!`).
 ## A change the server refuses (someone else is editing the card, the rate limit) goes back, and says
 ## why beside its form; an archiving's refusal shows on the card's tile, as the panel closes.
 ##
@@ -127,11 +129,11 @@ Editor := [].{
 		# Each change, sent without waiting, and every one of them on its way, each typed by its
 		# endpoint's contract (Generated/Api).
 		saves = use_submissions!(Api.post_api_b_board_cards_card(at))
-		save! = use_action!(Api.post_api_b_board_cards_card(at))
+		send_save! = use_action!(Api.post_api_b_board_cards_card(at))
 		labels = use_submissions!(Api.post_api_b_board_cards_card_labels(at))
-		set_label! = use_action!(Api.post_api_b_board_cards_card_labels(at))
+		send_label! = use_action!(Api.post_api_b_board_cards_card_labels(at))
 		ticks = use_submissions!(Api.post_api_b_board_cards_card_checklist_tick(at))
-		tick! = use_action!(Api.post_api_b_board_cards_card_checklist_tick(at))
+		send_tick! = use_action!(Api.post_api_b_board_cards_card_checklist_tick(at))
 		additions = use_submissions!(Api.post_api_b_board_cards_card_checklist(at))
 		add_item! = use_action!(Api.post_api_b_board_cards_card_checklist(at))
 		deletions = use_submissions!(Api.post_api_b_board_cards_card_checklist_delete(at))
@@ -140,11 +142,22 @@ Editor := [].{
 		release! = use_action!(Api.post_api_b_board_cards_card_lease_release(at))
 		lease = Api.post_api_b_board_cards_card_lease(at)
 
-		# The card as it shows: the server's, with the changes on their way applied.
-		card! = || {
-			ticked = ticks.pending_inputs!().fold(found!(), Board.ticked)
-			labelled = labels.pending_inputs!().fold(ticked, Board.labelled)
-			saves.pending_inputs!().fold(labelled, Board.saved)
+		# The card as it shows: the server's, each change on its way a guess of its own over it
+		# (D-181), written in the handler that sends it. Each says what the card becomes (its fields,
+		# a label on or off, a line ticked or not), so applying it to a card read again that has it
+		# already changes nothing.
+		(card!, set_card!) = create_optimistic_store!(|| found!())
+		save! = |fields| {
+			set_card!(|shown| Board.saved(shown, fields))
+			send_save!(fields)
+		}
+		set_label! = |set| {
+			set_card!(|shown| Board.labelled(shown, set))
+			send_label!(set)
+		}
+		tick! = |tick| {
+			set_card!(|shown| Board.ticked(shown, tick))
+			send_tick!(tick)
 		}
 
 		# Who else is editing it (`""`: no one, or you).
