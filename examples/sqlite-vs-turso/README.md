@@ -95,7 +95,7 @@ items, and answers what each workload did and how long it took. The workloads:
 Then the app checks what the workloads wrote: every counter at the value its transactions made it
 (no write lost), every event and item there, every sale with its three lines, its payment and its
 ledger entry, and one receipt queued for each sale written with one, naming a sale that is there. A
-failure is a 500 that says which check failed.
+failure is a plain 500; which check failed, and why, is on the server's log.
 
 **`POST /bench/big`** with `{"orders": n}` (1,000 to 5,000,000; the docs use a million) makes two
 tables afresh: `customers` (n / 100 rows) and `orders` (n rows, a hundred per customer, spread over

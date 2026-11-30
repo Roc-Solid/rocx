@@ -4,8 +4,8 @@
 // transactions' bodies ran at least once each (on Turso in MVCC mode a loser runs again, so where
 // eight write one counter they may run more), and exactly once each where writes take turns. What
 // the workloads wrote (the sales and their receipt jobs among it), and what the big run's fetches
-// and joins read, is checked by the app itself (a 500 says what was wrong). No database server is
-// needed.
+// and joins read, is checked by the app itself (a plain 500 if not, what was wrong on the server's
+// log, which a failed test prints). No database server is needed.
 //
 //   node --test 'examples/sqlite-vs-turso/test/*.test.mjs'
 import { test, before, after } from "node:test";
