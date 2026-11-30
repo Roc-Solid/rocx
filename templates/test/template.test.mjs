@@ -1,21 +1,26 @@
-// templates/app/, the app `rocx new` makes, tested as rocx new would make it: generated into
-// templates/build/<database>/app (generate.mjs: its packages and platform at the path back to this
-// repository, its name `acme`, its title `Acme`), then for each database it can be on (SQLite
-// always; Turso, on a file; Postgres when DATABASE_URL is set): `rocx check` (both programs
-// type-checked, its hand-written Roc refused where it calls Html.source_text), `rocx check --sql`
-// (its SQL against the engine), its Roc expects (`rocx test`), then built (the browser's half too,
-// on SQLite) and started, and asked as people use it (app.mjs), in Chromium too on SQLite.
+// templates/app/, the app `rocx new` makes, tested as rocx new makes it: `rocx new
+// templates/build/<database>/acme --db <database>` (this clone's rocx: its `.rocx` links here, its
+// name `acme`, its title `Acme`), for each database it can be on (SQLite always; Turso, on a file;
+// Postgres when DATABASE_URL is set): `rocx check` (both programs type-checked, its hand-written Roc
+// refused where it calls Html.source_text), `rocx check --sql` (its SQL against the engine), its Roc
+// expects (`rocx test`), then built (the browser's half too, on SQLite) and started, and asked as
+// people use it (app.mjs), in Chromium too on SQLite. test/new.test.mjs checks what rocx new says
+// and refuses.
 //
 //   ROC=.tools/roc-active node --test 'templates/test/*.test.mjs'
 //   ROCX_TEST_OPT=speed builds the server optimized (`--opt=speed`).
 import { describe, test, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
+import { mkdirSync, readFileSync, rmSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { buildForTests, serverBuild, startServer, storyPath, testDatabase, testSqlite } from "../../packages/testing/index.mjs";
 import { describeApp } from "./app.mjs";
-import { generate, repo, template } from "./generate.mjs";
+
+/** The repository's root, and templates/app/, the folder rocx new copies. */
+const repo = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
+const template = join(repo, "templates", "app");
 
 /** The databases the template is tested on: Postgres only where there is one to make databases in. */
 const flavors = [
@@ -49,14 +54,16 @@ test("the template's main.roc says SQLite, on the line rocx new changes, and fil
 
 for (const { database, name } of flavors) {
 	describe(`on ${name}`, () => {
-		const dir = join(repo, "templates", "build", database, "app");
+		const dir = join(repo, "templates", "build", database, "acme");
 		const browser = database === "sqlite";
 		let built;
 		let db;
 		let server;
 
 		before(async () => {
-			generate(dir, { database });
+			rmSync(dir, { recursive: true, force: true });
+			mkdirSync(dirname(dir), { recursive: true });
+			await rocx("new", dir, "--db", database);
 			built = await buildForTests(dir, { client: browser, opt: process.env.ROCX_TEST_OPT ?? "dev" });
 			db = await own(database);
 			// Two-factor sign-in seals its secrets under a key from APP_SECRET, without which the app
@@ -75,7 +82,7 @@ for (const { database, name } of flavors) {
 		});
 
 		test("rocx check (both programs), rocx check --sql and rocx test pass", async () => {
-			const relative = join("templates", "build", database, "app");
+			const relative = join("templates", "build", database, "acme");
 			await rocx("check", relative);
 			assert.match(await rocx("check", "--sql", relative), /no problems/);
 			assert.match(await rocx("test", relative), /tests passed/);

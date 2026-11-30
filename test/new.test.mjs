@@ -1,11 +1,12 @@
-// `rocx new` from this clone (D-078): an app made from templates/app/ in a directory of the test's
-// own, its placeholders filled in for each database, its `.rocx` linked to the clone (a clone has
-// no version to pin, so no `.rocx-version`), checked by rocx (`rocx check`, `rocx check --sql`,
-// `rocx test`); the database asked for at no terminal (SQLite, said); and what it refuses: a
-// directory with something in it, a database it doesn't know, no directory. An install's `rocx new`
-// is in install.test.mjs.
+// `rocx new` from this clone (D-078): what it says as it makes an app from templates/app/ in a
+// directory of the test's own, its placeholders filled in, its `.rocx` linked to the clone (a clone
+// has no version to pin, so no `.rocx-version`), and rocx's rules for coding agents (AGENTS.md,
+// CLAUDE.md); the database asked for at no terminal (SQLite, said); and what it refuses: a directory
+// with something in it, a database it doesn't know, no directory. The app it makes, on each
+// database, checked, built and used, is templates/test's (`rocx new` there too); an install's
+// `rocx new` is in install.test.mjs.
 //
-// Needs the toolchain (`just setup`) and both hosts built (`just server-host`, `just web-host`).
+// Needs the toolchain (`just setup`).
 import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
@@ -13,14 +14,13 @@ import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { nativeTarget, roc, root, rocxBinary } from "../server/build.mjs";
+import { roc, root, rocxBinary } from "../server/build.mjs";
 
-const hosts = [join(root, "server", "platform", "targets", nativeTarget(), "libhost.a"), join(root, "web", "platform", "targets", "wasm32", "host.wasm")];
 let compiler = null;
 try {
 	compiler = roc();
 } catch {}
-const skip = (!compiler && "no roc (run `just setup`, or set ROC)") || (!hosts.every(existsSync) && "the hosts aren't built (just server-host, just web-host)");
+const skip = !compiler && "no roc (run `just setup`, or set ROC)";
 
 let work;
 
@@ -38,7 +38,7 @@ after(() => {
 	if (work) rmSync(work, { recursive: true, force: true });
 });
 
-test("rocx new from a clone: the template filled in, .rocx linked to the clone; it checks, its SQL checks, its expects pass", { skip }, () => {
+test("rocx new from a clone: the template filled in, .rocx linked to the clone, rocx's rules for coding agents", { skip }, () => {
 	const made = rocx(["new", "Acme-Books", "--db", "sqlite"]);
 	assert.equal(made.code, 0, made.said);
 	assert.match(made.said, /✓ Acme-Books\/ made from the template/);
@@ -56,11 +56,9 @@ test("rocx new from a clone: the template filled in, .rocx linked to the clone; 
 	assert.ok(agents.includes(readFileSync(join(root, "agents", "block.md"), "utf8")), "the block's text");
 	assert.match(agents, /<!-- rocx:start [0-9a-f]{16} /);
 	assert.equal(readFileSync(join(app, "CLAUDE.md"), "utf8"), "@AGENTS.md\n");
-	for (const [args, what] of [[["check", app], "rocx check"], [["check", "--sql", app], "rocx check --sql"], [["test", app], "rocx test"]]) {
-		const ran = rocx(args);
-		assert.equal(ran.code, 0, `${what}: ${ran.said}`);
-		assert.doesNotMatch(ran.said, /AGENTS\.md/, `${what}: the block is this rocx's`);
-	}
+	const checked = rocx(["check", app]);
+	assert.equal(checked.code, 0, checked.said);
+	assert.doesNotMatch(checked.said, /AGENTS\.md/, "the block is this rocx's");
 	// A block of another rocx: rocx check says so, and still passes.
 	const old = "old rules\n";
 	const print = createHash("sha256").update(old).digest("hex").slice(0, 16);
@@ -70,12 +68,7 @@ test("rocx new from a clone: the template filled in, .rocx linked to the clone; 
 	assert.match(stale.said, /AGENTS\.md's rocx block is from another version of rocx: rocx agents rewrites it/);
 });
 
-test("rocx new: each database's line in main.roc; at no terminal, SQLite, said", { skip }, () => {
-	for (const [db, line] of [["postgres", "database: Postgres,"], ["turso", 'database: Turso("data/app.db"),']]) {
-		const made = rocx(["new", `on-${db}`, "--db", db]);
-		assert.equal(made.code, 0, made.said);
-		assert.ok(readFileSync(join(work, `on-${db}`, "main.roc"), "utf8").includes(line), `${db}: ${line}`);
-	}
+test("rocx new at no terminal: SQLite, said", { skip }, () => {
 	const asked = rocx(["new", "asked"]);
 	assert.equal(asked.code, 0, asked.said);
 	assert.match(asked.said, /no terminal to ask at, so SQLite/);

@@ -1254,7 +1254,7 @@ just test
   websocket's against a WebSocket server written in the test);
   packages/headless's drive Chromium from a Roc program (the DevTools protocol, which Gecko doesn't
   speak: Chromium alone there).
-- `templates/test/template.test.mjs` makes an app from `templates/app` as `rocx new` would, for
+- `templates/test/template.test.mjs` makes an app with `rocx new` (from `templates/app`), for
   each database (SQLite, Turso, and Postgres with `DATABASE_URL`), checks it (`rocx check`,
   `rocx check --sql`, `rocx test`), then builds and starts it and signs in as people do, in a
   browser too on SQLite.
