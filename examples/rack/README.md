@@ -85,8 +85,8 @@ Rack asks it for data: the players and games are in the browser's `localStorage`
 
 ```sh
 cd examples/rack
-../../bin/rocx build --static dist          # dist/: every page, the wasm, the local plugin's script
-../../bin/rocx build --static dist --base /rack/   # the same, for a site under /rack/
+../../bin/rocx build --static                 # dist/: every page, the wasm, the local plugin's script
+../../bin/rocx build --static --base /rack/   # the same, for a site under /rack/
 ```
 
 Any static host serves `dist/`: GitHub Pages, a CDN, `python3 -m http.server`. The build says
@@ -126,7 +126,7 @@ screenshots in `screens/` were taken so: the docs' example page shows them
 | `stories/Bonuses.rocx` | Three drafts of the bonus squares in the moves, for the dev build's catalog; one will be picked and the file removed. |
 | `components/Spelled.rocx` | A word a move made, as small tiles with each letter's points, and its score: in the moves and the games played's rounds. |
 | `routes/games/+page.rocx` | The games played; `?game=<start>` opens one (a query, so one static page serves them all) to its sheet and its replay. |
-| `test/` | `browser.test.mjs` plays a game in a real browser (Gecko when there is one), through a reload, by keyboard, with a past move changed, with the first round's order picked, and in Polish (picked, and a device's); `static.test.mjs` builds the static copy, serves it as plain files and plays there. |
+| `test/` | `browser.test.mjs` plays a game in a real browser, in each engine (Chromium, and Gecko: Zen or Firefox; one whose browser isn't there is skipped), through a reload, by keyboard, with a past move changed, with the first round's order picked, and in Polish (picked, and a device's); `static.test.mjs` builds the static copy, serves it as plain files and plays there. |
 
 ## What it asked of the platform
 

@@ -16,7 +16,8 @@ import ../Generated/Styles
 ## (kept on the device), else the device's own (`Browser.languages!`), the closer of Rack's two. A
 ## pick in the header switches the page in place and is kept. The places and the picker show once
 ## the language is known, so no English word flashes by on the way. The styles are a `<link>` to
-## their file, outside `<NoHydration>`, so a phone, which renders the document itself, reads them too.
+## their file; a phone draws the pages itself, with no document (D-160), and styles them by the
+## stylesheet compiled into the app (D-156).
 ## The tab's icon is Rack's R tile with its point, an SVG written into the page (a `data:` URL), so it
 ## shows under any base (the static copy's /rack/) with nothing to fetch.
 view! = |{ meta, children, .. }| {

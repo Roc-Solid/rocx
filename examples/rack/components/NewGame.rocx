@@ -101,8 +101,8 @@ NewGame := [].{
 					<div class="playing">
 						<span class="playing-label" id="playing-label">{intl!().t("new.order", [])}</span>
 						<ul class="order" aria-labelledby="playing-label">
-							{...chosen!().map_with_index(|name, at|
-								<li key={at}>
+							{...chosen!().map(|name|
+								<li key={name}>
 									<span class="name">{name}</span>
 									<button type="button" class="out" aria-label={intl!().t("new.out", [("name", Text(name))])} on:click={|| take_out!(name)}>×</button>
 								</li>
