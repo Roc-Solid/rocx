@@ -264,10 +264,12 @@ What works today:
     subject) without `--dev`, saying how to make a pair. Under `--dev` with none, the server makes a
     pair, logs it (Node checks it is one), sends with it and tells push services
     `mailto:dev@example.com`; `/__rocx/push/keys` answers a new pair each time;
-  - in Chromium (when there is one), behind a guard that refuses every script the app would serve:
-    the plugin's script and service worker come through, the worker registers at the root with the
-    whole site as its scope, and the button subscribes (the browser's push service stood in for, as
-    headless Chromium has none).
+  - in a browser, in each engine (Chromium, and Gecko: Zen or Firefox), behind a guard that refuses
+    every script the app would serve: the plugin's script and service worker come through, the page
+    loads the plugin's script just before `start.js`, the worker registers at the root with the
+    whole site as its scope, the button subscribes and the server keeps the subscription, and
+    turning it off forgets it. The browser's push service and its permission prompt are stood in
+    for, as a headless browser has neither; the service worker is the real one.
 
   Run it with `node --test 'packages/push/example/test/*.test.mjs'`.
 

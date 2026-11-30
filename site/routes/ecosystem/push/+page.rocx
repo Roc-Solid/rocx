@@ -357,9 +357,9 @@ view! = |_|
 					pair and <code>/__rocx/push/keys</code> are tested too.
 				</li>
 				<li>
-					The button, script and service worker, in Chromium behind a guard that refuses every script the
-					app would serve: the plugin's files still come through, the worker's scope is the whole site, and
-					the button subscribes.
+					The button, script and service worker, in Chromium and in Gecko, behind a guard that refuses every
+					script the app would serve: the plugin's files still come through, the worker's scope is the whole
+					site, and the button subscribes and unsubscribes (the browser's push service stood in for).
 				</li>
 			</ul>
 			<p>
