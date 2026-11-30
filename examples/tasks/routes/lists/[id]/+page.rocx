@@ -1,6 +1,6 @@
 import pf.Html
 import pf.Solid exposing [create_memo!, create_signal!, is_pending!, refresh!]
-import pf.Router exposing [use_action!, use_submissions!]
+import pf.Router exposing [use_action!, use_search_params!, use_submissions!]
 import pf.Endpoint
 import pf.Server
 import pf.Title
@@ -15,22 +15,29 @@ import ../../../components/FilterTabs
 ## to move and delete, and the form that adds one. Its data is its endpoint's (`GET /api/lists/:id`,
 ## in routes/api/lists/[id]/+server.roc), read in a memo: once a change is in, the runtime reads it
 ## again, and shows the server's list in place of the one it guessed. A list that isn't there is
-## the app's error page, a 404: its endpoint refuses it (`NotFound`), and `read!` fails the page.
+## the app's error page, a 404: its endpoint refuses it (`NotFound`), and `read!` fails the page;
+## so is a path whose id isn't a number (`Params`, D-092), before anything runs. The filter is the
+## address's `show`, read where it is used (`use_search_params!`): a filter's link changes the query
+## alone, so the page stays, and only what reads it follows, with nothing fetched.
 meta = { title: "A list" }
+
+## A list's id is a number.
+Params : { id : I64 }
 
 view! = |{ params, .. }| {
 	page = Api.get_api_lists_id({ id: params.id })
 	sheet! : () => Tasks.Sheet
 	sheet! = create_memo!(|| page.read!())
-	location = Router.location!({})
-	<Board list={params.id} sheet!={sheet!()} stale!={is_pending!(sheet!)} reload!={refresh!(sheet!)} filter={Tasks.filter_of(location.query)} path={location.path} />
+	address = use_search_params!({})
+	filter! = create_memo!(|| Tasks.filter_named(address.get!("show") ?? ""))
+	<Board list={params.id} sheet!={sheet!()} stale!={is_pending!(sheet!)} reload!={refresh!(sheet!)} filter!={filter!()} />
 }
 
 ## The list, once it has been read: `sheet!` is the server's, `stale!` whether it is being read
-## again, and `reload!` reads it again.
+## again, `reload!` reads it again, and `filter!` is the address's.
 Board := [].{
-	view! : { list : Str, sheet! : () => Tasks.Sheet, stale! : () => Bool, reload! : () => {}, filter : Tasks.Filter, path : Str } => Html
-	view! = |{ list, sheet!, stale!, reload!, filter, path }| {
+	view! : { list : I64, sheet! : () => Tasks.Sheet, stale! : () => Bool, reload! : () => {}, filter! : () => Tasks.Filter } => Html
+	view! = |{ list, sheet!, stale!, reload!, filter! }| {
 		# Every change this page sends, each to its endpoint: every form a row has posts to one of
 		# these, which the runtime sends with fetch (D-095), and the page reads their submissions
 		# here. Each is typed by its endpoint's contract (Generated/Api): what it sends, what it answers.
@@ -40,8 +47,9 @@ Board := [].{
 		removes = use_submissions!(Api.post_api_tasks_delete({}))
 		# A drop has no form to post: it sends the move as an action, from its handler.
 		move! = use_action!(Api.post_api_tasks_move({}))
-		(dragging!, set_dragging!) = create_signal!("")
-		(over!, set_over!) = create_signal!("")
+		# The task being dragged, and the one it is over: 0 for none (no task's id).
+		(dragging!, set_dragging!) = create_signal!(0.I64)
+		(over!, set_over!) = create_signal!(0.I64)
 
 		# What the page shows: the server's tasks, with every change on its way applied. A change
 		# shows at once, and gives way to the server's list once that has been read again; one
@@ -58,7 +66,7 @@ Board := [].{
 					},
 				),
 		)
-		shown! = create_memo!(|| Tasks.visible(tasks!(), filter, sheet!().me))
+		shown! = create_memo!(|| Tasks.visible(tasks!(), filter!(), sheet!().me))
 		counts! = || {
 			all = tasks!()
 			{
@@ -123,7 +131,7 @@ Board := [].{
 					<span class="saving" hidden?={!saving!()}>Saving…</span>
 				</p>
 			</header>
-			<FilterTabs path={path} current={filter} counts!={counts!()} />
+			<FilterTabs path={Paths.lists_id({ id: list })} current={filter!()} counts!={counts!()} />
 			{match refused!() {
 				Ok(refusal) =>
 					<p class="refused" role="alert">
@@ -134,7 +142,7 @@ Board := [].{
 			}}
 			<ul class="tasks" class:stale={stale!()} aria-label="Tasks">
 				{...shown!().map(|task| <TaskRow key={task.id} task!={task} board={board} />)}
-				{if (shown!().is_empty()) <li class="empty">{Board.empty(filter, sheet!().me)}</li>}
+				{if (shown!().is_empty()) <li class="empty">{Board.empty(filter!(), sheet!().me)}</li>}
 			</ul>
 			<AddTask list={list} people={sheet!().people} me={sheet!().me} />
 		</section>

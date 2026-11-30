@@ -7,16 +7,17 @@ import TaskForm
 ## server has it (`Tasks.showing`), and the server makes the very same change (`Store`).
 Tasks := [].{
 
-	## A task, as the endpoints send it. `due` is a day (`2026-11-24`) and `assignee` a person's id;
-	## each is `""` when there is none, as a form posts it. (In the database they are null, and `Store`
-	## reads them as `Db.Nullable(Str)`.)
-	Task : { id : Str, title : Str, notes : Str, due : Str, assignee : Str, done : Bool }
+	## A task, as the endpoints send it. Its `id` is the database's, a number, as its page's path
+	## takes it (`/tasks/12`). `due` is a day (`2026-11-24`) and `assignee` a person's id; each is
+	## `""` when there is none, as a form posts it. (In the database they are null, and `Store` reads
+	## them as `Db.Nullable(Str)`.)
+	Task : { id : I64, title : Str, notes : Str, due : Str, assignee : Str, done : Bool }
 
 	## Someone on the team.
 	Person : { id : Str, name : Str }
 
 	## A list on the front page and down the side: how many of its tasks are open, and how many done.
-	Summary : { id : Str, name : Str, open : U64, done : U64 }
+	Summary : { id : I64, name : Str, open : U64, done : U64 }
 
 	## What every page may want to know (`GET /api/team`): who you are (a person's id, or `""`),
 	## everyone on the team, and every list.
@@ -24,10 +25,10 @@ Tasks := [].{
 
 	## A list's page (`GET /lists/:id`): the list, its tasks in their order, the team, who you are,
 	## and today, which due days are counted from.
-	Sheet : { id : Str, name : Str, tasks : List(Task), people : List(Person), me : Str, today : Str }
+	Sheet : { id : I64, name : Str, tasks : List(Task), people : List(Person), me : Str, today : Str }
 
 	## A task's page (`GET /tasks/:id`): the task, the list it is on, and the team.
-	Detail : { task : Task, list : { id : Str, name : Str }, people : List(Person) }
+	Detail : { task : Task, list : { id : I64, name : Str }, people : List(Person) }
 
 	## Which tasks a list shows: `?show=open` in its URL.
 	Filter : [All, Open, Done, Mine]
@@ -38,9 +39,9 @@ Tasks := [].{
 	## (done or not, at which place), not "one more", so applying one twice changes nothing: the
 	## page applies the changes still on their way to data the server may already have changed
 	## (DECISIONS.md, D-030).
-	Toggle : { id : Str, done : Bool }
-	Move : { id : Str, to : U64 }
-	Remove : { id : Str }
+	Toggle : { id : I64, done : Bool }
+	Move : { id : I64, to : U64 }
+	Remove : { id : I64 }
 
 	## The changes on their way to the server, as `use_submissions!` lists them: an add as its form
 	## reads it (`TaskForm.adding`, which its endpoint's body is checked by, D-093).
@@ -52,19 +53,9 @@ Tasks := [].{
 	filters : List(Filter)
 	filters = [All, Open, Done, Mine]
 
-	## The filter a list's query asks for (`show=open`); anything else shows them all.
-	filter_of : Str -> Filter
-	filter_of = |query| {
-		asked =
-			query
-				.split_on("&")
-				.keep_oks(|pair| pair.split_first("="))
-				.find_first(|{ before, .. }| before == "show")
-		match asked {
-			Ok({ after, .. }) => Tasks.filters.find_first(|filter| Tasks.filter_name(filter) == after) ?? All
-			Err(NotFound) => All
-		}
-	}
+	## The filter a list's `show` asks for (`open`, from `?show=open`); anything else shows them all.
+	filter_named : Str -> Filter
+	filter_named = |name| Tasks.filters.find_first(|filter| Tasks.filter_name(filter) == name) ?? All
 
 	## A filter as its URL says it: `open`, and `all`.
 	filter_name : Filter -> Str
@@ -121,13 +112,13 @@ Tasks := [].{
 		}
 
 	## Tasks being added, at the end, as they will be once the server has them. Until then each has
-	## an id of its own, `new-0`, `new-1`…, which no task in the database has (`Tasks.is_saving`).
+	## an id of its own, -1, -2…, which no task in the database has (`Tasks.is_saving`).
 	added : List(Task), List(TaskForm.Adding) -> List(Task)
-	added = |tasks, adding| tasks.concat(adding.map_with_index(|new, index| { id: "new-${index.to_str()}", title: new.title, notes: "", due: new.due.map_ok(Date.to_str) ?? "", assignee: new.assignee ?? "", done: Bool.False }))
+	added = |tasks, adding| tasks.concat(adding.map_with_index(|new, index| { id: -1 - index.to_i64_wrap(), title: new.title, notes: "", due: new.due.map_ok(Date.to_str) ?? "", assignee: new.assignee ?? "", done: Bool.False }))
 
 	## Whether a task is on its way to the server, not in it yet.
 	is_saving : Task -> Bool
-	is_saving = |task| task.id.starts_with("new-")
+	is_saving = |task| task.id < 0
 
 	## What the page shows: the server's tasks with every change still on its way applied.
 	showing : List(Task), Pending -> List(Task)
@@ -139,12 +130,12 @@ Tasks := [].{
 
 	## Where a task dropped on `target` goes: to the target's place, so it ends up just past it,
 	## whichever way it came from.
-	place_of : List(Task), Str -> Try(U64, [NotFound])
+	place_of : List(Task), I64 -> Try(U64, [NotFound])
 	place_of = |tasks, target| tasks.find_first_index(|task| task.id == target)
 
 	## Where a task goes when it moves up the tasks shown (`shown`, which a filter may have
 	## thinned): just before the one above it, at that one's place in the whole list.
-	place_above : List(Task), List(Task), Str -> Try(U64, [Top])
+	place_above : List(Task), List(Task), I64 -> Try(U64, [Top])
 	place_above = |tasks, shown, id|
 		match shown.find_first_index(|task| task.id == id) {
 			Ok(index) if index > 0 =>
@@ -157,7 +148,7 @@ Tasks := [].{
 
 	## Where a task goes when it moves down: just after the one below it. Counted without the
 	## task itself, that is the place the one below has now.
-	place_below : List(Task), List(Task), Str -> Try(U64, [Bottom])
+	place_below : List(Task), List(Task), I64 -> Try(U64, [Bottom])
 	place_below = |tasks, shown, id|
 		match shown.find_first_index(|task| task.id == id) {
 			Ok(index) =>
@@ -221,19 +212,19 @@ weekday = |date| ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"].get(((Date.da
 
 # The expects: `roc test main.roc` runs them.
 
-task : Str, Bool, Str -> Tasks.Task
-task = |id, done, assignee| { id, title: "Task ${id}", notes: "", due: "", assignee, done }
+task : I64, Bool, Str -> Tasks.Task
+task = |id, done, assignee| { id, title: "Task ${id.to_str()}", notes: "", due: "", assignee, done }
 
 sample : List(Tasks.Task)
-sample = [task("1", Bool.False, "avery"), task("2", Bool.True, "jun"), task("3", Bool.False, ""), task("4", Bool.False, "jun")]
+sample = [task(1, Bool.False, "avery"), task(2, Bool.True, "jun"), task(3, Bool.False, ""), task(4, Bool.False, "jun")]
 
 ids : List(Tasks.Task) -> Str
-ids = |tasks| Str.join_with(tasks.map(|each| each.id), ",")
+ids = |tasks| Str.join_with(tasks.map(|each| each.id.to_str()), ",")
 
-expect Tasks.filter_of("show=open") == Open
-expect Tasks.filter_of("page=2&show=mine") == Mine
-expect Tasks.filter_of("show=everything") == All
-expect Tasks.filter_of("") == All
+expect Tasks.filter_named("open") == Open
+expect Tasks.filter_named("mine") == Mine
+expect Tasks.filter_named("everything") == All
+expect Tasks.filter_named("") == All
 expect ids(Tasks.visible(sample, Open, "")) == "1,3,4"
 expect ids(Tasks.visible(sample, Done, "")) == "2"
 expect ids(Tasks.visible(sample, Mine, "jun")) == "2,4"
@@ -243,24 +234,24 @@ expect Tasks.open_label([]) == "Nothing yet"
 expect Tasks.open_label(Tasks.visible(sample, Done, "")) == "All done"
 
 # A toggle, a delete and a move say where things end up, so applying one twice is applying it once.
-expect ids(Tasks.visible(Tasks.toggled(Tasks.toggled(sample, { id: "2", done: Bool.False }), { id: "2", done: Bool.False }), Done, "")) == ""
-expect ids(Tasks.removed(Tasks.removed(sample, { id: "3" }), { id: "3" })) == "1,2,4"
-expect ids(Tasks.moved(sample, { id: "4", to: 0 })) == "4,1,2,3"
-expect ids(Tasks.moved(Tasks.moved(sample, { id: "4", to: 0 }), { id: "4", to: 0 })) == "4,1,2,3"
-expect ids(Tasks.moved(sample, { id: "1", to: 9 })) == "2,3,4,1"
-expect ids(Tasks.moved(sample, { id: "9", to: 0 })) == "1,2,3,4"
+expect ids(Tasks.visible(Tasks.toggled(Tasks.toggled(sample, { id: 2, done: Bool.False }), { id: 2, done: Bool.False }), Done, "")) == ""
+expect ids(Tasks.removed(Tasks.removed(sample, { id: 3 }), { id: 3 })) == "1,2,4"
+expect ids(Tasks.moved(sample, { id: 4, to: 0 })) == "4,1,2,3"
+expect ids(Tasks.moved(Tasks.moved(sample, { id: 4, to: 0 }), { id: 4, to: 0 })) == "4,1,2,3"
+expect ids(Tasks.moved(sample, { id: 1, to: 9 })) == "2,3,4,1"
+expect ids(Tasks.moved(sample, { id: 9, to: 0 })) == "1,2,3,4"
 
 # Dropped on another task, a task takes its place: past it, from above or from below.
-expect ids(Tasks.moved(sample, { id: "1", to: (Tasks.place_of(sample, "3") ?? 0) })) == "2,3,1,4"
-expect ids(Tasks.moved(sample, { id: "4", to: (Tasks.place_of(sample, "2") ?? 0) })) == "1,4,2,3"
+expect ids(Tasks.moved(sample, { id: 1, to: (Tasks.place_of(sample, 3) ?? 0) })) == "2,3,1,4"
+expect ids(Tasks.moved(sample, { id: 4, to: (Tasks.place_of(sample, 2) ?? 0) })) == "1,4,2,3"
 
 # Moving among the open tasks (1, 3, 4): 3 goes up past 1, and 1 goes down past 3.
-expect Tasks.place_above(sample, Tasks.visible(sample, Open, ""), "3") == Ok(0)
-expect Tasks.place_above(sample, sample, "1") == Err(Top)
-expect ids(Tasks.moved(sample, { id: "1", to: (Tasks.place_below(sample, Tasks.visible(sample, Open, ""), "1") ?? 0) })) == "2,3,1,4"
-expect Tasks.place_below(sample, sample, "4") == Err(Bottom)
+expect Tasks.place_above(sample, Tasks.visible(sample, Open, ""), 3) == Ok(0)
+expect Tasks.place_above(sample, sample, 1) == Err(Top)
+expect ids(Tasks.moved(sample, { id: 1, to: (Tasks.place_below(sample, Tasks.visible(sample, Open, ""), 1) ?? 0) })) == "2,3,1,4"
+expect Tasks.place_below(sample, sample, 4) == Err(Bottom)
 
-expect ids(Tasks.showing(sample, { toggles: [], moves: [{ id: "3", to: 0 }], removes: [{ id: "2" }], adds: [{ title: "Milk", due: Err(Missing), assignee: Err(Missing) }] })) == "3,1,4,new-0"
+expect ids(Tasks.showing(sample, { toggles: [], moves: [{ id: 3, to: 0 }], removes: [{ id: 2 }], adds: [{ title: "Milk", due: Err(Missing), assignee: Err(Missing) }] })) == "3,1,4,-1"
 expect Tasks.showing(sample, { toggles: [], moves: [], removes: [], adds: [{ title: "Milk", due: Err(Missing), assignee: Ok("jun") }] }).last().map_ok(|each| (each.title, each.due, each.assignee)) == Ok(("Milk", "", "jun"))
 
 expect Tasks.due("2026-11-20", "2026-11-22") == Ok({ label: "Overdue · Nov 20", tone: Overdue })

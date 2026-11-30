@@ -5,7 +5,7 @@ import ../../../Middlewares
 import ../../../Store
 import ../../../Generated/Paths
 
-## POST /api/me, from the "Who are you?" page: you are the person picked, and on to the front page;
+## POST /api/me: you are the person picked on the "Who are you?" page, and on to the front page;
 ## `person=""` forgets you. Who you are is a session (packages/auth): `Auth.sign_in!` starts one for
 ## the person and sets its cookie, `tasks_session`, which holds a random token (the person's id stays
 ## on the server). The session you had ends as it starts (`Auth.switch!`), so a browser has one.

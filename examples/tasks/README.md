@@ -90,11 +90,12 @@ Each row names a feature and the file to read for it. Paths are from `examples/t
 |---|---|
 | A layout: the document around every page, with the lists down the side. It reads `GET /api/team` in a memo, so the counts follow each change | [`routes/+layout.rocx`](routes/+layout.rocx) |
 | Links that navigate without a page load, the list you are on marked (`aria-current`, as every link is) | [`routes/+layout.rocx`](routes/+layout.rocx) |
-| Pages, and a dynamic route's `params` (`/lists/:id`, `/tasks/:id`) | [`routes/+page.rocx`](routes/+page.rocx), [`routes/me/+page.rocx`](routes/me/+page.rocx), [`routes/lists/[id]/+page.rocx`](routes/lists/[id]/+page.rocx), [`routes/tasks/[id]/+page.rocx`](routes/tasks/[id]/+page.rocx) |
+| Pages, and a dynamic route's `params` (`/lists/:id`, `/tasks/:id`), typed as numbers: the endpoints' `params : { id : I64 }` and the pages' `Params : { id : I64 }` (D-092), so `/lists/nope` is a 404 before anything runs, and `Paths.lists_id` takes the number | [`routes/+page.rocx`](routes/+page.rocx), [`routes/me/+page.rocx`](routes/me/+page.rocx), [`routes/lists/[id]/+page.rocx`](routes/lists/[id]/+page.rocx), [`routes/tasks/[id]/+page.rocx`](routes/tasks/[id]/+page.rocx) |
 | The error page: for a path no page has (404), and a page that failed (500) | [`routes/+error.rocx`](routes/+error.rocx) |
 | A page's endpoints under `api/`, at the page's path: a path is a page or an endpoint, never both. `GET /lists/:id` is the page; `GET /api/lists/:id` the list as JSON, which is what the page reads; `POST /api/lists/:id` adds a task | [`routes/api/lists/[id]/+server.roc`](routes/api/lists/[id]/+server.roc), [`routes/api/tasks/[id]/+server.roc`](routes/api/tasks/[id]/+server.roc), [`routes/api/+server.roc`](routes/api/+server.roc) (`POST /api`, a new list) |
 | Endpoints of their own, which scripts can call too | [`routes/api/team`](routes/api/team/+server.roc), [`routes/api/tasks/toggle`](routes/api/tasks/toggle/+server.roc), [`move`](routes/api/tasks/move/+server.roc), [`delete`](routes/api/tasks/delete/+server.roc) |
-| A page that reads its endpoint by the endpoint's own method, `Api.get_api_lists_id({ id: params.id }).read!()` (D-102). When the endpoint refuses with `NotFound`, the page becomes the error page, answered 404 | [`routes/lists/[id]/+page.rocx`](routes/lists/[id]/+page.rocx), [`routes/tasks/[id]/+page.rocx`](routes/tasks/[id]/+page.rocx) |
+| A page that reads its endpoint by the endpoint's own method, `Api.get_api_lists_id({ id: params.id }).read!()` (D-102), in a memo. When the endpoint refuses with `NotFound`, the page becomes the error page, answered 404 | [`routes/lists/[id]/+page.rocx`](routes/lists/[id]/+page.rocx), [`routes/tasks/[id]/+page.rocx`](routes/tasks/[id]/+page.rocx) |
+| The address's query read where it's used (`use_search_params!`): a filter's link changes `?show=` alone, so the list stays on the page, nothing is fetched, and only what reads the filter follows | [`routes/lists/[id]/+page.rocx`](routes/lists/[id]/+page.rocx) (`filter!`), [`Tasks.roc`](Tasks.roc) (`filter_named`) |
 | `<Errored>`: a part of the layout that shows a fallback if its read fails | [`routes/+layout.rocx`](routes/+layout.rocx) |
 | `<Title>`: a page's title from its data | [`routes/lists/[id]/+page.rocx`](routes/lists/[id]/+page.rocx), [`routes/tasks/[id]/+page.rocx`](routes/tasks/[id]/+page.rocx) |
 
@@ -117,9 +118,9 @@ Each row names a feature and the file to read for it. Paths are from `examples/t
 |---|---|
 | Rules written once and run on both sides (filters, toggles, moves, places, due badges), with expects | [`Tasks.roc`](Tasks.roc) |
 | Forms with packages/forms: one schema for the page and the endpoint, issues shown in place with what was typed | [`TaskForm.roc`](TaskForm.roc), [`components/AddTask.rocx`](components/AddTask.rocx) (`LiveForm`, `<TextField>`), [`routes/api/lists/[id]/+server.roc`](routes/api/lists/[id]/+server.roc) (`post_body = TaskForm.adding`: the body read and checked by the form, D-093) |
-| An edit form that starts filled in, and an add form that starts afresh once the endpoint accepts it | [`routes/tasks/[id]/+page.rocx`](routes/tasks/[id]/+page.rocx) (`LiveForm.filled!`), [`components/AddTask.rocx`](components/AddTask.rocx) (`accepted!` and `reset!`, in an effect) |
+| An edit form that starts filled in, with the task as it was first read (`untrack!`), and an add form that starts afresh by itself once the endpoint accepts it: the runtime empties its inputs, and its `LiveForm` starts afresh with them (D-122) | [`routes/tasks/[id]/+page.rocx`](routes/tasks/[id]/+page.rocx) (`LiveForm.filled!`), [`components/AddTask.rocx`](components/AddTask.rocx) |
 | Working without JavaScript: every control is a plain `<form>` that posts, then a 303 back | [`components/AddTask.rocx`](components/AddTask.rocx), [`components/TaskRow.rocx`](components/TaskRow.rocx) |
-| A form's fields read into the endpoint's body type. `Tasks.Toggle` is `{ id : Str, done : Bool }`, whether a row's form posts it or an action sends it as JSON | [`Tasks.roc`](Tasks.roc), [`routes/api/tasks/toggle/+server.roc`](routes/api/tasks/toggle/+server.roc) |
+| A form's fields read into the endpoint's body type. `Tasks.Toggle` is `{ id : I64, done : Bool }`, whether a row's form posts it or an action sends it as JSON | [`Tasks.roc`](Tasks.roc), [`routes/api/tasks/toggle/+server.roc`](routes/api/tasks/toggle/+server.roc) |
 | Optimistic changes. The list reads every submission to its endpoints (`use_submissions!`) and shows each change applied at once; the server's list takes over once it has been read again. A drop has no form, so it is sent as an action (`use_action!`) | [`routes/lists/[id]/+page.rocx`](routes/lists/[id]/+page.rocx) (`Board`), [`components/TaskRow.rocx`](components/TaskRow.rocx) (`dropped!`) |
 | Pending states: `is_pending!` dims the list while it is read again, and "Saving…" shows while changes are on their way | [`routes/lists/[id]/+page.rocx`](routes/lists/[id]/+page.rocx) |
 | A refused change, undone, with why and a Dismiss button that reads the list again (`refresh!`) | [`routes/lists/[id]/+page.rocx`](routes/lists/[id]/+page.rocx) (`refused!`, `dismiss!`) |
@@ -160,11 +161,13 @@ Over HTTP, they cover:
 - who you are: a session whose cookie is a token, not a name (a cookie naming someone is nobody),
   ended when you pick someone else or forget yourself;
 - the middleware's log, and its refusal of another site's post;
-- 404s, and the seed run twice.
+- 404s (an id that isn't a number among them), and the seed run twice.
 
-In Chromium (skipped when there is none), they cover:
+In a browser, in each engine (Chromium, and Gecko: Zen or Firefox; an engine whose browser isn't
+there is skipped), they cover:
 
 - ticking a task, which shows at once and then in the counts down the side;
+- a filter's link, which changes the query alone: the tasks shown follow, and no page is fetched;
 - adding a task (refused when empty, then added and the form emptied), moving it up, and deleting
   another, each without a page load, and each in the database after;
 - a change the server refuses (a task deleted elsewhere, then ticked): undone, explained, and

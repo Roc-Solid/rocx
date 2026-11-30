@@ -13,7 +13,8 @@ import Avatar
 ## the page can do: that sends the same move as an action (`use_action!`).
 TaskRow := [].{
 
-	## What every row shares, from the list (`routes/lists/[id]/+page.rocx`).
+	## What every row shares, from the list (`routes/lists/[id]/+page.rocx`): the task being
+	## dragged and the one it is over are ids, 0 for none.
 	Board : {
 		tasks! : () => List(Tasks.Task),
 		shown! : () => List(Tasks.Task),
@@ -23,25 +24,25 @@ TaskRow := [].{
 		move : Str,
 		remove : Str,
 		move! : Tasks.Move => {},
-		dragging! : () => Str,
-		set_dragging! : Str => {},
-		over! : () => Str,
-		set_over! : Str => {},
+		dragging! : () => I64,
+		set_dragging! : I64 => {},
+		over! : () => I64,
+		set_over! : I64 => {},
 	}
 
 	view! : { task! : () => Tasks.Task, board : TaskRow.Board } => Html
 	view! = |{ task!, board }| {
 		{ tasks!, shown!, people!, today!, toggle, move, remove, move!, dragging!, set_dragging!, over!, set_over! } = board
 		id! = || task!().id
-		title_id! = || "task-${id!()}"
+		title_id! = || "task-${id!().to_str()}"
 		above! = || Tasks.place_above(tasks!(), shown!(), id!())
 		below! = || Tasks.place_below(tasks!(), shown!(), id!())
 		# A task dragged here takes this one's place.
 		dropped! = || {
 			dragged = dragging!()
-			set_dragging!("")
-			set_over!("")
-			if dragged.is_empty() or dragged == id!() {
+			set_dragging!(0)
+			set_over!(0)
+			if dragged == 0 or dragged == id!() {
 				{}
 			} else {
 				match Tasks.place_of(tasks!(), id!()) {
@@ -62,14 +63,14 @@ TaskRow := [].{
 			draggable={if (Tasks.is_saving(task!())) "false" else "true"}
 			on:dragstart={|| set_dragging!(id!())}
 			on:dragend={|| {
-				set_dragging!("")
-				set_over!("")
+				set_dragging!(0)
+				set_over!(0)
 			}}
 			on:dragenter={|| set_over!(id!())}
 			on:drop={dropped!}
 		>
 			<form method="post" action={toggle}>
-				<input type="hidden" name="id" value={id!()} />
+				<input type="hidden" name="id" value={id!().to_str()} />
 				<input type="hidden" name="done" value={if (task!().done) "false" else "true"} />
 				<button class="check" type="submit" role="checkbox" aria-checked={if (task!().done) "true" else "false"} aria-labelledby={title_id!()} disabled?={Tasks.is_saving(task!())}>
 					<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 8.5l3 3 6-7" /></svg>
@@ -94,7 +95,7 @@ TaskRow := [].{
 			{Avatar.view({ name: Tasks.name_of(people!(), task!().assignee) })}
 			{if !Tasks.is_saving(task!()) {
 				<form class="tools" method="post" action={move}>
-					<input type="hidden" name="id" value={id!()} />
+					<input type="hidden" name="id" value={id!().to_str()} />
 					<button type="submit" name="to" value={(above!() ?? 0).to_str()} disabled?={above!().is_err()} aria-label={"Move up: ${task!().title}"}>
 						<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 12.5v-9M4 7.5l4-4 4 4" /></svg>
 					</button>

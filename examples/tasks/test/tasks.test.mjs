@@ -110,7 +110,7 @@ test("the filters are links, and the counts beside them follow the tasks", { ski
 
 test("a list or a task that isn't there is a 404: the app's error page, as a path no page has is", { skip }, async () => {
 	const person = app.client();
-	for (const path of ["/lists/999", "/lists/nope", "/tasks/999"]) {
+	for (const path of ["/lists/999", "/lists/nope", "/tasks/999", "/tasks/nope"]) {
 		const missing = await person.get(path);
 		assert.equal(missing.status, 404, path);
 		missing.dom.getByRole("heading", { name: "There's nothing here" });
@@ -220,7 +220,7 @@ test("moving tasks: up and down with forms, anywhere as JSON, the same way the p
 	assert.equal((await person.post("/api/tasks/move", { id: c, to: up.attr("value") })).status, 303);
 	assert.deepEqual(await titles(person, id), ["A", "C", "B"]);
 	// A drop sends the same record as JSON (an action).
-	assert.equal((await person.json("/api/tasks/move", { id: a, to: 2 })).status, 200);
+	assert.equal((await person.json("/api/tasks/move", { id: Number(a), to: 2 })).status, 200);
 	assert.deepEqual(await titles(person, id), ["C", "B", "A"]);
 	const rows = await db.sql`select title, position from tasks where list_id = ${Number(id)} order by position`;
 	assert.deepEqual(rows, [{ title: "C", position: 0 }, { title: "B", position: 1 }, { title: "A", position: 2 }]);
@@ -231,7 +231,7 @@ test("deleting: from the list, the page comes back without it; from its page, ba
 	const id = await newList(person, "Deletions");
 	const first = await addTask(person, id, { title: "Old idea" });
 	const second = await addTask(person, id, { title: "Older idea" });
-	assert.deepEqual((await person.submit("/api/tasks/delete", { id: first })).json(), id);
+	assert.deepEqual((await person.submit("/api/tasks/delete", { id: first })).json(), Number(id));
 	await person.get(`/tasks/${second}`);
 	const gone = await person.post("/api/tasks/delete", { id: second });
 	assert.equal(gone.status, 303);
@@ -375,6 +375,23 @@ eachEngine("in a browser", { skip }, (engine) => {
 		await tab.close();
 	});
 
+	test("a filter's link changes the query alone: the page stays, the tasks shown follow, and no page is fetched", async () => {
+		const person = app.client();
+		const id = await newList(person, `Browser filters (${engine})`);
+		const watered = await addTask(person, id, { title: "Water the plants" });
+		await addTask(person, id, { title: "Sweep the porch" });
+		await person.submit("/api/tasks/toggle", { id: watered, done: "true" });
+		const tab = await openList(id);
+		await (await tab.getByRole("link", { name: "Done 1" })).click();
+		await until(async () => (await tab.page.eval("location.search")) === "?show=done", { what: "the address's filter" });
+		await tab.waitFor((dom) => dom.queryAllByRole("checkbox").map((box) => box.name).join() === "Water the plants");
+		assert.equal((await tab.getByRole("link", { name: "Done 1" })).attr("aria-current"), "page");
+		assert.equal((await tab.getByRole("link", { name: "All 2" })).attr("aria-current"), null);
+		assert.ok(!(await tab.requested()).includes(`/lists/${id}`), "no page fetched for the new address");
+		assert.deepEqual(tab.errors, []);
+		await tab.close();
+	});
+
 	test("adding, moving and deleting tasks without leaving the page", async () => {
 		const person = app.client();
 		const id = await newList(person, `Browser errands (${engine})`);
@@ -423,7 +440,7 @@ eachEngine("in a browser", { skip }, (engine) => {
 		const task = await addTask(person, id, { title: "Someone else's task" });
 		const tab = await openList(id);
 		// Deleted in another tab, then ticked in this one: the server says there's no such task.
-		assert.equal((await person.json("/api/tasks/delete", { id: task })).status, 200);
+		assert.equal((await person.json("/api/tasks/delete", { id: Number(task) })).status, 200);
 		await (await tab.getByRole("checkbox", { name: "Someone else's task" })).click();
 		const alert = await tab.findByRole("alert");
 		assert.match(alert.text, /that task isn't there any more/);

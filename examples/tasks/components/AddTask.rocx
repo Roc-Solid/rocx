@@ -6,7 +6,7 @@ import ../TaskForm
 import ../Generated/Api
 
 ## The form under a list that adds a task: a title, and maybe a due day and someone to do it.
-## It posts to the list's own URL (`POST /lists/:id`), whose endpoint reads it with the same
+## It posts to the list's endpoint (`POST /api/lists/:id`), which reads it with the same
 ## `TaskForm.adding` this checks it with as it is typed (`LiveForm`, from packages/forms): a title
 ## left empty is refused there too, with the same words, shown under the field with what was typed.
 ## Without JavaScript it is a plain form: the browser posts it, and the endpoint sends it back to
@@ -14,7 +14,7 @@ import ../Generated/Api
 ## added the runtime empties the form and the live form starts afresh with it (D-122), where it
 ## is: the title field keeps focus for the next.
 AddTask := [].{
-	view! : { list : Str, people : List(Tasks.Person), me : Str } => Html
+	view! : { list : I64, people : List(Tasks.Person), me : Str } => Html
 	view! = |{ list, people, me }| {
 		live = LiveForm.of!(TaskForm.adding, Api.post_api_lists_id({ id: list }))
 		# Whom a new task goes to unless you pick someone else: you, once the app knows who you are.

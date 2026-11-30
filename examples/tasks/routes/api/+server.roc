@@ -9,7 +9,7 @@ import ../../Generated/Paths
 ## that doesn't pass is refused with its issues (422) before `post!` runs.
 post_body = TaskForm.new_list
 
-## POST /api, from the front page's "New list" form: a list, and on to it (a redirect of the
+## POST /api: a new list, from the front page's "New list" form, and on to it (a redirect of the
 ## handler's own, which the runtime follows too); or the name's issues (422), shown under it.
 post! : { request : Server.Request, params : {}, context : Middlewares.Context, body : Str } => Try(Server.Response, Endpoint.Refusal)
 post! = |{ body, .. }| {
