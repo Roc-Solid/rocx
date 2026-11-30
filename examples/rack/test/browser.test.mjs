@@ -481,7 +481,7 @@ eachEngine("Rack in a browser", { parallel: true }, (engine) => {
 		}
 	});
 
-	test("on a desktop the board is beside the rest: the panel, the scores and the moves in a column on its right, the moves' box down to the board's foot, the header as wide as the two; a game played's replay beside its sheet; at 800 wide, one column", async () => {
+	test("on a desktop the board is beside the rest: the panel, the scores and the moves in a column on its right, the moves' box down to the board's foot, the header as wide as the two, the board 42rem at most; a game played's replay beside its sheet; at 800 wide, one column", async () => {
 		const tab = await browser.open(`${app.url}/`, { viewport: { width: 1280, height: 800 } });
 		try {
 			const boxes = (selectors) => tab.page.eval(`Object.fromEntries(Object.entries(${JSON.stringify(selectors)}).map(([name, selector]) => { const box = document.querySelector(selector).getBoundingClientRect(); return [name, { left: box.left, right: box.right, top: box.top, bottom: box.bottom }]; }))`);
@@ -503,6 +503,12 @@ eachEngine("Rack in a browser", { parallel: true }, (engine) => {
 			// The header's content (inside its 1rem of padding) from the board's left to the column's right.
 			near(wide.header.left + 16, wide.board.left, "the header from the board's left");
 			near(wide.header.right - 16, wide.panel.right, "the header to the column's right");
+
+			// On a big screen the board stops at 42rem (672 pixels), the header still from its left.
+			await tab.page.setViewport({ width: 1920, height: 1200 });
+			await tab.waitFor(async () => Math.abs((await boxes(game)).board.right - (await boxes(game)).board.left - 672) < 1);
+			const big = await boxes(game);
+			near(big.header.left + 16, big.board.left, "the header from the board's left, on a big screen");
 
 			// At 800 wide, one column: the panel above the board, as wide as it.
 			await tab.page.setViewport({ width: 800, height: 600 });

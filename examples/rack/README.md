@@ -44,7 +44,7 @@ Rack scores it:
 - **The games played**, with their day, winner and scores; each opens to its score sheet, its board
   replayed move by move, and its moves, round by round.
 - **On a desktop** (a window 60rem wide or more), a board's page puts the board on the left, as big
-  as the window's height lets it be, and the rest in a column beside it: the move's panel, the
+  as the window's height lets it be (42rem at most), and the rest in a column beside it: the move's panel, the
   scores, the letters not seen and the moves (their box reaching down to the board's foot), or a
   game played's sheet and rounds. On a phone the page is one column, the board under the panel.
 

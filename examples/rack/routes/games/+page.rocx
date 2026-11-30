@@ -422,12 +422,12 @@ Played := [].{
 
 	/* On a desktop, one game's page puts its board replayed on the left and the rest in a column
 	   beside it: the way back, the day, the sheet, the moves. The board, with its heading and buttons
-	   under it, is as tall as the screen lets it be (100vh less 12rem; the layout's --wide, made
+	   under it, is as tall as the screen lets it be (100vh less 12rem, 42rem at most; the layout's --wide, made
 	   narrower here, so the header spans the two) and stays in sight while a long game's rounds
 	   scroll. */
 	@media (min-width: 60rem) {
 		:global(body:has(main.played.wide)) {
-			--wide: min(80rem, calc(100vh - 12rem + 1.5rem + 26rem));
+			--wide: min(42rem + 1.5rem + 26rem, calc(100vh - 12rem + 1.5rem + 26rem));
 		}
 
 		.played.wide {
