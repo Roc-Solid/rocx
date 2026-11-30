@@ -749,6 +749,7 @@ fn go(to: &str, options: Options, form: Option<Form>, after: Option<After>) {
         engine::platform().page_transition();
         drawing(true);
         commit(None, &to, options.refresh);
+        engine::platform().navigated();
         if drawn(&to) {
             scrolled(&options);
             background(&url, false);
@@ -929,6 +930,7 @@ pub fn answered(id: u64, result: Result<Answered, String>) {
     if !stays {
         scrolled(&options);
     }
+    engine::platform().navigated();
     log(Level::Info, &format!("rocx: navigated to {to} in {} ms ({}{})", tenths(engine::platform().now() - started), answer.status, if answer.redirected { ", redirected" } else { "" }));
     finish_after(after);
 }

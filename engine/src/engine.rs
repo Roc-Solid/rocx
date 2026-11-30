@@ -4642,6 +4642,9 @@ pub fn dispatch(node: NodeId, event: &str, value: &str) -> bool {
             // as `target.value`.
             let given = match &press {
                 Some(press) if kind == "onk" => press.keys(),
+                // A `.keys` handler of another event (`on:click.keys`): the modifier keys the front end
+                // read off it (`.keys`, no key), none held where it gives none (a phone's tap).
+                None if kind == "onk" => GIVEN.with(|given| given.borrow().iter().find(|(name, _)| name == ".keys").map(|(_, flags)| flags.clone())).unwrap_or_else(|| "00000".into()),
                 Some(_) => with(|engine| engine.values.get(&node).cloned().or_else(|| engine.dom.attr(node, "value").map(str::to_string)).unwrap_or_default()),
                 // `.files` and `.data`: what the event carries, where the front end gave it.
                 None => wanted.as_deref().filter(|wanted| wanted.starts_with('.')).and_then(|wanted| GIVEN.with(|given| given.borrow().iter().find(|(name, _)| name == wanted).map(|(_, value)| value.clone()))).unwrap_or_else(|| value.to_string()),

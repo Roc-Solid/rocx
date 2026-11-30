@@ -3,7 +3,8 @@ import pf.Browser
 import pf.Solid exposing [create_signal!, on_settled!]
 
 ## Key handlers, for the tests (`shortcuts_app.roc`): one key, combinations of modifier keys and a
-## key, and the key with the modifier keys held (`.keys`). And the focus, moved from Roc
+## key, and the key with the modifier keys held (`.keys`), and a click's modifier keys (`on:click.keys`:
+## a Shift-click). And the focus, moved from Roc
 ## (`Browser.focus!`): by a handler, to a field there and to one that isn't; and by a component as
 ## its part shows. And handlers on the whole document (`<Document>`), while an `if` shows them,
 ## and on the window (`<Window>`).
@@ -13,6 +14,7 @@ Shortcuts := [].{
 		(said!, set_said!) = create_signal!([])
 		say! = |what| set_said!(said!().append(what))
 		(last!, set_last!) = create_signal!("")
+		(clicked!, set_clicked!) = create_signal!("")
 		(open!, set_open!) = create_signal!(Bool.False)
 		(listening!, set_listening!) = create_signal!(Bool.True)
 		(heard!, set_heard!) = create_signal!([])
@@ -31,6 +33,8 @@ Shortcuts := [].{
 			/>
 			<p class="said">{Str.join_with(said!(), ", ")}</p>
 			<p class="last">{last!()}</p>
+			<button class="pick" on:click.keys={|keys| set_clicked!(Shortcuts.described(keys).trim())}>Pick</button>
+			<p class="clicked">{clicked!()}</p>
 			<button class="focus" on:click={|| Browser.focus!("field")}>Focus</button>
 			<button class="nowhere" on:click={|| Browser.focus!("nowhere")}>Nowhere</button>
 			<button class="open" on:click={|| set_open!(!open!())}>Open</button>

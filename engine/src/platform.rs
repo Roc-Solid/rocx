@@ -183,6 +183,10 @@ pub trait Platform {
     /// A navigation is about to change the page: a front end that plays page transitions pictures it
     /// now (a View Transition, D-142's snapshot). Outside the borrow.
     fn page_transition(&self) {}
+    /// A navigation is over, its page shown, whether or not its document changed anything a batch
+    /// would carry (a submission's answer bringing back the page it is on, D-119): a front end that
+    /// tells the page so (`rocx:navigated`) does, once. Outside the borrow.
+    fn navigated(&self) {}
     /// The app's history changed, for a front end whose history is its own (the browser's). Outside
     /// the borrow.
     fn history(&self, _change: History<'_>) {}

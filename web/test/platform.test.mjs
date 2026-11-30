@@ -942,7 +942,7 @@ window.hydrated = true;
 		}
 	});
 
-	test("keys: a key's handler runs for that key with no modifier key held, a combination's with exactly its keys held (Mod is ⌘ on macOS, Ctrl elsewhere; a letter in its place when the layout types another), each preventing the default; .keys gives the key and the modifier keys held; Browser.focus! moves the focus once the handler is done, or as a part shows; <Document> hears keys anywhere while it is there, <Window> the window's events", async () => {
+	test("keys: a key's handler runs for that key with no modifier key held, a combination's with exactly its keys held (Mod is ⌘ on macOS, Ctrl elsewhere; a letter in its place when the layout types another), each preventing the default; .keys gives the key and the modifier keys held, and a click's .keys its modifier keys; Browser.focus! moves the focus once the handler is done, or as a part shows; <Document> hears keys anywhere while it is there, <Window> the window's events", async () => {
 		const wasm = readFileSync(join(out, "shortcuts.wasm"));
 		const server = await Engine.load(wasm);
 		const { html } = server.renderToString({ path: "/" });
@@ -996,6 +996,16 @@ window.hydrated = true;
 			assert.equal(await tab.eval("document.querySelector('.last').textContent"), mac ? "K shift meta mod" : "K shift ctrl mod");
 			await press("Escape");
 			await tab.wait("document.querySelector('.last').textContent === 'Escape'");
+			// A click's `.keys`: the modifier keys held, a real Shift-click through the browser's input,
+			// then a plain one, and none held but Mod's own; no key.
+			const pick = JSON.parse(await tab.eval("JSON.stringify(document.querySelector('.pick').getBoundingClientRect())"));
+			const at = [pick.x + pick.width / 2, pick.y + pick.height / 2];
+			await tab.clickAt(...at, { modifiers: ["Shift"] });
+			await tab.wait("document.querySelector('.clicked').textContent === 'shift'");
+			await tab.clickAt(...at);
+			await tab.wait("document.querySelector('.clicked').textContent === ''");
+			await tab.clickAt(...at, { modifiers: named(["Mod", "Alt"]) });
+			await tab.wait(`document.querySelector('.clicked').textContent === ${JSON.stringify(mac ? "alt meta mod" : "ctrl alt mod")}`);
 			// The focus, moved from Roc once the handler is done: to a field, to none, and by a part as
 			// it shows.
 			await tab.click(".focus");

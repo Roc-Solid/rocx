@@ -90,6 +90,9 @@ unsafe extern "C" {
     fn js_history(kind: u32, index: u32, ptr: *const u8, len: usize);
     #[cfg(feature = "nav")]
     fn js_page_transition();
+    /// A navigation is over (`Platform::navigated`).
+    #[cfg(feature = "nav")]
+    fn js_navigated();
     /// Where the page is scrolled to, written as two f32s at `into`.
     #[cfg(feature = "nav")]
     fn js_scroll(into: *mut f32);
@@ -340,6 +343,10 @@ impl Platform for Page {
     #[cfg(feature = "nav")]
     fn page_transition(&self) {
         unsafe { js_page_transition() }
+    }
+    #[cfg(feature = "nav")]
+    fn navigated(&self) {
+        unsafe { js_navigated() }
     }
     #[cfg(feature = "nav")]
     fn history(&self, change: History<'_>) {

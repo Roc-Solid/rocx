@@ -55,6 +55,10 @@ const POPOVER_LOOK = ["color", "background-color", "overflow-x", "overflow-y", "
  * farther than `slop` before then is a scroll. */
 const POINTER_DRAG = { hold: 250, slop: 8, edge: 48, speed: 16 };
 const MAC = typeof navigator !== "undefined" && /mac|iphone|ipad|ipod/i.test(navigator.userAgentData?.platform ?? navigator.platform ?? "");
+
+/** The modifier keys an event says were held, as the engine reads them (`KeyPress`, `Html.keys_of`):
+ * Shift, Ctrl, Alt, Meta and Mod (Meta on a Mac, else Ctrl), `1` or `0` each. */
+const modifierFlags = (event) => [event.shiftKey, event.ctrlKey, event.altKey, event.metaKey, MAC ? event.metaKey : event.ctrlKey].map((on) => (on ? "1" : "0")).join("");
 const camel = (property) => property.replace(/-([a-z])/g, (_, letter) => letter.toUpperCase());
 /** What a drag or a paste carries but its files, as a `.data` handler is given it. */
 const itemsOf = (transfer) => JSON.stringify([...(transfer?.types ?? [])].filter((type) => type !== "Files" && type !== "application/x-rocx").map((type) => ({ type, value: transfer.getData(type) })));
@@ -512,6 +516,15 @@ export class Engine {
 			js_page_transition: () => {
 				this.viewTransition = this.transitionsWanted();
 				this.committing = this.answering;
+			},
+			// A navigation is over: told here unless its batch's `arrive` tells it. That batch came
+			// already (`arrivedNow`), or is still to come (`committing`: a View Transition pictures the
+			// page first); with neither, a submission's answer brought back the page it is on (D-119),
+			// kept with its focus and scroll, and only the telling is left.
+			js_navigated: () => {
+				if (this.committing) this.arriveTells = true;
+				else if (this.arrivedNow) this.arrivedNow = false;
+				else this.tellNavigated();
 			},
 			js_scroll: (into) => {
 				const floats = new Float32Array(this.ex.memory.buffer, into, 2);
@@ -1354,6 +1367,14 @@ export class Engine {
 		this.arrived(arriving);
 		this.focused(new URL(location.href));
 		this.announce(new URL(location.href));
+		// Before `js_navigated` (its batch came at once), which then has nothing to tell; or after it.
+		if (this.arriveTells) this.arriveTells = false;
+		else this.arrivedNow = true;
+		this.tellNavigated();
+	}
+
+	/** A navigation over, said: `rocx:navigated`, and what waited for it. */
+	tellNavigated() {
 		const ms = performance.now() - (this.navigating ?? performance.now());
 		this.navigating = null;
 		this.notify("navigated", { url: location.href, ms });
@@ -1943,7 +1964,10 @@ export class Engine {
 		// What a `.files` or a `.data` handler is given, read off the event while it exists.
 		const transfer = event?.dataTransfer ?? event?.clipboardData;
 		const files = transfer?.files?.length || event?.target?.files?.length;
-		this.put(type, value, ...(files ? [".files", this.filesOf(event)] : []), ...(transfer ? [".data", itemsOf(transfer)] : []));
+		// A click's (or any pointer's) modifier keys, for a `.keys` handler: the flags a key's event
+		// gives, and no key (`on:click.keys`, a Shift-click adding to a choice).
+		const pointer = typeof event?.shiftKey === "boolean" && !(event.type === "keydown" || event.type === "keyup" || event.type === "keypress");
+		this.put(type, value, ...(files ? [".files", this.filesOf(event)] : []), ...(transfer ? [".data", itemsOf(transfer)] : []), ...(pointer ? [".keys", modifierFlags(event)] : []));
 		if (this.ex.rocx_event(id, bubbles ? 1 : 0) && event?.cancelable) event.preventDefault();
 	}
 
@@ -2348,10 +2372,7 @@ export class Engine {
 	 * text; whether the page shows; a checkbox's checked; else its target's value. */
 	valueOf(event) {
 		const target = event.target;
-		if (event.type === "keydown" || event.type === "keyup" || event.type === "keypress") {
-			const flags = [event.shiftKey, event.ctrlKey, event.altKey, event.metaKey, MAC ? event.metaKey : event.ctrlKey].map((on) => (on ? "1" : "0")).join("");
-			return `${flags}${event.key ?? ""}\t${event.code ?? ""}`;
-		}
+		if (event.type === "keydown" || event.type === "keyup" || event.type === "keypress") return `${modifierFlags(event)}${event.key ?? ""}\t${event.code ?? ""}`;
 		if (event.type === "drop") return event.dataTransfer?.getData("text/plain") ?? "";
 		if (event.type === "visibilitychange") return String(this.page?.visibilityState !== "hidden");
 		if (target?.type === "checkbox" || target?.type === "radio") return String(target.checked);

@@ -1066,6 +1066,30 @@ eachEngine("navigation in place", { skip, parallel: true }, (engine) => {
 		}
 	});
 
+	test("rocx:navigated ends every navigation a form's answer makes, the page it came from brought back unchanged (D-119) as well as another page, and what waited for it goes on", async () => {
+		const site = await navSite();
+		try {
+			const tab = await open(site, "/notes");
+			// Back to the page it came from, which the document leaves as it was: no batch, still told.
+			await tab.click(".fine button");
+			await tab.wait("window.heard.includes('navigated /notes')", 5000);
+			assert.deepEqual(await tab.eval("window.heard"), ["navigate /notes", "navigated /notes"]);
+			await tab.wait("window.ready.runtime.navigation === null");
+			// Again: told once each time.
+			await tab.click(".fine button");
+			await tab.wait("window.heard.filter((each) => each === 'navigated /notes').length === 2", 5000);
+			// The endpoint's own redirect, to another page.
+			await tab.click(".away button");
+			await tab.wait("document.querySelector('.a h1') !== null && window.heard.includes('navigated /a')", 5000);
+			assert.deepEqual(await tab.eval("window.heard"), ["navigate /notes", "navigated /notes", "navigate /notes", "navigated /notes", "navigate /a", "navigated /a"]);
+			assert.equal(await kept(tab), true, "all in place");
+			assert.deepEqual(tab.errors, []);
+			await tab.close();
+		} finally {
+			await site.close();
+		}
+	});
+
 	test("a form the server fails on shows it where the form is, in the page's <Errored> (D-121); a form or a link marked data-rocx-reload is the browser's (D-124); a form that succeeded is emptied, but one marked data-rocx-keep (D-122)", async () => {
 		const site = await navSite();
 		try {
