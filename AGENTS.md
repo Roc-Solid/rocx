@@ -30,8 +30,8 @@ first.
   a page on the docs site.
 - `engine/`: rocx-engine, the one engine every target runs (D-158). Its crate's comments explain
   each module; `web/README.md` says how the browser uses it, `server/README.md` the server.
-- `native/`, `spike/native-apps/README.md`: the phones' hosts (Android, and iOS on the simulator),
-  an experiment.
+- `native/`: the phones' hosts (Android, and iOS on the simulator), an experiment. Its
+  `README.md` says how they work and run, and `DESIGN.md` is their design.
 - `test/compiler-bugs/`: every Roc compiler bug rocx has met, each as a small repro with a README
   (`just compiler-bugs`).
 - `site/`: the docs site, published at https://roc-solid.github.io/.

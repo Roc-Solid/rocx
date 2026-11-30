@@ -57,7 +57,7 @@ The same with the nightly and the old pin. Under lldb:
     x8 = 0x100038028                                 where decref looked for second's count
     0x100038028: 0x00000000203a676e                  "ng: " (first's last 4 bytes), then half of second's count
 
-It was met on a branch of the phone host (native/mac, spike/native-apps' gap 12): 8 of
+It was met on a branch of the phone host (native/mac, gap 12 of native/README.md): 8 of
 web/test/app's small apps (picks, nested, props, raw, wrapped, echo, effects, pending), built
 `--opt=dev` for arm64mac and run on the Mac in the native host, crashed this way.
 

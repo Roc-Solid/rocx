@@ -649,7 +649,7 @@ native apps do it: a provider refuses to sign anyone in inside an app's own view
 the phone's browser shares no cookies with the app. The tab (Android's Custom Tab, over the app) runs
 the flow as any browser does, through the app's own unchanged routes (a provider and its callback,
 an account connected at another site and its callback), then comes back to the app with a ticket the
-app trades for a session of its own. The host does its half by itself (spike/native-apps/README.md):
+app trades for a session of its own. The host does its half by itself (native/README.md):
 a navigation of the app's whose redirects leave the site goes to a tab, not to the system's browser.
 
 **Installing it.**

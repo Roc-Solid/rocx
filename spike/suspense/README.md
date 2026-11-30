@@ -9,9 +9,11 @@ throws (`NotReadyError`); the nearest `<Loading>` shows its fallback, and the co
 again when the value is in. Errors go to the nearest `<Errored>`. This spike asks whether Roc can
 do the same, with no `Try` at the read and no JSPI.
 
-    just setup                      # the toolchain, once (from the repo root)
-    sh spike/suspense/build.sh      # the host, then the app twice: dev backend and optimized
-    node spike/suspense/run.mjs
+Its code (a Zig host, a platform, an app, `build.sh` and `run.mjs`) is in git at 32ebb26, the last
+commit that has it; it built on the islands-era toolchain:
+
+    git show 32ebb26:spike/suspense/build.sh   # the host, then the app twice: dev backend and optimized
+    git show 32ebb26:spike/suspense/run.mjs
 
 ## How
 

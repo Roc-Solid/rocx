@@ -102,7 +102,7 @@ native/ios/build.sh examples/rack --no-server --label Rack       # native/ios/bu
 `--no-server` gives the app no address (D-160): its pages are drawn from the app, its stylesheet is
 compiled into it, its data is kept in the app's `SharedPreferences` (Android) or `NSUserDefaults`
 (iOS), and a request it might make fails at once, with no network. Install and open them as
-[spike/native-apps/README.md](../../spike/native-apps/README.md) says ("Building and running");
+[native/README.md](../../native/README.md) says ("Building and running");
 `native/ios/run.sh` drives the simulator (`tap:G8,_empty` taps a square by its name, `type:kot`
 types onto the board). The
 screenshots in `screens/` were taken so: the docs' example page shows them

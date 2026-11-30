@@ -57,7 +57,7 @@ on the same Wi-Fi scans to get the dev client and connect.
 
 It needs the Android SDK (`$ANDROID_HOME`, else `~/Library/Android/sdk`), the Android NDK
 (`$ANDROID_NDK`), Rust's `aarch64-linux-android` target, Java and the Kotlin compiler.
-[spike/native-apps/README.md](../../spike/native-apps/README.md) ("Setting up" and "Dev mode") says
+[native/README.md](../../native/README.md) ("Setting up" and "Dev mode") says
 how to get each, and how the phone runs the page.
 
 On the phone, the ring is drawn natively from the SVG, and the chime and the buzz come from the

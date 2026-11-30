@@ -92,7 +92,7 @@ None known.
 - **Two small example choices:** examples/journal could use the platform's `PUBLIC_URL`
   (`Env.public_url!`) in place of its own `ORIGIN`; examples/quiz's reveal could colour each bar as
   its choice (`color`, D-130).
-- **The phones' design:** open questions 3 and 9 in `spike/native-apps/DESIGN.md` §15 (form
+- **The phones' design:** open questions 3 and 9 in `native/DESIGN.md` §15 (form
   controls; where the conformance suite runs).
 - **Packages apps reach for, discussed 2026-11-27** (no UI components for now, the user's call):
   - **packages/teams:** teams, memberships with roles, invitations (auth's `then` already has room
@@ -356,7 +356,7 @@ None known.
 ### Phones
 
 - **Android's next steps (D-063, D-158; an experiment, the web stays primary).** What the phones do
-  now is in `spike/native-apps/README.md`. Next: SVG's gradients and patterns, on both phones
+  now is in `native/README.md`. Next: SVG's gradients and patterns, on both phones
   (drawn as none: the night sky of journal's night-trains cover, its garden cover; an `<img>` of an
   SVG file is drawn since D-162), the ring of examples/board's selected colour, an APK that reads
   from the address it was started with (not the one it was built with), a person's check of the
@@ -458,8 +458,10 @@ None known.
   2026-11-24 section): the median page's first load 174 KB brotli against 310 today, but data stays
   in main (72 KB) until the fork keeps relocations through the final link. To pick up: the fork's
   `--keep-temp` fix and kept relocations, then rocx's build step, manifest, loader and render check
-  (a decision, D-068 or the next free number). Its parked copy (`spike/wasm-split/parked`) builds
-  the browser's host from Zig, which D-090 made Rust.
+  (a decision, D-068 or the next free number). The spike's code (its scripts, `split2/` and the
+  parked copy, which builds the browser's host from Zig, which D-090 made Rust, and holds
+  runtime.js, which D-158 removed) is in git at 32ebb26: `git show 32ebb26:spike/wasm-split/…`
+  (the report's "The code, in history" says what each part is).
 - **packages/charts:** a line chart's ticks along the bottom fall on round numbers of its `x` (days
   since 1970 in steps of 1, 2, 5, 10 or 20; hours in fives), not each Monday or the first of a
   month. Ticks that know days, hours and months wait for an app that needs them.

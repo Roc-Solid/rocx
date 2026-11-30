@@ -1115,7 +1115,7 @@ passes events in, and does what only a browser can (requests and streams, histor
 as Android's own views, with no WebView and no JavaScript: the same engine, under rocx-native
 (`native/core`), the phones' renderer and services (CSS, layout, motion, HTTP). An iOS shell
 (`native/ios`, Rust and objc2) runs the same pages in the simulator. See
-`spike/native-apps/README.md`, `spike/one-runtime/REPORT.md` and `examples/pomodoro`.
+`native/README.md`, `spike/one-runtime/REPORT.md` and `examples/pomodoro`.
 
 ## Repository layout
 
@@ -1143,9 +1143,9 @@ as Android's own views, with no WebView and no JavaScript: the same engine, unde
 | `site/` | The docs site: pages in `routes/`, components in `Ui/`, demos in `Demos/`, real examples in `examples/`, its program in `main.roc` ([The docs site](#the-docs-site)) |
 | `editors/` | The `.rocx` grammar, the VS Code extension and the Orca plugin |
 | `engine/` | rocx-engine, the one engine every target runs (D-158): web/platform's hosted functions, signals, memos, effects, the document, navigation, actions, channels, and the server's render (its server mode, which writes the HTML). Rust with no std, one thread; what it can't do itself it asks of each target's `Platform` |
-| `native/` | The phones' hosts, an experiment: rocx-native (`core`: the renderer and services under rocx-engine: CSS, layout, motion, SVG, HTTP), Android's shell (`android`, `android-dev`), iOS's (`ios`, Rust and objc2, on the simulator), and a Mac runner (`mac`) that renders without drawing, for tests |
+| `native/` | The phones' hosts, an experiment (`README.md`: how they work and run; `DESIGN.md`; the screen they were built on, `phone-hello`): rocx-native (`core`: the renderer and services under rocx-engine: CSS, layout, motion, SVG, HTTP), Android's shell (`android`, `android-dev`), iOS's (`ios`, Rust and objc2, on the simulator), and a Mac runner (`mac`) that renders without drawing, for tests |
 | `test/`, `web/test/`, `site/test/`, `server/test/` | Tests: the transpiler, routing and `rocx` commands; the browser platform; the docs site in a browser; the server platform |
-| `spike/` | Experiments and designs, each with a `README.md` or `DESIGN.md` |
+| `spike/` | Experiments' write-ups and designs (a `README.md`, `DESIGN.md` or `REPORT.md` each); the code an experiment had is in git's history, at the commit its write-up names |
 | `ARCHITECTURE.md`, `DECISIONS.md`, `TODO.md` | How the pieces fit now, why things are as they are (D-001 onward), and work still to do |
 
 ## The docs site

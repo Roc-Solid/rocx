@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Builds an app's Android APK (D-063's spike): native views, no JavaScript, no WebView.
 #
-#   native/android/build.sh spike/native-apps/phone-hello [--origin http://10.0.2.2:8095 | --no-server] [--label "Phone hello"] [--opt dev] [--stories] [--handoff /auth/app]
+#   native/android/build.sh native/phone-hello [--origin http://10.0.2.2:8095 | --no-server] [--label "Phone hello"] [--opt dev] [--stories] [--handoff /auth/app]
 #                           [--id dev.acme.app] [--google /auth/google] [--shrink] [--trust ca.pem]
 #
 # The server (`--origin`) is http:// or https:// (D-165): a release points at its deployment
@@ -140,7 +140,7 @@ if [ -z "$ndk" ]; then
         [ -d "$candidate/toolchains" ] && ndk="$candidate"
     done
 fi
-[ -n "$ndk" ] || { echo "build.sh: no NDK: see spike/native-apps/README.md (Setting up)" >&2; exit 1; }
+[ -n "$ndk" ] || { echo "build.sh: no NDK: see native/README.md (Setting up)" >&2; exit 1; }
 llvm="$ndk/toolchains/llvm/prebuilt/darwin-x86_64/bin"
 [ -d "$llvm" ] || llvm="$(echo "$ndk"/toolchains/llvm/prebuilt/*/bin)"
 clang="$llvm/aarch64-linux-android29-clang"

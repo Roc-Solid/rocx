@@ -1,7 +1,7 @@
 # Reactive value props (D-039): design
 
-Status: **Built** 2026-11-22 (D-039 in `DECISIONS.md`). "As built", at the end, says where the build differs from this design. The spikes in `specialize/` are throwaway
-apps on the web platform, kept because the numbers below come from them.
+Status: **Built** 2026-11-22 (D-039 in `DECISIONS.md`). "As built", at the end, says where the build differs from this design. The spikes in `specialize/` were throwaway
+apps on the web platform, the source of the numbers below; git keeps them at 32ebb26.
 
 ## In short
 

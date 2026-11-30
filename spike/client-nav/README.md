@@ -4,7 +4,7 @@
 API with Solid Router's beside it, the generated code, a phased plan, and the questions for the
 user. Nothing in it is built.
 
-## The spike: what a navigation would download (`measure.mjs`)
+## The spike: what a navigation would download (`measure.mjs`, in git at 32ebb26)
 
 The question: should a navigation fetch the page's own HTML document, as the server answers it
 (and as `just site` writes it), or a JSON of only what the browser can't make itself (the
@@ -12,7 +12,8 @@ answers, the `<NoHydration>` regions, the title)? The script measures both for e
 static copy of the site, raw and with brotli (quality 11, as the site's facts are):
 
 ```sh
-node spike/client-nav/measure.mjs site/dist     # after `just site`
+git show 32ebb26:spike/client-nav/measure.mjs > /tmp/measure.mjs
+node /tmp/measure.mjs site/dist                 # after `just site`
 ```
 
 On the docs site as `just site` wrote it on 2026-11-21 (22 pages):

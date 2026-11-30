@@ -112,7 +112,7 @@ The engine's optional parts are cargo features (`nav`, `live`, `motion`, `drag`,
 `frames`, `forms`, `files`, `templates`): a release's wasm is linked with only those the app's code
 uses, and start.js keeps only the page code they reach (`rocx-cli/Static.roc`, `Shake.roc`).
 
-**Phones** (`native/`, an experiment; `spike/native-apps/README.md`). The app's browser program,
+**Phones** (`native/`, an experiment; `native/README.md`). The app's browser program,
 built as an archive, linked with rocx-engine and rocx-native (`native/core`: CSS, layout by Taffy,
 motion, SVG, HTTP with cookies, the phone's `Platform`), under a shell: Android's (`native/android`,
 Rust and Kotlin; `native/android-dev`, the dev client) or iOS's (`native/ios`, Rust and objc2, the
@@ -234,7 +234,7 @@ post, a `<NoHydration>`'s parts, a page that reads a value outside its markup.
 | How the page changes the DOM, hydrates, navigates | `web/engine.js`, `engine/src/nav.rs`, `web/host/src/lib.rs` |
 | The server's HTTP, databases, channels, actors | `server/host/src/`, `server/platform/`; `server/README.md` |
 | A page's HTML on the server | `engine/src/server.rs`, `server/host/src/render.rs` |
-| A phone | `native/core/src/`, `native/android/`, `native/ios/`; `spike/native-apps/README.md` |
+| A phone | `native/core/src/`, `native/android/`, `native/ios/`; `native/README.md` |
 | A package | `packages/<name>/`: its README, PROPOSALS.md and docs page |
 | `rocx` commands, builds, hosts | `rocx-cli/main.roc`, `Dev.roc`, `Release.roc`, `Static.roc`, `Hosts.roc`; `cli/` |
 | The docs site | `site/`; README.md's "The docs site" |

@@ -6,10 +6,11 @@ set of pages that reach the same code, small chunks merged, at most four files a
 (`<Lazy>` boundaries) later; the browser's build boxy (`--specialize=no`) for now. A re-measure on
 that day's master then parked it until after Roc 0.1.
 
-**Where it is:** `split2/` (its scripts; `fix.mjs` has the order they run in at its top) and
-`split2/results/` (each page's first load, merged and exact; the merged chunks; the edges the render
-check found). The builds and split outputs were in /tmp/rocx-split-2 (volatile: rebuild with
-`split2/build.sh`).
+**Where it is:** in git, at master's 32ebb26 (the last commit with the spike's code; "The code, in
+history" at the end says what each part was): `split2/` (its scripts; `fix.mjs` has the order they
+run in at its top) and `split2/results/` (each page's first load, merged and exact; the merged
+chunks; the edges the render check found). The builds and split outputs were in /tmp/rocx-split-2
+(volatile: rebuild with `split2/build.sh`).
 
 **Numbers (KB brotli, docs site, 53 pages):** the whole wasm 296.6 specialized, 309.9 boxy (boxy
 costs 4.5% now). Split, functions only: main 164.9 (code 86.4, **data 71.7**, glue 6.7); a page's
@@ -54,12 +55,13 @@ late chunk suspending and running again (as a pending answer does), `v128` funct
 
 Nothing landed. The design and a working loader are kept here as the starting point.
 
-**Where the work is:** here. `parked/` has the changed files, whole: src/split.mjs (new), src/routes.mjs,
-bin/rocx.mjs, web/runtime.js, web/start.js, site/build.mjs, site/test/site.test.mjs, Justfile.
-They are based on the tree of 2026-11-21 ~19:50, so rebase them onto master before use (diff each
-against the same file at the repo's root). `scripts/` holds the analysis experiments; they still
-name the investigation's working copy, /tmp/rocx-split (see scripts/README.md). The measurements
-below were taken there.
+**Where the work is:** in git, at 32ebb26 (`git show 32ebb26:spike/wasm-split/<path>`). `parked/` has
+the changed files, whole: src/split.mjs (new), src/routes.mjs, bin/rocx.mjs, web/runtime.js,
+web/start.js, site/build.mjs, site/test/site.test.mjs, Justfile. They are based on the tree of
+2026-11-21 ~19:50, from before rocx was Roc (D-032), the browser's host Rust (D-090) and the one
+engine (D-158, which removed runtime.js): a pickup ports their ideas, not the files. `scripts/`
+holds the analysis experiments; they still name the investigation's working copy, /tmp/rocx-split
+(see "The code, in history" below). The measurements below were taken there.
 
 **What a future pickup needs, in order:**
 1. **A compiler change in the fork (the better path):** Roc's wasm linker (src/cli/wasm_link.zig,
@@ -253,3 +255,33 @@ reference map (relocations kept through composition) before any data could move.
 "Unreached" (b): nothing is truly dead; what looked unreached runs (it's reached by references
 composition folded). Nothing to strip.
 Stage 1 (runtime cost of --specialize=no): not measured yet.
+
+---
+
+# The code, in history
+
+The spike's code left the tree after 32ebb26 (git keeps it there); this report stays. What a pickup
+may want of `scripts/` (experiments, not tools: they hard-code paths under /tmp/rocx-split, the
+working copy `repo/` and build outputs in `out/`; Binaryen came from `nix shell nixpkgs#binaryen`):
+
+- measure.mjs and measure-debug.mjs: build the client once per page with that page removed, and
+  once with no pages ("core"). They print each page's own bytes (raw and brotli).
+- prepare.mjs: writes the production client copy (`prepare({ dev: false })`) in a copy of the tree.
+- unar.py: extracts the members of a GNU `ar` archive (the `output: Archive` build's .a).
+- sections.py, segs.py and funcs.py: a wasm module's sections, data segments, and functions' code
+  sizes.
+- sitesize.mjs and sitesize2.mjs: run src/split.mjs's analyse() and wasm-split on a site build, and
+  print the main module's and each page's first-load sizes. NODATA=1 for functions only,
+  UNSEALED=<path> to add the unsealed object.
+- latestack.mjs, whohits.mjs and bisect.mjs: render pages in Node with only some chunks loaded. They
+  name the function behind a late chunk load (via wasm-split's placeholder map), or the chunk a
+  page needs.
+- browse.mjs: opens pages in Chromium (web/test/browser.mjs) and prints the wasm fetched, the
+  console and errors. With REBUILD=1, rebuilds the site with --split first.
+- graph*.py, plan.py and apply_data.py: the Python prototypes that src/split.mjs ported.
+  apply_data.py moves data into the chunks, which turned out to be unsafe (above).
+- who*.py, why*.py, refs*.py, unsealed*.py, orphans.py, dead.py, d830.py, paths.py, extra.py,
+  memtrace*.mjs and query.mjs: one-off traces of particular missed references.
+
+`split2/` is the 2026-11-24 round (its `fix.mjs` says the order its scripts run in, `build.sh` the
+build), with its results; `parked/` the 2026-11-21 round's changed files.

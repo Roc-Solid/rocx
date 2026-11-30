@@ -1556,7 +1556,7 @@ with its objects relabelled), and `native/` links it with the engine:
   the phone's views, printing the screen after each step. The conformance suite drives it.
 
 A phone mounts from nothing (it has no server nodes to claim), fills each `<NoHydration>` from the
-page's document (`nav.rs`'s `fill_regions`), and covers part of CSS (`spike/native-apps/README.md`'s
+page's document (`nav.rs`'s `fill_regions`), and covers part of CSS (`native/README.md`'s
 "Gaps and next steps"). After a navigation it focuses nothing (the browser focuses `<body>`'s
 start): focusing a container would make Android's ScrollView follow it. A hosted function is the
 engine's on every target (AGENTS.md, "Targets").

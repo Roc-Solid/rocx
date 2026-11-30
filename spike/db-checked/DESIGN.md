@@ -98,7 +98,7 @@ rocx dev / rocx check --sql
 - The platform has three backends: Postgres, SQLite and Turso (D-045, D-046, D-049). An app picks
   one and writes its SQL in that one's flavor. A package may carry SQL for both and pick it with
   `Db.backend!` (packages/jobs, packages/push).
-- How the repo calls `Db` today (`spike/db-checked/run.mjs`, plus a count over every directory):
+- How the repo calls `Db` today (`spike/db-checked/run.mjs`, in git at 32ebb26, plus a count over every directory):
 
   | | calls | SQL a literal at the call | interpolated (`${…}`) | in a variable |
   |---|---|---|---|---|
@@ -676,13 +676,15 @@ migrate must be named for it.
 
 ## Appendix: the spike
 
-`describe/` is a Rust program (rusqlite with `column_metadata`, turso_core 0.8.4, tokio-postgres
+`describe/` (in git at 32ebb26, the last commit with the spike's code: D-058 built the checker) is a Rust program (rusqlite with `column_metadata`, turso_core 0.8.4, tokio-postgres
 0.7). It reads `{ engine, url?, migrations, statements }` on stdin, builds a database from the
 migrations, prepares each statement, and prints what the engine said, with timings. `run.mjs`
 finds each example's literal statements, its migrations, and the row types the text gives. It
 runs the describer on SQLite and Turso and prints what a checker would report.
 
 ```sh
+git archive 32ebb26 spike/db-checked | tar -x -C /tmp      # the spike's code, as it was
+cd /tmp
 CARGO_TARGET_DIR=/tmp/describe cargo build --release --manifest-path spike/db-checked/describe/Cargo.toml
 node spike/db-checked/run.mjs /tmp/describe/release/rocx-describe-spike          # every example
 node spike/db-checked/run.mjs /tmp/describe/release/rocx-describe-spike plate    # one

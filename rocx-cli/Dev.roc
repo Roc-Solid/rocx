@@ -698,7 +698,7 @@ Dev := [].{
 			}
 		}
 		if $clang.is_empty() {
-			return Err(Failed("rocx dev --android: no Android NDK (set ANDROID_NDK, or see spike/native-apps/README.md, Setting up)"))
+			return Err(Failed("rocx dev --android: no Android NDK (set ANDROID_NDK, or see native/README.md, Setting up)"))
 		}
 		work = Fs.join([dir, "build", "android"])
 		served = Fs.join([work, "static"])
