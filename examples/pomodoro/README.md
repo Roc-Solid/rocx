@@ -119,15 +119,16 @@ bin/rocx fmt --check examples/pomodoro
 bin/rocx check examples/pomodoro   # build it, type-check both programs; problems at their .rocx lines
 bin/rocx check --sql examples/pomodoro   # each statement prepared against the migrations
 bin/rocx test examples/pomodoro    # the expects: lengths, the clock, the shares
-node --test 'examples/pomodoro/test/*.test.mjs'   # over HTTP, and in Chromium
+node --test 'examples/pomodoro/test/*.test.mjs'   # over HTTP, and in Chromium and Gecko
 ```
 
 - **`test/http.test.mjs`**: the page rendered on the server (25:00, Focus, Start, today's count); a
   session recorded and `GET /api/today` agreeing; sessions of no minutes or longer than a day
   refused; the chime and the plugins' scripts served.
-- **`test/browser.test.mjs`**, in Chromium: start, pause and reset, with the title counting down;
-  and a whole focus session gone by, with the chime and the buzz, the session recorded and the
-  break set up. Rather than wait 25 minutes, the test moves the page's clock on (`Date.now`, which
+- **`test/browser.test.mjs`**, in each engine (Chromium, and Gecko: Zen or Firefox; one whose
+  browser isn't there is skipped): start, pause and reset, with the title counting down; and a
+  whole focus session gone by, with the chime and the buzz, the session recorded and the break set
+  up. Rather than wait 25 minutes, the test moves the page's clock on (`Date.now`, which
   `Time.now_millis!` reads), and it records what the sound and the buzz are asked to do instead of
   playing them.
 
@@ -147,6 +148,8 @@ Built in the platform for this app, so that the same page works on a phone:
 - **Scoped styles on the phone.** rocx's scoped selectors put the scope in `:where()`, which the
   phone's CSS didn't read; it does now. A flex column's `align-items: center` now sizes its children
   to what they hold, and the body's background fills the screen.
-- **The stylesheet outside `<NoHydration>`.** A phone renders the document itself (it gets no server
-  render), so the layout puts `{Styles.style}` (a `<link>`) outside `<NoHydration>`, where the
-  phone's host can see it (`routes/+layout.rocx`).
+- **The stylesheet on the phone.** A phone rendered the document itself and read only the
+  stylesheets its own document linked, so the layout put `{Styles.style}` (a `<link>`) outside
+  `<NoHydration>`, where the phone's host could see it (`routes/+layout.rocx`). Since then the
+  phone styles every page by the stylesheet compiled into the app (D-156) and draws the pages with
+  no document at all (D-160), so where the layout puts it no longer matters to a phone.

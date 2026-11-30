@@ -3,8 +3,8 @@ import ../Generated/Styles
 
 ## The document around the page: every component's scoped styles (`Generated/Styles`, the page's
 ## among them), and the page, with its title (`meta`, or the `<Title>` the page renders while the
-## timer runs). The styles are a `<link>` to their file, outside `<NoHydration>`: a phone renders
-## the document itself (it has no server render), and its host fetches the file the link names.
+## timer runs). The styles are a `<link>` to their file. A phone reads nothing of this document: it
+## draws the page itself (D-160), styled by the stylesheet compiled into the app (D-156).
 view! = |{ meta, children, .. }|
 	<>
 		<!doctype html>
