@@ -1,6 +1,7 @@
 import pf.Html
 import pf.Channel
 import pf.Endpoint
+import pf.Server
 import pf.Title
 import pf.Solid exposing [create_effect!, create_memo!, refresh!]
 import pf.Router exposing [use_submission!]
@@ -84,6 +85,7 @@ view! = |_| {
 			<form method="post" action={Endpoint.url_of(demo)}>
 				<input type="hidden" name="broken" value={if (admin!().broken) "no" else "yes"} />
 				<button class={if (admin!().broken) "mend" else "break"} disabled?={switched.pending!()}>{if (admin!().broken) "Mend it" else "Break it"}</button>
+				{match switched.error!() { Ok(problem) => <span class="problem" role="alert">{Server.explain(problem)}</span>, Err(_) => <></> }}
 			</form>
 		</section>
 		<section aria-labelledby="subscribers">
@@ -171,6 +173,13 @@ view! = |_| {
 
 	.demo form {
 		display: flex;
+		align-items: center;
+		gap: 0.75rem;
+	}
+
+	.problem {
+		font-size: var(--text-small);
+		color: var(--major);
 	}
 
 	.demo button {
