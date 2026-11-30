@@ -388,7 +388,10 @@ view! = |_|
 			server), <code>dev</code> (<code>--dev</code>), <code>debug</code> (<code>--debug</code>, on
 			by default), <code>context</code> (<code>--context-file</code>), <code>flags</code>,
 			<code>env</code> (added to the environment; <code>ROCX_LOG</code> is <code>json</code>
-			unless it says otherwise), <code>cwd</code>.
+			unless it says otherwise), <code>cwd</code>. The server doesn't inherit
+			<code>DATABASE_URL</code>, the Postgres <code>testDatabase()</code> makes its databases in:
+			its database is the one <code>database</code> names, so a SQLite app's tests pass with
+			<code>DATABASE_URL</code> set as without.
 		</p>
 		<p>
 			A <code>Server</code> has <code>url</code>, <code>client()</code>, <code>mail()</code> (each

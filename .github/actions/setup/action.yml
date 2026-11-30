@@ -1,10 +1,11 @@
 # The toolchain for a CI job, on Linux (arm64, GitHub's ubuntu-24.04-arm), or macOS for the compiler
-# bugs' workflow: Node, just, Rust with the musl target the hosts are built for and wasm32 (the
-# browser's host), `just setup` (Zig and the pinned nightly, cached; the Roc fork's compiler, which
-# `just setup` downloads prebuilt from this repository's release of it; bin/rocx), the Rust crates'
-# dependencies (cached), and, when a job asks for them, Chromium and Firefox for the browser tests: a
-# job that runs any must ask, as in CI a missing browser fails them rather than skipping them
-# (web/test/browser.mjs, `browsersRequired`). A job's Postgres is a service of its own (ci.yml).
+# bugs' workflow: Node, just, Rust (the Justfile's rust_version) with the musl target the hosts are
+# built for and wasm32 (the browser's host), `just setup` (Zig and the pinned nightly, cached; the
+# Roc fork's compiler, which `just setup` downloads prebuilt from this repository's release of it;
+# bin/rocx, cached), the Rust crates' dependencies (cached), and, when a job asks for them, Chromium
+# and Firefox for the browser tests: a job that runs any must ask, as in CI a missing browser fails
+# them rather than skipping them (web/test/browser.mjs, `browsersRequired`). A job's Postgres is a
+# service of its own (ci.yml).
 name: Toolchain
 description: Node, just, Rust, the pinned toolchain (just setup), and browsers when asked for
 inputs:
@@ -24,18 +25,26 @@ runs:
         curl -fsSL https://just.systems/install.sh | bash -s -- --tag 1.59.0 --to "$HOME/.local/bin"
         echo "$HOME/.local/bin" >> "$GITHUB_PATH"
 
+    # What the Justfile pins: Rust's version, and a key for Zig, the nightly and the glue spec.
+    - name: Pins
+      id: pins
+      shell: bash
+      run: |
+        rust=$(sed -nE 's/^rust_version := "(.+)"$/\1/p' Justfile)
+        if [ -z "$rust" ]; then echo "::error::No rust_version in the Justfile"; exit 1; fi
+        echo "rust=$rust" >> "$GITHUB_OUTPUT"
+        echo "key=$(grep -E '^(roc_nightly|roc_commit|zig_version) :=' Justfile | shasum -a 256 | cut -c1-16)" >> "$GITHUB_OUTPUT"
+
     # Rust for the hosts (server/host, cli/host), built for musl: what Roc links on Linux; and for
-    # wasm32, the browser's host (web/host).
-    - uses: dtolnay/rust-toolchain@stable
+    # wasm32, the browser's host (web/host). The Justfile's rust_version, so a new stable Rust
+    # doesn't change CI under a commit.
+    - uses: dtolnay/rust-toolchain@master
       with:
+        toolchain: ${{ steps.pins.outputs.rust }}
         targets: aarch64-unknown-linux-musl, wasm32-unknown-unknown
 
     # Zig, the nightly and the glue spec, by the versions the Justfile pins (the fork's compiler is
     # downloaded each time: as quick as a cache, from the same place).
-    - name: Pins
-      id: pins
-      shell: bash
-      run: echo "key=$(grep -E '^(roc_nightly|roc_commit|zig_version) :=' Justfile | shasum -a 256 | cut -c1-16)" >> "$GITHUB_OUTPUT"
     - uses: actions/cache@v6
       with:
         path: |
@@ -62,6 +71,43 @@ runs:
       shell: bash
       run: npx -y playwright@1.65.1 install --with-deps --only-shell chromium firefox
 
+    # bin/rocx and the CLI platform's host it is linked with (cli/platform/targets/), cached: building
+    # them is most of `just setup` (cargo, then `roc build --opt=speed rocx-cli/main.roc`, nearly four
+    # minutes). The key is what they are built from, by git's hashes of it: the fork's compiler and
+    # Rust's version (the Justfile's pins), rocx-cli/, cli/ (the platform and its host), and the
+    # packages rocx imports (Hosts.roc's `rocx_fresh!` names the same). `rocx self-build` rebuilds
+    # them when a source is newer, by the files' times, and a checkout's files are all as new as the
+    # checkout: so what the cache gives back is touched, the host and then rocx, newer than the
+    # sources it was built from, which a hit means are these.
+    - name: rocx's key
+      id: rocx
+      shell: bash
+      run: |
+        key=$( { grep -E '^(roc_fork_commit|rust_version) :=' Justfile; git rev-parse HEAD:rocx-cli HEAD:cli HEAD:packages/crypto HEAD:packages/headless HEAD:packages/qr HEAD:packages/time HEAD:packages/tools HEAD:packages/video/clock.js; } | shasum -a 256 | cut -c1-16)
+        echo "key=rocx-${{ runner.os }}-${{ runner.arch }}-$key" >> "$GITHUB_OUTPUT"
+    - uses: actions/cache/restore@v6
+      id: rocx-cache
+      with:
+        path: |
+          bin/rocx
+          cli/platform/targets
+        key: ${{ steps.rocx.outputs.key }}
+    - name: rocx, from the cache
+      if: steps.rocx-cache.outputs.cache-hit == 'true'
+      shell: bash
+      run: |
+        touch cli/platform/targets/*/*
+        touch bin/rocx
+
     - name: just setup
       shell: bash
       run: just setup
+
+    # Saved as soon as it is built, whatever the job's tests do after.
+    - uses: actions/cache/save@v6
+      if: steps.rocx-cache.outputs.cache-hit != 'true'
+      with:
+        path: |
+          bin/rocx
+          cli/platform/targets
+        key: ${{ steps.rocx.outputs.key }}

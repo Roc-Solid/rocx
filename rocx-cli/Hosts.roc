@@ -783,7 +783,8 @@ Hosts := [].{
 	}
 
 	## rocx itself (bin/rocx), built again from its Roc, optimized, when it is older than rocx-cli/
-	## (but its JavaScript), the CLI platform's modules or its host, holding a lock
+	## (but its JavaScript), the CLI platform's modules or its host, or the packages it imports
+	## (`rocx_fresh!`), holding a lock
 	## (bin/.rocx-building), since the tests build it in several processes at once; the host too is
 	## built holding it, or each would run cargo and copy its library while another's cargo was
 	## writing it: whether it was built. It says on stderr that it builds (a minute or so) or waits,
@@ -881,9 +882,12 @@ Hosts := [].{
 		built = File.modified!(Fs.join([rocx, "bin", "rocx"]))
 		sources = Fs.entries!(Fs.join([rocx, "rocx-cli"])).keep_if(|name| !name.ends_with(".mjs")).map(|name| Fs.join([rocx, "rocx-cli", name]))
 		modules = Fs.entries!(Fs.join([rocx, "cli", "platform"])).keep_if(|name| name.ends_with(".roc")).map(|name| Fs.join([rocx, "cli", "platform", name]))
-		# The packages rocx imports: qr (rocx dev --android --lan's code) and time (an image's date).
-		var $packaged = []
-		for folder in ["qr", "time"] {
+		# The packages rocx imports (rocx-cli/main.roc's header): headless (`rocx render`), qr (rocx dev
+		# --android --lan's code), time (an image's date), tools, and crypto, which headless and tools
+		# import; and the script Render.roc takes from packages/video. CI caches bin/rocx keyed on the
+		# same files (.github/actions/setup/action.yml).
+		var $packaged = [Fs.join([rocx, "packages", "video", "clock.js"])]
+		for folder in ["crypto", "headless", "qr", "time", "tools"] {
 			$packaged = $packaged.concat(Fs.entries!(Fs.join([rocx, "packages", folder])).keep_if(|name| name.ends_with(".roc")).map(|name| Fs.join([rocx, "packages", folder, name])))
 		}
 		library = Fs.join([rocx, "cli", "platform", "targets", target, "libhost.a"])

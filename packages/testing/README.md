@@ -49,7 +49,7 @@ The JavaScript reads these variables:
 | `ROCX_ROOT` | The Roc Solid repository to use, if not the one the files are in. |
 | `ROCX_TEST_OPT` | `buildForTests`' server optimization: `dev` (the default) or `speed`, as a release is built. |
 | `ROCX_SPECIALIZE` | `yes`: a `speed` server is built with lambda-set specialization. |
-| `DATABASE_URL` | The Postgres `testDatabase()` makes its databases in. |
+| `DATABASE_URL` | The Postgres `testDatabase()` makes its databases in. A server `startServer` starts doesn't inherit it: its database is the one its `database` option names. |
 | `ROCX_ENGINES` | The engines browser tests run in: `chromium`, `gecko`, or both (the default). |
 | `CHROME`, `GECKO` | The browsers to launch, instead of the ones it looks for. |
 | `ROCX_BROWSERS`, `CI` | `required` (the default when `CI` is set): a missing browser is an error; `optional`: its tests skip. |

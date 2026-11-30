@@ -177,7 +177,7 @@ them, what the build makes, and which decisions still hold.
 |---|---|
 | `just setup` | The toolchain into `.tools/` (Zig and Rust if need be, the pinned Roc nightly, the Roc fork), then `bin/rocx` |
 | `just dev [port]` | The docs site at http://localhost:8080: its native server answers each page; it is rebuilt, restarted and reloaded on save |
-| `just check` | Checks formatting and that no package is copied into an app by hand (`test/no-copies.test.mjs`), then type-checks the site's two programs (errors at `.rocx` lines; its prepare step refuses `Html.source_text` in its hand-written Roc) and checks every example (`rocx check`: `just examples-check`) |
+| `just check` | Checks formatting and that no package is copied into an app by hand (`test/no-copies.test.mjs`), then type-checks the site's two programs (errors at `.rocx` lines; its prepare step refuses `Html.source_text` in its hand-written Roc) and checks every example app and every package's example (`rocx check`: `just examples-check`) |
 | `just test` | Everything, in four parts: `just test-rocx` (the transpiler, routing, the `rocx` commands, every Roc module's `expect`s), `just test-web` (the hosts' shared memory, `web/memory`; the browser platform in Node and in both browser engines; the docs site in both), `just test-server` (the server platform, the packages' own test suites and examples, packages/headless, and `rocx new`'s template on each database), `just test-engine` (rocx-engine's and the phones' Rust tests) |
 | `just examples [name…]` | Builds, checks and tests every example app, or the ones named |
 | `just examples-release [name…]` | Every example app and package example as it is deployed: `rocx build`, then its tests against a server built `--opt=speed` (`ROCX_TEST_OPT=speed`), where compiler bugs a dev build hides show. Run it before a compiler pin bump |
@@ -505,7 +505,10 @@ just test
   slack's against one for Slack's Web API and Socket Mode, video's running `rocx render`,
   websocket's against a WebSocket server written in the test);
   packages/headless's drive Chromium from a Roc program (the DevTools protocol, which Gecko doesn't
-  speak: Chromium alone there).
+  speak: Chromium alone there). `just test-server` runs every `packages/<name>/test/*.test.mjs` and
+  `packages/<name>/example/test/*.test.mjs` git tracks, so a new package's tests run with it. A server
+  they start (`startServer`) doesn't inherit `DATABASE_URL`: its database is the one the test gives
+  it, so a SQLite app's tests pass with `DATABASE_URL` set as without.
 - `templates/test/template.test.mjs` makes an app with `rocx new` (from `templates/app`), for
   each database (SQLite, Turso, and Postgres with `DATABASE_URL`), checks it (`rocx check`,
   `rocx check --sql`, `rocx test`), then builds and starts it and signs in as people do, in a
@@ -530,7 +533,10 @@ its element to hold still and presses the middle of its first box that is it (a 
 pull request, on GitHub's Linux runners on arm64, with the fork's compiler prebuilt for them:
 `just check`; `just site`; `just test-rocx` and `just test-web` (with Chromium and Firefox);
 `just test-server` (with a Postgres); `just test-engine` and `just conformance --check`; and `just
-examples`. After `just check`, it times checking (`just check-times`: each example's and the site's
+examples`. Each job sets up with `.github/actions/setup`: Rust at the Justfile's `rust_version`, and
+`bin/rocx` with its CLI host from a cache keyed on what they are built from (the fork's commit,
+Rust's version, `rocx-cli/`, `cli/` and the packages rocx imports), so only a change to those builds
+them again. After `just check`, it times checking (`just check-times`: each example's and the site's
 `rocx generate` and `rocx check`, with no cache) into the job's summary, against the last green
 master run, and warns when a check got slower by half. After `just site` and `just examples`, `just
 sizes` puts each app's browser download, raw and compressed, in the job's summary against master's

@@ -1949,10 +1949,13 @@ This is the host's own `--help` (`USAGE` in `http.rs`). Some details:
 
 ## Tests
 
-`just test-server` runs this platform's tests, then packages/testing's, packages/posthog's,
-packages/slack's, the guard, flags, push, auth, stripe, ai, video and websocket examples' (each
-against an app it builds), packages/headless's, and `rocx new`'s template's (`templates/test`). A
-`.env` here reaches none of their servers, which aren't given one. Run one file with `node --test
+`just test-server` runs this platform's tests, then every package's that git tracks
+(`packages/<name>/test/*.test.mjs` and `packages/<name>/example/test/*.test.mjs`: packages/testing's,
+posthog's, slack's and headless's, and the guard, flags, push, auth, stripe, ai, video and websocket
+examples', each against an app it builds), and `rocx new`'s template's (`templates/test`). A `.env`
+here reaches none of their servers, which aren't given one. The packages' and the template's
+servers don't inherit `DATABASE_URL` either: packages/testing's `startServer` gives each the
+database its test names, so a SQLite app's tests pass with it set. Run one file with `node --test
 server/test/server.test.mjs`. They skip what they can't run:
 
 - without Roc or Rust (`just setup`), everything;

@@ -379,10 +379,9 @@ deploy-pages: site
 # Everything: the transpiler and the routes; every Roc module's expects (rocx's own, rocx-cli/; the
 # platform's modules, the pages and their components, the highlighter: site/main.roc imports them
 # all; and every package's, packages/*/main.roc); the web platform in Node and a browser; the site
-# in a browser, served by the native server; the server platform; packages/testing's and
-# packages/posthog's own tests, and the package examples', against an app each builds (once
-# the server's host is). One file at a time: the web platform's tests and the site's both build its
-# host. The browser tests run in Chromium and in Gecko (see web/test/browser.mjs; ROCX_ENGINES runs
+# in a browser, served by the native server; the server platform; every package's own tests and its
+# example's, against an app each builds (once the server's host is). One file at a time: the web
+# platform's tests and the site's both build its host. The browser tests run in Chromium and in Gecko (see web/test/browser.mjs; ROCX_ENGINES runs
 # one); the server platform's Postgres, jobs, cron and actors tests, and packages/testing's and
 # packages/posthog's database tests, DATABASE_URL (`just db`). Last, the engine's and the phones' Rust (`test-engine`). In four parts,
 # in this order, each a recipe of its own (CI runs the server's as a job of its own).
@@ -405,16 +404,16 @@ test-web: server-host
     if command -v cargo >/dev/null; then cargo test -q --manifest-path web/memory/Cargo.toml; else RUSTUP_HOME=$PWD/.tools/rust/rustup CARGO_HOME=$PWD/.tools/rust/cargo .tools/rust/cargo/bin/cargo test -q --manifest-path web/memory/Cargo.toml; fi
     ROC={{ roc }} node --test --test-concurrency=1 'web/test/*.test.mjs' 'site/test/*.test.mjs'
 
-# `just test`'s third part: the server platform, and packages/testing's, packages/posthog's and
-# packages/slack's, and the guard, flags, push, auth, stripe, ai, video and websocket examples' tests
-# against an app each builds,
-# packages/headless's (a Roc program driving Chromium), and `rocx new`'s template's (an app made
+# `just test`'s third part: the server platform; every package's tests (`package_tests`: its own,
+# as packages/testing's, posthog's and slack's are, and its example's, against an app each builds, as
+# the guard, flags, push, auth, stripe, ai, video and websocket examples' are; packages/headless's
+# drive Chromium from a Roc program); and `rocx new`'s template's (an app made
 # from templates/app/ for each database: DATABASE_URL for their Postgres), its browser's half too
 # (the web platform's host first: `test-web`'s tests build it, but this part may run alone, as CI
 # runs it).
 test-server: server-host web-host
     ROC={{ roc }} node --test 'server/test/*.test.mjs'
-    ROC={{ roc }} node --test 'packages/testing/test/*.test.mjs' 'packages/posthog/test/*.test.mjs' 'packages/guard/example/test/*.test.mjs' 'packages/flags/example/test/*.test.mjs' 'packages/push/example/test/*.test.mjs' 'packages/auth/example/test/*.test.mjs' 'packages/stripe/example/test/*.test.mjs' 'packages/ai/example/test/*.test.mjs' 'packages/slack/test/*.test.mjs' 'packages/video/example/test/*.test.mjs' 'packages/websocket/example/test/*.test.mjs' 'packages/headless/test/*.test.mjs'
+    ROC={{ roc }} node --test {{ package_tests }}
     ROC={{ roc }} node --test 'templates/test/*.test.mjs'
 
 # `just test`'s fourth part: rocx-engine's own tests (engine/, D-158) as the phones' dev client
@@ -432,7 +431,8 @@ test-engine:
 # browser's, built from the copy of the site in which a route file has no middleware and a
 # <NoHydration> no children (site/build/client, whose main.roc rocx build writes). Its prepare step
 # builds it, refusing Html.source_text in its hand-written Roc as `rocx check` does an app's (D-172).
-# Then the example apps (`examples-check`; `just examples` builds and tests them too). First, that
+# Then the example apps and the packages' examples (`examples-check`; `just examples` builds and
+# tests the example apps too, and `just test-server` runs the packages' examples' tests). First, that
 # everything is formatted (`just fmt` formats it), and that no package is copied into an app by hand
 # (test/no-copies.test.mjs: an app imports a package's module by the package's name).
 check: (fmt "--check")
@@ -517,6 +517,15 @@ orca-plugin:
 # formatted or tested.
 examples := `git ls-files 'examples/*/main.roc' | xargs -n1 dirname | tr '\n' ' '`
 
+# The packages' example apps: each packages/<name>/example/main.roc that git tracks, by its directory
+# (`examples-check` and `examples-release` take them with the example apps).
+package_examples := `git ls-files 'packages/*/example/main.roc' | xargs -n1 dirname | tr '\n' ' '`
+
+# The packages' JavaScript tests, which `test-server` runs: each packages/<name>/test/*.test.mjs and
+# packages/<name>/example/test/*.test.mjs that git tracks, so a new package's run with no line here
+# (helper modules there don't end in .test.mjs).
+package_tests := `git ls-files ':(glob)packages/*/test/*.test.mjs' ':(glob)packages/*/example/test/*.test.mjs' | tr '\n' ' '`
+
 # Builds, checks and tests every example app (or the ones named: `just examples tasks echo`), as
 # each one's README says to: `rocx check` (rocx generate, and the browser's copy; its hand-written
 # Roc refused where it calls Html.source_text; its server program type-checked, and its browser
@@ -570,7 +579,7 @@ examples *names: server-host web-host
 examples-release *names: server-host web-host
     #!/usr/bin/env bash
     set -uo pipefail
-    all="{{ examples }} $(git ls-files 'packages/*/example/main.roc' | xargs -n1 dirname | tr '\n' ' ')"
+    all="{{ examples }} {{ package_examples }}"
     failed=()
     for dir in {{ if names == "" { "$all" } else { names } }}; do
         case "$dir" in examples/*|packages/*) ;; *) dir="examples/$dir" ;; esac
@@ -602,15 +611,16 @@ server-host:
 web-host:
     {{ rocx }} self-build --host web
 
-# The quick half of `examples` (every one, or those named): `rocx check` (rocx generate with the
-# browser's copy in examples/<name>/build/client, the app's hand-written Roc refused where it calls
+# The quick half of `examples` (every example app and every package's example, `package_examples`,
+# or those named: `just examples-check tasks packages/auth/example`): `rocx check` (rocx generate
+# with the browser's copy in <dir>/build/client, the app's hand-written Roc refused where it calls
 # Html.source_text, then both programs type-checked with reports at .rocx lines, the browser's when
 # the build wrote one). No wasm, no server, no tests.
 examples-check *names:
     #!/usr/bin/env bash
     set -euo pipefail
-    for dir in {{ if names == "" { examples } else { names } }}; do
-        dir="examples/${dir#examples/}"
+    for dir in {{ if names == "" { examples + " " + package_examples } else { names } }}; do
+        case "$dir" in examples/*|packages/*) ;; *) dir="examples/$dir" ;; esac
         # rocx generate, then the compiler on the server's program and the browser's, from the sources.
         {{ rocx }} check "$dir"
     done

@@ -25,6 +25,13 @@ import { parse, within } from "./dom.mjs";
  * - `flags`: any other flags; `env`: added to this process's environment (`ROCX_LOG` is `json`,
  *   so `logs()` can read it, unless `env` says otherwise).
  *
+ * The server doesn't inherit this process's `DATABASE_URL`: that is the Postgres the tests make
+ * their databases in (`testDatabase`), not an app's. An app given it would use that database
+ * itself, and one on SQLite (as most are) would refuse to start, so a test that passes without it
+ * would fail with it set (`just db`'s, CI's). The server's database is the one `database` names
+ * (or `env.DATABASE_URL`); without either, a SQLite app opens its program's file, and a Postgres
+ * one has none.
+ *
  * A server that exits before it listens rejects, with what it logged.
  */
 export async function startServer(executable, { database, dev = false, debug = true, statics = [], context, flags = [], env = {}, cwd } = {}) {
@@ -38,7 +45,8 @@ export async function startServer(executable, { database, dev = false, debug = t
 		...statics.flatMap((dir) => ["--static", dir]),
 		...flags,
 	];
-	const child = spawn(executable, args, { cwd, stdio: ["ignore", "ignore", "pipe"], env: { ...process.env, ROCX_LOG: "json", ...env } });
+	const { DATABASE_URL: _tests, ...inherited } = process.env;
+	const child = spawn(executable, args, { cwd, stdio: ["ignore", "ignore", "pipe"], env: { ...inherited, ROCX_LOG: "json", ...env } });
 	let said = "";
 	const url = await new Promise((resolve, reject) => {
 		child.stderr.on("data", (chunk) => {

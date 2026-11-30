@@ -117,7 +117,8 @@ from a `.env` into the repository either.
 ## Before you say it's done
 
 - Run `just check`. It checks formatting, checks that no package is copied into an app, type-checks
-  the site and every example (with errors at their `.rocx` lines), and runs the lints.
+  the site, every example app and every package's example (with errors at their `.rocx` lines), and
+  runs the lints.
 - Then run the suites your change touches: `just test-rocx`, `just test-web`, `just test-server`,
   `just examples <name>`, and for a change in `engine/` or `native/` `just test-engine` (their
   cargo tests) and `just conformance`. README's "Tests" says what each covers.
