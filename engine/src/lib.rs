@@ -1,9 +1,9 @@
 //! rocx-engine: one engine for every front end (spike/one-engine/PLAN.md). Roc's hosted calls
-//! (web/platform's `Host.roc`), the reactive engine (signals, memos, effects, owners, `<Loading>` and
-//! `<Errored>`, rows and templates), the markup's reader, the document it
-//! builds (`dom.rs`, with the comments' labels the server writes), navigation, actions, submissions
-//! and channels (`nav.rs`, `live.rs`), transitions' and glides' decisions, events' dispatch and head
-//! tags.
+//! (web/platform's `Host.roc`), the reactive engine (`engine.rs`: signals, memos, effects, owners,
+//! `<Loading>` and `<Errored>`, rows; templates in `engine/templates.rs`), the markup's reader, the
+//! document it builds (`dom.rs`, with the comments' labels the server writes), navigation and
+//! channels (`nav.rs`, `live.rs`), actions and submissions (`engine/submissions.rs`), transitions'
+//! (`engine/motion.rs`) and glides' decisions, events' dispatch and head tags.
 //!
 //! It is one thread and makes no OS calls: what isn't its own (a request, a stream, a timer, the
 //! clock, a log line, focus and scroll, `Browser.call!`, what a browser does by itself) is asked of

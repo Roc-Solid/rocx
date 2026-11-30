@@ -728,8 +728,8 @@ a POST (`posts`: each `+server.roc` with a `post!`, `/lists/[id]` matching any o
 `use_submission!(endpoint)` and `use_submissions!` (not `use_action!`) register the endpoint's URL
 with the engine too, by its path without the site's base, while their component is there.
 engine.js listens for `submit` on the page, after the page's own listeners, and asks the engine
-(`rocx_submit`, `submitted` in `engine/src/engine.rs`), which sends a form with `fetch` when the
-form (D-095):
+(`rocx_submit`, `submitted` in `engine/src/engine/submissions.rs`), which sends a form with `fetch`
+when the form (D-095):
 
 - posts (`method="post"`) to one of the app's endpoints, or to a registered URL, on this site
   under its base, and isn't `text/plain`;

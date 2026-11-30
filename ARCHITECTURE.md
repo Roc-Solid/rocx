@@ -96,10 +96,10 @@ rocx's build puts both in one file, `/rocx/start.js`.
 **rocx-engine** (`engine/`, D-158). One engine runs an app's components everywhere: in the
 browser, on the phones, and in the server's render. It keeps the signals, memos, effects and
 boundaries, and a document of its own (`dom.rs`), built from the JSON that `Html.serialize!`
-writes (`json.rs`), with navigation (`nav.rs`), live updates (`live.rs`), forms and actions. Each of
-web/platform's hosted functions (`Host.roc`, 68) is written once, in `engine/src/hosted.rs`; the
-server gives its own for what only it has (the request, its status, a read while rendering:
-`server/host`). What
+writes (`json.rs`), with navigation (`nav.rs`), live updates (`live.rs`), forms and actions
+(`engine/src/engine/submissions.rs`). Each of web/platform's hosted functions (`Host.roc`, 68) is
+written once, in `engine/src/hosted.rs`; the server gives its own for what only it has (the
+request, its status, a read while rendering: `server/host`). What
 the engine can't do itself it asks of its front end's `Platform` (`engine/src/platform.rs`: a
 request, a stream, a timer, the clock, a log line, focus and scroll, `Browser.call!` and
 `Browser.ask!`); an answer comes back later as a call into the engine (the clock's and

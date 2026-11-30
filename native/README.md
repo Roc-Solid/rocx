@@ -36,9 +36,10 @@ native/phone-hello/routes/+page.rocx
   `web/runtime.js` without the DOM when this was written, every target's since D-158
   (`engine/src/engine.rs`): computations, signals, memos and their waits, `<Loading>`, `<Errored>`,
   `<Show>`, `<For>`, contexts, effects and render effects, cleanups, handlers that wait for the
-  server and run again, actions and submissions, timers, titles. It builds a document of its own, as
-  the browser builds the DOM (`engine/src/dom.rs`: elements, text, the comment pairs that mark a
-  hole's range, fragments), so it can follow runtime.js step by step. After each flush the document
+  server and run again, actions and submissions (`engine/src/engine/submissions.rs`), timers,
+  titles. It builds a document of its own, as the browser builds the DOM (`engine/src/dom.rs`:
+  elements, text, the comment pairs that mark a hole's range, fragments), so it can follow
+  runtime.js step by step. After each flush the document
   is projected onto native views and compared with what was sent last (`src/native.rs`), laid out by
   Taffy (`src/layout.rs`, D-137), and what changed sent as ops. The page's CSS (`src/css.rs`,
   `src/values.rs`) is resolved as a browser resolves it, for the subset a phone does (below, CSS and

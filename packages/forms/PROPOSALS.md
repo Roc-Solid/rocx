@@ -89,22 +89,22 @@ own go to the endpoint either way.)
 
 **Options.**
 
-1. The engine holds back a submit of a form marked held: in `submitted` (engine/src/engine.rs), a
-   form with `data-rocx-hold` is prevented and not sent. An app writes `data-rocx-hold?={…}`, which rocx
-   already writes as a computed boolean attribute. A `click` on the submit button still runs
-   (pressing Enter in a field clicks the default button too), which is where a component learns
-   that a submit was tried.
+1. The engine holds back a submit of a form marked held: in `submitted`
+   (engine/src/engine/submissions.rs), a form with `data-rocx-hold` is prevented and not sent. An app
+   writes `data-rocx-hold?={…}`, which rocx already writes as a computed boolean attribute. A `click`
+   on the submit button still runs (pressing Enter in a field clicks the default button too), which
+   is where a component learns that a submit was tried.
 2. A handler that answers whether to go on (`on:submit.go={|| valid!()}`): Bool-answering handlers
    are new to the runtime and the transpiler.
 3. `setCustomValidity` on each input through `Browser.call!`, so the browser's constraint
    validation holds the submit: the browser's bubbles again, and a call per field per keystroke.
 
-**Recommended: 1**, a few lines in the engine's `submitted` (`engine/src/engine.rs`), so a phone
-holds it back too: a form with `data-rocx-hold` is taken (the browser's default prevented) and not
-sent.
+**Recommended: 1**, a few lines in the engine's `submitted` (`engine/src/engine/submissions.rs`), so
+a phone holds it back too: a form with `data-rocx-hold` is taken (the browser's default prevented)
+and not sent.
 
 ```rust
-// engine/src/engine.rs, submitted(form, submitter): first
+// engine/src/engine/submissions.rs, submitted(form, submitter): first
 if with(|engine| engine.dom.attr(form, "data-rocx-hold").is_some()) {
     return true; // taken: not sent, the page stays
 }
