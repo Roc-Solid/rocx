@@ -162,7 +162,8 @@ describe("Notes over HTTP", { skip: noDatabase }, () => {
 		const there = await signIn(app, "fay@example.com");
 		assert.equal((await here.get("/")).status, 200);
 
-		const out = await here.post("/api/sign-out", {});
+		// The bar's button: a plain form to packages/auth's route, on to the sign-in page.
+		const out = await here.post("/auth/sign-out", { then: "/sign-in" });
 		assert.equal(out.status, 303);
 		assert.equal(out.location, "/sign-in");
 		assert.equal(here.cookies.has(sessionCookie), false);
@@ -203,7 +204,7 @@ describe("Notes over HTTP", { skip: noDatabase }, () => {
 
 		const made = await ada.post("/api/new", { title: "Garden plan", body: "Plant **tulips** in October.", tags: "Home, garden #spring" });
 		assert.equal(made.status, 303);
-		const id = made.location.split("/").pop();
+		const id = Number(made.location.split("/").pop());
 		assert.equal(made.location, `/notes/${id}`);
 		const page = await made.follow();
 		page.dom.getByRole("heading", { name: "Garden plan", level: 1 });
@@ -406,7 +407,7 @@ describe("Notes over HTTP", { skip: noDatabase }, () => {
 		}
 		// Nor one of Bo's tokens.
 		const bosToken = await makeToken(bo, "Bo's");
-		const [{ id: bosTokenId }] = await db.sql`select cast(id as text) as id from tokens where hash = ${sha256(bosToken)}`;
+		const [{ id: bosTokenId }] = await db.sql`select id from tokens where hash = ${sha256(bosToken)}`;
 		await ada.get("/settings");
 		await ada.post("/api/settings/revoke", { id: bosTokenId });
 		assert.equal(ada.flash.status, 404);

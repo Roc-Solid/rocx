@@ -56,7 +56,7 @@ index! = |caller| {
 		|note| {
 			pin = if (note.pinned) " (pinned)" else ""
 			tags = if (note.tags.is_empty()) "" else " ${Str.join_with(note.tags.map(|tag| "#${tag}"), " ")}"
-			"- [${note.title}](notes://note/${note.id})${pin}${tags}, changed ${Note.day(note.updated)}"
+			"- [${note.title}](notes://note/${note.id.to_str()})${pin}${tags}, changed ${Note.day(note.updated)}"
 		},
 	)
 	Ok(if (lines.is_empty()) "# Your notes\n\nNo notes yet.\n" else "# Your notes\n\n${Str.join_with(lines, "\n")}\n")
@@ -65,7 +65,7 @@ index! = |caller| {
 ## `notes://note/{id}`: a note as Markdown.
 note! : Dict(Str, Str), Str, Agents.Caller => Try(List(Resource.Contents), [NotFound, Failed(Str)])
 note! = |names, uri, caller|
-	match Notebook.read!(caller.context, names.get("id") ?? "") {
+	match read!(caller, names.get("id") ?? "") {
 		Ok(found) => Ok([Resource.contents(uri, "text/markdown", Text(Note.markdown(found)))])
 		Err(NotFound) => Err(NotFound)
 		Err(refused) => Err(Failed(told(refused)))
@@ -74,7 +74,7 @@ note! = |names, uri, caller|
 ## `summarize_note`: the note, and what to do with it.
 summarize! : Dict(Str, Str), Agents.Caller => Try(Prompt.Got, Str)
 summarize! = |arguments, caller| {
-	found = Notebook.read!(caller.context, arguments.get("id") ?? "").map_err(told)?
+	found = read!(caller, arguments.get("id") ?? "").map_err(told)?
 	Ok({
 		description: "Summarize “${found.title}”",
 		messages: [Prompt.user("Summarize this note of mine in three to five bullet points, then suggest up to three tags for it (lower case, dashes for spaces) that it doesn't have yet. If any would help, offer to add them with tag_note.\n\n${Note.markdown(found)}")],
@@ -92,6 +92,15 @@ capture! = |arguments, _caller| {
 		messages: [Prompt.user("Turn this into a tidy note: a short title, then the body in Markdown, with headings or lists where they help, keeping every fact and dropping filler.${wanted} Search my notes first (search_notes): if one is about the same thing, add to it with append_to_note rather than starting another. Otherwise save it with create_note.\n\n${text}")],
 	})
 }
+
+## A note, by an id given as text (a resource's URI, a prompt's argument): one that isn't a number
+## is no note, as one that isn't yours.
+read! : Agents.Caller, Str => Try(Note.Full, Endpoint.Refusal)
+read! = |caller, id|
+	match I64.from_str(id) {
+		Ok(number) => Notebook.read!(caller.context, number)
+		Err(_) => Err(NotFound)
+	}
 
 ## A refusal of Notebook's as text.
 told : Endpoint.Refusal -> Str

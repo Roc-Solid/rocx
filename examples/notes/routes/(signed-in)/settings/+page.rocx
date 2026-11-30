@@ -2,8 +2,8 @@ import pf.Html
 import pf.Endpoint
 import pf.Server
 import pf.Router exposing [use_submission!]
+import pf.Solid exposing [create_memo!]
 import ../../../Note
-import ../../../Pages
 import ../../../Token
 import ../../../Generated/Api
 import ../../../Ui/Topbar
@@ -12,23 +12,21 @@ import ../../../Ui/Topbar
 ## connect a client to the MCP server, and signing out everywhere. Every button is a plain form.
 meta = { title: "Settings · Notes" }
 
-## Your tokens and the MCP server's address (`GET /api/settings`).
-settings! : {} => Pages.Settings
-settings! = |{}| Api.get_api_settings({}).read!()
-
 view! = |_| {
+	# Your tokens and the MCP server's address (`GET /api/settings`), read again after a token is
+	# made or revoked.
+	settings! = create_memo!(|| Api.get_api_settings({}).read!())
 	making = use_submission!(Api.post_api_settings({}))
 	revoking = use_submission!(Api.post_api_settings_revoke({}))
-	first = settings!({})
 	<div>
-		{Topbar.view({ email: first.email, query: "" })}
+		{Topbar.view({ email: settings!().email, query: "" })}
 		<main id="main" class="page">
 			<h1>Settings</h1>
-			<p class="who">Signed in as <strong>{first.email}</strong></p>
+			<p class="who">Signed in as <strong>{settings!().email}</strong></p>
 
 			<section aria-labelledby="tokens-title">
 				<h2 id="tokens-title">Personal access tokens</h2>
-				<p class="lead">A token lets an AI client (Claude, your editor, the MCP Inspector) or a script use your notes, over MCP at <code>{first.mcp}</code> or the JSON API (<a href="/openapi.html">its reference</a>). Make one for each, so you can revoke one without the others. A read-only token can search and read, never change.</p>
+				<p class="lead">A token lets an AI client (Claude, your editor, the MCP Inspector) or a script use your notes, over MCP at <code>{settings!().mcp}</code> or the JSON API (<a href="/openapi.html">its reference</a>). Make one for each, so you can revoke one without the others. A read-only token can search and read, never change.</p>
 
 				{match making.result!() {
 					Ok(made) =>
@@ -38,19 +36,19 @@ view! = |_| {
 							<label for="new-token" class="visually-hidden">Your new token</label>
 							<input id="new-token" class="token" readonly value={made.token} />
 							<p>Connect Claude Code with it:</p>
-							<pre><code>{connect(settings!({}).mcp, made.token)}</code></pre>
+							<pre><code>{connect(settings!().mcp, made.token)}</code></pre>
 						</div>
 					Err(_) => <></>
 				}}
 
-				{if !settings!({}).tokens.is_empty() {
+				{if !settings!().tokens.is_empty() {
 					<div class="table">
 						<table>
 							<thead>
 								<tr><th scope="col">Name</th><th scope="col">Access</th><th scope="col">Made</th><th scope="col">Last used</th><th scope="col"><span class="visually-hidden">Revoke</span></th></tr>
 							</thead>
 							<tbody>
-								{...settings!({}).tokens.map(|token|
+								{...settings!().tokens.map(|token|
 									<tr key={token.id}>
 										<th scope="row">{token.name} <span class="hint">{"…${token.hint}"}</span></th>
 										<td>{if (token.read_only) "Read only" else "Read and write"}</td>
@@ -58,7 +56,7 @@ view! = |_| {
 										<td>{if (token.last_used.is_empty()) "Never" else Note.day(token.last_used)}</td>
 										<td>
 											<form method="post" action={Endpoint.url_of(Api.post_api_settings_revoke({}))}>
-												<input type="hidden" name="id" value={token.id} />
+												<input type="hidden" name="id" value={token.id.to_str()} />
 												<button type="submit" class="danger" disabled?={revoking.pending!()} aria-label={"Revoke ${token.name}"}>Revoke</button>
 											</form>
 										</td>
@@ -90,14 +88,14 @@ view! = |_| {
 
 			<section aria-labelledby="connect-title">
 				<h2 id="connect-title">Connect an AI client</h2>
-				<p class="lead">The MCP server is at <code>{first.mcp}</code>, over Streamable HTTP, with a token in the <code>Authorization</code> header. It can search, read, create, add to, tag and archive notes, read them as resources, and has two prompts: summarize a note, and capture text as one.</p>
-				<pre><code>{connect(first.mcp, "acme_pat_…")}</code></pre>
+				<p class="lead">The MCP server is at <code>{settings!().mcp}</code>, over Streamable HTTP, with a token in the <code>Authorization</code> header. It can search, read, create, add to, tag and archive notes, read them as resources, and has two prompts: summarize a note, and capture text as one.</p>
+				<pre><code>{connect(settings!().mcp, "acme_pat_…")}</code></pre>
 			</section>
 
 			<section aria-labelledby="sessions-title">
 				<h2 id="sessions-title">Sessions</h2>
 				<p class="lead">Signed in on a computer that isn't yours? Sign out on every browser at once. Tokens stay until you revoke them.</p>
-				<form method="post" action={Endpoint.url_of(Api.post_api_settings_everywhere({}))}>
+				<form method="post" action={Endpoint.url_of(Api.post_api_settings_everywhere({}))} data-rocx-reload>
 					<button type="submit">Sign out everywhere</button>
 				</form>
 			</section>

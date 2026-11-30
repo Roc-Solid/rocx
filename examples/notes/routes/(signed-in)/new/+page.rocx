@@ -2,21 +2,21 @@ import pf.Html
 import pf.Endpoint
 import pf.Server
 import pf.Router exposing [use_submission!]
-import ../../../Pages
+import pf.Solid exposing [create_memo!]
 import ../../../Generated/Api
+import ../../../Generated/Paths
 import ../../../Ui/Editor
 import ../../../Ui/Topbar
 
 ## A new note: the editor, in a form that posts to `/api/new`, which saves it and goes on to it.
 meta = { title: "New note · Notes" }
 
-blank! : {} => Pages.Blank
-blank! = |{}| Api.get_api_new({}).read!()
-
 view! = |_| {
+	# Who is writing (`GET /api/new`), for the bar.
+	blank! = create_memo!(|| Api.get_api_new({}).read!())
 	saving = use_submission!(Api.post_api_new({}))
 	<div>
-		{Topbar.view({ email: blank!({}).email, query: "" })}
+		{Topbar.view({ email: blank!().email, query: "" })}
 		<main id="main" class="page">
 			<form method="post" action={Endpoint.url_of(Api.post_api_new({}))} class="sheet">
 				<Editor title={saving.field!("title")} body={saving.field!("body")} tags={saving.field!("tags")} />
@@ -26,7 +26,7 @@ view! = |_| {
 				}}
 				<div class="buttons">
 					<button type="submit" class="primary" disabled?={saving.pending!()}>{if (saving.pending!()) "Saving…" else "Save note"}</button>
-					<a class="button quiet" href="/">Cancel</a>
+					<a class="button quiet" href={Paths.root}>Cancel</a>
 				</div>
 			</form>
 		</main>

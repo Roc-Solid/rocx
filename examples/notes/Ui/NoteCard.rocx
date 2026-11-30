@@ -2,6 +2,7 @@ import pf.Html
 import pf.Server
 import testing.Dom
 import ../Note
+import ../Generated/Paths
 
 ## A note in the notebook's list: its title, the start of its words (or, in a search's results, the
 ## parts that matched, highlighted), its tags, and when it last changed. A pure component: it only
@@ -10,9 +11,9 @@ NoteCard := [].{
 
 	view : { note : Note.Summary } -> Html
 	view = |{ note }|
-		<article class="card" class:pinned={note.pinned} aria-labelledby={"note-${note.id}"}>
-			<h3 id={"note-${note.id}"}>
-				<a href={"/notes/${note.id}"}>{note.title}</a>
+		<article class="card" class:pinned={note.pinned} aria-labelledby={"note-${note.id.to_str()}"}>
+			<h3 id={"note-${note.id.to_str()}"}>
+				<a href={Paths.notes_id({ id: note.id })}>{note.title}</a>
 			</h3>
 			<p class="snippet">{...NoteCard.snippet(note.snippet)}</p>
 			<footer>
@@ -36,7 +37,7 @@ NoteCard := [].{
 		}
 
 	<story name="A search's hit">
-		<NoteCard note={{ id: "1", title: "Launch checklist", snippet: [{ text: "Book the ", hit: Bool.False }, { text: "launch", hit: Bool.True }, { text: " pad and tell the crew.", hit: Bool.False }], tags: ["work", "rocket"], pinned: Bool.True, archived: Bool.False, updated: "2026-11-20T09:30:00Z" }} />
+		<NoteCard note={{ id: 1, title: "Launch checklist", snippet: [{ text: "Book the ", hit: Bool.False }, { text: "launch", hit: Bool.True }, { text: " pad and tell the crew.", hit: Bool.False }], tags: ["work", "rocket"], pinned: Bool.True, archived: Bool.False, updated: "2026-11-20T09:30:00Z" }} />
 	</story>
 
 	<style>
@@ -138,7 +139,7 @@ NoteCard := [].{
 
 card = |note| Dom.parse(Html.to_str(NoteCard.view({ note: note })))
 
-groceries = { id: "4", title: "Groceries", snippet: [{ text: "buy ", hit: Bool.False }, { text: "<milk>", hit: Bool.True }], tags: ["home"], pinned: Bool.False, archived: Bool.True, updated: "2026-11-21T08:00:00Z" }
+groceries = { id: 4, title: "Groceries", snippet: [{ text: "buy ", hit: Bool.False }, { text: "<milk>", hit: Bool.True }], tags: ["home"], pinned: Bool.False, archived: Bool.True, updated: "2026-11-21T08:00:00Z" }
 
 expect card(groceries).text_of(Role("heading")) == Ok("Groceries")
 expect card(groceries).get(Named("link", "Groceries")).map_ok(|link| link.attr("href")) == Ok(Ok("/notes/4"))

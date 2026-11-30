@@ -1,24 +1,28 @@
 import pf.Html
 import testing.Dom
 import ../Ui/Brand
+import ../Generated/Paths
 
 ## The bar across the top of every signed-in page: the name, the search box (a plain form, so it
-## searches with or without JavaScript), a new note, settings, and signing out.
+## searches with or without JavaScript), a new note, settings, and signing out (packages/auth's
+## route, /auth/sign-out: a form the browser posts, so the page is loaded whole, and nothing of the
+## signed-in pages stays).
 Topbar := [].{
 
 	## `query` is what the search box shows: the search the page is of, if it is one.
 	view : { email : Str, query : Str } -> Html
 	view = |{ email, query }|
 		<header class="topbar">
-			<a class="home" href="/">{Brand.view({})}</a>
-			<form class="search" method="get" action="/" role="search">
+			<a class="home" href={Paths.root}>{Brand.view({})}</a>
+			<form class="search" method="get" action={Paths.root} role="search">
 				<label for="search" class="visually-hidden">Search your notes</label>
 				<input id="search" name="q" type="search" value={query} placeholder="Search notes, or #tag" autocomplete="off" />
 			</form>
 			<nav class="actions" aria-label="Account">
-				<a class="button primary" href="/new"><span aria-hidden="true">＋</span> New note</a>
-				<a class="button quiet" href="/settings" title={"Signed in as ${email}"}>Settings</a>
-				<form method="post" action="/api/sign-out">
+				<a class="button primary" href={Paths.new}><span aria-hidden="true">＋</span> New note</a>
+				<a class="button quiet" href={Paths.settings} title={"Signed in as ${email}"}>Settings</a>
+				<form method="post" action="/auth/sign-out">
+					<input type="hidden" name="then" value={Paths.sign_in} />
 					<button type="submit" class="quiet">Sign out</button>
 				</form>
 			</nav>

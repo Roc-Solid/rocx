@@ -9,14 +9,15 @@ import Token
 ## are for, in its `where`: a note that isn't theirs is a note that isn't there, so one person's id
 ## in another's request finds nothing, whichever way it came (a page, the API, MCP).
 ##
-## Ids are integers in SQLite and text everywhere else: queries read them as `cast(id as text)`,
-## and a parameter sent as text is compared with an integer column as the number it spells (the
-## column's affinity). A moment is kept as milliseconds since the epoch, given from Roc
+## Ids are SQLite's integer keys, and numbers (`I64`) everywhere: a path's `id` is read as one
+## before anything runs (`params : { id : I64 }`), so a part that isn't a number is a 404. The one id
+## that comes as text is a session's person (packages/auth keeps the app's id for a user as text),
+## read once, in `person!`. A moment is kept as milliseconds since the epoch, given from Roc
 ## (`Time.now_millis!`), and read as ISO 8601, UTC. A note's tags are a JSON list.
 Store := [].{
 
 	## Someone who signs in: their id (what packages/auth's sessions keep), and their address.
-	Person : { id : Str, email : Str }
+	Person : { id : I64, email : Str }
 
 	## What a query can fail with: no such row, or the database's own error.
 	Problem : [NotFound, DbErr(Str), BadRow(Str)]
@@ -33,9 +34,14 @@ Store := [].{
 
 	# ---- People ----
 
-	## Someone, by id (what a session holds).
+	## Someone, by the id a session holds (packages/auth keeps it as text): one that isn't a number
+	## is no one.
 	person! : Str => Try(Store.Person, Store.Problem)
-	person! = |id| Db.one!("select cast(id as text) as id, email from people where id = $1", [Text(numbered(id)?)])
+	person! = |user|
+		match I64.from_str(user) {
+			Ok(id) => Db.one!("select id, email from people where id = $1", [Int(id)])
+			Err(_) => Err(NotFound)
+		}
 
 	## Someone, by address: the one there is, or someone new. Signing in with a link is how anyone
 	## joins, so a new person's notebook starts with a note of welcome (`welcome`).
@@ -43,7 +49,7 @@ Store := [].{
 	person_for! = |email| {
 		made : Try(List(Store.Person), [DbErr(Str), BadRow(Str)])
 		made = Db.all!(
-			"insert into people (email) values ($1) on conflict (lower(email)) do nothing returning cast(id as text) as id, email",
+			"insert into people (email) values ($1) on conflict (lower(email)) do nothing returning id, email",
 			[Text(email)],
 		)
 		match made? {
@@ -53,7 +59,7 @@ Store := [].{
 			}
 			_ => {
 				found : Try(Store.Person, Store.Problem)
-				found = Db.one!("select cast(id as text) as id, email from people where lower(email) = lower($1)", [Text(email)])
+				found = Db.one!("select id, email from people where lower(email) = lower($1)", [Text(email)])
 				found
 			}
 		}
@@ -63,12 +69,12 @@ Store := [].{
 
 	## Someone's notes, pinned ones first, then the latest changed: the archived ones, or the rest;
 	## with `tags`, only notes with every one of them.
-	notes! : Str, { archived : Bool, tags : List(Str) } => Try(List(Note.Summary), Store.Problem)
+	notes! : I64, { archived : Bool, tags : List(Str) } => Try(List(Note.Summary), Store.Problem)
 	notes! = |person, { archived, tags }| {
 		rows : Try(List(Listed), [DbErr(Str), BadRow(Str)])
 		rows = Db.all!(
 			"select ${listed} substr(notes.plain, 1, 220) as marked from notes where notes.person_id = $1 and notes.archived = $2 and ${tagged("$3")} order by notes.pinned desc, notes.updated_at desc, notes.id desc limit 200",
-			[Text(numbered(person)?), Bool(archived), Text(Json.to_str(tags))],
+			[Int(person), Bool(archived), Text(Json.to_str(tags))],
 		)
 		Ok(rows?.map(summary))
 	}
@@ -79,7 +85,7 @@ Store := [].{
 	## (`Store.matching`: `"two words"`, `or` and `-not`), the title's words weighing more than the
 	## body's (`bm25`), each snippet with the matches marked (`snippet`). Tags alone list the notes
 	## with them.
-	search! : Str, Note.Query => Try(List(Note.Summary), Store.Problem)
+	search! : I64, Note.Query => Try(List(Note.Summary), Store.Problem)
 	search! = |person, query|
 		if query.words.is_empty() {
 			Store.notes!(person, { archived: Bool.False, tags: query.tags })
@@ -91,7 +97,7 @@ Store := [].{
 				rows : Try(List(Listed), [DbErr(Str), BadRow(Str)])
 				rows = Db.all!(
 					"select ${listed} snippet(note_words, 1, $4, $5, '…', 24) as marked from note_words join notes on notes.id = note_words.rowid where note_words match $2 and notes.person_id = $1 and ${tagged("$3")} order by bm25(note_words, 10.0, 1.0), notes.updated_at desc limit 50",
-					[Text(numbered(person)?), Text(wanted), Text(Json.to_str(query.tags)), Text(Note.start_mark), Text(Note.stop_mark)],
+					[Int(person), Text(wanted), Text(Json.to_str(query.tags)), Text(Note.start_mark), Text(Note.stop_mark)],
 				)
 				Ok(rows?.map(summary))
 			}
@@ -139,108 +145,108 @@ Store := [].{
 	}
 
 	## Someone's tags, and how many of their notes (not archived) have each: the sidebar's.
-	tags! : Str => Try(List(Note.Tagged), Store.Problem)
+	tags! : I64 => Try(List(Note.Tagged), Store.Problem)
 	tags! = |person| {
 		rows : Try(List(Note.Tagged), [DbErr(Str), BadRow(Str)])
 		rows = Db.all!(
 			"select tag.value as name, count(*) as count from notes, json_each(notes.tags) as tag where notes.person_id = $1 and not notes.archived group by tag.value order by count(*) desc, tag.value limit 50",
-			[Text(numbered(person)?)],
+			[Int(person)],
 		)
 		Ok(rows?)
 	}
 
 	## One of someone's notes, whole.
-	note! : Str, Str => Try(Note.Full, Store.Problem)
-	note! = |person, id| one!("select ${full} from notes where person_id = $1 and id = $2", [Text(numbered(person)?), Text(numbered(id)?)])
+	note! : I64, I64 => Try(Note.Full, Store.Problem)
+	note! = |person, id| one!("select ${full} from notes where person_id = $1 and id = $2", [Int(person), Int(id)])
 
 	## A new note, and what its body reads as (`Note.plain`).
-	create! : Str, { title : Str, body : Str, tags : List(Str) } => Try(Note.Full, Store.Problem)
+	create! : I64, { title : Str, body : Str, tags : List(Str) } => Try(Note.Full, Store.Problem)
 	create! = |person, note|
 		one!(
 			"insert into notes (person_id, title, body, plain, tags) values ($1, $2, $3, $4, $5) returning ${full}",
-			[Text(numbered(person)?), Text(note.title), Text(note.body), Text(Note.plain(note.body)), Text(Json.to_str(note.tags))],
+			[Int(person), Text(note.title), Text(note.body), Text(Note.plain(note.body)), Text(Json.to_str(note.tags))],
 		)
 
 	## A note's title, body and tags, changed, and what its body reads as.
-	update! : Str, Str, { title : Str, body : Str, tags : List(Str) } => Try(Note.Full, Store.Problem)
+	update! : I64, I64, { title : Str, body : Str, tags : List(Str) } => Try(Note.Full, Store.Problem)
 	update! = |person, id, note|
 		one!(
 			"update notes set title = $3, body = $4, plain = $5, tags = $6, updated_at = $7 where person_id = $1 and id = $2 returning ${full}",
-			[Text(numbered(person)?), Text(numbered(id)?), Text(note.title), Text(note.body), Text(Note.plain(note.body)), Text(Json.to_str(note.tags)), Int(now!({}))],
+			[Int(person), Int(id), Text(note.title), Text(note.body), Text(Note.plain(note.body)), Text(Json.to_str(note.tags)), Int(now!({}))],
 		)
 
 	## `text` added at a note's end, a blank line before it (`Note.appended`). The body is read and
 	## written in one transaction, which holds SQLite's write lock from its start, so two agents
 	## appending to one note at once take turns and each adds theirs: neither writes over the
 	## other's.
-	append! : Str, Str, Str => Try(Note.Full, Store.Problem)
+	append! : I64, I64, Str => Try(Note.Full, Store.Problem)
 	append! = |person, id, text|
 		Db.transaction!(
 			|{}| {
 				was : { body : Str }
-				was = Db.one!("select body from notes where person_id = $1 and id = $2", [Text(numbered(person)?), Text(numbered(id)?)])?
+				was = Db.one!("select body from notes where person_id = $1 and id = $2", [Int(person), Int(id)])?
 				body = Note.appended(was.body, text)
 				one!(
 					"update notes set body = $3, plain = $4, updated_at = $5 where person_id = $1 and id = $2 and length($3) <= 100000 returning ${full}",
-					[Text(numbered(person)?), Text(numbered(id)?), Text(body), Text(Note.plain(body)), Int(now!({}))],
+					[Int(person), Int(id), Text(body), Text(Note.plain(body)), Int(now!({}))],
 				)
 			},
 		)
 
 	## A note's tags, all of them, as given.
-	set_tags! : Str, Str, List(Str) => Try(Note.Full, Store.Problem)
+	set_tags! : I64, I64, List(Str) => Try(Note.Full, Store.Problem)
 	set_tags! = |person, id, tags|
 		one!(
 			"update notes set tags = $3, updated_at = $4 where person_id = $1 and id = $2 returning ${full}",
-			[Text(numbered(person)?), Text(numbered(id)?), Text(Json.to_str(tags)), Int(now!({}))],
+			[Int(person), Int(id), Text(Json.to_str(tags)), Int(now!({}))],
 		)
 
 	## A note archived (out of the way, kept, still found by search), or brought back.
-	set_archived! : Str, Str, Bool => Try(Note.Full, Store.Problem)
+	set_archived! : I64, I64, Bool => Try(Note.Full, Store.Problem)
 	set_archived! = |person, id, archived|
 		one!(
 			"update notes set archived = $3, pinned = pinned and not $3, updated_at = $4 where person_id = $1 and id = $2 returning ${full}",
-			[Text(numbered(person)?), Text(numbered(id)?), Bool(archived), Int(now!({}))],
+			[Int(person), Int(id), Bool(archived), Int(now!({}))],
 		)
 
 	## A note pinned to the top of the list, or let go. Its place in time doesn't change.
-	set_pinned! : Str, Str, Bool => Try(Note.Full, Store.Problem)
+	set_pinned! : I64, I64, Bool => Try(Note.Full, Store.Problem)
 	set_pinned! = |person, id, pinned|
 		one!(
 			"update notes set pinned = $3 where person_id = $1 and id = $2 and not archived returning ${full}",
-			[Text(numbered(person)?), Text(numbered(id)?), Bool(pinned)],
+			[Int(person), Int(id), Bool(pinned)],
 		)
 
 	## A note gone for good.
-	delete! : Str, Str => Try({}, Store.Problem)
+	delete! : I64, I64 => Try({}, Store.Problem)
 	delete! = |person, id| {
-		gone = Db.run!("delete from notes where person_id = $1 and id = $2 and archived", [Text(numbered(person)?), Text(numbered(id)?)])?
+		gone = Db.run!("delete from notes where person_id = $1 and id = $2 and archived", [Int(person), Int(id)])?
 		if (gone == 0) Err(NotFound) else Ok({})
 	}
 
 	# ---- Personal access tokens ----
 
 	## Someone's tokens, oldest first.
-	tokens! : Str => Try(List(Token.Listed), Store.Problem)
+	tokens! : I64 => Try(List(Token.Listed), Store.Problem)
 	tokens! = |person| {
 		rows : Try(List(Token.Listed), [DbErr(Str), BadRow(Str)])
-		rows = Db.all!("select ${token_columns} from tokens where person_id = $1 order by created_at, id", [Text(numbered(person)?)])
+		rows = Db.all!("select ${token_columns} from tokens where person_id = $1 order by created_at, id", [Int(person)])
 		Ok(rows?)
 	}
 
 	## A new token, by its hash (the token itself is never kept), its hint and its name.
-	add_token! : Str, { name : Str, hash : Str, hint : Str, read_only : Bool } => Try(Token.Listed, Store.Problem)
+	add_token! : I64, { name : Str, hash : Str, hint : Str, read_only : Bool } => Try(Token.Listed, Store.Problem)
 	add_token! = |person, token| {
 		Db.one!(
 			"insert into tokens (person_id, name, hash, hint, read_only) values ($1, $2, $3, $4, $5) returning ${token_columns}",
-			[Text(numbered(person)?), Text(token.name), Text(token.hash), Text(token.hint), Bool(token.read_only)],
+			[Int(person), Text(token.name), Text(token.hash), Text(token.hint), Bool(token.read_only)],
 		)
 	}
 
 	## One of someone's tokens revoked: gone, so the next request with it is refused.
-	revoke_token! : Str, Str => Try({}, Store.Problem)
+	revoke_token! : I64, I64 => Try({}, Store.Problem)
 	revoke_token! = |person, id| {
-		gone = Db.run!("delete from tokens where person_id = $1 and id = $2", [Text(numbered(person)?), Text(numbered(id)?)])?
+		gone = Db.run!("delete from tokens where person_id = $1 and id = $2", [Int(person), Int(id)])?
 		if (gone == 0) Err(NotFound) else Ok({})
 	}
 
@@ -249,9 +255,9 @@ Store := [].{
 	bearer! : Str => Try({ person : Store.Person, token : Str, read_only : Bool }, Store.Problem)
 	bearer! = |hash| {
 		_ = Db.run!("update tokens set last_used_at = $2 where hash = $1 and (last_used_at is null or last_used_at < $2 - 60000)", [Text(hash), Int(now!({}))])?
-		row : { id : Str, email : Str, token : Str, read_only : Bool }
+		row : { id : I64, email : Str, token : Str, read_only : Bool }
 		row = Db.one!(
-			"select cast(p.id as text) as id, p.email, cast(t.id as text) as token, t.read_only from tokens t join people p on p.id = t.person_id where t.hash = $1",
+			"select p.id as id, p.email, cast(t.id as text) as token, t.read_only from tokens t join people p on p.id = t.person_id where t.hash = $1",
 			[Text(hash)],
 		)?
 		Ok({ person: { id: row.id, email: row.email }, token: row.token, read_only: row.read_only })
@@ -259,20 +265,20 @@ Store := [].{
 }
 
 ## A note in a list, as a query reads it: `marked` is its snippet, matches marked.
-Listed : { id : Str, title : Str, tags : List(Str), pinned : Bool, archived : Bool, updated : Str, marked : Str }
+Listed : { id : I64, title : Str, tags : List(Str), pinned : Bool, archived : Bool, updated : Str, marked : Str }
 
 ## The columns a list of notes reads, before its snippet (named with their table, as a search
 ## reads `note_words` beside it, which has a `title` too).
 listed : Str
-listed = "cast(notes.id as text) as id, notes.title as title, notes.tags as tags, notes.pinned as pinned, notes.archived as archived, ${iso("notes.updated_at")} as updated,"
+listed = "notes.id as id, notes.title as title, notes.tags as tags, notes.pinned as pinned, notes.archived as archived, ${iso("notes.updated_at")} as updated,"
 
 ## The columns a whole note reads.
 full : Str
-full = "cast(id as text) as id, title, body, tags, pinned, archived, ${iso("created_at")} as created, ${iso("updated_at")} as updated"
+full = "id, title, body, tags, pinned, archived, ${iso("created_at")} as created, ${iso("updated_at")} as updated"
 
 ## The columns a token reads.
 token_columns : Str
-token_columns = "cast(id as text) as id, name, hint, read_only, ${iso("created_at")} as created, coalesce(${iso("last_used_at")}, '') as last_used"
+token_columns = "id, name, hint, read_only, ${iso("created_at")} as created, coalesce(${iso("last_used_at")}, '') as last_used"
 
 ## A moment (milliseconds since the epoch) as ISO 8601, in UTC, to the second.
 iso : Str -> Str
@@ -358,11 +364,6 @@ phrase = |each| "\"${Str.join_with(each, " ")}\""
 
 summary : Listed -> Note.Summary
 summary = |row| { id: row.id, title: row.title, tags: row.tags, pinned: row.pinned, archived: row.archived, updated: row.updated, snippet: Note.pieces(row.marked) }
-
-## An id as SQLite will compare it: digits, or no such row (so `abc` is a 404, not a query
-## that finds nothing as text).
-numbered : Str -> Try(Str, [NotFound])
-numbered = |id| if (I64.from_str(id).is_ok()) Ok(id) else Err(NotFound)
 
 ## The one note a query returns (`Db.one!`, its row a `Note.Full`).
 one! : Str, List(Db.Value) => Try(Note.Full, Store.Problem)

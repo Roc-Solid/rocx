@@ -1,5 +1,5 @@
 import pf.Html
-import pf.Solid exposing [create_signal!, on_settled!]
+import pf.Solid exposing [create_signal!, on_settled!, untrack!]
 import ../Ui/Prose
 
 ## A note's fields, in its page's form: its title, its tags, and its Markdown beside a live preview,
@@ -11,7 +11,9 @@ Editor := [].{
 
 	view! : { title : Str, body : Str, tags : Str } => Html
 	view! = |{ title, body, tags }| {
-		(draft!, set_draft!) = create_signal!(body)
+		# The draft starts as the body it is given (a page's note, or what was typed before a
+		# refusal), read once: then it is what is typed.
+		(draft!, set_draft!) = create_signal!(untrack!(|| body))
 		(previewing!, set_previewing!) = create_signal!(Bool.False)
 		(ready!, set_ready!) = create_signal!(Bool.False)
 		on_settled!(|| set_ready!(Bool.True))

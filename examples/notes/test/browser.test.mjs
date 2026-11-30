@@ -1,8 +1,8 @@
 // Notes in a browser, in each engine (Chromium, and Gecko: Zen or Firefox), as a person uses it:
 // signs in with the link the app mails, writes a note in the editor (its preview rendered as they
-// type, by packages/markdown in the page's WebAssembly), saves it, and finds it again by searching,
-// the word it found highlighted. Every page hydrates strictly, with nothing logged. Each engine has
-// a server and a database of its own.
+// type, by packages/markdown in the page's WebAssembly), saves it, finds it again by searching, the
+// word it found highlighted, and signs out (the page loaded whole). Every page hydrates strictly,
+// with nothing logged. Each engine has a server and a database of its own.
 import { after, before, test } from "node:test";
 import assert from "node:assert/strict";
 import { eachEngine, launchBrowser } from "../../../packages/testing/index.mjs";
@@ -78,6 +78,16 @@ eachEngine("Notes in a browser", { skip: noDatabase }, (engine) => {
 		const marked = await tab.page.eval(`[...document.querySelectorAll("mark")].map((mark) => mark.textContent)`);
 		assert.deepEqual(marked, ["kite"]);
 		assert.equal((await tab.findByRole("status")).text, "1 note for “kites”");
+		assert.deepEqual(tab.errors, []);
+	});
+
+	test("signing out loads the sign-in page whole, keeping nothing of the notebook", async () => {
+		// A mark on this page's window: a page loaded whole has none.
+		await tab.page.eval("window.notesKept = true");
+		await (await tab.getByRole("button", { name: "Sign out" })).click();
+		await landed("/sign-in");
+		await tab.findByRole("heading", { name: "Sign in" });
+		assert.equal(await tab.page.eval("window.notesKept === true"), false, "the browser loaded the page");
 		assert.deepEqual(tab.errors, []);
 	});
 });

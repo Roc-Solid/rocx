@@ -10,7 +10,7 @@ Token := [].{
 
 	## A token as the settings page lists it: never the token itself, which is shown once, when it is
 	## made. `last_used` is `""` for a token never used.
-	Listed : { id : Str, name : Str, hint : Str, read_only : Bool, created : Str, last_used : Str }
+	Listed : { id : I64, name : Str, hint : Str, read_only : Bool, created : Str, last_used : Str }
 
 	## A token just made: the token itself, shown this once, and how it will be listed.
 	Made : { token : Str, listed : Token.Listed }

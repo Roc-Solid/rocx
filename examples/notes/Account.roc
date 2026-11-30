@@ -1,7 +1,6 @@
 import pf.Env
 import pf.Log
 import pf.Random
-import pf.Server
 import auth.Auth
 import email.Email
 import Store
@@ -42,7 +41,8 @@ Account := [].{
 
 	## Who gets in, as the plugin asks at each sign-in: anyone with the address a link was mailed
 	## to. Its person is the one with that address, or someone new (`Store.person_for!`, which starts
-	## a new notebook with a note of welcome); the plugin keeps the person's id in the session. It
+	## a new notebook with a note of welcome); the plugin keeps the person's id in the session, as
+	## text (`Store.person!` reads it back). It
 	## runs inside the transaction that starts the session, so a new person stays only if the
 	## session starts.
 	admit! : Auth.Identity => Try(Str, Str)
@@ -51,7 +51,7 @@ Account := [].{
 			Err("Signing in needs an email address.")
 		} else {
 			match Store.person_for!(identity.email) {
-				Ok(person) => Ok(person.id)
+				Ok(person) => Ok(person.id.to_str())
 				Err(DbErr(why)) | Err(BadRow(why)) => {
 					# Its details go to the server's log; the sign-in page says to try again.
 					Log.error!("notes: a person couldn't be made", { error: why })
@@ -61,14 +61,6 @@ Account := [].{
 			}
 		}
 
-	## Who a request's session signs in: the plugin's session, and its person. `SignedOut` for none,
-	## or for a session whose person isn't there.
-	session! : Server.Request => Try(Store.Person, [SignedOut])
-	session! = |request| {
-		session = Auth.session!(request)?
-		Store.person!(session.user).map_err(|_| SignedOut)
-	}
-
 	## Where the app is, for the MCP server's address: the server's public URL (`PUBLIC_URL`, or
 	## where it listens). Never the request's `Host`, which whoever asks can set. (The plugin makes
 	## sign-in links to it too.)
@@ -77,7 +69,7 @@ Account := [].{
 
 	## A new personal access token for `person`: the token, shown once, and its row, which keeps its
 	## hash.
-	make_token! : Str, { name : Str, read_only : Bool } => Try(Token.Made, Store.Problem)
+	make_token! : I64, { name : Str, read_only : Bool } => Try(Token.Made, Store.Problem)
 	make_token! = |person, { name, read_only }| {
 		token = Token.personal(Random.bytes!(32))
 		listed = Store.add_token!(person, { name, read_only, hash: Token.hash(token), hint: Token.hint(token) })?

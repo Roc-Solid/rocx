@@ -62,7 +62,7 @@ describe("Notes over MCP", { skip: noDatabase }, () => {
 		assert.equal(tools.find((tool) => tool.name === "archive_note").inputSchema.properties.archived.type, "boolean");
 		// An endpoint with an id in its path: the id is an argument, beside its body's fields.
 		const schema = (name) => tools.find((tool) => tool.name === name).inputSchema;
-		assert.deepEqual(schema("read_note"), { type: "object", properties: { id: { type: "string" } }, required: ["id"] });
+		assert.deepEqual(schema("read_note"), { type: "object", properties: { id: { type: "integer", format: "int64" } }, required: ["id"] });
 		assert.deepEqual(schema("append_to_note").required, ["id", "text"]);
 		assert.deepEqual(Object.keys(schema("tag_note").properties), ["id", "tags"]);
 		assert.equal(tools.find((tool) => tool.name === "read_note").outputSchema.properties.title.type, "string");
@@ -93,9 +93,10 @@ describe("Notes over MCP", { skip: noDatabase }, () => {
 
 	test("a tool's refusal goes back to the model, saying why", async () => {
 		assert.deepEqual(await call(writer, "create_note", { title: "", body: "", tags: [] }), { refused: "A note needs a title." });
-		assert.deepEqual(await call(writer, "read_note", { id: "99999999" }), { refused: "Not found" });
-		assert.match((await call(writer, "tag_note", { id: "1", tags: ["not a tag"] })).refused, /letters, digits and dashes/);
-		assert.match((await call(writer, "read_note", { id: 12 })).refused, /id/);
+		assert.deepEqual(await call(writer, "read_note", { id: 99999999 }), { refused: "Not found" });
+		assert.match((await call(writer, "tag_note", { id: 1, tags: ["not a tag"] })).refused, /letters, digits and dashes/);
+		// A note's id is a number, as the API answers it.
+		assert.match((await call(writer, "read_note", { id: "12" })).refused, /id/);
 		const unknown = await rpc(writer, "tools/call", { name: "delete_everything", arguments: {} });
 		assert.ok(unknown.error, JSON.stringify(unknown));
 	});
@@ -131,7 +132,7 @@ describe("Notes over MCP", { skip: noDatabase }, () => {
 		assert.ok(!(await call(writer, "search_notes", { query: "telemetry" })).result.some((note) => note.id === theirs));
 		const read = await rpc(writer, "resources/read", { uri: `notes://note/${theirs}` });
 		assert.ok(read.error, JSON.stringify(read));
-		const prompt = await rpc(writer, "prompts/get", { name: "summarize_note", arguments: { id: theirs } });
+		const prompt = await rpc(writer, "prompts/get", { name: "summarize_note", arguments: { id: String(theirs) } });
 		assert.ok(prompt.error || prompt.isError || !JSON.stringify(prompt).includes("Altitude"), JSON.stringify(prompt));
 		const [row] = await db.sql`select body, archived from notes where id = ${theirs}`;
 		// SQLite keeps a boolean as 1 or 0, which is what node:sqlite reads.
@@ -159,7 +160,8 @@ describe("Notes over MCP", { skip: noDatabase }, () => {
 		const { prompts } = await rpc(writer, "prompts/list");
 		assert.deepEqual(prompts.map((prompt) => prompt.name), ["summarize_note", "capture"]);
 		const id = (await noteIds(db, "ada@example.com"))["Reading list"];
-		const summary = await rpc(writer, "prompts/get", { name: "summarize_note", arguments: { id } });
+		// A prompt's arguments are text (MCP's), so its id is the number's.
+		const summary = await rpc(writer, "prompts/get", { name: "summarize_note", arguments: { id: String(id) } });
 		assert.equal(summary.description, "Summarize “Reading list”");
 		assert.match(summary.messages[0].content.text, /# Reading list/);
 		const capture = await rpc(writer, "prompts/get", { name: "capture", arguments: { text: "call the plumber", tags: "home" } });

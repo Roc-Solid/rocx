@@ -50,9 +50,10 @@ Middlewares := [].{
 			},
 	)
 
-	## Pages: someone signed in (packages/auth's `Auth.required`, which keeps a session in use going).
-	## A browser asking for a page is sent to sign in, and back here after; anything else is refused
-	## (401). Then the session's person, which a session whose person isn't there ends.
+	## Pages: someone signed in (packages/auth's `Auth.required_with`, which keeps a session in use
+	## going). A browser asking for a page is sent to sign in, and back here after; anything else is
+	## refused (401). Then the session's person (`person!`), which a session whose person isn't there
+	## ends.
 	signed_in : Middleware({}, Middlewares.Me)
 	signed_in = Auth.required_with(Middlewares.person!)
 
@@ -71,8 +72,11 @@ Middlewares := [].{
 		}
 
 	## The JSON API: a personal access token (`Authorization: Bearer acme_pat_…`), or the session
-	## (the API is the app's own too). Neither: 401, saying how to send one. A token that isn't good
-	## is refused, rather than passed over for the session.
+	## (the API is the app's own too: a note's page reads it). Neither: 401, saying how to send one. A
+	## token that isn't good is refused, rather than passed over for the session. A session is read
+	## as `signed_in` reads it (`person!`), and kept going while in use as `signed_in` keeps it
+	## (`Auth.renew!`), so a session used only through the API doesn't run out; one whose person
+	## isn't there is ended.
 	api : Middleware({}, Middlewares.Me)
 	api = Middleware.make(
 		|request, {}, next!|
@@ -83,8 +87,13 @@ Middlewares := [].{
 						Err(Refused) => unauthorized
 					}
 				Err(NoToken) =>
-					match Account.session!(request) {
-						Ok(found) => next!(request, { person: found, token: "", read_only: Bool.False })
+					match Auth.session!(request) {
+						Ok(session) =>
+							match Middlewares.person!({}, session) {
+								Ok(me) => Auth.renew!(request, session, next!(request, me))
+								Err(SignedOut) => Auth.sign_out!(request, unauthorized)
+								Err(Answer(answer)) => answer
+							}
 						Err(SignedOut) => unauthorized
 					}
 			},

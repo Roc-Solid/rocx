@@ -3,12 +3,12 @@
 ## type, and the `expect`s at the end hold them.
 Note := [].{
 
-	## A note whole: what its page, `GET /api/notes/<id>` and MCP's `read_note` give. Ids are text,
-	## as JSON APIs' usually are; dates are ISO 8601, in UTC.
-	Full : { id : Str, title : Str, body : Str, tags : List(Str), pinned : Bool, archived : Bool, created : Str, updated : Str }
+	## A note whole: what its page, `GET /api/notes/<id>` and MCP's `read_note` give. Ids are numbers,
+	## as SQLite keeps them and a note's path reads them; dates are ISO 8601, in UTC.
+	Full : { id : I64, title : Str, body : Str, tags : List(Str), pinned : Bool, archived : Bool, created : Str, updated : Str }
 
 	## A note in a list: the start of its words or, in a search's results, the parts of it that matched.
-	Summary : { id : Str, title : Str, snippet : List(Note.Piece), tags : List(Str), pinned : Bool, archived : Bool, updated : Str }
+	Summary : { id : I64, title : Str, snippet : List(Note.Piece), tags : List(Str), pinned : Bool, archived : Bool, updated : Str }
 
 	## A piece of a snippet: a word a search matched (`hit`), or the words around it.
 	Piece : { text : Str, hit : Bool }

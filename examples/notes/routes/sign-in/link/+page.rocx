@@ -1,8 +1,9 @@
 import pf.Html
-import pf.Router
-import pf.Server
-import ../../../Query
+import pf.Search
+import pf.Router exposing [use_search_params!]
+import pf.Solid exposing [create_memo!]
 import ../../../Generated/Api
+import ../../../Generated/Paths
 import ../../../Ui/Brand
 
 ## Where a sign-in link lands: who it signs in, and a button that does. Following the link signs
@@ -11,30 +12,27 @@ import ../../../Ui/Brand
 ## back to /sign-in saying why not).
 meta = { title: "Sign in · Notes" }
 
-## Who the link signs in, or why it doesn't (used, or expired: 410).
-link! : Str => Try({ email : Str }, Server.Problem)
-link! = |token| Api.get_api_sign_in_link({}).with_query("token=${Server.encode_segment(token)}").send!({})
-
 view! = |_| {
-	token = Query.value(Router.location!({}).query, "token")
+	search = use_search_params!({})
+	token! = || search.get!("token") ?? ""
+	# Who the link signs in, or why it doesn't (used, or expired: 410), as a value: one read.
+	link! = create_memo!(|| Api.get_api_sign_in_link({}).with_query(Search.text([("token", token!())])).send!({}))
 	<main id="main" class="link">
 		<div class="card">
 			<p class="brand">{Brand.view({})}</p>
-			{if link!(token).is_ok() {
+			{if link!().is_ok() {
 				<form method="post" action="/auth/link">
 					<h1>Almost there</h1>
-					<p>Sign in as <strong>{link!(token).map_ok(|found| found.email) ?? ""}</strong>?</p>
-					<input type="hidden" name="token" value={token} />
+					<p>Sign in as <strong>{link!().map_ok(|found| found.email) ?? ""}</strong>?</p>
+					<input type="hidden" name="token" value={token!()} />
 					<button type="submit" class="primary">Sign in</button>
 				</form>
 			} else {
-				
-					<div role="alert">
-						<h1>This link has expired</h1>
-						<p>A sign-in link works once, for 15 minutes. This one has been used, or its time is up.</p>
-						<p><a class="button primary" href="/sign-in">Get a new link</a></p>
-					</div>
-				
+				<div role="alert">
+					<h1>This link has expired</h1>
+					<p>A sign-in link works once, for 15 minutes. This one has been used, or its time is up.</p>
+					<p><a class="button primary" href={Paths.sign_in}>Get a new link</a></p>
+				</div>
 			}}
 		</div>
 	</main>

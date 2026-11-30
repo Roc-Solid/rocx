@@ -1,10 +1,9 @@
 import pf.Html
 import pf.Endpoint
-import pf.Router
+import pf.Search
 import pf.Server
-import pf.Router exposing [use_submission!]
+import pf.Router exposing [use_search_params!, use_submission!]
 import auth.SignInError
-import ../../Query
 import ../../Generated/Api
 import ../../Ui/Brand
 
@@ -15,11 +14,11 @@ import ../../Ui/Brand
 meta = { title: "Sign in · Notes" }
 
 ## Its endpoint's (`/api/sign-in`), which limits the links mailed to each address. It counts
-## posts only, so this page's GET passes by it.
+## posts only, so this page's GET passes by it. The query (`?then=`, `?error=`) is read where it is
+## used (`use_search_params!`).
 view! = |_| {
-	query = Router.location!({}).query
-	then = Query.value(query, "then")
-	failed = SignInError.message(query)
+	search = use_search_params!({})
+	failed! = || SignInError.message(Search.text(search.all!()))
 	sending = use_submission!(Api.post_api_sign_in({}))
 	<main id="main" class="sign-in">
 		<div class="card">
@@ -35,10 +34,10 @@ view! = |_| {
 					<form method="post" action={Endpoint.url_of(Api.post_api_sign_in({}))}>
 						<h1>Sign in</h1>
 						<p class="lead">Your notes, in Markdown, searchable, and yours alone. We'll email you a link: no password to remember.</p>
-						{if !failed.is_empty() {
-							<p class="problem" role="alert">{failed}</p>
+						{if !failed!().is_empty() {
+							<p class="problem" role="alert">{failed!()}</p>
 						}}
-						<input type="hidden" name="then" value={then} />
+						<input type="hidden" name="then" value={search.get!("then") ?? ""} />
 						<label for="email">Email address</label>
 						<input id="email" name="email" type="email" required autocomplete="email" placeholder="you@example.com" value={sending.field!("email")} />
 						<button type="submit" class="primary" disabled?={sending.pending!()}>{if (sending.pending!()) "Sending…" else "Email me a link"}</button>

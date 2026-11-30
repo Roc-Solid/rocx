@@ -24,7 +24,7 @@ Notebook := [].{
 	tags! = |me| stored!(Store.tags!(me.person.id))
 
 	## One of someone's notes. Another person's is a 404, as one that isn't there.
-	read! : Middlewares.Me, Str => Try(Note.Full, Endpoint.Refusal)
+	read! : Middlewares.Me, I64 => Try(Note.Full, Endpoint.Refusal)
 	read! = |me, id| stored!(Store.note!(me.person.id, id))
 
 	## A new note: a title, Markdown, tags.
@@ -36,7 +36,7 @@ Notebook := [].{
 	}
 
 	## A note's title, body and tags, changed.
-	update! : Middlewares.Me, Str, { title : Str, body : Str, tags : List(Str) } => Try(Note.Full, Endpoint.Refusal)
+	update! : Middlewares.Me, I64, { title : Str, body : Str, tags : List(Str) } => Try(Note.Full, Endpoint.Refusal)
 	update! = |me, id, given| {
 		Notebook.writer(me)?
 		note = checked(given)?
@@ -44,7 +44,7 @@ Notebook := [].{
 	}
 
 	## Text added at a note's end, after a blank line: a log kept up by hand, or by an agent.
-	append! : Middlewares.Me, Str, Str => Try(Note.Full, Endpoint.Refusal)
+	append! : Middlewares.Me, I64, Str => Try(Note.Full, Endpoint.Refusal)
 	append! = |me, id, given| {
 		Notebook.writer(me)?
 		text = Note.addition_of(given).map_err(|why| BadRequest(why))?
@@ -57,7 +57,7 @@ Notebook := [].{
 	}
 
 	## A note's tags: all of them, as given (`[]` for none).
-	tag! : Middlewares.Me, Str, List(Str) => Try(Note.Full, Endpoint.Refusal)
+	tag! : Middlewares.Me, I64, List(Str) => Try(Note.Full, Endpoint.Refusal)
 	tag! = |me, id, given| {
 		Notebook.writer(me)?
 		tags = Note.tags_of(given).map_err(|why| BadRequest(why))?
@@ -66,14 +66,14 @@ Notebook := [].{
 
 	## A note archived (out of the list, still found by search), or brought back. An archived note
 	## isn't pinned.
-	archive! : Middlewares.Me, Str, Bool => Try(Note.Full, Endpoint.Refusal)
+	archive! : Middlewares.Me, I64, Bool => Try(Note.Full, Endpoint.Refusal)
 	archive! = |me, id, archived| {
 		Notebook.writer(me)?
 		stored!(Store.set_archived!(me.person.id, id, archived))
 	}
 
 	## A note pinned to the top of the list, or let go. An archived note can't be pinned.
-	pin! : Middlewares.Me, Str, Bool => Try(Note.Full, Endpoint.Refusal)
+	pin! : Middlewares.Me, I64, Bool => Try(Note.Full, Endpoint.Refusal)
 	pin! = |me, id, pinned| {
 		Notebook.writer(me)?
 		stored!(Store.set_pinned!(me.person.id, id, pinned))
@@ -81,7 +81,7 @@ Notebook := [].{
 
 	## A note deleted for good: an archived one only (409 otherwise), so a slip loses nothing,
 	## whoever asks (the note page's button, the JSON API's `DELETE`).
-	delete! : Middlewares.Me, Str => Try({}, Endpoint.Refusal)
+	delete! : Middlewares.Me, I64 => Try({}, Endpoint.Refusal)
 	delete! = |me, id| {
 		Notebook.writer(me)?
 		note = Notebook.read!(me, id)?

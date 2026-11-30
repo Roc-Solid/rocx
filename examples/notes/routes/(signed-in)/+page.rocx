@@ -1,40 +1,42 @@
 import pf.Html
-import pf.Router
+import pf.Search
 import pf.Server
 import pf.Title
+import pf.Router exposing [use_search_params!]
+import pf.Solid exposing [create_memo!]
 import ../../Note
 import ../../Pages
 import ../../Generated/Api
+import ../../Generated/Paths
 import ../../Ui/NoteCard
 import ../../Ui/Topbar
 
 ## The notebook: your notes as cards, pinned ones first; a search's results, best first, the words
 ## it found highlighted; a tag's notes; or the archive. The sidebar lists your tags. Everything here
-## is a link or a plain form, so it works the same without JavaScript.
+## is a link or a plain form, so it works the same without JavaScript. With it, a tag, the archive or
+## a search changes only the query, so the page stays and reads `GET /api` again for it (the query
+## read where it is used, through `use_search_params!`, never once in the body).
 meta = { title: "Notes" }
 
-## The notebook, as `GET /api` answers it for this page's query (`?q=`, `?tag=`, `?archived=true`).
-home! : {} => Pages.Home
-home! = |{}| Api.get_api({}).with_query(Router.location!({}).query).read!()
-
 view! = |_| {
-	home = home!({})
-	heading = heading_of(home)
+	search = use_search_params!({})
+	# The notebook, as `GET /api` answers it for this page's query (`?q=`, `?tag=`, `?archived=true`).
+	home! = create_memo!(|| Api.get_api({}).with_query(Search.text(search.all!())).read!())
 	<div class="notebook">
-		<Title>{"${heading} · Notes"}</Title>
-		{Topbar.view({ email: home.email, query: home.query })}
+		<Title>{"${heading_of(home!())} · Notes"}</Title>
+		{Topbar.view({ email: home!().email, query: home!().query })}
 		<div class="columns">
 			<nav class="side" aria-label="Notebook">
 				<ul class="views">
-					<li><a href="/" aria-current??={if (home.query.is_empty() and home.tag.is_empty() and !home.archived) "page" else ""}>All notes</a></li>
-					<li><a href="/?archived=true" aria-current??={if (home.archived) "page" else ""}>Archive</a></li>
+					<li><a href={Paths.root} aria-current??={if (home!().query.is_empty() and home!().tag.is_empty() and !home!().archived) "page" else ""}>All notes</a></li>
+					<li><a href="/?archived=true" aria-current??={if (home!().archived) "page" else ""}>Archive</a></li>
 				</ul>
 				<h2 id="tags-title">Tags</h2>
-				{if !home!({}).tags.is_empty() {
+				{if !home!().tags.is_empty() {
 					<ul class="tags" aria-labelledby="tags-title">
-						{...home!({}).tags.map(|tagged|
+						{...home!().tags.map(|tagged|
 							<li key={tagged.name}>
-								<a href={"/?tag=${Server.encode_segment(tagged.name)}"} aria-current??={if (home!({}).tag == tagged.name) "page" else ""}>
+								<a href={"/?tag=${Server.encode_segment(tagged.name)}"} aria-current??={if (home!().tag == tagged.name) "page" else ""}>
 									<span>{"#${tagged.name}"}</span>
 									<span class="count">{tagged.count.to_str()}</span>
 								</a>
@@ -47,16 +49,16 @@ view! = |_| {
 			</nav>
 			<main id="main" class="main">
 				<header class="head">
-					<h1>{heading}</h1>
-					<p class="found" role="status">{found_text(home)}</p>
+					<h1>{heading_of(home!())}</h1>
+					<p class="found" role="status">{found_text(home!())}</p>
 				</header>
-				{if !home!({}).notes.is_empty() {
+				{if !home!().notes.is_empty() {
 					<>
-						{if home!({}).query.is_empty() and home!({}).notes.any(|note| note.pinned) {
+						{if home!().query.is_empty() and home!().notes.any(|note| note.pinned) {
 							<>
 								<h2 class="group">Pinned</h2>
 								<ul class="cards" aria-label="Pinned notes">
-									{...home!({}).notes.keep_if(|note| note.pinned).map(|note|
+									{...home!().notes.keep_if(|note| note.pinned).map(|note|
 										<li key={note.id}>{NoteCard.view({ note: note })}</li>
 									)}
 								</ul>
@@ -64,13 +66,13 @@ view! = |_| {
 							</>
 						}}
 						<ul class="cards" aria-label="Notes">
-							{...unpinned(home!({})).map(|note|
+							{...unpinned(home!()).map(|note|
 								<li key={note.id}>{NoteCard.view({ note: note })}</li>
 							)}
 						</ul>
 					</>
 				} else {
-					empty(home)
+					empty(home!())
 				}}
 			</main>
 		</div>
@@ -106,11 +108,11 @@ found_text = |home| {
 empty : Pages.Home -> Html
 empty = |home|
 	if !home.query.is_empty() {
-		<div class="nothing"><p>Nothing matches “{home.query}”.</p><p>Try fewer words, or <a href="/">see every note</a>.</p></div>
+		<div class="nothing"><p>Nothing matches “{home.query}”.</p><p>Try fewer words, or <a href={Paths.root}>see every note</a>.</p></div>
 	} else if home.archived {
 		<div class="nothing"><p>Nothing is archived. A note you archive leaves the list, and waits here.</p></div>
 	} else {
-		<div class="nothing"><p>No notes here yet.</p><p><a class="button primary" href="/new">Write your first note</a></p></div>
+		<div class="nothing"><p>No notes here yet.</p><p><a class="button primary" href={Paths.new}>Write your first note</a></p></div>
 	}
 
 <style>

@@ -102,8 +102,8 @@ Where to look in the code for each Roc Solid feature the app uses.
 | A sign-in link made by the plugin (`Auth.link!`: kept by its hash, good once, for 15 minutes) and mailed in the app's own words (`Email.send!`, packages/email's plugin). | `routes/sign-in/` (the page), `routes/api/sign-in/` (its endpoint), `Account.send_link!` |
 | The page a link opens: whom it signs in (`Auth.link_for!`, which doesn't use the link), and a plain form whose button posts the token to `/auth/link` (`Auth.link_route!`). A mail scanner that follows links doesn't use yours up. | `routes/sign-in/link/`, `routes/api/sign-in/link/`, `routes/auth/link/` |
 | A sign-in that didn't work comes back to the sign-in page with `?error=` (a link used or expired, an address turned away), and the page says why. | `routes/sign-in/+page.rocx` (packages/auth's `SignInError.message`) |
-| Sessions kept by the plugin: a random token in the `notes_session` cookie, its hash in the database, for 30 days, kept going while in use. | `Middlewares.signed_in` (`Auth.required`), `Account.session!` |
-| Signing out, and signing out of every browser (every session of yours ended). | `routes/api/sign-out/` (`Auth.sign_out!`), `routes/(signed-in)/api/settings/everywhere/` (`Auth.sign_out_everywhere!`) |
+| Sessions kept by the plugin: a random token in the `notes_session` cookie, its hash in the database, for 30 days, kept going while in use, by the pages and the JSON API alike (the API's middleware reads the session itself, so it renews it: `Auth.renew!`). | `Middlewares.signed_in` (`Auth.required_with(Middlewares.person!)`), `Middlewares.api` |
+| Signing out (packages/auth's route, `Auth.sign_out_route!`), and signing out of every browser (every session of yours ended). Both are forms the browser posts, so the sign-in page is loaded whole and nothing of the signed-in pages stays: the bar's goes to a route that isn't an endpoint, and Settings' is marked `data-rocx-reload`. | `routes/auth/sign-out/`, `Ui/Topbar.rocx`, `routes/(signed-in)/api/settings/everywhere/` (`Auth.sign_out_everywhere!`) |
 | Middleware by folder (D-103), each putting the person into the request's context: the pages and the endpoints only they use (`signed_in`, the `(signed-in)` group), the JSON API (`api`, the `(api)` group) and MCP (`agent`, `routes/mcp/`). A group, a directory in brackets, adds nothing to the path; the sign-in pages sit outside both. | `Middlewares.roc`, each directory's `+middleware.roc` |
 
 ### Tokens, the JSON API and MCP
@@ -134,10 +134,12 @@ Where to look in the code for each Roc Solid feature the app uses.
 | One rule set for a note's title, body and tags, whoever writes it (a page, a script, an agent), tested with `expect`s, and one module of operations that every way in calls. | `Note.roc`, `Notebook.roc` |
 | Appends that never overwrite each other: the note is read and written in one transaction, and SQLite's transactions take turns. | `Store.append!`, `Note.appended` |
 | Tags, pinning and archiving. | `Notebook.tag!`, `Notebook.pin!`, `Notebook.archive!`, `routes/(api)/api/notes/[id]/+server.roc` (`post!`, the note page's buttons) |
-| Pages that read their endpoints (`Api.get_api_notes_id({ id: id }).read!()`), with the types they answer with in one module, shared by the server and the browser. A page's endpoints are under `api/` at the page's path (`/settings` reads and posts to `/api/settings`): a path is a page or an endpoint, never both. A note's page reads the JSON API's note, `GET /api/notes/<id>`, and posts its buttons there. | `Pages.roc`, each `+page.rocx`, `routes/(signed-in)/api/`, `routes/(api)/api/` |
+| Pages that read their endpoints inside a memo (`note! = create_memo!(\|\| Api.get_api_notes_id({ id: params.id }).read!())`), read where they are shown (`note!().title`), with the types they answer with in one module, shared by the server and the browser. A page's endpoints are under `api/` at the page's path (`/settings` reads and posts to `/api/settings`): a path is a page or an endpoint, never both. A note's page reads the JSON API's note, `GET /api/notes/<id>`, and posts its buttons there. | `Pages.roc`, each `+page.rocx`, `routes/(signed-in)/api/`, `routes/(api)/api/` |
 | A 404 for a note that doesn't exist or isn't yours. The endpoint refuses both alike, so ids tell nothing, and the page's `read!()` turns the refusal into the app's error page. | `routes/(signed-in)/notes/[id]/+page.rocx`, `routes/+error.rocx` |
+| A note's id is a number in its paths (D-092): the endpoints' `params : { id : I64 }` and the pages' `Params : { id : I64 }`, so `/notes/abc` is a 404 before anything runs, and the store gives it to SQL as `Int(id)`. Links are `Paths.notes_id({ id })`, `Paths.new`, `Paths.settings`, which rocx writes from the routes. | `routes/(api)/api/notes/[id]/`, `routes/(signed-in)/notes/[id]/`, `Store.roc`, `Ui/NoteCard.rocx` |
+| The notebook's query (`?q=`, `?tag=`, `?archived=true`) read through `use_search_params!` inside its memo, never once in the page's body: a tag, the archive or a search changes only the query, so the page stays and reads `GET /api` again for it. The endpoint reads it with `Search.pairs`. | `routes/(signed-in)/+page.rocx`, `routes/(signed-in)/api/+server.roc` |
 | Forms that work without JavaScript. With it, the runtime sends each form with `fetch` and the page stays (D-095). A form a page reads (`use_submission!`) gets its answer as JSON; one nothing reads is answered as a plain form would be, in place (D-118), and a form that succeeded starts empty again (D-122). | every `<form method="post">`; `use_submission!` in `routes/(signed-in)/settings/+page.rocx` and the note's pages |
-| An endpoint that answers with a response of its own, a redirect, as its `Ok` (`Try(Server.Response, Endpoint.Refusal)`, D-106). | `routes/(signed-in)/api/new/+server.roc`, `routes/api/sign-out/+server.roc` |
+| An endpoint that answers with a response of its own, a redirect, as its `Ok` (`Try(Server.Response, Endpoint.Refusal)`, D-106). | `routes/(signed-in)/api/new/+server.roc`, `routes/(signed-in)/api/notes/[id]/edit/+server.roc` |
 | Pure components (`view`) for what only shows its props; an effectful component (`view!`) for what keeps state, here the editor's draft and tabs (`create_signal!`). | `Ui/NoteCard.rocx`, `Ui/Topbar.rocx`, `Ui/Prose.rocx`, `Ui/Brand.rocx` (pure); `Ui/Editor.rocx` (effectful) |
 | Pure components tested in `expect`s with packages/testing's `Dom`. | `Ui/NoteCard.rocx`, `Ui/Topbar.rocx` |
 | Scoped styles and a look of its own (ink, paper, a highlighter), light and dark, narrow screens. | each component's `<style>`; the design tokens in `routes/+layout.rocx` |
@@ -217,17 +219,18 @@ checks its SQL (`rocx check --sql`), and runs the `expect`s and the node tests. 
 check alone, run `../../bin/rocx check` in `examples/notes` (exit 1 on an error, 2 on warnings).
 
 To run the parts by hand from the repository's root (each test file builds the app and starts its
-own server on its own SQLite file; the browser test needs Chromium):
+own server on its own SQLite file; the browser test runs in Chromium and in Gecko, and skips an
+engine it can't find):
 
 ```sh
 bin/rocx test examples/notes                  # the expects
 node --test 'examples/notes/test/*.test.mjs'
 ```
 
-- **76 `expect`s** in the app's modules: `Token.roc` (shapes, the hash being SHA-256's, the hint,
+- **72 `expect`s** in the app's modules: `Token.roc` (shapes, the hash being SHA-256's, the hint,
   names), `Note.roc` (titles, bodies, tags, the search box's `#tags`, snippets' marks, dates, what a
   body reads as, appending), `Store.matching` (a search box's words as an FTS5 query),
-  `Address.roc`, `Query.roc`, the editor's word count, `NoteCard` and `Topbar` rendered and read
+  `Address.roc`, the editor's word count, `NoteCard` and `Topbar` rendered and read
   with packages/testing's `Dom`, and `Mcp.problems(Agents.server)`. packages/auth has its own, for
   its tokens, cookies and where a sign-in may go after.
 - **`test/http.test.mjs`** (15 tests):
@@ -251,9 +254,10 @@ node --test 'examples/notes/test/*.test.mjs'
   `tools/call` of every tool; refusals going back to the model; no token, a bad one, or a cookie
   alone refused (401); a read-only token's writes refused with nothing changed; another person's
   notes out of reach of tools, resources and prompts; resources; prompts; and the limit on calls.
-- **`test/browser.test.mjs`** (3 tests, in Chromium): sign in with the mailed link; write a note and
-  see its preview render as it is typed, then save it; find it by searching, the word highlighted.
-  Every page hydrates with strict checks and no errors.
+- **`test/browser.test.mjs`** (4 tests, in each engine: Chromium and Gecko, `eachEngine`): sign in
+  with the mailed link; write a note and see its preview render as it is typed, then save it; find it
+  by searching, the word highlighted; sign out, the sign-in page loaded whole. Every page hydrates
+  with strict checks and no errors.
 
 Also tried by hand: the official MCP TypeScript SDK's v2 client (`@modelcontextprotocol/client`
 2.4.0), at protocol version 2026-07-28 and in `auto`, listed the tools, searched, read the index and

@@ -4,6 +4,7 @@ import ../../../../Middlewares
 import ../../../../Note
 import ../../../../Notebook
 import ../../../../Pages
+import ../../../../Generated/Paths
 
 ## GET /api/new: who is writing, for the page's bar.
 get! : { request : Server.Request, params : {}, context : Middlewares.Me } => Try(Pages.Blank, Endpoint.Refusal)
@@ -15,5 +16,5 @@ post! : { request : Server.Request, params : {}, context : Middlewares.Me, body 
 post! = |{ context, body, .. }| {
 	tags = Note.tags_in(body.tags).map_err(|why| BadRequest(why))?
 	made = Notebook.create!(context, { title: body.title, body: body.body, tags })?
-	Ok(Server.redirect("/notes/${made.id}"))
+	Ok(Server.redirect(Paths.notes_id({ id: made.id })))
 }

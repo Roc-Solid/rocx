@@ -81,8 +81,8 @@ export function bearer(app, token) {
 	return app.client({ headers: { authorization: `Bearer ${token}` } });
 }
 
-/** The ids of someone's notes, by title. */
+/** The ids of someone's notes (numbers, as the API answers them), by title. */
 export async function noteIds(db, email) {
-	const rows = await db.sql`select n.title, cast(n.id as text) as id from notes n join people p on p.id = n.person_id where p.email = ${email}`;
+	const rows = await db.sql`select n.title, n.id from notes n join people p on p.id = n.person_id where p.email = ${email}`;
 	return Object.fromEntries(rows.map((row) => [row.title, row.id]));
 }

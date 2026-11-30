@@ -3,9 +3,10 @@ import pf.Endpoint
 import pf.Server
 import pf.Title
 import pf.Router exposing [use_submission!]
+import pf.Solid exposing [create_memo!]
 import ../../../../Note
-import ../../../../Pages
 import ../../../../Generated/Api
+import ../../../../Generated/Paths
 import ../../../../Ui/Prose
 import ../../../../Ui/Topbar
 
@@ -14,76 +15,65 @@ import ../../../../Ui/Topbar
 ## each.
 meta = { title: "Note · Notes" }
 
-## A note that isn't there, or isn't yours (its endpoint refuses both alike, so nobody learns which
-## ids are someone else's), is the app's error page, a 404 (`get!` fails the page).
-view! = |{ params }| <Shown id={params.id} first={opened!(params.id)} />
+## The note's id: a path part that isn't a number is a 404 before anything runs.
+Params : { id : I64 }
 
 ## What the page shows: the note (`GET /api/notes/<id>`, the JSON API's) and who is reading it
-## (`GET /api/me`), for the bar.
-opened! : Str => Pages.Opened
-opened! = |id| {
-	me = Api.get_api_me({}).read!()
-	{ email: me.email, note: Api.get_api_notes_id({ id: id }).read!() }
-}
-
-## The note, once it is found: what the page shows of it, read again (`note!`) where a button
-## changes it.
-Shown := [].{
-	view! : { id : Str, first : Pages.Opened } => Html
-	view! = |{ id, first }| {
-		read = Api.get_api_notes_id({ id: id })
-		note! : {} => Note.Full
-		note! = |{}| read.read!()
-		acting = use_submission!(Api.post_api_notes_id({ id: id }))
-		action = Endpoint.url_of(Api.post_api_notes_id({ id: id }))
-		<div>
-			<Title>{"${first.note.title} · Notes"}</Title>
-			{Topbar.view({ email: first.email, query: "" })}
-			<main id="main" class="page">
-				<a class="back" href={if (first.note.archived) "/?archived=true" else "/"}>← {if (first.note.archived) "Archive" else "All notes"}</a>
-				<article class="note" aria-labelledby="title">
-					<header>
-						<h1 id="title">{first.note.title}</h1>
-						<p class="meta">
-							<span>Edited <time datetime={first.note.updated}>{Note.day(first.note.updated)}</time></span>
-							<span>Written <time datetime={first.note.created}>{Note.day(first.note.created)}</time></span>
-							{if (note!({}).pinned) <span class="badge pin">Pinned</span>}
-							{if (note!({}).archived) <span class="badge">Archived</span>}
-						</p>
-						<ul class="tags" aria-label="Tags">
-							{...first.note.tags.map(|tag| <li key={tag}><a href={"/?tag=${Server.encode_segment(tag)}"}>{"#${tag}"}</a></li>)}
-						</ul>
-						<div class="actions">
-							<a class="button primary" href={"/notes/${id}/edit"}>Edit</a>
-							{if !note!({}).archived {
-								<form method="post" action={action}>
-									<input type="hidden" name="action" value={if (note!({}).pinned) "unpin" else "pin"} />
-									<button type="submit" disabled?={acting.pending!()}>{if (note!({}).pinned) "Unpin" else "Pin"}</button>
-								</form>
-							}}
+## (`GET /api/me`), for the bar, each read in a memo, read again after a button changes the note. A
+## note that isn't there, or isn't yours (its endpoint refuses both alike, so nobody learns which
+## ids are someone else's), is the app's error page, a 404 (the read fails the page).
+view! = |{ params }| {
+	me! = create_memo!(|| Api.get_api_me({}).read!())
+	note! = create_memo!(|| Api.get_api_notes_id({ id: params.id }).read!())
+	acting = use_submission!(Api.post_api_notes_id({ id: params.id }))
+	action = Endpoint.url_of(Api.post_api_notes_id({ id: params.id }))
+	<div>
+		<Title>{"${note!().title} · Notes"}</Title>
+		{Topbar.view({ email: me!().email, query: "" })}
+		<main id="main" class="page">
+			<a class="back" href={if (note!().archived) "/?archived=true" else Paths.root}>← {if (note!().archived) "Archive" else "All notes"}</a>
+			<article class="note" aria-labelledby="title">
+				<header>
+					<h1 id="title">{note!().title}</h1>
+					<p class="meta">
+						<span>Edited <time datetime={note!().updated}>{Note.day(note!().updated)}</time></span>
+						<span>Written <time datetime={note!().created}>{Note.day(note!().created)}</time></span>
+						{if (note!().pinned) <span class="badge pin">Pinned</span>}
+						{if (note!().archived) <span class="badge">Archived</span>}
+					</p>
+					<ul class="tags" aria-label="Tags">
+						{...note!().tags.map(|tag| <li key={tag}><a href={"/?tag=${Server.encode_segment(tag)}"}>{"#${tag}"}</a></li>)}
+					</ul>
+					<div class="actions">
+						<a class="button primary" href={Paths.notes_id_edit({ id: params.id })}>Edit</a>
+						{if !note!().archived {
 							<form method="post" action={action}>
-								<input type="hidden" name="action" value={if (note!({}).archived) "restore" else "archive"} />
-								<button type="submit" disabled?={acting.pending!()}>{if (note!({}).archived) "Restore" else "Archive"}</button>
+								<input type="hidden" name="action" value={if (note!().pinned) "unpin" else "pin"} />
+								<button type="submit" disabled?={acting.pending!()}>{if (note!().pinned) "Unpin" else "Pin"}</button>
 							</form>
-							{if note!({}).archived {
-								<form method="post" action={action}>
-									<input type="hidden" name="action" value="delete" />
-									<button type="submit" class="danger" disabled?={acting.pending!()}>Delete for good</button>
-								</form>
-							}}
-						</div>
-						{match acting.error!() {
-							Ok(problem) => <p class="problem" role="alert">{Server.explain(problem)}</p>
-							Err(_) => <></>
 						}}
-					</header>
-					<NoHydration>
-						{Prose.view({ source: if (first.note.body.trim().is_empty()) "*Nothing written yet.*" else first.note.body })}
-					</NoHydration>
-				</article>
-			</main>
-		</div>
-	}
+						<form method="post" action={action}>
+							<input type="hidden" name="action" value={if (note!().archived) "restore" else "archive"} />
+							<button type="submit" disabled?={acting.pending!()}>{if (note!().archived) "Restore" else "Archive"}</button>
+						</form>
+						{if note!().archived {
+							<form method="post" action={action}>
+								<input type="hidden" name="action" value="delete" />
+								<button type="submit" class="danger" disabled?={acting.pending!()}>Delete for good</button>
+							</form>
+						}}
+					</div>
+					{match acting.error!() {
+						Ok(problem) => <p class="problem" role="alert">{Server.explain(problem)}</p>
+						Err(_) => <></>
+					}}
+				</header>
+				<NoHydration>
+					{Prose.view({ source: if (note!().body.trim().is_empty()) "*Nothing written yet.*" else note!().body })}
+				</NoHydration>
+			</article>
+		</main>
+	</div>
 }
 
 <style>

@@ -4,6 +4,7 @@ import ../../../../../../Middlewares
 import ../../../../../../Note
 import ../../../../../../Notebook
 
-## A note archived (`true`: out of the list, kept, still found by search), or brought back.
-put! : { request : Server.Request, params : { id : Str }, context : Middlewares.Me, body : { archived : Bool } } => Try(Note.Full, Endpoint.Refusal)
+## PUT /api/notes/<id>/archived: a note archived (`true`: out of the list, kept, still found by
+## search), or brought back.
+put! : { request : Server.Request, params : { id : I64 }, context : Middlewares.Me, body : { archived : Bool } } => Try(Note.Full, Endpoint.Refusal)
 put! = |{ params, context, body, .. }| Notebook.archive!(context, params.id, body.archived)
