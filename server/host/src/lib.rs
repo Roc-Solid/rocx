@@ -141,8 +141,32 @@ pub extern "C" fn main(argc: c_int, argv: *const *const c_char) -> c_int {
     code
 }
 
+/// `--precompile IN OUT` (`Wasm`): the module at IN compiled by this server's wasmtime, as its
+/// runner compiles, written to OUT (a `.cwasm`, which the runner maps rather than compiles).
+fn precompiled(input: Option<&String>, output: Option<&String>) -> c_int {
+    let (Some(input), Some(output)) = (input, output) else {
+        eprintln!("--precompile needs IN.wasm OUT.cwasm");
+        return 2;
+    };
+    #[cfg(feature = "wasm")]
+    let made = wasm::precompile(std::path::Path::new(input), std::path::Path::new(output));
+    #[cfg(not(feature = "wasm"))]
+    let made: Result<(), String> = Err(format!("{input}: this server's host was built without wasm (its `wasm` feature)"));
+    match made {
+        Ok(()) => 0,
+        Err(why) => {
+            eprintln!("rocx server: --precompile: {why}");
+            1
+        }
+    }
+}
+
 /// The server, from its arguments to its stop: the process's exit code.
 fn served(args: Vec<String>) -> c_int {
+    // `--precompile IN OUT`: a module compiled for this server's wasm runner, and nothing served.
+    if let Some(at) = args.iter().position(|arg| arg == "--precompile") {
+        return precompiled(args.get(at + 1), args.get(at + 2));
+    }
     let config = match http::Config::parse(args) {
         Ok(config) => config,
         // What it was asked for, for a person to read, as it is.

@@ -6,11 +6,16 @@
 //! of an app share one file; log; read the clock and chance; sleep; and fetch over HTTP the URLs its
 //! caller allows (`http`), never a private address unless one of those names it.
 //!
-//! A module is compiled once (again when its file changes) and kept. An instance is started once
-//! (its platform's start: the migrations, its context) and kept, idle, for the next request to the
-//! same module and directory; one that traps (a crash it couldn't catch, its time or fuel run out)
-//! is thrown away, and the locks it held with it. Each instance has a memory cap, fuel for each
-//! request, and a deadline (an epoch, ticked by a thread of its own).
+//! A module's life on a directory has three steps, each an export (server/README.md, "The module's
+//! contract"): `rocx_migrate`, once a build for each directory (`Wasm.migrate!`: the platform's
+//! start, its migrations); `rocx_start`, once an instance (the app's context, refused with
+//! `NOT_MIGRATED` while the directory's migrations aren't the build's); `rocx_handle`, a request.
+//! A module is loaded once (again when its file changes) and kept: a `.cwasm`, made by this
+//! server's `--precompile`, is mapped as it is; a `.wasm` is compiled here. An instance is started
+//! and kept, idle, for the next request to the same module and directory; one that traps (a crash
+//! it couldn't catch, its time or fuel run out) is thrown away, and the locks it held with it.
+//! Each instance has a memory cap, fuel for each call, and a deadline (an epoch, ticked by a thread
+//! of its own).
 //!
 //! A module's crashes are caught inside it: its engine calls the host's `guarded`, which calls back
 //! into the module (`rocx_call`) and answers 1 if that call trapped (the module's `escape`), putting
@@ -42,6 +47,28 @@ const DEADLINE_TICKS: u64 = 1_000;
 const IDLE_EACH: usize = 4;
 /// How long a lock is waited for before SQLite is told the database is busy.
 const LOCK_WAIT: Duration = Duration::from_secs(2);
+
+/// The module's exports (the contract): its three steps, the guard's way back in, and where text
+/// goes in and comes out.
+const MIGRATE: &str = "rocx_migrate";
+const START: &str = "rocx_start";
+const HANDLE: &str = "rocx_handle";
+const INPUT: &str = "rocx_input";
+const OUTPUT_PTR: &str = "rocx_output_ptr";
+const OUTPUT_LEN: &str = "rocx_output_len";
+const CALL: &str = "rocx_call";
+/// What a step answers: done, failed (its output says why), or (`rocx_start` alone) not migrated
+/// (its output names the migrations the directory hasn't had).
+const DONE: i32 = 0;
+const NOT_MIGRATED: i32 = 2;
+
+/// Why a module gave no answer.
+pub enum Refused {
+    /// Its directory hasn't had this build's migrations (`Wasm.migrate!`): their names, a line each.
+    NotMigrated(String),
+    /// Anything else: no such module, a start that failed, its time, fuel or memory run out.
+    Failed(String),
+}
 
 /// A request for a module, and what it may fetch.
 pub struct Asked {
@@ -204,6 +231,7 @@ impl Drop for State {
 }
 
 struct Instance {
+    instance: wasmtime::Instance,
     store: Store<State>,
     memory: Memory,
     scratch: TypedFunc<i32, i32>,
@@ -261,7 +289,9 @@ struct Runner {
 
 static RUNNER: LazyLock<Result<Runner, String>> = LazyLock::new(runner);
 
-fn runner() -> Result<Runner, String> {
+/// How modules are compiled and run, the same for `--precompile` and the runner: a `.cwasm` loads
+/// only into an engine configured as the one that made it.
+fn config() -> Config {
     let mut config = Config::new();
     config.consume_fuel(true).epoch_interruption(true).signals_based_traps(false);
     // Without signals, bounds are checked in the code itself; the mitigations that rely on a fault
@@ -270,7 +300,11 @@ fn runner() -> Result<Runner, String> {
         config.cranelift_flag_set("enable_heap_access_spectre_mitigation", "false");
         config.cranelift_flag_set("enable_table_access_spectre_mitigation", "false");
     }
-    let engine = Engine::new(&config).map_err(|e| format!("wasm: {e}"))?;
+    config
+}
+
+fn runner() -> Result<Runner, String> {
+    let engine = Engine::new(&config()).map_err(|e| format!("wasm: {e}"))?;
     let ticker = engine.clone();
     std::thread::Builder::new()
         .name("rocx-wasm-epoch".into())
@@ -283,37 +317,82 @@ fn runner() -> Result<Runner, String> {
     Ok(Runner { engine, linker, modules: Mutex::default(), projects: Mutex::default(), idle: Mutex::default() })
 }
 
-/// Answers `asked` with its module, on its directory. Blocks: run it on a thread for blocking work.
-pub fn respond(asked: Asked, runtime: tokio::runtime::Handle) -> Result<Answered, String> {
+/// `--precompile IN OUT`: the module at `input` compiled for this server, written to `output` (a
+/// `.cwasm`), which the runner then maps rather than compiles: no compiler's memory in the server.
+pub fn precompile(input: &Path, output: &Path) -> Result<(), String> {
+    let engine = Engine::new(&config()).map_err(|e| format!("wasm: {e}"))?;
+    let bytes = fs::read(input).map_err(|e| format!("{}: {e}", input.display()))?;
+    let compiled = engine.precompile_module(&bytes).map_err(|e| format!("{}: {e}", input.display()))?;
+    fs::write(output, compiled).map_err(|e| format!("{}: {e}", output.display()))
+}
+
+/// The module at `path`, loaded once and kept until its file changes: a `.cwasm` mapped, anything
+/// else compiled.
+fn module_of(runner: &Runner, path: &str) -> Result<(PathBuf, SystemTime, Module), String> {
+    let module_path = fs::canonicalize(path).map_err(|e| format!("{path}: {e}"))?;
+    let version = fs::metadata(&module_path).and_then(|m| m.modified()).map_err(|e| format!("{path}: {e}"))?;
+    let mut modules = runner.modules.lock().unwrap_or_else(|p| p.into_inner());
+    if let Some((at, module)) = modules.get(&module_path)
+        && *at == version
+    {
+        return Ok((module_path, version, module.clone()));
+    }
+    let started = Instant::now();
+    let precompiled = module_path.extension().is_some_and(|extension| extension == "cwasm");
+    let module = if precompiled {
+        // A precompiled module is native code, mapped and run as it is: wasmtime checks that it was
+        // made by this wasmtime with this configuration, not what it does. Only the embedding
+        // app's own build makes these files (`--precompile`), and it names them, as it names the
+        // server's own binary: a module's sandbox is its wasm, compiled by us; whoever can write a
+        // `.cwasm` the app loads could as well write the server.
+        unsafe { Module::deserialize_file(&runner.engine, &module_path) }
+    } else {
+        Module::from_file(&runner.engine, &module_path)
+    }
+    .map_err(|e| format!("{path}: {e}"))?;
+    crate::logging::info(if precompiled { "wasm: loaded" } else { "wasm: compiled" }, &[("module", Value::from(path.to_string())), ("duration_ms", Value::from(started.elapsed().as_millis() as u64))]);
+    modules.insert(module_path.clone(), (version, module.clone()));
+    Ok((module_path, version, module))
+}
+
+/// The directory at `data` (made if missing), its files and locks kept for every module using it.
+fn project_of(runner: &Runner, data: &str) -> Result<(PathBuf, Arc<Project>), String> {
+    fs::create_dir_all(data).map_err(|e| format!("{data}: {e}"))?;
+    let data_path = fs::canonicalize(data).map_err(|e| format!("{data}: {e}"))?;
+    let mut projects = runner.projects.lock().unwrap_or_else(|p| p.into_inner());
+    let project = match projects.get(&data_path) {
+        Some(project) => project.clone(),
+        None => {
+            let project = Arc::new(Project::open(&data_path)?);
+            projects.insert(data_path.clone(), project.clone());
+            project
+        }
+    };
+    Ok((data_path, project))
+}
+
+/// Migrates directory `data` for module `module` (`Wasm.migrate!`): the module's platform starts
+/// in an instance of its own (`rocx_migrate`: its checks, its migrations), which is then let go of.
+/// Blocks: run it on a thread for blocking work.
+pub fn migrate(module: &str, data: &str, http: Vec<String>, runtime: tokio::runtime::Handle) -> Result<(), String> {
     let runner = RUNNER.as_ref().map_err(Clone::clone)?;
-    let module_path = fs::canonicalize(&asked.module).map_err(|e| format!("{}: {e}", asked.module))?;
-    let version = fs::metadata(&module_path).and_then(|m| m.modified()).map_err(|e| format!("{}: {e}", asked.module))?;
-    let module = {
-        let mut modules = runner.modules.lock().unwrap_or_else(|p| p.into_inner());
-        match modules.get(&module_path) {
-            Some((at, module)) if *at == version => module.clone(),
-            _ => {
-                let started = Instant::now();
-                let module = Module::from_file(&runner.engine, &module_path).map_err(|e| format!("{}: {e}", asked.module))?;
-                crate::logging::info("wasm: compiled", &[("module", Value::from(asked.module.clone())), ("duration_ms", Value::from(started.elapsed().as_millis() as u64))]);
-                modules.insert(module_path.clone(), (version, module.clone()));
-                module
-            }
-        }
-    };
-    fs::create_dir_all(&asked.data).map_err(|e| format!("{}: {e}", asked.data))?;
-    let data_path = fs::canonicalize(&asked.data).map_err(|e| format!("{}: {e}", asked.data))?;
-    let project = {
-        let mut projects = runner.projects.lock().unwrap_or_else(|p| p.into_inner());
-        match projects.get(&data_path) {
-            Some(project) => project.clone(),
-            None => {
-                let project = Arc::new(Project::open(&data_path)?);
-                projects.insert(data_path.clone(), project.clone());
-                project
-            }
-        }
-    };
+    let (_, version, compiled) = module_of(runner, module)?;
+    let (_, project) = project_of(runner, data)?;
+    let mut instance = instantiate(runner, &compiled, version, project, module, http, runtime)?;
+    let failed = |e: Error| format!("{module}: its migrations stopped: {}", stopped(&e));
+    let step: TypedFunc<(), i32> = instance.instance.get_typed_func(&mut instance.store, MIGRATE).map_err(|e| format!("{module}: {e}"))?;
+    if step.call(&mut instance.store, ()).map_err(failed)? != DONE {
+        let why = instance.out().map_err(failed)?;
+        return Err(format!("{module}: its migrations failed: {}", String::from_utf8_lossy(&why)));
+    }
+    Ok(())
+}
+
+/// Answers `asked` with its module, on its directory. Blocks: run it on a thread for blocking work.
+pub fn respond(asked: Asked, runtime: tokio::runtime::Handle) -> Result<Answered, Refused> {
+    let runner = RUNNER.as_ref().map_err(|why| Refused::Failed(why.clone()))?;
+    let (module_path, version, module) = module_of(runner, &asked.module).map_err(Refused::Failed)?;
+    let (data_path, project) = project_of(runner, &asked.data).map_err(Refused::Failed)?;
     let key = (module_path, data_path);
     let kept = {
         let mut idle = runner.idle.lock().unwrap_or_else(|p| p.into_inner());
@@ -333,10 +412,10 @@ pub fn respond(asked: Asked, runtime: tokio::runtime::Handle) -> Result<Answered
             if list.len() < IDLE_EACH {
                 list.push(instance);
             }
-            answer
+            answer.map_err(Refused::Failed)
         }
         // A trap: the instance is done (its locks are given back as it goes).
-        Err(trap) => Err(format!("{}: the app stopped: {}", asked.module, stopped(&trap))),
+        Err(trap) => Err(Refused::Failed(format!("{}: the app stopped: {}", asked.module, stopped(&trap)))),
     }
 }
 
@@ -350,43 +429,53 @@ fn stopped(trap: &Error) -> String {
     }
 }
 
-/// How many instances are kept idle now, for every module and directory.
-pub fn idle_count() -> usize {
-    RUNNER.as_ref().map(|r| r.idle.lock().unwrap_or_else(|p| p.into_inner()).values().map(Vec::len).sum()).unwrap_or(0)
-}
-
-fn start(runner: &Runner, module: &Module, version: SystemTime, project: Arc<Project>, asked: &Asked, runtime: tokio::runtime::Handle) -> Result<Instance, String> {
+/// An instance of `module` on `project`, nothing in it run yet.
+fn instantiate(runner: &Runner, module: &Module, version: SystemTime, project: Arc<Project>, name: &str, http: Vec<String>, runtime: tokio::runtime::Handle) -> Result<Instance, String> {
     let state = State {
         project,
-        module: asked.module.clone(),
+        module: name.to_string(),
         who: NEXT_HOLDER.fetch_add(1, Ordering::Relaxed),
         held: NONE,
         limits: StoreLimitsBuilder::new().memory_size(MEMORY_CAP).instances(1).build(),
-        http: asked.http.clone(),
+        http,
         http_body: Vec::new(),
         runtime,
     };
     let mut store = Store::new(&runner.engine, state);
     store.limiter(|s| &mut s.limits);
-    let failed = |e: Error| format!("{}: {e}", asked.module);
+    let failed = |e: Error| format!("{name}: {e}");
     store.set_fuel(FUEL).map_err(failed)?;
     store.set_epoch_deadline(DEADLINE_TICKS);
     let instance = runner.linker.instantiate(&mut store, module).map_err(failed)?;
-    let mut made = Instance {
+    Ok(Instance {
         memory: instance.get_memory(&mut store, "memory").ok_or("the module has no memory")?,
-        scratch: instance.get_typed_func(&mut store, "embedded_scratch").map_err(failed)?,
-        handle: instance.get_typed_func(&mut store, "embedded_handle").map_err(failed)?,
-        out_ptr: instance.get_typed_func(&mut store, "embedded_out_ptr").map_err(failed)?,
-        out_len: instance.get_typed_func(&mut store, "embedded_out_len").map_err(failed)?,
+        scratch: instance.get_typed_func(&mut store, INPUT).map_err(failed)?,
+        handle: instance.get_typed_func(&mut store, HANDLE).map_err(failed)?,
+        out_ptr: instance.get_typed_func(&mut store, OUTPUT_PTR).map_err(failed)?,
+        out_len: instance.get_typed_func(&mut store, OUTPUT_LEN).map_err(failed)?,
+        instance,
         store,
         version,
-    };
-    let begin: TypedFunc<(), i32> = instance.get_typed_func(&mut made.store, "embedded_start").map_err(failed)?;
-    if begin.call(&mut made.store, ()).map_err(failed)? != 0 {
-        let why = made.out().map_err(failed)?;
-        return Err(format!("{}: its start failed: {}", asked.module, String::from_utf8_lossy(&why)));
+    })
+}
+
+/// An instance started (`rocx_start`: the app's context), for requests.
+fn start(runner: &Runner, module: &Module, version: SystemTime, project: Arc<Project>, asked: &Asked, runtime: tokio::runtime::Handle) -> Result<Instance, Refused> {
+    let mut made = instantiate(runner, module, version, project, &asked.module, asked.http.clone(), runtime).map_err(Refused::Failed)?;
+    let failed = |e: Error| Refused::Failed(format!("{}: its start stopped: {}", asked.module, stopped(&e)));
+    made.store.set_fuel(FUEL).map_err(|e| failed(e))?;
+    made.store.set_epoch_deadline(DEADLINE_TICKS);
+    let step: TypedFunc<(), i32> = made.instance.get_typed_func(&mut made.store, START).map_err(|e| Refused::Failed(format!("{}: {e}", asked.module)))?;
+    let code = step.call(&mut made.store, ()).map_err(|e| failed(e))?;
+    if code == DONE {
+        return Ok(made);
     }
-    Ok(made)
+    let said = String::from_utf8_lossy(&made.out().map_err(|e| failed(e))?).into_owned();
+    if code == NOT_MIGRATED {
+        Err(Refused::NotMigrated(said))
+    } else {
+        Err(Refused::Failed(format!("{}: its start failed: {said}", asked.module)))
+    }
 }
 
 // ---- The imports ----
@@ -485,7 +574,7 @@ fn imports(engine: &Engine) -> Result<Linker<State>, Error> {
     l.func_wrap("rocx", "guarded", |mut c: Caller<'_, State>, call: i32, data: i32| -> Result<i32, Error> {
         let sp = c.get_export("__stack_pointer").and_then(|e| e.into_global()).ok_or_else(|| Error::msg("the module has no stack pointer"))?;
         let before = sp.get(&mut c);
-        let run = c.get_export("rocx_call").and_then(|e| e.into_func()).ok_or_else(|| Error::msg("the module has no rocx_call"))?.typed::<(i32, i32), ()>(&c)?;
+        let run = c.get_export(CALL).and_then(|e| e.into_func()).ok_or_else(|| Error::msg("the module has no rocx_call"))?.typed::<(i32, i32), ()>(&c)?;
         match run.call(&mut c, (call, data)) {
             Ok(()) => Ok(0),
             Err(trap) => {

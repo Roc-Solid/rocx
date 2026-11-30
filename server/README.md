@@ -1062,12 +1062,13 @@ The host keeps one map behind one lock (`host/src/kv.rs`), and nothing is awaite
 is held. Expired entries go at the next operation. Past `--kv-max-mb` (64 MiB by default) the
 least recently read or written entries go, never the one just written.
 
-## Other apps' server halves: `Wasm`
+## Other apps' server halves: `Wasm` (D-184)
 
 A server can answer some requests with another app: that app's server half built for wasm32, with
 a host of its own inside the module (its Roc, the engine, SQLite on a file the server gives it), run
-by wasmtime (`wasm.rs`, the host's `wasm` feature, in `rocx dev`'s host). The answering app's code
-can do only what the module's imports let it, which is little:
+by wasmtime (`wasm.rs`, the host's `wasm` feature: in `rocx dev`'s host, and in a release's when the
+app imports `pf.Wasm`). The answering app's code can do only what the module's imports let it, which
+is little:
 
 - read and write two files of its data directory, its database and that database's journal, by
   number, never by path; and take and give back that database's locks, which the server keeps for
@@ -1077,24 +1078,79 @@ can do only what the module's imports let it, which is little:
   (this machine, the local network, link-local) is refused, and redirects are answers.
 
 ```roc
-match Wasm.respond!({ wasm: "apps/notes.wasm", data: "data/projects/acme", http: ["https://api.example.com/"] }, request) {
+given = { wasm: "apps/notes.cwasm", data: "data/projects/acme", http: ["https://api.example.com/"] }
+Wasm.migrate!(given)?    # a deploy, once for each build and directory
+match Wasm.respond!(given, request) {
     Ok(answer) => answer
+    Err(NotMigrated(_)) => Server.refused(503, "This app is being updated.")
     Err(WasmErr(why)) => Server.response(502, [], why)
 }
 ```
 
-A module is compiled when first asked for (again when its file changes) and kept. An instance is
-started once (`embedded_start`: its platform's start, migrations included, then its context) and
-kept idle, up to four for a module and directory, for the next request. Each instance has 128 MiB of
-memory at most; each request 20 billion units of fuel (about a second of computing) and ten seconds.
-An instance that traps (out of fuel or time, a crash it didn't catch) is thrown away, its locks with
-it, and the request is an `Err`; a crash its engine guards is caught inside it (the import `guarded`
-calls back into the module, and the server puts the module's stack pointer back), and is its own
-answer. wasmtime's traps don't use signals here (the host's coroutines have handlers of their own),
-so its code checks bounds itself.
+A module's directory is migrated by `Wasm.migrate!`, which a deploy calls once for each build and
+directory, never by a request: until then `respond!` answers `NotMigrated`, naming the migrations
+the directory hasn't had. A module is loaded when first asked for (again when its file changes) and
+kept: a `.cwasm` is mapped as it is, a `.wasm` compiled here, which takes a compiler's memory (a
+few hundred MB for an app's 3 MB module) once. An instance is started (`rocx_start`: the app's
+context) and kept idle, up to four for a module and directory, for the next request. Each instance
+has 128 MiB of memory at most; each call 20 billion units of fuel (about a second of computing) and
+ten seconds. An instance that traps (out of fuel or time, a crash it didn't catch) is thrown away,
+its locks with it, and the request is an `Err`; a crash its engine guards is caught inside it (the
+import `guarded` calls back into the module, and the server puts the module's stack pointer back),
+and is its own answer. wasmtime's traps don't use signals here (the host's coroutines have handlers
+of their own), so its code checks bounds itself.
 
-The module's side, what it exports and imports, is `server/test/wasm/module`'s, the smallest one;
-`server/test/wasm.test.mjs` runs it.
+**Precompiling.** `<server> --precompile app.wasm app.cwasm` compiles a module with this server's
+wasmtime and configuration, writes it, and exits; the runner then maps the `.cwasm` rather than
+compiling. A `.cwasm` is native code that wasmtime runs as it is: it checks that this wasmtime, with
+this configuration, made the file (another's is refused as it loads), not what the code does. So a
+`.cwasm` is trusted as the server's own binary is: only the embedding app's build makes them, and
+whoever could write one the app loads could as well replace the server. A module from elsewhere is
+given as its `.wasm`.
+
+### The module's contract
+
+What a module exports, each a step of its life on a directory, and the text it reads and writes.
+Text goes in as fields (each a u32 length, little-endian, then its bytes) written where
+`rocx_input(len)` says, and comes out as `rocx_output_ptr()`, `rocx_output_len()`.
+
+| Export | Signature | What it does |
+| --- | --- | --- |
+| `rocx_migrate` | `() -> i32` | Once a build for each directory: the platform's start (its checks, its migrations). 0 done, 1 failed (the output says why) |
+| `rocx_start` | `() -> i32` | Once an instance: the app's context. 0 started, 1 failed (why), 2 not migrated (the output names the migrations the directory hasn't had, a line each) |
+| `rocx_handle` | `() -> i32` | A request, its fields method, target, headers (`name: value` a line), body; its answer's fields status, headers, body. 0 answered, 1 no answer (why) |
+| `rocx_input` | `(len: i32) -> i32` | Where the next call's input goes, room for `len` bytes |
+| `rocx_output_ptr`, `rocx_output_len` | `() -> i32` | The last call's output |
+| `rocx_call` | `(call: i32, data: i32)` | The guard's way back in: runs the function `call` with `data` |
+| `memory`, `__stack_pointer` | | Its memory, and its stack pointer (put back after a guarded call traps) |
+
+What it may import, all from the module `rocx` (and `env.roc_mount`, the browser's start, which
+traps if called). A file is `0`, the database, or `1`, its journal. A pointer and length outside the
+module's memory trap the instance.
+
+| Import | Signature | What it does |
+| --- | --- | --- |
+| `file_read` | `(id: i32, offset: i64, ptr: i32, len: i32) -> i32` | Reads into the module's memory: the bytes read (fewer at the end of the file), or -1 |
+| `file_write` | `(id: i32, offset: i64, ptr: i32, len: i32) -> i32` | Writes from the module's memory: 0, or 1 |
+| `file_size` | `(id: i32) -> i64` | The file's size (0 for a journal there isn't), or -1 |
+| `file_truncate` | `(id: i32, size: i64) -> i32` | 0, or 1 |
+| `file_sync` | `(id: i32) -> i32` | Waits until the file is on the disk (`F_FULLFSYNC` on macOS): 0, or 1 |
+| `file_delete` | `(id: i32) -> i32` | The journal alone: 0 (also when there was none), or 1 |
+| `file_exists` | `(id: i32) -> i32` | 1 or 0 (the database always is) |
+| `lock` | `(level: i32) -> i32` | The database's lock at `level` (1 SHARED, 2 RESERVED, 4 EXCLUSIVE, by way of 3 PENDING): 0, or 5 busy. SHARED and EXCLUSIVE wait for the others up to two seconds; RESERVED never waits (two would-be writers holding SHARED would wait for each other) |
+| `unlock` | `(level: i32) -> i32` | Down to `level` (1 or 0): 0 |
+| `check_reserved` | `() -> i32` | 1 when some instance holds RESERVED or more |
+| `sleep_us` | `(us: i64)` | Sleeps, a second at most |
+| `now_ms` | `() -> i64` | Milliseconds since the Unix epoch |
+| `random` | `(ptr: i32, len: i32)` | `len` random bytes into the module's memory |
+| `log_line` | `(level: i32, ptr: i32, len: i32)` | A line on the server's log (0 debug, 1 info, 2 warn, 3 error) |
+| `guarded` | `(call: i32, data: i32) -> i32` | Calls back `rocx_call(call, data)`: 0, or 1 when that call trapped (`escape`) |
+| `escape` | `()` | Ends the guarded call it is in (a trap), never returns |
+| `http_fetch` | `(method_ptr: i32, method_len: i32, url_ptr: i32, url_len: i32) -> i32` | A GET of an allowed URL: its status, or -1 refused or failed; its body kept for `http_take` |
+| `http_len` | `() -> i32` | The kept body's length |
+| `http_take` | `(ptr: i32)` | The kept body, into the module's memory |
+
+The smallest module that keeps it is `server/test/wasm/module`; `server/test/wasm.test.mjs` runs it.
 
 ## Every so often, and as it stops: `Process` (D-151)
 

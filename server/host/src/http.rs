@@ -108,7 +108,8 @@ pub const USAGE: &str = "usage: <app> [options]
   --roc-threads N                      the threads Roc runs on (ROCX_ROC_THREADS; one a core)
   --describe-sql FILE                  answer no HTTP: describe each statement FILE lists (a JSON array of SQL) on a scratch
                                        database the program's migrations are applied to, print what the database says, exit
-  --sql-database URL                   for --describe-sql, a database it may migrate, in place of a scratch one (ROCX_SQL_DATABASE)";
+  --sql-database URL                   for --describe-sql, a database it may migrate, in place of a scratch one (ROCX_SQL_DATABASE)
+  --precompile IN.wasm OUT.cwasm       serve nothing: compile a module for Wasm.respond! (a host with the wasm feature), write it, exit";
 
 impl Config {
     pub fn parse(args: Vec<String>) -> Result<Config, String> {

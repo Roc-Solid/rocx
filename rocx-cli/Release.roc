@@ -26,6 +26,7 @@ import Fs
 import Hosts
 import Static
 import Term
+import Text
 
 Release := [].{
 
@@ -125,7 +126,9 @@ Release := [].{
 		engines = Hosts.engines_of(Fs.read_or_empty!(main))
 		# And what makes photos' copies, when the app's markup writes an enhanced:src (D-125).
 		photos = Release.enhances!(dir)
-		features = if (photos) engines.concat(["images"]) else engines
+		# And what runs other apps' server halves, when the app's code imports Wasm.
+		wasm = Release.runs_wasm!(dir)
+		features = engines.concat(if (photos) ["images"] else []).concat(if (wasm) ["wasm"] else [])
 		own = Fs.join([root, "server", "platform", "main.roc"])
 		# The step is named for the engines linked, which an installed version's bundle may not have
 		# alone (its full host, then).
@@ -139,7 +142,7 @@ Release := [].{
 					return Err(failed)
 				}
 			}
-		Term.done_named!(host_step, "server host · ${Release.engines_said(linked.engines.keep_if(|engine| engine != "images"))}${if (photos) " · photos' copies" else ""}")
+		Term.done_named!(host_step, "server host · ${Release.engines_said(linked.engines.keep_if(|engine| engine != "images" and engine != "wasm"))}${if (photos) " · photos' copies" else ""}${if (wasm) " · wasm" else ""}")
 		# Roc knows a dependency by its real path, whichever way the app reached it (a `.rocx` link).
 		replaced = if (linked.main == own) [] else ["--replace-dep", Fs.real!(own), linked.main]
 		server = Fs.join([work, "server"])
@@ -232,9 +235,41 @@ Release := [].{
 		Bool.False
 	}
 
+	## Whether the app's own code imports `pf.Wasm` (other apps' server halves), so its release's host
+	## runs wasm modules: its .roc and .rocx files, not its build's, its data's or a hidden
+	## directory's (a package of rocx's own uses none).
+	runs_wasm! : Str => Bool
+	runs_wasm! = |dir| {
+		for name in Fs.entries!(dir) {
+			path = Fs.join([dir, name])
+			if Fs.is_dir!(path) {
+				if !(name.starts_with(".") or ["build", "dist", "node_modules", "data", "Generated"].contains(name)) and Release.runs_wasm!(path) {
+					return Bool.True
+				}
+			} else if (name.ends_with(".roc") or name.ends_with(".rocx")) and Release.imports_wasm(Fs.read_or_empty!(path)) {
+				return Bool.True
+			}
+		}
+		Bool.False
+	}
+
+	## Whether a module's text imports `pf.Wasm` (on a line of its own, not in a comment).
+	imports_wasm : Str -> Bool
+	imports_wasm = |text| text.split_on("\n").any(
+		|line| {
+			import_line = Text.trim(line)
+			import_line == "import pf.Wasm" or import_line.starts_with("import pf.Wasm ")
+		},
+	)
+
 	engines_said : List(Str) -> Str
 	engines_said = |engines| {
 		names = engines.map(|engine| if (engine == "turso") "Turso" else if (engine == "postgres") "Postgres" else engine)
 		if (engines == Hosts.all_engines) "every database engine" else Str.join_with(["SQLite"].concat(names), " and ")
 	}
 }
+
+expect Release.imports_wasm("import pf.Server\nimport pf.Wasm\n")
+expect Release.imports_wasm("\timport pf.Wasm exposing [App]\n")
+expect !Release.imports_wasm("## import pf.Wasm, as a sample says\nimport pf.Server\n")
+expect !Release.imports_wasm("import pf.WasmLike\n")

@@ -11631,3 +11631,87 @@ not during it; the first still comes on the next frame. Old `.rocx` files fail `
 **Tests.** On this branch rebased on master adaa0d5 (after D-181's optimistic store): just check; just test-rocx (182 of 183, Postgres's skipped; every package's roc test); just test-engine; just test-web 261 of 261 (a new browser test of frames, in Chromium and Gecko: a spinner's on_frame! named by its first element and gone with it, on_frame_with! started and stopped by a signal, its first frame 16.7 ms, nothing left behind, refused in a handler, none on the server; the site's Snake, Birds and charts frame counts); just conformance --check (0 differing steps over 26 pages). Before the rebase, besides: just examples plate quiz uptime and just examples-release uptime plate quiz; packages/video's example tests (7); cargo check of web/host (wasm32, default, render, no features), server/host and the native workspace (core, android, android-dev, mac, ios); the test app on the Mac runner (native/mac: 13 frames in 200 ms, none once hidden, on_frame_with!'s run from 16.667 ms and stopped); the docs site's charts and Snake by screenshot in Chromium and Gecko, the meters counting. Rebased again on master c45b283 (Retired's rework, D-181's examples): just check; just test-rocx (181 of 182, Postgres's skipped); just test-engine; the frames and timers browser tests in Chromium and Gecko; the glue made again, the same.
 
 **Reversible:** yes: the hook and the attribute could live side by side.
+
+## D-184 Other apps' server halves: `Wasm`, a module's contract, migrations at deploy, precompiled modules
+
+**Status.** Current (2026-12-01).
+
+The maintainer wants a rocx app that hosts other people's apps, each its own rocx app, each with its
+own database, none able to reach the host app's data or another's. What a hosted app may do is the
+host app's to decide, so its platform is the host app's own; rocx gives the generic part.
+
+**Context.** A rocx server runs one app, linked into its binary. Running untrusted code beside it
+needs a boundary the code can't cross. A process per hosted app gives one (with the operating
+system's limits), but each process is the whole server again (tens of MB resident, a binary per
+app), and something must start and stop them. An app built for wasm32 and run by an engine in the
+server is bounded by what the engine imports to it, and costs an instance's memory. A spike built a
+real app's server half that way: its Roc, the server platform's Roc, rocx-engine's render and SQLite
+in one module, with SQLite's files and locks given by the host as imports; it answered, rendered,
+survived crashes, and shared one database file between instances. Three things it left open: when a
+module's directory is migrated (the spike's first request did it, and every instance's start checked
+again), the compiler's memory (compiling a 3 MB module took about 350 MB of the server's), and
+whether every server pays for wasmtime.
+
+**Options.**
+1. Nothing in rocx: a host app runs other apps as processes of its own, behind a proxy.
+2. A `Wasm` module in the server platform: the server runs a module per request, on a data directory,
+   through a fixed contract of imports and exports; the hosted app's own platform (what its code may
+   call) and its build are the host app's.
+3. As 2, with a platform for hosted apps in rocx too, and the CLI building and checking against it.
+
+**Decision.** 2.
+
+- `Wasm.App : { wasm : Str, data : Str, http : List(Str) }`: the module (a `.cwasm` or `.wasm`
+  path), its data directory, the URL prefixes it may fetch.
+  `Wasm.migrate! : App => Try({}, [WasmErr(Str)])` migrates the directory for the module (its
+  platform's start: checks, migrations), in an instance of its own. `Wasm.respond! : App,
+  Server.Request => Try(Server.Response, [NotMigrated(Str), WasmErr(Str)])` answers a request, or
+  `NotMigrated` naming the migrations the directory hasn't had: a request never migrates.
+- The module's contract (server/README.md, "The module's contract"): three exports for its life on
+  a directory, `rocx_migrate` (once a build for each directory), `rocx_start` (once an instance: its
+  context, answering 2 when not migrated), `rocx_handle` (a request); text in and out through
+  `rocx_input`, `rocx_output_ptr`, `rocx_output_len`; `rocx_call` for the guard. Its imports, from
+  the module `rocx`: its two files by number (the database, its journal), the database's locks kept
+  per directory, the log, the clock, chance, sleep, the guard (`guarded`, `escape`), and GET of the
+  allowed URLs, never a name that leads to a private address.
+- Limits per instance: 128 MiB, and per call 20 billion units of fuel and ten seconds; an instance
+  that traps is thrown away with its locks.
+- `<server> --precompile in.wasm out.cwasm` compiles with the server's own wasmtime and
+  configuration; the runner maps a `.cwasm` (wasmtime's `deserialize_file`) and compiles a `.wasm`.
+  A `.cwasm` is trusted as the server's binary is: wasmtime checks that it made it, not what it does,
+  and only the host app's build makes them.
+- The host's `wasm` feature (wasmtime) is in the full host, which `rocx dev` links, as every
+  database engine and `images` are (D-104, D-125): one host for every app in development, nothing to
+  rebuild when an app starts using `Wasm`. A release's host has it only when the app's code imports
+  `pf.Wasm` (`Release.runs_wasm!`); the full host is linked only by a release that needs every engine
+  and wasm, and one that names every engine without wasm gets a host of its own.
+
+```roc
+given = { wasm: "apps/notes.cwasm", data: "data/projects/acme", http: ["https://api.example.com/"] }
+Wasm.migrate!(given)?    # a deploy, once for each build and directory
+match Wasm.respond!(given, request) {
+    Ok(answer) => answer
+    Err(NotMigrated(_)) => Server.refused(503, "This app is being updated.")
+    Err(WasmErr(why)) => Server.response(502, [], why)
+}
+```
+
+**Why.** What a hosted app may do (which effects, which of the host app's services, its quotas) is
+the host app's product, and changes with it, so its platform belongs to the host app; rocx keeps the
+part any host app would write the same way: the engine, the limits, the files, the locks, the
+contract. A contract of a dozen imports over bytes is what makes the boundary auditable: the module
+can't name a path, a socket or the host app's database. Migrations at deploy keep schema changes in
+the step that can back up and refuse a build, rather than in whichever request comes first; a
+`NotMigrated` answer lets the host app say so. Precompiling moves the compiler's memory out of the
+server, where it would be paid once per module, per process. Option 1 costs a process per app and a
+supervisor; option 3 puts one host app's choices in the framework, and teaches the CLI another
+platform's targets.
+
+**Costs.** The host app writes and keeps its hosted apps' platform and host (Roc modules from the
+server platform's, a Rust crate with rocx-engine, SQLite and the glue), following rocx's internals
+as they change. A `.wasm` loaded without precompiling costs a compiler's memory once per module.
+Every instance holds its own memory (an idle one about 0.7 MB in the spike's app). The full host,
+and so `rocx dev`, carries wasmtime (the host's library grows by about half).
+
+**Reversible:** yes: `Wasm` is one module and a host feature; apps that don't import it are built as
+before.

@@ -1,7 +1,9 @@
 ## An app that hands every request to another app's server half (`Wasm.respond!`), for
 ## `server/test/wasm.test.mjs`: the module, its data directory and the URLs it may fetch come from
-## `--context-file`, a line each (the module, the directory, then the prefixes). An answer the module
-## couldn't give (its start failed, it ran out of time or fuel) is a 502 saying why.
+## `--context-file`, a line each (the module, the directory, then the prefixes). `POST /__migrate`
+## migrates the directory (`Wasm.migrate!`: 204, or a 502 saying why); until then the module's
+## answers are a 503 naming the migrations it waits for. An answer the module couldn't give (its
+## start failed, it ran out of time or fuel) is a 502 saying why.
 app [program] { pf: platform "../../platform/main.roc" }
 
 import pf.Server
@@ -22,8 +24,17 @@ respond! = |request, context| {
 	lines = context.split_on("\n").keep_if(|line| !line.is_empty())
 	wasm = lines.first() ?? ""
 	data = lines.get(1) ?? ""
-	match Wasm.respond!({ wasm, data, http: lines.drop_first(2) }, request) {
-		Ok(answer) => answer
-		Err(WasmErr(why)) => Server.response(502, [], why)
+	given = { wasm, data, http: lines.drop_first(2) }
+	if request.method == "POST" and request.path == "/__migrate" {
+		match Wasm.migrate!(given) {
+			Ok({}) => Server.response(204, [], "")
+			Err(WasmErr(why)) => Server.response(502, [], why)
+		}
+	} else {
+		match Wasm.respond!(given, request) {
+			Ok(answer) => answer
+			Err(NotMigrated(names)) => Server.response(503, [], "not migrated: ${names}")
+			Err(WasmErr(why)) => Server.response(502, [], why)
+		}
 	}
 }

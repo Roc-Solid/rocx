@@ -366,6 +366,11 @@ Hosts := [].{
 	all_engines : List(Str)
 	all_engines = ["postgres", "turso"]
 
+	## Whether a release whose host needs `features` (engines, `images`, `wasm`) links the full host,
+	## which has them all: when it needs every engine and wasm; `images` comes with it either way.
+	full_host : List(Str) -> Bool
+	full_host = |features| Hosts.all_engines.all(|engine| features.contains(engine)) and features.contains("wasm")
+
 	## The engines a release of the app whose main.roc is `text` needs (D-104): none for
 	## `database: Sqlite(…)` or an `App.program({ … })` that names none (its default, D-105; SQLite is
 	## in every host), Turso's for `database: Turso(…)`, Postgres's for `database: Postgres`; all of
@@ -405,8 +410,9 @@ Hosts := [].{
 	}
 
 	## The server platform's `main.roc` a release for `target` links with, and the engines its host
-	## has (D-104): the platform's own, its host built with every engine (`server_host!`), when
-	## `engines` is all of them, or this is an installed version whose bundle has no host for them;
+	## has (D-104): the platform's own, its host built with every feature (`server_host!`: every
+	## engine, `images` and `wasm`), when `engines` names every engine and `wasm` (an app that runs
+	## other apps' server halves, D-184), or this is an installed version whose bundle has no host for them;
 	## else a copy of the platform's modules in `stage`, with a host of `engines` alone in its
 	## `targets/<target>/` (a clone's built by cargo with those features, in a target directory of its
 	## own beside the full host's; an installed version's from its bundle,
@@ -418,8 +424,10 @@ Hosts := [].{
 		modules = Fs.join([rocx, "server", "platform"])
 		host_dir = Fs.join([rocx, "server", "host"])
 		full = { main: Fs.join([modules, "main.roc"]), engines: Hosts.all_engines }
-		# `engines` may name `images` too (D-125: an app that writes enhanced:src), which the full host has.
-		if engines == Hosts.all_engines or engines == Hosts.all_engines.concat(["images"]) {
+		# `engines` may name `images` (D-125: an app that writes enhanced:src) and `wasm` (D-184: an app
+		# that imports Wasm), which the full host has; one that names every engine but not wasm gets a
+		# host of its own, without wasmtime.
+		if Hosts.full_host(engines) {
 			Hosts.server_host!(rocx, target)?
 			return Ok(full)
 		}
@@ -920,3 +928,8 @@ expect Hosts.engines_of("# database: Turso(\"x\") on a comment's line\nprogram =
 expect Hosts.engines_of("program = App.program({ database: chosen, sql_database: Turso(\"x\") })\n") == Hosts.all_engines
 expect Hosts.engines_of("a = { database: Sqlite(\"a\") }\nb = { database: Turso(\"b\") }\n") == Hosts.all_engines
 expect Hosts.engines_of("import Config\n\nprogram = App.program(Config.app)\n") == Hosts.all_engines
+expect Hosts.full_host(["postgres", "turso", "images", "wasm"])
+expect Hosts.full_host(["postgres", "turso", "wasm"])
+expect !Hosts.full_host(["postgres", "turso"])
+expect !Hosts.full_host(["postgres", "turso", "images"])
+expect !Hosts.full_host(["wasm"])

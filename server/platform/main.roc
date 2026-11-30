@@ -186,6 +186,7 @@ platform ""
 		"roc_host_tcp_read_within": Host.tcp_read_within!,
 		"roc_host_tcp_start_tls": Host.tcp_start_tls!,
 		"roc_host_tcp_write": Host.tcp_write!,
+		"roc_host_wasm_migrate": Host.wasm_migrate!,
 		"roc_host_wasm_respond": Host.wasm_respond!,
 		"roc_host_zone_offset": Host.zone_offset!,
 		"roc_interval": Host.interval!,

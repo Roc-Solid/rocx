@@ -1,7 +1,9 @@
-//! A module as `Wasm.respond!` runs them (server/host's wasm.rs), for server/test/wasm.test.mjs: the
-//! exports an app's server half has (`embedded_start`, `embedded_scratch`, `embedded_handle`,
-//! `embedded_out_ptr`, `embedded_out_len`, `rocx_call`) and the host's imports, with no app. Each
-//! path asks one thing of the host:
+//! A module as `Wasm.migrate!` and `Wasm.respond!` run them (server/host's wasm.rs), for
+//! server/test/wasm.test.mjs: the contract's exports (server/README.md, "The module's contract":
+//! `rocx_migrate`, `rocx_start`, `rocx_handle`, `rocx_input`, `rocx_output_ptr`,
+//! `rocx_output_len`, `rocx_call`) and the host's imports, with no app. Its one migration writes a
+//! mark in its database file (at byte 64); its start refuses (`2`, naming the migration) until the
+//! mark is there. Each path asks one thing of the host:
 //!
 //! - `/hello`: an answer, the request's method and target in it.
 //! - `/count`: a number in its database file, read and written under the host's locks (SHARED and
@@ -42,22 +44,59 @@ static mut SCRATCH: [u8; 16384] = [0; 16384];
 static mut OUT: [u8; 16384] = [0; 16384];
 static mut OUT_LEN: usize = 0;
 
+/// Where the migration's mark is, and what it says.
+const MARK_AT: i64 = 64;
+const MARK: &[u8; 8] = b"migrated";
+
+fn migrated() -> bool {
+    let mut bytes = [0u8; 8];
+    unsafe { file_read(0, MARK_AT, bytes.as_mut_ptr(), 8) == 8 && &bytes == MARK }
+}
+
+/// The one migration: the mark, written under the exclusive lock.
 #[unsafe(no_mangle)]
-pub extern "C" fn embedded_start() -> i32 {
+pub extern "C" fn rocx_migrate() -> i32 {
+    unsafe {
+        while lock(1) != 0 || lock(2) != 0 || lock(4) != 0 {
+            sleep_us(1000);
+        }
+        if !migrated() {
+            file_write(0, MARK_AT, MARK.as_ptr(), 8);
+            file_sync(0);
+            let said = b"the test module migrated: test/0001";
+            log_line(1, said.as_ptr(), said.len());
+        }
+        unlock(0);
+    }
+    unsafe { OUT_LEN = 0 };
+    0
+}
+
+/// An instance's start: refused, naming the migration, until it has run.
+#[unsafe(no_mangle)]
+pub extern "C" fn rocx_start() -> i32 {
+    if !migrated() {
+        let names = b"test/0001";
+        unsafe {
+            core::ptr::copy_nonoverlapping(names.as_ptr(), addr_of_mut!(OUT) as *mut u8, names.len());
+            OUT_LEN = names.len();
+        }
+        return 2;
+    }
     let said = b"the test module started";
     unsafe { log_line(1, said.as_ptr(), said.len()) };
     0
 }
 #[unsafe(no_mangle)]
-pub extern "C" fn embedded_scratch(_len: usize) -> *mut u8 {
+pub extern "C" fn rocx_input(_len: usize) -> *mut u8 {
     addr_of_mut!(SCRATCH) as *mut u8
 }
 #[unsafe(no_mangle)]
-pub extern "C" fn embedded_out_ptr() -> *const u8 {
+pub extern "C" fn rocx_output_ptr() -> *const u8 {
     addr_of_mut!(OUT) as *const u8
 }
 #[unsafe(no_mangle)]
-pub extern "C" fn embedded_out_len() -> usize {
+pub extern "C" fn rocx_output_len() -> usize {
     unsafe { OUT_LEN }
 }
 #[unsafe(no_mangle)]
@@ -129,7 +168,7 @@ fn answer(status: &[u8], body: &[&[u8]]) -> i32 {
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn embedded_handle() -> i32 {
+pub extern "C" fn rocx_handle() -> i32 {
     let (method, target) = (field(0), field(1));
     let path = target.split(|b| *b == b'?').next().unwrap_or(b"");
     let query = target.splitn(2, |b| *b == b'?').nth(1).unwrap_or(b"");

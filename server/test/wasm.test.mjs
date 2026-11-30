@@ -1,7 +1,9 @@
-// Other apps' server halves (`Wasm.respond!`, server/host's wasm.rs): an app (server/test/wasm) that
-// hands every request to a module, a tiny one built here from server/test/wasm/module (the exports
-// and imports an app's server half has, with no app), on a data directory of its own. The module is
-// compiled once and started once; it answers, reads and writes its database file under the host's
+// Other apps' server halves (`Wasm.migrate!`, `Wasm.respond!`, server/host's wasm.rs): an app
+// (server/test/wasm) that hands every request to a module, a tiny one built here from
+// server/test/wasm/module (the contract's exports and the host's imports, with no app), on a data
+// directory of its own. Until its directory is migrated the module answers nothing (503, naming the
+// migration); migrated once, it is compiled once and started once; precompiled (`--precompile`), it
+// is loaded rather than compiled; it answers, reads and writes its database file under the host's
 // locks (requests at once on several instances each count), writes and deletes its journal; a crash
 // it guards is caught inside it; a loop with no end runs out of fuel and is a 502, and the module
 // answers the next request; memory past its cap is refused; a fetch reaches a URL it is allowed, by
@@ -28,6 +30,8 @@ const skip = (!hasRoc && "no roc (run `just setup`, or set ROC)") || (!hasRust()
 let dir;
 let server;
 let upstream;
+let executable;
+let module;
 
 /** The test module, built for wasm32 (cargo's static library, linked by Zig's wasm-ld). */
 function buildModule(out) {
@@ -35,7 +39,7 @@ function buildModule(out) {
 	const target = join(dir, "module-target");
 	const built = spawnSync("cargo", ["build", "--release", "--target", "wasm32-unknown-unknown", "--target-dir", target], { cwd: crate, encoding: "utf8" });
 	assert.equal(built.status, 0, built.stderr);
-	const exports = ["embedded_start", "embedded_scratch", "embedded_handle", "embedded_out_ptr", "embedded_out_len", "rocx_call", "__stack_pointer"].map((name) => `--export=${name}`);
+	const exports = ["rocx_migrate", "rocx_start", "rocx_handle", "rocx_input", "rocx_output_ptr", "rocx_output_len", "rocx_call", "__stack_pointer"].map((name) => `--export=${name}`);
 	const library = join(target, "wasm32-unknown-unknown", "release", "librocx_wasm_test_module.a");
 	const linked = spawnSync(zig(), ["wasm-ld", "--no-entry", "--whole-archive", library, "--allow-undefined", ...exports, "-o", out], { encoding: "utf8" });
 	assert.equal(linked.status, 0, linked.stderr);
@@ -46,9 +50,9 @@ before(async () => {
 	dir = mkdtempSync(join(tmpdir(), "rocx-wasm-"));
 	syncShared();
 	buildHost();
-	const module = join(dir, "test.wasm");
+	module = join(dir, "test.wasm");
 	buildModule(module);
-	const executable = join(dir, "server");
+	executable = join(dir, "server");
 	buildApp(join(root, "server", "test", "wasm", "main.roc"), executable);
 	// What the module may fetch: this test's own server, by address, and by a name for it.
 	upstream = createServer((request, response) => response.end(`upstream: ${request.url}`));
@@ -72,11 +76,51 @@ const get = async (path) => {
 	return { status: response.status, text: await response.text() };
 };
 
-test("wasm: a module answers, compiled and started once", { skip }, async () => {
+const migrate = async (url) => (await fetch(`${url}/__migrate`, { method: "POST" })).status;
+
+test("wasm: a module answers once migrated, compiled and started once", { skip }, async () => {
+	// Not migrated: no answer, and the migration it waits for named.
+	assert.deepEqual(await get("/hello"), { status: 503, text: "not migrated: test/0001" });
+	assert.equal(await migrate(server.url), 204);
+	assert.equal(await migrate(server.url), 204);
+	assert.equal(server.said().match(/the test module migrated/g)?.length, 1);
 	assert.deepEqual(await get("/hello?x=1"), { status: 200, text: "hello from the module: GET /hello?x=1" });
 	assert.deepEqual(await get("/nope"), { status: 404, text: "no such path" });
 	assert.equal(server.said().match(/wasm: compiled/g)?.length, 1);
 	assert.equal(server.said().match(/the test module started/g)?.length, 1);
+});
+
+test("wasm: a module precompiled by the server (--precompile) is loaded, not compiled", { skip }, async () => {
+	const precompiled = join(dir, "test.cwasm");
+	const made = spawnSync(executable, ["--precompile", module, precompiled], { encoding: "utf8" });
+	assert.equal(made.status, 0, made.stderr);
+	const context = join(dir, "context-precompiled");
+	writeFileSync(context, [precompiled, join(dir, "projects", "precompiled")].join("\n"));
+	const other = await start(executable, ["--context-file", context]);
+	try {
+		assert.equal(await migrate(other.url), 204);
+		const answered = await fetch(`${other.url}/hello`);
+		assert.deepEqual({ status: answered.status, text: await answered.text() }, { status: 200, text: "hello from the module: GET /hello" });
+		assert.match(other.said(), /wasm: loaded/);
+		assert.doesNotMatch(other.said(), /wasm: compiled/);
+	} finally {
+		await other.stop();
+	}
+	// What isn't a module isn't precompiled; and a .cwasm this server's wasmtime didn't make is
+	// refused as it loads, not run.
+	assert.notEqual(spawnSync(executable, ["--precompile", context, join(dir, "not.cwasm")], { encoding: "utf8" }).status, 0);
+	const bogus = join(dir, "bogus.cwasm");
+	writeFileSync(bogus, "not a module this wasmtime made");
+	const bogusContext = join(dir, "context-bogus");
+	writeFileSync(bogusContext, [bogus, join(dir, "projects", "bogus")].join("\n"));
+	const third = await start(executable, ["--context-file", bogusContext]);
+	try {
+		const refused = await fetch(`${third.url}/hello`);
+		assert.equal(refused.status, 502);
+		assert.match(await refused.text(), /bogus\.cwasm/);
+	} finally {
+		await third.stop();
+	}
 });
 
 test("wasm: its database file, under the host's locks, from several instances at once", { skip }, async () => {

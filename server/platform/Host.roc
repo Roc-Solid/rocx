@@ -175,9 +175,14 @@ Host := [].{
 	## Another app's server half answers a request (`Wasm`, server/host's wasm.rs): its module (a
 	## path), its data directory, the URLs it may fetch (prefixes, a line each), then the request's
 	## method, target, headers (a `name: value` a line) and body. Its status, headers (a line each)
-	## and body; an `Err` says why it gave none (no such module, its start failed, it stopped, or
-	## this host was built without the `wasm` feature).
-	wasm_respond! : Str, Str, Str, Str, Str, Str, List(U8) => Try({ status : U16, headers : Str, body : List(U8) }, Str)
+	## and body; an `Err` says why it gave none: `migrated` false when the directory hasn't had the
+	## module's migrations (`why` names them, a line each), else no such module, its start failed,
+	## it stopped, or this host was built without the `wasm` feature.
+	wasm_respond! : Str, Str, Str, Str, Str, Str, List(U8) => Try({ status : U16, headers : Str, body : List(U8) }, { migrated : Bool, why : Str })
+
+	## Migrates a data directory for a module (`Wasm.migrate!`): its module, its directory, the URLs
+	## it may fetch. `Err` says why it couldn't.
+	wasm_migrate! : Str, Str, Str => Try({}, Str)
 
 	## The same request, its answer's body kept for this call to read in chunks (`http_read!`): `<id>
 	## <status>`, a line break, then its headers, a `name: value` a line. The time limit runs to the

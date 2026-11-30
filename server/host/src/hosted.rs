@@ -31,7 +31,7 @@
 
 use crate::abi::{
     AnonStruct2e6fc7635560c0c3 as Isolated, AnonStruct3ed536693d8b85f3 as Answered, AnonStructFa59a42fc999ca94 as Heard, HostDbExecuteResult,
-    AnonStruct932918cc5391b9a4 as Ranged, AnonStructF4ca8ee1c443b810 as Headed, HostBlobHeadResult, HostBlobHeadResultPayload,
+    AnonStruct932918cc5391b9a4 as Ranged, AnonStructFf83bd01af35833f as WasmRefused, HostWasmRespondResult, HostWasmRespondResultPayload, HostWasmRespondResultTag, AnonStructF4ca8ee1c443b810 as Headed, HostBlobHeadResult, HostBlobHeadResultPayload,
     HostBlobHeadResultTag, HostBlobKeysResult, HostBlobKeysResultPayload, HostBlobKeysResultTag, HostBlobRangeResult,
     HostBlobRangeResultPayload, HostBlobRangeResultTag, RocList,
     HostDbExecuteResultPayload, HostHttpSendResult, HostHttpSendResultPayload, HostHttpSendResultTag, HostZoneOffsetResult,
@@ -1402,7 +1402,8 @@ pub extern "C" fn roc_host_http_send(
 }
 
 /// Another app's server half answers a request (`Wasm.respond!`): `crate::wasm` runs its module on a
-/// thread for blocking work, the call paused meanwhile.
+/// thread for blocking work, the call paused meanwhile. Refused with `migrated: false` when the
+/// directory hasn't had the module's migrations.
 #[unsafe(no_mangle)]
 pub extern "C" fn roc_host_wasm_respond(
     module: RocStr,
@@ -1412,33 +1413,65 @@ pub extern "C" fn roc_host_wasm_respond(
     target: RocStr,
     headers: RocStr,
     body: RocListWith<u8, false>,
-) -> HostHttpSendResult {
+) -> HostWasmRespondResult {
     let _host = preempt::host();
     let (module, data, http, method, target, headers, body) = (taken(module), taken(data), taken(http), taken(method), taken(target), taken(headers), taken_bytes(body));
     #[cfg(feature = "wasm")]
     let answered = {
         let asked = crate::wasm::Asked { module, data, http: http.lines().filter(|line| !line.is_empty()).map(str::to_string).collect(), method, target, headers, body };
+        // `wait`'s own error (a panic) is a failure like any other; the module's are within.
         wait(async move {
             let runtime = tokio::runtime::Handle::current();
-            tokio::task::spawn_blocking(move || crate::wasm::respond(asked, runtime)).await.unwrap_or_else(|_| Err("the host panicked".into()))
+            Ok(tokio::task::spawn_blocking(move || crate::wasm::respond(asked, runtime).map_err(|refused| match refused {
+                crate::wasm::Refused::NotMigrated(names) => (false, names),
+                crate::wasm::Refused::Failed(why) => (true, why),
+            }))
+            .await
+            .unwrap_or_else(|_| Err((true, "the host panicked".into()))))
         })
+        .unwrap_or_else(|why| Err((true, why)))
     };
     #[cfg(not(feature = "wasm"))]
-    let answered: Result<Answered2, String> = {
+    let answered: Result<WasmAnswered, (bool, String)> = {
         let _ = (module, data, http, method, target, headers, body);
-        Err("this server's host was built without wasm (its `wasm` feature)".into())
+        Err((true, WITHOUT_WASM.into()))
     };
     match answered {
         Ok(answer) => {
             let answered = Answered { body: roc_bytes(&answer.body), headers: roc_str(&answer.headers), status: answer.status };
-            HostHttpSendResult { payload: HostHttpSendResultPayload { ok: ManuallyDrop::new(answered) }, tag: HostHttpSendResultTag::Ok }
+            HostWasmRespondResult { payload: HostWasmRespondResultPayload { ok: ManuallyDrop::new(answered) }, tag: HostWasmRespondResultTag::Ok }
         }
-        Err(why) => HostHttpSendResult { payload: HostHttpSendResultPayload { err: ManuallyDrop::new(roc_str(&why)) }, tag: HostHttpSendResultTag::Err },
+        Err((migrated, why)) => HostWasmRespondResult { payload: HostWasmRespondResultPayload { err: ManuallyDrop::new(WasmRefused { why: roc_str(&why), migrated }) }, tag: HostWasmRespondResultTag::Err },
     }
 }
 
+/// Migrates a data directory for a module (`Wasm.migrate!`): its platform's start, in an instance
+/// of its own, on a thread for blocking work.
+#[unsafe(no_mangle)]
+pub extern "C" fn roc_host_wasm_migrate(module: RocStr, data: RocStr, http: RocStr) -> HostDbScriptResult {
+    let _host = preempt::host();
+    let (module, data, http) = (taken(module), taken(data), taken(http));
+    #[cfg(feature = "wasm")]
+    let migrated = {
+        let http: Vec<String> = http.lines().filter(|line| !line.is_empty()).map(str::to_string).collect();
+        wait(async move {
+            let runtime = tokio::runtime::Handle::current();
+            tokio::task::spawn_blocking(move || crate::wasm::migrate(&module, &data, http, runtime)).await.unwrap_or_else(|_| Err("the host panicked".into()))
+        })
+    };
+    #[cfg(not(feature = "wasm"))]
+    let migrated: Result<(), String> = {
+        let _ = (module, data, http);
+        Err(WITHOUT_WASM.into())
+    };
+    done(migrated)
+}
+
 #[cfg(not(feature = "wasm"))]
-struct Answered2 {
+const WITHOUT_WASM: &str = "this server's host was built without wasm (its `wasm` feature: `rocx build` adds it to an app that uses Wasm)";
+
+#[cfg(not(feature = "wasm"))]
+struct WasmAnswered {
     status: u16,
     headers: String,
     body: Vec<u8>,
