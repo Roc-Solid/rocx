@@ -7,6 +7,7 @@
 ## (`undocumented`, through `rocx internal`), so neither can drift from the code.
 import Fs
 import Help
+import Hosts
 import Text
 import Value
 
@@ -15,11 +16,6 @@ SiteReference := [].{
 	Module : { name : Str, file : Str, shared : Bool, doc : Str, effects : List(Item), functions : List(Item) }
 	Inline : { kind : Str, text : Str }
 	Block : [Para(List(Inline)), Sample(Str), Bullets(List(List(Inline)))]
-
-	## The modules both platforms have: the browser's platform's, copied into the server platform
-	## (server/build.mjs's `SHARED_MODULES`, which the JavaScript tests still use).
-	shared_modules : List(Str)
-	shared_modules = ["Html", "Solid", "Repeat", "Loading", "Errored", "Server", "Context", "Endpoint", "FormBody", "Middleware", "Events", "Router", "HttpStatusCode", "Transition", "Browser", "Submission", "Submissions", "Submitted", "Title", "Channel", "Search", "Leave"]
 
 	## The modules server/platform/main.roc exposes, in its order (`/^\s*exposes\s*\[([^\]]*)\]/m`).
 	exposed : Str -> Try(List(Str), [Problem(Str)])
@@ -44,7 +40,7 @@ SiteReference := [].{
 
 	## Where a module is written: web/platform for one both platforms have, server/platform else.
 	source_of : Str -> Str
-	source_of = |name| if (SiteReference.shared_modules.contains(name)) "web/platform/${name}.roc" else "server/platform/${name}.roc"
+	source_of = |name| if (Hosts.shared_modules.contains(name)) "web/platform/${name}.roc" else "server/platform/${name}.roc"
 
 	## The text of the `##` lines that end just above line `at` (indented by `indent`), without their `##`.
 	doc_above : List(Str), U64, Str -> Str
@@ -202,7 +198,7 @@ SiteReference := [].{
 		Ok({
 			name,
 			file,
-			shared: SiteReference.shared_modules.contains(name),
+			shared: Hosts.shared_modules.contains(name),
 			doc: SiteReference.doc_above(lines, header, ""),
 			effects: $items.keep_if(|item| item.name.ends_with("!")),
 			functions: $items.keep_if(|item| !item.name.ends_with("!")),

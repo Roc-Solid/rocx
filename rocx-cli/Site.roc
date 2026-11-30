@@ -26,6 +26,7 @@ import Build
 import Commands
 import Fs
 import Help
+import Hosts
 import SiteReference
 import SiteSources
 import Text
@@ -72,7 +73,7 @@ Site := [].{
 		if !raw.is_empty() {
 			return Err(Problem(Str.join_with(raw.map(|found| Commands.source_text_said(Fs.relative(root, found.path), found.line)), "\n")))
 		}
-		Site.sync_shared!(root)
+		Hosts.sync_shared!(root)
 		# The sources the pages show, which quote what rocx build wrote, so they come after it; and
 		# the browser's copy of the site gets them too, since rocx build copied the site before they
 		# were written (on a fresh checkout, before there were any).
@@ -106,15 +107,6 @@ Site := [].{
 			_ => {
 				_ = Fs.write!(path, text)
 			}
-		}
-	}
-
-	## The server platform's copy of the modules both platforms have (server/build.mjs's syncShared).
-	sync_shared! : Str => {}
-	sync_shared! = |root| {
-		for name in SiteReference.shared_modules {
-			text = Fs.read_or_empty!(Fs.join([root, "web", "platform", "${name}.roc"]))
-			Site.write_if_changed!(Fs.join([root, "server", "platform", "${name}.roc"]), text)
 		}
 	}
 

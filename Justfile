@@ -42,9 +42,10 @@ roc := if path_exists(".tools/roc-active") == "true" { ".tools/roc-active" } els
 # Zig: the system's, on PATH (e.g. from Nix), when it is zig_version; else the one in .tools.
 zig := if `zig version 2>/dev/null || true` == zig_version { "zig" } else { justfile_directory() / ".tools/zig/zig" }
 # rocx itself: bin/rocx, built from its Roc (rocx-cli/*.roc, on the CLI platform in cli/) when that
-# changed, by rocx (`rocx self-build`, as server/build.mjs's rocxBinary does for the JavaScript);
-# by the shell when there is none yet, or it is one from before `self-build` (`just rocx-bootstrap`).
-# What it says (building, a minute or so; waiting for another process's build) reaches the terminal.
+# changed, by rocx (`rocx self-build`, which also brings server/platform's copies of web/platform's
+# modules up to date; server/build.mjs's rocxBinary runs it for the JavaScript); by the shell when
+# there is none yet, or it is one from before `self-build` (`just rocx-bootstrap`). What it says
+# (building, a minute or so; waiting for another process's build) reaches the terminal.
 rocx := `{ test -x bin/rocx && bin/rocx self-build; } || { just rocx-bootstrap >&2 && bin/rocx self-build; }`
 
 default:
@@ -294,7 +295,8 @@ dev port="8080":
 
 # bin/rocx from nothing, without Node: the CLI platform's host (cli/host, Rust) where Roc links it,
 # then rocx (rocx-cli/main.roc) on it, optimized. Once there, rocx builds itself again when it
-# changed (`rocx self-build`; `just dev` does it as it starts, and runs the new one).
+# changed, and builds the hosts (`rocx self-build`, rocx-cli/Hosts.roc; `just dev` does it as it
+# starts, and runs the new one).
 rocx-bootstrap:
     #!/usr/bin/env bash
     set -euo pipefail
@@ -315,7 +317,6 @@ rocx-bootstrap:
     cp "cli/host/target/$triple/release/librocx_cli_host.a" "$dir/libhost.a"
     # 2: warnings alone.
     {{ roc }} build --opt=speed --output=bin/rocx rocx-cli/main.roc || [ $? -eq 2 ]
-    printf speed > bin/.rocx-opt
 
 # A Postgres for the server platform, in Docker; prints its URL (for DATABASE_URL).
 db:
@@ -589,17 +590,18 @@ examples-release *names: server-host web-host
     fi
 
 # The server platform's host (server/host, Rust) as server/platform/targets/<target>/libhost.a, as
-# the tests and rocx build it (cargo does nothing when nothing changed): before the tests, which run
-# at once, so that in a fresh clone (CI's) they don't each build it from nothing, waiting on one
-# another (rocx dev's test gave up after 10 minutes on Linux).
+# the tests and rocx build it (`rocx self-build --host server`: when its Rust or the engine's
+# changed): before the tests, which run at once, so that in a fresh clone (CI's) they don't each
+# build it from nothing, waiting on one another (rocx dev's test gave up after 10 minutes on Linux).
 server-host:
-    ROC={{ roc }} node -e 'import("./server/build.mjs").then((build) => build.buildHost())'
+    {{ rocx }} self-build --host server
 
 # The browser's host (web/host, Rust), which every app's wasm is linked with, as `rocx dev` and
-# site/build.mjs build it: web/platform/targets/wasm32/host.wasm, when it isn't there or its Rust is
-# newer (cargo's library for wasm32, made the object Roc links by `zig wasm-ld -r`).
+# site/build.mjs build it (`rocx self-build --host web`): web/platform/targets/wasm32/host.wasm,
+# when it isn't there or its Rust is newer (cargo's library for wasm32, made the object Roc links
+# by `zig wasm-ld -r`).
 web-host:
-    node -e 'import("./server/build.mjs").then((build) => build.buildWebHost())'
+    {{ rocx }} self-build --host web
 
 # The quick half of `examples` (every one, or those named): `rocx check` (rocx generate with the
 # browser's copy in examples/<name>/build/client, the app's hand-written Roc refused where it calls
@@ -681,8 +683,10 @@ measure what *args:
 
 # Regenerates the platforms' glue after a change to a header: server/host/src/roc_platform_abi.rs,
 # cli/host/src/roc_platform_abi.rs (rocx's platform) and engine/src/roc_platform_abi.rs (rocx-engine:
-# the web platform's hosted functions in Rust, for the browser's host and the phones', D-158).
+# the web platform's hosted functions in Rust, for the browser's host and the phones', D-158). First
+# the server platform's copies of web/platform's modules, which its header reaches (`rocx self-build`).
 glue:
+    {{ rocx }} self-build >/dev/null
     {{ roc }} glue .tools/glue/src/RustGlue.roc server/host/src/ server/platform/main.roc
     {{ roc }} glue .tools/glue/src/RustGlue.roc cli/host/src/ cli/platform/main.roc
     {{ roc }} glue .tools/glue/src/RustGlue.roc engine/src/ web/platform/main.roc
@@ -698,7 +702,7 @@ glue:
 # arm64musl, x64musl and wasm32). A musl target needs rustup's target and llvm-strip
 # (`rustup component add llvm-tools`).
 release-hosts *targets:
-    ROC={{ roc }} ZIG={{ zig }} release/hosts.sh {{ targets }}
+    ROC={{ roc }} ROCX={{ rocx }} release/hosts.sh {{ targets }}
 
 # The fork's compilers a release carries, each downloaded from this repository's release of it
 # (roc-fork-<the commit's first 10>) and checked against its pin, into

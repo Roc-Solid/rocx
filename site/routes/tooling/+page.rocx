@@ -249,7 +249,7 @@ view! = |_|
 			<p>
 				<code>bin/rocx</code> also has commands for the repository's scripts: <code>rocx site dev</code>
 				and <code>rocx site prepare</code> (this site), <code>rocx self-build</code> (rebuilds
-				<code>bin/rocx</code> when its Roc changed) and <code>rocx internal</code> (the tests' calls into
+				<code>bin/rocx</code> when its Roc changed, and builds the hosts) and <code>rocx internal</code> (the tests' calls into
 				rocx's functions).
 			</p>
 		</NoHydration>

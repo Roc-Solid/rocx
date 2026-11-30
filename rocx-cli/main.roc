@@ -73,7 +73,7 @@ main! = |args| {
 		Ok("site") if words.get(1) == Ok("prepare") => site_prepare!(words.drop_first(2), home)
 		Ok("site") if words.get(1) == Ok("dev") => SiteDev.run!(words.drop_first(2), home)
 		Ok("self-build") if !Hosts.is_clone!(home) => clone_only!("rocx self-build", home)
-		Ok("self-build") => self_build!(home)
+		Ok("self-build") => Hosts.self_build!(home, words.drop_first(1))
 		Ok("qr") => retired!("rocx qr", "packages/qr's Qr.terminal(code) prints a code from Roc (rocx dev --android --lan still prints the server's)")
 		Ok("render") => Render.run!(words.drop_first(1))
 		Ok("fmt") if words.drop_first(1).any(|arg| arg != "--check") => fmt!(words.drop_first(1), home)
@@ -139,23 +139,6 @@ clone_only! : Str, Str => Try({}, [Exit(I32)])
 clone_only! = |what, home| {
 	_ = Stderr.line!("${what} works on rocx itself, in a clone of its repo; this rocx is installed (${home})")
 	Err(Exit(2))
-}
-
-## `rocx self-build`, for the repo's Justfile: rocx itself (bin/rocx) built again when its Roc, the
-## CLI platform's modules or its host changed, or it was built with another optimization
-## (`ROCX_OPT`), as server/build.mjs's rocxBinary does; then its path. The rocx running this is the
-## one before.
-self_build! = |home| {
-	match Hosts.rocx_binary!(home, Hosts.native_target!({})) {
-		Ok(_) => {
-			Stdout.line!(Fs.join([home, "bin", "rocx"]))?
-			Ok({})
-		}
-		Err(Failed(message)) => {
-			Stderr.line!(message)?
-			Err(Exit(1))
-		}
-	}
 }
 
 ## `rocx generate [dir]… [--client <out>] [--dev]` (what `rocx build <dir>…` was before D-107): the

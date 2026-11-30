@@ -261,5 +261,7 @@ These hold on the pinned compiler:
 - A stray `main.roc` in a folder above a module without a header (your home directory, say) gets
   checked in its place, and `roc check` reports that file's errors.
 - `server/platform/` holds copies of 22 `web/platform/` modules (`Endpoint`, `Html`, `Server` and
-  more; see `Hosts.shared_modules`). Each build overwrites them, so edit the `web/platform` ones.
+  more; see `Hosts.shared_modules`). Git ignores them, and `rocx self-build` (so every `just`
+  recipe), each rocx command on an app and each build write them again, so edit the `web/platform`
+  ones. A `roc` run by hand right after a pull may see the old copies until then.
 - `node --test <dir>` fails on Node 24. Pass a glob.

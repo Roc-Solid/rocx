@@ -10,8 +10,8 @@ The server platform (`server/`) renders the same components to HTML, with the sa
 platform then **hydrates** that HTML: it takes over the nodes the server sent, without building
 them again, and keeps the page live from then on. The two platforms share most of their Roc
 modules. Those modules are written here, in `web/platform`, and each build copies them into
-`server/platform` (`rocx-cli/Hosts.roc`'s `shared_modules`; `server/build.mjs`'s `SHARED_MODULES`
-for the tests), so the same component code compiles on both.
+`server/platform` (`rocx-cli/Hosts.roc`'s `shared_modules`; git ignores the copies), so the same
+component code compiles on both.
 
 Read this before you change `web/platform/*.roc`, `engine.js`, `start.js`, `host/` or `engine/`.
 It explains how the pieces fit, how each feature works inside, and which tests cover it. For how to
@@ -129,7 +129,7 @@ node --test --test-concurrency=1 --test-name-pattern="a value read by parts" web
 ### The modules
 
 Most modules are **shared**: written here and copied into `server/platform` by each build
-(`rocx-cli/Hosts.roc`'s `shared_modules`, `server/build.mjs`'s `SHARED_MODULES`). A few are each
+(`rocx-cli/Hosts.roc`'s `shared_modules`). A few are each
 platform's own, under the same name.
 
 | Module | Shared | What it is for |

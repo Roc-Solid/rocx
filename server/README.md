@@ -10,9 +10,10 @@ rocx-engine (`engine/`), the engine the browser and the phones run too (D-158).
 
 An app is two programs that talk over HTTP: this one, and the browser's (`web/`, Roc compiled to
 wasm). Both compile the same components. The modules components and endpoints are written with
-(`Html`, `Solid`, `Server`, `Endpoint`…) live in `web/platform`, and `server/build.mjs` copies them
-into `server/platform` before each build (`SHARED_MODULES`). Edit them in `web/platform`, never
-here.
+(`Html`, `Solid`, `Server`, `Endpoint`…) live in `web/platform`, and rocx copies them into
+`server/platform` before each build (`rocx-cli/Hosts.roc`'s `shared_modules` and `sync_shared!`).
+Git ignores the copies (`server/platform/.gitignore`, which the same step writes). Edit them in
+`web/platform`, never here.
 
 Read this when you are about to change the server platform: its host, its Roc modules, or how it
 builds and runs. For how to use the platform in an app, the docs site's platform pages
@@ -81,12 +82,13 @@ The platform's Roc (`platform/`):
   durable timers), `FlashStore` (where a form's flash waits), and `HttpResponse` (what
   `Http.fetch!` answers, which apps name `Http.Response`: a module of its own because its `json`
   and `bytes` methods would meet `Http.json` and `Http.bytes` inside `Http`).
-- The shared modules, copied from `web/platform` (`SHARED_MODULES` in `build.mjs`): `Html`,
+- The shared modules, copied from `web/platform` (`shared_modules` in `rocx-cli/Hosts.roc`): `Html`,
   `Solid`, `Repeat`, `Loading`, `Errored`, `Context`, `Router`, `Search`, `Leave`,
   `HttpStatusCode`, `Transition`, `Title`, `Browser`, `Submission`, `Submissions` (and `Submitted`,
   what those two share, not exposed), and HTTP's `Server`, `Endpoint`, `FormBody`, `Channel`,
-  `Middleware`, `Events`. They are
-  committed here too, so a fresh clone compiles.
+  `Middleware`, `Events`. They aren't committed: `just setup`, every `just` recipe that builds or
+  checks, and every rocx command on an app write them (`rocx self-build`, `Dev.tools!`), so a fresh
+  clone compiles once set up, and a pull that changes web/platform's reaches them at the next build.
 
 The app: `main.roc` calls `App.program({ … })`, and `rocx build` writes `Generated/App` (the
 program: routes, middleware, migrations, actors), `Generated/Routes`, `Generated/Api` (the

@@ -1,10 +1,12 @@
-## What rocx builds apps with, from the clone it is in (`rocx`, the repo's root), as
-## server/build.mjs finds and builds them for the repo's JavaScript: the Roc compiler, Zig, this
-## machine's target, and the server platform's host (Rust), built and put where Roc links it.
+## What rocx builds apps with, from the clone it is in (`rocx`, the repo's root): the Roc compiler,
+## Zig, this machine's target, and the platforms' hosts (Rust), built and put where Roc links them;
+## and rocx itself. The one implementation of these builds: `rocx dev` and `rocx build` use it, and
+## the repo's Justfile and JavaScript (server/build.mjs) through `rocx self-build`.
 import pf.Cmd
 import pf.Env
 import pf.File
 import pf.Stderr
+import pf.Stdout
 import pf.Time
 import Fs
 import Text
@@ -12,8 +14,8 @@ import Text
 Hosts := [].{
 
 	## The modules both platforms have: the browser's platform's (web/platform), copied into the
-	## server platform, so the same code compiles on both (server/build.mjs's SHARED_MODULES, which
-	## this list follows).
+	## server platform, so the same code compiles on both. The copies aren't in git: every build
+	## writes them (`sync_shared!`), and server/platform/.gitignore, which it writes too, lists them.
 	shared_modules : List(Str)
 	shared_modules = ["Html", "Solid", "Repeat", "Loading", "Errored", "Server", "Context", "Endpoint", "FormBody", "Middleware", "Events", "Router", "HttpStatusCode", "Transition", "Browser", "Submission", "Submissions", "Submitted", "Title", "Channel", "Search", "Leave"]
 
@@ -109,9 +111,13 @@ Hosts := [].{
 		if (!system.is_empty() and pinned == "zig_version := \"${system}\"") "zig" else Fs.join([rocx, ".tools", "zig", "zig"])
 	}
 
-	## Copies the shared modules into the server platform where they differ.
+	## Copies the shared modules into the server platform where they differ, in a clone (an installed
+	## version's are copied already, and read-only), with the .gitignore that keeps them out of git.
 	sync_shared! : Str => {}
 	sync_shared! = |rocx| {
+		if !Hosts.is_clone!(rocx) {
+			return {}
+		}
 		for name in Hosts.shared_modules {
 			text = Fs.read_or_empty!(Fs.join([rocx, "web", "platform", "${name}.roc"]))
 			to = Fs.join([rocx, "server", "platform", "${name}.roc"])
@@ -119,6 +125,18 @@ Hosts := [].{
 				_ = Fs.write!(to, text)
 			}
 		}
+		ignore = Fs.join([rocx, "server", "platform", ".gitignore"])
+		if Fs.read_or_empty!(ignore) != Hosts.shared_ignore {
+			_ = Fs.write!(ignore, Hosts.shared_ignore)
+		}
+	}
+
+	## server/platform/.gitignore: the copies `sync_shared!` writes, and itself.
+	shared_ignore : Str
+	shared_ignore = {
+		names = Hosts.shared_modules.map(|name| "/${name}.roc")
+		header = "# Written by rocx (rocx-cli/Hosts.roc's sync_shared!): copies of web/platform's modules,\n# which every build writes again. Edit web/platform's.\n/.gitignore\n"
+		"${header}${Str.join_with(names, "\n")}\n"
 	}
 
 	## Whether `program` runs (`program --version`).
@@ -204,12 +222,12 @@ Hosts := [].{
 		if !musl and Hosts.not_newer!(host_dir, library_time) and Hosts.not_newer!(Fs.join([rocx, "engine"]), library_time) {
 			return Ok({})
 		}
-		# Holding the host's lock (server/build.mjs's buildHost takes the same): builds in several
-		# processes at once would each run cargo and copy the library while another's cargo wrote it.
+		# Holding the host's lock: builds in several processes at once (the tests', in a fresh clone)
+		# would each run cargo and copy the library while another's cargo wrote it.
 		Hosts.holding!(
 			Fs.join([rocx, "server", "platform", "targets", ".building"]),
 			|{}| {
-				Hosts.cargo_host!(rocx, target, [])?
+				Hosts.cargo_host!(rocx, host_dir, target, [])?
 				Hosts.copy_if_changed!(Fs.join([host_dir, "target", triple, "release", "librocx_server_host.a"]), Fs.join([dir, "libhost.a"]))?
 				if musl {
 					Hosts.musl_runtime!(rocx, triple, dir)?
@@ -220,8 +238,8 @@ Hosts := [].{
 	}
 
 	## `build!({})` holding `lock`: a file with this process's id in it, which one process at a time
-	## makes (server/build.mjs's `holding` takes the same). Another waits for it; one left by a process
-	## that is gone is taken at once, one with no id in it after ten minutes.
+	## makes. Another waits for it; one left by a process that is gone is taken at once, one with no
+	## id in it after ten minutes.
 	holding! : Str, ({} => Try({}, [Failed(Str)])) => Try({}, [Failed(Str)])
 	holding! = |lock, build!| {
 		Fs.make_dirs!(Fs.dirname(lock))
@@ -249,13 +267,14 @@ Hosts := [].{
 		built
 	}
 
-	## `cargo build --release --target <target's triple>` in server/host, with `args` after it; for a
-	## musl target, its C compiled by Zig and Rust's target added first.
-	cargo_host! : Str, Str, List(Str) => Try({}, [Failed(Str)])
-	cargo_host! = |rocx, target, args| {
+	## `cargo build --release --target <target's triple>` in a host's crate (`host_dir`: server/host,
+	## cli/host), with `args` after it; for a musl target, its C compiled by Zig and Rust's target
+	## added first.
+	cargo_host! : Str, Str, Str, List(Str) => Try({}, [Failed(Str)])
+	cargo_host! = |rocx, host_dir, target, args| {
 		triple = Hosts.rust_target(target)
 		musl = target.ends_with("musl")
-		var $cargo = Hosts.rust_env!(Cmd.new("cargo").args(["build", "--release", "--target", triple].concat(args)).cwd(Fs.join([rocx, "server", "host"])), rocx, musl)
+		var $cargo = Hosts.rust_env!(Cmd.new("cargo").args(["build", "--release", "--target", triple].concat(args)).cwd(host_dir), rocx, musl)
 		if musl {
 			zig = Hosts.zig_tools!(rocx, triple)?
 			under = Str.join_with(triple.split_on("-"), "_")
@@ -272,7 +291,8 @@ Hosts := [].{
 					.env("CARGO_PROFILE_RELEASE_DEBUG", "0")
 			_ = Hosts.run!(Hosts.rust_env!(Cmd.new("rustup").args(["target", "add", triple]), rocx, musl), "rustup target add ${triple}")?
 		}
-		_ = Hosts.run!($cargo, Str.join_with(["cargo build --release --target ${triple}"].concat(args), " "))?
+		shown = Str.join_with(["cargo build --release --target ${triple}"].concat(args), " ")
+		_ = Hosts.run!($cargo, "${shown} (${Fs.basename(Fs.dirname(host_dir))}/${Fs.basename(host_dir)})")?
 		Ok({})
 	}
 
@@ -408,14 +428,26 @@ Hosts := [].{
 			return Ok({ main: Fs.join([stage, "main.roc"]), engines })
 		}
 		Hosts.sync_shared!(rocx)
-		target_dir = Fs.join([host_dir, "target", "engines-${variant}"])
-		features = if (engines.is_empty()) [] else ["--features", Str.join_with(engines, ",")]
-		Hosts.cargo_host!(rocx, target, ["--no-default-features", "--target-dir", target_dir].concat(features))?
-		Hosts.staged!(modules, stage, inputs, Fs.join([target_dir, triple, "release", "librocx_server_host.a"]))?
+		Hosts.staged!(modules, stage, inputs, Hosts.engines_host!(rocx, target, engines)?)?
 		if target.ends_with("musl") {
 			Hosts.musl_runtime!(rocx, triple, inputs)?
 		}
 		Ok({ main: Fs.join([stage, "main.roc"]), engines })
+	}
+
+	## The server's host for `target` with `engines` alone of the database engines beside SQLite
+	## (server/host's cargo features, D-104: [] for SQLite alone), built by cargo in a target
+	## directory of its own for each set, beside the full host's: the library's path. A release of an
+	## app that names one engine links it (`release_platform!`), and a release of rocx carries
+	## SQLite's and Postgres's for each Linux target (release/hosts.sh).
+	engines_host! : Str, Str, List(Str) => Try(Str, [Failed(Str)])
+	engines_host! = |rocx, target, engines| {
+		host_dir = Fs.join([rocx, "server", "host"])
+		variant = if (engines.is_empty()) "sqlite" else Str.join_with(engines, "-")
+		target_dir = Fs.join([host_dir, "target", "engines-${variant}"])
+		features = if (engines.is_empty()) [] else ["--features", Str.join_with(engines, ",")]
+		Hosts.cargo_host!(rocx, host_dir, target, ["--no-default-features", "--target-dir", target_dir].concat(features))?
+		Ok(Fs.join([target_dir, Hosts.rust_target(target), "release", "librocx_server_host.a"]))
 	}
 
 	## The platform's modules copied into `stage`, afresh, and `library` as the host in `inputs`
@@ -500,9 +532,9 @@ Hosts := [].{
 	## The browser's host (web/host, Rust with no std), built when its Rust is newer than the object
 	## Roc links each app's wasm with (web/platform/targets/wasm32/host.wasm): cargo's static library
 	## for wasm32, made that object by `zig wasm-ld -r`, every object in it kept (Roc's link takes
-	## what the app uses), as server/build.mjs's buildWebHost does. Its default features: every one
-	## of the engine's, and a panic's message (`rocx dev`'s, the tests', an app whose build can't
-	## have fewer). An installed version has no host's Rust, only the object.
+	## what the app uses). Its default features: every one of the engine's, and a panic's message
+	## (`rocx dev`'s, the tests', an app whose build can't have fewer). An installed version has no
+	## host's Rust, only the object.
 	web_host! : Str, Str => Try({}, [Failed(Str)])
 	web_host! = |rocx, zig| {
 		host_dir = Fs.join([rocx, "web", "host"])
@@ -514,6 +546,17 @@ Hosts := [].{
 			return Err(Failed("no browser host in ${rocx}: no web/host, and no web/platform/targets/wasm32/host.wasm"))
 		}
 		Hosts.web_host_object!(rocx, zig, [], Fs.join([host_dir, "target"]), object)
+	}
+
+	## The tests' browser host (`rocx self-build --host web --render`, server/build.mjs's
+	## renderPlatform): web/host with its `render` feature too (the engine's server mode in the app's
+	## wasm, so a test renders a page in Node as the server does), in a cargo target directory of its
+	## own, into web/test/build/render-host.wasm; never the platform's host.wasm, which rocx build ships.
+	render_host! : Str, Str => Try(Str, [Failed(Str)])
+	render_host! = |rocx, zig| {
+		object = Fs.join([rocx, "web", "test", "build", "render-host.wasm"])
+		Hosts.web_host_object!(rocx, zig, ["--features", "render"], Fs.join([rocx, "web", "host", "target-render"]), object)?
+		Ok(object)
 	}
 
 	## The browser's host for an app's release build: the engine's `features` alone (web/host's cargo
@@ -575,8 +618,8 @@ Hosts := [].{
 		}
 	}
 
-	## Whether nothing under `dir` (but its build's `target/`) changed after `time` (nanoseconds since
-	## the epoch; 0, never built, is always older).
+	## Whether nothing under `dir` (but its builds, `target/` and `target-render/`) changed after
+	## `time` (nanoseconds since the epoch; 0, never built, is always older).
 	not_newer! : Str, U64 => Bool
 	not_newer! = |dir, time| {
 		if time == 0 {
@@ -584,7 +627,7 @@ Hosts := [].{
 		}
 		for name in Fs.entries!(dir) {
 			path = Fs.join([dir, name])
-			if name != "target" and !name.starts_with(".") {
+			if name != "target" and name != "target-render" and !name.starts_with(".") {
 				if File.is_dir!(path) {
 					if !Hosts.not_newer!(path, time) {
 						return Bool.False
@@ -598,45 +641,143 @@ Hosts := [].{
 	}
 
 	## The CLI platform's host (cli/host), which rocx itself is built on, built and put where Roc links
-	## it when its Rust is newer than the library (server/build.mjs's buildCliHost).
+	## it when its Rust is newer than the library; a musl target's C runtime beside it, as the
+	## server's has (a release's rocx for Linux, release/hosts.sh).
 	cli_host! : Str, Str => Try({}, [Failed(Str)])
 	cli_host! = |rocx, target| {
 		if Hosts.cli_host_fresh!(rocx, target) {
 			return Ok({})
 		}
 		host_dir = Fs.join([rocx, "cli", "host"])
-		library = Fs.join([rocx, "cli", "platform", "targets", target, "libhost.a"])
+		dir = Fs.join([rocx, "cli", "platform", "targets", target])
+		library = Fs.join([dir, "libhost.a"])
 		triple = Hosts.rust_target(target)
-		_ = Hosts.run!(Hosts.rust_env!(Cmd.new("cargo").args(["build", "--release", "--target", triple]).cwd(host_dir), rocx, target.ends_with("musl")), "cargo build --release --target ${triple}")?
-		Fs.make_dirs!(Fs.dirname(library))
-		# Copied whatever its time: the library's time says when its sources were last built.
+		Hosts.cargo_host!(rocx, host_dir, target, [])?
+		Fs.make_dirs!(dir)
 		partial = "${library}.${Env.pid!({}).to_str()}.tmp"
 		match File.copy!(Fs.join([host_dir, "target", triple, "release", "librocx_cli_host.a"]), partial) {
 			Ok({}) => {}
 			Err(CantCopy(why)) => return Err(Failed(why))
 		}
+		# Its time now, whatever cargo's copy says: the library's time says when its sources were
+		# last built, even when cargo had nothing to do (a copy may keep the time it had).
+		_ = Hosts.run!(Cmd.new("touch").arg(partial), "touch ${partial}")?
 		match File.rename!(partial, library) {
-			Ok({}) => Ok({})
-			Err(CantRename(why)) => Err(Failed(why))
+			Ok({}) => {}
+			Err(CantRename(why)) => return Err(Failed(why))
+		}
+		if target.ends_with("musl") {
+			Hosts.musl_runtime!(rocx, triple, dir)?
+		}
+		Ok({})
+	}
+
+	## Whether the CLI platform's host for `target` is there and newer than its Rust (with a musl
+	## target's C runtime beside it).
+	cli_host_fresh! : Str, Str => Bool
+	cli_host_fresh! = |rocx, target| {
+		dir = Fs.join([rocx, "cli", "platform", "targets", target])
+		runtime = !target.ends_with("musl") or File.exists!(Fs.join([dir, "rcrt1.o"]))
+		runtime and Hosts.not_newer!(Fs.join([rocx, "cli", "host"]), File.modified!(Fs.join([dir, "libhost.a"])))
+	}
+
+	## `rocx self-build` (`args`, the words after it), for the repo's Justfile and JavaScript
+	## (server/build.mjs), in a clone (`rocx`): what it is asked for, built when its sources changed,
+	## and its path on stdout.
+	##
+	## - Nothing: rocx itself (bin/rocx, `rocx_binary!`; the rocx running this is the one before),
+	##   and the server platform's copies of web/platform's modules (`sync_shared!`).
+	## - `--target <target> --output <file>`: rocx for another target (a release's, release/hosts.sh).
+	## - `--host server [--target <target>] [--engines sqlite|<engine>,…]`: the server's host
+	##   (`server_host!`), or the one with those database engines alone (`engines_host!`).
+	## - `--host web [--render]`: the browser's host (`web_host!`), or the tests' (`render_host!`).
+	## - `--host cli [--target <target>]`: the CLI platform's host (`cli_host!`).
+	self_build! : Str, List(Str) => Try({}, [Exit(I32)])
+	self_build! = |rocx, args| {
+		valued = ["--host", "--target", "--engines", "--output"]
+		var $i = 0
+		while $i < args.len() {
+			word = args.get($i) ?? ""
+			if valued.contains(word) and $i + 1 < args.len() {
+				$i = $i + 2
+			} else if word == "--render" {
+				$i = $i + 1
+			} else {
+				_ = Stderr.line!("rocx self-build: not `${word}`: it takes --host server|web|cli, --target, --engines, --output and --render")
+				return Err(Exit(2))
+			}
+		}
+		given = |name|
+			match args.find_first_index(|word| word == name) {
+				Ok(at) => args.get(at + 1) ?? ""
+				Err(_) => ""
+			}
+		native = Hosts.native_target!({})
+		target = if (given("--target").is_empty()) native else given("--target")
+		output = given("--output")
+		built =
+			match given("--host") {
+				"" if !output.is_empty() => Hosts.rocx_for!(rocx, target, Fs.resolve(Fs.cwd!(), [output]))
+				"" if target != native => Err(Failed("rocx self-build --target ${target}: and --output, where rocx for it goes"))
+				"" =>
+					match Hosts.rocx_binary!(rocx, native) {
+						Ok(_) => {
+							Hosts.sync_shared!(rocx)
+							Ok(Fs.join([rocx, "bin", "rocx"]))
+						}
+						Err(failed) => Err(failed)
+					}
+				"server" if !given("--engines").is_empty() =>
+					Hosts.engines_host!(rocx, target, if (given("--engines") == "sqlite") [] else given("--engines").split_on(","))
+				"server" =>
+					match Hosts.server_host!(rocx, target) {
+						Ok({}) => Ok(Fs.join([rocx, "server", "platform", "targets", target, "libhost.a"]))
+						Err(failed) => Err(failed)
+					}
+				"web" if args.contains("--render") => Hosts.render_host!(rocx, Hosts.zig!(rocx))
+				"web" =>
+					match Hosts.web_host!(rocx, Hosts.zig!(rocx)) {
+						Ok({}) => Ok(Fs.join([rocx, "web", "platform", "targets", "wasm32", "host.wasm"]))
+						Err(failed) => Err(failed)
+					}
+				"cli" =>
+					match Hosts.cli_host!(rocx, target) {
+						Ok({}) => Ok(Fs.join([rocx, "cli", "platform", "targets", target, "libhost.a"]))
+						Err(failed) => Err(failed)
+					}
+				other => Err(Failed("rocx self-build --host ${other}: server, web or cli"))
+			}
+		match built {
+			Ok(path) => {
+				_ = Stdout.line!(path)
+				Ok({})
+			}
+			Err(Failed(message)) => {
+				_ = Stderr.line!(message)
+				Err(Exit(1))
+			}
 		}
 	}
 
-	## Whether the CLI platform's host for `target` is there and newer than its Rust.
-	cli_host_fresh! : Str, Str => Bool
-	cli_host_fresh! = |rocx, target| Hosts.not_newer!(Fs.join([rocx, "cli", "host"]), File.modified!(Fs.join([rocx, "cli", "platform", "targets", target, "libhost.a"])))
+	## rocx for `target` (a release's: release/hosts.sh, for each target it carries), on the CLI
+	## platform's host for it, into `out`: its path.
+	rocx_for! : Str, Str, Str => Try(Str, [Failed(Str)])
+	rocx_for! = |rocx, target, out| {
+		Hosts.cli_host!(rocx, target)?
+		Hosts.build_rocx!(rocx, target, out)?
+		Ok(out)
+	}
 
-	## rocx itself (bin/rocx), built again from its Roc when it is older than rocx-cli/ (but its
-	## JavaScript), the CLI platform's modules or its host, or was built with another optimization
-	## (`ROCX_OPT`: `dev`, else `speed`), as server/build.mjs's rocxBinary does, and taking the same
-	## lock (bin/.rocx-building), since the tests build it in several processes at once; the host
-	## too is built holding it, or each would run cargo and copy its library while another's cargo
-	## was writing it: whether it was built. It says on stderr that it builds (a minute or so under
-	## --opt=speed) or waits, since `just dev` and every recipe wait on it before anything else.
+	## rocx itself (bin/rocx), built again from its Roc, optimized, when it is older than rocx-cli/
+	## (but its JavaScript), the CLI platform's modules or its host, holding a lock
+	## (bin/.rocx-building), since the tests build it in several processes at once; the host too is
+	## built holding it, or each would run cargo and copy its library while another's cargo was
+	## writing it: whether it was built. It says on stderr that it builds (a minute or so) or waits,
+	## since `just dev` and every recipe wait on it before anything else.
 	rocx_binary! : Str, Str => Try(Bool, [Failed(Str)])
 	rocx_binary! = |rocx, target| {
 		out = Fs.join([rocx, "bin", "rocx"])
-		opt = if (Env.var!("ROCX_OPT") == Ok("dev")) "dev" else "speed"
-		if Hosts.rocx_fresh!(rocx, target, opt) {
+		if Hosts.rocx_fresh!(rocx, target) {
 			return Ok(Bool.False)
 		}
 		lock = Fs.join([rocx, "bin", ".rocx-building"])
@@ -650,8 +791,7 @@ Hosts := [].{
 				Err(CantWrite(why)) => return Err(Failed("rocx: can't take bin/.rocx-building: ${why}"))
 				Err(Exists) => {
 					# Another process is building it: wait for it. A lock whose process is gone (a build
-					# stopped with ^C) is taken at once; one with no pid in it (server/build.mjs makes a
-					# directory) after ten minutes.
+					# stopped with ^C) is taken at once; one with no pid in it after ten minutes.
 					holder = U32.from_str(Text.trim(Fs.read_or_empty!(lock))) ?? 0
 					if holder > 0 and !Env.alive!(holder) {
 						_ = File.delete!(lock)
@@ -665,15 +805,15 @@ Hosts := [].{
 						}
 						Time.sleep!(200)
 					}
-					if Hosts.rocx_fresh!(rocx, target, opt) {
+					if Hosts.rocx_fresh!(rocx, target) {
 						return Ok(Bool.False)
 					}
 				}
 			}
 		}
 		started = Time.now_ms!({})
-		_ = Stderr.line!("rocx: building bin/rocx again, as its sources changed (--opt=${opt}: a minute or so)")
-		built = Hosts.build_locked!(rocx, target, out, opt)
+		_ = Stderr.line!("rocx: building bin/rocx again, as its sources changed (a minute or so)")
+		built = Hosts.build_locked!(rocx, target, out)
 		_ = File.delete!(lock)
 		match built {
 			Ok(Bool.True) => {
@@ -686,22 +826,25 @@ Hosts := [].{
 
 	## Holding bin/.rocx-building: the CLI platform's host, then rocx, unless another process built
 	## it meanwhile.
-	build_locked! : Str, Str, Str, Str => Try(Bool, [Failed(Str)])
-	build_locked! = |rocx, target, out, opt| {
+	build_locked! : Str, Str, Str => Try(Bool, [Failed(Str)])
+	build_locked! = |rocx, target, out| {
 		Hosts.cli_host!(rocx, target)?
-		if Hosts.rocx_fresh!(rocx, target, opt) {
+		if Hosts.rocx_fresh!(rocx, target) {
 			return Ok(Bool.False)
 		}
-		Hosts.build_rocx!(rocx, out, opt)?
+		Hosts.build_rocx!(rocx, target, out)?
 		Ok(Bool.True)
 	}
 
+	## rocx (rocx-cli/main.roc) for `target`, optimized, into `out`: through a file beside it, renamed
+	## into place, so a rocx running from `out` meanwhile goes on. Its CLI host must be built.
 	build_rocx! : Str, Str, Str => Try({}, [Failed(Str)])
-	build_rocx! = |rocx, out, opt| {
+	build_rocx! = |rocx, target, out| {
 		roc = Hosts.roc!(rocx)?
 		building = "${out}.building-${Env.pid!({}).to_str()}"
+		Fs.make_dirs!(Fs.dirname(out))
 		ran =
-			match Cmd.new(roc).args(["build", "--opt=${opt}", "--output=${building}", Fs.join([rocx, "rocx-cli", "main.roc"])]).output!() {
+			match Cmd.new(roc).args(["build", "--opt=speed", "--target=${target}", "--output=${building}", Fs.join([rocx, "rocx-cli", "main.roc"])]).output!() {
 				Ok(done) => done
 				Err(CantStart(why)) => return Err(Failed("building rocx (rocx-cli/main.roc) failed: ${why}"))
 			}
@@ -713,16 +856,14 @@ Hosts := [].{
 			_ = Stderr.line!("rocx (rocx-cli/main.roc) built with warnings:\n${ran.stdout}${ran.stderr}")
 		}
 		match File.rename!(building, out) {
-			Ok({}) => {}
-			Err(CantRename(why)) => return Err(Failed(why))
+			Ok({}) => Ok({})
+			Err(CantRename(why)) => Err(Failed(why))
 		}
-		_ = Fs.write!(Fs.join([rocx, "bin", ".rocx-opt"]), opt)
-		Ok({})
 	}
 
-	## Whether bin/rocx is newer than everything it is built from, and was built with `opt`.
-	rocx_fresh! : Str, Str, Str => Bool
-	rocx_fresh! = |rocx, target, opt| {
+	## Whether bin/rocx is newer than everything it is built from.
+	rocx_fresh! : Str, Str => Bool
+	rocx_fresh! = |rocx, target| {
 		built = File.modified!(Fs.join([rocx, "bin", "rocx"]))
 		sources = Fs.entries!(Fs.join([rocx, "rocx-cli"])).keep_if(|name| !name.ends_with(".mjs")).map(|name| Fs.join([rocx, "rocx-cli", name]))
 		modules = Fs.entries!(Fs.join([rocx, "cli", "platform"])).keep_if(|name| name.ends_with(".roc")).map(|name| Fs.join([rocx, "cli", "platform", name]))
@@ -731,7 +872,6 @@ Hosts := [].{
 		library = Fs.join([rocx, "cli", "platform", "targets", target, "libhost.a"])
 		built > 0
 			and Hosts.cli_host_fresh!(rocx, target)
-			and Fs.read_or_empty!(Fs.join([rocx, "bin", ".rocx-opt"])) == opt
 			and Hosts.all_older!(sources.concat(modules).concat(packaged).append(library), built)
 	}
 

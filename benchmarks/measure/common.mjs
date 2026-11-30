@@ -7,7 +7,7 @@
 // given the main checkout's .tools (linked) and a bin/rocx: the running tree's, copied, or its own,
 // built there, when its rocx-cli differs (`ownRocx`).
 import { spawnSync } from "node:child_process";
-import { copyFileSync, cpSync, existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import { copyFileSync, cpSync, existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, renameSync, statSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -62,27 +62,28 @@ export function tree(spec) {
  * cli/, packages/qr) are this tree's; else built from its own (`bin/rocx self-build` there, run by
  * the copy: a minute or two). The copy can't be trusted to notice by itself: git archive gives every
  * file the commit's time, older than the copy, so rocx's freshness check would pass, and a branch
- * whose `rocx build` writes other files (the browser's, say) would be built by master's rocx.
+ * whose `rocx build` writes other files (the browser's, say) would be built by master's rocx. So a
+ * copy that must be built over is given the epoch for its time, which no source is older than.
  */
 function ownRocx(dir, sha) {
 	const binary = join(dir, "bin", "rocx");
-	// bin/.rocx-opt is written once its bin/rocx is right (copied below, or by self-build when it has
-	// built one); a binary without it may be the copy another process is building over.
-	const opt = join(dir, "bin", ".rocx-opt");
-	if (existsSync(binary) && existsSync(opt)) return;
 	mkdirSync(join(dir, "bin"), { recursive: true });
 	const differs = (paths) => spawnSync("git", ["diff", "--quiet", "HEAD", sha, "--", ...paths], { cwd: root }).status !== 0;
-	if (!existsSync(binary)) copyFileSync(join(root, "bin", "rocx"), binary);
-	if (!differs(["rocx-cli", "cli", "packages/qr"])) {
-		writeFileSync(opt, existsSync(join(root, "bin", ".rocx-opt")) ? readFileSync(join(root, "bin", ".rocx-opt")) : "speed");
-		return;
+	if (!existsSync(binary)) {
+		// Whole, with its time, or not at all: another process may be looking at it.
+		const partial = `${binary}.${process.pid}.tmp`;
+		copyFileSync(join(root, "bin", "rocx"), partial);
+		if (differs(["rocx-cli", "cli", "packages/qr"])) utimesSync(partial, 0, 0);
+		renameSync(partial, binary);
 	}
+	// A bin/rocx with a time of its own is right: the copy, or the tree's own, built.
+	if (statSync(binary).mtimeMs > 0) return;
 	// The CLI's host library (gitignored, so not in the archive): this tree's, when cli/host is the same.
 	const targets = join(root, "cli", "platform", "targets");
 	if (!differs(["cli/host"]) && existsSync(targets) && !existsSync(join(dir, "cli", "platform", "targets"))) cpSync(targets, join(dir, "cli", "platform", "targets"), { recursive: true });
 	console.log(`${basename(dir)}: its rocx-cli differs from this tree's; building its own bin/rocx`);
-	// With no bin/.rocx-opt there, self-build doesn't take the copy for fresh; if another process is
-	// building it, self-build waits on its lock (bin/.rocx-building) and finds it built.
+	// If another process is building it, self-build waits on its lock (bin/.rocx-building) and finds
+	// it built.
 	run(binary, ["self-build"], { cwd: dir, stdio: ["ignore", "pipe", "inherit"] });
 }
 

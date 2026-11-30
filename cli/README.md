@@ -48,9 +48,9 @@ them; the program decides what to do. A child still running when the program end
 crashes) is sent SIGTERM. `Cmd.exec!` first sends its children SIGTERM and waits up to ten seconds
 for them to end, so a port a server held is free for the program that takes its place.
 
-**Building.** `server/build.mjs`'s `buildCliHost` (and `rocx self-build`, and
-`just rocx-bootstrap`, which needs no Node) build the host with cargo when its Rust is newer than
-the library Roc links (`cli/platform/targets/<target>/libhost.a`). After changing `Host.roc`, run
+**Building.** `rocx self-build` (`rocx-cli/Hosts.roc`'s `cli_host!`; `--host cli` builds it alone,
+for another target too) and `just rocx-bootstrap`, which needs no rocx yet, build the host with
+cargo when its Rust is newer than the library Roc links (`cli/platform/targets/<target>/libhost.a`). After changing `Host.roc`, run
 `just glue` to regenerate `cli/host/src/roc_platform_abi.rs`. The glue names result types after the
 first hosted function that returns each, so `lib.rs` gives them aliases in one place.
 

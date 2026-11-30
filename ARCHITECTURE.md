@@ -37,7 +37,9 @@ its own, `cli/` (files, commands, a watched tree, a local GET, a WebSocket; its 
 `Transpile.roc` is the `.rocx` transpiler; `Routes.roc` turns `routes/` into modules; `Dev.roc`
 is `rocx dev` and `rocx check` (`CheckSql.roc` its `--sql`); `Release.roc`, `Static.roc` and
 `Image.roc` are `rocx build`'s three outputs; `Hosts.roc` builds the hosts and finds the compiler.
-In a clone, `rocx self-build` rebuilds `bin/rocx` when its Roc changed. An app made by `rocx new`
+In a clone, `rocx self-build` rebuilds `bin/rocx` when its Roc changed, and builds each host for
+the Justfile, the release and the JavaScript (`--host server|web|cli`; `server/build.mjs` runs it):
+`Hosts.roc` is the one implementation of those builds. An app made by `rocx new`
 names its version of rocx through `.rocx/`, a link (to an installed version, or a clone), never by
 a path written into its files.
 
@@ -83,8 +85,8 @@ made once), `respond!`, the database, migrations, actors, the log's format, plug
 
 **The browser platform** (`web/`, `web/README.md`). The modules components are written with
 (`Html`, `Solid`, `Router`, `Endpoint`, `Browser`…), most of them shared: each build
-copies them into `server/platform` (`Hosts.roc`'s `shared_modules`), so edit them in
-`web/platform`. An app's page is one wasm module: the app's Roc linked with `web/host`, which is
+copies them into `server/platform` (`Hosts.roc`'s `shared_modules`; git ignores the copies), so
+edit them in `web/platform`. An app's page is one wasm module: the app's Roc linked with `web/host`, which is
 rocx-engine built for wasm32 with no std, its memory `web/memory` (rocx-memory). On the page,
 `web/engine.js` applies the engine's changes to the DOM, hydrates the server's HTML and does what
 only a browser can (requests, streams, timers, history, focus); `web/start.js` loads the wasm.

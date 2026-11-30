@@ -10,15 +10,15 @@
 # Each target's COMMIT names the commit that built it (with -dirty when tracked files had
 # changes), so pack.sh doesn't mix builds of two commits.
 #
-# The hosts are built as the tests build them (server/build.mjs, with Node). A musl target needs
-# rustup's target for it and Zig for its C. Stripping needs llvm-strip: LLVM_STRIP, else rustup's
-# (`rustup component add llvm-tools`), else one on PATH.
+# rocx builds them and itself (`rocx self-build`, rocx-cli/Hosts.roc), as `rocx build` and the tests
+# build the hosts. A musl target needs rustup's target for it and Zig for its C. Stripping needs
+# llvm-strip: LLVM_STRIP, else rustup's (`rustup component add llvm-tools`), else one on PATH.
 #
-# Usage: ROC=<compiler> [ZIG=<zig>] release/hosts.sh [arm64mac|arm64musl|x64musl|wasm32]...
+# Usage: ROCX=<this clone's bin/rocx> release/hosts.sh [arm64mac|arm64musl|x64musl|wasm32]...
 #   With none, what this machine builds: a Mac all four, Linux all but arm64mac.
 set -euo pipefail
 cd "$(dirname "$0")/.."
-: "${ROC:?ROC names the Roc compiler (just release-hosts passes it)}"
+: "${ROCX:?ROCX names the rocx of this clone (just release-hosts passes it)}"
 if [ $# -eq 0 ]; then
 	if [ "$(uname -sm)" = "Darwin arm64" ]; then set -- arm64mac arm64musl x64musl wasm32; else set -- arm64musl x64musl wasm32; fi
 fi
@@ -65,8 +65,7 @@ for target in "$@"; do
 	echo "== $target"
 	case "$target" in
 		wasm32)
-			just web-host
-			cp web/platform/targets/wasm32/host.wasm "$dir/host.wasm"
+			cp "$("$ROCX" self-build --host web)" "$dir/host.wasm"
 			echo "  host.wasm: $(size "$dir/host.wasm")"
 			;;
 		arm64mac | arm64musl | x64musl)
@@ -74,15 +73,10 @@ for target in "$@"; do
 				echo "arm64mac is built on a Mac with Apple silicon" >&2
 				exit 1
 			fi
-			# The server's host and the CLI platform's (which rocx is built on), with a musl target's C
-			# runtime beside each.
-			ROC="$ROC" node --input-type=module -e "
-				const build = await import('./server/build.mjs');
-				build.buildHost({ target: '$target' });
-				build.buildCliHost({ target: '$target' });
-			"
-			# rocx, as just rocx-bootstrap builds it (2: warnings alone).
-			"$ROC" build --opt=speed --target="$target" --output="$dir/rocx.unstripped" rocx-cli/main.roc || [ $? -eq 2 ]
+			# The server's host, with a musl target's C runtime beside it; then rocx, on the CLI
+			# platform's host for the target (built first, its C runtime beside it too), optimized.
+			"$ROCX" self-build --host server --target "$target" >/dev/null
+			"$ROCX" self-build --target "$target" --output "$dir/rocx.unstripped" >/dev/null
 			mkdir -p "$dir/server"
 			stripped "$target" "$dir/rocx.unstripped" "$dir/rocx"
 			rm "$dir/rocx.unstripped"
@@ -95,12 +89,8 @@ for target in "$@"; do
 			# Linux release of an app that names one engine with (rocx-cli/Hosts.roc's
 			# release_platform!), as a clone builds it.
 			if [ "$target" != arm64mac ]; then
-				for engines in "" postgres; do
-					variant=${engines:-sqlite}
-					built=$(ROC="$ROC" node --input-type=module -e "
-						const build = await import('./server/build.mjs');
-						console.log(build.buildHostEngines({ target: '$target', engines: '$engines' ? ['$engines'] : [] }));
-					" | tail -1)
+				for variant in sqlite postgres; do
+					built=$("$ROCX" self-build --host server --target "$target" --engines "$variant")
 					mkdir -p "$dir/server/engines/$variant"
 					stripped "$target" "$built" "$dir/server/engines/$variant/libhost.a"
 				done

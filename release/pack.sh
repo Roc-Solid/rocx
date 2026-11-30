@@ -131,6 +131,11 @@ if [ -f LICENSE ]; then license=LICENSE; else strict "no LICENSE at the repo's r
 if [ -z "$(git ls-files templates/app)" ]; then
 	strict "no templates/app/ in git: the archives have no template for rocx new"
 fi
+# The server platform's copies of web/platform's modules, which git ignores: every build writes them
+# (rocx-cli/Hosts.roc's sync_shared!), with server/platform/.gitignore, which names them. Each
+# archive gets web/platform's, as they are now.
+shared=$(sed -n 's|^/\(.*\)\.roc$|\1|p' server/platform/.gitignore 2>/dev/null || true)
+[ -n "$shared" ] || fail "no server/platform/.gitignore naming the shared modules: run bin/rocx self-build (just setup does)"
 
 sha256() { { sha256sum "$1" 2>/dev/null || shasum -a 256 "$1"; } | cut -c1-64; }
 
@@ -176,6 +181,7 @@ for archive in "${archives[@]}"; do
 		mkdir -p "$stage/$(dirname "$file")"
 		cp "$file" "$stage/$file"
 	done < "$tmp/files"
+	for name in $shared; do cp "web/platform/$name.roc" "$stage/server/platform/$name.roc"; done
 	mkdir -p "$stage/web/platform/targets/wasm32"
 	cp "$hosts/wasm32/host.wasm" "$stage/web/platform/targets/wasm32/host.wasm"
 	for target in $(server_targets "$archive"); do

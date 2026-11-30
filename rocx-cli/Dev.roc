@@ -1011,11 +1011,16 @@ Dev := [].{
 	# ---- Building ----
 
 	## The tools a build uses, found once: the app's root (`Hosts.root_of!`: an installed version, or
-	## rocx's clone), Roc (the fork rocx builds with), Zig, and this machine's target (Hosts).
+	## rocx's clone), Roc (the fork rocx builds with), Zig, and this machine's target (Hosts). In a
+	## clone, the server platform's copies of web/platform's modules are brought up to date first
+	## (`Hosts.sync_shared!`): every app command checks or builds against them.
 	Tools : { rocx : Str, roc : Str, zig : Str, target : Str }
 
 	tools! : Str => Try(Tools, [Failed(Str)])
-	tools! = |rocx| Ok({ rocx, roc: Hosts.roc!(rocx)?, zig: Hosts.zig!(rocx), target: Hosts.native_target!({}) })
+	tools! = |rocx| {
+		Hosts.sync_shared!(rocx)
+		Ok({ rocx, roc: Hosts.roc!(rocx)?, zig: Hosts.zig!(rocx), target: Hosts.native_target!({}) })
+	}
 
 	## `roc build`, its reports pointed into the .rocx files (as `rocx check` does). Roc exits 1 on an
 	## error (it still says it built: what it wrote crashes where the error is) and 2 on warnings

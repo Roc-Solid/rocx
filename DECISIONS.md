@@ -10644,3 +10644,69 @@ folder that wasn't an app that `just check` linted, and server/test/app, the ser
 never was.
 
 **Reversible:** yes: each is an addition back.
+
+## D-174 The hosts and rocx are built by rocx alone; server/platform's copies of web/platform's modules aren't committed
+
+**Status.** Built (2026-11-30), from the audit of the framework that the maintainer approved.
+Supersedes the "committed here too, so a fresh clone compiles" of the shared modules
+(`server/README.md`; no entry gave a reason) and `ROCX_OPT` (D-032's dev build of rocx).
+
+**Context.**
+- Since D-062 rocx builds apps' hosts in Roc (`rocx-cli/Hosts.roc`), but `server/build.mjs` built
+  them again in Node for the tests, the Justfile's `server-host` and `web-host`, and the release
+  (`release/hosts.sh`): `rocxBinary`, `buildCliHost`, `buildHost`, `buildHostEngines`,
+  `buildWebHost`, `holding`, `syncShared` and `SHARED_MODULES`, each a twin of a function of
+  Hosts.roc, with a lock the two languages shared (a directory to Node, a file with a pid to Roc).
+  bin/rocx itself was built in four places (`just rocx-bootstrap`, release/hosts.sh,
+  `Hosts.build_rocx!`, `rocxBinary`), and the shared modules were listed three times (Hosts.roc,
+  SiteReference.roc, build.mjs).
+- `ROCX_OPT=dev` built rocx with the dev backend, and `bin/.rocx-opt` recorded which: nothing set it.
+- server/platform held 22 copies of web/platform's modules, committed though every build
+  overwrote them: every diff and grep of a shared module showed it twice, and nothing gave a
+  reason to commit them but a fresh clone compiling before anything ran.
+
+**Options.**
+1. Keep Node's builds beside Roc's.
+2. Roc alone: a hidden command the Justfile, the release and Node's wrappers run.
+3. For the copies: keep them committed; or untrack them, each path that reads them syncing first.
+
+**Decision.** 2 and the second of 3.
+
+- `rocx self-build` (a clone's) builds what it is asked for when its sources changed, and prints
+  its path: nothing, bin/rocx and the shared copies (`rocx_binary!`, `sync_shared!`);
+  `--target <t> --output <file>`, rocx for another target (a release's); `--host server [--target
+  <t>] [--engines sqlite|<engine>,…]`; `--host web [--render]` (the tests' host with the engine's
+  server mode); `--host cli [--target <t>]`. `just server-host`, `just web-host`, `just glue` and
+  release/hosts.sh run it; server/build.mjs's exports run it, so its callers didn't change:
+
+  ```js
+  export function buildHost({ target = nativeTarget() } = {}) {
+  	return selfBuild(["--host", "server", "--target", target]);
+  }
+  ```
+
+  `rocxBinary()` runs `bin/rocx self-build` once a process; with no bin/rocx it says to run `just
+  setup`, which makes the first one (`just rocx-bootstrap`: the shell, as before).
+- One list of the shared modules, `Hosts.shared_modules`; `Site` and `SiteReference` use it.
+- rocx is always built optimized; `ROCX_OPT` and `bin/.rocx-opt` are gone (git ignores `bin/`).
+  The measuring scripts' copied rocx, which must be built over, is given the epoch for its time
+  instead of a missing stamp.
+- The copies are untracked. `sync_shared!` writes them, in a clone, with
+  `server/platform/.gitignore` naming them (and itself): the one list stays Hosts.roc's. They are
+  written by `rocx self-build` (`just setup`, and every recipe through `{{ rocx }}` or
+  `server-host`), by each command on an app (`Dev.tools!`: check, test, dev, build) and each
+  build of a host or the site. A release packs web/platform's own (release/pack.sh reads the names
+  from that .gitignore).
+
+**Why.** Node is only for this repository's tests and scripts; a second implementation of the
+builds, with its own lock, could drift from the one `rocx build` uses (the CLI host's musl runtime
+was copied by Node and the bootstrap, not by Hosts.roc). Generated files stay out of git, as
+targets/ and Generated/ do.
+
+**Costs.** A `roc` run by hand on a fresh clone, before `just setup`, or right after a pull that
+changed a shared module, before any rocx command, sees no copies or old ones. A test process asks
+`bin/rocx self-build` once (a few milliseconds when nothing changed). Merging this deletes the
+copies from a checkout until its next build writes them back.
+
+**Reversible:** yes: build.mjs's builders are in git (D-174's parent), and the copies can be
+committed again.

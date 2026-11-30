@@ -54,11 +54,8 @@ test/images/app/build/
 
 .DS_Store
 
-# rocx, built from rocx-cli/*.roc (server/build.mjs rocxBinary)
-bin/rocx
-bin/rocx.building-*
-bin/.rocx-building
-bin/.rocx-opt
+# rocx, built from rocx-cli/*.roc (`rocx self-build`), and what its build leaves beside it
+bin/
 
 # A SQLite app's database file (D-045), and its WAL beside it.
 *.db

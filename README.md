@@ -1013,7 +1013,9 @@ In a clone, `rocx` is `bin/rocx`, a native executable built from its Roc (`rocx-
 setup` builds it, and any script in this repository builds it again when `rocx-cli/` has changed.
 From another directory, run `<repo>/bin/rocx …`, or put `<repo>/bin` on your PATH. A Node script
 gets its path from `rocxBinary()` (`import { rocxBinary } from "<repo>/server/build.mjs"`), which
-builds it if it is missing or stale. An install's is `~/.rocx/bin/rocx`, which runs the default
+runs `bin/rocx self-build`: rocx builds itself again when it is stale. The hosts are built the same
+way, by rocx (`rocx self-build --host server|web|cli`, which `just server-host`, `just web-host` and
+the release run, and server/build.mjs's `buildHost` and `buildWebHost`). An install's is `~/.rocx/bin/rocx`, which runs the default
 version (`~/.rocx/current`).
 
 A generated `.roc` file's lines match its `.rocx` file's, so the compiler's reports are already at
@@ -1124,7 +1126,7 @@ as Android's own views, with no WebView and no JavaScript: the same engine, unde
 | `rocx-cli/` | rocx itself, in Roc on the CLI platform: the command (`main.roc`), the transpiler (`Transpile.roc`), scoped styles (`Styles.roc`), routing (`Routes.roc`), the build (`Build.roc`) and its warning when the browser's copy reaches server-only code (`ServerOnly.roc`), stories, error remapping (`Remap.roc`), `rocx fmt`, `rocx dev` (`Dev.roc`; `SiteDev.roc` for `just dev`), `rocx check --sql` (`CheckSql.roc`), `rocx build`'s release (`Release.roc`), image (`Image.roc`) and static copy (`Static.roc`), what a page loads made smaller for them (`Minify.roc`, `Shake.roc`), `rocx new` (`New.roc`), `rocx agents` (`Agents.roc`), `rocx render` (`Render.roc`), the help and the steps' look (`Help.roc`, `Term.roc`), versions and `rocx upgrade` (`Versions.roc`), the hosts and compiler it builds with (`Hosts.roc`), and the docs site's generated modules (`Site.roc`, `SiteSources.roc`, `SiteReference.roc`). Built into `bin/rocx`. `rocx-cli/rocx.mjs` lets the JavaScript tests call its functions by name (`rocx internal`) |
 | `cli/` | The command-line platform rocx runs on: its Roc modules (`cli/platform`: output, files, commands, a watched directory tree, signals, a GET of a local server, a WebSocket, and `Events.next!`, the one wait) and its Rust host (`cli/host`); see its README |
 | `agents/` | What rocx tells coding agents (D-108): `block.md`, the block `rocx agents` writes into an app's AGENTS.md, and `guide.md`, the guide it points at (`.rocx/agents/guide.md` in an app). Both ship with each version |
-| `server/` | The server platform: native Roc in a Rust host (tokio, hyper, Postgres or SQLite, plugins, channels, actors, `Kv`); see `server/README.md` |
+| `server/` | The server platform: native Roc in a Rust host (tokio, hyper, Postgres or SQLite, plugins, channels, actors, `Kv`); see `server/README.md`. Its copies of web/platform's shared modules aren't committed: `just setup`, every recipe and every build write them |
 | `web/` | The browser platform: the modules components are written with (`Html`, `Solid`, `Router`, …) and HTTP's (`Server`, `Endpoint`, `Channel`, `Events`, `Middleware`), which the server platform shares; its host (`web/host`: rocx-engine built for wasm32, linked into each app's wasm), Roc's memory there and on the phones (`web/memory`), and the page's side, `engine.js` and `start.js`; see `web/README.md` |
 | `packages/` | The ecosystem. Each package has a README, a `PROPOSALS.md` of what it waits on, and a page on the docs site. A package whose modules use the server platform names it in its `main.roc`, with a `browser.roc` beside it for what the browser's half sees |
 | `packages/charts` | Bar, stacked bar, line, stacked area, sparkline, donut, scatter and heatmap charts, styled by custom properties or coloured by their data: the arithmetic in plain Roc (scales, round ticks, SVG paths, in `Dec`), the components copied into each app |
