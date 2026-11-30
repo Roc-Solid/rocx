@@ -1,7 +1,7 @@
 import pf.Html
 import pf.Title
 import pf.Transition
-import pf.Solid exposing [create_effect!, create_memo!, create_signal!]
+import pf.Solid exposing [create_effect!, create_memo!, create_signal!, untrack!]
 import forms.IssueSummary
 import forms.LiveForm
 import forms.TextField
@@ -23,33 +23,32 @@ meta = { title: "Play" }
 
 ## A room on a player's phone. One who has joined plays (`Playing`); anyone else is asked for a
 ## name first (`Joining`), and the room's host is sent to their screen. A code with no room, or a
-## game that is over, says so.
+## game that is over, says so. The room, as the visitor sees it (`GET /api/rooms/:code`), is read in
+## a memo, and read where it is shown.
 view! = |{ params }| {
 	code = params.code
-	seat = Api.get_api_rooms_code({ code: code }).read!()
+	seat! = create_memo!(|| Api.get_api_rooms_code({ code: code }).read!())
 	<main class="phone">
 		<Title>{"Room ${code}"}</Title>
-		{
-			match (seat.who, seat.view.stage) {
-				(Player(me), _) => <Playing code={code} seat={seat} me={me} />
-				(Host, _) =>
-					<section class="note">
-						<h1>You're hosting this room</h1>
-						<p><a href={Paths.host_code({ code: code })}>Open the host's screen</a> to run the game.</p>
-					</section>
-				(Watcher, Vacant) =>
-					<section class="note">
-						<h1>There's no room {code}</h1>
-						<p>Check the code on the host's screen, and <a href={Paths.root}>try again</a>.</p>
-					</section>
-				(Watcher, Finished) =>
-					<section class="note">
-						<h1>That game is over</h1>
-						<p>Ask the host for the next room's code.</p>
-					</section>
-				(Watcher, _) => <Entering code={code} title={seat.view.title} />
-			}
-		}
+		{match (seat!().who, seat!().view.stage) {
+			(Player(me), _) => <Playing code={code} seat={seat!()} me={me} />
+			(Host, _) =>
+				<section class="note">
+					<h1>You're hosting this room</h1>
+					<p><a href={Paths.host_code({ code: code })}>Open the host's screen</a> to run the game.</p>
+				</section>
+			(Watcher, Vacant) =>
+				<section class="note">
+					<h1>There's no room {code}</h1>
+					<p>Check the code on the host's screen, and <a href={Paths.root}>try again</a>.</p>
+				</section>
+			(Watcher, Finished) =>
+				<section class="note">
+					<h1>That game is over</h1>
+					<p>Ask the host for the next room's code.</p>
+				</section>
+			(Watcher, _) => <Entering code={code} title={seat!().view.title} />
+		}}
 	</main>
 }
 
@@ -87,11 +86,13 @@ Playing := [].{
 
 	view! : { code : Str, seat : Game.Seat, me : Str } => Html
 	view! = |{ code, seat, me }| {
-		room = Feed.follow!(code, seat.view)
+		# The room as the page was read with it, read once: the channel brings each view after it.
+		first = untrack!(|| seat)
+		room = Feed.follow!(code, first.view)
 		current! = room.view!
 		(sound!, set_sound!) = create_signal!(Bool.True)
 		clock = Countdown.create!(current!, |_| {})
-		(picked!, set_picked!) = create_signal!(Playing.first_pick(seat))
+		(picked!, set_picked!) = create_signal!(Playing.first_pick(first))
 		# This phone's choice for the question being asked, if it made one.
 		mine! = create_memo!(|| Playing.mine(picked!(), current!()))
 		pick! = |index, choice|
@@ -101,7 +102,7 @@ Playing := [].{
 				Sound.play!(sound!(), Pick)
 			}
 		# The news of each reveal, out loud: right or wrong (or nothing, for no answer).
-		(last!, set_last!) = create_signal!(Feed.moment(seat.view))
+		(last!, set_last!) = create_signal!(Feed.moment(first.view))
 		create_effect!(
 			|| current!(),
 			|now| {

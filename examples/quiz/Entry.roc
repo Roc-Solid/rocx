@@ -42,11 +42,10 @@ Entry := [].{
 		{ field, code: Custom("join", message), message }
 	}
 
-	## The visitor opens a room for set `set` (its id, as a form posts it) and is sent to its
-	## screen. The room's code is new: four random letters, asked for again if a room has them.
-	open! : Visitor.Context, Str => Try(Server.Response, Endpoint.Refusal)
-	open! = |context, set| {
-		id = I64.from_str(set) ?? 0
+	## The visitor opens a room for set `id` and is sent to its screen. The room's code is new: four
+	## random letters, asked for again if a room has them.
+	open! : Visitor.Context, I64 => Try(Server.Response, Endpoint.Refusal)
+	open! = |context, id|
 		match Sets.load!(id) {
 			Ok(loaded) => {
 				me = Visitor.id!(context)
@@ -72,7 +71,6 @@ Entry := [].{
 				}
 			}
 			Err(NotFound) => Err(BadRequest("There's no such set."))
-			Err(_) => Err(Status(503, "The sets couldn't be read. Try again."))
+			Err(DbErr(why)) | Err(BadRow(why)) => Err(Failed(why))
 		}
-	}
 }

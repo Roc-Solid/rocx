@@ -83,7 +83,7 @@ cookie is `Secure` (D-123). `bin/rocx build examples/quiz --image` makes a conta
 |---|---|
 | One actor per room, keyed by the room's code. `Rooms` is the actor's kind (its `name` and `initial` state); its ten methods each have their own reply, and are asked or told by name (`Rooms.join.ask!`, `Rooms.beat.tell!`). It takes one turn at a time, so two answers at once, the clock running out and the host pressing Next never trip over each other | `Rooms.roc` |
 | An actor's own timers: closing each question and moving each reveal on (`me.after!`, `Actor.cancel!`) | `Rooms.timed!` |
-| A crash in a turn: the platform logs it and the room keeps its state; the asker gets `ActorErr(why)`, which the channel answers as a 409 and a read as a vacant room | `routes/api/rooms/[code]/+server.roc` (`receive!`), `Rooms.look!` |
+| A crash in a turn: the platform logs it and the room keeps its state; the asker gets `ActorErr(why)`, which the channel answers as a failure (`Failed(why)`: why on the server's log, a plain 500 to the page) and a read as a vacant room | `routes/api/rooms/[code]/+server.roc` (`receive!`), `Rooms.look!` |
 | The rules as pure functions, given the time: joining, starting, picking, closing, advancing, the views | `Game.roc` (41 `expect`s that play games on a clock they choose) |
 | Scoring as a pure, tested function; places with ties | `Score.roc` |
 | A channel per room: the room's view published after each turn that changes it; a check for each subscriber (`channel!`); the room as it is now on each connect (`on_open!`); what pages say (`receive!`: Start, Next, Again, a pick); a tab that goes (`on_close!`) | `routes/api/rooms/[code]/+server.roc`, `Rooms.turned!` |
@@ -97,7 +97,7 @@ cookie is `Secure` (D-123). `bin/rocx build examples/quiz --image` makes a conta
 | Charts (packages/charts): how the room answered, as a `<BarChart>` whose bars (`BarChart.Bar`) rise from nothing. A bar may give its `color` (D-130); these take the chart's | `Ui/Tally.rocx` (`bars`) |
 | Forms (packages/forms): one schema for a page and its endpoint (`LiveForm`, `<TextField>`, `<IssueSummary>`); the endpoint names it as its body's rules (`post_body = Joining.form`, D-093), so what doesn't pass, as a form or as JSON, is refused with its issues before the handler runs; a custom parser in `try_map`, refusals shown at their fields, plain posts that come back with a flash | `Draft.roc` + `routes/sets/new/` + `routes/api/sets/`, `Joining.roc` + `routes/+page.rocx` + `routes/api/join/+server.roc`, `routes/play/[code]/` + `routes/api/play/[code]/` |
 | Endpoints that answer with a response of their own: joining and opening a room redirect to the room and set the visitor's cookie, the handler's `Ok` (D-106) | `Entry.roc` (`join!`, `open!`), `Visitor.remembered`, `routes/api/rooms/+server.roc` |
-| SQLite in the server's process: migrations, seeds that can run twice, a transaction, a `json` column | `main.roc`, `migrations/`, `Sets.roc` |
+| SQLite in the server's process: migrations, seeds that can run twice, a transaction, a `json` column; a query that fails is `Failed(why)`, its why on the server's log and a plain 500 to the page (D-163) | `main.roc`, `migrations/`, `Sets.roc`; `routes/api/host/`, `routes/api/sets/`, `Entry.open!` |
 | Configuration from the environment: how long a question and a reveal last | `Rooms.timing!` (`QUIZ_QUESTION_MS`, `QUIZ_REVEAL_MS`) |
 | Middleware around every request (`routes/+middleware.roc`) that hands every route the visitor (from a cookie); another site's posts the platform refuses | `Visitor.roc`, `routes/+middleware.roc` |
 | Pure `view` components (`Logo`, `Mark`, `Countdown.view`, `SoundSwitch`, `Masthead`) and effectful `view!` ones (`Board`, `Lobby`, `Podium`, `Tally`, and the pages' `Asked`, `Revealed`, `Entering`, `Playing`, `Choosing`, `Preview`) | `Ui/`, the route files |
@@ -158,7 +158,7 @@ To run the parts yourself:
 bin/rocx fmt --check examples/quiz
 bin/rocx check examples/quiz   # build it, type-check both programs; problems at their .rocx lines
 bin/rocx check -- .tools/roc-active test examples/quiz/main.roc   # the expects: rules, scoring, components
-node --test 'examples/quiz/test/*.test.mjs'                      # over HTTP and channels, and in Chromium; a SQLite file each
+node --test 'examples/quiz/test/*.test.mjs'                      # over HTTP and channels, and in Chromium and Gecko; a SQLite file each
 ```
 
 - **`expect`s** (about a hundred): `Game.roc` plays games on a clock it chooses (joining, starting,
@@ -172,10 +172,11 @@ node --test 'examples/quiz/test/*.test.mjs'                      # over HTTP and
   nobody answers, closed by the room's own timer; presence (a phone that goes shows as dropped, and
   comes back); the join forms' refusals at their fields (sent as JSON too) and a plain post's flash;
   the editor; seeding run twice; the pages as the server renders them.
-- **`test/browser.test.mjs`**, in Chromium (skipped without it), hydrating strictly: joining by code
-  from the front page, the lobby, answering the first question with a tap, the reveal; then the
-  host's screen as the host (its buttons, said on the channel from the page) and as anyone else (no
-  buttons); and the podium with the room's final scores.
+- **`test/browser.test.mjs`**, in each engine (Chromium, and Gecko: Zen or Firefox; one whose
+  browser isn't there is skipped), hydrating strictly: joining by code from the front page, the
+  lobby, answering the first question with a tap, the reveal; then the host's screen as the host
+  (its buttons, said on the channel from the page) and as anyone else (no buttons); and the podium
+  with the room's final scores.
 
 ## What it asked of the platform
 

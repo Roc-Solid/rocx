@@ -1,5 +1,6 @@
 import pf.Html
-import pf.Router
+import pf.Router exposing [use_search_params!]
+import pf.Solid exposing [create_memo!]
 import pf.Endpoint
 import ../../Generated/Api
 import ../../Generated/Paths
@@ -9,11 +10,12 @@ meta = { title: "Host a game" }
 
 ## The host's page: every question set, each with a button that opens a room for it (a plain form,
 ## `POST /api/rooms`, which goes on to the room's screen). A set just made in the editor comes first,
-## marked (`?made=<id>`).
+## marked (`?made=<id>`). The sets are read in a memo and shown where they are read.
 view! = |_| {
-	sets : List({ id : I64, title : Str, blurb : Str, questions : I64 })
-	sets = Api.get_api_host({}).read!()
-	made = Router.location!({}).query.drop_prefix("made=")
+	sets! : () => List({ id : I64, title : Str, blurb : Str, questions : I64 })
+	sets! = create_memo!(|| Api.get_api_host({}).read!())
+	search = use_search_params!({})
+	made! = || search.get!("made") ?? ""
 	<>
 		<Masthead here={Paths.host} />
 		<main class="host">
@@ -22,8 +24,8 @@ view! = |_| {
 				<p>Pick a set. Its room opens on this screen: put it somewhere everyone can see it.</p>
 			</header>
 			<ul class="sets">
-				{...sets.map(|set|
-					<li key={set.id} class="set" class:made={set.id.to_str() == made}>
+				{...sets!().map(|set|
+					<li key={set.id} class="set" class:made={set.id.to_str() == made!()}>
 						<h2>{set.title}</h2>
 						<p class="blurb">{set.blurb}</p>
 						<p class="count">{if (set.questions == 1) "1 question" else "${set.questions.to_str()} questions"}</p>

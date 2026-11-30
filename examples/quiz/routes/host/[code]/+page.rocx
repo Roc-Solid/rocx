@@ -1,7 +1,7 @@
 import pf.Html
 import pf.Title
 import pf.Transition
-import pf.Solid exposing [create_effect!, create_signal!]
+import pf.Solid exposing [create_effect!, create_memo!, create_signal!, untrack!]
 import ../../../Feed
 import ../../../Game
 import ../../../Generated/Api
@@ -21,101 +21,114 @@ meta = { title: "Host" }
 ## The host's screen, made for a big one across a room: the code to join with and who has, then
 ## each question with its clock, then how the room answered and the board, then the podium. It
 ## follows the room's channel (`Feed`), and its host runs the game from it (Start, Next, Again:
-## said on the channel). Anyone else who opens it sees the room without the buttons.
-##
-## Each phase is an `if`'s part of its own, so a phase stays put while the room changes inside it (an
-## answer coming in), and the next one flies in as the last fades (`transition:in`, `transition:out`).
+## said on the channel). Anyone else who opens it sees the room without the buttons. The room, as
+## the visitor sees it (`GET /api/rooms/:code`), is read in a memo and handed to the screen in markup.
 view! = |{ params }| {
-	code = params.code
-	seat = Api.get_api_rooms_code({ code: code }).read!()
-	room = Feed.follow!(code, seat.view)
-	current! = room.view!
-	hosting = seat.who == Host
-	(sound!, set_sound!) = create_signal!(Bool.True)
-	# The clock ticks out loud in its last five seconds, and knocks at nought.
-	clock = Countdown.create!(current!, |left| Sound.play!(sound!(), if (left == 0) Tock else Tick))
-	# A sound when the phase changes (and only then: a view comes with each answer too), and when
-	# someone joins the lobby. What was heard last is kept where nothing reads it.
-	(last!, set_last!) = create_signal!({ moment: Feed.moment(seat.view), players: seat.view.players.len() })
-	create_effect!(
-		|| { moment: Feed.moment(current!()), players: current!().players.len() },
-		|now| {
-			before = last!()
-			if now.moment != before.moment {
-				if (now.moment.starts_with("asking")) Sound.play!(sound!(), Go) else if (now.moment.starts_with("revealing")) Sound.play!(sound!(), Right) else if (now.moment == "finished") Sound.play!(sound!(), Podium) else {}
-			} else if now.moment == "lobby" and now.players > before.players {
-				Sound.play!(sound!(), Join)
-			}
-			set_last!(now)
-		},
-	)
-	<main class="screen">
-		<Title>{"Room ${code}"}</Title>
-		<header class="top">
-			<a class="home" href={Paths.root} aria-label="Pinwheel, home"><Logo size="1.3rem" spinning={Bool.False} /></a>
-			<p class="set">{current!().title}</p>
-			<p class="chip">Room <b>{code}</b></p>
-			<p class="live" class:on={(room.live!)()} aria-live="polite">{if ((room.live!)()) "Live" else "Connecting…"}</p>
-			<SoundSwitch on!={sound!} toggle!={|| set_sound!(!sound!())} />
-		</header>
-		<div class="stage">
-			{if Feed.vacant(current!()) {
-				<section class="phase vacant">
-					<h1>There's no room {code}</h1>
-					<p>It may have been a different code. <a href={Paths.host}>Open a new room</a></p>
-				</section>
-			}}
-			{if Feed.in_lobby(current!()) {
-				<section class="phase lobby" aria-labelledby="lobby-title" transition:in={Transition.fly({ x: 0, y: 40 }).ms(450)} transition:out={Transition.fade.ms(200)}>
-					<h1 id="lobby-title" class="eyebrow">Join on your phone with</h1>
-					<p class="code" aria-label={"Room code: ${Str.join_with(code.to_utf8().map(|byte| Str.from_utf8_lossy([byte])), " ")}"}>{code}</p>
-					<p class="how">
-						Open
-						<b>{Paths.play_code({ code: code })}</b>
-						on this site, or type the code on its front page.
-					</p>
-					<Lobby players={current!().players} max={14} />
-					{
-						if hosting {
-							<button type="button" class="big go" disabled?={current!().players.is_empty()} on:click={|| (room.say!)(Start)}>
-								{if (current!().players.is_empty()) "Waiting for players…" else "Start the game"}
-							</button>
-						} else {
-							<p class="note">Waiting for the host to start.</p>
-						}
-					}
-				</section>
-			}}
-			{match Feed.asking(current!()) {
-				Ok(asking) => <Asked asking!={asking} current!={current!} clock={clock} room={room} hosting={hosting} />
-				Err(_) => <></>
-			}}
-			{match Feed.revealing(current!()) {
-				Ok(revealing) => <Revealed revealing!={revealing} current!={current!} room={room} hosting={hosting} />
-				Err(_) => <></>
-			}}
-			{if Feed.finished(current!()) {
-				<section class="phase finished" aria-labelledby="finished-title" transition:in={Transition.fade.ms(400)} transition:out={Transition.fade.ms(180)}>
-					<h1 id="finished-title">That's the game!</h1>
-					<Podium players={current!().players} me="" />
-					{
-						if hosting {
-							<div class="again">
-								<button type="button" class="big go" on:click={|| (room.say!)(Again)}>Play it again</button>
-								<a class="other" href={Paths.host}>Pick another set</a>
-							</div>
-						} else {
-							<></>
-						}
-					}
-				</section>
-			}}
-		</div>
-	</main>
+	seat! = create_memo!(|| Api.get_api_rooms_code({ code: params.code }).read!())
+	<>
+		{match seat!().who {
+			Host => <Screen code={params.code} first={seat!().view} hosting={Bool.True} />
+			_ => <Screen code={params.code} first={seat!().view} hosting={Bool.False} />
+		}}
+	</>
 }
 
 expect Asked.answered(2, [{ id: "p1", name: "Ada", score: 0, here: Bool.True, answered: Bool.True }, { id: "p2", name: "Bo", score: 0, here: Bool.False, answered: Bool.False }]) == "2 of 2 answered"
 expect Revealed.taken(0) == "nobody" and Revealed.taken(3) == "3 took it"
+
+## The room's screen, followed from `first`, the view the page was read with. Each phase is an
+## `if`'s part of its own, so a phase stays put while the room changes inside it (an answer coming
+## in), and the next one flies in as the last fades (`transition:in`, `transition:out`).
+Screen := [].{
+	view! : { code : Str, first : Game.View, hosting : Bool } => Html
+	view! = |{ code, first, hosting }| {
+		# Where the room starts, read once: the channel brings each view after it.
+		start = untrack!(|| first)
+		room = Feed.follow!(code, start)
+		current! = room.view!
+		(sound!, set_sound!) = create_signal!(Bool.True)
+		# The clock ticks out loud in its last five seconds, and knocks at nought.
+		clock = Countdown.create!(current!, |left| Sound.play!(sound!(), if (left == 0) Tock else Tick))
+		# A sound when the phase changes (and only then: a view comes with each answer too), and when
+		# someone joins the lobby. What was heard last is kept where nothing reads it.
+		(last!, set_last!) = create_signal!({ moment: Feed.moment(start), players: start.players.len() })
+		create_effect!(
+			|| { moment: Feed.moment(current!()), players: current!().players.len() },
+			|now| {
+				before = last!()
+				if now.moment != before.moment {
+					if (now.moment.starts_with("asking")) Sound.play!(sound!(), Go) else if (now.moment.starts_with("revealing")) Sound.play!(sound!(), Right) else if (now.moment == "finished") Sound.play!(sound!(), Podium) else {}
+				} else if now.moment == "lobby" and now.players > before.players {
+					Sound.play!(sound!(), Join)
+				}
+				set_last!(now)
+			},
+		)
+		<main class="screen">
+			<Title>{"Room ${code}"}</Title>
+			<header class="top">
+				<a class="home" href={Paths.root} aria-label="Pinwheel, home"><Logo size="1.3rem" spinning={Bool.False} /></a>
+				<p class="set">{current!().title}</p>
+				<p class="chip">Room <b>{code}</b></p>
+				<p class="live" class:on={(room.live!)()} aria-live="polite">{if ((room.live!)()) "Live" else "Connecting…"}</p>
+				<SoundSwitch on!={sound!} toggle!={|| set_sound!(!sound!())} />
+			</header>
+			<div class="stage">
+				{if Feed.vacant(current!()) {
+					<section class="phase vacant">
+						<h1>There's no room {code}</h1>
+						<p>It may have been a different code. <a href={Paths.host}>Open a new room</a></p>
+					</section>
+				}}
+				{if Feed.in_lobby(current!()) {
+					<section class="phase lobby" aria-labelledby="lobby-title" transition:in={Transition.fly({ x: 0, y: 40 }).ms(450)} transition:out={Transition.fade.ms(200)}>
+						<h1 id="lobby-title" class="eyebrow">Join on your phone with</h1>
+						<p class="code" aria-label={"Room code: ${Str.join_with(code.to_utf8().map(|byte| Str.from_utf8_lossy([byte])), " ")}"}>{code}</p>
+						<p class="how">
+							Open
+							<b>{Paths.play_code({ code: code })}</b>
+							on this site, or type the code on its front page.
+						</p>
+						<Lobby players={current!().players} max={14} />
+						{
+							if hosting {
+								<button type="button" class="big go" disabled?={current!().players.is_empty()} on:click={|| (room.say!)(Start)}>
+									{if (current!().players.is_empty()) "Waiting for players…" else "Start the game"}
+								</button>
+							} else {
+								<p class="note">Waiting for the host to start.</p>
+							}
+						}
+					</section>
+				}}
+				{match Feed.asking(current!()) {
+					Ok(asking) => <Asked asking!={asking} current!={current!} clock={clock} room={room} hosting={hosting} />
+					Err(_) => <></>
+				}}
+				{match Feed.revealing(current!()) {
+					Ok(revealing) => <Revealed revealing!={revealing} current!={current!} room={room} hosting={hosting} />
+					Err(_) => <></>
+				}}
+				{if Feed.finished(current!()) {
+					<section class="phase finished" aria-labelledby="finished-title" transition:in={Transition.fade.ms(400)} transition:out={Transition.fade.ms(180)}>
+						<h1 id="finished-title">That's the game!</h1>
+						<Podium players={current!().players} me="" />
+						{
+							if hosting {
+								<div class="again">
+									<button type="button" class="big go" on:click={|| (room.say!)(Again)}>Play it again</button>
+									<a class="other" href={Paths.host}>Pick another set</a>
+								</div>
+							} else {
+								<></>
+							}
+						}
+					</section>
+				}}
+			</div>
+		</main>
+	}
+}
 
 ## A question being asked, on the big screen: its number and clock, the prompt, the choices in
 ## their colours, and how many have answered. The host may close it early.

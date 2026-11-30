@@ -227,7 +227,7 @@ test("joining: the forms' issues at their fields, a plain post's flash, a room's
 	gus.stream.close();
 });
 
-test("the editor: what it refuses, field by field; a new set, first on the host's page; a room for it", { skip }, async () => {
+test("the editor: what it refuses, field by field; a new set, first on the host's page; a room for it, and what opening one refuses", { skip }, async () => {
 	const { app } = run;
 	const writer = app.client();
 	(await writer.get("/sets/new")).dom.getByLabelText("Questions");
@@ -255,6 +255,15 @@ test("the editor: what it refuses, field by field; a new set, first on the host'
 	assert.equal(seat.who, "Host");
 	assert.equal(seat.view.title, "Snack Time");
 	assert.equal(seat.view.total, 2);
+
+	// A room for a set that isn't a number is refused before the handler runs, naming the field
+	// (D-038); one for a set that isn't there, by the handler.
+	const notANumber = await writer.submit("/api/rooms", { set: "two" });
+	assert.equal(notANumber.status, 400);
+	assert.match(notANumber.text, /\bset\b.*whole number/);
+	const noSet = await writer.submit("/api/rooms", { set: "999999" });
+	assert.equal(noSet.status, 400);
+	assert.equal(noSet.text, "There's no such set.");
 });
 
 test("seeding is idempotent: the seed run again adds nothing", { skip }, async () => {

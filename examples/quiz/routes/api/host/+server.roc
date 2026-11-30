@@ -9,5 +9,5 @@ get! : { request : Server.Request, params : {}, context : Visitor.Context } => T
 get! = |_|
 	match Sets.all!({}) {
 		Ok(sets) => Ok(sets)
-		Err(_) => Err(Status(503, "The question sets couldn't be read."))
+		Err(DbErr(why)) | Err(BadRow(why)) => Err(Failed(why))
 	}
