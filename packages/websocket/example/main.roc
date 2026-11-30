@@ -5,7 +5,9 @@
 app [program] { pf: platform "../../../server/platform/main.roc", websocket: "../main.roc" }
 
 import Generated/App
+import Feed
 
 program = App.program({
-	init!: |_started| Ok({}),
+	# The server doesn't start without FEED_URL, saying so.
+	init!: |_started| Feed.url!({}).map_ok(|_| {}).map_err(|NoFeed(why)| why),
 })

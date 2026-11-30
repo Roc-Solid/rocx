@@ -4,7 +4,7 @@
 // heartbeat loop, as Discord's Gateway wants). Each path on the server behaves its own way: it
 // echoes, sends a message in parts, a large one, a ping, nothing, a close, a frame too large, an
 // accept key that isn't right. The server checks what the app sent too: the token, every frame
-// masked with a key of its own, the close codes.
+// masked with a key of its own, the close codes. Without FEED_URL the app doesn't start.
 import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
@@ -302,4 +302,13 @@ test("a heartbeat loop (Feed.listen!): heartbeats sent on time while the feed is
 		Array.from({ length: beats }, (_, at) => at + 1),
 	);
 	assert.deepEqual(closesOn("/listen").at(-1)?.code, 1000, "closed when done");
+});
+
+test("without FEED_URL (or with it empty) the server doesn't start, saying so: the example has nothing to follow", async () => {
+	const own = testSqlite({ prefix: "rocx-websocket-unset-" });
+	try {
+		await assert.rejects(startServer(built.server, { database: own.url, dev: true, env: { FEED_URL: " ", FEED_TOKEN: TOKEN } }), /FEED_URL isn't set: the feed's address/);
+	} finally {
+		await own.drop();
+	}
 });

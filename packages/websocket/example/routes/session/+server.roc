@@ -1,8 +1,8 @@
-import pf.Env
 import pf.Server
 import pf.Endpoint
 import pf.Time
 import websocket.WebSocket
+import ../../Feed
 
 ## POST /session: a session with the feed, step by step, as the package's tests drive it. It opens
 ## `path` on the feed (FEED_URL), with `Authorization: Bearer <token>` unless the token is empty,
@@ -11,7 +11,11 @@ import websocket.WebSocket
 ## happened, and stops at an error.
 post! : { request : Server.Request, params : {}, context : c, body : { path : Str, token : Str, steps : List(Str) } } => Try(List(Str), Endpoint.Refusal)
 post! = |{ body, .. }| {
-	url = Env.var!("FEED_URL") ?? "ws://127.0.0.1:9"
+	url =
+		match Feed.url!({}) {
+			Ok(feed) => feed
+			Err(NoFeed(why)) => return Err(Failed(why))
+		}
 	headers = if (body.token.is_empty()) [] else [{ name: "Authorization", value: "Bearer ${body.token}" }]
 	match WebSocket.connect!("${url}${body.path}", headers) {
 		Ok(socket) => Ok(run!(socket, body.steps))

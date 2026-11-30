@@ -8,12 +8,21 @@ import websocket.WebSocket
 ## `Quiet`, and the loop sends it.
 Feed := [].{
 
+	## The feed's address, FEED_URL (`ws://…` or `wss://…`). main.roc's `init!` asks for it as the
+	## server starts, and its `Err` stops the server: without it there is nothing to follow.
+	url! : {} => Try(Str, [NoFeed(Str)])
+	url! = |{}|
+		match Env.var!("FEED_URL") {
+			Ok(url) if !url.trim().is_empty() => Ok(url.trim())
+			_ => Err(NoFeed("FEED_URL isn't set: the feed's address, ws://… or wss://…"))
+		}
+
 	## A connection to `path` on the feed, the token in its `Authorization` header.
-	connect! : Str => Try(WebSocket, [WsErr(Str)])
+	connect! : Str => Try(WebSocket, [WsErr(Str), NoFeed(Str)])
 	connect! = |path| {
-		url = Env.var!("FEED_URL") ?? "ws://127.0.0.1:9"
+		url = Feed.url!({})?
 		token = Env.var!("FEED_TOKEN") ?? ""
-		WebSocket.connect!("${url}${path}", [{ name: "Authorization", value: "Bearer ${token}" }])
+		Ok(WebSocket.connect!("${url}${path}", [{ name: "Authorization", value: "Bearer ${token}" }])?)
 	}
 
 	## What the feed sent in `ms` milliseconds, with a heartbeat (`{"op":1,"d":<count>}`) every

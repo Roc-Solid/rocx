@@ -124,7 +124,8 @@ connection (`Quiet`) from a broken one (`WsErr`, or `Closed` with 1006).
   bytes each way (a 64-bit length), pings both ways, a quiet socket answering `Quiet` in the time
   given and working after, the server's close and a connection that just ends, a frame past 16 MiB
   and a masked frame refused, a wrong accept key and a 401 refused, and the heartbeat loop. The
-  server checks that every frame the app sent was masked, each with a key of its own.
+  server checks that every frame the app sent was masked, each with a key of its own. Without
+  `FEED_URL` the example doesn't start (`Feed.url!`, in its `init!`).
 
 ## On a phone
 
