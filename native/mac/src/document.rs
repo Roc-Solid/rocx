@@ -1,5 +1,5 @@
 //! The engine's document as JSON, and events on its nodes, for the conformance harness
-//! (test/conformance): what a browser's DOM (runtime.js's, the reference) is compared with after
+//! (test/conformance): what a browser's DOM (the reference) is compared with after
 //! each step.
 //!
 //! `dom` prints one line, `<<dom ` and the root's children as JSON: an element is
@@ -15,29 +15,14 @@
 
 use rocx_native::dom::{Kind, NodeId};
 use rocx_native::engine;
-
-fn escape(text: &str, out: &mut String) {
-    out.push('"');
-    for c in text.chars() {
-        match c {
-            '"' => out.push_str("\\\""),
-            '\\' => out.push_str("\\\\"),
-            '\n' => out.push_str("\\n"),
-            '\r' => out.push_str("\\r"),
-            '\t' => out.push_str("\\t"),
-            c if (c as u32) < 0x20 => out.push_str(&format!("\\u{:04x}", c as u32)),
-            c => out.push(c),
-        }
-    }
-    out.push('"');
-}
+use rocx_native::json;
 
 fn node(engine: &engine::Engine, id: NodeId, out: &mut String) -> bool {
     let dom = &engine.dom;
     match &dom.nodes[id].kind {
         Kind::Text(text) => {
             out.push_str("{\"text\":");
-            escape(text, out);
+            json::quote(text, out);
             out.push('}');
         }
         Kind::Comment(label) => {
@@ -45,7 +30,7 @@ fn node(engine: &engine::Engine, id: NodeId, out: &mut String) -> bool {
                 return false;
             }
             out.push_str("{\"comment\":");
-            escape(label, out);
+            json::quote(label, out);
             out.push('}');
         }
         Kind::Fragment => {
@@ -54,17 +39,17 @@ fn node(engine: &engine::Engine, id: NodeId, out: &mut String) -> bool {
         }
         Kind::Element { tag, .. } => {
             out.push_str(&format!("{{\"id\":{id},\"tag\":"));
-            escape(tag, out);
+            json::quote(tag, out);
             out.push_str(",\"attrs\":[");
             for (at, (name, value)) in dom.attributes(id).into_iter().enumerate() {
                 if at > 0 {
                     out.push(',');
                 }
                 out.push('[');
-                escape(&name, out);
+                json::quote(&name, out);
                 out.push(',');
                 match value {
-                    Some(value) => escape(&value, out),
+                    Some(value) => json::quote(&value, out),
                     None => out.push_str("null"),
                 }
                 out.push(']');
@@ -72,7 +57,7 @@ fn node(engine: &engine::Engine, id: NodeId, out: &mut String) -> bool {
             out.push(']');
             if let Some(live) = engine.values.get(&id) {
                 out.push_str(",\"live\":");
-                escape(live, out);
+                json::quote(live, out);
             }
             out.push_str(",\"kids\":[");
             kids(engine, id, out, false);

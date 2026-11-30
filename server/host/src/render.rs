@@ -1,6 +1,6 @@
 //! Components, rendered on the server with the one engine (D-158): a page of them
 //! (`render_page`) as the document the browser hydrates, by rocx-engine in its server mode
-//! (engine/src/server.rs), which replaced signals.rs here. The engine runs the page's box as its
+//! (engine/src/server.rs). The engine runs the page's box as its
 //! root, each hole once with nothing tracked or waiting, and writes the HTML; this hands it what is
 //! the server's:
 //!
@@ -77,7 +77,7 @@ fn engine_crash(why: String) -> ! {
 pub fn render_page(page: roc::Page) -> Result<Rendered, Crash> {
     let here = hosted::asked().map(|asked| asked.target).unwrap_or_default();
     let scripts = crate::files::script_tags();
-    let around = Around { scripts: &scripts, version: crate::http::version(), without_secrets: &without_secrets };
+    let around = Around { scripts: &scripts, version: crate::http::version() };
     let platform: Rc<dyn Platform> = Rc::new(Server);
     let done = page.rendering(|| engine_server::render(platform, here, roc::page_box(&page), &around));
     if let Ok(done) = &done
@@ -133,53 +133,6 @@ impl Platform for Server {
     fn enhanced(&self, said: &[(String, String)]) -> Vec<String> {
         enhanced_attributes(said)
     }
-
-    fn shown(&self, json: &str) -> String {
-        serde_json::from_str::<serde_json::Value>(json).map(|value| value.to_string()).unwrap_or_default()
-    }
-}
-
-/// The flash's JSON (`{"url":…,"input":…,…}`, its `input` a form's body) without the fields the
-/// page has as `<input type="password">` (`secrets`): what was typed in one never reaches the page,
-/// not even in its note for the browser. As it was when it has none of them.
-fn without_secrets(flash: &str, secrets: &[String]) -> String {
-    if secrets.is_empty() {
-        return flash.to_string();
-    }
-    let Ok(serde_json::Value::Object(mut kept)) = serde_json::from_str::<serde_json::Value>(flash) else { return flash.to_string() };
-    let Some(input) = kept.get("input").and_then(serde_json::Value::as_str) else { return flash.to_string() };
-    let fields: Vec<&str> = input.split('&').filter(|field| !field.is_empty()).collect();
-    let left: Vec<&str> = fields.iter().copied().filter(|field| !secrets.contains(&form_decoded(field.split('=').next().unwrap_or("")))).collect();
-    if left.len() == fields.len() {
-        return flash.to_string();
-    }
-    kept.insert("input".into(), serde_json::Value::String(left.join("&")));
-    serde_json::to_string(&kept).unwrap_or_else(|_| flash.to_string())
-}
-
-/// A form's field name as a browser encodes it, decoded: `+` a space, `%XX` a byte.
-fn form_decoded(text: &str) -> String {
-    let bytes = text.as_bytes();
-    let mut out = Vec::with_capacity(bytes.len());
-    let mut at = 0;
-    while at < bytes.len() {
-        let hex = |index: usize| bytes.get(index).and_then(|byte| (*byte as char).to_digit(16));
-        match (bytes[at], hex(at + 1), hex(at + 2)) {
-            (b'%', Some(high), Some(low)) => {
-                out.push((high * 16 + low) as u8);
-                at += 3;
-            }
-            (b'+', _, _) => {
-                out.push(b' ');
-                at += 1;
-            }
-            (byte, _, _) => {
-                out.push(byte);
-                at += 1;
-            }
-        }
-    }
-    String::from_utf8_lossy(&out).into_owned()
 }
 
 // ---- Requests answered in the process ----
@@ -344,7 +297,7 @@ fn enhanced_attributes(said: &[(String, String)]) -> Vec<String> {
         };
         let Some(ready) = found else { return Vec::new() };
         let number = |name: &str| written(name).and_then(|v| v.trim().parse::<u32>().ok()).filter(|n| *n > 0);
-        let mut out = vec![format!("srcset=\"{}\"", escape(&ready.srcset()))];
+        let mut out = vec![format!("srcset=\"{}\"", rocx_engine::html::escaped(&ready.srcset()))];
         if written("sizes").is_none() {
             out.push(match number("width") {
                 Some(width) => format!("sizes=\"(max-width: {width}px) 100vw, {width}px\""),
@@ -377,18 +330,3 @@ fn enhanced_attributes(said: &[(String, String)]) -> Vec<String> {
     }
 }
 
-#[cfg(feature = "images")]
-fn escape(text: &str) -> String {
-    let mut out = String::with_capacity(text.len());
-    for c in text.chars() {
-        match c {
-            '&' => out.push_str("&amp;"),
-            '<' => out.push_str("&lt;"),
-            '>' => out.push_str("&gt;"),
-            '"' => out.push_str("&quot;"),
-            '\'' => out.push_str("&#39;"),
-            c => out.push(c),
-        }
-    }
-    out
-}

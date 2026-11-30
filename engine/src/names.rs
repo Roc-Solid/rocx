@@ -1,8 +1,8 @@
 //! What markup may name (D-079), for every front end and the server: an element's tag a plain
 //! name, an attribute's a plain name that isn't an inline handler (`on…`), and a `<script>` only as
 //! a `.rocx` file has it (its text as written, `raw`). Markup built by hand in Roc (`Html.element`,
-//! `Html.attr`) can name anything; what may not be is never made, and said once (runtime.js's
-//! `writable`, signals.rs's `plain_tag` and `plain_attribute`, `Html.to_str`'s rule).
+//! `Html.attr`) can name anything; what may not be is never made, and said once (`plain_tag`,
+//! `plain_attribute`, and `Html.to_str`'s rule).
 
 use crate::json::Value;
 
@@ -39,7 +39,7 @@ pub(crate) fn named_kind(kind: &str) -> bool {
     matches!(kind, "v" | "o" | "oo" | "vo" | "f" | "fo")
 }
 
-/// Why a name isn't written, as runtime.js said it.
+/// Why a name isn't written, as the console says it.
 pub(crate) fn refusal(what: &str) -> alloc::string::String {
     alloc::format!("rocx: {what} isn't written: a page can't have that name (D-079). Markup built by hand (Html.element, Html.attr) names only plain elements and attributes, never an inline handler (on…) or a <script> of data")
 }
@@ -59,7 +59,7 @@ mod tests {
         for name in ["class", "data-ok", "xml:lang", "aria-current", "x_y", "a.b", "no"] {
             assert!(plain_attribute(name), "{name}");
         }
-        // Any name that begins with `on`, as runtime.js's and signals.rs's rule has it ("one" too).
+        // Any name that begins with `on` ("one" too).
         for name in ["onclick", "ONLOAD", "onfocus", "on", "one", "a\"b", "x onmouseover=alert(1)", "", "1a"] {
             assert!(!plain_attribute(name), "{name}");
         }

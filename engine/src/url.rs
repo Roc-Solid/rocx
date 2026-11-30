@@ -1,7 +1,8 @@
 //! URLs as the phone needs them (D-138): a reference resolved against the URL it appears on (a
 //! redirect's `location`, a link's `href`, `Router.navigate!`'s target), as a browser's `new
 //! URL(reference, base)` does for HTTP URLs (RFC 3986 §5.2: dot segments removed), and an absolute
-//! URL taken apart into its origin, path, query and hash.
+//! URL taken apart into its origin, path, query and hash. And `%XX` decoded (`decode`), for every
+//! host: the server's paths, queries and forms, the phones'.
 
 use crate::prelude::*;
 
@@ -103,6 +104,53 @@ impl Url {
     }
 }
 
+/// `text` with each `%XX` the byte it stands for, and with `+` a space when `plus_is_space` (a
+/// query's or a form's fields, `application/x-www-form-urlencoded`), as a browser's URL parser and
+/// `URLSearchParams` read them: a `%` without two hex digits after it stays as written (`%zz`,
+/// `%+f`), and bytes that aren't UTF-8 are U+FFFD.
+pub fn decode(text: &str, plus_is_space: bool) -> String {
+    if !text.contains('%') && !(plus_is_space && text.contains('+')) {
+        return text.to_string();
+    }
+    String::from_utf8_lossy(&bytes_of(text, plus_is_space, false).unwrap_or_default()).into_owned()
+}
+
+/// `decode` of a path's segment, strictly: none when a `%` isn't two hex digits' escape or the
+/// bytes aren't UTF-8 (a path that can't be decoded is no page's).
+pub fn decode_strict(text: &str) -> Option<String> {
+    String::from_utf8(bytes_of(text, false, true)?).ok()
+}
+
+/// The bytes `text` stands for; none when `strict` and a `%` isn't an escape.
+fn bytes_of(text: &str, plus_is_space: bool, strict: bool) -> Option<Vec<u8>> {
+    let hex = |byte: Option<&u8>| match *byte? {
+        byte @ b'0'..=b'9' => Some(byte - b'0'),
+        byte @ b'a'..=b'f' => Some(byte - b'a' + 10),
+        byte @ b'A'..=b'F' => Some(byte - b'A' + 10),
+        _ => None,
+    };
+    let bytes = text.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut at = 0;
+    while at < bytes.len() {
+        match bytes[at] {
+            b'%' => match (hex(bytes.get(at + 1)), hex(bytes.get(at + 2))) {
+                (Some(high), Some(low)) => {
+                    out.push(high << 4 | low);
+                    at += 3;
+                    continue;
+                }
+                _ if strict => return None,
+                _ => out.push(b'%'),
+            },
+            b'+' if plus_is_space => out.push(b' '),
+            byte => out.push(byte),
+        }
+        at += 1;
+    }
+    Some(out)
+}
+
 /// A path with its `.` and `..` segments taken out (RFC 3986 §5.2.4).
 fn remove_dots(path: &str) -> String {
     let mut out: Vec<&str> = Vec::new();
@@ -167,5 +215,20 @@ mod tests {
         assert_eq!(base.join("/../..").unwrap().path, "/");
         assert!(base.join("mailto:someone@acme.example").is_none());
         assert!(base.join("tel:+15550100").is_none());
+    }
+
+    #[test]
+    fn escapes_are_decoded_as_a_browser_reads_them() {
+        assert_eq!(decode("caf%C3%A9%2Fa%20b+c", false), "café/a b+c");
+        assert_eq!(decode("a+b%2Bc", true), "a b+c", "a form's: + is a space, %2B a plus");
+        // What isn't an escape stays as written: `u8::from_str_radix` took `+f` for 15.
+        assert_eq!(decode("%+f%zz%4%", false), "%+f%zz%4%");
+        assert_eq!(decode("%-1", true), "%-1");
+        assert_eq!(decode("%ff", false), "\u{fffd}", "not UTF-8");
+        assert_eq!(decode_strict("caf%c3%a9"), Some("café".into()));
+        assert_eq!(decode_strict("a+b"), Some("a+b".into()), "a path's + is a plus");
+        for broken in ["%zz", "%+f", "%4", "%", "%ff"] {
+            assert_eq!(decode_strict(broken), None, "{broken}");
+        }
     }
 }

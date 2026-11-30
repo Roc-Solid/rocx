@@ -2062,7 +2062,9 @@ tests.
 every function Roc can call (the glue's runtime and hosted symbols, every exported function, the
 `RocHost` callbacks) begins with `let _host = preempt::host();` (D-057), and every hosted function
 of the engine's (`engine/src/hosted.rs`, the server's symbols for web/platform's part of `Host.roc`)
-with `let _host = roc::entered();`, which sets the same flag through the server's hooks.
+with `let _host = roc::entered();`, which sets the same flag through the server's hooks. It also
+checks that `platform/Host.roc` declares each of web/platform's `Host.roc` hosted functions with
+the same type: its signals section is a copy, and the engine defines them once for both.
 
 Elsewhere: `site/test/site.test.mjs` runs the docs site on this platform, in Chromium, and compares
 its pages with the site's browser half rendering them in Node (the same engine, in wasm); `test/check-sql.test.mjs` covers

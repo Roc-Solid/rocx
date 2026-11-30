@@ -1,24 +1,23 @@
-//! web/platform's hosted functions (`Host.roc`, 68 of them), as every front end does them: each is the
-//! symbol the app's Roc calls (`roc_<name>`), with the glue's C signature
-//! (`roc_platform_abi.rs`), and does what web/runtime.js's `js_<name>` import does, through the
-//! engine. One that ends the running computation (a read that waits, a failure) lets go of what
-//! it holds first, then jumps (`roc::abort`).
+//! web/platform's hosted functions (`Host.roc`, 68 of them), as every front end does them: each is
+//! the symbol the app's Roc calls (`roc_<name>`), with the glue's C signature
+//! (`roc_platform_abi.rs`), and does its work through the engine. One that ends the running
+//! computation (a read that waits, a failure) lets go of what it holds first, then jumps
+//! (`roc::abort`).
 //!
 //! `live_publish!` fails, as the browser's does (it is the server's). `Browser.call!` goes to the
-//! platform (`Platform::call`), and so do the clock's reads (`Platform::epoch_ms`). `request!` and `status!` answer
-//! what the browser's do: nothing. Navigation (`navigate!`, `is_routing!`, leaving) is nav.rs's
-//! (D-138), live updates (`listen!`, channels) live.rs's (D-140).
+//! platform (`Platform::call`), and so do the clock's reads (`Platform::epoch_ms`). `request!` and
+//! `status!` answer what the browser's do: nothing. Navigation (`navigate!`, `is_routing!`,
+//! leaving) is nav.rs's (D-138), live updates (`listen!`, channels) live.rs's (D-140).
 //!
-//! On the server (the `server` feature, D-158) these are the server's symbols too, as
-//! server/host's signals.rs's were: each begins by saying the host's code runs (`roc::entered`, the
-//! server's preemption flag, D-057), and does what signals.rs did. While a page renders (an engine
-//! is current, in server mode: `server.rs`) nothing is tracked or waits, no effect, timer, cleanup,
-//! listen or subscription is made (their boxes let go of, the hole that made them not static), no
-//! template (0), and what only the browser does (a handler's writes, navigation, `Browser.call!`,
-//! submissions) is nothing or a failure, as before. Called while no page renders (a handler of the
-//! server's, a job), what needs a render fails, as signals.rs's did (`OUTSIDE`). The server's own
-//! (`request!`, `location!`, `status!`, `fetch!`, `revalidate!`, `publish!`, the clock) are
-//! server/host's, and left out here.
+//! On the server (the `server` feature, D-158) these are the server's symbols too: each begins by
+//! saying the host's code runs (`roc::entered`, the server's preemption flag, D-057). While a page
+//! renders (an engine is current, in server mode: `server.rs`) nothing is tracked or waits, no
+//! effect, timer, cleanup, listen or subscription is made (their boxes let go of, the hole that
+//! made them not static), no template (0), and what only the browser does (a handler's writes,
+//! navigation, `Browser.call!`, submissions) is nothing or a failure, as before. Called while no
+//! page renders (a handler of the server's, a job), what needs a render fails (`OUTSIDE`). The
+//! server's own (`request!`, `location!`, `status!`, `fetch!`, `revalidate!`, `publish!`, the
+//! clock) are server/host's, and left out here.
 //!
 //! With the `render` feature alone (a browser's wasm built for the tests: web/host's `render`), the
 //! same server semantics hold while a server render's engine is current (`serving`, run-time), and
@@ -44,7 +43,7 @@ fn handed(boxed: Callable) -> Callable {
 }
 
 /// Why a hosted function that needs a page being rendered fails without one (a server's handler,
-/// a job): signals.rs's words.
+/// a job).
 #[cfg(feature = "server")]
 const OUTSIDE: &str = "a signals effect outside a server render: components render in a page";
 

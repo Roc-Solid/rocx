@@ -208,7 +208,8 @@ fn within(ip: IpAddr, range: IpAddr, bits: u8) -> bool {
     }
 }
 
-/// `%xx` in a URL's user or password, as the bytes they stand for.
+/// `%xx` in a URL's user or password, as the bytes they stand for: rocx-engine's `url::decode`, which
+/// this module, compiled alone, can't call.
 fn percent_decoded(text: &str) -> String {
     let bytes = text.as_bytes();
     let mut out = Vec::with_capacity(bytes.len());

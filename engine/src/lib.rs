@@ -1,6 +1,6 @@
 //! rocx-engine: one engine for every front end (spike/one-engine/PLAN.md). Roc's hosted calls
 //! (web/platform's `Host.roc`), the reactive engine (signals, memos, effects, owners, `<Loading>` and
-//! `<Errored>`, rows and templates; web/runtime.js's, in Rust), the markup's reader, the document it
+//! `<Errored>`, rows and templates), the markup's reader, the document it
 //! builds (`dom.rs`, with the comments' labels the server writes), navigation, actions, submissions
 //! and channels (`nav.rs`, `live.rs`), transitions' and glides' decisions, events' dispatch and head
 //! tags.
@@ -47,8 +47,6 @@ pub mod roc;
 #[cfg(feature = "render")]
 pub mod server;
 pub mod url;
-#[cfg(all(target_arch = "wasm32", feature = "web"))]
-mod web;
 
 /// Built for a browser alone (the `browser` feature, web/host's, without `render`): a run-time branch
 /// only a phone or the server takes (`Platform::defaults`, a document that records no ops) is left

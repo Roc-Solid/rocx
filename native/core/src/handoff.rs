@@ -35,7 +35,7 @@
 //! without the step (404), a phone with no Google account on it, or any other failure: the tab, as
 //! above.
 
-use crate::url::Url;
+use crate::url::{Url, decode};
 use crate::{Level, engine, json, log, nav};
 use std::cell::RefCell;
 use std::path::PathBuf;
@@ -422,31 +422,7 @@ pub fn sha256(data: &[u8]) -> [u8; 32] {
 
 /// A query's value (`application/x-www-form-urlencoded`), decoded; "" when it isn't there.
 fn field(query: &str, name: &str) -> String {
-    query.split('&').find_map(|pair| pair.strip_prefix(name).and_then(|rest| rest.strip_prefix('='))).map(decode).unwrap_or_default()
-}
-
-fn decode(text: &str) -> String {
-    let bytes = text.as_bytes();
-    let mut out = Vec::with_capacity(bytes.len());
-    let mut at = 0;
-    while at < bytes.len() {
-        let escaped = bytes.get(at + 1..at + 3).and_then(|pair| std::str::from_utf8(pair).ok()).and_then(|pair| u8::from_str_radix(pair, 16).ok());
-        match (bytes[at], escaped) {
-            (b'%', Some(byte)) => {
-                out.push(byte);
-                at += 3;
-            }
-            (b'+', _) => {
-                out.push(b' ');
-                at += 1;
-            }
-            (byte, _) => {
-                out.push(byte);
-                at += 1;
-            }
-        }
-    }
-    String::from_utf8_lossy(&out).into_owned()
+    query.split('&').find_map(|pair| pair.strip_prefix(name).and_then(|rest| rest.strip_prefix('='))).map(|value| decode(value, true)).unwrap_or_default()
 }
 
 fn encode(text: &str) -> String {

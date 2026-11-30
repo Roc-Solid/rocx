@@ -6,7 +6,7 @@ import Host
 ## { ms: 50 })` calls the function the page gave the runtime as `vibrate`, with the argument as JSON,
 ## parsed, as Elm's ports do:
 ##
-##     Runtime.load(wasm, { effects: { vibrate: ({ ms }) => navigator.vibrate(ms) } })
+##     Engine.load(wasm, { effects: { vibrate: ({ ms }) => navigator.vibrate(ms) } })
 ##
 ## (or `window.rocxEffects = { vibrate… }`, for a page start.js wakes up). A plugin's script
 ## (`Plugin.scripts`, which every page loads before start.js) registers its effects on

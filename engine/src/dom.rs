@@ -1,8 +1,7 @@
-//! The engine's own document: what `web/runtime.js` builds in the browser's DOM, built here instead
-//! (elements, text, the comments that mark a hole's range, fragments), so the engine can follow the
-//! browser's step by step. A phone never sees it: rocx-native's `native.rs` turns it into native
-//! views after each flush. The browser's DOM backend applies its ops (`ops`), and the server writes
-//! it as HTML.
+//! The engine's own document: what the browser's DOM holds, built here instead (elements, text, the
+//! comments that mark a hole's range, fragments), so the engine can follow the browser's step by
+//! step. A phone never sees it: rocx-native's `native.rs` turns it into native views after each
+//! flush. The browser's DOM backend applies its ops (`ops`), and the server writes it as HTML.
 //!
 //! So that the server's HTML and the browser's hydration build on it, it says what the server
 //! writes (spike/one-engine/REPORT.md, "The server"):
@@ -130,7 +129,7 @@ pub struct Dom {
     /// own (the browser's, `Platform::ops`) has them; a phone reads the document itself.
     pub recording: bool,
     /// While `recording`: every change since the last flush, as ops for the page's JavaScript to
-    /// make on its own DOM (`web.rs`):
+    /// make on its own DOM (web/host's `send`, web/engine.js's `applyBatch`):
     ///
     /// ```text
     /// 1 ELEMENT id tag   2 TEXT id data   3 COMMENT id label   4 FRAGMENT id
@@ -380,7 +379,7 @@ impl Dom {
     }
 
     /// 16 REMADE start: what the range `start` opens shows was made anew (a markup hole run again),
-    /// which the page tells its observer of as runtime.js told it (a patch of its parent).
+    /// which the page tells its observer of (a patch of its parent).
     pub fn remade_op(&mut self, start: NodeId) {
         self.op(16, &[start as u32], &[]);
     }
@@ -571,10 +570,6 @@ impl Dom {
         self.nodes[node].first
     }
 
-    pub fn last_child(&self, node: NodeId) -> Option<NodeId> {
-        self.nodes[node].last
-    }
-
     pub fn previous_sibling(&self, node: NodeId) -> Option<NodeId> {
         self.nodes[node].prev
     }
@@ -698,18 +693,6 @@ impl Dom {
         self.let_go(inside)
     }
 
-    /// A range and what it shows, moved into a fragment (`collectRange`).
-    pub fn collect_range(&mut self, range: Range) -> NodeId {
-        let fragment = self.fragment();
-        let mut nodes = vec![range.start];
-        nodes.extend(self.inside(range));
-        nodes.push(range.end);
-        for node in nodes {
-            self.append(fragment, node);
-        }
-        fragment
-    }
-
     /// A range and what it shows, moved before `before` in `parent`, node by node.
     pub fn move_range(&mut self, range: Range, parent: NodeId, before: Option<NodeId>) {
         let mut at = Some(range.start);
@@ -720,16 +703,6 @@ impl Dom {
                 break;
             }
             at = next;
-        }
-    }
-
-    /// A range and what it shows, taken off the page (`removeRange`).
-    pub fn remove_range(&mut self, range: Range) {
-        let mut nodes = vec![range.start];
-        nodes.extend(self.inside(range));
-        nodes.push(range.end);
-        for node in nodes {
-            self.detach(node);
         }
     }
 

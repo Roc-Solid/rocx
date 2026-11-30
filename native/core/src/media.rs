@@ -10,6 +10,7 @@
 //! A picked file (`file://`, D-139's file inputs) is its own file. A failure shows nothing, as a
 //! browser's broken image does (without its icon).
 
+use crate::url::decode;
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::hash::{Hash, Hasher};
@@ -148,7 +149,7 @@ fn now_secs() -> u64 {
 /// fetched (with the app's cookies) and kept.
 fn load(url: &str, dir: &Path) -> Image {
     if let Some(path) = url.strip_prefix("file://") {
-        let path = percent_decoded(path);
+        let path = decode(path, false);
         return match std::fs::read(&path) {
             Ok(bytes) => sized(path, &bytes),
             Err(why) => Image::Failed(why.to_string()),
@@ -211,24 +212,6 @@ pub fn kept_for(cache_control: Option<&str>) -> Option<u64> {
         }
     }
     max_age.filter(|age| *age > 0)
-}
-
-fn percent_decoded(text: &str) -> String {
-    let bytes = text.as_bytes();
-    let mut out = Vec::with_capacity(bytes.len());
-    let mut at = 0;
-    while at < bytes.len() {
-        if bytes[at] == b'%'
-            && let Some(byte) = text.get(at + 1..at + 3).and_then(|hex| u8::from_str_radix(hex, 16).ok())
-        {
-            out.push(byte);
-            at += 3;
-            continue;
-        }
-        out.push(bytes[at]);
-        at += 1;
-    }
-    String::from_utf8_lossy(&out).into_owned()
 }
 
 // ---- An image's size, from its header ----

@@ -40,7 +40,9 @@ pub enum Level {
 
 /// A request the engine makes (a read's, a submission's, a navigation's document, a stylesheet's):
 /// its answer goes to `engine::answered(id, …)`. `retry`: a refused connection is tried again for a
-/// while (a server being restarted); a stylesheet's isn't (the first frame waits for it).
+/// while (a server being restarted); a stylesheet's isn't (the first frame waits for it). A browser,
+/// which can't tell a refused connection from one lost after the body went out, tries only a GET
+/// again (web/engine.js's `request`).
 #[derive(Clone, Debug)]
 pub struct Request {
     pub id: u64,
@@ -307,13 +309,6 @@ pub trait Platform {
     /// build's page waits for its photos: the render pauses).
     fn enhanced(&self, _said: &[(String, String)]) -> Vec<String> {
         Vec::new()
-    }
-
-    /// A hole's answer that isn't a string (`json`: a number, a list…), as text, as JS's
-    /// `String(value)` prints it; the server's as serde_json writes it, as it always did. Server
-    /// mode, under the borrow.
-    fn shown(&self, json: &str) -> String {
-        json.trim().to_string()
     }
 }
 

@@ -18,6 +18,7 @@
 //! `<foreignObject>`, a `<symbol>`'s own viewBox) warns once and is left out, as the CSS a phone
 //! doesn't do is.
 
+use rocx_engine::json;
 use std::fmt::Write as _;
 
 /// An affine matrix, as SVG's `matrix(a b c d e f)`.
@@ -649,17 +650,17 @@ impl Drawing {
         if fill.is_none() && stroke.is_none() {
             return;
         }
-        let mut item = format!("{{\"d\":{}", json(d));
+        let mut item = format!("{{\"d\":{}", json::quoted(d));
         if let Some(fill) = fill {
-            let _ = write!(item, ",\"fill\":{}", json(&fill));
+            let _ = write!(item, ",\"fill\":{}", json::quoted(&fill));
         }
         if let Some(stroke) = stroke {
-            let _ = write!(item, ",\"stroke\":{},\"width\":{}", json(&stroke), trim(style.stroke_width));
+            let _ = write!(item, ",\"stroke\":{},\"width\":{}", json::quoted(&stroke), trim(style.stroke_width));
             if style.cap != "butt" {
-                let _ = write!(item, ",\"cap\":{}", json(&style.cap));
+                let _ = write!(item, ",\"cap\":{}", json::quoted(&style.cap));
             }
             if style.join != "miter" {
-                let _ = write!(item, ",\"join\":{}", json(&style.join));
+                let _ = write!(item, ",\"join\":{}", json::quoted(&style.join));
             }
             if !style.dash.is_empty() {
                 let dash: Vec<String> = style.dash.iter().map(|step| trim(*step)).collect();
@@ -681,12 +682,12 @@ impl Drawing {
             return;
         }
         let Some(fill) = style.resolve(&style.fill, style.fill_opacity) else { return };
-        let mut item = format!("{{\"text\":{},\"x\":{},\"y\":{},\"size\":{},\"fill\":{}", json(&text), trim(x), trim(y), trim(style.font_size), json(&fill));
+        let mut item = format!("{{\"text\":{},\"x\":{},\"y\":{},\"size\":{},\"fill\":{}", json::quoted(&text), trim(x), trim(y), trim(style.font_size), json::quoted(&fill));
         if style.anchor != "start" {
-            let _ = write!(item, ",\"anchor\":{}", json(&style.anchor));
+            let _ = write!(item, ",\"anchor\":{}", json::quoted(&style.anchor));
         }
         if style.font_weight != "400" {
-            let _ = write!(item, ",\"weight\":{}", json(&style.font_weight));
+            let _ = write!(item, ",\"weight\":{}", json::quoted(&style.font_weight));
         }
         if style.tabular {
             item.push_str(",\"tabular\":true");
@@ -712,24 +713,6 @@ fn matrix_field(item: &mut String, matrix: Matrix) {
         let values: Vec<String> = matrix.0.iter().map(|value| trim(*value)).collect();
         let _ = write!(item, ",\"m\":[{}]", values.join(","));
     }
-}
-
-fn json(text: &str) -> String {
-    let mut out = String::with_capacity(text.len() + 2);
-    out.push('"');
-    for char in text.chars() {
-        match char {
-            '"' => out.push_str("\\\""),
-            '\\' => out.push_str("\\\\"),
-            '\n' => out.push_str("\\n"),
-            char if (char as u32) < 0x20 => {
-                let _ = write!(out, "\\u{:04x}", char as u32);
-            }
-            char => out.push(char),
-        }
-    }
-    out.push('"');
-    out
 }
 
 /// A `viewBox`'s four numbers, if it has a positive size.

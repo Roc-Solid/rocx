@@ -8,7 +8,9 @@
 // The one engine's hosted functions (engine/src/hosted.rs, the server's symbols for web/platform's
 // part of Host.roc since D-158) begin with `let _host = roc::entered();`, which sets
 // the same flag through the server's hooks (`render::HOOKS`); those left out of the server's build
-// (`#[cfg(not(feature = "server"))]`) are the server's own here.
+// (`#[cfg(not(feature = "server"))]`) are the server's own here. And server/platform/Host.roc's
+// signals section, a copy of web/platform/Host.roc's declarations that nothing else checks, is
+// compared with them: a type that drifted would break the C ABI hosted.rs implements unseen.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
@@ -81,4 +83,28 @@ test("the guard's trampoline says Roc runs only once its jump target is set, and
 	const roc = sources.find((each) => each.name === "roc.rs").text;
 	assert.match(roc, /extern "C" fn run<F: FnOnce\(\) -> R, R>\(data: \*mut c_void\) \{[\s\S]*?let was = preempt::enter_roc\(\);\s*slot\.out = Some\(call\(\)\);\s*preempt::restore\(was\);/);
 	assert.match(roc, /let in_roc = preempt::in_roc\(\);[\s\S]*?rocx_guarded\(run::<F, R>[\s\S]*?preempt::restore\(in_roc\);/);
+});
+
+/** A Host.roc's hosted functions, by name (`keep!`), each with its type, whitespace made single
+ * (a type that goes on over more deeply indented lines joined to it). */
+function hostedOf(file) {
+	const found = new Map();
+	const lines = readFileSync(file, "utf8").split("\n");
+	for (let at = 0; at < lines.length; at++) {
+		const match = /^\t([a-z_0-9]+!) : (.+)$/.exec(lines[at]);
+		if (!match) continue;
+		let type = match[2];
+		while (at + 1 < lines.length && /^\t\t\S/.test(lines[at + 1]) && !/^\t\t#/.test(lines[at + 1])) type += ` ${lines[++at].trim()}`;
+		found.set(match[1], type.replace(/\s+/g, " ").trim());
+	}
+	return found;
+}
+
+test("server/platform/Host.roc declares each of web/platform/Host.roc's hosted functions, with the same type: the engine defines them once (engine/src/hosted.rs) for both, and the modules the server copies from web/platform call them", () => {
+	const platforms = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
+	const web = hostedOf(join(platforms, "web", "platform", "Host.roc"));
+	const server = hostedOf(join(platforms, "server", "platform", "Host.roc"));
+	assert.ok(web.size > 60, `web/platform/Host.roc's hosted functions: ${web.size}`);
+	const differ = [...web].filter(([name, type]) => server.get(name) !== type).map(([name, type]) => `${name} : ${type} (the server's: ${server.get(name) ?? "none"})`);
+	assert.deepEqual(differ, [], "copy web/platform/Host.roc's declaration into server/platform/Host.roc's signals section");
 });

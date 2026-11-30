@@ -1,6 +1,5 @@
 //! Navigation (D-040), in the browser and on a phone since D-158: written for the phone (D-138) as
-//! web/runtime.js did it, where a phone keeps a history of the app's own in place of the browser's.
-//! Each function says which of runtime.js's it follows.
+//! the browser did it, where a phone keeps a history of the app's own in place of the browser's.
 //!
 //! - **Where the app is** (`Router.location!`) is a source: what reads it in markup or a memo runs
 //!   again when it changes (the generated `Root`'s route memo, a layout's header), and a level that
@@ -55,7 +54,7 @@ pub struct Entry {
     pub scroll: (f32, f32),
 }
 
-/// How a navigation goes (runtime.js's `navigate`'s options).
+/// How a navigation goes: `navigate!`'s options.
 #[derive(Clone, Debug, Default)]
 pub struct Options {
     pub replace: bool,
@@ -183,13 +182,13 @@ pub struct Nav {
 }
 
 impl Nav {
-    /// Whether a navigation is on its way (runtime.js's `navigation`, for the tests).
+    /// Whether a navigation is on its way (for the tests).
     pub fn navigating(&self) -> bool {
         self.navigation.is_some()
     }
 }
 
-/// How many leaves are kept for a `Leave.retry!` (runtime.js's `LEAVES`).
+/// How many leaves are kept for a `Leave.retry!`.
 const LEAVES: usize = 16;
 
 // ---- Where the app is ----
@@ -212,24 +211,7 @@ pub fn target(of: &str) -> String {
 
 /// The segments of a path, decoded; none for one that can't be.
 pub(crate) fn segments(path: &str) -> Option<Vec<String>> {
-    path.split('/').filter(|part| !part.is_empty()).map(decode).collect()
-}
-
-fn decode(text: &str) -> Option<String> {
-    let bytes = text.as_bytes();
-    let mut out = Vec::with_capacity(bytes.len());
-    let mut at = 0;
-    while at < bytes.len() {
-        if bytes[at] == b'%' {
-            let hex = core::str::from_utf8(bytes.get(at + 1..at + 3)?).ok()?;
-            out.push(u8::from_str_radix(hex, 16).ok()?);
-            at += 3;
-        } else {
-            out.push(bytes[at]);
-            at += 1;
-        }
-    }
-    String::from_utf8(out).ok()
+    path.split('/').filter(|part| !part.is_empty()).map(crate::url::decode_strict).collect()
 }
 
 /// The route table's pages (`Runtime.routeTable`).
@@ -1178,9 +1160,8 @@ fn may_leave(url: &Url, replace: bool, scroll: bool, delta: i64) -> bool {
     !engine::with(|engine| engine.nav.leaves.iter().find(|each| each.id == id).is_some_and(|each| each.prevented))
 }
 
-/// Whether a load would be stopped now (runtime.js's `probeLeave` and `guardUnload`: the browser's
-/// `beforeunload`): each leave listener asked about a leave to nowhere, as a handler whose writes
-/// are let go of. False with none.
+/// Whether a load would be stopped now (the browser's `beforeunload`): each leave listener asked
+/// about a leave to nowhere, as a handler whose writes are let go of. False with none.
 pub fn would_stop() -> bool {
     // Its listeners (`use_before_leave!`) come with navigating in place (`IN_PLACE`).
     if !IN_PLACE {
@@ -1269,7 +1250,7 @@ fn open(url: &str) {
 /// on each `<a href>` whose `aria-current` isn't its own.
 pub fn mark_links(engine: &mut engine::Engine) {
     // Only when a link may be marked otherwise: the page moved, or a link was made or its href set
-    // (runtime.js marks a link as it makes it, and every link as the page moves). Each flush walking
+    // (a link is marked as it is made, and every link as the page moves). Each flush walking
     // the document for links cost a click in a table of a thousand rows half a millisecond.
     let links = core::mem::take(&mut engine.dom.links_changed);
     if !links && engine.nav.marked_at.as_deref() == Some(engine.path.as_str()) {
@@ -1291,7 +1272,7 @@ pub fn mark_links(engine: &mut engine::Engine) {
     for (node, href) in found {
         let now = engine.dom.attr(node, "aria-current").map(str::to_string);
         // One whose markup names `aria-current` (`aria-current??={…}` too, absent while empty: as
-        // runtime.js's `ownsCurrent` and the server's writer have it), or one this host didn't mark:
+        // the server's writer has it), or one this host didn't mark:
         // its own.
         let owns = engine.dom.order(node).is_some_and(|order| order.attrs.iter().any(|(name, _)| name.eq_ignore_ascii_case("aria-current")));
         if owns || (now.is_some() && engine.nav.marked.get(&node) != Some(&now)) {
@@ -1377,7 +1358,7 @@ mod tests {
     fn pages_are_matched_as_root_matches_them() {
         let table = json::parse(r#"{"pages":[{"path":"/"},{"path":"/posts/[id]"},{"path":"/posts/new"},{"path":"/login"}],"posts":["/logout"]}"#).unwrap();
         let nav = Nav { pages: pages_of(&table), has_table: true, ..Nav::default() };
-        for (path, page) in [("/", true), ("/posts/7", true), ("/posts/new", true), ("/posts", false), ("/login", true), ("/logout", false), ("/posts/a%20b", true), ("/posts/%zz", false)] {
+        for (path, page) in [("/", true), ("/posts/7", true), ("/posts/new", true), ("/posts", false), ("/login", true), ("/logout", false), ("/posts/a%20b", true), ("/posts/%zz", false), ("/posts/%+f", false)] {
             assert_eq!(is_page(&nav, path), page, "{path}");
         }
         assert!(is_page(&Nav::default(), "/anything"), "no route table: every path");

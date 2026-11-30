@@ -43,7 +43,7 @@ pub fn set_scripts(urls: Vec<String>) {
 /// writes them where it writes the document's end, `engine/src/server.rs`).
 pub fn script_tags() -> String {
     let scripts = SCRIPTS.read().unwrap_or_else(|poisoned| poisoned.into_inner());
-    scripts.iter().map(|url| format!(r#"<script type="module" data-rocx src="{}"></script>"#, url.replace('&', "&amp;").replace('"', "&quot;"))).collect()
+    scripts.iter().map(|url| format!(r#"<script type="module" data-rocx src="{}"></script>"#, rocx_engine::html::escaped(url))).collect()
 }
 
 /// The answer for a request at `path`, if a plugin has a file there.

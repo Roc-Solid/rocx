@@ -759,6 +759,9 @@ as a value; `endpoint.with_query(query)` adds a query). Both go through `Host.fe
 - In the browser, the engine's `fetch_for` asks engine.js to fetch it from the server
   (`Platform::request`, `accept: application/json`). Until the answer is in, the read waits ([Waiting](#waiting-reads-that-arent-in-yet)). An answer that isn't
   200 fails the reader, and the nearest `<Errored>` shows why.
+- A GET (a read, a page's document) that gets no answer at all (a server being restarted) is
+  asked again for 3 s (engine.js's `RETRY`) before it fails. A submission isn't: the browser can't
+  tell a refused connection from one lost after the body went out.
 - A computation's answers are kept by method, URL and body, so a run again reads them without
   asking. The answers a run didn't ask for are dropped.
 - While hydrating, a read the page's answers script has is answered from it.

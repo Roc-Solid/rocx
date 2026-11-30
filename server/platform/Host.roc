@@ -305,7 +305,8 @@ Host := [].{
 	# ---- Signals: what the signals modules (Html, Solid, Show, For, Context, Server, Call, copied
 	# from web/platform) ask of a host. Here the host renders a page of components on the server
 	# with the one engine (rocx-engine's server mode, `engine/src/server.rs`, whose `hosted.rs`
-	# defines these, D-158): each hole run once, nothing tracked, nothing waiting. ----
+	# defines these, D-158): each hole run once, nothing tracked, nothing waiting. Each declared
+	# as web/platform/Host.roc declares it (server/test/host-entries.test.mjs checks). ----
 
 	## Keeps a computation, handler or fallback; its id goes in the markup's JSON.
 	keep! : Box(() => Str) => U64

@@ -617,19 +617,9 @@ mod ship {
                 Level::Warn => "W",
                 Level::Error => "E",
             };
-            out.push_str(&format!("{{\"level\":\"{level}\",\"text\":\""));
-            for char in text.chars() {
-                match char {
-                    '"' => out.push_str("\\\""),
-                    '\\' => out.push_str("\\\\"),
-                    '\n' => out.push_str("\\n"),
-                    '\r' => out.push_str("\\r"),
-                    '\t' => out.push_str("\\t"),
-                    char if (char as u32) < 0x20 => out.push_str(&format!("\\u{:04x}", char as u32)),
-                    char => out.push(char),
-                }
-            }
-            out.push_str("\"}");
+            out.push_str(&format!("{{\"level\":\"{level}\",\"text\":"));
+            rocx_native::json::quote(text, &mut out);
+            out.push('}');
         }
         out.push(']');
         out

@@ -387,11 +387,6 @@ impl Sheet {
         !self.active_rules.is_empty()
     }
 
-    /// Whether the page has view transitions' rules at all.
-    pub fn has_view_transitions(&self) -> bool {
-        !self.view_transitions.is_empty()
-    }
-
     fn warn(&mut self, said: String) {
         if !self.warnings.contains(&said) {
             self.warnings.push(said);

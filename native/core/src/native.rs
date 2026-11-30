@@ -51,6 +51,7 @@
 use crate::css::{self, Computed, Pseudo, State};
 use crate::dom::{Dom, Kind, NodeId};
 use crate::engine::{self, Engine};
+use crate::json;
 use crate::layout::{self, Content, Role};
 use crate::controls;
 use crate::media;
@@ -263,13 +264,13 @@ struct Screen {
 }
 
 /// The phone asks for less motion (Android's "remove animations", D-142): `prefers-reduced-motion:
-/// reduce` holds, and Roc's transitions and glides don't play, as runtime.js's don't.
+/// reduce` holds, and Roc's transitions and glides don't play, as a browser's don't.
 pub fn set_reduced_motion(reduced: bool) {
     SCREEN.with(|screen| screen.borrow_mut().reduced = reduced);
     LAST_KEY.with(|last| last.set(0));
 }
 
-/// A navigation is about to change the page (D-142, runtime.js's `transitionsWanted`): when the app
+/// A navigation is about to change the page (D-142): when the app
 /// asked for view transitions (`<html data-rocx-transitions>`) and less motion isn't asked for, the
 /// next render plays one: a picture of the page left fades as its `::view-transition-old(root)`
 /// says, over the new page, whose views (but those with a `view-transition-name`, which stay) come
@@ -857,7 +858,7 @@ impl<'a> Projection<'a> {
     /// The root element's view (the page), its canvas colour on it.
     fn root(&mut self, node: NodeId, top: &Computed) -> u64 {
         let computed = Rc::new(self.compute(node, top));
-        let id = self.element(node, computed.clone(), true).unwrap_or(native_id(node));
+        let id = self.element(node, computed.clone()).unwrap_or(native_id(node));
         self.keep(node, false, (id, true, false), 0, computed);
         // The canvas: the root element's background, or else the body's, under the whole screen.
         let background = |views: &HashMap<u64, Rc<View>>, id: u64| views.get(&id).and_then(|view| view.props.get("style.background")).cloned();
@@ -876,9 +877,8 @@ impl<'a> Projection<'a> {
         layout::lays_out_items(display)
     }
 
-    /// An element's view (and its children's); none for one that shows nothing. `block` says it is
-    /// a block-level box (a flex or grid item, or a block), so a text view of it fills its line.
-    fn element(&mut self, node: NodeId, computed: Rc<Computed>, block: bool) -> Option<u64> {
+    /// An element's view (and its children's); none for one that shows nothing.
+    fn element(&mut self, node: NodeId, computed: Rc<Computed>) -> Option<u64> {
         let tag = self.dom.tag(node)?.to_string();
         if computed.hidden() {
             return None;
@@ -948,7 +948,7 @@ impl<'a> Projection<'a> {
                     if label.is_empty() && own == value {
                         label = text.clone();
                     }
-                    options.push(format!("{{\"label\":\"{}\",\"value\":\"{}\",\"group\":\"{}\",\"disabled\":{disabled}}}", escape(&text), escape(&own), escape(&group)));
+                    options.push(format!("{{\"label\":{},\"value\":{},\"group\":{},\"disabled\":{disabled}}}", json::quoted(&text), json::quoted(&own), json::quoted(&group)));
                 }
                 view.props.insert("options".into(), format!("[{}]", options.join(",")));
                 view.props.insert("value".into(), value);
@@ -1109,7 +1109,6 @@ impl<'a> Projection<'a> {
         if attr("disabled").is_some() {
             view.props.insert("disabled".into(), "true".into());
         }
-        let _ = block;
         view.style = layout::style(&computed, role, computed.get("text-align"));
         if computed.get("display") == Some("grid") && computed.get("grid-template-columns").is_some_and(|tracks| tracks.trim() == "subgrid") {
             view.subgrid = Some(computed.get("column-gap").is_some_and(|gap| gap != "normal"));
@@ -1319,7 +1318,7 @@ impl<'a> Projection<'a> {
                         if !pieces.is_empty() {
                             out.push(Item::Pieces(std::mem::take(pieces)));
                         }
-                        if let Some(id) = self.element(child, child_computed.clone(), holds_blocks) {
+                        if let Some(id) = self.element(child, child_computed.clone()) {
                             out.push(Item::Box(id, holds_blocks));
                             self.keep(child, items, (id, holds_blocks, false), start, child_computed);
                         }
@@ -1330,7 +1329,7 @@ impl<'a> Projection<'a> {
             if !pieces.is_empty() {
                 out.push(Item::Pieces(std::mem::take(pieces)));
             }
-            if let Some(id) = self.element(child, child_computed.clone(), block_level) {
+            if let Some(id) = self.element(child, child_computed.clone()) {
                 out.push(if positioned { Item::Out(id) } else { Item::Box(id, block_level) });
                 if let Some(view) = self.views.get_mut(&id) {
                     let z = z_of(&child_computed);
@@ -1704,7 +1703,7 @@ impl<'a> Projection<'a> {
             let mut fields = Vec::new();
             for (key, value) in &own {
                 if base.get(key) != Some(value) {
-                    fields.push(format!("\"{}\":\"{}\"", key, escape(value)));
+                    fields.push(format!("\"{}\":{}", key, json::quoted(value)));
                 }
             }
             // An inline element's background (the block's own is the view's paint).
@@ -2418,20 +2417,6 @@ fn transform_text(text: &str, transform: Option<&str>) -> String {
     }
 }
 
-fn escape(text: &str) -> String {
-    let mut out = String::with_capacity(text.len());
-    for c in text.chars() {
-        match c {
-            '"' => out.push_str("\\\""),
-            '\\' => out.push_str("\\\\"),
-            '\n' => out.push_str("\\n"),
-            c if (c as u32) < 0x20 => out.push_str(&format!("\\u{:04x}", c as u32)),
-            c => out.push(c),
-        }
-    }
-    out
-}
-
 /// The font family a phone has for a CSS list: `mono`, `serif` or `sans`.
 fn family(list: Option<&str>) -> &'static str {
     let Some(list) = list else { return "sans" };
@@ -2862,7 +2847,7 @@ pub fn render() -> Vec<u8> {
                 shown.lifts = lifts;
             }
         });
-        // `on:viewport`: an element's scroll and its padding box's size, as runtime.js tells it
+        // `on:viewport`: an element's scroll and its padding box's size, as a browser's tells it
         // (`scrollTop,scrollLeft,clientWidth,clientHeight`), when they changed.
         let listening: Vec<(u64, NodeId)> = engine::with(|engine| views.keys().filter(|id| **id & !LOW == 0).filter_map(|id| node_of(*id).map(|node| (*id, node))).filter(|(_, node)| engine.listens(*node, "viewport")).collect());
         if !listening.is_empty() {
@@ -3152,7 +3137,7 @@ fn play_page(shown: &Shown, motion: &mut Motion, old: &[CssAnimation], new: &[Cs
     }
 }
 
-/// `transition:move` (D-031, runtime.js's `measure` and `glide`): each view that glides and that a
+/// `transition:move` (D-031): each view that glides and that a
 /// change of the page moved (`moved`) plays from where it was after the last render to where it is
 /// (FLIP), its size too; one with a key that came as one with the same key went glides from the
 /// other's place, plays no transition in, and the other's part goes at once. One inside another
@@ -3205,7 +3190,7 @@ fn glide(shown: &Shown, motion: &mut Motion, moved: bool) {
                 }
                 let Some(to) = boxes.get(id).copied() else { continue };
                 let from = match last.0.get(id) {
-                    // Where it is seen: a glide playing has it away from its place (runtime.js reads
+                    // Where it is seen: a glide playing has it away from its place (a browser reads
                     // the box with its glide's translation, and the next glide starts there).
                     Some(from) => {
                         let seen = |text: Option<&str>| -> [f32; 2] {

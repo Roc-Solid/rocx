@@ -2,7 +2,7 @@
 ## answers every function the engine's wasm may import (`imports`), and has the code each needs; an
 ## app's wasm imports only those its engine reaches (a build without live updates has no
 ## `js_stream`). So the imports it doesn't import go, and then every member of `Engine` nothing left
-## names: a member is kept when its name follows a `.` in code that is kept (`this.flush()`,
+## names: a member is kept when its name follows a `.` in code that is kept (`this.notes()`,
 ## `engine.live()`, `Engine.load(…)`), starting from everything outside the class, the constructor,
 ## the static fields, the imports the wasm has, and what code outside the engine calls (`kept`:
 ## start.js, the tests, plugins' scripts). A name is a name wherever it is (in a string, another
@@ -18,11 +18,11 @@ import Text
 Shake := [].{
 
 	## What code outside the engine calls on it in a page: start.js (`load`, `hydrateDocument`), the
-	## tests (`hydrate`, `mount`, `live`, `flush`, `notes`, `navigate`, `counts`, `pending`), and
-	## pages' and plugins' scripts (`fileOf`, `here`, `under`). (`renderToString` is the tests' in
-	## Node, which read web/engine.js whole.)
+	## tests (`hydrate`, `mount`, `live`, `notes`, `navigate`, `counts`, `pending`), and pages' and
+	## plugins' scripts (`fileOf`, `under`). (`renderToString` is the tests' in Node, which read
+	## web/engine.js whole.)
 	kept : List(Str)
-	kept = ["constructor", "load", "hydrateDocument", "hydrate", "mount", "flush", "live", "notes", "fileOf", "here", "under", "navigate", "counts", "pending"]
+	kept = ["constructor", "load", "hydrateDocument", "hydrate", "mount", "live", "notes", "fileOf", "under", "navigate", "counts", "pending"]
 
 	## The features a line of the engine may be marked with (`… //#nav`), each left out with its lines
 	## where the app doesn't use it (`Static.features!` says which it does): the engine's (web/host's
@@ -98,7 +98,7 @@ Shake := [].{
 			} else {
 				name = Shake.member_name(line) ?? return Err(Unshaped("line ${($at + 1).to_str()} begins no member I know: ${line}"))
 				if line.ends_with("{}") {
-					# A method of one line (`flush() {}`).
+					# A method of one line (`nothing() {}`).
 					$out = $out.append({ name, from: $at, to: $at + 1, field: Bool.False })
 					$at = $at + 1
 				} else if line.ends_with("{") {
@@ -370,7 +370,7 @@ engine_sample =
 			"\t\treturn 1;",
 			"\t}",
 			"",
-			"\tflush() {",
+			"\tnotes() {",
 			"\t\tthis.went(); //#nav",
 			"\t\treturn 2;",
 			"\t}",
@@ -383,8 +383,8 @@ engine_sample =
 
 expect {
 	shaken = Shake.runtime(engine_sample, ["js_log"], []) ?? ""
-	# js_take goes, and what only it reached (took, helped); flush stays (code outside calls it).
-	shaken.contains("js_log") and !shaken.contains("js_take") and !shaken.contains("took(dest)") and !shaken.contains("helped()") and shaken.contains("said(ptr) {") and shaken.contains("flush()") and !shaken.contains("went") and !shaken.contains("nothing()")
+	# js_take goes, and what only it reached (took, helped); notes stays (code outside calls it).
+	shaken.contains("js_log") and !shaken.contains("js_take") and !shaken.contains("took(dest)") and !shaken.contains("helped()") and shaken.contains("said(ptr) {") and shaken.contains("notes()") and !shaken.contains("went") and !shaken.contains("nothing()")
 }
 
 expect {

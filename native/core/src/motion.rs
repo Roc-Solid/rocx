@@ -10,7 +10,7 @@
 //!   the new value over its duration, after its delay, eased;
 //! - **Roc's transition directives** (`transition:in`, `transition:out`, `transition={…}`): an element
 //!   coming plays from its hidden style to its own, one going from its own to its hidden style (held
-//!   there until it is taken away), as runtime.js's `play` asks the browser's `element.animate`;
+//!   there until it is taken away), as engine.js's `play` asks the browser's `element.animate`;
 //! - **glides** (`transition:move`, D-031): an element that a change of the page moved plays from
 //!   where it was to where it is (FLIP), on top of its own transform.
 //!

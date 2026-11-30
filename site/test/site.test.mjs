@@ -17,9 +17,9 @@ import { appWasm, build, CLIENT_OPT, clientStatic, nativePage, out, pageFile, pr
 import { hasRust, renderBuildFlags } from "../../server/build.mjs";
 import { platformReference, referenceBlocks as blocks, undocumented } from "../../rocx-cli/rocx.mjs";
 import { exampleNames, factsFile as exampleFacts } from "../example-apps.mjs";
-// D-158: the engine's page side (its name as runtime.js's alias): renderToString renders in the
+// D-158: the engine's page side: renderToString renders in the
 // engine's server mode in a build on the tests' platform (`renderWasm`).
-import { Runtime } from "../../web/engine.js";
+import { Engine } from "../../web/engine.js";
 import { eachEngine, launchEngine } from "../../web/test/browser.mjs";
 import { serve } from "../../web/test/serve.mjs";
 
@@ -1705,7 +1705,7 @@ describe("the static build for GitHub Pages", { skip }, () => {
 	});
 
 	test("files alone, under /rocx/, each the page the browser's build renders, byte for byte outside its <NoHydration>s", async () => {
-		const runtime = await Runtime.load(renderWasm());
+		const runtime = await Engine.load(renderWasm());
 		for (const route of [...ROUTES, "/404"]) {
 			const html = readFileSync(join(files, route === "/404" ? "404.html" : pageFile(route)), "utf8");
 			assert.deepEqual(html.match(/\s(?:href|src|action)="\/(?!rocx\/|\/)[^"]*"/g), null, `${route}: every URL under /rocx/`);
@@ -1714,7 +1714,7 @@ describe("the static build for GitHub Pages", { skip }, () => {
 			// byte for byte outside its <NoHydration>s, from the answers and regions it has
 			// (D-158: the build on the tests' platform, `renderWasm`).
 			const answers = JSON.parse(/<script type="application\/json" class="rocx-answers">(.*?)<\/script>/.exec(html)[1]);
-			const rendered = runtime.renderToString({ path: route, answers, regions: Runtime.regionsOf(html), scripts: SCRIPTS, version: Runtime.versionOf(html) }).html;
+			const rendered = runtime.renderToString({ path: route, answers, regions: Engine.regionsOf(html), scripts: SCRIPTS, version: Engine.versionOf(html) }).html;
 			assert.equal(outsideRegions(rendered, (part) => underBase(part, "/rocx/")), html, `${route}, as files`);
 		}
 		const styles = await fetch(`${pages.url}/rocx/rocx/${sheet}`);
@@ -1808,7 +1808,7 @@ test("pages: the server renders each as the browser's build renders it, byte for
 	// would be a failure: the two sides drifted. D-158: the browser's half built again on
 	// the tests' platform (web/host's `render` feature: the engine's server mode in its wasm), which
 	// app.wasm, as the site ships it, leaves out; both servers' writer is the engine's.
-	const runtime = await Runtime.load(renderWasm());
+	const runtime = await Engine.load(renderWasm());
 	const member = { cookie: "member=Ada%20L" };
 	for (const [path, headers] of [...ROUTES.map((route) => [route, {}]), ["/nowhere", {}], ["/members", member]]) {
 		const page = await nativePage(site.url, path, headers);

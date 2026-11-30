@@ -1,5 +1,6 @@
-## What the JS runtime does for Roc. A box the runtime keeps is a Roc value it can't read: a
-## computation to run, or a signal's or memo's value, kept as a function that returns it.
+## What the engine does for Roc (`engine/src/hosted.rs`), on every front end. A box the engine
+## keeps is a Roc value it can't read: a computation to run, or a signal's or memo's value, kept as
+## a function that returns it.
 Host := [].{
 
 	## Keeps a computation, handler or fallback; its id goes in the markup's JSON.

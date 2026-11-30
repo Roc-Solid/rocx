@@ -17,7 +17,7 @@ import { fileURLToPath } from "node:url";
 import { roc as findRoc, rocxBinary, renderPlatform, renderBuildFlags } from "../../server/build.mjs";
 import { HOLD_STILL, eachEngine, launchEngine } from "./browser.mjs";
 import { serve } from "./serve.mjs";
-import { Runtime } from "../engine.js";
+import { Engine } from "../engine.js";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const web = join(here, "..");
@@ -49,7 +49,7 @@ if (!skip) {
 }
 
 /** A machine slower than the ones these are measured on says so by ROCX_TIME_SCALE (CI sets 3):
- * the waits here, and the runtime's rest before a hover prefetches (`Runtime.REST`, 65 ms, in
+ * the waits here, and the runtime's rest before a hover prefetches (`Engine.REST`, 65 ms, in
  * HEARD), grow by as much, so the DevTools protocol's round trips (a pointer moved, then moved on;
  * moved, then pressed) still fit inside a rest, and a prefetch's request inside a wait. */
 const SCALE = Number(process.env.ROCX_TIME_SCALE) || 1;
@@ -121,13 +121,12 @@ function liveServer() {
  * itself; one to `/nowhere`, a path no endpoint has, with a 303 to A, as a browser's post gets.
  */
 async function navSite({ base = "/" } = {}) {
-	const server = await Runtime.load(readFileSync(join(out, "nav-server.wasm")));
+	const server = await Engine.load(readFileSync(join(out, "nav-server.wasm")));
 	const dir = mkdtempSync(join(tmpdir(), "rocx-nav-"));
 	const files = join(dir, base, "rocx");
 	mkdirSync(files, { recursive: true });
 	cpSync(join(web, "start.js"), join(files, "start.js"));
 	cpSync(join(web, "engine.js"), join(files, "engine.js"));
-	cpSync(join(web, "engine.js"), join(files, "runtime.js"));
 	cpSync(join(out, "nav.wasm"), join(files, "app.wasm"));
 	// The links stay where they are as the page scrolls, so a click on one doesn't scroll it.
 	writeFileSync(join(dir, base, "nav.css"), "nav { position: fixed; top: 0; right: 0; width: 12em; font-size: 8px } .tall { height: 3000px } .progress.on { height: 2px; background: blue }");
@@ -199,7 +198,7 @@ async function navSite({ base = "/" } = {}) {
 	/** The documents asked for (not files or reads), as a navigation (`x-rocx-navigate: 1`), a
 	 * prefetch (`preload`) or a load. */
 	// D-158: start.js loads engine.js beside it here (rocx build joins them into one file).
-	site.documents = () => site.asked.filter(({ url }) => !/\/rocx\/(start\.js|engine\.js|runtime\.js|app\.wasm|live)|\/api\/|\.css$/.test(url)).map(({ url, navigate }) => `${navigate === "preload" ? "preload" : navigate ? "navigate" : "load"} ${url}`);
+	site.documents = () => site.asked.filter(({ url }) => !/\/rocx\/(start\.js|engine\.js|app\.wasm|live)|\/api\/|\.css$/.test(url)).map(({ url, navigate }) => `${navigate === "preload" ? "preload" : navigate ? "navigate" : "load"} ${url}`);
 	return site;
 }
 

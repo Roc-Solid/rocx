@@ -204,9 +204,8 @@ None known.
   arguments, and one at the top of a `.map`'s row or a function child, aren't marked, so they don't
   warn. The proposal: wrap any `!` call with arguments too, closing the extra `)` through the
   transpiler's open-bracket stack, and mark function children's top level as view bodies are.
-- **`engine/src/web.rs`** (the engine's `web` feature) is spike/wasm-engine's browser half, built
-  only by `spike/wasm-engine/build.sh`; the browser's is `web/host` (D-158). Delete it with the
-  spike's build, or say in its comment that it is the spike's record.
+- **The engine's `hosted` feature is on in every host** (the browser's, the phones', the server's
+  since D-158): drop it, its `#[cfg]`s with it (engine/Cargo.toml, `lib.rs`).
 
 ### The server
 
@@ -335,8 +334,7 @@ None known.
   McpHttp calls `Endpoint.send!(api(params), arg)` rather than the method form (D-102);
   packages/guard's `Kept` and `FlagStore`, packages/presence's rooms and examples/board's `Lease`
   still loop around `Kv.swap!` themselves, where `Kv.update!` would do (guard's lets a request
-  through after 50 lost tries: `Busy` would say when). The engine's `onk` handler without `"keys"`
-  (`press.key`, for `Html.on_key`, gone in D-169) is dead.
+  through after 50 lost tries: `Busy` would say when).
 
 ### Phones
 

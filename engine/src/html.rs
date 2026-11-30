@@ -40,7 +40,9 @@ pub fn decode(text: &str) -> String {
     while let Some(at) = rest.find('&') {
         out.push_str(&rest[..at]);
         let tail = &rest[at..];
-        let Some(end) = tail[..tail.len().min(12)].find(';') else {
+        // A reference is short: its `;` within 12 bytes (looked for in bytes: the 12th may be inside
+        // a character).
+        let Some(end) = tail.as_bytes()[..tail.len().min(12)].iter().position(|byte| *byte == b';') else {
             out.push('&');
             rest = &tail[1..];
             continue;
@@ -69,6 +71,34 @@ pub fn decode(text: &str) -> String {
         }
     }
     out.push_str(rest);
+    out
+}
+
+/// Text as markup has it, in an element or an attribute's value, onto `out`: `&`, `<`, `>`, `"` and
+/// `'` written as references (`&amp;`, `&lt;`, `&gt;`, `&quot;`, `&#39;`), as the server writes
+/// every page (`decode` reads them back).
+pub fn escape(text: &str, out: &mut String) {
+    let mut start = 0;
+    for (at, byte) in text.bytes().enumerate() {
+        let entity = match byte {
+            b'&' => "&amp;",
+            b'<' => "&lt;",
+            b'>' => "&gt;",
+            b'"' => "&quot;",
+            b'\'' => "&#39;",
+            _ => continue,
+        };
+        out.push_str(&text[start..at]);
+        out.push_str(entity);
+        start = at + 1;
+    }
+    out.push_str(&text[start..]);
+}
+
+/// Text as markup has it (`escape`).
+pub fn escaped(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    escape(text, &mut out);
     out
 }
 
@@ -197,6 +227,17 @@ mod tests {
     fn a_documents_regions_are_found_in_order() {
         let html = "<head><!--nohydration--><link rel=\"stylesheet\" href=\"/s.css\"><!--/nohydration--></head><body><!--show--><!--nohydration--><p>a</p><!--/nohydration--></body>";
         assert_eq!(regions(html), vec![String::from("<link rel=\"stylesheet\" href=\"/s.css\">"), String::from("<p>a</p>")]);
+    }
+
+    #[test]
+    fn text_is_escaped_and_read_back() {
+        let text = "Ada's <b>\"bold\"</b> & more é";
+        assert_eq!(escaped(text), "Ada&#39;s &lt;b&gt;&quot;bold&quot;&lt;/b&gt; &amp; more é");
+        assert_eq!(decode(&escaped(text)), text);
+        assert_eq!(escaped("plain"), "plain");
+        // A `&` with a character that isn't ASCII in reach of its `;`.
+        assert_eq!(decode("&amp; more é"), "& more é");
+        assert_eq!(decode("& ééééé;"), "& ééééé;");
     }
 
     #[test]

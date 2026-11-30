@@ -1,5 +1,5 @@
 //! What a browser does when a page's controls are used, done on the engine's document for a phone
-//! (D-139), where runtime.js leaves it to the browser:
+//! (D-139), where engine.js leaves it to the browser:
 //!
 //! - **Activation** (`activation`): a tap's default action, found as the HTML spec finds it, from
 //!   the element tapped up: a `<summary>` toggles its `<details>`' `open` (and fires `toggle`); a
@@ -21,6 +21,7 @@
 
 use rocx_engine::dom::{Dom, Kind, NodeId};
 use rocx_engine::fx::HashMap as Values;
+use rocx_engine::json;
 pub use rocx_engine::forms::{Activation, FILE, Part, Picked, descendants, is_email, multipart, option_value, options_of, text_of, value_of};
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -134,7 +135,7 @@ pub fn picked(node: NodeId, json: &str) -> String {
 
 /// Files as handlers are given them: `Html.File`'s JSON.
 pub fn files_json(files: &[Picked]) -> String {
-    let items: Vec<String> = files.iter().map(|file| format!("{{\"name\":{},\"type\":{},\"size\":{},\"url\":{}}}", quote(&file.name), quote(&file.kind), file.size, quote(&file.url()))).collect();
+    let items: Vec<String> = files.iter().map(|file| format!("{{\"name\":{},\"type\":{},\"size\":{},\"url\":{}}}", json::quoted(&file.name), json::quoted(&file.kind), file.size, json::quoted(&file.url()))).collect();
     format!("[{}]", items.join(","))
 }
 
@@ -151,21 +152,6 @@ pub fn file_of(url: &str) -> Option<Picked> {
 /// A file input's files forgotten (its form emptied, it gone).
 pub fn forget_files(node: NodeId) {
     PICKED.with(|picked| picked.borrow_mut().remove(&node));
-}
-
-fn quote(text: &str) -> String {
-    let mut out = String::from("\"");
-    for c in text.chars() {
-        match c {
-            '"' => out.push_str("\\\""),
-            '\\' => out.push_str("\\\\"),
-            '\n' => out.push_str("\\n"),
-            c if (c as u32) < 0x20 => out.push_str(&format!("\\u{:04x}", c as u32)),
-            c => out.push(c),
-        }
-    }
-    out.push('"');
-    out
 }
 
 // ---- Constraint validation ----

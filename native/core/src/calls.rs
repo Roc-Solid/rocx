@@ -11,7 +11,7 @@
 //! - `go { url }`: a navigation to a path of the app's, as a link's;
 //! - `replace_query { drop }`: the field taken out of the history entry's query
 //!   (`history.replaceState`): back and forward come to it without, and the page stays as it is;
-//! - `rocx:focus "id"`: `Browser.focus!(id)`, rocx's own (runtime.js's and engine.js's builtin): the
+//! - `rocx:focus "id"`: `Browser.focus!(id)`, rocx's own (engine.js's builtin): the
 //!   element whose `id` it is takes the focus, as `getElementById(id).focus()`.
 //!
 //! A platform's own handler by the name comes first (`Platform::call`); any other name is logged as

@@ -332,7 +332,7 @@ fn peer_of(address: SocketAddr) -> String {
 }
 
 async fn answer(request: Request<Incoming>, config: Arc<Config>, peer: String) -> Result<Response<Body>, Infallible> {
-    let path = percent_decoded(request.uri().path());
+    let path = rocx_engine::url::decode(request.uri().path(), false);
     if config.dev && path == "/__reload" {
         // Never sends: a page notices the server went (a rebuild) when this breaks, and reloads
         // when it can connect again.
@@ -918,8 +918,7 @@ fn unacknowledged_deadline(stream: &tokio::net::TcpStream) {
     let _ = stream;
 }
 
-/// The path and query Roc is given: a trailing slash dropped (`/syntax/` is `/syntax`), as the Node
-/// server does.
+/// The path and query Roc is given: a trailing slash dropped (`/syntax/` is `/syntax`).
 fn target(uri: &hyper::Uri) -> String {
     let path = uri.path();
     let path = if path.len() > 1 { path.trim_end_matches('/') } else { path };
@@ -928,24 +927,6 @@ fn target(uri: &hyper::Uri) -> String {
         Some(query) => format!("{path}?{query}"),
         None => path.to_string(),
     }
-}
-
-fn percent_decoded(path: &str) -> String {
-    let bytes = path.as_bytes();
-    let mut out = Vec::with_capacity(bytes.len());
-    let mut index = 0;
-    while index < bytes.len() {
-        if bytes[index] == b'%' && index + 2 < bytes.len() {
-            if let Ok(byte) = u8::from_str_radix(&path[index + 1..index + 3], 16) {
-                out.push(byte);
-                index += 3;
-                continue;
-            }
-        }
-        out.push(bytes[index]);
-        index += 1;
-    }
-    String::from_utf8_lossy(&out).into_owned()
 }
 
 #[cfg(test)]

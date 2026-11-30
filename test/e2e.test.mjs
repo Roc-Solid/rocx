@@ -13,8 +13,8 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { buildApp, buildHost, buildWebHost, hasRust, renderBuildFlags, roc as findRoc, rocxBinary, start, syncShared, zig } from "../server/build.mjs";
 import { eachEngine, launchEngine } from "../web/test/browser.mjs";
-// D-158: the engine's page side (its name as runtime.js's alias): runtime.js isn't shipped.
-import { Runtime } from "../web/engine.js";
+// D-158: the engine's page side.
+import { Engine } from "../web/engine.js";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const rocx = rocxBinary();
@@ -366,11 +366,11 @@ describe("an app of components", { skip: appSkip }, () => {
 		// <NoHydration>, and inside it the native page's own, which only the server renders.
 		// D-158: the browser's half on the tests' platform renders in the engine's server
 		// mode, the server's writer (runtime.js's renderer can't load the engine's wasm).
-		const runtime = await Runtime.load(readFileSync(join(dir, "build", "render.wasm")));
+		const runtime = await Engine.load(readFileSync(join(dir, "build", "render.wasm")));
 		for (const [path, headers, native, regions] of [["/", [], home, 1], ["/posts/hello", [], post, 0], ["/local", [], local, 0], ["/nope", [], missing, 0], ["/broken", [], broken, 0], ["/things/gone", [], gone, 0], ["/things/down", [], down, 0], ["/members", [["cookie", "member=Ada"]], member, 1], ["/__rocx/stories/Counter/at-ten", [], story, 0]]) {
 			const answers = JSON.parse(/<script type="application\/json" class="rocx-answers">(.*?)<\/script>/.exec(native.html)[1]);
-			assert.equal(Runtime.regionsOf(native.html).length, regions, `${path}'s <NoHydration>s`);
-			assert.equal(runtime.renderToString({ path, headers, answers, regions: Runtime.regionsOf(native.html), version: Runtime.versionOf(native.html) }).html, native.html, path);
+			assert.equal(Engine.regionsOf(native.html).length, regions, `${path}'s <NoHydration>s`);
+			assert.equal(runtime.renderToString({ path, headers, answers, regions: Engine.regionsOf(native.html), version: Engine.versionOf(native.html) }).html, native.html, path);
 			assert.equal(runtime.status, native.status, `${path}'s <HttpStatusCode>`);
 		}
 	});

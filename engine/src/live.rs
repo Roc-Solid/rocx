@@ -1,7 +1,6 @@
 //! Live updates, in the browser and on a phone (D-140; every front end's since D-158): streams of
 //! events (`Endpoint.listen!`) and channels (`Endpoint.subscribe!`, `say!`, `resync!`) over the
-//! server's `/rocx/live`, as web/runtime.js's `listenTo` and `Hub` did them, on the platform's
-//! streams (`Platform::stream`, server-sent events).
+//! server's `/rocx/live`, on the platform's streams (`Platform::stream`, server-sent events).
 //!
 //! - **`listen!`** reads an endpoint's events (`accept: text/event-stream`); its handler runs for each
 //!   event's data (`{"Event":…}`), then once at the end (`"Ended"`, or `{"Failed":…}` when it was cut
@@ -85,12 +84,12 @@ pub struct Live {
     /// Told after the run that subscribed (`queueMicrotask`'s): a subscriber, and what it hears.
     told: Vec<(u64, String)>,
     tab: String,
-    /// The first wait after a drop, if not `FIRST_WAIT` (runtime.js's `hub.first`, which the tests
-    /// shorten: `set_first_wait`).
+    /// The first wait after a drop, if not `FIRST_WAIT` (which the tests shorten:
+    /// `set_first_wait`).
     first_wait: Option<u64>,
 }
 
-/// Sets the first wait after a drop (ms), which then doubles (runtime.js's `hub.first`): the tests'.
+/// Sets the first wait after a drop (ms), which then doubles: the tests'.
 pub fn set_first_wait(engine: &mut crate::engine::Engine, ms: u64) {
     engine.live.first_wait = Some(ms);
 }
@@ -110,7 +109,7 @@ fn random_id(platform: &dyn crate::Platform) -> String {
 }
 
 fn tab(live: &mut Live, platform: &dyn crate::Platform) -> String {
-    // A browser keeps it for the tab (sessionStorage: a reload keeps it, as runtime.js's `tab` did).
+    // A browser keeps it for the tab (sessionStorage: a reload keeps it).
     if live.tab.is_empty() {
         live.tab = platform.stored("rocx-tab").filter(|kept| !kept.is_empty()).unwrap_or_else(|| {
             let id = random_id(platform);
@@ -129,12 +128,6 @@ fn encode(text: &str) -> String {
             _ => out.push_str(&format!("%{byte:02X}")),
         }
     }
-    out
-}
-
-fn quoted(text: &str) -> String {
-    let mut out = String::new();
-    json::quote(text, &mut out);
     out
 }
 
@@ -159,17 +152,17 @@ fn listen_heard(id: u64, heard: Heard) {
             if events && (200..300).contains(&status) {
                 return;
             }
-            (format!("{{\"Refused\":[{status},{}]}}", quoted(&body)), true)
+            (format!("{{\"Refused\":[{status},{}]}}", json::quoted(&body)), true)
         }
         Heard::Event { name, data } => {
             if name == "end" {
                 ("\"Ended\"".to_string(), true)
             } else {
-                (format!("{{\"Event\":{}}}", quoted(&data)), false)
+                (format!("{{\"Event\":{}}}", json::quoted(&data)), false)
             }
         }
-        Heard::Closed(None) => (format!("{{\"Failed\":{}}}", quoted("the stream was cut off before it ended")), true),
-        Heard::Closed(Some(why)) => (format!("{{\"Failed\":{}}}", quoted(&format!("{url}: {why}"))), true),
+        Heard::Closed(None) => (format!("{{\"Failed\":{}}}", json::quoted("the stream was cut off before it ended")), true),
+        Heard::Closed(Some(why)) => (format!("{{\"Failed\":{}}}", json::quoted(&format!("{url}: {why}"))), true),
     };
     if engine::with(|engine| engine.has_kept(kept)) {
         engine::handle(kept, said, scope, owner, None, None);
@@ -217,9 +210,9 @@ pub fn subscribe(url: String, runner: crate::abi::RocErasedCallable) -> Result<(
         channel.subscribers.push(held.id);
         // What the others on this channel heard that still holds: told once this run is done.
         let told = if let Some((status, why)) = &live.unavailable {
-            Some(format!("{{\"Refused\":[{status},{}]}}", quoted(why)))
+            Some(format!("{{\"Refused\":[{status},{}]}}", json::quoted(why)))
         } else if let Some((status, why)) = &channel.refused {
-            Some(format!("{{\"Refused\":[{status},{}]}}", quoted(why)))
+            Some(format!("{{\"Refused\":[{status},{}]}}", json::quoted(why)))
         } else {
             channel.ended.as_ref().map(|ended| format!("{{\"Ended\":{ended}}}"))
         };
@@ -228,7 +221,7 @@ pub fn subscribe(url: String, runner: crate::abi::RocErasedCallable) -> Result<(
         match told {
             Some(told) => live.told.push((held.id, told)),
             // A new subscriber to a channel the stream has open: its resync again.
-            None if open => post(live, format!("{{\"channel\":{},\"resync\":true}}", quoted(&url)), None),
+            None if open => post(live, format!("{{\"channel\":{},\"resync\":true}}", json::quoted(&url)), None),
             None => {}
         }
         if fresh {
@@ -259,14 +252,14 @@ fn unsubscribe(id: u64) {
 
 /// `Endpoint.say!(url, json)`: for the next post.
 pub fn say(url: String, said: String) {
-    engine::with(|engine| post(&mut engine.live, format!("{{\"channel\":{},\"message\":{said}}}", quoted(&url)), None));
+    engine::with(|engine| post(&mut engine.live, format!("{{\"channel\":{},\"message\":{said}}}", json::quoted(&url)), None));
 }
 
 /// `Endpoint.resync!(url)`: asked of the server, if the channel is open.
 pub fn resync(url: String) {
     engine::with(|engine| {
         if engine.live.channels.get(&url).is_some_and(|channel| channel.open) {
-            post(&mut engine.live, format!("{{\"channel\":{},\"resync\":true}}", quoted(&url)), None);
+            post(&mut engine.live, format!("{{\"channel\":{},\"resync\":true}}", json::quoted(&url)), None);
         }
     });
 }
@@ -328,10 +321,10 @@ fn follow() {
             stream.urls.insert(url.clone());
         }
         for url in dropped {
-            post(live, format!("{{\"channel\":{},\"unsubscribe\":true}}", quoted(&url)), Some(id));
+            post(live, format!("{{\"channel\":{},\"unsubscribe\":true}}", json::quoted(&url)), Some(id));
         }
         for url in added {
-            post(live, format!("{{\"channel\":{},\"subscribe\":true}}", quoted(&url)), Some(id));
+            post(live, format!("{{\"channel\":{},\"subscribe\":true}}", json::quoted(&url)), Some(id));
         }
         None
     });
@@ -455,7 +448,7 @@ fn give_up() {
         live.unavailable = Some((404, "no server answers channels here (a static copy of the site?)".into()));
         live.subscribers.keys().copied().collect::<Vec<u64>>()
     });
-    let told = format!("{{\"Refused\":[404,{}]}}", quoted("no server answers channels here (a static copy of the site?)"));
+    let told = format!("{{\"Refused\":[404,{}]}}", json::quoted("no server answers channels here (a static copy of the site?)"));
     for subscriber in subscribers {
         deliver(subscriber, told.clone());
     }
@@ -480,17 +473,17 @@ fn dispatch(kind: &str, url: &str, said: &str) {
                 channel.ended = None;
                 "\"Resync\"".to_string()
             }
-            "message" => format!("{{\"Message\":{}}}", quoted(said)),
+            "message" => format!("{{\"Message\":{}}}", json::quoted(said)),
             "refused" => {
                 let refusal = json::parse(said);
                 let status = refusal.as_ref().and_then(|value| value.get("status")).and_then(Value::as_u64).unwrap_or(0);
                 let why = refusal.as_ref().and_then(|value| value.get("why")).and_then(Value::as_str).unwrap_or("").to_string();
                 channel.refused = Some((status, why.clone()));
-                format!("{{\"Refused\":[{status},{}]}}", quoted(&why))
+                format!("{{\"Refused\":[{status},{}]}}", json::quoted(&why))
             }
             "ended" => {
                 channel.open = false;
-                let ended = if json::parse(said).is_some() { said.to_string() } else { quoted(said) };
+                let ended = if json::parse(said).is_some() { said.to_string() } else { json::quoted(said) };
                 channel.ended = Some(ended.clone());
                 format!("{{\"Ended\":{ended}}}")
             }
@@ -528,22 +521,20 @@ fn deliver(subscriber: u64, heard: String) {
 
 /// What was said and asked for, in one `POST /rocx/live/send` (`Hub.send`).
 fn send() {
-    let found = engine::with(|engine| {
+    engine::with(|engine| {
         let platform = engine.platform.clone();
         let live = &mut engine.live;
         let current = live.stream.as_ref().map(|stream| stream.id);
         let items: Vec<(String, Option<u64>)> = core::mem::take(&mut live.outbox).into_iter().filter(|(_, stream)| stream.is_none() || *stream == current).collect();
         if items.is_empty() {
-            return None;
+            return;
         }
         let said = live.stream.as_ref().and_then(|stream| stream.said.clone());
         let query = format!("tab={}{}", encode(&tab(live, &*platform)), said.map(|said| format!("&stream={}", encode(&said))).unwrap_or_default());
         let body = format!("[{}]", items.iter().map(|(item, _)| item.as_str()).collect::<Vec<_>>().join(","));
         let url = engine.full_url(&format!("/rocx/live/send?{query}"));
         engine.ask(Asked::LiveSend(items, current), "POST", url, vec![("content-type".into(), "application/json".into())], body);
-        Some(())
     });
-    let _ = found;
 }
 
 /// The post's answer (`Hub.send`'s): refusals said, a stream the server doesn't know replaced, and

@@ -6,9 +6,10 @@ JavaScript only made the DOM changes, a batch a flush? And would a Rust host be 
 web/host/host.zig?
 
 **Since (the same day):** the Rust host on its own landed (D-090, web/host), and the engine was made
-fast in six steps, now in master: see "Round 2" at the end. The harness is in master too
-(`spike/wasm-engine/build.sh`, `time.mjs`, `profile.mjs`; the web platform's exports are swapped
-only for the length of the engine's link).
+fast in six steps, now in master: see "Round 2" at the end. The harness (`build.sh`, `time.mjs`,
+`profile.mjs`, `engine.js`, and the engine's `web` feature, `engine/src/web.rs`) was in master
+until the browser ran on the one engine (D-158) and was then deleted: `git show
+867c9ca:spike/wasm-engine/build.sh` has it.
 
 ## What was built (branch spike/wasm-engine, not merged)
 

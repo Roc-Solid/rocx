@@ -17,7 +17,7 @@ import { fileURLToPath } from "node:url";
 import { roc as findRoc, rocxBinary, renderPlatform, renderBuildFlags } from "../../server/build.mjs";
 import { eachEngine, launchEngine } from "./browser.mjs";
 import { serve } from "./serve.mjs";
-import { Runtime } from "../engine.js";
+import { Engine } from "../engine.js";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const web = join(here, "..");
@@ -172,20 +172,20 @@ const DOCUMENT_PAGE =
 	// the server writes it (D-158: the engine's server mode; runtime.js's renderer left it
 	// out, signals.rs wrote it).
 	'<!--nohydration:read--><section class="prose"><aside class="aside"><h2>Unhydrated</h2> <p>Words the browser never hydrates.</p></aside> <p class="once">Rendered once: 0, Said: quiet</p></section><!--/nohydration-->' +
-	`${Runtime.answersScript([RENDERED[0]])}<script type="module" data-rocx src="/rocx/start.js"></script></body></html>`;
+	`${Engine.answersScript([RENDERED[0]])}<script type="module" data-rocx src="/rocx/start.js"></script></body></html>`;
 
 test("a document: renderToString renders it whole, as the server platform answers a page", { skip }, async () => {
-	const server = await Runtime.load(readFileSync(join(out, "document-server.wasm")));
+	const server = await Engine.load(readFileSync(join(out, "document-server.wasm")));
 	const { html, answers } = server.renderToString({ path: "/inner/page?x=1", answers: RENDERED });
 	assert.equal(html, DOCUMENT_PAGE, "the doctype, <html>, holes' comments, and the answers and start.js before </body>; no <!--app-->; the <NoHydration> static, in its markers, with none inside");
 	assert.deepEqual(answers, [RENDERED[0]], "what the <NoHydration> read isn't recorded: the browser never reads it");
 	const start = '<script type="module" data-rocx src="/rocx/start.js"></script>';
-	assert.equal(Runtime.documentOf("<html><body><p>hi</p></body></html>", []), `<!doctype html><html><body><p>hi</p><script type="application/json" class="rocx-answers">[]</script>${start}</body></html>`, "a doctype when the markup has none");
-	assert.equal(Runtime.documentOf("<!DOCTYPE html><html>", []), `<!DOCTYPE html><html><script type="application/json" class="rocx-answers">[]</script>${start}`, "no </body>: at the end");
+	assert.equal(Engine.documentOf("<html><body><p>hi</p></body></html>", []), `<!doctype html><html><body><p>hi</p><script type="application/json" class="rocx-answers">[]</script>${start}</body></html>`, "a doctype when the markup has none");
+	assert.equal(Engine.documentOf("<!DOCTYPE html><html>", []), `<!DOCTYPE html><html><script type="application/json" class="rocx-answers">[]</script>${start}`, "no </body>: at the end");
 	// The server's version of the page's own files names start.js (D-148), as signals.rs's `start` writes it.
-	const versioned = Runtime.documentOf("<html><body></body></html>", [], "", null, [], [], "7f3a91c2", "0123456789abcdef");
+	const versioned = Engine.documentOf("<html><body></body></html>", [], "", null, [], [], "7f3a91c2", "0123456789abcdef");
 	assert.equal(versioned, `<!doctype html><html><body><script type="application/json" class="rocx-answers">[]</script><script type="module" data-rocx data-build="7f3a91c2" src="/rocx/start.js?v=0123456789abcdef"></script></body></html>`);
-	assert.deepEqual([Runtime.versionOf(versioned), Runtime.versionOf(DOCUMENT_PAGE)], ["0123456789abcdef", null], "read back from a page; none when it names none");
+	assert.deepEqual([Engine.versionOf(versioned), Engine.versionOf(DOCUMENT_PAGE)], ["0123456789abcdef", null], "read back from a page; none when it names none");
 	// The plugins' scripts (D-050), a module each before start.js, the host's own (`data-rocx`).
 	const scripts = ["/rocx/plugins/audio/audio.js", "/x.js?a=1&b=\"2\""];
 	const tags = '<script type="module" data-rocx src="/rocx/plugins/audio/audio.js"></script><script type="module" data-rocx src="/x.js?a=1&amp;b=&quot;2&quot;"></script>';
@@ -207,12 +207,12 @@ eachEngine("the web platform in a browser", { skip }, (engine) => {
 	for (const build of ["app-dev.wasm", "app-size.wasm"]) {
 		const dir = mkdtempSync(join(tmpdir(), "rocx-signals-"));
 		if (!skip) cpSync(join(out, build), join(dir, "app.wasm"));
-		cpSync(join(web, "engine.js"), join(dir, "runtime.js"));
+		cpSync(join(web, "engine.js"), join(dir, "engine.js"));
 		writeFileSync(
 			join(dir, "index.html"),
 			`<!doctype html><html><body><div id="app"></div><script type="module">
-import { Runtime } from "/runtime.js";
-window.runtime = await Runtime.load(fetch("/app.wasm"));
+import { Engine } from "/engine.js";
+window.runtime = await Engine.load(fetch("/app.wasm"));
 window.runtime.mount(document.getElementById("app"));
 </script></body></html>`,
 		);
@@ -269,6 +269,23 @@ window.runtime.mount(document.getElementById("app"));
 			assert.deepEqual(await texts(page, ".posts li"), ["Roc", "rocx"], "the rest renders");
 			await page.click(".friends .problem button");
 			await page.wait("document.querySelectorAll('.friends li').length === 2", 3000);
+			assert.equal(await text(page, ".friends .problem"), null);
+			assert.deepEqual(page.errors, []);
+		});
+
+		test(`${build}: a read that finds no server (one being restarted) is asked again, and answered once the server is back`, async () => {
+			reset();
+			server.fail.friends = 1;
+			const page = await open();
+			await page.wait("document.querySelector('.friends .problem')", 3000);
+			const port = Number(new URL(site.url).port);
+			await site.close();
+			site = null;
+			await page.click(".friends .problem button");
+			// The first try is refused: nothing listens on the port for a while.
+			await sleep(400);
+			site = await serve(dir, () => null, answer, port);
+			await page.wait("document.querySelectorAll('.friends li').length === 2", 5000);
 			assert.equal(await text(page, ".friends .problem"), null);
 			assert.deepEqual(page.errors, []);
 		});
@@ -358,18 +375,18 @@ window.runtime.mount(document.getElementById("app"));
 
 	test("picks: .map rows and an if render on the server and hydrate: the server's rows, kept", async () => {
 		const wasm = readFileSync(join(out, "picks.wasm"));
-		const server = await Runtime.load(wasm);
+		const server = await Engine.load(wasm);
 		const { html, answers } = server.renderToString({ path: "/" });
 		assert.match(html, /<ol class="keyed"[^>]*><!--for--><!--row--><li><!--x-->0<!--\/x-->: <!--x-->Roc<!--\/x--><\/li><!--\/row-->/);
 		assert.match(html, /<!--show--><p class="few">Three or fewer<\/p><!--\/show-->/);
 		const dir = mkdtempSync(join(tmpdir(), "rocx-picks-"));
-		cpSync(join(web, "engine.js"), join(dir, "runtime.js"));
+		cpSync(join(web, "engine.js"), join(dir, "engine.js"));
 		writeFileSync(join(dir, "picks.wasm"), wasm);
-		const page = `<!doctype html><html><body><div id="app">${html}${Runtime.answersScript(answers)}</div>
+		const page = `<!doctype html><html><body><div id="app">${html}${Engine.answersScript(answers)}</div>
 <script>window.rows = [...document.querySelectorAll(".keyed li")];</script>
 <script type="module">
-import { Runtime } from "/runtime.js";
-window.runtime = await Runtime.load(fetch("/picks.wasm"));
+import { Engine } from "/engine.js";
+window.runtime = await Engine.load(fetch("/picks.wasm"));
 window.runtime.hydrate(document.getElementById("app"));
 window.hydrated = true;
 </script></body></html>`;
@@ -397,19 +414,19 @@ window.hydrated = true;
 
 	test("scroller: <Repeat> renders a range of rows on the server and hydrates them; on:viewport says what of the box shows once it is on the page, then as it scrolls and changes size; the rows still in the range are kept as it moves", async () => {
 		const wasm = readFileSync(join(out, "scroller.wasm"));
-		const server = await Runtime.load(wasm);
+		const server = await Engine.load(wasm);
 		const { html } = server.renderToString({ path: "/" });
 		assert.match(html, /<ol class="rows" style="transform: translateY\(0px\)"><!--for--><!--row--><li style="height: 20px">Row 0<\/li><!--\/row-->/, "the first rows, from the server's first view");
 		assert.equal((html.match(/<li /g) ?? []).length, 12, "what 200 pixels show, and two more below");
 		assert.doesNotMatch(html, /viewport/, "nothing of the handler on the page");
 		const dir = mkdtempSync(join(tmpdir(), "rocx-scroller-"));
-		cpSync(join(web, "engine.js"), join(dir, "runtime.js"));
+		cpSync(join(web, "engine.js"), join(dir, "engine.js"));
 		writeFileSync(join(dir, "scroller.wasm"), wasm);
 		const page = `<!doctype html><html><body><div id="app">${html}</div>
 <script>window.rows = [...document.querySelectorAll(".rows li")];</script>
 <script type="module">
-import { Runtime } from "/runtime.js";
-window.runtime = await Runtime.load(fetch("/scroller.wasm"));
+import { Engine } from "/engine.js";
+window.runtime = await Engine.load(fetch("/scroller.wasm"));
 window.runtime.hydrate(document.getElementById("app"));
 window.hydrated = true;
 </script></body></html>`;
@@ -458,17 +475,17 @@ window.hydrated = true;
 
 	test("nested: a .map in a .map's row, and a .map in a match arm, render on the server, hydrate, and follow their signals", async () => {
 		const wasm = readFileSync(join(out, "nested.wasm"));
-		const server = await Runtime.load(wasm);
+		const server = await Engine.load(wasm);
 		const { html, answers } = server.renderToString({ path: "/" });
 		assert.match(html, /<h3><!--x-->Fruit<!--\/x--><\/h3> <ol><!--for--><!--row--><li>0: <!--x-->apple<!--\/x--><\/li><!--\/row--><!--row--><li>1: <!--x-->pear<!--\/x--><\/li><!--\/row--><!--\/for--><\/ol>/);
 		assert.match(html, /<p class="first">First: <!--x-->Fruit<!--\/x--> <!--for--><!--row--><span class="item"><!--x-->apple<!--\/x--><\/span>/);
 		const dir = mkdtempSync(join(tmpdir(), "rocx-nested-"));
-		cpSync(join(web, "engine.js"), join(dir, "runtime.js"));
+		cpSync(join(web, "engine.js"), join(dir, "engine.js"));
 		writeFileSync(join(dir, "nested.wasm"), wasm);
-		const page = `<!doctype html><html><body><div id="app">${html}${Runtime.answersScript(answers)}</div>
+		const page = `<!doctype html><html><body><div id="app">${html}${Engine.answersScript(answers)}</div>
 <script type="module">
-import { Runtime } from "/runtime.js";
-window.runtime = await Runtime.load(fetch("/nested.wasm"));
+import { Engine } from "/engine.js";
+window.runtime = await Engine.load(fetch("/nested.wasm"));
 window.runtime.hydrate(document.getElementById("app"));
 window.hydrated = true;
 </script></body></html>`;
@@ -497,7 +514,7 @@ window.hydrated = true;
 
 	test("props: a value prop is a getter (D-039): the component is made once and keeps its signals, and only what reads the prop is patched, in a hole, outside one, in an if's part; read in the body, once; in a pure lambda, by its hole; in an effect and a handler, as they run; rows made once; what an if shows made as it shows; a style property from data, patched", async () => {
 		const wasm = readFileSync(join(out, "props.wasm"));
-		const server = await Runtime.load(wasm);
+		const server = await Engine.load(wasm);
 		const { html } = server.renderToString({ path: "/" });
 		const label = (text, clicks = 0) => `<button class="shows"><!--x-->${text}<!--/x--> <!--x-->${clicks}<!--/x--></button>`;
 		assert.ok(html.includes(`<p class="hole">${label("one")}</p>`), "the hole reads nothing (Shows reads label): static, so no comments of its own (D-052)");
@@ -510,12 +527,12 @@ window.hydrated = true;
 		assert.ok(html.includes(`<p class="toggled"><!--show-->${label("no one")}<!--/show--></p>`), "an if's other branch, made as it shows");
 		assert.ok(html.includes(`<p class="listed"><!--for--><!--fallback--><!--/fallback--><!--/for--> <!--show-->${label("none, one")}<!--/show--></p>`), "a .map's empty state, an if beside its rows, made as it shows");
 		const dir = mkdtempSync(join(tmpdir(), "rocx-props-"));
-		cpSync(join(web, "engine.js"), join(dir, "runtime.js"));
+		cpSync(join(web, "engine.js"), join(dir, "engine.js"));
 		writeFileSync(join(dir, "props.wasm"), wasm);
 		const page = `<!doctype html><html><body><div id="app">${html}</div>
 <script type="module">
-import { Runtime } from "/runtime.js";
-window.runtime = await Runtime.load(fetch("/props.wasm"));
+import { Engine } from "/engine.js";
+window.runtime = await Engine.load(fetch("/props.wasm"));
 window.runtime.hydrate(document.getElementById("app"), { strict: true });
 window.hydrated = true;
 </script></body></html>`;
@@ -586,7 +603,7 @@ window.hydrated = true;
 	test("untrack!, latest! and static holes (D-052): a hole whose reads are untracked, and a component's holes and attributes given constants, are written without comments and adopted as text, strictly; untrack! in a memo and a body; latest! is the memo's value; a dev build warns of a read in a component's body, once a place, and untrack! silences it", async () => {
 		const load = async (name) => {
 			const wasm = readFileSync(join(out, `${name}.wasm`));
-			return { wasm, html: (await Runtime.load(wasm)).renderToString({ path: "/" }).html };
+			return { wasm, html: (await Engine.load(wasm)).renderToString({ path: "/" }).html };
 		};
 		const { wasm, html } = await load("untracked");
 		assert.ok(html.includes(`<p class="tracked"><!--x-->1<!--/x--></p> <p class="untracked">1</p> <p class="sum"><!--x-->11<!--/x--></p> <p class="latest"><!--x-->11<!--/x--></p>`), "a hole that reads only inside untrack! is static: no comments");
@@ -596,13 +613,13 @@ window.hydrated = true;
 		const dev = await load("untracked-dev");
 		assert.equal(dev.html, html, "a dev build renders the same");
 		const dir = mkdtempSync(join(tmpdir(), "rocx-untracked-"));
-		cpSync(join(web, "engine.js"), join(dir, "runtime.js"));
+		cpSync(join(web, "engine.js"), join(dir, "engine.js"));
 		writeFileSync(join(dir, "untracked.wasm"), wasm);
 		writeFileSync(join(dir, "untracked-dev.wasm"), dev.wasm);
 		const page = (name) => `<!doctype html><html><body><div id="app">${html}</div>
 <script type="module">
-import { Runtime } from "/runtime.js";
-window.runtime = await Runtime.load(fetch("/${name}.wasm"));
+import { Engine } from "/engine.js";
+window.runtime = await Engine.load(fetch("/${name}.wasm"));
 window.runtime.hydrate(document.getElementById("app"), { strict: true });
 window.hydrated = true;
 </script></body></html>`;
@@ -646,15 +663,15 @@ window.hydrated = true;
 
 	test("render effects and an effect's error handler (D-052): a render effect's apply runs as soon as its compute has, before the effects' (made in a component, before its markup); an effect with an error handler is told why its compute failed, after the flush, and no <Errored> shows; when it answers again, its apply runs; one whose handler answers Err passes it on to the <Errored> around it; on the server none runs", async () => {
 		const wasm = readFileSync(join(out, "render-effects.wasm"));
-		const server = await Runtime.load(wasm);
+		const server = await Engine.load(wasm);
 		assert.ok(server.renderToString({ path: "/" }).html.includes(`<p class="log"><!--x--><!--/x--></p>`), "on the server, no effect runs: the log is empty");
 		const dir = mkdtempSync(join(tmpdir(), "rocx-render-effects-"));
-		cpSync(join(web, "engine.js"), join(dir, "runtime.js"));
+		cpSync(join(web, "engine.js"), join(dir, "engine.js"));
 		writeFileSync(join(dir, "render-effects.wasm"), wasm);
 		const page = `<!doctype html><html><body><div id="app"></div>
 <script type="module">
-import { Runtime } from "/runtime.js";
-window.runtime = await Runtime.load(fetch("/render-effects.wasm"));
+import { Engine } from "/engine.js";
+window.runtime = await Engine.load(fetch("/render-effects.wasm"));
 window.runtime.mount(document.getElementById("app"));
 window.mounted = true;
 </script></body></html>`;
@@ -689,7 +706,7 @@ window.mounted = true;
 
 	test("a hole's if and match (D-070): the part its branch makes, made again only when another branch holds, not each time what the condition reads changes; a match arm stays while its value changes, its names following (getters); a part made anew for each value is a .map of one row keyed by it; each case rendered as the server would and hydrated strictly", async () => {
 		const wasm = readFileSync(join(out, "control.wasm"));
-		const render = async (target) => (await Runtime.load(wasm)).renderToString({ path: target }).html;
+		const render = async (target) => (await Engine.load(wasm)).renderToString({ path: target }).html;
 		const first = await render("/");
 		assert.ok(first.includes(`<!--show--><p class="plain"><button>plain</button> <span><!--x-->0<!--/x--></span></p><!--/show-->`), "an if's part between its comments");
 		assert.ok(first.includes(`<!--show--><p class="narrowed"><button><!--x-->Card 1<!--/x--></button> <span><!--x-->0<!--/x--></span></p><!--/show-->`), "a match arm's: its name read through its getter, a hole");
@@ -700,14 +717,14 @@ window.mounted = true;
 		assert.ok((await render("/?mode=3")).includes(`<!--show--><p class="small"><button><!--x-->small 3<!--/x--></button> <span><!--x-->0<!--/x--></span></p><!--/show-->`), "an arm's name, followed");
 		assert.ok((await render("/?mode=12")).includes(`<!--show--><p class="big"><button><!--x-->12<!--/x--></button> <span><!--x-->0<!--/x--></span></p><!--/show-->`), "a number's arm");
 		const dir = mkdtempSync(join(tmpdir(), "rocx-control-"));
-		cpSync(join(web, "engine.js"), join(dir, "runtime.js"));
+		cpSync(join(web, "engine.js"), join(dir, "engine.js"));
 		writeFileSync(join(dir, "control.wasm"), wasm);
 		const rendered = new Map();
 		for (const target of ["/", "/?card=0&mode=500", "/?mode=3", "/?mode=12"]) rendered.set(target, await render(target));
 		const page = (html) => `<!doctype html><html><body><div id="app">${html}</div>
 <script type="module">
-import { Runtime } from "/runtime.js";
-window.runtime = await Runtime.load(fetch("/control.wasm"));
+import { Engine } from "/engine.js";
+window.runtime = await Engine.load(fetch("/control.wasm"));
 window.runtime.hydrate(document.getElementById("app"), { strict: true });
 window.hydrated = true;
 </script></body></html>`;
@@ -775,14 +792,14 @@ window.hydrated = true;
 	 * in a new tab: the tab, and the site to close. */
 	async function hydrated(name) {
 		const wasm = readFileSync(join(out, `${name}.wasm`));
-		const html = (await Runtime.load(wasm)).renderToString({ path: "/" }).html;
+		const html = (await Engine.load(wasm)).renderToString({ path: "/" }).html;
 		const dir = mkdtempSync(join(tmpdir(), `rocx-${name}-`));
-		cpSync(join(web, "engine.js"), join(dir, "runtime.js"));
+		cpSync(join(web, "engine.js"), join(dir, "engine.js"));
 		writeFileSync(join(dir, `${name}.wasm`), wasm);
 		const page = `<!doctype html><html><body><div id="app">${html}</div>
 <script type="module">
-import { Runtime } from "/runtime.js";
-window.runtime = await Runtime.load(fetch("/${name}.wasm"));
+import { Engine } from "/engine.js";
+window.runtime = await Engine.load(fetch("/${name}.wasm"));
 window.runtime.hydrate(document.getElementById("app"), { strict: true });
 window.hydrated = true;
 </script></body></html>`;
@@ -927,16 +944,16 @@ window.hydrated = true;
 
 	test("keys: a key's handler runs for that key with no modifier key held, a combination's with exactly its keys held (Mod is ⌘ on macOS, Ctrl elsewhere; a letter in its place when the layout types another), each preventing the default; .keys gives the key and the modifier keys held; Browser.focus! moves the focus once the handler is done, or as a part shows; <Document> hears keys anywhere while it is there, <Window> the window's events", async () => {
 		const wasm = readFileSync(join(out, "shortcuts.wasm"));
-		const server = await Runtime.load(wasm);
+		const server = await Engine.load(wasm);
 		const { html } = server.renderToString({ path: "/" });
 		assert.match(html, /<input class="field" id="field">/, "the server writes nothing for handlers");
 		const dir = mkdtempSync(join(tmpdir(), "rocx-shortcuts-"));
-		cpSync(join(web, "engine.js"), join(dir, "runtime.js"));
+		cpSync(join(web, "engine.js"), join(dir, "engine.js"));
 		writeFileSync(join(dir, "shortcuts.wasm"), wasm);
 		const page = `<!doctype html><html><body><div id="app">${html}</div>
 <script type="module">
-import { Runtime } from "/runtime.js";
-window.runtime = await Runtime.load(fetch("/shortcuts.wasm"));
+import { Engine } from "/engine.js";
+window.runtime = await Engine.load(fetch("/shortcuts.wasm"));
 window.runtime.hydrate(document.getElementById("app"));
 window.hydrated = true;
 </script></body></html>`;
@@ -1029,15 +1046,15 @@ window.hydrated = true;
 
 	test("glides: one from a box that scrolls into another glides above the page, lifted out of both, a stand-in keeping its place, and is put back when it lands; one within a box glides in it, lifted out of nothing; one into a narrower box glides from its old size, in the top layer when a transform would hold it, and slides under its new box's edge", async () => {
 		const wasm = readFileSync(join(out, "glides.wasm"));
-		const server = await Runtime.load(wasm);
+		const server = await Engine.load(wasm);
 		const { html } = server.renderToString({ path: "/" });
 		const dir = mkdtempSync(join(tmpdir(), "rocx-glides-"));
-		cpSync(join(web, "engine.js"), join(dir, "runtime.js"));
+		cpSync(join(web, "engine.js"), join(dir, "engine.js"));
 		writeFileSync(join(dir, "glides.wasm"), wasm);
 		const page = `<!doctype html><html><body><div id="app">${html}</div>
 <script type="module">
-import { Runtime } from "/runtime.js";
-window.runtime = await Runtime.load(fetch("/glides.wasm"));
+import { Engine } from "/engine.js";
+window.runtime = await Engine.load(fetch("/glides.wasm"));
 window.glides = [];
 window.runtime.observer = { glide: ({ key, lifted }) => window.glides.push(key + (lifted ? " lifted" : "")) };
 window.runtime.hydrate(document.getElementById("app"));
@@ -1151,15 +1168,15 @@ window.hydrated = true;
 	/** Drags.rocx (D-055), rendered as the server would and hydrated, in a page of `browser`'s. */
 	async function openDrags(browser) {
 		const wasm = readFileSync(join(out, "drags.wasm"));
-		const server = await Runtime.load(wasm);
+		const server = await Engine.load(wasm);
 		const { html } = server.renderToString({ path: "/" });
 		const dir = mkdtempSync(join(tmpdir(), "rocx-drags-"));
-		cpSync(join(web, "engine.js"), join(dir, "runtime.js"));
+		cpSync(join(web, "engine.js"), join(dir, "engine.js"));
 		writeFileSync(join(dir, "drags.wasm"), wasm);
 		const page = `<!doctype html><html><head><meta name="viewport" content="width=device-width"></head><body style="margin: 0"><div id="app">${html}</div>
 <script type="module">
-import { Runtime } from "/runtime.js";
-window.runtime = await Runtime.load(fetch("/drags.wasm"));
+import { Engine } from "/engine.js";
+window.runtime = await Engine.load(fetch("/drags.wasm"));
 window.runtime.hydrate(document.getElementById("app"));
 window.hydrated = true;
 </script></body></html>`;
@@ -1170,7 +1187,7 @@ window.hydrated = true;
 		return {
 			tab,
 			log: () => tab.eval("document.querySelector('.log').textContent"),
-			clear: () => tab.eval("window.runtime.flush(); document.querySelector('.log').textContent"),
+			clear: () => tab.eval("document.querySelector('.log').textContent"),
 			async close() {
 				await site.close();
 				rmSync(dir, { recursive: true, force: true });
@@ -1259,7 +1276,6 @@ window.hydrated = true;
 			transfer.items.add(new File([new Uint8Array([1, 2, 3])], "b.bin"));
 			const zone = document.querySelector('.zone.files');
 			for (const type of ["dragenter", "dragover", "drop"]) zone.dispatchEvent(new DragEvent(type, { bubbles: true, cancelable: true, dataTransfer: transfer }));
-			window.runtime.flush();
 			await new Promise((resolve) => setTimeout(resolve, 50));
 			const files = [...document.querySelectorAll('.file')];
 			const url = files[0]?.dataset.url ?? "";
@@ -1271,7 +1287,7 @@ window.hydrated = true;
 			for (const [x, y] of [[10, 10], [30, 70], [50, 50]]) await tab.moveTo(area.x + x, area.y + y);
 			await tab.wait("document.querySelector('.area').textContent.trim() === '0.25,0.5'");
 			// Whether the page shows.
-			const visibility = (state) => tab.eval(`Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => '${state}' }); document.dispatchEvent(new Event('visibilitychange')); window.runtime.flush(); document.querySelector('.visible').textContent`);
+			const visibility = (state) => tab.eval(`Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => '${state}' }); document.dispatchEvent(new Event('visibilitychange')); document.querySelector('.visible').textContent`);
 			assert.equal(await visibility("hidden"), "hidden");
 			assert.equal(await visibility("visible"), "shown");
 			assert.deepEqual(tab.errors, []);
@@ -1282,20 +1298,20 @@ window.hydrated = true;
 
 	test("asks: Browser.ask! asks the page's function at once and reads its answer, in a body and in a handler; one the page hasn't, or that returns nothing, is unanswered, as everything is on the server; an answer of another type is a bad one", async () => {
 		const wasm = readFileSync(join(out, "timers.wasm"));
-		const server = await Runtime.load(wasm, { asks: { double: ({ n }) => ({ n: n * 2 }) } });
+		const server = await Engine.load(wasm, { asks: { double: ({ n }) => ({ n: n * 2 }) } });
 		const { html } = server.renderToString({ path: "/" });
 		assert.match(html, /<p class="first">unanswered<\/p>/, "the server's render has no page to ask");
 		const dir = mkdtempSync(join(tmpdir(), "rocx-asks-"));
-		cpSync(join(web, "engine.js"), join(dir, "runtime.js"));
+		cpSync(join(web, "engine.js"), join(dir, "engine.js"));
 		writeFileSync(join(dir, "timers.wasm"), wasm);
 		// `double` is given to the engine; `wrong` is on window.rocxAsks, and answers a text.
 		const page = `<!doctype html><html><body><div id="app"></div>
 <script type="module">
-import { Runtime } from "/runtime.js";
+import { Engine } from "/engine.js";
 window.asked = [];
 window.rocxAsks = { wrong: () => "not a record", nobody: () => undefined };
 const asks = { double: (arg, { under }) => (window.asked.push([arg, under("/x")]), { n: arg.n * 2 }) };
-window.runtime = await Runtime.load(fetch("/timers.wasm"), { asks, base: "/site/" });
+window.runtime = await Engine.load(fetch("/timers.wasm"), { asks, base: "/site/" });
 window.runtime.mount(document.getElementById("app"));
 window.mounted = true;
 </script></body></html>`;
@@ -1326,7 +1342,7 @@ window.mounted = true;
 
 	test("timers: the server starts none; in the browser they run as handlers, stop with their clear!, and go with what started them; a handler reads the clock", async () => {
 		const wasm = readFileSync(join(out, "timers.wasm"));
-		const server = await Runtime.load(wasm);
+		const server = await Engine.load(wasm);
 		const { html } = server.renderToString({ path: "/" });
 		assert.match(html, /<p class="ticker">ticking<\/p>/);
 		assert.match(html, /<p class="settled"><!--x-->0<!--\/x--><\/p>/, "on_settled! never runs on the server");
@@ -1335,14 +1351,14 @@ window.mounted = true;
 		for (let i = 0; i < 20; i++) server.renderToString({ path: "/" });
 		assert.equal(server.live(), before, "the timers' handlers, let go of while rendering");
 		const dir = mkdtempSync(join(tmpdir(), "rocx-timers-"));
-		cpSync(join(web, "engine.js"), join(dir, "runtime.js"));
+		cpSync(join(web, "engine.js"), join(dir, "engine.js"));
 		writeFileSync(join(dir, "timers.wasm"), wasm);
 		const page = `<!doctype html><html><body><div id="app">${html}</div>
 <script type="module">
-import { Runtime } from "/runtime.js";
+import { Engine } from "/engine.js";
 // The body's question (Browser.ask!) left unanswered, as the server's render left it: the page is
 // what the server sent, and no console error says nothing answers it.
-window.runtime = await Runtime.load(fetch("/timers.wasm"), { asks: { double: () => undefined } });
+window.runtime = await Engine.load(fetch("/timers.wasm"), { asks: { double: () => undefined } });
 window.runtime.hydrate(document.getElementById("app"));
 window.hydrated = true;
 </script></body></html>`;
@@ -1433,18 +1449,18 @@ window.hydrated = true;
 
 	test("transitions: rows and parts play theirs as they come and go, stay until they have, and nothing plays on load", async () => {
 		const wasm = readFileSync(join(out, "fades.wasm"));
-		const server = await Runtime.load(wasm);
+		const server = await Engine.load(wasm);
 		const { html } = server.renderToString({ path: "/" });
 		assert.match(html, /<li><!--x-->a<!--\/x--><\/li>/);
 		assert.match(html, /<div class="panel">/);
 		assert.doesNotMatch(html, /transition|inert/, "the server writes nothing for them");
 		const dir = mkdtempSync(join(tmpdir(), "rocx-fades-"));
-		cpSync(join(web, "engine.js"), join(dir, "runtime.js"));
+		cpSync(join(web, "engine.js"), join(dir, "engine.js"));
 		writeFileSync(join(dir, "fades.wasm"), wasm);
 		const page = `<!doctype html><html><body><div id="app">${html}</div>
 <script type="module">
-import { Runtime } from "/runtime.js";
-window.runtime = await Runtime.load(fetch("/fades.wasm"));
+import { Engine } from "/engine.js";
+window.runtime = await Engine.load(fetch("/fades.wasm"));
 window.runtime.hydrate(document.getElementById("app"));
 window.hydrated = true;
 </script></body></html>`;
@@ -1540,15 +1556,15 @@ window.hydrated = true;
 	test("effects: a handler calls the page's own function once it is done, the page patched, given `{ under }` too; one the page hasn't is told, and one named as a plugin's says which plugin's script would have it", async () => {
 		const wasm = readFileSync(join(out, "timers.wasm"));
 		const dir = mkdtempSync(join(tmpdir(), "rocx-effects-"));
-		cpSync(join(web, "engine.js"), join(dir, "runtime.js"));
+		cpSync(join(web, "engine.js"), join(dir, "engine.js"));
 		writeFileSync(join(dir, "timers.wasm"), wasm);
 		// Each call notes what it was given, and what the page showed then.
 		const page = `<!doctype html><html><body><div id="app"></div>
 <script type="module">
-import { Runtime } from "/runtime.js";
+import { Engine } from "/engine.js";
 window.noted = [];
 const effects = { noted: (arg) => window.noted.push([arg, document.querySelector(".notes").textContent]), resolve: (arg, { under }) => (window.resolved = under(arg.url)) };
-window.runtime = await Runtime.load(fetch("/timers.wasm"), { effects, base: "/site/" });
+window.runtime = await Engine.load(fetch("/timers.wasm"), { effects, base: "/site/" });
 window.runtime.mount(document.getElementById("app"));
 window.mounted = true;
 </script></body></html>`;
@@ -1586,7 +1602,7 @@ window.mounted = true;
 	// ---- The echo: rendered on the server, hydrated in the browser ----
 
 	test("echo: rendered as the server would, from the GET it answered, and hydrated without asking again; typing asks the server", async () => {
-		const server = await Runtime.load(readFileSync(join(out, "echo-server.wasm")));
+		const server = await Engine.load(readFileSync(join(out, "echo-server.wasm")));
 		const calls = [];
 		const answerCall = async (method, path) => {
 			const read = readOf(path);
@@ -1604,17 +1620,17 @@ window.mounted = true;
 			const { html, answers } = server.renderToString({ path: "/", answers: RENDERED });
 			assert.deepEqual(answers, [RENDERED[2]], "recorded as the page has it");
 			const markup = mismatch ? html.replace("<form", "<div></div><form") : html;
-			return `<!doctype html><html><body><div id="app">${markup}${Runtime.answersScript(answers)}</div>
+			return `<!doctype html><html><body><div id="app">${markup}${Engine.answersScript(answers)}</div>
 <script>window.output = document.querySelector("output"); window.input = document.querySelector("input");</script>
 <script type="module">
-import { Runtime } from "/runtime.js";
-window.runtime = await Runtime.load(fetch("/echo.wasm"));
+import { Engine } from "/engine.js";
+window.runtime = await Engine.load(fetch("/echo.wasm"));
 window.runtime.hydrate(document.getElementById("app"));
 window.hydrated = true;
 </script></body></html>`;
 		};
 		const dir = mkdtempSync(join(tmpdir(), "rocx-echo-"));
-		cpSync(join(web, "engine.js"), join(dir, "runtime.js"));
+		cpSync(join(web, "engine.js"), join(dir, "engine.js"));
 		cpSync(join(out, "echo.wasm"), join(dir, "echo.wasm"));
 		const site = await serve(dir, (path) => (path === "/" ? page() : path === "/mismatch" ? page(true) : null), answerCall);
 		try {
@@ -1653,7 +1669,7 @@ window.hydrated = true;
 	const READS_PAGE = [["GET /api/reads?weeks=1", "", JSON.stringify({ status: 200, body: JSON.stringify({ count: 1, weeks: "1" }) })]];
 
 	test("endpoint reads: rendered as the server would, from the GET it answered; hydrated strictly without asking again; its events make it read the endpoint's URL again", async () => {
-		const server = await Runtime.load(readFileSync(join(out, "reads-server.wasm")));
+		const server = await Engine.load(readFileSync(join(out, "reads-server.wasm")));
 		assert.match(
 			server.renderToString({ path: "/reads?weeks=1" }).html,
 			/<p class="problem">599: GET \/api\/reads\?weeks=1 wasn&#39;t answered as the server rendered the page<\/p>/,
@@ -1684,10 +1700,10 @@ window.hydrated = true;
 			}
 			return null;
 		};
-		const page = (carried) => `<!doctype html><html><body><div id="app">${html}${Runtime.answersScript(carried)}</div>
+		const page = (carried) => `<!doctype html><html><body><div id="app">${html}${Engine.answersScript(carried)}</div>
 <script type="module">
-import { Runtime } from "/runtime.js";
-window.runtime = await Runtime.load(fetch("/reads.wasm"));
+import { Engine } from "/engine.js";
+window.runtime = await Engine.load(fetch("/reads.wasm"));
 try {
 	window.runtime.hydrate(document.getElementById("app"), { strict: true });
 } catch (error) {
@@ -1696,7 +1712,7 @@ try {
 window.hydrated = true;
 </script></body></html>`;
 		const dir = mkdtempSync(join(tmpdir(), "rocx-reads-"));
-		cpSync(join(web, "engine.js"), join(dir, "runtime.js"));
+		cpSync(join(web, "engine.js"), join(dir, "engine.js"));
 		cpSync(join(out, "reads.wasm"), join(dir, "reads.wasm"));
 		const site = await serve(dir, (path) => (path === "/reads" ? page(READS_PAGE) : path === "/uncarried" ? page([]) : null), api);
 		try {
@@ -1754,9 +1770,9 @@ window.hydrated = true;
 	/** The pending page's script: the runtime, its `pending` function noting each answer the effect's
 	 * compute got (`window.seen`), mounted or hydrated (strictly). */
 	const pendingScript = (how) => `<script type="module">
-import { Runtime } from "/runtime.js";
+import { Engine } from "/engine.js";
 window.seen = [];
-window.runtime = await Runtime.load(fetch("/pending.wasm"), { effects: { pending: (answer) => window.seen.push(answer) } });
+window.runtime = await Engine.load(fetch("/pending.wasm"), { effects: { pending: (answer) => window.seen.push(answer) } });
 try {
 	${how === "hydrate" ? 'window.runtime.hydrate(document.getElementById("app"), { strict: true });' : 'window.runtime.mount(document.getElementById("app"));'}
 } catch (error) {
@@ -1772,7 +1788,7 @@ window.started = true;
 	test("is_pending!: false on the first load (<Loading> shows); a refresh or a new page keeps the old answer, pending from that flush until the new one; a memo that reads it is pending too; a failed read is not, and <Errored> shows; its reader runs only when the answer changes", async () => {
 		const slow = slowApi();
 		const dir = mkdtempSync(join(tmpdir(), "rocx-pending-"));
-		cpSync(join(web, "engine.js"), join(dir, "runtime.js"));
+		cpSync(join(web, "engine.js"), join(dir, "engine.js"));
 		cpSync(join(out, "pending.wasm"), join(dir, "pending.wasm"));
 		writeFileSync(join(dir, "index.html"), `<!doctype html><html><body><div id="app"></div>${pendingScript("mount")}</body></html>`);
 		const site = await serve(dir, () => null, slow.api);
@@ -1838,7 +1854,7 @@ window.started = true;
 		const slow = slowApi();
 		slow.delay = 20;
 		const dir = mkdtempSync(join(tmpdir(), "rocx-aborts-"));
-		cpSync(join(web, "engine.js"), join(dir, "runtime.js"));
+		cpSync(join(web, "engine.js"), join(dir, "engine.js"));
 		cpSync(join(out, "pending.wasm"), join(dir, "pending.wasm"));
 		writeFileSync(join(dir, "index.html"), `<!doctype html><html><body><div id="app"></div>${pendingScript("mount")}</body></html>`);
 		const site = await serve(dir, () => null, slow.api);
@@ -1881,7 +1897,7 @@ window.started = true;
 		slow.delay = 40;
 		slow.flaky.fail = 1;
 		const dir = mkdtempSync(join(tmpdir(), "rocx-upstream-"));
-		cpSync(join(web, "engine.js"), join(dir, "runtime.js"));
+		cpSync(join(web, "engine.js"), join(dir, "engine.js"));
 		cpSync(join(out, "pending.wasm"), join(dir, "pending.wasm"));
 		writeFileSync(join(dir, "index.html"), `<!doctype html><html><body><div id="app"></div>${pendingScript("mount")}</body></html>`);
 		const site = await serve(dir, () => null, slow.api);
@@ -1923,7 +1939,7 @@ window.started = true;
 	});
 
 	test("is_pending!: rendered as the server would, false; hydrated strictly, no mismatch and nothing asked; then a refresh is pending", async () => {
-		const server = await Runtime.load(readFileSync(join(out, "pending-server.wasm")));
+		const server = await Engine.load(readFileSync(join(out, "pending-server.wasm")));
 		const rendered = [["GET /api/slow?page=1", "", JSON.stringify({ status: 200, body: JSON.stringify({ page: 1, version: 1 }) })]];
 		const { html, answers } = server.renderToString({ path: "/", answers: rendered });
 		assert.match(html, /<p class="outside"><!--x-->settled<!--\/x--><\/p>/);
@@ -1932,9 +1948,9 @@ window.started = true;
 		assert.deepEqual(answers, rendered);
 		const slow = slowApi();
 		const dir = mkdtempSync(join(tmpdir(), "rocx-pending-hydrate-"));
-		cpSync(join(web, "engine.js"), join(dir, "runtime.js"));
+		cpSync(join(web, "engine.js"), join(dir, "engine.js"));
 		cpSync(join(out, "pending.wasm"), join(dir, "pending.wasm"));
-		const page = `<!doctype html><html><body><div id="app">${html}${Runtime.answersScript(rendered)}</div>${pendingScript("hydrate")}</body></html>`;
+		const page = `<!doctype html><html><body><div id="app">${html}${Engine.answersScript(rendered)}</div>${pendingScript("hydrate")}</body></html>`;
 		const site = await serve(dir, (path) => (path === "/" ? page : null), slow.api);
 		try {
 			const tab = await browser.page();
@@ -1960,16 +1976,16 @@ window.started = true;
 
 	test("contexts: a context with no default, provided by nothing, fails, and <Errored> says why", async () => {
 		const wasm = readFileSync(join(out, "alone.wasm"));
-		const runtime = await Runtime.load(wasm);
+		const runtime = await Engine.load(wasm);
 		const { html } = runtime.renderToString({ path: "/" });
 		assert.match(html, /<!--errored:failed--><p class="problem">nothing above provides Picks\.picks_context: render this under its provider<\/p>/, "on the server; `{problem}` reads nothing that changes: static, no <!--x-->");
 		// In the browser, from the component's body, where the tally asks for its store.
 		const dir = mkdtempSync(join(tmpdir(), "rocx-alone-"));
-		cpSync(join(web, "engine.js"), join(dir, "runtime.js"));
+		cpSync(join(web, "engine.js"), join(dir, "engine.js"));
 		writeFileSync(join(dir, "alone.wasm"), wasm);
 		const page = `<!doctype html><html><body><div id="app"></div><script type="module">
-import { Runtime } from "/runtime.js";
-window.runtime = await Runtime.load(fetch("/alone.wasm"));
+import { Engine } from "/engine.js";
+window.runtime = await Engine.load(fetch("/alone.wasm"));
 window.runtime.mount(document.getElementById("app"));
 </script></body></html>`;
 		const site = await serve(dir, (path) => (path === "/" ? page : null));
@@ -1990,7 +2006,7 @@ window.runtime.mount(document.getElementById("app"));
 
 	test("raw text and a doctype: the server writes them as written; hydrating takes them without comparing; the browser builds them", async () => {
 		const wasm = readFileSync(join(out, "raw.wasm"));
-		const server = await Runtime.load(wasm);
+		const server = await Engine.load(wasm);
 		const { html } = server.renderToString({ path: "/" });
 		assert.equal(
 			html,
@@ -1998,20 +2014,20 @@ window.runtime.mount(document.getElementById("app"));
 			"raw text unescaped; static holes and attributes with no markers; a false class and an empty optional left out",
 		);
 		const dir = mkdtempSync(join(tmpdir(), "rocx-raw-"));
-		cpSync(join(web, "engine.js"), join(dir, "runtime.js"));
+		cpSync(join(web, "engine.js"), join(dir, "engine.js"));
 		writeFileSync(join(dir, "raw.wasm"), wasm);
 		// The style's text tampered with: raw text isn't compared, so the server's stays.
 		const hydrated = `<!doctype html><html><body><div id="app">${html.replace("color: red", "color: green")}</div>
 <script>window.section = document.querySelector(".raw"); window.style = document.querySelector(".raw style").firstChild;</script>
 <script type="module">
-import { Runtime } from "/runtime.js";
-window.runtime = await Runtime.load(fetch("/raw.wasm"));
+import { Engine } from "/engine.js";
+window.runtime = await Engine.load(fetch("/raw.wasm"));
 window.runtime.hydrate(document.getElementById("app"));
 window.hydrated = true;
 </script></body></html>`;
 		const mounted = `<!doctype html><html><body><div id="app"></div><script type="module">
-import { Runtime } from "/runtime.js";
-window.runtime = await Runtime.load(fetch("/raw.wasm"));
+import { Engine } from "/engine.js";
+window.runtime = await Engine.load(fetch("/raw.wasm"));
 window.runtime.mount(document.getElementById("app"));
 window.mounted = true;
 </script></body></html>`;
@@ -2052,7 +2068,7 @@ window.mounted = true;
 
 	test("names markup can't have (D-079): a tag that isn't a plain name, an inline handler, an attribute name that would end the tag, a <script> of data are never written, rendered, hydrated or built; each said once on the console; what is around them works", async () => {
 		const wasm = readFileSync(join(out, "names.wasm"));
-		const server = await Runtime.load(wasm);
+		const server = await Engine.load(wasm);
 		const warned = [];
 		const warn = console.warn;
 		console.warn = (message) => warned.push(message);
@@ -2068,17 +2084,17 @@ window.mounted = true;
 		const said = (messages) => messages.map((message) => /^rocx: (.+) isn't written: a page can't have that name \(D-079\)/.exec(message)?.[1] ?? message);
 		assert.deepEqual(said(warned), refused, "each said once, by name");
 		const dir = mkdtempSync(join(tmpdir(), "rocx-names-"));
-		cpSync(join(web, "engine.js"), join(dir, "runtime.js"));
+		cpSync(join(web, "engine.js"), join(dir, "engine.js"));
 		writeFileSync(join(dir, "names.wasm"), wasm);
 		const hydrated = `<!doctype html><html><body><div id="app">${html}</div><script type="module">
-import { Runtime } from "/runtime.js";
-window.runtime = await Runtime.load(fetch("/names.wasm"));
+import { Engine } from "/engine.js";
+window.runtime = await Engine.load(fetch("/names.wasm"));
 window.runtime.hydrate(document.getElementById("app"));
 window.hydrated = true;
 </script></body></html>`;
 		const mounted = `<!doctype html><html><body><div id="app"></div><script type="module">
-import { Runtime } from "/runtime.js";
-window.runtime = await Runtime.load(fetch("/names.wasm"));
+import { Engine } from "/engine.js";
+window.runtime = await Engine.load(fetch("/names.wasm"));
 window.runtime.mount(document.getElementById("app"));
 window.mounted = true;
 </script></body></html>`;
@@ -2111,19 +2127,19 @@ window.mounted = true;
 		assert.match(copy, /Html\.no_hydration\(\[\n(\t*\n)*\t*\]\)/, "a placeholder in its place");
 		assert.equal(readFileSync(join(out, "document.wasm")).includes("Words the browser never hydrates"), false, "nor in the browser's wasm");
 		assert.equal(readFileSync(join(out, "document-server.wasm")).includes("Words the browser never hydrates"), true, "the server's has it");
-		const browser = await Runtime.load(readFileSync(join(out, "document.wasm")));
+		const browser = await Engine.load(readFileSync(join(out, "document.wasm")));
 		const answers = [RENDERED[0]];
 		const path = "/inner/page?x=1";
 		assert.equal(browser.renderToString({ path, answers }).html, DOCUMENT_PAGE.replace(/<!--nohydration(?::read)?-->.*<!--\/nohydration-->/, "<!--nohydration--><!--/nohydration-->"), "the browser's build leaves the placeholder");
-		const { html, answers: recorded } = browser.renderToString({ path, answers, regions: Runtime.regionsOf(DOCUMENT_PAGE) });
+		const { html, answers: recorded } = browser.renderToString({ path, answers, regions: Engine.regionsOf(DOCUMENT_PAGE) });
 		assert.equal(html, DOCUMENT_PAGE, "from the page's answers and regions, the page byte for byte");
 		assert.deepEqual(recorded, answers, "each GET answered from the page's, recorded as it has it");
 		assert.throws(() => browser.renderToString({ path, answers: [] }), /599: GET \/api\/say\/hello wasn't answered as the server rendered the page/, "a GET the server didn't make");
 		assert.throws(() => browser.renderToString({ path, answers, regions: [] }), /the app renders more <NoHydration>s than the page has/);
 		assert.throws(() => browser.renderToString({ path, answers, regions: ["a", "b"] }), /the page has 1 <NoHydration> more than the app renders/);
-		assert.deepEqual(Runtime.regionsOf('<p><!--nohydration--><b>x</b><!--/nohydration--></p><!--nohydration--><!--/nohydration-->'), ["<b>x</b>", ""]);
+		assert.deepEqual(Engine.regionsOf('<p><!--nohydration--><b>x</b><!--/nohydration--></p><!--nohydration--><!--/nohydration-->'), ["<b>x</b>", ""]);
 		const before = browser.live();
-		for (let i = 0; i < 20; i++) browser.renderToString({ path, answers, regions: Runtime.regionsOf(DOCUMENT_PAGE) });
+		for (let i = 0; i < 20; i++) browser.renderToString({ path, answers, regions: Engine.regionsOf(DOCUMENT_PAGE) });
 		assert.equal(browser.live(), before, "nothing left allocated");
 	});
 
@@ -2145,7 +2161,7 @@ window.mounted = true;
 	 * endpoint's), as serve's does.
 	 */
 	async function withDocument({ base = "/", pages, app = "document", api = () => null }, act) {
-		const server = await Runtime.load(readFileSync(join(out, `${app}-server.wasm`)));
+		const server = await Engine.load(readFileSync(join(out, `${app}-server.wasm`)));
 		const asked = [];
 		const calls = [];
 		const answerCall = async (method, path, body, url, request) => {
@@ -2163,7 +2179,7 @@ window.mounted = true;
 		mkdirSync(files, { recursive: true });
 		cpSync(join(web, "start.js"), join(files, "start.js"));
 		cpSync(join(web, "engine.js"), join(files, "engine.js"));
-		cpSync(join(web, "engine.js"), join(files, "runtime.js"));
+		cpSync(join(web, "engine.js"), join(files, "engine.js"));
 		cpSync(join(out, `${app}.wasm`), join(files, "app.wasm"));
 		const render = (target, headers = []) => server.renderToString({ path: target, headers, answers: RENDERED }).html.replace(/(src|href)="\/rocx\//g, (_, name) => `${name}="${base}rocx/`);
 		const site = await serve(dir, (path, request) => pages[path]?.(render, request) ?? null, answerCall);
@@ -2319,17 +2335,13 @@ window.mounted = true;
 			assert.deepEqual(tab.errors, []);
 			assert.equal(await tab.eval("document.querySelector('.at').textContent"), "/inner/page ? x=1", "where the page is, as the server saw it");
 			assert.equal(await tab.eval("window.ready.runtime.stats.patches"), 0, "the browser agrees: nothing patched");
-			const located = await tab.eval(`(() => {
-			const runtime = window.ready.runtime;
-			const at = (path) => (history.replaceState(null, "", path), runtime.here());
-			return [at("/rocx/a/b/?q=1"), at("/rocx/"), at("/rocx"), at("/rocxy/z"), at("/rocx/inner/page?x=1")];
-		})()`);
-			assert.deepEqual(located, ["/a/b?q=1", "/", "/", "/rocxy/z", "/inner/page?x=1"]);
+			const unbased = await tab.eval(`["/rocx/a/b/", "/rocx/", "/rocx", "/rocxy/z", "/rocx/inner/index.html"].map((path) => window.ready.runtime.unbased(path))`);
+			assert.deepEqual(unbased, ["/a/b/", "/", "/", "/rocxy/z", "/inner/"], "a path the page is at, as engine.js tells the engine: the base taken off, and a static copy's index.html");
 			await tab.click(".again");
 			await tab.wait("document.querySelector('.said').textContent === 'Said: again'", 3000);
 			assert.deepEqual(calls, ["say"]);
 			// D-158: start.js imports the engine's page side (engine.js; one file once rocx build
-			// joins them), not runtime.js.
+			// joins them).
 			assert.deepEqual([...asked].sort(), ["/rocx/api/say/again", "/rocx/inner/page?x=1", "/rocx/rocx/app.wasm", "/rocx/rocx/engine.js", "/rocx/rocx/start.js"], "everything under /rocx/");
 			assert.deepEqual(tab.errors, []);
 		});
@@ -2337,7 +2349,7 @@ window.mounted = true;
 
 	test("a document inside an <Errored>, as a generated root renders it: the host's doctype before the boundary's comment is passed over", async () => {
 		await withDocument({ app: "wrapped", pages: { "/": (render) => documentPage(render, "/") } }, async ({ site, calls }) => {
-			const server = await Runtime.load(readFileSync(join(out, "wrapped-server.wasm")));
+			const server = await Engine.load(readFileSync(join(out, "wrapped-server.wasm")));
 			const { html } = server.renderToString({ path: "/", answers: RENDERED });
 			assert.ok(html.startsWith('<!doctype html><!--errored--><!doctype html> <html lang="en">') && html.endsWith("</html><!--/errored-->"), html);
 			const tab = await strictTab();
@@ -2775,7 +2787,7 @@ window.mounted = true;
 	// ---- Drag and drop (D-029), actions and optimistic values (D-030), moves (D-031) ----
 
 	test("a planner: a card dragged to another day (the browser's own drag in Chromium, the DOM's drag events in Gecko) moves at once, before the slow endpoint answers, and stays while it is on its way and while the board is read again (is_pending! then), then is the server's, never showing where it was; two on their way at once, each on its own, the refused one back where it was, its refusal readable; cards glide between days (none with less motion asked for); a list with no drop handler takes no drop; a link's click taken over; hydrated strictly, rendered by the browser's build byte for byte, nothing left allocated", async () => {
-		const server = await Runtime.load(readFileSync(join(out, "planner-server.wasm")));
+		const server = await Engine.load(readFileSync(join(out, "planner-server.wasm")));
 		/** The server's board: a day holds two cards at most. */
 		let board = [
 			{ id: "a", title: "Alpha", day: "mon" },
@@ -2786,7 +2798,7 @@ window.mounted = true;
 		const answered = (cards) => [["GET /api/board", "", JSON.stringify(json(cards))]];
 		const { html } = server.renderToString({ path: "/", answers: answered(board) });
 		assert.match(html, /<li class="card" draggable="true"><!--x-->Alpha<!--\/x--><\/li>/, "the server writes nothing for a handler, a key or a move");
-		const client = await Runtime.load(readFileSync(join(out, "planner.wasm")));
+		const client = await Engine.load(readFileSync(join(out, "planner.wasm")));
 		assert.equal(client.renderToString({ path: "/", answers: answered(board) }).html, html, "the browser's build renders the page byte for byte: nothing optimistic on the server");
 		// The scripted server: each move waits until the test lets it be answered (`release`), and is
 		// refused if its day is full; a read of the board may be held too (`holding`).
@@ -2810,9 +2822,9 @@ window.mounted = true;
 			board = board.map((each) => (each.id === card ? { ...each, day } : each));
 			return json("moved");
 		};
-		const page = `<!doctype html><html><head><style>.days { display: flex; gap: 24px } .day { width: 160px; min-height: 120px; margin: 0; padding: 8px; list-style: none } .card { height: 24px; margin: 4px 0 } .tray { min-height: 40px }</style></head><body><div id="app">${html}${Runtime.answersScript(answered(board))}</div>
+		const page = `<!doctype html><html><head><style>.days { display: flex; gap: 24px } .day { width: 160px; min-height: 120px; margin: 0; padding: 8px; list-style: none } .card { height: 24px; margin: 4px 0 } .tray { min-height: 40px }</style></head><body><div id="app">${html}${Engine.answersScript(answered(board))}</div>
 <script type="module">
-import { Runtime } from "/runtime.js";
+import { Engine } from "/engine.js";
 // What each day shows, each time the page changes: an old value showing again would be in it.
 window.seen = [];
 const days = () => [...document.querySelectorAll(".day")].map((day) => day.dataset.day + ":" + [...day.querySelectorAll(".card:not([inert])")].map((card) => card.textContent).join(",")).join(" ");
@@ -2821,7 +2833,7 @@ new MutationObserver(() => { const now = days(); if (window.seen.at(-1) !== now)
 document.addEventListener("dragover", (event) => { window.over = { day: event.target.closest(".day")?.dataset.day ?? event.target.closest("ul")?.className, prevented: event.defaultPrevented, effect: event.dataTransfer.dropEffect }; });
 window.drops = 0;
 document.addEventListener("drop", () => window.drops++);
-window.runtime = await Runtime.load(fetch("/planner.wasm"));
+window.runtime = await Engine.load(fetch("/planner.wasm"));
 try {
 	window.runtime.hydrate(document.getElementById("app"), { strict: true });
 } catch (error) {
@@ -2830,7 +2842,7 @@ try {
 window.hydrated = true;
 </script></body></html>`;
 		const dir = mkdtempSync(join(tmpdir(), "rocx-planner-"));
-		cpSync(join(web, "engine.js"), join(dir, "runtime.js"));
+		cpSync(join(web, "engine.js"), join(dir, "engine.js"));
 		cpSync(join(out, "planner.wasm"), join(dir, "planner.wasm"));
 		const site = await serve(dir, (path) => (path === "/" ? page : null), api);
 		try {

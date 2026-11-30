@@ -51,16 +51,16 @@ const DRAGS = ["dragstart", "dragenter", "dragover", "dragleave", "drop", "drage
 const WINDOW = new Set(["resize", "hashchange", "online", "offline", "storage", "message", "pageshow", "pagehide", "orientationchange", "beforeprint", "afterprint"]);
 /** What a popover's own style changes, put back to the element's on a drag's copy of it. */
 const POPOVER_LOOK = ["color", "background-color", "overflow-x", "overflow-y", "padding-top", "padding-right", "padding-bottom", "padding-left", ...["top", "right", "bottom", "left"].flatMap((side) => [`border-${side}-width`, `border-${side}-style`, `border-${side}-color`])];
-/** A drag by touch or a pen (runtime.js's `POINTER_DRAG`): held this long before it starts; a move
+/** A drag by touch or a pen: held this long before it starts; a move
  * farther than `slop` before then is a scroll. */
 const POINTER_DRAG = { hold: 250, slop: 8, edge: 48, speed: 16 };
 const MAC = typeof navigator !== "undefined" && /mac|iphone|ipad|ipod/i.test(navigator.userAgentData?.platform ?? navigator.platform ?? "");
 const camel = (property) => property.replace(/-([a-z])/g, (_, letter) => letter.toUpperCase());
-/** What a drag or a paste carries but its files, as a `.data` handler is given it (runtime.js's). */
+/** What a drag or a paste carries but its files, as a `.data` handler is given it. */
 const itemsOf = (transfer) => JSON.stringify([...(transfer?.types ?? [])].filter((type) => type !== "Files" && type !== "application/x-rocx").map((type) => ({ type, value: transfer.getData(type) })));
 /** How many files the page keeps by their `blob:` URLs (`files`), the oldest let go of first. */
 const FILES_KEPT = 256;
-/** A history entry's key (runtime.js's `entryKey`): random, kept in its state. */
+/** A history entry's key: random, kept in its state. */
 const entryKey = () => Math.random().toString(36).slice(2, 10);
 /** Where the entry with `key` was scrolled to when the page went (a reload's), if it was. */
 const scrollOf = (key) => {
@@ -119,7 +119,7 @@ const foreignNodes = new WeakSet();
 /**
  * Walks the server's DOM, a node at a time, the children of `parent`, passing over the host's own
  * elements (`[data-rocx]`), and, where `foreign` allows (straight in `<html>`, `<head>` or `<body>`,
- * not hydrating strictly), an extension's elements (D-112). runtime.js's `Cursor`.
+ * not hydrating strictly), an extension's elements (D-112).
  */
 class Cursor {
 	constructor(node, parent, foreignKept) {
@@ -206,18 +206,20 @@ function regionsOf(root) {
 }
 
 export class Engine {
+	/** How long a page's document fetched is used again (ms), how many are kept, and the rest before
+	 * a link the pointer rests on is fetched ahead. */
+	static FRESH = 10_000;
+	static CACHE = 8;
+	static REST = 65;
+	/** The waits (ms) before a read or a page's document that failed is tried again: 3 s in all. */
+	static RETRY = [250, 500, 1000, 1250];
+
 	/**
 	 * The app's wasm (a `Response`, its promise, or bytes), instantiated with the page as the engine's
 	 * platform. `base`: the site's path (`/rocx/` for a copy served there; `/` by default): the
 	 * engine's addresses are the app's own, made the site's here. `effects`: page functions for
 	 * `Browser.call!`, beside a plugin's on `window.rocxEffects`.
 	 */
-	/** How long a page's document fetched is used again (ms), how many are kept, and the rest before
-	 * a link the pointer rests on is fetched ahead (runtime.js's `FRESH`, `CACHE`, `REST`). */
-	static FRESH = 10_000;
-	static CACHE = 8;
-	static REST = 65;
-
 	static async load(source, { base = "/", effects = {}, asks = {} } = {}) {
 		const engine = new Engine({ base, effects, asks });
 		const response = await source;
@@ -250,16 +252,14 @@ export class Engine {
 		};
 		this.templates = [];
 		this.events = new Set();
-		this.requests = new Map();
 		this.streams = new Map();
 		this.timers = new Map();
 		this.calling = [];
 		this.historyIndex = 0;
 		this.title = undefined;
-		this.stats = { patches: 0, batches: 0, claimed: 0, made: 0 };
-		// What the engine counts and holds, as runtime.js's `stats`, `kept`, `leaving` had them (the
-		// tests read them): runs, runs that waited, a store's selections' runs; boxes kept, parts
-		// leaving.
+		this.stats = { patches: 0 };
+		// What the engine counts and holds (the tests read them): runs, runs that waited, a store's
+		// selections' runs; boxes kept, parts leaving.
 		const counted = (at) => () => this.counts()[at];
 		Object.defineProperties(this.stats, { runs: { get: counted(0), enumerable: true }, aborts: { get: counted(1), enumerable: true }, selections: { get: counted(2), enumerable: true } });
 		this.kept = { get size() { return counted(3)(); } };
@@ -271,16 +271,16 @@ export class Engine {
 		this.listeners = [];
 		this.frameWanted = false;
 		this.page = typeof document === "undefined" ? null : document;
-		/** Each drag zone's count of enters less leaves (runtime.js's `depth`), by element. */
+		/** Each drag zone's count of enters less leaves, by element. */
 		this.depths = new Map();
 		/** The elements that glide by a key, by their id (`keyed`). */
 		this.keyed = new Map();
 		/** Each element's glide playing, and how to put back one lifted for its glide. */
 		this.glides = new Map();
 		this.liftedOnes = new Map();
-		/** The channels' stream as the tests look at it (runtime.js's `Hub`): its channels, how often it opened. */
+		/** The channels' stream as the tests look at it: its channels, how often it opened. */
 		const engine = this;
-		// The tests' look at the channels' stream (runtime.js's `Hub`): its stream, its connects, and its
+		// The tests' look at the channels' stream: its stream, its connects, and its
 		// first wait after a drop (`first`, the engine's).
 		this.hub = {
 			stream: null,
@@ -293,13 +293,13 @@ export class Engine {
 		this.observer = null;
 		/** The engine's info and debug lines, the last 200 (`verbose`: on the console too). */
 		this.logs = [];
-		/** Each page's document by its address (runtime.js's `pages`): `{ at, promise }`, the promise
+		/** Each page's document by its address: `{ at, promise }`, the promise
 		 * `{ response, text }`; one complete at most `FRESH` ms ago is used again, the last `CACHE` kept,
 		 * and the server's data changing (a submission's answer) empties it (`pageFor`). */
 		this.pages = new Map();
-		/** The rest before a link the pointer rests on is fetched ahead (runtime.js's `REST`). */
+		/** The rest before a link the pointer rests on is fetched ahead. */
 		this.REST = Engine.REST;
-		/** The files handlers were given, by their `blob:` URLs (runtime.js's `fileOf`): what a form or
+		/** The files handlers were given, by their `blob:` URLs: what a form or
 		 * an action posting one sends in its place. */
 		this.files = new Map();
 		/** Each RCDATA element's shadow (`rcdataOf`): the engine's nodes in it, whose text it shows. */
@@ -331,13 +331,19 @@ export class Engine {
 		return out;
 	}
 
-	/** Writes `values` in the scratch, as fields, for the call that reads them next. */
-	/** The page's answer to a question the engine asked it (`js_files`, `js_file`): fields, as `put`
-	 * writes them, in the result buffer; their length + 1 (0: none). */
-	answer(...values) {
+	/** `length` bytes of the wasm's memory, in the room `room(length)` makes there (the scratch, the
+	 * result buffer). The room first: making it may grow the memory, which detaches the buffer read
+	 * before. */
+	roomFor(room, length) {
+		const at = room(length);
+		return new Uint8Array(this.ex.memory.buffer, at, length);
+	}
+
+	/** `values` as fields (`fieldsAt`'s) in the room `room` makes (`roomFor`); their length. */
+	writeFields(room, values) {
 		const encoded = values.map((value) => encoder.encode(String(value ?? "")));
 		const total = encoded.reduce((sum, bytes) => sum + 4 + bytes.length, 0);
-		const into = new Uint8Array(this.ex.memory.buffer, this.ex.rocx_result_room(total), total);
+		const into = this.roomFor(room, total);
 		const view = new DataView(into.buffer, into.byteOffset, total);
 		let at = 0;
 		for (const bytes of encoded) {
@@ -345,7 +351,18 @@ export class Engine {
 			into.set(bytes, at + 4);
 			at += 4 + bytes.length;
 		}
-		return total + 1;
+		return total;
+	}
+
+	/** Writes `values` in the scratch, as fields, for the call that reads them next. */
+	put(...values) {
+		this.writeFields(this.ex.rocx_scratch, values);
+	}
+
+	/** The page's answer to a question the engine asked it (`js_files`, `js_file`): fields, as `put`
+	 * writes them, in the result buffer; their length + 1 (0: none). */
+	answer(...values) {
+		return this.writeFields(this.ex.rocx_result_room, values) + 1;
 	}
 
 	/** A file kept by its `blob:` URL (`files`), as a handler and a form's body name it. */
@@ -361,32 +378,17 @@ export class Engine {
 		return url;
 	}
 
-	/** The files a drop, a paste or a file input carries, as JSON for `Html.File`s (runtime.js's
-	 * `filesOf`): each kept by a `blob:` URL. */
+	/** The files a drop, a paste or a file input carries, as JSON for `Html.File`s: each
+	 * kept by a `blob:` URL. */
 	filesOf(event) {
 		const list = event.dataTransfer?.files ?? event.clipboardData?.files ?? event.target?.files ?? [];
 		return JSON.stringify([...list].map((file) => ({ name: file.name ?? "", type: file.type ?? "", size: file.size ?? 0, url: this.keepFile(file) })));
 	}
 
-	put(...values) {
-		const encoded = values.map((value) => encoder.encode(String(value ?? "")));
-		const total = encoded.reduce((sum, bytes) => sum + 4 + bytes.length, 0);
-		// The scratch first: making room may grow the memory, which detaches the buffer read before.
-		const ptr = this.ex.rocx_scratch(total);
-		const into = new Uint8Array(this.ex.memory.buffer, ptr, total);
-		const view = new DataView(into.buffer, into.byteOffset, total);
-		let at = 0;
-		for (const bytes of encoded) {
-			view.setUint32(at, bytes.length, true);
-			into.set(bytes, at + 4);
-			at += 4 + bytes.length;
-		}
-	}
-
 	imports() {
 		return {
 			// What the engine says: warnings and errors on the console; its info and debug lines (a
-			// navigation's time, a stream opened) kept in `logs` for whoever looks (runtime.js said none).
+			// navigation's time, a stream opened) kept in `logs` for whoever looks.
 			js_log: (level, ptr, len) => {
 				const text = this.text(ptr, len);
 				if (level >= 2 || this.verbose) console[["debug", "info", "warn", "error"][level] ?? "log"](text);
@@ -451,7 +453,7 @@ export class Engine {
 					console.error(`rocx: no effect is called ${name}: ${plugin ? `the ${plugin} plugin's script registers it: is the ${plugin} plugin in the app's plugins?` : `give the engine one (Engine.load(wasm, { effects: { ${name}(arg) {…} } }))`}`);
 					return 1;
 				}
-				// Called once the page is patched (runtime.js's `callEffects`).
+				// Called once the page is patched.
 				this.calling.push({ name, effect, arg });
 				return 1;
 			},
@@ -480,7 +482,7 @@ export class Engine {
 				}
 				if (answer === undefined) return 0;
 				const bytes = encoder.encode(JSON.stringify(answer));
-				new Uint8Array(this.ex.memory.buffer, this.ex.rocx_result_room(bytes.length), bytes.length).set(bytes);
+				this.roomFor(this.ex.rocx_result_room, bytes.length).set(bytes);
 				return bytes.length + 1;
 			},
 			js_open: (ptr, len) => {
@@ -491,7 +493,7 @@ export class Engine {
 			js_history: (kind, index, ptr, len) => {
 				const href = this.text(ptr, len);
 				this.historyIndex = index;
-				// The entry's place in the engine's history, as runtime.js kept it (`rocx.index`).
+				// The entry's place in the engine's history (`rocx.index`).
 				if (kind === 0) history.pushState({ rocx: { index, key: entryKey() } }, "", this.based(href));
 				else if (kind === 1) history.replaceState({ rocx: { index, key: history.state?.rocx?.key ?? entryKey() } }, "", this.based(href));
 				else {
@@ -542,7 +544,7 @@ export class Engine {
 				} catch {}
 				if (value === null) return 0;
 				const bytes = encoder.encode(value);
-				new Uint8Array(this.ex.memory.buffer, this.ex.rocx_result_room(bytes.length), bytes.length).set(bytes);
+				this.roomFor(this.ex.rocx_result_room, bytes.length).set(bytes);
 				return bytes.length + 1;
 			},
 			js_store: (ptr, len, remove) => {
@@ -568,42 +570,30 @@ export class Engine {
 		};
 	}
 
-	/** A path the engine names (`/api/x`, `http://host/api/x`), as the site has it: under its base. */
+	/** A path the engine names (`/api/x`, `http://host/api/x`), as the site has it: under its base
+	 * (`under`), the site's own URL too. */
 	based(url) {
-		if (this.base === "/") return url;
-		const origin = location.origin;
-		// Always under it, as runtime.js's `under`: the engine's paths are the app's (the platform's own
-		// `/rocx/live` under a base `/rocx/` is `/rocx/rocx/live`).
-		if (url.startsWith("/") && !url.startsWith("//")) return this.base + url.slice(1);
-		if (url.startsWith(`${origin}/`)) return origin + this.based(url.slice(origin.length));
-		return url;
+		if (this.base !== "/" && url.startsWith(`${location.origin}/`)) return location.origin + this.under(url.slice(location.origin.length));
+		return this.under(url);
 	}
 
-	/** `url` under the site's base, if it begins with `/` (and isn't `//host/…`): runtime.js's, which
-	 * plugins' scripts call (`runtime.under`, push.js). */
+	/** `url` under the site's base, if it begins with `/` (and isn't `//host/…`), which plugins'
+	 * scripts call (`runtime.under`, push.js). Always under it: the engine's paths are the app's (the
+	 * platform's own `/rocx/live` under a base `/rocx/` is `/rocx/rocx/live`). */
 	under(url) {
 		return url.startsWith("/") && !url.startsWith("//") ? `${this.base}${url.slice(1)}` : url;
 	}
 
 	/** A URL the engine writes into the page (an `href`, `src` or `action`), under the site's base, as
 	 * the static copy has the server's (site/build.mjs's `underBase`): under `/rocx/`, `/syntax` is
-	 * `/rocx/syntax` (runtime.js's `written`). Anything else as it is. */
+	 * `/rocx/syntax`. Anything else as it is. */
 	written(name, value) {
 		return this.base !== "/" && (name === "href" || name === "src" || name === "action") && typeof value === "string" ? this.under(value) : value;
 	}
 
-	/** Where the page is, as `Router.location!` gives it (runtime.js's `here`): the path under the
-	 * base, a trailing slash dropped, the query, no hash. */
-	here() {
-		const target = typeof location === "undefined" ? "/" : `${this.unbased(location.pathname)}${location.search}`;
-		const [path, query] = target.split("#")[0].split(/\?(.*)/s);
-		const trimmed = path.length > 1 ? path.replace(/\/+$/, "") || "/" : path || "/";
-		return query === undefined ? trimmed : `${trimmed}?${query}`;
-	}
-
 	/** The site's path as the app has it: its base taken off. A static copy's page is its directory's
 	 * index.html (`rocx build --static`, D-073), and a host may show it by that name:
-	 * `/syntax/index.html` is `/syntax/`, `/index.html` is `/` (runtime.js's `unbased`). */
+	 * `/syntax/index.html` is `/syntax/`, `/index.html` is `/`. */
 	unbased(path) {
 		const under = this.base === "/" ? path : path.startsWith(this.base) ? `/${path.slice(this.base.length)}` : `${path}/` === this.base ? "/" : path;
 		return under.endsWith("/index.html") ? under.slice(0, -"index.html".length) : under;
@@ -626,7 +616,7 @@ export class Engine {
 		const url = new URL(location.href);
 		this.put(location.origin, this.unbased(url.pathname) + url.search, ...this.seeds(page));
 		history.scrollRestoration = "manual";
-		// Each entry has a key (runtime.js's `entryKey`): where a reload of it was scrolled to, kept by it
+		// Each entry has a key: where a reload of it was scrolled to, kept by it
 		// in sessionStorage at `pagehide`, is put back once the page is the engine's.
 		const key = history.state?.rocx?.key ?? entryKey();
 		this.keptScroll = scrollOf(key);
@@ -663,7 +653,7 @@ export class Engine {
 		this.strict = strict;
 		this.start(doc, true);
 		// A read the page didn't carry is asked as the engine starts: said before what the page lacks
-		// for want of it (runtime.js's order).
+		// for want of it.
 		if (strict && this.asked.length) throw new Error(`rocx: hydrating, the page asked the server again for ${this.asked.join(", ")}: the server didn't note it as it rendered the page`);
 		const trees = this.describe();
 		const root = trees[0];
@@ -682,7 +672,7 @@ export class Engine {
 		this.afterBatch(this.firstExtras ?? {});
 		this.firstExtras = null;
 		// The effects held while hydrating run in the flush after it (a microtask: after `rocx:ready`,
-		// before any timer), as Solid's and runtime.js's do.
+		// before any timer), as Solid's do.
 		queueMicrotask(() => this.ex.rocx_hydrated?.());
 		if (this.keptScroll) {
 			scrollTo(this.keptScroll[0], this.keptScroll[1]);
@@ -740,7 +730,7 @@ export class Engine {
 		this.afterBatch(this.firstExtras ?? {});
 		this.firstExtras = null;
 		// The effects held while hydrating run in the flush after it (a microtask: after `rocx:ready`,
-		// before any timer), as Solid's and runtime.js's do.
+		// before any timer), as Solid's do.
 		queueMicrotask(() => this.ex.rocx_hydrated?.());
 		if (this.keptScroll) {
 			scrollTo(this.keptScroll[0], this.keptScroll[1]);
@@ -749,17 +739,16 @@ export class Engine {
 	}
 
 	/**
-	 * The app at `path` rendered to HTML by its wasm, as the server renders it (the tests', in Node;
-	 * runtime.js's `renderToString`, which the engine replaced, D-158): a fresh instance, no
-	 * DOM, the reads answered from `answers` (a page's answers script's `[[name, input, answer]]`; any
-	 * other read fails, as the server platform answers what it has no route for), the request
-	 * `request!` gives made of `path` and `headers`. A wasm built with the host's `render` feature
-	 * (the tests' builds) renders in the engine's server mode, writing what the server's writer writes
-	 * (`rocx_render`: engine/src/server.rs); the page's status is `status`, and a redirect is thrown.
-	 * Given `regions` (the browser's copy of an app, whose `<NoHydration>`s are empty, filled with
-	 * the page's markup), or a wasm without it, the engine renders as a browser does, headless, and
-	 * its document is written here (`html`): effects run, and nothing is refused. An app that isn't a
-	 * document is between `<!--app-->` and `<!--/app-->`.
+	 * The app at `path` rendered to HTML by its wasm, as the server renders it (the tests', in Node):
+	 * a fresh instance, no DOM, the reads answered from `answers` (a page's answers script's `[[name,
+	 * input, answer]]`; any other read fails, as the server platform answers what it has no route
+	 * for), the request `request!` gives made of `path` and `headers`. A wasm built with the host's
+	 * `render` feature (the tests' builds) renders in the engine's server mode, writing what the
+	 * server's writer writes (`rocx_render`: engine/src/server.rs); the page's status is `status`, and
+	 * a redirect is thrown. Given `regions` (the browser's copy of an app, whose `<NoHydration>`s are
+	 * empty, filled with the page's markup), or a wasm without it, the engine renders as a browser
+	 * does, headless, and its document is written here (`html`): effects run, and nothing is refused.
+	 * An app that isn't a document is between `<!--app-->` and `<!--/app-->`.
 	 */
 	renderToString({ path = "/", headers = [], answers = null, regions = null, scripts = [], version = null } = {}) {
 		const engine = new Engine({ base: "/", effects: {} });
@@ -772,8 +761,7 @@ export class Engine {
 			engine.put(path, request, JSON.stringify(answers ?? []), tags, version ?? "");
 			const length = engine.ex.rocx_render();
 			const [outcome, html, recorded, status, refused] = engine.fieldsAt(engine.ex.rocx_result() + 4, length);
-			// What markup may not name (D-079), never written: said, as runtime.js's renderer said it (the
-			// server logs it).
+			// What markup may not name (D-079), never written: said (the server logs it).
 			this.refused = refused ? refused.split("\n") : [];
 			for (const what of this.refused) console.warn(`rocx: ${what} isn't written: a page can't have that name (D-079). Markup built by hand (Html.element, Html.attr) names only plain elements and attributes, never an inline handler (on…) or a <script> of data`);
 			if (outcome === "failed") throw new Error(html);
@@ -808,7 +796,7 @@ export class Engine {
 	}
 
 	/** A page the browser's copy of an app rendered (its `<NoHydration>`s empty, as it has none of
-	 * what is inside them) with the page's own markup in each, in order (`regions`, runtime.js's
+	 * what is inside them) with the page's own markup in each, in order (`regions`, given to
 	 * `renderToString({ regions })`: `regionsOf` a page the server rendered). */
 	static filled(html, regions) {
 		const out = html.replace(/<!--nohydration(?::read)?--><!--\/nohydration-->/g, () => {
@@ -820,7 +808,7 @@ export class Engine {
 		return out;
 	}
 
-	/** A whole document as the server answers it (runtime.js's `documentOf`, signals.rs's): a
+	/** A whole document as the server answers it: a
 	 * `<Title>`'s title first in `<head>`, the head tags before `</head>`, and before `</body>` the
 	 * answers, the plugins' scripts and start.js (with D-148's version). */
 	static documentOf(markup, answers, flash = "", title = null, scripts = [], heads = [], build = null, version = null) {
@@ -871,7 +859,7 @@ export class Engine {
 		return out;
 	}
 
-	/** runtime.js's helpers for pages the tests write: the answers script, the regions and version of
+	/** Helpers for pages the tests write: the answers script, the regions and version of
 	 * a page the server rendered. */
 	static answersScript(answers) {
 		return `<script type="application/json" class="rocx-answers">${JSON.stringify(answers).replace(/</g, "\\u003c")}</script>`;
@@ -895,8 +883,8 @@ export class Engine {
 		this.container = container;
 		this.start(container.ownerDocument, false);
 		this.asked = null;
-		// The app's range, between `<!--app-->` and `<!--/app-->` as runtime.js's mount marked it and a
-		// page `hydrate` takes has it (the engine's root range has no label of its own).
+		// The app's range, between `<!--app-->` and `<!--/app-->` as a mount marks it and a page
+		// `hydrate` takes has it (the engine's root range has no label of its own).
 		const [first, last] = [container.firstChild, container.lastChild];
 		if (first?.nodeType === 8 && last?.nodeType === 8 && first !== last && first.data === "" && last.data === "") {
 			first.data = "app";
@@ -1006,7 +994,6 @@ export class Engine {
 			node = document.createDocumentFragment();
 			for (const child of v.children) node.appendChild(this.build(child, svg));
 		}
-		this.stats.made++;
 		this.bind(v.id, node);
 		return node;
 	}
@@ -1105,7 +1092,6 @@ export class Engine {
 		// The parser joins neighbouring text: what belongs to the next node, split off.
 		if (!raw && text.data.length > v.data.length) cursor.node = text.splitText(v.data.length);
 		this.bind(v.id, text);
-		this.stats.claimed++;
 	}
 
 	claimElement(v, cursor) {
@@ -1115,7 +1101,6 @@ export class Engine {
 		const lower = tag.toLowerCase();
 		const element = cursor.take((found) => found.nodeType === 1 && (found.localName === tag || found.localName === lower), `<${tag}>`);
 		this.bind(v.id, element);
-		this.stats.claimed++;
 		for (const [name, value] of v.attrs) {
 			if (element.getAttribute(name) !== this.written(name, value)) {
 				this.setAttribute(element, name, value);
@@ -1152,7 +1137,6 @@ export class Engine {
 			console.warn(`rocx: <head> isn't what the app renders either (${error.message}); it stays as the server sent it`, ...(error.found ? [error.found] : []));
 			const copy = document.createDocumentFragment();
 			for (const child of v.children) copy.appendChild(this.build(child, false));
-			this.unseenHead = copy;
 		}
 	}
 
@@ -1216,7 +1200,6 @@ export class Engine {
 
 	/** A flush's batch (web/host's `send`): the ops, their strings, then what else to do (JSON). */
 	batch(bytes) {
-		this.stats.batches++;
 		if (this.headless) {
 			// Rendering in Node: no page to apply ops to; the title and head tags kept for the document.
 			const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
@@ -1253,7 +1236,7 @@ export class Engine {
 				const transition = document.startViewTransition(() => this.drain());
 				// A navigation that comes before this one's animation is ready skips it, rejecting
 				// `ready` (and `finished`) with an AbortError: the page is the next one's, and nothing
-				// is wrong (runtime.js's).
+				// is wrong.
 				transition.ready.catch(() => {});
 				transition.updateCallbackDone.catch(() => {});
 				transition.finished.catch(() => {}).finally(() => {
@@ -1343,8 +1326,7 @@ export class Engine {
 		if (extras.title !== undefined && extras.title !== this.title) this.showTitle((this.title = extras.title));
 		if (extras.heads) this.showHead(extras.heads);
 		if (extras.guard !== undefined) this.guardUnload(extras.guard); //#nav
-		// Levels made anew for having read the location once (D-040 §4.3): told, as runtime.js's
-		// `madeAnew` told them.
+		// Levels made anew for having read the location once (D-040 §4.3): told.
 		for (const level of extras.remade ?? []) this.notify("remade", { level });
 		if (extras.arriving) this.arrive(extras.arriving); //#nav
 		if (extras.views) for (const id of extras.views) this.watchView(id);
@@ -1367,7 +1349,7 @@ export class Engine {
 
 	/** A navigation's document committed in place (its batch applied): as after a load, the focus at
 	 * <body>'s start (or the autofocus, or the hash's target), and the new page said to a screen
-	 * reader (runtime.js's `focused` and `announce`); then told. */
+	 * reader; then told. */
 	arrive(arriving) {
 		this.arrived(arriving);
 		this.focused(new URL(location.href));
@@ -1381,8 +1363,8 @@ export class Engine {
 		done?.();
 	}
 
-	/** Where a navigation leaves the page scrolled: a new entry at the top, or at its hash's element
-	 * (runtime.js's `scrolled`); back or forward, where the entry was. */
+	/** Where a navigation leaves the page scrolled: a new entry at the top, or at its hash's element;
+	 * back or forward, where the entry was. */
 	scrolled([x, y]) {
 		let target = null;
 		if (x === 0 && y === 0 && location.hash.length > 1)
@@ -1413,14 +1395,14 @@ export class Engine {
 		for (const id of ids) this.notify("frame", { node: this.nodes[id], ms, patches: this.stats.patches - patches });
 	}
 
-	/** Tells the observer (runtime.js's `notify`: the site's inspectors, the tests). */
+	/** Tells the observer (the site's inspectors, the tests). */
 	notify(kind, detail) {
 		if (this.observer) this.observer[kind]?.(detail);
 	}
 
 	/** `Router.navigate!` from the page (the tests'): a promise of the navigation's page being in. */
 	navigate(to, { replace = false, scroll = true } = {}) {
-		// A path beginning with `/` is the app's (runtime.js's `urlOf`: put under the site's base); a
+		// A path beginning with `/` is the app's (put under the site's base); a
 		// URL is the browser's, its base taken off.
 		const app = to.startsWith("/") && !to.startsWith("//");
 		const url = new URL(app ? this.based(to) : to, location.href);
@@ -1438,11 +1420,11 @@ export class Engine {
 	}
 
 	/**
-	 * `on:viewport` (D-137, runtime.js's `viewport`): the element's handler given what of its content
+	 * `on:viewport` (D-137): the element's handler given what of its content
 	 * shows, `top,left,width,height` in whole pixels, once it is on the page, then each time it
 	 * scrolls or changes size, at most once a frame, and only when one of the four changed.
 	 */
-	/** `on:<event>.point` (runtime.js's `pointAt`): the element's handler (`pt:<event>`, on it alone)
+	/** `on:<event>.point`: the element's handler (`pt:<event>`, on it alone)
 	 * given where the pointer is over it, `x,y` in thousandths of its box; a move at most once a frame. */
 	pointAt(id, name) {
 		const element = this.nodes[id];
@@ -1660,7 +1642,7 @@ export class Engine {
 				}
 				case 16: {
 					// A markup hole's range shows what was made anew: a patch of its parent, to the
-					// observer, as runtime.js counted and told it.
+					// observer.
 					const start = nodes[u32()];
 					if (told && start?.parentNode) told.patches.push({ kind: "html", name: null, node: start.parentNode });
 					this.stats.patches++;
@@ -1830,7 +1812,7 @@ export class Engine {
 	// ---- The title and the head (D-054) ----
 
 	/** The document's title: the last `<Title>`'s, in a `<title data-rocx>` first in `<head>`; with
-	 * none, that element goes and the layout's own stands (runtime.js's `showTitle`). */
+	 * none, that element goes and the layout's own stands. */
 	showTitle(title) {
 		const doc = this.page;
 		if (!doc?.head) return;
@@ -1844,7 +1826,7 @@ export class Engine {
 		if (element.textContent !== title) element.textContent = title;
 	}
 
-	/** The head's host elements as the `<Meta>`s, `<Link>`s and `<Style>`s say (runtime.js's `showHead`):
+	/** The head's host elements as the `<Meta>`s, `<Link>`s and `<Style>`s say:
 	 * one equal to what is there kept, one that differs replaced, one more added, one fewer gone. */
 	showHead(wanted) {
 		const doc = this.page;
@@ -1865,7 +1847,7 @@ export class Engine {
 
 	/** The browser's prompt before a load (`beforeunload`): listened for while a leave listener is
 	 * there, which is asked then whether it would stop one (`rocx_would_stop`); not for a load the
-	 * engine starts once the listeners let a navigation go (runtime.js's `guardUnload`). */
+	 * engine starts once the listeners let a navigation go. */
 	guardUnload(wanted) {
 		if (wanted === Boolean(this.unloadGuard) || typeof window === "undefined") return;
 		if (wanted) {
@@ -1903,7 +1885,7 @@ export class Engine {
 		on(doc, "submit", (event) => this.submitted(event)); //#forms
 		on(window, "popstate", (event) => this.popped(event)); //#nav
 		on(doc, "pointerover", (event) => this.hovered(event)); //#nav
-		// A link the keyboard focuses: fetched ahead at once (runtime.js's), not after a rest.
+		// A link the keyboard focuses: fetched ahead at once, not after a rest.
 		on(doc, "focusin", (event) => this.focusedLink(event)); //#nav
 		on(doc, "touchstart", (event) => this.hovered(event), { passive: true }); //#nav
 		// Drags by touch or a pen (D-055): the engine's own, as the browser's drag is a mouse's.
@@ -1972,8 +1954,8 @@ export class Engine {
 		return length ? this.fieldsAt(this.ex.rocx_result() + 4, length)[0] : undefined;
 	}
 
-	/** The engine's submissions by their endpoint's URL, each `{ list: [{ state }] }` (runtime.js's
-	 * `submissions`), and whether a navigation is on its way (`navigation`: null when none). */
+	/** The engine's submissions by their endpoint's URL, each `{ list: [{ state }] }`, and
+	 * whether a navigation is on its way (`navigation`: null when none). */
 	pending() {
 		const length = this.ex?.rocx_pending?.() ?? 0;
 		const [navigating = "0", ...rest] = length ? this.fieldsAt(this.ex.rocx_result() + 4, length) : [];
@@ -1990,10 +1972,7 @@ export class Engine {
 		return this.pending().navigating ? {} : null;
 	}
 
-	/** runtime.js's `flush`, for the tests: the engine flushes as each event is handled, so nothing waits. */
-	flush() {}
-
-	/** The file a `blob:` URL the page made reads (runtime.js's `fileOf`), or null. */
+	/** The file a `blob:` URL the page made reads, or null. */
 	fileOf(url) {
 		return this.files.get(url) ?? null;
 	}
@@ -2010,7 +1989,7 @@ export class Engine {
 		return this.ex.rocx_listens(id) === 1;
 	}
 
-	// ---- Drag and drop (runtime.js's `dragAndDrop`, D-029; by touch or a pen, D-055) ----
+	// ---- Drag and drop (D-029; by touch or a pen, D-055) ----
 
 	/** An element's part in a drag, as its handlers say: a drop target (`drop`), one whose dragenter
 	 * and dragleave are its own (`enter`, `leave`); null for neither. Asked once a drag. */
@@ -2054,7 +2033,7 @@ export class Engine {
 				return;
 			}
 			// What the app's drag carries for other pages and programs (`drag:data`) and shows
-			// (`drag:image`), from the element that starts it (runtime.js's `dragAndDrop`).
+			// (`drag:image`), from the element that starts it.
 			const source = this.dragSource(event.target);
 			const own = source ? this.dragOf(source.id) : null;
 			if (transfer) for (const [kind, data] of own?.data ?? []) transfer.setData(kind, data);
@@ -2132,11 +2111,11 @@ export class Engine {
 	}
 
 	/**
-	 * A copy of the element whose id is `id` (`drag:image`), as a drag of `element` shows it
-	 * (runtime.js's `dragImage`): put just after it (so what styles it there styles the copy too),
-	 * fixed, out of sight, shown even if it is `hidden`, without ids, taking no pointer events, marked
-	 * `data-rocx-drag-image` for the app's CSS; held where the drag took the element (`event`), at
-	 * the same share of the copy's width and height. None when no element has the id.
+	 * A copy of the element whose id is `id` (`drag:image`), as a drag of `element` shows it: put just
+	 * after it (so what styles it there styles the copy too), fixed, out of sight, shown even if it is
+	 * `hidden`, without ids, taking no pointer events, marked `data-rocx-drag-image` for the app's CSS;
+	 * held where the drag took the element (`event`), at the same share of the copy's width and
+	 * height. None when no element has the id.
 	 */
 	dragImage(element, id, event) {
 		const source = id ? this.page.getElementById(id) : element;
@@ -2169,7 +2148,7 @@ export class Engine {
 		}
 	}
 
-	/** A press by touch or a pen on an element that starts drags (runtime.js's `pointerDown`): a drag
+	/** A press by touch or a pen on an element that starts drags: a drag
 	 * of the engine's own once it is held (`POINTER_DRAG.hold`) without moving away; a move before
 	 * then is the page's scroll. */
 	pointerDown(event) {
@@ -2187,8 +2166,8 @@ export class Engine {
 		// A field's own press (typing, selecting in it) isn't a drag.
 		if (event.target?.closest?.("input, textarea, select, [contenteditable]:not([contenteditable=false])") && source.element.contains(event.target)) return;
 		const drag = { ...source, pointer: event.pointerId, x: event.clientX, y: event.clientY, startX: event.clientX, startY: event.clientY, state: "held", over: [], firing: false, frame: 0, styles: [] };
-		// While it is held and drags, the element has no long-press callout and selects no text
-		// (runtime.js's `pointerDown`): each style as it was first, put back at the end.
+		// While it is held and drags, the element has no long-press callout and selects no text: each
+		// style as it was first, put back at the end.
 		const quiet = ["-webkit-touch-callout", "-webkit-user-select", "user-select"];
 		for (const name of quiet) drag.styles.push([name, source.element.style.getPropertyValue(name), source.element.style.getPropertyPriority(name)]);
 		for (const name of quiet) source.element.style.setProperty(name, "none");
@@ -2213,7 +2192,7 @@ export class Engine {
 	}
 
 	/** Once an animation frame while it drags near the edge of a box that scrolls (or the page's):
-	 * that box scrolls, and the next frame comes even if the finger is still (runtime.js's). */
+	 * that box scrolls, and the next frame comes even if the finger is still. */
 	pointerDragFrame(drag) {
 		drag.frame = 0;
 		if (this.pointerDrag !== drag || drag.state !== "dragging") return;
@@ -2224,7 +2203,7 @@ export class Engine {
 	}
 
 	/** Scrolls the innermost box around `node` (or the page) that `at` is near the edge of and can
-	 * scroll that way, faster nearer the edge (runtime.js's `scrollNear`). Whether something scrolled. */
+	 * scroll that way, faster nearer the edge. Whether something scrolled. */
 	scrollNear(node, at) {
 		const { edge, speed } = POINTER_DRAG;
 		const step = (near) => (near < edge ? Math.ceil(speed * (1 - Math.max(near, 0) / edge)) : 0);
@@ -2365,7 +2344,7 @@ export class Engine {
 		return undefined;
 	}
 
-	/** What an event gives a handler (runtime.js's `listener`): a key's flags, key and code; a drop's
+	/** What an event gives a handler: a key's flags, key and code; a drop's
 	 * text; whether the page shows; a checkbox's checked; else its target's value. */
 	valueOf(event) {
 		const target = event.target;
@@ -2379,7 +2358,7 @@ export class Engine {
 		return String(target?.value ?? "");
 	}
 
-	/** A link's click the page left alone (runtime.js's `clicked` and `linkOf`): one of the app's pages
+	/** A link's click the page left alone: one of the app's pages
 	 * navigated to in place, by the engine. */
 	clicked(event) {
 		if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
@@ -2398,7 +2377,7 @@ export class Engine {
 		if (anchor && (anchor.closest("[data-rocx-preload]")?.getAttribute("data-rocx-preload") || "hover") !== "off") this.prefetch(this.unbasedHref(anchor));
 	}
 
-	/** The link `node` is in, if the engine may navigate to it in place (runtime.js's `linkOf`). */
+	/** The link `node` is in, if the engine may navigate to it in place. */
 	anchorOf(node) {
 		const anchor = node?.closest?.("a");
 		if (!anchor) return null;
@@ -2432,7 +2411,7 @@ export class Engine {
 		const id = this.ids.get(form);
 		if (id === undefined) return;
 		// Into another tab or frame, or as text/plain: the browser's (fetch has nowhere to show the
-		// answer), its handlers run (runtime.js's `submitted`).
+		// answer), its handlers run.
 		const of = (name, attribute) => (event.submitter?.hasAttribute(attribute) ? event.submitter.getAttribute(attribute) : form.getAttribute(name)) ?? "";
 		const target = of("target", "formtarget").toLowerCase();
 		if ((target && target !== "_self") || of("enctype", "formenctype").toLowerCase() === "text/plain") return this.send(id, "submit", "", true, event);
@@ -2504,7 +2483,7 @@ export class Engine {
 	}
 
 	/**
-	 * A page's document (runtime.js's `pageFor`): one entry of the cache by its address, with one age.
+	 * A page's document: one entry of the cache by its address, with one age.
 	 * One complete at most `FRESH` ms ago is used again (back and forward in a hurry, a click on a
 	 * link prefetched, ask nothing), and one on its way is waited for; the last `CACHE` are kept. A
 	 * failure isn't kept.
@@ -2556,12 +2535,9 @@ export class Engine {
 			const at = new URL(url, location.href);
 			this.asked.push(`GET ${at.origin === location.origin ? this.unbased(at.pathname) + at.search : url}`);
 		}
-		const controller = new AbortController();
-		init.signal = controller.signal;
-		this.requests.set(id, controller);
 		if (document && method === "GET") {
 			this.navigating ??= performance.now();
-			// The address the browser shows (under the site's base), as runtime.js tells it.
+			// The address the browser shows (under the site's base).
 			this.page.dispatchEvent(new CustomEvent("rocx:navigate", { detail: { url: new URL(this.based(url), location.href).href } }));
 		}
 		const shown = url.startsWith(location.origin) ? url.slice(location.origin.length) : url;
@@ -2570,21 +2546,25 @@ export class Engine {
 		// A page's document from the cache, fetched if it isn't there or is too old (`pageFor`); it
 		// isn't called off with the navigation, as another may want it.
 		if (document) this.documentAsked = this.documentKey(url);
-		const fetched =
+		// Each try is a request of its own (a failed fetch's promise stays failed): a page's document
+		// asked of `pageFor` again, which keeps no failure.
+		const fetching = () =>
 			document && method === "GET"
-				? this.pageFor(url, { ...init, signal: undefined })
+				? this.pageFor(url, init)
 				: fetch(this.based(url), init).then(async (response) => {
 						const text = await response.text();
 						// The server's data may have changed (a submission's answer: the engine's, or a form
-						// posted in place): a page fetched or prefetched before isn't the page now
-						// (runtime.js's `revalidate`).
+						// posted in place): a page fetched or prefetched before isn't the page now.
 						if (init.headers["x-rocx-submission"] !== undefined || init.headers["x-rocx-in-place"] !== undefined) this.pages.clear();
 						return { response, text };
 					});
-		const attempt = (left) =>
-			fetched.then(
+		// A read and a document are tried again for 3 s (`RETRY`), as a server being restarted is back
+		// within that; a submission isn't: the browser can't tell a refused connection from one lost
+		// after its body went out.
+		const again = retry && (method === "GET" || method === "HEAD");
+		const attempt = (tries) =>
+			fetching().then(
 				({ response, text }) => {
-					this.requests.delete(id);
 					const lines = [];
 					response.headers.forEach((value, name) => lines.push(`${name}: ${value}`));
 					const ended = response.url ? new URL(response.url) : null;
@@ -2602,14 +2582,12 @@ export class Engine {
 					if (init.headers["x-rocx-submission"] !== undefined && response.ok && !response.redirected && !response.headers.has("x-rocx-redirect")) this.refreshRegionsFromServer();
 				},
 				(error) => {
-					if (error?.name === "AbortError") return;
-					if (retry && left > 0) return new Promise((resolve) => setTimeout(resolve, 1000)).then(() => attempt(left - 1));
-					this.requests.delete(id);
+					if (again && tries < Engine.RETRY.length) return new Promise((resolve) => setTimeout(resolve, Engine.RETRY[tries])).then(() => attempt(tries + 1));
 					this.put(String(error?.message ?? error));
 					this.ex.rocx_failed(id);
 				},
 			);
-		attempt(retry ? 1 : 0);
+		attempt(0);
 	}
 
 	/** A stream the engine asks for (`listen!`, the channels' `/rocx/live`): its answer read as it comes,
@@ -2685,7 +2663,7 @@ export class Engine {
 
 	// ---- A navigation's document ----
 
-	/** The focus after a navigation (runtime.js's `focused`): an `[autofocus]`, the hash's target if
+	/** The focus after a navigation: an `[autofocus]`, the hash's target if
 	 * it takes focus, else `<body>`'s start, so the next Tab begins at the top. */
 	focused(url) {
 		const doc = this.page;
@@ -2705,7 +2683,7 @@ export class Engine {
 		if (selection && selection.type !== "Range") selection.removeAllRanges();
 	}
 
-	/** Says the new page to a screen reader (runtime.js's `announce`): its title (or its path) in a
+	/** Says the new page to a screen reader: its title (or its path) in a
 	 * live region of the host's at the end of `<body>`, hidden by its style. */
 	announce(url) {
 		const doc = this.page;
@@ -2727,8 +2705,7 @@ export class Engine {
 	}
 
 	/** A navigation's document was committed (its answer's batch applied): its `<head>` reconciled,
-	 * and its `<NoHydration>` regions put in the page's empty ones (runtime.js's `reconcileHead`,
-	 * `refreshRegions`). */
+	 * and its `<NoHydration>` regions put in the page's empty ones. */
 	arrived(text) {
 		this.stats.arrived = (this.stats.arrived ?? 0) + 1;
 		const doc = new DOMParser().parseFromString(text, "text/html");
@@ -2739,8 +2716,8 @@ export class Engine {
 	}
 
 	/**
-	 * The page's `<img enhanced:src>`s, given what the server wrote for each in the document (D-125,
-	 * runtime.js's `enhancedFrom`): one a level made in this navigation has its `src` alone. The page
+	 * The page's `<img enhanced:src>`s, given what the server wrote for each in the document (D-125):
+	 * one a level made in this navigation has its `src` alone. The page
 	 * and the document render the same markup, and a photo's copies are made, or not, for every
 	 * `<img>` that shows it, so the page's of one `src` and the document's of that `src` with a
 	 * `srcset` match one for one, in order. Each gets what its markup doesn't write (the engine's
@@ -2773,7 +2750,7 @@ export class Engine {
 
 	/**
 	 * Links that prefetch as they come into sight (`data-rocx-preload="viewport"` on them or above
-	 * them), watched (runtime.js's `watchSight`): as the app starts and after each navigation, and
+	 * them), watched: as the app starts and after each navigation, and
 	 * those a page adds later. With none on the page, nothing watches.
 	 */
 	watchSight() {
@@ -2799,8 +2776,8 @@ export class Engine {
 		this.added.observe(document.body, { childList: true, subtree: true });
 	}
 
-	/** The server's `<NoHydration>` regions as the page's document has them now (D-120, runtime.js's
-	 * `refreshRegionsFromServer`): after a result, when one of them read an endpoint as the server
+	/** The server's `<NoHydration>` regions as the page's document has them now (D-120): after
+	 * a result, when one of them read an endpoint as the server
 	 * rendered it (`<!--nohydration:read-->`: the browser has no copy of what is inside, so no read
 	 * of its runs again). Quietly: one that fails leaves them as they were. */
 	async refreshRegionsFromServer() {
@@ -2812,7 +2789,7 @@ export class Engine {
 		} catch {}
 	}
 
-	/** Each region as `doc` has it (runtime.js's `refreshRegions`): by their order, one that differs
+	/** Each region as `doc` has it: by their order, one that differs
 	 * given the document's markup (its scripts inert), its mark (`:read`) the document's. */
 	refreshRegions(doc) {
 		const live = regionsOf(this.page.documentElement);
@@ -2920,7 +2897,7 @@ export class Engine {
 	/** An element's transition in (`way` "in": from its hidden style) or out (to it), as
 	 * `element.animate` plays it; its animation. */
 	play(element, spec, way) {
-		// runtime.js's `play`: none for someone who asked for less motion, or without `element.animate`;
+		// None for someone who asked for less motion, or without `element.animate`;
 		// going is coming played backwards (`reverse`), ending hidden.
 		if (typeof element?.animate !== "function" || !element.isConnected || reducedMotion()) return null;
 		const fixed = {};
@@ -2954,7 +2931,7 @@ export class Engine {
 
 	/** An element that moved (D-031's FLIP): from where it was to where it is now, as its glide says. */
 	/**
-	 * A glide (D-031's FLIP, runtime.js's): from where the element was (`from`, in `was`, its parent
+	 * A glide (D-031's FLIP): from where the element was (`from`, in `was`, its parent
 	 * then) to where it is (`to`), by `translate` (and `scale` from its old size when that changed).
 	 * One whose glide would be cut off by the box it lands in, which isn't the one it was in, is lifted
 	 * out of what clips it for the glide (`lift`) and clipped as the boxes it leaves and lands in clip
@@ -2981,7 +2958,7 @@ export class Engine {
 		}
 	}
 
-	/** A glide's two frames (runtime.js's `glideFrames`): `translate`, `scale` about the element's
+	/** A glide's two frames: `translate`, `scale` about the element's
 	 * own origin when its size changed, and for one lifted a `clip-path` from what showed of it where
 	 * it was to what will show where it lands. */
 	glideFrames(element, from, to, resized, lifted) {
@@ -3012,7 +2989,7 @@ export class Engine {
 		return [first, last];
 	}
 
-	/** What clips what is in `node` (runtime.js's `clipping`): the boxes that scroll or clip, their
+	/** What clips what is in `node`: the boxes that scroll or clip, their
 	 * boxes intersected (`rect`), the nearest (`box`); none when nothing does. */
 	clipping(node, clips) {
 		if (!node || node.nodeType !== 1 || node === this.page.documentElement || node === this.page.body) return null;
@@ -3030,7 +3007,7 @@ export class Engine {
 	}
 
 	/** Whether a glide from `from` (in `was`) to where `element` is now would be cut off by a box other
-	 * than the one it was in (runtime.js's `crosses`). */
+	 * than the one it was in. */
 	crosses(element, from, was, clips) {
 		if (!(element instanceof HTMLElement)) return false;
 		const now = this.clipping(element.parentElement, clips);
@@ -3040,7 +3017,7 @@ export class Engine {
 		return !was?.isConnected || this.clipping(was, clips)?.box !== now.box;
 	}
 
-	/** Lifts an element out of what clips it for its glide (runtime.js's `lift`): fixed where it now
+	/** Lifts an element out of what clips it for its glide: fixed where it now
 	 * is, above the page, a stand-in of its size in its place; in the top layer (a manual popover, its
 	 * look kept) where a box around it would hold a fixed element. Answers how to put it back. */
 	lift(element, to) {
@@ -3087,7 +3064,7 @@ export class Engine {
 		return putBack;
 	}
 
-	/** Whether a box around `element` makes fixed elements its own (runtime.js's `holdsFixed`). */
+	/** Whether a box around `element` makes fixed elements its own. */
 	holdsFixed(element) {
 		for (let node = element.parentElement; node && node !== this.page.documentElement; node = node.parentElement) {
 			const style = getComputedStyle(node);
@@ -3136,12 +3113,9 @@ export class Engine {
 		return { kept: this.ex.rocx_notes_kept(), room: this.ex.rocx_notes_room() };
 	}
 
-	/** Rows built node by node from now on, as an element is, not copied from a template (runtime.js's
-	 * `templates[id] = false`): the tests compare the two (D-084). */
+	/** Rows built node by node from now on, as an element is, not copied from a template: the
+	 * tests compare the two (D-084). */
 	refuseTemplates() {
 		this.ex.rocx_refuse_templates?.();
 	}
 }
-
-/** runtime.js's name, for code that loads the runtime by it (the tests). */
-export { Engine as Runtime };

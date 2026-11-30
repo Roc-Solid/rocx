@@ -16,7 +16,7 @@
 //! measures.
 //!
 //! Everything runs on one thread, the phone's main (UI) thread, as the browser runs the wasm and
-//! runtime.js on its main thread: `start`, `event` and `pump` are called there. Requests and timers
+//! engine.js on its main thread: `start`, `event` and `pump` are called there. Requests and timers
 //! wait on threads of their own (the engine has none) and post what happened (`post`), then wake the
 //! main thread, which calls `pump`, which gives it to the engine.
 

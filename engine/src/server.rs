@@ -1,6 +1,6 @@
 //! The engine's server mode (spike/one-engine/REPORT.md, "The server"): a page rendered once, to
-//! HTML, with the comments the browser hydrates by, as server/host's signals.rs rendered it before
-//! (byte for byte: the parity tests and the comparison with master's server check it).
+//! HTML, with the comments the browser hydrates by (byte for byte as the server wrote it before
+//! the engine: the parity tests and the conformance references check it).
 //!
 //! A render is an engine of its own (`render`): made for the page, the thread's current one while it
 //! runs, taken out and put back by the server whenever the request pauses (its coroutine waits for
@@ -12,7 +12,7 @@
 //! platform's `read`, which calls its route as the browser's request would, outside the engine's
 //! borrow, with the engine taken out). An `<Errored>` whose inside failed shows its fallback where it
 //! is, as the walk reaches its end (`errored_fallback` at once, not after the flush), and what is
-//! after the failure inside it doesn't run, as signals.rs's walk stopped there; a failure no
+//! after the failure inside it doesn't run; a failure no
 //! `<Errored>` catches, or a crash, stops the render (`Stop`): the page is a 500.
 //!
 //! What only the server writes is noted here as the engine renders (`Render`): the reads' answers
@@ -29,8 +29,10 @@ use crate::abi::RocErasedCallable as Callable;
 use crate::dom::{ClassPart, Dom, Kind, NodeId, StylePart};
 use crate::engine::{self, Engine};
 use crate::fx::{HashMap, HashSet};
-use crate::json::Value;
+use crate::html;
+use crate::json::{self, Value};
 use crate::platform::Platform;
+use crate::url;
 use crate::prelude::*;
 
 /// Why a render stopped: a failure no `<Errored>` caught, or a crash (Roc's, or markup that makes
@@ -93,14 +95,10 @@ pub struct Done {
 }
 
 /// What the document needs of its server: its plugins' scripts (`<script>` tags, written as they
-/// are), this run's version of the page's own files (D-148), if it has one (not under --dev), and
-/// the flash's JSON without the fields the page has as `<input type="password">` (its secrets: what
-/// was typed in one never reaches the page, not even in its note for the browser), as the server's
-/// JSON writes it.
+/// are), and this run's version of the page's own files (D-148), if it has one (not under --dev).
 pub struct Around<'a> {
     pub scripts: &'a str,
     pub version: Option<&'a str>,
-    pub without_secrets: &'a dyn Fn(&str, &[String]) -> String,
 }
 
 // ---- A render ----
@@ -163,8 +161,30 @@ pub fn render_markup(platform: Rc<dyn Platform>, here: String, page: Callable) -
 /// flash it read (without its secrets), its answers, the plugins' scripts and the bootstrap.
 pub fn document_of(made: &Made, around: &Around) -> String {
     let render = &made.notes;
-    let flash = render.flash.as_deref().map(|flash| (around.without_secrets)(flash, &render.secrets));
+    let flash = render.flash.as_deref().map(|flash| without_secrets(flash, &render.secrets));
     document(&headed(&titled(&made.markup, render.title.as_deref()), &render.heads), &render.recorded, flash.as_deref(), render.build.as_deref(), around)
+}
+
+/// The flash's JSON (`{"url":…,"input":…,…}`, its `input` a form's body) without the fields the
+/// page has as `<input type="password">` (`secrets`): what was typed in one never reaches the page,
+/// not even in its note for the browser. As it was when it has none of them; else written as
+/// serde_json writes it (`json::write`: the flash's values are strings and a whole number).
+pub fn without_secrets(flash: &str, secrets: &[String]) -> String {
+    if secrets.is_empty() {
+        return flash.to_string();
+    }
+    let Some(Value::Object(mut entries)) = json::parse(flash) else { return flash.to_string() };
+    let Some(input) = entries.iter_mut().find(|(key, _)| key == "input").map(|(_, value)| value) else { return flash.to_string() };
+    let Some(text) = input.as_str() else { return flash.to_string() };
+    let fields: Vec<&str> = text.split('&').filter(|field| !field.is_empty()).collect();
+    let left: Vec<&str> = fields.iter().copied().filter(|field| !secrets.contains(&url::decode(field.split('=').next().unwrap_or(""), true))).collect();
+    if left.len() == fields.len() {
+        return flash.to_string();
+    }
+    *input = Value::String(left.join("&").into());
+    let mut out = String::new();
+    json::write(&Value::Object(entries), &mut out);
+    out
 }
 
 /// Whether the current engine renders for a server (an engine is current, in server mode).
@@ -242,7 +262,7 @@ pub fn fetch(method: &str, url: &str) -> Result<String, String> {
                     render.redirect.get_or_insert(Redirect { status, headers });
                 });
             }
-            format!("{{\"status\":{},\"body\":{}}}", read.status, quoted(&read.text))
+            format!("{{\"status\":{},\"body\":{}}}", read.status, json::quoted(&read.text))
         }
     };
     engine::with(|engine| {
@@ -297,48 +317,13 @@ pub(crate) fn current(href: &str, here: &str) -> Option<&'static str> {
 
 // ---- Values as the server writes them ----
 
-/// `text` as a JSON string, as serde_json writes one (the server always wrote these with it): `"`
-/// and `\` escaped, `\b`, `\t`, `\n`, `\f` and `\r` short, any other control character
-/// `\u00XX` (lowercase), nothing else.
-pub(crate) fn quoted(text: &str) -> String {
-    let mut out = String::with_capacity(text.len() + 2);
-    out.push('"');
-    let mut start = 0;
-    for (at, byte) in text.bytes().enumerate() {
-        let short = match byte {
-            b'"' => "\\\"",
-            b'\\' => "\\\\",
-            0x08 => "\\b",
-            b'\t' => "\\t",
-            b'\n' => "\\n",
-            0x0c => "\\f",
-            b'\r' => "\\r",
-            0x00..=0x1f => "",
-            _ => continue,
-        };
-        out.push_str(&text[start..at]);
-        if short.is_empty() {
-            const HEX: &[u8; 16] = b"0123456789abcdef";
-            out.push_str("\\u00");
-            out.push(HEX[(byte >> 4) as usize] as char);
-            out.push(HEX[(byte & 15) as usize] as char);
-        } else {
-            out.push_str(short);
-        }
-        start = at + 1;
-    }
-    out.push_str(&text[start..]);
-    out.push('"');
-    out
-}
-
-/// A hole's answer (`json`, read as `value`) as text, as JS's `String(value)` prints it: a string
-/// as it is, anything else as the platform writes JSON (`Platform::shown`: serde_json's, on the
-/// server).
+/// A hole's answer (`json`, read as `value`) as text: a string as it is, anything else as the JSON
+/// Roc wrote (a number as JS's `String(value)` prints it). The same on the server and in the tests'
+/// renderer.
 pub(crate) fn shown(json: &str, value: &Value) -> String {
     match value {
         Value::String(text) => text.to_string(),
-        _ => engine::platform().shown(json),
+        _ => json.trim().to_string(),
     }
 }
 
@@ -354,25 +339,6 @@ pub(crate) fn truthy(value: &Value) -> bool {
         _ => true,
     }
 }
-
-pub(crate) fn escape_into(text: &str, out: &mut String) {
-    let mut start = 0;
-    for (at, byte) in text.bytes().enumerate() {
-        let entity = match byte {
-            b'&' => "&amp;",
-            b'<' => "&lt;",
-            b'>' => "&gt;",
-            b'"' => "&quot;",
-            b'\'' => "&#39;",
-            _ => continue,
-        };
-        out.push_str(&text[start..at]);
-        out.push_str(entity);
-        start = at + 1;
-    }
-    out.push_str(&text[start..]);
-}
-
 
 // ---- The writer ----
 
@@ -402,7 +368,7 @@ pub fn write(dom: &Dom, render: &Render, node: NodeId, out: &mut String) {
             if render.raw.contains(&node) {
                 out.push_str(text);
             } else {
-                escape_into(text, out);
+                html::escape(text, out);
             }
         }
         Kind::Comment("") => {}
@@ -419,7 +385,7 @@ pub fn write(dom: &Dom, render: &Render, node: NodeId, out: &mut String) {
     }
 }
 
-/// An element's attributes, each ` name="value"` (a flag bare), as signals.rs wrote them: its class
+/// An element's attributes, each ` name="value"` (a flag bare): its class
 /// first (its parts in the markup's order, a space between), then the markup's attributes in its
 /// order, then its style (its parts in the markup's order, `; ` between: a written or computed
 /// `style` even when empty, as an own `style` that may be empty only when it isn't, a `style:name`
@@ -441,7 +407,7 @@ fn attributes(dom: &Dom, render: &Render, node: NodeId, out: &mut String) {
                         out.push(' ');
                     }
                     first = false;
-                    escape_into(&part.text, out);
+                    html::escape(&part.text, out);
                 }
                 out.push('"');
             }
@@ -472,7 +438,7 @@ fn attributes(dom: &Dom, render: &Render, node: NodeId, out: &mut String) {
             }
             if !parts.is_empty() {
                 out.push_str(" style=\"");
-                escape_into(&parts.join("; "), out);
+                html::escape(&parts.join("; "), out);
                 out.push('"');
             }
         }
@@ -490,7 +456,7 @@ fn attribute(name: &str, value: Option<&str>, out: &mut String) {
     out.push_str(name);
     if let Some(value) = value {
         out.push_str("=\"");
-        escape_into(value, out);
+        html::escape(value, out);
         out.push('"');
     }
 }
@@ -505,7 +471,7 @@ fn start(build: Option<&str>, version: Option<&str>) -> String {
         None => "/rocx/start.js".to_string(),
     };
     match build {
-        Some(build) => format!(r#"<script type="module" data-rocx data-build="{}" src="{src}"></script>"#, build.replace('&', "&amp;").replace('"', "&quot;").replace('<', "&lt;")),
+        Some(build) => format!(r#"<script type="module" data-rocx data-build="{}" src="{src}"></script>"#, html::escaped(build)),
         None => format!(r#"<script type="module" data-rocx src="{src}"></script>"#),
     }
 }
@@ -516,7 +482,7 @@ fn titled(markup: &str, title: Option<&str>) -> String {
     let (Some(title), Some(end)) = (title, markup.find("</head>")) else { return markup.to_string() };
     let own = markup[..end].match_indices("<title").find(|(at, _)| matches!(markup.as_bytes().get(at + 6), Some(b'>' | b' ' | b'\t' | b'\n' | b'\r' | b'\x0c')));
     let at = own.map(|(at, _)| at).unwrap_or(end);
-    format!("{}<title data-rocx>{}</title>{}", &markup[..at], title.replace('&', "&amp;").replace('<', "&lt;"), &markup[at..])
+    format!("{}<title data-rocx>{}</title>{}", &markup[..at], html::escaped(title), &markup[at..])
 }
 
 /// The markup with the `<Meta>`s, `<Link>`s and `<Style>`s the page rendered before its `</head>`,
@@ -551,7 +517,7 @@ fn document(markup: &str, answers: &[[String; 3]], flash: Option<&str>, build: O
 /// The flash a page read, as a script: the cookie's JSON as a JSON string, nothing in it that could
 /// end the script.
 fn flash_script(flash: &str) -> String {
-    format!("<script type=\"application/json\" class=\"rocx-flash\">{}</script>", quoted(flash).replace('<', "\\u003c"))
+    format!("<script type=\"application/json\" class=\"rocx-flash\">{}</script>", json::quoted(flash).replace('<', "\\u003c"))
 }
 
 /// The answers as a script for the page: JSON, nothing in it that could end the script.
@@ -566,7 +532,7 @@ fn answers_script(answers: &[[String; 3]]) -> String {
             if index > 0 {
                 json.push(',');
             }
-            json.push_str(&quoted(part));
+            json::quote(part, &mut json);
         }
         json.push(']');
     }
@@ -580,13 +546,12 @@ mod tests {
     use crate::dom::Order;
 
     #[test]
-    fn json_strings_are_written_as_serde_json_writes_them() {
-        assert_eq!(quoted("a\"b\\c\u{8}\u{c}\n\r\t\u{1}\u{1f}\u{7f}é</script>"), "\"a\\\"b\\\\c\\b\\f\\n\\r\\t\\u0001\\u001f\u{7f}é</script>\"");
+    fn the_answers_script_is_written_as_serde_json_writes_it() {
         assert_eq!(answers_script(&[["GET /a".into(), String::new(), "{\"status\":200}".into()]]), "<script type=\"application/json\" class=\"rocx-answers\">[[\"GET /a\",\"\",\"{\\\"status\\\":200}\"]]</script>");
     }
 
     #[test]
-    fn an_element_is_written_as_signals_rs_wrote_it() {
+    fn an_element_is_written_as_the_server_writes_it() {
         let mut dom = Dom::new(false);
         let mut render = Render::default();
         // `<a class="link" class:on={…} href="/x" hidden style={""} style:color={…} title="t">`, its
@@ -613,7 +578,7 @@ mod tests {
         let mut out = String::new();
         write(&dom, &render, a, &mut out);
         assert_eq!(out, "<a class=\"link\" href=\"/x?a&amp;b\" hidden title=\"&quot;t&quot;\" style=\"\" aria-current=\"page\">&lt;1&gt;</a>");
-        // A style:name with a value joins the empty one: "; " between, as signals.rs joined them.
+        // A style:name with a value joins the empty one: "; " between.
         dom.set_style(a, "color", "red");
         let mut out = String::new();
         write(&dom, &render, a, &mut out);
@@ -631,7 +596,7 @@ mod tests {
     }
 
     #[test]
-    fn a_link_is_current_as_signals_rs_said() {
+    fn a_link_is_current_as_the_server_says() {
         assert_eq!(current("/docs", "/docs"), Some("page"));
         assert_eq!(current("/docs/", "/docs?x=1"), Some("page"));
         assert_eq!(current("/docs?x=1", "/docs?x=2"), None);

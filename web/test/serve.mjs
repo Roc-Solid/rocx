@@ -10,8 +10,8 @@ const TYPES = { ".css": "text/css", ".js": "text/javascript", ".svg": "image/svg
 /** Serves `dir`; `pages` may answer a path first (a page rendered per request, with the request),
  * and `api` any request, with its body, whole URL and the request: `{ status, body, headers? }`, or
  * null to pass; or `{ status, headers?, stream }`, `stream(response, request)` writing the body as
- * it goes (events). */
-export async function serve(dir, pages = () => null, api = () => null) {
+ * it goes (events). On a free port, or on `port` (a server started again where it was). */
+export async function serve(dir, pages = () => null, api = () => null, port = 0) {
 	const server = createServer(async (request, response) => {
 		const path = decodeURIComponent(new URL(request.url, "http://localhost").pathname);
 		const chunks = [];
@@ -39,6 +39,6 @@ export async function serve(dir, pages = () => null, api = () => null) {
 		response.writeHead(404, { "content-type": TYPES[".html"] });
 		response.end(await readFile(join(dir, "404.html")).catch(() => "not found"));
 	});
-	await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+	await new Promise((resolve, reject) => server.once("error", reject).listen(port, "127.0.0.1", resolve));
 	return { url: `http://127.0.0.1:${server.address().port}`, close: () => new Promise((resolve) => (server.close(resolve), server.closeAllConnections())) };
 }

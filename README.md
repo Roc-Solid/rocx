@@ -483,7 +483,7 @@ element.
 | `<i on:frame.ms={tick!}>` | Every animation frame while the element is on the page, given the milliseconds since the last |
 | `<div on:viewport={\|view\| …}>` | When the element shows, scrolls or changes size, given what of it shows (`Html.Viewport`) |
 | `Browser.focus!("card-title")` | Moves the keyboard focus to the element with that id once the page is patched (`import pf.Browser`) |
-| `Browser.call!("vibrate", { ms: 50 })` | Calls the page's own JavaScript function `vibrate` (given to the runtime as `Runtime.load(wasm, { effects })`) with the argument as JSON, once the handler is done |
+| `Browser.call!("vibrate", { ms: 50 })` | Calls the page's own JavaScript function `vibrate` (given to the engine as `Engine.load(wasm, { effects })`) with the argument as JSON, once the handler is done |
 | `Browser.ask!("local.get", { key: "theme" })` | Asks the page's own function (a phone's shell's, on a phone) at once, anywhere, and reads its answer as a typed value: `Err(Unanswered)` where nothing answers, and in the server's render (D-159) |
 | `Browser.languages!({})` | The person's languages, most wanted first (`["pl-PL", "en"]`): the browser's, a phone's system's; none in the server's render (D-164) |
 | `Local.signal!("rack.games", [])` | A signal kept on the device, read once the page is drawn (`packages/local`, a plugin) |
@@ -1319,9 +1319,11 @@ just test
   graceful stop. `server/test/sqlite.test.mjs` does the same database, jobs and cron tests on SQLite
   and on Turso, which need no database server. Beside them: the app's context
   (`context.test.mjs`), `--env-file` (`envfile.test.mjs`), and the host's entries from Roc
-  (`host-entries.test.mjs`). The server host's own Rust tests (`server/host`: a socket's read given
-  up on losing no bytes, plain and over TLS, and the proxy, log, `Kv`, `.env`, photo and static file
-  modules' own) aren't part of it: `cargo test --lib` in `server/host` runs them.
+  (`host-entries.test.mjs`, which also checks that `server/platform/Host.roc` declares
+  web/platform's hosted functions as web/platform's `Host.roc` does). The server host's own Rust
+  tests (`server/host`: a socket's read given up on losing no bytes, plain and over TLS, and the
+  proxy, log, `Kv`, `.env`, photo and static file modules' own) aren't part of it: `cargo test
+  --lib` in `server/host` runs them.
 - `packages/testing/test/` tests that package's helpers against an app it builds; posthog, slack,
   and the guard, push, auth, stripe, ai, video and websocket packages' examples, have tests of their
   own (stripe's against a stand-in for Stripe's API, ai's against one for Anthropic's Messages API,

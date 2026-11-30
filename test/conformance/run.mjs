@@ -245,14 +245,14 @@ function browserTarget(name, { gecko = false, tree = root, beforeScript = "" } =
 				// A component app's render isn't a document (start.js's hydrateDocument wants <html>), so it
 				// is hydrated in a container, as web/test/platform.test.mjs does (engine.js's hydrate,
 				// between the render's <!--app--> and <!--/app-->).
-				cpSync(join(tree, "web", "engine.js"), join(dir, "runtime.js"));
+				cpSync(join(tree, "web", "engine.js"), join(dir, "engine.js"));
 				cpSync(built.wasm, join(dir, "app.wasm"));
 				const { html, answers: rendered } = await serverRendered(built.server);
 				const page_ = `<!doctype html><html><body><div id="app">${html}${rendered}</div><script type="module">
 ${NO_EFFECTS}
 ${beforeScript}
-import { Runtime } from "/runtime.js";
-window.runtime = await Runtime.load(fetch("/app.wasm"));
+import { Engine } from "/engine.js";
+window.runtime = await Engine.load(fetch("/app.wasm"));
 window.runtime.hydrate(document.getElementById("app"));
 window.ready = true;
 </script></body></html>`;
@@ -262,16 +262,16 @@ window.ready = true;
 				await tab.goto(`${server.url}/`);
 				await ready(tab, server);
 			} else {
-				// engine.js exports its Engine as Runtime, with load and mount.
-				cpSync(join(tree, "web", "engine.js"), join(dir, "runtime.js"));
+				// engine.js's Engine, with load and mount.
+				cpSync(join(tree, "web", "engine.js"), join(dir, "engine.js"));
 				cpSync(built.wasm, join(dir, "app.wasm"));
 				writeFileSync(
 					join(dir, "index.html"),
 					`<!doctype html><html><body><div id="app"></div><script type="module">
 ${NO_EFFECTS}
 ${beforeScript}
-import { Runtime } from "/runtime.js";
-window.runtime = await Runtime.load(fetch("/app.wasm"));
+import { Engine } from "/engine.js";
+window.runtime = await Engine.load(fetch("/app.wasm"));
 window.runtime.mount(document.getElementById("app"));
 window.ready = true;
 </script></body></html>`,
@@ -346,10 +346,10 @@ async function ready(tab, server) {
  * and its answers' script; `hydratedPage`, the same as a document, its answers and start.js after it,
  * which the engine asks for, takes the answers of and renders anew. */
 async function serverRendered(wasm) {
-	const { Runtime } = await import(join(root, "web", "engine.js"));
-	const server = await Runtime.load(readFileSync(wasm));
+	const { Engine } = await import(join(root, "web", "engine.js"));
+	const server = await Engine.load(readFileSync(wasm));
 	const { html, answers } = server.renderToString({ path: "/" });
-	return { html, answers: Runtime.answersScript(answers) };
+	return { html, answers: Engine.answersScript(answers) };
 }
 async function hydratedPage(wasm) {
 	const { html, answers } = await serverRendered(wasm);
@@ -358,8 +358,8 @@ async function hydratedPage(wasm) {
 
 /** The nav app's server half in Node (engine.js's renderToString), as navigation.test.mjs renders its documents. */
 async function serverRender(wasm) {
-	const { Runtime } = await import(join(root, "web", "engine.js"));
-	const server = await Runtime.load(readFileSync(wasm));
+	const { Engine } = await import(join(root, "web", "engine.js"));
+	const server = await Engine.load(readFileSync(wasm));
 	const said = (word) => JSON.stringify({ status: 200, body: JSON.stringify(`Said: ${word}`) });
 	const words = ["home", "a", "notes", ...Array.from({ length: 10 }, (_, n) => String(n)), "books", "games", "color-none", "color-red", "color-blue"];
 	return (target, request) => {

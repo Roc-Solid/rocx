@@ -628,7 +628,7 @@ fn read_stream(url: &str, headers: &[(String, String)], stopper: &Stopper, tell:
     Err("too many redirects".into())
 }
 
-/// Server-sent events, parsed as their bytes come (the HTML spec's event stream, as runtime.js
+/// Server-sent events, parsed as their bytes come (the HTML spec's event stream, as engine.js
 /// reads it): an event ends at a blank line; its `event:` name and its `data:` lines; a comment
 /// (`: beat`) and an event without data are nothing.
 #[derive(Default)]

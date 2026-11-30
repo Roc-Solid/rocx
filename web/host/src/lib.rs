@@ -8,9 +8,9 @@
 //! `Browser.call!`'s page functions, transitions and glides (the engine says what enters, leaves or
 //! moves; JavaScript animates).
 //!
-//! A call into Roc is guarded by a `try` in JavaScript (`js_guarded`), as web/runtime.js guarded
-//! one: wasm has no setjmp, and a crash or a read that waits ends the call with a throw through the
-//! wasm frames (`js_escape`), the shadow stack put back.
+//! A call into Roc is guarded by a `try` in JavaScript (`js_guarded`): wasm has no setjmp, and a
+//! crash or a read that waits ends the call with a throw through the wasm frames (`js_escape`), the
+//! shadow stack put back.
 //!
 //! Text in from the page is written in the scratch (`rocx_scratch`) as fields, each its length in
 //! bytes (u32, little-endian) then its UTF-8; text out goes as such fields too (`Out`), or as the
@@ -268,7 +268,7 @@ impl Platform for Page {
     fn defaults(&self) -> bool {
         false
     }
-    /// What a navigation can't render in place is loaded, as runtime.js's `load` did.
+    /// What a navigation can't render in place is loaded.
     fn loads_documents(&self) -> bool {
         true
     }
@@ -459,7 +459,7 @@ pub extern "C" fn rocx_start(claim: u32) {
     *FIRST.get() = false;
 }
 
-/// Templates refused from now on (runtime.js's `templates[id] = false`): rows are built node by
+/// Templates refused from now on: rows are built node by
 /// node, as an element is (the tests compare the two, D-084).
 #[unsafe(no_mangle)]
 pub extern "C" fn rocx_refuse_templates() {
@@ -471,9 +471,9 @@ pub extern "C" fn rocx_refuse_templates() {
 // ---- A page rendered as the server does (the `render` feature: the tests' renderer in Node) ----
 
 /// The platform of a page rendered as the server does: its reads answered from the answers the
-/// server gave them (a page's answers script's: `GET <url>`, input, `{"status":…,"body":…}`), as
-/// web/runtime.js's `renderToString` answered them; any other a failure, as the server platform
-/// answers a read it has no route for. The clock and the log are the page's.
+/// server gave them (a page's answers script's: `GET <url>`, input, `{"status":…,"body":…}`); any
+/// other a failure, as the server platform answers a read it has no route for. The clock and the
+/// log are the page's.
 #[cfg(feature = "render")]
 struct Rendering {
     answers: Vec<(String, String, String)>,
@@ -514,9 +514,9 @@ impl Platform for Rendering {
     }
 }
 
-/// Whether markup is a whole document (`<html>` after any comments and a doctype), as runtime.js's
-/// `DOCUMENT` asks: one is written as the server answers a page, anything else between `<!--app-->`
-/// and `<!--/app-->` (a component app, hydrated in a container).
+/// Whether markup is a whole document (`<html>` after any comments and a doctype): one is written
+/// as the server answers a page, anything else between `<!--app-->` and `<!--/app-->` (a component
+/// app, hydrated in a container).
 #[cfg(feature = "render")]
 fn is_document(markup: &str) -> bool {
     let mut rest = markup.trim_start();
@@ -532,103 +532,6 @@ fn is_document(markup: &str) -> bool {
         }
     }
     rest.len() >= 6 && rest[..5].eq_ignore_ascii_case("<html") && matches!(rest.as_bytes()[5], b' ' | b'\t' | b'\n' | b'\r' | b'\x0c' | b'>')
-}
-
-/// The flash's JSON without the fields typed in the page's password inputs (server/host's
-/// `without_secrets`): its `input` form body without them, the object's keys in order as serde_json
-/// writes them.
-#[cfg(feature = "render")]
-fn without_secrets(flash: &str, secrets: &[String]) -> String {
-    if secrets.is_empty() {
-        return flash.to_string();
-    }
-    let Some(Value::Object(entries)) = json::parse(flash) else { return flash.to_string() };
-    let Some(input) = entries.iter().find(|(key, _)| key == "input").and_then(|(_, value)| value.as_str()) else { return flash.to_string() };
-    let fields: Vec<&str> = input.split('&').filter(|field| !field.is_empty()).collect();
-    let left: Vec<&str> = fields.iter().copied().filter(|field| !secrets.contains(&form_decoded(field.split('=').next().unwrap_or("")))).collect();
-    if left.len() == fields.len() {
-        return flash.to_string();
-    }
-    let mut sorted: Vec<(String, Value)> = entries.iter().map(|(key, value)| (key.to_string(), value.clone())).collect();
-    sorted.sort_by(|a, b| a.0.cmp(&b.0));
-    let mut out = String::from("{");
-    for (at, (key, value)) in sorted.iter().enumerate() {
-        if at > 0 {
-            out.push(',');
-        }
-        json::quote(key, &mut out);
-        out.push(':');
-        if key == "input" {
-            json::quote(&left.join("&"), &mut out);
-        } else {
-            written_json(value, &mut out);
-        }
-    }
-    out.push('}');
-    out
-}
-
-/// A JSON value written compactly (serde_json's way, objects' keys sorted).
-#[cfg(feature = "render")]
-fn written_json(value: &Value, out: &mut String) {
-    match value {
-        Value::Null => out.push_str("null"),
-        Value::Bool(yes) => out.push_str(if *yes { "true" } else { "false" }),
-        Value::Number(json::Number::Whole(number)) => out.push_str(&format!("{number}")),
-        Value::Number(json::Number::Negative(number)) => out.push_str(&format!("{number}")),
-        Value::Number(json::Number::Fraction(number)) => out.push_str(&format!("{number}")),
-        Value::String(text) => json::quote(text, out),
-        Value::Array(items) => {
-            out.push('[');
-            for (at, item) in items.iter().enumerate() {
-                if at > 0 {
-                    out.push(',');
-                }
-                written_json(item, out);
-            }
-            out.push(']');
-        }
-        Value::Object(entries) => {
-            let mut sorted: Vec<&(json::Text, Value)> = entries.iter().collect();
-            sorted.sort_by(|a, b| a.0.cmp(&b.0));
-            out.push('{');
-            for (at, (key, value)) in sorted.iter().enumerate() {
-                if at > 0 {
-                    out.push(',');
-                }
-                json::quote(key, out);
-                out.push(':');
-                written_json(value, out);
-            }
-            out.push('}');
-        }
-    }
-}
-
-/// A form's field name as a browser encodes it, decoded: `+` a space, `%XX` a byte.
-#[cfg(feature = "render")]
-fn form_decoded(text: &str) -> String {
-    let bytes = text.as_bytes();
-    let mut out = Vec::with_capacity(bytes.len());
-    let mut at = 0;
-    while at < bytes.len() {
-        let hex = |index: usize| bytes.get(index).and_then(|byte| (*byte as char).to_digit(16));
-        match (bytes[at], hex(at + 1), hex(at + 2)) {
-            (b'%', Some(high), Some(low)) => {
-                out.push((high * 16 + low) as u8);
-                at += 3;
-            }
-            (b'+', _, _) => {
-                out.push(b' ');
-                at += 1;
-            }
-            (byte, _, _) => {
-                out.push(byte);
-                at += 1;
-            }
-        }
-    }
-    String::from_utf8_lossy(&out).into_owned()
 }
 
 /// Renders a page as the server does (the engine's server mode, `rocx_engine::server`), with the
@@ -680,7 +583,7 @@ pub extern "C" fn rocx_render() -> u32 {
             recorded.push(']');
             let status = made.notes.status.map(|status| format!("{status}")).unwrap_or_default();
             let (outcome, html) = if is_document(&made.markup) {
-                let around = rocx_engine::server::Around { scripts: &scripts, version: version.as_deref(), without_secrets: &without_secrets };
+                let around = rocx_engine::server::Around { scripts: &scripts, version: version.as_deref() };
                 ("page", rocx_engine::server::document_of(&made, &around))
             } else {
                 ("app", format!("<!--app-->{}<!--/app-->", made.markup))
@@ -719,7 +622,7 @@ pub extern "C" fn rocx_enhanced(node: u32) -> u32 {
     engine::with(|engine| engine.enhanced_of(node as usize)) as u32
 }
 
-/// The first wait after the channels' stream drops, in ms (runtime.js's `hub.first`), for the tests.
+/// The first wait after the channels' stream drops, in ms, for the tests.
 #[unsafe(no_mangle)]
 pub extern "C" fn rocx_live_wait(ms: u32) {
     if engine::started() {
@@ -728,8 +631,7 @@ pub extern "C" fn rocx_live_wait(ms: u32) {
 }
 
 /// The submissions' states by their endpoint's URL, and whether a navigation is on its way, for the
-/// tests (runtime.js's `submissions` and `navigation`): the result's fields, "1" or "0", then each
-/// URL and its states joined by commas.
+/// tests: the result's fields, "1" or "0", then each URL and its states joined by commas.
 #[unsafe(no_mangle)]
 pub extern "C" fn rocx_pending() -> u32 {
     if !engine::started() {
@@ -744,7 +646,7 @@ pub extern "C" fn rocx_pending() -> u32 {
     set_result(&out.0)
 }
 
-/// What the engine has done and holds, for the tests (runtime.js's `stats.runs`, `stats.aborts`,
+/// What the engine has done and holds, for the tests (engine.js's `stats.runs`, `stats.aborts`,
 /// `stats.selections`, `kept.size`, `timers.size`, `leaving.size`, `leaveListeners.size`): seven
 /// numbers, as fields.
 #[unsafe(no_mangle)]
@@ -1069,7 +971,7 @@ pub extern "C" fn rocx_left(token: f64) {
 /// A flush, its requests sent, and its batch applied to the page: the document's ops, then what
 /// else the page is to do.
 /// Whether a leave listener would stop a load now (asked ahead, its writes dropped: `nav::would_stop`),
-/// for the batch's `guard`: the page listens for `beforeunload` only then (runtime.js's `guardUnload`).
+/// for the batch's `guard`: the page listens for `beforeunload` only then.
 static WOULD_STOP: Global<bool> = Global::new(false);
 
 fn pump() {
@@ -1310,7 +1212,7 @@ fn spec_json(spec: &rocx_engine::engine::Spec) -> String {
     }
     out.push_str(&format!("],\"ms\":{},\"delay\":{},\"easing\":", spec.ms as u64, spec.delay as u64));
     json::quote(&spec.easing, &mut out);
-    // Its transform's origin, if it says one (runtime.js's `play` sets it on both keyframes).
+    // Its transform's origin, if it says one (engine.js's `play` sets it on both keyframes).
     if !spec.origin.is_empty() {
         out.push_str(",\"origin\":");
         json::quote(&spec.origin, &mut out);
@@ -1343,8 +1245,3 @@ pub extern "C" fn rocx_notes_room() -> u32 {
     rocx_memory::notes_room()
 }
 
-/// How many answers the engine keeps (the page's, and the requests' since), for a test.
-#[unsafe(no_mangle)]
-pub extern "C" fn rocx_answers_kept() -> u32 {
-    engine::with(|engine| engine.answers_kept()) as u32
-}

@@ -43,8 +43,8 @@ templates = []
 # renders taken out and put back: `engine::take`/`engine::put`), and logs to stderr before a platform
 # is given. Without it, no_std + alloc: one slot, for one thread (a browser's wasm).
 std = []
-# web/platform's hosted functions (`roc_signal_new`, ...), the symbols an app's Roc calls. A host
-# with its own (the server's, until it renders with the engine) leaves them out.
+# web/platform's hosted functions (`roc_signal_new`, ...), the symbols an app's Roc calls: every
+# host's (the browser's, the phones', and the server's, whose own are server/host's besides).
 hosted = []
 # The app's Roc in a library of its own, loaded at run time (`roc::set_entries`): the dev client's
 # (`rocx dev --android`). Without it, the app is linked in (`roc_mount`, `roc_run`).
@@ -65,9 +65,6 @@ render = []
 # `<NoHydration>` regions it reads from a page's document. A browser does the first itself and has
 # the document's own for the rest. Not with `render` (the tests' wasm renders as the server does).
 browser = []
-# The browser's half of spike/wasm-engine (`web.rs`): the page as the engine's platform, its
-# allocator and panic handler, for a wasm32 staticlib linked into an app's wasm.
-web = []
 
 [dependencies]
 # Roc's memory, shared with the browser's host (web/host): each allocation numbered by the call into
@@ -80,8 +77,8 @@ hashbrown = { version = "0.17", default-features = false }
 [build-dependencies]
 cc = "1"
 
-# Built alone (its tests, a browser's wasm in spike/wasm-engine/build.sh): as web/host is built, for
-# size. Inside native/'s workspace, the workspace's profiles hold.
+# Built alone (its tests): as web/host is built, for size. Inside native/'s workspace, the
+# workspace's profiles hold.
 [profile.release]
 opt-level = "s"
 lto = true

@@ -105,26 +105,83 @@ pub fn parse(text: &str) -> Option<Value> {
     (reader.at == reader.bytes.len()).then_some(value)
 }
 
-/// `text` as a JSON string, quoted and escaped, onto `out`.
+/// `text` as a JSON string onto `out`, as serde_json writes one (the server wrote them with it
+/// before the engine, and still writes the rest of its JSON so): `"` and `\` escaped, `\b`, `\t`,
+/// `\n`, `\f` and `\r` short, any other control character `\u00XX` (lowercase), nothing else.
 pub fn quote(text: &str, out: &mut String) {
+    out.reserve(text.len() + 2);
     out.push('"');
-    for c in text.chars() {
-        match c {
-            '"' => out.push_str("\\\""),
-            '\\' => out.push_str("\\\\"),
-            '\n' => out.push_str("\\n"),
-            '\r' => out.push_str("\\r"),
-            '\t' => out.push_str("\\t"),
-            c if (c as u32) < 0x20 => {
-                const HEX: &[u8; 16] = b"0123456789abcdef";
-                out.push_str("\\u00");
-                out.push(HEX[(c as usize) >> 4] as char);
-                out.push(HEX[(c as usize) & 15] as char);
+    let mut start = 0;
+    for (at, byte) in text.bytes().enumerate() {
+        let short = match byte {
+            b'"' => "\\\"",
+            b'\\' => "\\\\",
+            0x08 => "\\b",
+            b'\t' => "\\t",
+            b'\n' => "\\n",
+            0x0c => "\\f",
+            b'\r' => "\\r",
+            0x00..=0x1f => "",
+            _ => continue,
+        };
+        out.push_str(&text[start..at]);
+        if short.is_empty() {
+            const HEX: &[u8; 16] = b"0123456789abcdef";
+            out.push_str("\\u00");
+            out.push(HEX[(byte >> 4) as usize] as char);
+            out.push(HEX[(byte & 15) as usize] as char);
+        } else {
+            out.push_str(short);
+        }
+        start = at + 1;
+    }
+    out.push_str(&text[start..]);
+    out.push('"');
+}
+
+/// `text` as a JSON string (`quote`).
+pub fn quoted(text: &str) -> String {
+    let mut out = String::new();
+    quote(text, &mut out);
+    out
+}
+
+/// `value` as compact JSON onto `out`, as serde_json writes one it read: its objects' keys sorted,
+/// as serde_json's map keeps them. A fraction is written as Rust writes an `f64` (serde_json writes
+/// `1.0` where this writes `1`), and read roughly besides (`parse`): for JSON with whole numbers.
+pub fn write(value: &Value, out: &mut String) {
+    match value {
+        Value::Null => out.push_str("null"),
+        Value::Bool(yes) => out.push_str(if *yes { "true" } else { "false" }),
+        Value::Number(Number::Whole(number)) => out.push_str(&format!("{number}")),
+        Value::Number(Number::Negative(number)) => out.push_str(&format!("{number}")),
+        Value::Number(Number::Fraction(number)) => out.push_str(&format!("{number}")),
+        Value::String(text) => quote(text, out),
+        Value::Array(items) => {
+            out.push('[');
+            for (at, item) in items.iter().enumerate() {
+                if at > 0 {
+                    out.push(',');
+                }
+                write(item, out);
             }
-            c => out.push(c),
+            out.push(']');
+        }
+        Value::Object(entries) => {
+            let mut sorted: Vec<&(Text, Value)> = entries.iter().collect();
+            sorted.sort_by(|a, b| a.0.cmp(&b.0));
+            out.push('{');
+            for (at, (key, value)) in sorted.into_iter().enumerate() {
+                if at > 0 {
+                    out.push(',');
+                }
+                quote(key, out);
+                out.push(':');
+                write(value, out);
+            }
+            out.push('}');
         }
     }
-    out.push('"');
 }
 
 struct Reader<'a> {
@@ -510,10 +567,21 @@ mod tests {
     }
 
     #[test]
+    fn json_is_written_compactly_its_keys_sorted() {
+        let mut out = String::new();
+        write(&parse(r#" { "url" : "/a", "input": "x=1&y=%C3%A9", "status": 409, "list": [true, null, -2, {"b": 1, "a": "é"}] } "#).unwrap(), &mut out);
+        assert_eq!(out, r#"{"input":"x=1&y=%C3%A9","list":[true,null,-2,{"a":"é","b":1}],"status":409,"url":"/a"}"#);
+    }
+
+    #[test]
     fn quoting_escapes_what_json_must() {
         let mut out = String::new();
         quote("a \"b\" \\ c\n\t\u{1}é", &mut out);
         assert_eq!(out, r#""a \"b\" \\ c\n\t\u0001é""#);
         assert_eq!(parse(&out).and_then(|value| value.as_str().map(str::to_string)), Some("a \"b\" \\ c\n\t\u{1}é".to_string()));
+        // As serde_json writes it (the server's HTML holds these: the answers and flash scripts).
+        let text = "a\"b\\c\u{8}\u{c}\n\r\t\u{1}\u{1f}\u{7f}é</script>";
+        assert_eq!(quoted(text), "\"a\\\"b\\\\c\\b\\f\\n\\r\\t\\u0001\\u001f\u{7f}é</script>\"");
+        assert_eq!(parse(&quoted(text)).and_then(|value| value.as_str().map(str::to_string)), Some(text.to_string()));
     }
 }

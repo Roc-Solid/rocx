@@ -1,13 +1,14 @@
-//! The reactive engine: web/runtime.js's, in Rust, building the engine's own document
-//! (`dom.rs`) where the browser builds the DOM. Roc builds markup whose holes are computations
-//! (boxes the engine keeps by id); this runs them, tracks what each reads, runs it again when that
-//! changes, and patches only its own node. A read whose value isn't in yet ends its computation
-//! (`roc::Abort::Wait`): the nearest <Loading> shows its fallback until the first values are in,
-//! and the computation runs again once its value is. A failure shows the nearest <Errored>.
-//! Handlers run with their writes applied when they are done; one that waits for an answer runs
-//! again once it is in. Each function here says which of runtime.js's it follows: where the two
-//! differ, the browser is right. web/runtime.js was the browser's runtime until this engine took
-//! its place in every front end (D-158); it is in git's history (`git show c3ac2a0:web/runtime.js`).
+//! The reactive engine, building the engine's own document (`dom.rs`) where the browser builds the
+//! DOM. Roc builds markup whose holes are computations (boxes the engine keeps by id); this runs
+//! them, tracks what each reads, runs it again when that changes, and patches only its own node. A
+//! read whose value isn't in yet ends its computation (`roc::Abort::Wait`): the nearest <Loading>
+//! shows its fallback until the first values are in, and the computation runs again once its value
+//! is. A failure shows the nearest <Errored>. Handlers run with their writes applied when they are
+//! done; one that waits for an answer runs again once it is in. web/runtime.js was the browser's
+//! runtime until this engine took its place in every front end (D-158); it is in git's history
+//! (`git show c3ac2a0:web/runtime.js`). What the browser did with it is the conformance suite's
+//! reference (test/conformance): where the engine does otherwise, the reference is right, unless
+//! the page is recorded again as the engine's way.
 //!
 //! Navigation is nav.rs's (D-138) and live updates live.rs's (D-140), each reaching in through the
 //! `pub(crate)` functions here. What isn't the engine's own is asked of its platform
@@ -15,14 +16,15 @@
 //!
 //! The engine's state is one `Engine`, the thread's current one (`with`): made by `init` (or `new`
 //! and `put`), taken out and put back by `take` and `put` (a server's renders interleave on one
-//! thread, each its own engine, as signals.rs's `stash`/`unstash` do). Roc's transition directives, glides' keys, `on:frame` and the
-//! keyboard's keys (D-142) are here as runtime.js has them; what moves on the screen is motion.rs's.
-//! Not here yet (spike/native-apps/README.md): hydration (a phone mounts from nothing), drag and drop.
+//! thread, each its own engine). Roc's transition directives, glides' keys, `on:frame` and the
+//! keyboard's keys (D-142) are here; what moves on the screen is each front end's (web/engine.js,
+//! native/core's motion.rs).
 
 use crate::abi::RocErasedCallable as Callable;
 use crate::dom::{Dom, Label, NodeId, Range};
 use crate::forms::{self, Activation, Part};
 use crate::fx::{HashMap, HashSet};
+use crate::html;
 use crate::json::{self, Value};
 use crate::names;
 use crate::platform::{Answered, Platform, Request, Said};
@@ -160,7 +162,7 @@ struct Query {
     answer: bool,
 }
 
-/// What a run makes, as it makes it (runtime.js's `making_`).
+/// What a run makes, as it makes it.
 #[derive(Default)]
 struct Made {
     children: Vec<u64>,
@@ -335,7 +337,7 @@ struct List {
     items: HashMap<String, Callable>,
 }
 
-/// A handler running, or waiting to run again (runtime.js's `handle`).
+/// A handler running, or waiting to run again.
 struct Handler {
     runner: u64,
     calls: HashMap<String, u64>,
@@ -409,7 +411,7 @@ struct Listener {
     owner: Option<u64>,
 }
 
-/// Roc's transition directives on an element (D-142, runtime.js's `transitions`): what it plays as
+/// Roc's transition directives on an element (D-142): what it plays as
 /// it comes (`transition:in`), as it goes (`transition:out`; `transition={…}` both), and how it
 /// moves (`transition:move`).
 #[derive(Clone, Default, Debug)]
@@ -460,8 +462,8 @@ pub struct Leaving {
     pub started: bool,
 }
 
-/// A key's event as the phone sends it (D-142): runtime.js's `keysOf` (`<shift><ctrl><alt><meta>
-/// <mod>`, each `1` or `0`, then the key, as `KeyboardEvent.key` names it), a tab and the key's
+/// A key's event as the phone sends it (D-142): the modifier keys (`<shift><ctrl><alt><meta>
+/// <mod>`, each `1` or `0`), then the key, as `KeyboardEvent.key` names it, a tab and the key's
 /// `code` (`KeyK`); or the key alone (the soft keyboard's Enter in a field).
 #[derive(Clone, Debug, PartialEq)]
 pub struct KeyPress {
@@ -495,7 +497,7 @@ impl KeyPress {
     }
 
     /// Whether it is the key a handler is for (`Enter`, `Shift+Enter`, `Mod+K`), with exactly those
-    /// modifier keys held (runtime.js's `keyCombo`): a letter or digit in either case, or the key in
+    /// modifier keys held: a letter or digit in either case, or the key in
     /// its place (`code`) where the layout types something else.
     pub fn matches(&self, wanted: &str) -> bool {
         let mut parts: Vec<&str> = wanted.split('+').collect();
@@ -546,7 +548,7 @@ struct FrameListener {
     last: Option<f64>,
 }
 
-/// A `<Document>`'s or `<Window>`'s handler (D-142, runtime.js's `listenOn`): the events no element
+/// A `<Document>`'s or `<Window>`'s handler (D-142): the events no element
 /// stopped, after the page's own.
 struct DocumentListener {
     event: String,
@@ -596,7 +598,7 @@ struct Sent {
 }
 
 /// A handler's optimistic writes (`create_optimistic!`, D-054), held until the submissions sent with
-/// them are done, or, with none, until the flush is over (runtime.js's `openTransition`).
+/// them are done, or, with none, until the flush is over.
 #[derive(Default)]
 struct Transition {
     pending: usize,
@@ -664,7 +666,7 @@ enum Finish {
     Redirected { key: String, entry: u64, plain: bool },
 }
 
-/// What happens later, after what is running now (runtime.js's microtasks).
+/// What happens later, after what is running now.
 enum Task {
     Fallback(u64),
     ReleaseKept(u64),
@@ -723,9 +725,9 @@ pub struct Engine {
     titles: HashMap<u64, (u64, String)>,
     title_seqs: u64,
     pub title: Option<String>,
-    /// The `<Meta>`, `<Link>` and `<Style>` elements the page's holes say (D-054, runtime.js's
-    /// `heads`), by the computation that said each: its place (the first run's), its key and its
-    /// markup; and whether they changed since a front end last showed them (`head_tags`).
+    /// The `<Meta>`, `<Link>` and `<Style>` elements the page's holes say (D-054), by the
+    /// computation that said each: its place (the first run's), its key and its markup; and whether
+    /// they changed since a front end last showed them (`head_tags`).
     heads: HashMap<u64, (u64, String, String)>,
     head_seqs: u64,
     pub head_changed: bool,
@@ -757,26 +759,26 @@ pub struct Engine {
     /// Each element's name on the page (`key={…}`), for a glide between two lists.
     pub keys: HashMap<NodeId, String>,
     /// While a browser hydrates (claim mode): effects' applies wait until the page is the engine's
-    /// (`hydrated`), as Solid's and runtime.js's run in the flush after hydrating.
+    /// (`hydrated`), as Solid's run in the flush after hydrating.
     pub holding_effects: bool,
     /// Whether a live text hole is made between `x` comments, as the server writes one: while a
     /// browser claims the server's page (whose comments its cursor reads). A render no server wrote
-    /// (a mount, a phone, a part made once the page is up) makes the text alone, as runtime.js did:
+    /// (a mount, a phone, a part made once the page is up) makes the text alone:
     /// two nodes fewer a hole, a row's holes too (`marks_holes`).
     pub claiming: bool,
-    /// Templates refused (runtime.js's `templates[id] = false`): rows are built node by node, as
+    /// Templates refused: rows are built node by node, as
     /// `element` builds them (`refuse_templates`).
     templates_refused: bool,
     /// How many runs computations and components made, how many of them (and of handlers') ended
-    /// waiting, and how many runs a store's selections made (`memo_last`): runtime.js's `stats`,
-    /// which the tests read.
+    /// waiting, and how many runs a store's selections made (`memo_last`): engine.js's
+    /// `stats`, which the tests read.
     pub counts: Counts,
     /// The levels made anew since a front end last asked, for having read the location once (D-040
     /// §4.3): each its name (its route file), which a browser tells its observer (`remade`).
     pub remade: Vec<String>,
     /// What an element's drag carries (`drag:data`: `[[type, value], …]` as JSON) and shows
-    /// (`drag:image`: an element's id), by element: a browser puts them on its drag as it starts
-    /// (runtime.js's `dragged`). An element with either starts drags.
+    /// (`drag:image`: an element's id), by element: a browser puts them on its drag as it starts.
+    /// An element with either starts drags.
     pub drags: HashMap<NodeId, Dragged>,
     /// Each `<img enhanced:src>` (D-125): which of what the server may write beside its markup
     /// (`ENHANCED`: its copies' `srcset`, the `sizes`, `width` and `height`) its markup doesn't write,
@@ -1046,7 +1048,7 @@ impl Engine {
 
     /// Whether an element has a handler for `event` (a view to make tappable, D-138).
     /// The key of the row whose range opens with `start` (a `<!--row-->` comment), for an observer's
-    /// row events (runtime.js's `key`).
+    /// row events.
     pub fn row_key(&self, start: NodeId) -> Option<String> {
         self.lists.values().find_map(|list| list.rows.iter().find(|(_, row)| row.range.start == start).map(|(key, _)| key.clone()))
     }
@@ -1057,17 +1059,17 @@ impl Engine {
         self.enhanced.get(&node).copied().unwrap_or(0)
     }
 
-    /// How many boxes of Roc's it keeps (runtime.js's `kept.size`, for the tests).
+    /// How many boxes of Roc's it keeps (for the tests).
     pub fn kept_count(&self) -> usize {
         self.kept.len()
     }
 
-    /// Each endpoint's submissions' states, by its URL (runtime.js's `submissions`, for the tests).
+    /// Each endpoint's submissions' states, by its URL (for the tests).
     pub fn submission_states(&self) -> Vec<(String, Vec<&'static str>)> {
         self.submissions.iter().map(|(url, source)| (url.clone(), source.list.iter().map(|entry| entry.state).collect())).collect()
     }
 
-    /// How many timers run (runtime.js's `timers.size`, for the tests).
+    /// How many timers run (for the tests).
     pub fn timer_count(&self) -> usize {
         self.timers.len()
     }
@@ -1119,7 +1121,7 @@ impl Engine {
 
     /// A read in the running computation: it runs again when what it read changes (`track`). A dev
     /// build says where a component's body reads one (`Html.read_at!`'s place), once a place, as
-    /// runtime.js's `warnRead` and Solid 2.0's dev build say it; `untrack!` silences it.
+    /// Solid 2.0's dev build says it; `untrack!` silences it.
     fn track(&mut self, source: Source) {
         let Some(making) = self.making() else { return };
         if making.untracked > 0 {
@@ -1268,8 +1270,8 @@ impl Engine {
     }
 
     /// In a server's render, whether what is made in `scope` is not to run: the render stopped, or
-    /// an `<Errored>` around it failed (signals.rs's walk stopped at the failure, and what was after
-    /// it inside the boundary never ran).
+    /// an `<Errored>` around it failed (what is after the failure inside the boundary never
+    /// runs).
     pub(crate) fn halted(&self, scope: &Scope) -> bool {
         #[cfg(feature = "render")]
         {
@@ -1689,8 +1691,8 @@ fn settle(id: u64, out: String) {
             let Target::Node(node) = target else { return };
             let value = json::parse(&out).unwrap_or(Value::Null);
             with(|engine| {
-                // A server writes what JS's `String(value)` and truthiness make of any value, as
-                // signals.rs did; the engine elsewhere takes a string and a bool.
+                // A server writes what JS's `String(value)` and truthiness make of any value; the
+                // engine elsewhere takes a string and a bool.
                 #[cfg(feature = "render")]
                 if engine.serving() {
                     let value = match kind {
@@ -1772,7 +1774,7 @@ fn settle(id: u64, out: String) {
             with(|engine| {
                 // What it showed goes for good: what made it goes once this run is settled (`run`).
                 replace_freeing(engine, range, fragment);
-                // A browser's observer is told a markup hole was made anew, as runtime.js told it: one
+                // A browser's observer is told a markup hole was made anew: one
                 // on the page (a row made in its own fragment isn't, and is told as a row).
                 if engine.dom.recording && engine.dom.connected(range.start) {
                     engine.dom.remade_op(range.start);
@@ -1925,8 +1927,8 @@ fn drop_made(made: Made) {
 /// observed, their boxes and values still held), boxes, signals, rows' items, and trees of nodes the
 /// page was told are gone that the document still holds. A part going, or a row, is swept at once
 /// (`dispose`); a list of many rows emptied or replaced in one go leaves its rows' for the next idle
-/// moment (`Engine::garbage`, `sweep_later`), as runtime.js left its rows' objects to the browser's GC, so
-/// a click that clears a thousand rows does only what can't wait.
+/// moment (`Engine::garbage`, `sweep_later`), so a click that clears a thousand rows does only
+/// what can't wait.
 #[derive(Default)]
 pub struct Garbage {
     comps: Vec<u64>,
@@ -2346,9 +2348,9 @@ pub fn handle(runner: u64, event: String, scope: Scope, owner: Option<u64>, clea
     go(id);
 }
 
-/// A handler run for what it says, its writes let go of rather than applied (runtime.js's
-/// `probeLeave`: a leave listener asked whether it would stop a load, the browser's `beforeunload`).
-/// One that waits is dropped.
+/// A handler run for what it says, its writes let go of rather than applied (a leave
+/// listener asked whether it would stop a load, the browser's `beforeunload`). One that waits is
+/// dropped.
 pub fn handle_quietly(runner: u64, event: String, scope: Scope, owner: Option<u64>) {
     let id = with(|engine| {
         let id = engine.id();
@@ -2505,7 +2507,7 @@ fn errored_fail(boundary: u64, problem: String, memo: Option<u64>) {
         }
         errored.failed = Some(problem);
         // A server's render shows the fallback where the boundary is, once what is inside is built
-        // (`build`'s "errored"), as signals.rs's walk did.
+        // (`build`'s "errored").
         if !engine.serving() {
             engine.tasks.push_back(Task::Fallback(boundary));
         }
@@ -2623,7 +2625,7 @@ fn settle_show(id: u64, answer: String) {
         }
     });
     // What it showed goes at once, or, with transitions out in it, stays (a range of its own before
-    // the <Show>'s) until they are over (D-142, runtime.js's `settleShow`).
+    // the <Show>'s) until they are over (D-142).
     let outs = if first { Vec::new() } else { transitioned(range, true) };
     if MOTION && !outs.is_empty() {
         let going = with(|engine| {
@@ -2704,7 +2706,7 @@ fn settle_for(id: u64, entries: Vec<Value>) {
     };
     // The rows' boxes aren't the run's to let go of: each is its row's, or let go of below. Taken out
     // of what the run keeps in one pass (one search a row was quadratic in the rows: 50 million
-    // comparisons making ten thousand), as runtime.js's `settleFor` does.
+    // comparisons making ten thousand).
     let runners: HashSet<u64> = entries.iter().filter_map(|entry| entry.get("r").and_then(Value::as_u64)).collect();
     if !runners.is_empty() {
         with(|engine| {
@@ -2828,14 +2830,13 @@ fn settle_for(id: u64, entries: Vec<Value>) {
             }
         });
     } else if fallback_range.is_none() {
-        let (fallback, fragment) = with(|engine| {
+        let fallback = with(|engine| {
             let (fallback, fragment) = engine.dom.make_range(scope.label("fallback"));
             if let Some(parent) = engine.dom.nodes[range.end].parent {
                 engine.dom.insert_before(parent, fragment, Some(range.end));
             }
-            (fallback, fragment)
+            fallback
         });
-        let _ = fragment;
         let nodes: Vec<Value> = node.get("fallback").cloned().into_iter().collect();
         let made = part(&nodes, &scope, fallback);
         with(|engine| {
@@ -2845,10 +2846,10 @@ fn settle_for(id: u64, entries: Vec<Value>) {
             }
         });
     }
-    // Rows in order, as runtime.js's `steady` puts them: the longest run of rows already in order
-    // stays where it is, and the others move (or arrive) around it, last to first, each before
-    // the row after it. A swap moves two rows. None new and those kept in the order they were (an
-    // update, a row removed): nothing moves.
+    // Rows in order: the longest run of rows already in order stays where it is, and the others
+    // move (or arrive) around it, last to first, each before the row after it. A swap moves two
+    // rows. None new and those kept in the order they were (an update, a row removed): nothing
+    // moves.
     with(|engine| {
         if made_now == 0 && in_order {
             return;
@@ -2989,7 +2990,7 @@ fn forget_node(engine: &mut Engine, node: NodeId) {
 pub const ENHANCED: [&str; 4] = ["srcset", "sizes", "width", "height"];
 
 /// Another photo in an `<img enhanced:src>` (its `src` changing from one it had): the copies and
-/// size the server wrote are the last one's (runtime.js's patch of `src`). The new photo shows from
+/// size the server wrote are the last one's. The new photo shows from
 /// its `src`; a page the server renders has its own. The page is told even where the engine's
 /// document never had them (the server's, kept as the page was claimed).
 fn photo_changed(engine: &mut Engine, node: NodeId, name: &str) {
@@ -3041,16 +3042,14 @@ pub struct Dragged {
     pub image: String,
 }
 
-/// Runs `release` (disposing a part that is leaving) with what is inside it kept on the page
-/// (runtime.js's `keep`).
+/// Runs `release` (disposing a part that is leaving) with what is inside it kept on the page.
 fn keeping_inside(release: impl FnOnce()) {
     let was = with(|engine| core::mem::replace(&mut engine.keeping, true));
     release();
     with(|engine| engine.keeping = was);
 }
 
-/// An element's transition (`way`: in, out, both or move), from the markup or a computation
-/// (runtime.js's `setTransition`).
+/// An element's transition (`way`: in, out, both or move), from the markup or a computation.
 fn set_transition(element: NodeId, way: &str, spec: &Value) {
     if !MOTION {
         return with(|engine| left_out(engine, "motion", "transitions (transition:in, out, both and move)"));
@@ -3076,7 +3075,7 @@ fn set_transition(element: NodeId, way: &str, spec: &Value) {
 
 /// The elements in a range with a transition in (`outs` false) or out, the <Show>s and <For>s in it
 /// passed over, as is a part already leaving: theirs play when they come or go themselves, as
-/// Svelte's transitions are local (runtime.js's `transitioned`).
+/// Svelte's transitions are local.
 fn transitioned(range: Range, outs: bool) -> Vec<NodeId> {
     if !MOTION {
         return Vec::new();
@@ -3118,8 +3117,7 @@ fn entered(range: Range) {
 }
 
 /// A row or part going with transitions out (`outs`): it stays where it is, inert and untouchable,
-/// its holes no longer running, until they are over (`left`); then it is taken away
-/// (runtime.js's `leave`).
+/// its holes no longer running, until they are over (`left`); then it is taken away.
 fn leave(range: Range, outs: Vec<NodeId>) {
     with(|engine| {
         engine.dom.name_node(range.start);
@@ -3127,7 +3125,7 @@ fn leave(range: Range, outs: Vec<NodeId>) {
         for node in engine.dom.inside(range) {
             if engine.dom.tag(node).is_some() {
                 engine.dom.set_attr(node, "inert", "");
-                // Hidden from assistive technology too, as runtime.js's leave has it.
+                // Hidden from assistive technology too.
                 engine.dom.set_attr(node, "aria-hidden", "true");
                 engine.dom.set_style(node, "pointer-events", "none");
             }
@@ -3200,7 +3198,7 @@ pub fn is_leaving(engine: &Engine, node: NodeId) -> bool {
     false
 }
 
-/// `on:frame`'s handlers, each frame of the display (D-142, runtime.js's `tick`): each given the
+/// `on:frame`'s handlers, each frame of the display (D-142): each given the
 /// time since its last frame in whole microseconds (at most 100 ms: an app that comes back resumes,
 /// not jumps), while its element is on the page; one whose box was let go of (its owner ran again
 /// or went), or whose element left the page, stops. Whether any ran, and whether any is left.
@@ -3613,7 +3611,7 @@ pub fn build(node: &Value, owner: Option<u64>, scope: &Scope) -> NodeId {
             }
             fragment
         }),
-        // `<Document on:keydown.Mod+K={…} />`, `<Window …>` (D-142, runtime.js's `listenOn`): handlers
+        // `<Document on:keydown.Mod+K={…} />`, `<Window …>` (D-142): handlers
         // for the events that reach the page, after its elements' own, while their owner lasts.
         "listen" => with(|engine| {
             for attr in node.get("a").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_array) {
@@ -3643,7 +3641,7 @@ fn children(node: &Value) -> impl Iterator<Item = &Value> {
 /// front end does: nothing once the render stopped or an `<Errored>` around failed; a `<script>`'s
 /// or `<style>`'s text and the doctype written as they are; a `<NoHydration>`'s markers and what is
 /// inside without any; `<Document>`/`<Window>` as nothing (refused inside a `<NoHydration>`); an
-/// element as signals.rs wrote one (`server_element`).
+/// element as `server_element` writes one.
 #[cfg(feature = "render")]
 fn server_build(node: &Value, kind: &str, owner: Option<u64>, scope: &Scope) -> Option<NodeId> {
     use crate::server;
@@ -3705,7 +3703,7 @@ fn server_build(node: &Value, kind: &str, owner: Option<u64>, scope: &Scope) -> 
     }
 }
 
-/// An element as signals.rs wrote one: a tag or attribute name markup may not have never written
+/// An element as the server writes it: a tag or attribute name markup may not have never written
 /// (D-079, noted for the log); its handlers, transitions and keys the browser's (refused inside a
 /// `<NoHydration>`, where nothing would run them); its attributes set and computed as every front
 /// end does, in the markup's order; a password field's name noted (the flash's note leaves it
@@ -3908,10 +3906,10 @@ enum Slot<'a> {
     Child(NodeId),
 }
 
-/// A copy of template `id`'s skeleton with a row's parts put in, as runtime.js's `instantiate`
-/// makes it: the skeleton built quietly here and copied on the page at once (a CLONE op, its
-/// markup sent the first time: TEMPLATE), then each slot filled in its parts' order, an element's
-/// attribute parts as `element` sets and binds them, a child built where its placeholder was.
+/// A copy of template `id`'s skeleton with a row's parts put in: the skeleton built quietly here
+/// and copied on the page at once (a CLONE op, its markup sent the first time: TEMPLATE), then each
+/// slot filled in its parts' order, an element's attribute parts as `element` sets and binds them,
+/// a child built where its placeholder was.
 fn instantiate(id: usize, template: &Template, parts: &[Value], owner: Option<u64>, scope: &Scope) -> NodeId {
     let mut slots = Vec::new();
     let root = with(|engine| {
@@ -4010,19 +4008,8 @@ fn skeletal<'a>(dom: &mut Dom, node: &'a Skel, nodes: &mut Vec<NodeId>, slots: &
 
 /// A skeleton as markup, for the page's copy (TEMPLATE): what `skeletal` makes, node for node.
 fn template_html(node: &Value, out: &mut String) {
-    let escape = |text: &str, out: &mut String, quotes: bool| {
-        for c in text.chars() {
-            match c {
-                '&' => out.push_str("&amp;"),
-                '<' => out.push_str("&lt;"),
-                '>' => out.push_str("&gt;"),
-                '"' if quotes => out.push_str("&quot;"),
-                _ => out.push(c),
-            }
-        }
-    };
     match node.get("t").and_then(Value::as_str) {
-        Some("s") => escape(node.get("v").and_then(Value::as_str).unwrap_or(""), out, false),
+        Some("s") => html::escape(node.get("v").and_then(Value::as_str).unwrap_or(""), out),
         Some("e") => {
             let tag = node.get("tag").and_then(Value::as_str).unwrap_or("div");
             let written: Vec<&Vec<Value>> = node.get("a").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_array).filter(|attr| attr.first().and_then(Value::as_str) != Some("?")).collect();
@@ -4032,7 +4019,7 @@ fn template_html(node: &Value, out: &mut String) {
             let classes: Vec<String> = written.iter().filter(|attr| field(attr, 1) == "class").map(|attr| field(attr, 2)).collect();
             if !classes.is_empty() {
                 out.push_str(" class=\"");
-                escape(&classes.join(" "), out, true);
+                html::escape(&classes.join(" "), out);
                 out.push('"');
             }
             for attr in &written {
@@ -4041,7 +4028,7 @@ fn template_html(node: &Value, out: &mut String) {
                     out.push(' ');
                     out.push_str(&name);
                     out.push_str("=\"");
-                    escape(&field(attr, 2), out, true);
+                    html::escape(&field(attr, 2), out);
                     out.push('"');
                 }
             }
@@ -4068,7 +4055,7 @@ fn element_of(tag: &str, attrs: &[&Vec<Value>], owner: Option<u64>, scope: &Scop
 }
 
 /// An element given its attributes `own` (`all` of them, in the markup's order; the others are on
-/// it already, a template's written ones): set, bound and computed (runtime.js's `fill`); for a
+/// it already, a template's written ones): set, bound and computed; for a
 /// browser's DOM, its attributes then in the server's order (`Dom::reorder`).
 fn fill(element: NodeId, all: &[&Vec<Value>], own: &[&Vec<Value>], owner: Option<u64>, scope: &Scope) {
     fill_unordered(element, all, own, owner, scope);
@@ -4135,7 +4122,7 @@ fn fill_unordered(element: NodeId, all: &[&Vec<Value>], own: &[&Vec<Value>], own
                     engine.listeners.entry(element).or_default().push(Listener { event: "viewport".to_string(), kind: kind.to_string(), runner, wanted: None, scope: scope.clone(), owner })
                 });
             }
-            // `on:pointermove.point` (runtime.js's `pointAt`): its handler given where the pointer is
+            // `on:pointermove.point`: its handler given where the pointer is
             // over the element, `x,y` in thousandths; a browser measures it and fires `pt:<event>` on
             // the element alone (the batch's points). A phone has no pointer to say it.
             "pt" if !POINT => with(|engine| left_out(engine, "point", "pointer handlers (on:<event>.point)")),
@@ -4154,7 +4141,7 @@ fn fill_unordered(element: NodeId, all: &[&Vec<Value>], own: &[&Vec<Value>], own
                 engine.keys.insert(element, name.to_string());
             }),
             // An `<img enhanced:src>` (D-125): what the server may write beside its markup that the
-            // markup doesn't (runtime.js's `enhancedImages`).
+            // markup doesn't.
             "e" => {
                 let written = |added: &str| all.iter().any(|attr| matches!(text_at(attr, 0), "v" | "o" | "vo" | "oo" | "f" | "fo") && text_at(attr, 1) == added);
                 let mask = ENHANCED.iter().enumerate().filter(|(_, added)| !written(added)).fold(0u8, |mask, (bit, _)| mask | (1 << bit));
@@ -4163,7 +4150,7 @@ fn fill_unordered(element: NodeId, all: &[&Vec<Value>], own: &[&Vec<Value>], own
                     engine.enhanced.insert(element, mask);
                 });
             }
-            // What its drag carries or shows (runtime.js's `setDrag`): a browser reads them at
+            // What its drag carries or shows: a browser reads them at
             // dragstart (`Engine::drags`); a phone's drags carry nothing to other programs.
             "dd" => with(|engine| set_drag(engine, element, name, text_at(attr, 2))),
             "ddo" => {
@@ -4508,7 +4495,7 @@ pub(crate) fn remake_level(level: u64) {
         if let Some(comp) = engine.comp(level) {
             // Its key (the level's case: its route file, after a marker), said once it is made anew.
             let key = comp.holds.replace(REMADE.to_string());
-            // runtime.js's `key.slice(1)`: the marker before the name dropped.
+            // The marker before the name dropped.
             let named = key.as_deref().map(|key| json::parse(key).and_then(|value| value.as_str().map(str::to_string)).unwrap_or_else(|| key.to_string())).map(|key| key.chars().skip(1).collect::<String>());
             engine.remade.push(named.filter(|name| !name.is_empty()).unwrap_or_else(|| "a <Show>'s part".into()));
         }
@@ -4554,8 +4541,8 @@ local! {
 }
 
 /// `dispatch`, with what the event carries for handlers that ask for it rather than its value
-/// (`given`: `(".files", JSON)`, `(".data", JSON)`), as runtime.js's listeners read each off the
-/// event: a browser's drop, paste or file input.
+/// (`given`: `(".files", JSON)`, `(".data", JSON)`), read off the event by the front end: a
+/// browser's drop, paste or file input.
 pub fn dispatch_given(node: NodeId, event: &str, value: &str, given: Vec<(String, String)>) -> bool {
     GIVEN.with(|slot| *slot.borrow_mut() = given);
     let prevented = dispatch(node, event, value);
@@ -4564,7 +4551,7 @@ pub fn dispatch_given(node: NodeId, event: &str, value: &str, given: Vec<(String
 }
 
 pub fn dispatch(node: NodeId, event: &str, value: &str) -> bool {
-    // A part on its way out takes nothing (runtime.js makes it inert).
+    // A part on its way out takes nothing (`leave` makes it inert).
     if MOTION && with(|engine| engine.animates && is_leaving(engine, node)) {
         return false;
     }
@@ -4649,10 +4636,11 @@ pub fn dispatch(node: NodeId, event: &str, value: &str) -> bool {
             if kind == "onp" || event == "submit" || (kind != "onk" && named.is_some()) {
                 *prevented = true;
             }
-            // What it is given: a key handler the key (`.keys`: and the modifier keys held, as
-            // runtime.js's `keysOf`); another of a key's event the field's text, as `target.value`.
+            // What it is given: a key handler (`.keys`, `Html.on_keys`) the key and the modifier
+            // keys held, as `KeyPress::keys` writes them; another of a key's event the field's text,
+            // as `target.value`.
             let given = match &press {
-                Some(press) if kind == "onk" => if wanted.as_deref() == Some("keys") { press.keys() } else { press.key.clone() },
+                Some(press) if kind == "onk" => press.keys(),
                 Some(_) => with(|engine| engine.values.get(&node).cloned().or_else(|| engine.dom.attr(node, "value").map(str::to_string)).unwrap_or_default()),
                 // `.files` and `.data`: what the event carries, where the front end gave it.
                 None => wanted.as_deref().filter(|wanted| wanted.starts_with('.')).and_then(|wanted| GIVEN.with(|given| given.borrow().iter().find(|(name, _)| name == wanted).map(|(_, value)| value.clone()))).unwrap_or_else(|| value.to_string()),
@@ -5019,7 +5007,7 @@ pub fn answered(id: u64, result: Result<Answered, String>) {
                 Ok(answer) => {
                     let to = answer.header("x-rocx-redirect").map(str::to_string);
                     let revalidating = answer.header("x-rocx-revalidate").and_then(|value| json::parse(value).and_then(Value::into_strings));
-                    let Answered { status, headers, body, url, redirected } = answer;
+                    let Answered { status, body, url, redirected, .. } = answer;
                     // A redirect of the endpoint's own (`x-rocx-redirect`), or one the client followed
                     // (a middleware's, a plain form's flash back): where the app goes (`sendSubmission`).
                     if to.is_some() || redirected {
@@ -5031,7 +5019,6 @@ pub fn answered(id: u64, result: Result<Answered, String>) {
                         // Taken (any 2xx: a 204 has no result): the reads the answer names
                         // (`x-rocx-revalidate`, `Router.revalidate!` in the endpoint, D-054), or
                         // every one.
-                        let _ = headers;
                         revalidate(Finish::Result { key, entry, status, body }, revalidating, None);
                     } else if plain {
                         // A plain form's answer that isn't where to go (a crash, a middleware's
@@ -5101,13 +5088,14 @@ fn submission_json(entry: &Submission, listed: bool) -> String {
     out
 }
 
+/// `use_action!`: the endpoint's submissions are read while what called it is there; called where
+/// nothing is (no component, no effect), for good.
 pub fn action(url: String) {
-    let refused = with(|engine| {
+    with(|engine| {
         engine.touch(false);
         *engine.actions.entry(url.clone()).or_default() += 1;
-        engine.push_cleanup(Cleanup::Action(url.clone())).is_err()
+        let _ = engine.push_cleanup(Cleanup::Action(url));
     });
-    let _ = refused;
 }
 
 pub fn submission(url: String, all: bool) -> String {
@@ -5158,7 +5146,7 @@ fn send_action(method: &str, url: &str, body: &str, input: &str) {
     send_submission(url, None, method, headers, body, input, true, false, None);
 }
 
-/// An action's JSON as a form with files (runtime.js's `filesForm`), if a top-level field of it
+/// An action's JSON as a form with files, if a top-level field of it
 /// holds the URL of a file a file input was given (or a list of them): each such file a part of
 /// that field's name, the other fields as a form's (text as it is, a number or a flag as written, a
 /// list as its items, null left out).
@@ -5222,7 +5210,7 @@ fn posted_to(posts: &[String], action: &str) -> bool {
     if !path.starts_with('/') {
         return false;
     }
-    // Its segments decoded (runtime.js's `segmentsOf`): a path that can't be is no endpoint's.
+    // Its segments decoded: a path that can't be is no endpoint's.
     let Some(segments) = crate::nav::segments(path) else { return false };
     posts.iter().any(|post| {
         let parts: Vec<&str> = post.split('/').filter(|part| !part.is_empty()).collect();
@@ -5231,7 +5219,7 @@ fn posted_to(posts: &[String], action: &str) -> bool {
 }
 
 /// The endpoint a form posting to `action` (a path from the app's root, with its query) is sent to
-/// (D-095, runtime.js's `formKey`): one a component asks for by that URL, or by its URL with fields
+/// (D-095): one a component asks for by that URL, or by its URL with fields
 /// after it (`with_fields`, the longest), or else one of the app's that takes a POST, kept by its
 /// path (its query is fields); `None` for the browser's.
 fn form_key(actions: &HashMap<String, u32>, posts: &[String], action: &str) -> Option<String> {
@@ -5837,7 +5825,7 @@ fn show_title(engine: &mut Engine) {
 
 // ---- What the hosted functions do ----
 
-/// A template's state, by its site (D-084, runtime.js's `js_template`): its id times two, plus one
+/// A template's state, by its site (D-084): its id times two, plus one
 /// once its skeleton is here. Ids start at 1: 0 says "no template".
 pub fn template(site: String) -> u32 {
     if !TEMPLATES {
@@ -5856,7 +5844,7 @@ pub fn template(site: String) -> u32 {
     })
 }
 
-/// Templates refused from now on (runtime.js's `templates[id] = false`, which its tests set): a
+/// Templates refused from now on (which its tests set): a
 /// row is built node by node, as `element` builds one, so the two can be compared.
 pub fn refuse_templates() {
     with(|engine| engine.templates_refused = true);
@@ -6401,7 +6389,7 @@ mod tests {
         assert_eq!(k.keys(), "01001k");
         let meta = KeyPress::of("00010k\tKeyK");
         assert!(meta.matches("Meta+K") && !meta.matches("Mod+K"));
-        // A browser on macOS: Mod is Meta (runtime.js's keysOf and keyCombo).
+        // A browser on macOS: Mod is Meta.
         let mac = KeyPress::of("00011k\tKeyK");
         assert!(mac.matches("Mod+K") && mac.matches("Meta+K") && !mac.matches("Ctrl+K"));
         assert_eq!(mac.keys(), "00011k");
@@ -6437,8 +6425,8 @@ mod tests {
         assert!(!posted_to(&[], "/members/join"), "no route table: no endpoint");
     }
 
-    /// web/test/navigation.test.mjs's "which forms the runtime sends (D-095)", which unit-tested
-    /// runtime.js's `formKey`: the same cases, on the engine's. The page's URL for a form with no
+    /// Which forms the engine sends (D-095), each case once a browser test's
+    /// (web/test/navigation.test.mjs). The page's URL for a form with no
     /// action, another site's URL and the site's base are the page side's (engine.js writes the app's
     /// paths under the base and reads them back), so the engine sees a path from the app's root.
     #[test]
