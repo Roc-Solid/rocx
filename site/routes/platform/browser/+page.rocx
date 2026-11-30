@@ -126,7 +126,7 @@ view! = |_| {
 				</li>
 			</ul>
 			<p>
-				<code>Server</code>, <code>Middleware</code> and <code>OpenApi</code> are there too, so route files
+				<code>Server</code> and <code>Middleware</code> are there too, so route files
 				compile on both sides. Roc compiles only what a program reaches, so server-only code costs the wasm
 				nothing.
 			</p>

@@ -79,8 +79,8 @@ view! = |_|
 				<code>Router</code>, <code>Search</code>, <code>Leave</code>, <code>Title</code>,
 				<code>Submission</code>, <code>Submissions</code>, <code>Browser</code> and
 				<code>HttpStatusCode</code> for components; <code>Server</code>, <code>Endpoint</code>,
-				<code>FormBody</code>, <code>Call</code>, <code>Channel</code>, <code>Events</code>,
-				<code>Middleware</code> and <code>OpenApi</code> for HTTP. The server renders a page with the engine
+				<code>FormBody</code>, <code>Call</code>, <code>Channel</code>, <code>Events</code> and
+				<code>Middleware</code> for HTTP. The server renders a page with the engine
 				the browser runs (its server mode), so hydration finds what it expects.
 			</p>
 

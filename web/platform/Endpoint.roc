@@ -437,16 +437,18 @@ Endpoint(context, arg, result) :: { method : Str, url : Str, run : Server.Reques
 		}
 
 	## Its answer, from the response to that request: its result from a success's body (any 2xx),
-	## else its refusal.
+	## else its refusal. A success with no body (a 204) is read as `{}`: `Ok({})` for an endpoint
+	## whose result is `{}`, and a `BadAnswer` saying it had no body for one that wants more.
 	answer : Endpoint(context, arg, result), Try({ status : U16, headers : List({ name : Str, value : Str }), body : Str }, [HttpErr(Str)]) -> Try(result, Server.Problem)
 		where [result.Json.Parseable([InvalidJson(Str)])]
 	answer = |_, response|
 		match response {
 			Ok(answered) =>
 				if answered.status >= 200 and answered.status <= 299 {
-					match Json.parse(answered.body) {
+					empty = answered.body.trim().is_empty()
+					match Json.parse(if (empty) "{}" else answered.body) {
 						Ok(result) => Ok(result)
-						Err(InvalidJson(why)) => Err(BadAnswer(why))
+						Err(InvalidJson(why)) => Err(BadAnswer(if (empty) "its ${answered.status.to_str()} had no body" else why))
 					}
 				} else {
 					Err(Refused(answered.status, answered.body))
@@ -470,9 +472,9 @@ Endpoint(context, arg, result) :: { method : Str, url : Str, run : Server.Reques
 	## `accept: text/html`) gets neither its result nor its refusal, which would be a page of JSON or
 	## of text: it goes back to the page it came from, which reads them with what was typed
 	## (`Server.flash_back!`, `Server.flash!`, `use_submission!`). A form the runtime sent
-	## (`x-rocx-submission`) gets them, and a redirect of its handler's own comes back as 200 with
-	## `x-rocx-redirect` (fetch would follow it before anyone could read it), for the runtime to go
-	## there. An answer of its own is otherwise sent as it is.
+	## (`x-rocx-submission`) gets them. An answer of the handler's own is sent as it is: a redirect
+	## to the runtime's form comes back as 200 with `x-rocx-redirect` all the same, as the server
+	## platform answers every request through `for_runtime`.
 	respond! : Endpoint(context, arg, result), Server.Request, context => Server.Response
 		where [arg.Json.Parseable([InvalidJson(Str)]), result.Json.Encodable(e)]
 	respond! = |endpoint, request, context|
@@ -489,8 +491,8 @@ Endpoint(context, arg, result) :: { method : Str, url : Str, run : Server.Reques
 
 	## On the server: as `respond!`, for an endpoint whose result is an answer of its own: a handler
 	## annotated `=> Try(Server.Response, Endpoint.Refusal)` (D-106), which `rocx build` answers
-	## with this. Its `Ok` is sent as it is, as `Err(Answer(…))` is (a redirect of its own comes back
-	## to a form the runtime sent as 200 with `x-rocx-redirect`); its refusals are `respond!`'s. A
+	## with this. Its `Ok` is sent as it is, as `Err(Answer(…))` is (a redirect to a form the runtime
+	## sent comes back as 200 with `x-rocx-redirect`: `for_runtime`); its refusals are `respond!`'s. A
 	## text, a file, a redirect that sets a cookie: an answer that isn't JSON, without its success
 	## being an `Err`.
 	respond_as_is! : Endpoint(context, arg, Server.Response), Server.Request, context => Server.Response
@@ -588,45 +590,13 @@ answered! : Endpoint(context, arg, result), Server.Request, context, (result -> 
 answered! = |endpoint, request, context, ok| {
 	read = input_of(request)
 	parsed : Try(arg, [Unreadable(Str), Unchecked(Str)])
-	parsed =
-		match endpoint.form {
-			Checked(rules) => {
-				checks = rules.read
-				match read {
-					Fields(fields) => checks(fields).map_err(|why| Unchecked(why))
-					Read(json) =>
-						match json_fields(json) {
-							Ok(fields) => checks(fields).map_err(|why| Unchecked(why))
-							Err(why) => Err(Unreadable(why))
-						}
-					Unread(_) => Err(Unreadable(""))
-				}
-			}
-			Typed(reader) =>
-				match read {
-					Fields(fields) => reader(fields).map_err(|why| Unreadable(why))
-					Read(json) => Json.parse(json).map_err(|InvalidJson(why)| Unreadable(why))
-					Unread(_) => Json.parse("{}").map_err(|InvalidJson(why)| Unreadable(why))
-				}
-			Untyped =>
-				match read {
-					Fields(_) => Json.parse(Server.form_json(Server.text_of(request))).map_err(|InvalidJson(why)| Unreadable(why))
-					Read(json) => Json.parse(json).map_err(|InvalidJson(why)| Unreadable(why))
-					Unread(_) => Json.parse("{}").map_err(|InvalidJson(why)| Unreadable(why))
-				}
-		}
+	parsed = arg_of(endpoint, read)
 	posted = Endpoint.posted_by(request)
 	# A plain form goes back to its page with what it was answered, whatever it is.
 	reply! = |status, kind, body|
 		match posted {
 			PlainForm => Server.flash_back!(request, { url: endpoint.url, input: form_input(read), status, body })
 			_ => Server.response(status, [{ name: "content-type", value: kind }], body)
-		}
-	# An answer of the handler's own, sent as it is (but a redirect to the runtime's form).
-	as_is = |own|
-		match posted {
-			Runtime => redirected(own)
-			_ => own
 		}
 	match parsed {
 		Ok(arg) => {
@@ -635,10 +605,10 @@ answered! = |endpoint, request, context, ok| {
 				Ok(result) =>
 					match ok(result) {
 						Json(json) => reply!(200, json_type, json)
-						Own(own) => as_is(own)
+						Own(own) => own
 						Unwritable => reply!(500, text_type, "${endpoint.method} ${request.path}'s answer: ${Server.unwritable}")
 					}
-				Err(Answer(own)) => as_is(own)
+				Err(Answer(own)) => own
 				Err(refusal) => {
 					told!(request, refusal)
 					(status, why) = Endpoint.refused(refusal)
@@ -654,6 +624,39 @@ answered! = |endpoint, request, context, ok| {
 			}
 	}
 }
+
+## The endpoint's arg, from what its request sent (`input_of`): a checked endpoint's by its rules
+## (a form's fields, or a JSON object's), a typed one's by its arg's type (`FormBody`), an untyped
+## one's (`local_json`) as JSON, a form's fields as strings. No body is `{}`.
+arg_of : Endpoint(context, arg, result), [Fields(List({ name : Str, value : Str })), Read(Str), Unread(Str)] -> Try(arg, [Unreadable(Str), Unchecked(Str)])
+	where [arg.Json.Parseable([InvalidJson(Str)])]
+arg_of = |endpoint, read|
+	match endpoint.form {
+		Checked(rules) => {
+			checks = rules.read
+			match read {
+				Fields(fields) => checks(fields).map_err(|why| Unchecked(why))
+				Read(json) =>
+					match json_fields(json) {
+						Ok(fields) => checks(fields).map_err(|why| Unchecked(why))
+						Err(why) => Err(Unreadable(why))
+					}
+				Unread(_) => Err(Unreadable(""))
+			}
+		}
+		Typed(reader) =>
+			match read {
+				Fields(fields) => reader(fields).map_err(|why| Unreadable(why))
+				Read(json) => Json.parse(json).map_err(|InvalidJson(why)| Unreadable(why))
+				Unread(_) => Json.parse("{}").map_err(|InvalidJson(why)| Unreadable(why))
+			}
+		Untyped =>
+			match read {
+				Fields(fields) => Json.parse(fields_json(fields)).map_err(|InvalidJson(why)| Unreadable(why))
+				Read(json) => Json.parse(json).map_err(|InvalidJson(why)| Unreadable(why))
+				Unread(_) => Json.parse("{}").map_err(|InvalidJson(why)| Unreadable(why))
+			}
+	}
 
 ## A GET endpoint's answer, as `read!` reads it, with a refusal as a value (`send!` of a GET).
 asked! : Endpoint(context, arg, result) => Try(result, Server.Problem)
@@ -768,6 +771,11 @@ form_input = |read|
 		Unread(_) => ""
 	}
 
+## A form's fields as a JSON object of strings (`{"item":"tea","count":"2"}`), so an untyped
+## endpoint (`local_json`) reads them as a record of `Str`s.
+fields_json : List({ name : Str, value : Str }) -> Str
+fields_json = |fields| "{${Str.join_with(fields.map(|field| "${Json.to_str(field.name)}:${Json.to_str(field.value)}"), ",")}}"
+
 ## A record's JSON (`{"id":7,"tags":["a","b"],"done":true}`) as a form's fields: text as it is,
 ## a number, `true` or `false` as written, `null` as nothing, a list as its items, each a field of
 ## the same name. A record or a list inside one has no form: why not.
@@ -856,8 +864,8 @@ json_scalar = |bytes, at, name|
 		}
 	}
 
-## A redirect of a handler's own, for the runtime: 200, its `location` as `x-rocx-redirect`, the rest
-## (a cookie it sets) kept. Any other answer as it is.
+## A redirect, for the runtime (`Endpoint.for_runtime`): 200, its `location` as `x-rocx-redirect`,
+## the rest (a cookie it sets) kept. Any other answer as it is.
 redirected : Server.Response -> Server.Response
 redirected = |own|
 	if own.status >= 300 and own.status < 400 and own.headers.any(|header| header.name.with_ascii_lowercased() == "location") {
@@ -925,6 +933,9 @@ expect Endpoint.to_request(shout, "hi") == { method: "POST", url: "/shout", head
 expect Endpoint.answer(shout, Ok({ status: 200, headers: [], body: "\"HI\"" })) == Ok("HI")
 expect Endpoint.answer(shout, Ok({ status: 201, headers: [], body: "\"HI\"" })) == Ok("HI")
 expect Endpoint.answer(shout, Ok({ status: 400, headers: [], body: "say something" })) == Err(Refused(400, "say something"))
+expect Endpoint.answer(shout, Ok({ status: 204, headers: [], body: "" })) == Err(BadAnswer("its 204 had no body"))
+expect Endpoint.answer(Endpoint.local("POST", "/done", |_, _, {}| Ok({})), Ok({ status: 204, headers: [], body: "" })) == Ok({})
+expect Endpoint.answer(Endpoint.local("POST", "/done", |_, _, {}| Ok({})), Ok({ status: 200, headers: [], body: "{}" })) == Ok({})
 expect Endpoint.refused(NotFound) == (404, "Not found")
 expect {
 	read : Try({ id : I64, kind : [Low, High] }, Str)
@@ -964,6 +975,17 @@ expect Endpoint.base_of(Endpoint.with_fields(shout, { id: 7.U64 })) == "/shout"
 expect Endpoint.url_of(Endpoint.with_fields(Endpoint.with_query(shout, "weeks=1"), { id: 7.U64 })) == "/shout?weeks=1&id=7"
 expect input_of(Server.from_http("POST", "/todos/toggle?id=7", "content-type: application/x-www-form-urlencoded", "done=on".to_utf8())) == Fields([{ name: "id", value: "7" }, { name: "done", value: "on" }])
 expect input_of(Server.from_http("POST", "/photos", "content-type: multipart/form-data; boundary=b", "--b\r\nContent-Disposition: form-data; name=\"photo\"; filename=\"a.png\"\r\n\r\nPNG\r\n--b--".to_utf8())) == Fields([{ name: "photo", value: "a.png" }])
+
+## An endpoint made as a function generic in its arg as JSON makes one (`local_json`): no reader.
+ordering : Endpoint({}, { item : Str, count : Str }, Str)
+ordering = Endpoint.local_json("POST", "/order", |_, _, order| Ok("${order.count} ${order.item}"))
+
+expect arg_of(ordering, input_of(Server.from_http("POST", "/order", "content-type: application/x-www-form-urlencoded", "item=tea&count=2".to_utf8()))) == Ok({ item: "tea", count: "2" })
+expect arg_of(ordering, input_of(Server.from_http("POST", "/order?item=tea", "content-type: application/x-www-form-urlencoded", "count=2".to_utf8()))) == Ok({ item: "tea", count: "2" })
+expect arg_of(ordering, input_of(Server.from_http("POST", "/order?count=2", "content-type: multipart/form-data; boundary=b", "--b\r\nContent-Disposition: form-data; name=\"item\"\r\n\r\ntea\r\n--b--".to_utf8()))) == Ok({ item: "tea", count: "2" })
+expect arg_of(ordering, Read("{\"item\":\"tea\",\"count\":\"2\"}")) == Ok({ item: "tea", count: "2" })
+expect arg_of(ordering, input_of(Server.from_http("POST", "/order", "content-type: application/x-www-form-urlencoded", "item=tea".to_utf8()))).is_err()
+expect fields_json([{ name: "a\"b", value: "c d" }, { name: "e", value: "" }]) == "{\"a\\\"b\":\"c d\",\"e\":\"\"}"
 expect Endpoint.posted_by(Server.from_http("POST", "/photos", "content-type: multipart/form-data; boundary=b\naccept: text/html", [])) == PlainForm
 expect Endpoint.posted_by(Server.from_http("POST", "/shout", "content-type: application/x-www-form-urlencoded\naccept: text/html,*/*;q=0.8\nx-rocx-in-place: 1", [])) == PlainForm
 expect Endpoint.for_runtime(Server.from_http("POST", "/shout", "x-rocx-in-place: 1", []), Server.redirect("/notes")).headers == [{ name: "x-rocx-redirect", value: "/notes" }]

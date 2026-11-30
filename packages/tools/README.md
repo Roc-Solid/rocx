@@ -15,8 +15,8 @@ convert = Tool.typed("convert", "Celsius to Fahrenheit", celsius_schema, convert
 ```
 
 `Tool.typed` takes the JSON Schema of its arguments as text; packages/ai's `Ai.tool` and
-packages/mcp's `McpHttp.tool` and `McpHttp.endpoint` write it from the arguments' Roc type, as the
-platform writes `/openapi.json`'s. It depends on packages/crypto (Base64, for an image's bytes),
+packages/mcp's `McpHttp.tool` and `McpHttp.endpoint` write it from the arguments' Roc type, as
+packages/openapi writes `/openapi.json`'s. It depends on packages/crypto (Base64, for an image's bytes),
 which it names itself. `roc test packages/tools/main.roc` runs its expects.
 
 A `Tool(ctx)` is given its caller's context when it runs: `Ai.run!` passes the one it is handed, and

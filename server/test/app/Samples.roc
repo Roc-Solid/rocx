@@ -8,7 +8,6 @@ import pf.AesGcm
 import pf.Db
 import pf.Env
 import pf.Http
-import pf.HttpResponse
 import jobs.Job
 import pf.Kv
 import pf.Log
@@ -29,7 +28,7 @@ Samples := [].{
 	forecast! : Str, Str => Try({ tomorrow : Str }, [HttpErr(Str), TimedOut, TooLarge, InvalidJson(Str), Refused(U16)])
 	forecast! = |api, city| {
 		token = Env.var!("FORECAST_TOKEN") ?? "none"
-		res = Http.fetch!("${api}/forecast", { query: [("city", city)], headers: [("authorization", "Bearer ${token}")] })?
+		res = Http.fetch!("${api}/forecast", { query: [("city", city)], headers: [{ name: "authorization", value: "Bearer ${token}" }] })?
 		if (res.ok) Ok(res.json()?) else Err(Refused(res.status))
 	}
 
@@ -38,7 +37,7 @@ Samples := [].{
 	order! : Str, Str, { item : Str, count : U64 } => Try(Str, [HttpErr(Str), TimedOut, TooLarge, InvalidJson(Str), Refused(U16)])
 	order! = |shop, token, order| {
 		authed : Http.Init
-		authed = { headers: [("authorization", "Bearer ${token}")] }
+		authed = { headers: [{ name: "authorization", value: "Bearer ${token}" }] }
 		placed : { id : Str }
 		placed = Http.fetch!("${shop}/orders", { ..authed, method: Post, body: Http.json(order) })?.json()?
 		res = Http.fetch!("${shop}/orders/${placed.id}", { ..authed, method: Delete })?
@@ -47,7 +46,7 @@ Samples := [].{
 
 	## A page someone else names (a link's preview): 5 s at most, 64 KiB at most, and a redirect is
 	## the answer, not followed.
-	preview! : Str => Try(HttpResponse, [HttpErr(Str), TimedOut, TooLarge])
+	preview! : Str => Try(Http.Response, [HttpErr(Str), TimedOut, TooLarge])
 	preview! = |url| Http.fetch!(url, { timeout_ms: 5_000, max_bytes: 65_536, redirect: Manual })
 
 	## The lines of an answer too large to hold (an export, a log), counted as its chunks come, none
@@ -67,7 +66,7 @@ Samples := [].{
 
 	## A partner's API, through the proxy its network asks for (`PARTNER_PROXY`), when one is set; the
 	## app's other requests go as `HTTPS_PROXY`, `HTTP_PROXY` and `NO_PROXY` say.
-	partner! : Str => Try(HttpResponse, [HttpErr(Str), TimedOut, TooLarge])
+	partner! : Str => Try(Http.Response, [HttpErr(Str), TimedOut, TooLarge])
 	partner! = |url|
 		match Env.var!("PARTNER_PROXY") {
 			Ok(proxy) => Http.fetch!(url, { proxy: Via(proxy) })

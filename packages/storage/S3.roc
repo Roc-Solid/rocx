@@ -1,11 +1,12 @@
+import pf.Http
+import pf.Time
 import SigV4
 
 ## Files kept in S3: rustfs or MinIO in development, R2, AWS or any other S3 in production. A
 ## bucket comes from a URL saying where it is and the keys to it (an app keeps it in an environment
-## variable, `STORAGE_URL`), and from the two effects it needs, the server platform's own, passed
-## in as they are:
+## variable, `STORAGE_URL`):
 ##
-##     bucket = S3.from_url(Env.var!("STORAGE_URL") ?? "", { send!: Http.send!, now!: Time.now_millis! })?
+##     bucket = S3.from_url(Env.var!("STORAGE_URL") ?? "")?
 ##     S3.put!(bucket, "images/${id}", bytes, { content_type: "image/jpeg" })?
 ##
 ## The URL:
@@ -19,30 +20,13 @@ import SigV4
 ## speaks plain `http`; otherwise `https`. A character in the key or the secret that a URL would
 ## read otherwise is written `%XX` (a `/` in the secret may stay as it is).
 ##
-## Requests are signed here (`SigV4`) and sent with the bucket's `send!`, the call pausing while it
-## waits. A key is an object's name in the bucket, `/`s and all (`videos/41`); bytes are
+## Requests are signed here (`SigV4`) and sent with the server platform's `Http.fetch!`, the call
+## pausing while it waits. A key is an object's name in the bucket, `/`s and all (`videos/41`); bytes are
 ## `List(U8)`, read and sent whole: `get_range!` reads a large object a piece at a time, and `serve!`
 ## answers a request with one of any size, streamed by the server, never read into Roc. Every
 ## operation but `signed_url!` is a request to S3, and may fail with `S3Err` (S3 answered, refusing:
 ## its status and its `<Error>`'s code and message) or `StorageErr` (no answer, or an empty key).
 S3 := [].{
-
-	## What a bucket asks of the platform: the server platform's `Http.send!` and
-	## `Time.now_millis!`, given as they are.
-	Effects : {
-		send! : Request, Opts => Try(Response, [HttpErr(Str), TimedOut, TooLarge]),
-		now! : {} => U64,
-	}
-
-	## A request to S3, as `Http.send!` takes one.
-	Request : { method : Str, url : Str, headers : List(Pair), body : List(U8) }
-
-	## S3's answer, as `Http.send!` gives one.
-	Response : { status : U16, headers : List(Pair), body : List(U8) }
-
-	## How long a request may take, how large its answer may be, and whether a redirect is followed,
-	## as `Http.send!` takes them.
-	Opts : { timeout_ms : U64, max_bytes : U64, follow_redirects : Bool }
 
 	## A header, or a query parameter.
 	Pair : { name : Str, value : Str }
@@ -52,8 +36,8 @@ S3 := [].{
 	## virtual-hosted).
 	Config : { credentials : SigV4.Credentials, origin : Str, bucket_path : Str }
 
-	## A bucket to keep objects in: where it is, and the effects that reach it (`S3.from_url`).
-	Bucket : { config : Config, send! : Request, Opts => Try(Response, [HttpErr(Str), TimedOut, TooLarge]), now! : {} => U64 }
+	## A bucket to keep objects in: where it is (`S3.from_url`).
+	Bucket : { config : Config }
 
 	## What S3 said when it refused: its status, and its `<Error>`'s `Code` and `Message`
 	## (`AccessDenied`, `SignatureDoesNotMatch`, `InvalidAccessKeyId`, `NoSuchBucket`,
@@ -64,15 +48,15 @@ S3 := [].{
 	## An object's size in bytes, its content type, and its ETag (without its quotes).
 	Info : { size : U64, content_type : Str, etag : Str }
 
-	## The bucket the URL `url` names, reached with `effects`. `StorageErr` says what is wrong with
-	## the URL (an empty one too: no storage). Nothing is asked of S3 yet: `check!` asks.
-	from_url : Str, Effects -> Try(Bucket, [StorageErr(Str)])
-	from_url = |url, effects| {
+	## The bucket the URL `url` names. `StorageErr` says what is wrong with the URL (an empty one
+	## too: no storage). Nothing is asked of S3 yet: `check!` asks.
+	from_url : Str -> Try(Bucket, [StorageErr(Str)])
+	from_url = |url| {
 		if url.is_empty() {
 			return Err(StorageErr("no storage: no S3 URL (s3://KEY:SECRET@HOST/BUCKET?region=…)"))
 		}
 		match S3.parse(url) {
-			Ok(config) => Ok({ config, send!: effects.send!, now!: effects.now! })
+			Ok(config) => Ok({ config: config })
 			Err(why) => Err(StorageErr(why))
 		}
 	}
@@ -82,7 +66,7 @@ S3 := [].{
 	put! : Bucket, Str, List(U8), { content_type : Str } => Try({}, [S3Err(Refusal), StorageErr(Str)])
 	put! = |bucket, key, bytes, opts| {
 		answer = exchange!(bucket, { method: "PUT", key, query: [], headers: [{ name: "content-type", value: opts.content_type }], body: bytes, hashed: Bool.True }, sending)?
-		if (succeeded(answer)) Ok({}) else Err(S3Err(refusal(answer)))
+		if (answer.ok) Ok({}) else Err(S3Err(refusal(answer)))
 	}
 
 	## The object `key`, whole (GetObject): 64 MiB at most (`StorageErr` beyond; `get_range!`
@@ -90,7 +74,7 @@ S3 := [].{
 	get! : Bucket, Str => Try(List(U8), [NotFound, S3Err(Refusal), StorageErr(Str)])
 	get! = |bucket, key| {
 		answer = exchange!(bucket, asked("GET", key), reading)?
-		if (succeeded(answer)) Ok(answer.body) else Err(not_found_or(refusal(answer)))
+		if (answer.ok) Ok(answer.body) else Err(not_found_or(refusal(answer)))
 	}
 
 	## `length` bytes of the object `key` from `offset` (fewer at its end), and its whole size
@@ -103,9 +87,9 @@ S3 := [].{
 			return Ok({ bytes: [], size: info.size })
 		}
 		wanted = "bytes=${range.offset.to_str()}-${(range.offset + (range.length - 1)).to_str()}"
-		answer = exchange!(bucket, { ..asked("GET", key), headers: [{ name: "range", value: wanted }] }, { ..reading, max_bytes: U64.max(range.length, small.max_bytes) })?
+		answer = exchange!(bucket, { ..asked("GET", key), headers: [{ name: "range", value: wanted }] }, { ..reading, max_bytes: U64.max(range.length, small_max_bytes) })?
 		if answer.status == 206 {
-			Ok({ bytes: answer.body, size: whole_size(header(answer, "content-range") ?? "") ?? (range.offset + answer.body.len()) })
+			Ok({ bytes: answer.body, size: whole_size(answer.header("content-range") ?? "") ?? (range.offset + answer.body.len()) })
 		} else if answer.status == 200 {
 			# A server that ignored the range: the whole object came.
 			Ok({ bytes: answer.body.drop_first(range.offset).take_first(range.length), size: answer.body.len() })
@@ -120,11 +104,11 @@ S3 := [].{
 	head! : Bucket, Str => Try(Info, [NotFound, S3Err(Refusal), StorageErr(Str)])
 	head! = |bucket, key| {
 		answer = exchange!(bucket, asked("HEAD", key), small)?
-		if succeeded(answer) {
+		if answer.ok {
 			Ok({
-				size: U64.from_str(header(answer, "content-length") ?? "") ?? 0,
-				content_type: header(answer, "content-type") ?? "",
-				etag: unquoted(header(answer, "etag") ?? ""),
+				size: U64.from_str(answer.header("content-length") ?? "") ?? 0,
+				content_type: answer.header("content-type") ?? "",
+				etag: unquoted(answer.header("etag") ?? ""),
 			})
 		} else if answer.status == 404 {
 			Err(NotFound)
@@ -137,7 +121,7 @@ S3 := [].{
 	delete! : Bucket, Str => Try({}, [S3Err(Refusal), StorageErr(Str)])
 	delete! = |bucket, key| {
 		answer = exchange!(bucket, asked("DELETE", key), small)?
-		if (succeeded(answer)) Ok({}) else Err(S3Err(refusal(answer)))
+		if (answer.ok) Ok({}) else Err(S3Err(refusal(answer)))
 	}
 
 	## Starts a multipart upload of the object `key` (CreateMultipartUpload): its upload id. Its
@@ -146,8 +130,8 @@ S3 := [].{
 	start_upload! : Bucket, Str, { content_type : Str } => Try(Str, [S3Err(Refusal), StorageErr(Str)])
 	start_upload! = |bucket, key, opts| {
 		answer = exchange!(bucket, { method: "POST", key, query: [{ name: "uploads", value: "" }], headers: [{ name: "content-type", value: opts.content_type }], body: [], hashed: Bool.True }, small)?
-		if succeeded(answer) {
-			match element(as_text(answer), "UploadId") {
+		if answer.ok {
+			match element(answer.text(), "UploadId") {
 				Ok(upload) if !upload.is_empty() => Ok(upload)
 				_ => Err(StorageErr("S3 started an upload of ${key} without saying its id"))
 			}
@@ -165,8 +149,8 @@ S3 := [].{
 	upload_part! = |bucket, key, upload, number, bytes| {
 		query = [{ name: "partNumber", value: number.to_str() }, { name: "uploadId", value: upload }]
 		answer = exchange!(bucket, { method: "PUT", key, query, headers: [], body: bytes, hashed: Bool.False }, sending)?
-		if succeeded(answer) {
-			match header(answer, "etag") {
+		if answer.ok {
+			match answer.header("etag") {
 				Ok(etag) => Ok(unquoted(etag))
 				Err(Missing) => Err(StorageErr("S3 took part ${number.to_str()} of ${key} without giving its ETag"))
 			}
@@ -183,7 +167,7 @@ S3 := [].{
 	finish_upload! = |bucket, key, upload, parts| {
 		body = completion(parts).to_utf8()
 		answer = exchange!(bucket, { method: "POST", key, query: [{ name: "uploadId", value: upload }], headers: [{ name: "content-type", value: "application/xml" }], body, hashed: Bool.True }, sending)?
-		if succeeded(answer) and !as_text(answer).contains("<Error>") {
+		if answer.ok and !answer.text().contains("<Error>") {
 			Ok({})
 		} else {
 			Err(not_found_or(refusal(answer)))
@@ -195,7 +179,7 @@ S3 := [].{
 	abort_upload! : Bucket, Str, Str => Try({}, [S3Err(Refusal), StorageErr(Str)])
 	abort_upload! = |bucket, key, upload| {
 		answer = exchange!(bucket, { method: "DELETE", key, query: [{ name: "uploadId", value: upload }], headers: [], body: [], hashed: Bool.True }, small)?
-		if succeeded(answer) or refusal(answer).code == "NoSuchUpload" {
+		if answer.ok or refusal(answer).code == "NoSuchUpload" {
 			Ok({})
 		} else {
 			Err(S3Err(refusal(answer)))
@@ -216,7 +200,7 @@ S3 := [].{
 			return { status: 404, headers: [{ name: "content-type", value: "text/plain; charset=utf-8" }], body: Text("Not found.") }
 		}
 		method = if (request.method == "HEAD") "HEAD" else "GET"
-		signed = SigV4.sign(bucket.config.credentials, (bucket.now!)({}), { method, origin: bucket.config.origin, path: path_of(bucket.config, key), query: [], headers: [], payload: Signed([]) })
+		signed = SigV4.sign(bucket.config.credentials, Time.now_millis!({}), { method, origin: bucket.config.origin, path: path_of(bucket.config, key), query: [], headers: [], payload: Signed([]) })
 		given = [{ name: "content-type", value: opts.content_type }, { name: "cache-control", value: opts.cache_control }]
 		upstream = { method, url: signed.url, headers: signed.headers.concat(passed_on(request.headers)) }
 		{ status: 200, headers: given.keep_if(|each| !each.value.is_empty()), body: Forward(upstream) }
@@ -229,7 +213,7 @@ S3 := [].{
 	signed_url! : Bucket, Str, { method : Str, expires_s : U64 } => Try(Str, [BadExpiry, StorageErr(Str)])
 	signed_url! = |bucket, key, opts| {
 		located(key)?
-		presigned = SigV4.presign(bucket.config.credentials, (bucket.now!)({}), { method: opts.method, origin: bucket.config.origin, path: path_of(bucket.config, key), query: [], expires_s: opts.expires_s })
+		presigned = SigV4.presign(bucket.config.credentials, Time.now_millis!({}), { method: opts.method, origin: bucket.config.origin, path: path_of(bucket.config, key), query: [], expires_s: opts.expires_s })
 		match presigned {
 			Ok(url) => Ok(url)
 			Err(BadExpiry) => Err(BadExpiry)
@@ -341,13 +325,14 @@ Exchange : { method : Str, key : Str, query : List(S3.Pair), headers : List(S3.P
 asked : Str, Str -> Exchange
 asked = |method, key| { method, key, query: [], headers: [], body: [], hashed: Bool.True }
 
-## Signs `request` now and sends it, as `opts` allows: S3's answer, whatever its status.
-exchange! : S3.Bucket, Exchange, S3.Opts => Try(S3.Response, [StorageErr(Str)])
-exchange! = |bucket, request, opts| {
+## Signs `request` now and sends it, as `limits` allow (never following a redirect): S3's answer,
+## whatever its status.
+exchange! : S3.Bucket, Exchange, Limits => Try(Http.Response, [StorageErr(Str)])
+exchange! = |bucket, request, limits| {
 	located(request.key)?
 	signed = SigV4.sign(
 		bucket.config.credentials,
-		(bucket.now!)({}),
+		Time.now_millis!({}),
 		{
 			method: request.method,
 			origin: bucket.config.origin,
@@ -358,42 +343,45 @@ exchange! = |bucket, request, opts| {
 		},
 	)
 	doing = "${request.method} ${request.key}"
-	match (bucket.send!)({ method: request.method, url: signed.url, headers: signed.headers, body: request.body }, opts) {
+	init : Http.Init
+	init = { method: method_of(request.method), headers: signed.headers, body: Http.bytes(request.body), timeout_ms: limits.timeout_ms, max_bytes: limits.max_bytes, redirect: Manual }
+	match Http.fetch!(signed.url, init) {
 		Ok(answer) => Ok(answer)
 		Err(HttpErr(why)) => Err(StorageErr("${doing}: no answer from S3: ${why}"))
-		Err(TimedOut) => Err(StorageErr("${doing}: S3 didn't answer within ${(opts.timeout_ms // 1000).to_str()} s"))
-		Err(TooLarge) => Err(StorageErr("${doing}: S3's answer is larger than ${(opts.max_bytes // 1_048_576).to_str()} MiB"))
+		Err(TimedOut) => Err(StorageErr("${doing}: S3 didn't answer within ${(limits.timeout_ms // 1000).to_str()} s"))
+		Err(TooLarge) => Err(StorageErr("${doing}: S3's answer is larger than ${(limits.max_bytes // 1_048_576).to_str()} MiB"))
 	}
 }
 
+## How long a request to S3 may take, and how large its answer may be.
+Limits : { timeout_ms : U64, max_bytes : U64 }
+
 ## A request with no body to speak of, and a small answer: 30 s, 1 MiB.
-small : S3.Opts
-small = { timeout_ms: 30_000, max_bytes: 1_048_576, follow_redirects: Bool.False }
+small : Limits
+small = { timeout_ms: 30_000, max_bytes: small_max_bytes }
+
+small_max_bytes : U64
+small_max_bytes = 1_048_576
 
 ## A request that sends a body (an object, a part): 5 minutes.
-sending : S3.Opts
+sending : Limits
 sending = { ..small, timeout_ms: 300_000 }
 
 ## A request whose answer is an object: 5 minutes, 64 MiB.
-reading : S3.Opts
+reading : Limits
 reading = { ..sending, max_bytes: 67_108_864 }
 
-succeeded : S3.Response -> Bool
-succeeded = |answer| answer.status >= 200 and answer.status < 300
-
-## The first header called `name` (in any case).
-header : S3.Response, Str -> Try(Str, [Missing])
-header = |answer, name| {
-	wanted = name.with_ascii_lowercased()
-	match answer.headers.find_first(|each| each.name.with_ascii_lowercased() == wanted) {
-		Ok(found) => Ok(found.value)
-		Err(_) => Err(Missing)
+## A method of S3's, as `Http.fetch!` takes it.
+method_of : Str -> Http.Method
+method_of = |method|
+	match method {
+		"GET" => Get
+		"HEAD" => Head
+		"PUT" => Put
+		"POST" => Post
+		"DELETE" => Delete
+		_ => Other(method)
 	}
-}
-
-## The body as UTF-8 (lossy).
-as_text : S3.Response -> Str
-as_text = |answer| Str.from_utf8_lossy(answer.body)
 
 ## What a forwarded GET or HEAD passes on of the request: its `Range`, `If-Range`, `If-None-Match`
 ## and `If-Modified-Since`, as the request has them (none it hasn't).
@@ -401,17 +389,19 @@ passed_on : List(S3.Pair) -> List(S3.Pair)
 passed_on = |headers| headers.keep_if(|each| ["range", "if-range", "if-none-match", "if-modified-since"].contains(each.name.with_ascii_lowercased()))
 
 ## What S3 said, from its `<Error>`; or, with none, what came.
-refusal : S3.Response -> S3.Refusal
-refusal = |answer| {
-	body = as_text(answer)
+refusal : Http.Response -> S3.Refusal
+refusal = |answer| refused_with(answer.status, answer.text())
+
+## What S3 said with `status` and `body`, from its `<Error>`; or, with none, what came.
+refused_with : U16, Str -> S3.Refusal
+refused_with = |status, body|
 	match element(body, "Code") {
-		Ok(code) => { status: answer.status, code, message: element(body, "Message") ?? "" }
+		Ok(code) => { status, code, message: element(body, "Message") ?? "" }
 		Err(Missing) => {
 			came = if (body.trim().is_empty()) "no body" else Str.from_utf8_lossy(body.to_utf8().take_first(200))
-			{ status: answer.status, code: "", message: "HTTP ${answer.status.to_str()}, ${came}" }
+			{ status, code: "", message: "HTTP ${status.to_str()}, ${came}" }
 		}
 	}
-}
 
 ## A refusal that says the object (or the upload) isn't there is `NotFound`.
 not_found_or = |refused| if (refused.code == "NoSuchKey" or refused.code == "NoSuchUpload") NotFound else S3Err(refused)
@@ -516,12 +506,12 @@ expect S3.parse("s3://KEY:SECRET@host/b?style=sideways").is_err()
 expect S3.parse("s3://KEY:SECRET@host").is_err()
 expect S3.parse("s3://KEY:SECRET@host/a/b").is_err()
 expect S3.parse("s3://host/b").is_err()
-expect S3.from_url("", { send!: |_, _| Err(TimedOut), now!: |{}| 0 }).is_err()
-expect S3.from_url("s3://KEY:SECRET@host/b?tls=maybe", { send!: |_, _| Err(TimedOut), now!: |{}| 0 }).map_ok(|made| made.config) == Err(StorageErr("the S3 URL: tls is yes or no, not maybe"))
+expect S3.from_url("").is_err()
+expect S3.from_url("s3://KEY:SECRET@host/b?tls=maybe").map_ok(|made| made.config) == Err(StorageErr("the S3 URL: tls is yes or no, not maybe"))
 expect element("<?xml version=\"1.0\"?><Error><Code>NoSuchKey</Code><Message>The key &amp; &lt;all&gt;</Message></Error>", "Message") == Ok("The key & <all>")
 expect element("<Error></Error>", "Code") == Err(Missing)
-expect refusal({ status: 403, headers: [], body: "<Error><Code>SignatureDoesNotMatch</Code><Message>No.</Message></Error>".to_utf8() }) == { status: 403, code: "SignatureDoesNotMatch", message: "No." }
-expect refusal({ status: 403, headers: [], body: [] }) == { status: 403, code: "", message: "HTTP 403, no body" }
+expect refused_with(403, "<Error><Code>SignatureDoesNotMatch</Code><Message>No.</Message></Error>") == { status: 403, code: "SignatureDoesNotMatch", message: "No." }
+expect refused_with(403, "") == { status: 403, code: "", message: "HTTP 403, no body" }
 expect not_found_or({ status: 404, code: "NoSuchKey", message: "" }) == NotFound
 expect not_found_or({ status: 404, code: "NoSuchBucket", message: "" }) == S3Err({ status: 404, code: "NoSuchBucket", message: "" })
 expect S3.said({ status: 403, code: "AccessDenied", message: "No." }) == "403 AccessDenied: No."

@@ -241,7 +241,7 @@ view! = |_|
 			<p>
 				For S3, the package signs each request itself with AWS Signature Version 4 (its <code>SigV4</code>
 				module, checked against AWS's worked examples) and sends it with the server platform's
-				<code>Http.send!</code> (<a href={"${Paths.platform_http}#out"}>asking another server</a>). Requests
+				<code>Http.fetch!</code> (<a href={"${Paths.platform_http}#out"}>asking another server</a>). Requests
 				time out after 30 seconds, or 5 minutes for one that carries or reads a file. <code>put!</code> signs
 				its body's SHA-256, so S3 refuses the file if anything changed on the way.
 			</p>

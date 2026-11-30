@@ -813,9 +813,8 @@ header fail the build. The migrations are the app's `migrations/*.sql`, embedded
 of their names.
 
 **Logs.** The server's log lines and the app's (`Log.info!("gate failed", { path: request.path,
-error: why })`, and `debug!`, `warn!`, `error!`) are events with fields. The format is `Auto`:
-`ROCX_LOG` (`pretty` or `json`) if it is set, else pretty on a terminal and JSON elsewhere. To fix
-it in code, write `program = { ..App.program({ … }), logs: { format: Json } }` (or `Pretty`). See
+error: why })`, and `debug!`, `warn!`, `error!`) are events with fields. The format is
+`ROCX_LOG`'s (`pretty` or `json`) if it is set, else pretty on a terminal and JSON elsewhere. See
 `server/README.md`, "The log".
 
 ## Talking to the server
@@ -922,15 +921,16 @@ Every channel a tab subscribes to shares one stream, `/rocx/live`. See `server/R
 docs' [live page](https://roc-solid.github.io/platform/live).
 
 **OpenAPI.** An app can serve its endpoints' OpenAPI 3.2 document, which rocx writes as
-`Api.openapi`: each path and its params, each method with its handler's doc comment (its first
-sentence, without the method and path it may start with, is the summary Swagger UI and Scalar list
-it by), and the JSON Schemas of what it is sent and answers, from the handlers' types (written or
-inferred). An app serves it from route files of its own (D-116), and nothing is served without
-them:
+`Api.openapi` once the app's code names it: each path and its params, each method with its
+handler's doc comment (its first sentence, without the method and path it may start with, is the
+summary Swagger UI and Scalar list it by), and the JSON Schemas of what it is sent and answers, from
+the handlers' types (written or inferred). The writing is packages/openapi's, which the app's header
+names (`openapi: "…/packages/openapi/main.roc"`). An app serves the document from route files of its
+own (D-116), and nothing is written or served without them:
 
 ```roc
 # routes/openapi.json/+server.roc: GET /openapi.json
-import pf.OpenApi
+import openapi.OpenApi
 import ../../Generated/Api
 
 respond! = |{ request, .. }| OpenApi.document_route(request, Api.openapi)
@@ -938,7 +938,7 @@ respond! = |{ request, .. }| OpenApi.document_route(request, Api.openapi)
 
 ```roc
 # routes/openapi.html/+server.roc: GET /openapi.html, which reads openapi.json beside it
-import pf.OpenApi
+import openapi.OpenApi
 
 respond! = |{ request, .. }| OpenApi.page_route(request, Scalar)   # or Swagger
 ```
@@ -946,8 +946,8 @@ respond! = |{ request, .. }| OpenApi.page_route(request, Scalar)   # or Swagger
 The page is the document in Swagger UI or Scalar (pinned on jsDelivr and checked against its hash).
 Both are routes, so the middleware of the folder they are in is around them, and `rocx routes`
 lists them; under `--dev` the server lists the page (else the document) among the places to open.
-How, without reflection: a type's parser works with any format, and the platform's `OpenApi` is a
-format that reads nothing and writes the schema of each shape it is asked to read. A body a form
+How, without reflection: a type's parser works with any format, and packages/openapi's `OpenApi` is
+a format that reads nothing and writes the schema of each shape it is asked to read. A body a form
 can send is listed as a form's too (URL-encoded and multipart), beside JSON.
 
 **No server functions.** Roc Solid has no `server!` functions; rocx refuses one at its line.
@@ -1213,7 +1213,7 @@ as Android's own views, with no WebView and no JavaScript: the same engine, unde
 | `cli/` | The command-line platform rocx runs on: its Roc modules (`cli/platform`: output, files, commands, a watched directory tree, signals, a GET of a local server, a WebSocket, and `Events.next!`, the one wait) and its Rust host (`cli/host`); see its README |
 | `agents/` | What rocx tells coding agents (D-108): `block.md`, the block `rocx agents` writes into an app's AGENTS.md, and `guide.md`, the guide it points at (`.rocx/agents/guide.md` in an app). Both ship with each version |
 | `server/` | The server platform: native Roc in a Rust host (tokio, hyper, Postgres or SQLite, plugins, channels, actors, `Kv`); see `server/README.md` |
-| `web/` | The browser platform: the modules components are written with (`Html`, `Solid`, `Store`, `Router`, …) and HTTP's (`Server`, `Endpoint`, `Channel`, `Events`, `Middleware`, `OpenApi`), which the server platform shares; its host (`web/host`: rocx-engine built for wasm32, linked into each app's wasm), Roc's memory there and on the phones (`web/memory`), and the page's side, `engine.js` and `start.js`; see `web/README.md` |
+| `web/` | The browser platform: the modules components are written with (`Html`, `Solid`, `Store`, `Router`, …) and HTTP's (`Server`, `Endpoint`, `Channel`, `Events`, `Middleware`), which the server platform shares; its host (`web/host`: rocx-engine built for wasm32, linked into each app's wasm), Roc's memory there and on the phones (`web/memory`), and the page's side, `engine.js` and `start.js`; see `web/README.md` |
 | `packages/` | The ecosystem. Each package has a README, a `PROPOSALS.md` of what it waits on, and a page on the docs site. A package whose modules use the server platform names it in its `main.roc`, with a `browser.roc` beside it for what the browser's half sees |
 | `packages/charts` | Bar, stacked bar, line, stacked area, sparkline, donut, scatter and heatmap charts, styled by custom properties or coloured by their data: the arithmetic in plain Roc (scales, round ticks, SVG paths, in `Dec`), the components copied into each app |
 | `packages/forms` | Zod-like schemas: one for the page and the endpoint, issues shown in place, `LiveForm` |

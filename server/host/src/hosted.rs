@@ -561,13 +561,6 @@ pub extern "C" fn roc_host_log(level: u8, message: RocStr, fields: RocStr) {
     crate::logging::from_roc(level, taken(message), taken(fields));
 }
 
-/// The log's format, as the app's `program` says (`logs.format`): 0 `Auto`, 1 `Pretty`, 2 `Json`.
-#[unsafe(no_mangle)]
-pub extern "C" fn roc_host_log_format(format: u8) {
-    let _host = preempt::host();
-    crate::logging::choose(format);
-}
-
 /// Under `--dev`, the places to open, as the platform gathered them from the plugins as it started
 /// (`Host.dev_links!`, D-111): a line each, its label, a tab, its path or URL. The server lists
 /// them under its address as it starts to answer.

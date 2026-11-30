@@ -17,11 +17,9 @@
 //! (`listing`, under `--dev` the places to open under the server's address, D-111), a line an item
 //! under the line before it; in JSON it is one event, an item a field.
 //!
-//! The app chooses the format in its `program` (`logs: { format: Auto }`, or `Pretty`, or `Json`),
-//! which the platform hands over as it starts (`Host.log_format!`, `choose`). Before that (a server
-//! that can't start), and under `Auto`: `ROCX_LOG`'s format (`pretty` or `json`) if it names one, read
-//! once (`start`), or else pretty when stderr is a terminal and JSON when it isn't (a server in
-//! production, its log collected).
+//! The format is `ROCX_LOG`'s (`pretty` or `json`) if it names one, read once (`start`), or else
+//! pretty when stderr is a terminal and JSON when it isn't (a server in production, its log
+//! collected).
 //!
 //! The log leaves out what is below its lowest level: info, so debug's lines (a phone's render
 //! timings, an app's `Log.debug!`) are written only when asked for (D-143). `ROCX_LOG` names
@@ -139,13 +137,6 @@ enum Format {
     Json,
 }
 
-const UNCHOSEN: u8 = 0;
-const PRETTY: u8 = 1;
-const JSON: u8 = 2;
-
-/// The format the app chose (`choose`), or `UNCHOSEN` until it has: then `Auto`'s.
-static FORMAT: AtomicU8 = AtomicU8::new(UNCHOSEN);
-
 /// What `ROCX_LOG` says, read once (`given`).
 struct Given {
     /// The format it names, if it names one.
@@ -193,29 +184,17 @@ fn terminal() -> bool {
     *TERMINAL.get_or_init(|| unsafe { libc::isatty(libc::STDERR_FILENO) } == 1)
 }
 
-/// `Auto`'s format: `ROCX_LOG`'s, or pretty on a terminal and JSON elsewhere.
-fn auto() -> Format {
+/// The log's format: `ROCX_LOG`'s, or pretty on a terminal and JSON elsewhere.
+fn format() -> Format {
     given().format.unwrap_or(if terminal() { Format::Pretty } else { Format::Json })
 }
 
-fn format() -> Format {
-    match FORMAT.load(Ordering::Relaxed) {
-        PRETTY => Format::Pretty,
-        JSON => Format::Json,
-        _ => auto(),
-    }
-}
-
 /// Whether the log is JSON, read without allocating or locking (a signal handler asks:
-/// `coroutine::overflowed`): the app's choice, or else `Auto`'s, as far as it is known yet.
+/// `coroutine::overflowed`): `format`'s answer, as far as it is known yet.
 pub fn is_json() -> bool {
-    match FORMAT.load(Ordering::Relaxed) {
-        PRETTY => false,
-        JSON => true,
-        _ => match GIVEN.get().and_then(|given| given.format) {
-            Some(format) => format == Format::Json,
-            None => !matches!(TERMINAL.get(), Some(true)),
-        },
+    match GIVEN.get().and_then(|given| given.format) {
+        Some(format) => format == Format::Json,
+        None => !matches!(TERMINAL.get(), Some(true)),
     }
 }
 
@@ -293,16 +272,6 @@ pub fn debug_by_default() {
     if given().level.is_none() {
         LOWEST.store(Level::Debug.code(), Ordering::Relaxed);
     }
-}
-
-/// The app's format, from its `program` (`Host.log_format!`): 0 `Auto`, 1 `Pretty`, 2 `Json`.
-pub fn choose(code: u8) {
-    let format = match code {
-        1 => Format::Pretty,
-        2 => Format::Json,
-        _ => auto(),
-    };
-    FORMAT.store(if format == Format::Pretty { PRETTY } else { JSON }, Ordering::Relaxed);
 }
 
 /// Waits (a few seconds at most) until every event logged before is written: before the process

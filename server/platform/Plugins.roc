@@ -1,9 +1,9 @@
+import Db
 import Env
 import Host
 import Log
 import Plugin
 import Server
-import Setting
 
 ## The app's plugins (`program.plugins`), as the platform starts and runs them (`main.roc`): checked
 ## all at once, put in the order their needs say, and logged.
@@ -77,7 +77,7 @@ Plugins := [].{
 							}
 						}
 					Database =>
-						if !Setting.database!({}) {
+						if !Db.connected!({}) {
 							$found = $found.append("${plugin.name}: it needs a database: say `database: Sqlite(path)` in the app's program, or start the server with --database-url (or DATABASE_URL)")
 						}
 					Postgres =>

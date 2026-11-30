@@ -262,27 +262,6 @@ Server := [].{
 		{ ..answer, headers: answer.headers.map(|line| if (line.name.with_ascii_lowercased() == "set-cookie" and !says_secure(line.value)) { name: line.name, value: "${line.value}; Secure" } else line) }
 	}
 
-	## The answer, removing the cookie `name`.
-	without_cookie : Response, Str -> Response
-	without_cookie = |answer, name| { ..answer, headers: answer.headers.append({ name: "set-cookie", value: "${name}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0" }) }
-
-	## A form's fields (`name=Ada&plan=b`, as a browser posts a form) as a JSON object of strings,
-	## so an endpoint reads them as a record (`{ name : Str, plan : Str }`).
-	form_json : Str -> Str
-	form_json = |body| {
-		fields = body.split_on("&").keep_if(|field| !field.is_empty()).map(
-			|field| {
-				(key, value) =
-					match field.split_first("=") {
-						Ok({ before, after }) => (before, after)
-						Err(_) => (field, "")
-					}
-				"${Json.to_str(form_decoded(key))}:${Json.to_str(form_decoded(value))}"
-			},
-		)
-		"{${Str.join_with(fields, ",")}}"
-	}
-
 	## A form's fields (`name=Ada+L&plan=b`, as a browser posts a form), decoded, in order.
 	form_fields : Str -> List({ name : Str, value : Str })
 	form_fields = |body|
@@ -727,12 +706,11 @@ expect {
 	level = High
 	Server.encode_param(level) == "High"
 }
-expect Server.form_json("name=Ada+Lovelace&plan=a%26b&empty=") == "{\"name\":\"Ada Lovelace\",\"plan\":\"a&b\",\"empty\":\"\"}"
 expect Server.changes(Server.from_http("DELETE", "/", "", [])) and !Server.changes(Server.from_host("/", ""))
 expect Server.with_cookie(Server.redirect("/members"), "member", "Ada L").headers == [{ name: "location", value: "/members" }, { name: "set-cookie", value: "member=Ada%20L; Path=/; HttpOnly; SameSite=Lax" }]
 expect Server.secure_cookies(Server.with_cookie(Server.redirect("/members"), "member", "Ada")).headers == [{ name: "location", value: "/members" }, { name: "set-cookie", value: "member=Ada; Path=/; HttpOnly; SameSite=Lax; Secure" }]
 expect Server.secure_cookies(Server.set_cookie(Server.redirect("/"), "s", "t", { ..Server.cookie_defaults, secure: Bool.True })).headers == [{ name: "location", value: "/" }, { name: "set-cookie", value: "s=t; Path=/; Secure; HttpOnly; SameSite=Lax" }]
-expect Server.without_cookie(Server.redirect("/"), "member").headers == [{ name: "location", value: "/" }, { name: "set-cookie", value: "member=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0" }]
+expect Server.clear_cookie(Server.redirect("/"), "member", Server.cookie_defaults).headers == [{ name: "location", value: "/" }, { name: "set-cookie", value: "member=; Path=/; Max-Age=0; HttpOnly; SameSite=Lax" }]
 expect Server.set_cookie(Server.redirect("/"), "__Host-session", "t/1", { ..Server.cookie_defaults, secure: Bool.True, max_age_s: 30 * 86_400 }).headers == [{ name: "location", value: "/" }, { name: "set-cookie", value: "__Host-session=t%2F1; Path=/; Max-Age=2592000; Secure; HttpOnly; SameSite=Lax" }]
 expect Server.set_cookie(Server.redirect("/"), "org", "7", { max_age_s: 0, expires_ms: 784111777000, secure: Bool.False, http_only: Bool.False, same_site: Strict, path: "", domain: "example.com" }).headers == [{ name: "location", value: "/" }, { name: "set-cookie", value: "org=7; Domain=example.com; Expires=Sun, 06 Nov 1994 08:49:37 GMT; SameSite=Strict" }]
 expect Server.clear_cookie(Server.redirect("/"), "__Host-session", { ..Server.cookie_defaults, secure: Bool.True, same_site: None, max_age_s: 60 }).headers == [{ name: "location", value: "/" }, { name: "set-cookie", value: "__Host-session=; Path=/; Max-Age=0; Secure; HttpOnly; SameSite=None" }]

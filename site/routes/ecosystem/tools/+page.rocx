@@ -56,8 +56,8 @@ view! = |_|
 			/>
 			<p>
 				<code>Ai.tool</code>, and the MCP package's <code>McpHttp.tool</code> and
-				<code>McpHttp.endpoint</code>, write the arguments' schema from their Roc type, as the platform writes
-				<code>/openapi.json</code>'s. A tool checks its arguments against that type before it runs. Arguments
+				<code>McpHttp.endpoint</code>, write the arguments' schema from their Roc type, as
+				<a href={Paths.ecosystem_openapi}>the OpenAPI package</a> writes <code>/openapi.json</code>'s. A tool checks its arguments against that type before it runs. Arguments
 				that don't fit go back to the model as a tool error it can act on, as does the tool's own
 				<code>Err</code>.
 			</p>
@@ -98,7 +98,7 @@ view! = |_|
 			<ul>
 				<li>
 					<code>Tool.typed</code> takes the schema as text: the writer that makes one from a type is the
-					server platform's, and this package names no platform. <code>Ai.tool</code> and
+					OpenAPI package's, which names the server platform, and this package names none. <code>Ai.tool</code> and
 					<code>McpHttp.tool</code> write it for you.
 				</li>
 				<li>Resources and prompts are MCP's alone, so they stay in the MCP package.</li>

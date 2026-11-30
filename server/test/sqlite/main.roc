@@ -35,7 +35,6 @@ program = {
 	database: Sqlite("data/sqlite-test.db"),
 	migrations: [{ name: "0001_tables.sql", sql: tables }, { name: "0002_admin.sql", sql: admin_tables }, { name: "0003_nested.sql", sql: nested_tables }],
 	actors: [Actor.handler(Counter.add)],
-	logs: { format: Auto },
 	plugins: plugins.map(Plugin.running),
 	routes: [],
 }

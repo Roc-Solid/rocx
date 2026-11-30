@@ -13,7 +13,6 @@ make = |plugins| {
 	database: Postgres,
 	migrations: [],
 	actors: [],
-	logs: { format: Auto },
 	plugins: [],
 	routes: claimed(plugins),
 }

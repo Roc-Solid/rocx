@@ -6,12 +6,9 @@ Host := [].{
 
 	## An event on the server's log (stderr, `Log`): its level (0 debug, 1 info, 2 warn, 3 error),
 	## its message, and its fields as JSON (an object), or "" with none. The host formats it, as
-	## it does its own lines, pretty or as JSON (`log_format!`), on a thread of its own.
+	## it does its own lines, pretty or as JSON (as `ROCX_LOG` says, or else pretty on a terminal
+	## and JSON elsewhere), on a thread of its own.
 	log! : U8, Str, Str => {}
-
-	## The log's format, as the app's `program` says (`logs.format`), given as the platform starts:
-	## 0 `Auto` (`ROCX_LOG`, or else pretty on a terminal and JSON elsewhere), 1 `Pretty`, 2 `Json`.
-	log_format! : U8 => {}
 
 	## Under `--dev`, the places a person may want to open, as the platform gathers them from the
 	## plugins as it starts (D-111): a line each, its label, a tab, then its path (or a whole URL).

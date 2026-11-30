@@ -260,6 +260,6 @@ These hold on the pinned compiler:
   exit code: 1 means errors, 2 means warnings only.
 - A stray `main.roc` in a folder above a module without a header (your home directory, say) gets
   checked in its place, and `roc check` reports that file's errors.
-- `server/platform/` holds copies of 24 `web/platform/` modules (`Endpoint`, `Html`, `Server` and
+- `server/platform/` holds copies of 23 `web/platform/` modules (`Endpoint`, `Html`, `Server` and
   more; see `Hosts.shared_modules`). Each build overwrites them, so edit the `web/platform` ones.
 - `node --test <dir>` fails on Node 24. Pass a glob.

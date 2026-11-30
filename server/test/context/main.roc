@@ -132,7 +132,6 @@ program = {
 	database: Sqlite("data/context.db"),
 	migrations: [],
 	actors: [Actor.handler(Echo.said), Actor.handler(Visits.visit), Actor.handler(Visits.count), Actor.handler(Visits.later), Actor.handler(Tallies.bump)],
-	logs: { format: Auto },
 	plugins: plugins.map(Plugin.running),
 	routes: [],
 }

@@ -5,7 +5,7 @@
 ## each tries `parse_null` first, as `Db.Nullable(a)`'s parser does, which only one of two passes
 ## can see: `Nulls` answers every `parse_null` with "null", so the fields that ask are found;
 ## `Kinds` answers "not null", so their inner type's parser is reached. roc-pg's `RowFormat` and
-## the platform's `OpenApi.Schema` read types the same way.
+## packages/openapi's `OpenApi.Schema` read types the same way.
 ##
 ## A tag union's parser doesn't say its tags, so the probe tries each name it is given (`State.tags`)
 ## until one is the union's: rocx gives it the capitalized names in the app's code.

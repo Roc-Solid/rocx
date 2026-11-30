@@ -110,7 +110,7 @@ Slack := { token : Str, api : Str, bot_user : Str, bot_id : Str }.{
 		init : Http.Init
 		init = {
 			method: Post,
-			headers: [("authorization", "Bearer ${client.token}"), ("content-type", "application/json; charset=utf-8")],
+			headers: [{ name: "authorization", value: "Bearer ${client.token}" }, { name: "content-type", value: "application/json; charset=utf-8" }],
 			body: Http.bytes(JsonValue.to_str(Object(fields)).to_utf8()),
 			timeout_ms: 30_000,
 			max_bytes: 8_388_608,
@@ -219,7 +219,7 @@ Slack := { token : Str, api : Str, bot_user : Str, bot_id : Str }.{
 	download! : Slack, Chat.File => Try(List(U8), Str)
 	download! = |client, file| {
 		init : Http.Init
-		init = { method: Get, headers: [("authorization", "Bearer ${client.token}")], timeout_ms: 60_000, max_bytes: 33_554_432 }
+		init = { method: Get, headers: [{ name: "authorization", value: "Bearer ${client.token}" }], timeout_ms: 60_000, max_bytes: 33_554_432 }
 		match Http.fetch!(file.url, init) {
 			Ok(res) => if (res.status >= 200 and res.status < 300) Ok(res.bytes()) else Err("Slack answered ${res.status.to_str()} for ${file.name}")
 			Err(HttpErr(why)) => Err("Slack couldn't be reached: ${why}")

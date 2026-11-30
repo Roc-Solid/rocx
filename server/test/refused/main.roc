@@ -12,7 +12,6 @@ program = {
 	database: Postgres,
 	migrations: [],
 	actors: [],
-	logs: { format: Auto },
 	plugins: plugins.map(Plugin.running),
 	# As `rocx build` writes `Routes.claims`: the app's own page at /x.
 	routes: [{ method: "GET", path: "/x", file: "routes/x/+page.rocx" }],

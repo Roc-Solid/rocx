@@ -13,7 +13,6 @@ program = {
 	database: Sqlite("data/check.db"),
 	migrations: [{ name: "0001_tables.sql", sql: tables }],
 	actors: [],
-	logs: { format: Auto },
 	plugins: [],
 	routes: [],
 }

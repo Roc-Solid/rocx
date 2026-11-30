@@ -146,8 +146,7 @@ values in a second loses the oldest of them.
 ## Logs
 
 Nothing to add to the app: let the collector read the server's log. The log is JSON when stderr
-isn't a terminal (the platform's default, `Auto`), when `ROCX_LOG=json` is set, or when the program
-says `{ ..App.program(…), logs: { format: Json } }`. Each line is one JSON object:
+isn't a terminal, or when `ROCX_LOG=json` is set. Each line is one JSON object:
 
 ```json
 {"time":"2026-11-21T20:14:52.100Z","level":"warn","msg":"gate failed","path":"/admin","error":"no session"}

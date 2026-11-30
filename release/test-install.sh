@@ -166,7 +166,6 @@ program = {
 	database: Postgres,
 	migrations: [],
 	actors: [],
-	logs: { format: Pretty },
 	plugins: [],
 	routes: [],
 }

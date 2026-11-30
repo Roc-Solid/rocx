@@ -128,7 +128,7 @@ view! = |_|
 			</table>
 		</TableWrap>
 		<p>
-			<code>{"McpHttp.openapi({})"}</code> is always the same argument: the platform's schema writers, passed
+			<code>{"McpHttp.openapi({})"}</code> is always the same argument: packages/openapi's schema writers, passed
 			as a value. A compiler limit means one generic function can't both read a type with <code>Json</code>
 			and describe it with <code>OpenApi</code>, so the writers are passed in where the types are known.
 		</p>

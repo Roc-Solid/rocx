@@ -3,8 +3,8 @@ import crypto.Hmac
 import crypto.Sha256
 
 ## AWS Signature Version 4 as S3 wants it (rustfs, R2 and AWS alike): a request's `Authorization`
-## header, and presigned URLs. Pure, so `S3` signs here and sends with the `send!` it was given (the
-## server platform's `Http.send!`), and the expects below hold it to AWS's own worked examples.
+## header, and presigned URLs. Pure: `S3` signs here and sends with the server platform's
+## `Http.fetch!`, and the expects below hold it to AWS's own worked examples.
 ##
 ## S3's flavour of SigV4: the path is encoded once and never normalised (`a//b` is a key of its
 ## own), its `/`s kept; every request states its body's SHA-256 in `x-amz-content-sha256`, or

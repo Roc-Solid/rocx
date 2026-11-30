@@ -1,8 +1,9 @@
 import Host
 
-## The server's log, on stderr: an event a line, the app's and the platform's alike, in the format
-## the app's `program` chose (`logs: { format: Auto }`, or `Pretty`, or `Json`). An event is a
-## message and its fields, a record written as JSON:
+## The server's log, on stderr: an event a line, the app's and the platform's alike, pretty or as
+## JSON: as `ROCX_LOG` says (`pretty` or `json`), or else pretty when stderr is a terminal and JSON
+## when it isn't (a server whose log is collected). An event is a message and its fields, a record
+## written as JSON:
 ##
 ## ```roc
 ## Log.info!("gate failed", { path: request.path, error: why })
@@ -29,10 +30,6 @@ import Host
 ## `fields.time` (and so on), so it can't take their place. `{}` is no fields. Logging doesn't wait
 ## for stderr: the host writes the line on a thread of its own, in the order the events came.
 Log := [].{
-
-	## A message with no fields, at info level.
-	line! : Str => {}
-	line! = |message| Host.log!(1, message, "")
 
 	## Detail, for finding out why something happened.
 	debug! : Str, fields => {} where [fields.Json.Encodable(e)]

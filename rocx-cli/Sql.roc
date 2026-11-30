@@ -773,7 +773,6 @@ Sql := [].{
 			"\tdatabase: Sqlite(\"check.db\"),",
 			"\tmigrations: [],",
 			"\tactors: [],",
-			"\tlogs: { format: Auto },",
 			"\tplugins: [],",
 			"\troutes: [],",
 			"}",

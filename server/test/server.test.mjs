@@ -241,7 +241,7 @@ const STARTING = /^\S+\s+(rocx server: migrated |rocx server: no database|rocx j
 /** Waits for a stopped server's stderr to end: everything it wrote, read. */
 const ended = (of) => new Promise((resolve) => (of.child.stderr.readableEnded ? resolve() : of.child.stderr.once("end", resolve)));
 
-test("the log, with ROCX_LOG unset and stderr not a terminal, is JSON: every line an object with time, level and msg, the host's and Roc's; Log.line! is a message at info", { skip }, async () => {
+test("the log, with ROCX_LOG unset and stderr not a terminal, is JSON: every line an object with time, level and msg, the host's and Roc's; an event with no fields is a message at info", { skip }, async () => {
 	assert.equal(await text("/log"), "logged");
 	await logsEvent({ msg: "a line from Roc" });
 	const all = events();
@@ -368,25 +368,6 @@ test("pretty, a request's fields first in the order they are read (path, method,
 	const event = events(json).find((each) => each.path === "/posts");
 	await json.stop();
 	assert.deepEqual({ ...event, time: "" }, { time: "", level: "info", msg: "", body: "page", duration_ns: 12345, method: "GET", path: "/posts", status: 200 });
-});
-
-test("a program's `logs: { format: Pretty }` wins over what Auto would guess (JSON, stderr a pipe), and over ROCX_LOG", { skip }, async () => {
-	const executable = join(dir, "pretty");
-	buildApp(join(root, "server", "test", "pretty", "main.roc"), executable, { opt: process.env.ROCX_TEST_OPT ?? "dev" });
-	for (const environment of [{}, { ROCX_LOG: "json" }]) {
-		const pretty = await start([], executable, environment);
-		assert.equal(await pretty.text("/hello"), "logged");
-		await pretty.stop();
-		await ended(pretty);
-		const shown = pretty
-			.logged()
-			.trimEnd()
-			.split("\n")
-			.map((line) => (assert.match(line, PRETTY), line.slice(9)))
-			.filter((line) => !STARTING.test(line));
-		assert.match(shown[0], /^info  rocx server: http:\/\/127\.0\.0\.1:\d+ \(Roc, native\)$/, JSON.stringify(environment));
-		assert.deepEqual(shown.slice(1), ['info  an event from Roc  note="two words" target=/hello', "info  rocx server: stopping"]);
-	}
 });
 
 test("the log is written off the request path, in order: 200 requests at once, logging 5 lines each, every line there, whole, each request's in the order it logged them", { skip }, async () => {
@@ -742,8 +723,14 @@ test("endpoints: a typed body (D-038): a plain form, the runtime's form, an acti
 	assert.deepEqual(await refused("item=tea&count=1&price=2&gift=maybe&size=Small"), [400, 'POST /endpoint/order can\'t read its body: the field gift is yes or no (on, true or 1; false, 0 or nothing), not "maybe"']);
 	assert.deepEqual(await refused("item=tea&count=1&price=2&size=Huge"), [400, 'POST /endpoint/order can\'t read its body: the field size isn\'t one of its choices: "Huge"']);
 	assert.equal((await refused(JSON.stringify({ item: "tea", count: "2", price: 3.5, gift: true, toppings: [], size: "Large" }), "application/json"))[0], 400, "JSON's count is a number, not text");
-	// An endpoint made generic in its arg as JSON alone (local_json) reads a form's fields as strings.
+	// An endpoint made generic in its arg as JSON alone (local_json) reads a form's fields as strings:
+	// the URL's too, and a multipart form's, as any endpoint gathers them.
 	assert.deepEqual(await (await get("/endpoint/order-json", { method: "POST", body: "item=tea&count=2", headers: { "content-type": form } })).json(), "2 tea");
+	assert.deepEqual(await (await get("/endpoint/order-json?item=tea", { method: "POST", body: "count=2", headers: { "content-type": form } })).json(), "2 tea", "a field in the URL's query");
+	const parts = new FormData();
+	parts.append("item", "tea");
+	parts.append("count", "2");
+	assert.deepEqual(await (await get("/endpoint/order-json", { method: "POST", body: parts })).json(), "2 tea", "a multipart form's fields");
 });
 
 test("endpoints: a form with files (multipart, D-054) is read as a form, a file's field its name, Server.file its bytes, kept by Storage.put_upload!; a form's URL's fields come before its body's (Endpoint.with_fields); a handler's Router.revalidate! is in its answer; a plain one goes back with a flash; an upload over the body's limit is a 413", { skip }, async () => {
@@ -2067,7 +2054,7 @@ function selfSigned() {
 
 /** The app asks `url` with `Http.fetch!` (`/http`, with `options`: method, send, type, query, timeout,
  * max, follow): its answer's status, its `location` and `x-from`, and its body; or why there was none.
- * `route` asks through another route of the app's: `/http/old`, the deprecated API's. */
+ * `route` asks through another route of the app's. */
 const ask = (url, options = {}, body, route = "/http") => {
 	const query = new URLSearchParams({ url, ...options });
 	return get(`${route}?${query}`, { method: "POST", body });
@@ -2169,33 +2156,6 @@ test("http: res.json() reads a body as a type, and is an error when it isn't tha
 		assert.match(await post(`/http/json?url=${encodeURIComponent(`${node.url}/json-wrong`)}`), /^not JSON of that shape: /, "a field of another type");
 		assert.match(await post(`/http/json?url=${encodeURIComponent(`${node.url}/hello`)}`), /^not JSON of that shape: /, "not JSON at all");
 		assert.equal(await post("/http/json?url=http%3A%2F%2F127.0.0.1%3A9%2F"), "no answer");
-	} finally {
-		await node.close();
-	}
-});
-
-test("http: the deprecated API (send!, send_request!, get, post_json, post_form, with_header, header, text) still answers", { skip }, async () => {
-	const node = await httpServer();
-	const old = (url, options = {}, body) => ask(url, options, body, "/http/old");
-	try {
-		assert.equal(await (await old(`${node.url}/hello`)).text(), "200 - node\nhello");
-		assert.equal(await (await old(`${node.url}/missing`)).text(), "404 - node\nnot here");
-		const seen = await echoed(await old(`${node.url}/echo`, { method: "POST" }, '{"a":1}'));
-		assert.equal(seen.method, "POST");
-		assert.equal(seen.body, '{"a":1}');
-		assert.equal(seen.headers["content-type"], "application/json");
-		assert.equal(seen.headers["x-rocx"], "yes");
-		assert.equal(seen.headers.authorization, "Bearer sesame");
-		assert.equal(await (await old(`${node.url}/redirect`)).text(), "200 - node\nhello", "redirects followed, as Http.defaults says");
-		assert.equal(await (await old(`${node.url}/redirect`, { follow: "no" })).text(), "302 chain/one node\n", "or not");
-		assert.equal(await (await old(`${node.url}/slow`, { timeout: 200 })).text(), "timed out");
-		assert.equal(await (await old(`${node.url}/big`, { max: 500 })).text(), "too large");
-		assert.equal(await (await old(`${node.url}/big`, { max: 500, method: "HEAD" })).text(), "200 - node\n");
-		const form = JSON.parse((await post(`/http/old/form?url=${encodeURIComponent(`${node.url}/echo`)}`)).split("\n").slice(1).join("\n"));
-		assert.equal(form.headers["content-type"], "application/x-www-form-urlencoded");
-		assert.deepEqual(Object.fromEntries(new URLSearchParams(form.body)), { name: "Ada Lovelace", says: "a&b=c ✓" });
-		assert.equal(await post(`/http/old/bytes?url=${encodeURIComponent(`${node.url}/bytes`)}`), "0,255,13,10,128,0,255");
-		assert.match(await (await old("http://127.0.0.1:9/")).text(), /^no answer: 127\.0\.0\.1:9: /);
 	} finally {
 		await node.close();
 	}
@@ -3269,7 +3229,7 @@ test("kv: past --kv-max-mb, the least recently used values go, a value just read
 
 // ---- Cookies ----
 
-test("cookies: Set-Cookie as each option says; with_cookie and without_cookie as they were", { skip }, async () => {
+test("cookies: Set-Cookie as each option says; with_cookie as it was, and clear_cookie with cookie_defaults", { skip }, async () => {
 	const answer = await get("/cookies", { redirect: "manual" });
 	assert.equal(answer.status, 303);
 	assert.deepEqual(answer.headers.getSetCookie(), [
@@ -3278,7 +3238,7 @@ test("cookies: Set-Cookie as each option says; with_cookie and without_cookie as
 		`until=1; Path=/; Expires=${new Date(1_795_000_000_000).toUTCString()}; SameSite=Strict`,
 		"shared=x; Path=/docs; Domain=example.com; Secure; HttpOnly; SameSite=None",
 		"__Host-session=; Path=/; Max-Age=0; Secure; HttpOnly; SameSite=Lax",
-		"plain=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0",
+		"plain=; Path=/; Max-Age=0; HttpOnly; SameSite=Lax",
 	]);
 });
 
@@ -3292,7 +3252,7 @@ test("cookies: behind a public URL of HTTPS, every cookie the server sets is Sec
 			`until=1; Path=/; Expires=${new Date(1_795_000_000_000).toUTCString()}; SameSite=Strict; Secure`,
 			"shared=x; Path=/docs; Domain=example.com; Secure; HttpOnly; SameSite=None",
 			"__Host-session=; Path=/; Max-Age=0; Secure; HttpOnly; SameSite=Lax",
-			"plain=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0; Secure",
+			"plain=; Path=/; Max-Age=0; HttpOnly; SameSite=Lax; Secure",
 		]);
 	} finally {
 		await secured.stop();
@@ -4167,7 +4127,7 @@ test("pages of components: a read its middleware redirects (a signed-out visitor
 	const out = await get("/page-gated", { redirect: "manual" });
 	assert.equal(out.status, 303, "not a 500: the gate's redirect");
 	assert.equal(out.headers.get("location"), "/login");
-	assert.equal(out.headers.get("set-cookie"), "session=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0");
+	assert.equal(out.headers.get("set-cookie"), "session=; Path=/; Max-Age=0; HttpOnly; SameSite=Lax");
 	assert.equal(out.headers.get("x-page"), "yes", "the page's own headers kept");
 	assert.equal(out.headers.get("content-type"), null, "but not its type: there is no page");
 	assert.equal(await out.text(), "");
@@ -4231,7 +4191,7 @@ test("endpoint reads: one its middleware redirects (a signed-out visitor), made 
 	const out = await get("/reads-gated", { redirect: "manual" });
 	assert.equal(out.status, 303, "not a 500, nor the <Errored>'s fallback: the gate's redirect");
 	assert.equal(out.headers.get("location"), "/login");
-	assert.equal(out.headers.get("set-cookie"), "session=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0");
+	assert.equal(out.headers.get("set-cookie"), "session=; Path=/; Max-Age=0; HttpOnly; SameSite=Lax");
 	assert.equal(out.headers.get("x-page"), "yes", "the page's own headers kept");
 	assert.equal(await out.text(), "");
 	const signed = await get("/reads-gated", { headers: { cookie: "member=Ada", accept: "text/html" } });

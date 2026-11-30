@@ -1,0 +1,85 @@
+import Text
+
+## Code an app may still have from APIs Roc Solid has taken away (D-170), each found at its line
+## with what to write instead. `rocx build` (and so `rocx check`) says these before the compiler
+## does, whose errors (a module the platform doesn't expose, a field the program doesn't have) don't
+## say what replaced them. A line of comment is passed over.
+Retired := [].{
+
+	## What a module's code still uses that is gone: each at its line (from 1).
+	problems : Str -> List({ line : U64, said : Str })
+	problems = |code| {
+		lines = Text.lines(code)
+		http = http_name(lines)
+		var $found = []
+		var $at = 0
+		for line in lines {
+			$at = $at + 1
+			bare = Text.trim_start(line)
+			if !bare.starts_with("#") {
+				for said in retired_in(bare, http) {
+					$found = $found.append({ line: $at, said: said })
+				}
+			}
+		}
+		$found
+	}
+}
+
+## The name a module gives the server platform's `Http` (`import pf.Http`, or `import pf.Http as
+## Client`), or "" when it imports none: an app's own module may be called `Http` too.
+http_name : List(Str) -> Str
+http_name = |lines| {
+	var $name = ""
+	for line in lines {
+		bare = Text.trim(line)
+		if bare == "import pf.Http" {
+			$name = "Http"
+		} else if bare.starts_with("import pf.Http as ") {
+			$name = Text.trim(bare.drop_prefix("import pf.Http as "))
+		}
+	}
+	$name
+}
+
+## What is gone on one line of code, and what to write instead.
+retired_in : Str, Str -> List(Str)
+retired_in = |line, http| {
+	fetch = "Http's API from before fetch! is gone (D-170): Http.fetch!(url, init), whose headers are { name, value } records and whose answer is an Http.Response (server/README.md, \"Requests to other servers\")"
+	old_http = if (http.is_empty()) [] else ["send!(", "send_request!(", "defaults", "post_form(", "post_json(", "with_header(", "get(", "header(", "text(", "Request", "Opts"].map(|name| "${http}.${name}")
+	checks = [
+		(["import pf.OpenApi"], "OpenApi is a package now (D-170): name it in the app's header, openapi: \"…/packages/openapi/main.roc\", and import openapi.OpenApi"),
+		(["import pf.HttpResponse"], "HttpResponse is Http.Response now (D-170): import pf.Http and name Http.Response"),
+		(["logs: { format:", "logs: {format:"], "the program has no logs field now (D-170): ROCX_LOG=json or ROCX_LOG=pretty sets the log's format where the server runs, else it is pretty on a terminal and JSON elsewhere"),
+		(["Log.line!("], "Log.line! is gone (D-170): Log.info!(message, {})"),
+		(["Server.without_cookie("], "Server.without_cookie is gone (D-170): Server.clear_cookie(answer, name, Server.cookie_defaults)"),
+		(old_http, fetch),
+	]
+	checks.keep_if(|(words, _)| words.any(|word| has_word(line, word))).map(|(_, said)| said)
+}
+
+## Whether `word` is in `line` where a name starts (not inside a longer name: `MyHttp.get(`).
+has_word : Str, Str -> Bool
+has_word = |line, word|
+	match line.split_first(word) {
+		Ok({ before, after }) => {
+			last = before.to_utf8().last() ?? ' '
+			starts = !(Text.is_word(last) or last == '.')
+			# A name that goes on past `word` (`Http.defaults_for`) is another.
+			ends = word.ends_with("(") or !Text.is_word(after.to_utf8().first() ?? ' ')
+			if (starts and ends) Bool.True else has_word(after, word)
+		}
+		Err(_) => Bool.False
+	}
+
+expect Retired.problems("import pf.OpenApi\n\nx = 1\n").map(|found| found.line) == [1]
+expect Retired.problems("## Was pf.OpenApi: import pf.OpenApi\n").is_empty()
+expect Retired.problems("program = {\n\tlogs: { format: Auto },\n}\n").map(|found| found.line) == [2]
+expect Retired.problems("Log.line!(\"hi\")\n").len() == 1
+expect Retired.problems("answer = Server.without_cookie(given, \"session\")\n").len() == 1
+expect Retired.problems("import pf.Http\n\nres = Http.send!(Http.get(url), Http.defaults)\n").map(|found| found.line) == [3]
+expect Retired.problems("import pf.Http as Client\n\nres = Client.send!(request, { ..Client.defaults, timeout_ms: 5 })\n").len() == 1
+expect Retired.problems("import pf.Http\n\nres : Http.Response\nres = Http.fetch!(url, {})?\n").is_empty()
+# An app's own module called Http: its `get` and `Request` are its own.
+expect Retired.problems("import Http\n\nrequest : Http.Request\nrequest = Http.get(url, [])\n").is_empty()
+expect Retired.problems("import pf.Http\n\nx = MyHttp.get(1)\ny = Http.defaults_for(2)\n").is_empty()

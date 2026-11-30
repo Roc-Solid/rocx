@@ -18,7 +18,7 @@ SiteReference := [].{
 	## The modules both platforms have: the browser's platform's, copied into the server platform
 	## (server/build.mjs's `SHARED_MODULES`, which the JavaScript tests still use).
 	shared_modules : List(Str)
-	shared_modules = ["Html", "Solid", "Store", "Repeat", "Loading", "Errored", "Call", "Server", "Context", "Endpoint", "FormBody", "Middleware", "Events", "OpenApi", "Router", "HttpStatusCode", "Transition", "Browser", "Submission", "Submissions", "Title", "Channel", "Search", "Leave"]
+	shared_modules = ["Html", "Solid", "Store", "Repeat", "Loading", "Errored", "Call", "Server", "Context", "Endpoint", "FormBody", "Middleware", "Events", "Router", "HttpStatusCode", "Transition", "Browser", "Submission", "Submissions", "Title", "Channel", "Search", "Leave"]
 
 	## The modules server/platform/main.roc exposes, in its order (`/^\s*exposes\s*\[([^\]]*)\]/m`).
 	exposed : Str -> Try(List(Str), [Problem(Str)])
@@ -233,7 +233,7 @@ SiteReference := [].{
 	## new one is never left off the page.
 	groups : List({ id : Str, name : Str, modules : List(Str) })
 	groups = [
-		{ id: "requests", name: "Requests and HTTP", modules: ["Server", "Endpoint", "Middleware", "Router", "Http", "HttpResponse", "Events", "Call", "Submission", "OpenApi"] },
+		{ id: "requests", name: "Requests and HTTP", modules: ["Server", "Endpoint", "Middleware", "Router", "Http", "Events", "Call", "Submission"] },
 		{ id: "data", name: "Data", modules: ["Db", "Kv"] },
 		{ id: "plugins", name: "Plugins", modules: ["Plugin"] },
 		{ id: "background", name: "Background", modules: ["Process", "Actor", "Live"] },

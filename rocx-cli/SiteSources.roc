@@ -70,7 +70,7 @@ SiteSources := [].{
 		Whole("members_server", "site/routes/(members)/api/members/+server.roc"),
 		Whole("members_join_server", "site/routes/api/members/join/+server.roc"),
 		Pick("openapi_api", "site/Generated/Api.roc", ["## The OpenAPI document of these endpoints", "## each path and its methods", "## sent and answers", "## could be a tag", "openapi : Str", "openapi = {", "tags = [", "\"", "]", "OpenApi.document(", "OpenApi.path(\"/api/shout/{word}\"", "OpenApi.operation(\"get\"", "]),", "])", "}"]),
-		Pick("openapi_format", "web/platform/OpenApi.roc", ["## The schema of what an endpoint is sent", "body : Endpoint(", "where [arg.parser_for", "body = |_, tags| {", "Sent : arg", "described(Sent.parser_for(", "}", "## A format that reads nothing", "## as `Json` writes that shape", "Schema := [Default].{", "parse_str : Schema", "parse_str = ", "parse_u64 : Schema", "parse_u64 = "]),
+		Pick("openapi_format", "packages/openapi/OpenApi.roc", ["## The schema of what an endpoint is sent", "body : Endpoint(", "where [arg.parser_for", "body = |_, tags| {", "Sent : arg", "described(Sent.parser_for(", "}", "## A format that reads nothing", "## as `Json` writes that shape", "Schema := [Default].{", "parse_str : Schema", "parse_str = ", "parse_u64 : Schema", "parse_u64 = "]),
 		Whole("endpoint_shout", "site/routes/api/shout/+server.roc"),
 		Whole("endpoint_shout_word", "site/routes/api/shout/[word]/+server.roc"),
 		Whole("endpoint_count", "site/routes/api/count/[to]/+server.roc"),

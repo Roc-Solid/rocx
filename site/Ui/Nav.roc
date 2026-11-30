@@ -114,6 +114,7 @@ Nav := [].{
 					{ path: Paths.ecosystem_push, label: "Push", blurb: "Web Push notifications: a button that subscribes, and jobs that send: a plugin" },
 					{ path: Paths.ecosystem_storage, label: "Storage", blurb: "Files in S3, beside the server, or in memory" },
 					{ path: Paths.ecosystem_websocket, label: "WebSocket", blurb: "A client for servers that keep a connection open: Slack's Socket Mode, Discord's Gateway, a feed" },
+					{ path: Paths.ecosystem_openapi, label: "OpenAPI", blurb: "The endpoints' OpenAPI document, from their types, and a page that shows it" },
 					{ path: Paths.ecosystem_guard, label: "Guard", blurb: "Rate limits, feature flags and request guards, as middleware" },
 					{ path: Paths.ecosystem_crypto, label: "Crypto", blurb: "SHA-256, SHA-1, HMAC, HKDF, Base64, Base32, hex and UUIDs, in Roc" },
 				],

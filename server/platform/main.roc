@@ -41,11 +41,6 @@
 ##   rocx lists (`Generated/App`): the host runs their turns (`actor_for_host!`), one at a time an
 ##   actor, and refuses a call to a kind that isn't here; two methods of one kind with one name stop
 ##   the server as it starts.
-## - `logs`: the format of the server's log (`Log`), the host's lines and the app's: `{ format: Auto }`
-##   (`ROCX_LOG`'s, `pretty` or `json`, if it names one; or else pretty when stderr is a terminal, and
-##   JSON when it isn't), `Pretty` or `Json`. Its lowest level is info, or what `ROCX_LOG` names
-##   (`debug`, `json,debug`), or debug under `--debug` (D-143). `App.program` says `Auto`; an app says otherwise with
-##   `{ ..App.program(…), logs: { format: Json } }`.
 ## - `plugins`: what packages add to the app (`Plugin`; no routes, D-116: a package's handlers are
 ##   called from the app's route files): early paths, files (which the host serves before the app,
 ##   and its middleware, ever sees the request), scripts (which every page loads), tables, calls,
@@ -57,7 +52,7 @@
 ##   components are written with (`Html`, `Solid`, `Store`, `Repeat`, `Loading`, `Errored`,
 ##   `Context`, `Call`, `Router`, `Search`, `Leave`,
 ##   `HttpStatusCode`, `Transition`, `Title`, `Browser`, `Submission`, `Submissions`), and HTTP's
-##   (`Server`, `Endpoint`, `FormBody`, `Channel`, `Middleware`, `Events`, `OpenApi`), are the browser's platform's (web/platform),
+##   (`Server`, `Endpoint`, `FormBody`, `Channel`, `Middleware`, `Events`), are the browser's platform's (web/platform),
 ##   copied here by the build, so the same code compiles on both.
 ##
 ## Each call is a coroutine on one of a few threads of Roc's own (D-027), which pauses while an
@@ -73,12 +68,11 @@ platform ""
 			database : [Postgres, Sqlite(Str), Turso(Str)],
 			migrations : List({ name : Str, sql : Str }),
 			actors : List({ kind : Str, method : Str, run! : app_context, Str, Str, Str => Try({ state : Str, reply : Str }, Str) }),
-			logs : { format : [Auto, Pretty, Json] },
 			plugins : List(Plugin.Running(app_context)),
 			routes : List({ method : Str, path : Str, file : Str }),
 		}
 	}
-	exposes [Actor, AesGcm, Blobs, Browser, Call, Channel, Context, Db, Endpoint, Env, Errored, Events, Html, Http, HttpResponse, HttpStatusCode, Kv, Leave, Live, Loading, Log, Middleware, Navigate, OpenApi, P256, Plugin, Process, Random, Repeat, Router, Search, Server, Solid, Store, Submission, Submissions, Tcp, Time, Title, Transition]
+	exposes [Actor, AesGcm, Blobs, Browser, Call, Channel, Context, Db, Endpoint, Env, Errored, Events, Html, Http, HttpStatusCode, Kv, Leave, Live, Loading, Log, Middleware, Navigate, P256, Plugin, Process, Random, Repeat, Router, Search, Server, Solid, Store, Submission, Submissions, Tcp, Time, Title, Transition]
 	packages {}
 	provides {
 		"roc_actor": actor_for_host!,
@@ -164,7 +158,6 @@ platform ""
 		"roc_host_live_next": Host.live_next!,
 		"roc_host_live_publish": Host.live_publish!,
 		"roc_host_log": Host.log!,
-		"roc_host_log_format": Host.log_format!,
 		"roc_host_now_millis": Host.now_millis!,
 		"roc_host_now_nanos": Host.now_nanos!,
 		"roc_host_on_stop": Host.on_stop!,
@@ -265,7 +258,6 @@ import Repeat
 import Host
 import Html
 import Http
-import HttpResponse
 import HttpStatusCode
 import Kv
 import Live
@@ -273,7 +265,6 @@ import Loading
 import Log
 import Middleware
 import Migrations
-import OpenApi
 import P256
 import Plugin
 import Plugins
@@ -281,7 +272,6 @@ import Process
 import Random
 import Router
 import Server
-import Setting
 import Solid
 import Store
 import Submission
@@ -358,8 +348,8 @@ drop_feed_for_host : Box(Feed) -> {}
 drop_feed_for_host = |_| {}
 
 ## The server is starting, in three calls the host makes one after another (`server/host`'s
-## `run`: `roc::init`, `roc::make_context`, `roc::started`). First this one, the platform's: the log takes the app's format (before anything is
-## logged: a migration, a plugin's problem); the app's database is opened, where its program and
+## `run`: `roc::init`, `roc::make_context`, `roc::started`). First this one, the platform's: the
+## app's database is opened, where its program and
 ## `--database-url` say; the plugins are checked (any problem stops it here, with every one); the
 ## host is told the kinds of actor, and handed the plugins' files and their scripts' URLs; then the
 ## platform's tables, the plugins' and the app's migrations are applied (the platform's and the
@@ -369,13 +359,6 @@ drop_feed_for_host = |_| {}
 ## it needs the tables, not the app's context.
 init_for_host! : {} => Try({}, Str)
 init_for_host! = |{}| {
-	Host.log_format!(
-		match program.logs.format {
-			Auto => 0
-			Pretty => 1
-			Json => 2
-		},
-	)
 	database_opened!(program.database)?
 	# The plugins, checked all at once: any problem stops the server, with every one.
 	problems = Plugins.problems(program.plugins, program.routes).concat(Plugins.unmet!(program.plugins)).concat(methods_twice(program.actors)).concat(no_database!({}))
@@ -392,7 +375,7 @@ init_for_host! = |{}| {
 		}
 	}
 	Host.page_scripts!(Str.join_with(plugins.join_map(|plugin| plugin.scripts.join_map(|script| plugin.files.keep_if(|file| file.path == script).map(|file| Plugin.url(plugin.name, file)))), "\n"))
-	if Setting.database!({}) {
+	if Db.connected!({}) {
 		# The platform's tables, then each plugin's (recorded as `<plugin>/<name>`), then the app's.
 		theirs = plugins.join_map(|plugin| plugin.migrations.map(|migration| { name: "${plugin.name}/${migration.name}", sql: migration.sql }))
 		Migrations.apply!(Migrations.own(flavor_of(program.database)).concat(theirs).concat(program.migrations))
@@ -410,7 +393,7 @@ init_for_host! = |{}| {
 no_database! : {} => List(Str)
 no_database! = |{}| {
 	wanting = (if (program.migrations.is_empty()) [] else ["the app"]).concat(program.plugins.keep_if(|plugin| !plugin.migrations.is_empty()).map(|plugin| plugin.name))
-	if Setting.database!({}) or wanting.is_empty() or !Host.setting!("describe_sql").is_empty() {
+	if Db.connected!({}) or wanting.is_empty() or !Host.setting!("describe_sql").is_empty() {
 		[]
 	} else if Env.dev!({}) or Env.debug!({}) {
 		Log.warn!("rocx server: no database, so these tables aren't made, and what reads them fails", { tables: Str.join_with(wanting, ", ") })
@@ -439,7 +422,7 @@ context_for_host! = |{}| {
 started_for_host! : Box(AppContext) => Try({}, Str)
 started_for_host! = |boxed| {
 	context = Box.unbox(boxed)
-	if Setting.database!({}) {
+	if Db.connected!({}) {
 		ActorTimers.load!({})?
 	}
 	plugins = plugins_in_order({})
@@ -451,10 +434,10 @@ started_for_host! = |boxed| {
 			}
 		}
 	}
-	Plugins.log!(plugins, !Setting.text!("debug").is_empty())
+	Plugins.log!(plugins, Env.debug!({}))
 	# Under --dev, the places to open (the plugins', the app's own among them), for the server to
 	# list under its address (D-111).
-	if !Setting.text!("dev").is_empty() {
+	if Env.dev!({}) {
 		Host.dev_links!(Plugins.links_text(plugins))
 	}
 	Ok({})
@@ -548,8 +531,8 @@ early! = |method, target| {
 	if !path.starts_with("/__rocx/") {
 		return Err(NotEarly)
 	}
-	dev = !Setting.text!("dev").is_empty()
-	debug = !Setting.text!("debug").is_empty()
+	dev = Env.dev!({})
+	debug = Env.debug!({})
 	flagged = |under| under.any(|flag| (flag == Dev and dev) or (flag == Debug and debug))
 	wanted = |each| each.method == method or each.method == "*" or (each.method == "GET" and method == "HEAD")
 	match program.plugins.join_map(|plugin| plugin.early).find_first(|each| wanted(each) and Plugin.matches(each.path, path) and flagged(each.under)) {

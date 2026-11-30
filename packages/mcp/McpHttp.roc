@@ -1,7 +1,7 @@
 import pf.Endpoint
 import pf.Events
 import pf.Log
-import pf.OpenApi
+import openapi.OpenApi
 import pf.Server
 import tools.JsonValue
 import Mcp

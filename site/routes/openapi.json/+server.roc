@@ -1,4 +1,4 @@
-import pf.OpenApi
+import openapi.OpenApi
 import ../../Generated/Api
 
 ## The endpoints' OpenAPI document (`GET /openapi.json`), which rocx writes (`Api.openapi`).

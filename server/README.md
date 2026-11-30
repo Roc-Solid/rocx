@@ -74,15 +74,17 @@ The platform's Roc (`platform/`):
   defined in this file), and the hosted functions. Its `##` comment is the platform's own summary.
 - `Host.roc` declares the hosted functions. Apps never import it.
 - The server's own exposed modules: `Db`, `Kv`, `Live`, `Actor`, `Log`, `Time`, `Tcp`, `Http`,
-  `HttpResponse`, `Env`, `Random`, `AesGcm`, `P256`, `Blobs`, `Plugin`, `Process`, and `Navigate` (the
-  server's `<Navigate>`, which answers with a 303).
+  `Env`, `Random`, `AesGcm`, `P256`, `Blobs`, `Plugin`, `Process`, and `Navigate` (the server's
+  `<Navigate>`, which answers with a 303).
 - Internal modules: `Migrations` (the platform's tables, and applying migrations), `Plugins`
   (checking, ordering and logging plugins), `ActorTurn` and `ActorTimers` (an actor's turn and its
-  durable timers), `FlashStore` (where a form's flash waits), `Setting` (the start's settings).
+  durable timers), `FlashStore` (where a form's flash waits), and `HttpResponse` (what
+  `Http.fetch!` answers, which apps name `Http.Response`: a module of its own because its `json`
+  and `bytes` methods would meet `Http.json` and `Http.bytes` inside `Http`).
 - The shared modules, copied from `web/platform` (`SHARED_MODULES` in `build.mjs`): `Html`,
   `Solid`, `Store`, `Repeat`, `Loading`, `Errored`, `Call`, `Context`, `Router`, `Search`, `Leave`,
   `HttpStatusCode`, `Transition`, `Title`, `Browser`, `Submission`, `Submissions`, and HTTP's
-  `Server`, `Endpoint`, `FormBody`, `Channel`, `Middleware`, `Events`, `OpenApi`. They are
+  `Server`, `Endpoint`, `FormBody`, `Channel`, `Middleware`, `Events`. They are
   committed here too, so a fresh clone compiles.
 
 The app: `main.roc` calls `App.program({ … })`, and `rocx build` writes `Generated/App` (the
@@ -165,7 +167,7 @@ The boxes an answer doesn't use (the page, the stream) do nothing, and the host 
 6. The background loops start: the plugins' loops and checks (`roc_background_count`), each a call
    of its own. One that crashes starts again a second later. The intervals the start set
    (`Process.set_interval!`, D-151) start too: each first runs `ms` from now.
-7. The host logs what the file set (`rocx server: settings read`, in the app's format now), then
+7. The host logs what the file set (`rocx server: settings read`), then
    `rocx server: http://… (Roc, native)`, and answers requests.
 
 Stopping (SIGTERM, or ^C): the server logs `rocx server: stopping`, stops listening, and waits up
@@ -186,7 +188,6 @@ program = {
     database: Postgres,                         # Postgres, Sqlite(path) or Turso(path)
     migrations: [{ name: "0001_tables.sql", sql: tables }],   # import "0001_tables.sql" as tables : Str
     actors: [Actor.handler(Carts.add)],         # every actor method (Actors, below)
-    logs: { format: Auto },                     # Auto, Pretty or Json (The log, below)
     plugins: plugins.map(Plugin.running),       # what packages add (Plugins, below)
     routes: [],                                 # the app's own routes, which plugins' root files mustn't meet
 }
@@ -208,14 +209,14 @@ program = App.program({
 `App.program` fills in the rest: every route behind its directories' middleware (`+middleware.roc`
 files under `routes/`, `routes/+middleware.roc` around every request: every URL is a route file,
 D-116), the migrations in `migrations/*.sql` (embedded), the actor methods the app's modules
-define, `logs: { format: Auto }` and the routes' claims. A plugin of its own, named `app`, comes
+define, and the routes' claims. A plugin of its own, named `app`, comes
 first and adds only links: the app's stories, its OpenAPI page or document, then `links`.
-`App.jobs` lists the kinds of job the modules define, for the jobs plugin. To change the log
-format, update the record:
-`{ ..App.program({ … }), logs: { format: Json } }`. The OpenAPI document is no field: an app serves
-it from route files of its own (`routes/openapi.json/+server.roc` calling
+`App.jobs` lists the kinds of job the modules define, for the jobs plugin. The log's format is no
+field: `ROCX_LOG` says it (The log, below). The OpenAPI document is no field either: an app serves
+it from route files of its own with packages/openapi (`routes/openapi.json/+server.roc` calling
 `OpenApi.document_route(request, Api.openapi)`, `routes/openapi.html/+server.roc` calling
-`OpenApi.page_route(request, Swagger)` or `Scalar`; README.md, "OpenAPI").
+`OpenApi.page_route(request, Swagger)` or `Scalar`; README.md, "OpenAPI"), and rocx writes
+`Api.openapi` only for an app whose code names it.
 
 ### `init!` and the app's context
 
@@ -572,7 +573,7 @@ granted : { access_token : Str }
 granted = Http.fetch!("https://oauth2.example.com/token", { method: Post, body: Http.form([("grant_type", "authorization_code"), ("code", code)]) })?.json()?
 
 authed : Http.Init
-authed = { headers: [("authorization", "Bearer ${granted.access_token}")] }
+authed = { headers: [{ name: "authorization", value: "Bearer ${granted.access_token}" }] }
 placed = Http.fetch!("${shop}/orders", { ..authed, method: Post, body: Http.json(order) })?
 res = Http.fetch!("${shop}/orders/${id}", { ..authed, method: Delete })?
 if (res.ok) res.text() else …
@@ -599,7 +600,7 @@ Every field of `init` (an `Http.Init`) has a default, so `{}` is a GET:
 | Field | Default | Meaning |
 | --- | --- | --- |
 | `method` | `Get` | `Get`, `Post`, `Put`, `Patch`, `Delete`, `Head`, `Options`, `Other(Str)` |
-| `headers` | `[]` | `(name, value)` pairs |
+| `headers` | `[]` | `{ name, value }` records, as a `Server.Request`'s and a `Server.Response`'s |
 | `query` | `[]` | pairs, percent-encoded onto the URL (after an `&` if it has a query already) |
 | `body` | `Empty` | `Http.json(value)`, `Http.form(pairs)`, `Http.plain_text(text)`, `Http.bytes(list)` |
 | `timeout_ms` | 30 000 | from connecting to the body's last byte; 0 for none |
@@ -611,8 +612,8 @@ The body helpers set a `content-type` unless `headers` has one: `application/jso
 `application/x-www-form-urlencoded`, `text/plain; charset=utf-8`, and none for bytes. Annotate a
 record you build on as `Http.Init`, so record updates (`{ ..authed, … }`) type-check.
 
-Any status is an answer: `Ok(HttpResponse)`, with `res.status`, `res.ok` (2xx), `res.headers`
-(names in lower case), `res.header(name)` (any case), `res.text()` (UTF-8, lossy), `res.json()`
+Any status is an answer: `Ok(Http.Response)`, with `res.status`, `res.ok` (2xx), `res.headers`
+(`{ name, value }` records, names in lower case), `res.header(name)` (any case), `res.text()` (UTF-8, lossy), `res.json()`
 (the type wanted, or `Err(InvalidJson(why))`) and `res.bytes()`. An `Err` means there was no
 answer:
 
@@ -659,13 +660,6 @@ call pauses while it waits, as for `Db` and `Tcp`.
   goes to the proxy whole (absolute URL in the request line); an `https` request goes through a
   `CONNECT` tunnel with TLS to the server inside it, so the proxy sees none of it. A refused tunnel
   is `HttpErr("the proxy … refused a tunnel to host:443: HTTP/1.1 407 …")`.
-
-### The deprecated API
-
-The API from before `fetch!` (`Http.Request`, `Response`, `Opts`, `defaults`, `send!`,
-`send_request!`, `get`, `post_form`, `post_json`, `with_header`, `header`, `text`) still works and
-is `fetch!` underneath. It will go in a later release. packages/storage's S3 client still uses
-`Http.send!`.
 
 ## Files: packages/storage and `Blobs` (D-047)
 
@@ -1477,7 +1471,7 @@ an `enhanced:src`; without it, an `enhanced:src` is its `src`.
 
 ```roc
 Log.info!("gate failed", { path: request.path, error: why })   # also debug!, warn!, error!
-Log.line!("migrated")                                          # a message alone, at info
+Log.info!("migrated", {})                                      # a message alone: no fields
 ```
 
 ```
@@ -1548,13 +1542,11 @@ A plugin's check logs its message with `check` (`email.smtp`). Grep `host/src` a
 
 ### The format
 
-The app chooses it in `program.logs`: `{ format: Auto }`, `Pretty` or `Json`. `App.program` says
-`Auto`; override it with `{ ..App.program({ … }), logs: { format: Json } }`.
+`ROCX_LOG`'s format (`pretty` or `json`) if it names one; otherwise pretty when stderr is a
+terminal, and JSON when it isn't (a server whose log is collected). The program has no say
+(D-170): where the server runs decides, so the same build logs pretty lines in a terminal and JSON
+under a log collector.
 
-- `Auto` is `ROCX_LOG`'s format (`pretty` or `json`) if it names one; otherwise pretty when stderr
-  is a terminal, and JSON when it isn't (a server whose log is collected).
-- The host starts in `Auto`, so what it logs before the platform starts (a server that can't start)
-  follows it. It takes the app's format in `init_for_host!` (`Host.log_format!`).
 - **Pretty:** the local time, the level (coloured on a terminal), the message, then `key=value`. A
   value is quoted when it has a space, a quote, an `=` or a control character, or is empty; objects
   and lists are written as JSON.
@@ -1661,7 +1653,7 @@ what the app does with a Stripe event (`on_event!`).
 | packages/stripe | `Stripe.webhook_route!` | `routes/stripe/webhook/` |
 | packages/storage | `Storage.signed_route!` | `routes/_storage/`, where its signed links point |
 | packages/admin | its jobs tree, `mount = Jobs.mount({ … })` | `routes/(admin)/admin/jobs/+mount.roc` |
-| the platform | `OpenApi.document_route`, `OpenApi.page_route` | `routes/openapi.json/`, `routes/openapi.html/` |
+| packages/openapi | `OpenApi.document_route`, `OpenApi.page_route` | `routes/openapi.json/`, `routes/openapi.html/` |
 
 An app writes a file only for the steps it uses (an app that signs people in itself has none of
 packages/auth's sign-in steps). A plugin's early paths and files aren't routes: the platform
@@ -1936,7 +1928,7 @@ This is the host's own `--help` (`USAGE` in `http.rs`). Some details:
   so the client reads it rather than a connection reset under its upload.
 - **Proxies.** Requests to other servers go through `HTTPS_PROXY` and `HTTP_PROXY` when they are
   set, except to a host `NO_PROXY` names (`Http`, above).
-- **`ROCX_LOG`** chooses the log's format when the program says `Auto` (`pretty` or `json`), and its
+- **`ROCX_LOG`** chooses the log's format (`pretty` or `json`), and its
   lowest level (`debug`, `info`, the default, `warn` or `error`), a comma between (`json,debug`).
 - **The public URL** (`Env.public_url!`) is `--public-url` or `PUBLIC_URL` (an `http://` or
   `https://` URL, its trailing `/` dropped; anything else stops the server), for an app behind a
@@ -2014,8 +2006,8 @@ it over HTTP:
   SMTP to a server the test runs.
 - **`Tcp`, `Http`, `Env`, crypto, random:** sockets; `Http.fetch!` against servers the test runs
   (redirects, timeouts, size limits, failing TLS, kept connections, a kept connection closed under
-  a GET and under a POST, proxies named and from the environment, `fetch_chunks!`, the deprecated
-  API), `proxy.rs`'s own unit tests; `Tcp.read_within!` timing out on a quiet connection that
+  a GET and under a POST, proxies named and from the environment, `fetch_chunks!`), `proxy.rs`'s
+  own unit tests; `Tcp.read_within!` timing out on a quiet connection that
   carries on, and losing no bytes while reads keep timing out (and, in `tcp.rs`'s own unit tests,
   over TLS too); `Env` from a request and a job, the public URL; AES-GCM and
   packages/crypto against Node's; AES-GCM with the caller's nonce against RFC 8291's and RFC 8188's
@@ -2023,8 +2015,7 @@ it over HTTP:
 - **The log:** debug's lines left out but under `--debug` or with `ROCX_LOG=debug` (beside a format
   too, `json,debug`), and `ROCX_LOG=info` winning over `--debug`; JSON when `ROCX_LOG=json` or unset
   on a pipe, pretty lines with `ROCX_LOG=pretty`, an
-  app's fields beside `time`, `level` and `msg` and never in their place, a program's `Pretty`
-  (`server/test/pretty`) winning over `Auto` and `ROCX_LOG`, 200 requests logging at once with
+  app's fields beside `time`, `level` and `msg` and never in their place, 200 requests logging at once with
   every line whole and in order, the queue flushed at a stop, and the platform's and plugins' own
   events.
 - **Live and channels:** rooms and topics; channels checked as their stream opens and at every beat,

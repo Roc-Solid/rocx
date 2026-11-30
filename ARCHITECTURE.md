@@ -258,10 +258,10 @@ details; one marked superseded doesn't.
   D-100, D-101, D-102, D-103, D-106, D-116 (which replaces D-114 in part).
 - **The server:** D-027 (coroutines), D-065 (the app's context), D-041, D-056, D-057, D-151;
   databases: D-045, D-046, D-049, D-058, D-076, D-096, D-104, D-105; `Kv`: D-028; channels: D-020,
-  D-057; actors: D-021, D-066 to D-068; settings: D-098 (after D-088); logs: D-113, D-143; safety:
+  D-057; actors: D-021, D-066 to D-068; settings: D-098 (after D-088); logs: D-113, D-143, D-170; HTTP out: D-024, D-170; safety:
   D-079, D-123.
-- **Packages and plugins:** D-025 (what goes in a platform), D-033 and D-050 (plugins), D-116 (no
-  routes), D-167 (a package's route tree, mounted by a `+mount.roc`); most packages' READMEs name their own entries (packages/auth's: D-072, D-077, D-081,
+- **Packages and plugins:** D-025 (what goes in a platform; D-170 moved OpenApi out), D-033 and D-050
+  (plugins), D-116 (no routes), D-167 (a package's route tree, mounted by a `+mount.roc`); most packages' READMEs name their own entries (packages/auth's: D-072, D-077, D-081,
   D-127, D-132, D-134, D-147).
 - **rocx and the build:** D-062 (rocx on its own platform, after D-032), D-107 (the commands),
   D-042 (content), D-044 (the browser's copy), D-064, D-073, D-075, D-078, D-099, D-104, D-108 (the

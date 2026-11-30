@@ -168,11 +168,13 @@ test("routes: Routes answers a request: a page (Root's) for a browser's GET; an 
 	assert.match(api, /\t## PUT \/blog\/\[slug\], from routes\/blog\/\[slug\]\/\+server\.rocx\n\tput_blog_slug : \{ slug : Str \} -> Endpoint\(context, Post\.Edit, \{\}\)\n\tput_blog_slug = \|params\| Endpoint\.remote\("PUT", "\/blog\/\$\{Server\.encode_segment\(params\.slug\)\}"\)\n/, "its params, its body, its answer; any context");
 	assert.match(api, /\tget_blog_slug : \{ slug : Str \} -> Endpoint\(context, \{\}, Post\.Full\)\n/, "a GET is sent nothing");
 	assert.match(api, /\t## GET \/feed, from routes\/feed\/\+server\.roc\n\tget_feed = \|_params\| Endpoint\.remote\("GET", "\/feed"\)\n/, "a handler whose types rocx doesn't have: no annotation (rocx build refuses one)");
-	assert.match(api, /^import pf\.Endpoint\nimport pf\.Server\nimport pf\.OpenApi\nimport \.\.\/Post\n\nApi := /m, "the module its types name, from Generated/; not Guards, which they don't; no route file");
+	assert.match(api, /^import pf\.Endpoint\nimport pf\.Server\nimport \.\.\/Post\n\nApi := /m, "the module its types name, from Generated/; not Guards, which they don't; no route file; no OpenApi, as nothing names Api.openapi");
 	assert.doesNotMatch(api, /BlogSlugServer|FeedServer/, "nothing a handler does");
 	const browser = apiModule(table, { sources, client: true });
 	assert.match(browser, /^import pf\.Endpoint\nimport pf\.Server\nimport \.\.\/Post\n\n/m);
-	assert.equal(browser.slice(browser.indexOf("Api := ")), api.slice(api.indexOf("Api := "), api.indexOf("\t## The OpenAPI document")) + "}\n\n# rocx: generated from the routes: rocx build writes it.\n", "the browser's copy: the same contract");
+	const documented = apiModule(table, { sources, openapi: "openapi" });
+	assert.equal(browser.slice(browser.indexOf("Api := ")), documented.slice(documented.indexOf("Api := "), documented.indexOf("\t## The OpenAPI document")) + "}\n\n# rocx: generated from the routes: rocx build writes it.\n", "the browser's copy: the same contract");
+	assert.equal(browser.slice(browser.indexOf("Api := ")), api.slice(api.indexOf("Api := ")), "and the server's whole, when the app serves no document");
 	// Handlers: each of Api's endpoints with its handler, the server's alone.
 	const handlers = handlersModule(table, { sources });
 	assert.match(handlers, /^import pf\.Endpoint\nimport Api\nimport BlogSlugServer\nimport FeedServer\n\nHandlers := /m);
@@ -251,14 +253,15 @@ test("routes: Api.openapi, the endpoints' OpenAPI document, which the app serves
 		["live/+server.roc", { view: null, meta: false, methods: ["get!", "events!"], middleware: null, docs: { "get!": "The count.", "events!": "Each tick, as it comes." } }],
 		["blog/[slug]/+server.roc", { view: null, meta: false, methods: ["put!", "delete!"], middleware: null, docs: { "put!": 'The post, "edited": ${not code}.' } }],
 	]);
-	const api = apiModule(table, { sources, tags: ["Gone", "Red"], title: "blog" });
-	assert.match(api, /^import pf\.OpenApi$/m);
+	const api = apiModule(table, { sources, tags: ["Gone", "Red"], title: "blog", openapi: "openapi" });
+	assert.match(api, /^import openapi\.OpenApi$/m, "packages/openapi, by the name the app's header gives it");
+	assert.doesNotMatch(apiModule(table, { sources, tags: ["Gone", "Red"], title: "blog" }), /OpenApi|openapi :/, "an app whose code doesn't name Api.openapi has none, and needs no package");
 	assert.match(api, /\topenapi : Str\n\topenapi = \{\n\t\ttags = \[\n\t\t\t"Gone", "Red",\n\t\t\]\n\t\tOpenApi\.document\("blog", \[/);
 	assert.match(api, /\t\t\tOpenApi\.path\("\/live", \[\], \[\n\t\t\t\tOpenApi\.operation\("get", "The count\.", "The count\.\\n\\nEach tick, as it comes\.", "", \[OpenApi\.answer\(Api\.get_live\(\{\}\), tags\), OpenApi\.events\(Api\.events_live\(\{\}\), tags\)\]\),\n\t\t\t\]\),/, "get! and events! are one GET");
 	assert.match(api, /\t\t\tOpenApi\.path\("\/blog\/\{slug\}", \["slug"\], \[\n\t\t\t\tOpenApi\.operation\("put", "The post, \\"edited\\": \\\$\{not code\}\.", "The post, \\"edited\\": \\\$\{not code\}\.", OpenApi\.sent\(Api\.put_blog_slug\(\{ slug: "" \}\), tags\), \[OpenApi\.answer\(Api\.put_blog_slug\(\{ slug: "" \}\), tags\)\]\),\n\t\t\t\tOpenApi\.operation\("delete", "", "", "", \[OpenApi\.answer\(Api\.delete_blog_slug\(\{ slug: "" \}\), tags\)\]\),/);
 	const routed = new Map([...sources, ["live/+server.roc", { ...sources.get("live/+server.roc"), docs: { "get!": "GET /live: the count, as it is now. It changes.", "events!": "Each tick." } }]]);
-	assert.match(apiModule(table, { sources: routed }), /OpenApi\.operation\("get", "The count, as it is now\.", "GET \/live: the count, as it is now\. It changes\.\\n\\nEach tick\.", /, "the summary: the comment's first sentence, without the method and path it starts with; the description, the whole comment");
-	assert.doesNotMatch(apiModule(table, { sources, client: true }), /OpenApi|openapi/, "the browser's copy has no document");
+	assert.match(apiModule(table, { sources: routed, openapi: "openapi" }), /OpenApi\.operation\("get", "The count, as it is now\.", "GET \/live: the count, as it is now\. It changes\.\\n\\nEach tick\.", /, "the summary: the comment's first sentence, without the method and path it starts with; the description, the whole comment");
+	assert.doesNotMatch(apiModule(table, { sources, client: true, openapi: "openapi" }), /OpenApi|openapi/, "the browser's copy has no document");
 	const routes = routesModule(table, { sources });
 	assert.doesNotMatch(routes, /openapi/, "the router doesn't serve it: an app's route file does (D-116)")
 	const app = appModule({});
@@ -544,11 +547,11 @@ test("App: the program, with the jobs the app's modules define (found by rocx bu
 		assert.match(app, /\tlinks : List\(Plugin\.Link\) -> List\(Plugin\.Link\)\n\tlinks = \|own\| \{\n\t\tstories = \[\]\n\t\tserved = \[\]\n\t\tstories\.concat\(served\)\.concat\(own\)\n\t\}/);
 		assert.match(appModule({ stories: true, openapi: "/openapi.html" }), /\t\tstories = \[\{ label: "Stories", path: "\/__rocx\/stories" \}\]\n\t\tserved = \[\{ label: "OpenAPI", path: "\/openapi\.html" \}\]\n/, "a dev build's stories, and the OpenAPI page its route serves");
 		assert.match(app, /\tprogram : Config\(_\) -> _\n\tprogram = \|config\| \{\n\t\t# [^\n]*\n\t\tinit!: config\.init!,\n\t\t# [^\n]*\n\t\trespond!: \|parsed, given\| \{\n\t\t\t# [^\n]*\n\t\t\trequest = \{ \.\.parsed, route: Routes\.pattern\(parsed\.path\) \}\n\t\t\t# [^\n]*\n\t\t\t# [^\n]*\n\t\t\tif \(Endpoint\.channel_asked\(request\) == "close"\) \{\n\t\t\t\tRoutes\.closed!\(request\)\n\t\t\t\} else \{\n\t\t\t\tchecked! = \|asked, context\| Routes\.respond!\(asked, context\)\n\t\t\t\t# [^\n]*\n\t\t\t\tanswer = if \(config\.cross_site == Allowed\) checked!\(request, given\) else Middleware\.run!\(Middleware\.same_origin\(\{\}\), request, given, checked!\)\n\t\t\t\t# [^\n]*\n\t\t\t\tServer\.clear_flash\(request, answer\)\n\t\t\t\}\n\t\t\},\n/, "the request as the host gives it (one record, its peer in it), with the route that answers it; every URL a route file (D-116); a page view lets the flash go; a channel subscription's end, outside the middleware");
-		assert.match(app, /\t\tdatabase: config\.database,\n\t\tmigrations: \[\{ name: "0002-first\.sql", sql: m0002_first \}, \{ name: "0010_later\.sql", sql: m0010_later \}\],\n\t\tactors: \[\],\n\t\tlogs: \{ format: Auto \},\n\t\t# [^\n]*\n\t\tplugins: \[Plugin\.running\(\{ name: "app", links: App\.links\(config\.links\) \}\)\]\.concat\(config\.plugins\.map\(Plugin\.running\)\),\n\t\troutes: Routes\.claims,\n\t\}/, "the platform's program: the migrations, no actors (the jobs are App.jobs', for the plugin); the log's format Auto (ROCX_LOG, or the terminal's guess), which the app may change with a record update");
+		assert.match(app, /\t\tdatabase: config\.database,\n\t\tmigrations: \[\{ name: "0002-first\.sql", sql: m0002_first \}, \{ name: "0010_later\.sql", sql: m0010_later \}\],\n\t\tactors: \[\],\n\t\t# [^\n]*\n\t\tplugins: \[Plugin\.running\(\{ name: "app", links: App\.links\(config\.links\) \}\)\]\.concat\(config\.plugins\.map\(Plugin\.running\)\),\n\t\troutes: Routes\.claims,\n\t\}/, "the platform's program: the migrations, no actors (the jobs are App.jobs', for the plugin), and no log format (ROCX_LOG's, or the terminal's guess)");
 		const none = appModule({});
 		assert.match(app, /^\tjobs = \[Job\.handler\(Jobs\.welcome\), Job\.handler\(Jobs\.nightly\), Job\.handler\(Jobs\.once\), Job\.handler\(ServerMail\.send\), Job\.handler\(MembersServer\.reminder\)\]$/m, "App.jobs: the five, for the jobs plugin");
 		assert.match(none, /\t\tmigrations: \[\],\n\t\tactors: \[\],/);
-		assert.match(none, /\t\tlogs: \{ format: Auto \},\n\t\t# [^\n]*\n\t\tplugins: \[Plugin\.running\(\{ name: "app", links: App\.links\(config\.links\) \}\)\]\.concat\(config\.plugins\.map\(Plugin\.running\)\),\n\t\troutes: Routes\.claims,\n\t\}\n\}/, "App.program's log format is Auto; the platform gets the plugins and the app's routes, to check them at start");
+		assert.match(none, /\t\tactors: \[\],\n\t\t# [^\n]*\n\t\tplugins: \[Plugin\.running\(\{ name: "app", links: App\.links\(config\.links\) \}\)\]\.concat\(config\.plugins\.map\(Plugin\.running\)\),\n\t\troutes: Routes\.claims,\n\t\}\n\}/, "App.program has no log format; the platform gets the plugins and the app's routes, to check them at start");
 		assert.doesNotMatch(none, /jobs\.Job|pf\.Actor|import "|\tjobs = /, "no jobs package named: no App.jobs");
 		// A job outside its module's block, or inside a definition, can't be named; two with one name are refused.
 		put("Loose.roc", 'import jobs.Job\n\nloose = Job.define("loose", |{}| Ok({}))\n\nLoose := [].{\n\tmake = |{}| {\n\t\tdeep = Job.define("deep", |{}| Ok({}))\n\t\tdeep\n\t}\n}\n');
@@ -673,6 +676,16 @@ test("rocx build --client, for an app of component pages: the browser's main.roc
 		assert.match(api, /^import queue\.Job$[^]*^\tjobs = \[Job\.handler\(Jobs\.daily\)\]$/m, "the jobs package by the name the header gives it");
 		assert.match(api, /migrations: \[\{ name: "0001_notes\.sql", sql: m0001_notes \}\]/);
 		assert.ok(!existsSync(join(dir, "api", "Generated", "Root.roc")));
+		assert.doesNotMatch(readFileSync(join(dir, "api", "Generated", "Api.roc"), "utf8"), /OpenApi|openapi/, "no route names Api.openapi: no document");
+		// A route that serves Api.openapi, with no openapi package in the header: refused, saying what to add.
+		put("api/routes/openapi.json/+server.roc", "import doc.OpenApi\nimport ../../Generated/Api\n\nrespond! = |{ request, .. }| OpenApi.document_route(request, Api.openapi)\n");
+		said.length = 0;
+		assert.equal(build([join(dir, "api")], { cwd: dir, log: (line) => said.push(line) }), false);
+		assert.match(said.join("\n"), /✗ api\/routes\/openapi\.json\/\+server\.roc: it names Api\.openapi, the endpoints' OpenAPI document, and the app's header names no openapi package: add openapi: "…\/packages\/openapi\/main\.roc" to it/);
+		put("packages/openapi/main.roc", 'package [OpenApi] { pf: platform "../../server/platform/main.roc" }\n');
+		put("api/main.roc", 'app [program] { doc: "../packages/openapi/main.roc", queue: "../packages/jobs/main.roc", pf: platform "../server/platform/main.roc" }\n');
+		assert.equal(build([join(dir, "api")], { cwd: dir, log: (line) => said.push(line) }), true, said.join("\n"));
+		assert.match(readFileSync(join(dir, "api", "Generated", "Api.roc"), "utf8"), /^import doc\.OpenApi$[^]*^\topenapi : Str$/m, "the document, with packages/openapi by the name the header gives it");
 	} finally {
 		rmSync(dir, { recursive: true, force: true });
 	}
@@ -825,7 +838,7 @@ test("routes: a directory may name a file (sitemap.xml, feed.xml): a dot between
 	assert.match(routes, /if \(segments == \["sitemap\.xml"\]\) \{/);
 	assert.match(routes, /Endpoint\.respond!\(Handlers\.get_lang_feed_xml\(params\), request, context\)/);
 	// The contract's names, and the handlers' modules, without the dots; its URLs with them (D-037).
-	const api = apiModule(table, { sources });
+	const api = apiModule(table, { sources, openapi: "openapi" });
 	assert.match(api, /\t## GET \/sitemap\.xml, from routes\/sitemap\.xml\/\+server\.roc\n\tget_sitemap_xml : \{\} -> Endpoint\(context, \{\}, Str\)\n\tget_sitemap_xml = \|_params\| Endpoint\.remote\("GET", "\/sitemap\.xml"\)\n/);
 	assert.match(api, /\tget_lang_feed_xml : \{ lang : Str \} -> Endpoint\(context, \{\}, Str\)\n\tget_lang_feed_xml = \|params\| Endpoint\.remote\("GET", "\/\$\{Server\.encode_segment\(params\.lang\)\}\/feed\.xml"\)\n/);
 	assert.match(api, /OpenApi\.path\("\/sitemap\.xml", \[\], \[/);
@@ -930,7 +943,7 @@ test("channels: a +server.roc's channel! is Api's channel_<path> (CHANNEL, its U
 		["news/+server.roc", { view: null, meta: false, methods: ["get!"], middleware: null, docs: {}, channel: { hooks: [] } }],
 		["news/+page.rocx", { view: "view!", meta: false, methods: [], middleware: null, docs: {} }],
 	]);
-	const api = apiModule(table, { sources, title: "app" });
+	const api = apiModule(table, { sources, title: "app", openapi: "openapi" });
 	assert.match(api, /\t## The channel at \/rooms\/\[room\], from routes\/rooms\/\[room\]\/\+server\.roc \(`Endpoint\.subscribe!`, `Endpoint\.publish!`\)\n\tchannel_rooms_room : \{ room : Str \} -> Endpoint\(context, \{\}, Channel\(Str, Str, Str\)\)\n\tchannel_rooms_room = \|params\| Endpoint\.remote\("CHANNEL", "\/rooms\/\$\{Server\.encode_segment\(params\.room\)\}"\)\n/, "its Channel(who, message, said), from channel!'s annotation");
 	assert.match(api, /^import pf\.Channel$/m, "the module its type names");
 	assert.match(api, /\tchannel_news = \|_params\| Endpoint\.remote\("CHANNEL", "\/news"\)/);
@@ -1034,7 +1047,7 @@ test("the contract (D-037): Api's types are copied from each handler's annotatio
 	const table = routeTable(["b/[board]/+server.roc"]);
 	const sources = new Map([["b/[board]/+server.roc", defs]]);
 	const api = apiModule(table, { sources });
-	assert.match(api, /^import pf\.Endpoint\nimport pf\.Server\nimport pf\.OpenApi\nimport pf\.Channel\nimport pf\.Events\nimport shop\.Cart as C\nimport \.\.\/Board exposing \[Card\]\n\nApi := /m, "the packages' modules, then the app's, as Generated/ names them: what the types name (Card exposed, C an alias), not Store or Guards");
+	assert.match(api, /^import pf\.Endpoint\nimport pf\.Server\nimport pf\.Channel\nimport pf\.Events\nimport shop\.Cart as C\nimport \.\.\/Board exposing \[Card\]\n\nApi := /m, "the packages' modules, then the app's, as Generated/ names them: what the types name (Card exposed, C an alias), not Store or Guards");
 	assert.match(api, /\tget_b_board : \{ board : Str \} -> Endpoint\(context, \{\}, List\(Board\.Column\)\)\n/);
 	assert.match(api, /\tpost_b_board : \{ board : Str \} -> Endpoint\(context, \{ card : Card, totals : List\(C\.Total\) \}, Str\)\n/);
 	assert.match(api, /\tevents_b_board : \{ board : Str \} -> Endpoint\(context, \{\}, Events\(\{ at : U64 \}\)\)\n/);
@@ -1061,7 +1074,7 @@ test("the contract (D-037): Api's types are copied from each handler's annotatio
 		["b/c/+server.roc", definitions("import ../../../Board\n\nget! : { request : Server.Request, params : {}, context : c } => Try(Board.Column, Endpoint.Refusal)\nget! = |_| Ok(1)\n")],
 	]);
 	assert.deepEqual(contractProblems(merged, mergedSources), []);
-	assert.match(apiModule(merged, { sources: mergedSources }), /^import pf\.OpenApi\nimport \.\.\/Board exposing \[Card\]\n\nApi := /m, "once, with what either exposes");
+	assert.match(apiModule(merged, { sources: mergedSources }), /^import pf\.Server\nimport \.\.\/Board exposing \[Card\]\n\nApi := /m, "once, with what either exposes");
 	// Two route files whose types name different modules by one name: Api can't import both.
 	const two = routeTable(["a/+server.roc", "b/+server.roc"]);
 	const clash = contractProblems(two, new Map([
@@ -1089,7 +1102,7 @@ test("typed path params (D-092): the types handlers give a path's params are Api
 	const table = routeTable(files);
 	assert.deepEqual(contractProblems(table, sources), []);
 
-	const api = apiModule(table, { sources });
+	const api = apiModule(table, { sources, openapi: "openapi" });
 	assert.match(api, /\tget_notes_id : \{ id : I64 \} -> Endpoint\(context, \{\}, Str\)\n\tget_notes_id = \|params\| Endpoint\.remote\("GET", "\/notes\/\$\{Server\.encode_param\(params\.id\)\}"\)/, "a typed param's part, as FormBody reads it back");
 	assert.match(api, /\tdelete_notes_id_tags_tag : \{ id : I64, tag : \[Work, Home\] \} -> /);
 	assert.match(api, /"\/notes\/\$\{Server\.encode_param\(params\.id\)\}\/tags\/\$\{Server\.encode_param\(params\.tag\)\}"/);

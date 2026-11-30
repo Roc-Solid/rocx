@@ -2,7 +2,7 @@ import pf.Endpoint
 import pf.Env
 import pf.Http
 import pf.Log
-import pf.OpenApi
+import openapi.OpenApi
 import pf.Plugin
 import pf.Time
 import crypto.Base64
@@ -669,11 +669,11 @@ Reading : { status : U16, retry_after : Str, failure : List(U8), rest : List(U8)
 ## One request, its stream read; `Again` for a failure worth trying again.
 attempt! : Settings, Str, Str, (Turn.Heard => Try({}, err)) => Try(Turn, [Final(Ai.Problem(err)), Again(U16, Str, Try(U64, [Unsaid]))])
 attempt! = |settings, beta_list, body, heard!| {
-	betas = if (beta_list.is_empty()) [] else [("anthropic-beta", beta_list)]
+	betas = if (beta_list.is_empty()) [] else [{ name: "anthropic-beta", value: beta_list }]
 	init : Http.Init
 	init = {
 		method: Post,
-		headers: [("x-api-key", settings.key), ("anthropic-version", api_version), ("content-type", "application/json")].concat(betas),
+		headers: [{ name: "x-api-key", value: settings.key }, { name: "anthropic-version", value: api_version }, { name: "content-type", value: "application/json" }].concat(betas),
 		body: Http.bytes(body.to_utf8()),
 		timeout_ms: 1_800_000,
 		max_bytes: 0,

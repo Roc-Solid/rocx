@@ -3804,15 +3804,6 @@ pub struct HostLogArgs {
     pub arg2: RocStr,
 }
 
-/// Arguments for Host.log_format!
-/// Roc signature: U8 => {}
-/// Refcounted fields are owned by the hosted function.
-#[repr(C)]
-#[derive(Clone, Copy)]
-pub struct HostLogFormatArgs {
-    pub arg0: u8,
-}
-
 /// Arguments for Host.on_stop!
 /// Roc signature: Box({} => Str) => {}
 /// Refcounted fields are owned by the hosted function.
@@ -6081,10 +6072,6 @@ unsafe extern "C" {
     ///     unsafe { arg1.decref(roc_host); }
     ///     unsafe { arg2.decref(roc_host); }
     pub fn roc_host_log(arg0: u8, arg1: RocStr, arg2: RocStr);
-
-    /// Hosted symbol for Host.log_format!
-    /// Roc signature: U8 => {}
-    pub fn roc_host_log_format(arg0: u8);
 
     /// Hosted symbol for Host.now_millis!
     /// Roc signature: {} => U64

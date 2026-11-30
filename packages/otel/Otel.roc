@@ -191,8 +191,9 @@ send! = |settings, state|
 		{}
 	} else {
 		body = Otlp.metrics(settings.resource, state, Time.now_nanos!({}))
-		request = { method: "POST", url: settings.endpoint, headers: [{ name: "content-type", value: "application/json" }].concat(settings.headers), body: body.to_utf8() }
-		match Http.send!(request, { timeout_ms: settings.timeout_ms, max_bytes: 1_048_576, follow_redirects: Bool.False }) {
+		init : Http.Init
+		init = { method: Post, headers: [{ name: "content-type", value: "application/json" }].concat(settings.headers), body: Http.bytes(body.to_utf8()), timeout_ms: settings.timeout_ms, max_bytes: 1_048_576, redirect: Manual }
+		match Http.fetch!(settings.endpoint, init) {
 			Ok(answer) =>
 				if answer.status >= 200 and answer.status < 300 {
 					{}

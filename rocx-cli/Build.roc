@@ -12,6 +12,7 @@ import Stories
 import ServerOnly
 import Content
 import Header
+import Retired
 
 Build := [].{
 
@@ -398,6 +399,19 @@ Build := [].{
 				}
 				_ => {}
 			}
+			# Code from APIs that are gone, each said at its line with what to write instead (D-170).
+			for found in Build.retired!(dir) {
+				$said = $said.append("✗ ${here}/${found}")
+				$failed = Bool.True
+			}
+			# The endpoints' OpenAPI document (`Api.openapi`), written only for an app whose code names it,
+			# with packages/openapi as the header names it.
+			openapi_user = Build.naming!(dir, "Api.openapi")
+			openapi_package = if (openapi_user.is_empty()) "" else Build.package_with!(dir, "OpenApi")
+			if !openapi_user.is_empty() and openapi_package.is_empty() {
+				$said = $said.append("✗ ${here}/${openapi_user}: it names Api.openapi, the endpoints' OpenAPI document, and the app's header names no openapi package: add openapi: \"…/packages/openapi/main.roc\" to it, and import openapi.OpenApi where the document is served")
+				$failed = Bool.True
+			}
 			if $failed {
 				return Ok({ failed: $failed, written: $written, said: $said })
 			}
@@ -438,8 +452,9 @@ Build := [].{
 			# The contract (Api), and each of its endpoints with its handler (Handlers, the server's alone).
 			api =
 				if endpoints {
-					tags = Routes.tag_names($codes.concat(Build.roc_code!(dir)))
-					[{ name: "Api", content: Routes.api_module(table, sources, { client: Bool.False, tags, title }) }, { name: "Handlers", content: Routes.handlers_module(table, sources) }]
+					# The names a tag union's schema is tried with: only the OpenAPI document wants them.
+					tags = if (openapi_package.is_empty()) [] else Routes.tag_names($codes.concat(Build.roc_code!(dir)))
+					[{ name: "Api", content: Routes.api_module(table, sources, { client: Bool.False, tags, title, openapi: openapi_package }) }, { name: "Handlers", content: Routes.handlers_module(table, sources) }]
 				} else {
 					[]
 				}
@@ -499,7 +514,7 @@ Build := [].{
 			if endpoints {
 				match options.client {
 					Some(_) => {
-						$browser = $browser.append({ key: Fs.join([dir, Build.generated, "Api.rocx"]), value: Routes.api_module(table, sources, { client: Bool.True, tags: [], title: "app" }) })
+						$browser = $browser.append({ key: Fs.join([dir, Build.generated, "Api.rocx"]), value: Routes.api_module(table, sources, { client: Bool.True, tags: [], title: "app", openapi: "" }) })
 					}
 					None => {}
 				}
@@ -520,14 +535,14 @@ Build := [].{
 							}
 						[{ name: in_tree("Routes"), content: Routes.tree_routes_module(tree) }, { name: in_tree("Paths"), content: Routes.paths_module(tree.table, tree.sources) }, { name: in_tree("Mount"), content: Routes.mount_module(tree) }, { name: in_tree("Styles"), content: styled }]
 							.concat(if (Routes.has_pages(tree.table)) [{ name: in_tree(Build.root_module_name), content: Routes.root_module(tree.table, tree.sources, [], { build: build_id, dev: options.dev, trees: [] }) }] else [])
-							.concat(if (served) [{ name: in_tree("Api"), content: Routes.api_module(tree.table, tree.sources, { client: Bool.False, tags: [], title }) }, { name: in_tree("Handlers"), content: Routes.handlers_module(tree.table, tree.sources) }] else [])
+							.concat(if (served) [{ name: in_tree("Api"), content: Routes.api_module(tree.table, tree.sources, { client: Bool.False, tags: [], title, openapi: "" }) }, { name: in_tree("Handlers"), content: Routes.handlers_module(tree.table, tree.sources) }] else [])
 					},
 				)
 			match options.client {
 				Some(_) => {
 					for tree in trees {
 						if !tree.table.servers.is_empty() {
-							$browser = $browser.append({ key: Fs.join([dir, Build.generated, tree.dir, "Api.rocx"]), value: Routes.api_module(tree.table, tree.sources, { client: Bool.True, tags: [], title: "app" }) })
+							$browser = $browser.append({ key: Fs.join([dir, Build.generated, tree.dir, "Api.rocx"]), value: Routes.api_module(tree.table, tree.sources, { client: Bool.True, tags: [], title: "app", openapi: "" }) })
 						}
 					}
 				}
@@ -1198,6 +1213,43 @@ Build := [].{
 			}
 		}
 		[]
+	}
+
+	## What the app's own .roc and .rocx files (route files' too; not one rocx wrote) still use of
+	## APIs that are gone (`Retired`): `file:line: what to write instead`, relative to `dir`.
+	retired! : Str => List(Str)
+	retired! = |dir| {
+		skip = |path| {
+			last = Fs.basename(path)
+			last == "build" or last == "dist" or last == Build.generated
+		}
+		var $found = []
+		for path in Fs.files!(dir, ".roc", skip).concat(Fs.files!(dir, ".rocx", skip)) {
+			code = Fs.read_or_empty!(path)
+			if !(Text.lines(Text.trim_end(code)).last() ?? "").starts_with(Transpile.marker) {
+				for problem in Retired.problems(code) {
+					$found = $found.append("${Fs.relative(dir, path)}:${problem.line.to_str()}: ${problem.said}")
+				}
+			}
+		}
+		$found
+	}
+
+	## The first of the app's own .roc files (a route file's too; not one rocx wrote) whose code has
+	## `word` in it, relative to `dir`: "" if none has.
+	naming! : Str, Str => Str
+	naming! = |dir, word| {
+		skip = |path| {
+			last = Fs.basename(path)
+			last == "build" or last == "dist" or last == Build.generated
+		}
+		for path in Fs.files!(dir, ".roc", skip) {
+			code = Fs.read_or_empty!(path)
+			if code.contains(word) and !(Text.lines(Text.trim_end(code)).last() ?? "").starts_with(Transpile.marker) {
+				return Fs.relative(dir, path)
+			}
+		}
+		""
 	}
 
 	## The name the app's headers give the package whose main.roc lists `wanted` (`jobs`, for the

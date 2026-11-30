@@ -187,7 +187,7 @@ Storage.serve!(bucket, key, whole, { content_type: "video/mp4", cache_control: "
 
 For S3, the `S3` module signs each request with AWS Signature Version 4 (`SigV4`, whose expects hold
 it to AWS's own worked examples and to botocore's signatures) and sends it with the server platform's
-`Http.send!`, exactly as signed and without following redirects. S3's flavour of SigV4 encodes the
+`Http.fetch!`, exactly as signed and without following redirects. S3's flavour of SigV4 encodes the
 path once and never normalises it (`a//b` is a key of its own), and every request states its body's
 SHA-256, or `UNSIGNED-PAYLOAD`. `put!` signs its body's SHA-256, so S3 refuses it if anything changed
 on the way; a part goes as `UNSIGNED-PAYLOAD`, with TLS keeping it whole. A request waits 30 s for

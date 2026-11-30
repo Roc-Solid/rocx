@@ -146,7 +146,7 @@ meal : Meal
 meal = Ai.extract!({ system: "Read the meal into its foods.", prompt: said }, Ai.schema([]))?
 ```
 
-The schema is the platform's, as /openapi.json's (`OpenApi`); `tags` names the tags of the type's
+The schema is packages/openapi's, as /openapi.json's (`OpenApi`), which this package uses; `tags` names the tags of the type's
 unions (`["Breakfast", "Lunch"]`), as a union's parser doesn't say them. It is made the API's subset
 on the way: every object closed (`additionalProperties: false`), `oneOf` as `anyOf`, and what the
 API doesn't hold a model to (an integer's range, a string's length) left out, for `Json` to check as

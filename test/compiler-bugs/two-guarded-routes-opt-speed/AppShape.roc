@@ -19,7 +19,6 @@ make = |config| {
 	database: Postgres,
 	migrations: [],
 	actors: [],
-	logs: { format: Auto },
 	plugins: [],
 	routes: claimed(config.plugins),
 }

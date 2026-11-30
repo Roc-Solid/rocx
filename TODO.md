@@ -27,6 +27,9 @@ None known.
   has no element: a hook's frames need another notion of where they are. Then: `Host.frames!` in
   `engine/src/hosted.rs` (each target's frames are already driven by `wants_frames`), glue for both
   platforms, `Static.features!` reading `on_frame!`.
+- **Name/value pairs elsewhere (D-170):** headers are `{ name, value }` records everywhere now, but
+  `Http.Init`'s `query`, `Http.form`'s fields and packages/email's `headers` (a mail's) are still
+  `(name, value)` tuples. Records for them too, or tuples where they aren't HTTP headers.
 - **examples/rack's start screen** (`examples/rack/stories/Intros.rocx`): the app's (a card for a
   new game and one for the games played, with the last game's result) or a plainer draft (two
   buttons). The other goes, and the file with it.

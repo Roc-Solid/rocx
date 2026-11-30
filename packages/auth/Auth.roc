@@ -1471,7 +1471,7 @@ signing_keys! = |url, again| {
 	match kept {
 		Ok(set) if !anew => Jwt.keys(set.text).map_err(|_| "the provider's keys can't be read")
 		_ => {
-			answer = Http.fetch!(url, { headers: [("accept", "application/json")], timeout_ms: 15_000 }).map_err(unreached)?
+			answer = Http.fetch!(url, { headers: [{ name: "accept", value: "application/json" }], timeout_ms: 15_000 }).map_err(unreached)?
 			if !answer.ok {
 				return Err("the provider's keys couldn't be fetched: ${answer.status.to_str()}")
 			}
@@ -1546,7 +1546,7 @@ who! = |settings, provider, code, state| {
 		provider.token_url,
 		{
 			method: Post,
-			headers: [("accept", "application/json")],
+			headers: [{ name: "accept", value: "application/json" }],
 			body: Http.form([("grant_type", "authorization_code"), ("code", code), ("redirect_uri", callback!(settings, provider)), ("client_id", client_id), ("client_secret", secret), ("code_verifier", state.verifier)]),
 			timeout_ms: 15_000,
 		},
@@ -1556,7 +1556,7 @@ who! = |settings, provider, code, state| {
 	match provider.flow {
 		Oidc(issuers) => Rules.claims(tokens.id, { issuers: issuers, client_id: client_id, nonce: state.nonce, now_s: now!({}) // 1000 })
 		GitHub(api) => {
-			headers = [("authorization", "Bearer ${tokens.access}"), ("accept", "application/vnd.github+json"), ("user-agent", "roc-solid-auth")]
+			headers = [{ name: "authorization", value: "Bearer ${tokens.access}" }, { name: "accept", value: "application/vnd.github+json" }, { name: "user-agent", value: "roc-solid-auth" }]
 			user = Http.fetch!("${api}/user", { headers: headers, timeout_ms: 15_000 }).map_err(unreached)?
 			emails = Http.fetch!("${api}/user/emails", { headers: headers, timeout_ms: 15_000 }).map_err(unreached)?
 			if user.ok {

@@ -344,7 +344,7 @@ sent! = |settings| {
 			} else {
 				body = Event.batch(settings.key, settings.release, reversed(newest_first))
 				init : Http.Init
-				init = { method: Post, headers: [("content-type", "application/json")], body: PlainText(body), timeout_ms: 10_000, max_bytes: 65_536, redirect: Manual }
+				init = { method: Post, headers: [{ name: "content-type", value: "application/json" }], body: PlainText(body), timeout_ms: 10_000, max_bytes: 65_536, redirect: Manual }
 				count = newest_first.len()
 				match Http.fetch!("${settings.host}/batch/", init) {
 					Ok(res) =>

@@ -137,8 +137,7 @@ view! = |_|
 			<p>
 				Logs need nothing from this package. The server's <a href={"${Paths.platform_server}#logging"}>log</a>
 				is JSON, one object a line (the platform's and the app's alike), when stderr isn't a terminal (as
-				where logs are collected), with <code>ROCX_LOG=json</code>, or when the program says
-				<code>{"logs: { format: Json }"}</code>. The Collector's <code>filelog</code> receiver turns each line
+				where logs are collected), or with <code>ROCX_LOG=json</code>. The Collector's <code>filelog</code> receiver turns each line
 				into a log record: time, level as severity, message as body, and fields as attributes. The package's
 				README has the collector's configuration.
 			</p>

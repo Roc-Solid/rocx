@@ -1,0 +1,103 @@
+import pf.Html
+import ../../../Ui/Heading
+import ../../../Ui/Code
+import ../../../Generated/Paths
+import ../../../Ui/PageHero
+import ../../../Ui/TableWrap
+
+## The OpenAPI package: the endpoints' document rocx writes, installing it, serving it from two route
+## files, what the document says, and what isn't here. Static.
+meta = {
+	title: "OpenAPI",
+	description: "The OpenAPI package for Roc Solid apps: the endpoints' OpenAPI 3.2 document, written by rocx from their types and comments, served from two route files of the app's, and a page that shows it in Swagger UI or Scalar.",
+	toc: [
+		{ id: "install", label: "Installing it" },
+		{ id: "document", label: "The document" },
+		{ id: "api", label: "The module" },
+		{ id: "limits", label: "What isn't here" },
+	],
+}
+
+view! = |_|
+	<>
+		<NoHydration>
+			<PageHero
+				kicker={[<>{"The ecosystem · "}</>, <code>packages/openapi</code>]}
+				title="Your endpoints, as an OpenAPI document"
+			>
+				rocx writes your endpoints' OpenAPI 3.2 document from their types and their comments, as
+				<code>Api.openapi</code>, once your code names it. This package is what writes it, and what your
+				route files answer with: the document, and a page that shows it in Swagger UI or Scalar.
+			</PageHero>
+
+			<Heading id="install">Installing it</Heading>
+			<p>Name it in your app's header:</p>
+			<Code
+				title="main.roc's header"
+				source={"app [program] { openapi: \"../packages/openapi/main.roc\", pf: platform \"../server/platform/main.roc\" }"}
+				numbers={Bool.False}
+			/>
+			<p>Then serve the document, and the page if you want one, from two route files side by side:</p>
+			<Code
+				title="routes/openapi.json/+server.roc"
+				source={"import openapi.OpenApi\nimport ../../Generated/Api\n\nrespond! = |{ request, .. }| OpenApi.document_route(request, Api.openapi)"}
+				numbers={Bool.False}
+			/>
+			<Code
+				title="routes/openapi.html/+server.roc"
+				source={"import openapi.OpenApi\n\nrespond! = |{ request, .. }| OpenApi.page_route(request, Scalar) # or Swagger"}
+				numbers={Bool.False}
+			/>
+			<p>
+				They are routes like any other: their folder's middleware runs around them, and
+				<code>rocx routes</code> lists them. An app that names no <code>Api.openapi</code> gets none, and
+				needs no package. One that names it without the package in its header is refused by
+				<code>rocx build</code>, which says what to add. This site serves both:
+				<a href="/openapi.html">its API, in Swagger UI</a>.
+			</p>
+
+			<Heading id="document">The document</Heading>
+			<ul>
+				<li>
+					<strong>Paths and params</strong>, each param a string, or of the type its handlers give it
+					(<code>{"params : { id : I64 }"}</code>).
+				</li>
+				<li>
+					<strong>Each method</strong>, with its handler's <code>##</code> comment: the first sentence is the
+					summary a viewer lists it by.
+				</li>
+				<li>
+					<strong>What each endpoint is sent and answers</strong>, as JSON Schemas of their types: a body a
+					form can send is listed as a form's too, a checked body by its rules, an answer of the handler's
+					own as any type, events as a stream.
+				</li>
+			</ul>
+			<p>
+				Roc has no reflection, but a type's parser works with any format. <code>OpenApi.Schema</code> is a
+				format that reads nothing: it writes the schema of each shape it is asked to read. A tag union's
+				parser doesn't name its tags, so the format tries each capitalised name in your code.
+				<a href={"${Paths.routing}#openapi"}>Routing</a> has more on what the document says.
+			</p>
+
+			<Heading id="api">The module</Heading>
+			<TableWrap>
+				<table>
+					<thead><tr><th><code>OpenApi.</code></th><th>What it is</th></tr></thead>
+					<tbody>
+						<tr><td><code>document_route(request, json)</code></td><td>The document, for a GET or HEAD; 405 for any other method.</td></tr>
+						<tr><td><code>page_route(request, viewer)</code></td><td>Swagger UI or Scalar, pinned on jsDelivr and checked against its hash, reading <code>openapi.json</code> beside it.</td></tr>
+						<tr><td><code>document</code>, <code>path</code>, <code>typed_path</code>, <code>operation</code></td><td>What <code>Generated/Api</code> writes the document with.</td></tr>
+						<tr><td><code>sent</code>, <code>body</code>, <code>answer</code>, <code>as_is</code>, <code>events</code></td><td>The schemas of what an endpoint is sent and answers. <a href={Paths.ecosystem_ai}>AI</a> and <a href={Paths.ecosystem_mcp}>MCP</a> use them for a tool's arguments and a typed answer.</td></tr>
+					</tbody>
+				</table>
+			</TableWrap>
+
+			<Heading id="limits">What isn't here</Heading>
+			<ul>
+				<li>
+					The page is HTML of the package's, not a page of your app's, so it has none of your layout. A
+					component in a page is the plan (the package's <code>PROPOSALS.md</code>).
+				</li>
+			</ul>
+		</NoHydration>
+	</>

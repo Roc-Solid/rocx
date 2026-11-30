@@ -52,7 +52,7 @@ Storage := [].{
 		(kind, _) = url.split_first(":").map_ok(|parts| (parts.before, parts.after)) ?? ("", "")
 		match kind {
 			"s3" =>
-				match S3.from_url(url, { send!: Http.send!, now!: Time.now_millis! }) {
+				match S3.from_url(url) {
 					Ok(bucket) => Ok(S3(bucket))
 					Err(StorageErr(why)) => Err(StorageErr(why))
 				}

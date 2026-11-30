@@ -10288,3 +10288,109 @@ app's `.rocx` files, outside `build/` and `.rocx/`, does it); a hand-written `vi
 renamed. Spellings from Svelte and Solid, common in ported code, fail where they used to do nothing.
 
 **Reversible:** yes; each is a refusal in the transpiler.
+
+## D-170 The server platform, trimmed: the API before `fetch!`, the program's `logs`, `Log.line!` and `without_cookie` gone; headers one shape; `OpenApi` a package
+
+**Status.** Built (2026-11-30), from an audit of the framework that the maintainer approved; the
+headers' one shape was the maintainer's call during it.
+
+**Context.**
+- D-024 kept the client from before `fetch!` (`Http.Request`, `Response`, `Opts`, `defaults`,
+  `send!`, `send_request!`, `get`, `post_form`, `post_json`, `with_header`, `header`, `text`) as
+  deprecated wrappers, to go in a later release once packages/storage's S3 client could be handed
+  `fetch!`. Its reason (S3 named no platform) went with D-047: packages/storage names the server
+  platform. packages/otel and the server's test app were the other callers in this repository.
+- Headers were `{ name, value }` records in `Server.Request`, `Server.Response` and an `Upstream`,
+  but `(name, value)` tuples in `Http.Init` and in `fetch!`'s answer: an app wrote them two ways.
+- `HttpResponse` was a module of its own (D-024) because inside `Http` its `text` and `header`
+  would have met the deprecated `Http.text` and `Http.header`.
+- Every program carried `logs: { format: Auto }` (`App.program` wrote it), and `Auto` was already
+  `ROCX_LOG`'s format, or pretty on a terminal and JSON elsewhere. A program that said `Json` or
+  `Pretty` only fixed in the build what the place the server runs already says.
+- `Log.line!(message)` was `Log.info!(message, {})`, and `Server.without_cookie(answer, name)` was
+  `Server.clear_cookie(answer, name, Server.cookie_defaults)`: two ways to do one thing each.
+- `OpenApi` imports `Endpoint`, `Events` and `Server` and calls no host, so it isn't the platform's
+  by D-025. Yet every app's server `Generated/Api` compiled `Api.openapi`, with a list of every
+  capitalised word in the app's code, though three apps here serve it.
+
+**Options.**
+1. *The old client:* keep it deprecated a while longer, or remove it now, moving its callers.
+2. *`Http.Response`:* (a) `HttpResponse` as a type inside `Http`; (b) the same, with the body
+   helpers renamed; (c) `HttpResponse` kept as a module the platform doesn't expose, and
+   `Http.Response : HttpResponse`.
+3. *The log's format:* keep the field, or leave it to `ROCX_LOG` and the terminal.
+4. *`OpenApi`:* keep it in both platforms, or make it a package that rocx's generated code imports
+   only when the app serves the document.
+
+**Decision.** Remove the old client now; 2c; leave the format to `ROCX_LOG`; `OpenApi` a package.
+
+- **The client** has one way: `Http.fetch!(url, init)` and `Http.fetch_chunks!`. S3 sends with
+  `Http.fetch!` and reads `Time.now_millis!` itself, so `S3.from_url(url)` takes no effects;
+  packages/otel sends with `fetch!`.
+- **Headers** are `List({ name : Str, value : Str })` in `Http.Init` and in the answer, as in
+  `Server`: packages/push's `Delivery` and `Options` too. A query's pairs and `Http.form`'s fields
+  stay `(name, value)` pairs.
+- **`Http.Response`** names `fetch!`'s answer. 2a doesn't compile cleanly: a type's methods share
+  its module's scope, and its `json` and `bytes` meet `Http.json` and `Http.bytes`, the bodies a
+  request sends ("duplicate definition"); 2b would rename what D-024 chose to match `fetch`. So
+  `Http` has `Response : HttpResponse`, through which an app names the type, calls its methods and
+  `Http.Response.new`; the platform no longer exposes `HttpResponse`.
+- **The log** is `ROCX_LOG`'s format, or else pretty when stderr is a terminal and JSON when it
+  isn't. The program has no `logs`, and `Host.log_format!` is gone from the platform and the host.
+- **`Log.line!`** and **`Server.without_cookie`** are gone.
+- **`OpenApi`** is packages/openapi: `main.roc` on the server platform, and a `browser.roc` on the
+  web platform, for a page that shows a schema (the docs' forms page). rocx writes `Api.openapi`
+  (and reads the app's tag names for it) only when the app's code names `Api.openapi`, importing
+  the package by the name the app's header gives it, as `App.roc` imports `jobs.Job`. An app that
+  names it with no such package is refused at `rocx build`, which says what to add. packages/ai and
+  packages/mcp name the package themselves. The shared modules are 23.
+- **Old code** fails `rocx build` (and `rocx check`) at its line, saying what replaced it
+  (`rocx-cli/Retired.roc`), before the compiler's errors, which don't: `import pf.OpenApi`,
+  `import pf.HttpResponse`, a program's `logs`, `Log.line!`, `Server.without_cookie`, and the old
+  client's names where a module imports `pf.Http`.
+
+```roc
+Http.Init := { method : Method ?? Get, headers : List({ name : Str, value : Str }) ?? [], query : List((Str, Str)) ?? [], body : Body ?? Empty, … }
+Http.Response : HttpResponse      # { status, ok, headers : List({ name : Str, value : Str }), body }: header, text, json, bytes, new
+Http.fetch! : Str, Init => Try(Response, [HttpErr(Str), TimedOut, TooLarge])
+
+# app header: openapi: "…/packages/openapi/main.roc"
+import openapi.OpenApi
+respond! = |{ request, .. }| OpenApi.document_route(request, Api.openapi)
+```
+
+| Before | Now |
+| --- | --- |
+| `Http.send!(Http.get(url), Http.defaults)` | `Http.fetch!(url, {})` |
+| `Http.send!(req, { timeout_ms, max_bytes, follow_redirects: Bool.False })` | `Http.fetch!(url, { timeout_ms, max_bytes, redirect: Manual })` |
+| `Http.with_header(Http.get(url), "accept", "application/json")` | `Http.fetch!(url, { headers: [{ name: "accept", value: "application/json" }] })` |
+| `Http.post_form(url, fields)`, `Http.post_json(url, text)` | `{ method: Post, body: Http.form(fields) }`, `{ method: Post, headers: [{ name: "content-type", value: "application/json" }], body: Http.bytes(text.to_utf8()) }` |
+| `Http.header(res, name)`, `Http.text(res)`, `res.body` | `res.header(name)`, `res.text()`, `res.body` |
+| `headers: [("authorization", token)]` | `headers: [{ name: "authorization", value: token }]` |
+| `HttpResponse` | `Http.Response` |
+| `logs: { format: Json }` | `ROCX_LOG=json` where the server runs |
+| `Log.line!(message)` | `Log.info!(message, {})` |
+| `Server.without_cookie(answer, name)` | `Server.clear_cookie(answer, name, Server.cookie_defaults)` |
+| `import pf.OpenApi` | `openapi: "…/packages/openapi/main.roc"` in the header, `import openapi.OpenApi` |
+
+**On the way** (no change of direction): the server platform's internal `Setting` module is gone
+(`Env.dev!`, `Env.debug!` and `Db.connected!` did the same); an endpoint's own redirect to the
+runtime's form is translated once, by `Endpoint.for_runtime`, which the platform answers every
+request through (`answered!` did it a second time); an untyped endpoint (`local_json`) reads the
+fields `input_of` gathered (the URL's query, a multipart form's) instead of the raw body again, and
+`Server.form_json` goes; `Endpoint.answer` reads a 2xx with no body as `{}`: `Ok({})` for an
+endpoint whose result is `{}`, else `BadAnswer("its 204 had no body")`.
+
+**Why.** One way to do each thing, and lean platforms (D-025): a module that needs neither the
+host nor the transpiler is a package, and an app that doesn't serve OpenAPI compiles no document.
+Where the server runs decides how its log reads, so one build logs pretty lines in a terminal and
+JSON under a collector.
+
+**Costs.** An app on the old client, with a `logs` field or with `Log.line!` must move (an app
+outside this repository has all three). A program can't fix its format in code: a server on a
+terminal that wants JSON says `ROCX_LOG=json`. An app that serves OpenAPI names one more package.
+`HttpResponse` stays a module, unseen; the platform reference shows `Http.Response` as the alias,
+with its methods in its comment.
+
+**Reversible:** yes: each is an addition back, and the host's format choice a hosted function
+again.

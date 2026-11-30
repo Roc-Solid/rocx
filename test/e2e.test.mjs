@@ -508,7 +508,7 @@ test("routes, served natively: each page in its layouts, a param a page's, a pat
 	// itself does: `OpenApi.respond` first, then the routes.
 	put(
 		"main.roc",
-		'app [program] { pf: platform "../../../server/platform/main.roc", crypto: "../../../packages/crypto/main.roc" }\n\nimport pf.Server\nimport pf.OpenApi\nimport Generated/Api\nimport Generated/Routes\n\nprogram = {\n\tinit!: |started| Ok(started),\n\trespond!: |request, context| if (request.path == "/openapi.json") OpenApi.document_route(request, Api.openapi) else Routes.respond!(request, context),\n\tdatabase: Postgres,\n\tmigrations: [],\n\tactors: [],\n\tlogs: { format: Auto },\n\tplugins: [],\n\troutes: [],\n}\n',
+		'app [program] { pf: platform "../../../server/platform/main.roc", crypto: "../../../packages/crypto/main.roc", openapi: "../../../packages/openapi/main.roc" }\n\nimport pf.Server\nimport openapi.OpenApi\nimport Generated/Api\nimport Generated/Routes\n\nprogram = {\n\tinit!: |started| Ok(started),\n\trespond!: |request, context| if (request.path == "/openapi.json") OpenApi.document_route(request, Api.openapi) else Routes.respond!(request, context),\n\tdatabase: Postgres,\n\tmigrations: [],\n\tactors: [],\n\tplugins: [],\n\troutes: [],\n}\n',
 	);
 	// A page that sends the visitor elsewhere as it renders (`<Navigate>`, D-040): a 303 from the server.
 	put("routes/gone/+page.rocx", 'import pf.Html\nimport pf.Navigate\n\n## Moved: to the blog.\nview! = |_| <main><Navigate href="/blog" /><p>Moved</p></main>\n');

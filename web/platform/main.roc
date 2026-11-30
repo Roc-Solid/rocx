@@ -12,15 +12,15 @@
 ## The modules both platforms have are written here, and the server platform's build copies them:
 ## the components' (`Html`, `Solid`, `Store`, `Repeat`, `Transition`, `Loading`, `Errored`, `Context`,
 ## `Call`, `Router`, `Search`, `Leave`, `Submission`, `Submissions`, `Title`, `HttpStatusCode`,
-## `Browser`) and HTTP's (`Server`, `Endpoint`, `FormBody`, `Channel`, `Middleware`, `Events`,
-## `OpenApi`). Roc compiles only what a program reaches, so what
-## only the server uses (`Middleware`, `OpenApi`) costs the browser's wasm nothing. `Time` is the
+## `Browser`) and HTTP's (`Server`, `Endpoint`, `FormBody`, `Channel`, `Middleware`, `Events`).
+## Roc compiles only what a program reaches, so what only the server uses (`Middleware`) costs the
+## browser's wasm nothing. `Time` is the
 ## browser's own, under the server's names: the clock, for handlers, effects and timers.
 platform ""
 	requires {
 		main! : {} => Html
 	}
-	exposes [Browser, Call, Channel, Context, Endpoint, Errored, Events, Html, HttpStatusCode, Leave, Loading, Middleware, Navigate, OpenApi, Repeat, Router, Search, Server, Solid, Store, Submission, Submissions, Time, Title, Transition]
+	exposes [Browser, Call, Channel, Context, Endpoint, Errored, Events, Html, HttpStatusCode, Leave, Loading, Middleware, Navigate, Repeat, Router, Search, Server, Solid, Store, Submission, Submissions, Time, Title, Transition]
 	packages {}
 	provides { "roc_mount": mount_for_host!, "roc_run": run_for_host! }
 	hosted {
@@ -130,7 +130,6 @@ import Context
 import Endpoint
 import Middleware
 import Events
-import OpenApi
 import Router
 import HttpStatusCode
 import Transition

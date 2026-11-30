@@ -547,7 +547,7 @@ asked! = |method, path, fields, key, tries| {
 		return Err(Unreached("STRIPE_SECRET_KEY isn't set"))
 	}
 	url = "${api_url!({})}${path}"
-	headers = [("authorization", "Bearer ${secret}"), ("stripe-version", Stripe.api_version), ("user-agent", "roc-solid-stripe")].concat(if (key.is_empty()) [] else [("idempotency-key", key)])
+	headers = [{ name: "authorization", value: "Bearer ${secret}" }, { name: "stripe-version", value: Stripe.api_version }, { name: "user-agent", value: "roc-solid-stripe" }].concat(if (key.is_empty()) [] else [{ name: "idempotency-key", value: key }])
 	answer =
 		match method {
 			Get => Http.fetch!(url, { headers: headers, query: fields, timeout_ms: 30_000 })

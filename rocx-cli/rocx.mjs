@@ -103,7 +103,7 @@ export const metaProblems = (table, sources) => call("metaProblems", table, plai
 export const middlewareProblems = (table, sources) => call("middlewareProblems", table, plain(sources));
 export const idleMiddlewares = (table) => call("idleMiddlewares", table);
 export const routesModule = (table, { sources, stories = null }) => call("routesModule", table, { sources: plain(sources), stories });
-export const apiModule = (table, { sources, client = false, tags = [], title = "app" }) => call("apiModule", table, { sources: plain(sources), client, tags, title });
+export const apiModule = (table, { sources, client = false, tags = [], title = "app", openapi = "" }) => call("apiModule", table, { sources: plain(sources), client, tags, title, openapi });
 export const handlersModule = (table, { sources }) => call("handlersModule", table, { sources: plain(sources) });
 export const contractProblems = (table, sources) => call("contractProblems", table, plain(sources));
 export const pathsModule = (table, { sources = new Map() } = {}) => call("pathsModule", table, { sources: plain(sources) });

@@ -94,12 +94,12 @@ view! = |_|
 				(starting, stopping, a crash with its method, URL and error) or a plugin (a migration applied, a
 				failed job). Keep messages fixed and details in fields, for log collectors to filter on. Log with
 				<code>Log.info!</code>, <code>Log.debug!</code>, <code>Log.warn!</code> or
-				<code>Log.error!</code>, a message and a record of fields (<code>{"{}"}</code> for none);
-				<code>Log.line!</code> logs a message alone. The program sets the format:
+				<code>Log.error!</code>, a message and a record of fields (<code>{"{}"}</code> for none). Where the
+				server runs sets the format:
 			</p>
 			<Code
-				title="An event, and the log's format"
-				source={"Log.info!(\"gate failed\", { path: request.path, error: why })\n\nprogram = {\n\t..App.program({ init! }),\n\tlogs: { format: Auto }, # or Pretty, or Json\n}"}
+				title="An event"
+				source={"Log.info!(\"gate failed\", { path: request.path, error: why })"}
 			/>
 			<Code
 				title="The line, pretty and as JSON"
@@ -108,8 +108,8 @@ view! = |_|
 				plain={Bool.True}
 			/>
 			<p>
-				<code>Auto</code>, the default, follows <code>ROCX_LOG</code> (<code>pretty</code> or
-				<code>json</code>) if set; otherwise pretty lines to a terminal, and JSON elsewhere. A field named
+				<code>ROCX_LOG</code> names it (<code>pretty</code> or <code>json</code>) if set; otherwise it is
+				pretty lines to a terminal, and JSON elsewhere. A field named
 				<code>time</code>, <code>level</code> or <code>msg</code> is written as <code>fields.msg</code> and
 				so on, so it can't replace the line's own.
 			</p>

@@ -15,7 +15,6 @@ program = {
 	database: Sqlite("data/envfile.db"),
 	migrations: [],
 	actors: [],
-	logs: { format: Auto },
 	plugins: [],
 	routes: [],
 }

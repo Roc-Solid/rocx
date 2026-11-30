@@ -99,8 +99,8 @@ made there is served here as it is, and packages/ai's models use it too.
 
 ## The HTTP side
 
-`McpHttp` imports the server platform (`Server`, `Endpoint`, `OpenApi`, `Events`, `Log`), so the
-package names it. Its `browser.roc` lists the protocol's modules alone, for the browser's half of an
+`McpHttp` imports the server platform (`Server`, `Endpoint`, `Events`, `Log`), so the
+package names it, and packages/openapi (`OpenApi`), which this package names too. Its `browser.roc` lists the protocol's modules alone, for the browser's half of an
 app (D-033). `roc test packages/mcp/main.roc` runs McpHttp's expects with the protocol's.
 
 | `McpHttp.` | What it is |
@@ -112,7 +112,7 @@ app (D-033). `roc test packages/mcp/main.roc` runs McpHttp's expects with the pr
 | `Caller(c)` | What a tool is given: `{ request, context, progress! }`. `context` is what the middleware passed on, such as who is asking. |
 | `About` | `{ name, description }`, and optionally `title` and `tags` (the names of the tags in its types' unions, for their schemas). |
 | `response(answer)` | One of the protocol's answers (`Bearer.challenge(…)`) as a `Server.Response`. |
-| `openapi({})` | The platform's schema writers (`OpenApi`'s), as a record. |
+| `openapi({})` | packages/openapi's schema writers (`OpenApi`'s), as a record. |
 
 `McpHttp.openapi({})` is always the same argument. It exists because of a compiler limit: a generic
 function can't both read a type with `Json` and describe it with `OpenApi` (each needs its own

@@ -1418,7 +1418,7 @@ test("middleware: the site's default around every answer; a route's own guards i
 	assert.equal((await ask("GET", "/members/join", { headers: { ...html, ...member } })).location, "/members", "a member isn't sent to join");
 	const left = await ask("POST", "/api/members/leave", { headers: { ...form, ...member } });
 	assert.deepEqual([left.status, left.location], [303, "/members/join"]);
-	assert.match(left.cookie, /^member=; Path=\/; HttpOnly; SameSite=Lax; Max-Age=0/);
+	assert.match(left.cookie, /^member=; Path=\/; Max-Age=0; HttpOnly; SameSite=Lax/);
 });
 
 

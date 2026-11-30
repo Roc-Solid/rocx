@@ -1,7 +1,7 @@
 import pf.Html
 import pf.Server
 import pf.Endpoint
-import pf.OpenApi
+import openapi.OpenApi
 import forms.Issues
 import forms.Regex
 import ../../../Demos/FormsDemo

@@ -489,9 +489,8 @@ view! = |_|
 			</p>
 			<p>
 				Both platforms have requests, routes, endpoints, events and middleware (<code>pf.Server</code>,
-				<code>pf.Endpoint</code>, <code>pf.Middleware</code>, <code>pf.Events</code>,
-				<code>pf.OpenApi</code>) and the modules components are written with, so a component compiles on
-				both. The database, the key-value store, channels, live rooms and actors are the server
+				<code>pf.Endpoint</code>, <code>pf.Middleware</code>, <code>pf.Events</code>) and the modules
+				components are written with, so a component compiles on both. The database, the key-value store, channels, live rooms and actors are the server
 				platform's alone; jobs, cron and email are packages for it (<a href={Paths.ecosystem}>the
 				ecosystem</a>).
 			</p>

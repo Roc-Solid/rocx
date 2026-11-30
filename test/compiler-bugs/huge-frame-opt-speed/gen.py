@@ -130,7 +130,6 @@ w('\trespond!: |request, _started| { status: 200, headers: [], body: Page(|{}| r
 w('\tdatabase: Postgres,')
 w('\tmigrations: [],')
 w('\tactors: [],')
-w('\tlogs: { format: Auto },')
 w('\tplugins: [],')
 w('\troutes: [],')
 w('}')

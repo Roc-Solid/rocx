@@ -14,7 +14,6 @@ program = {
 	database: Postgres,
 	migrations: [],
 	actors: [],
-	logs: { format: Auto },
 	plugins: plugins.map(Plugin.running),
 	routes: [],
 }

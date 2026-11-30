@@ -545,10 +545,12 @@ view! = |_|
 				An app serves it from routes of its own: <code>routes/openapi.json/+server.roc</code> answers with
 				the document, and <code>routes/openapi.html/+server.roc</code> with a page that shows it in Swagger
 				UI or Scalar. The page reads <code>openapi.json</code> beside it, so keep the two side by side.
-				Without them, neither is served.
+				Without them, neither is served, and rocx writes no <code>Api.openapi</code>. Both use the
+				<a href={Paths.ecosystem_openapi}>openapi package</a>, which the app's header names
+				(<code>{"openapi: \"…/packages/openapi/main.roc\""}</code>).
 			</p>
-			<Code title="routes/openapi.json/+server.roc" source={"import pf.OpenApi\nimport ../../Generated/Api\n\nrespond! = |{ request, .. }| OpenApi.document_route(request, Api.openapi)"} numbers={Bool.False} />
-			<Code title="routes/openapi.html/+server.roc" source={"import pf.OpenApi\n\nrespond! = |{ request, .. }| OpenApi.page_route(request, Swagger)"} numbers={Bool.False} />
+			<Code title="routes/openapi.json/+server.roc" source={"import openapi.OpenApi\nimport ../../Generated/Api\n\nrespond! = |{ request, .. }| OpenApi.document_route(request, Api.openapi)"} numbers={Bool.False} />
+			<Code title="routes/openapi.html/+server.roc" source={"import openapi.OpenApi\n\nrespond! = |{ request, .. }| OpenApi.page_route(request, Swagger)"} numbers={Bool.False} />
 			<ul>
 				<li>
 					<strong>They are routes like any other</strong>: their folder's middleware runs around them (put
@@ -579,10 +581,11 @@ view! = |_|
 							<td><code>rocx build</code></td>
 							<td>rocx (<code>rocx-cli/Routes.roc</code>), as it writes the router</td>
 							<td>
-								Writes Roc, knowing no types. <code>Generated/Api.roc</code> gets <code>openapi</code>: each
-								path with its params, methods and comments, and for each endpoint a call that asks
-								<code>OpenApi</code> for the schemas of its body and its answer. It also gets
-								<code>tags</code>, every name in the app's code that could be a tag.
+								Writes Roc, knowing no types. <code>Generated/Api.roc</code> gets <code>openapi</code>, when
+								the app's code names <code>Api.openapi</code>: each path with its params, methods and
+								comments, and for each endpoint a call that asks <code>OpenApi</code> (the
+								<a href={Paths.ecosystem_openapi}>openapi package</a>) for the schemas of its body and its
+								answer. It also gets <code>tags</code>, every name in the app's code that could be a tag.
 							</td>
 						</tr>
 						<tr>

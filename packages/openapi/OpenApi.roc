@@ -1,9 +1,10 @@
-import Endpoint
-import Events
-import Server
+import pf.Endpoint
+import pf.Events
+import pf.Server
 
 ## An app's endpoints as an OpenAPI document (3.2), which an app serves from a route of its own
-## (`routes/openapi.json/+server.roc` calling `OpenApi.document_route`, D-116). rocx writes it from the routes (`Api.openapi`): each path and its params; each method
+## (`routes/openapi.json/+server.roc` calling `OpenApi.document_route`, D-116). rocx writes it from
+## the routes (`Api.openapi`), when the app's code names it: each path and its params; each method
 ## there and what its handler's comment says; and the JSON Schemas of what it is sent and what it
 ## answers, from their types as the compiler has them, written down or inferred.
 ##

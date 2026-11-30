@@ -152,7 +152,7 @@ platform's own, under the same name.
 | `Submission`, `Submissions` | yes | A form's or an action's submissions: `pending!`, `input!`, `field!`, `result!`, `error!`, `emptied!`, `clear!`, `retry!`; `all!`, `pending_inputs!`. |
 | `FormBody` | yes | Reads a form's fields as the endpoint's body type (D-038). |
 | `Channel` | yes | What a route's `channel!` answers (`Channel.allow(who)`) and what a subscriber hears. |
-| `Server`, `Middleware`, `Events`, `OpenApi` | yes | HTTP's: requests and responses, cookies, the flash, uploads; middleware; event streams; the OpenAPI document. Only the server runs most of them; Roc compiles only what a program reaches, so they cost the wasm nothing. |
+| `Server`, `Middleware`, `Events` | yes | HTTP's: requests and responses, cookies, the flash, uploads; middleware; event streams. Only the server runs most of them; Roc compiles only what a program reaches, so they cost the wasm nothing. (The OpenAPI document is packages/openapi's.) |
 | `FlashStore` | no | Where `Server` keeps and reads flashes. The browser reads the flash the page carried. |
 | `Time` | no | The clock: `now_millis!`, `now_nanos!`, under the server's names. |
 | `Host` | no | The hosted functions (above). |
@@ -824,8 +824,8 @@ The submissions to each URL are a list that computations read (`Host.submission!
 `Host.submissions!`, all). Each is pending, then has the answer's status and body (status 0, and
 why, when there was no answer). Then:
 
-- `x-rocx-redirect` (an endpoint's own redirect, which `Endpoint.respond!` gives the page as a
-  200), or a redirect that `fetch` followed, sends the browser there, in place when it is one of
+- `x-rocx-redirect` (a redirect answering the runtime, which the server platform gives the page as
+  a 200: `Endpoint.for_runtime`), or a redirect that `fetch` followed, sends the browser there, in place when it is one of
   the app's pages. What the navigation keeps (a layout the two pages share) reads again what the
   new document says (D-119), and what that didn't carry, from the server (D-117: every read, or those
   the answer names, `Router.revalidate!`). So a form that signs someone in, switches the org they act

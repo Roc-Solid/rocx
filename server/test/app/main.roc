@@ -29,7 +29,6 @@ import pf.P256
 import pf.Db
 import pf.Env
 import pf.Http
-import pf.HttpResponse
 import pf.Kv
 import pf.Live
 import pf.Log
@@ -75,7 +74,6 @@ program = {
 	# The actors' methods (`rocx build` lists them for an app it builds).
 	actors: [Actor.handler(Counter.add), Actor.handler(Counter.get), Actor.handler(Counter.boom), Actor.handler(Counter.nap), Actor.handler(Mirror.relay), Actor.handler(Mirror.itself), Actor.handler(Mirror.cycle), Actor.handler(Bouncer.back), Actor.handler(Ticker.start), Actor.handler(Ticker.tick({})), Actor.handler(Ticker.stop), Actor.handler(Ticker.ticks)],
 	# The log's format: `ROCX_LOG` if it's set, or else pretty on a terminal and JSON elsewhere.
-	logs: { format: Auto },
 	# The plugins (`plugins`): the platform runs what they add (no routes, D-116).
 	plugins: plugins.map(Plugin.running),
 	routes: [],
@@ -312,7 +310,7 @@ route! = |request, context| {
 		}
 		("GET", "/now") => text(200, Time.now_millis!({}).to_str())
 		("GET", "/log") => {
-			Log.line!("a line from Roc")
+			Log.info!("a line from Roc", {})
 			text(200, "logged")
 		}
 		# ---- The log: events with fields, at each level ----
@@ -1104,11 +1102,11 @@ route! = |request, context| {
 			# says, and `timeout`, `max`, `follow=no` and `proxy` (`direct`, or a URL) if given (the
 			# defaults if not).
 			asked = request.query
-			given_type = if (param(asked, "type").is_empty()) [] else [("Content-Type", param(asked, "type"))]
+			given_type = if (param(asked, "type").is_empty()) [] else [{ name: "Content-Type", value: param(asked, "type") }]
 			init : Http.Init
 			init = {
 				method: method_of(param(asked, "method")),
-				headers: [("x-rocx", "yes"), ("authorization", "Bearer sesame")].concat(given_type),
+				headers: [{ name: "x-rocx", value: "yes" }, { name: "authorization", value: "Bearer sesame" }].concat(given_type),
 				query: if (param(asked, "query") == "yes") [("city", "São Paulo"), ("a&b", "c=d ✓")] else [],
 				body: body_of(param(asked, "send"), Server.text_of(request)),
 			}
@@ -1171,33 +1169,8 @@ route! = |request, context| {
 		}
 		("POST", "/http/bytes") =>
 		# Bytes each way: these sent, and the answer's as numbers.
-			match Http.fetch!(param(request.query, "url"), { method: Put, headers: [("content-type", "application/octet-stream")], body: Http.bytes([0, 255, 13, 10, 128]) }) {
+			match Http.fetch!(param(request.query, "url"), { method: Put, headers: [{ name: "content-type", value: "application/octet-stream" }], body: Http.bytes([0, 255, 13, 10, 128]) }) {
 				Ok(response) => text(200, numbers(response.bytes()))
-				Err(_) => text(502, "no answer")
-			}
-
-		# ---- HTTP, the deprecated API (D-024): each `fetch!` underneath, still answering ----
-		("POST", "/http/old") => {
-			# GET `url` (or POST it this request's body as JSON, `method=POST`; or HEAD it), with a
-			# header of its own, as `opts` says.
-			url = param(request.query, "url")
-			opts = {
-				timeout_ms: U64.from_str(param(request.query, "timeout")) ?? Http.defaults.timeout_ms,
-				max_bytes: U64.from_str(param(request.query, "max")) ?? Http.defaults.max_bytes,
-				follow_redirects: param(request.query, "follow") != "no",
-			}
-			outgoing =
-				match param(request.query, "method") {
-					"POST" => Http.post_json(url, Server.text_of(request))
-					"HEAD" => { ..Http.get(url), method: "HEAD" }
-					_ => Http.get(url)
-				}
-			answered_http(Http.send!(Http.with_header(Http.with_header(outgoing, "x-rocx", "yes"), "authorization", "Bearer sesame"), opts))
-		}
-		("POST", "/http/old/form") => answered_http(Http.send_request!(Http.post_form(param(request.query, "url"), [("name", "Ada Lovelace"), ("says", "a&b=c ✓")])))
-		("POST", "/http/old/bytes") =>
-			match Http.send_request!({ method: "PUT", url: param(request.query, "url"), headers: [{ name: "content-type", value: "application/octet-stream" }], body: [0, 255, 13, 10, 128] }) {
-				Ok(response) => text(200, numbers(response.body))
 				Err(_) => text(502, "no answer")
 			}
 
@@ -1291,7 +1264,7 @@ route! = |request, context| {
 			ending = Server.set_cookie(lasting, "until", "1", { ..Server.cookie_defaults, expires_ms: 1_795_000_000_000, same_site: Strict, http_only: Bool.False })
 			shared = Server.set_cookie(ending, "shared", "x", { ..Server.cookie_defaults, domain: "example.com", path: "/docs", same_site: None, secure: Bool.True })
 			cleared = Server.clear_cookie(shared, "__Host-session", { ..Server.cookie_defaults, secure: Bool.True })
-			Server.without_cookie(cleared, "plain")
+			Server.clear_cookie(cleared, "plain", Server.cookie_defaults)
 		}
 
 		# ---- What the docs show (Samples.roc), run ----
@@ -1528,7 +1501,7 @@ tcp_within! = |port|
 
 ## What another server answered `Http.fetch!` (its status, its `location` and `x-from`, its body), or
 ## why there was no answer.
-answered_fetch : Try(HttpResponse, [HttpErr(Str), TimedOut, TooLarge]) -> Server.Response
+answered_fetch : Try(Http.Response, [HttpErr(Str), TimedOut, TooLarge]) -> Server.Response
 answered_fetch = |result|
 	match result {
 		Ok(res) => {
@@ -1568,19 +1541,6 @@ body_of = |named, said|
 		"text" => Http.plain_text(said)
 		"bytes" => Http.bytes([0, 255, 13, 10, 128])
 		_ => Empty
-	}
-
-## What another server answered the deprecated `Http.send!` (as `answered_fetch` shows it).
-answered_http : Try(Http.Response, [HttpErr(Str), TimedOut, TooLarge]) -> Server.Response
-answered_http = |result|
-	match result {
-		Ok(response) => {
-			shown = |name| Http.header(response, name) ?? "-"
-			text(200, "${response.status.to_str()} ${shown("location")} ${shown("x-from")}\n${Http.text(response)}")
-		}
-		Err(TimedOut) => text(504, "timed out")
-		Err(TooLarge) => text(502, "too large")
-		Err(HttpErr(why)) => text(502, "no answer: ${why}")
 	}
 
 ## A storage call's answer: what it gave, as `said` says; or its error, its tag first.
@@ -2221,7 +2181,7 @@ gate = Middleware.make(
 	|request, context, next!|
 		match Server.cookie(request, "member") {
 			Ok(name) => next!(request, { started: context.started, member: name })
-			Err(Missing) => Server.without_cookie(Server.redirect("/login"), "session")
+			Err(Missing) => Server.clear_cookie(Server.redirect("/login"), "session", Server.cookie_defaults)
 		},
 )
 

@@ -51,7 +51,10 @@ view! = |_|
 					<code>Delete</code>, <code>Head</code>, <code>Options</code>, or <code>{"Other(\"PROPFIND\")"}</code>
 					for any other, sent as written.
 				</li>
-				<li><code>headers</code>: <code>{"(name, value)"}</code> pairs, sent as given.</li>
+				<li>
+					<code>headers</code>: <code>{"{ name, value }"}</code> records, sent as given: the shape a
+					<code>Server.Request</code>'s and a <code>Server.Response</code>'s headers have.
+				</li>
 				<li>
 					<code>query</code>: pairs, percent-encoded and added to the URL's query (after an
 					<code>&amp;</code> if it has one).
@@ -71,18 +74,12 @@ view! = |_|
 				annotate it (as <code>authed</code> above) and update it: <code>{"{ ..authed, method: Delete }"}</code>.
 			</p>
 			<p>
-				Any status is an answer: <code>Ok</code> holds an <code>HttpResponse</code> with
-				<code>res.status</code>, <code>res.ok</code> (true for a 2xx), <code>res.headers</code>,
+				Any status is an answer: <code>Ok</code> holds an <code>Http.Response</code> with
+				<code>res.status</code>, <code>res.ok</code> (true for a 2xx), <code>res.headers</code>
+				(<code>{"{ name, value }"}</code> records, names in lower case),
 				<code>{"res.header(name)"}</code> (any case), <code>{"res.text()"}</code>,
 				<code>{"res.json()"}</code> (decoded as the type you ask for, or <code>InvalidJson(why)</code>) and
 				<code>{"res.bytes()"}</code>. <code>Err</code> means no answer at all.
-			</p>
-			<p>
-				An older API (<code>Http.get</code>, <code>post_form</code>, <code>post_json</code>,
-				<code>with_header</code>, <code>{"send!(request, opts)"}</code>, <code>send_request!</code>,
-				<code>Http.header</code>, <code>Http.text</code>) is deprecated; each is <code>fetch!</code>
-				underneath. The <a href={Paths.ecosystem_storage}>storage package</a>'s S3 client is still given
-				<code>Http.send!</code>: it is plain Roc on no platform, so it can't name <code>Http.Init</code>.
 			</p>
 
 			<Heading id="limits-out">Limits and errors</Heading>
@@ -246,9 +243,9 @@ view! = |_|
 				</li>
 				<li>
 					<code>Server.clear_cookie</code> takes the path, domain and <code>secure</code> the cookie was set
-					with. <code>Server.with_cookie</code> and <code>Server.without_cookie</code> set and clear one with
-					the defaults. The value is <code>%XX</code>-encoded; <code>Server.cookie(request, name)</code>
-					decodes it.
+					with (<code>Server.cookie_defaults</code> for one set with <code>Server.with_cookie</code>, which
+					sets one with the defaults). The value is <code>%XX</code>-encoded;
+					<code>Server.cookie(request, name)</code> decodes it.
 				</li>
 			</ul>
 

@@ -26,7 +26,8 @@
 ## of the first definition's line), so line N there is still line N of the route file. Then `Generated/Routes.roc` matches a request's path to its
 ## page, `Generated/Paths.roc` has a path for every page, `Generated/Api.roc` is the app's contract
 ## (each endpoint and channel, a function of its params, its method, URL and types copied from its
-## handler's annotation, and their OpenAPI document, `Api.openapi`), and `Generated/Handlers.roc`
+## handler's annotation, and their OpenAPI document, `Api.openapi`, when the app's code names it),
+## and `Generated/Handlers.roc`
 ## binds each to its handler, for the router (D-037). (A record field can't be
 ## called `module` in Roc: these records call a route's module `mod`.)
 import Value
@@ -2318,7 +2319,7 @@ Routes := [].{
 		)
 		[
 			"\t## The OpenAPI document of these endpoints, which an app's route file answers `GET /openapi.json`",
-			"\t## with (`OpenApi.document_route(request, Api.openapi)`, D-116):",
+			"\t## with (`OpenApi.document_route(request, Api.openapi)`, packages/openapi, D-116):",
 			"\t## each path and its methods, with what their comments say, and the JSON Schemas of what each is",
 			"\t## sent and answers, from their types (`OpenApi`). `tags` is every name in the app's code that",
 			"\t## could be a tag: a tag union's schema has the ones that are its.",
@@ -2639,15 +2640,19 @@ Routes := [].{
 	## `Generated/Api.roc`: the app's contract. Each endpoint, a function of its params, with its
 	## method, its URL and the types its handler's annotation gives (`Endpoint.remote`); each channel
 	## too. It imports what those types name, and no route file, so any module of the app's may
-	## import it (D-037); the server's has the OpenAPI document too, and the browser's is the same
-	## contract. The handlers are `Generated/Handlers.roc`'s.
-	api_module : Table, List(Source), { client : Bool, tags : List(Str), title : Str } -> Str
+	## import it (D-037); the browser's is the same contract. The server's has the OpenAPI document
+	## too when the app serves it (`openapi`: the name the app's header gives packages/openapi, when
+	## its code names `Api.openapi`; "" else, and always for the browser's). The handlers are
+	## `Generated/Handlers.roc`'s.
+	api_module : Table, List(Source), { client : Bool, tags : List(Str), title : Str, openapi : Str } -> Str
 	api_module = |table, sources, options| {
 		client = options.client
+		documented = !client and !options.openapi.is_empty()
 		types = Routes.param_types(table, sources)
 		endpoints = table.servers.join_map(|server| Routes.defs_of(sources, server.file).methods.join_map(|method| Routes.contract_lines(sources, types, server, method)))
 		channels = table.servers.keep_if(|server| Routes.has_channel(sources, server.file)).join_map(|server| Routes.contract_lines(sources, types, server, Routes.channel_name))
-		known = ["import pf.Endpoint", "import pf.Server", "import pf.OpenApi"]
+		opened = if (documented) ["import ${options.openapi}.OpenApi"] else []
+		known = ["import pf.Endpoint", "import pf.Server"].concat(opened)
 		typed = Routes.contract_import_lines(Routes.contract_imports(table, sources)).keep_if(|line| !known.contains(line))
 		lines =
 			[
@@ -2658,12 +2663,12 @@ Routes := [].{
 				"import pf.Endpoint",
 				"import pf.Server",
 			]
-				.concat(if (client) [] else ["import pf.OpenApi"])
+				.concat(opened)
 				.concat(typed)
 				.concat(["", "Api := [].{"])
 				.concat(endpoints)
 				.concat(channels)
-				.concat(if (client) [] else Routes.open_api_document(table, sources, options.tags, options.title))
+				.concat(if (documented) Routes.open_api_document(table, sources, options.tags, options.title) else [])
 				.concat(["}", "", "${Routes.marker} the routes: rocx build writes it.", ""])
 		Str.join_with(lines, "\n")
 	}
@@ -3684,9 +3689,7 @@ Routes := [].{
 				"## app's middleware (`routes/+middleware.roc`, D-103): every URL is a route file, a package's handlers and the OpenAPI",
 				"## document included (D-116); the actors' methods are the ones its modules",
 				"## define (`Actor.method`), and the kinds of job in `App.jobs` are theirs too (`Job.define`), for the jobs",
-				"## plugin; the migrations, migrations/*.sql, in the order of their names; the log's format is",
-				"## `Auto` (`ROCX_LOG`, or pretty on a terminal and JSON elsewhere), which the app may change:",
-				"## `program = { ..App.program({ … }), logs: { format: Json } }`.",
+				"## plugin; the migrations, migrations/*.sql, in the order of their names.",
 				"import pf.Server",
 				"import pf.Endpoint",
 				"import pf.Middleware",
@@ -3787,7 +3790,6 @@ Routes := [].{
 					"\t\tdatabase: config.database,",
 					"\t\tmigrations: [${Str.join_with(embedded.map(|each| "{ name: ${Text.roc_string(each.name)}, sql: ${each.as_name} }"), ", ")}],",
 					"\t\tactors: [${Str.join_with(input.actors.map(|actor| "Actor.handler(${alias(actor)}.${actor.define}${if (actor.thunk) "({})" else ""})"), ", ")}],",
-					"\t\tlogs: { format: Auto },",
 					"\t\t# The app's own plugin first, adding nothing but its places to open (D-111), then the packages'.",
 					"\t\tplugins: [Plugin.running({ name: \"app\", links: App.links(config.links) })].concat(config.plugins.map(Plugin.running)),",
 					"\t\troutes: Routes.claims,",
@@ -4261,7 +4263,7 @@ Routes := [].{
 			}
 			"apiModule" => {
 				table = Routes.table_from(arg(0))?
-				Ok(Text(Routes.api_module(table, Routes.sources_from(option("sources")), { client: Value.bool_or(option("client"), Bool.False), tags: Value.items(option("tags")).map(Value.str), title: Value.str_or(option("title"), "app") })))
+				Ok(Text(Routes.api_module(table, Routes.sources_from(option("sources")), { client: Value.bool_or(option("client"), Bool.False), tags: Value.items(option("tags")).map(Value.str), title: Value.str_or(option("title"), "app"), openapi: Value.str_or(option("openapi"), "") })))
 			}
 			"handlersModule" => {
 				table = Routes.table_from(arg(0))?
