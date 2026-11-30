@@ -12,7 +12,9 @@ import StatePill
 
 ## A monitor on the admin's page: what it asks, its state, its last check, and its two actions,
 ## "Check now" and "Pause" (or "Resume"), each a plain form, so they work without JavaScript too.
-## With the runtime they are sent with `fetch`; their result has the page's data read again.
+## With the runtime they are sent with `fetch`; their result has the page's data read again. Each
+## shows its refusal beside the buttons (a monitor deleted meanwhile, a database that failed); "Check
+## now" says what it did too, while a pause shows in the row's state and its button.
 AdminRow := [].{
 	view! : { monitor! : () => Report.AdminMonitor } => Html
 	view! = |{ monitor! }| {
@@ -37,6 +39,7 @@ AdminRow := [].{
 				</form>
 				{match checked.result!() { Ok(said) => <span class="said" role="status">{said}</span>, Err(_) => <></> }}
 				{match checked.error!() { Ok(problem) => <span class="problem" role="alert">{Server.explain(problem)}</span>, Err(_) => <></> }}
+				{match paused.error!() { Ok(problem) => <span class="problem" role="alert">{Server.explain(problem)}</span>, Err(_) => <></> }}
 				</div>
 			</td>
 		</tr>

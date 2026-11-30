@@ -8,8 +8,9 @@ it changes as checks come in, without a reload.
 
 Read it to see a whole small app in one place: jobs and cron (packages/jobs), email
 (packages/email), live updates over a channel, metrics (packages/otel), charts (packages/charts), an
-admin over the app's tables (packages/admin) behind a password and sessions (packages/auth), and a
-SQLite database in the server's process, so it needs nothing else to run.
+admin over the app's tables (packages/admin) behind a password, its tries limited (packages/guard),
+and sessions (packages/auth), and a SQLite database in the server's process, so it needs nothing
+else to run.
 
 ## Run it
 
@@ -87,8 +88,10 @@ database's volume.
   `oncall@example.com`. Post an update from the admin, and it shows on the status page. Press "Mend
   it": the next check closes the incident, the page turns green, and the mailbox has "[Status]
   Resolved: Payments API is back".
-- **Every page's data is JSON too:** `curl -H 'accept: application/json' http://127.0.0.1:8080/api`
-  (also `/monitors/2`, `/incidents/1`, and `/api/admin` with the admin's cookie).
+- **Every page's data is JSON too,** at its endpoint, the page's path under `/api`:
+  `curl http://127.0.0.1:8080/api` for the status page (also `/api/monitors/2` for `/monitors/2`,
+  `/api/incidents/1`, and `/api/admin` with the admin's cookie). The pages themselves answer HTML,
+  whatever the request accepts: a path is a page or an endpoint, never both.
 - **Light and dark** follow the system, and the pages work from a phone's width up.
 
 The seed (`migrations/0002_seed.sql`) gives the app three monitors, ninety days of history, a past
@@ -117,7 +120,7 @@ Where to look in the code for each Roc Solid feature the app uses.
 | Storing a check in one transaction: the check, the streak of failures, the incident that `Incident.decide` opens or closes, its update, and the alert jobs it queues. All of it is stored, or none of it. | `Store.record!` |
 | The incident rules, tested with `expect`s: open when the streak reaches the threshold, close on the next pass, and after a manual close, don't open again until the monitor has passed and failed again. | `Incident.roc` |
 | The nightly roll-up: each past day's checks summed into `daily` (once, with `on conflict do nothing`), and checks older than a week deleted once their day is rolled up. | `Jobs.nightly`, `Store.roll_up!` |
-| Email alerts through packages/email: one job per subscriber. The email's HTML is a pure component turned into a string (`Html.to_str`). Its unsubscribe link opens a page with a button, so opening the link changes nothing. | `Alerts.roc`, `Ui/AlertMail.rocx`, `routes/unsubscribe/`, `routes/api/unsubscribe/` |
+| Email alerts through packages/email: one job per subscriber. The email's HTML is a pure component turned into a string (`Html.to_str`), and its links are the app's address before a path from `Paths` (`Paths.incidents_id({ id })`), so a link to a page that isn't there doesn't compile. Its unsubscribe link opens a page with a button, so opening the link changes nothing. | `Alerts.roc`, `Ui/AlertMail.rocx`, `routes/unsubscribe/`, `routes/api/unsubscribe/` |
 | The jobs console from packages/admin, a route tree mounted in the admin's group (`+mount.roc`, D-167), so the group's middleware (the admin's sign-in) is around its pages and endpoints: `mount = Jobs.mount({ back })`. It has its own document, so none of the app's layout reaches it. Under `--dev`, the server lists it among the places to open (`links` in `main.roc`). | `routes/(admin)/admin/jobs/+mount.roc`, `main.roc` |
 
 ### The live status page
@@ -134,8 +137,8 @@ Where to look in the code for each Roc Solid feature the app uses.
 | Feature | Where |
 |---|---|
 | Each page's data comes from its endpoint, under `api/` at the page's path (`GET /api` for `/`, `GET /api/admin` for `/admin`): a path is a page or an endpoint, never both. The page reads it with `Api.get_api({}).read!()` in a memo while the server renders it, and the data travels in the page for hydration. The same JSON is the app's API. | `routes/api/**/+server.roc`, `Status.roc`, `Report.roc` |
-| A 404 for a monitor or incident that doesn't exist: the page's `<Errored>` shows `Ui/Missing.rocx`, which sets the status with `<HttpStatusCode>`. An id that isn't a number is no route at all, since the params are typed: the endpoint's annotation (`params : { id : I64 }`, D-092) and the page's own `Params : { id : I64 }` (D-101), as the page's endpoint is under `api/` | `routes/monitors/[id]/+page.rocx`, `routes/incidents/[id]/+page.rocx`, `routes/api/monitors/[id]/+server.roc`, `Ui/Missing.rocx` |
-| Forms that work without JavaScript and, with it, are sent in place by the runtime, each component reading its form's answer (`use_submission!`): subscribe, sign in, check now, pause, post an update, break the demo. | `Ui/SubscribeForm.rocx`, `Ui/AdminRow.rocx`, `Ui/UpdateForm.rocx`, `routes/(admin)/admin/+page.rocx`, `routes/admin/sign-in/+page.rocx` |
+| A 404 for a monitor or incident that doesn't exist: the page's `<Errored>` shows `Ui/Missing.rocx`, which sets the status its read's failure stands for with `<HttpStatusCode>` (`Errored.status_of`: the endpoint's 404, or a 500 for data that couldn't be read, whatever the words of the failure say). An id that isn't a number is no route at all, since the params are typed: the endpoint's annotation (`params : { id : I64 }`, D-092) and the page's own `Params : { id : I64 }` (D-101), as the page's endpoint is under `api/` | `routes/monitors/[id]/+page.rocx`, `routes/incidents/[id]/+page.rocx`, `routes/api/monitors/[id]/+server.roc`, `Ui/Missing.rocx` |
+| Forms that work without JavaScript and, with it, are sent in place by the runtime (`use_submission!`): subscribe, unsubscribe, sign in, check now, pause, post an update, break the demo. All but the demo's switch show their refusal where the form is (a wrong address, a wrong password, too many tries, a check or a pause the server refused), and subscribing, unsubscribing, checking and updating say what they did; a pause shows in its row's state and button. The sign-in and unsubscribe pages read their query where the form uses it (`use_search_params!`). | `Ui/SubscribeForm.rocx`, `Ui/AdminRow.rocx`, `Ui/UpdateForm.rocx`, `routes/(admin)/admin/+page.rocx`, `routes/admin/sign-in/+page.rocx`, `routes/unsubscribe/+page.rocx` |
 | Pure components (`view`): the state pill, the 90-day strip, the banner, the incident card, and the monitor card. Effectful components (`view!`): the forms (they make submissions), the group (its list of rows), and the 404 (it sets the status). | `Ui/` |
 | Pure components tested in `expect`s with packages/testing's `Dom`, and stories for the component catalog (`<story>`, shown at `/__rocx/stories` under `rocx dev`). | `Ui/Banner.rocx`, `Ui/IncidentCard.rocx`, `Ui/StatePill.rocx`, `Ui/UptimeStrip.rocx` |
 | Scoped styles in each component, design tokens in one stylesheet (light and dark), a skip link, focus rings, labels and landmarks. | `Ui/*.rocx`, `routes/**/*.rocx`, `static/uptime.css` |
@@ -144,10 +147,10 @@ Where to look in the code for each Roc Solid feature the app uses.
 
 | Feature | Where |
 |---|---|
-| The admin's sign-in: a password from the environment, compared in constant time, then a session from packages/auth (`Auth.sign_in!`). The app has none of packages/auth's sign-in routes (D-116), so nobody signs in by a link or a provider. The session is a random token in the `uptime_admin` cookie (HttpOnly; `__Host-uptime_admin` and `Secure` when the public URL is HTTPS), kept as its hash in the database (`auth_sessions`) for 12 hours, and renewed while it is used. `Auth.required` sends a stranger to sign in (`?then=`) and back, and signing out is a form posting to `/auth/sign-out`, the app's route file calling `Auth.sign_out_route!`. Wrong passwords are limited to ten tries a minute (`Kv.increment!`). | `main.roc`, `Session.roc`, `Middlewares.admin` (around the `(admin)` group: `routes/(admin)/+middleware.roc`), `routes/admin/sign-in/`, `routes/api/admin/sign-in/`, `routes/auth/sign-out/` |
+| The admin's sign-in: a password from the environment, compared in constant time, then a session from packages/auth (`Auth.sign_in!`). The app has none of packages/auth's sign-in routes (D-116), so nobody signs in by a link or a provider. The session is a random token in the `uptime_admin` cookie (HttpOnly; `__Host-uptime_admin` and `Secure` when the public URL is HTTPS), kept as its hash in the database (`auth_sessions`) for 12 hours, and renewed while it is used. `Auth.required` sends a stranger to sign in (`?then=`) and back, and signing out is a form posting to `/auth/sign-out`, the app's route file calling `Auth.sign_out_route!`. The tries at the password are packages/guard's rate limit, around the sign-in's endpoint (`routes/api/admin/sign-in/+middleware.roc`): ten at once, then one every six seconds, for all clients together, since there is one password to guess. One more is answered 429 with when to try again, before the password is looked at, and the sign-in page shows it as it shows a wrong password. | `main.roc`, `Session.roc`, `Middlewares.admin` (around the `(admin)` group: `routes/(admin)/+middleware.roc`), `Middlewares.sign_in_limit`, `routes/admin/sign-in/`, `routes/api/admin/sign-in/`, `routes/auth/sign-out/` |
 | packages/admin for the tables, behind the admin's middleware, with labels. The tables' `check` constraints refuse values that make no sense (named, like `monitors_url_check`), and the admin's form shows why. | `routes/(admin)/admin/db/+server.roc`, `migrations/0001_uptime.sql` |
 | packages/otel: every request timed by route (`Otel.middleware`), a histogram of check latency by monitor and outcome, and a gauge of each monitor's up or down state, sent by the package's plugin (`Otel.plugin`). | `Metrics.roc`, `Middlewares.roc`, `main.roc` |
-| SQLite in the server's process (`database: Sqlite("data/uptime.db")`). Moments are milliseconds given from Roc and read as ISO 8601 with `strftime`; days with `date`. See [Moving from Postgres to SQLite](#moving-from-postgres-to-sqlite) for what SQLite lacks. | `main.roc`, `Store.roc`, `migrations/` |
+| SQLite in the server's process (`database: Sqlite("data/uptime.db")`). Moments are milliseconds given from Roc and read as ISO 8601 with `strftime`; days with `date`, and the days the 90-day strip counts back from today are named by packages/intl's `Date` (`Days.back`). See [Moving from Postgres to SQLite](#moving-from-postgres-to-sqlite) for what SQLite lacks. | `main.roc`, `Store.roc`, `migrations/` |
 | Seed data that is safe to start with again: it is a migration, so it runs once. | `migrations/0002_seed.sql` |
 
 ## Live updates: a channel, not `events!`
@@ -194,12 +197,13 @@ node --test 'examples/uptime/test/*.test.mjs'
   (`Words.roc`), the alert emails (`Alerts.roc`), what counts as an email address
   (`routes/api/subscribe/+server.roc`), and the pure components (`StatePill`, `UptimeStrip`, `Banner`,
   `IncidentCard`).
-- **`test/http.test.mjs`** (11 tests) starts the server on its own SQLite file, with a fake target
+- **`test/http.test.mjs`** (13 tests) starts the server on its own SQLite file, with a fake target
   (an HTTP server that answers 200 or 500, as a test says) that is also a fake OpenTelemetry
   collector. It tests:
   - the status page and its JSON (the banner, the groups, the 90 days, the past incident);
   - the app's own monitors checking `/health` and `/demo/flaky`, and the demo's switch;
-  - a monitor's page and JSON, and the 404s (an id that isn't a number among them);
+  - a monitor's page and JSON, and the 404s (an id that isn't a number among them); a monitor whose
+    data can't be read is a 500, even monitor 404;
   - subscribing, as a plain form and as the runtime sends it, a wrong address, and the unsubscribe
     link;
   - the admin's sign-in (a wrong password is refused and never sent back: no cookie, no `value`;
@@ -216,7 +220,9 @@ node --test 'examples/uptime/test/*.test.mjs'
   - "Check now" and "Pause";
   - the nightly roll-up, and that running it twice changes nothing;
   - the metrics reaching the collector;
-  - the admin's session outliving a restart of the server.
+  - the admin's session outliving a restart of the server;
+  - the tries at the admin password: after ten, a 429 that says when to try again, the right
+    password's too, as the runtime gets it and on the page a plain form goes back to.
 - **`test/browser.test.mjs`** (3 tests, each in Chromium and in Gecko) checks hydration strictly. It
   opens the status page, sends a monitor down and up again through its jobs, and sees the banner,
   the incident and the state pill change with no reload, along with the screen reader announcement.
@@ -259,10 +265,7 @@ worth knowing.
    queue it.** `Jobs.check` runs `Checks.run!`, and a check queues alerts (`Jobs.alert`). To avoid an
    import cycle, `Jobs` passes its own `alert!` down as an argument. Queueing a kind by its name,
    typed, would let any module queue any kind.
-2. **Wrong passwords are counted for everyone together**, ten tries a minute. The app was written
-   before the server passed on the client's address; `Server.Request` now has `peer` (the
-   connection's address), so a per-client limit is possible.
-3. **Roc and rocx gotchas met on the way:**
+2. **Roc and rocx gotchas met on the way:**
    - A one-field record written short is a block: `UptimeStrip.view({ days })` passes the list
      itself, so it has to be `{ days: days }`.
    - A parameter or a lambda's argument can't have the name of a member of the module's block.
@@ -280,6 +283,11 @@ Fixed since, and visible in the code:
   jobs plugin kept for a week (about 60,000 rows that say nothing) and swept only when the server
   started. The plugin sweeps finished jobs every hour now, and how long it keeps them is its
   options': the app keeps its done jobs an hour (`keep_done_ms` in `main.roc`), some 360 rows.
+- The tries at the admin password were counted by hand: one counter in `Kv`, in fixed minutes,
+  checked inside the endpoint. They are packages/guard's rate limit now (`Guard.rate_limit`, in the
+  `+middleware.roc` of the endpoint's folder): refused before the endpoint runs, with `Retry-After`
+  and the `RateLimit-*` headers, and no burst at a minute's edge. It counts all clients together on
+  purpose; `Guard.ip` would count each client's address.
 - The admin's sessions are packages/auth's (`Auth.sign_in!`, `Auth.required`, `/auth/sign-out`).
   They were kept in `Kv`, in the server's memory, so every restart signed the admin out; now they
   are rows in the database, kept as their token's hash.

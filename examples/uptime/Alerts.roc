@@ -1,8 +1,10 @@
 import email.Email
 import pf.Env
 import pf.Html
+import pf.Server
 import Days
 import Store
+import Generated/Paths
 import Ui/AlertMail
 
 ## The emails subscribers get when an incident opens or closes. Each is a job of its own
@@ -39,11 +41,12 @@ Alerts := [].{
 			(Err(BadRow(why)), _) | (_, Err(BadRow(why))) => Err(why)
 		}
 
-	## The email: its subject, its text and the same as HTML (`Ui/AlertMail`).
+	## The email: its subject, its text and the same as HTML (`Ui/AlertMail`). Its links are the
+	## incident's page and the unsubscribe page (`Paths`), after the app's address, `origin`.
 	mail : { kind : Alerts.Kind, incident : Store.IncidentRow, said : Str, origin : Str, to : Str, token : Str } -> Email.Message
 	mail = |{ kind, incident, said, origin, to, token }| {
-		follow = "${origin}/incidents/${incident.id.to_str()}"
-		unsubscribe = "${origin}/unsubscribe?token=${token}"
+		follow = "${origin}${Paths.incidents_id({ id: incident.id })}"
+		unsubscribe = "${origin}${Paths.unsubscribe}?token=${Server.encode_segment(token)}"
 		(subject, heading, when) =
 			match kind {
 				Opened => ("[Status] ${incident.monitor_name} is down", "${incident.monitor_name} is down", "Opened ${Days.moment(incident.opened_at)}.")

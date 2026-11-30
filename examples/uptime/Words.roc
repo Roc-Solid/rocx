@@ -1,4 +1,3 @@
-import pf.Server
 import charts.Format
 import Days
 import Report
@@ -50,17 +49,6 @@ Words := [].{
 			_ => ""
 		}
 
-	## A query's value for `name` (`token=abc&x=1`, `token`: `abc`), decoded; `""` when it has none.
-	query_value : Str, Str -> Str
-	query_value = |query, name| {
-		pairs = query.drop_prefix("?").split_on("&")
-		found = pairs.find_first(|pair| pair.starts_with("${name}="))
-		match found {
-			Ok(pair) => Server.decode_segment(pair.drop_prefix("${name}=").replace_each("+", " "))
-			Err(_) => ""
-		}
-	}
-
 	## How often a monitor is checked: `every 30 s`, `every 5 min`, `every 2 h`.
 	every : U64 -> Str
 	every = |seconds|
@@ -82,9 +70,6 @@ expect Words.day({ day: "2026-11-10", level: "minor", uptime: "98.10%" }) == "No
 expect Words.day({ day: "2026-11-10", level: "none", uptime: "—" }) == "Nov 10: no checks"
 expect Words.news({ name: "Payments API", what: "opened" }) == "Payments API is down: an incident is open."
 expect Words.news({ name: "Payments API", what: "up" }) == ""
-expect Words.query_value("token=abc&x=1", "token") == "abc"
-expect Words.query_value("?then=%2Fadmin%2Fjobs", "then") == "/admin/jobs"
-expect Words.query_value("x=1", "token") == ""
 expect Words.every(30) == "every 30 s"
 expect Words.every(300) == "every 5 min"
 expect Words.every(7200) == "every 2 h"

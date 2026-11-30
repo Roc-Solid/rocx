@@ -2,8 +2,9 @@ import pf.Html
 import ../Generated/Styles
 
 ## The document around every page: the brand and the way to the admin, the page, and a footer that
-## says the times are UTC and where the JSON is. Everything but the page is the server's alone
-## (`<NoHydration>`): it never changes in the browser.
+## says the times are UTC and where each page's data is as JSON (its endpoint, at the same path under
+## `/api`). Everything but the page is the server's alone (`<NoHydration>`): it never changes in the
+## browser.
 view! = |{ children, .. }|
 	<>
 		<!doctype html>
@@ -40,7 +41,7 @@ view! = |{ children, .. }|
 				<main id="content" tabindex="-1">{...children}</main>
 				<NoHydration>
 					<footer class="bottom">
-						<p>Times are in UTC. Each page is JSON too: <code>curl -H 'accept: application/json' …/</code></p>
+						<p>Times are in UTC. Each page's data is JSON too, at the same path under /api: <code>curl …/api/monitors/2</code></p>
 						<p>This status page is an example app of <a href="https://roc-solid.github.io/">Roc Solid</a>.</p>
 					</footer>
 				</NoHydration>

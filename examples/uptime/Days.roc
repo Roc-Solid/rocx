@@ -1,27 +1,15 @@
+import intl.Date
+
 ## Days and moments as the status page shows them, in UTC: the browser has no clock of the server's,
 ## and a status page read in several time zones is clearest in one. SQLite writes a day as
 ## `2026-11-22` and a moment as `2026-11-22T14:05:09Z` (Store's queries ask it to); these read
-## them, and count days from the epoch, as the 90-day strip needs.
+## them, and name the days counted from the epoch that the 90-day strip needs (packages/intl's
+## `Date`).
 Days := [].{
 
-	## The day `count` days after 1970-01-01, as `2026-11-22` (Howard Hinnant's `civil_from_days`).
-	civil : U64 -> Str
-	civil = |count| {
-		z = count + 719_468
-		era = z // 146_097
-		doe = z - era * 146_097
-		yoe = (doe - doe // 1460 + doe // 36_524 - doe // 146_096) // 365
-		doy = doe - (365 * yoe + yoe // 4 - yoe // 100)
-		mp = (5 * doy + 2) // 153
-		day = doy - (153 * mp + 2) // 5 + 1
-		month = if (mp < 10) mp + 3 else mp - 9
-		year = yoe + era * 400 + (if (month <= 2) 1 else 0)
-		"${year.to_str()}-${two(month)}-${two(day)}"
-	}
-
-	## The `count` days up to `today` (days since the epoch), the oldest first.
+	## The `count` days up to `today` (days since the epoch), the oldest first, as `2026-11-22`.
 	back : U64, U64 -> List(Str)
-	back = |today, count| List.repeat(0, count).map_with_index(|_, index| Days.civil(today + index + 1 - count))
+	back = |today, count| List.repeat(0, count).map_with_index(|_, index| Date.from_days((today + index + 1 - count).to_i64_wrap()).to_iso())
 
 	## `2026-11-10` as `Nov 10`.
 	label : Str -> Str
@@ -66,14 +54,11 @@ Days := [].{
 months : List(Str)
 months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
 
-two : U64 -> Str
-two = |n| if (n < 10) "0${n.to_str()}" else n.to_str()
-
-expect Days.civil(0) == "1970-01-01"
-expect Days.civil(20_414) == "2025-11-22"
-expect Days.civil(20_779) == "2026-11-22"
-expect Days.civil(11_016) == "2000-02-29"
+expect Days.back(0, 1) == ["1970-01-01"]
+expect Days.back(20_414, 1) == ["2025-11-22"]
+expect Days.back(11_016, 1) == ["2000-02-29"]
 expect Days.back(20_779, 3) == ["2026-11-20", "2026-11-21", "2026-11-22"]
+expect Days.back(20_454, 3) == ["2025-12-30", "2025-12-31", "2026-01-01"]
 expect Days.label("2026-11-10") == "Nov 10"
 expect Days.label("2027-01-03") == "Jan 3"
 expect Days.moment("2026-11-10T14:05:09Z") == "Nov 10, 14:05 UTC"

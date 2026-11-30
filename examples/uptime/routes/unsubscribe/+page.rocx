@@ -2,9 +2,7 @@ import pf.Html
 import pf.Endpoint
 import pf.Server
 import pf.Title
-import pf.Router exposing [use_submission!]
-import pf.Router
-import ../../Words
+import pf.Router exposing [use_search_params!, use_submission!]
 import ../../Generated/Api
 
 ## The page an alert's "Unsubscribe" link opens (`/unsubscribe?token=…`). Opening it changes
@@ -12,7 +10,7 @@ import ../../Generated/Api
 meta = { title: "Unsubscribe · Status" }
 
 view! = |_| {
-	token = Words.query_value(Router.location!({}).query, "token")
+	search = use_search_params!({})
 	unsubscribe = Api.post_api_unsubscribe({})
 	submission = use_submission!(unsubscribe)
 	<section class="unsubscribe">
@@ -22,7 +20,7 @@ view! = |_| {
 			<>
 				<p>You get an email from this status page when an incident opens or closes. You can subscribe again on the status page whenever you like.</p>
 				<form method="post" action={Endpoint.url_of(unsubscribe)}>
-					<input type="hidden" name="token" value={token} />
+					<input type="hidden" name="token" value={search.get!("token") ?? ""} />
 					<button disabled?={submission.pending!()}>Unsubscribe</button>
 				</form>
 			</>

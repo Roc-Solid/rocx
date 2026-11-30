@@ -2,8 +2,8 @@ import pf.Server
 import pf.Endpoint
 import ../../../Store
 
-## POST /api/unsubscribe, from the page an alert's link opens: the subscriber whose `token` it is stops
-## getting alerts. Their address, to say so.
+## POST /api/unsubscribe: the subscriber whose `token` it is stops getting alerts, from the page an
+## alert's link opens. Their address, to say so.
 post! : { request : Server.Request, params : {}, context : {}, body : { token : Str } } => Try(Str, Endpoint.Refusal)
 post! = |{ body, .. }|
 	match Store.unsubscribe!(body.token) {

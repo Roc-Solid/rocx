@@ -2,8 +2,8 @@ import pf.Server
 import pf.Endpoint
 import ../../../Store
 
-## POST /api/subscribe, from the status page's form: `email`, mailed when an incident opens or closes.
-## An address already subscribed is told the same, so the form says nothing about who else is.
+## POST /api/subscribe: `email`, mailed when an incident opens or closes, from the status page's
+## form. An address already subscribed is told the same, so the form says nothing about who else is.
 post! : { request : Server.Request, params : {}, context : {}, body : { email : Str } } => Try(Str, Endpoint.Refusal)
 post! = |{ body, .. }| {
 	email = body.email.trim()

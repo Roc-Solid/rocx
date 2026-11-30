@@ -3,7 +3,7 @@ import pf.Endpoint
 import jobs.Job
 import ../../../../../../../Jobs
 
-## POST /api/admin/monitors/<id>/check: "Check now". Queues a check of the monitor at once, the job
+## POST /api/admin/monitors/<id>/check: queues a check of the monitor at once ("Check now"), the job
 ## the sweep would queue (keyed by the monitor, so one already waiting isn't queued twice).
 post! : { request : Server.Request, params : { id : I64 }, context : {}, body : {} } => Try(Str, Endpoint.Refusal)
 post! = |{ params, .. }|

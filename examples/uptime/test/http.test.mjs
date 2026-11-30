@@ -378,3 +378,51 @@ test("the admin's session outlives a restart: it is kept in the database, not in
 	assert.equal((await returning.get("/admin")).status, 200);
 	assert.equal((await returning.get("/admin/jobs")).status, 200);
 });
+
+test("a monitor's or an incident's page that can't be shown: a 404 for one that isn't there, a 500 for one whose data can't be read (monitor 404 among them)", async () => {
+	const absent = await app.client().get("/monitors/9999");
+	assert.equal(absent.status, 404);
+	absent.dom.getByRole("heading", { level: 1, name: "There's no monitor here" });
+	const gone = await app.client().get("/incidents/9999");
+	assert.equal(gone.status, 404);
+	gone.dom.getByRole("heading", { level: 1, name: "There's no incident here" });
+	// Monitor 404, with a check its row can't be read from (text where a number goes): its read is
+	// refused with a 500, whose words have "404" in them (`GET /api/monitors/404: 500: …`), and the
+	// page is a 500 all the same (`Errored.status_of`), not a monitor that isn't there.
+	await db.sql`insert into monitors (id, name, url, interval_s, group_name, next_check_at) values (404, ${"Acme Broken"}, ${"/nowhere"}, 3600, ${"Tests"}, ${Date.now() + day})`;
+	await db.sql`insert into checks (monitor_id, up, status, latency_ms) values (404, ${true}, 200, ${"slow"})`;
+	try {
+		assert.equal((await app.client().request("/api/monitors/404", { headers: { accept: "application/json" } })).status, 500);
+		const broken = await app.client().get("/monitors/404");
+		assert.equal(broken.status, 500);
+		broken.dom.getByRole("heading", { level: 1, name: "This monitor couldn't be shown" });
+	} finally {
+		await db.sql`delete from checks where monitor_id = 404`;
+		await db.sql`delete from monitors where id = 404`;
+	}
+});
+
+test("signing in is limited: ten tries at the password at once, for all clients together, then a 429 that says when to try again", async () => {
+	// Counted since the restart above, in the server's memory (packages/guard, around
+	// routes/api/admin/sign-in/): the try after ten is refused before the password is looked at, the
+	// right one too.
+	const guesser = app.client();
+	await guesser.get("/admin/sign-in?then=%2Fadmin");
+	const statuses = [];
+	for (let guess = 0; guess < 10; guess++) statuses.push((await guesser.submit("/api/admin/sign-in", { password: `guess ${guess}`, then: "/admin" })).status);
+	assert.deepEqual(statuses, Array(10).fill(401));
+	const limited = await app.client().submit("/api/admin/sign-in", { password, then: "/admin" });
+	assert.equal(limited.status, 429);
+	assert.ok(Number(limited.headers.get("retry-after")) > 0);
+	assert.equal(limited.headers.get("ratelimit-policy"), "10;w=60");
+	assert.match(limited.text, /^Too many requests: try again in \d+ s\.$/);
+	// A plain form goes back to the page, which says it where it says a wrong password.
+	const again = await guesser.post("/api/admin/sign-in", { password, then: "/admin" });
+	assert.equal(again.status, 303);
+	assert.equal(again.location, "/admin/sign-in?then=%2Fadmin");
+	assert.equal(guesser.flash.status, 429);
+	const page = await again.follow();
+	assert.match(page.dom.getByRole("alert").text, /^Too many requests: try again in \d+ s\.$/);
+	assert.ok(!page.text.includes(password), "the password isn't sent back");
+	assert.ok(!guesser.cookies.has("uptime_admin"), "not signed in");
+});

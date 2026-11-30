@@ -13,10 +13,11 @@
 ## - packages/auth keeps the admin's sessions (12 hours, in the `uptime_admin` cookie, their hashes
 ##   in the database) and ends them at `POST /auth/sign-out` (its route, routes/auth/sign-out/). It
 ##   has no routes for links or providers, so nobody signs in that way: Session.roc checks
-##   `ADMIN_PASSWORD` and starts a session itself.
+##   `ADMIN_PASSWORD` and starts a session itself. packages/guard limits the tries at the password
+##   (routes/api/admin/sign-in/+middleware.roc).
 ## - packages/otel sends the metrics (each request's time, each check's latency, each monitor's
 ##   state) to the collector `OTEL_EXPORTER_OTLP_ENDPOINT` names; without it, nothing is measured.
-app [program] { admin: "../../packages/admin/main.roc", auth: "../../packages/auth/main.roc", charts: "../../packages/charts/main.roc", crypto: "../../packages/crypto/main.roc", email: "../../packages/email/main.roc", jobs: "../../packages/jobs/main.roc", otel: "../../packages/otel/main.roc", pf: platform "../../server/platform/main.roc", testing: "../../packages/testing/main.roc" }
+app [program] { admin: "../../packages/admin/main.roc", auth: "../../packages/auth/main.roc", charts: "../../packages/charts/main.roc", crypto: "../../packages/crypto/main.roc", email: "../../packages/email/main.roc", guard: "../../packages/guard/main.roc", intl: "../../packages/intl/main.roc", jobs: "../../packages/jobs/main.roc", otel: "../../packages/otel/main.roc", pf: platform "../../server/platform/main.roc", testing: "../../packages/testing/main.roc" }
 
 import auth.Auth
 import email.Email

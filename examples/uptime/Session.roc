@@ -1,5 +1,4 @@
 import pf.Env
-import pf.Kv
 import pf.Server
 import auth.Auth
 import crypto.Hmac
@@ -10,8 +9,8 @@ import crypto.Hmac
 ## database (`auth_sessions`), so a restart signs nobody out. Without `ADMIN_PASSWORD` set, nobody
 ## can sign in.
 ##
-## Wrong passwords are counted for all clients together, not each client's address (which the
-## server does give: `request.peer`): ten tries a minute in all, then the form says to wait.
+## The tries are limited before they reach this, for all clients together
+## (`Middlewares.sign_in_limit`, packages/guard): ten at once, then one every six seconds.
 Session := [].{
 
 	## The admin's id in the sessions' table: there is one admin, and no table of users.
@@ -20,13 +19,11 @@ Session := [].{
 
 	## Signs in with `password`, going on to `then` (a path of this site, else `/admin`): the answer
 	## that does, with the new session's cookie.
-	sign_in! : Str, Str => Try(Server.Response, [Wrong, Closed, TooMany, DbErr(Str)])
-	sign_in! = |password, then| {
-		tries = Kv.increment!("uptime:sign-in-tries", 1, { ttl_ms: 60_000 }) ?? 0
+	sign_in! : Str, Str => Try(Server.Response, [Wrong, Closed, DbErr(Str)])
+	sign_in! = |password, then|
 		match Env.var!("ADMIN_PASSWORD") {
 			Err(NotFound) => Err(Closed)
 			Ok("") => Err(Closed)
-			Ok(_) if tries > 10 => Err(TooMany)
 			Ok(wanted) =>
 				if Hmac.equal(wanted.to_utf8(), password.to_utf8()) {
 					Auth.sign_in!(Server.redirect(Auth.path!(then)), Session.admin)
@@ -34,5 +31,4 @@ Session := [].{
 					Err(Wrong)
 				}
 		}
-	}
 }

@@ -1,4 +1,5 @@
 import auth.Auth
 
-## Signing out (`POST /auth/sign-out`, packages/auth): the session ended, and on to `then`, else home.
+## POST /auth/sign-out: the admin's session ended, and on to `then`, else home (packages/auth's
+## `Auth.sign_out_route!`).
 respond! = |{ request, .. }| Auth.sign_out_route!(request)
