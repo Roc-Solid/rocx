@@ -17,6 +17,12 @@ and what is parked, with why.
 - **The tables admin says "Tables, in Postgres" on SQLite and Turso too** (packages/admin/View.roc,
   `View.side`'s note, written as text): it should name the app's database as the jobs page's does
   (`JobsPage.queue_note`, from `Db.engine!`), through `View.Frame`.
+- **The first tap after a touch drag does nothing** (web/engine.js, `pointerDragEnd`): it adds a
+  one-time capturing listener that cancels the click a lifted finger makes, but neither engine
+  makes that click after a drag, so the listener cancels the next real click instead (a card on
+  examples/board's phone). Drop the listener at the next `pointerdown`, so it can only take a click
+  that comes before any new touch. examples/board's browser test runs its refusal test before its
+  touch drag because of it.
 
 ## Waiting on the maintainer's decision
 
@@ -265,6 +271,15 @@ and what is parked, with why.
 
 ### Packages and examples
 
+- **What the examples' sweep (2026-11-30) left:** examples/quiz's `Entry.join!` answers an actor's
+  failure with a 503 of its own words and `open!` drops a failed `Rooms.open.ask!` (`_ => {}`),
+  neither logged: `Failed(why)` (D-163). templates/app's sign-in pages (`sign-in/+page.rocx`,
+  `sign-in/code`) read `Router.location!({}).query` once in their body: `use_search_params!` where
+  it's used. examples/notes' `Middlewares.person!` builds its 500 by hand (`Log.error!` and
+  `Server.refused`) rather than D-163's way; it has the session, not the request. examples/plate's
+  entry and ingredient delete bodies are `{ id : Str }` read by `number`: `I64`, as its paths are.
+  examples/board's pages read endpoints in plain functions called in markup (`home!`, `people!`),
+  where the guide shows a memo.
 - **The rest of the admin pages as Roc Solid pages (D-167), in this order:** packages/admin's tables
   admin as a mounted tree (`AdminPage`, `View` and `Look`'s HTML strings; the docs site's
   `<iframe srcdoc>` previews of it become live components); then the dev mailbox
