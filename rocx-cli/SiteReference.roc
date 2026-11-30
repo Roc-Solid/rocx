@@ -412,7 +412,7 @@ SiteReference := [].{
 	usage_parts : Str -> { head : Str, options : List(Str) }
 	usage_parts = |line| {
 		bytes = line.to_utf8()
-		var $groups = []
+		var $words = []
 		var $start = 0
 		var $depth = 0
 		var $i = 0
@@ -424,19 +424,19 @@ SiteReference := [].{
 				$depth = $depth - 1
 			} else if b == ' ' and $depth == 0 {
 				if $i > $start {
-					$groups = $groups.append(Text.cut(bytes, $start, $i))
+					$words = $words.append(Text.cut(bytes, $start, $i))
 				}
 				$start = $i + 1
 			}
 			$i = $i + 1
 		}
-		groups = if (bytes.len() > $start) $groups.append(Text.rest(bytes, $start)) else $groups
+		words = if (bytes.len() > $start) $words.append(Text.rest(bytes, $start)) else $words
 		is_option = |group| group.starts_with("[-")
 		option = |group| {
 			again = if (group.ends_with("]…")) "…" else ""
 			"${group.drop_prefix("[").drop_suffix(again).drop_suffix("]")}${again}"
 		}
-		{ head: Str.join_with(groups.drop_if(is_option), " "), options: groups.keep_if(is_option).map(option) }
+		{ head: Str.join_with(words.drop_if(is_option), " "), options: words.keep_if(is_option).map(option) }
 	}
 
 	## rocx's commands as `rocx help` says them (Help's pages, D-172), as a Roc module
