@@ -67,8 +67,9 @@ function selfBuild(args) {
 
 let zigFound;
 
-/** Zig, for the browser's host and the C in a musl host: the system's (`zig` on PATH, e.g. from
- * Nix) when it is the Justfile's `zig_version`, else the one `just setup` put in .tools. */
+/** Zig, which the hosts' builds use (rocx-cli/Hosts.roc's `zig!` finds it the same way), for a test
+ * to check it is there: the system's (`zig` on PATH, e.g. from Nix) when it is the Justfile's
+ * `zig_version`, else the one `just setup` put in .tools. */
 export function zig() {
 	if (zigFound) return zigFound;
 	const pinned = /^zig_version := "(.*)"$/m.exec(readFileSync(join(root, "Justfile"), "utf8"))?.[1];
@@ -120,16 +121,6 @@ export function buildHost({ target = nativeTarget() } = {}) {
  * self-build --host cli`. */
 export function buildCliHost({ target = nativeTarget() } = {}) {
 	return selfBuild(["--host", "cli", "--target", target]);
-}
-
-/**
- * The server's host for `target` with `engines` alone of the database engines beside SQLite
- * (server/host's cargo features, D-104: [] for SQLite alone, ["turso"], ["postgres"]), in a cargo
- * target directory of its own, as rocx-cli's Hosts.release_platform! builds it in a clone: the
- * library's path (`rocx self-build --host server --engines …`).
- */
-export function buildHostEngines({ target, engines }) {
-	return selfBuild(["--host", "server", "--target", target, "--engines", engines.length === 0 ? "sqlite" : engines.join(",")]);
 }
 
 /** The browser's host (web/host, with rocx-engine and web/memory): the object Roc links each app's

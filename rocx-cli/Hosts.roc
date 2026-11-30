@@ -122,12 +122,26 @@ Hosts := [].{
 			text = Fs.read_or_empty!(Fs.join([rocx, "web", "platform", "${name}.roc"]))
 			to = Fs.join([rocx, "server", "platform", "${name}.roc"])
 			if !Fs.exists!(to) or Fs.read_or_empty!(to) != text {
-				_ = Fs.write!(to, text)
+				Hosts.write_whole!(to, text)
 			}
 		}
 		ignore = Fs.join([rocx, "server", "platform", ".gitignore"])
 		if Fs.read_or_empty!(ignore) != Hosts.shared_ignore {
-			_ = Fs.write!(ignore, Hosts.shared_ignore)
+			Hosts.write_whole!(ignore, Hosts.shared_ignore)
+		}
+	}
+
+	## `text` written to `path` whole or not at all, through a file beside it renamed into place: a
+	## compiler in another process may be reading it (the tests run at once).
+	write_whole! : Str, Str => {}
+	write_whole! = |path, text| {
+		partial = "${path}.${Env.pid!({}).to_str()}.tmp"
+		match Fs.write!(partial, text) {
+			Ok({}) => {
+				_ = File.rename!(partial, path)
+				{}
+			}
+			Err(_) => {}
 		}
 	}
 
