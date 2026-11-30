@@ -1,0 +1,109 @@
+// Other apps' server halves (`Wasm.respond!`, server/host's wasm.rs): an app (server/test/wasm) that
+// hands every request to a module, a tiny one built here from server/test/wasm/module (the exports
+// and imports an app's server half has, with no app), on a data directory of its own. The module is
+// compiled once and started once; it answers, reads and writes its database file under the host's
+// locks (requests at once on several instances each count), writes and deletes its journal; a crash
+// it guards is caught inside it; a loop with no end runs out of fuel and is a 502, and the module
+// answers the next request; memory past its cap is refused; a fetch reaches a URL it is allowed, by
+// address, and is refused one it isn't, and a name that leads to a private address.
+//
+// Needs the toolchain (`just setup`: Roc, Rust with wasm32, Zig).
+import { test, before, after } from "node:test";
+import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import { createServer } from "node:http";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { buildApp, buildHost, hasRust, roc, root, start, syncShared, zig } from "../build.mjs";
+
+let hasRoc = true;
+try {
+	roc();
+} catch {
+	hasRoc = false;
+}
+const skip = (!hasRoc && "no roc (run `just setup`, or set ROC)") || (!hasRust() && "no Rust (run `just setup`)");
+
+let dir;
+let server;
+let upstream;
+
+/** The test module, built for wasm32 (cargo's static library, linked by Zig's wasm-ld). */
+function buildModule(out) {
+	const crate = join(root, "server", "test", "wasm", "module");
+	const target = join(dir, "module-target");
+	const built = spawnSync("cargo", ["build", "--release", "--target", "wasm32-unknown-unknown", "--target-dir", target], { cwd: crate, encoding: "utf8" });
+	assert.equal(built.status, 0, built.stderr);
+	const exports = ["embedded_start", "embedded_scratch", "embedded_handle", "embedded_out_ptr", "embedded_out_len", "rocx_call", "__stack_pointer"].map((name) => `--export=${name}`);
+	const library = join(target, "wasm32-unknown-unknown", "release", "librocx_wasm_test_module.a");
+	const linked = spawnSync(zig(), ["wasm-ld", "--no-entry", "--whole-archive", library, "--allow-undefined", ...exports, "-o", out], { encoding: "utf8" });
+	assert.equal(linked.status, 0, linked.stderr);
+}
+
+before(async () => {
+	if (skip) return;
+	dir = mkdtempSync(join(tmpdir(), "rocx-wasm-"));
+	syncShared();
+	buildHost();
+	const module = join(dir, "test.wasm");
+	buildModule(module);
+	const executable = join(dir, "server");
+	buildApp(join(root, "server", "test", "wasm", "main.roc"), executable);
+	// What the module may fetch: this test's own server, by address, and by a name for it.
+	upstream = createServer((request, response) => response.end(`upstream: ${request.url}`));
+	await new Promise((resolve) => upstream.listen(0, "127.0.0.1", resolve));
+	const port = upstream.address().port;
+	const context = join(dir, "context");
+	writeFileSync(context, [module, join(dir, "projects", "acme"), `http://127.0.0.1:${port}/allowed/`, `http://localhost:${port}/`].join("\n"));
+	mkdirSync(join(dir, "run"));
+	process.chdir(join(dir, "run"));
+	server = await start(executable, ["--context-file", context]);
+});
+
+after(async () => {
+	await server?.stop();
+	upstream?.close();
+	if (dir) rmSync(dir, { recursive: true, force: true });
+});
+
+const get = async (path) => {
+	const response = await fetch(`${server.url}${path}`);
+	return { status: response.status, text: await response.text() };
+};
+
+test("wasm: a module answers, compiled and started once", { skip }, async () => {
+	assert.deepEqual(await get("/hello?x=1"), { status: 200, text: "hello from the module: GET /hello?x=1" });
+	assert.deepEqual(await get("/nope"), { status: 404, text: "no such path" });
+	assert.equal(server.said().match(/wasm: compiled/g)?.length, 1);
+	assert.equal(server.said().match(/the test module started/g)?.length, 1);
+});
+
+test("wasm: its database file, under the host's locks, from several instances at once", { skip }, async () => {
+	const first = Number((await get("/count")).text);
+	await Promise.all(Array.from({ length: 40 }, () => get("/count")));
+	assert.equal(Number((await get("/count")).text), first + 41);
+	assert.deepEqual(await get("/journal"), { status: 200, text: "journal there: 1, gone after: 1" });
+});
+
+test("wasm: a crash it guards is caught inside it; a loop with no end runs out, and the next request is answered", { skip }, async () => {
+	assert.deepEqual(await get("/crash"), { status: 500, text: "crashed, and caught: 1" });
+	const spun = await get("/spin");
+	assert.equal(spun.status, 502);
+	assert.match(spun.text, /the app stopped: it ran out of (fuel|time)/);
+	assert.equal((await get("/hello")).status, 200);
+});
+
+test("wasm: memory past the instance's cap is refused", { skip }, async () => {
+	assert.deepEqual(await get("/grow"), { status: 200, text: "grown: 4294967295" });
+});
+
+test("wasm: a fetch reaches what it is allowed, and nothing else", { skip }, async () => {
+	const port = upstream.address().port;
+	assert.deepEqual(await get(`/fetch?http://127.0.0.1:${port}/allowed/x`), { status: 200, text: "fetched: 200" });
+	assert.deepEqual(await get(`/fetch?http://127.0.0.1:${port}/other`), { status: 200, text: "fetched: -1" });
+	assert.deepEqual(await get("/fetch?http://example.com/"), { status: 200, text: "fetched: -1" });
+	// Allowed by name, but the name leads to this machine.
+	assert.deepEqual(await get(`/fetch?http://localhost:${port}/`), { status: 200, text: "fetched: -1" });
+	assert.match(server.said(), /localhost is a private address/);
+});

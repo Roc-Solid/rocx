@@ -1401,6 +1401,49 @@ pub extern "C" fn roc_host_http_send(
     }
 }
 
+/// Another app's server half answers a request (`Wasm.respond!`): `crate::wasm` runs its module on a
+/// thread for blocking work, the call paused meanwhile.
+#[unsafe(no_mangle)]
+pub extern "C" fn roc_host_wasm_respond(
+    module: RocStr,
+    data: RocStr,
+    http: RocStr,
+    method: RocStr,
+    target: RocStr,
+    headers: RocStr,
+    body: RocListWith<u8, false>,
+) -> HostHttpSendResult {
+    let _host = preempt::host();
+    let (module, data, http, method, target, headers, body) = (taken(module), taken(data), taken(http), taken(method), taken(target), taken(headers), taken_bytes(body));
+    #[cfg(feature = "wasm")]
+    let answered = {
+        let asked = crate::wasm::Asked { module, data, http: http.lines().filter(|line| !line.is_empty()).map(str::to_string).collect(), method, target, headers, body };
+        wait(async move {
+            let runtime = tokio::runtime::Handle::current();
+            tokio::task::spawn_blocking(move || crate::wasm::respond(asked, runtime)).await.unwrap_or_else(|_| Err("the host panicked".into()))
+        })
+    };
+    #[cfg(not(feature = "wasm"))]
+    let answered: Result<Answered2, String> = {
+        let _ = (module, data, http, method, target, headers, body);
+        Err("this server's host was built without wasm (its `wasm` feature)".into())
+    };
+    match answered {
+        Ok(answer) => {
+            let answered = Answered { body: roc_bytes(&answer.body), headers: roc_str(&answer.headers), status: answer.status };
+            HostHttpSendResult { payload: HostHttpSendResultPayload { ok: ManuallyDrop::new(answered) }, tag: HostHttpSendResultTag::Ok }
+        }
+        Err(why) => HostHttpSendResult { payload: HostHttpSendResultPayload { err: ManuallyDrop::new(roc_str(&why)) }, tag: HostHttpSendResultTag::Err },
+    }
+}
+
+#[cfg(not(feature = "wasm"))]
+struct Answered2 {
+    status: u16,
+    headers: String,
+    body: Vec<u8>,
+}
+
 /// The time a request may take: `timeout_ms` (0: no limit), and no longer than the call's deadline.
 fn request_timeout(timeout_ms: u64) -> Option<Duration> {
     let timeout = (timeout_ms > 0).then(|| Duration::from_millis(timeout_ms));

@@ -1,0 +1,16 @@
+[package]
+name = "rocx-wasm-test-module"
+version = "0.1.0"
+edition = "2024"
+publish = false
+description = "A module for server/test/wasm.test.mjs: the imports and exports an app's server half has, with no app"
+
+[lib]
+path = "src/lib.rs"
+crate-type = ["staticlib"]
+
+[profile.release]
+opt-level = "s"
+panic = "abort"
+
+[workspace]

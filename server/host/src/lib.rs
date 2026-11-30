@@ -52,6 +52,8 @@ mod settings;
 mod tcp;
 mod timers;
 mod tls;
+#[cfg(feature = "wasm")]
+mod wasm;
 
 use std::ffi::{CStr, c_char, c_int};
 use std::time::Duration;

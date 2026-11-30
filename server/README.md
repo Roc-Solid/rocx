@@ -58,6 +58,7 @@ The Rust host (`host/src/`):
 | `channels.rs` | Channels: the tab's stream `GET /rocx/live` and `POST /rocx/live/send` (D-020, D-057). |
 | `actors.rs` | Actors: the router task, one mailbox per awake actor, timers. |
 | `timers.rs` | `Process`: intervals and stop hooks set at the start, run as calls of their own (D-151). |
+| `wasm.rs` | `Wasm`: other apps' server halves, wasm modules run by wasmtime (the `wasm` feature), each on a data directory of its own (below). |
 | `kv.rs` | `Kv`: values by key in memory. |
 | `blobs.rs` | Objects for packages/storage's `file:` and `memory:` buckets (D-047). |
 | `files.rs` | Plugins' files and the scripts every page loads (D-050). |
@@ -1060,6 +1061,40 @@ to 4 ms, chosen at random, so colliding writers spread out; after a thousand it 
 The host keeps one map behind one lock (`host/src/kv.rs`), and nothing is awaited while the lock
 is held. Expired entries go at the next operation. Past `--kv-max-mb` (64 MiB by default) the
 least recently read or written entries go, never the one just written.
+
+## Other apps' server halves: `Wasm`
+
+A server can answer some requests with another app: that app's server half built for wasm32, with
+a host of its own inside the module (its Roc, the engine, SQLite on a file the server gives it), run
+by wasmtime (`wasm.rs`, the host's `wasm` feature, in `rocx dev`'s host). The answering app's code
+can do only what the module's imports let it, which is little:
+
+- read and write two files of its data directory, its database and that database's journal, by
+  number, never by path; and take and give back that database's locks, which the server keeps for
+  the directory (SQLite's SHARED, RESERVED, PENDING and EXCLUSIVE), so several instances share it;
+- log (a line on the server's log, with the module's path), read the clock and chance, sleep;
+- fetch with GET the URLs the caller allows, each a prefix; a name that leads to a private address
+  (this machine, the local network, link-local) is refused, and redirects are answers.
+
+```roc
+match Wasm.respond!({ wasm: "apps/notes.wasm", data: "data/projects/acme", http: ["https://api.example.com/"] }, request) {
+    Ok(answer) => answer
+    Err(WasmErr(why)) => Server.response(502, [], why)
+}
+```
+
+A module is compiled when first asked for (again when its file changes) and kept. An instance is
+started once (`embedded_start`: its platform's start, migrations included, then its context) and
+kept idle, up to four for a module and directory, for the next request. Each instance has 128 MiB of
+memory at most; each request 20 billion units of fuel (about a second of computing) and ten seconds.
+An instance that traps (out of fuel or time, a crash it didn't catch) is thrown away, its locks with
+it, and the request is an `Err`; a crash its engine guards is caught inside it (the import `guarded`
+calls back into the module, and the server puts the module's stack pointer back), and is its own
+answer. wasmtime's traps don't use signals here (the host's coroutines have handlers of their own),
+so its code checks bounds itself.
+
+The module's side, what it exports and imports, is `server/test/wasm/module`'s, the smallest one;
+`server/test/wasm.test.mjs` runs it.
 
 ## Every so often, and as it stops: `Process` (D-151)
 

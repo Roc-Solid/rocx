@@ -72,7 +72,7 @@ platform ""
 			routes : List({ method : Str, path : Str, file : Str }),
 		}
 	}
-	exposes [Actor, AesGcm, Blobs, Browser, Channel, Context, Db, Endpoint, Env, Errored, Events, Html, Http, HttpStatusCode, Kv, Leave, Live, Loading, Log, Middleware, Navigate, P256, Plugin, Process, Random, Repeat, Router, Search, Server, Solid, Submission, Submissions, Tcp, Time, Title, Transition]
+	exposes [Actor, AesGcm, Blobs, Browser, Channel, Context, Db, Endpoint, Env, Errored, Events, Html, Http, HttpStatusCode, Kv, Leave, Live, Loading, Log, Middleware, Navigate, P256, Plugin, Process, Random, Repeat, Router, Search, Server, Solid, Submission, Submissions, Tcp, Time, Title, Transition, Wasm]
 	packages {}
 	provides {
 		"roc_actor": actor_for_host!,
@@ -186,6 +186,7 @@ platform ""
 		"roc_host_tcp_read_within": Host.tcp_read_within!,
 		"roc_host_tcp_start_tls": Host.tcp_start_tls!,
 		"roc_host_tcp_write": Host.tcp_write!,
+		"roc_host_wasm_respond": Host.wasm_respond!,
 		"roc_host_zone_offset": Host.zone_offset!,
 		"roc_interval": Host.interval!,
 		"roc_is_pending": Host.is_pending!,
@@ -283,6 +284,7 @@ import Search
 import Leave
 import Navigate
 import Transition
+import Wasm
 
 ## A request as the host hands it over, everything it knows of it in one record: its method, its
 ## target (the path, and a query after a `?`), its headers (a `name: value` a line), its body, the

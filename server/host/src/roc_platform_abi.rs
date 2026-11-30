@@ -4029,6 +4029,21 @@ pub struct HostTcpWriteArgs {
     pub arg1: RocListWith<u8, false>,
 }
 
+/// Arguments for Host.wasm_respond!
+/// Roc signature: Str, Str, Str, Str, Str, Str, List(U8) => Try({ body : List(U8), headers : Str, status : U16 }, Str)
+/// Refcounted fields are owned by the hosted function.
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct HostWasmRespondArgs {
+    pub arg0: RocStr,
+    pub arg1: RocStr,
+    pub arg2: RocStr,
+    pub arg3: RocStr,
+    pub arg4: RocStr,
+    pub arg5: RocStr,
+    pub arg6: RocListWith<u8, false>,
+}
+
 /// Arguments for Host.zone_offset!
 /// Roc signature: Str, I64 => Try(I64, Str)
 /// Refcounted fields are owned by the hosted function.
@@ -4535,6 +4550,10 @@ pub type HostTcpStartTlsResultTag = HostBlobCheckResultTag;
 pub type HostTcpWriteResult = HostBlobCheckResult;
 pub type HostTcpWriteResultPayload = HostBlobCheckResultPayload;
 pub type HostTcpWriteResultTag = HostBlobCheckResultTag;
+pub type HostWasmRespondResult = HostHttpSendResult;
+pub type HostWasmRespondResultPayload = HostHttpSendResultPayload;
+pub type HostWasmRespondResultTag = HostHttpSendResultTag;
+pub type HostWasmRespondOk = AnonStruct3ed536693d8b85f3;
 pub type ActorForHostOk = AnonStruct47ce055eccfb1f9d;
 pub type DropFeedForHostArg0 = AnonStruct608867a33f852b1e;
 pub type PlatformIsolatedForHostResult = IsolatedForHostResult;
@@ -6281,6 +6300,20 @@ unsafe extern "C" {
     ///     unsafe { arg1.decref(roc_host); }
     /// The result is owned by Roc: return exactly one owned reference.
     pub fn roc_host_tcp_write(arg0: u64, arg1: RocListWith<u8, false>) -> HostBlobCheckResult;
+
+    /// Hosted symbol for Host.wasm_respond!
+    /// Roc signature: Str, Str, Str, Str, Str, Str, List(U8) => Try({ body : List(U8), headers : Str, status : U16 }, Str)
+    /// Owned arguments. Release each exactly once before returning, unless it is
+    /// moved into storage or into the result:
+    ///     unsafe { arg0.decref(roc_host); }
+    ///     unsafe { arg1.decref(roc_host); }
+    ///     unsafe { arg2.decref(roc_host); }
+    ///     unsafe { arg3.decref(roc_host); }
+    ///     unsafe { arg4.decref(roc_host); }
+    ///     unsafe { arg5.decref(roc_host); }
+    ///     unsafe { arg6.decref(roc_host); }
+    /// The result is owned by Roc: return exactly one owned reference.
+    pub fn roc_host_wasm_respond(arg0: RocStr, arg1: RocStr, arg2: RocStr, arg3: RocStr, arg4: RocStr, arg5: RocStr, arg6: RocListWith<u8, false>) -> HostHttpSendResult;
 
     /// Hosted symbol for Host.zone_offset!
     /// Roc signature: Str, I64 => Try(I64, Str)
