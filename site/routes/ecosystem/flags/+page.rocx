@@ -1,0 +1,176 @@
+import pf.Html
+import ../../../Demos/FlagsRules
+import ../../../Demos/FlagsCheckout
+import ../../../Ui/Code
+import ../../../Ui/Heading
+import ../../../Generated/Sources
+import ../../../Generated/Paths
+import ../../../Ui/PageHero
+import ../../../Ui/TableWrap
+
+## The flags package's page: feature flags defined in code, decided alike on the server and in the
+## browser, and overridden while the server runs. Its tables are the package's own answers, worked
+## out when the site is built.
+meta = {
+	title: "Feature flags",
+	description: "Feature flags for Roc Solid apps: defined in code, rolled out by rule, decided alike on the server and in the browser, and overridden by an admin while the server runs.",
+	toc: [
+		{ id: "install", label: "Installing it" },
+		{ id: "rules", label: "Who has a flag on" },
+		{ id: "overrides", label: "Changed while the server runs" },
+		{ id: "server", label: "On the server" },
+		{ id: "page", label: "In a page" },
+		{ id: "modules", label: "The modules" },
+		{ id: "status", label: "Tested" },
+	],
+}
+
+view! = |_|
+	<>
+		<NoHydration>
+			<PageHero
+				kicker={[<>{"The ecosystem · "}</>, <code>packages/flags</code>]}
+				title="Feature flags, defined in code"
+			>
+				A new checkout for staff first, then a quarter of everyone, then everyone; maintenance mode for the
+				whole site at the flick of a switch. A flag is defined in code and decided by plain Roc, so the
+				server and the browser decide alike, and the tables on this page are the package's own answers,
+				worked out when the site was built.
+			</PageHero>
+
+			<Heading id="install">Installing it</Heading>
+			<p>
+				Name the package in your app's header (<code>main.roc</code>):
+				<code>{"flags: \"../packages/flags/main.roc\""}</code>. <code>FeatureFlags</code> needs the server
+				platform; the browser's half sees <code>Flag</code> and <code>Flags</code>, which need none.
+			</p>
+			<ul>
+				<li>In the server's modules (your middleware, your endpoints): <code>import flags.FeatureFlags</code>, and <code>flags.Flag</code> and <code>flags.Flags</code> for the flags themselves.</li>
+				<li>In a <code>.rocx</code> file: <code>import flags.Flagged</code>, which <code>rocx build</code> copies into the app.</li>
+				<li>
+					Optional: to keep overrides across a restart, an app with a database lists the package's
+					<a href={"${Paths.platform_server}#plugins"}>plugin</a>, <code>{"plugins: [FeatureFlags.plugin({})]"}</code>.
+				</li>
+			</ul>
+
+			<Heading id="rules">Who has a flag on</Heading>
+			<p>
+				A flag is defined in code: its name, what it's for, and who has it on. A rule is on or off for
+				everyone (off is a kill switch), plus the users and groups it lists, plus a share of everyone else
+				signed in. A hash of the flag's name and the user's puts each user in or out of a rollout the same
+				way every time, so raising the share only adds people. An environment can have its own rule.
+			</p>
+			<Code title={Sources.flags_rule.file} source={Sources.flags_rule.rocx} numbers={Bool.False} />
+			<p>
+				Who has it on, as <code>Flags.is_on</code> answered when this page was built. A user's bucket, 0 to
+				99, is that hash (<code>Flags.bucket</code>): a rollout of 25 takes those below 25.
+			</p>
+			<TableWrap>
+				<FlagsRules />
+			</TableWrap>
+			<p>
+				ada is listed and bea is in staff, so they have it whatever their bucket. A signed-out visitor has
+				no id to hash, so a rollout reaches them only at 100. The environment is <code>APP_ENV</code> if
+				set, else <code>dev</code> under <code>--dev</code>, else <code>production</code>.
+			</p>
+
+			<Heading id="overrides">Changed while the server runs</Heading>
+			<p>
+				The code's rule is the default; an admin page can override it until it is reset. Overrides live in
+				the server's memory (<a href={Paths.platform_kv}>Kv</a>), so a restart brings back the code's rules.
+				To keep them across restarts and deploys, an app with a database lists
+				<code>{"FeatureFlags.plugin({})"}</code>: each override is also a row of its table
+				(<code>flags_overrides</code>, for Postgres, SQLite and Turso), read back as the server starts. Only
+				admins may set a rule: in the example, <code>Middlewares.admins</code> answers anyone else
+				<code>403</code>.
+			</p>
+			<Code title={Sources.flags_overrides.file} source={Sources.flags_overrides.rocx} />
+
+			<Heading id="server">On the server</Heading>
+			<p>
+				<code>{"FeatureFlags.is_on!(flag, { user, groups })"}</code> answers in an endpoint. Two middlewares
+				ride on a flag. <code>FeatureFlags.required(flag, who)</code> answers <code>404</code> to anyone
+				without it, as if the route weren't there. <code>{"FeatureFlags.maintenance({ flag, message, retry_after_s, except })"}</code>
+				answers every request <code>503</code> while its flag is on, with <code>Retry-After</code> and a small
+				page (text for a client that isn't a browser), except under the paths in <code>except</code>
+				(<code>/admin</code>, so you can turn it off again):
+			</p>
+			<Code title={Sources.flags_middlewares.file} source={Sources.flags_middlewares.rocx} />
+
+			<Heading id="page">In a page</Heading>
+			<p>
+				The server decides the visitor's flags once, in a GET endpoint the layout reads; a
+				<code>{"<Flagged>"}</code> shows its children only when its flag is on. The flags travel in the
+				rendered page, so the browser hydrates with the same values without asking again.
+			</p>
+			<Code title={Sources.flags_visitor.file} source={Sources.flags_visitor.rocx} />
+			<Code title={Sources.flags_layout.file} source={Sources.flags_layout.rocx} />
+			<Code title={Sources.flags_page.file} source={Sources.flags_page.rocx} />
+			<p>
+				This site has no server, so below the flags are decided as the site is built. ada is listed for the
+				new checkout; cy isn't, nor in the rollout's quarter:
+			</p>
+			<div class="flags-checkouts">
+				<FlagsCheckout who={{ user: "ada", groups: [] }} />
+				<FlagsCheckout who={{ user: "cy", groups: [] }} />
+			</div>
+			<Code title={Sources.flags_checkout.file} source={Sources.flags_checkout.rocx} />
+			<TableWrap>
+				<table>
+					<thead><tr><th>{"<Flagged>"} prop</th><th>Is</th></tr></thead>
+					<tbody>
+						<tr><td><code>name : Str</code></td><td>the flag's name</td></tr>
+						<tr><td><code>fallback : Html</code></td><td>what shows when the flag is off: nothing, unless given</td></tr>
+						<tr><td>children</td><td>what shows when the flag is on</td></tr>
+					</tbody>
+				</table>
+			</TableWrap>
+			<p>
+				<code>{"<FlagsContext value={…}>"}</code> is a <a href={"${Paths.components}#contexts"}>context</a>
+				that provides the flags to every <code>{"<Flagged>"}</code> under it (its file needs
+				<code>import pf.Context</code>). Without one, every flag is off. <code>Flags.enabled(values, name)</code>
+				reads one flag, where an <code>if</code> reads better.
+			</p>
+
+			<Heading id="modules">The modules</Heading>
+			<TableWrap>
+				<table>
+					<thead><tr><th>Module</th><th>What it does</th></tr></thead>
+					<tbody>
+						<tr><td><code>Flag</code></td><td>a flag in code: <code>Flag.define(name, about, rule)</code>, <code>.in_env(env, rule)</code></td></tr>
+						<tr><td><code>Flags</code></td><td>rules (<code>on</code>, <code>off</code>, <code>rollout(percent)</code>, <code>only(users, groups)</code>), <code>is_on</code>, <code>values</code>, <code>enabled</code>, <code>set</code> and <code>reset</code> for overrides, <code>describe</code> for an admin page</td></tr>
+						<tr><td><code>FeatureFlags</code></td><td>the flags while the server runs: the plugin, the two middlewares, the overrides (the server compiles it alone)</td></tr>
+					</tbody>
+				</table>
+			</TableWrap>
+			<Code title={Sources.flags_api.file} source={Sources.flags_api.rocx} numbers={Bool.False} />
+			<p>
+				The <a href="https://github.com/Roc-Solid/rocx/blob/master/packages/flags/README.md">package's
+				README</a> has the whole API in one place.
+			</p>
+
+			<Heading id="status">Tested</Heading>
+			<p>
+				<code>Flag</code> and <code>Flags</code> are tested by their <code>expect</code>s, and the rest in
+				<code>packages/flags/example/</code>, asked over HTTP. Its admin endpoint answers <code>403</code> to
+				anyone but an admin. Overrides turn its feature route and maintenance mode on and off while it runs,
+				and outlive a restart in its SQLite file.
+			</p>
+		</NoHydration>
+	</>
+
+<style>
+	.flags-checkouts {
+		display: grid;
+		grid-template-columns: repeat(auto-fit, minmax(min(100%, max(14rem, calc((100% - var(--space-3)) / 2))), 1fr));
+		gap: var(--space-3);
+		margin: var(--space-4) 0;
+	}
+
+	.flags-checkouts p {
+		margin: 0;
+		padding: var(--space-3) var(--space-4);
+		border-radius: var(--radius);
+		background: var(--bg-raised);
+	}
+</style>

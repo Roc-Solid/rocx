@@ -195,7 +195,7 @@ on_settled!(|| store.follow!(I18n.start(Local.read!("app.language"), Browser.lan
 
 **Recommended.** a: an app with no server writes one line, and the device's language is the
 package's business (`Intl.choose` over `Browser.languages!`). It needs `kept!` and `keep!` as
-functions, so intl doesn't depend on packages/local. Its store also says whether it has settled, so
+functions, so intl doesn't depend on packages/device. Its store also says whether it has settled, so
 an app can hold its picker back until it shows the right language (Rack does).
 
 **Depends on it:** examples/rack's layout. **Undo:** drop `device_store!`; apps build their store.

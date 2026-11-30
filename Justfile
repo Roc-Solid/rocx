@@ -380,7 +380,7 @@ deploy-pages: site
 # platform's modules, the pages and their components, the highlighter: site/main.roc imports them
 # all; and every package's, packages/*/main.roc); the web platform in Node and a browser; the site
 # in a browser, served by the native server; the server platform; packages/testing's and
-# packages/posthog's own tests, and packages/guard's example's, against an app each builds (once
+# packages/posthog's own tests, and the package examples', against an app each builds (once
 # the server's host is). One file at a time: the web platform's tests and the site's both build its
 # host. The browser tests run in Chromium and in Gecko (see web/test/browser.mjs; ROCX_ENGINES runs
 # one); the server platform's Postgres, jobs, cron and actors tests, and packages/testing's and
@@ -406,7 +406,7 @@ test-web: server-host
     ROC={{ roc }} node --test --test-concurrency=1 'web/test/*.test.mjs' 'site/test/*.test.mjs'
 
 # `just test`'s third part: the server platform, and packages/testing's, packages/posthog's and
-# packages/slack's, and the guard, push, auth, stripe, ai, video and websocket examples' tests
+# packages/slack's, and the guard, flags, push, auth, stripe, ai, video and websocket examples' tests
 # against an app each builds,
 # packages/headless's (a Roc program driving Chromium), and `rocx new`'s template's (an app made
 # from templates/app/ for each database: DATABASE_URL for their Postgres), its browser's half too
@@ -414,7 +414,7 @@ test-web: server-host
 # runs it).
 test-server: server-host web-host
     ROC={{ roc }} node --test 'server/test/*.test.mjs'
-    ROC={{ roc }} node --test 'packages/testing/test/*.test.mjs' 'packages/posthog/test/*.test.mjs' 'packages/guard/example/test/*.test.mjs' 'packages/push/example/test/*.test.mjs' 'packages/auth/example/test/*.test.mjs' 'packages/stripe/example/test/*.test.mjs' 'packages/ai/example/test/*.test.mjs' 'packages/slack/test/*.test.mjs' 'packages/video/example/test/*.test.mjs' 'packages/websocket/example/test/*.test.mjs' 'packages/headless/test/*.test.mjs'
+    ROC={{ roc }} node --test 'packages/testing/test/*.test.mjs' 'packages/posthog/test/*.test.mjs' 'packages/guard/example/test/*.test.mjs' 'packages/flags/example/test/*.test.mjs' 'packages/push/example/test/*.test.mjs' 'packages/auth/example/test/*.test.mjs' 'packages/stripe/example/test/*.test.mjs' 'packages/ai/example/test/*.test.mjs' 'packages/slack/test/*.test.mjs' 'packages/video/example/test/*.test.mjs' 'packages/websocket/example/test/*.test.mjs' 'packages/headless/test/*.test.mjs'
     ROC={{ roc }} node --test 'templates/test/*.test.mjs'
 
 # `just test`'s fourth part: rocx-engine's own tests (engine/, D-158) as the phones' dev client

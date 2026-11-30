@@ -6,12 +6,9 @@ import pf.Env
 import pf.Log
 import Checks
 import ClientIp
-import Flag
-import Flags
 import Ip
 import RateLimit
 import Security
-import FlagStore
 import Kept
 
 ## Guards, as middleware: each runs around a request, and lets it on or refuses it. Name them in
@@ -21,7 +18,6 @@ import Kept
 ##     # Middlewares.roc
 ##     default = Guard.security_headers(Security.defaults)
 ##         .then(Guard.body_limit(1_000_000))
-##         .then(Guard.maintenance({ flag: Features.maintenance, message: "Back soon.", retry_after_s: 600, except: ["/admin"] }))
 ##
 ##     login_limit = Guard.rate_limit("login", RateLimit.per_minute(5), Guard.ip(Hops(1)))
 ##
@@ -164,35 +160,6 @@ Guard := [].{
 	## not in it. `Ip.cidrs` reads the lists; `trust` says how to find the client's address.
 	ips : { allow : List(Ip.Cidr), deny : List(Ip.Cidr), trust : ClientIp.Trust } -> Middleware(c, c)
 	ips = |{ allow, deny, trust }| checked(|request, _| Checks.ips({ allow, deny }, ClientIp.of(trust, peer(request), request.headers)))
-
-	## While `flag` is on (an admin turns it on: `FlagStore.set!`), every request but those under
-	## `except` (`/admin`, to turn it off again; `/health`) is answered 503, with `message` (a page
-	## for a browser) and `Retry-After`.
-	maintenance : { flag : Flag, message : Str, retry_after_s : U64, except : List(Str) } -> Middleware(c, c)
-	maintenance = |config|
-		Middleware.make(
-			|request, context, next!| {
-				spared = config.except.any(|prefix| request.path == prefix.drop_suffix("/") or request.path.starts_with("${prefix.drop_suffix("/")}/"))
-				if !spared and FlagStore.is_on!(config.flag, Flags.anyone) {
-					answered(Checks.maintenance(config.message, config.retry_after_s, Server.wants_html(request)))
-				} else {
-					next!(request, context)
-				}
-			},
-		)
-
-	## Only for those who have `flag` on (`who` reads them from the context); anyone else is
-	## answered 404, as if the route weren't there.
-	feature : Flag, (c -> Flags.Who) -> Middleware(c, c)
-	feature = |flag, who|
-		Middleware.make(
-			|request, context, next!|
-				if FlagStore.is_on!(flag, who(context)) {
-					next!(request, context)
-				} else {
-					Server.refused(404, "Not found.")
-				},
-		)
 }
 
 ## A guard from a check: on when it passes, its refusal when it doesn't.

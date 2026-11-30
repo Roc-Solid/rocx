@@ -76,8 +76,8 @@ TODO.md.
   down in the background, or a phone that put the app to sleep, shows the right time again on its
   next tick. The interval is started in an effect that follows the clock, so the effect's cleanup
   stops it when the clock pauses or starts again.
-- **A session's end** plays `static/sounds/done.wav` (packages/audio), buzzes 300 ms on, 150 ms off,
-  300 ms on (packages/vibrate), and records a focus session with `use_action!`. After the action,
+- **A session's end** plays `static/sounds/done.wav`, buzzes 300 ms on, 150 ms off, 300 ms on (both
+  packages/device), and records a focus session with `use_action!`. After the action,
   the page's reads are read again, so today's count follows.
 - **The ring** is SVG: a circle whose `stroke-dasharray` is the share of time left, out of a
   `pathLength` of 1000, turned to start at the top. The time and the mode are `<text>` inside it.
@@ -138,8 +138,8 @@ Built in the platform for this app, so that the same page works on a phone:
 
 - **Sound and vibration on the phone.** `Browser.call!` had no native half on Android. The phone's
   host now has native handlers (`Calls.kt`): `audio.play` (Android's MediaPlayer) and
-  `vibrate.pattern` (its Vibrator). Vibration is a new package, packages/vibrate, whose browser half
-  is `navigator.vibrate`.
+  `vibrate.pattern` (its Vibrator). Vibration is a new package (packages/device's `Vibrate` since D-177),
+  whose browser half is `navigator.vibrate`.
 - **SVG on the phone.** An `<svg>` is one native view, drawn from shapes the host makes of it
   (`native/core/src/svg.rs`: paths made plain, arcs as curves, transforms, paint and dashes
   resolved).

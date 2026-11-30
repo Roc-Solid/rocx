@@ -1389,7 +1389,7 @@ type. It is the one call that answers where Roc asks (`Platform::ask`, outside t
 borrow, as the clock is read).
 
 - The page gives the function as `Engine.load(source, { asks: { "local.get"(arg) {…} } })` or on
-  `window.rocxAsks`; a plugin's script registers its own there (packages/local's `local.get` and
+  `window.rocxAsks`; a plugin's script registers its own there (packages/device's `local.get` and
   `local.set`). It is given the argument parsed and `{ under }`, as an effect is, and what it
   returns is written back as JSON (`js_ask`, the answer in the result buffer). A function that
   returns nothing (`undefined`) is unanswered.
@@ -1399,7 +1399,7 @@ borrow, as the clock is read).
 - The server's render has no page: everything is unanswered there. So reading what the device
   keeps while the page hydrates would make the browser's first render differ from the server's
   (a `Mismatch` where a branch or a row differs). Ask after it, in an effect's apply
-  (`on_settled!`), as packages/local does.
+  (`on_settled!`), as packages/device does.
 - On a phone the shell answers by the same names (AGENTS.md, "Ecosystem packages on every target").
 - Names beginning with `rocx:` are rocx's own questions, answered by engine.js (`builtinAsks`) and on
   a phone by rocx-native, never by a page's script. `rocx:languages` is `Browser.languages!` (D-164):

@@ -380,7 +380,7 @@ The app's pages are all in its library; a navigation goes where the browser's wo
 - **An app with no server** (`build.sh --no-server`, Android's and iOS's) has the address `none`,
   which rocx-native makes `nav::NO_SERVER` (`http://no-server.invalid`): a request is answered at
   once with "this app has no server", with no thread and no network. examples/rack keeps its data
-  on the device (packages/local, `Browser.ask!`: D-159).
+  on the device (packages/device, `Browser.ask!`: D-159).
 - **The query alone changing** is made in place, as the browser's is: the reads whose URL changed ask
   their endpoints (1–3 ms on the Mac runner); a page that read the location once is fetched instead.
 - **What navigates**: a tap on an `<a href>` (a text view's link is a run of its own, a
@@ -839,8 +839,8 @@ the page functions apps commonly register, done on the engine's document with th
 take in a browser (`calls.rs`, D-138): `focus { selector }`, `click { selector }`, `reveal {
 selector }`, `go { url }` and `replace_query { drop }`. Kotlin's: `clipboard.write` (`{ text }` on
 the clipboard, D-139), `audio.play`
-(packages/audio's `Audio.play!`: a MediaPlayer, the sound fetched from the app's server when its URL
-is a path) and `vibrate.pattern` (packages/vibrate's `Vibrate.pattern!`: Android's `Vibrator`, the
+(packages/device's `Audio.play!`: a MediaPlayer, the sound fetched from the app's server when its URL
+is a path) and `vibrate.pattern` (packages/device's `Vibrate.pattern!`: Android's `Vibrator`, the
 pattern as a waveform; the manifest asks for `VIBRATE`). A name with no handler is logged ("the push
 plugin has no native half on this platform"), as the browser logs an effect no script registered.
 The Mac runner prints each call (`call audio.play {…}`).

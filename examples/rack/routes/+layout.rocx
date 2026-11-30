@@ -5,7 +5,7 @@ import pf.Solid exposing [create_signal!, create_signal_with!, on_settled!]
 import pf.Router
 import intl.Intl
 import intl.Language
-import local.Local
+import device.Local
 import ../I18n
 import ../Generated/Paths
 import ../Generated/Styles

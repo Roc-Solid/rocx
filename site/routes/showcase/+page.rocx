@@ -117,7 +117,7 @@ view! = |_|
 				<code>update</code> is pure, so it can't make a sound. The next game names its step's sound
 				instead (<code>"eat"</code>, <code>"die"</code>, or nothing), which a test can check, and the
 				handler that sets the game plays it with <code>Audio.play!</code>, from the
-				<a href={Paths.ecosystem_audio}>audio</a> plugin package (its script in the page plays it):
+				<a href={Paths.ecosystem_device}>device</a> package's audio plugin (its script in the page plays it):
 			</p>
 			<Code title={Sources.demo_snake.file} source={"go! = |next| {\n\tset_game!(next)\n\tif (!next.muted and !next.sound.is_empty()) Audio.play!(\"/sounds/\${next.sound}.wav\") else {}\n}"} numbers={Bool.False} />
 			<p>

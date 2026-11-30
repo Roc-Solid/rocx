@@ -1,9 +1,7 @@
 import pf.Html
-import guard.Flagged
 
+## The page a plain form on it posts from (/login), so a refused post comes back to it.
 view! = |_|
-	<section>
-		<Flagged name="new_checkout" fallback={<p id="old">The old checkout</p>}>
-			<p id="new">The new checkout</p>
-		</Flagged>
-	</section>
+	<form method="post" action="/login">
+		<button>Sign in</button>
+	</form>

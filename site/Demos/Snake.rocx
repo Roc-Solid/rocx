@@ -1,6 +1,6 @@
 import pf.Html
 import pf.Solid exposing [create_signal!]
-import audio.Audio
+import device.Audio
 import Random
 
 ## Snake. Arrow keys or WASD steer, Space pauses, M mutes. Four levels: Easy, Medium and Hard each

@@ -1,4 +1,4 @@
-import Hash
+import crypto.Hash
 import RateLimit
 
 ## A rate limit's clients, by key (an address, a user, a route), each with what the limit keeps

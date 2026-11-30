@@ -197,10 +197,10 @@ function app(database, fake) {
 	const providers = [
 		"Auth.google",
 		"Auth.github",
-		`Auth.oidc({ name: "test", label: "Test", issuer: "${fake}", authorize_url: "${fake}/authorize", token_url: "${fake}/token", client_id_env: "TEST_CLIENT_ID", client_secret_env: "TEST_CLIENT_SECRET" })`,
-		`{ ..Auth.github, name: "hub", label: "Hub", flow: GitHub("${fake}/api"), authorize_url: "${fake}/hub/authorize", token_url: "${fake}/hub/token", client_id_env: "HUB_CLIENT_ID", client_secret_env: "HUB_CLIENT_SECRET" }`,
+		`Auth.oidc({ name: "test", label: "Test", issuer: "${fake}", authorize_url: "${fake}/authorize", token_url: "${fake}/token", client_id!: |{}| Env.var!("TEST_CLIENT_ID") ?? "", client_secret!: |{}| Env.var!("TEST_CLIENT_SECRET") ?? "" })`,
+		`{ ..Auth.github, name: "hub", label: "Hub", flow: GitHub("${fake}/api"), authorize_url: "${fake}/hub/authorize", token_url: "${fake}/hub/token", client_id!: |{}| Env.var!("HUB_CLIENT_ID") ?? "", client_secret!: |{}| Env.var!("HUB_CLIENT_SECRET") ?? "" }`,
 		// Google as a phone's account sheet signs in at it (D-150): its keys at the stand-in.
-		`{ ..Auth.google, name: "native", label: "Native", flow: Oidc(["${fake}"]), authorize_url: "${fake}/authorize", token_url: "${fake}/token", client_id_env: "TEST_CLIENT_ID", client_secret_env: "TEST_CLIENT_SECRET", keys_url: "${fake}/certs" }`,
+		`{ ..Auth.google, name: "native", label: "Native", flow: Oidc(["${fake}"]), authorize_url: "${fake}/authorize", token_url: "${fake}/token", client_id!: |{}| Env.var!("TEST_CLIENT_ID") ?? "", client_secret!: |{}| Env.var!("TEST_CLIENT_SECRET") ?? "", keys_url: "${fake}/certs" }`,
 	];
 	// The providers are the app's list (Accounts.providers), which the plugin and the provider routes
 	// are both given (D-116).
@@ -692,7 +692,7 @@ for (const database of databases) {
 			);
 			assert.equal(offered.dev, false);
 			const google = await server.client().get("/auth/google?then=/private");
-			assert.equal(google.location, "/sign-in?error=provider&reason=Signing%20in%20with%20Google%20isn%27t%20set%20up%3A%20GOOGLE_CLIENT_ID%20is%20empty.&then=%2Fprivate");
+			assert.equal(google.location, "/sign-in?error=provider&reason=Signing%20in%20with%20Google%20isn%27t%20set%20up%3A%20it%20has%20no%20client%20id.&then=%2Fprivate");
 		});
 
 		/**

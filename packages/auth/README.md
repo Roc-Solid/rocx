@@ -103,12 +103,21 @@ Auth.Options := {
     two_factor : Bool ?? Bool.False,           # may users turn on two-factor sign-in (below)
     code_page : Str ?? "/sign-in/code",        # the app's page a sign-in waiting for its code goes to
     issuer : Str ?? "",                        # the name authenticator apps show ("": the public URL's host)
-    key_env : Str ?? "APP_SECRET",             # the app's secret, which the sealing key is derived from
-    apps : List(Str) ?? [],                    # phone apps signing in through a browser tab, by the URI each goes back to (below)
-    apps_env : Str ?? "AUTH_APPS",             # and more of them, from the environment, commas between
+    app_secret! : ({} => Str) ?? (APP_SECRET), # the app's secret, which the sealing key is derived from
+    apps : List(Str) ?? [],                    # phone apps signing in through a browser tab, by the URI each goes back to (below), with AUTH_APPS's
     seen_ms : U64 ?? 10_000,                   # how often who was seen is written (last_seen_at, below)
 }
 ```
+
+The plugin reads its secrets from the environment as the server starts, once, unless the app
+gives a function of its own (D-177), so a secret never sits in the code:
+
+| Variable | Or | What it is |
+| --- | --- | --- |
+| `APP_SECRET` | `app_secret! : {} => Str` | The app's secret, at least 32 characters, for two-factor sign-in ([below](#two-factor-sign-in)) |
+| `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | `Auth.google`'s `client_id!`, `client_secret!` | Its OAuth client ([Providers](#providers)) |
+| `GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET` | `Auth.github`'s `client_id!`, `client_secret!` | Its OAuth app |
+| `AUTH_APPS` | `apps` (both count) | More phone apps that sign in through a browser tab, commas between |
 
 `at` is where the app put its route files: the plugin makes its links (a mailed link's URL) and a
 provider's redirect URI with it. It doesn't move the routes; the files' folder does. Keep
@@ -461,7 +470,7 @@ code isn't looked at), which a route answers with a 429.
 route that wants it (an admin's) refuses those without it, as the example's `/admin` does.
 
 **The secret at rest** is sealed with the platform's `AesGcm` under a key derived (HKDF-SHA256)
-from the app's secret, `APP_SECRET` (`key_env`), at least 32 characters (`openssl rand -hex 32`),
+from the app's secret, `APP_SECRET` (or the plugin's `app_secret!`), at least 32 characters (`openssl rand -hex 32`),
 with the user's id sealed beside it, so a row moved to another user doesn't open. With
 `two_factor`, the server doesn't start without it, but under `--dev`, where a development secret
 stands in (said on the log). Changing it makes every authenticator's secret unreadable: their codes
@@ -478,8 +487,8 @@ Auth.Provider : {
     token_url : Str,
     scopes : List(Str),
     params : List((Str, Str)),                  # more for its authorization endpoint
-    client_id_env : Str,                        # the environment variables with the client's id
-    client_secret_env : Str,                    # and secret
+    client_id! : {} => Str,                     # the client's id, called once as the server starts
+    client_secret! : {} => Str,                 # and its secret
     keys_url : Str,                             # its signing keys (a JWK Set): a phone's ID tokens checked by them; "" none
 }
 ```
@@ -488,11 +497,13 @@ Auth.Provider : {
 | --- | --- | --- |
 | `Auth.google` (asks which account: `prompt=select_account`; its keys at `https://www.googleapis.com/oauth2/v3/certs`, for a phone's ID token) | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | `<public URL>/auth/google/callback` |
 | `Auth.github` | `GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET` | `<public URL>/auth/github/callback` |
-| `Auth.oidc({ name, label, issuer, authorize_url, token_url, client_id_env, client_secret_env })` (no `keys_url`: `{ ..Auth.oidc({ … }), keys_url: "<its jwks_uri>" }` gives it one) | as given | `<public URL>/auth/<name>/callback` |
+| `Auth.oidc({ name, label, issuer, authorize_url, token_url, client_id!, client_secret! })` (no `keys_url`: `{ ..Auth.oidc({ … }), keys_url: "<its jwks_uri>" }` gives it one) | what its two functions answer | `<public URL>/auth/<name>/callback` |
 
 The public URL is the server's (`--public-url`, `PUBLIC_URL`), never a request's `Host`. A record
-update changes any part: `{ ..Auth.google, client_id_env: "ACME_GOOGLE_ID" }`. A provider whose client
-id is empty isn't offered (`Auth.providers!` leaves it out), and its route sends the browser back
+update changes any part: `{ ..Auth.google, client_id!: |{}| Vault.google_id!({}) }`, or
+`|{}| Env.var!("ACME_GOOGLE_ID") ?? ""` for another variable. The plugin's start calls each
+provider's two functions once and keeps what they answer. A provider whose client id is empty isn't
+offered (`Auth.providers!` leaves it out), and its route sends the browser back
 to the sign-in page saying so. Don't name a provider `link`, `code`, `dev`, `sign-out` or `app`:
 those are the other steps' paths.
 

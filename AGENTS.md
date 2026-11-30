@@ -211,7 +211,7 @@ simulator so far). On each one it should either work or say clearly what it does
   - On Android, a native handler with the same name handles it: `native/android/…/Calls.kt` for
     calls (`Calls.call`) and questions (`Calls.answer`), or an element or page half for scripts.
   - On iOS, the shell (`native/ios/src/shell.rs`, `Ios::call` and `Ios::ask`) answers only
-    `clipboard.write` and packages/local's `local.get` and `local.set` so far (rocx-native answers
+    `clipboard.write` and packages/device's `local.get` and `local.set` so far (rocx-native answers
     rocx's own calls, such as `Browser.focus!`, on both phones), and has no element or page halves
     yet (TODO.md).
 - Keep that contract to a name and JSON arguments, with nothing only a browser has, so an iOS half
@@ -220,7 +220,7 @@ simulator so far). On each one it should either work or say clearly what it does
   desktop browser, for example), and the README says so.
 - A native-only feature ends up in an app only when the app uses it.
 - The package's README has an "On a phone" section that says what each target does. See
-  `packages/audio`, `packages/vibrate` and `packages/local`.
+  `packages/device`, one section for each of its features.
 
 ## Docs and commits
 

@@ -4,7 +4,7 @@ import pf.Title
 import pf.Solid exposing [create_effect!, create_memo!, create_signal!, use_context!]
 import intl.Intl
 import intl.Language
-import local.Local
+import device.Local
 import ../../Rack
 import ../../I18n
 import ../../Generated/Paths

@@ -39,6 +39,13 @@ is the reference.
    key can only be sent to with that pair. Outside `--dev`, if a key or the subject is missing, or
    the keys aren't a pair, the server doesn't start, and says why and how to make a pair.
 
+   The plugin reads the three as the server starts, unless its option gives them (D-177): a
+   function, called once then, so the private key never sits in the code.
+
+   | Variables | Or the option | What they are |
+   |---|---|---|
+   | `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT` | `keys! : {} => { public_key : Str, private_key : Str, subject : Str }` | The pair, in base64url, and the contact push services are given (`Push.plugin({ keys!: \|{}\| Vault.vapid_keys!({}) })`) |
+
 2. **The plugin.** Name the package in the app's header and list its plugin, with the jobs plugin
    (`packages/jobs`), whose workers run the `push.deliver` job:
 
@@ -101,7 +108,7 @@ everyone.
 
 ### The endpoints
 
-`Push.plugin({})` has no options and no routes (D-116). The endpoints are the app's route files,
+`Push.plugin({})` has one option, `keys!` (above), and no routes (D-116). The endpoints are the app's route files,
 each calling a handler, behind the middleware of the folder they are in:
 
 ```roc

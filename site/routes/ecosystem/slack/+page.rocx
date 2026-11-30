@@ -47,7 +47,11 @@ view! = |_|
 				<code>SLACK_SIGNING_SECRET</code> for the Events API, in the environment or the <code>.env</code>
 				that <code>rocx dev</code> reads. Without a bot token the server doesn't start, except under
 				<code>--dev</code>, where it logs <code>Slack off</code>; an app whose bot is optional says
-				<code>{"required: Bool.False"}</code>, and starts with the bot off. Once started it says who the bot is:
+				<code>{"required: Bool.False"}</code>, and starts with the bot off. The plugin's options can give each
+				credential instead, as a function called once as the server starts
+				(<code>{"bot_token!: |{}| Vault.slack_token!({})"}</code>, <code>app_token!</code>,
+				<code>signing_secret!</code>), so a secret never sits in the code; <code>api_url</code>
+				(<code>SLACK_API_URL</code>) is a value. Once started it says who the bot is:
 			</p>
 			<Code source={"Slack bot @helpdesk (U0123ABC), hearing events over Socket Mode"} plain numbers={Bool.False} />
 

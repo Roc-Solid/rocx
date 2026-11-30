@@ -116,17 +116,19 @@ view! = |_|
 
 			<Heading id="where">Where they go</Heading>
 			<p>
-				Give each option to <code>{"PostHog.plugin({ … })"}</code>, or set the first three in the environment;
-				code wins.
+				Set the first three in the environment, or give them in <code>{"PostHog.plugin({ … })"}</code>,
+				which wins. The key is the project's credential, so its option is a function, called once as the
+				server starts (<code>{"key!: |{}| Vault.posthog_key!({})"}</code>); the others are values,
+				<code>""</code> for the variable.
 			</p>
 			<TableWrap>
 				<table>
-					<thead><tr><th>Option</th><th>Environment</th><th>Default</th></tr></thead>
+					<thead><tr><th>Variable</th><th>Or the option</th><th>Default</th></tr></thead>
 					<tbody>
-						<tr><td><code>key</code></td><td><code>POSTHOG_KEY</code></td><td>none: reporting is off</td></tr>
-						<tr><td><code>host</code></td><td><code>POSTHOG_HOST</code></td><td><code>https://us.i.posthog.com</code> (use <code>https://eu.i.posthog.com</code> for EU Cloud)</td></tr>
-						<tr><td><code>release</code></td><td><code>POSTHOG_RELEASE</code></td><td>none; set it to the commit a build is from</td></tr>
-						<tr><td><code>interval_ms</code></td><td></td><td><code>10000</code> (at least 100)</td></tr>
+						<tr><td><code>POSTHOG_KEY</code></td><td><code>{"key! : {} => Str"}</code></td><td>none: reporting is off</td></tr>
+						<tr><td><code>POSTHOG_HOST</code></td><td><code>host</code></td><td><code>https://us.i.posthog.com</code> (use <code>https://eu.i.posthog.com</code> for EU Cloud)</td></tr>
+						<tr><td><code>POSTHOG_RELEASE</code></td><td><code>release</code></td><td>none; set it to the commit a build is from</td></tr>
+						<tr><td></td><td><code>interval_ms</code></td><td><code>10000</code> (at least 100)</td></tr>
 					</tbody>
 				</table>
 			</TableWrap>

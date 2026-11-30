@@ -53,8 +53,10 @@ view! = |_|
 			</p>
 			<p>
 				<strong>1. The plugin and the webhook.</strong> List the plugin, for its tables. The server needs
-				<code>STRIPE_SECRET_KEY</code> and <code>STRIPE_WEBHOOK_SECRET</code> to start. Under <code>--dev</code>
-				it starts without them, with Stripe off. The example's own <code>init!</code> refuses to start without
+				<code>STRIPE_SECRET_KEY</code> and <code>STRIPE_WEBHOOK_SECRET</code> to start, or the plugin's
+				<code>secret_key!</code> and <code>webhook_secret!</code>, functions called once as it starts
+				(<code>{"Stripe.plugin({ secret_key!: |{}| Vault.stripe_key!({}) })"}</code>), so a secret never sits
+				in the code. Under <code>--dev</code> it starts without them, with Stripe off. The example's own <code>init!</code> refuses to start without
 				the prices it sells (<code>STRIPE_PRICE_BASIC</code> and the others). The webhook is your route (D-116),
 				calling the package's handler with your <code>on_event!</code>.
 			</p>
@@ -149,8 +151,8 @@ view! = |_|
 			<Heading id="webhook">The webhook</Heading>
 			<p>
 				<code>{"Stripe.webhook_route!(request, on_event!)"}</code> answers <code>POST /stripe/webhook</code>
-				from your route file, behind its folder's middleware, which must let Stripe's servers in
-				(<code>webhook_at</code> tells the plugin the path, for its log line at start). For each request:
+				from your route file, behind its folder's middleware, which must let Stripe's servers in. The
+				endpoint's URL to give Stripe is that route's. For each request:
 			</p>
 			<ul>
 				<li>

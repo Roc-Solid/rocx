@@ -38,11 +38,12 @@ import Turn
 ## ```
 Ai := [].{
 
-	## The API's key (`key`; "" for `ANTHROPIC_API_KEY`); the model (`model`; "" for
-	## `ANTHROPIC_MODEL`, else `claude-opus-5-5`, or `claude-haiku-5-5` under `--dev`, where
-	## answers should come fast and cost little); and where the API is (`base_url`; "" for
-	## `ANTHROPIC_BASE_URL`, else `https://api.anthropic.com`).
-	Options := { key : Str ?? "", model : Str ?? "", base_url : Str ?? "" }
+	## The API's key, which `key!` finds when the server starts (`ANTHROPIC_API_KEY`, from the
+	## environment, unless the app gives a function of its own: a secret it keeps elsewhere); the
+	## model (`model`; "" for `ANTHROPIC_MODEL`, else `claude-opus-5-5`, or `claude-haiku-5-5`
+	## under `--dev`, where answers should come fast and cost little); and where the API is
+	## (`base_url`; "" for `ANTHROPIC_BASE_URL`, else `https://api.anthropic.com`).
+	Options := { key! : ({} => Str) ?? key_from_env!, model : Str ?? "", base_url : Str ?? "" }
 
 	## The AI plugin: its options, with the environment's where they leave something out, kept when
 	## the server starts, and a look once started (`ai.model`: `default AI model: claude-opus-5-5`,
@@ -51,11 +52,12 @@ Ai := [].{
 	## answers `NoKey`.
 	plugin : Options -> Plugin.Value(context)
 	plugin = |options| {
-		given : Settings
-		given = { key: options.key, model: options.model, base_url: options.base_url }
+		key! = options.key!
+		model = options.model
+		base_url = options.base_url
 		{
 			name: "ai",
-			starts: [|_context| keep!(given)],
+			starts: [|_context| keep!({ key: key!({}), model: model, base_url: base_url })],
 			checks: [{ name: "ai.model", run!: |_context| check!({}) }],
 		}
 	}
@@ -389,10 +391,14 @@ settings_key = "ai:settings"
 ## The key, the default model (a call's own wins: `model_for`), and where the API is.
 Settings : { key : Str, model : Str, base_url : Str }
 
-## The options, with the environment's where they leave something out.
+## `ANTHROPIC_API_KEY`, from the environment; "" when it isn't set.
+key_from_env! : {} => Str
+key_from_env! = |{}| Env.var!("ANTHROPIC_API_KEY") ?? ""
+
+## The options (the key as `key!` found it), with the environment's where they leave something out.
 resolved! : Settings => Settings
 resolved! = |given| {
-	key = (if (given.key.is_empty()) (Env.var!("ANTHROPIC_API_KEY") ?? "") else given.key).trim()
+	key = given.key.trim()
 	named = (if (given.model.is_empty()) (Env.var!("ANTHROPIC_MODEL") ?? "") else given.model).trim()
 	dev = Env.dev!({})
 	model = if (!named.is_empty()) named else if (dev) dev_model else default_model
@@ -405,7 +411,7 @@ keep! : Settings => Try({}, Str)
 keep! = |given| {
 	found = resolved!(given)
 	if found.key.is_empty() and !Env.dev!({}) {
-		Err("no ANTHROPIC_API_KEY: the AI plugin needs an Anthropic API key (console.anthropic.com), in the environment or as its key")
+		Err("no ANTHROPIC_API_KEY: the AI plugin needs an Anthropic API key (console.anthropic.com), in the environment or from its key!")
 	} else {
 		Plugin.keep!(settings_key, Json.to_str(found))
 		Ok({})
@@ -416,7 +422,7 @@ keep! = |given| {
 settings! : {} => Settings
 settings! = |{}| {
 	none : Settings
-	none = { key: "", model: "", base_url: "" }
+	none = { key: key_from_env!({}), model: "", base_url: "" }
 	match Plugin.kept!(settings_key) {
 		Ok(text) => {
 			parsed : Try(Settings, [InvalidJson(Str)])

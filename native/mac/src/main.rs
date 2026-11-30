@@ -63,7 +63,7 @@ static WARNINGS: Mutex<Vec<String>> = Mutex::new(Vec::new());
 static TAB: Mutex<String> = Mutex::new(String::new());
 /// The client id and the nonce Google's sheet was last shown with (D-150).
 static SHEET: Mutex<String> = Mutex::new(String::new());
-/// What packages/local keeps (`Browser.ask!("local.set", …)`, D-159), for the run.
+/// What packages/device keeps (`Browser.ask!("local.set", …)`, D-159), for the run.
 static LOCAL: Mutex<std::collections::BTreeMap<String, String>> = Mutex::new(std::collections::BTreeMap::new());
 
 impl Platform for Mac {
@@ -87,7 +87,7 @@ impl Platform for Mac {
     fn languages(&self) -> Vec<String> {
         std::env::var("ROCX_LANGUAGES").map(|tags| tags.split(',').map(str::trim).filter(|tag| !tag.is_empty()).map(str::to_string).collect()).unwrap_or_default()
     }
-    /// Browser.ask!'s native halves (D-159), as a phone's: packages/local's `local.get` and
+    /// Browser.ask!'s native halves (D-159), as a phone's: packages/device's `local.get` and
     /// `local.set`, kept in memory for the run (`LOCAL`).
     fn ask(&self, name: &str, arg: &str, _origin: &str) -> Option<String> {
         println!("  ask {name} {arg}");

@@ -4,7 +4,7 @@ import pf.Time
 import pf.Title
 import pf.Solid exposing [create_signal!, use_context!]
 import intl.Language
-import local.Local
+import device.Local
 import ../Rack
 import ../Generated/Paths
 import ../components/Intro
@@ -12,7 +12,7 @@ import ../components/Board
 
 ## Rack's start: the game in progress on its board (each player's score, whose turn it is, the word
 ## being typed onto it, the moves so far, and its end), or, with none, the start screen (a new game,
-## the games played). Everything is kept on the device (packages/local): the game in progress and the
+## the games played). Everything is kept on the device (packages/device): the game in progress and the
 ## games played, each a signal that keeps itself. The page shows none of it until what the device
 ## keeps is read (`Local.loaded!`): the static copy's HTML is rendered with nothing kept, so a game in
 ## progress doesn't flash the start screen by on the way. A new game is set up at `/new`.

@@ -59,8 +59,14 @@ itself.
    default AI model: claude-haiku-5-5
    ```
 
-`Ai.plugin({ key, model, base_url })` takes each instead of the environment's
-(`ANTHROPIC_BASE_URL` is where the API is: the tests point it at their stand-in).
+The plugin reads its settings from the environment as the server starts, unless its options give
+them (D-177):
+
+| Variable | Or the option | What it is |
+|---|---|---|
+| `ANTHROPIC_API_KEY` | `key! : {} => Str` | The API key: a secret, so the option is a function, called once as the server starts (`key!: \|{}\| Vault.anthropic_key!({})`) |
+| `ANTHROPIC_MODEL` | `model : Str` | The default model (`""`: the variable's, else `claude-opus-5-5`, `claude-haiku-5-5` under `--dev`) |
+| `ANTHROPIC_BASE_URL` | `base_url : Str` | Where the API is (`""`: the variable's, else `https://api.anthropic.com`; the tests point it at their stand-in) |
 
 ## Asking
 

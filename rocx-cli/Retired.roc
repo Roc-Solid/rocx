@@ -1,9 +1,9 @@
 import Text
 
-## Code an app may still have from APIs Roc Solid has taken away (D-170, D-171, D-176), each found at
-## its line with what to write instead. `rocx build` (and so `rocx check`) says these before the
-## compiler does, whose errors (a module the platform or a package doesn't expose, a field the program
-## doesn't have) don't say what replaced them. A line of comment is passed over.
+## Code an app may still have from APIs Roc Solid has taken away (D-170, D-171, D-176, D-177), each
+## found at its line with what to write instead. `rocx build` (and so `rocx check`) says these before
+## the compiler does, whose errors (a module the platform or a package doesn't expose, a field the
+## program doesn't have) don't say what replaced them. A line of comment is passed over.
 Retired := [].{
 
 	## What a module's code still uses that is gone: each at its line (from 1).
@@ -63,9 +63,24 @@ retired_in = |line, http| {
 		(["Log.line!("], "Log.line! is gone (D-170): Log.info!(message, {})"),
 		(["Server.without_cookie("], "Server.without_cookie is gone (D-170): Server.clear_cookie(answer, name, Server.cookie_defaults)"),
 		(old_http, fetch),
+		(["import guard.FlagStore", "import guard.Flag", "import guard.Flags", "import guard.Flagged", "FlagStore."], "feature flags are packages/flags now (D-177): name flags: \"…/packages/flags/main.roc\" in the app's header, import flags.Flag, flags.Flags and flags.Flagged, and flags.FeatureFlags for what FlagStore was (FeatureFlags.plugin({}), FeatureFlags.set!)"),
+		(["import audio.Audio", "import audio.AudioPlayer", "import vibrate.Vibrate", "import vibrate.Vibrator", "import local.Local", "import local.LocalStore", "packages/audio/main.roc", "packages/vibrate/main.roc", "packages/local/main.roc"], "packages/audio, packages/vibrate and packages/local are packages/device now (D-177): name device: \"…/packages/device/main.roc\" in the app's header in their place, and import device.Audio, device.Vibrate and device.Local, and their plugins (device.AudioPlayer, device.Vibrator, device.LocalStore)"),
+		(["Guard.feature("], "Guard.feature is FeatureFlags.required now, in packages/flags (D-177)"),
+		(["Guard.maintenance("], "Guard.maintenance is FeatureFlags.maintenance now, in packages/flags (D-177)"),
+		(["key_env:", "apps_env:"], "Auth.plugin's key_env and apps_env are gone (D-177): it reads APP_SECRET and AUTH_APPS, and takes the secret from elsewhere as a function, app_secret!: |{}| … (called once as the server starts)"),
+		(["client_id_env:", "client_secret_env:"], "a provider's client id and secret are functions now (D-177): client_id!: |{}| Env.var!(\"ACME_ID\") ?? \"\", client_secret!: |{}| …, called once as the server starts"),
+		(["webhook_at:"], "Stripe.plugin has no webhook_at now (D-177): the webhook is the app's route file, wherever it is, and the plugin needs nothing more"),
+		(secret_option(line, "Ai.plugin(", ["key:"]), "Ai.plugin's key is key! now (D-177): the plugin reads ANTHROPIC_API_KEY, or calls key!: |{}| … once as the server starts"),
+		(secret_option(line, "PostHog.plugin(", ["key:"]), "PostHog.plugin's key is key! now (D-177): the plugin reads POSTHOG_KEY, or calls key!: |{}| … once as the server starts"),
+		(secret_option(line, "Slack.plugin(", ["bot_token:", "app_token:", "signing_secret:"]), "Slack.plugin's credentials are functions now (D-177): the plugin reads SLACK_BOT_TOKEN, SLACK_APP_TOKEN and SLACK_SIGNING_SECRET, or calls bot_token!: |{}| … (app_token!, signing_secret!) once as the server starts"),
 	]
 	checks.keep_if(|(words, _)| words.any(|word| has_word(line, word))).map(|(_, said)| said)
 }
+
+## `words`, when `line` calls `plugin` (`Ai.plugin(`) with one of them as an option: a secret given
+## as a value, which the plugin takes as a function now (D-177).
+secret_option : Str, Str, List(Str) -> List(Str)
+secret_option = |line, plugin, words| if (line.contains(plugin)) words else []
 
 ## Whether `word` is in `line` where a name starts (not inside a longer name: `MyHttp.get(`). A
 ## word that starts with `.` is a method's call, anywhere (`board.with_fields(`).
@@ -113,3 +128,9 @@ expect Retired.problems("r! = create_memo!(|| Api.get_x({}).with_query(\"days=7\
 expect Retired.problems("url = Http.with_query(\"https://example.com/auth\", [(\"state\", state)])\n").is_empty()
 expect Retired.problems("r! = create_memo!(|| Api.get_x({}).with_query(Router.location!({}).query).read!())\n").len() == 1
 expect Retired.problems("r! = create_memo!(|| stats.with_query([(\"days\", days!())]).read!())\n").is_empty()
+expect Retired.problems("import guard.FlagStore\n\nx = FlagStore.is_on!(f, who)\n").map(|found| found.line) == [1, 3]
+expect Retired.problems("import guard.Guard\n\nm = Guard.feature(Features.beta, who)\n").len() == 1
+expect Retired.problems("plugins: [Ai.plugin({ model: \"x\", key: k })]\n").len() == 1
+expect Retired.problems("plugins: [Ai.plugin({ key!: |{}| Vault.key!({}) })]\n").is_empty()
+expect Retired.problems("x = { key: 1 }\n").is_empty()
+expect Retired.problems("app [program] { local: \"../../packages/local/main.roc\", pf: platform \"x\" }\nimport local.Local\n").map(|found| found.line) == [1, 2]

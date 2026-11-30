@@ -120,7 +120,7 @@ view! = |_|
 					<thead><tr><th>Variable</th><th>What it sets</th></tr></thead>
 					<tbody>
 						<tr><td><code>OTEL_EXPORTER_OTLP_ENDPOINT</code></td><td>the collector's address; <code>/v1/metrics</code> is added</td></tr>
-						<tr><td><code>OTEL_EXPORTER_OTLP_HEADERS</code></td><td>headers to send, <code>name=value,…</code>, such as a backend's key</td></tr>
+						<tr><td><code>OTEL_EXPORTER_OTLP_HEADERS</code></td><td>headers to send, <code>name=value,…</code>, such as a backend's key; or the plugin's <code>headers!</code>, a function called once as the server starts (<code>{"Otel.plugin({ headers!: |{}| Vault.otel_headers!({}) })"}</code>), so the key never sits in the code</td></tr>
 						<tr><td><code>OTEL_SERVICE_NAME</code>, <code>OTEL_RESOURCE_ATTRIBUTES</code></td><td>the service's name and attributes</td></tr>
 						<tr><td><code>OTEL_METRIC_EXPORT_INTERVAL</code></td><td>milliseconds between sends (60000)</td></tr>
 						<tr><td><code>OTEL_SDK_DISABLED=true</code></td><td>turns it off</td></tr>

@@ -53,6 +53,8 @@ Hmac.verify_sha256(key, message, Base64.url_decode(given) ?? [])    # compared i
 | `Hkdf` | `sha256 : List(U8), List(U8), List(U8), U64 -> Try(List(U8), [TooLong])` | `length` bytes of key material from a key, a salt and an `info` (the key's purpose): `expand(extract(key, salt), info, length)`. At most 255 × 32 = 8160 bytes; more is `TooLong`. |
 | | `extract : List(U8), List(U8) -> List(U8)` | The 32-byte pseudorandom key of a key and a salt. An empty salt means 32 zero bytes, as the RFC says. |
 | | `expand : List(U8), List(U8), U64 -> Try(List(U8), [TooLong])` | `length` bytes from a pseudorandom key and `info`. |
+| `Hash` | `of : Str -> U64` | A small, stable hash of text, the same on every machine and in every build: FNV-1a (64 bits), mixed by MurmurHash3's finalizer. Not cryptographic: for buckets and shards (packages/flags' rollouts, packages/guard's tallies). |
+| | `bucket : Str, U64 -> U64` | The text's place among `count` (0 up to `count - 1`); 0 when `count` is 0. |
 | `Base64` | `encode : List(U8) -> Str` | The standard alphabet (`+`, `/`), padded with `=`. |
 | | `encode_unpadded : List(U8) -> Str` | The standard alphabet, without padding. |
 | | `url_encode : List(U8) -> Str` | The URL and filename alphabet (`-`, `_`), without padding: tokens in links. |
@@ -119,7 +121,8 @@ tokens a phone app posts, checked with `Jwt`),
 (Base64 for SMTP sign-in and MIME bodies), `packages/headless` (Chromium's screenshots, sent as
 Base64), `packages/mcp`, `packages/tools` and `packages/ai` (images, audio and blobs as Base64),
 and `packages/forms`, `packages/admin`, `packages/otel`, `packages/mcp` and `packages/auth`'s
-sign-in errors (`Percent`, for queries, forms and URLs on no platform). Each names this package in its own header, so an app that uses one of them doesn't have to
+sign-in errors (`Percent`, for queries, forms and URLs on no platform), and `packages/flags` and
+`packages/guard` (`Hash`: a user's place in a rollout, a key's shard). Each names this package in its own header, so an app that uses one of them doesn't have to
 name this one too.
 
 ## What isn't here

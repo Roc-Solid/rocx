@@ -14,17 +14,17 @@ import org.json.JSONObject
  * The phone's native handlers: what a plugin's `Browser.call!(name, arg)` does on Android, where
  * the browser runs the plugin's script. `arg` is the call's JSON, as the script's argument is.
  *
- * - `audio.play` (packages/audio, `Audio.play!`): `{ url, volume, rate }`, the sound file played,
+ * - `audio.play` (packages/device, `Audio.play!`): `{ url, volume, rate }`, the sound file played,
  *   fetched from the app's server when its URL is a path, as the browser fetches it.
- * - `vibrate.pattern` (packages/vibrate, `Vibrate.once!`, `Vibrate.pattern!`): `{ pattern }`,
+ * - `vibrate.pattern` (packages/device, `Vibrate.once!`, `Vibrate.pattern!`): `{ pattern }`,
  *   milliseconds on, off, on…, as `navigator.vibrate`'s.
  * - `clipboard.write` (D-139): `{ text }` put on the clipboard, as `navigator.clipboard.writeText`.
  *
  * And what `Browser.ask!(name, arg)` asks, answered at once ([answer], D-159):
  *
- * - `local.get` (packages/local): `{ key }`, the text kept under it, as a JSON string (`""`:
+ * - `local.get` (packages/device): `{ key }`, the text kept under it, as a JSON string (`""`:
  *   nothing), from the app's `SharedPreferences` (`rocx.local`), as the browser's `localStorage`.
- * - `local.set` (packages/local): `{ key, value }`, `value` (a text) kept under `key`: `true`.
+ * - `local.set` (packages/device): `{ key, value }`, `value` (a text) kept under `key`: `true`.
  */
 object Calls {
     /** `Browser.ask!`'s answer by `name`, as JSON; null when there is none by that name. */

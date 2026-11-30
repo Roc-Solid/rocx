@@ -224,7 +224,7 @@ post! = |{ request, body, .. }|
 An app with no server (a static copy, a phone app built `--no-server`) has no request to read a
 language from, and its HTML is rendered once, at build time, in the default. It asks the device
 once the page is drawn: `Browser.languages!` (D-164) gives the person's languages, and
-`Intl.choose` the closest supported one. A pick is kept on the device (packages/local), so only a
+`Intl.choose` the closest supported one. A pick is kept on the device (packages/device), so only a
 pick is remembered and an unpicked app follows the device. `Language.store!` calls `remember!` on
 every switch, so such an app makes its store itself (PROPOSALS.md, 7). examples/rack's layout:
 

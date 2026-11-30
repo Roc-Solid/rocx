@@ -64,7 +64,7 @@ constructor touches only jobs that use it.
 ## 5. `Browser.call!` with an answer
 
 **Since D-159** `Browser.ask!(name, arg)` is the call that answers *at once* (the page's function
-returns a value, read as JSON where Roc asks; packages/local keeps signals with it). What this
+returns a value, read as JSON where Roc asks; packages/device keeps signals with it). What this
 section needs is the other half, an answer that comes *later* (a promise's): option 1 below, under
 another name now that `ask!` is taken (`Browser.request!`, say), or as a form of `ask!` that takes a
 handler.

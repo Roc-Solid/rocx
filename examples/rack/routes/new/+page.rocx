@@ -4,7 +4,7 @@ import pf.Time
 import pf.Title
 import pf.Solid exposing [create_signal!, use_context!]
 import intl.Language
-import local.Local
+import device.Local
 import ../../Rack
 import ../../Generated/Paths
 import ../../components/NewGame

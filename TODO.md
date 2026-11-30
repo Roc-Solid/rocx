@@ -119,6 +119,7 @@ None known.
   - heading ids;
   - whether the CommonMark/GFM spec examples (CC BY-SA 4.0) stay in a public repo.
 - **packages/guard:** a question in its `PROPOSALS.md`: the rate-limit headers.
+- **packages/flags:** a question in its `PROPOSALS.md`: which variable names the environment.
 - **packages/auth:** two-factor sign-in's next steps (D-081), in its `PROPOSALS.md` §5: a user's
   wrong codes counted across sign-ins (today five a sign-in, and a provider's sign-in can start
   again uncounted), trusting a browser for a while, a session that says it passed a code. Passwords
@@ -305,7 +306,7 @@ None known.
 - **The rest of the admin pages as Roc Solid pages (D-167), in this order:** the dev mailbox
   (packages/email's `/__rocx/mail`) and the stories catalog (`rocx-cli/catalog.html`, vanilla JS) as
   trees rocx mounts under `/__rocx/` in a dev build, after which `AdminHtml`, `Look`'s HTML helpers
-  and a plugin's HTML `early` pages go; then guard's maintenance page (a 503 the app's
+  and a plugin's HTML `early` pages go; then packages/flags' maintenance page (a 503 the app's
   `+error.rocx` draws) and the OpenAPI viewer (a component in a page, not `OpenApi.page_route`'s
   HTML).
 - **"Back to the app" in packages/admin's consoles goes to `/`** (`Side`'s `to_app` in
@@ -322,7 +323,7 @@ None known.
   table and `made!`), examples/notes (`Store.person_for!`) and packages/stripe's example
   (`Accounts.made!`) onto `Auth.user_for!`; drop `crypto` from packages/auth/example's header if it
   builds without it.
-- **packages/local** (`packages/local/PROPOSALS.md`): two tabs of an app in step (the browser's
+- **packages/device** (`packages/device/PROPOSALS.md`): two tabs of an app in step (the browser's
   `storage` event; waits on a browser call that answers later, packages/push's PROPOSALS.md §5).
 - **packages/presence's stores could compose (D-094).** Each store writes its signal from a read
   (`set_typing!(typing!().started(…))`), so its README says to call a store once per handler: two
@@ -349,7 +350,7 @@ None known.
   own day.
 - **Small cleanups:** packages/presence's `Wire.topic` is unused but for its own expect; packages/mcp's
   McpHttp calls `Endpoint.send!(api(params), arg)` rather than the method form (D-102);
-  packages/guard's `Kept` and `FlagStore`, packages/presence's rooms and examples/board's `Lease`
+  packages/guard's `Kept`, packages/flags' `FeatureFlags`, packages/presence's rooms and examples/board's `Lease`
   still loop around `Kv.swap!` themselves, where `Kv.update!` would do (guard's lets a request
   through after 50 lost tries: `Busy` would say when).
 
@@ -378,7 +379,7 @@ None known.
   built: a device build (signing, and the fork's own iOS targets in place of the relabelled
   `arm64mac` objects), `rocx build --ios` and `rocx dev --ios`, video, the file picker,
   date fields, element and page halves, `Browser.call!` halves but `clipboard.write` (and
-  `Browser.ask!`'s but packages/local's, D-159), SVG's gradients, CSS `filter`, sticky, `on:scroll`,
+  `Browser.ask!`'s but packages/device's, D-159), SVG's gradients, CSS `filter`, sticky, `on:scroll`,
   double-click, `:active`, sign-in through a browser tab, the focused field scrolled into view above
   the keyboard, one emoji glyph. (Its stylesheet is compiled at build time since D-160.)
 - **What a screen reader says of a phone's views (D-161):** an element's `aria-label` names its view;

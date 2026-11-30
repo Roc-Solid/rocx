@@ -149,7 +149,7 @@ for (const database of databases) {
 
 		test("the keys are looked at once the server has started: test mode", async () => {
 			const said = await until(() => server.logs().find((line) => line.check === "stripe.keys"), { what: "the check's line" });
-			assert.equal(said.msg, "test mode, Stripe-Version 2025-03-31.basil, webhooks at POST /stripe/webhook");
+			assert.equal(said.msg, "test mode, Stripe-Version 2025-03-31.basil");
 		});
 
 		test("without its keys: under --dev the server starts with Stripe off (the webhook refuses every event, 503, a signature under an empty key too; a checkout says why); outside --dev it doesn't start", async () => {

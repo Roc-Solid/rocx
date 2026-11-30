@@ -1,0 +1,243 @@
+import pf.Html
+import ../../../Ui/Code
+import ../../../Ui/Heading
+import ../../../Ui/PageHero
+import ../../../Ui/TableWrap
+import ../../../Generated/Sources
+import ../../../Generated/Paths
+
+## The device package: what a page asks of the device it runs on, from a handler or a component:
+## sound files (`Audio.play!`), the vibration motor (`Vibrate.pattern!`) and signals kept on the
+## device (`Local.signal!`), each with a plugin whose script is the browser's half, and the phone's
+## halves by the same names.
+meta = {
+	title: "Device",
+	description: "packages/device, for Roc Solid apps: sound files from a handler, the phone's vibration motor, and signals that keep themselves on the device, in a browser and on Android and iOS. Each feature is a plugin of its own, whose script is the browser's half.",
+	toc: [
+		{ id: "install", label: "Installing it" },
+		{ id: "audio", label: "Sounds" },
+		{ id: "vibrate", label: "Vibration" },
+		{ id: "local", label: "Signals that keep themselves" },
+		{ id: "phone", label: "On a phone" },
+		{ id: "limits", label: "Not yet" },
+	],
+}
+
+view! = |_|
+	<>
+		<NoHydration>
+			<PageHero
+				eyebrow="The ecosystem · device"
+				title="The device, from a handler"
+			>
+				<code>{"Audio.play!(\"/sounds/eat.wav\")"}</code> plays a sound, <code>{"Vibrate.pattern!([300, 150, 300])"}</code>
+				buzzes the phone, and <code>{"Local.signal!(\"rack.games\", [])"}</code> is a signal that keeps itself on
+				the device. The same lines work in a browser and in an app on Android and iOS.
+			</PageHero>
+			<p>
+				<code>Audio</code>, <code>Vibrate</code> and <code>Local</code> are modules both halves of an app
+				compile, so a component that uses one type-checks on the server too. In a browser each is answered by a
+				<a href={"${Paths.ecosystem}#plugins"}>plugin</a> of its own, which serves a small script every page
+				loads: <code>AudioPlayer</code>, <code>Vibrator</code> and <code>LocalStore</code>. An app lists the
+				plugins of the features it uses, so an app that plays no sound loads no player. A phone needs no
+				script: its shell answers by the same names.
+			</p>
+
+			<Heading id="install">Installing it</Heading>
+			<p>Name the package in your app's header, and list the plugin of each feature you use:</p>
+			<Code title={"${Sources.device_header.file}, its header"} source={Sources.device_header.rocx} numbers={Bool.False} />
+			<Code title={"${Sources.device_install.file}, in part"} source={Sources.device_install.rocx} numbers={Bool.False} />
+
+			<Heading id="audio">Sounds</Heading>
+			<p>Import <code>device.Audio</code> in any component, page or module, and call it from a handler:</p>
+			<Code
+				source={"import device.Audio\n\n<button on:click={|| Audio.play!(\"/sounds/eat.wav\")}>Eat</button>\n<button on:click={|| Audio.play_with!(\"/sounds/pop.wav\", { volume: 0.5, rate: 2.0 })}>Pop</button>"}
+				numbers={Bool.False}
+			/>
+			<p>
+				<code>Audio.play!</code> plays a file at its own volume and speed. <code>Audio.play_with!</code> takes a
+				<code>volume</code> from 0 to 1 and a <code>rate</code>: 2.0 plays twice as fast and an octave higher,
+				so one short file can be a whole scale, as the showcase's flock plays its birds. A path starting with
+				<code>/</code> is your site's; a whole URL plays from anywhere. The whole module:
+			</p>
+			<Code title={Sources.audio_module.file} source={Sources.audio_module.rocx} />
+
+			<h3>When a sound plays</h3>
+			<p>
+				A play is a <a href={"${Paths.components}#handlers"}><code>Browser.call!</code></a>, a call to the
+				page's own JavaScript, and follows its rules:
+			</p>
+			<ul>
+				<li>
+					It runs once the handler is done and the page shows what it wrote. A handler that waits for the
+					server runs twice, but plays once.
+				</li>
+				<li>
+					Only a handler plays: an event's handler, a timer, or an effect's apply. Calling it while a hole, a
+					memo or a component's body is computed is an error, and so is calling it on the server.
+				</li>
+				<li>
+					Browsers keep a page silent until the reader has clicked or typed on it. Until then nothing plays,
+					and no error is reported.
+				</li>
+				<li>
+					A file that can't be played is reported on the browser's console. So is a play when the app
+					doesn't list the plugin: "no effect is called audio.play: the audio plugin's script registers it:
+					is the audio plugin in the app's plugins?"
+				</li>
+			</ul>
+
+			<h3>How the player works</h3>
+			<p>
+				The plugin serves its script at <code>/rocx/plugins/audio/audio.js</code>. Every page loads it before
+				<code>start.js</code>, so it is ready before the page wakes. It registers the browser effect
+				<code>audio.play</code> on <code>window.rocxEffects</code>, where <code>Browser.call!</code> looks. Each
+				play makes an HTML <code>Audio</code> element, sets its volume and rate (kept between 0 and 1, and
+				between 1/16 and 16), and plays it. The browser fetches a file on its first play, and caches it.
+			</p>
+			<p>
+				<code>under</code>, which the runtime gives every effect, puts a path starting with <code>/</code>
+				under the site's base: <code>/sounds/eat.wav</code> becomes <code>/rocx/sounds/eat.wav</code> when your
+				site is served at <code>/rocx/</code>.
+			</p>
+			<Code title={Sources.audio_player.file} source={Sources.audio_player.rocx} />
+
+			<h3>Sound files</h3>
+			<p>
+				The package brings no sounds. Your app serves its own, like any static file
+				(<a href={"${Paths.platform_server}#running"}><code>--static</code></a>). This site's are a few KB
+				each, chiptune notes made by <code>site/sounds.mjs</code>; the quiz and pomodoro examples make theirs
+				the same way.
+			</p>
+
+			<Heading id="vibrate">Vibration</Heading>
+			<p>
+				Use it when a phone should buzz: a timer ran out, a message arrived, a tap should be felt. The
+				<a href={Paths.examples_pomodoro}>pomodoro example</a> buzzes when a session ends.
+			</p>
+			<p>Import <code>device.Vibrate</code> wherever you buzz. The whole module is two functions:</p>
+			<Code title={Sources.vibrate_module.file} source={Sources.vibrate_module.rocx} />
+			<ul>
+				<li>
+					<code>{"Vibrate.once!(400)"}</code> buzzes once, for 400 milliseconds.
+				</li>
+				<li>
+					<code>{"Vibrate.pattern!([200, 100, 200])"}</code> takes durations in milliseconds, alternating on
+					and off, as <code>navigator.vibrate</code> takes them: buzz, rest, buzz.
+				</li>
+			</ul>
+			<p>
+				A step longer than 10 seconds is cut to 10, and only the first 32 steps play.
+			</p>
+			<p>
+				A buzz is a <a href={"${Paths.components}#handlers"}><code>Browser.call!</code></a> underneath, with the
+				same rules. It runs after the handler finishes and the page shows what it changed. Only a handler can
+				buzz: an event's handler, an <a href={"${Paths.components}#effects"}>effect's</a> <code>apply</code>,
+				or a timer's callback. Calling it while the page computes (a hole, a memo or a component's body), or
+				on the server, fails. The pomodoro's timer buzzes from its interval's tick, beside its chime:
+			</p>
+			<Code title={"${Sources.vibrate_use.file}, in part"} source={Sources.vibrate_use.rocx} numbers={Bool.False} />
+
+			<h3>In a browser</h3>
+			<p>
+				The plugin serves its script at <code>/rocx/plugins/vibrate/vibrate.js</code>. Every page loads it
+				before <code>start.js</code>, so it is ready before the page hydrates. It registers the browser effect
+				<code>vibrate.pattern</code> on <code>window.rocxEffects</code>, which passes the pattern to
+				<code>navigator.vibrate</code>:
+			</p>
+			<Code title={Sources.vibrate_script.file} source={Sources.vibrate_script.rocx} />
+			<p>
+				Chrome on Android buzzes. Desktop browsers, Safari and Firefox give pages no motor, so there a buzz
+				does nothing, and nothing fails. A browser may also stay still until the reader has touched the page;
+				that isn't an error either.
+			</p>
+
+			<Heading id="local">Signals that keep themselves</Heading>
+			<p>
+				Use <code>{"Local.signal!(\"rack.games\", [])"}</code> for what belongs to the person and the device:
+				settings, a draft, the state of a game. A reload, a closed tab or a closed app finds it where it was.
+				<a href={Paths.examples_rack}>Rack</a>, a score keeper with no server, keeps its players, the game in
+				progress and the games played with it. What every visitor shares belongs on the server. Import
+				<code>device.Local</code> in the components that keep something.
+			</p>
+			<Code title={"${Sources.local_module.file}, in part"} source={Sources.local_module.rocx} />
+			<ul>
+				<li>
+					<code>{"(games!, set_games!) = Local.signal!(\"rack.games\", [])"}</code> works as
+					<code>create_signal!</code> does, and each <code>set_games!</code> keeps the value at once, as its
+					JSON, under the key. Give the keys a prefix of the app's: a browser shares its storage with every
+					page of the site.
+				</li>
+				<li>
+					The value's type is what is kept. Something kept that isn't that type's JSON any more (an older
+					shape) is passed over: the signal holds its default, and the next <code>set!</code> replaces it.
+				</li>
+				<li>
+					<code>Local.read!</code> and <code>Local.write!</code> read and keep one value now, without a
+					signal.
+				</li>
+			</ul>
+			<p>
+				It is Solid Primitives' <code>makePersisted</code> the Roc way: a key and a default instead of a signal
+				and options, and the device's own storage.
+			</p>
+
+			<h3>When it reads</h3>
+			<p>
+				A page's HTML is rendered where nothing is kept: by the server, or once by <code>rocx build --static</code>.
+				So the browser's first render has the defaults too, and matches it as the page hydrates. What the
+				device keeps is read right after, in an <a href={"${Paths.components}#effects"}><code>on_settled!</code></a>.
+				On a phone, which renders nothing in advance, that is at once.
+			</p>
+			<p>
+				<code>Local.loaded!</code> says when the kept values are in. A page shows a placeholder until then, not
+				its defaults, so a game in progress doesn't flash the start screen on the way. Rack's start page:
+			</p>
+			<Code title={"${Sources.local_use.file}, in part"} source={Sources.local_use.rocx} numbers={Bool.False} />
+
+			<h3>In a browser</h3>
+			<p>
+				<code>Local</code> asks the page with <a href={"${Paths.components}#handlers"}><code>Browser.ask!</code></a>, a
+				call that answers at once (D-159). The plugin's script, served at
+				<code>/rocx/plugins/local/local.js</code> and loaded before <code>start.js</code>, answers its two
+				questions from <code>localStorage</code>:
+			</p>
+			<Code title={Sources.local_script.file} source={Sources.local_script.rocx} />
+			<p>
+				A browser that keeps nothing for the page (storage turned off, or full) answers that it didn't keep a
+				value. The signal still changes, and the value lives as long as the page. Two tabs of one app don't see
+				each other's changes until a reload.
+			</p>
+
+			<Heading id="phone">On a phone</Heading>
+			<p>
+				On a phone, a plugin's <code>Browser.call!</code> and <code>Browser.ask!</code> go to a native half of
+				the same name, with no script. Where a target has none yet, the call does nothing and fails nothing: the
+				log says it was unanswered.
+			</p>
+			<TableWrap>
+				<table>
+					<thead><tr><th>Feature</th><th>Android</th><th>iOS (the simulator)</th></tr></thead>
+					<tbody>
+						<tr><td><code>audio.play</code></td><td>a MediaPlayer plays the file, fetched from your app's server, at the same volume and rate</td><td>nothing yet</td></tr>
+						<tr><td><code>vibrate.pattern</code></td><td>Android's <code>Vibrator</code> plays the pattern as a waveform; the manifest asks for <code>android.permission.VIBRATE</code>, granted at install with no prompt</td><td>nothing yet</td></tr>
+						<tr><td><code>local.get</code>, <code>local.set</code></td><td>the app's <code>SharedPreferences</code></td><td>the app's <code>NSUserDefaults</code></td></tr>
+					</tbody>
+				</table>
+			</TableWrap>
+			<p>
+				Kept values outlive the app being closed, and go when it is uninstalled. The
+				<a href={Paths.examples_pomodoro}>pomodoro example</a> plays its chime and buzzes on Android this way.
+			</p>
+
+			<Heading id="limits">Not yet</Heading>
+			<ul>
+				<li>A sound can't be stopped, paused or looped, and a play answers nothing: your code can't tell when a sound ends, or whether it played. The first play waits for the download.</li>
+				<li>iOS plays no sound and buzzes no motor.</li>
+				<li>Two tabs of one app don't see each other's kept values change until a reload.</li>
+			</ul>
+			<p>
+				The package's <code>README.md</code> (<code>packages/device/</code>) has the full reference.
+			</p>
+		</NoHydration>
+	</>

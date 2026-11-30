@@ -85,16 +85,18 @@ view! = |_|
 			</p>
 			<Code source={"default AI model: claude-haiku-5-5"} plain numbers={Bool.False} />
 			<p>
-				Or pass each setting to <code>{"Ai.plugin({ key, model, base_url })"}</code>; code wins over the
-				environment.
+				Or give each in <code>{"Ai.plugin({ key!, model, base_url })"}</code>, which wins over the
+				environment. The key is a secret, so its option is a function, called once as the server
+				starts (<code>{"key!: |{}| Vault.anthropic_key!({})"}</code>): a secret is never a value in the
+				code. The others are values, <code>""</code> for the variable.
 			</p>
 			<TableWrap>
 				<table>
-					<thead><tr><th>Option</th><th>Environment</th><th>Default</th></tr></thead>
+					<thead><tr><th>Variable</th><th>Or the option</th><th>Default</th></tr></thead>
 					<tbody>
-						<tr><td><code>key</code></td><td><code>ANTHROPIC_API_KEY</code></td><td>none: outside <code>--dev</code> the server doesn't start</td></tr>
-						<tr><td><code>model</code></td><td><code>ANTHROPIC_MODEL</code></td><td><code>claude-opus-5-5</code>, or <code>claude-haiku-5-5</code> under <code>--dev</code></td></tr>
-						<tr><td><code>base_url</code></td><td><code>ANTHROPIC_BASE_URL</code></td><td><code>https://api.anthropic.com</code></td></tr>
+						<tr><td><code>ANTHROPIC_API_KEY</code></td><td><code>{"key! : {} => Str"}</code></td><td>none: outside <code>--dev</code> the server doesn't start</td></tr>
+						<tr><td><code>ANTHROPIC_MODEL</code></td><td><code>model</code></td><td><code>claude-opus-5-5</code>, or <code>claude-haiku-5-5</code> under <code>--dev</code></td></tr>
+						<tr><td><code>ANTHROPIC_BASE_URL</code></td><td><code>base_url</code></td><td><code>https://api.anthropic.com</code></td></tr>
 					</tbody>
 				</table>
 			</TableWrap>

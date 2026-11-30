@@ -50,7 +50,7 @@ asks for nothing. The same pages run on all three. In prose it is "Rack", never 
 of the app, its pages or its code uses the board game's trademarked name, and the board has a look
 of its own.
 
-Read it to learn how to keep data on the device (packages/local), how a page shows a placeholder
+Read it to learn how to keep data on the device (packages/device), how a page shows a placeholder
 until what the device keeps is read, how an app with no server speaks its person's language
 (packages/intl, `Browser.languages!`), how a grid of 225 buttons is made usable by keyboard and
 screen reader, and how one app is a static web copy and two phone apps.
@@ -114,7 +114,7 @@ screenshots in `screens/` were taken so: the docs' example page shows them
 |---|---|
 | `Rack.roc` | The rules, pure: each language's letters, the board's bonus squares, a word laid from a square and checked, what it scores (every word it makes), a game's scores replayed from its moves, a past move changed (`edit`, with `retyped` to lay its word again), the letters not seen yet, the end, the winners, the players remembered. A move keeps only its tiles; its score is worked out again from the board before it. Its `expect`s are its tests. |
 | `I18n.roc` | Rack's two languages (packages/intl): every word in English and in Polish (with Polish's three plurals), the language a page starts in, a new game's tiles, a problem in words. |
-| `main.roc` | The program: no database, one plugin, `LocalStore.plugin({})`, the browser's half of packages/local. |
+| `main.roc` | The program: no database, one plugin, `LocalStore.plugin({})`, the browser's half of packages/device. |
 | `routes/+layout.rocx` | The document around every page: the tab's icon (the R tile, an SVG in the page, so it shows under any base), the name as tiles, the two places, the language and its picker (a store of its own, given as intl's `Language` context: English as rendered, then the one picked before or the device's), the colours, the styles (a link outside `<NoHydration>`). |
 | `routes/+page.rocx` | The start: two signals kept on the device (`Local.signal!`: the game in progress, the games played), a placeholder until they are read (`Local.loaded!`), then the game's board, or the start screen. |
 | `routes/new/+page.rocx` | A new game: the players played with (kept on the device) and the form; with a game in progress, the way back to it instead. |
@@ -130,7 +130,7 @@ screenshots in `screens/` were taken so: the docs' example page shows them
 
 ## What it asked of the platform
 
-- **Data kept on the device:** `Browser.ask!`, a call that answers at once, and packages/local on it
+- **Data kept on the device:** `Browser.ask!`, a call that answers at once, and packages/device on it
   (D-159).
 - **Phone apps with no server:** the phone draws an app's pages itself, with no document, its reads
   asking their endpoints; `build.sh --no-server`; iOS's stylesheet compiled at build time, as

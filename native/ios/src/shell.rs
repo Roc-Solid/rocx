@@ -259,7 +259,7 @@ impl rocx_native::Platform for Ios {
         NSLocale::preferredLanguages().iter().map(|tag| tag.to_string()).collect()
     }
 
-    /// Browser.ask!'s native halves (D-159): packages/local's `local.get` and `local.set`, kept in
+    /// Browser.ask!'s native halves (D-159): packages/device's `local.get` and `local.set`, kept in
     /// the app's `NSUserDefaults` under `rocx.local.<key>`, as the browser's `localStorage`.
     fn ask(&self, name: &str, arg: &str, _origin: &str) -> Option<String> {
         let arg = rocx_native::json::parse(arg)?;

@@ -86,12 +86,13 @@ Auth := [].{
 	## `<at>/<name>/callback`, the redirect URI to register with it), the label for the app's
 	## button, how it says who signed in (`Oidc`: an ID token from one of these issuers; `GitHub`:
 	## its API at this URL), its endpoints, the scopes asked for, more parameters for its
-	## authorization endpoint (`params`), the environment variables that hold the app's client id
-	## and secret there, and where its signing keys are (`keys_url`, a JSON Web Key Set: an OpenID
-	## Connect provider's `jwks_uri`), which a phone app's ID token from it is checked with (D-150,
-	## `app_route!`'s `id-token`); "" for none, and a phone signs in at it through a browser tab
-	## alone. `Auth.google`, `Auth.github` and `Auth.oidc` make one; a record update changes any
-	## part (`{ ..Auth.google, client_id_env: "ACME_GOOGLE_ID" }`).
+	## authorization endpoint (`params`), the app's client id and secret there (`client_id!` and
+	## `client_secret!`, secrets, which the plugin's start calls once and keeps: `Auth.google` reads
+	## `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` from the environment, D-177), and where its
+	## signing keys are (`keys_url`, a JSON Web Key Set: an OpenID Connect provider's `jwks_uri`),
+	## which a phone app's ID token from it is checked with (D-150, `app_route!`'s `id-token`); ""
+	## for none, and a phone signs in at it through a browser tab alone. `Auth.google`, `Auth.github` and `Auth.oidc` make one; a record update changes any
+	## part (`{ ..Auth.google, client_id!: |{}| Vault.google_id!({}) }`).
 	Provider : {
 		name : Str,
 		label : Str,
@@ -100,8 +101,8 @@ Auth := [].{
 		token_url : Str,
 		scopes : List(Str),
 		params : List((Str, Str)),
-		client_id_env : Str,
-		client_secret_env : Str,
+		client_id! : {} => Str,
+		client_secret! : {} => Str,
 		keys_url : Str,
 	}
 
@@ -130,16 +131,16 @@ Auth := [].{
 	##   posts `code` (and `then`) to `<at>/code`. It must not need a signed-in user.
 	## - `issuer`: the name authenticator apps show beside the account ("" (the default): the
 	##   public URL's host).
-	## - `key_env`: the environment variable with the app's secret (`APP_SECRET`), at least 32
-	##   characters (`openssl rand -hex 32`), from which the key that seals each authenticator's
-	##   secret is derived. With `two_factor`, the server doesn't start without it, but under `--dev`,
-	##   where a development secret stands in (on the log).
+	## - `app_secret!`: the app's secret, at least 32 characters (`openssl rand -hex 32`), from which
+	##   the key that seals each authenticator's secret is derived: called once as the server starts,
+	##   `APP_SECRET` from the environment unless the app gives a function of its own (D-177). With
+	##   `two_factor`, the server doesn't start without it, but under `--dev`, where a development
+	##   secret stands in (on the log).
 	## - `apps`: the phone apps that sign in through a browser tab (D-144, `app_route!` and
 	##   `back_to_app`), by the URI each is sent back to (`dev.acme.app:/auth/app/back`, a custom
-	##   scheme its manifest registers; or an https App Link). A ticket goes to no other. None (the
-	##   default, and none in `apps_env`): no app signs in that way.
-	## - `apps_env`: the environment variable with more of them, commas between (`AUTH_APPS`): a
-	##   build's own app (a development build's package), set where the server runs.
+	##   scheme its manifest registers; or an https App Link), and those in `AUTH_APPS`, commas
+	##   between: a build's own app (a development build's package), set where the server runs. A
+	##   ticket goes to no other. None (the default): no app signs in that way.
 	## - `seen_ms`: how often the users seen are written (`last_seen_at`, D-147), 10 seconds by
 	##   default. A signed-in request marks its user at most once in that time, in the server's
 	##   memory, and the plugin's loop writes those marked since the last time, in one statement.
@@ -156,9 +157,8 @@ Auth := [].{
 		two_factor : Bool ?? Bool.False,
 		code_page : Str ?? "/sign-in/code",
 		issuer : Str ?? "",
-		key_env : Str ?? "APP_SECRET",
+		app_secret! : ({} => Str) ?? app_secret_from_env!,
 		apps : List(Str) ?? [],
-		apps_env : Str ?? "AUTH_APPS",
 		seen_ms : U64 ?? 10_000,
 	}
 
@@ -172,11 +172,10 @@ Auth := [].{
 		link_page : Str,
 		cookie : Str,
 		refusal : Str,
-		providers : List({ name : Str, label : Str, client_id_env : Str }),
+		providers : List({ name : Str, label : Str }),
 		two_factor : Bool,
 		code_page : Str,
 		issuer : Str,
-		key_env : Str,
 		apps : List(Str),
 		seen_ms : U64,
 	}
@@ -202,22 +201,33 @@ Auth := [].{
 	plugin : Auth.Options -> Plugin.Value(context)
 	plugin = |options| {
 		settings = settings_of(options)
+		given_secret! = options.app_secret!
+		providers = options.providers
 		{
 			name: "auth",
 			migrations: [{ name: "0001_auth", sql: table }, { name: "0002_impersonation", sql: impersonation }, { name: "0003_two_factor", sql: two_factor_tables }, { name: "0004_two_factor_misses", sql: two_factor_misses }, { name: "0005_roles", sql: roles_table }, { name: "0006_users", sql: users_table }, { name: "0007_handoffs", sql: handoffs_table }, { name: "0008_seen", sql: seen_table }],
 			starts: [
 				|_context| {
 					# The phone apps (D-144): the options' and the environment's.
-					listed = (Env.var!(options.apps_env) ?? "").split_on(",").map(|each| each.trim()).keep_if(|each| !each.is_empty())
+					listed = (Env.var!("AUTH_APPS") ?? "").split_on(",").map(|each| each.trim()).keep_if(|each| !each.is_empty())
 					Plugin.keep!("auth:settings", Json.to_str({ ..settings, apps: settings.apps.concat(listed) }))
+					# The secrets, found once (D-177): the app's, and each provider's client id and secret.
+					Plugin.keep!(secret_kept, given_secret!({}).trim())
+					var $found = []
+					for provider in providers {
+						$found = $found.append({ name: provider.name, client_id: (provider.client_id!)({}).trim(), client_secret: (provider.client_secret!)({}).trim() })
+					}
+					credentials : List(Credentials)
+					credentials = $found
+					Plugin.keep!(credentials_kept, Json.to_str(credentials))
 					# Who was seen, written every `seen_ms` and once more as the server stops (D-147).
 					_ = Process.set_interval!(settings.seen_ms, || wrote_seen!({}))
 					Process.on_stop!(|| wrote_seen!({}))
 					if settings.two_factor {
 						# The key, checked now rather than at someone's first code.
 						_ = sealing_key!(settings)?
-						if Env.var!(settings.key_env).map_ok(|text| text.trim().is_empty()) ?? Bool.True {
-							Log.warn!("auth: two-factor secrets are sealed under a development key, as ${settings.key_env} isn't set (under --dev only)", { env: settings.key_env })
+						if app_secret!({}).is_empty() {
+							Log.warn!("auth: two-factor secrets are sealed under a development key, as APP_SECRET isn't set (under --dev only)", {})
 						}
 					}
 					Ok({})
@@ -393,8 +403,8 @@ Auth := [].{
 		token_url: "https://oauth2.googleapis.com/token",
 		scopes: ["openid", "email", "profile"],
 		params: [("prompt", "select_account")],
-		client_id_env: "GOOGLE_CLIENT_ID",
-		client_secret_env: "GOOGLE_CLIENT_SECRET",
+		client_id!: |{}| Env.var!("GOOGLE_CLIENT_ID") ?? "",
+		client_secret!: |{}| Env.var!("GOOGLE_CLIENT_SECRET") ?? "",
 		keys_url: "https://www.googleapis.com/oauth2/v3/certs",
 	}
 
@@ -410,16 +420,18 @@ Auth := [].{
 		token_url: "https://github.com/login/oauth/access_token",
 		scopes: ["read:user", "user:email"],
 		params: [],
-		client_id_env: "GITHUB_CLIENT_ID",
-		client_secret_env: "GITHUB_CLIENT_SECRET",
+		client_id!: |{}| Env.var!("GITHUB_CLIENT_ID") ?? "",
+		client_secret!: |{}| Env.var!("GITHUB_CLIENT_SECRET") ?? "",
 		keys_url: "",
 	}
 
 	## Any OpenID Connect provider, by its issuer and endpoints (its
-	## `/.well-known/openid-configuration` lists them), asking for `openid email profile`. With no
+	## `/.well-known/openid-configuration` lists them), asking for `openid email profile`, with the
+	## app's client id and secret there (functions, as `Provider`'s, called once as the server
+	## starts: `client_id!: |{}| Env.var!("ACME_ID") ?? ""`). With no
 	## `keys_url` (`{ ..Auth.oidc({ … }), keys_url: "<its jwks_uri>" }` adds it), a phone app signs
 	## in at it through a browser tab.
-	oidc : { name : Str, label : Str, issuer : Str, authorize_url : Str, token_url : Str, client_id_env : Str, client_secret_env : Str } -> Auth.Provider
+	oidc : { name : Str, label : Str, issuer : Str, authorize_url : Str, token_url : Str, client_id! : {} => Str, client_secret! : {} => Str } -> Auth.Provider
 	oidc = |given| {
 		name: given.name,
 		label: given.label,
@@ -428,8 +440,8 @@ Auth := [].{
 		token_url: given.token_url,
 		scopes: ["openid", "email", "profile"],
 		params: [],
-		client_id_env: given.client_id_env,
-		client_secret_env: given.client_secret_env,
+		client_id!: given.client_id!,
+		client_secret!: given.client_secret!,
 		keys_url: "",
 	}
 
@@ -750,8 +762,9 @@ Auth := [].{
 	providers! = |{}| {
 		settings = settings!({})
 		var $offered = []
+		credentials = credentials!({})
 		for provider in settings.providers {
-			if !(Env.var!(provider.client_id_env) ?? "").trim().is_empty() {
+			if credentials.any(|each| each.name == provider.name and !each.client_id.is_empty()) {
 				$offered = $offered.append({ name: provider.name, label: provider.label, path: "${settings.at}/${provider.name}" })
 			}
 		}
@@ -943,11 +956,10 @@ settings_of = |options| {
 	link_page: options.link_page,
 	cookie: options.cookie,
 	refusal: options.refusal,
-	providers: options.providers.map(|provider| { name: provider.name, label: provider.label, client_id_env: provider.client_id_env }),
+	providers: options.providers.map(|provider| { name: provider.name, label: provider.label }),
 	two_factor: options.two_factor,
 	code_page: options.code_page,
 	issuer: options.issuer,
-	key_env: options.key_env,
 	apps: options.apps,
 	seen_ms: options.seen_ms,
 }
@@ -961,7 +973,7 @@ taking! = |request, methods, answer!| {
 
 ## The settings when the plugin isn't listed (or hasn't started): its options' defaults.
 defaults : Auth.Settings
-defaults = { at: "/auth", sign_in: "/sign-in", home: "/", session_ms: 30 * 86_400_000, link_ms: 15 * 60_000, link_page: "", cookie: "session", refusal: "Sign in first.", providers: [], two_factor: Bool.False, code_page: "/sign-in/code", issuer: "", key_env: "APP_SECRET", apps: [], seen_ms: 10_000 }
+defaults = { at: "/auth", sign_in: "/sign-in", home: "/", session_ms: 30 * 86_400_000, link_ms: 15 * 60_000, link_page: "", cookie: "session", refusal: "Sign in first.", providers: [], two_factor: Bool.False, code_page: "/sign-in/code", issuer: "", apps: [], seen_ms: 10_000 }
 
 ## Whom a session's row acts as at `now`: the user it impersonates, while that lasts; else its own.
 acting : AuthStore.Row, I64 -> Str
@@ -969,6 +981,49 @@ acting = |row, now|
 	match (row.acting_as, row.acting_until) {
 		(Some(user), Some(until)) if until > now => user
 		_ => row.user_id
+	}
+
+## `APP_SECRET`, from the environment; "" when it isn't set.
+app_secret_from_env! : {} => Str
+app_secret_from_env! = |{}| Env.var!("APP_SECRET") ?? ""
+
+## Where the plugin's start keeps the app's secret, and each provider's client id and secret.
+secret_kept : Str
+secret_kept = "auth:secret"
+
+credentials_kept : Str
+credentials_kept = "auth:credentials"
+
+## A provider's client id and secret, as the plugin's start found them.
+Credentials : { name : Str, client_id : Str, client_secret : Str }
+
+## The app's secret as the plugin's start found it; the environment's, without the plugin.
+app_secret! : {} => Str
+app_secret! = |{}|
+	match Plugin.kept!(secret_kept) {
+		Ok(text) => text
+		Err(NotFound) => app_secret_from_env!({}).trim()
+	}
+
+## Each provider's client id and secret, as the plugin's start found them.
+credentials! : {} => List(Credentials)
+credentials! = |{}|
+	match Plugin.kept!(credentials_kept) {
+		Ok(text) => {
+			parsed : Try(List(Credentials), _)
+			parsed = Json.parse(text)
+			parsed ?? []
+		}
+		Err(NotFound) => []
+	}
+
+## `provider`'s client id and secret: as the plugin's start found them, or (a provider it wasn't
+## given, or without the plugin) as its functions answer now.
+credentials_of! : Auth.Provider => Credentials
+credentials_of! = |provider|
+	match credentials!({}).find_first(|each| each.name == provider.name) {
+		Ok(found) => found
+		Err(_) => { name: provider.name, client_id: (provider.client_id!)({}).trim(), client_secret: (provider.client_secret!)({}).trim() }
 	}
 
 ## The settings the plugin kept at start.
@@ -1378,7 +1433,7 @@ native! = |providers, name|
 		Ok(provider) =>
 			match provider.flow {
 				Oidc(issuers) if !provider.keys_url.is_empty() => {
-					client_id = (Env.var!(provider.client_id_env) ?? "").trim()
+					client_id = credentials_of!(provider).client_id
 					if (client_id.is_empty()) Err(NotFound) else Ok({ provider: provider, issuers: issuers, client_id: client_id })
 				}
 				_ => Err(NotFound)
@@ -1488,9 +1543,9 @@ signing_keys! = |url, again| {
 away! : Auth.Settings, Auth.Provider, Server.Request => Server.Response
 away! = |settings, provider, request| {
 	then = Rules.path(Rules.query(request.query, "then"), settings.home)
-	client_id = (Env.var!(provider.client_id_env) ?? "").trim()
+	client_id = credentials_of!(provider).client_id
 	if client_id.is_empty() {
-		Server.redirect(Rules.failed(settings.sign_in, { code: "provider", reason: "Signing in with ${provider.label} isn't set up: ${provider.client_id_env} is empty.", email: "", then: then }))
+		Server.redirect(Rules.failed(settings.sign_in, { code: "provider", reason: "Signing in with ${provider.label} isn't set up: it has no client id.", email: "", then: then }))
 	} else {
 		https = https!({})
 		state = Rules.token(Random.bytes!(32))
@@ -1540,8 +1595,9 @@ back! = |settings, admit!, provider, request| {
 ## the ID token read, or GitHub's API asked.
 who! : Auth.Settings, Auth.Provider, Str, Rules.State => Try(Rules.Who, Str)
 who! = |settings, provider, code, state| {
-	client_id = (Env.var!(provider.client_id_env) ?? "").trim()
-	secret = (Env.var!(provider.client_secret_env) ?? "").trim()
+	found = credentials_of!(provider)
+	client_id = found.client_id
+	secret = found.client_secret
 	traded = Http.fetch!(
 		provider.token_url,
 		{
@@ -1717,29 +1773,29 @@ opened! = |settings, sealed, user|
 			match AesGcm.open!(key, bytes).map_ok(|plain| Rules.secret_of(plain, user)) {
 				Ok(Ok(secret)) => Ok(secret)
 				_ => {
-					Log.error!("auth: an authenticator's secret couldn't be opened: was the app's secret changed?", { user: user, env: settings.key_env })
+					Log.error!("auth: an authenticator's secret couldn't be opened: was the app's secret changed?", { user: user })
 					Err(Unopened)
 				}
 			}
 		_ => Err(Unopened)
 	}
 
-## The key that seals authenticators' secrets, derived from the app's secret (`key_env`), or under
+## The key that seals authenticators' secrets, derived from the app's secret (`app_secret!`), or under
 ## `--dev` without one, from a development secret; or why there is none.
 sealing_key! : Auth.Settings => Try(List(U8), Str)
 sealing_key! = |settings|
 	if !settings.two_factor {
 		Err("auth: two-factor sign-in isn't on (the plugin's `two_factor` option)")
 	} else {
-		given = (Env.var!(settings.key_env) ?? "").trim()
+		given = app_secret!({})
 		if given.to_utf8().len() >= 32 {
 			Ok(Rules.sealing_key(given))
 		} else if !given.is_empty() {
-			Err("auth: ${settings.key_env} is too short for two-factor sign-in: give it 32 characters or more (openssl rand -hex 32)")
+			Err("auth: APP_SECRET is too short for two-factor sign-in: give it 32 characters or more (openssl rand -hex 32)")
 		} else if Env.dev!({}) {
 			Ok(Rules.sealing_key(Rules.dev_secret))
 		} else {
-			Err("auth: two-factor sign-in needs ${settings.key_env}, a secret of 32 characters or more (openssl rand -hex 32), which seals each authenticator's secret")
+			Err("auth: two-factor sign-in needs APP_SECRET (or the plugin's app_secret!), a secret of 32 characters or more (openssl rand -hex 32), which seals each authenticator's secret")
 		}
 	}
 

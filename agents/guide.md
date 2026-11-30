@@ -208,6 +208,9 @@ post! : { request : Server.Request, params : {}, context : Gate.Member, body : {
 - Outside `--dev` the platform and its plugins refuse to start without what they need (email
   without `SMTP_URL`, AI help without its key) rather than run half-working. Don't work around it
   with a default: give the setting.
+- A plugin reads its secrets from the variables its README lists, once, as the server starts. To
+  take one from elsewhere, give the plugin's option a function, never the value itself:
+  `Email.plugin({ smtp_url!: |{}| Vault.smtp_url!({}) })`, `Auth.plugin({ app_secret!: … })`.
 
 ## Plugins and packages
 
@@ -247,7 +250,7 @@ A phone draws the pages itself and asks the server only for their data (D-160): 
 endpoints, since a page's own middleware runs only on the requests that reach the server, and read
 it in markup or a memo, not in a component's body (a body's read makes the phone wait for the page's
 document). What the
-person keeps on the device (settings, a draft, a game) is packages/local's `Local.signal!`, read once
+person keeps on the device (settings, a draft, a game) is packages/device's `Local.signal!`, read once
 the page is drawn (`Local.loaded!`): in a browser too, with no server. An app with no server picks
 its language from `Browser.languages!` (the device's, most wanted first), asked in `on_settled!`
 as anything of the device's is; examples/rack shows it with packages/intl.

@@ -30,20 +30,23 @@ import "migrations/0003_forgotten.sql" as forgotten : Str
 ## if Stripe.subscribed!(me.id) … else …
 ## ```
 ##
-## The webhook (`webhook_route!`, in the app's route file at `webhook_at`, `/stripe/webhook`) is
-## where Stripe sends its events: each checked against `STRIPE_WEBHOOK_SECRET`, handled once (a
+## The webhook (`webhook_route!`, in the app's route file: `routes/stripe/webhook/`, say) is
+## where Stripe sends its events: each checked against the webhook secret, handled once (a
 ## second time it is only answered), kept in the package's tables, and handed to the app's
 ## `on_event!` in the same transaction.
 Stripe := [].{
 
-	## The plugin's options: `webhook_at`, where the app's route for the webhook is
-	## (`/stripe/webhook`: `routes/stripe/webhook/+server.roc`), which the plugin's look at the keys
-	## names: the endpoint's URL to give Stripe is `<public URL><webhook_at>`.
+	## The plugin's options: its two secrets, which it finds when the server starts, each from the
+	## environment unless the app gives a function of its own (a secret it keeps elsewhere): the
+	## API's secret key (`secret_key!`, `STRIPE_SECRET_KEY`) and the webhook endpoint's signing
+	## secret (`webhook_secret!`, `STRIPE_WEBHOOK_SECRET`).
 	Options := {
-		webhook_at : Str ?? "/stripe/webhook",
+		secret_key! : ({} => Str) ?? secret_key_from_env!,
+		webhook_secret! : ({} => Str) ?? webhook_secret_from_env!,
 	}
 
-	## The webhook, `POST <webhook_at>` (`routes/stripe/webhook/+server.roc`, D-116): an event Stripe
+	## The webhook, a POST to the app's route file that calls it (`routes/stripe/webhook/+server.roc`,
+	## D-116; the endpoint's URL to give Stripe is that route's, `<public URL>/stripe/webhook`): an event Stripe
 	## sends, checked, handled once and kept, then handed to `on_event!`. Stripe's servers call it,
 	## signed in as nobody, so the folder it is in must let them through. 405 for a method but POST.
 	##
@@ -159,18 +162,20 @@ Stripe := [].{
 
 	## The Stripe plugin: the tables (`stripe/0001_stripe` to `stripe/0003_forgotten`, the same on
 	## SQLite and Postgres), and a look at the keys once the server has started (`stripe.keys`: test
-	## or live mode). It needs a database, and `STRIPE_SECRET_KEY` and `STRIPE_WEBHOOK_SECRET`:
-	## outside `--dev`, a server without them doesn't start; under `--dev` it starts with Stripe off
-	## (each call to Stripe answers `StripeErr`, the webhook refuses every event, 503).
+	## or live mode). It needs a database, and its two secrets (`STRIPE_SECRET_KEY` and
+	## `STRIPE_WEBHOOK_SECRET`, or what its options' functions answer), which its start reads once
+	## and keeps: outside `--dev`, a server without them doesn't start; under `--dev` it starts with
+	## Stripe off (each call to Stripe answers `StripeErr`, the webhook refuses every event, 503).
 	## `STRIPE_API_URL` points it at another API than Stripe's (a test's stand-in).
 	plugin : Stripe.Options -> Plugin.Value(context)
 	plugin = |options| {
-		at = options.webhook_at
+		secret_key! = options.secret_key!
+		webhook_secret! = options.webhook_secret!
 		{
 			name: "stripe",
 			migrations: [{ name: "0001_stripe", sql: table }, { name: "0002_refunds", sql: refunds }, { name: "0003_forgotten", sql: forgotten }],
-			starts: [|_context| keys_needed!({})],
-			checks: [{ name: "stripe.keys", run!: |_context| keys!(at) }],
+			starts: [|_context| keys_needed!({ secret_key: secret_key!({}), webhook_secret: webhook_secret!({}) })],
+			checks: [{ name: "stripe.keys", run!: |_context| keys_look!({}) }],
 			needs: [Database],
 		}
 	}
@@ -542,7 +547,7 @@ fetched! = |path, fields| asked!(Get, path, fields, "", 3)
 ## same idempotency key, unless Stripe says not to (`Stripe-Should-Retry: false`).
 asked! : [Get, Post, Delete], Str, List((Str, Str)), Str, U64 => Try(Str, [Refused(U16, Str), Unreached(Str)])
 asked! = |method, path, fields, key, tries| {
-	secret = (Env.var!("STRIPE_SECRET_KEY") ?? "").trim()
+	secret = keys!({}).secret_key
 	if secret.is_empty() {
 		return Err(Unreached("STRIPE_SECRET_KEY isn't set"))
 	}
@@ -786,11 +791,11 @@ known! = |customer|
 ## invoice, a customer deleted, or anything else (its customer, if it names one).
 Read : [Sub(StripeRules.Subscription), Sess(StripeRules.Session), Inv(StripeRules.Invoice), Deleted(Str), Charged([Refunded(Str), Disputed(Str), Settled(Str), Unchanged], Str), Else(Str)]
 
-## The plugin's webhook: the event checked against `STRIPE_WEBHOOK_SECRET` (else a 400), handled
+## The plugin's webhook: the event checked against the webhook secret (else a 400), handled
 ## once, a 200 when it is (or was before), a 500 when it couldn't be, so Stripe sends it again.
 webhook! : (Stripe.Event => Try({}, Str)), Server.Request => Server.Response
 webhook! = |on_event!, request| {
-	secret = (Env.var!("STRIPE_WEBHOOK_SECRET") ?? "").trim()
+	secret = keys!({}).webhook_secret
 	# Without a secret (Stripe off, under --dev), nothing is taken: a signature under an empty key
 	# is anyone's to make.
 	if secret.is_empty() {
@@ -967,11 +972,46 @@ kept! = |event, ready, now| {
 	}
 }
 
-## The plugin's start: outside `--dev`, a server without its keys doesn't start (under `--dev` it
-## starts with Stripe off, and `keys!` says so).
-keys_needed! : {} => Try({}, Str)
-keys_needed! = |{}| {
-	missing = missing_keys!({})
+## The plugin's two secrets: the API's secret key and the webhook's signing secret, "" for one
+## that isn't set.
+Keys : { secret_key : Str, webhook_secret : Str }
+
+## Where the plugin's start keeps them (`Plugin.keep!`).
+keys_kept : Str
+keys_kept = "stripe:keys"
+
+## `STRIPE_SECRET_KEY` and `STRIPE_WEBHOOK_SECRET`, from the environment; "" when one isn't set.
+secret_key_from_env! : {} => Str
+secret_key_from_env! = |{}| Env.var!("STRIPE_SECRET_KEY") ?? ""
+
+webhook_secret_from_env! : {} => Str
+webhook_secret_from_env! = |{}| Env.var!("STRIPE_WEBHOOK_SECRET") ?? ""
+
+## The secrets the plugin's start kept; the environment's, without the plugin.
+keys! : {} => Keys
+keys! = |{}| {
+	from_env! = |{}| { secret_key: secret_key_from_env!({}).trim(), webhook_secret: webhook_secret_from_env!({}).trim() }
+	match Plugin.kept!(keys_kept) {
+		Ok(text) => {
+			parsed : Try(Keys, [InvalidJson(Str)])
+			parsed = Json.parse(text)
+			match parsed {
+				Ok(found) => found
+				Err(_) => from_env!({})
+			}
+		}
+		Err(NotFound) => from_env!({})
+	}
+}
+
+## The plugin's start: its secrets, as its options' functions found them, kept; outside `--dev`, a
+## server without them doesn't start (under `--dev` it starts with Stripe off, and `keys_look!`
+## says so).
+keys_needed! : Keys => Try({}, Str)
+keys_needed! = |found| {
+	keys = { secret_key: found.secret_key.trim(), webhook_secret: found.webhook_secret.trim() }
+	Plugin.keep!(keys_kept, Json.to_str(keys))
+	missing = missing_keys(keys)
 	if missing.is_empty() or Env.dev!({}) {
 		Ok({})
 	} else {
@@ -979,27 +1019,21 @@ keys_needed! = |{}| {
 	}
 }
 
-## The keys that aren't set.
-missing_keys! : {} => List(Str)
-missing_keys! = |{}| {
-	var $missing = []
-	for name in ["STRIPE_SECRET_KEY", "STRIPE_WEBHOOK_SECRET"] {
-		if (Env.var!(name) ?? "").trim().is_empty() {
-			$missing = $missing.append(name)
-		}
-	}
-	$missing
-}
+## The secrets that aren't set, by the variables that hold them.
+missing_keys : Keys -> List(Str)
+missing_keys = |keys| (if (keys.secret_key.is_empty()) ["STRIPE_SECRET_KEY"] else []).concat(if (keys.webhook_secret.is_empty()) ["STRIPE_WEBHOOK_SECRET"] else [])
 
 ## The look at the keys once the server has started (`stripe.keys`): test or live mode, or what is
-## wrong with them.
-keys! : Str => Try(Str, Str)
-keys! = |at| {
-	key = (Env.var!("STRIPE_SECRET_KEY") ?? "").trim()
-	hook = (Env.var!("STRIPE_WEBHOOK_SECRET") ?? "").trim()
+## wrong with them. Where Stripe sends its events is the app's route that calls `webhook_route!`,
+## which the plugin can't see, so the line doesn't name it (D-177).
+keys_look! : {} => Try(Str, Str)
+keys_look! = |{}| {
+	keys = keys!({})
+	key = keys.secret_key
+	hook = keys.webhook_secret
 	live = key.starts_with("sk_live_") or key.starts_with("rk_live_")
 	test = key.starts_with("sk_test_") or key.starts_with("rk_test_")
-	missing = missing_keys!({})
+	missing = missing_keys(keys)
 	if !missing.is_empty() and Env.dev!({}) {
 		Ok("off under --dev: no ${Str.join_with(missing, " or ")} (each call answers StripeErr, the webhook 503)")
 	} else if !missing.is_empty() {
@@ -1011,7 +1045,7 @@ keys! = |at| {
 	} else if live and Env.dev!({}) {
 		Err("live keys under --dev: its payments are real")
 	} else {
-		Ok("${if (live) "live" else "test"} mode, Stripe-Version ${Stripe.api_version}, webhooks at POST ${at}")
+		Ok("${if (live) "live" else "test"} mode, Stripe-Version ${Stripe.api_version}")
 	}
 }
 
@@ -1028,3 +1062,6 @@ expect {
 }
 expect items_of("[{\"price\":\"price_pro\",\"product\":\"prod_pro\",\"quantity\":1}]") == [{ price: "price_pro", product: "prod_pro", quantity: 1, unit_amount: 0, currency: "", interval: "", interval_count: 0, lookup_key: "" }]
 expect items_of("nonsense") == [] and items_of("[]") == []
+expect missing_keys({ secret_key: "", webhook_secret: "" }) == ["STRIPE_SECRET_KEY", "STRIPE_WEBHOOK_SECRET"]
+expect missing_keys({ secret_key: "sk_test_1", webhook_secret: "" }) == ["STRIPE_WEBHOOK_SECRET"]
+expect missing_keys({ secret_key: "sk_test_1", webhook_secret: "whsec_1" }) == []

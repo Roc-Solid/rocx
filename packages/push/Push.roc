@@ -49,7 +49,8 @@ import "static/push.js" as script : List(U8)
 ## ```
 ##
 ## The keys come from the environment: `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY` (a P-256 pair in
-## base64url) and `VAPID_SUBJECT` (`mailto:` or `https:`). Under `--dev` the plugin makes a pair
+## base64url) and `VAPID_SUBJECT` (`mailto:` or `https:`), unless the app gives a function of its
+## own (`Push.plugin({ keys! })`), read once as the server starts. Under `--dev` the plugin makes a pair
 ## when neither key is set, for that run alone (`keys!`), and logs the lines that keep it in `.env`;
 ## there `GET /__rocx/push/keys` answers a new pair each time, for a deployed server's environment.
 ## Elsewhere a key missing, keys that aren't a pair, or no contact stop the server at start, saying
@@ -83,8 +84,9 @@ Push := [].{
 	## `push.deliver`, which the jobs plugin's workers run. It needs the jobs plugin, a database and
 	## the VAPID keys; its start checks the keys (or, under `--dev` without them, makes a pair), and
 	## under `--dev`, `GET /__rocx/push/keys` answers a new pair (`new_keys!`).
-	plugin : {} -> Plugin.Value(context)
-	plugin = |{}| {
+	plugin : Push.Setup -> Plugin.Value(context)
+	plugin = |setup| {
+		found_keys! = setup.keys!
 		{
 			name: "push",
 			early: [{ method: "GET", path: "/__rocx/push/keys", under: [Dev], answer!: |_| new_keys!({}) }],
@@ -95,21 +97,27 @@ Push := [].{
 			scripts: ["push.js"],
 			migrations: [{ name: "0001_push_subscriptions", sql: table, on: Postgres }, { name: "0001_push_subscriptions", sql: lite_table, on: Sqlite }],
 			calls: [Job.call(Push.deliver)],
-			starts: [|_context| started!({})],
+			starts: [|_context| started!(found_keys!({}))],
 			needs: [Plugin("jobs"), Database],
 		}
 	}
 
-	## The server's VAPID keys, from its environment (`VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`,
-	## `VAPID_SUBJECT`); or what is wrong with them, and how to make a pair. Under `--dev`, with
-	## neither key set, the pair this run made, kept in the server's memory (`Kv`) until it stops,
+	## The plugin's options: the VAPID keys, a secret, which `keys!` finds when the server starts (a
+	## P-256 pair in base64url and the contact push services are given), from the environment
+	## (`VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT`) unless the app gives a function of
+	## its own: `Push.plugin({ keys!: |{}| Vault.vapid_keys!({}) })`.
+	Setup := { keys! : ({} => { public_key : Str, private_key : Str, subject : Str }) ?? keys_from_env! }
+
+	## The server's VAPID keys, as the plugin's start found them (`keys!`: the environment's, by
+	## default; without the plugin, the environment's), or what is wrong with them, and how to make
+	## a pair. Under `--dev`, with neither key set, the pair this run made, kept in the server's memory (`Kv`) until it stops,
 	## so a restart makes another, and every browser subscribed with this one must subscribe again
 	## (the log says so, with the lines that keep it in `.env`); and with no `VAPID_SUBJECT`,
 	## `mailto:dev@example.com`.
 	keys! : {} => Try(Vapid.Keys, Str)
 	keys! = |{}| {
 		dev = Env.dev!({})
-		given = { public_key: setting!("VAPID_PUBLIC_KEY"), private_key: setting!("VAPID_PRIVATE_KEY"), subject: setting!("VAPID_SUBJECT") }
+		given = given_keys!({})
 		subject = if (given.subject.is_empty() and dev) dev_subject else given.subject
 		text =
 			if given.public_key.is_empty() and given.private_key.is_empty() {
@@ -241,10 +249,12 @@ taking! = |request, methods, answer!| {
 ## The plugin's start: the keys checked (keys that aren't a pair stop the server, saying why: a
 ## signature by them is tried), or, under `--dev` without them, a pair made for the run; and the
 ## jobs plugin told of `push.deliver`.
-started! : {} => Try({}, Str)
-started! = |{}| {
+started! : { public_key : Str, private_key : Str, subject : Str } => Try({}, Str)
+started! = |found| {
+	given = { public_key: found.public_key.trim(), private_key: found.private_key.trim(), subject: found.subject.trim() }
+	Plugin.keep!(given_kept, Json.to_str(given))
 	keys = Push.keys!({})?
-	if Env.dev!({}) and setting!("VAPID_SUBJECT").is_empty() {
+	if Env.dev!({}) and given.subject.is_empty() {
 		Log.warn!("push: VAPID_SUBJECT isn't set, so this run tells push services ${dev_subject}: set it in .env to a mailto: or https: contact of yours", {})
 	}
 	match P256.sign!(keys.private_key, keys.public_key, []) {
@@ -256,6 +266,27 @@ started! = |{}| {
 ## The environment variable `name`, trimmed; "" when it isn't set.
 setting! : Str => Str
 setting! = |name| (Env.var!(name) ?? "").trim()
+
+## The VAPID keys from the environment, as text ("" for one that isn't set): what `keys!` gives
+## when the app gives no function of its own.
+keys_from_env! : {} => { public_key : Str, private_key : Str, subject : Str }
+keys_from_env! = |{}| { public_key: setting!("VAPID_PUBLIC_KEY"), private_key: setting!("VAPID_PRIVATE_KEY"), subject: setting!("VAPID_SUBJECT") }
+
+## Where the plugin's start keeps the keys `keys!` found (`Plugin.keep!`).
+given_kept : Str
+given_kept = "push:keys"
+
+## The keys as text, as the plugin's start kept them; the environment's, without the plugin.
+given_keys! : {} => { public_key : Str, private_key : Str, subject : Str }
+given_keys! = |{}|
+	match Plugin.kept!(given_kept) {
+		Ok(text) =>
+			match Json.parse(text) {
+				Ok(found) => found
+				Err(InvalidJson(_)) => keys_from_env!({})
+			}
+		Err(NotFound) => keys_from_env!({})
+	}
 
 ## How to make a VAPID pair, for a message that wants one.
 making : Str

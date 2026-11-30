@@ -1,7 +1,7 @@
 import Host
 
 ## The page's own JavaScript, from a handler, for what the platform has no module for: a vibration,
-## the clipboard, an analytics event (a sound file is packages/audio's `Audio.play!`, a call of its
+## the clipboard, an analytics event (a sound file is packages/device's `Audio.play!`, a call of its
 ## plugin's effect `audio.play`). `Browser.call!("vibrate",
 ## { ms: 50 })` calls the function the page gave the runtime as `vibrate`, with the argument as JSON,
 ## parsed, as Elm's ports do:
@@ -22,7 +22,7 @@ import Host
 ## asked, and what it returns comes back as a value. A page registers it on `window.rocxAsks` (or
 ## `Engine.load(wasm, { asks })`): `window.rocxAsks = { "local.get": ({ key }) => …stored value… }`.
 ## On a phone the shell answers it (Android's `Calls.answer`, iOS's shell), by the same name and
-## JSON. packages/local keeps signals on the device with it.
+## JSON. packages/device keeps signals on the device with it.
 Browser := [].{
 
 	## Calls the page's function `name` with `arg`, as JSON, once the handler is done. It fails
@@ -55,7 +55,7 @@ Browser := [].{
 	##
 	## Reading what the device keeps while a page hydrates would make the browser's first render
 	## differ from the server's, so ask after it, in an effect's apply (`on_settled!`), as
-	## packages/local does.
+	## packages/device does.
 	ask! : Str, arg => Try(answer, [Unanswered, BadAnswer(Str)]) where [arg.Json.Encodable(e), answer.Json.Parseable([InvalidJson(Str)])]
 	ask! = |name, arg|
 		match Json.to_str_try(arg) {

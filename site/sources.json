@@ -68,7 +68,7 @@
 			"}"
 		] },
 		{ "name": "route_main", "file": "site/main.roc", "pick": [
-			"import audio.AudioPlayer",
+			"import device.AudioPlayer",
 			"import Generated/App",
 			"",
 			"# The count",
@@ -379,15 +379,6 @@
 			]
 		] },
 		{ "name": "guard_playground", "file": "site/Demos/GuardPlayground.rocx" },
-		{ "name": "guard_flag", "file": "site/Demos/GuardFlags.rocx", "picks": [
-			["import guard.Flag", "import guard.Flags"],
-			["## On for ada, for anyone in staff", "## development, on for everyone.", "new_checkout : Flag", "new_checkout = ", ".in_env("]
-		] },
-		{ "name": "guard_overrides", "file": "packages/guard/example/routes/admin/flags/+server.roc" },
-		{ "name": "guard_visitor", "file": "packages/guard/example/Visitor.rocx" },
-		{ "name": "guard_layout", "file": "packages/guard/example/routes/+layout.rocx" },
-		{ "name": "guard_page", "file": "packages/guard/example/routes/+page.rocx" },
-		{ "name": "guard_checkout", "file": "site/Demos/GuardCheckout.rocx" },
 		{ "name": "guard_middleware_api", "file": "packages/guard/Guard.roc", "lines": [
 			"Key(c) : ",
 			"rate_limit : ",
@@ -401,11 +392,22 @@
 			"body_limit : ",
 			"methods : ",
 			"hosts : ",
-			"ips : ",
-			"maintenance : ",
-			"feature : "
+			"ips : "
 		] },
-		{ "name": "guard_flagstore_api", "file": "packages/guard/FlagStore.roc", "lines": [
+		{ "name": "flags_rule", "file": "site/Demos/FlagsRules.rocx", "picks": [
+			["import flags.Flag", "import flags.Flags"],
+			["## On for ada, for anyone in staff", "## development, on for everyone.", "new_checkout : Flag", "new_checkout = ", ".in_env("]
+		] },
+		{ "name": "flags_overrides", "file": "packages/flags/example/routes/admin/flags/+server.roc" },
+		{ "name": "flags_middlewares", "file": "packages/flags/example/Middlewares.roc" },
+		{ "name": "flags_visitor", "file": "packages/flags/example/Visitor.rocx" },
+		{ "name": "flags_layout", "file": "packages/flags/example/routes/+layout.rocx" },
+		{ "name": "flags_page", "file": "packages/flags/example/routes/+page.rocx" },
+		{ "name": "flags_checkout", "file": "site/Demos/FlagsCheckout.rocx" },
+		{ "name": "flags_api", "file": "packages/flags/FeatureFlags.roc", "lines": [
+			"plugin : ",
+			"required : ",
+			"maintenance : ",
 			"env! : ",
 			"overrides! : ",
 			"settings! : ",
@@ -638,42 +640,28 @@
 		{ "name": "push_send", "file": "packages/push/Push.roc", "defined": ["notify!", "broadcast!"] },
 		{ "name": "push_button", "file": "packages/push/components/PushButton.rocx" },
 		{ "name": "push_compose", "file": "site/Demos/PushCompose.rocx" },
-		{ "name": "audio_header", "file": "site/main.roc", "header": ["audio", "pf"] },
-		{ "name": "audio_install", "file": "site/main.roc", "pick": [
-			"import audio.AudioPlayer",
-			"program = App.program({",
-			"plugins: [AudioPlayer.plugin({})],",
-			"})"
-		] },
-		{ "name": "audio_module", "file": "packages/audio/Audio.roc" },
-		{ "name": "audio_player", "file": "packages/audio/static/audio.js" },
-		{ "name": "vibrate_header", "file": "examples/pomodoro/main.roc", "header": ["vibrate", "pf"] },
-		{ "name": "vibrate_install", "file": "examples/pomodoro/main.roc", "pick": [
-			"import vibrate.Vibrator",
+		{ "name": "device_header", "file": "examples/pomodoro/main.roc", "header": ["device", "pf"] },
+		{ "name": "audio_module", "file": "packages/device/Audio.roc" },
+		{ "name": "audio_player", "file": "packages/device/static/audio.js" },
+		{ "name": "device_install", "file": "examples/pomodoro/main.roc", "pick": [
+			"import device.Vibrator",
 			"program = App.program({",
 			"plugins: [AudioPlayer.plugin({}), Vibrator.plugin({})],",
 			"})"
 		] },
-		{ "name": "vibrate_module", "file": "packages/vibrate/Vibrate.roc" },
-		{ "name": "vibrate_script", "file": "packages/vibrate/static/vibrate.js" },
+		{ "name": "vibrate_module", "file": "packages/device/Vibrate.roc" },
+		{ "name": "vibrate_script", "file": "packages/device/static/vibrate.js" },
 		{ "name": "vibrate_use", "file": "examples/pomodoro/routes/+page.rocx", "pick": [
-			"import vibrate.Vibrate",
+			"import device.Vibrate",
 			"ended! = || {",
 			"Audio.play!(",
 			"Vibrate.pattern!(",
 			"}"
 		] },
-		{ "name": "local_header", "file": "examples/rack/main.roc", "header": ["local", "pf"] },
-		{ "name": "local_install", "file": "examples/rack/main.roc", "pick": [
-			"import local.LocalStore",
-			"program = App.program({",
-			"plugins: [LocalStore.plugin({})],",
-			"})"
-		] },
-		{ "name": "local_module", "file": "packages/local/Local.roc", "defined": ["signal!", "loaded!"] },
-		{ "name": "local_script", "file": "packages/local/static/local.js" },
+		{ "name": "local_module", "file": "packages/device/Local.roc", "defined": ["signal!", "loaded!"] },
+		{ "name": "local_script", "file": "packages/device/static/local.js" },
 		{ "name": "local_use", "file": "examples/rack/routes/+page.rocx", "pick": [
-			"import local.Local",
+			"import device.Local",
 			"view! = |_| {",
 			"(table!, set_table!) = Local.signal!(",
 			"(games!, set_games!) = Local.signal!(",

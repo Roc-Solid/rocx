@@ -10830,3 +10830,109 @@ packages/crypto. push's `Retry-After` reads only IMF-fixdate with a two-digit da
 writes it), and `rocx build --image` writes its `created` to the millisecond.
 
 **Reversible:** yes: the copies could come back, at the cost of the drift they had.
+
+## D-177 Packages trimmed: a plugin takes a secret one way, feature flags are packages/flags, and audio, vibrate and local are packages/device
+
+**Status.** Built (2026-11-30), from the audit of the framework that the maintainer approved. Flags
+as a package of their own, with `FeatureFlags` its main module, and the three device packages as
+one were the maintainer's calls. It extends D-035's rule to every plugin, and moves D-057's
+overrides and D-063's phone halves without changing them.
+
+**Context.**
+- Plugins took a secret four ways: a value where `""` meant "read the environment" (`Ai`'s `key`,
+  `PostHog`'s `key`, `Slack`'s `bot_token`, `app_token` and `signing_secret`); a function
+  (`Email`'s `smtp_url!`, D-035's rule); the name of a variable (`Auth`'s `key_env` and
+  `apps_env`, a provider's `client_id_env` and `client_secret_env`); the environment alone
+  (packages/stripe's keys, packages/push's `VAPID_*`, packages/otel's headers). A secret given as a
+  value sits in the code. Stripe's `webhook_at` repeated the path of the app's route file, for one
+  log line.
+- packages/guard held two packages: rate limits and request guards, and feature flags (`Flag`,
+  `Flags`, `FlagStore` with its table and plugin, `<Flagged>`, `Guard.feature`,
+  `Guard.maintenance`). An app that wanted flags took guard; the flags' docs were half of guard's.
+- packages/audio, packages/vibrate and packages/local were one shape three times: a module on
+  `Browser.call!` or `Browser.ask!`, a plugin serving a 15 to 25 line script, and a phone half by
+  the same name; three headers, three READMEs and three docs pages.
+
+**Options.**
+1. *Secrets:* keep each plugin's style; values everywhere (`""` for the variable); or D-035's
+   rule everywhere: the plugin reads its documented variables, as the server starts, unless the app
+   passes a function.
+2. *`webhook_at`:* keep it; derive it (the plugin can't see the app's routes, and the webhook route
+   learns its path only at the first event); or drop it.
+3. *Flags:* stay in guard; a package of their own. *Maintenance mode*, which rides on a flag: in
+   guard (which would then depend on flags) or in flags (which needs nothing from guard but its
+   503 page, 15 lines).
+4. *Device:* three packages; one package with one plugin (every app that plays a sound would load
+   the vibration and storage scripts); one package with a plugin a feature.
+
+**Decision.** The third of 1; drop `webhook_at`; flags a package, maintenance in it; one package
+with a plugin a feature.
+
+- **Secrets.** A secret's option is a function, called once as the server starts; its default
+  reads the variable. Anything else stays a value, `""` for its variable.
+
+  ```roc
+  Ai.plugin({ key!: |{}| Vault.anthropic_key!({}) })            # else ANTHROPIC_API_KEY
+  PostHog.plugin({ key! })                                       # else POSTHOG_KEY
+  Slack.plugin({ on_message!, bot_token!, app_token!, signing_secret! })   # else SLACK_*
+  Stripe.plugin({ secret_key!, webhook_secret! })                # else STRIPE_SECRET_KEY, STRIPE_WEBHOOK_SECRET
+  Push.plugin({ keys!: |{}| { public_key, private_key, subject } })        # else VAPID_*
+  Otel.plugin({ headers! })                                      # else OTEL_EXPORTER_OTLP_(METRICS_)HEADERS
+  Auth.plugin({ app_secret! })                                   # else APP_SECRET; AUTH_APPS is always read
+  { ..Auth.google, client_id!: |{}| …, client_secret!: |{}| … }  # Auth.google reads GOOGLE_CLIENT_*
+  ```
+
+  Each start keeps what the functions answered (`Plugin.keep!`) for its handlers; without the
+  plugin, a handler reads the variable itself. `Email` already took `smtp_url!`. Not a plugin,
+  `Storage.signed_route!(request, "STORAGE_URL")` keeps naming its variable: an app may have
+  several buckets.
+- **Stripe** has no options but its secrets. The plugin's look at the keys no longer names the
+  webhook's path (`test mode, Stripe-Version …`); the URL to give Stripe is the route file's.
+- **packages/flags**: `Flag`, `Flags` (both halves), `FeatureFlags` (the server's: `plugin`,
+  `required`, which was `Guard.feature`, `maintenance`, which was `Guard.maintenance`, `env!`,
+  `overrides!`, `settings!`, `is_on!`, `values!`, `describe!`, `set!`, `reset!`) and
+  `components/Flagged.rocx`. The plugin is named `flags`: its migration is `flags/0001_overrides`,
+  its table `flags_overrides`, its `Kv` key `flags:overrides`. guard keeps rate limits, client
+  addresses, security headers and checks (`Checks.maintenance` went with maintenance). `Hash`,
+  which both a rollout and a tally's shard use, is packages/crypto's now, so neither copies it and
+  flags needs nothing of guard; the hash is the same, so every user's bucket is as it was.
+- **packages/device**: `Audio`, `Vibrate` and `Local` (both halves), and `AudioPlayer`, `Vibrator`
+  and `LocalStore`, a plugin each, with the names, scripts and paths they had (`audio.play`,
+  `vibrate.pattern`, `local.get`, `local.set`; `/rocx/plugins/<name>/<name>.js`), so Android's
+  `Calls.kt`, the iOS shell and the Mac runner answer as before. One README, with an "On a phone"
+  table a feature, and one docs page.
+- `rocx build` (so `rocx check`) names each removed form at its line with what to write instead
+  (`Retired`): `guard.Flag…` and `FlagStore`, `Guard.feature`, `Guard.maintenance`, the three old
+  packages' headers and imports, `key_env`, `apps_env`, `client_id_env`, `client_secret_env`,
+  `webhook_at`, and a secret given as a value to `Ai`, `PostHog` or `Slack`.
+
+**Moving to it.** What an app outside the repository changes:
+- A secret it passed as a value becomes a function (`key: k` is `key!: |{}| k`); one it left to the
+  environment changes nothing. `Auth.plugin`'s `key_env` is `app_secret!` (or `APP_SECRET`),
+  `apps_env` goes (`AUTH_APPS` is read); a provider's `client_id_env: "ACME_ID"` is
+  `client_id!: |{}| Env.var!("ACME_ID") ?? ""`, and the same for its secret. `Stripe.plugin`'s
+  `webhook_at` goes.
+- An app with flags names `flags: "…/packages/flags/main.roc"`, imports `flags.Flag`, `flags.Flags`,
+  `flags.Flagged` and `flags.FeatureFlags`, and writes `FeatureFlags` for `FlagStore`,
+  `FeatureFlags.required` for `Guard.feature` and `FeatureFlags.maintenance` for
+  `Guard.maintenance`. A database that ran `guard/0001_flags` keeps `guard_flags`, which nothing
+  reads: its overrides aren't carried over, so each flag starts from the code's rule, unless the
+  app's own migration copies them (`insert into flags_overrides (name, rule, updated_at) select
+  name, rule, updated_at from guard_flags; drop table guard_flags;`). No app had deployed them.
+- An app with `audio:`, `vibrate:` or `local:` in its header names `device:` instead, and imports
+  `device.Audio`, `device.AudioPlayer`, `device.Vibrate`, `device.Vibrator`, `device.Local` and
+  `device.LocalStore`. Its plugins, its sounds and what its users' devices keep are as they were.
+
+**Why.** One rule a newcomer learns once: the variables a plugin's README lists, or a function, so
+a secret is never a value in the code, and a test or a vault gives it the same way everywhere. A
+path said twice drifts. Flags are a feature an app picks on its own, with a page of its own; rate
+limits shouldn't bring a table and a plugin's docs with them. Three packages that differ only in
+their two halves are one to learn, one README to keep, and still a script only where an app lists
+its plugin.
+
+**Costs.** A plugin's secret is read once: changing a variable needs a restart, as `SMTP_URL`
+already did. Auth's providers' client ids, read at each request before, are read at start too. The
+error a missing provider id gives no longer names its variable (`it has no client id`), since a
+function has no name to give.
+
+**Reversible:** yes: each is a rename or a move; the old packages are in git.

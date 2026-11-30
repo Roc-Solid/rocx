@@ -30,16 +30,18 @@ import Mrkdwn
 ## ```
 Slack := { token : Str, api : Str, bot_user : Str, bot_id : Str }.{
 
-	## The plugin's options: the handler each message goes to (with the client, to answer it), and
-	## the bot's credentials (`""` for the environment's): its bot token (`SLACK_BOT_TOKEN`,
-	## `xoxb-…`), an app-level token for Socket Mode (`SLACK_APP_TOKEN`, `xapp-…`), the signing
-	## secret its route checks Slack's requests against (`SLACK_SIGNING_SECRET`), and where Slack's
-	## Web API is (`SLACK_API_URL`, else `https://slack.com/api`: tests point it at a stand-in).
+	## The plugin's options: the handler each message goes to (with the client, to answer it); the
+	## bot's credentials, secrets, which the plugin finds when the server starts, each from the
+	## environment unless the app gives a function of its own: its bot token (`bot_token!`,
+	## `SLACK_BOT_TOKEN`, `xoxb-…`), an app-level token for Socket Mode (`app_token!`,
+	## `SLACK_APP_TOKEN`, `xapp-…`) and the signing secret its route checks Slack's requests against
+	## (`signing_secret!`, `SLACK_SIGNING_SECRET`); and where Slack's Web API is (`api_url`; "" for
+	## `SLACK_API_URL`, else `https://slack.com/api`: tests point it at a stand-in).
 	Options := {
 		on_message! : Chat.Message, Slack => Try({}, Str),
-		bot_token : Str ?? "",
-		app_token : Str ?? "",
-		signing_secret : Str ?? "",
+		bot_token! : ({} => Str) ?? bot_token_from_env!,
+		app_token! : ({} => Str) ?? app_token_from_env!,
+		signing_secret! : ({} => Str) ?? signing_secret_from_env!,
 		api_url : Str ?? "",
 		required : Bool ?? Bool.True,
 	}
@@ -52,12 +54,15 @@ Slack := { token : Str, api : Str, bot_user : Str, bot_id : Str }.{
 	## optional says `required: Bool.False`: without a token it starts with the bot off everywhere.
 	plugin : Slack.Options -> Plugin.Value(context)
 	plugin = |options| {
-		given : Given
-		given = { bot_token: options.bot_token, app_token: options.app_token, signing_secret: options.signing_secret, api_url: options.api_url, required: options.required }
+		bot_token! = options.bot_token!
+		app_token! = options.app_token!
+		signing_secret! = options.signing_secret!
+		api_url = options.api_url
+		required = options.required
 		handler! = options.on_message!
 		{
 			name: "slack",
-			starts: [|_context| keep!(given)],
+			starts: [|_context| keep!({ bot_token: bot_token!({}), app_token: app_token!({}), signing_secret: signing_secret!({}), api_url: api_url, required: required })],
 			loops: [{ name: "slack.worker", run!: |_context| worker!(handler!) }, { name: "slack.socket", run!: |_context| socket!({}) }],
 			checks: [{ name: "slack.bot", run!: |_context| check!({}) }],
 		}
@@ -253,9 +258,19 @@ Slack := { token : Str, api : Str, bot_user : Str, bot_id : Str }.{
 	}
 }
 
-## What the plugin was given; what it keeps (the environment's in for what was left out, and the
-## bot's own ids).
+## What the plugin found as the server started (its secrets as its functions answered); what it
+## keeps (the environment's API URL in for one left out, and the bot's own ids).
 Given : { bot_token : Str, app_token : Str, signing_secret : Str, api_url : Str, required : Bool }
+
+## The bot's credentials, from the environment; "" for one that isn't set.
+bot_token_from_env! : {} => Str
+bot_token_from_env! = |{}| Env.var!("SLACK_BOT_TOKEN") ?? ""
+
+app_token_from_env! : {} => Str
+app_token_from_env! = |{}| Env.var!("SLACK_APP_TOKEN") ?? ""
+
+signing_secret_from_env! : {} => Str
+signing_secret_from_env! = |{}| Env.var!("SLACK_SIGNING_SECRET") ?? ""
 
 Settings : { bot_token : Str, app_token : Str, signing_secret : Str, api : Str, bot_user : Str, bot_id : Str, bot_name : Str }
 
@@ -276,13 +291,12 @@ Queued : { id : Str, event : Str }
 ## bot token, the bot off, or the server stopped (`refused`).
 keep! : Given => Try({}, Str)
 keep! = |given| {
-	from_env! = |value, variable| (if (value.is_empty()) (Env.var!(variable) ?? "") else value).trim()
-	api = from_env!(given.api_url, "SLACK_API_URL")
+	api = (if (given.api_url.is_empty()) (Env.var!("SLACK_API_URL") ?? "") else given.api_url).trim()
 	resolved : Settings
 	resolved = {
-		bot_token: from_env!(given.bot_token, "SLACK_BOT_TOKEN"),
-		app_token: from_env!(given.app_token, "SLACK_APP_TOKEN"),
-		signing_secret: from_env!(given.signing_secret, "SLACK_SIGNING_SECRET"),
+		bot_token: given.bot_token.trim(),
+		app_token: given.app_token.trim(),
+		signing_secret: given.signing_secret.trim(),
 		api: if (api.is_empty()) "https://slack.com/api" else api.drop_suffix("/"),
 		bot_user: "",
 		bot_id: "",
@@ -290,7 +304,7 @@ keep! = |given| {
 	}
 	if resolved.bot_token.is_empty() {
 		if refused({ token: resolved.bot_token, dev: Env.dev!({}), required: given.required }) {
-			Err("no SLACK_BOT_TOKEN: the Slack plugin needs its bot's token (xoxb-…), in the environment or as its bot_token (or `required: Bool.False`, for an app whose bot is optional)")
+			Err("no SLACK_BOT_TOKEN: the Slack plugin needs its bot's token (xoxb-…), in the environment or from its bot_token! (or `required: Bool.False`, for an app whose bot is optional)")
 		} else {
 			Plugin.keep!(settings_key, Json.to_str(resolved))
 			Ok({})

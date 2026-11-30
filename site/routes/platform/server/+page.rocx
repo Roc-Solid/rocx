@@ -407,7 +407,7 @@ view! = |_|
 				effects that <code>Browser.call!</code> finds as <code>{"<plugin>.<effect>"}</code>; each gets
 				<code>{"{ under }"}</code>, which puts a URL under the site's base path. The
 				<a href={Paths.ecosystem_push}>push</a> plugin serves its service worker at the root and its script
-				this way, and the <a href={Paths.ecosystem_audio}>audio</a> plugin its player.
+				this way, and the <a href={Paths.ecosystem_device}>device</a> package's audio plugin its player.
 			</p>
 			<Code
 				title="A plugin's files"

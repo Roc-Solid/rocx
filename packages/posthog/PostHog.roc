@@ -40,12 +40,13 @@ import Fingerprint
 ## ```
 PostHog := [].{
 
-	## The project's key (`key`; "" for `POSTHOG_KEY`, and without either reporting is off); where
+	## The project's key, which `key!` finds when the server starts (`POSTHOG_KEY`, from the
+	## environment, unless the app gives a function of its own; "" turns reporting off); where
 	## PostHog takes events (`host`; "" for `POSTHOG_HOST`, else `https://us.i.posthog.com`, or
 	## `https://eu.i.posthog.com` for EU Cloud); the app's version on each event (`release`, a
 	## commit; "" for `POSTHOG_RELEASE`); and how often what was kept is sent (`interval_ms`).
 	Options := {
-		key : Str ?? "",
+		key! : ({} => Str) ?? key_from_env!,
 		host : Str ?? "",
 		release : Str ?? "",
 		interval_ms : U64 ?? 10_000,
@@ -57,11 +58,13 @@ PostHog := [].{
 	## app's, calling `script_route` and `errors_route!`.
 	plugin : Options -> Plugin.Value(context)
 	plugin = |options| {
-		given : Settings
-		given = { key: options.key, host: options.host, release: options.release, interval_ms: options.interval_ms }
+		key! = options.key!
+		host = options.host
+		release = options.release
+		interval_ms = options.interval_ms
 		{
 			name: "posthog",
-			starts: [|_context| keep!(given)],
+			starts: [|_context| keep!({ key: key!({}), host: host, release: release, interval_ms: interval_ms })],
 			checks: [{ name: "posthog.reporting", run!: |_context| check!({}) }],
 		}
 	}
@@ -175,10 +178,15 @@ per_issue_minute = 20
 browsers_minute : I64
 browsers_minute = 120
 
-## The plugin's start: its options, with the environment's where they leave something out, kept.
+## `POSTHOG_KEY`, from the environment; "" when it isn't set.
+key_from_env! : {} => Str
+key_from_env! = |{}| Env.var!("POSTHOG_KEY") ?? ""
+
+## The plugin's start: its options (the key as `key!` found it), with the environment's where they
+## leave something out, kept.
 keep! : Settings => Try({}, Str)
 keep! = |given| {
-	key = (if (given.key.is_empty()) (Env.var!("POSTHOG_KEY") ?? "") else given.key).trim()
+	key = given.key.trim()
 	named = if (given.host.is_empty()) (Env.var!("POSTHOG_HOST") ?? "") else given.host
 	host = if (named.trim().is_empty()) "https://us.i.posthog.com" else named.trim().drop_suffix("/")
 	release = (if (given.release.is_empty()) (Env.var!("POSTHOG_RELEASE") ?? "") else given.release).trim()

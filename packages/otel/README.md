@@ -61,7 +61,7 @@ may import them: `browser.roc`); `Otel` is on the server's platform, which the p
 | `Metric.histogram({ name, description, unit, buckets })` | A histogram: how many values fell in each bucket (`buckets` are upper bounds, smallest first; a value past every bound goes in the last), how many in all, and their sum. |
 | `Metric.gauge({ name, description, unit })` | A gauge: the last value set for each set of attributes, negative values too. |
 | `Metric.seconds` | OpenTelemetry's buckets for durations in seconds, 5 ms to 10 s. |
-| `Otel.plugin({})` | The plugin: reads the `OTEL_*` settings once at start, says where the metrics go (the `otel.metrics` check, on the log), and runs the loop that adds them up and sends them. |
+| `Otel.plugin({ headers! })` | The plugin: reads the `OTEL_*` settings once at start (the headers from `headers!`, if the app gives it: below), says where the metrics go (the `otel.metrics` check, on the log), and runs the loop that adds them up and sends them. |
 | `Otel.record!(instrument, value, attributes)` | Records a `Dec` value with `(key, value)` attributes. An attribute with an empty value is left out. Does nothing with metrics off. |
 | `Otel.middleware({})` | Times every request it runs around ([below](#every-request)). |
 | `Otel.request_duration` | The middleware's instrument, `http.server.request.duration`. |
@@ -120,6 +120,10 @@ The standard variables, read as every OpenTelemetry SDK reads them (`Config`):
 | `OTEL_METRIC_EXPORT_INTERVAL` | Milliseconds between sends (60000, at least 1000). |
 | `OTEL_METRIC_EXPORT_TIMEOUT` | Milliseconds a send may take (30000). |
 | `OTEL_SDK_DISABLED=true`, `OTEL_METRICS_EXPORTER=none` | Off. |
+
+The headers carry a collector's credentials, so the plugin's option for them is a function, called
+once as the server starts, in place of the two variables (D-177):
+`Otel.plugin({ headers!: |{}| Vault.otel_headers!({}) })`, answering `name=value,…` as they do.
 
 **With no endpoint, metrics are off**: nothing is measured, kept or sent. That is the default in
 development.

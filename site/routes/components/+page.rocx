@@ -724,7 +724,7 @@ view! = |_|
 				<li>
 					<strong>Sounds.</strong> <code>{"Audio.play!(\"/sounds/eat.wav\")"}</code> plays any sound file the
 					browser can, with nothing prepared (<code>Audio.play_with!</code> sets volume and rate). It comes
-					from the <a href={Paths.ecosystem_audio}>packages/audio</a> plugin; the
+					from <a href={Paths.ecosystem_device}>packages/device</a>'s audio plugin; the
 					<a href={"${Paths.showcase}#sound"}>showcase's games</a> use it.
 				</li>
 				<li>
@@ -740,7 +740,7 @@ view! = |_|
 					<strong>A question for the page.</strong> <code>{"Browser.ask!(\"local.get\", { key: \"theme\" })"}</code>
 					asks the page's function at once, anywhere, and reads its answer as a typed value (D-159):
 					<code>Err(Unanswered)</code> where nothing answers, and always in the server's render. On a phone
-					the shell answers by the same name. <a href={Paths.ecosystem_local}>packages/local</a> keeps
+					the shell answers by the same name. <a href={"${Paths.ecosystem_device}#local"}>packages/device</a> keeps
 					signals on the device with it: <code>{"Local.signal!(\"rack.games\", [])"}</code>.
 				</li>
 			</ul>
@@ -1222,9 +1222,9 @@ view! = |_|
 						<tr><td><code>{"setTimeout(done, 400)"}</code>, <code>clearTimeout(id)</code></td><td><code>{"clear! = set_timeout!(400, done!)"}</code>, <code>clear!()</code></td></tr>
 						<tr><td><code>{"onClick={(e) => { e.preventDefault(); go() }}"}</code></td><td><code>{"on:click.prevent={go!}"}</code></td></tr>
 						<tr><td><code>{"makeEventListener(document, \"keydown\", …)"}</code> (Solid Primitives)</td><td><code>{"<Document on:keydown.Mod+K={open!} />"}</code></td></tr>
-						<tr><td><code>{"new Audio(url).play()"}</code></td><td><code>{"Audio.play!(url)"}</code> (<code>import audio.Audio</code>)</td></tr>
+						<tr><td><code>{"new Audio(url).play()"}</code></td><td><code>{"Audio.play!(url)"}</code> (<code>import device.Audio</code>)</td></tr>
 						<tr><td>any other browser API, called in a handler</td><td><code>{"Browser.call!(\"vibrate\", arg)"}</code>, the page's own function</td></tr>
-						<tr><td><code>{"makePersisted(createSignal(games), { name: \"games\" })"}</code> (Solid Primitives)</td><td><code>{"Local.signal!(\"games\", games)"}</code> (<code>import local.Local</code>)</td></tr>
+						<tr><td><code>{"makePersisted(createSignal(games), { name: \"games\" })"}</code> (Solid Primitives)</td><td><code>{"Local.signal!(\"games\", games)"}</code> (<code>import device.Local</code>)</td></tr>
 						<tr><td><code>{"<Loading>"}</code>, <code>{"<Errored>"}</code></td><td>the same</td></tr>
 						<tr><td><code>{"<form action={join} method=\"post\">"}</code>, <code>useSubmission(join)</code> (Solid Router)</td><td><code>{"<form action={Endpoint.url_of(join)} method=\"post\">"}</code>, <code>use_submission!(join)</code></td></tr>
 						<tr><td><code>{"const move = useAction(moveAction); move(card, day)"}</code></td><td><code>{"move! = use_action!(Api.post_move({}))"}</code>, <code>{"move!({ card, day })"}</code>, in a handler</td></tr>

@@ -160,7 +160,7 @@ pub trait Platform {
         false
     }
     /// `Browser.ask!(name, arg)`'s other half (D-159): the page's function by that name (a phone
-    /// shell's answer: packages/local's `local.get`), given `arg` as JSON, asked at once. What it
+    /// shell's answer: packages/device's `local.get`), given `arg` as JSON, asked at once. What it
     /// answered, as JSON; none when nothing answers that name. The one method that answers at once
     /// (the rule above): Roc waits for it, as for the clock. Outside the borrow.
     fn ask(&self, _name: &str, _arg: &str) -> Option<String> {

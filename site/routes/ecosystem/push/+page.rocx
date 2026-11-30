@@ -66,8 +66,11 @@ view! = |_|
 			<p>
 				A deployed server needs all three in its environment: <code>VAPID_PUBLIC_KEY</code>,
 				<code>VAPID_PRIVATE_KEY</code> and <code>VAPID_SUBJECT</code> (<code>mailto:</code> and an address, or
-				an <code>https:</code> URL). Give it its own pair: under <code>rocx dev</code>,
-				<code>/__rocx/push/keys</code> answers a new one each time, as the two lines to set.
+				an <code>https:</code> URL), or the plugin's <code>keys!</code>, a function called once as it starts
+				(<code>{"Push.plugin({ keys!: |{}| Vault.vapid_keys!({}) })"}</code>, answering
+				<code>{"{ public_key, private_key, subject }"}</code>), so the private key never sits in the code.
+				Give it its own pair: under <code>rocx dev</code>, <code>/__rocx/push/keys</code> answers a new one
+				each time, as the two lines to set.
 			</p>
 			<Code source={"curl -s localhost:8080/__rocx/push/keys\nVAPID_PUBLIC_KEY=BNc…\nVAPID_PRIVATE_KEY=Hw…"} plain numbers={Bool.False} />
 			<p>

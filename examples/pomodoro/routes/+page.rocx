@@ -6,8 +6,8 @@ import pf.Title
 import pf.Solid exposing [create_effect!, create_memo!, create_signal!]
 import pf.Solid
 import pf.Router exposing [use_action!]
-import audio.Audio
-import vibrate.Vibrate
+import device.Audio
+import device.Vibrate
 import ../Pomodoro
 import ../Generated/Api
 
@@ -17,8 +17,8 @@ import ../Generated/Api
 ## The clock is a moment, not a count of ticks: started, it runs until `now + left`
 ## (`Pomodoro.Clock`), and an interval reads the time four times a second to show what is left. A
 ## tab the browser slows down, or a phone that put the app to sleep, shows the right time again the
-## moment it ticks. At zero the session ends: a sound (packages/audio), a buzz on a phone
-## (packages/vibrate), a focus session recorded on the server (`POST /api/sessions`, which has
+## moment it ticks. At zero the session ends: a sound and a buzz on a phone (packages/device),
+## a focus session recorded on the server (`POST /api/sessions`, which has
 ## today's count read again), and the next session set up, waiting to be started.
 meta = { title: "Pomodoro" }
 

@@ -5,9 +5,9 @@
 ## route files (routes/openapi.json, routes/openapi.html). The browser's half is the same pages,
 ## compiled to WebAssembly from the browser's copy of the site (`rocx generate site --client
 ## site/build/client` writes its main.roc).
-app [program] { admin: "../packages/admin/main.roc", audio: "../packages/audio/main.roc", charts: "../packages/charts/main.roc", forms: "../packages/forms/main.roc", guard: "../packages/guard/main.roc", intl: "../packages/intl/main.roc", markdown: "../packages/markdown/main.roc", mcp: "../packages/mcp/main.roc", openapi: "../packages/openapi/main.roc", pf: platform "../server/platform/main.roc", presence: "../packages/presence/main.roc", push: "../packages/push/main.roc", qr: "../packages/qr/main.roc", testing: "../packages/testing/main.roc", time: "../packages/time/main.roc", tools: "../packages/tools/main.roc", video: "../packages/video/main.roc", virtual: "../packages/virtual/main.roc" }
+app [program] { admin: "../packages/admin/main.roc", charts: "../packages/charts/main.roc", device: "../packages/device/main.roc", flags: "../packages/flags/main.roc", forms: "../packages/forms/main.roc", guard: "../packages/guard/main.roc", intl: "../packages/intl/main.roc", markdown: "../packages/markdown/main.roc", mcp: "../packages/mcp/main.roc", openapi: "../packages/openapi/main.roc", pf: platform "../server/platform/main.roc", presence: "../packages/presence/main.roc", push: "../packages/push/main.roc", qr: "../packages/qr/main.roc", testing: "../packages/testing/main.roc", time: "../packages/time/main.roc", tools: "../packages/tools/main.roc", video: "../packages/video/main.roc", virtual: "../packages/virtual/main.roc" }
 
-import audio.AudioPlayer
+import device.AudioPlayer
 import Generated/App
 
 # The count (Demos/Count.rocx) is on no page: a copy of the site as files can't stream its events.
@@ -16,7 +16,7 @@ import Demos/Count
 
 ## Every request: the site's middleware (routes/+middleware.roc), given the context its init! keeps
 ## (the facts the server was started with, `--context-file`); then the routes. The site has no
-## database tables, jobs or schedules; its one plugin is the audio player (packages/audio), whose
+## database tables, jobs or schedules; its one plugin is the audio player (packages/device), whose
 ## script plays the showcase's sounds.
 program = App.program({
 	init!: |started| Ok({ facts: started }),

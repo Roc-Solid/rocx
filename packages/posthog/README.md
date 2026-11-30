@@ -102,14 +102,15 @@ All of it is in the `PostHog` module (`import posthog.PostHog`).
 | `capture_for! : Str, Str, fields => {}` | `capture!` for a person the app knows (the first argument, as the app names them), so PostHog counts the people an issue reached. |
 | `job_failed! : { kind : Str, id : I64, attempts : U64, error : Str } => {}` | Reports a job that failed for good. Give it to the jobs plugin as `on_failed!`. |
 
-`Options` (every field optional):
+The plugin reads its settings from the environment as the server starts, unless its options
+(every one optional) give them (D-177):
 
-| Option | Environment | Default |
+| Variable | Or the option | Default |
 | --- | --- | --- |
-| `key` | `POSTHOG_KEY` | none: reporting is off |
-| `host` | `POSTHOG_HOST` | `https://us.i.posthog.com` (`https://eu.i.posthog.com` for EU Cloud) |
-| `release` | `POSTHOG_RELEASE` | none (set it to the commit a build is from) |
-| `interval_ms` | | `10000` (at least 100) |
+| `POSTHOG_KEY` | `key! : {} => Str`, a function called once as the server starts (the key is the project's credential, kept out of the code) | none: reporting is off |
+| `POSTHOG_HOST` | `host : Str` (`""`: the variable's) | `https://us.i.posthog.com` (`https://eu.i.posthog.com` for EU Cloud) |
+| `POSTHOG_RELEASE` | `release : Str` (`""`: the variable's) | none (set it to the commit a build is from) |
+| | `interval_ms : U64` | `10000` (at least 100) |
 
 An option given in `PostHog.plugin({ … })` wins over the environment. Where the script and its
 errors go is where the app's two route files are: the script sends to its own path without `.js`,

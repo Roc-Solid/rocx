@@ -10,7 +10,7 @@
     android:versionName="0.1">
     <uses-sdk android:minSdkVersion="29" android:targetSdkVersion="36" />
     <uses-permission android:name="android.permission.INTERNET" />
-    <!-- packages/vibrate's native half (Calls.kt): a normal permission, granted at install. -->
+    <!-- packages/device's native half (Calls.kt): a normal permission, granted at install. -->
     <uses-permission android:name="android.permission.VIBRATE" />
     <!-- Signing in through a browser tab (D-144, Rocx.tab): the browsers that show Custom Tabs, and
          the default one. -->

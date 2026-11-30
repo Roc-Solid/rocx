@@ -47,9 +47,18 @@ Once started, the server logs who the bot is and how it hears events:
 Slack bot @helpdesk (U0123ABC), hearing events over Socket Mode
 ```
 
-`Slack.plugin({ on_message!, bot_token, app_token, signing_secret, api_url, required })` takes each
-setting instead of the environment's (`SLACK_API_URL` is where the Web API is; the tests point it at
-their stand-in), and `required` (above).
+The plugin reads its settings from the environment as the server starts, unless its options give
+them (D-177). A secret's option is a function, called once then, so a secret never sits in the
+code (`bot_token!: |{}| Vault.slack_token!({})`); the API's URL is a value, `""` for its variable:
+
+| Variable | Or the option | What it is |
+|---|---|---|
+| `SLACK_BOT_TOKEN` | `bot_token! : {} => Str` | The bot's token (`xoxb-…`) |
+| `SLACK_APP_TOKEN` | `app_token! : {} => Str` | An app-level token, for Socket Mode (`xapp-…`) |
+| `SLACK_SIGNING_SECRET` | `signing_secret! : {} => Str` | What the Events API route checks Slack's requests against |
+| `SLACK_API_URL` | `api_url : Str` | Where Slack's Web API is (`https://slack.com/api`; the tests point it at their stand-in) |
+
+`required` (above) says whether the server may start without a bot token.
 
 ## A Slack app
 

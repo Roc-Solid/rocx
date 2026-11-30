@@ -62,7 +62,7 @@ pub trait Platform: Send + Sync {
         Vec::new()
     }
     /// On the main thread, where Roc asks: `Browser.ask!(name, arg)`'s native half (D-159:
-    /// packages/local's `local.get` and `local.set`), `arg` its JSON. The answer, as JSON; none when
+    /// packages/device's `local.get` and `local.set`), `arg` its JSON. The answer, as JSON; none when
     /// the phone has no answer by that name. Roc waits for it: it must be quick, and must not call
     /// back into Roc (`Rocx.send`), though it may read the page (`Rocx.ask`).
     fn ask(&self, _name: &str, _arg: &str, _origin: &str) -> Option<String> {

@@ -47,7 +47,8 @@ Postgres against a stand-in for Stripe's API (`example/test/stand-in.mjs`), neve
    ```
 
 3. Give the server its keys: `STRIPE_SECRET_KEY` (`sk_test_…` while you build, `sk_live_…` in
-   production) and `STRIPE_WEBHOOK_SECRET` (the webhook endpoint's signing secret, `whsec_…`). A
+   production) and `STRIPE_WEBHOOK_SECRET` (the webhook endpoint's signing secret, `whsec_…`), or
+   the plugin's `secret_key!` and `webhook_secret!` ([its options](#the-plugins-options)). A
    restricted key (`rk_…`) will do. It needs write access to Customers, Checkout Sessions,
    Subscriptions (`cancel!`, `keep!`) and the Customer Portal, and read access to Prices, Invoices
    and PaymentMethods (`price!`, `invoices!`, `card!`). Outside `--dev` the server doesn't start
@@ -138,20 +139,22 @@ runs it against the stand-in, with the stand-in's prices, on SQLite, and on Post
 
 ## The plugin's options
 
-```roc
-Stripe.Options := {
-    webhook_at : Str ?? "/stripe/webhook",      # where the app's webhook route is, for the log
-}
-```
+The plugin reads its settings from the environment as the server starts, unless its options give
+them (D-177). Its two secrets' options are functions, called once then, so a secret never sits in
+the code (`Stripe.plugin({ secret_key!: |{}| Vault.stripe_key!({}) })`):
 
-The plugin has no routes (D-116): `webhook_at` doesn't move the webhook, the route file's folder
-does. It says where the app put it, for the line the plugin logs once the server has started
-(`stripe.keys`: `test mode, Stripe-Version …, webhooks at POST /stripe/webhook`); the endpoint's
-URL to give Stripe is `<public URL><webhook_at>`. What the app does with each event is
-`webhook_route!`'s argument (`on_event!`, [below](#the-webhook)).
+| Variable | Or the option | What it is |
+|---|---|---|
+| `STRIPE_SECRET_KEY` | `secret_key! : {} => Str` | The API's secret key (`sk_test_…`, `sk_live_…`, or a restricted `rk_…`); needed outside `--dev` |
+| `STRIPE_WEBHOOK_SECRET` | `webhook_secret! : {} => Str` | The webhook endpoint's signing secret (`whsec_…`); needed outside `--dev` |
+| `STRIPE_API_URL` | | Where Stripe's API is (Stripe's by default; a test's stand-in, or `stripe-mock`) |
 
-The environment: `STRIPE_SECRET_KEY` and `STRIPE_WEBHOOK_SECRET` (needed outside `--dev`), and
-`STRIPE_API_URL` (Stripe's API by default; a test's stand-in, or `stripe-mock`).
+The plugin has no routes (D-116): the webhook is where the app's route file is (the folder
+`routes/stripe/webhook/`, say), and the endpoint's URL to give Stripe is that route's
+(`<public URL>/stripe/webhook`). The plugin can't see the app's routes, so the line it logs once the
+server has started doesn't name it (`stripe.keys`: `test mode, Stripe-Version …`), and no option
+repeats the route file's path (`webhook_at` went, D-177). What the app does with each event is `webhook_route!`'s argument
+(`on_event!`, [below](#the-webhook)).
 
 ## Checkout
 

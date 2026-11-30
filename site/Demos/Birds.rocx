@@ -1,6 +1,6 @@
 import pf.Html
 import pf.Solid exposing [create_signal!]
-import audio.Audio
+import device.Audio
 import Random
 
 ## A flock of Roc birds: say how many (type it, or ±1, ±5), and the newest come or go. Every

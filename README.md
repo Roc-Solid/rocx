@@ -21,10 +21,11 @@ Roc Solid has three parts:
 - **The ecosystem**: packages any app can use, in `packages/`. Sign-in (mailed links, Google,
   GitHub, OpenID Connect; users and roles), payments, subscriptions and a billing page through
   Stripe, Claude from the server (streamed answers, typed answers, the app's functions as tools,
-  agents as tools), charts, forms, Markdown, intl, an admin, guards (rate limits, feature flags),
+  agents as tools), charts, forms, Markdown, intl, an admin, guards (rate limits), feature flags,
   jobs and cron, email, MCP, presence, Web Push, OpenTelemetry, PostHog error tracking, storage
-  (S3, files, memory), crypto (UUIDs too), QR codes, audio, vibration, testing helpers, virtual
-  lists, and videos made of components (played live, or rendered to MP4 and WebM).
+  (S3, files, memory), crypto (UUIDs too), QR codes, sounds, vibration and data kept on the
+  device, testing helpers, virtual lists, and videos made of components (played live, or rendered
+  to MP4 and WebM).
 
 ## How it works
 
@@ -235,7 +236,7 @@ else installed.
 - [`rack`](examples/rack): Rack, a score keeper for letter-tile word games, with no server. Each
   move typed onto its own board and scored as it is typed, in Polish or English tiles, usable by
   keyboard and screen reader; the players, the game in progress and the games played kept on the
-  device (packages/local), so it runs as a static copy in a browser (`rocx build --static`) and as
+  device (packages/device), so it runs as a static copy in a browser (`rocx build --static`) and as
   an app on Android and iOS built with no server address.
 - [`checkboxes`](examples/checkboxes): Million, a million checkboxes that everyone with the page
   open shares, live. A virtual list that renders only the rows that show, the boxes kept in the
@@ -485,9 +486,9 @@ element.
 | `Browser.call!("vibrate", { ms: 50 })` | Calls the page's own JavaScript function `vibrate` (given to the engine as `Engine.load(wasm, { effects })`) with the argument as JSON, once the handler is done |
 | `Browser.ask!("local.get", { key: "theme" })` | Asks the page's own function (a phone's shell's, on a phone) at once, anywhere, and reads its answer as a typed value: `Err(Unanswered)` where nothing answers, and in the server's render (D-159) |
 | `Browser.languages!({})` | The person's languages, most wanted first (`["pl-PL", "en"]`): the browser's, a phone's system's; none in the server's render (D-164) |
-| `Local.signal!("rack.games", [])` | A signal kept on the device, read once the page is drawn (`packages/local`, a plugin) |
-| `Audio.play!("/sounds/eat.wav")` | Plays a sound file once the handler is done (`packages/audio`, a plugin) |
-| `Vibrate.pattern!([300, 150, 300])` | Buzzes the phone: milliseconds on, off, on (`packages/vibrate`, a plugin) |
+| `Local.signal!("rack.games", [])` | A signal kept on the device, read once the page is drawn (`packages/device`, a plugin) |
+| `Audio.play!("/sounds/eat.wav")` | Plays a sound file once the handler is done (`packages/device`, a plugin) |
+| `Vibrate.pattern!([300, 150, 300])` | Buzzes the phone: milliseconds on, off, on (`packages/device`, a plugin) |
 
 **Animation**
 
@@ -1131,11 +1132,11 @@ as Android's own views, with no WebView and no JavaScript: the same engine, unde
 | `packages/charts` | Bar, stacked bar, line, stacked area, sparkline, donut, scatter and heatmap charts, styled by custom properties or coloured by their data: the arithmetic in plain Roc (scales, round ticks, SVG paths, in `Dec`), the components copied into each app |
 | `packages/forms` | Zod-like schemas: one for the page and the endpoint, issues shown in place, `LiveForm` |
 | `packages/time` | One `Date` (a day: ISO text, days since 1970, days and months added, compared), a form's field and JSON's text, and a moment as ISO 8601, HTTP and email write it, in plain Roc |
-| `packages/auth`, `stripe`, `jobs`, `email`, `push`, `audio`, `vibrate`, `local` | Plugins: sign-in by mailed links and at providers, with sessions, middleware, two-factor sign-in, the app's users and their roles (`Auth.plugin`), payments and subscriptions through Stripe's Checkout and Customer Portal or the app's own billing page, its webhook kept in step (`Stripe.plugin`), jobs and cron in the app's database (`Job.plugin`), email over SMTP or the dev mailbox (`Email.plugin`), Web Push (`Push.plugin`, `<PushButton>`), sound files from a handler (`AudioPlayer.plugin`), the phone's vibration (`Vibrator.plugin`), signals kept on the device (`LocalStore.plugin`, `Local.signal!`) |
+| `packages/auth`, `stripe`, `jobs`, `email`, `push`, `flags`, `device` | Plugins: sign-in by mailed links and at providers, with sessions, middleware, two-factor sign-in, the app's users and their roles (`Auth.plugin`), payments and subscriptions through Stripe's Checkout and Customer Portal or the app's own billing page, its webhook kept in step (`Stripe.plugin`), jobs and cron in the app's database (`Job.plugin`), email over SMTP or the dev mailbox (`Email.plugin`), Web Push (`Push.plugin`, `<PushButton>`), feature flags with overrides that outlive a restart (`FeatureFlags.plugin`), and the device: sound files from a handler (`AudioPlayer.plugin`), the phone's vibration (`Vibrator.plugin`), signals kept on the device (`LocalStore.plugin`, `Local.signal!`), a plugin a feature |
 | `packages/ai` | Claude from the server, through Anthropic's Messages API: an answer whole (`Ai.ask!`), streamed to a page as it is written (`Ai.stream!`), read into a Roc type (`Ai.extract!`), a model that uses the app's functions as tools, packages/tools' `Tool`s (`Ai.run!`), and agents, each usable as another's tool (`Agent`); conversations kept exactly (`Message`), each turn's tokens on the log (`Ai.plugin`) |
 | `packages/tools` | What a tool is, for a model to use (`Tool`, what it answers, `Content`, and any JSON, `JsonValue`), on no platform: packages/ai gives tools to Claude and packages/mcp serves the same tools over MCP |
 | `packages/storage`, `crypto`, `qr`, `websocket` | Files in a bucket whose URL says where (S3, a directory, memory) with signed URLs; SHA-256, HMAC, HKDF, Base64, hex, percent-decoding and UUIDs (version 7 and 4) in plain Roc (and SHA-1 and Base32, for authenticator codes); QR codes and `<QrCode>`; a WebSocket client (`ws://`, `wss://`) on the server's `Tcp` |
-| `packages/admin`, `guard`, `intl`, `markdown`, `mcp`, `otel`, `posthog`, `presence`, `testing`, `video`, `virtual` | A Django-style admin for the app's tables (and the jobs console, a route tree an app mounts); rate limits, feature flags and request guards; formatting and translations; Markdown with typed frontmatter; an MCP server; OpenTelemetry metrics and logs; PostHog error tracking; who is here; test helpers; videos made of components, played live or rendered to MP4 and WebM; virtual lists |
+| `packages/admin`, `guard`, `intl`, `markdown`, `mcp`, `otel`, `posthog`, `presence`, `testing`, `video`, `virtual` | A Django-style admin for the app's tables (and the jobs console, a route tree an app mounts); rate limits and request guards; formatting and translations; Markdown with typed frontmatter; an MCP server; OpenTelemetry metrics and logs; PostHog error tracking; who is here; test helpers; videos made of components, played live or rendered to MP4 and WebM; virtual lists |
 | `packages/dbcheck` | What `rocx check --sql` checks rows with; apps don't import it |
 | `packages/headless` | Chromium's headless shell driven from Roc, on the CLI platform: what `rocx render` films videos with; apps don't import it |
 | `examples/` | Whole apps, each with its README and tests ([Examples](#examples)) |
@@ -1249,7 +1250,7 @@ just test
   proxy, log, `Kv`, `.env`, photo and static file modules' own) aren't part of it: `cargo test
   --lib` in `server/host` runs them.
 - `packages/testing/test/` tests that package's helpers against an app it builds; posthog, slack,
-  and the guard, push, auth, stripe, ai, video and websocket packages' examples, have tests of their
+  and the guard, flags, push, auth, stripe, ai, video and websocket packages' examples, have tests of their
   own (stripe's against a stand-in for Stripe's API, ai's against one for Anthropic's Messages API,
   slack's against one for Slack's Web API and Socket Mode, video's running `rocx render`,
   websocket's against a WebSocket server written in the test);

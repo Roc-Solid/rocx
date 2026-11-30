@@ -21,20 +21,31 @@ import Points
 ## cumulative sums), which a collector reads as a counter that was reset.
 Otel := [].{
 
-	## The plugin: its start reads the `OTEL_*` settings once (`Config`), its check says where the
-	## metrics go (`otel.metrics`, on the log), and its loop (`otel.export`) adds up and sends.
+	## The plugin's options: the headers each export is sent with (`name=value,…`, as
+	## `OTEL_EXPORTER_OTLP_HEADERS` has them), which carry a collector's credentials, so a secret:
+	## `headers!` finds them as the server starts, `OTEL_EXPORTER_OTLP_METRICS_HEADERS` or else
+	## `OTEL_EXPORTER_OTLP_HEADERS` from the environment, unless the app gives a function of its own
+	## (D-177).
+	Options := { headers! : ({} => Str) ?? headers_from_env! }
+
+	## The plugin: its start reads the `OTEL_*` settings once (`Config`; the headers from
+	## `headers!`), its check says where the metrics go (`otel.metrics`, on the log), and its loop
+	## (`otel.export`) adds up and sends.
 	##
 	##     # main.roc
 	##     plugins: [Otel.plugin({})],
 	##
 	##     # routes/+middleware.roc
 	##     middleware = Otel.middleware({}).then(Middlewares.default)
-	plugin : {} -> Plugin.Value(context)
-	plugin = |{}| {
-		name: "otel",
-		starts: [|_context| started!({})],
-		checks: [{ name: "otel.metrics", run!: |_context| checked!({}) }],
-		loops: [{ name: "otel.export", run!: |_context| exporter!({}) }],
+	plugin : Otel.Options -> Plugin.Value(context)
+	plugin = |options| {
+		headers! = options.headers!
+		{
+			name: "otel",
+			starts: [|_context| started!(headers!({}))],
+			checks: [{ name: "otel.metrics", run!: |_context| checked!({}) }],
+			loops: [{ name: "otel.export", run!: |_context| exporter!({}) }],
+		}
 	}
 
 	## A measurement of `instrument`, labelled with `attributes`: added to its sums (a gauge's: its
@@ -95,9 +106,23 @@ buffer_key = "otel:measurements"
 drain_ms : U64
 drain_ms = 1_000
 
-## The plugin's start: whether metrics are on, kept for `record!`.
-started! : {} => Try({}, Str)
-started! = |{}| {
+## Where the plugin's start keeps the headers `headers!` found.
+headers_key : Str
+headers_key = "otel:headers"
+
+## The headers the variables give: `OTEL_EXPORTER_OTLP_METRICS_HEADERS`, or else
+## `OTEL_EXPORTER_OTLP_HEADERS`; "" for none.
+headers_from_env! : {} => Str
+headers_from_env! = |{}| {
+	own = (Env.var!("OTEL_EXPORTER_OTLP_METRICS_HEADERS") ?? "").trim()
+	if (own.is_empty()) (Env.var!("OTEL_EXPORTER_OTLP_HEADERS") ?? "").trim() else own
+}
+
+## The plugin's start: the headers `headers!` found, and whether metrics are on, kept for
+## `record!`.
+started! : Str => Try({}, Str)
+started! = |headers| {
+	Plugin.keep!(headers_key, headers)
 	Plugin.keep!(on_key, if (settings!({}).is_ok()) "on" else "off")
 	Ok({})
 }
@@ -110,16 +135,20 @@ checked! = |{}|
 		Err(Off) => Ok("off: OTEL_EXPORTER_OTLP_ENDPOINT isn't set, or OTEL_SDK_DISABLED or OTEL_METRICS_EXPORTER=none says so")
 	}
 
-## The settings the environment gives (`Config`), or `Err(Off)`.
+## The settings the environment gives (`Config`), with the headers the plugin's start found
+## (without the plugin, the environment's), or `Err(Off)`.
 settings! : {} => Try(Config.Settings, [Off])
 settings! = |{}| {
-	var $found = []
+	headers = Plugin.kept!(headers_key) ?? headers_from_env!({})
+	var $found = [("OTEL_EXPORTER_OTLP_METRICS_HEADERS", headers)]
 	for name in Config.variables {
-		match Env.var!(name) {
-			Ok(value) => {
-				$found = $found.append((name, value))
+		if name != "OTEL_EXPORTER_OTLP_METRICS_HEADERS" and name != "OTEL_EXPORTER_OTLP_HEADERS" {
+			match Env.var!(name) {
+				Ok(value) => {
+					$found = $found.append((name, value))
+				}
+				Err(NotFound) => {}
 			}
-			Err(NotFound) => {}
 		}
 	}
 	Config.from($found, "unknown_service")

@@ -5,7 +5,7 @@ import time.Date
 ## the board and checked (in one line, with no gap, touching what is there, the first over the
 ## centre), what it scores (every word it makes, the bonus squares under its new tiles, 50 for all
 ## seven), a game's scores from its moves, the letters not seen yet, and the end. The pages keep
-## the state in signals that keep themselves on the device (packages/local); nothing here reads
+## the state in signals that keep themselves on the device (packages/device); nothing here reads
 ## or writes anything.
 ##
 ## Every type here is a plain record or tag union, so `Local.signal!` can keep it as JSON and

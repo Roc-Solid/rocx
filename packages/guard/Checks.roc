@@ -1,7 +1,7 @@
 import Ip
 
 ## Small checks on a request, each deciding whether it may go on or what to refuse it with: its
-## method, its `Host`, its body's size, the address it came from, a site down for maintenance.
+## method, its `Host`, its body's size, the address it came from.
 ## The server's middleware (`Guard`) runs them; here they are plain functions of what they look
 ## at.
 ##
@@ -87,19 +87,6 @@ Checks := [].{
 			Err(Unknown) => if (allow.is_empty()) Ok({}) else refused
 		}
 	}
-
-	## The answer while the site is down for maintenance: 503, `Retry-After` (seconds), and
-	## `message`, as a small page for a browser (`html`) or as text.
-	maintenance : Str, U64, Bool -> Refusal
-	maintenance = |message, retry_after_s, html| {
-		retry = { name: "retry-after", value: retry_after_s.to_str() }
-		if html {
-			page = "<!doctype html><html lang=\"en\"><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width\"><title>Down for maintenance</title><body style=\"font-family: system-ui, sans-serif; max-width: 32rem; margin: 4rem auto; padding: 0 1rem\"><h1>Down for maintenance</h1><p>${escaped(message)}</p></body></html>"
-			{ status: 503, headers: [retry, { name: "content-type", value: "text/html; charset=utf-8" }, { name: "cache-control", value: "no-store" }], body: page }
-		} else {
-			refusal(503, [retry, { name: "cache-control", value: "no-store" }], message)
-		}
-	}
 }
 
 refusal : U16, List({ name : Str, value : Str }), Str -> Checks.Refusal
@@ -129,9 +116,6 @@ without_port = |host|
 	}
 
 ## Text for HTML: `<`, `>`, `&` and quotes as entities.
-escaped : Str -> Str
-escaped = |text| text.replace_each("&", "&amp;").replace_each("<", "&lt;").replace_each(">", "&gt;").replace_each("\"", "&quot;")
-
 status : Try({}, Checks.Refusal) -> U16
 status = |checked|
 	match checked {
@@ -181,7 +165,3 @@ expect status(Checks.ips({ allow: office, deny: [] }, at("198.51.100.1"))) == 40
 expect status(Checks.ips({ allow: [], deny: office }, at("198.51.100.1"))) == 200
 expect status(Checks.ips({ allow: [], deny: office }, Err(Unknown))) == 200
 expect status(Checks.ips({ allow: office, deny: [] }, Err(Unknown))) == 403
-
-# Maintenance: 503 with Retry-After; a page for a browser, its message escaped.
-expect Checks.maintenance("Back at 3 pm.", 600, Bool.False) == { status: 503, headers: [{ name: "retry-after", value: "600" }, { name: "cache-control", value: "no-store" }, { name: "content-type", value: "text/plain; charset=utf-8" }], body: "Back at 3 pm." }
-expect Checks.maintenance("<soon> & \"later\"", 60, Bool.True).body.contains("<p>&lt;soon&gt; &amp; &quot;later&quot;</p>")

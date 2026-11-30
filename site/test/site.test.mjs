@@ -914,9 +914,6 @@ eachEngine("the site in a browser", { skip, parallel: true }, (engine) => {
 		assert.match(prose, /5\s+429, Retry-After: 7\s+429, Retry-After: 67/, "the sixth request at second 5, under each limit");
 		assert.match(prose, /Hops\(1\)\s+198\.51\.100\.4/, "behind one proxy, the address it saw");
 		assert.match(prose, /Hops\(2\)\s+6\.6\.6\.6/, "claiming two trusts what the client wrote");
-		assert.match(prose, /jo\s+8\s+on\s+on/, "jo falls in the quarter");
-		assert.match(prose, /cy\s+35\s+off\s+on/, "cy doesn't, but has it in development");
-		assert.match(prose, /The new checkout, for ada[\s\S]*The old checkout, for cy/, "<Flagged>, rendered for each");
 		assert.match(prose, /content-security-policy: default-src 'self'; script-src 'self' 'wasm-unsafe-eval'/);
 
 		// The live demo: 5 at once, then one every 12 seconds.
@@ -939,6 +936,16 @@ eachEngine("the site in a browser", { skip, parallel: true }, (engine) => {
 		await page.click(`${demo} .send`);
 		assert.equal((await said())[0], "refused Second 60 429 Too Many Requests, Retry-After: 12", "a minute on, last minute's five still weigh");
 		assert.equal(await page.eval(`document.querySelectorAll("${demo} .answers li").length`), 6, "the last six answers, no more");
+		assert.deepEqual(page.errors, []);
+	});
+
+	test("feature flags: who has a flag on, and <Flagged>, are the package's answers", async () => {
+		const page = await open("/ecosystem/flags");
+		// Worked out by the package when the page was built.
+		const prose = await page.eval("document.querySelector('main').innerText");
+		assert.match(prose, /jo\s+8\s+on\s+on/, "jo falls in the quarter");
+		assert.match(prose, /cy\s+35\s+off\s+on/, "cy doesn't, but has it in development");
+		assert.match(prose, /The new checkout, for ada[\s\S]*The old checkout, for cy/, "<Flagged>, rendered for each");
 		assert.deepEqual(page.errors, []);
 	});
 

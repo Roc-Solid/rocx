@@ -10,4 +10,4 @@
 ## code, and each module is checked against its RFC's own test vectors. What needs the host stays
 ## on the server platform: `AesGcm` (encryption), `P256` (key pairs, ES256 signatures, ECDH) and
 ## `Random` (bytes from the system). See README.md.
-package [Base32, Base64, Hex, Hkdf, Hmac, Jwt, Percent, Rsa, Sha1, Sha256, Uuid] {}
+package [Base32, Base64, Hash, Hex, Hkdf, Hmac, Jwt, Percent, Rsa, Sha1, Sha256, Uuid] {}

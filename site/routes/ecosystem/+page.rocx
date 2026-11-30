@@ -14,7 +14,7 @@ import ../../Ui/PageHero
 ## and the packages there are, as cards in the sidebar's groups.
 meta = {
 	title: "The ecosystem",
-	description: "Packages for Roc Solid apps: Roc modules and components you add with one line in the app's header, and plugins that add tables, jobs and scripts to the server. Twenty-six so far, among them sign-in, Stripe payments, Claude from the server, charts, forms, intl, Markdown, video, jobs and cron, email, an admin, guards, storage, Web Push and OpenTelemetry.",
+	description: "Packages for Roc Solid apps: Roc modules and components you add with one line in the app's header, and plugins that add tables, jobs and scripts to the server. Thirty-one so far, among them sign-in, Stripe payments, Claude from the server, charts, forms, intl, Markdown, video, jobs and cron, email, an admin, guards, storage, Web Push and OpenTelemetry.",
 	toc: [
 		{ id: "packages", label: "The packages" },
 		{ id: "halves", label: "What is in a package" },
@@ -36,7 +36,7 @@ view! = |_|
 				A package is a directory of Roc modules, often with components, added to an app with one line in
 				its header. Use one for what the platforms leave out: charts, form checks, translations, a job
 				queue, email, an admin for your tables. Some packages are also plugins, which add tables,
-				background work or scripts to the server. Twenty-six so far, each with a page here.
+				background work or scripts to the server. Thirty-one so far, each with a page here.
 			</PageHero>
 
 			<Heading id="packages">The packages</Heading>
@@ -76,7 +76,7 @@ view! = |_|
 				</Feature>
 			</FeatureGrid>
 			<p>
-				A server-platform package can still offer modules to the browser (audio's <code>Audio.play!</code>
+				A server-platform package can still offer modules to the browser (device's <code>Audio.play!</code>
 				runs in a click handler). It lists them in a second header, <code>browser.roc</code>, which names
 				the browser platform only if they need it. The browser's half of the app sees that header instead
 				of <code>main.roc</code>. If a page imports any other module, rocx stops and names the import.
@@ -132,6 +132,13 @@ view! = |_|
 				<a href={"${Paths.platform_server}#plugins"}>server platform's page</a> covers what a plugin can add
 				and how to write one.
 			</p>
+			<p>
+				A plugin reads its settings from the environment as the server starts, each under a name its page
+				lists (<code>SMTP_URL</code>, <code>ANTHROPIC_API_KEY</code>), so <code>{"Email.plugin({})"}</code>
+				needs nothing more. Its options can give them instead: a secret as a function, called once then
+				(<code>{"Email.plugin({ smtp_url!: |{}| Vault.smtp_url!({}) })"}</code>), so a secret never sits in
+				the code; anything else as a value (D-177).
+			</p>
 			<p>The packages that are plugins, and what each adds:</p>
 			<ul>
 				<li><a href={Paths.ecosystem_auth}>Auth</a>: <code>{"Auth.plugin({ providers })"}</code> adds its tables: sessions, users, roles and two-factor sign-in. Its handlers answer your sign-in routes (a mailed link, a provider and back, the second factor, signing out, the dev sign-in) with your <code>admit!</code>, and its middleware passes on the signed-in user.</li>
@@ -140,9 +147,8 @@ view! = |_|
 				<li><a href={Paths.ecosystem_jobs}>Jobs and cron</a>: <code>{"Job.plugin({ jobs: App.jobs, crons })"}</code> adds the queue's table, its workers, the schedules' loop, and a sweep of old finished jobs.</li>
 				<li><a href={Paths.ecosystem_email}>Email</a>: <code>{"Email.plugin({})"}</code> adds the dev mailbox under <code>--dev</code>, and logs at start whether the SMTP server answers. Outside <code>--dev</code>, no <code>SMTP_URL</code>, no start.</li>
 				<li><a href={Paths.ecosystem_push}>Push</a>: <code>{"Push.plugin({})"}</code> adds the subscriptions' table, the sending job (it needs the jobs plugin), the service worker and the page's script; under <code>--dev</code> with no VAPID keys, a key pair for the run. Three handlers answer your routes for the key and a page's subscriptions.</li>
-				<li><a href={Paths.ecosystem_guard}>Guard</a>: <code>{"FlagStore.plugin({})"}</code> keeps feature-flag overrides in a table, so they survive a restart. Rate limits and guards need no plugin.</li>
-				<li><a href={Paths.ecosystem_audio}>Audio</a>: <code>{"AudioPlayer.plugin({})"}</code> adds the player for <code>Audio.play!</code>, a script every page loads.</li>
-				<li><a href={Paths.ecosystem_vibrate}>Vibrate</a>: <code>{"Vibrator.plugin({})"}</code> adds the script that passes <code>Vibrate.pattern!</code> to the browser's vibration motor. A phone app needs none.</li>
+				<li><a href={Paths.ecosystem_flags}>Feature flags</a>: <code>{"FeatureFlags.plugin({})"}</code> keeps flags' overrides in a table, so they survive a restart. Flags without it are kept in memory.</li>
+				<li><a href={Paths.ecosystem_device}>Device</a>: three plugins, one a feature, each a script every page loads: <code>{"AudioPlayer.plugin({})"}</code> the player for <code>Audio.play!</code>, <code>{"Vibrator.plugin({})"}</code> the browser's half of <code>Vibrate.pattern!</code>, <code>{"LocalStore.plugin({})"}</code> the browser's half of <code>Local.signal!</code>. A phone app needs none.</li>
 				<li><a href={Paths.ecosystem_posthog}>PostHog</a>: <code>{"PostHog.plugin({})"}</code> sends errors to PostHog's error tracking; its handlers answer your routes for the page's script and its report endpoint.</li>
 				<li><a href={Paths.ecosystem_otel}>OpenTelemetry</a>: <code>{"Otel.plugin({})"}</code> reads the <code>OTEL_*</code> settings at start and adds the loop that sums the app's measurements and sends them to the collector. Its middleware times every request.</li>
 			</ul>
