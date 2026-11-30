@@ -86,9 +86,9 @@ Then open http://localhost:18160. `rocx build --image` makes a container image i
 | A grid laid out by the list's width | `Grid.columns`, `Grid.rows`, `Grid.in_row` |
 | A page's first rows in its HTML, from an endpoint read where it renders | `Api.get_boxes({}).read!()` in `routes/+page.rocx` |
 | A channel with hooks: pages say which box they checked, chunks are published latest-first, the pages open are counted | `routes/boxes/+server.roc`, `Store.roc` |
-| Shared state with no database: `Kv`, a compare-and-swap, a counter | `Store.roc` |
+| Shared state with no database: `Kv`, a change swapped in only if nothing changed it meanwhile (`Kv.update!`), a counter | `Store.roc` |
 | Optimistic updates that the server's version replaces | `Grid.toggled`, `Grid.heard`, `Grid.merged` |
-| A signal written only when what it holds changes | the page's `on_view!` |
+| A signal given the value it has tells no one (D-145): the column count is set on every scroll, and the boxes' holes run again only when it changes | the page's `on_view!` (`set_columns!`) |
 
 ## Test it
 
@@ -105,7 +105,7 @@ To run the parts yourself:
 bin/rocx fmt --check examples/checkboxes
 bin/rocx check examples/checkboxes   # build it, type-check both programs; problems at their .rocx lines
 bin/rocx test examples/checkboxes    # the expects: the grid's bits, versions, layout
-node --test 'examples/checkboxes/test/*.test.mjs'   # over HTTP and the channel, and in Chromium
+node --test 'examples/checkboxes/test/*.test.mjs'   # over HTTP and the channel, and in a browser
 ```
 
 - **`expect`s** in `Grid.roc`: a chunk's hex both ways, a bit set and cleared, a chunk taken only
@@ -118,11 +118,11 @@ node --test 'examples/checkboxes/test/*.test.mjs'   # over HTTP and the channel,
   said again changing nothing; unchecked as the next version; a box that isn't there refused; the
   pages open counted and told; and two hundred boxes of one chunk said at once from four tabs, none
   lost.
-- **`test/browser.test.mjs`**, in Chromium (skipped without it), hydrating strictly: two tabs; a box
-  checked in one shows in the other and both count it; half a million boxes down, the rows there
-  are made as the grid scrolls, the first rows are gone, and the page never holds more than the
-  rows that show; a box checked there is checked in the other tab when it scrolls there too;
-  unchecked, the count follows.
+- **`test/browser.test.mjs`**, in each engine (Chromium, and Gecko: Zen or Firefox; an engine whose
+  browser isn't there is skipped), hydrating strictly: two tabs; a box checked in one shows in the
+  other and both count it; half a million boxes down, the rows there are made as the grid scrolls,
+  the first rows are gone, and the page never holds more than the rows that show; a box checked
+  there is checked in the other tab when it scrolls there too; unchecked, the count follows.
 
 ## How fast
 
@@ -144,14 +144,13 @@ Built in the platform for this app:
    flush, which sorted them all to take each one: a scroll step took 170 ms. The flush uses a heap
    now, and the same step takes about 8 ms.
 4. **A virtual list**, made of the two above, as a package: packages/virtual.
-
-Still open:
-
-5. **Writing a signal runs its readers even when nothing changed.** A memo computed again to the
-   same value tells no one (D-109), but a signal's setter doesn't compare. The page once wrote the
-   column count on every scroll, which re-ran every box's holes. It now writes it only when it
-   changes, and `<VirtualList>` writes its own view only when the rows change. Wanted: a signal
-   that compares, as a memo does.
-6. **Kv's compare-and-swap can starve a writer under contention.** Four tabs writing one chunk lost
-   a box now and then after fifty tries. The app works around it: after three lost tries a write
-   waits a millisecond before each next try, and it gives up (and logs a warning) after a thousand.
+5. **A signal that compares** (D-145). A memo computed again to the same value told no one (D-109),
+   but a signal's setter wrote whatever it was given, so the column count written on every scroll
+   re-ran every box's holes, and the page wrote it only when it changed, by hand. Now the setter
+   compares, as Solid's does: given the value it has, it does nothing, and the page just sets it.
+6. **A compare-and-swap that doesn't starve a writer** (`Kv.update!`, D-043's later part). Four
+   tabs writing one chunk lost a box now and then after fifty tries, so the app waited a millisecond
+   after three lost tries, and gave up after a thousand. `Kv.update!` is that loop in the platform:
+   after three lost tries each waits a moment chosen at random, up to 4 ms, so writers that keep
+   colliding spread out, and after a thousand it answers `Busy` (the app logs a warning). The app
+   calls it, with no loop of its own.
