@@ -12,9 +12,21 @@ dependency; and "would a second app want this?" Nothing goes into the platform t
 needs. D-014 to D-016 were deferred: D-014 and D-015 have been built since (D-056, and the
 structured logger of 2026-11-21), and D-016's list parameters; the rest were decided on 2026-11-21.
 
+Each entry's first line after its title is its status, in one of three shapes (D-178):
+
+- `Current (date)`: it holds. The date is when it was decided, or built.
+- `Changed by D-x (date: what)`: it holds, but for what the later entries named changed.
+- `Superseded by D-x (date: what)`: it no longer holds; D-x is the current word.
+
+An entry that changes or replaces an earlier one updates the earlier one's status in the same
+commit. ARCHITECTURE.md's "Which decisions hold" is an index of the entries that are `Current` or
+`Changed`, made from these lines by `just decisions-index`; `just test-rocx` fails when it is stale.
+
 ---
 
 ## D-001 Binary request and response bodies
+
+**Status.** Changed by D-041 (2026-11-22: the host hands a request over as one record).
 
 **Context.** The host read a request's body into a string (lossy UTF-8), `respond!` took it as
 `Str`, and an answer was text, a page or events. Any binary body was corrupted, both ways. An app
@@ -50,6 +62,8 @@ endpoint is given the request `respond!` got, bytes intact.
 (which `rocx build` generates for most apps).
 
 ## D-002 Bodies streamed from elsewhere: `Forward`
+
+**Status.** Current (2026-11-21).
 
 **Context.** Other services fetch whole videos (up to 500 MB) from an app's own links, and a video
 player seeks with `Range`. Bytes that big must not pass through Roc, which holds a body whole.
@@ -93,6 +107,8 @@ keeps the S3 client in Roc (D-005) while the bytes stay in the host. **Reversibl
 the other direction, a request's body streamed to storage as it comes.
 
 ## D-003 Outbound HTTP: `Http`
+
+**Status.** Superseded by D-024 (2026-11-21: `Http.fetch!`; D-170 removed this client).
 
 **Context.** The server couldn't make an HTTP request. Apps need one for a sign-in provider's code
 exchange, third-party APIs, documents someone else names (fetched with tight limits: 5 s, 5 KiB, no
@@ -143,10 +159,13 @@ read as bodiless (`Storage.head!` found it).
 **Why.** One tested implementation for Roc and for `Forward`, waiting on the call's thread as `Tcp`
 and `Db` do. **Reversible:** yes.
 
-**Since D-024** the API is `Http.fetch!(url, init)`, as JS's `fetch`; this one is kept, deprecated,
-over it (`fetch!(request)` is `send_request!` now). The host is the same.
+**Since D-024** the API is `Http.fetch!(url, init)`, as JS's `fetch`; this one was kept,
+deprecated, over it (`fetch!(request)` was `send_request!`), until D-170 removed it. The host is the
+same.
 
 ## D-004 Crypto: `Sha256`, `Hmac`, `Hkdf`, `AesGcm`, `Base64`, `Hex`, `Random.bytes!`
+
+**Status.** Changed by D-025 (2026-11-21: all but `AesGcm` and `Random` are packages/crypto's).
 
 **Context.** An app that signs links keeps SHA256 digests of its session and invite tokens, signs
 with HMAC-SHA256 under a key derived with HKDF from its `APP_SECRET`, seals third-party tokens with
@@ -195,6 +214,8 @@ upload parts are never hashed in Roc (D-005 sends parts unsigned). **Reversible:
 functions; `AesGcm` and `Random` stay here.
 
 ## D-005 Storage: an S3 client in Roc
+
+**Status.** Superseded by D-047 (2026-11-22: packages/storage, after D-025 made it packages/s3).
 
 **Context.** There was no blob storage. The target is any S3: rustfs or MinIO in development, R2 or
 AWS in production.
@@ -264,6 +285,8 @@ Storage). **Reversible:** yes. Apps see `Storage`; its inside can move into the 
 
 ## D-006 App settings readable everywhere: `Env`
 
+**Status.** Current (2026-11-21).
+
 **Context.** `--context-file` reached `respond!` only. Jobs need the app's origin, its
 `APP_SECRET` and third-party keys, and a dev-only sign-in must know the server runs under `--dev`.
 
@@ -285,6 +308,8 @@ The context stays for what a request is given, and the platform's own settings s
 variables (`DATABASE_URL`, `SMTP_URL`, …). **Reversible:** yes.
 
 ## D-007 Cookie options
+
+**Status.** Changed by D-123 (2026-11-27: behind HTTPS every cookie is `Secure`).
 
 **Context.** `Server.with_cookie` always wrote `Path=/; HttpOnly; SameSite=Lax`: no `Max-Age`, no
 `Secure`. Apps want `__Host-` cookies (`Secure`, `Path=/`, no `Domain`), a session that lasts 30
@@ -319,6 +344,9 @@ optional fields. **Reversible:** yes (additive).
 
 ## D-008 Jobs: attempts and a time limit per kind
 
+**Status.** Changed by D-034 (2026-11-22: jobs are packages/jobs's) and D-057 (2026-11-23: a time
+limit ends a job where it runs).
+
 **Context.** Every job got five attempts, and a job that never returned held a worker forever. Some
 work must run once (an upload cut off must never repeat) and within a time limit.
 
@@ -349,6 +377,8 @@ the job does, not to who queues it. **Reversible:** yes. Roc that loops without 
 off; the docs say so. (Since D-057 it is: a signal ends it where it runs.)
 
 ## D-009 Jobs: keys unique while pending; cancel and move
+
+**Status.** Changed by D-034 (2026-11-22: jobs are packages/jobs's).
 
 **Context.** `rocx_jobs.unique_key` existed, but only cron set it, and it was unique forever. An app
 with per-record work wants one pending job per record (`reminder:<id>`) that can recur after it ran,
@@ -387,6 +417,8 @@ call answers (`Queued` or `Exists`).
 
 ## D-010 Jobs: listing and control
 
+**Status.** Changed by D-034 (2026-11-22: jobs are packages/jobs's).
+
 **Context.** Nothing listed jobs or acted on them. The jobs page (D-011) is built on this, and an app
 may build its own.
 
@@ -419,6 +451,9 @@ store, where `Cron` and the jobs page read them.
 **Later (2026-11-22):** jobs are packages/jobs's, a plugin (D-034); these functions are its `Job`'s and `Cron`'s, unchanged.
 
 ## D-011 The jobs page: drawn by the platform, mounted by the app
+
+**Status.** Superseded by D-167 (2026-11-29: the jobs console, a route tree of packages/admin's that
+the app mounts).
 
 **Context.** An app whose admins need to see scheduled jobs wants what is queued, running and
 failed, and to retry, cancel and run now. Only the app knows who is an admin.
@@ -458,6 +493,9 @@ respond! = |{ request, .. }| JobsPage.respond!(request, { mount: "/admin/jobs" }
 
 ## D-012 The dev mailbox
 
+**Status.** Changed by D-028 (2026-11-22: the mailbox is kept in the server's memory) and D-035
+(2026-11-22: it is packages/email's).
+
 **Context.** With no `--smtp-url`, mail was kept in memory (the last 100) as JSON at
 `GET /__rocx/mail`. `just dev` restarts the server on every save, which emptied it, and JSON is no
 way to read an email.
@@ -486,6 +524,8 @@ way to read an email.
 
 ## D-013 Routing edges: raw bodies, `respond!`, `.well-known`
 
+**Status.** Current (2026-11-21).
+
 **Context.** `Endpoint.respond!` parsed every non-empty body as JSON (or a form) and answered 400
 otherwise, so a `PUT` of video bytes never reached its handler. A mounted page (the jobs page) wants
 every method on one route. And `rocx` skipped directories starting with a dot, so
@@ -511,33 +551,40 @@ every method on one route. And `rocx` skipped directories starting with a dot, s
 
 ## D-014 A configurable body limit
 
-**Status.** Built, as D-056 (2026-11-23): `--max-body` (`MAX_BODY`), bytes or KiB, MiB, GiB, 16 MiB
-by default. Deferred until then: a request's body was 16 MiB at most (413 beyond), the limit
-included. An app that uploads in parts can keep each part within it; another may want larger parts.
+**Status.** Superseded by D-056 (2026-11-23: built there).
+
+Built, as D-056 (2026-11-23): `--max-body` (`MAX_BODY`), bytes or KiB, MiB, GiB, 16 MiB by default.
+Deferred until then: a request's body was 16 MiB at most (413 beyond), the limit included. An app
+that uploads in parts can keep each part within it; another may want larger parts.
 
 **Sketch.** `--max-body BYTES`, default 16 MiB. Streaming a request's body to storage (D-002's other
 direction) would make the limit matter less.
 
 ## D-015 Structured log lines
 
-**Status.** Built on 2026-11-21 (2bc114f), in another shape than the sketch: `Log.debug!`,
-`Log.info!`, `Log.warn!` and `Log.error!` take a message and a record of fields (any
-`Json.Encodable`, not a list of strings), every line on stderr (the host's, the platform's, the
-app's) is an event with a level, a message and fields, and the format is the program's
-(`logs: { format: Auto }`, `Pretty` or `Json`; `Auto` follows `ROCX_LOG`, or the terminal), written
-off the request path by a thread of the host's. `Log.line!` stayed, a message alone at info. The
-platform's own lines (migrations, plugins, packages/jobs's and packages/email's) kept writing their
-details into the message until D-056 gave them levels and fields. Deferred until then: an app may
-log one JSON object per event so each field can be filtered; `Log.line!` took text.
+**Status.** Changed by D-056 (2026-11-23: the platform's own lines have levels and fields) and D-170
+(2026-11-30: `Log.line!` and the program's `logs` are gone).
+
+Built on 2026-11-21 (2bc114f), in another shape than the sketch: `Log.debug!`, `Log.info!`,
+`Log.warn!` and `Log.error!` take a message and a record of fields (any `Json.Encodable`, not a list
+of strings), every line on stderr (the host's, the platform's, the app's) is an event with a level,
+a message and fields, and the format is the program's (`logs: { format: Auto }`, `Pretty` or `Json`;
+`Auto` follows `ROCX_LOG`, or the terminal), written off the request path by a thread of the host's.
+`Log.line!` stayed, a message alone at info. The platform's own lines (migrations, plugins,
+packages/jobs's and packages/email's) kept writing their details into the message until D-056 gave
+them levels and fields. Deferred until then: an app may log one JSON object per event so each field
+can be filtered; `Log.line!` took text.
 
 **Sketch.** `Log.event! : [Info, Warn, Error], Str, List((Str, Str)) => {}`, writing one JSON line.
 
 ## D-016 List parameters and checked queries
 
-**Status.** List parameters landed on 2026-11-22 as `Db.array : List(Value) -> Value`, a function
-that writes the Postgres array literal as a `Text` (the host sends every parameter as text, and
-Postgres reads it as the array its place wants), not as a new `Value` tag, so every match on
-`Db.Value` keeps compiling and the host is unchanged. Checked queries are still deferred.
+**Status.** Changed by D-058 (2026-11-23: queries are checked at build).
+
+List parameters landed on 2026-11-22 as `Db.array : List(Value) -> Value`, a function that writes
+the Postgres array literal as a `Text` (the host sends every parameter as text, and Postgres reads
+it as the array its place wants), not as a new `Value` tag, so every match on `Db.Value` keeps
+compiling and the host is unchanged. Checked queries came with D-058.
 
 Before: `Db.Value` is `[Null, Text(Str), Int(I64), Bool(Bool)]`, with no list, so
 `in (…)` takes a JSON array (`jsonb_array_elements_text($1::jsonb)`) or an array literal
@@ -549,6 +596,8 @@ describes each query against the dev database (Postgres reports parameter and co
 checks the annotated record, as sqlc does. roc-pg already checks its queries at build.
 
 ## D-017 Web platform: effects, cleanup, timers
+
+**Status.** Changed by D-171 (2026-11-30: `Endpoint.listen!` takes no `Call.listen!`).
 
 **Context.** A page must start listening to its live stream when it mounts and stop when it goes,
 and texts like "in 2 h" must move with the clock. The web platform had signals, memos, `refresh!`,
@@ -594,6 +643,9 @@ timers `set_interval!` and `set_timeout!` landed with ownership: one way to run 
 **Reversible:** yes.
 
 ## D-018 Web platform: form actions
+
+**Status.** Changed by D-030 (2026-11-22: a form's submissions are a list) and D-095 (2026-11-26:
+every form to an endpoint is sent with `fetch`).
 
 **Context.** A form that shows refusals in place needs the refusal and what was typed back on its
 page. A plain form posts, the endpoint answers, and the page is gone. SolidStart has `action()` and
@@ -669,6 +721,9 @@ whether a component asks for its submission or not (D-095); `use_submission!` re
 
 ## D-019 A server function's redirect while a page renders
 
+**Status.** Superseded by D-023 (2026-11-21: server functions are gone; an endpoint read while a
+page renders keeps the rule).
+
 **Context.** A layout calls a server function (who is signed in?), and the app's default middleware
 sends a signed-out visitor to `/login` with a 303. The host answers that call in-process as the
 page renders, so the call failed with `303`. The root `<Errored>` sits inside the root layout (a
@@ -694,6 +749,9 @@ boundary around the whole document can't work), so nothing caught it, and the pa
 **Reversible:** yes. Since D-023 a page reads endpoints instead, and the same holds for them.
 
 ## D-020 Channels: typed live updates over one stream per tab
+
+**Status.** Changed by D-057 (2026-11-23: a change of what a tab follows is posted to its open
+stream; `Dropped` and `Gone`).
 
 **Context.** A page that follows something live (an org's news, who is in a room, where the others'
 cursors are) listened to an endpoint's events (`Endpoint.listen!`): a `fetch` of its own per
@@ -807,6 +865,10 @@ channel since, its hooks the package's, its room in `Kv`.
 
 ## D-021 Actors: registered kinds, mailboxes, typed tells and timers, no locks
 
+**Status.** Changed by D-057 (2026-11-23: with a database, timers outlive a restart), D-066
+(2026-11-24: a kind's methods), D-067 (2026-11-24: a key type) and D-068 (2026-11-24: a kind is a
+type).
+
 **Context.** An actor was a named lock (`Host.lock!`, a `tokio::sync::Mutex` per key) around a read
 of its state, its `receive!` run in the asker's call (`Host.isolated_call!`, a box the asker made),
 and a write to Postgres. Asks were ordered (the mutex is first-in first-out), but nothing could run
@@ -878,6 +940,8 @@ take a method, and `program.actors` lists methods.
 
 ## D-022 Nulls are the reader's to say; sockets are their call's
 
+**Status.** Current (2026-11-21).
+
 **Context.** Postgres doesn't say in a statement's result whether a column may be null, and a
 column that may be was read as `[Null, Some(a)]`, whose JSON (`"Null"`, `{"Some": a}`) isn't a
 plain value's. So the host looked each column up in the catalog (`pg_attribute.attnotnull`), kept
@@ -922,6 +986,9 @@ shared, so the locks guarded nothing.
 **Reversible:** yes; the API change is a type at each nullable column.
 
 ## D-023 Endpoints are how an app talks to its server; server functions are gone
+
+**Status.** Changed by D-100 (2026-11-26: a page's endpoints are under `api/`), D-102 (2026-11-26:
+an endpoint is read and sent by its own methods) and D-171 (2026-11-30: `with_query` takes pairs).
 
 **Context.** An app had two ways to reach its server. A server function (`name! = server!(…)`) was
 answered at `POST /rocx/call/<Module>.<name>`, in-process while the server rendered, and recorded
@@ -996,6 +1063,9 @@ memo is the cache. **Reversible:** reads, yes; server functions only by bringing
 `.send!(arg)` (D-102); a page's endpoints live under `api/` at its path (D-100).
 
 ## D-024 Http as fetch
+
+**Status.** Changed by D-170 (2026-11-30: the client from before `fetch!` is gone; headers are
+records; `Http.Response`).
 
 **Context.** D-003's client is a request record and builders around it:
 `Http.fetch!(Http.with_header(Http.get(url), "authorization", "Bearer …"))`, `post_form` and
@@ -1101,6 +1171,8 @@ needs a shape `packages/s3` can take instead of `send!`.
 
 ## D-025 S3 and the crypto written in Roc are packages
 
+**Status.** Changed by D-047 (2026-11-22: packages/s3 is packages/storage).
+
 **Context.** `Storage` (D-005) and the crypto (D-004) were the platform's, but neither needs the
 host: S3 is Roc on `Http.send!` and `Time.now_millis!`, and SHA-256, HMAC, HKDF, Base64 and hex are
 Roc with no effect at all. The rule above says nothing goes into the platform that only some apps
@@ -1164,6 +1236,8 @@ input that isn't Base64 is now shown as it came rather than half decoded.
 
 ## D-026 A finer clock, and the route that answers a request
 
+**Status.** Current (2026-11-21).
+
 **Context.** OpenTelemetry metrics (`packages/otel`) time every request and label it by its route.
 `Time.now_millis!` makes most of a fast server's requests, and nearly every query, 0 ms. And a
 middleware has only the request's path, so `/posts/42` and `/posts/43` would be a series each: one
@@ -1197,6 +1271,8 @@ it, and it knows it before anything runs.
 `route`.
 
 ## D-027 Roc calls on stackful coroutines
+
+**Status.** Current (2026-11-22).
 
 **Context.** Roc's effects are synchronous calls into the host: a hosted function returns its
 answer. So the host ran each call into Roc (a request and the page it renders, a stream, an actor's
@@ -1295,6 +1371,8 @@ rewrite.
 
 ## D-028 Values in memory: `Kv`
 
+**Status.** Current (2026-11-22).
+
 **Context.** The dev mailbox kept email in host memory (a `Mutex` around a queue in `outbox.rs`)
 or in Postgres, with its own three host functions. guard (rate limits), presence and otel (state
 that needn't be written to Postgres), and any app with a cache or a one-time token (OAuth's state)
@@ -1338,7 +1416,7 @@ Kv.list! : Str => Try(List(value), [BadValue(Str)])
   are compiled alone (`rustc --test`) by the server's tests.
 
 - The dev mailbox keeps its last 100 messages under `rocx:mail` (ids from `rocx:mail:id`), database
-  or not, so a restart forgets them (the user, 2026-11-22: "always KV for this dev thing"); the
+  or not, so a restart forgets them (the maintainer, 2026-11-22: always `Kv` for this dev tool); the
   host's outbox (`outbox.rs`, three host functions) is gone, and `rocx/0003` drops `rocx_outbox`.
 
 **Why.** It is the smallest thing every one of those uses needs, it is Roc-shaped (typed values,
@@ -1346,6 +1424,8 @@ Kv.list! : Str => Try(List(value), [BadValue(Str)])
 an app means one store. **Reversible:** yes.
 
 ## D-029 Drag and drop in the browser
+
+**Status.** Changed by D-055 (2026-11-23: a touch or a pen starts a drag).
 
 **Context.** A planner moves an item to another day by dragging it, a kanban board a card to
 another column. Handlers were `on:<event>={…}` for any event, so `on:dragstart` and `on:drop`
@@ -1408,6 +1488,8 @@ removes (its row moved to another list) gets no dragend handler run, its box gon
 the drop handler clears what dragstart set. **Reversible:** yes; `.prevent` stays either way.
 
 ## D-030 Actions without a form, every submission, optimistic values
+
+**Status.** Current (2026-11-22).
 
 **Context.** From a drop, a planner sends the move to its endpoint and shows it at once, before the
 server answers; keeps it while the request is on its way; gives way to the server's data when it
@@ -1515,6 +1597,8 @@ submissions' types (`moves : Submissions(Move, Str)`). The docs' planner needed 
 
 ## D-031 An element that moves glides
 
+**Status.** Changed by D-055 (2026-11-23: a move that resizes glides).
+
 **Context.** A card dragged from Monday's list to Tuesday's leaves one `<For>` and enters another:
 two rows, one dropped and one made, and nothing moved the eye from where it was to where it is.
 Within one keyed `<For>`, a row put elsewhere jumped there, and the rows a new one pushed jumped
@@ -1565,6 +1649,8 @@ changes structure while something glides costs two layout reads. A text change a
 title growing) moves nothing. **Reversible:** yes.
 
 ## D-032 rocx is Roc
+
+**Status.** Superseded by D-062 (2026-11-23: rocx is Roc on a platform of its own).
 
 **Context.** rocx, the transpiler and the command (`rocx build`, `check`, `lint`, `routes`, `fmt`),
 was JavaScript on Node: `bin/rocx.mjs` and `src/*.mjs`, about 3,800 lines. Node was the only tool
@@ -1637,6 +1723,9 @@ rocx by the JavaScript's names (`rocx-cli/rocx.mjs`).
 **Renamed (2026-11-22):** rocx's Roc moved from `src/` to `rocx-cli/`, since the repo holds much more than rocx (two platforms, packages, the site). `bin/rocx` stays where it is. A script outside the repo that imported `<repo>/src/rocx.mjs` imports `<repo>/rocx-cli/rocx.mjs`.
 
 ## D-033 Plugins: what a package adds to an app
+
+**Status.** Changed by D-050 (2026-11-23: a plugin carries files and scripts) and D-116 (2026-11-27:
+a plugin adds no routes).
 
 **Context.** A package could give an app pure Roc, and components, which `rocx build` copies into
 both halves. Anything that needed the server platform (a route, a table, a job, a background loop,
@@ -1742,6 +1831,9 @@ handlers (`Auth.link_route!`, `Storage.signed_route!`), and the app's route file
 every URL is a route file behind its folder's middleware.
 
 ## D-034 Jobs and cron are a package, and a plugin
+
+**Status.** Changed by D-116 (2026-11-27: the jobs page is a handler a route file calls) and D-167
+(2026-11-29: the jobs console is packages/admin's mounted tree).
 
 **Context.** D-025's rule: a platform module stays only if it needs the host or the transpiler.
 `Job`, `Cron` and the schedules' loop made no host calls; the workers used three general ones
@@ -1854,6 +1946,8 @@ week".
 
 ## D-035 Email is a package, and a plugin
 
+**Status.** Changed by D-079 (2026-11-25: outside `--dev`, email fails without `SMTP_URL`).
+
 **Context.** D-025's rule, and the user's decision of 2026-11-22 (D-034). Email was the platform's
 Roc on its general effects: `Email` (MIME), `Smtp` (on `Tcp`), the dev mailbox (`Outbox`, on `Kv`
 since D-028), drawn with the platform's copy of the admin look. What tied it to the platform: the
@@ -1922,6 +2016,9 @@ them; its pages show them.
 
 ## D-036 A control-flow component's function child is effectful
 
+**Status.** Changed by D-070 (2026-11-24: `<Show>` and `<Switch>` are gone), D-071 (2026-11-24:
+`<For>` is gone) and D-169 (2026-11-30: a function child is its component's `view!`'s `children`).
+
 **Context.** `<For>`'s row and `<Show>`'s narrowed child (`{|post!, index!| …}`) were typed pure
 (`(() => a) -> Html`). rocx writes a component as `Html.component(|| X.view!(…))`, a value, so a
 component inside a function child was fine; but rocx calls the platform's own `<For>` and `<Show>`
@@ -1957,6 +2054,8 @@ apps into components or defaults that exist only to get around it. **Reversible:
 that nests would break.
 
 ## D-037 Generated/Api is the app's contract; the router owns the handlers
+
+**Status.** Current (2026-11-22).
 
 **Context.** `Generated/Api.roc` was what an endpoint *is* and what *runs* it at once: each entry
 was `Endpoint.local(method, url, handler)`, so Api imported every route's `+server.roc` module.
@@ -2045,6 +2144,9 @@ apps would lose the imports of Api below the routes, and annotations would be op
 
 ## D-039 A value prop is a getter
 
+**Status.** Changed by D-169 (2026-11-30: a component is a type; the warning for a function both
+rendered and called is gone).
+
 **Decided** 2026-11-22. The design, with the generated code before and after and the options
 weighed, is `spike/reactive-props/DESIGN.md`.
 
@@ -2125,6 +2227,8 @@ that relies on a child kept, or on untracked rows, would change behavior.
 
 ## D-038 A form's body is read by its endpoint's types
 
+**Status.** Current (2026-11-22).
+
 **Context.** A plain form posts urlencoded strings, and `Endpoint.respond!` read them as a JSON
 object of strings. So an endpoint that both a plain form and an action (`use_action!`, JSON) post to
 had to take a record of strings: examples/tasks' toggle took `{ id : Str, done : Str }` and its add
@@ -2191,15 +2295,19 @@ guess. **Reversible:** yes: `remote` and `local` without the reader read strings
 
 ## D-040 Client-side navigation
 
-**Status.** Accepted (2026-11-23), with every recommendation of the design's §17 as the user's
-answer: the page's own document (1a), plain `<a>` (2a), the old page kept until the document is in
-(3a), a page made anew when its params change (4a), layouts kept where it is safe (5a), the query in
-place (6a), back and forward reusing a document under 10 s (7a), focus at `<body>`'s start (8a), the
+**Status.** Changed by D-086 (2026-11-26: `<A>` is gone), D-095 (2026-11-26: every form to an
+endpoint is sent with `fetch`), D-119 (2026-11-27: what a navigation keeps follows its document) and
+D-158 (2026-11-29: navigation is rocx-engine's).
+
+Accepted on 2026-11-23, with every recommendation of the design's §17 as the maintainer's answer:
+the page's own document (1a), plain `<a>` (2a), the old page kept until the document is in (3a), a
+page made anew when its params change (4a), layouts kept where it is safe (5a), the query in place
+(6a), back and forward reusing a document under 10 s (7a), focus at `<body>`'s start (8a), the
 stylesheet as a hashed file (9a), View Transitions as an app-wide opt-in (10a), prefetch on hover,
 focus and touch (11a), and the phases in order (12). The design, with its phases, is
 `spike/client-nav/DESIGN.md`. **Wasm splitting** (parked, `spike/wasm-split`) isn't built with it,
-but the user expects to want it, so the design keeps a place for it (the design's §18): a page's
-code is reached through one step that splitting will fill.
+but the maintainer expects to want it, so the design keeps a place for it (the design's §18): a
+page's code is reached through one step that splitting will fill.
 
 **Context.** Every link is a full page load: a document, the wasm compiled again, the whole page
 hydrated again. examples/board opens a card with `?card=12` and a click it takes over, so Back
@@ -2392,7 +2500,7 @@ the stylesheet as a cached file, a JSON payload, wasm splitting.
     21, tasks 17, …). Sizes: runtime.js +13.5 KB (+2.8 KB brotli); tasks' wasm 8 KB smaller raw,
     0.5 KB larger with brotli.
 
-- `use_before_leave!` (before-leave, 2026-11-23, the user's "let's add use_before_leave too"):
+- `use_before_leave!` (before-leave, 2026-11-23, at the maintainer's ask):
   Solid Router's `useBeforeLeave`, its shape kept.
   - **The API.** `Router.use_before_leave!(|leave| …)`, called in a component (or a computation),
     gives its listener a `Leave` (a module both platforms have, nominal so its methods read as
@@ -2466,6 +2574,8 @@ browser and on the phones, where a phone draws the app's pages without their doc
 
 ## D-041 The host hands over a request as one record, with the connection's address
 
+**Status.** Current (2026-11-22).
+
 **Context.** The host called Roc with a request's parts as five arguments (`respond!(method,
 target, headers, body, context)`), and dropped the connection's address where it accepted it. So
 Roc never knew who connected: packages/guard's `Guard.ip(Direct)` gave no key and limited no one,
@@ -2509,6 +2619,8 @@ learns more of a request. **Reversible:** yes, at the cost of the field.
 
 ## D-044 A name only `<NoHydration>` used is unbound in the browser's copy
 
+**Status.** Current (2026-11-22).
+
 **Context.** The browser's copy of a `.rocx` file drops a `<NoHydration>`'s children, and the imports
 only they used. A name only they used stayed: a page whose `params` (or a local, `lang =
 params.lang`) is read only inside `<NoHydration>` was an unused variable in the browser's copy. Roc
@@ -2537,6 +2649,8 @@ left in the browser's is where it is bound, is rewritten there.
 **Why.** The warning was rocx's doing, not the app's. **Reversible:** yes.
 
 ## D-042 `rocx build` finds a collection's files
+
+**Status.** Current (2026-11-22).
 
 **Context.** packages/markdown reads a collection from a list of `{ path, source }`, each source a
 file imported as text. Every app wrote that list by hand: a new post meant a new import and a new
@@ -2579,6 +2693,9 @@ Posts.get(id)    # Try(Collection.Entry(Post), [NotFound])
 **Reversible:** yes: an app lists its files again.
 
 ## D-043 guard keeps its state in `Kv`, with a compare-and-swap, and names the server platform
+
+**Status.** Changed by D-057 (2026-11-23: flags' overrides are kept in a table) and D-177
+(2026-11-30: flags are packages/flags).
 
 **Context.** packages/guard's middleware (`Guard`), with what it keeps between requests (`Kept`, the
 rate limits' tallies; `FlagStore`, the flags' overrides), was copied into every app that used it
@@ -2636,15 +2753,16 @@ before, none `Busy`).
 
 ## D-045 The database is pluggable: Postgres or SQLite, as the app chooses
 
-**Status.** Built (2026-11-22), with the user's answers: the path is the program's, the examples
-are on SQLite, Plate moved without its data. The platform and the host (`db/postgres.rs`,
-`db/sqlite.rs`), `Db.notify!` and `Db.backend!` (`[Postgres, Sqlite, None]`: none without a
-database), migrations and needs a kind, jobs and cron on both (a test's own jobs woken through
-`POST /__rocx/jobs/wake`, under `--dev` or `--debug`), `Time.offset!`, `packages/testing`'s
-`testSqlite()`, the docs (`/platform/database`); packages/admin's tables admin on both (SQLite's
-pragmas read as Postgres's catalog is; `AdminPage.Effects` has `backend!`) and packages/push on both;
-and every example with a database on SQLite: plate, tasks, quiz, board, notes and uptime. Open:
-`rocx new`'s question. Turso is D-046.
+**Status.** Changed by D-105 (2026-11-26: SQLite's `data/app.db` is the default).
+
+With the maintainer's answers: the path is the program's, the examples are on SQLite, Plate moved
+without its data. The platform and the host (`db/postgres.rs`, `db/sqlite.rs`), `Db.notify!` and
+`Db.backend!` (`[Postgres, Sqlite, None]`: none without a database), migrations and needs a kind,
+jobs and cron on both (a test's own jobs woken through `POST /__rocx/jobs/wake`, under `--dev` or
+`--debug`), `Time.offset!`, `packages/testing`'s `testSqlite()`, the docs (`/platform/database`);
+packages/admin's tables admin on both (SQLite's pragmas read as Postgres's catalog is;
+`AdminPage.Effects` has `backend!`) and packages/push on both; and every example with a database on
+SQLite: plate, tasks, quiz, board, notes and uptime. Open: `rocx new`'s question. Turso is D-046.
 
 **Context.** Postgres is the platform's one database (`--database-url`). The platform runs one
 server an app (one instance), and many apps on one server need no database server beside it:
@@ -2730,10 +2848,11 @@ plugin's workers stopped, and every query failing. As D-079 made email refuse ra
 
 ## D-046 Turso: SQLite's SQL on Turso's engine, a third backend
 
-**Status.** Built (2026-11-22). `Turso(path)` in the program, `turso:<path>` as a URL, the host's
-`db/turso.rs` on `turso_core` 0.8.4, `Db.engine!`, the server's SQLite tests run on both engines,
-the docs (`/platform/database`). Its writes go on at once since D-049 (MVCC by default). Open: its
-sync to Turso's cloud, its full-text search; a benchmark of the two engines
+**Status.** Changed by D-049 (2026-11-23: its writes go on at once, by MVCC).
+
+`Turso(path)` in the program, `turso:<path>` as a URL, the host's `db/turso.rs` on `turso_core`
+0.8.4, `Db.engine!`, the server's SQLite tests run on both engines, the docs (`/platform/database`).
+Open: its sync to Turso's cloud, its full-text search; a benchmark of the two engines
 (`examples/sqlite-vs-turso`).
 
 **Context.** D-045 made the database pluggable and left libSQL/Turso as "another file in
@@ -2782,13 +2901,15 @@ vectors; `rocx new`'s question offering Turso.
 
 ## D-047 Storage: one package, three backends (S3, files, memory)
 
-**Status.** Built (2026-11-22), with the user's answers: signed URLs are the app's to answer, by a
-plugin's route; `memory:` is the host's, not `Kv`; the package is `packages/storage`. The host's
-`Blobs` (with the keys under a prefix, for an upload's parts) and `Server.Body`'s `Stored` (the request
-record's range and ETag carried with it, so an app may drop a range first, as with S3); the package's
-three backends, its plugin at `/__storage`; a multipart object's ETag as S3 makes one, and a part listed
-with another's ETag refused, on every backend. The server's storage tests run on memory and a
-directory always, and on S3 when `STORAGE_URL` is set.
+**Status.** Changed by D-116 (2026-11-27: the signed route is a handler, at `/_storage`).
+
+With the maintainer's answers: signed URLs are the app's to answer, by a plugin's route; `memory:`
+is the host's, not `Kv`; the package is `packages/storage`. The host's `Blobs` (with the keys under
+a prefix, for an upload's parts) and `Server.Body`'s `Stored` (the request record's range and ETag
+carried with it, so an app may drop a range first, as with S3); the package's three backends, its
+plugin at `/__storage`; a multipart object's ETag as S3 makes one, and a part listed with another's
+ETag refused, on every backend. The server's storage tests run on memory and a directory always, and
+on S3 when `STORAGE_URL` is set.
 
 **Context.** `packages/s3` (D-025) is plain Roc on `Http.send!`: every object is a request to an S3,
 so an app that keeps files needs one beside it (rustfs or MinIO in development), and its tests need
@@ -2833,10 +2954,12 @@ providers' APIs (GCS, Azure), a bucket shared by two servers on `file:` (one ins
 
 ## D-048 Rows by index, what an element shows, and a flush that scales: virtual lists as a package
 
-**Status.** Built (2026-11-23) for examples/checkboxes, a million checkboxes shared live (the
-user's ask: "we will need virtual lists on framework side"). The platform: `<Repeat>`,
-`on:viewport` (`Html.Viewport`), and the flush's heap; `packages/virtual`'s `<VirtualList>` and
-`Rows`; the docs (/components, /ecosystem/virtual, /examples/checkboxes).
+**Status.** Changed by D-169 (2026-11-30: `<Repeat>`'s function child is its `view!`'s `children`).
+
+Built for examples/checkboxes, a million checkboxes shared live (the maintainer asked for virtual
+lists in the framework). The platform: `<Repeat>`, `on:viewport` (`Html.Viewport`), and the flush's
+heap; `packages/virtual`'s `<VirtualList>` and `Rows`; the docs (/components, /ecosystem/virtual,
+/examples/checkboxes).
 
 **Context.** A list of a million rows can't be a `<For>`: it walks its whole list on every change,
 and the page would hold every row. A virtual list renders the rows that show and moves them as the
@@ -2888,7 +3011,9 @@ write of the same value runs nothing (the example's README lists it as open).
 
 ## D-049 Turso writes at once: MVCC by default
 
-**Status.** Built (2026-11-23), the user's choice ("concurrent writes by default, cause why not").
+**Status.** Current (2026-11-23).
+
+The maintainer chose concurrent writes as the default.
 
 **Context.** D-046 ran Turso as SQLite runs: WAL, one writer at a time, a transaction begun
 `immediate`. Turso's MVCC is what it has that SQLite hasn't: transactions begun `concurrent` write
@@ -2939,9 +3064,10 @@ example does, and `?mvcc=off` doesn't have it. Not fixed in the platform: to be 
 
 ## D-050 A plugin's files and scripts
 
-**Status.** Built (2026-11-23), the user's go ("let's do this", the same day): the rest of the
-plugin design's phase 2 (`spike/plugins/DESIGN.md`, §4, §7 and §8), for push and audio as plugins
-(D-051).
+**Status.** Current (2026-11-23).
+
+The maintainer's go, the same day: the rest of the plugin design's phase 2
+(`spike/plugins/DESIGN.md`, §4, §7 and §8), for push and audio as plugins (D-051).
 
 **Context.** D-033's plugins carried routes, early paths, tables, calls, loops, starts and checks,
 and no files: a plugin that needs a script on every page, or a service worker at the site's root,
@@ -3021,8 +3147,11 @@ worker's scope) are a plugin's to take, checked at start like its routes. **Reve
 
 ## D-051 Push and audio are plugins
 
-**Status.** Built (2026-11-23), the user's go with D-050 ("let's do this"): the plugin design's
-phase 2, for the two packages that waited on files and scripts.
+**Status.** Changed by D-116 (2026-11-27: push's routes are handlers) and D-177 (2026-11-30: audio
+is packages/device's).
+
+The maintainer's go with D-050: the plugin design's phase 2, for the two packages that waited on
+files and scripts.
 
 **Context.** Push's README had six steps: copy `server/Push.roc` and `server/PushStore.roc` into
 the app, and a migration into its `migrations/`, write three endpoints, put `<script
@@ -3102,11 +3231,12 @@ platforms keep only what needs the host or the transpiler. **Reversible:** yes.
 
 ## D-052 Solid 2.0's primitives: untrack, its dev warning, latest, merge and omit, static holes
 
-**Status.** `latest!` removed by D-171 (2026-11-30): it was `read!()`. Built (2026-11-23), in two landings: first `untrack!` and the dev build's warning of a
-read made once, a props record passed on (`..rest`, `{...rest}`), `latest!`, and holes that read
-nothing written as static by the server and adopted as text (4e3ece8); then, once plugin-files'
-second stage (D-051) had changed the code beside the effects, render effects and an effect's
-`error` handler.
+**Status.** Changed by D-171 (2026-11-30: `latest!` is gone).
+
+Built in two landings: first `untrack!` and the dev build's warning of a read made once, a props
+record passed on (`..rest`, `{...rest}`), `latest!`, and holes that read nothing written as static
+by the server and adopted as text (4e3ece8); then, once plugin-files' second stage (D-051) had
+changed the code beside the effects, render effects and an effect's `error` handler.
 
 **Context.** D-039 made value props getters, and left three follow-ups
 (`spike/reactive-props/DESIGN.md`, "Follow-ups"): Solid's `untrack` and Solid 2.0's dev warning for
@@ -3215,10 +3345,12 @@ transpiler's `dev` flag off writes no `read_at!`; a spread is new syntax nothing
 
 ## D-053 Solid 2.0's control flow and stores: keyed `<Show>`, `<Switch>`/`<Match>`, `createStore`; pure components stay values
 
-**Status.** Stores superseded by D-171 (2026-11-30): `create_store!`, `Store` and `Host.tracking!` are
-gone, a memo of each part doing a selection's work. Built (2026-11-23): keyed `<Show>`, `<Switch>` and `<Match>`; stores (designed in
-`spike/stores/DESIGN.md`, the coordinator's go given with two conditions, both met below); `<For
-compared>`; and the decision that a pure component stays a function of values.
+**Status.** Changed by D-070 (2026-11-24: `<Show>`, `<Switch>` and `<Match>` are a hole's `if` and
+`match`), D-071 (2026-11-24: `<For>` is a hole's `.map`) and D-171 (2026-11-30: stores are gone).
+
+Built: keyed `<Show>`, `<Switch>` and `<Match>`; stores (designed in `spike/stores/DESIGN.md`, the
+coordinator's go given with two conditions, both met below); `<For compared>`; and the decision that
+a pure component stays a function of values.
 
 **Context.** web/README's "Not yet" had the rest of Solid 2.0's control flow: keyed `<Show>` and
 `<Switch>`/`<Match>`; stores as `createStore` makes them; and "a pure component patched in place"
@@ -3331,11 +3463,11 @@ on them (the `Dict` of keys is a plain speed-up).
 
 ## D-054 Solid Router's actions, createOptimistic, @solidjs/meta's head elements, form bodies in OpenAPI
 
-**Status.** Superseded in part by D-171 (2026-11-30): `.with` is the form's URL's query
-(`with_fields` and `base_of` are gone), and writes to one optimistic value from several
-transitions are one guess until the last ends. Built (2026-11-23): items 1 to 4 of the brief. Item 5
-(`Try` across the wire) since the fork pin 4674b5973d (2026-11-24), which has upstream's fix for it
-(`test/compiler-bugs/try-json-codec`).
+**Status.** Changed by D-171 (2026-11-30: `with_fields` and `base_of` are gone; optimistic writes
+from several transitions entangle).
+
+Built: items 1 to 4 of the brief. Item 5 (`Try` across the wire) since the fork pin 4674b5973d
+(2026-11-24), which has upstream's fix for it (`test/compiler-bugs/try-json-codec`).
 
 **Context.** D-030 built Solid Router's `useAction` and `useSubmissions`, with an optimistic value
 derived from the submissions on their way, and left the rest: `.with`, a submission's `retry`,
@@ -3451,7 +3583,9 @@ bytes (300,295 → 300,202 brotli'd; the site uses none of the new functions); w
 and the head tags are new; a multipart body can go unread again (a 415).
 ## D-055 Drags by touch and a pen, what a drag carries and shows, files dropped, moves that resize, presence's cursor and away
 
-**Status.** Built (2026-11-23), with the coordinator's answers to the API questions (1 to 4 below).
+**Status.** Current (2026-11-23).
+
+With the coordinator's answers to the API questions (1 to 4 below).
 
 **Context.** D-029 made drag and drop the browser's events, and said what it didn't do: a touch
 starts no drag in many mobile browsers (Safari's long press does), nothing a drag carries but text
@@ -3538,6 +3672,8 @@ name, picture and colour), and examples/board's open card moved there from the s
 (`Board.Viewing`). `join!` also gives `others!`, and `Wire.meta(name, data)` makes the metadata.
 
 ## D-056 The server's limits: a body limit, the platform's log events, Http's connections and proxies
+
+**Status.** Current (2026-11-23).
 
 **Context.** TODO.md's "the server's other limits" listed, from `server/README.md`'s "Not yet":
 D-014's body limit, deferred (16 MiB, fixed in the host); the platform's own log lines (migrations,
@@ -3652,10 +3788,12 @@ match on, which would change back.
 
 ## D-057 The server's live gaps: dropped or gone, timers that outlive a restart, a deadline for Roc that never waits, flags kept
 
-**Status.** Built (2026-11-23). The user chose, on the worker's recommendations: the post's
-cookies for a channel subscribed over an open stream (with an unguessable id bound to the tab and
-the stream, the same-origin check, and refusals for a wrong or another tab's id); presence leaving
-at once on `Dropped`; timers written outside the caller's transaction, told at least once.
+**Status.** Changed by D-177 (2026-11-30: flags' overrides are packages/flags's).
+
+The maintainer chose, on the worker's recommendations: the post's cookies for a channel subscribed
+over an open stream (with an unguessable id bound to the tab and the stream, the same-origin check,
+and refusals for a wrong or another tab's id); presence leaving at once on `Dropped`; timers written
+outside the caller's transaction, told at least once.
 
 **Context.** Four limits listed in server/README.md's "Not yet" and TODO.md: a change of what a tab
 subscribes to opened its stream again, so `on_close!` heard `Gone` for a channel the page dropped
@@ -3769,9 +3907,10 @@ guard plugin is opt-in.
 
 ## D-058 `Db`'s queries checked at build: the engine describes, the compiler checks rows
 
-**Status.** Built (2026-11-23), phases 2 to 4 of `spike/db-checked/DESIGN.md`, whose questions
-were answered as recommended except the eighth (below). The spike it measured with is beside it;
-phase 5 is in TODO.md.
+**Status.** Current (2026-11-23).
+
+Phases 2 to 4 of `spike/db-checked/DESIGN.md`, whose questions were answered as recommended except
+the eighth (below). The spike it measured with is beside it; phase 5 is in TODO.md.
 
 **Context.** `Db.all!` and `Db.run!` take SQL as a string, and `Json.parse` decodes the rows into
 the record the caller annotated (D-022). So a typo in a column, a field the statement doesn't
@@ -3859,10 +3998,12 @@ them, as it does for `Generated/Api` (D-037). Nothing in `Db` changes, so no app
 
 ## D-062 rocx on a platform of its own: `rocx dev`, `rocx check --sql` and `just dev` in Roc
 
-**Status.** Built (2026-11-23). The spike it started from is `spike/cli-platform/DESIGN.md`. The
-user's answer to its questions was "move as much as possible into the Roc rocx, without Node, and
-see if it's faster", so its recommendations were taken, but one: the site's extra steps are rocx's
-own (`rocx site prepare`), not a program of the site's.
+**Status.** Current (2026-11-23).
+
+The spike it started from is `spike/cli-platform/DESIGN.md`. The maintainer's answer to its
+questions was to move as much as possible into rocx in Roc, without Node, and to see whether it was
+faster, so its recommendations were taken, but one: the site's extra steps are rocx's own (`rocx
+site prepare`), not a program of the site's.
 
 **Context.** D-032 made rocx Roc on basic-cli. Three things stayed Node:
 - `rocx dev`, which handed off to `rocx-cli/dev.mjs`;
@@ -3943,22 +4084,22 @@ most of rocx-cli.
 
 ## D-063 iOS and Android apps: the same .rocx files, native views, no JS
 
-**Status.** Superseded in part by D-158 (2026-11-29): one engine (rocx-engine, `engine/`) for the
-browser, the phones and the server's render, not a JavaScript one and a Rust one kept in step; the
-phones' renderer is rocx-native (`native/core`), and iOS has a shell (`native/ios`, the simulator).
-Proposed (2026-11-23); the Android spike in master since 2026-11-24, as an experiment to
-iterate on (nothing of it runs unless asked for). The design, with its phases and the questions it
-waits on, is `spike/native-apps/DESIGN.md`. The web stays the primary target; this is background
-work. Built (2026-11-23, branch `nxy7/native-android`): `native/core` (the engine and the hosted
-functions: 63 since landing, master's D-040, D-053 and D-054 among them), `native/android` (JNI, a
-Kotlin applier, `build.sh`, no Gradle) and `native/mac`; `spike/native-apps/phone-hello` runs as
-native views on the emulator with typed calls to the server (`spike/native-apps/README.md`). The
-app's Roc is the fork's `arm64musl` archive linked by the NDK, so no fork change was needed. Native
-code was chosen; OTA is deferred (DESIGN.md, Later). An Expo-like dev mode followed: `rocx dev
---android` and a dev client that loads each build's library (built by Roc's dev backend) in place
-of the last, about a second from a save to the phone, each reload a fresh start (the user's choice:
-no state kept), a failed build's error on a red screen, phones on Wi-Fi by a QR code (`--lan`,
-`packages/qr`) and the phone's log in the terminal over HTTP (README.md, Dev mode).
+**Status.** Changed by D-158 (2026-11-29: one engine, rocx-engine, for every front end).
+
+Since D-158 the phones' renderer is rocx-native (`native/core`), and iOS has a shell (`native/ios`,
+the simulator). Proposed (2026-11-23); the Android spike in master since 2026-11-24, as an
+experiment to iterate on (nothing of it runs unless asked for). The design, with its phases and the
+questions it waits on, is `spike/native-apps/DESIGN.md`. The web stays the primary target; this is
+background work. Built (2026-11-23, branch `nxy7/native-android`): `native/core` (the engine and the
+hosted functions: 63 since landing, master's D-040, D-053 and D-054 among them), `native/android`
+(JNI, a Kotlin applier, `build.sh`, no Gradle) and `native/mac`; `spike/native-apps/phone-hello`
+runs as native views on the emulator with typed calls to the server (`spike/native-apps/README.md`).
+The app's Roc is the fork's `arm64musl` archive linked by the NDK, so no fork change was needed.
+Native code was chosen; OTA is deferred (DESIGN.md, Later). An Expo-like dev mode followed: `rocx
+dev --android` and a dev client that loads each build's library (built by Roc's dev backend) in
+place of the last, about a second from a save to the phone, each reload a fresh start (the
+maintainer's choice: no state kept), a failed build's error on a red screen, phones on Wi-Fi by a QR
+code (`--lan`, `packages/qr`) and the phone's log in the terminal over HTTP (README.md, Dev mode).
 
 **Context.** The user wants iOS and Android apps from an app's `.rocx` files, the way React Native
 gives them, with Lynx's approach (a web-like vocabulary and a CSS subset rendered as native views)
@@ -3992,8 +4133,10 @@ don't change.
 
 ## D-064 Every app's optimized server is built with boxy lowering (`--specialize=no`)
 
-**Status.** Built (2026-11-23). The user's decision: make D-040's workaround for the docs site the
-default for every app, and measure whether the browser's wasm should follow.
+**Status.** Current (2026-11-23).
+
+The maintainer's decision: make D-040's workaround for the docs site the default for every app, and
+measure whether the browser's wasm should follow.
 
 **Context.** Roc's `--opt=speed` specializes lambda sets by default: a call through a closure field
 becomes a switch over every closure the program stores there, each case the closure's body inlined.
@@ -4106,9 +4249,10 @@ specialized again.
 
 ## D-065 The app's context: made once by `init!`, kept by the host, given to everything that runs the app's code
 
-**Status.** Built (2026-11-24). Open: whether a route's handler is given the app's context beside
-what its middleware hands on, and under what name; the jobs plugin's `on_failed!` and plugins'
-early paths aren't given it.
+**Status.** Current (2026-11-24).
+
+Open: whether a route's handler is given the app's context beside what its middleware hands on, and
+under what name; the jobs plugin's `on_failed!` and plugins' early paths aren't given it.
 
 **Context.** An app's `respond!` was given `--context-file`'s text with each request
 (`context(started)`, a pure function), and nothing else was given anything: a setting read from the
@@ -4166,7 +4310,10 @@ actor's and plugin's context parameter going.
 
 ## D-066 Actors' methods: each call its own input and reply
 
-**Status.** Built (2026-11-24), with D-065.
+**Status.** Changed by D-067 (2026-11-24: a kind has a key type) and D-068 (2026-11-24: a kind is a
+type).
+
+Built with D-065.
 
 **Context.** A kind of actor (D-021) had one `receive!` and one message type, a tag union, and one
 reply type for all of them. An actor with many messages had a reply union of every answer, and
@@ -4215,7 +4362,7 @@ input, reply)`: text with `define`, the app's own with `define_keyed`.
 
 ## D-067 Actors' keys: a kind's own type
 
-**Status.** Built (2026-11-24).
+**Status.** Changed by D-068 (2026-11-24: a kind is a type).
 
 **Context.** An actor's key was text. A key with a shape was a string with a format, which the app
 made and then parsed back in its rules (a quota's `instagram:<account>`, read with
@@ -4260,7 +4407,7 @@ database naming each by its `to_str`.
 
 ## D-068 A kind of actor is a type; a method is called on the method
 
-**Status.** Built (2026-11-24).
+**Status.** Current (2026-11-24).
 
 **Context.** A kind was a value made by `Actor.define` or `Actor.define_keyed`, and its methods
 named it (`Actor.method(Rooms.room, "join", …)`): a module was a namespace holding the kind and its
@@ -4303,8 +4450,9 @@ a kind's block, so a local of the same name shadows them.
 
 ## D-069 CI on GitHub's Linux arm64 runners, with the fork's compiler published as binaries
 
-**Status.** Built (2026-11-24): on macOS runners first, the same day on Linux arm64 ones (the
-user's).
+**Status.** Current (2026-11-24).
+
+Built on macOS runners first, and the same day on Linux arm64 ones (the maintainer's choice).
 
 **Context.** The repository is public and in an organization of its own, so GitHub Actions is free
 for it, but nothing ran there: every build needs the Roc fork's compiler (`roc_fork_commit`), and
@@ -4376,7 +4524,7 @@ skipped one; `check` and `site` run none, so no job changed.
 
 ## D-070 One hole, and a hole's own `if` and `match` as control flow
 
-**Status.** Built (2026-11-24).
+**Status.** Changed by D-169 (2026-11-30: `{=x}` is refused).
 
 **Context.** A hole said what it held by how it opened: `{x}` a `Str`, `{=x}` one `Html`, `{...x}`
 a list of it, because rocx runs before the compiler and can't see a type. So a branch of markup was
@@ -4395,8 +4543,8 @@ than components, that behaves as `<Show>` does.
    as `<Show>` and `<Switch>` compile, since rocx sees their branches (Solid can't: a JSX ternary is
    JavaScript); `<Show>`, `<Switch>` and `<Match>` gone.
 
-**Choice.** 3 (the user's: "native constructs are just nicer"; a match arm's names following its
-value, and numbers shown as they are).
+**Choice.** 3 (the maintainer's, who finds the language's own constructs nicer; a match arm's
+names following its value, and numbers shown as they are).
 - **One hole.** `{x}` is `Html.hole(x)`, or `Html.hole_of(|| Html.hole(x))` when it reads what
   changes: text, a number (its digits) or markup, by `x`'s type, through Roc's encoding:
   `Str.encode(Html.Hole)` is `Hole.encode_str`, a number's `encode_u64` and the rest, and
@@ -4465,7 +4613,7 @@ the moved files would move back.
 
 ## D-071 A hole's `.map` as a list's rows; `<For>` gone
 
-**Status.** Built (2026-11-24).
+**Status.** Current (2026-11-24).
 
 **Context.** D-070 made a hole's `if` and `match` what `<Show>` and `<Switch>` were. A list was
 still a component: `<For each!={todos!()} keyed={|todo| todo.id}>{|todo!, _| <li>{todo!().title}</li>}</For>`,
@@ -4517,10 +4665,13 @@ move back.
 
 ## D-072 Sign-in as a package: packages/auth
 
-**Status.** Built (2026-11-24). The user chose its shape: sign-in by a mailed link and at providers
-(Google, GitHub, any OpenID Connect one) first, passwords next, passkeys later; the package keeps
-sessions, links and identities, the app keeps its users and says who gets in; no pages in the
-package (`rocx new` will have them).
+**Status.** Changed by D-116 (2026-11-27: the package offers handlers, not routes) and D-134
+(2026-11-28: the package keeps the app's users).
+
+The maintainer chose its shape: sign-in by a mailed link and at providers (Google, GitHub, any
+OpenID Connect one) first, passwords next, passkeys later; the package keeps sessions, links and
+identities, the app keeps its users and says who gets in; no pages in the package (`rocx new` will
+have them).
 
 **Context.** Every app signed in its own way: the private app with Google's OpenID Connect, sessions
 kept by their token's hash and `__Host-` cookies; examples/notes with mailed links and a signed
@@ -4588,11 +4739,13 @@ quiz's visitor stay cookies of their own: an anonymous id, no one signing in.
 
 ## D-073 A static copy of an app: `rocx build --static`
 
-**Status.** Built (2026-11-24). The user asked for js-framework-benchmark entries, like Joy's; an
-entry is a folder of files the benchmark's server serves, so rocx needed to write an app as files,
-and the user asked whether that was SSG ("maybe we should tackle SSG"). They chose the order (SSG
-first, the benchmark on top of it), that it is part of the `rocx` CLI, and that the CLI platform
-gets a small HTTP client for it (over the app's server writing files itself, or `curl`).
+**Status.** Changed by D-172 (2026-11-30: `rocx build --static --out <dir>`).
+
+The maintainer asked for js-framework-benchmark entries, like Joy's; an entry is a folder of files
+the benchmark's server serves, so rocx needed to write an app as files, and the maintainer asked
+whether that was SSG, and whether to take it on. They chose the order (SSG first, the benchmark on
+top of it), that it is part of the `rocx` CLI, and that the CLI platform gets a small HTTP client
+for it (over the app's server writing files itself, or `curl`).
 
 **Context.** The docs site was already a static copy, by site/build.mjs's `prerender` (Node): it
 started the site's server, asked it for each page in its route list (`ROUTES`: no params, no
@@ -4655,9 +4808,11 @@ copy's links are followed only from `<a href>`: a URL a component builds at run 
 
 ## D-074 Roc Solid in js-framework-benchmark
 
-**Status.** Built (2026-11-25). The user asked for js-framework-benchmark entries like Joy's, then
-to run them beside "all those" (vanillajs, Solid, Leptos, Joy, React), then why Roc Solid was so
-much slower; they chose the fixes before the published run.
+**Status.** Current (2026-11-25).
+
+The maintainer asked for js-framework-benchmark entries like Joy's, then to run them beside the
+others (vanillajs, Solid, Leptos, Joy, React), then why Roc Solid was so much slower; they chose the
+fixes before the published run.
 
 **Context.** js-framework-benchmark (krausest) is the common yardstick for web frameworks: one page,
 a table and six buttons; its runner clicks in Chrome and measures until the page has painted, the
@@ -4708,7 +4863,9 @@ its compiler can be downloaded).
 
 ## D-075 The runtime minified in what ships
 
-**Status.** Built (2026-11-25), the user's go ("great idea").
+**Status.** Changed by D-158 (2026-11-29: runtime.js is gone: engine.js and start.js are minified).
+
+The maintainer's go.
 
 **Context.** `web/runtime.js` is written to be read: about 270 KB, half of it comments. Every page
 loads it beside its wasm, 65 KB with brotli, two thirds of a js-framework-benchmark entry's
@@ -4735,7 +4892,9 @@ run it in the site's and the static build's tests).
 
 ## D-076 A transaction inside a transaction is a savepoint of it
 
-**Status.** Built (2026-11-25), the user's ask.
+**Status.** Current (2026-11-25).
+
+The maintainer's ask.
 
 **Context.** The host kept one transaction per call: a second `Db.transaction!` inside the first
 answered `a transaction is open already: one at a time`. Real code nests. packages/auth runs an
@@ -4799,9 +4958,10 @@ again.
 
 ## D-077 packages/auth, round two: impersonation, and what moving the apps found
 
-**Status.** Built (2026-11-25). The user, on the friction the moves found (packages/auth's
-PROPOSALS.md §4): "I want all of them", and "it would be nice if the auth package tackled
-impersonation".
+**Status.** Current (2026-11-25).
+
+The maintainer, on the friction the moves found (packages/auth's PROPOSALS.md §4), asked for all of
+it, and for the auth package to take on impersonation.
 
 **Context.** Moving notes, uptime, plate, tasks, board and the private app onto packages/auth
 (D-072) worked, each with a workaround: a second middleware to load the app's user, a copy of what
@@ -4841,10 +5001,12 @@ that checks permissions must use `user`, and one that records who did what `real
 
 ## D-078 A one-command install, and `rocx new`
 
-**Status.** Built (2026-11-25); the first release waits on the user (a LICENSE, the x86_64
-compiler's publishing, the tag). The user asked for both (2026-11-24, with sign-in: "the three
-things"), and took the design's defaults: date versions, `rocx test` and `rocx build --release`
-now, the Linux targets in the macOS archive, the template's mail limit trusting one proxy.
+**Status.** Changed by D-107 (2026-11-26: `rocx build` is the release, into `dist/`).
+
+The first release waits on the maintainer (a LICENSE, the x86_64 compiler's publishing, the tag).
+The maintainer asked for both (2026-11-24, with sign-in, as three things together), and took the
+design's defaults: date versions, `rocx test` and `rocx build --release` now, the Linux targets in
+the macOS archive, the template's mail limit trusting one proxy.
 
 **Context.** An app built only from a clone of this repository: `just setup` (Rust, Zig, the fork
 compiler from source or a download), headers reaching the platform by `../` paths, `node
@@ -4891,10 +5053,13 @@ be made on each machine (rocx does it). A release needs both a Mac (its host) an
 
 ## D-079 Safe by default: a page's middleware, email with no SMTP server, names in hand-built markup
 
-**Status.** Built (2026-11-25), before the first public release. The user decided each direction:
-a page takes its route's middleware (found writing `rocx new`'s template), and the docs pass's two
-questions (TODO.md, 2026-11-24): email fails without `SMTP_URL` outside `--dev`, and names that
-aren't plain are never written.
+**Status.** Changed by D-103 (2026-11-26: a page's middleware is its folder's) and D-172
+(2026-11-30: `rocx lint` is part of `rocx check`).
+
+Built before the first public release. The maintainer decided each direction: a page takes its
+route's middleware (found writing `rocx new`'s template), and the docs pass's two questions
+(TODO.md, 2026-11-24): email fails without `SMTP_URL` outside `--dev`, and names that aren't plain
+are never written.
 
 **Context.** Three defaults were the unsafe way round, each found by writing a real page.
 
@@ -4966,7 +5131,9 @@ checks); taking one out brings the old behaviour back.
 
 ## D-080 P-256 and AES-128-GCM in the server's host, so Web Push sends
 
-**Status.** Built (2026-11-25): packages/push's proposal 1 (PROPOSALS.md there), leaner.
+**Status.** Current (2026-11-25).
+
+Built as packages/push's proposal 1 (PROPOSALS.md there), leaner.
 
 **Context.** packages/push did everything Web Push needs but the crypto: its `Push.host` answered
 "missing" for the ECDH that encrypts a message (RFC 8291), the AES-128-GCM with a derived nonce
@@ -5027,8 +5194,10 @@ failing every delivery with a reason.
 
 ## D-081 Two-factor sign-in: an authenticator app's codes, and recovery codes
 
-**Status.** Built (2026-11-25). The user asked for two-factor sign-in in packages/auth (TOTP
-authenticator apps, plus recovery codes), and for `rocx new`'s app to have it.
+**Status.** Changed by D-177 (2026-11-30: the plugin's key is `app_secret!`, not `key_env`).
+
+The maintainer asked for two-factor sign-in in packages/auth (TOTP authenticator apps, plus recovery
+codes), and for `rocx new`'s app to have it.
 
 **Context.** packages/auth (D-072, D-077) signs people in with one factor: a mailed link or a
 provider. Whoever holds someone's mailbox, or their provider account, is them. A second factor that
@@ -5103,10 +5272,13 @@ the count, so codes sent at once can't get past it.
 
 ## D-082 Payments and subscriptions through Stripe: packages/stripe
 
-**Status.** Built (2026-11-25), the user's ask: Stripe's hosted Checkout for one-time payments and
-subscriptions, its hosted Customer Portal, webhooks kept in step in the app's database, and a typed
-way to ask what someone has paid for; no card forms of our own, no Elements, no Connect, no
-invoicing beyond what Checkout and the portal give; named `stripe`, not a payments abstraction.
+**Status.** Changed by D-116 (2026-11-27: the webhook is a handler a route file calls) and D-177
+(2026-11-30: `webhook_at` is gone; the keys may be functions).
+
+The maintainer's ask: Stripe's hosted Checkout for one-time payments and subscriptions, its hosted
+Customer Portal, webhooks kept in step in the app's database, and a typed way to ask what someone
+has paid for; no card forms of our own, no Elements, no Connect, no invoicing beyond what Checkout
+and the portal give; named `stripe`, not a payments abstraction.
 
 **Context.** A small SaaS wants to charge from its first day, and every Stripe integration writes
 the same parts, each easy to get wrong: a webhook that checks the signature of the very bytes it was
@@ -5182,8 +5354,9 @@ reference, and TODO.md asks for one run in test mode.
 
 ## D-083 `create_selector!`
 
-**Status.** Built (2026-11-25), the user's go, the first of the steps that close js-framework-benchmark's
-gap (D-074).
+**Status.** Current (2026-11-25).
+
+The maintainer's go, the first of the steps that close js-framework-benchmark's gap (D-074).
 
 **Context.** A list where one row is picked (the selected one, the open one) compares each row's id
 with the picked one: `class:danger={selected!() == row.id}`. Every row's hole reads `selected!`,
@@ -5212,8 +5385,10 @@ whose inspection isn't unique (none of Roc's data types) would compare wrongly.
 
 ## D-084 A `.map`'s row is a template
 
-**Status.** Built (2026-11-25), the user's go: the third of the steps that close js-framework-benchmark's
-gap (D-074; D-083 was the first).
+**Status.** Current (2026-11-25).
+
+The maintainer's go: the third of the steps that close js-framework-benchmark's gap (D-074; D-083
+was the first).
 
 **Context.** Making a row cost Roc its whole markup as JSON (every element, attribute and text, a
 string built and joined at each level: about 110 allocations a row of the benchmark's table), and
@@ -5245,10 +5420,12 @@ component's markup, made once, isn't a template).
 
 ## D-085 Claude from the server: packages/ai, and packages/tools
 
-**Status.** Built (2026-11-26), the user's ask (a way for apps to use AI, then agents usable as
-tools, as in Strands Agents), as a package in pure Roc on the server platform's `Http.fetch_chunks!`, with no
-platform change. Tried against the API itself with
-`claude-haiku-5-5` (the user's choice for development); its tests run against a stand-in.
+**Status.** Changed by D-177 (2026-11-30: the key is a function, `key!`, else `ANTHROPIC_API_KEY`).
+
+The maintainer's ask (a way for apps to use AI, then agents usable as tools, as in Strands Agents),
+as a package in pure Roc on the server platform's `Http.fetch_chunks!`, with no platform change.
+Tried against the API itself with `claude-haiku-5-5` (the maintainer's choice for development); its
+tests run against a stand-in.
 
 **Context.** An app that calls a model writes the same parts each time, each easy to get wrong:
 reading the API's stream of events back into a message, keeping the model's thinking blocks and
@@ -5340,8 +5517,9 @@ modules could go back into packages/mcp.
 
 ## D-086 Every link says where the page is; `<A>` is gone
 
-**Status.** Built (2026-11-26), the user's call: with markup simplified (D-070, D-071), a second link
-tag was one too many.
+**Status.** Current (2026-11-26).
+
+The maintainer's call: with markup simplified (D-070, D-071), a second link tag was one too many.
 
 **Context.** `<A>` (D-040, `import pf.A`) was Solid Router's: an `<a>` that read the location in Roc
 and wrote `aria-current="page"` and a class while the page was at its path (`end`) or under it.
@@ -5370,10 +5548,11 @@ another origin's is never marked.
 
 ## D-087 The runtime an app ships has only what it uses
 
-**Status.** Built (2026-11-26), the user's go: step 1 of the js-framework-benchmark plan (D-074),
-with D-086's links; its benchmark page's runtime is 124 KB raw instead of 175 (27.5 KB with brotli
-instead of 37.5). Superseded by D-158 (2026-11-29): runtime.js is gone, and what an app ships of
-the engine is D-158's size work.
+**Status.** Superseded by D-158 (2026-11-29: runtime.js is gone; what an app ships of the engine is
+D-158's size work).
+
+The maintainer's go: step 1 of the js-framework-benchmark plan (D-074), with D-086's links; its
+benchmark page's runtime is 124 KB raw instead of 175 (27.5 KB with brotli instead of 37.5).
 
 **Context.** web/runtime.js answers every host function an app's wasm may call and has the code each
 needs: navigating in place (D-040), forms and actions, drags, glides, the server-side renderer the
@@ -5413,10 +5592,10 @@ would need its tag never to be decided off.
 
 ## D-088 The server reads `.env` as it starts
 
-**Status.** Built (2026-11-26), the user's call: the platform loads `.env` itself, so reading a
-setting (`Env.var!`) works with a key kept in the file, for the app and for every plugin. Changed by
-D-098 the same day: the server reads only the file `--env-file` names, `rocx dev` names the `.env`
-where it runs, and `ROCX_ENV_FILE` is gone.
+**Status.** Superseded by D-098 (2026-11-26: the server reads only the file `--env-file` names).
+
+The maintainer's call: the platform loads `.env` itself, so reading a setting (`Env.var!`) works
+with a key kept in the file, for the app and for every plugin.
 
 **Context.** A key kept in `.env` beside the checkout (`ANTHROPIC_API_KEY` for packages/ai) reached
 nothing: no part of rocx read the file, so the shell had to export it. A function that read the
@@ -5457,8 +5636,10 @@ line says so. Values with `${NAME}` are kept as written.
 
 ## D-089 Updates: what a page shows while a model works
 
-**Status.** Built (2026-11-26), the user's ask: the AI package uses the API's progress updates when a
-call asks, and emits updates a page can show ("looking for your info" while a search tool runs).
+**Status.** Current (2026-11-26).
+
+The maintainer's ask: the AI package uses the API's progress updates when a call asks, and emits
+updates a page can show ("looking for your info" while a search tool runs).
 
 **Context.** On Claude Opus 5.5, Sonnet 5.5 and Fable, the notes a model writes between its tool
 calls come back as `thinking` blocks, empty unless the request asks for `display: "updates"` (beta
@@ -5503,10 +5684,12 @@ whether shown or not.
 
 ## D-090 The browser's host is Rust
 
-**Status.** Built (2026-11-26), the user's go: after the wasm-engine spike (`spike/wasm-engine/
-REPORT.md`, branch `spike/wasm-engine`), the step of the two that makes the hosts one language, before
-the one that moves the reactive graph into the wasm. That step is D-158 (2026-11-29): web/host is
-still Rust with no std, but it is rocx-engine built for wasm32, and runtime.js is gone.
+**Status.** Changed by D-158 (2026-11-29: web/host is rocx-engine built for wasm32; runtime.js is
+gone).
+
+The maintainer's go: after the wasm-engine spike (`spike/wasm-engine/ REPORT.md`, branch
+`spike/wasm-engine`), the step of the two that makes the hosts one language, before the one that
+moves the reactive graph into the wasm. That step is D-158.
 
 **Context.** The browser's host (`web/host/host.zig`, 1,083 lines) was the only Zig among rocx's own
 code: the server's, the CLI's and the phone's hosts are Rust (`server/host`, `cli/host`,
@@ -5554,10 +5737,11 @@ only, as for the other hosts.
 
 ## D-091 One memory for the web platform's two hosts
 
-**Status.** Built (2026-11-26), the user's go: the first piece of a front end shared by every
-target (D-090's "Why"), after spike/wasm-engine's round 2. Since D-158 the two hosts are one engine
-(rocx-engine); rocx-memory stays its memory in the browser and on the phones, and the server keeps
-its own lists per call.
+**Status.** Changed by D-158 (2026-11-29: the two hosts are one engine).
+
+The maintainer's go: the first piece of a front end shared by every target (D-090's "Why"), after
+spike/wasm-engine's round 2. Since D-158 rocx-memory is the engine's memory in the browser and on
+the phones; the server keeps its own lists per call.
 
 **Context.** The web platform has two hosts: the browser's (`web/host`, in the page's wasm) and the
 phone's (`native/core`, D-063), which answers the same hosted functions. The browser's noted every
@@ -5600,7 +5784,7 @@ set.
 
 ## D-092 A path's params have the types their handlers give them
 
-**Status.** Built (2026-11-26). Extended by D-101: a page may say its own (`Params : { id : I64 }`).
+**Status.** Changed by D-101 (2026-11-26: a page says its own params' types).
 
 **Context.** A handler's `params` were a record of strings (`params : { id : Str }`), so an app
 whose ids are numbers parsed them by hand in every handler, and answered `NotFound` itself for an id
@@ -5657,7 +5841,7 @@ part that doesn't read, as for any path nothing answers.
 
 ## D-093 A body read and checked by the app's rules
 
-**Status.** Built (2026-11-26).
+**Status.** Current (2026-11-26).
 
 **Context.** An endpoint that validated with packages/forms declared `body : {}` (or a record of
 strings, for the page's pending rows), so the platform left the body alone, and re-read the raw
@@ -5742,7 +5926,7 @@ fork's compiler in boxy_lowering.
 
 ## D-094 A setter's function form: `update!`
 
-**Status.** Built (2026-11-26).
+**Status.** Current (2026-11-26).
 
 **Context.** `create_signal!` gives `(read!, write!)`, and the setter takes a value. A handler's
 writes apply when it is done (Solid 2.0's batching), so a read in the handler gives the value before
@@ -5799,10 +5983,11 @@ function (`own_writes!`) on each host.
 
 ## D-095 A form to an endpoint is always sent with `fetch`
 
-**Status.** Built (2026-11-26). (Its context says SolidStart sends every form to an action with
-`fetch`: only a form bound to an action, and never one to a plain URL; D-118 answers the
-difference.) Changed by D-118: one nothing on the page reads is answered as a
-plain form, and followed in place, instead of its refusal going to the console alone.
+**Status.** Changed by D-118 (2026-11-27: a form nothing on the page reads is answered as a plain
+form).
+
+(Its context says SolidStart sends every form to an action with `fetch`: only a form bound to an
+action, and never one to a plain URL; D-118 answers the difference.)
 
 **Context.** With the runtime, a `<form method="post" action={Endpoint.url_of(e)}>` went with
 `fetch` only while a component had called `use_submission!` or `use_submissions!` for that endpoint
@@ -5861,7 +6046,7 @@ reads the answer instead (tasks' delete). The route table is longer by the endpo
 
 ## D-096 `Db.one!`: the one row a statement reads
 
-**Status.** Built (2026-11-26).
+**Status.** Current (2026-11-26).
 
 **Context.** Some thirty places in the examples read one row as a list of them: `rows = Db.all!(…)?`,
 then `rows.first()` (or `.get(0)`) and a `map_err(|_| NotFound)` or a match. examples/notes and
@@ -5910,7 +6095,9 @@ which decodes them all and keeps the first, and a row after the first that doesn
 
 ## D-097 VAPID keys without Node: `P256.generate!`, and the push plugin's own pair under `--dev`
 
-**Status.** Built (2026-11-26): TODO's "VAPID keys without Node", found landing D-080.
+**Status.** Current (2026-11-26).
+
+TODO's "VAPID keys without Node", found landing D-080.
 
 **Context.** packages/push's setup made its VAPID pair with `node packages/push/vapid-keys.mjs`,
 which a release leaves out (`release/pack.sh` drops every `*.mjs`), so an installed rocx had only
@@ -5979,7 +6166,9 @@ browsers at each restart of `rocx dev`.
 
 ## D-098 The server reads a settings file only when `--env-file` names it
 
-**Status.** Built (2026-11-26), the user's call; changes D-088.
+**Status.** Current (2026-11-26).
+
+The maintainer's call; it replaces D-088.
 
 **Context.** Under D-088 the server read `.env` in the directory it started in, by itself, and a
 server that must not (a test's) was started with `ROCX_ENV_FILE=` set but empty. Safety was the
@@ -6033,8 +6222,9 @@ server, platform and AI pages.
 
 ## D-099 `rocx build --image`: a container image without a Dockerfile
 
-**Status.** Built (2026-11-26), the user's idea ("something like what `dotnet` does, where it has
-commands to build docker images").
+**Status.** Changed by D-172 (2026-11-30: `rocx build --image --out <file.tar>`).
+
+The maintainer's idea: commands that build container images, as `dotnet` has.
 
 **Context.** An app went into a container by a Dockerfile of the app's own: `rocx build --release
 --target arm64musl`, then a base image (distroless's static, for a non-root user), the executable
@@ -6089,9 +6279,11 @@ than one layer (the executable apart from the static files, so a change to one s
 
 ## D-100 A path is a page or an endpoint: a page's endpoints under `api/`
 
-**Status.** Built (2026-11-26), the user's call: "the blessed path to be 'endpoint or page per
-path, not both'", with a page's endpoints mirrored under `api/`; docs only for now, a configurable
-lint later (TODO).
+**Status.** Changed by D-172 (2026-11-30: a page and an endpoint at one path are refused; `rocx lint
+--pairs` is gone).
+
+The maintainer's call: the blessed path is a page or an endpoint at a path, not both, with a page's
+endpoints mirrored under `api/`; docs only for now, a configurable lint later (TODO).
 
 **Context.** A `+server.roc` beside a `+page.rocx` answered at the page's URL: a browser's GET was
 the page, anything else the endpoint's, chosen by `Accept` (as SvelteKit's `+page.server.ts` and
@@ -6123,7 +6315,7 @@ changing with what sits beside it is worse than the problem.
 - A page's typed params (D-092) came from the handlers in its own directory, which the layout leaves
   empty: a page says its own now (D-101), and uptime's `monitors/[id]` and `incidents/[id]` moved too.
   notes' note page mirrored onto its public JSON API (`/api/notes/[id]`): its actions joined that
-  file, behind the API's middleware (the user: "fine"), and the page reads the API's note.
+  file, behind the API's middleware (the maintainer agreed), and the page reads the API's note.
 - The docs (README, the template's README, the site's routing pages) teach the layout; nothing warns
   of a pair yet. **Later (2026-11-29):** `rocx lint` warns of each folder with both, naming where its
   endpoint goes (`routes/api/<the page's folders>/`, groups left out); `--pairs error` fails on it
@@ -6141,7 +6333,9 @@ Apps outside the repo that pair keep working.
 
 ## D-101 A page says its params' types: `Params : { id : I64 }`
 
-**Status.** Built (2026-11-26), the user's call ("redeclaring types is fine"; nothing implicit).
+**Status.** Current (2026-11-26).
+
+The maintainer's call: saying a type again is fine, and nothing is implicit.
 
 **Context.** A path's param has the type the handlers in its directory give it (D-092), and the
 pages there are given it. Under D-100 a page's endpoints are under `api/`, another directory, so a
@@ -6173,7 +6367,7 @@ doesn't fit a name, and the handlers' annotations would remain a second way.
 
 ## D-102 An endpoint is read and sent by its own methods: `read!` and `send!`
 
-**Status.** Built (2026-11-26).
+**Status.** Changed by D-171 (2026-11-30: `with_query` takes pairs).
 
 **Context.** A page read its data with `Endpoint.get!(Api.get_api_echo_message({ message }))`: a
 wrapper around the contract's value, and the word `get` twice, the method's name in Api's and the
@@ -6220,10 +6414,10 @@ by hand.
 
 ## D-103 Middleware by folder: `+middleware.roc`, groups, and guards that go with an endpoint
 
-**Status.** Built (2026-11-26), the user's call, after a review of where an app names middleware;
-changes D-079 (a page's middleware from the `+server.roc` beside it).
-Changed by D-114, then D-116: a plugin has no routes, and every URL is a route file, so
-`routes/+middleware.roc` is around every request again.
+**Status.** Changed by D-116 (2026-11-27: `routes/+middleware.roc` is around every request again).
+
+The maintainer's call, after a review of where an app names middleware; changes D-079 (a page's
+middleware from the `+server.roc` beside it).
 
 **Context.** An app named middleware in two places, with a rule between them: the app's default
 (`App.program({ middleware })` in main.roc) around every request, and a route file's own line
@@ -6311,9 +6505,11 @@ call is a second request through the app's middleware (its log, its limits) insi
 
 ## D-104 A release's host has the app's database engine alone, and no debug info
 
-**Status.** Built (2026-11-26), the user's call: the images `rocx build --image` (D-099) wrote were
-big (a large app's 19 MB to send, a hello world's 15), and a release should carry SQLite alone where
-that's all it needs. Per app rather than SQLite for all: an app names one engine, and gets that one.
+**Status.** Current (2026-11-26).
+
+The maintainer's call: the images `rocx build --image` (D-099) wrote were big (a large app's 19 MB
+to send, a hello world's 15), and a release should carry SQLite alone where that's all it needs. Per
+app rather than SQLite for all: an app names one engine, and gets that one.
 
 **Context.** Measured for linux/arm64 (gzipped, as sent; on disk in brackets): a hello world was
 14.6 MB (43.3), the large app 19.3 (56.9). The app's own Roc was 0.6 MB of hello's code (9.6 of
@@ -6385,8 +6581,10 @@ the features stay on by default.
 
 ## D-105 An app's database is SQLite's `data/app.db` unless its program names one
 
-**Status.** Built (2026-11-26), the user's call, after D-104 showed a hello world carrying Postgres
-because `App.program`'s default was `Postgres`.
+**Status.** Current (2026-11-26).
+
+The maintainer's call, after D-104 showed a hello world carrying Postgres because `App.program`'s
+default was `Postgres`.
 
 **Context.** `database` defaulted to `Postgres` (D-045), at `--database-url`, with no database without
 one. But every example with a database names `Sqlite(…)`, `rocx new` asks with SQLite first, and the
@@ -6415,7 +6613,7 @@ what to write; given none, it runs on the file.
 
 ## D-106 An answer of a handler's own is its `Ok`: `Try(Server.Response, Endpoint.Refusal)`
 
-**Status.** Built (2026-11-26).
+**Status.** Current (2026-11-26).
 
 **Context.** A handler's `Ok` is sent as JSON: it is what the typed client reads (`read!`,
 `send!`, a submission's `result!()`). An endpoint whose success isn't JSON, a text file a service
@@ -6480,8 +6678,10 @@ to `Err(Answer(…))`.
 
 ## D-107 `rocx build` is the build to deploy; `rocx generate` writes the code; a CLI that draws its steps
 
-**Status.** Built (2026-11-26), the user's two calls: `rocx build` builds to deploy (dist/, or an
-image or a static copy by its flags), and the look with a mark and a time for each step.
+**Status.** Changed by D-172 (2026-11-30: the words from before it are refused).
+
+The maintainer's two calls: `rocx build` builds to deploy (dist/, or an image or a static copy by
+its flags), and the look with a mark and a time for each step.
 
 **Context.** Starting an app was to be `rocx new`, `rocx dev`, `rocx build`. The first two held; the
 third didn't: `rocx build` alone printed a 900-character usage line, and `rocx build .` only wrote
@@ -6531,8 +6731,10 @@ ones.
 
 ## D-108 rocx's rules for coding agents: a block in the app's AGENTS.md, a guide in each version
 
-**Status.** Built (2026-11-27), the user's call: "injecting our own stuff into AGENTS.md in a way
-that allows us to update them easily over time".
+**Status.** Current (2026-11-27).
+
+The maintainer's call: rocx's own rules go into an app's AGENTS.md in a way that rocx can update
+easily over time.
 
 **Context.** Agents write much of an app's code, and an app teaches them nothing about rocx: they
 pair a page with an endpoint in one folder, name middleware in a route file, answer a file as
@@ -6593,7 +6795,7 @@ as plain text.
 
 ## D-109 A memo computed again to the same value tells no one
 
-**Status.** Built (2026-11-27).
+**Status.** Current (2026-11-27).
 
 **Context.** `create_memo!` told its readers each time it ran (`Host.memo_done!(…, Bool.False)`),
 whatever it computed. Solid's `createMemo` compares (`===`, by default) and stays quiet when the
@@ -6638,9 +6840,11 @@ test/transpile.test.mjs checks a match with comments before its first arm and be
 
 ## D-111 A dev server says where to go, a log line easier to read, and the build level a flag
 
-**Status.** Built (2026-11-27), the user's calls: links at the start in dev, one line for the
-plugins, a flag for how hard the compiler works with a quicker default in dev, and a log line
-that reads better.
+**Status.** Changed by D-113 (2026-11-27: a pretty line's fields: a request's first, durations in
+their unit) and D-143 (2026-11-28: `ROCX_LOG` names a lowest level).
+
+The maintainer's calls: links at the start in dev, one line for the plugins, a flag for how hard the
+compiler works with a quicker default in dev, and a log line that reads better.
 
 **Context.** A dev server's start was a column of the host's and the platform's lines: a line a
 plugin saying what it added (`rocx plugins: added adds="1 early route, 1 migration, 1 call, 6
@@ -6686,7 +6890,7 @@ plugin lines back at info.
 
 ## D-112 Hydrating passes over an extension's elements; a mismatch names its node
 
-**Status.** Built (2026-11-27).
+**Status.** Current (2026-11-27).
 
 **Context.** A hosted app (signed in) warned on every first load: `the page isn't what the app
 renders (<body> has more than the server's markup says); rendering <body> again`. The server and
@@ -6763,9 +6967,10 @@ app's own elements is still a mismatch.
 
 ## D-113 A pretty line's fields: a request's first, durations in their unit
 
-**Status.** Built (2026-11-27), the user's call, reading an app's request lines: "path, then
-method, then status, then duration … `duration=3ms` or `duration=50ns` … and we can drop naked
-`request`".
+**Status.** Current (2026-11-27).
+
+The maintainer's call, reading an app's request lines: the path, the method, the status and the
+duration first, a duration in its unit (`duration=3ms`, `duration=50ns`), and no bare `request`.
 
 **Context.** A pretty line's fields came in their names' order: a record is encoded field by
 field in that order, and the host's JSON map sorts them too. A request's line read
@@ -6794,10 +6999,11 @@ no duration is shown as one.
 
 ## D-114 A plugin's routes and the OpenAPI document are behind the middleware main.roc gives them
 
-**Status.** Superseded by D-116 the same day: a plugin has no routes, and the OpenAPI document is a
-route of the app's, so neither needs a middleware of its own. Built (2026-11-27), the user's call, after the private app's own gate sent
-`/openapi.html` and `/admin/jobs` to its sign-in page, and its sign-in page under `--dev` offered
-Google alone.
+**Status.** Superseded by D-116 (2026-11-27: a plugin has no routes, and the OpenAPI document is a
+route of the app's).
+
+Built on 2026-11-27, the maintainer's call, after the private app's own gate sent `/openapi.html`
+and `/admin/jobs` to its sign-in page, and its sign-in page under `--dev` offered Google alone.
 
 **Context.** D-103 put `routes/+middleware.roc` around every request the app answers, its plugins'
 routes and the OpenAPI document included; the folders' middleware reached the app's route files
@@ -6851,7 +7057,9 @@ plugins drop the option.
 
 ## D-116 A plugin adds no routes: a package offers handlers, and every URL is a route file
 
-**Status.** Built (2026-11-27), the user's call, the same day as D-114, which it replaces in part.
+**Status.** Current (2026-11-27).
+
+The maintainer's call, the same day as D-114, which it replaces in part.
 
 **Context.** D-114 put a plugin's routes and the OpenAPI document outside `routes/+middleware.roc`,
 each behind a middleware main.roc gave it. It answered the private app's problem, but plugins still
@@ -6902,8 +7110,9 @@ routes again.
 
 ## D-117 A submission's redirect reads again what the navigation keeps
 
-**Status.** Built (2026-11-27), the user's call: things should work on the plain path. Changed by
-D-119: what the new page's document answered is read from it, the rest from the server.
+**Status.** Changed by D-119 (2026-11-27: what the new page's document answered is read from it).
+
+The maintainer's call: things should work on the plain path.
 
 **Context.** A form the runtime sends (D-095) or an action whose answer is a redirect
 (`x-rocx-redirect`, or one `fetch` followed) goes there in place (D-040), keeping the levels the two
@@ -6931,8 +7140,9 @@ narrows with `Router.revalidate!`.
 
 ## D-118 A form nothing on the page reads is answered as a plain form, in place
 
-**Status.** Built (2026-11-27), the user's call: things should work on the plain path, as in Solid
-and SvelteKit. Changed by D-119: brought back to the page it is on, the page is kept, not made anew.
+**Status.** Changed by D-119 (2026-11-27: an answer that brings back the page it is on keeps it).
+
+The maintainer's call: things should work on the plain path, as in Solid and SvelteKit.
 
 **Context.** D-095 sends every form that posts to one of the app's endpoints with `fetch`, for the
 endpoint's result or refusal, and said a refusal nothing reads "shows nothing on the page, as it
@@ -6976,8 +7186,9 @@ plain post.
 
 ## D-119 What a navigation keeps follows its document; a form's answer keeps the page it comes back to
 
-**Status.** Built (2026-11-27), from the private app's tests on D-117 and D-118 (130 of 134 then;
-134 of 134 now).
+**Status.** Current (2026-11-27).
+
+From the private app's tests on D-117 and D-118 (130 of 134 then; 134 of 134 now).
 
 **Context.** D-117 read a kept layout's reads again from the server after a submission's redirect,
 though the document the navigation had just fetched carried an answer for every one of them (the
@@ -7011,7 +7222,9 @@ submission's too: what it shows follows the server, as it would after a load.
 
 ## D-120 A `<NoHydration>` that read the server's data follows a form's result
 
-**Status.** Built (2026-11-27), from an audit against Solid and SvelteKit, on the user's go.
+**Status.** Current (2026-11-27).
+
+From an audit against Solid and SvelteKit, on the maintainer's go.
 
 **Context.** A form's result reads the page's reads again (`revalidate`), but what is inside a
 `<NoHydration>` the browser has no copy of: a region that read an endpoint as the server rendered it
@@ -7032,7 +7245,9 @@ region's mark (`regionsOf` gives `{ read, html }` for one).
 
 ## D-121 A form nothing reads that fails shows it where the form is
 
-**Status.** Built (2026-11-27), from the audit, on the user's go.
+**Status.** Current (2026-11-27).
+
+From the audit, on the maintainer's go.
 
 **Context.** Since D-118, a form nothing on the page reads is answered as a plain form; one whose
 answer isn't where to go (a crash's 500, a middleware's refusal, no answer at all) left the page as
@@ -7049,7 +7264,9 @@ SvelteKit's `use:enhance` shows the nearest error page.
 
 ## D-122 A form that succeeded starts empty again
 
-**Status.** Built (2026-11-27), from the audit, on the user's go.
+**Status.** Current (2026-11-27).
+
+From the audit, on the maintainer's go.
 
 **Context.** A form the runtime sent kept what was typed after it succeeded, and `field!` gave the
 sent value whatever the answer, so `value={submission.field!("name")}` filled an add form again
@@ -7081,7 +7298,9 @@ says it is empty at once: the live form follows it).
 
 ## D-123 Behind HTTPS, every cookie is `Secure`
 
-**Status.** Built (2026-11-27), from the audit, on the user's go.
+**Status.** Current (2026-11-27).
+
+From the audit, on the maintainer's go.
 
 **Context.** `Server.cookie_defaults` isn't `Secure` (D-007, for development over HTTP), and only
 packages/auth set it per request: an app's own `Server.with_cookie` went over plain HTTP too in
@@ -7097,7 +7316,9 @@ already is as it is. The default stays as it was, for development over HTTP.
 
 ## D-124 `data-rocx-reload` leaves a link or a form to the browser
 
-**Status.** Built (2026-11-27), from the audit, on the user's go.
+**Status.** Current (2026-11-27).
+
+From the audit, on the maintainer's go.
 
 **Context.** A link or a form that should load the page whole (a sign-out that must drop every
 state, a form to a page of another build) had no way to say so but `<html data-rocx-navigation>`,
@@ -7111,8 +7332,9 @@ what is inside.
 
 ## D-125 `enhanced:src`: smaller copies of a photo, made by the server as pages show it
 
-**Status.** Built (2026-11-27), on the user's go (their design: one attribute, made on a request,
-never in the page's way).
+**Status.** Current (2026-11-27).
+
+On the maintainer's go (their design: one attribute, made on a request, never in the page's way).
 
 **Context.** A photo written as `<img src="/harbour.jpg">` is sent whole to every screen: a phone
 downloads the 2400-pixel original to show it 400 pixels wide, and the page has no room kept for it
@@ -7181,11 +7403,12 @@ bigger by the image code when an app uses it. A photo whose colours are in anoth
 
 ## D-126 Videos made of components: packages/video, a player, a renderer, and the stories' transport
 
-**Status.** Built (2026-11-27), on the user's ask: a Remotion-like way to make videos of an app's
-real components, so a video changes when they do; both motion pieces (written from the frame) and
-demos of the real screens; MP4 and WebM; live motion embedded in a page too; and the catalog making
-it easy to compare videos side by side, playing at once. Whether to render on the server with an
-app's data is open.
+**Status.** Changed by D-128 (2026-11-28: `rocx render`, in Roc, renders the videos).
+
+On the maintainer's ask: a Remotion-like way to make videos of an app's real components, so a video
+changes when they do; both motion pieces (written from the frame) and demos of the real screens; MP4
+and WebM; live motion embedded in a page too; and the catalog making it easy to compare videos side
+by side, playing at once. Whether to render on the server with an app's data is open.
 
 **Context.** Remotion makes videos of React components: `useCurrentFrame()`, `<Sequence>`,
 `interpolate` and `spring`, a `<Player>` for a page, and a renderer that films each frame in a
@@ -7236,8 +7459,10 @@ and rendering on the server with an app's data (TODO.md).
 
 ## D-115 The fork on upstream's main: `rocx-fixes-5`, and `rocx --version` names its compiler
 
-**Status.** Built (2026-11-27), the user's calls: keep the fork in step with upstream, on its main
-rather than a nightly, before the first release pins the compiler a release carries.
+**Status.** Changed by D-157 (2026-11-29: the pin is `rocx-fixes-7`).
+
+The maintainer's calls: keep the fork in step with upstream, on its main rather than a nightly,
+before the first release pins the compiler a release carries.
 
 **Context.** The pin was 4674b5973d, seven fixes (each with its failing test) on
 nightly-2026-11-18-a520eed; upstream's main had moved 737 commits since (a520eed..bec95b9f4a). Four of the fixes
@@ -7293,7 +7518,7 @@ was 93 commits further on, and the fixes go upstream as PRs against main.
 
 ## D-127 Roles: what a user holds and why, in packages/auth
 
-**Status.** Built (2026-11-27).
+**Status.** Current (2026-11-27).
 
 **Context.** An app that sells a subscription also gives it away: to its own people, to a friend,
 for a trial without a card. packages/stripe says who has paid (`subscribed!`, `paid_for!`), but a
@@ -7354,9 +7579,10 @@ updated. The partial index and the upsert on it are untried on Turso.
 
 ## D-128 Chromium driven from Roc: the CLI platform's WebSocket, packages/headless, `rocx render`
 
-**Status.** Built (2026-11-28), on the user's ask: could e2e tests be Roc, and why not move the
-browser driver to Roc too, as a package; first user, the video renderer. A spike that replaces
-packages/video's `render.mjs`.
+**Status.** Current (2026-11-28).
+
+On the maintainer's ask: could e2e tests be Roc, and why not move the browser driver to Roc too, as
+a package; first user, the video renderer. A spike that replaces packages/video's `render.mjs`.
 
 **Context.** The browser tests drive Chromium's headless shell (and Gecko) from Node, with the
 repository's own driver (web/test/browser.mjs: the DevTools protocol and WebDriver BiDi over Node's
@@ -7410,7 +7636,7 @@ platform's module removed.
 
 ## D-129 An app's own billing page: the card, the invoices, cancelling and keeping, in packages/stripe
 
-**Status.** Built (2026-11-28).
+**Status.** Current (2026-11-28).
 
 **Context.** packages/stripe (D-082) sends a subscriber to Stripe's Customer Portal for everything
 they may change, and tells the app who has paid from its own tables. An app that shows billing on a
@@ -7465,7 +7691,7 @@ through a legacy source (`default_source`, a card object of before PaymentMethod
 
 ## D-130 A chart's data gives its colours (`color` on a donut's slices and a bar chart's bars), and a donut's shares add up to 100
 
-**Status.** Built (2026-11-28).
+**Status.** Current (2026-11-28).
 
 **Context.** A donut's slices took the chart's five colours (`--chart-1` to `--chart-5`), each
 slice the next free one, kept while others come and go. An app whose slices have colours of their
@@ -7514,7 +7740,7 @@ list of names (`series : List(Str)`), so they still take the five colours.
 
 ## D-131 A subscription's items say their price's terms
 
-**Status.** Built (2026-11-28).
+**Status.** Current (2026-11-28).
 
 **Context.** `Stripe.Item` was a price's id, its product and how many. An app selling one product
 on more than one plan (a month at a time, or a year) couldn't say which one a subscriber is on, or
@@ -7550,7 +7776,7 @@ writes them all.
 
 ## D-132 What a user may do: the app's own function of what a request knows
 
-**Status.** Built (2026-11-28).
+**Status.** Current (2026-11-28).
 
 **Context.** Roles (D-127) say what a user holds, and why. What a user may do was asked of them
 directly, wherever it mattered: `Roles.has!(user, Pro)` in a route, an admin list read again in
@@ -7604,7 +7830,7 @@ beside the user's row the middleware reads already). A context type with two mor
 
 ## D-133 UUIDs in packages/crypto: version 7 and version 4, as text
 
-**Status.** Built (2026-11-28).
+**Status.** Current (2026-11-28).
 
 **Context.** Apps make row ids, and so does a package that keeps rows of its own (packages/auth's
 users, D-134). Each wrote its own: random bytes in base64url, or a hand-made version 4 UUID. A
@@ -7644,7 +7870,7 @@ time order cost nothing over version 4.
 
 ## D-134 packages/auth keeps the app's users
 
-**Status.** Built (2026-11-28).
+**Status.** Current (2026-11-28).
 
 **Context.** `admit!` gives the app's id for a user, and the package hands it `identity.user`
 (`Known(id)` for an identity that signed in before) for that. Every app wrote the rest: a users
@@ -7718,7 +7944,7 @@ app's own lookup.
 
 ## D-135 packages/stripe forgets a user: `Stripe.forget!`
 
-**Status.** Built (2026-11-28).
+**Status.** Current (2026-11-28).
 
 **Context.** An app deleting a person (a request to erase their data) deletes its own rows and
 packages/auth's (`Auth.forget!`, D-134). The package's rows name the user too (their customer,
@@ -7761,7 +7987,7 @@ that comes after can't undo it.
 
 ## D-136 A stacked area chart in packages/charts, its bands' colours from the data
 
-**Status.** Built (2026-11-28).
+**Status.** Current (2026-11-28).
 
 **Context.** An app charting one count split into parts over time (visits by source, views by
 channel, sales by region, each day or since something began) had a line of the total
@@ -7816,7 +8042,7 @@ to a screen reader, as the line chart is; the legend's words are what it reads o
 
 ## D-137 A phone lays its views out as CSS does: Taffy, text measured by the platform
 
-**Status.** Built (2026-11-28).
+**Status.** Current (2026-11-28).
 
 **Context.** The Android host (D-063) laid its views out with nested `LinearLayout`s: blocks stacked,
 a flex box was a row, nothing wrapped, there was no grid, no positioning, no inline formatting, and
@@ -7895,7 +8121,7 @@ LinearLayouts; the CSS module stands on its own.
 
 ## D-138 A phone app navigates as the browser does: the page's document, its own history, a cookie jar
 
-**Status.** Built (2026-11-28).
+**Status.** Changed by D-160 (2026-11-29: the phone draws the app's pages without their document).
 
 **Context.** The Android host (D-063) showed one page at its start path: `Router.navigate!` was
 logged and ignored, links did nothing, there was no back, no cookies (so no sessions), a connection
@@ -7971,7 +8197,7 @@ prefetching, focus handling or announcing of the new page yet; plain HTTP.
 
 ## D-139 A phone's controls and media as the browser's, and an app's phone halves of its custom elements
 
-**Status.** Built (2026-11-28).
+**Status.** Current (2026-11-28).
 
 **Context.** The Android host (D-063) had a text field, a checkbox and an `<img>` that drew nothing.
 A real app's pages hold avatars and post previews (`<img>`, `<video>` with a poster), a compose
@@ -8070,7 +8296,7 @@ checkboxes as before.
 
 ## D-140 Live updates on a phone: `listen!` and channels over the HTTP client's streams
 
-**Status.** Built (2026-11-28).
+**Status.** Current (2026-11-28).
 
 **Context.** `listen!` (an endpoint's server-sent events), `subscribe!`, `say!` and `resync!` (the
 channels, D-020, over `/rocx/live`) were stubs on the phone that failed with why. An app's board
@@ -8112,7 +8338,7 @@ browser tab's do; Android may cut them, and they open again.
 
 ## D-141 An app's page-wide phone halves, and a large app's pages and flows on a phone
 
-**Status.** Built (2026-11-28).
+**Status.** Current (2026-11-28).
 
 **Context.** D-139 gave an app's custom elements phone halves (Kotlin by tag). An app's page scripts
 also do work that is no element's: a large app sets the reader's time zone as a cookie on every page
@@ -8206,7 +8432,7 @@ content is wider than the others'.
 
 ## D-142 Motion on a phone: CSS animations and transitions, Roc's transitions, a keyboard's keys, a press's feedback
 
-**Status.** Built (2026-11-28).
+**Status.** Current (2026-11-28).
 
 **Context.** A large app ran on a phone with nothing moving. It uses six of Roc's transition
 directives (its Undo toast slides out with `transition:out`, its command palette comes with
@@ -8351,7 +8577,7 @@ transform changes again, and keys, `on:frame` and Roc's directives are ignored, 
 
 ## D-143 The server's log leaves out debug's lines unless asked for: `ROCX_LOG` names a lowest level
 
-**Status.** Built (2026-11-28).
+**Status.** Current (2026-11-28).
 
 **Context.** The server wrote every line it was given, whatever its level; `ROCX_LOG` chose only the
 format (D-111). Under `rocx dev --android` the phone's dev client sends its log to the server
@@ -8395,7 +8621,9 @@ server drops.
 
 ## D-144 A phone app signs in, and connects accounts, through a browser tab that comes back with a ticket
 
-**Status.** Built (2026-11-29). (Numbered D-143 while it was built; D-143 is the server log's.)
+**Status.** Changed by D-177 (2026-11-30: `apps_env` is gone: `AUTH_APPS` is always read).
+
+(Numbered D-143 while it was built; D-143 is the server log's.)
 
 **Context.** Since D-138 a phone navigates as a browser does, and a navigation whose redirects leave
 the app's site is handed to the system's browser. Two of a large app's flows do that, and neither
@@ -8556,7 +8784,7 @@ catch its return (RFC 8252 §8.6): what an App Link closes.
 
 ## D-145 A signal given the value it has tells no one; `create_signal_with!` takes Solid's `equals`
 
-**Status.** Built (2026-11-29).
+**Status.** Current (2026-11-29).
 
 **Context.** A memo computed again to the same value tells no one (D-109), but a signal's setter
 queued its write whatever it was given, so `set_open!(Bool.True)` on an open panel ran every reader
@@ -8602,7 +8830,7 @@ tell, as each compares with the one before it.
 
 ## D-146 packages/ai: images and PDFs in a prompt, what each reply cost, and a run kept step by step
 
-**Status.** Built (2026-11-29).
+**Status.** Current (2026-11-29).
 
 **Context.** Planning an agent that works on a business's ad accounts from a chat (it reads what it
 is sent, proposes changes, applies them once approved, and is tested against a budget) showed three
@@ -8675,7 +8903,7 @@ Apps that match `Ai.Heard` without a catch-all need a `Step` branch.
 **Reversible:** yes: `files`, `cost_usd` and `Step` go, and the `Price` module with them.
 ## D-147 The auth plugin keeps when each user last signed in and was last seen
 
-**Status.** Built (2026-11-29).
+**Status.** Changed by D-151 (2026-11-29: its loop is a `Process.set_interval!`).
 
 **Context.** An admin's list of users wants "online now", "seen 3 days ago" and "last signed in". The
 package keeps the app's users (D-134), and apps write `auth_users` only through it, so an app had
@@ -8716,7 +8944,7 @@ server stops. A request doesn't write, a busy app writes once every 10 s, and th
 
 ## D-148 The page's own files are kept by the browser: start.js names a version, `?v=`
 
-**Status.** Built (2026-11-29).
+**Status.** Current (2026-11-29).
 
 **Context.** A page loads `/rocx/start.js`, which loads `/rocx/runtime.js` and `/rocx/app.wasm`
 beside it: fixed names, answered with no `cache-control`, `ETag` or `Last-Modified`, so a browser
@@ -8770,7 +8998,7 @@ named by their content.
 
 ## D-149 An agent used as a tool counts what it cost in its caller's: a listener's tool answers its cost
 
-**Status.** Built (2026-11-29).
+**Status.** Current (2026-11-29).
 
 **Context.** D-146 gave every packages/ai reply a `cost_usd` and every run a `Step`, where a
 spending limit is checked. An agent used as a tool (`Agent.as_tool`) runs calls of its own, and its
@@ -8828,7 +9056,7 @@ or by an MCP server; as another run's tool, its caller's `updates` decides.
 
 ## D-150 A phone signs in with Google's own account sheet; an app's APK has its own id, Android's debug key, and its Kotlin as dex parts
 
-**Status.** Built (2026-11-29).
+**Status.** Current (2026-11-29).
 
 **Context.** Since D-144 a phone app signs in at Google through a browser tab that comes back with
 a ticket. The user wanted, as an upgrade, Android's own way for Google (2026-11-28): Credential
@@ -8972,7 +9200,9 @@ here: it needs the user's Google account on a phone.
 steps go, and build.sh can go back to one R8 pass and a key of its own.
 ## D-151 `Process.set_interval!` and `Process.on_stop!`: work done every so often, set at the start
 
-**Status.** Built (2026-11-29, the user's design: set from `init!`, nothing polling).
+**Status.** Current (2026-11-29).
+
+The maintainer's design: set from `init!`, nothing polling.
 
 **Context.** Three packages did something every few seconds with a loop of their own (posthog's
 sends, otel's exports, auth's who-was-seen, D-147), each a copy of the same lines: sleep a quarter
@@ -9015,8 +9245,10 @@ loop (it carries sums from one export to the next).
 
 ## D-152 A WebSocket client as a package, on `Tcp.read_within!`
 
-**Status.** Built (2026-11-29; the user chose a package in Roc with one small host addition over a
-whole client in the Rust host).
+**Status.** Current (2026-11-29).
+
+The maintainer chose a package in Roc with one small host addition over a whole client in the Rust
+host.
 
 **Context.** packages/slack needs Slack's Socket Mode, a `wss://` connection that stays open for
 hours and is mostly quiet; Discord's Gateway, next, wants a heartbeat every ~41 s while the client
@@ -9070,7 +9302,7 @@ the host that Roc can carry, against D-025.
 
 ## D-153 Chat platforms behind one interface (packages/chat), and Slack as the first (packages/slack)
 
-**Status.** Built (2026-11-29).
+**Status.** Current (2026-11-29).
 
 **Context.** An assistant studied for its gaps lives in a team's chat (Slack), and the maintainer
 wanted rocx apps to be such bots, starting with a read-only one over the private app's MCP tools,
@@ -9133,7 +9365,7 @@ a thread's replies without a mention wait (the PROPOSALS of both packages).
 **Reversible:** yes: both packages go; the generator's change stays.
 ## D-154 The phone's render costs what changed, not the page
 
-**Status.** Built (2026-11-29).
+**Status.** Current (2026-11-29).
 
 **Context.** Asked how the phone's host compares with React Native and plain Kotlin, the maintainer
 picked three ways to make its layers cheaper; this is the first: a render's cost should follow
@@ -9189,7 +9421,7 @@ the same machine, under the same load.
 
 ## D-155 Boxes that only lay out get no view on the phone
 
-**Status.** Built (2026-11-29).
+**Status.** Current (2026-11-29).
 
 **Context.** The second of the maintainer's three picks. Every element box was an Android view,
 and most of a page's `<div>`s (flex rows, grids, wrappers) draw nothing: each still cost a View
@@ -9239,7 +9471,7 @@ screen is pixel for pixel master's, before and after a tap, on the emulator.
 
 ## D-156 The app's stylesheet compiled at build time for the phone
 
-**Status.** Built (2026-11-29).
+**Status.** Current (2026-11-29).
 
 **Context.** The third of the maintainer's three picks (the design's §6.2: "the build, not the
 phone, parses the CSS"). The phone fetched the app's stylesheet on every cold start, its first
@@ -9298,7 +9530,9 @@ are read after the app's stylesheet even if one came before its `<link>`.
 
 ## D-157 The pin moves to `rocx-fixes-7`: three more fixes, on upstream's newest main
 
-**Status.** Built (2026-11-29), the user's go to fix what the pin still got wrong.
+**Status.** Current (2026-11-29).
+
+The maintainer's go to fix what the pin still got wrong.
 
 **Context.** `rocx-fixes-5` (D-115) was the pin. Three bugs were found in it after it landed, each
 with a repro in test/compiler-bugs/:
@@ -9358,12 +9592,13 @@ with a repro in test/compiler-bugs/:
 
 ## D-158 One engine for every front end: rocx-engine in the browser, on the phones and in the server's render
 
-**Status.** Built (2026-11-29), the maintainer's decisions after the one-runtime spike
-(`spike/one-runtime/REPORT.md`, `MERGE.md`): everything lands at once, with no flag, and
-web/runtime.js and the server's signals.rs are gone. It supersedes D-063's two engines, D-090's and
-D-091's split between the browser's host and the phone's, and the rule that a hosted function has a
-twin on the phone. D-087's shaking of runtime.js goes with runtime.js; the size work replaces it
-(below).
+**Status.** Current (2026-11-29).
+
+The maintainer's decisions after the one-runtime spike (`spike/one-runtime/REPORT.md`, `MERGE.md`):
+everything lands at once, with no flag, and web/runtime.js and the server's signals.rs are gone. It
+supersedes D-063's two engines, D-090's and D-091's split between the browser's host and the
+phone's, and the rule that a hosted function has a twin on the phone. D-087's shaking of runtime.js
+goes with runtime.js; the size work replaces it (below).
 
 **Context.** Three implementations rendered the same components:
 
@@ -9513,9 +9748,10 @@ engine.
 
 ## D-159 `Browser.ask!`, a call that answers; packages/local keeps signals on the device
 
-**Status.** Built (2026-11-29), for examples/rack, the first app with no server (the maintainer's
-plan in examples/rack/README.md; their answers: data on the device through a primitive and a
-package, not a platform module).
+**Status.** Changed by D-177 (2026-11-30: packages/local is packages/device's `Local`).
+
+For examples/rack, the first app with no server (the maintainer's plan in examples/rack/README.md;
+their answers: data on the device through a primitive and a package, not a platform module).
 
 **Context.** An app that keeps its data on the device has to read it back. `Browser.call!` answers
 nothing: it runs once the handler is done (after the page is patched in the browser), and the
@@ -9579,8 +9815,10 @@ until a reload (solid-primitives' `sync`; TODO.md).
 
 ## D-160 The phone draws an app's pages itself, with no document: a pure SPA, and apps with no server
 
-**Status.** Built (2026-11-29), the maintainer's choice (examples/rack/README.md: "the phone as a pure
-SPA"), for examples/rack, an app with no server.
+**Status.** Current (2026-11-29).
+
+The maintainer's choice (examples/rack/README.md), for examples/rack, an app with no server: on a
+phone, a single-page app.
 
 **Context.** A phone app (D-063, D-138) has every page's code, and drew each page itself, but asked
 the server for each page's HTML document first, at start and on every navigation, as the browser's
@@ -9660,8 +9898,9 @@ its pages need their data behind their endpoints' middleware (the docs' advice a
 
 ## D-161 A phone's views are named for screen readers by their elements' `aria-label`
 
-**Status.** Built (2026-11-29), found by examples/rack's board, after the maintainer asked for
-Rack to be accessible.
+**Status.** Current (2026-11-29).
+
+Found by examples/rack's board, after the maintainer asked for Rack to be accessible.
 
 **Context.** Rack's board is fifteen rows of fifteen buttons, most of them empty squares: in a
 browser each is named by its `aria-label` (`G8, empty`; `H8, K, 2 points`), so a screen reader
@@ -9700,7 +9939,7 @@ change that makes a phone app as usable by ear, in every app at once, and the we
 
 ## D-162 An `<img>` of an SVG file on a phone: drawn by the host as an `svg` view, as a document of its own
 
-**Status.** Built (2026-11-29).
+**Status.** Current (2026-11-29).
 
 **Context.** On a phone, an `<img>` loads its file and the shell decodes it: PNG, JPEG, GIF and WebP
 (D-139). Neither Android's decoders nor UIKit's draw SVG, so an `<img src="x.svg">` showed nothing
@@ -9753,8 +9992,9 @@ journal's are 0.3 to 2 KB). What svg.rs can't draw yet is missing here too, as i
 
 ## D-163 A failure on the server's side is a refusal of its own: `Failed(why)`, logged, a plain 500
 
-**Status.** Built (2026-11-29), the maintainer's choice, from TODO.md's "Database errors sent to
-clients".
+**Status.** Current (2026-11-29).
+
+The maintainer's choice, from TODO.md's "Database errors sent to clients".
 
 **Context.** A handler answered a query that failed with its text: `Err(DbErr(why)) =>
 Err(Status(503, why))` in packages/auth's, stripe's, push's and guard's examples, sqlite-vs-turso's
@@ -9829,7 +10069,7 @@ answer `Status(500, …)` again.
 
 ## D-164 `Browser.languages!`: the device's languages, for an app with no server to pick its own
 
-**Status.** Built (2026-11-29).
+**Status.** Current (2026-11-29).
 
 **Context.** examples/rack went Polish and English (packages/intl), at the maintainer's word. A
 server picks a reader's language from `Accept-Language` (intl's `Locale.best`) and renders the page
@@ -9892,7 +10132,7 @@ instead.
 
 ## D-165 The phones speak HTTPS (rustls, the phone's own certificate check) and gzip
 
-**Status.** Built (2026-11-29).
+**Status.** Current (2026-11-29).
 
 **Context.** rocx-native's HTTP client (D-138, `native/core/src/http.rs`) spoke plain `http://`
 only. That reaches a dev server (the emulator's `10.0.2.2`, `adb reverse`'s `localhost`, the
@@ -9991,7 +10231,7 @@ shells' `trust` and context with them.
 
 ## D-166 Every browser test in both engines: `eachEngine`, and a driver whose two pages do the same
 
-**Status.** Built (2026-11-29).
+**Status.** Current (2026-11-29).
 
 **Context.** The maintainer browses with a Firefox-based browser, and AGENTS.md asks for checks in
 Gecko as well as Chromium, but a third of the files of browser tests used Gecko, and most of the
@@ -10068,9 +10308,11 @@ the first flush. engine.js now fetches a stream with `cache: "no-store"`; the te
 
 ## D-167 A package's pages are a route tree the app mounts (`+mount.roc`), in a document of its own
 
-**Status.** Built (2026-11-29), the maintainer's call: the shape of the mount was theirs, the files
-mine. Its first tree is packages/admin's jobs console; the tables admin, the dev mailbox, the stories
-catalog, guard's maintenance page and the OpenAPI viewer follow (TODO.md).
+**Status.** Current (2026-11-29).
+
+The maintainer's call: the shape of the mount was theirs, the files mine. Its first tree is
+packages/admin's jobs console; the tables admin, the dev mailbox, the stories catalog, guard's
+maintenance page and the OpenAPI viewer follow (TODO.md).
 
 **Context.** packages/admin's jobs page was a `+server.roc` whose `respond!` (`JobsPage.respond!`)
 returned a whole HTML document built from strings (`AdminHtml`, `Look`), with a few dozen lines of
@@ -10162,8 +10404,9 @@ handler.
 
 ## D-168 The tables admin is a mounted tree too: paths for its pages, JSON from its endpoints, the platform's origin check for its forms
 
-**Status.** Built (2026-11-30), the second step of D-167, which the maintainer asked for: every admin
-page a Roc Solid page.
+**Status.** Current (2026-11-30).
+
+The second step of D-167, which the maintainer asked for: every admin page a Roc Solid page.
 
 **Context.** packages/admin's tables admin was a `+server.roc` an app wrote, whose `respond!` handed
 every request to `AdminPage.respond!` with four effects (`Db.all!`, `Db.run!`, `Random.bytes!`,
@@ -10215,8 +10458,10 @@ app" goes to `/`, not to the page the reader came from (as the jobs console's, D
 
 ## D-169 One way to write each thing in markup: a component is a type, and what did nothing is refused
 
-**Status.** Built (2026-11-30), from an audit of the transpiler the maintainer approved. Dropping
-function components written as tags is the maintainer's choice: fewer ways to do one thing.
+**Status.** Current (2026-11-30).
+
+From an audit of the transpiler the maintainer approved. Dropping function components written as
+tags is the maintainer's choice: fewer ways to do one thing.
 
 **Context.** The transpiler kept forms that did what another form does, and forms that did nothing
 without a word:
@@ -10295,8 +10540,10 @@ renamed. Spellings from Svelte and Solid, common in ported code, fail where they
 
 ## D-170 The server platform, trimmed: the API before `fetch!`, the program's `logs`, `Log.line!` and `without_cookie` gone; headers one shape; `OpenApi` a package
 
-**Status.** Built (2026-11-30), from an audit of the framework that the maintainer approved; the
-headers' one shape was the maintainer's call during it.
+**Status.** Current (2026-11-30).
+
+From an audit of the framework that the maintainer approved; the headers' one shape was the
+maintainer's call during it.
 
 **Context.**
 - D-024 kept the client from before `fetch!` (`Http.Request`, `Response`, `Opts`, `defaults`,
@@ -10401,11 +10648,13 @@ again.
 
 ## D-171 The client platform, trimmed: stores, `latest!`, `with_fields` and `Call` gone; `with_query` takes pairs; optimistic writes entangle
 
-**Status.** Built (2026-11-30), from the audit of the framework that the maintainer approved; the
-query as pairs was the maintainer's call during it. Supersedes D-053's stores (`create_store!`,
-`Store`, `Host.tracking!`), D-052's `latest!`, D-054's `.with` (`Endpoint.with_fields`,
-`base_of`) and D-054's "several transitions held on one value, each undone on its own". The
-examples' optimistic values stay as they are for now: the maintainer picks how they move (below).
+**Status.** Current (2026-11-30).
+
+From the audit of the framework that the maintainer approved; the query as pairs was the
+maintainer's call during it. Supersedes D-053's stores (`create_store!`, `Store`, `Host.tracking!`),
+D-052's `latest!`, D-054's `.with` (`Endpoint.with_fields`, `base_of`) and D-054's "several
+transitions held on one value, each undone on its own". The examples' optimistic values stay as they
+are for now: the maintainer picks how they move (below).
 
 **Context.**
 - A store (D-053) was a signal read through selections, each a memo of a part made in its reader's
@@ -10540,11 +10789,13 @@ it are done, and a member's news only once one's own moves are; (c) would be bui
 
 ## D-172 rocx's commands, trimmed: `rocx build` read once, `rocx lint` in `rocx check`, a page and an endpoint never at one path, no `rocx qr`, each command described once
 
-**Status.** Built (2026-11-30), from an audit of the framework that the maintainer approved; refusing
-a page and an endpoint at one path, folding `rocx lint` into `rocx check`, dropping `rocx qr` and
-making the docs' command reference from `rocx help` were the maintainer's calls during it. It
-supersedes D-100's pairs (a page and an endpoint answering one path by `Accept`, with `Vary`) and
-D-100's lint (`rocx lint --pairs`).
+**Status.** Current (2026-11-30).
+
+From an audit of the framework that the maintainer approved; refusing a page and an endpoint at one
+path, folding `rocx lint` into `rocx check`, dropping `rocx qr` and making the docs' command
+reference from `rocx help` were the maintainer's calls during it. It supersedes D-100's pairs (a
+page and an endpoint answering one path by `Accept`, with `Vary`) and D-100's lint (`rocx lint
+--pairs`).
 
 **Context.**
 - `rocx build` read its words three times: `BuildArgs.read` made them the D-107 words, `main.roc`
@@ -10647,9 +10898,11 @@ never was.
 
 ## D-174 The hosts and rocx are built by rocx alone; server/platform's copies of web/platform's modules aren't committed
 
-**Status.** Built (2026-11-30), from the audit of the framework that the maintainer approved.
-Supersedes the "committed here too, so a fresh clone compiles" of the shared modules
-(`server/README.md`; no entry gave a reason) and `ROCX_OPT` (D-032's dev build of rocx).
+**Status.** Current (2026-11-30).
+
+From the audit of the framework that the maintainer approved. Supersedes the "committed here too, so
+a fresh clone compiles" of the shared modules (`server/README.md`; no entry gave a reason) and
+`ROCX_OPT` (D-032's dev build of rocx).
 
 **Context.**
 - Since D-062 rocx builds apps' hosts in Roc (`rocx-cli/Hosts.roc`), but `server/build.mjs` built
@@ -10713,7 +10966,7 @@ committed again.
 
 ## D-175 A chart's legend can be left out: the donut's and the stacked area's
 
-**Status.** Built (2026-11-30).
+**Status.** Current (2026-11-30).
 
 **Context.** A page showing several charts of the same parts (views each day by channel as a stacked
 area, each channel's share as a donut, more below them) names the parts once, in one place of its
@@ -10754,9 +11007,11 @@ this.
 
 ## D-176 One `Date`: packages/time; percent-decoding in one place
 
-**Status.** Built (2026-11-30), from an audit of the framework that the maintainer approved; the
-maintainer agreed to a package of its own for days and moments. It settles packages/intl's
-PROPOSALS 6 (one day type for forms and intl) and packages/forms' open question 4 (dates).
+**Status.** Current (2026-11-30).
+
+From an audit of the framework that the maintainer approved; the maintainer agreed to a package of
+its own for days and moments. It settles packages/intl's PROPOSALS 6 (one day type for forms and
+intl) and packages/forms' open question 4 (dates).
 
 **Context.**
 - Howard Hinnant's days-to-civil-date algorithm was copied nine times: packages/forms' `Date`,
@@ -10833,10 +11088,12 @@ writes it), and `rocx build --image` writes its `created` to the millisecond.
 
 ## D-177 Packages trimmed: a plugin takes a secret one way, feature flags are packages/flags, and audio, vibrate and local are packages/device
 
-**Status.** Built (2026-11-30), from the audit of the framework that the maintainer approved. Flags
-as a package of their own, with `FeatureFlags` its main module, and the three device packages as
-one were the maintainer's calls. It extends D-035's rule to every plugin, and moves D-057's
-overrides and D-063's phone halves without changing them.
+**Status.** Current (2026-11-30).
+
+From the audit of the framework that the maintainer approved. Flags as a package of their own, with
+`FeatureFlags` its main module, and the three device packages as one were the maintainer's calls. It
+extends D-035's rule to every plugin, and moves D-057's overrides and D-063's phone halves without
+changing them.
 
 **Context.**
 - Plugins took a secret four ways: a value where `""` meant "read the environment" (`Ai`'s `key`,
@@ -10936,3 +11193,56 @@ error a missing provider id gives no longer names its variable (`it has no clien
 function has no name to give.
 
 **Reversible:** yes: each is a rename or a move; the old packages are in git.
+
+## D-178 Each decision says whether it holds: one Status line, and an index made from them
+
+**Status.** Current (2026-11-30).
+
+From the audit of the framework that the maintainer approved.
+
+**Context.** DECISIONS.md is in the order things were decided, and later entries change earlier
+ones, so a reader of an old entry couldn't tell whether it still held. 41 entries had no status at
+all (D-001 to D-044, and D-056); the rest said "Built" and, now and then, what came after, in
+three ways (a `**Since D-x:**` note, a `**Later:**` note, or words in the status), and some entries
+that had been replaced, in whole or in part, didn't say so (D-019, D-032, D-138) or said only that
+they had changed (D-088).
+ARCHITECTURE.md's "Which decisions hold" was a list kept by hand, which lagged several entries.
+And several statuses quoted the maintainer word for word, where this file paraphrases them.
+
+**Options.**
+1. A status in each entry's own words, and the hand-kept list, as before.
+2. One Status line in three shapes, and the list kept by hand.
+3. One Status line in three shapes, and the list made from them, checked by `just test-rocx`.
+
+**Decision.** 3.
+
+- Each entry's first paragraph is its status, in one of three shapes, each with its date:
+
+  ```
+  **Status.** Current (2026-11-23).
+  **Status.** Changed by D-070 (2026-11-24: what changed) and D-171 (2026-11-30: what changed).
+  **Status.** Superseded by D-116 (2026-11-27: what replaced it).
+  ```
+
+  The date of `Current` is when the entry was decided or built; a `Changed` or `Superseded` one
+  gives each later entry's date. Whatever the old status said besides (who chose, what was built
+  when) stays below it, paraphrased; the `**Since**` and `**Later**` notes stay where they are.
+- An entry that changes or replaces an earlier one updates the earlier one's Status in the same
+  commit. A superseded entry names the one that holds now.
+- ARCHITECTURE.md's "Which decisions hold" is an index between two markers: a heading a part, a
+  line an entry that is `Current` or `Changed` (its number and title, and who changed it).
+  `just decisions-index` (`node test/decisions.mjs --write`) writes it. Which part an entry is in
+  is `test/decisions.mjs`'s `parts`, a list of numbers per part.
+- `test/decisions.test.mjs`, in `just test-rocx`, fails when an entry has no Status line or more
+  than one, a status isn't one of the shapes, it names an entry that doesn't exist, a superseded
+  entry names one that is superseded too, an entry that holds is in no part, or the index isn't
+  what the Status lines make.
+
+**Why.** A reader opening any entry learns at once whether it holds and where to read on; the
+index can't lag, as the list did, because the test reads the same lines. The parts are the one
+hand-kept piece, and the test says when a new entry needs one.
+
+**Costs.** A new entry is placed in a part by hand; a change of direction edits the old entry's
+Status too. Node runs the check, as it does the repository's other tests.
+
+**Reversible:** yes: the Status lines are text, and the index can be kept by hand again.

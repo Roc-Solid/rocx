@@ -92,69 +92,30 @@ node --test --test-concurrency=1 --test-name-pattern="a value read by parts" web
 
 ### How a page comes alive
 
-1. **Build.** `rocx generate` writes the browser's copy of the app (`build/client`, or
-   `--client <out>`): the `.rocx` files as Roc, a `main.roc` whose `main!` is `Generated/Root`, and
-   every `<NoHydration>` emptied. It writes `engine.js` and `start.js` as one file,
-   `build/client/static/rocx/start.js` (minified, but in a dev build). Then
-   `roc build --target=wasm32` links the copy with `host.wasm` into `app.wasm` beside it.
-   `rocx dev`, `rocx build` and `site/build.mjs` run both steps ([What an app
-   ships](#what-an-app-ships)).
-2. **Server render.** The server platform renders the page (rocx-engine's server mode,
-   `engine/src/server.rs`, through `server/host/src/render.rs`). Every hole runs once. Comments mark
-   where each computed hole, part and row is (`<!--x-->…<!--/x-->`). Before `</body>` it writes the
-   flash (if the page read one), the answers, the plugins' scripts and
-   `<script type="module" data-rocx src="/rocx/start.js?v=…">` (its version, D-148; none under
-   `--dev`).
-3. **Bootstrap.** `start.js` fetches `app.wasm` from beside itself and calls
-   `Engine.load(wasm, { base })`. The base is the directory above `start.js`, so a site
-   served under a path of its own works: at `example.github.io/rocx/`, `start.js` is
-   `/rocx/rocx/start.js` and the base is `/rocx/`. Then it calls
-   `runtime.hydrateDocument(document)` and dispatches `rocx:ready` on the document, with
-   `{ runtime, ms }` (`runtime` is the page side, `Engine`).
-4. **Mount.** engine.js calls the wasm's `rocx_start`. The engine runs `main!`, which serializes
-   its markup (`Html.serialize!`). Each closure in the markup is handed to the engine as a box, and
-   the JSON names it by id. The engine builds its document from that, running each computation once,
-   with the reads the server answered taken from the page's answers script.
-5. **Hydrate.** That first render isn't applied. engine.js reads the engine's whole document
-   (`rocx_describe`) and walks it beside the server's DOM, claiming each node for the engine's id
-   ([Hydrating](#hydrating)). Nothing is built or asked for again.
-6. **Interact.** engine.js passes a click to the engine (`rocx_event`), which runs its handler's
-   box (`roc_run`). The handler's signal writes apply when it is done; each schedules the
-   computations that read the signal. A flush runs them, in a microtask. Each answers JSON again,
-   the engine changes only its own node, and engine.js applies the flush's ops.
-7. **Wait.** A read whose answer isn't in yet (`Endpoint.read!` of a new URL) ends the call into
-   Roc early. The engine runs the computation again once engine.js brings the answer. Meanwhile the
-   nearest `<Loading>` shows its fallback (the first time) or the old value stays (after that).
+`ARCHITECTURE.md`'s ["A page's life in the browser"](../ARCHITECTURE.md#a-pages-life-in-the-browser)
+tells it: load, mount, hydrate, use, forms, navigate and live; its "A request on the server" tells
+the render before them, and "The build and what it makes" the copy the browser runs. Two things only the page side knows: `start.js` calls `Engine.load(wasm, { base })` with the
+directory above itself as the base, so a site served under a path works (at
+`example.github.io/rocx/`, `start.js` is `/rocx/rocx/start.js` and the base is `/rocx/`); and once
+the document is hydrated it dispatches `rocx:ready` on the document, with `{ runtime, ms }`
+(`runtime` is the page side, `Engine`). How each step works is below: [Markup is
+JSON](#markup-is-json), [Tracking and the flush](#tracking-and-the-flush),
+[Waiting](#waiting-reads-that-arent-in-yet), [Rendering as a server
+would](#rendering-as-a-server-would), [Hydrating](#hydrating) and [What an app
+ships](#what-an-app-ships).
 
 ### The modules
 
-Most modules are **shared**: written here and copied into `server/platform` by each build
-(`rocx-cli/Hosts.roc`'s `shared_modules`). A few are each
-platform's own, under the same name.
-
-| Module | Shared | What it is for |
-| --- | --- | --- |
-| `Html` | yes | Markup: elements, holes, attributes, handlers, parts, rows, boundaries. Its serializer, its escaping, and the safe-URL and safe-CSS checks. |
-| `Solid` | yes | `create_signal!`, `create_signal_with!`, `update!`, `create_memo!`, `create_selector!`, `create_optimistic!`, `create_effect!`, `create_render_effect!`, `create_effect_with!`, `on_cleanup!`, `on_settled!`, `refresh!`, `is_pending!`, `untrack!`, `use_context!`, `set_interval!`, `set_timeout!`. |
-| `Repeat` | yes | `<Repeat>`: rows for a range of indexes. |
-| `Loading`, `Errored` | yes | The boundaries: a fallback while values come in, and one for a failure (`Errored.status_of`). |
-| `Context` | yes | Contexts and their providers. |
-| `Transition` | yes | What `transition`, `transition:in`, `transition:out` and `transition:move` play: `fade`, `fly`, `scale`, `grow`, `glide`, `style`, adjusted with `ms`, `delay`, `easing`, `origin`, `plus`. |
-| `Title` | yes | `<Title>`. (`<Meta>`, `<Link>` and `<Style>` are rocx's own tags, D-054.) |
-| `HttpStatusCode` | yes | `<HttpStatusCode code={404} />`: the status the server answers the page with. |
-| `Browser` | yes | `call!`: the page's own JavaScript, from a handler; `ask!`: a page's function that answers at once, anywhere (D-159); `focus!`; `languages!`: the person's languages (D-164). |
-| `Router` | yes | `location!`, `navigate!`, `navigate_with!`, `is_routing!`, `use_search_params!`, `use_before_leave!`, `use_submission!`, `use_submissions!`, `use_action!`, `revalidate!`, and `app!` (what `Generated/Root` tells the runtime about the app). |
-| `Search`, `Leave` | yes | The query (`get!`, `all!`, `set!`, `set_with!`; `pairs` and `text`, the platform's one encoder of a query); a navigation about to leave (`to`, `from`, `options`, `delta`, `default_prevented`, `prevent!`, `retry!`). |
-| `Navigate` | no | `<Navigate href>`: here, a navigation that replaces the history entry; the server's is a 303. |
-| `Endpoint` | yes | An endpoint as a typed value, its methods called on it (D-102): read it (`read!`, `with_query`: a query's pairs), send it (`send!`), listen to it (`listen!`), subscribe to a channel (`subscribe!`, `say!`, `resync!`, and on the server `publish!`, `publish_latest!`), bind a form (`url_of`), check its body by the app's rules (`checked`, D-093), and, on the server, bind and answer it (`bind`, `respond!`, `for_runtime`, `posted_by`). |
-| `Submission`, `Submissions` | yes | A form's or an action's submissions: `pending!`, `input!`, `field!`, `result!`, `error!`, `emptied!`, `clear!`, `retry!`; `all!`, `pending_inputs!`. |
-| `Submitted` | yes | Not exposed: what those two share (the runtime's submissions read, or the flash; what a success is). |
-| `FormBody` | yes | Reads a form's fields as the endpoint's body type (D-038). |
-| `Channel` | yes | What a route's `channel!` answers (`Channel.allow(who)`) and what a subscriber hears. |
-| `Server`, `Middleware`, `Events` | yes | HTTP's: requests and responses, cookies, the flash, uploads; middleware; event streams. Only the server runs most of them; Roc compiles only what a program reaches, so they cost the wasm nothing. (The OpenAPI document is packages/openapi's.) |
-| `FlashStore` | no | Where `Server` keeps and reads flashes. The browser reads the flash the page carried. |
-| `Time` | no | The clock: `now_millis!`, `now_nanos!`, under the server's names. |
-| `Host` | no | The hosted functions (above). |
+Every module, each function and what it does, is in the docs site's [platform
+reference](https://roc-solid.github.io/platform/reference), which `rocx site prepare` makes from
+the modules' `##` comments (`rocx-cli/SiteReference.roc`; the site's test fails on an effect with
+none), so it can't fall behind the code as a table here did. Most modules are **shared**: written
+here and copied into `server/platform` by each build (`rocx-cli/Hosts.roc`'s `shared_modules`);
+`FormBody` and `Submitted` among them aren't exposed. A few are each platform's own, under the same
+name, and the reference shows the server's: `Navigate` (here a navigation that replaces the
+history entry, on the server a 303), `Time` (here the browser's clock, under the server's names),
+and, not exposed, `FlashStore` (here the flash the page carried), `ErrorLog` and `Host` (the hosted
+functions, [above](#the-pieces)).
 
 `Generated/Api` (written by rocx) is the app's contract: each endpoint's method, URL and
 types, the same in the browser's copy as on the server (D-037). The browser answers no requests:
@@ -1582,170 +1543,31 @@ runtime.js's before D-158. `just conformance` runs web/test's pages on the brows
 Chromium and in Gecko) and on the phone's, step by step, against documents recorded from runtime.js before D-158 (README.md,
 "Tests"); CI runs it.
 
-### `test/platform.test.mjs`
+**`test/platform.test.mjs`** builds the test app (`test/app`, in rocx) several ways: the profile
+from the dev backend and optimized (`--opt=size`), mounted from nothing (`main.roc`), and each
+`*_app.roc`, an app whose root is one of the `.rocx` files, as a test needs it. Most tests render a
+page as the server would, from the answers a scripted server gave, hydrate it strictly in a
+browser, then click and type. They cover loading and failures; control flow and rows; names markup
+can't have; `<Repeat>` and `on:viewport`; props; static holes and untracked reads; effects and
+timers; a value read by parts; server reads; documents; the docs' demos; titles and the head;
+forms, actions and optimistic values; channels; drags and glides; transitions; keys; and memory (no
+allocation left behind after many runs that waited). Each test's name says what it checks:
+[Quick start](#quick-start) runs one suite, or the tests whose names match.
 
-The test app (`test/app`, in rocx) is built several ways: the profile from the dev backend and
-optimized (`--opt=size`), mounted from nothing (`main.roc`); the others as each test needs. Each
-`*_app.roc` is an app whose root is one of the `.rocx` files. Most tests render a page as the server would (from the answers a
-scripted server gave), hydrate it strictly in a browser, then click and type. What they cover, by
-area:
-
-- **Loading and failures** (`Profile.rocx`: five answers, one spinner, regions that fail on their
-  own, a rename that waits for the server): what shows while answers come, what a click patches,
-  failures and retries. `Upstream.rocx`: an `<Errored>`'s retry reads again the failed read a memo
-  it shows reads.
-- **Control flow and rows.** `Picks.rocx` (a `.map` by key and by position, an `if` and a
-  `match`), rendered on the server and hydrated, the server's rows kept. `Nested.rocx`: a `.map`
-  in a row and in a `match` arm. `Control.rocx` (D-070): an `if` with an `else`, a `match` on a
-  `Try` and one on a mode's kind, and a one-row `.map` keyed by the value, each part with a counter
-  of its own, rendered from four queries. An equal value keeps every part; a renamed card keeps the
-  `if`'s and the `match`'s parts (the arm's name following) and makes the keyed row anew; a
-  `match` changes part when another arm holds. `Rows.rocx` (D-071): a thousand rows; one changed
-  item runs one row's holes (3 runs), every item changed runs every row's (2,001), with patches and
-  allocations counted; a selector (D-083) runs only the rows a pick leaves and comes to; rows made
-  once the page is up come from one skeleton, the same nodes `element` makes (D-084).
-- **Names markup can't have** (`names_app.roc`, D-079): a tag that isn't a plain name, an inline
-  handler, an attribute name that would end the tag and a `<script>` of data are never written,
-  rendered, hydrated or built, each said once on the console, and what is around them works.
-- **`<Repeat>` and `on:viewport`** (`Scroller.rocx`): ten thousand rows in a box, those that show
-  rendered on the server, hydrated, then scrolled and made taller, the rows still in range kept.
-- **Props** (`Props.rocx`, D-039): value props given in a hole, outside one, in an `if` and in a
-  row, read every way a component may (in its body, once; in a pure lambda, by its hole; in an
-  effect and a handler, as they run), an accessor, and props passed on with `{...rest}` (D-052).
-  The component is kept with its signals, and only what reads the prop is patched.
-- **Static holes and untracked reads** (`Untracked.rocx`, D-052): `untrack!` in a hole, a memo and a
-  body, a component given constants beside one given what changes, written without
-  comments and taken as text, strictly, and never patched. A memo computed again to the same value
-  telling no one, and the pure view given it kept (D-109). Built with `--dev` from a copy: the
-  warning of a read in a body, once for two runs of its place.
-- **Effects and timers.** `Effects.rocx`: an effect run after hydration and again after its
-  cleanup (none on the server), a timer and a listen stopping with their component.
-  `RenderEffects.rocx`: an effect, a render effect and an effect with an error handler, noting
-  their applies. `Timers.rocx`: none started on the server; timers run as handlers, stop with
-  their `clear!` and go with what started them; a handler reads the clock; a handler calls the
-  page's own function once the page is patched, given `{ under }`, and one the page hasn't is
-  reported.
-- **A value read by parts** (`Parts.rocx`, D-171, as D-053's stores were read): a filter, a count
-  and a list of todos in one signal, each part a memo read by a hole of its own, a `.map` of the
-  list, two `update!`s in one handler, a handler reading it, a memo over a memo, and a grid of four
-  hundred memos of one signal: which holes each write patches, how many memos it computes, and
-  nothing left allocated. A signal's `update!`s
-  (D-094): two in one handler adding two, a read after them the value before, a write then an
-  update.
-- **Server reads.** `Echo.rocx`: a GET read with what is typed, rendered from the server's answer,
-  hydrated without asking again, and asked again as one types. `Reads.rocx`: a GET read with the
-  page's query, hydrated strictly, read again when its events say so. `Pending.rocx`:
-  `is_pending!` false on the first load, true while a refresh is on its way, false on the server.
-- **Documents** (`Document.rocx`; inside an `<Errored>`, `Wrapped.rocx`): rendered in Node as the
-  server platform answers a page and hydrated by `start.js`; a tampered document's `<body>`
-  rendered again (strictly, a throw); the host's `data-rocx` elements passed over; an extension's
-  elements in `<body>` and `<head>` passed over and kept, a mismatch inside an `<svg>` named, with
-  `rocx:mismatch` (D-112); `start.js`
-  under `/rocx/` asking for nothing outside it; a `<NoHydration>` the browser's wasm hasn't (its
-  nodes kept, strictly and after `<body>` is rendered again; the browser's build rendered against
-  the page's answers and regions, byte for byte). `RawText.rocx`: raw text and a doctype.
-- **The docs' demos** (`Docs.rocx`: one document, its parts far apart, the picks and the tally
-  sharing a store through a context). `Alone.rocx`: the tally with nothing to provide its store,
-  whose context has no default, fails, and `<Errored>` says why.
-- **Titles and the head.** `Titles.rocx`: the document's title kept to the last `<Title>` there,
-  hydrated strictly, the server's `<title data-rocx>` first in `<head>`. `Actions.rocx` (D-054):
-  `<Meta>`, `<Link>` and `<Style>` rendered before `</head>`, kept hydrating strictly, following
-  their holes and gone with their part.
-- **Forms, actions and optimistic values.** `Form.rocx`: a flash hydrated as the server rendered
-  it, a form sent with `fetch` (pending, refused, answered, redirected). `Actions.rocx`: revalidate
-  keys (a result reading again only the reads its answer names, or none; a handler's own
-  `revalidate!`), a form's fields given in its URL, `retry!` of a refused submission,
-  `create_optimistic!` (shown at once, held while its action is on its way, then the server's with
-  no frame of the old; back at once when refused or with nothing sent; two `update!`s of it in one
-  handler composing), a form with a file and an action given a file's URL, sent as multipart.
-- **Channels** (`Channels.rocx`: two feeds on one org's news, a third on another's, against a
-  scripted `/rocx/live`): one stream for three subscriptions (one refused), messages in order, a
-  frame's sayings in one post, a late subscriber resynced without a reconnect, one reconnect for a
-  change, waits that double after drops, a server with nothing left closed, an older server's
-  stream, and a host with no server asked once.
-- **Drags and glides.** `Planner.rocx`: a card dragged to another day (a real drag, CDP's
-  `Input.dispatchDragEvent`), shown there before the slow endpoint answers and kept while the
-  board is read again, never shown where it was; two on their way at once, the refused one back;
-  a list with no drop handler taking no drop; a link's click taken over (`on:click.prevent`).
-  `Glides.rocx`: glides (none with less motion asked for), one into a narrower box in a
-  transformed one scaling from its old size, in the top layer, under its new box's edge.
-  `Drags.rocx` (D-055): a drag by touch in Chromium and in Gecko (held, it starts; its image under
-  the finger; the page still; a swipe starts none; a box scrolls under a finger at its edge), a
-  tap's click, a mouse's drag carrying `drag:data` and showing `drag:image`, files dropped and
-  read by their URLs, `.point` and `.visible`.
-- **Transitions** (`Fades.rocx`): rows and a part with transitions, a computed one, a list inside
-  the part; rows and parts that stay until their transitions are over, and none with less motion
-  asked for.
-- **Keys** (`Shortcuts.rocx`): a key's handler and a combination's, each preventing the default;
-  `.keys`; `Browser.focus!` once the handler is done, or as a part shows; `<Document>` and
-  `<Window>`.
-- **Memory.** No allocation left behind after many runs that waited (refreshes, new pages, memos
-  made again: `Upstream.rocx`), and after rendering the docs' demos again and again.
-
-### `test/navigation.test.mjs` (D-040)
-
-`test/nav` is an app of routes: a layout with links of every kind; home; A with a `<Title>`, a
-timer, an effect and a channel; an item; a guarded page; and, for phase 2, a shop (a layout below
-the root keyed by its own `cat`, a page per item reading the query), a layout that reads the
-location in its body, and a page that renders `<Navigate>`; and notes, a page of forms whose
-submissions nothing reads, to its own endpoint and an item's (D-095). Its server half renders each
-document with `renderToString` (the engine's server mode, in the test build's wasm), and a
-scripted server serves them (slowly, redirected, refused or crashed
-when told to). In Chromium, strictly, the tests check:
-
-- **A click renders the next page without a load** (a value on `window` survives): its document
-  fetched once as a navigation and nothing else asked; its title, `<Title>`, head, regions and
-  attributes the document's; the stylesheet kept (one that differs swapped, the new one in before
-  the old one goes); the page announced; the focus at `<body>`'s start; the page the same as a load
-  renders, byte for byte outside the host's elements.
-- **Every opt-out is left to the browser:** modifier keys, `target`, `download`,
-  `rel="external"`, another origin, a path no page has, a file, a place on this page, `off`,
-  `explicit`.
-- **Prefetch** on a rest of the pointer (not a pass), keyboard focus and touch; a click then asking
-  nothing more; one older than 10 s fetched again; a submission's result emptying the cache; `off`
-  on a link and on `<html>`; `viewport` once in sight.
-- **View Transitions** only when asked for and the browser has them, never with less motion asked
-  for.
-- **Navigating from code:** `navigate!` from a handler that waits for the server, once;
-  `navigate_with!`'s replace; `<Navigate>` replacing its entry; a GET form navigating in place.
-- **History:** back and forward with the scroll restored and the document used again within 10 s
-  and fetched after; a hash, `noscroll`, a reload's scroll.
-- **`is_routing!`** while a slow document is on its way, and after one overtaken.
-- **Falling back to a load:** a middleware's redirect landing with its address; a text 401, a
-  crash, a refused fetch, another build and a redirect to another site each loaded.
-- **`use_before_leave!`** on an editor page (a draft's listener and a strict guard of its own): a
-  link and `navigate!` stopped, the page, its address and its history as they were, nothing
-  fetched; each listener told where it goes and whether one before stopped it; a retry from the
-  dialog forced past the second listener, or asking again; back stopped with the address put back
-  (its index unchanged), retried back with force; forward from a page with none not asked; forward
-  stopped and staying; a listener gone with its component and with its page; `beforeunload`
-  listened for only while the draft is unsaved, a synthetic one cancelled then, a reload asking
-  with the browser's dialog and staying, nothing told and no dialog from the asking ahead.
-- **Lifecycles:** the old page's effects, timer and channel stopping, the new page's starting, no
-  stream opened again for the same channels; 200 navigations leaving no allocation behind.
-- **Under `/rocx/`:** all of the above, the URLs engine.js writes under the base.
-- **Kept levels** (phase 2): a kept layout's signal, a field's text and its region survive a
-  navigation within it, and a new `cat` makes it anew; a page with new params is made anew; the links'
-  `aria-current` follows (D-086); the page with its layouts kept is the page a load renders,
-  byte for byte.
-- **The query in place:** `set!` merges, `""` takes a name out, `set_with!`'s replace, back between
-  queries, and a plain link to a query, all in place, no document fetched and only the read whose
-  URL changed asked again; the layout that read the location once made anew and named (`remade`),
-  and a query change under it fetching the document.
-- **Forms to the app's endpoints** (D-095, D-118): which form URLs the route table makes an
-  endpoint's (a Rust test now: `which_forms_the_engine_sends` in `engine/src/engine.rs`); in a browser, forms nothing asks about posted as the browser would
-  (`x-rocx-in-place`), answered as plain forms and followed in place, no load: a result and a refusal
-  back to the page, kept, a path with a param and fields in its query, a redirect of the endpoint's
-  own; a form into a frame and one to a path no endpoint has left to the browser.
-- **After a form:** a submission's redirect followed in place, the layout it keeps reading again
-  what the new document says, asking no one (D-117, D-119); a server failure shown in the page's
-  `<Errored>` (D-121); a form or a link marked `data-rocx-reload` left to the browser (D-124); a
-  form that succeeded emptied, one marked `data-rocx-keep` not (D-122); a result taking again the
-  `<NoHydration>` regions that read data, and asking nothing for those that didn't (D-120).
+**`test/navigation.test.mjs`** (D-040) runs `test/nav`, an app of routes: a layout with links of
+every kind, a guarded page, a shop whose layout is keyed by its own param, pages that read the
+query, one that renders `<Navigate>`, and a page of forms whose submissions nothing reads. Its
+server half renders each document with the engine's server mode (`renderToString`, in the test
+build's wasm), and a scripted server serves them, slowly, redirected, refused or crashed when told
+to. It checks that a click renders the next page without a load, the same as a load renders it;
+what is left to the browser; prefetch; View Transitions; navigating from code; history;
+`is_routing!`; falling back to a load; `use_before_leave!`; lifecycles; all of it again under a
+base path (`/rocx/`); kept levels and the query in place; and forms to the app's endpoints and what follows them
+(D-095, D-117 to D-122, D-124).
 
 The docs site's own tests (`site/test/`) run the site on the native server and compare each page
 with the site's browser half rendering it in Node (the same engine, in wasm), byte for byte outside
-its `<NoHydration>`s.
+its `<NoHydration>`s. `just test-web` runs all three.
 
 ## Not yet
 

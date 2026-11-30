@@ -49,10 +49,9 @@ None known.
   in the default, then settles on the language kept or the device's, keeping only a pick
   (`Language.device_store!`, recommended, or a `follow!` on today's store). examples/rack builds
   its own store meanwhile.
-- **The browser's download on the one engine** (D-158; spike/one-runtime/REPORT.md, 2026-11-29):
-  each app's wasm has only the engine's features its code uses and start.js only what that reaches;
-  hello downloads 135.0 KB with brotli (56.0 with runtime.js before D-158), tasks, board and journal
-  1.5x to 1.7x what they did, the docs site 1.34x. Open: opt-level z for the engine (16% less brotli
+- **The browser's download on the one engine** (D-158; spike/one-runtime/REPORT.md, 2026-11-29;
+  what it costs is in `web/README.md`'s "Not yet"): each app's wasm has only the engine's features
+  its code uses and start.js only what that reaches. Open: opt-level z for the engine (16% less brotli
   on the wasm, about 10% slower on js-framework-benchmark: not taken, speed first); an installed
   rocx builds every app on the whole host (its bundle has no web/host Rust): objects per feature set
   in the bundle, the engine's crates built when cargo is there, or the engine split into objects
@@ -163,28 +162,24 @@ None known.
 
 ### The engine and the browser
 
-- **The one engine's gaps (D-158; `spike/one-runtime/REPORT.md`, "The gaps"):**
-  - The browser's download: 79 to 125 KB more with brotli per app than runtime.js after the size
-    work (hello 2.41x, the docs site 1.34x). What is left is the engine's core, the same in every
-    app (about 330 KB raw of hello's wasm): smaller only by writing it otherwise (maps per value
-    type, less inlining in `run` and `build`), each a speed question; opt-level z and an installed
-    rocx's hosts are above, under "Waiting on a decision".
-  - The browser's speed and memory after the clearing fix: updating every tenth row is 1.28x
-    runtime.js by its mean on js-framework-benchmark (2026-11-29), 3 of 10 samples at about 42 ms
-    where the rest take 15 (runtime.js 17): find what lands in those (the idle sweep, a GC, memory
-    growing) under the runner's 16x slowdown. Swapping and removing a row measured 1.09x and 1.05x in
-    one run and 0.78x and 0.97x in another (a small change to a long list runs the list again, and
-    `settle_for` hashes and copies each row's key: row keys interned as ids). The wasm's memory with
-    1,000 rows is 13.75 MB against runtime.js's 3.4 (a computation is 512 bytes, a node 96: 256 and
-    64 would save about 2.5 MB), never given back; a `<Loading>`'s fallback nodes stay once it
-    reveals (its computations live on).
-  - A file a handler or form is given is kept by its `blob:` URL, the newest 256, not let go of with
-    its owner.
-  - The server's render: the engine's server mode has no tests of its own beyond the writer's;
-    where it does otherwise than signals.rs did (a list that repeats a key renders that row once; a
-    selector whose computation fails fails its `<Errored>` at once; a memo already gone, and a
-    missing row's index, said otherwise) wants a test each against master's output; the release
-    server links the whole engine (832 KB bigger for examples/hello: 9.46 MB against 8.61).
+- **The one engine's gaps (D-158; `spike/one-runtime/REPORT.md`, "The gaps"):** what they are is in
+  the "Not yet" of `web/README.md` (the browser's download, its speed and memory, the files a
+  handler is given) and of `server/README.md` (the server's render). The work on them:
+  - The browser's download: what is left is the engine's core, the same in every app (about 330 KB
+    raw of hello's wasm): smaller only by writing it otherwise (maps per value type, less inlining
+    in `run` and `build`), each a speed question; opt-level z and an installed rocx's hosts are
+    above, under "Waiting on the maintainer's decision".
+  - The browser's speed and memory: on js-framework-benchmark (2026-11-29), 3 of 10 samples of
+    updating every tenth row take about 42 ms where the rest take 15 (runtime.js 17): find what
+    lands in those (the idle sweep, a GC, memory growing) under the runner's 16x slowdown. Swapping
+    and removing a row measured 1.09x and 1.05x in one run and 0.78x and 0.97x in another (a small
+    change to a long list runs the list again, and `settle_for` hashes and copies each row's key:
+    row keys interned as ids). The wasm's memory with 1,000 rows is 13.75 MB against runtime.js's
+    3.4 (a computation is 512 bytes, a node 96: 256 and 64 would save about 2.5 MB), never given
+    back; a `<Loading>`'s fallback nodes stay once it reveals (its computations live on).
+  - A file a handler or form is given: let go of with its owner, not kept by its `blob:` URL.
+  - The server's render: a test each, against master's output, of where it does otherwise than
+    signals.rs did; a release server without the parts of the engine it never runs.
   - rocx-memory's frames are per thread, not per engine; a phone's messages carry rocx-native's
     dev-client generation, not the engine's instance.
   - After a navigation a phone focuses nothing (the browser focuses `<body>`'s start): the
@@ -209,24 +204,20 @@ None known.
   The platform's `ErrorLog` could tell the plugins too (a hook for failures, as jobs' `on_failed!`
   is for jobs), or posthog could read it from the log's events.
 - **The rest of Solid 2.0 and Solid Router's actions:** see `web/README.md`, "Not yet".
-- **D-052's dev warning has blind spots:** a reactive read inside a helper call that takes
-  arguments, and one at the top of a `.map`'s row or a function child, aren't marked, so they don't
-  warn. The proposal: wrap any `!` call with arguments too, closing the extra `)` through the
-  transpiler's open-bracket stack, and mark function children's top level as view bodies are.
+- **D-052's dev warning's blind spots** (`web/README.md`, "Not yet": a read inside a helper call
+  that takes arguments, or at the top of a `.map`'s row or a function child). The proposal: wrap
+  any `!` call with arguments too, closing the extra `)` through the transpiler's open-bracket
+  stack, and mark function children's top level as view bodies are.
 - **The engine's `hosted` feature is on in every host** (the browser's, the phones', the server's
   since D-158): drop it, its `#[cfg]`s with it (engine/Cargo.toml, `lib.rs`).
 
 ### The server
 
-- **The server's other limits** are in `server/README.md`, "Not yet":
-  - actors' timers are all set again at start, a task each in memory;
-  - x64 hosts, D-057's x86_64 interrupt paths among them, are built for a release but have never run here;
-  - D-057's interrupt tells Roc's code by a flag every function Roc calls clears: Roc's code in a
-    section of its own from the fork's LLVM backend, with start and end symbols the host reads, would
-    tell it by address, the cleaner answer, but a compiler change and a PR the user opens.
-- **enhanced:src's next steps (D-125):** colours (a photo with an ICC profile, a phone's Display P3,
-  is copied as if sRGB: convert it, qcms or lcms2, or keep the profile in the WebP); AVIF beside WebP
-  (a `<picture>`, slow to encode); photos of listed other hosts (Open Food Facts' in Plate); a
+- **The server's other limits** are in `server/README.md`, "Not yet": actors' timers set again at
+  start, the x64 hosts never run here, D-057's interrupt told by a flag rather than by address.
+- **enhanced:src's next steps (D-125):** what `server/README.md`'s "Not yet" says it lacks (colour
+  profiles: convert with qcms or lcms2, or keep the profile in the WebP; AVIF beside WebP, in a
+  `<picture>`, slow to encode; photos of listed other hosts, Open Food Facts' in Plate); a
   `rocx build` that makes the copies of the paths it can see ahead of a deploy; packages/markdown's
   `<Markdown>` writing its images with it (the journal's own renderer does), and presence's
   avatars; a photo in the journal (its pictures are SVGs, which have no copies); uploads resized as
@@ -315,9 +306,7 @@ None known.
   `Referer`), which a tree's page can't see. The dev mailbox still does it.
 - **Mounted trees' limits (D-167):** on a phone a link into a tree opens the system's browser (the
   phone navigates by the app's table alone: give it each tree's); a static copy leaves trees out; no
-  mount under a `[param]`; `rocx dev` watches only the trees mounted when it started. The jobs
-  console's "Back to the app" goes to `/`, where `AdminHtml`'s remembered the page the reader came
-  from.
+  mount under a `[param]`; `rocx dev` watches only the trees mounted when it started.
 
 - **Apps still keeping their own users (D-134):** `rocx new`'s template (templates/app: its users
   table and `made!`), examples/notes (`Store.person_for!`) and packages/stripe's example
@@ -395,6 +384,10 @@ None known.
   among them); seven are regressions of PR #13549's polymorphic constants that rocx met on main, and
   one of them (`recursive-constant-generic-member`) was partly the fork's own: its
   nested-lambda-literal-default fix exposed a gap a follow-up closes.
+- **`stream_for_host!` wraps `Host.send!` and `Host.sleep!` in lambdas** (server/platform/main.roc),
+  for a trap that a hosted function passed on as a value met in optimized wasm builds on Roc
+  nightly-2026-11-18. The server is native and the pin isn't that nightly: pass them as they are,
+  and run `just test-server` and `just examples-release`. (It has no repro in `test/compiler-bugs/`.)
 - **Still open in the compiler:**
   - With `--specialize=yes`, a debug compiler stops in Monotype on a constant read into a Model the
     platform passes unboxed (`unboxed-model-constant-specialize`); a release compiler builds it

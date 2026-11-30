@@ -450,6 +450,12 @@ check: (fmt "--check")
 check-times *args:
     ROC={{ roc }} node test/check-times.mjs {{ args }}
 
+# Run it after adding a DECISIONS.md entry or changing a status: `just test-rocx` fails while the
+# index is stale, and says which part of it (test/decisions.mjs's `parts`) a new entry needs.
+# Writes ARCHITECTURE.md's "Which decisions hold" from DECISIONS.md's Status lines (D-178).
+decisions-index:
+    node test/decisions.mjs --write
+
 # The next free DECISIONS.md number: one above the highest taken anywhere here, in every branch's
 # DECISIONS.md (local and remote, as committed) and every worktree's (as it is on disk, an entry not
 # committed yet). The numbers taken above master's last are listed first, each with where. Several

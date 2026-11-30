@@ -1947,11 +1947,11 @@ This is the host's own `--help` (`USAGE` in `http.rs`). Some details:
 
 ## Tests
 
-`just test-server` runs this platform's tests, then packages/testing's, packages/posthog's, the
-guard, push, auth, stripe, ai and video examples' (each against an app it builds),
-packages/headless's, and `rocx new`'s template's (`templates/test`). A `.env` here reaches none of
-their servers, which aren't given one. Run one file with `node --test server/test/server.test.mjs`.
-They skip what they can't run:
+`just test-server` runs this platform's tests, then packages/testing's, packages/posthog's,
+packages/slack's, the guard, flags, push, auth, stripe, ai, video and websocket examples' (each
+against an app it builds), packages/headless's, and `rocx new`'s template's (`templates/test`). A
+`.env` here reaches none of their servers, which aren't given one. Run one file with `node --test
+server/test/server.test.mjs`. They skip what they can't run:
 
 - without Roc or Rust (`just setup`), everything;
 - without `DATABASE_URL` (`just db`), what needs Postgres;
@@ -1963,83 +1963,14 @@ They skip what they can't run:
 `ROCX_SPECIALIZE=yes`, specialized).
 
 **`server/test/server.test.mjs`** builds `server/test/app` (and the smaller apps beside it) and asks
-it over HTTP:
-
-- **Calls and memory:** crashes and overflows as 500s with nothing held; calls that wait on two
-  Roc threads (2,000 requests that wait a second each, answered in about a second; 2,000 open
-  streams beside a request answered at once; waits, crashes, pages, refusals and sockets
-  interleaved, each answered as its own); a stack overflow that ends the process, saying so; a
-  port in use; a stop in the middle of a request; and, at the end, no allocations left but the
-  background loops'.
-- **Bodies:** bytes both ways (every byte value, a 16 MiB body, bytes made in Roc); `--max-body` and
-  `MAX_BODY` (the limit itself and one byte more, with and without a length; sizes it refuses);
-  typed bodies (D-038), multipart forms and files (D-054); `F64`s and a tag union in a `Try` as
-  JSON, and an infinity refused.
-- **`Forward`:** from a server the test runs: whole, a range, a 304, HEAD, a redirect, 40 MiB with
-  nothing held, errors not passed on, a body cut short, no answer, and no range or cache question
-  the request record doesn't pass on.
-- **Pages of components:** a whole document with its answers and `start.js`; `<Loading>`,
-  `<Errored>`, an endpoint read behind middleware, `<HttpStatusCode>`, HEAD, crashes, effects that
-  don't run, holes in `<title>` and `<textarea>`, a `<NoHydration>`, a read redirected by its
-  middleware, the dev reload script, names markup can't have left out (D-079), and no leaks.
-- **Endpoint reads:** answered in-process while a page renders, with its query, cookies and
-  headers, noted once and never from a `<NoHydration>`; one its middleware redirects; a handler
-  reading the page's flash.
-- **Forms:** a plain form's refusal and result back to its page with a flash, read there with what
-  was typed and noted for the browser, then let go; passwords never coming back; a flash gone after
-  a minute; a script's and the runtime's posts answered as they are; a redirect for the runtime.
-- **The database:** Postgres statements, `Db.one!`, `Db.array`, `Db.Nullable`, waits on their own,
-  migrations, transactions, and transactions inside them (`nested-checks.mjs`, shared with the
-  SQLite tests); an app with tables and no database refused at start, or started with a line on the
-  log under `--debug`;
-  `--describe-sql` on Postgres (a scratch database, `--sql-database`, `CREATEDB`); a SQLite or
-  Turso URL refused for a Postgres app; packages/admin's tables admin's endpoints (`admin-checks.mjs`,
-  shared with the SQLite tests; each test app answers them with `Tables`'s handlers); roc-pg (`server/examples/roc-pg`).
-- **Plugins:** the fixture plugin package's (`server/test/fixture`) handlers on the app's routes
-  (D-116), early path, files and scripts (served before an app that refuses everything,
-  `server/test/refusing`), table, call, loop, start, check and need; an app whose plugins break
-  every rule refused at start with the whole message (`server/test/refused`); old flags refused,
-  saying where they went.
-- **Jobs and cron** through packages/jobs's plugin: at once, later, retried, failing for good,
-  queued in a transaction, another app's left alone, attempts per kind, time limits cutting a run
-  off (at Postgres, a socket, a socket's `read_within!` given a minute and another server, and in
-  Roc that never waits, with SIGURG kept to the server's thread), keys unique while pending, cancel
-  and move, listing, a database migrated before jobs were a package; the jobs console's handlers
-  (behind a guard: its data, a job, its actions, its stream); cron.
-- **Email** through packages/email's plugin: the outbox, the dev mailbox (in memory, only under
-  `--dev`), a server with no `SMTP_URL` refused at start without `--dev` or `--debug` (D-079), and
-  SMTP to a server the test runs.
-- **`Tcp`, `Http`, `Env`, crypto, random:** sockets; `Http.fetch!` against servers the test runs
-  (redirects, timeouts, size limits, failing TLS, kept connections, a kept connection closed under
-  a GET and under a POST, proxies named and from the environment, `fetch_chunks!`), `proxy.rs`'s
-  own unit tests; `Tcp.read_within!` timing out on a quiet connection that
-  carries on, and losing no bytes while reads keep timing out (and, in `tcp.rs`'s own unit tests,
-  over TLS too); `Env` from a request and a job, the public URL; AES-GCM and
-  packages/crypto against Node's; AES-GCM with the caller's nonce against RFC 8291's and RFC 8188's
-  records; P-256's new pairs, ES256 signatures and ECDH, which Node checks; random bytes.
-- **The log:** debug's lines left out but under `--debug` or with `ROCX_LOG=debug` (beside a format
-  too, `json,debug`), and `ROCX_LOG=info` winning over `--debug`; JSON when `ROCX_LOG=json` or unset
-  on a pipe, pretty lines with `ROCX_LOG=pretty`, an
-  app's fields beside `time`, `level` and `msg` and never in their place, 200 requests logging at once with
-  every line whole and in order, the queue flushed at a stop, and the platform's and plugins' own
-  events.
-- **Live and channels:** rooms and topics; channels checked as their stream opens and at every beat,
-  one refused while the rest go on, what pages say, a subscriber behind its backlog, 40 streams on
-  two Roc threads, subscribes and unsubscribes over a stream by its id, `Dropped` and `Gone` in
-  order, the post's cookies kept for the beats, a post from another site or naming a wrong stream
-  refused.
-- **`Kv`:** kept, read, taken once, deleted; time to live and a counter's window; 200 increments at
-  once; a capped list; eviction past `--kv-max-mb`; `kv.rs`'s own unit tests.
-- **Actors:** one message at a time, a crash, asking another, itself or one waiting on it, tells in
-  order, timers and a cancelled one, bad inputs, methods and kinds logged, state across a restart,
-  an idle actor let go and woken, timers across a restart (told once), a timer cancelled after it
-  fired while its actor was busy, and nothing left allocated.
-- **Storage:** packages/storage on memory, on a directory and on S3 (objects whole and in part,
-  missing ones, multipart uploads, signed URLs, `serve!` with ranges, 416, ETags and HEAD, a
-  directory kept across a restart, keys that would leave it, a signed link expired, S3 errors).
-- **The docs' samples:** `server/test/app/Samples.roc`, which the site's build picks its platform
-  pages' samples from (settings, crypto, jobs, `Kv`, cookies, bytes, other servers, forwards and
-  storage), run as the pages say.
+it over HTTP. It covers calls and memory (crashes and overflows answered as 500s with nothing held,
+thousands of calls that wait on two Roc threads, a stop in the middle of a request, and no
+allocation left at the end but the background loops'); bodies as bytes and `--max-body`;
+`Forward`; pages of components; endpoint reads while a page renders; forms and the flash; the
+database on Postgres; plugins (the fixture package in `server/test/fixture`); jobs and cron; email;
+`Tcp`, `Http`, `Env`, crypto and randomness; the log; live topics and channels; `Kv`; actors;
+storage (on memory, a directory, and S3); and the docs' samples (`server/test/app/Samples.roc`,
+which the site's platform pages show, run as the pages say). Each test's name says what it checks.
 
 **`server/test/context.test.mjs`** builds `server/test/context`: the app's context made once,
 shared by every request (many at once, and across a pause), whole after a crash, read by a stream
@@ -2105,6 +2036,7 @@ container image (D-099, D-104), and `test/dev.test.mjs` `rocx dev` naming its `.
 - `x64musl` hosts are built for a release, whose smoke test runs one in Alpine on x86_64, and
   `x64mac` is configured; neither has run here, D-057's x86_64 interrupt paths included.
 - `roc test` on a module with no `expect` (`Migrations.roc`) never ends.
-- `stream_for_host!` wraps `send!` and `sleep!` in lambdas: a hosted function passed on as a value
-  trapped in optimized wasm builds with Roc nightly-2026-11-18. This platform is native and
-  unaffected, but the wrapping keeps its Roc buildable for wasm.
+- D-057's interrupt tells Roc's code by a flag that every function Roc calls clears. Roc's code in a
+  section of its own from the fork's LLVM backend, with start and end symbols the host reads, would
+  tell it by address, the cleaner answer, but that is a compiler change, and a PR the maintainer
+  opens.

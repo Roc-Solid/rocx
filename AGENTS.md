@@ -20,7 +20,8 @@ first.
   the pieces fit updates it.
 - `DECISIONS.md`: every platform decision from D-001 on, each with its context, options, choice,
   API and reasons. Where it disagrees with the code, the code is right. A change of direction gets
-  a new entry.
+  a new entry, and updates the Status line of each entry it changes or replaces (D-178); then
+  `just decisions-index` rewrites ARCHITECTURE.md's index of the entries that hold.
 - `TODO.md`: open work, as pointers to where the details are. When you find work for later, add a
   line in the same commit. When that work lands, delete the line in the commit that lands it.
   Check an item against master before you act on it.

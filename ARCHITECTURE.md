@@ -6,8 +6,9 @@ a newcomer or a coding agent about to change Roc Solid itself. For how to *use* 
 `README.md` and the docs site; for how each piece works inside, follow the pointers here.
 
 `DECISIONS.md` is history: D-001 onward, in the order things were decided, and later entries
-change earlier ones. "Which decisions hold", at the end, names the entries that are still the
-current word. Where any document disagrees with the code, the code is right.
+change earlier ones; each entry's Status line says whether it still holds. "Which decisions hold",
+at the end, is the index of those that do. Where any document disagrees with the code, the code is
+right.
 
 ## The pieces
 
@@ -244,31 +245,207 @@ post, a `<NoHydration>`'s parts, a page that reads a value outside its markup.
 
 ## Which decisions hold
 
-The entries that are the current word, by part. An entry not named here may still hold in its
-details; one marked superseded doesn't.
+Every entry of `DECISIONS.md` that is still the current word, by part: those whose Status line says
+`Current`, and those it says are `Changed` by later entries, which this index names (read those
+too). An entry not listed is superseded, and its Status line names what replaced it. The index is
+made from the Status lines: `just decisions-index` writes it, and `just test-rocx` fails while it is
+stale (`test/decisions.mjs`, which also says which part a new entry goes in). The one-runtime
+spike's record, behind D-158, is `spike/one-runtime/REPORT.md` and `MERGE.md`.
 
-- **The engine and every front end:** D-158 (one engine, its `Platform`; supersedes D-087's
-  runtime.js shaking, D-090 and D-091's host split, and D-063's two engines), D-159
-  (`Browser.ask!`; D-164's `rocx:` questions), D-148 (start.js's version), D-112 (hydrating). The spike's record:
-  `spike/one-runtime/REPORT.md` and `MERGE.md`.
-- **Components and signals (Solid 2.0):** D-039, D-052, D-053, D-083, D-094, D-109, D-145; holes
-  and rows: D-070, D-071, D-084; what markup may say, and one way to write a component: D-169;
-  motion and drags: D-029, D-031, D-055.
-- **Navigation and forms:** D-040 (built; its later notes), D-086, D-095, D-117 to D-122, D-124;
-  actions: D-030, D-054.
-- **Routes, endpoints and middleware:** D-023 and D-037 (endpoints and the contract), D-092, D-093,
-  D-100 (D-172 refuses its pairs), D-101, D-102, D-103, D-106, D-116 (which replaces D-114 in part).
-- **The server:** D-027 (coroutines), D-065 (the app's context), D-041, D-056, D-057, D-151;
-  databases: D-045, D-046, D-049, D-058, D-076, D-096, D-104, D-105; `Kv`: D-028; channels: D-020,
-  D-057; actors: D-021, D-066 to D-068; settings: D-098 (after D-088); logs: D-113, D-143, D-170; HTTP out: D-024, D-170; safety:
-  D-079, D-123.
-- **Packages and plugins:** D-025 (what goes in a platform; D-170 moved OpenApi out), D-033 and D-050
-  (plugins), D-116 (no routes), D-167 (a package's route tree, mounted by a `+mount.roc`), D-177
-  (a plugin's secret read from its variables or given as a function; flags and device packages); most packages' READMEs name their own entries (packages/auth's: D-072, D-077, D-081,
-  D-127, D-132, D-134, D-147).
-- **rocx and the build:** D-062 (rocx on its own platform, after D-032), D-107 and D-172 (the
-  commands), D-042 (content), D-044 (the browser's copy), D-064, D-073, D-075, D-078, D-099, D-104,
-  D-108 (the agents' files), D-111, D-174 (rocx alone builds itself and the hosts; server/platform's
-  copies of web/platform's modules untracked); the compiler's pin: D-157, and CI: D-069.
-- **Phones:** D-063 (in part), D-137 to D-142 (D-138's page documents replaced by D-160's pages
-  drawn from the app), D-144, D-150, D-154 to D-156, D-160 to D-162.
+<!-- decisions index: written by `just decisions-index` from DECISIONS.md -->
+
+### The engine and every front end
+
+- D-074 Roc Solid in js-framework-benchmark
+- D-090 The browser's host is Rust (changed by D-158)
+- D-091 One memory for the web platform's two hosts (changed by D-158)
+- D-112 Hydrating passes over an extension's elements; a mismatch names its node
+- D-148 The page's own files are kept by the browser: start.js names a version, `?v=`
+- D-158 One engine for every front end: rocx-engine in the browser, on the phones and in the server's render
+- D-159 `Browser.ask!`, a call that answers; packages/local keeps signals on the device (changed by D-177)
+- D-164 `Browser.languages!`: the device's languages, for an app with no server to pick its own
+
+### Components and signals (Solid 2.0)
+
+- D-017 Web platform: effects, cleanup, timers (changed by D-171)
+- D-029 Drag and drop in the browser (changed by D-055)
+- D-031 An element that moves glides (changed by D-055)
+- D-036 A control-flow component's function child is effectful (changed by D-070, D-071 and D-169)
+- D-039 A value prop is a getter (changed by D-169)
+- D-048 Rows by index, what an element shows, and a flush that scales: virtual lists as a package (changed by D-169)
+- D-052 Solid 2.0's primitives: untrack, its dev warning, latest, merge and omit, static holes (changed by D-171)
+- D-053 Solid 2.0's control flow and stores: keyed `<Show>`, `<Switch>`/`<Match>`, `createStore`; pure components stay values (changed by D-070, D-071 and D-171)
+- D-055 Drags by touch and a pen, what a drag carries and shows, files dropped, moves that resize, presence's cursor and away
+- D-070 One hole, and a hole's own `if` and `match` as control flow (changed by D-169)
+- D-071 A hole's `.map` as a list's rows; `<For>` gone
+- D-083 `create_selector!`
+- D-084 A `.map`'s row is a template
+- D-094 A setter's function form: `update!`
+- D-109 A memo computed again to the same value tells no one
+- D-145 A signal given the value it has tells no one; `create_signal_with!` takes Solid's `equals`
+- D-169 One way to write each thing in markup: a component is a type, and what did nothing is refused
+- D-171 The client platform, trimmed: stores, `latest!`, `with_fields` and `Call` gone; `with_query` takes pairs; optimistic writes entangle
+
+### Navigation and forms
+
+- D-018 Web platform: form actions (changed by D-030 and D-095)
+- D-030 Actions without a form, every submission, optimistic values
+- D-040 Client-side navigation (changed by D-086, D-095, D-119 and D-158)
+- D-054 Solid Router's actions, createOptimistic, @solidjs/meta's head elements, form bodies in OpenAPI (changed by D-171)
+- D-086 Every link says where the page is; `<A>` is gone
+- D-095 A form to an endpoint is always sent with `fetch` (changed by D-118)
+- D-117 A submission's redirect reads again what the navigation keeps (changed by D-119)
+- D-118 A form nothing on the page reads is answered as a plain form, in place (changed by D-119)
+- D-119 What a navigation keeps follows its document; a form's answer keeps the page it comes back to
+- D-120 A `<NoHydration>` that read the server's data follows a form's result
+- D-121 A form nothing reads that fails shows it where the form is
+- D-122 A form that succeeded starts empty again
+- D-124 `data-rocx-reload` leaves a link or a form to the browser
+
+### Routes, endpoints and middleware
+
+- D-013 Routing edges: raw bodies, `respond!`, `.well-known`
+- D-023 Endpoints are how an app talks to its server; server functions are gone (changed by D-100, D-102 and D-171)
+- D-037 Generated/Api is the app's contract; the router owns the handlers
+- D-038 A form's body is read by its endpoint's types
+- D-092 A path's params have the types their handlers give them (changed by D-101)
+- D-093 A body read and checked by the app's rules
+- D-100 A path is a page or an endpoint: a page's endpoints under `api/` (changed by D-172)
+- D-101 A page says its params' types: `Params : { id : I64 }`
+- D-102 An endpoint is read and sent by its own methods: `read!` and `send!` (changed by D-171)
+- D-103 Middleware by folder: `+middleware.roc`, groups, and guards that go with an endpoint (changed by D-116)
+- D-106 An answer of a handler's own is its `Ok`: `Try(Server.Response, Endpoint.Refusal)`
+- D-116 A plugin adds no routes: a package offers handlers, and every URL is a route file
+- D-163 A failure on the server's side is a refusal of its own: `Failed(why)`, logged, a plain 500
+
+### The server
+
+- D-001 Binary request and response bodies (changed by D-041)
+- D-002 Bodies streamed from elsewhere: `Forward`
+- D-006 App settings readable everywhere: `Env`
+- D-007 Cookie options (changed by D-123)
+- D-015 Structured log lines (changed by D-056 and D-170)
+- D-020 Channels: typed live updates over one stream per tab (changed by D-057)
+- D-021 Actors: registered kinds, mailboxes, typed tells and timers, no locks (changed by D-057, D-066, D-067 and D-068)
+- D-022 Nulls are the reader's to say; sockets are their call's
+- D-024 Http as fetch (changed by D-170)
+- D-026 A finer clock, and the route that answers a request
+- D-027 Roc calls on stackful coroutines
+- D-028 Values in memory: `Kv`
+- D-041 The host hands over a request as one record, with the connection's address
+- D-056 The server's limits: a body limit, the platform's log events, Http's connections and proxies
+- D-057 The server's live gaps: dropped or gone, timers that outlive a restart, a deadline for Roc that never waits, flags kept (changed by D-177)
+- D-065 The app's context: made once by `init!`, kept by the host, given to everything that runs the app's code
+- D-066 Actors' methods: each call its own input and reply (changed by D-067 and D-068)
+- D-067 Actors' keys: a kind's own type (changed by D-068)
+- D-068 A kind of actor is a type; a method is called on the method
+- D-079 Safe by default: a page's middleware, email with no SMTP server, names in hand-built markup (changed by D-103 and D-172)
+- D-080 P-256 and AES-128-GCM in the server's host, so Web Push sends
+- D-098 The server reads a settings file only when `--env-file` names it
+- D-113 A pretty line's fields: a request's first, durations in their unit
+- D-123 Behind HTTPS, every cookie is `Secure`
+- D-125 `enhanced:src`: smaller copies of a photo, made by the server as pages show it
+- D-143 The server's log leaves out debug's lines unless asked for: `ROCX_LOG` names a lowest level
+- D-151 `Process.set_interval!` and `Process.on_stop!`: work done every so often, set at the start
+- D-170 The server platform, trimmed: the API before `fetch!`, the program's `logs`, `Log.line!` and `without_cookie` gone; headers one shape; `OpenApi` a package
+
+### Databases
+
+- D-016 List parameters and checked queries (changed by D-058)
+- D-045 The database is pluggable: Postgres or SQLite, as the app chooses (changed by D-105)
+- D-046 Turso: SQLite's SQL on Turso's engine, a third backend (changed by D-049)
+- D-049 Turso writes at once: MVCC by default
+- D-058 `Db`'s queries checked at build: the engine describes, the compiler checks rows
+- D-076 A transaction inside a transaction is a savepoint of it
+- D-096 `Db.one!`: the one row a statement reads
+- D-105 An app's database is SQLite's `data/app.db` unless its program names one
+
+### Plugins
+
+- D-025 S3 and the crypto written in Roc are packages (changed by D-047)
+- D-033 Plugins: what a package adds to an app (changed by D-050 and D-116)
+- D-050 A plugin's files and scripts
+- D-051 Push and audio are plugins (changed by D-116 and D-177)
+- D-167 A package's pages are a route tree the app mounts (`+mount.roc`), in a document of its own
+- D-168 The tables admin is a mounted tree too: paths for its pages, JSON from its endpoints, the platform's origin check for its forms
+- D-177 Packages trimmed: a plugin takes a secret one way, feature flags are packages/flags, and audio, vibrate and local are packages/device
+
+### The packages
+
+- D-004 Crypto: `Sha256`, `Hmac`, `Hkdf`, `AesGcm`, `Base64`, `Hex`, `Random.bytes!` (changed by D-025)
+- D-008 Jobs: attempts and a time limit per kind (changed by D-034 and D-057)
+- D-009 Jobs: keys unique while pending; cancel and move (changed by D-034)
+- D-010 Jobs: listing and control (changed by D-034)
+- D-012 The dev mailbox (changed by D-028 and D-035)
+- D-034 Jobs and cron are a package, and a plugin (changed by D-116 and D-167)
+- D-035 Email is a package, and a plugin (changed by D-079)
+- D-043 guard keeps its state in `Kv`, with a compare-and-swap, and names the server platform (changed by D-057 and D-177)
+- D-047 Storage: one package, three backends (S3, files, memory) (changed by D-116)
+- D-072 Sign-in as a package: packages/auth (changed by D-116 and D-134)
+- D-077 packages/auth, round two: impersonation, and what moving the apps found
+- D-081 Two-factor sign-in: an authenticator app's codes, and recovery codes (changed by D-177)
+- D-082 Payments and subscriptions through Stripe: packages/stripe (changed by D-116 and D-177)
+- D-085 Claude from the server: packages/ai, and packages/tools (changed by D-177)
+- D-089 Updates: what a page shows while a model works
+- D-097 VAPID keys without Node: `P256.generate!`, and the push plugin's own pair under `--dev`
+- D-126 Videos made of components: packages/video, a player, a renderer, and the stories' transport (changed by D-128)
+- D-127 Roles: what a user holds and why, in packages/auth
+- D-128 Chromium driven from Roc: the CLI platform's WebSocket, packages/headless, `rocx render`
+- D-129 An app's own billing page: the card, the invoices, cancelling and keeping, in packages/stripe
+- D-130 A chart's data gives its colours (`color` on a donut's slices and a bar chart's bars), and a donut's shares add up to 100
+- D-131 A subscription's items say their price's terms
+- D-132 What a user may do: the app's own function of what a request knows
+- D-133 UUIDs in packages/crypto: version 7 and version 4, as text
+- D-134 packages/auth keeps the app's users
+- D-135 packages/stripe forgets a user: `Stripe.forget!`
+- D-136 A stacked area chart in packages/charts, its bands' colours from the data
+- D-146 packages/ai: images and PDFs in a prompt, what each reply cost, and a run kept step by step
+- D-147 The auth plugin keeps when each user last signed in and was last seen (changed by D-151)
+- D-149 An agent used as a tool counts what it cost in its caller's: a listener's tool answers its cost
+- D-152 A WebSocket client as a package, on `Tcp.read_within!`
+- D-153 Chat platforms behind one interface (packages/chat), and Slack as the first (packages/slack)
+- D-175 A chart's legend can be left out: the donut's and the stacked area's
+- D-176 One `Date`: packages/time; percent-decoding in one place
+
+### rocx, the build, the tests and these docs
+
+- D-042 `rocx build` finds a collection's files
+- D-044 A name only `<NoHydration>` used is unbound in the browser's copy
+- D-062 rocx on a platform of its own: `rocx dev`, `rocx check --sql` and `just dev` in Roc
+- D-064 Every app's optimized server is built with boxy lowering (`--specialize=no`)
+- D-069 CI on GitHub's Linux arm64 runners, with the fork's compiler published as binaries
+- D-073 A static copy of an app: `rocx build --static` (changed by D-172)
+- D-075 The runtime minified in what ships (changed by D-158)
+- D-078 A one-command install, and `rocx new` (changed by D-107)
+- D-099 `rocx build --image`: a container image without a Dockerfile (changed by D-172)
+- D-104 A release's host has the app's database engine alone, and no debug info
+- D-107 `rocx build` is the build to deploy; `rocx generate` writes the code; a CLI that draws its steps (changed by D-172)
+- D-108 rocx's rules for coding agents: a block in the app's AGENTS.md, a guide in each version
+- D-111 A dev server says where to go, a log line easier to read, and the build level a flag (changed by D-113 and D-143)
+- D-115 The fork on upstream's main: `rocx-fixes-5`, and `rocx --version` names its compiler (changed by D-157)
+- D-157 The pin moves to `rocx-fixes-7`: three more fixes, on upstream's newest main
+- D-166 Every browser test in both engines: `eachEngine`, and a driver whose two pages do the same
+- D-172 rocx's commands, trimmed: `rocx build` read once, `rocx lint` in `rocx check`, a page and an endpoint never at one path, no `rocx qr`, each command described once
+- D-174 The hosts and rocx are built by rocx alone; server/platform's copies of web/platform's modules aren't committed
+- D-178 Each decision says whether it holds: one Status line, and an index made from them
+
+### Phones
+
+- D-063 iOS and Android apps: the same .rocx files, native views, no JS (changed by D-158)
+- D-137 A phone lays its views out as CSS does: Taffy, text measured by the platform
+- D-138 A phone app navigates as the browser does: the page's document, its own history, a cookie jar (changed by D-160)
+- D-139 A phone's controls and media as the browser's, and an app's phone halves of its custom elements
+- D-140 Live updates on a phone: `listen!` and channels over the HTTP client's streams
+- D-141 An app's page-wide phone halves, and a large app's pages and flows on a phone
+- D-142 Motion on a phone: CSS animations and transitions, Roc's transitions, a keyboard's keys, a press's feedback
+- D-144 A phone app signs in, and connects accounts, through a browser tab that comes back with a ticket (changed by D-177)
+- D-150 A phone signs in with Google's own account sheet; an app's APK has its own id, Android's debug key, and its Kotlin as dex parts
+- D-154 The phone's render costs what changed, not the page
+- D-155 Boxes that only lay out get no view on the phone
+- D-156 The app's stylesheet compiled at build time for the phone
+- D-160 The phone draws an app's pages itself, with no document: a pure SPA, and apps with no server
+- D-161 A phone's views are named for screen readers by their elements' `aria-label`
+- D-162 An `<img>` of an SVG file on a phone: drawn by the host as an `svg` view, as a document of its own
+- D-165 The phones speak HTTPS (rustls, the phone's own certificate check) and gzip
+
+<!-- end of the decisions index -->
