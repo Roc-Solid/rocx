@@ -92,6 +92,7 @@ Nav := [].{
 					{ path: Paths.ecosystem_forms, label: "Forms", blurb: "A form's rules written once, checked as it is typed and at the endpoint" },
 					{ path: Paths.ecosystem_markdown, label: "Markdown", blurb: "CommonMark in Roc, a <Markdown> component, and typed frontmatter" },
 					{ path: Paths.ecosystem_intl, label: "Intl", blurb: "Numbers, dates and translated messages, as each locale writes them" },
+					{ path: Paths.ecosystem_time, label: "Time", blurb: "One Date for forms, intl and JSON, and a moment as ISO 8601, HTTP and email write it" },
 					{ path: Paths.ecosystem_virtual, label: "Virtual lists", blurb: "Lists of any length that render only the rows that show" },
 					{ path: Paths.ecosystem_video, label: "Video", blurb: "Videos made of your components, played in the page or rendered to MP4 and WebM" },
 					{ path: Paths.ecosystem_qr, label: "QR codes", blurb: "QR codes made in plain Roc, drawn as SVG by a component that follows its text" },

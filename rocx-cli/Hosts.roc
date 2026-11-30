@@ -881,12 +881,15 @@ Hosts := [].{
 		built = File.modified!(Fs.join([rocx, "bin", "rocx"]))
 		sources = Fs.entries!(Fs.join([rocx, "rocx-cli"])).keep_if(|name| !name.ends_with(".mjs")).map(|name| Fs.join([rocx, "rocx-cli", name]))
 		modules = Fs.entries!(Fs.join([rocx, "cli", "platform"])).keep_if(|name| name.ends_with(".roc")).map(|name| Fs.join([rocx, "cli", "platform", name]))
-		# The packages rocx imports: qr (rocx dev --android --lan's code).
-		packaged = Fs.entries!(Fs.join([rocx, "packages", "qr"])).keep_if(|name| name.ends_with(".roc")).map(|name| Fs.join([rocx, "packages", "qr", name]))
+		# The packages rocx imports: qr (rocx dev --android --lan's code) and time (an image's date).
+		var $packaged = []
+		for folder in ["qr", "time"] {
+			$packaged = $packaged.concat(Fs.entries!(Fs.join([rocx, "packages", folder])).keep_if(|name| name.ends_with(".roc")).map(|name| Fs.join([rocx, "packages", folder, name])))
+		}
 		library = Fs.join([rocx, "cli", "platform", "targets", target, "libhost.a"])
 		built > 0
 			and Hosts.cli_host_fresh!(rocx, target)
-			and Hosts.all_older!(sources.concat(modules).concat(packaged).append(library), built)
+			and Hosts.all_older!(sources.concat(modules).concat($packaged).append(library), built)
 	}
 
 	all_older! : List(Str), U64 => Bool

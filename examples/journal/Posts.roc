@@ -1,7 +1,7 @@
 import markdown.Block
 import markdown.Collection
 import markdown.Md
-import intl.Date
+import time.Date
 import Authors
 import I18n
 import Listing
@@ -152,13 +152,13 @@ Posts := [].{
 ## A post read: its day and its length (its body parsed already, by the collection).
 entry_of : { lang : Str, slug : Str, post : Post, body : Str, doc : List(Block) } -> Posts.Entry
 entry_of = |{ lang, slug, post, doc, .. }| {
-	day = Date.parse_iso(post.date) ?? Date.ymd(1970, 1, 1)
+	day = Date.from_iso_str(post.date) ?? Date.ymd(1970, 1, 1)
 	{ lang, slug, post, doc, day, words: Md.words(doc), minutes: U64.max(Md.reading_minutes(doc), 1) }
 }
 
 newest_first : Posts.Entry, Posts.Entry -> [Before, Same, After]
 newest_first = |a, b| {
-	days = |entry| Date.to_days(entry.day)
+	days = |entry| Date.to_days_since_epoch(entry.day)
 	if (days(a) > days(b)) Before else if (days(a) < days(b)) After else Same
 }
 

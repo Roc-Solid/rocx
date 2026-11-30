@@ -1,4 +1,4 @@
-import intl.Date
+import time.Date
 import intl.Intl
 import intl.Locales
 import intl.Catalog
@@ -48,7 +48,7 @@ I18n := [].{
 	## A day written `2026-02-08`, as `lang` writes it: "February 8, 2026", "8 lutego 2026".
 	day : Str, Str -> Str
 	day = |lang, iso|
-		match Date.parse_iso(iso) {
+		match Date.from_iso_str(iso) {
 			Ok(date) => I18n.intl(lang).day(date, Long)
 			Err(_) => iso
 		}

@@ -1,6 +1,6 @@
 import pf.Server
 import pf.Endpoint
-import forms.Date
+import time.Date
 import ../../../../../Links
 import ../../../../../Plate
 import ../../../../../PlateForm
@@ -26,7 +26,7 @@ post_body = PlateForm.amount
 ## has is worked out from the food as it is now, and kept with the entry (`Store.log!`).
 post! : { request : Server.Request, params : { id : I64 }, context : {}, body : PlateForm.Amount } => Try(Server.Response, Endpoint.Refusal)
 post! = |{ params, body, .. }| {
-	day = Date.to_str(body.day)
+	day = Date.to_iso_str(body.day)
 	_ = Store.log!({ food: params.id, day, meal: body.meal, count: body.count, unit: body.unit }).map_err(Store.refusal)?
 	today = Store.today!({}).map_err(Store.refusal)?
 	Ok(Server.redirect(Links.diary(day, today)))

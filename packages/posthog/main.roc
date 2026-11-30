@@ -2,4 +2,4 @@
 ## `capture!`): kept in the server's memory and sent as `$exception` events (`Event`), each with a
 ## fingerprint of its own (`Fingerprint`). It names the server platform, so only an app on it names
 ## this package; the browser's half doesn't see it.
-package [Event, Fingerprint, PostHog] { pf: platform "../../server/platform/main.roc" }
+package [Event, Fingerprint, PostHog] { pf: platform "../../server/platform/main.roc", time: "../time/main.roc" }

@@ -1,8 +1,8 @@
 ## The admin look, in one place: whole HTML documents in the shape of a console (a sidebar, a
 ## header, panels), under one class, `rocx-admin`, in light or dark as the reader's scheme is. Its
 ## rules every admin page shares, part by part (`shared`), and its helpers (`side`, `nav_link`,
-## `nav_label`, `header`, `panel`, `empty`, `icon`, `button`, `button_with`): the tables admin's
-## pages are drawn with them and its own rules (`stylesheet`, `document`), and so are the server's
+## `nav_label`, `header`, `panel`, `empty`, `icon`, `button_with`): the tables admin's
+## pages are drawn with them and its own rules (`tables_rules`, `document`), and so are the server's
 ## pages (`AdminHtml`: the dev mailbox), with theirs. On no platform, so a page in
 ## the browser can show the tables admin too.
 Look := [].{
@@ -127,17 +127,6 @@ Look := [].{
 		"<a href=\"${escape(item.href)}\"${current}>${mark}<span class=\"label\">${item.label}</span>${number}</a>"
 	}
 
-	## A link back to the app's own pages, first in a sidebar's navigation: its `label`, to `href`
-	## (`{ label: "Status", href: "/admin" }`); nothing when `href` is "", as an admin's option
-	## `back` is unless the app says.
-	back_link : { label : Str, href : Str } -> Str
-	back_link = |back|
-		if back.href.is_empty() {
-			""
-		} else {
-			"<a class=\"back\" href=\"${escape(back.href)}\">${Look.icon("back")}<span class=\"label\">${escape(back.label)}</span></a>"
-		}
-
 	## A heading between the sidebar's links.
 	nav_label : Str -> Str
 	nav_label = |text| "<p class=\"nav-label\">${escape(text)}</p>"
@@ -192,12 +181,8 @@ Look := [].{
 		"<svg class=\"icon\" viewBox=\"0 0 24 24\" width=\"16\" height=\"16\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.7\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\">${paths}</svg>"
 	}
 
-	## A form that posts `fields` (hidden) to `action`, as a button saying `label`.
-	button : Str, List((Str, Str)), Str -> Str
-	button = |action, fields, label| Look.button_with("", "", action, fields, label)
-
-	## A form's button as `button` draws it, with a class on its form (`act-primary`, `act-danger`;
-	## "" for none) and an icon before its label ("" for none).
+	## A form that posts `fields` (hidden) to `action`, as a button saying `label`, with a class on
+	## its form (`act-primary`, `act-danger`; "" for none) and an icon before its label ("" for none).
 	button_with : Str, Str, Str, List((Str, Str)), Str -> Str
 	button_with = |class, symbol, action, fields, label| {
 		hidden = fields.map(|(name, value)| "<input type=\"hidden\" name=\"${escape(name)}\" value=\"${escape(value)}\">")
@@ -208,7 +193,7 @@ Look := [].{
 
 	## The rules every admin page shares, part by part (the dev mailbox's, the
 	## tables admin's), in the order a stylesheet has them: each page's stylesheet puts its own rules
-	## among them (`Look.stylesheet`, `AdminHtml`'s).
+	## among them (`Look.document`'s, `AdminHtml`'s).
 	Shared : { tokens : Str, shell : Str, top : Str, panels : Str, tables : Str, buttons : Str, empty : Str, narrower : Str }
 
 	shared : Shared
@@ -368,15 +353,16 @@ Look := [].{
 		),
 	}
 
-	## The tables admin's own rules (`stylesheet`'s, after the shared ones): what a console's
+	## The tables admin's own rules (`document`'s, after the shared ones): what a console's
 	## stylesheet adds for its pages (`Console`, D-167).
 	tables_rules : Str
 	tables_rules = own
 
-	## The tables admin's stylesheet: the shared rules, then its own.
-	stylesheet : Str
-	stylesheet = Str.join_with([Look.shared.tokens, Look.shared.shell, Look.shared.top, Look.shared.panels, Look.shared.tables, Look.shared.buttons, Look.shared.empty, Look.shared.narrower, own], "")
 }
+
+## The tables admin's stylesheet, as `document` writes it: the shared rules, then its own.
+stylesheet : Str
+stylesheet = Str.join_with([Look.shared.tokens, Look.shared.shell, Look.shared.top, Look.shared.panels, Look.shared.tables, Look.shared.buttons, Look.shared.empty, Look.shared.narrower, own], "")
 
 ## The tables admin's own rules: a trail in an eyebrow, its forms, a list's search, filters and
 ## pages, a row's fields.
@@ -553,8 +539,6 @@ expect Look.back_to_app([{ name: "host", value: "example.com" }, { name: "refere
 # From nowhere, or another site: the front page, what was remembered forgotten.
 expect Look.back_to_app([{ name: "host", value: "example.com" }, { name: "cookie", value: "rocx_back=/posts" }], "/admin/jobs") == { href: "/", headers: [{ name: "set-cookie", value: "rocx_back=; Path=/admin/jobs; HttpOnly; SameSite=Lax; Max-Age=0" }] }
 expect Look.back_to_app([{ name: "host", value: "example.com" }, { name: "referer", value: "https://example.com.evil.example/posts" }], "/admin/jobs") == { href: "/", headers: [] }
-expect Look.back_link({ label: "", href: "" }) == ""
-expect Look.back_link({ label: "Acme <Status>", href: "/admin?a=1&b=2" }).starts_with("<a class=\"back\" href=\"/admin?a=1&amp;b=2\"><svg") and Look.back_link({ label: "Acme <Status>", href: "/admin" }).ends_with("<span class=\"label\">Acme &lt;Status&gt;</span></a>")
 expect Look.nav_link({ href: "/db?table=a&b", icon: "", tone: "good", label: "A", count: "", on: Bool.True }) == "<a href=\"/db?table=a&amp;b\" aria-current=\"page\"><i class=\"dot tone-good\"></i><span class=\"label\">A</span></a>"
 expect Look.icon("plus").contains("<path d=\"M12 5v14M5 12h14\"/>") and Look.icon("nothing").contains("aria-hidden=\"true\"></svg>")
 

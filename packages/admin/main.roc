@@ -17,4 +17,4 @@
 ##
 ## It names the server platform, for the consoles' server code; the browser's half sees the
 ## modules both halves can compile (`browser.roc`). See README.md.
-package [Admin, AdminHtml, Catalog, Console, Form, Jobs, JobsView, Listing, Look, Paging, Sql, Tables, TablesView, Widget] { jobs: "../jobs/main.roc", pf: platform "../../server/platform/main.roc" }
+package [Admin, AdminHtml, Catalog, Console, Form, Jobs, JobsView, Listing, Look, Paging, Sql, Tables, TablesView, Widget] { crypto: "../crypto/main.roc", jobs: "../jobs/main.roc", pf: platform "../../server/platform/main.roc", time: "../time/main.roc" }

@@ -1,3 +1,4 @@
+import pf.Server
 import pf.Tcp
 import crypto.Base64
 
@@ -28,8 +29,8 @@ Smtp := [].{
 				user_info = Str.join_with(parts.drop_last(1), "@")
 				(user, password) =
 					match user_info.split_first(":") {
-						Ok({ before, after }) => (decoded(before), decoded(after))
-						Err(_) => (decoded(user_info), "")
+						Ok({ before, after }) => (Server.decode_segment(before), Server.decode_segment(after))
+						Err(_) => (Server.decode_segment(user_info), "")
 					}
 				asked =
 					if query.contains("tls=required") {
@@ -226,55 +227,13 @@ prefix = |bytes, count| {
 stuffed : Str -> Str
 stuffed = |data| Str.join_with(data.split_on("\r\n").map(|line| if (line.starts_with(".")) ".${line}" else line), "\r\n")
 
-## `%XX` as the byte it stands for: a user or a password in a URL.
-decoded : Str -> Str
-decoded = |text| {
-	bytes = text.to_utf8()
-	var $out = []
-	var $at = 0
-	while $at < bytes.len() {
-		here = bytes.get($at) ?? 0
-		escaped =
-			if here == '%' {
-				match (hex(bytes.get($at + 1) ?? 0), hex(bytes.get($at + 2) ?? 0)) {
-					(Ok(high), Ok(low)) => Ok(high * 16 + low)
-					_ => Err(NotEscaped)
-				}
-			} else {
-				Err(NotEscaped)
-			}
-		match escaped {
-			Ok(value) => {
-				$out = $out.append(value)
-				$at = $at + 3
-			}
-			Err(_) => {
-				$out = $out.append(here)
-				$at = $at + 1
-			}
-		}
-	}
-	Str.from_utf8_lossy($out)
-}
-
-hex : U8 -> Try(U8, [NotHex])
-hex = |digit|
-	if digit >= '0' and digit <= '9' {
-		Ok(digit - '0')
-	} else if digit >= 'a' and digit <= 'f' {
-		Ok(digit - 'a' + 10)
-	} else if digit >= 'A' and digit <= 'F' {
-		Ok(digit - 'A' + 10)
-	} else {
-		Err(NotHex)
-	}
-
 expect Smtp.parse("smtp://127.0.0.1:2525") == Ok({ tls: Never, host: "127.0.0.1", port: 2525, user: "", password: "" })
 expect Smtp.parse("smtp://u:p@mail.example.com:587") == Ok({ tls: Required, host: "mail.example.com", port: 587, user: "u", password: "p" })
 expect Smtp.parse("smtp://u:p@mail.example.com").map_ok(|url| (url.tls, url.port)) == Ok((Required, 25))
 expect Smtp.parse("smtp://u:p@127.0.0.1:2525?tls=never").map_ok(|url| url.tls) == Ok(Never)
 expect Smtp.parse("smtp://u:p@mail.example.com?tls=opportunistic").map_ok(|url| url.tls) == Ok(Opportunistic)
 expect Smtp.parse("smtp://ada%40x:p%3Ass@mail.example.com?tls=required") == Ok({ tls: Required, host: "mail.example.com", port: 587, user: "ada@x", password: "p:ss" })
+expect Smtp.parse("smtp://ada:p%+f+1@mail.example.com").map_ok(|it| it.password) == Ok("p%+f+1")
 expect Smtp.parse("smtps://u:p@mail.example.com") == Ok({ tls: Implicit, host: "mail.example.com", port: 465, user: "u", password: "p" })
 expect Smtp.parse("http://nope").is_err()
 expect stuffed("a\r\n.b\r\n..c") == "a\r\n..b\r\n...c"

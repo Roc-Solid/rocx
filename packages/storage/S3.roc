@@ -1,4 +1,5 @@
 import pf.Http
+import pf.Server
 import pf.Time
 import SigV4
 
@@ -254,8 +255,8 @@ S3 := [].{
 			}
 		(access_key, secret_key) =
 			match user_info.split_first(":") {
-				Ok({ before, after }) => (percent_decoded(before), percent_decoded(after))
-				Err(_) => (percent_decoded(user_info), "")
+				Ok({ before, after }) => (Server.decode_segment(before), Server.decode_segment(after))
+				Err(_) => (Server.decode_segment(user_info), "")
 			}
 		(place, query) =
 			match located_at.split_first("?") {
@@ -270,7 +271,7 @@ S3 := [].{
 		params = query.split_on("&").keep_if(|pair| !pair.is_empty()).map(
 			|pair|
 				match pair.split_first("=") {
-					Ok({ before, after }) => { name: before, value: percent_decoded(after) }
+					Ok({ before, after }) => { name: before, value: Server.decode_segment(after) }
 					Err(_) => { name: pair, value: "" }
 				},
 		)
@@ -449,49 +450,6 @@ whole_size = |range|
 		Err(_) => Err(Unknown)
 	}
 
-## A URL's part as the text it stands for: `%XX` decoded (anything else, `%` too, as it is).
-percent_decoded : Str -> Str
-percent_decoded = |encoded| {
-	bytes = encoded.to_utf8()
-	var $out = []
-	var $at = 0.U64
-	while $at < bytes.len() {
-		byte = bytes.get($at) ?? 0
-		decoded =
-			if byte == '%' {
-				match (hex_value(bytes.get($at + 1) ?? 0), hex_value(bytes.get($at + 2) ?? 0)) {
-					(Ok(high), Ok(low)) => Ok(high * 16 + low)
-					_ => Err(NotEscaped)
-				}
-			} else {
-				Err(NotEscaped)
-			}
-		match decoded {
-			Ok(value) => {
-				$out = $out.append(value)
-				$at = $at + 3
-			}
-			Err(_) => {
-				$out = $out.append(byte)
-				$at = $at + 1
-			}
-		}
-	}
-	Str.from_utf8_lossy($out)
-}
-
-hex_value : U8 -> Try(U8, [NotHex])
-hex_value = |digit|
-	if digit >= '0' and digit <= '9' {
-		Ok(digit - '0')
-	} else if digit >= 'a' and digit <= 'f' {
-		Ok(digit - 'a' + 10)
-	} else if digit >= 'A' and digit <= 'F' {
-		Ok(digit - 'A' + 10)
-	} else {
-		Err(NotHex)
-	}
-
 local : S3.Config
 local = { credentials: { access_key: "rocx", secret_key: "secret/with+odd@chars", region: "us-east-1" }, origin: "http://127.0.0.1:9000", bucket_path: "/uploads" }
 
@@ -521,4 +479,4 @@ expect unquoted("\"9b2cf535f27731c974343645a3985328\"") == "9b2cf535f27731c97434
 expect whole_size("bytes 0-9/1234") == Ok(1234)
 expect path_of(local, "videos/41") == "/uploads/videos/41"
 expect passed_on([{ name: "range", value: "bytes=0-9" }, { name: "Cookie", value: "a=b" }, { name: "If-None-Match", value: "\"x\"" }]) == [{ name: "range", value: "bytes=0-9" }, { name: "If-None-Match", value: "\"x\"" }]
-expect percent_decoded("a%2Fb%zz%") == "a/b%zz%"
+expect Server.decode_segment("a%2Fb%zz%") == "a/b%zz%"

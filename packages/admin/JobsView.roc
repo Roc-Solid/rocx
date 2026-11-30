@@ -1,3 +1,6 @@
+import crypto.Percent
+import time.Date
+
 ## The jobs console's data, as its endpoints send it and its pages show it (packages/admin's jobs
 ## tree, `Jobs/routes/`, D-167), and the words and numbers its pages say: on no platform, so the
 ## browser's half has it too. Times are milliseconds since the epoch, 0 for none; a text that isn't
@@ -109,26 +112,9 @@ JobsView := [].{
 	## A moment as `2026-11-21 14:05:03 UTC`.
 	moment : I64 -> Str
 	moment = |ms| {
-		seconds = ms // 1000
-		of_day = seconds % 86400
-		date = JobsView.civil(seconds // 86400)
-		"${date.year.to_str()}-${two(date.month)}-${two(date.day)} ${two(of_day // 3600)}:${two(of_day % 3600 // 60)}:${two(of_day % 60)} UTC"
-	}
-
-	## The date `days` after 1970-01-01, in the proleptic Gregorian calendar (Howard Hinnant's
-	## `civil_from_days`).
-	civil : I64 -> { year : I64, month : I64, day : I64 }
-	civil = |days| {
-		z = days + 719468
-		era = (if (z >= 0) z else z - 146096) // 146097
-		doe = z - era * 146097
-		yoe = (doe - doe // 1460 + doe // 36524 - doe // 146096) // 365
-		doy = doe - (365 * yoe + yoe // 4 - yoe // 100)
-		mp = (5 * doy + 2) // 153
-		day = doy - (153 * mp + 2) // 5 + 1
-		month = if (mp < 10) mp + 3 else mp - 9
-		year = yoe + era * 400
-		{ year: if (month <= 2) year + 1 else year, month, day }
+		date = Date.from_millis_since_epoch(ms)
+		of_day = (ms - Date.to_days_since_epoch(date) * 86_400_000) // 1000
+		"${Date.to_iso_str(date)} ${two(of_day // 3600)}:${two(of_day % 3600 // 60)}:${two(of_day % 60)} UTC"
 	}
 
 	## A text's first line, 140 bytes at most (an error, in a table).
@@ -337,8 +323,8 @@ JobsView := [].{
 		found = text.split_on("&").keep_oks(
 			|pair|
 				match pair.split_first("=") {
-					Ok({ before, after }) => if (decoded(before) == name) Ok(decoded(after)) else Err(Elsewhere)
-					Err(_) => if (decoded(pair) == name) Ok("") else Err(Elsewhere)
+					Ok({ before, after }) => if (Percent.form_decode(before) == name) Ok(Percent.form_decode(after)) else Err(Elsewhere)
+					Err(_) => if (Percent.form_decode(pair) == name) Ok("") else Err(Elsewhere)
 				},
 		)
 		found.first() ?? ""
@@ -351,8 +337,8 @@ JobsView := [].{
 			text.split_on("&").drop_if(
 				|pair|
 					match pair.split_first("=") {
-						Ok({ before, .. }) => decoded(before) == name
-						Err(_) => pair.is_empty() or decoded(pair) == name
+						Ok({ before, .. }) => Percent.form_decode(before) == name
+						Err(_) => pair.is_empty() or Percent.form_decode(pair) == name
 					},
 			),
 			"&",
@@ -394,42 +380,6 @@ ends_literal = |byte| is_space(byte) or byte == ',' or byte == '}' or byte == ']
 indent : U64 -> List(U8)
 indent = |depth| [10].concat(List.repeat(' ', depth * 2))
 
-## A query's name or value as it was written: `+` a space, `%XX` its byte; a `%` that isn't one as
-## it is.
-decoded : Str -> Str
-decoded = |text| {
-	bytes = text.to_utf8()
-	var $out = []
-	var $i = 0
-	while $i < bytes.len() {
-		byte = bytes.get($i) ?? ' '
-		if byte == '+' {
-			$out = $out.append(' ')
-			$i = $i + 1
-		} else if byte == '%' and $i + 2 < bytes.len() and hex_value(bytes.get($i + 1) ?? 'x') < 16 and hex_value(bytes.get($i + 2) ?? 'x') < 16 {
-			$out = $out.append(hex_value(bytes.get($i + 1) ?? '0') * 16 + hex_value(bytes.get($i + 2) ?? '0'))
-			$i = $i + 3
-		} else {
-			$out = $out.append(byte)
-			$i = $i + 1
-		}
-	}
-	Str.from_utf8_lossy($out)
-}
-
-## A hex digit's value; 16 for a byte that isn't one.
-hex_value : U8 -> U8
-hex_value = |byte|
-	if byte >= '0' and byte <= '9' {
-		byte - '0'
-	} else if byte >= 'a' and byte <= 'f' {
-		byte - 'a' + 10
-	} else if byte >= 'A' and byte <= 'F' {
-		byte - 'A' + 10
-	} else {
-		16
-	}
-
 ## A query's name or value, as a URL has it: letters, digits and `-._~` as they are, the rest as
 ## `%XX`.
 encoded : Str -> Str
@@ -461,7 +411,7 @@ expect JobsView.relative(10_000, 5_000) == "in 5 s"
 expect JobsView.relative(0, 180_000) == "3 min ago"
 expect JobsView.relative(1_000, 1_500) == "now"
 expect JobsView.moment(1_763_733_903_000) == "2025-11-21 14:05:03 UTC"
-expect JobsView.civil(19782) == { year: 2024, month: 2, day: 29 }
+expect JobsView.moment(951_782_400_000) == "2000-02-29 00:00:00 UTC" and JobsView.moment(-1) == "1969-12-31 23:59:59 UTC"
 expect JobsView.query([("state", "failed"), ("kind", ""), ("before", "12")]) == "?state=failed&before=12"
 expect JobsView.query([("kind", "send email")]) == "?kind=send%20email"
 expect JobsView.query([]) == ""

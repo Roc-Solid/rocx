@@ -1,6 +1,7 @@
 import crypto.Hex
 import crypto.Hmac
 import crypto.Sha256
+import time.Date
 
 ## AWS Signature Version 4 as S3 wants it (rustfs, R2 and AWS alike): a request's `Authorization`
 ## header, and presigned URLs. Pure: `S3` signs here and sends with the server platform's
@@ -284,27 +285,9 @@ squeezed = |text| {
 	Str.from_utf8_lossy($out)
 }
 
+## A moment's day as SigV4 writes it: `20130524`, in UTC.
 amz_day : U64 -> Str
-amz_day = |ms| {
-	date = civil((ms // 1000 // 86400).to_i64_wrap())
-	"${digits(date.year.to_u64_wrap(), 4)}${digits(date.month.to_u64_wrap(), 2)}${digits(date.day.to_u64_wrap(), 2)}"
-}
-
-## The year, month (1–12) and day (1–31) of a day counted from 1970-01-01, in the proleptic
-## Gregorian calendar (Howard Hinnant's algorithm; the server platform's `Calendar` has the same).
-civil : I64 -> { year : I64, month : I64, day : I64 }
-civil = |days| {
-	z = days + 719468
-	era = (if (z >= 0) z else z - 146096) // 146097
-	doe = z - era * 146097
-	yoe = (doe - doe // 1460 + doe // 36524 - doe // 146096) // 365
-	doy = doe - (365 * yoe + yoe // 4 - yoe // 100)
-	mp = (5 * doy + 2) // 153
-	day = doy - (153 * mp + 2) // 5 + 1
-	month = if (mp < 10) mp + 3 else mp - 9
-	year = yoe + era * 400
-	{ year: if (month <= 2) year + 1 else year, month, day }
-}
+amz_day = |ms| Date.from_millis_since_epoch(ms.to_i64_wrap()).to_iso_str().replace_each("-", "")
 
 ## `value` in decimal, zero-padded to `width` digits.
 digits : U64, U64 -> Str

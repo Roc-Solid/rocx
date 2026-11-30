@@ -1,5 +1,5 @@
 import pf.Html
-import intl.Date
+import time.Date
 import intl.Locales
 import intl.Plural
 import intl.Catalog
@@ -391,7 +391,6 @@ view! = |_|
 						<tr><td><code>Locales</code></td><td>each starter locale's data: <code>en</code>, <code>en_gb</code>, <code>de</code>, <code>fr</code>, <code>es</code>, <code>pl</code>, <code>cs</code>, <code>ru</code>, <code>ar</code>, <code>ja</code>, and <code>all</code></td></tr>
 						<tr><td><code>Plural</code></td><td>CLDR's categories, each language's cardinal and ordinal rules, and <code>Forms</code>, a word for each category</td></tr>
 						<tr><td><code>NumberFormat</code></td><td>numbers by a locale's <code>Symbols</code>: grouping, fraction digits (<code>Options</code>, <code>defaults</code>), percent, compact, currency</td></tr>
-						<tr><td><code>Date</code></td><td>a day on the calendar: <code>Date.ymd(2026, 11, 21)</code>, days since 1970, weekdays, adding days and months, <code>parse_iso</code>, <code>to_iso</code></td></tr>
 						<tr><td><code>DateFormat</code></td><td>dates and times by CLDR's patterns (<code>d MMMM y</code>), in four styles</td></tr>
 						<tr><td><code>RelativeTime</code></td><td>"in 3 days", "3 dni temu"; <code>between(ms)</code>, the unit a difference is said in</td></tr>
 						<tr><td><code>Message</code></td><td>the ICU subset above: <code>parse</code>, <code>format</code>, <code>names</code>, <code>Arg</code></td></tr>

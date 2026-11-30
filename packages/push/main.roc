@@ -15,4 +15,4 @@
 ## which call `Push.key_route!`, `subscribe_route!` and `unsubscribe_route!` (D-116). The browser's
 ## half sees the modules on no platform (`browser.roc`); `<PushButton>` is in `components/`, which
 ## `rocx build` copies into an app. See README.md and PROPOSALS.md.
-package [Delivery, Ece, Notification, Options, Push, PushState, PushStore, Subscription, Vapid, WebPush] { crypto: "../crypto/main.roc", jobs: "../jobs/main.roc", pf: platform "../../server/platform/main.roc" }
+package [Delivery, Ece, Notification, Options, Push, PushState, PushStore, Subscription, Vapid, WebPush] { crypto: "../crypto/main.roc", jobs: "../jobs/main.roc", pf: platform "../../server/platform/main.roc", time: "../time/main.roc" }

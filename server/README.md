@@ -837,7 +837,7 @@ and then:
   multipart.
 
 The body's type is the rules' record, the endpoint's arg, so it is a type JSON reads and writes (a
-forms `Date` is its text; a `Try(x, [Missing])` field is one JSON may leave out). `.send!(arg)`
+day, packages/time's `Date`, is its text; a `Try(x, [Missing])` field is one JSON may leave out). `.send!(arg)`
 and an action send it as JSON, which the rules read again. `post_body` must be `Module.name` (Api
 copies it, and imports no route file), and only `post!`, `put!` and `patch!` have one; rocx build
 says so at its line. A handler refuses what only it can check with the same shape:

@@ -1,0 +1,131 @@
+import pf.Html
+import time.Date
+import time.Moment
+import ../../../Ui/Heading
+import ../../../Ui/Code
+import ../../../Generated/Paths
+import ../../../Ui/PageHero
+import ../../../Ui/TableWrap
+
+## The time package: installing it, a day (`Date`) with its calls worked as the page renders, a day
+## in a form and in JSON, a moment's formats (`Moment`), the phone, and what isn't here. Static.
+meta = {
+	title: "Time",
+	description: "The time package for Roc Solid apps: one Date (a day, read and written as ISO 8601, in forms and JSON, counted from 1970 both ways, moved by days and months) and a moment's formats (ISO 8601, HTTP dates, email dates), in plain Roc on no platform.",
+	toc: [
+		{ id: "install", label: "Installing it" },
+		{ id: "day", label: "A day" },
+		{ id: "forms", label: "In a form and in JSON" },
+		{ id: "moment", label: "A moment" },
+		{ id: "phone", label: "On a phone" },
+		{ id: "limits", label: "What isn't here" },
+	],
+}
+
+view! = |_|
+	<>
+		<NoHydration>
+			<PageHero
+				kicker={[<>{"The ecosystem · "}</>, <code>packages/time</code>]}
+				title="Days and moments, in Roc"
+			>
+				One <code>Date</code>: a due date, a birthday, the day a chart's point is on. Read and written as
+				<code>2026-11-21</code>, in a form and in JSON, counted from 1970 both ways, moved by days and months,
+				compared and sorted. And a moment's formats: ISO 8601, HTTP's dates and email's. The package is plain
+				Roc on no platform, so the server, a page in the browser and an <code>expect</code> count the same.
+			</PageHero>
+
+			<Heading id="install">Installing it</Heading>
+			<p>Name the package in your app's header, beside the platform:</p>
+			<Code
+				title="main.roc's header"
+				source={"app [program] { pf: platform \"../server/platform/main.roc\", time: \"../packages/time/main.roc\" }"}
+				numbers={Bool.False}
+			/>
+			<p>
+				Then <code>import time.Date</code> and <code>import time.Moment</code> where you use them.
+				<a href={Paths.ecosystem_forms}>Forms</a> and <a href={Paths.ecosystem_intl}>intl</a> name the package
+				themselves, so an app that only passes their days along doesn't have to.
+			</p>
+
+			<Heading id="day">A day</Heading>
+			<Code
+				title="A due date"
+				source={"due = Date.from_iso_str(\"2026-12-01\")?   # Err(InvalidDateFormat) for \"2026-02-30\"\nleft = Date.days_between(today, due)   # 3, three days before it\nstate = if (due < today) Overdue else Open"}
+				numbers={Bool.False}
+			/>
+			<p>
+				A <code>Date</code> is a year, a month (1 for January) and a day, with no time and no zone, in the
+				proleptic Gregorian calendar: <code>date.year</code>, <code>date.month</code>, <code>date.day</code>.
+				Days compare with <code>{"=="}</code>, <code>{"<"}</code> and <code>{">"}</code>, and sort. Each call below is
+				worked as this page renders:
+			</p>
+			<TableWrap>
+				<table>
+					<thead><tr><th>Call</th><th>Gives</th></tr></thead>
+					<tbody>
+						<tr><td><code>Date.ymd(2026, 2, 30)</code>: a day past its month's end rolls over</td><td><code>{Date.to_iso_str(Date.ymd(2026, 2, 30))}</code></td></tr>
+						<tr><td><code>Date.ymd(2026, 1, 31).add_months(1)</code>: the day kept in its month</td><td><code>{Date.to_iso_str(Date.ymd(2026, 1, 31).add_months(1))}</code></td></tr>
+						<tr><td><code>Date.ymd(2024, 2, 28).add_days(1)</code></td><td><code>{Date.to_iso_str(Date.ymd(2024, 2, 28).add_days(1))}</code></td></tr>
+						<tr><td><code>Date.days_between(Date.ymd(2026, 11, 21), Date.ymd(2026, 12, 25))</code></td><td><code>{Date.days_between(Date.ymd(2026, 11, 21), Date.ymd(2026, 12, 25)).to_str()}</code></td></tr>
+						<tr><td><code>Date.to_days_since_epoch(Date.ymd(1969, 12, 31))</code>: days before 1970 count down</td><td><code>{Date.to_days_since_epoch(Date.ymd(1969, 12, 31)).to_str()}</code></td></tr>
+						<tr><td><code>Date.from_days_since_epoch(20778)</code></td><td><code>{Date.to_iso_str(Date.from_days_since_epoch(20778))}</code></td></tr>
+						<tr><td><code>Date.weekday(Date.ymd(2026, 11, 22))</code>: 0 is Sunday</td><td><code>{Date.weekday(Date.ymd(2026, 11, 22)).to_str()}</code></td></tr>
+						<tr><td><code>Date.from_millis_since_epoch(1795211647000)</code>: a moment's day, in UTC</td><td><code>{Date.to_iso_str(Date.from_millis_since_epoch(1795211647000))}</code></td></tr>
+					</tbody>
+				</table>
+			</TableWrap>
+			<p>
+				<code>from_iso_str</code> reads only a real day, written as ISO 8601 writes it and
+				<code>{"<input type=\"date\">"}</code> sends it: <code>2026-02-30</code> isn't one, nor
+				<code>2026-2-28</code>, nor text with a space around it. The package's <code>README.md</code>
+				(<code>packages/time/</code>) lists every function's type.
+			</p>
+
+			<Heading id="forms">In a form and in JSON</Heading>
+			<p>
+				A <code>Date</code> is read and written as its text, <code>"2026-11-21"</code>, by JSON and by a form's
+				fields, so a record that holds one is an endpoint's body like any other.
+				<a href={Paths.ecosystem_forms}>The forms package</a>'s <code>Value.date</code> reads a field into one,
+				with <code>Min</code> and <code>Max</code>, and <a href={Paths.ecosystem_intl}>intl</a> writes one as a
+				reader's language does: <code>intl.day(date, Long)</code> is "January 5, 2026" in English and
+				"5 stycznia 2026" in Polish.
+			</p>
+
+			<Heading id="moment">A moment</Heading>
+			<p>
+				<code>Moment</code> writes and reads milliseconds since 1970-01-01 at midnight UTC, as the platforms'
+				<code>{"Time.now_millis!({})"}</code> gives them, in the formats that carry one. Each writes UTC:
+			</p>
+			<TableWrap>
+				<table>
+					<thead><tr><th>Call</th><th>Gives</th></tr></thead>
+					<tbody>
+						<tr><td><code>Moment.to_iso_str(ms)</code>: ISO 8601, as JSON and JavaScript write it</td><td><code>{Moment.to_iso_str(1795211647250)}</code></td></tr>
+						<tr><td><code>Moment.to_http_date(ms)</code>: HTTP's headers (<code>Expires</code>, <code>Retry-After</code>)</td><td><code>{Moment.to_http_date(1795211647250)}</code></td></tr>
+						<tr><td><code>Moment.to_email_date(ms)</code>: an email's <code>Date:</code> (RFC 5322)</td><td><code>{Moment.to_email_date(1795211647250)}</code></td></tr>
+					</tbody>
+				</table>
+			</TableWrap>
+			<p>
+				<code>Moment.from_iso_str</code> reads ISO 8601 back, with its zone (<code>Z</code>,
+				<code>+01:00</code>); text with no zone isn't a moment. <code>Moment.from_http_date</code> reads an HTTP
+				date, as <a href={Paths.ecosystem_push}>the push package</a> reads a push service's
+				<code>Retry-After</code>.
+			</p>
+
+			<Heading id="phone">On a phone</Heading>
+			<p>
+				Pure Roc runs the same everywhere: in the browser, on Android and on iOS a <code>Date</code> is the same
+				day and a <code>Moment</code> the same text. Nothing here reaches past Roc, so a phone has nothing to
+				answer.
+			</p>
+
+			<Heading id="limits">What isn't here</Heading>
+			<ul>
+				<li>Time zones by name (<code>Europe/Warsaw</code>): intl writes a moment at a fixed offset (<code>in_offset</code>).</li>
+				<li>A time of day on its own, durations, ISO weeks and days of the year: not yet.</li>
+				<li>A cookie's <code>Expires</code> is the server platform's own (<code>Server.set_cookie</code>), since a platform can't import a package.</li>
+			</ul>
+		</NoHydration>
+	</>

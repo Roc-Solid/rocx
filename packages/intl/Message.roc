@@ -2,7 +2,7 @@ import Plural
 import NumberFormat
 import DateFormat
 import Locales
-import Date
+import time.Date
 
 ## A translated message, in a subset of ICU MessageFormat (what translators' tools read and write):
 ##
@@ -115,7 +115,7 @@ written = |message, scope|
 			match argument(scope, name) {
 				Ok(Moment(ms)) => DateFormat.date(scope.data.dates, DateFormat.fields(ms, scope.offset), style)
 				Ok(Text(text)) =>
-					match Date.parse_iso(text) {
+					match Date.from_iso_str(text.trim()) {
 						Ok(day) => DateFormat.date(scope.data.dates, DateFormat.of_date(day), style)
 						Err(_) => text
 					}

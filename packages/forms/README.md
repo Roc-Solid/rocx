@@ -41,8 +41,7 @@ add to `App.program`.
 app [program] { forms: "../packages/forms/main.roc", pf: platform "../server/platform/main.roc" }
 ```
 
-Then import what you need: `import forms.Form` (and `Value`, `Issues`, `Date`, `Regex`) in any
-module, and `import forms.LiveForm`, `forms.TextField`, `forms.CheckboxField` or
+Then import what you need: `import forms.Form` (and `Value`, `Issues`, `Regex`) in any module, and `import forms.LiveForm`, `forms.TextField`, `forms.CheckboxField` or
 `forms.IssueSummary` in a `.rocx` file.
 
 ## A whole example: one schema, a page, an endpoint
@@ -104,7 +103,8 @@ post! = |{ body, .. }| Ok({ welcome: "Welcome, ${body.name}" })
 The rules are a value of a module (`Signup.form`), which `Generated/Api` imports with the types the
 handler names. A handler refuses what only it can check (a name already taken) with the same shape:
 `Err(Issues.refusal([Issues.at_field("name", Custom("taken", "That name is taken"))]))`. The form's
-record is the endpoint's arg, read and written as JSON like any other. A `Date` is its text.
+record is the endpoint's arg, read and written as JSON like any other. A day (packages/time's
+`Date`) is its text.
 
 **The page** checks the same form as it is typed (`LiveForm`), and shows the endpoint's issues
 when it refuses. This works with the runtime (the form is sent with `fetch`, and the page stays)
@@ -165,7 +165,6 @@ the server's run the same code, and a test runs it with nothing else.
 | `Form` | a form: fields by name (`Form.text`, `int`, `dec`, `checkbox`, `choice`, `date`, `field`, `optional`, `list`, `always`), put together with Roc's record builder; `.check`, `.check_at` (across fields), `.map`, `.try_map`, `.message`; `.parse(posted)`, `.parse_body(body)`, `.issues(posted)`; `.attributes(name)` and `.json_schema()`; `.names()`, `.is_list(name)`, `.secrets()`; `Form.decode(body)` |
 | `Value` | one value, read and checked: `Value.text(checks)`, `int`, `dec`, `checkbox`, `choice`, `date`; `.check`, `.map`, `.try_map`, `.parse(raw)`; `.attributes()`, `.schema()`, `.is_required()` |
 | `Issues` | what is wrong: `Issues.Issue` (`field`, `code`, `message`), `Issues.Code`; `at_field`; `english`, `key` and `params` (for translations); `at`, `under`, `messages`; `to_json`, `from_json`, `refusal`, `from_problem` |
-| `Date` | a day, as `<input type="date">` sends it: `from_str`, `to_str`, `year`, `month`, `day`, `days` (since 1970-01-01) and `from_days` (back), `days_between`, `is_before`, `is_after`; read and written as its text (`"2026-11-21"`) by JSON and by a form's fields, so a record that holds one can be an endpoint's body |
 | `Regex` | regular expressions in plain Roc, in linear time: `compile`, `must`, `source`, `matches`, `found_in`, `find`, `find_all` |
 
 `roc test packages/forms/main.roc` runs their `expect`s.
@@ -189,7 +188,7 @@ takes `""` or an address.
 | `Value.dec(checks)` | `Dec`: `2.5`, `.5`, `-0.75`; a `.` before the decimals, no exponent | `Min(x)`, `Max(x)`, `Step(x)` |
 | `Value.checkbox(checks)` | `Bool`: sent or not | `[Required]`: it must be ticked |
 | `Value.choice(options)` | what the chosen option stands for: `[("free", Free), ("pro", Pro)]` reads `"pro"` as `Pro` | one of them |
-| `Value.date(checks)` | `Date`: `2026-11-21` | `Min("2026-01-01")`, `Max(…)` |
+| `Value.date(checks)` | packages/time's `Date`: `2026-11-21` | `Min("2026-01-01")`, `Max(…)` |
 
 An empty number, choice or day is `Required`. A bad pattern, or a bad day in a date's `Min` or
 `Max`, crashes where the value is made. Roc computes a top-level value while the app compiles, so

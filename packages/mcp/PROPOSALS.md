@@ -1,26 +1,10 @@
 # Proposals: what packages/mcp needs outside its folder
 
-Proposals 1 and 2 are done. The others are written up, not built: the package works today without
-them, with the workaround each one names. Tried in scratch apps built with `rocx build` on the server
-platform, and talked to by the MCP Inspector's CLI and the TypeScript SDK's v2 client.
+These are written up, not built: the package works today without them, with the workaround each
+one names. Tried in scratch apps built with `rocx build` on the server platform, and talked to by
+the MCP Inspector's CLI and the TypeScript SDK's v2 client.
 
-## 1. Server-only modules in packages
-
-**Done (D-033).** The package names the server platform: `main.roc` lists `McpHttp` with the
-protocol's modules, and `browser.roc` lists the protocol's alone, which the browser's copy of the
-app names instead. Apps write `import mcp.McpHttp`, and nothing is copied into the app.
-Roc wants the app's platform and the package's at one path, as for every package that names a
-platform.
-
-## 2. A route file may serve tools made from the app's endpoints
-
-**Done, differently (D-037, D-103).** `Generated/Api` is the app's contract and imports no route
-file; `Generated/Handlers` imports the route files with endpoints. So a route of `respond!` alone
-(`routes/mcp/+server.roc`) may import a module that makes tools from `Api`'s endpoints.
-`McpHttp.middleware` is gone: the MCP server is a route, and its folder's `+middleware.roc` decides
-who may ask.
-
-## 3. `Api.tags`, and an endpoint's doc comment
+## 1. `Api.tags`, and an endpoint's doc comment
 
 **Problem.** A tag union's schema needs the names of its tags: `OpenApi.body(endpoint, tags)` tries
 each name rocx found in the app's code. rocx writes that list only inside `Api.openapi`, as a local
@@ -53,7 +37,7 @@ Then: `McpHttp.endpoint(Api.post_api_convert, { name: "convert", description: Ap
 
 **Undo.** Drop the two members; `openapi` keeps its local list.
 
-## 4. One type read with `Json` and described with `OpenApi` (the compiler)
+## 2. One type read with `Json` and described with `OpenApi` (the compiler)
 
 **Problem.** A generic function can't both decode a type variable with `Json` and describe it with
 `OpenApi`'s format: each is a `parser_for` constraint on the same variable, at a different format,
@@ -71,7 +55,7 @@ already are for concrete types. Then the argument goes. Nothing to change in the
 
 **Undo.** Not applicable.
 
-## 5. OAuth: tokens for MCP clients
+## 3. OAuth: tokens for MCP clients
 
 **Problem.** MCP's authorization is OAuth 2.1 (2026-07-28: optional, but HTTP servers SHOULD). A
 client that gets 401 reads `WWW-Authenticate: Bearer resource_metadata="…"`, fetches the protected
@@ -121,4 +105,4 @@ guarded : (Str => Try({ subject : Str, scopes : List(Str) }, [Invalid])), { reso
 3. **Earlier MCP.** The current Inspector CLI (2.16.0) and SDK v1 still speak 2025-11-25 by
    default, so both eras are served. Drop the earlier one once clients default to 2026-07-28?
 4. **Name.** `mcp` for the package, `McpHttp` for the HTTP side. Fine, or `Mcp.Http`-style names,
-   now that the HTTP side is part of the package (proposal 1)?
+   now that the HTTP side is part of the package?

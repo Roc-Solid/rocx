@@ -8,4 +8,4 @@
 ##
 ## It names the server platform (the host keeps `file:` and `memory:` buckets' objects), so only an
 ## app on it names this package. See README.md.
-package [Storage] { crypto: "../crypto/main.roc", pf: platform "../../server/platform/main.roc" }
+package [Storage] { crypto: "../crypto/main.roc", pf: platform "../../server/platform/main.roc", time: "../time/main.roc" }

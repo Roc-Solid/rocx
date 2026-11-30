@@ -1,7 +1,7 @@
 # packages/testing: proposals
 
-What this package needs from outside `packages/testing/`, written up instead of built (sections 1
-and 11 are done): each is a change to the platform, the host, the runtime or the `rocx` CLI.
+What this package needs from outside `packages/testing/`, written up instead of built (the
+sections keep the numbers they were written with; 1 and 11 landed): each is a change to the platform, the host, the runtime or the `rocx` CLI.
 Everything in the package compiles and passes its tests without them. Each section: the problem,
 the options weighed, the recommended change, what in the package waits on it, and how to undo it.
 
@@ -10,16 +10,6 @@ server on a port of its own, its pages parsed and found in by role, a Postgres o
 per test, Chromium and Gecko.
 Most of what is below lets a test reach inside instead: a clock it sets, randomness it seeds, effects
 it stubs, jobs it runs, requests answered without a socket.
-
----
-
-## 1. Server-only modules in packages
-
-**Done (D-033), differently.** A package that needs the server names the server platform in its
-`main.roc`, and lists what the browser's half may import in a `browser.roc` beside it (as
-packages/push does); nothing is copied into an app, and `just check` keeps it so
-(`test/no-copies.test.mjs`). So a `TestHooks` module could be this package's own; it waits on
-section 2.
 
 ---
 
@@ -352,13 +342,6 @@ platform's `WebSocket`, and its PROPOSALS.md has what this package's browser wou
 browser for each person).
 
 **Undo.** Move the file back.
-
----
-
-## 11. This package's tests in `just test`
-
-**Done.** `just test` runs every package's `roc test` (`packages/*/main.roc`, this one's included)
-and `node --test 'packages/testing/test/*.test.mjs'`.
 
 ---
 

@@ -1,6 +1,6 @@
 import pf.Db
 import pf.Endpoint
-import forms.Date
+import time.Date
 import Tasks
 
 ## The app's data in SQLite, a file beside the server (the tables are
@@ -101,7 +101,7 @@ Store := [].{
 		row : { id : I64 }
 		row = Db.one!(
 			"insert into tasks (list_id, title, due, assignee, position) values ($1, $2, $3, $4, (select coalesce(max(position) + 1, 0) from tasks where list_id = $1)) returning id",
-			[Int(list), Text(title), nullable(due.map_ok(Date.to_str)), nullable(assignee)],
+			[Int(list), Text(title), nullable(due.map_ok(Date.to_iso_str)), nullable(assignee)],
 		)?
 		Ok(row.id)
 	}
@@ -111,7 +111,7 @@ Store := [].{
 	save! = |id, { title, notes, due, assignee, done }| {
 		changed = Db.run!(
 			"update tasks set title = $2, notes = $3, due = $4, assignee = $5, done = $6 where id = $1",
-			[Int(id), Text(title), Text(notes), nullable(due.map_ok(Date.to_str)), nullable(assignee), Bool(done)],
+			[Int(id), Text(title), Text(notes), nullable(due.map_ok(Date.to_iso_str)), nullable(assignee), Bool(done)],
 		)?
 		if (changed == 0) Err(NotFound) else Ok({})
 	}

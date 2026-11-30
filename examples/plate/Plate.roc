@@ -1,4 +1,4 @@
-import forms.Date
+import time.Date
 import charts.Format
 
 ## Plate's rules: what a food and a diary entry are, what an amount of a food has, a day's
@@ -143,9 +143,9 @@ Plate := [].{
 	bars : List(Plate.Totals), U64 -> List({ label : Str, value : Dec })
 	bars = |days, range|
 		if range <= 7 {
-			days.map(|day| { label: Date.from_str(day.day).map_ok(weekday) ?? day.day, value: day.kcal })
+			days.map(|day| { label: Date.from_iso_str(day.day).map_ok(weekday) ?? day.day, value: day.kcal })
 		} else if range <= 31 {
-			days.map(|day| { label: Date.from_str(day.day).map_ok(|date| date.day().to_str()) ?? day.day, value: day.kcal })
+			days.map(|day| { label: Date.from_iso_str(day.day).map_ok(|date| date.day.to_str()) ?? day.day, value: day.kcal })
 		} else {
 			weeks = days.fold_with_index(
 				[],
@@ -410,7 +410,7 @@ Plate := [].{
 	## "Yesterday", "Tomorrow", "Fri, Nov 20", or "Mar 3, 2025" in another year.
 	day_label : Str, Str -> Str
 	day_label = |day, today|
-		match (Date.from_str(day), Date.from_str(today)) {
+		match (Date.from_iso_str(day), Date.from_iso_str(today)) {
 			(Ok(date), Ok(now)) => {
 				days = Date.days_between(now, date)
 				if days == 0 {
@@ -419,30 +419,30 @@ Plate := [].{
 					"Yesterday"
 				} else if days == 1 {
 					"Tomorrow"
-				} else if date.year() == now.year() {
+				} else if date.year == now.year {
 					"${weekday(date)}, ${Plate.short_day(day)}"
 				} else {
-					"${Plate.short_day(day)}, ${date.year().to_str()}"
+					"${Plate.short_day(day)}, ${date.year.to_str()}"
 				}
 			}
 			_ => day
 		}
 
 	## Weights as a line chart's points: across by their day, to scale (days since 1970,
-	## `Date.days`), up by kg. One whose day isn't a date is left out.
+	## `Date.to_days_since_epoch`), up by kg. One whose day isn't a date is left out.
 	weight_points : List(Plate.Weight) -> List({ x : Dec, y : Dec })
-	weight_points = |weights| weights.keep_oks(|weight| Date.from_str(weight.day).map_ok(|date| { x: Date.days(date).to_dec(), y: weight.kg }))
+	weight_points = |weights| weights.keep_oks(|weight| Date.from_iso_str(weight.day).map_ok(|date| { x: Date.to_days_since_epoch(date).to_dec(), y: weight.kg }))
 
 	## A line chart's day (days since 1970, as `weight_points` puts it) as its axis says it: "Nov 22".
 	day_at : Dec -> Str
-	day_at = |x| Plate.short_day(Date.from_days(Dec.round(x).to_i64_try() ?? 0).to_str())
+	day_at = |x| Plate.short_day(Date.from_days_since_epoch(Dec.round(x).to_i64_try() ?? 0).to_iso_str())
 
 	## A day without its year: "Nov 22".
 	short_day : Str -> Str
 	short_day = |day|
-		match Date.from_str(day) {
-			Ok(date) => "${month_name(date.month())} ${date.day().to_str()}"
-			Err(NotDate) => day
+		match Date.from_iso_str(day) {
+			Ok(date) => "${month_name(date.month)} ${date.day.to_str()}"
+			Err(InvalidDateFormat) => day
 		}
 
 	## Where a source's foods come from, as a food's page credits it.
@@ -473,9 +473,9 @@ Plate := [].{
 month_name : I64 -> Str
 month_name = |month| ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"].get((month - 1).to_u64_wrap()) ?? ""
 
-## The day of the week: 1970-01-01, day 0, was a Thursday.
+## The day of the week's short name.
 weekday : Date -> Str
-weekday = |date| ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"].get(((Date.days(date) % 7 + 7 + 3) % 7).to_u64_wrap()) ?? ""
+weekday = |date| ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"].get(Date.weekday(date).to_u64_wrap()) ?? ""
 
 # The expects: `roc test main.roc` runs them.
 

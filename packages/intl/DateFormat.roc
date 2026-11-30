@@ -1,4 +1,4 @@
-import Date
+import time.Date
 
 ## Dates and times as a locale writes them, by CLDR's patterns: `MMM d, y` is "Nov 21, 2026" in
 ## English, `d MMM y` "21 lis 2026" in Polish, `y年M月d日` "2026年11月21日" in Japanese. A locale's
@@ -36,8 +36,8 @@ DateFormat := [].{
 	fields : I64, I64 -> Fields
 	fields = |ms, offset_minutes| {
 		local = ms + offset_minutes * 60000
-		civil = Date.of_millis(local, 0)
-		of_day = local - Date.to_days(civil) * 86400000
+		civil = Date.from_millis_since_epoch(local)
+		of_day = local - Date.to_days_since_epoch(civil) * 86400000
 		seconds = of_day // 1000
 		{
 			year: civil.year,

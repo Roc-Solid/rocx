@@ -93,9 +93,3 @@ chime this way.
 - A sound can't be stopped, paused or looped once it starts.
 - A play answers nothing: the app can't tell when a sound ends, or whether it played.
 - A file can't be loaded ahead of its first play.
-
-## Moving from `pf.Audio`
-
-`Audio.play!` used to be part of both platforms. An app that used it names the package in its
-header, imports `audio.Audio` where it imported `pf.Audio`, and lists `AudioPlayer.plugin({})`. Its
-sound files and their paths stay as they were.

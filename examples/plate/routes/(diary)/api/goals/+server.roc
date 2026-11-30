@@ -1,6 +1,6 @@
 import pf.Server
 import pf.Endpoint
-import forms.Date
+import time.Date
 import forms.Issues
 import ../../../../Plate
 import ../../../../PlateForm
@@ -13,7 +13,7 @@ get! : { request : Server.Request, params : {}, context : {} } => Try(Plate.Goal
 get! = |_| {
 	profile = Store.profile!({}).map_err(Store.refusal)?
 	today = Store.today!({}).map_err(Store.refusal)?
-	year = Date.from_str(today).map_ok(|date| date.year()) ?? 2026
+	year = Date.from_iso_str(today).map_ok(|date| date.year) ?? 2026
 	Ok({ profile, year, locked: !Session.open!({}) })
 }
 

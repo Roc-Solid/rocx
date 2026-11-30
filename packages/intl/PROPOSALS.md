@@ -4,7 +4,7 @@ What the package would like from outside `packages/intl/`, one section each: the
 options, the change recommended (sketched), what in the package depends on it, and how to undo it.
 Nothing here is built for intl; the package compiles and its tests pass without any of it. What
 proposal 1 asked of the platform has landed in another form (D-033, D-103, D-116), and proposal 2
-isn't needed: see each.
+isn't needed: see each. One day type for forms and intl is packages/time's `Date` (D-176).
 
 ## 1. The server's side, shipped by the package
 
@@ -159,26 +159,13 @@ keep `in_offset` for fixed ones. The first visit, before the cookie, renders UTC
 **Depends on it.** `Intl.date`, `time`, `date_time` stay correct for UTC and fixed offsets.
 **Undo.** The primitive is additive.
 
-## 6. One day type for forms and intl
-
-**Problem.** packages/forms has a `Date` of its own (a day, as `<input type="date">` sends it,
-with day arithmetic). intl's `Date` has the same fields and much the same functions. Two types for
-one thing, and forms' `TooEarly(min)` carries the day as text.
-
-**Options.** 1. Keep both (today). 2. forms reads into intl's `Date`, if forms is willing to depend
-on intl. 3. A small pure `time` package that both use.
-
-**Recommended: 1** for now; 2 or 3 when an app needs a day to cross between them. (The server
-platform's `Server.http_date` counts days the same way, for HTTP's dates; it can't import a
-package.)
-
-## 7. packages/forms
+## 6. packages/forms
 
 forms already gives what intl needs: `Issues.key(code)` (`"too_short"`) and `Issues.params(code)`
 (`[{ name: "min", value: "3" }]`). `intl.issue(key, params)` takes them as they are, and
 `Validation.catalog` has all nineteen keys in nine languages. Numbers in the params are read as
 numbers (for the plural, and written the locale's way), ISO dates as days. Nothing more is needed
-for today's issues. Three things would make the words better:
+for today's issues. Two things would make the words better:
 
 - **The field's label.** "Name is required" reads better than "Fill this in" in a summary at the
   top of a form. If an issue carried its field's label (or the app passed one), `validation.*`
@@ -186,9 +173,8 @@ for today's issues. Three things would make the words better:
 - **`NotOneOf`'s options and `NoMatch`'s pattern** come as one joined text (`"a, b, c"`) and a
   regular expression. Neither is shown in the words: a list should be joined the locale's way
   (`a, b i c`), which needs list formatting (not in intl yet), and a pattern isn't for readers.
-- **Its `Date`.** See 6.
 
-## 8. A store for an app with no server
+## 7. A store for an app with no server
 
 **Problem.** `Language.store!` takes the language the server chose (`tag`) and calls `remember!` on
 every `choose!`. An app with no server renders in the default, then switches once the page is drawn

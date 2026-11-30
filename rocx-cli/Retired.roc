@@ -1,9 +1,9 @@
 import Text
 
-## Code an app may still have from APIs Roc Solid has taken away (D-170, D-171), each found at its
-## line with what to write instead. `rocx build` (and so `rocx check`) says these before the compiler
-## does, whose errors (a module the platform doesn't expose, a field the program doesn't have) don't
-## say what replaced them. A line of comment is passed over.
+## Code an app may still have from APIs Roc Solid has taken away (D-170, D-171, D-176), each found at
+## its line with what to write instead. `rocx build` (and so `rocx check`) says these before the
+## compiler does, whose errors (a module the platform or a package doesn't expose, a field the program
+## doesn't have) don't say what replaced them. A line of comment is passed over.
 Retired := [].{
 
 	## What a module's code still uses that is gone: each at its line (from 1).
@@ -56,6 +56,8 @@ retired_in = |line, http| {
 		([".with_fields(", "Endpoint.base_of("], "with_fields and base_of are gone (D-171): a form's fields given ahead of time are a query, action={Endpoint.url_of(toggle.with_query([(\"id\", id)]))}; its submissions are the endpoint's (Endpoint.url_of)"),
 		(["}).with_query(\"", ".with_query(Search.text(", ".with_query(Router.location!({}).query)"], "with_query takes pairs now (D-171), each encoded: with_query([(\"q\", q)]); the page's own query is use_search_params!({}).all!()"),
 		(["import pf.OpenApi"], "OpenApi is a package now (D-170): name it in the app's header, openapi: \"…/packages/openapi/main.roc\", and import openapi.OpenApi"),
+		(["import forms.Date", "import intl.Date"], "Date is packages/time's now (D-176), one for forms, intl and the app: name it in the app's header, time: \"…/packages/time/main.roc\", and import time.Date (from_iso_str, to_iso_str, to_days_since_epoch, from_days_since_epoch, from_millis_since_epoch)"),
+		(["import jobs.Calendar"], "Calendar is gone (D-176): packages/time's Date.from_days_since_epoch(days) is the day, and Date.weekday(date) its weekday"),
 		(["import pf.HttpResponse"], "HttpResponse is Http.Response now (D-170): import pf.Http and name Http.Response"),
 		(["logs: { format:", "logs: {format:"], "the program has no logs field now (D-170): ROCX_LOG=json or ROCX_LOG=pretty sets the log's format where the server runs, else it is pretty on a terminal and JSON elsewhere"),
 		(["Log.line!("], "Log.line! is gone (D-170): Log.info!(message, {})"),
@@ -100,6 +102,7 @@ expect Retired.problems("(todos, set_todos!) = Solid.create_store!({ items: [] }
 # An app's own module called Store is its own.
 expect Retired.problems("import Store\n\nids = Store.ids!({})\n").is_empty()
 expect Retired.problems("import pf.Call\n").len() == 1
+expect Retired.problems("import forms.Date\nimport intl.Date\nimport jobs.Calendar\nimport time.Date\n").map(|found| found.line) == [1, 2, 3]
 expect Retired.problems("picked! = || Search.here.get!(\"game\") ?? \"\"\n").len() == 1
 expect Retired.problems("import pf.Solid exposing [create_memo!, latest!]\n\nx = latest!(sum!)\n").map(|found| found.line) == [1]
 expect Retired.problems("x = Solid.latest!(sum!)\ny = phone_latest!(1)\nz = signal_latest!(2)\n").map(|found| found.line) == [1]

@@ -1,4 +1,4 @@
-import intl.Date
+import time.Date
 import markdown.Block
 import markdown.Md
 import Authors
@@ -67,9 +67,9 @@ Rules := [].{
 	## A real day, written `2026-02-08`.
 	of_date : Str -> List(Str)
 	of_date = |text|
-		match Date.parse_iso(text) {
+		match Date.from_iso_str(text) {
 			Ok(_) => []
-			Err(BadDate(_)) => ["date: \"${text}\" isn't a day written YYYY-MM-DD"]
+			Err(InvalidDateFormat) => ["date: \"${text}\" isn't a day written YYYY-MM-DD"]
 		}
 
 	## One to five tags, each a slug, none twice.

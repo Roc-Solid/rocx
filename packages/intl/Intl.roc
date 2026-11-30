@@ -4,7 +4,7 @@ import Plural
 import NumberFormat
 import DateFormat
 import RelativeTime
-import Date
+import time.Date
 import Message
 import Catalog
 
@@ -232,7 +232,7 @@ dates = |data| {
 times : Locales.Data -> List(Str)
 times = |data| {
 	intl = Intl.new(data)
-	[intl.time(late, Short), intl.time(early, Medium), intl.date_time(late, Medium, Short), intl.date_time(late, Long, Short), intl.month_year(Date.of_millis(late, 0))]
+	[intl.time(late, Short), intl.time(early, Medium), intl.date_time(late, Medium, Short), intl.date_time(late, Long, Short), intl.month_year(Date.from_millis_since_epoch(late))]
 }
 
 relatives : Locales.Data -> List(Str)

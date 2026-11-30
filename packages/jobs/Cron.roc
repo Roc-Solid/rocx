@@ -1,6 +1,6 @@
 import pf.Db
 import pf.Time
-import Calendar
+import time.Date
 import Queue
 import Registry
 
@@ -114,8 +114,8 @@ Cron := [].{
 		var $found = Err(Never)
 		var $tries = 0
 		while $tries < 2922 and $found == Err(Never) {
-			date = Calendar.civil($day)
-			if schedule.months.contains(date.month) and day_matches(schedule, date.day, Calendar.weekday($day)) {
+			date = Date.from_days_since_epoch($day)
+			if schedule.months.contains(date.month) and day_matches(schedule, date.day, Date.weekday(date)) {
 				$found =
 					match time_of_day(schedule, $from) {
 						Ok(seconds) => Ok(($day * 86400 + seconds) * 1000)

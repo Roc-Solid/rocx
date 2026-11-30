@@ -1,12 +1,12 @@
 # crypto
 
 Hashes, MACs, key derivation and the encodings their bytes travel in, for Roc Solid apps: SHA-256,
-HMAC-SHA256, HKDF-SHA256, Base64 and hexadecimal; SHA-1, HMAC-SHA1 and Base32, for authenticator
-apps' codes (TOTP, which packages/auth's two-factor sign-in uses); UUIDs, version 7 and version 4,
-as text; and RSA signatures checked (RSASSA-PKCS1-v1_5 with SHA-256) with JSON Web Tokens signed so
-(`RS256`) read against a JSON Web Key Set, as OpenID Connect providers sign their ID tokens
-(packages/auth's native sign-in with Google, D-150). It is plain Roc on no platform, so the server,
-a page in the browser and an `expect` all run the same code.
+HMAC-SHA256, HKDF-SHA256, Base64, hexadecimal and percent-decoding; SHA-1, HMAC-SHA1 and Base32, for
+authenticator apps' codes (TOTP, which packages/auth's two-factor sign-in uses); UUIDs, version 7
+and version 4, as text; and RSA signatures checked (RSASSA-PKCS1-v1_5 with SHA-256) with JSON Web
+Tokens signed so (`RS256`) read against a JSON Web Key Set, as OpenID Connect providers sign their
+ID tokens (packages/auth's native sign-in with Google, D-150). It is plain Roc on no platform, so
+the server, a page in the browser and an `expect` all run the same code.
 
 The user guide is the docs site's [Crypto page](https://roc-solid.github.io/ecosystem/crypto); the
 server platform's [crypto page](https://roc-solid.github.io/platform/crypto) shows it with the
@@ -65,6 +65,8 @@ Hmac.verify_sha256(key, message, Base64.url_decode(given) ?? [])    # compared i
 | | `decode : Str -> Try(List(U8), [InvalidBase32])` | Either case (a person may type a secret in lowercase), padded or not. |
 | `Hex` | `encode : List(U8) -> Str` | Two lowercase digits per byte. |
 | | `decode : Str -> Try(List(U8), [InvalidHex])` | Either case; nothing else (no `0x`, no spaces). |
+| `Percent` | `decode : Str -> Str` | `%XX` as the byte it stands for, anything else as it is: a URL's part (a path's segment, a user or a password in a URL). Lenient, as browsers are: a `%` that two hex digits don't follow (`100%`, `%zz`, `%+f`) stays as written; bytes that aren't UTF-8 become U+FFFD. |
+| | `form_decode : Str -> Str` | As `decode`, and `+` as a space: a form's or a query's name or value (`application/x-www-form-urlencoded`). On the server platform, `Server.form_fields` reads a whole form so. |
 | `Uuid` | `v7 : U64, List(U8) -> Str` | A version 7 UUID (RFC 9562) of a time (milliseconds since 1970, its low 48 bits) and the first 10 of the random bytes, in lowercase: ids made later sort after earlier ones. |
 | | `v4 : List(U8) -> Str` | A version 4 UUID of the first 16 of the random bytes. |
 | | `is_uuid : Str -> Bool` | Whether text is a UUID: hex digits (either case) in groups of 8, 4, 4, 4 and 12, with hyphens between. |
@@ -115,8 +117,9 @@ HMAC-SHA1, Base32 secrets and HKDF's sealing key, its users' version 7 ids, and 
 tokens a phone app posts, checked with `Jwt`),
 `packages/stripe` (webhook signatures checked with HMAC-SHA256, idempotency keys), `packages/email`
 (Base64 for SMTP sign-in and MIME bodies), `packages/headless` (Chromium's screenshots, sent as
-Base64), and `packages/mcp`, `packages/tools` and `packages/ai` (images, audio and blobs as
-Base64). Each names this package in its own header, so an app that uses one of them doesn't have to
+Base64), `packages/mcp`, `packages/tools` and `packages/ai` (images, audio and blobs as Base64),
+and `packages/forms`, `packages/admin`, `packages/otel`, `packages/mcp` and `packages/auth`'s
+sign-in errors (`Percent`, for queries, forms and URLs on no platform). Each names this package in its own header, so an app that uses one of them doesn't have to
 name this one too.
 
 ## What isn't here

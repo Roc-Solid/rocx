@@ -140,7 +140,7 @@ screenshots in `screens/` were taken so: the docs' example page shows them
   (D-161).
 - **The device's language:** `Browser.languages!` (D-164), as a server reads `Accept-Language`.
   Rack builds intl's `Language` store itself, since `Language.store!` keeps every switch
-  (packages/intl/PROPOSALS.md, 8).
+  (packages/intl/PROPOSALS.md, 7).
 - **The rule for middleware**, written once in the routing docs: it runs on the requests that reach
   the server, so data is guarded in its endpoints.
 

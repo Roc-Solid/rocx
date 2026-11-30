@@ -1,3 +1,5 @@
+import time.Date
+
 ## Rack's rules, pure, the same in a browser, on a phone and in the server's render: each language's
 ## letters (their points, and how many tiles have each), the board's bonus squares, a word laid on
 ## the board and checked (in one line, with no gap, touching what is there, the first over the
@@ -630,26 +632,11 @@ Rack := [].{
 
 	## A day as `2026-11-29`, from a moment in milliseconds since 1970 (UTC).
 	day : U64 -> Str
-	day = |millis| {
-		# Howard Hinnant's days_from_civil, backwards (civil_from_days).
-		z = (millis // 86_400_000).to_i64_wrap() + 719_468
-		era = z // 146_097
-		doe = z - era * 146_097
-		yoe = (doe - doe // 1_460 + doe // 36_524 - doe // 146_096) // 365
-		doy = doe - (365 * yoe + yoe // 4 - yoe // 100)
-		mp = (5 * doy + 2) // 153
-		d = doy - (153 * mp + 2) // 5 + 1
-		m = if (mp < 10) mp + 3 else mp - 9
-		y = yoe + era * 400 + (if (m <= 2) 1 else 0)
-		"${y.to_str()}-${two(m)}-${two(d)}"
-	}
+	day = |millis| Date.from_millis_since_epoch(millis.to_i64_wrap()).to_iso_str()
 }
 
 letter : Str, Str, U64, U64 -> Rack.Letter
 letter = |written, small, points, count| { letter: written, small: small, points: points, count: count }
-
-two : I64 -> Str
-two = |n| if (n < 10) "0${n.to_str()}" else n.to_str()
 
 ## The letters left of `rest`, as the set writes them, after `so_far`: `?` a blank's where a rack's
 ## are spelled (`rack`); what isn't a letter of the set passed over where `lenient`, else refused.

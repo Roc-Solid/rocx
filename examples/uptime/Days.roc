@@ -1,15 +1,15 @@
-import intl.Date
+import time.Date
 
 ## Days and moments as the status page shows them, in UTC: the browser has no clock of the server's,
 ## and a status page read in several time zones is clearest in one. SQLite writes a day as
 ## `2026-11-22` and a moment as `2026-11-22T14:05:09Z` (Store's queries ask it to); these read
-## them, and name the days counted from the epoch that the 90-day strip needs (packages/intl's
+## them, and name the days counted from the epoch that the 90-day strip needs (packages/time's
 ## `Date`).
 Days := [].{
 
 	## The `count` days up to `today` (days since the epoch), the oldest first, as `2026-11-22`.
 	back : U64, U64 -> List(Str)
-	back = |today, count| List.repeat(0, count).map_with_index(|_, index| Date.from_days((today + index + 1 - count).to_i64_wrap()).to_iso())
+	back = |today, count| List.repeat(0, count).map_with_index(|_, index| Date.from_days_since_epoch((today + index + 1 - count).to_i64_wrap()).to_iso_str())
 
 	## `2026-11-10` as `Nov 10`.
 	label : Str -> Str

@@ -2,4 +2,4 @@
 ## sign-in page says about `?error=`), which a page uses as it renders in the browser (`rocx build
 ## --client` names this header there). `main.roc` has it and the server's (`Auth`, `AuthStore`,
 ## `Rules`).
-package [SignInError] {}
+package [SignInError] { crypto: "../crypto/main.roc" }

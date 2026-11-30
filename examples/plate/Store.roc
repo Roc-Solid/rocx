@@ -2,7 +2,7 @@ import pf.Db
 import pf.Endpoint
 import pf.Time
 import charts.Format
-import forms.Date
+import time.Date
 import Plate
 
 ## Plate's data in SQLite, a file beside the server (the tables are `migrations/0001_tables.sql`).
@@ -64,7 +64,7 @@ Store := [].{
 	## either side, today, and the target. Not a day: `NotFound`.
 	day! : Str => Try(Plate.Day, Problem)
 	day! = |day| {
-		_ = Date.from_str(day).map_err(|_| NotFound)?
+		_ = Date.from_iso_str(day).map_err(|_| NotFound)?
 		sides : { previous : Str, next : Str }
 		sides = Db.one!("select date($1, '-1 day') as previous, date($1, '+1 day') as next", [Text(day)])?
 		entries : List(Plate.Entry)
@@ -372,7 +372,7 @@ Store := [].{
 	aim! = |{}| {
 		profile = Store.profile!({})?
 		today = Store.today!({})?
-		year = Date.from_str(today).map_ok(|date| date.year()) ?? 2026
+		year = Date.from_iso_str(today).map_ok(|date| date.year) ?? 2026
 		Ok(Plate.aim(profile, year))
 	}
 
@@ -402,7 +402,7 @@ Store := [].{
 	## A weight for `day`, in place of one it had; the profile's too, when it is the latest.
 	weigh! : Str, Dec => Try({}, Problem)
 	weigh! = |day, kg| {
-		_ = Date.from_str(day).map_err(|_| NotFound)?
+		_ = Date.from_iso_str(day).map_err(|_| NotFound)?
 		Db.transaction!(
 			|{}| {
 				_ = Db.run!("insert into weights (day, kg) values ($1, $2) on conflict (day) do update set kg = excluded.kg", [Text(day), dec(kg)])?

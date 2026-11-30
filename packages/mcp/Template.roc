@@ -1,5 +1,6 @@
 import tools.JsonValue
 import Resource
+import crypto.Percent
 
 ## A family of resources an agent can read from the app, whose URIs a template matches
 ## (`notes://note/{id}`, RFC 6570's simple `{name}` expressions): reading one is given the values
@@ -113,7 +114,7 @@ match_parts = |pieces, rest, found|
 			if taken.is_empty() or (!last and taken.contains('/')) {
 				Err(NoMatch)
 			} else {
-				match_parts(after, rest.drop_first(end), found.append((name, percent_decoded(taken))))
+				match_parts(after, rest.drop_first(end), found.append((name, Percent.decode(Str.from_utf8_lossy(taken)))))
 			}
 		}
 	}
@@ -130,39 +131,6 @@ find_bytes = |bytes, needle| {
 	}
 	Err(NotFound)
 }
-
-## `%XX` as the byte it stands for; a `%` that isn't followed by two hex digits, as it is.
-percent_decoded : List(U8) -> Str
-percent_decoded = |bytes| {
-	var $out = []
-	var $at = 0
-	while $at < bytes.len() {
-		byte = bytes.get($at) ?? 0
-		match (byte, hex(bytes.get($at + 1) ?? 0), hex(bytes.get($at + 2) ?? 0)) {
-			('%', Ok(high), Ok(low)) => {
-				$out = $out.append(high * 16 + low)
-				$at = $at + 3
-			}
-			_ => {
-				$out = $out.append(byte)
-				$at = $at + 1
-			}
-		}
-	}
-	Str.from_utf8_lossy($out)
-}
-
-hex : U8 -> Try(U8, [NotHex])
-hex = |byte|
-	if byte >= '0' and byte <= '9' {
-		Ok(byte - '0')
-	} else if byte >= 'a' and byte <= 'f' {
-		Ok(byte - 'a' + 10)
-	} else if byte >= 'A' and byte <= 'F' {
-		Ok(byte - 'A' + 10)
-	} else {
-		Err(NotHex)
-	}
 
 expect Template.matching("notes://note/{id}", "notes://note/7").map_ok(|found| found.get("id")) == Ok(Ok("7"))
 expect Template.matching("notes://note/{id}", "notes://note/").is_err()

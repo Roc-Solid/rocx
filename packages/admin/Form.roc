@@ -1,3 +1,5 @@
+import crypto.Percent
+
 ## Queries and forms as a browser sends them (`a=1&b=two+words`), and links back: the admin reads
 ## every choice from its URL's query or a posted form, and writes links the same way.
 Form := [].{
@@ -11,8 +13,8 @@ Form := [].{
 		encoded.split_on("&").keep_if(|pair| !pair.is_empty()).map(
 			|pair|
 				match pair.split_first("=") {
-					Ok({ before, after }) => { name: decoded(before), value: decoded(after) }
-					Err(_) => { name: decoded(pair), value: "" }
+					Ok({ before, after }) => { name: Percent.form_decode(before), value: Percent.form_decode(after) }
+					Err(_) => { name: Percent.form_decode(pair), value: "" }
 				},
 		)
 
@@ -60,45 +62,6 @@ Form := [].{
 		if (given.is_empty()) path else "${path}?${Str.join_with(given, "&")}"
 	}
 }
-
-## `+` as a space, and `%XX` as its byte; a `%` that isn't followed by two hex digits stays.
-decoded : Str -> Str
-decoded = |text| {
-	bytes = text.to_utf8()
-	var $out = []
-	var $at = 0
-	while $at < bytes.len() {
-		byte = bytes.get($at) ?? 0
-		if byte == '%' {
-			match (hex_value(bytes.get($at + 1) ?? 0), hex_value(bytes.get($at + 2) ?? 0)) {
-				(Ok(high), Ok(low)) => {
-					$out = $out.append(high * 16 + low)
-					$at = $at + 3
-				}
-				_ => {
-					$out = $out.append(byte)
-					$at = $at + 1
-				}
-			}
-		} else {
-			$out = $out.append(if (byte == '+') ' ' else byte)
-			$at = $at + 1
-		}
-	}
-	Str.from_utf8_lossy($out)
-}
-
-hex_value : U8 -> Try(U8, [NotHex])
-hex_value = |byte|
-	if byte >= '0' and byte <= '9' {
-		Ok(byte - '0')
-	} else if byte >= 'a' and byte <= 'f' {
-		Ok(byte - 'a' + 10)
-	} else if byte >= 'A' and byte <= 'F' {
-		Ok(byte - 'A' + 10)
-	} else {
-		Err(NotHex)
-	}
 
 hex_digit : U8 -> U8
 hex_digit = |n| if (n < 10) '0' + n else 'A' + n - 10

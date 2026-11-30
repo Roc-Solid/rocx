@@ -205,7 +205,7 @@ bearer = Middleware.make(|request, context, next!|
     })
 ```
 
-Not yet: issuing tokens. An authorization server of the platform's own is proposal 5 in
+Not yet: issuing tokens. An authorization server of the platform's own is proposal 3 in
 PROPOSALS.md.
 
 Separately, a request a browser sends from a page of another site (its `Origin`) is refused with

@@ -10751,3 +10751,82 @@ left out. The empty comments of a branch on a fixed value are the platform's to 
 this.
 
 **Reversible:** yes: drop the prop, and the legend is always drawn again.
+
+## D-176 One `Date`: packages/time; percent-decoding in one place
+
+**Status.** Built (2026-11-30), from an audit of the framework that the maintainer approved; the
+maintainer agreed to a package of its own for days and moments. It settles packages/intl's
+PROPOSALS 6 (one day type for forms and intl) and packages/forms' open question 4 (dates).
+
+**Context.**
+- Howard Hinnant's days-to-civil-date algorithm was copied nine times: packages/forms' `Date`,
+  packages/intl's `Date`, packages/jobs' `Calendar` (which packages/email named only for its RFC
+  5322 `Date:` header, and packages/admin for its times), admin's `JobsView.civil`, posthog's
+  `Event` (its ISO timestamps), storage's `SigV4` (`x-amz-date`), push's `Delivery` (an HTTP date in
+  `Retry-After`), rocx's `Image` (an image's `created`) and examples/rack, and both platforms'
+  `Server.http_date`.
+- forms' `Date` and intl's had the same fields and different names (`from_str`, `days`,
+  `is_before`; `parse_iso`, `to_days`, `of_millis`), so a day read by a form couldn't be written by
+  intl without going through text. examples/tasks and plate used one, journal, uptime, rack and
+  stripe's example the other.
+- `%XX` was decoded by hand eight times: forms' `Form`, auth's `SignInError`, admin's `Form` and
+  `JobsView`, email's `Smtp`, storage's `S3`, otel's `Config` and mcp's `Template`, each with its
+  own hex digits.
+- The Roc ecosystem has nothing for dates on the new compiler: imclerran/roc-isodate is the closest,
+  for the older one, and GPL-3.0 while Roc Solid is MIT.
+
+**Options.**
+1. *Days:* keep both types (intl's PROPOSALS 6, option 1); forms reads into intl's `Date` (forms
+   depends on intl); or a small pure package both use.
+2. *Moments:* leave each format with its user; or the package writes and reads the formats the
+   copies need (ISO 8601, HTTP dates, RFC 5322).
+3. *Percent-decoding:* a module in packages/crypto for the code on no platform, with the server
+   platform's `Server.decode_segment` for the code on it; or one module everyone uses.
+
+**Decision.** A package, packages/time, plain Roc on no platform, with both; percent-decoding in
+crypto's `Percent`, and `Server.decode_segment` on the server.
+
+- **`Date`** is a day (a nominal record, `year`, `month`, `day`): `ymd` (rolling over), ISO text
+  both ways (`from_iso_str`, `Err(InvalidDateFormat)`; `to_iso_str`), days since 1970 both ways
+  (`from_days_since_epoch`, `to_days_since_epoch`), `from_millis_since_epoch`, `weekday` (0 is
+  Sunday), `add_days`, `add_months`, `days_between`, `days_in_month`, `is_leap`, `==` and ordering
+  (`<`, `sort`), and JSON's and a form's text (`parser_for`, `encoder_for`). Names follow
+  roc-isodate where they overlap, so moving to it, or to a package like it, stays cheap; none of its
+  code is used.
+- **`Moment`** writes and reads milliseconds since 1970 in UTC: `to_iso_str` and `from_iso_str` (ISO
+  8601 with its zone), `to_http_date` and `from_http_date` (IMF-fixdate), `to_email_date` (RFC 5322).
+- forms reads a date field into time's `Date` (`Value.date`, `Form.date`), intl writes one
+  (`intl.day`, `month_year`), and each names packages/time in its header. jobs' cron, admin's times,
+  email's `Date:` header (email no longer names packages/jobs), posthog's timestamps, storage's
+  SigV4 day, push's `Retry-After` and `rocx build --image` count with it, and so do the examples.
+  forms' `Date`, intl's `Date` and jobs' `Calendar` are gone; `rocx check` says what replaced each
+  import (Retired.roc).
+- **The server platform's `Server.http_date` stays**: a platform can't import a package, and a
+  cookie's `Expires` needs it.
+- **`Percent`** (packages/crypto) has `decode` (`%XX` as its byte) and `form_decode` (and `+` as a
+  space), lenient as browsers are: a `%` that two hex digits don't follow (`100%`, `%zz`, `%+f`)
+  stays as written. forms, auth's sign-in errors, admin (`Form`, `JobsView`), otel's `Config` and
+  mcp's `Template` use it, each with the semantics it had; email's `Smtp` and storage's `S3`, on the
+  server platform, use `Server.decode_segment`.
+
+| Before | Now |
+| --- | --- |
+| `import forms.Date`, `Date.from_str(s)`, `Date.to_str(d)` | `import time.Date`, `Date.from_iso_str(s)` (`Err(InvalidDateFormat)`), `Date.to_iso_str(d)` |
+| forms' `Date.days(d)`, `Date.from_days(n)`, `d.year()`, `a.is_before(b)` | `Date.to_days_since_epoch(d)`, `Date.from_days_since_epoch(n)`, `d.year`, `a < b` |
+| `import intl.Date`, `Date.parse_iso(s)` (`Err(BadDate(s))`), `Date.to_iso(d)` | `import time.Date`, `Date.from_iso_str(s)`, `Date.to_iso_str(d)` |
+| intl's `Date.to_days`, `Date.from_days`, `Date.of_millis(ms, offset)`, `Date.is_leap_year` | `Date.to_days_since_epoch`, `Date.from_days_since_epoch`, `Date.from_millis_since_epoch(ms + offset * 60_000)`, `Date.is_leap` |
+| `import jobs.Calendar`, `Calendar.civil(days)`, `Calendar.weekday(days)` | `Date.from_days_since_epoch(days)`, `Date.weekday(date)` |
+| a hand-written `%XX` decoder | `Percent.decode`, `Percent.form_decode`; `Server.decode_segment` on the server |
+
+**Why.** One way to do each thing: a day is one type wherever it goes (a form, JSON, a locale's
+words, a chart's axis), and one algorithm, tested once, counts every day. Pure Roc runs the same on
+the server, in the browser and on a phone, so the package needs no halves. A package of its own,
+not intl's, because forms shouldn't depend on locale data to read a date, and the server's packages
+(jobs, email, storage) need dates without either.
+
+**Costs.** An app that names `Date` in its code adds packages/time to its header and renames the
+calls (the table). forms and intl now depend on packages/time, and forms, admin and otel on
+packages/crypto. push's `Retry-After` reads only IMF-fixdate with a two-digit day (as RFC 9110
+writes it), and `rocx build --image` writes its `created` to the millisecond.
+
+**Reversible:** yes: the copies could come back, at the cost of the drift they had.

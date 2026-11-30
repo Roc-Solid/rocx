@@ -199,7 +199,7 @@ view! = |_|
 				from the least <code>x</code> to the greatest, ticked on round numbers, so points on irregular days
 				sit
 				as far apart as the days: <a href={Paths.examples_plate}>Plate</a> draws its weight so, each day a
-				number (<code>Date.days</code>). Pointing along the chart shows the nearest point, its value over the
+				number (<code>Date.to_days_since_epoch</code>, <a href={Paths.ecosystem_time}>packages/time</a>). Pointing along the chart shows the nearest point, its value over the
 				plot and its <code>x</code> on the axis. The pointer finds points by where the data puts them, not
 				where the line is drawn, so a gliding line doesn't move them.
 			</p>

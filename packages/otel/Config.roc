@@ -1,4 +1,5 @@
 import Metric
+import crypto.Percent
 
 ## Where the sums go, and how often, from the environment variables every OpenTelemetry SDK reads:
 ##
@@ -97,7 +98,7 @@ pairs = |text|
 					if before.trim().is_empty() {
 						kept
 					} else {
-						kept.append((before.trim(), decoded(after.trim())))
+						kept.append((before.trim(), Percent.decode(after.trim())))
 					}
 				Err(_) => kept
 			},
@@ -109,36 +110,6 @@ number = |text, default|
 	match U64.from_str(text) {
 		Ok(n) => n
 		Err(_) => default
-	}
-
-## `text` with each `%XX` as the byte it stands for; one that isn't (`%G1`, a `%` at the end) is
-## left as it is.
-decoded : Str -> Str
-decoded = |text| {
-	bytes = text.to_utf8()
-	go = |index, out|
-		match bytes.get(index) {
-			Err(_) => out
-			Ok('%') =>
-				match (bytes.get(index + 1).map_ok(hex), bytes.get(index + 2).map_ok(hex)) {
-					(Ok(Ok(high)), Ok(Ok(low))) => go(index + 3, out.append(high * 16 + low))
-					_ => go(index + 1, out.append('%'))
-				}
-			Ok(byte) => go(index + 1, out.append(byte))
-		}
-	Str.from_utf8_lossy(go(0, []))
-}
-
-hex : U8 -> Try(U8, [NotHex])
-hex = |byte|
-	if byte >= '0' and byte <= '9' {
-		Ok(byte - '0')
-	} else if byte >= 'a' and byte <= 'f' {
-		Ok(byte - 'a' + 10)
-	} else if byte >= 'A' and byte <= 'F' {
-		Ok(byte - 'A' + 10)
-	} else {
-		Err(NotHex)
 	}
 
 expect Config.from([], "shop") == Err(Off)
@@ -169,4 +140,4 @@ expect {
 
 expect Config.from([("OTEL_EXPORTER_OTLP_ENDPOINT", "http://c"), ("OTEL_SERVICE_NAME", "named"), ("OTEL_RESOURCE_ATTRIBUTES", "service.name=other")], "shop").map_ok(|s| s.resource) == Ok([{ key: "service.name", value: "named" }])
 expect Config.from([("OTEL_EXPORTER_OTLP_ENDPOINT", "http://c")], "shop").map_ok(|s| (s.resource, s.interval_ms)) == Ok(([{ key: "service.name", value: "shop" }], 60_000))
-expect decoded("100%25%zz%4") == "100%%zz%4"
+expect Percent.decode("100%25%zz%4") == "100%%zz%4"

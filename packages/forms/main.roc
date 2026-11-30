@@ -6,10 +6,11 @@
 ##
 ## `Value` reads one value and checks it; `Form` puts values under the names a form posts them as,
 ## with Roc's record builder (`{ name: Form.text("name", [Required]), … }.Form`); `Issues` are what
-## is wrong, each a code and its English; `Date` is a day; `Regex` matches patterns. It is plain Roc,
-## on no platform, so the browser's half of an app and the server's use the same code.
+## is wrong, each a code and its English; `Regex` matches patterns. A day is packages/time's `Date`.
+## It is plain Roc, on no platform, so the browser's half of an app and the server's use the same
+## code.
 ##
 ## The components (`<TextField>`, `<CheckboxField>`, `<IssueSummary>`, and `LiveForm`, a form's
 ## state in a component) are in `components/`: rocx copies them into each app that names this
 ## package. See README.md.
-package [Date, Form, Issues, Regex, Value] {}
+package [Form, Issues, Regex, Value] { crypto: "../crypto/main.roc", time: "../time/main.roc" }

@@ -4,4 +4,4 @@
 ## adds up and sends, with the middleware that times every request (`Otel`), on the server's
 ## platform, which the package names (`browser.roc` lists the rest for the browser's half of an
 ## app, D-033). See README.md.
-package [Config, Metric, Otel, Otlp, Points] { pf: platform "../../server/platform/main.roc" }
+package [Config, Metric, Otel, Otlp, Points] { crypto: "../crypto/main.roc", pf: platform "../../server/platform/main.roc" }

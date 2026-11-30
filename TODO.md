@@ -45,7 +45,7 @@ None known.
   drafts: the board's colours on the tiles, labels under them, the points counted). The one picked
   goes into components/Spelled.rocx and the file goes; each letter's bonus is already in
   `Rack.Face`.
-- **packages/intl's store for an app with no server** (PROPOSALS.md, 8; D-164): one that renders
+- **packages/intl's store for an app with no server** (PROPOSALS.md, 7; D-164): one that renders
   in the default, then settles on the language kept or the device's, keeping only a pick
   (`Language.device_store!`, recommended, or a `follow!` on today's store). examples/rack builds
   its own store meanwhile.

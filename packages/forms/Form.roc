@@ -1,6 +1,7 @@
 import Value
 import Issues
-import Date
+import time.Date
+import crypto.Percent
 
 ## A form's schema, written once in Roc and run on both sides: a browser checks what is typed as
 ## it is typed, and an endpoint reads what was posted with the very same rules, into a typed
@@ -314,8 +315,8 @@ Form(a) := { read : Posted -> Parsed(a), fields : List(Field), at : Str }.{
 		body.split_on("&").keep_if(|pair| !pair.is_empty()).map(
 			|pair|
 				match pair.split_first("=") {
-					Ok({ before, after }) => { name: form_decoded(before), value: form_decoded(after) }
-					Err(_) => { name: form_decoded(pair), value: "" }
+					Ok({ before, after }) => { name: Percent.form_decode(before), value: Percent.form_decode(after) }
+					Err(_) => { name: Percent.form_decode(pair), value: "" }
 				},
 		)
 }
@@ -346,48 +347,6 @@ list_schema = |item, checks| {
 	)
 	"{\"type\":\"array\",\"items\":${item}${Str.join_with(counts, "")}}"
 }
-
-## `+` as a space, `%XX` as its byte; a `%` without two hex digits as it is.
-form_decoded : Str -> Str
-form_decoded = |text| {
-	bytes = text.to_utf8()
-	var $out = List.with_capacity(bytes.len())
-	var $i = 0
-	while $i < bytes.len() {
-		byte = bytes.get($i) ?? 0
-		if byte == '+' {
-			$out = $out.append(' ')
-			$i = $i + 1
-		} else if byte == '%' {
-			match (hex_digit(bytes.get($i + 1) ?? 0), hex_digit(bytes.get($i + 2) ?? 0)) {
-				(Ok(high), Ok(low)) => {
-					$out = $out.append(high * 16 + low)
-					$i = $i + 3
-				}
-				_ => {
-					$out = $out.append(byte)
-					$i = $i + 1
-				}
-			}
-		} else {
-			$out = $out.append(byte)
-			$i = $i + 1
-		}
-	}
-	Str.from_utf8_lossy($out)
-}
-
-hex_digit : U8 -> Try(U8, [NotHex])
-hex_digit = |byte|
-	if byte >= '0' and byte <= '9' {
-		Ok(byte - '0')
-	} else if byte >= 'a' and byte <= 'f' {
-		Ok(byte - 'a' + 10)
-	} else if byte >= 'A' and byte <= 'F' {
-		Ok(byte - 'A' + 10)
-	} else {
-		Err(NotHex)
-	}
 
 ## What a test posts.
 posted : List((Str, Str)) -> List({ name : Str, value : Str })
@@ -437,7 +396,7 @@ expect Form.issues(passwords, posted([("password", "longenough"), ("confirm", "x
 
 # Days, one after another.
 trip : Form({ start : Date, end : Date })
-trip = ({ start: Form.date("start", []), end: Form.date("end", []) }.Form).check_at("end", |t| t.end.is_after(t.start), Custom("end_after_start", "End after the start"))
+trip = ({ start: Form.date("start", []), end: Form.date("end", []) }.Form).check_at("end", |t| t.end > t.start, Custom("end_after_start", "End after the start"))
 
 expect codes(trip.parse(posted([("start", "2026-11-21"), ("end", "2026-11-20")]))) == [("end", Custom("end_after_start", "End after the start"))]
 expect trip.parse(posted([("start", "2026-11-21"), ("end", "2026-11-28")])).is_ok()
@@ -485,3 +444,4 @@ expect profile.json_schema() == "{\"type\":\"object\",\"properties\":{\"age\":{\
 expect Form.decode("name=Ada+L&plan=a%26b&empty=&bare&x=%E2%9C%93") == posted([("name", "Ada L"), ("plan", "a&b"), ("empty", ""), ("bare", ""), ("x", "✓")])
 expect Form.decode("") == []
 expect Form.decode("pct=100%25&odd=%zz") == posted([("pct", "100%"), ("odd", "%zz")])
+expect Form.decode("sign=%+f") == posted([("sign", "% f")])

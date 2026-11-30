@@ -1,6 +1,6 @@
 import pf.Server
 import pf.Endpoint
-import forms.Date
+import time.Date
 import ../../../../PlateForm
 import ../../../../Store
 
@@ -11,4 +11,4 @@ post_body = PlateForm.weight
 ## POST /api/weights: a weight for a day, from the trends page's form, in place of one it had; the
 ## profile's weight too when it's the latest, so the targets follow.
 post! : { request : Server.Request, params : {}, context : {}, body : PlateForm.Weight } => Try({}, Endpoint.Refusal)
-post! = |{ body, .. }| Store.weigh!(Date.to_str(body.day), body.kg).map_err(Store.refusal)
+post! = |{ body, .. }| Store.weigh!(Date.to_iso_str(body.day), body.kg).map_err(Store.refusal)

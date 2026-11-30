@@ -2,7 +2,7 @@ import pf.Db
 import pf.Events
 import pf.Live
 import pf.Server
-import jobs.Calendar
+import JobsView
 import Look
 
 ## The dev mailbox's pages (packages/email's `Mailbox`), in the admin look (`Look`: its shared
@@ -128,12 +128,7 @@ AdminHtml := [].{
 
 	## A moment (milliseconds since the epoch) as `2026-11-21 14:05:03 UTC`.
 	moment : I64 -> Str
-	moment = |ms| {
-		seconds = ms // 1000
-		of_day = seconds % 86400
-		date = Calendar.civil(seconds // 86400)
-		"${date.year.to_str()}-${two(date.month)}-${two(date.day)} ${two(of_day // 3600)}:${two(of_day % 3600 // 60)}:${two(of_day % 60)} UTC"
-	}
+	moment = JobsView.moment
 
 	## A span of milliseconds, roughly: `300 ms`, `5 s`, `3 min`, `2 h`, `4 d`.
 	span : I64 -> Str
@@ -262,9 +257,6 @@ AdminHtml := [].{
 
 decoded : Str -> Str
 decoded = |text| Server.decode_segment(text.replace_each("+", " "))
-
-two : I64 -> Str
-two = |n| if (n < 10) "0${n.to_str()}" else n.to_str()
 
 is_space : U8 -> Bool
 is_space = |byte| byte == ' ' or byte == '\n' or byte == '\r' or byte == '\t'

@@ -1,5 +1,6 @@
 import Options
 import WebPush
+import time.Moment
 
 ## Sending a message to a push service (RFC 8030, section 5): the request, and what its answer
 ## means for the message and for the subscription.
@@ -77,63 +78,17 @@ Delivery := [].{
 		match U64.from_str(trimmed) {
 			Ok(seconds) => Ok(seconds * 1000)
 			Err(_) =>
-				match Delivery.http_date(trimmed) {
-					Ok(at) => Ok(if (at > now_ms) at - now_ms else 0)
+				match Moment.from_http_date(trimmed) {
+					Ok(at) => Ok(if (at > now_ms.to_i64_wrap()) (at - now_ms.to_i64_wrap()).to_u64_wrap() else 0)
 					Err(_) => Err(BadRetryAfter)
 				}
 		}
 	}
-
-	## An HTTP date (RFC 9110's IMF-fixdate, `Sun, 06 Nov 1994 08:49:37 GMT`) in milliseconds since
-	## the epoch.
-	http_date : Str -> Try(U64, [BadDate])
-	http_date = |text|
-		match text.split_on(" ") {
-			[_weekday, day, month, year, time, "GMT"] =>
-				match time.split_on(":") {
-					[hours, minutes, seconds] => {
-						d = number(day, 1, 31)?
-						m = month_number(month)?
-						y = number(year, 1970, 9999)?
-						h = number(hours, 0, 23)?
-						min = number(minutes, 0, 59)?
-						s = number(seconds, 0, 60)?
-						Ok(((days_from_civil(y, m, d) * 24 + h) * 3600 + min * 60 + s) * 1000)
-					}
-					_ => Err(BadDate)
-				}
-			_ => Err(BadDate)
-		}
 }
 
 ## The start of an answer's body, for a message: 200 bytes at most, on one line.
 excerpt : List(U8) -> Str
 excerpt = |body| Str.from_utf8_lossy(body.take_first(200).map(|each| if (each < ' ') ' ' else each)).trim()
-
-number : Str, U64, U64 -> Try(U64, [BadDate])
-number = |text, least, most|
-	match U64.from_str(text) {
-		Ok(value) if value >= least and value <= most => Ok(value)
-		_ => Err(BadDate)
-	}
-
-month_number : Str -> Try(U64, [BadDate])
-month_number = |name|
-	match ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"].find_first_index(|each| each == name) {
-		Ok(at) => Ok(at + 1)
-		Err(_) => Err(BadDate)
-	}
-
-## Days from 1970-01-01 to a date of 1970 or later (Howard Hinnant's `days_from_civil`).
-days_from_civil : U64, U64, U64 -> U64
-days_from_civil = |year, month, day| {
-	y = if (month <= 2) year - 1 else year
-	era = y // 400
-	year_of_era = y - era * 400
-	day_of_year = (153 * (if (month > 2) month - 3 else month + 9) + 2) // 5 + day - 1
-	day_of_era = year_of_era * 365 + year_of_era // 4 - year_of_era // 100 + day_of_year
-	era * 146_097 + day_of_era - 719_468
-}
 
 answer : U16, List({ name : Str, value : Str }), Str -> { status : U16, headers : List({ name : Str, value : Str }), body : List(U8) }
 answer = |status, headers, body| { status, headers, body: body.to_utf8() }
@@ -191,19 +146,10 @@ expect
 		_ => Bool.False
 	}
 
-# Retry-After, both ways, and HTTP dates (checked against Node's Date.parse).
+# Retry-After, both ways: seconds, or an HTTP date (packages/time's `Moment.from_http_date`).
 expect Delivery.retry_after(" 30 ", 0) == Ok(30_000)
 expect Delivery.retry_after("0", 0) == Ok(0)
 expect Delivery.retry_after("Wed, 21 Oct 2015 07:28:00 GMT", 1_445_412_480_000) == Ok(0)
 expect Delivery.retry_after("Wed, 21 Oct 2015 07:28:00 GMT", 1_500_000_000_000) == Ok(0)
 expect Delivery.retry_after("-5", 0) == Err(BadRetryAfter)
 expect Delivery.retry_after("", 0) == Err(BadRetryAfter)
-expect Delivery.http_date("Wed, 21 Oct 2015 07:28:00 GMT") == Ok(1_445_412_480_000)
-expect Delivery.http_date("Thu, 01 Jan 1970 00:00:00 GMT") == Ok(0)
-expect Delivery.http_date("Sat, 29 Feb 2020 23:59:59 GMT") == Ok(1_583_020_799_000)
-expect Delivery.http_date("Fri, 31 Dec 2100 12:00:00 GMT") == Ok(4_133_937_600_000)
-expect Delivery.http_date("Wed, 21 Oct 2015 07:28:00 PST") == Err(BadDate)
-expect Delivery.http_date("Wed, 21 Okt 2015 07:28:00 GMT") == Err(BadDate)
-expect Delivery.http_date("Wed, 32 Oct 2015 07:28:00 GMT") == Err(BadDate)
-expect Delivery.http_date("Wed, 21 Oct 2015 7:28 GMT") == Err(BadDate)
-expect Delivery.http_date("Wednesday, 21-Oct-15 07:28:00 GMT") == Err(BadDate)

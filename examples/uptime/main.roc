@@ -17,7 +17,7 @@
 ##   (routes/api/admin/sign-in/+middleware.roc).
 ## - packages/otel sends the metrics (each request's time, each check's latency, each monitor's
 ##   state) to the collector `OTEL_EXPORTER_OTLP_ENDPOINT` names; without it, nothing is measured.
-app [program] { admin: "../../packages/admin/main.roc", auth: "../../packages/auth/main.roc", charts: "../../packages/charts/main.roc", crypto: "../../packages/crypto/main.roc", email: "../../packages/email/main.roc", guard: "../../packages/guard/main.roc", intl: "../../packages/intl/main.roc", jobs: "../../packages/jobs/main.roc", otel: "../../packages/otel/main.roc", pf: platform "../../server/platform/main.roc", testing: "../../packages/testing/main.roc" }
+app [program] { admin: "../../packages/admin/main.roc", auth: "../../packages/auth/main.roc", charts: "../../packages/charts/main.roc", crypto: "../../packages/crypto/main.roc", email: "../../packages/email/main.roc", guard: "../../packages/guard/main.roc", intl: "../../packages/intl/main.roc", jobs: "../../packages/jobs/main.roc", otel: "../../packages/otel/main.roc", pf: platform "../../server/platform/main.roc", testing: "../../packages/testing/main.roc", time: "../../packages/time/main.roc" }
 
 import auth.Auth
 import email.Email

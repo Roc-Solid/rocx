@@ -248,10 +248,9 @@ with `before_id` set to the last row's id. An action on a job in a state it does
 |---|---|
 | `Job` | kinds (`define`, `define_with`, `handler`; a plugin's, `call` and `adopt!`), queueing (`enqueue!`, `enqueue_keyed!`, `cancel!`, `move!`), reading and acting on the queue (`list!`, `get!`, `counts!`, `retry!`, `cancel_id!`, `run_now!`), `kinds!`, `keeps!`, `changes`, and the plugin (`Options`, `plugin`) |
 | `Cron` | `every`, the parser (`parse`, `after`), `check`, `schedules!`, `run_now!` |
-| `Calendar` | days since the epoch as a date (`civil`) and a weekday, in UTC |
 | `JobWorker`, `CronTicker`, `JobSweeper`, `Registry`, `Queue` | the package's own: the workers, the schedules' loop, the sweep, what the plugin keeps at start, and what the queue's statements share across the two databases |
 
-`roc test packages/jobs/main.roc` runs the `expect`s (the cron parser, the calendar, the backoff,
+`roc test packages/jobs/main.roc` runs the `expect`s (the cron parser, the backoff,
 the sweep's cutoff). The server's tests (`server/test`) run the plugin on Postgres and on SQLite,
 the sweep on rows they age past a short keep.
 
@@ -261,20 +260,3 @@ the sweep on rows they age past a short keep.
   in the job's drawer. Today a run's lines are in the server's log, with its job's id. PROPOSALS.md
   weighs two options: the package alone (`job.log!`), or the host collecting every line logged
   during an isolated call (recommended).
-
-## Moving from `pf.Job`
-
-Jobs and cron were once the platform's own (`pf.Job`, `pf.Cron`, `pf.JobsPage`). An app written
-then moves like this:
-
-- Name the package in the app's header (`jobs: "…/packages/jobs/main.roc"`), and import
-  `jobs.Job` and `jobs.Cron` instead of `pf.Job` and `pf.Cron`. The jobs page is packages/admin's
-  jobs console (the header names packages/admin too), a route tree mounted by a `+mount.roc` of the
-  app's, behind its folder's middleware (D-167): `mount = Jobs.mount({})`, with `import admin.Jobs`.
-- List the plugin: `plugins: [Job.plugin({ jobs: App.jobs, crons: [...] })]`. Schedules move from
-  `App.program`'s `crons`, which is gone, to the plugin's.
-- `--job-workers` and `--job-retry-ms` are gone: the plugin's `workers` and `retry_ms` replace them.
-- A program written by hand drops `jobs` and `crons`, and lists the plugin as above, with
-  `Job.handler(kind)` for each kind.
-- A database the platform migrated keeps everything: the plugin's migration finds `rocx_jobs` as it
-  is and changes nothing.

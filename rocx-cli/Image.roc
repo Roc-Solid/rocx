@@ -24,6 +24,7 @@ import Static
 import Term
 import Text
 import Value
+import time.Moment
 
 Image := [].{
 
@@ -117,7 +118,7 @@ Image := [].{
 		}
 		layer = Image.blob_of(zipped)
 		entrypoint = ["/app/server", "--host", "0.0.0.0"].concat(if (serves) ["--static", "/app/static"] else [])
-		config = Image.blob_of(Value.encode(Image.config_of({ arch: Image.arch_of(target), diff_id, entrypoint, created: Image.iso_time(Time.now_ms!({})) })).to_utf8())
+		config = Image.blob_of(Value.encode(Image.config_of({ arch: Image.arch_of(target), diff_id, entrypoint, created: Moment.to_iso_str(Time.now_ms!({}).to_i64_wrap()) })).to_utf8())
 		manifest = Image.blob_of(Value.encode(Image.manifest_of(config, layer)).to_utf8())
 		archive = Image.tarred([
 			File({ path: "oci-layout", mode: Image.file_mode, bytes: "{\"imageLayoutVersion\":\"1.0.0\"}".to_utf8() }),
@@ -431,26 +432,6 @@ Image := [].{
 		$out
 	}
 
-	## A time in milliseconds since 1970 as RFC 3339, in UTC to the second (`2026-11-26T18:04:05Z`).
-	iso_time : U64 -> Str
-	iso_time = |ms| {
-		whole = ms.to_i64_wrap() // 1000
-		days = whole // 86400
-		of_day = whole % 86400
-		# Days to the civil date (Hinnant's `civil_from_days`).
-		z = days + 719468
-		era = (if (z >= 0) z else z - 146096) // 146097
-		doe = z - era * 146097
-		yoe = (doe - doe // 1460 + doe // 36524 - doe // 146096) // 365
-		doy = doe - (365 * yoe + yoe // 4 - yoe // 100)
-		mp = (5 * doy + 2) // 153
-		day = doy - (153 * mp + 2) // 5 + 1
-		month = if (mp < 10) mp + 3 else mp - 9
-		year = yoe + era * 400 + (if (month <= 2) 1 else 0)
-		two = |n| if (n < 10) "0${n.to_str()}" else n.to_str()
-		"${year.to_str()}-${two(month)}-${two(day)}T${two(of_day // 3600)}:${two(of_day % 3600 // 60)}:${two(of_day % 60)}Z"
-	}
-
 	## Milliseconds as seconds, to a tenth.
 	seconds : U64 -> Str
 	seconds = |ms| "${(ms // 1000).to_str()}.${(ms % 1000 // 100).to_str()}"
@@ -492,6 +473,4 @@ expect Image.full_name("ghcr.io/acme/notes:1") == "ghcr.io/acme/notes:1"
 expect Image.full_name("acme/notes:1") == "docker.io/acme/notes:1"
 expect Image.tag_of("ghcr.io/acme/notes:abc") == "abc"
 expect Image.name_of("Acme Notes") == "acmenotes"
-expect Image.iso_time(0) == "1970-01-01T00:00:00Z"
-expect Image.iso_time(1_795_716_245_000) == "2026-11-26T18:04:05Z" and Image.iso_time(951_782_400_000) == "2000-02-29T00:00:00Z"
 expect Image.megabytes(23_456_789) == "23.4 MB"

@@ -1,22 +1,13 @@
 # forms: proposals for the platform
 
 What packages/forms would change outside its own folder, if the user agrees. The package works
-today without them (see README.md, "Status"). Proposals 1, 3 and 5 are done other ways, and 2 in
-part; 2, 4 and 6 are open. Each open one says the problem, the options weighed, the one recommended
-(with a sketch), what depends on it, and how it could be undone.
+today without them (see README.md, "Status"). Proposal 1 is done in part. Each says the problem, the
+options weighed, the one recommended (with a sketch), what depends on it, and how it could be
+undone.
 
 ---
 
-## 1. Server-only modules in packages
-
-**Done another way (D-033, D-093).** A package whose modules need the server platform names it in
-its header, as an app does, and lists what the browser's half compiles in a `browser.roc` beside
-`main.roc`. Forms needs no such module: the platform reads an endpoint's body with the form its
-route file names (`post_body`), so there is no glue for a `FormEndpoint` to hold.
-
----
-
-## 2. A refusal with field issues
+## 1. A refusal with field issues
 
 **In part since D-093:** `Issues.refusal` answers `Json(422, issues)`, which the platform sends as
 `application/json`, and a checked endpoint refuses its form's issues so itself. The issues' shape is
@@ -83,16 +74,7 @@ again.
 
 ---
 
-## 3. A form's rules in `/openapi.json`
-
-**Done another way (D-093).** A route file names the form its method's body is read with
-(`post_body = Signup.form`). Generated/Api makes the contract `Endpoint.checked(…, Signup.form)`,
-and `OpenApi.sent` documents a checked endpoint's body with `form.json_schema()`, as JSON,
-URL-encoded and multipart.
-
----
-
-## 4. Holding back a submit the browser knows is invalid
+## 2. Holding back a submit the browser knows is invalid
 
 **Problem.** `on:submit` always prevents the browser's default (the engine's dispatch), and the
 engine only sends a submission no handler prevented. So a component can't say "not this time": a
@@ -134,16 +116,7 @@ a `<SubmitButton live={live}>` that marks it; the page's form would write
 
 ---
 
-## 5. Secrets out of the flash
-
-**Done another way (2026-11-22).** The platform keeps a flash in the server's memory for a minute
-(the cookie holds a random id, taken once). `Html` never writes a `value` into an
-`<input type="password">`, and the page's note of the flash leaves out each field the page has as
-one. A `Secret` renders as such an input, so no route names its secrets.
-
----
-
-## 6. All of a submission's fields
+## 3. All of a submission's fields
 
 **Problem.** A `Submission` gives one field as typed (`field!(name)`, `FormData.get`) and the arg as
 the endpoint reads it (`input!()`), but not every value of a field that has several (boxes that
@@ -167,16 +140,13 @@ both), made a method. **What depends on it:** `LiveForm.filled!` would read it i
 1. **The English.** The default messages are second person, short, with no full stop: "Fill this
    in", "Use at least 3 characters", "Enter 18 or more", "Tick this box to go on", "These don't
    match". Is that the voice wanted, or the browser's ("Please fill out this field.")?
-2. **Holding a submit back** (proposal 4): should a form the browser knows is invalid be sent at
+2. **Holding a submit back** (proposal 2): should a form the browser knows is invalid be sent at
    all? Today it is, and the endpoint answers with the same issues.
 3. **`novalidate`.** The README's page writes it, so only the package's messages show. Without it,
    the browser also holds a submit back on what the attributes say, in its own words and language.
    Which should the docs show first?
-4. **Dates.** forms has a small `Date` (a day, as `<input type="date">` sends it). packages/intl
-   now has a `Date` of its own (a day on the calendar, with its formats). Should forms read into
-   intl's, or the two become one type somewhere both can import?
-5. **Trimming.** Text is read as typed unless a check says `Trim`, as zod and HTML do. Should
+4. **Trimming.** Text is read as typed unless a check says `Trim`, as zod and HTML do. Should
    `Form.text` trim by default?
-6. **Translations.** `Issues.key(code)` and `Issues.params(code)` are what packages/intl would key
+5. **Translations.** `Issues.key(code)` and `Issues.params(code)` are what packages/intl would key
    a table by (`too_short`, `min: 3`). Does intl want anything else from an issue (the field's
    label, a plural's count as a number)?

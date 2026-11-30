@@ -97,8 +97,8 @@ pointer finds a point by are worked out from where the data puts the points (`Sc
 where the line is drawn, so a line that glides to new values doesn't move them. The chart is one
 image to a screen reader; its points can't be reached with Tab.
 
-examples/plate draws weight on the days it was logged, a day to scale (packages/forms' `Date.days`,
-and `Date.from_days` for its labels); examples/uptime draws response times each half hour, its `x`
+examples/plate draws weight on the days it was logged, a day to scale (packages/time's
+`Date.to_days_since_epoch`, and `Date.from_days_since_epoch` for its labels); examples/uptime draws response times each half hour, its `x`
 the hours before now; the docs' demo is a day's visits, hour by hour, `LineChart.evenly`.
 
 ### `<StackedAreaChart>`

@@ -1,19 +1,10 @@
 # Proposals: what packages/markdown would like from outside it
 
-Proposals 1 and 4 are done. The others are open, and nothing outside `packages/markdown/` was
-changed for them: the package compiles and its tests pass without any of them. Each section: the
-problem, the options, the recommended change (sketched), what in the package depends on it, and how
-to undo it.
+Each is open, and nothing outside `packages/markdown/` was changed for them: the package compiles
+and its tests pass without any of them. Each section: the problem, the options, the recommended
+change (sketched), what in the package depends on it, and how to undo it.
 
-## 1. Content collections found by rocx
-
-**Done (D-042).** rocx (`rocx generate`, which `rocx dev` and `rocx build` run) writes
-`Generated/Content/<Name>.roc` for each folder under an app's `content/`: its Markdown files (at any
-depth) imported as text, `files`, and, with one `.roc` type beside them, `all` (read as the app is
-built, a wrong file failing the build) and `get(id)`. The README's "Collections" says how to use
-it.
-
-## 2. Trusted raw HTML in `<Markdown>`
+## 1. Trusted raw HTML in `<Markdown>`
 
 **Problem.** `<Markdown>` can show raw HTML as text or leave it out, never as HTML. The platform's
 `Html` is opaque, so nothing outside it can make a string markup, and that is on purpose. The one
@@ -59,7 +50,7 @@ would gain `Trusted`.
 **Depends on it in the package:** nothing today. **Undo:** remove the variant; `raw` goes back to
 `Escape` and `Drop`.
 
-## 3. The site's highlighter in a package
+## 2. The site's highlighter in a package
 
 **Problem.** `site/Ui/Highlight.roc` colours Roc, `.rocx` and HTML for the docs. An app can't import
 the site's code, so an app's Markdown has no highlighting unless it brings its own.
@@ -103,13 +94,7 @@ lines of `{ kind, text }` tokens, a structural type, so this package never impor
 Tried with a copy of `site/Ui/Highlight.roc` in a scratch app: built on both halves, and the
 browser's wasm renders the coloured code. **Undo:** move the file back.
 
-## 4. Server-only modules in packages
-
-**Done (D-033), differently.** A package that needs the server names the server platform in its
-`main.roc`, and lists what the browser's half may import in a `browser.roc` beside it (as
-packages/push does). A feed module could live in this package as it is; none is written yet.
-
-## 5. A component that never hydrates
+## 3. A component that never hydrates
 
 **Problem.** A page that renders `<Markdown>` and hydrates puts the parser in the browser's wasm:
 in a scratch app, a page of one `<Markdown>` was 278 KB of wasm (94 KB gzipped); with the same
@@ -144,11 +129,11 @@ handler in its props is refused, as inside `<NoHydration>`.
 
 ## Open questions
 
-1. **Trusted HTML.** Should `Html` gain a node that writes trusted markup as it is (proposal 2,
+1. **Trusted HTML.** Should `Html` gain a node that writes trusted markup as it is (proposal 1,
    option 2)? It would be the one way around "nothing outside `Html` can wrap a string as markup".
    Or should Markdown only ever sanitize (option 1)?
 2. **Server-only by default.** Should `<Markdown>` render on the server only unless used as a
-   function in a hole (proposal 5)? It saves about 225 KB of wasm on every page that forgets
+   function in a hole (proposal 3)? It saves about 225 KB of wasm on every page that forgets
    `<NoHydration>`, and costs nothing for live previews, which call `Markdown.view` anyway.
 3. **Where a collection's type lives.** Built as a `.roc` file beside its Markdown
    (`content/posts/Post.roc`, D-042). Keep that, or one file declaring every collection, as Astro's

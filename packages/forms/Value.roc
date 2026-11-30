@@ -1,6 +1,6 @@
 import Regex
 import Issues
-import Date
+import time.Date
 
 ## How one value is read from what was typed, and checked: as text, a whole number, a decimal, a
 ## box, one of some choices, a day. Each kind takes a list of checks, run in order, and reads the
@@ -252,18 +252,18 @@ Value(a) := { read : Str -> Read(a), facts : List(Fact) }.{
 				if typed.is_empty() {
 					{ value: Err(Unread), codes: [Required] }
 				} else {
-					match Date.from_str(typed) {
+					match Date.from_iso_str(typed) {
 						Ok(day) => {
 							codes = bounds.keep_oks(
 								|bound|
 									match bound {
-										Min(min, iso) => if (day.is_before(min)) Ok(TooEarly(iso)) else Err(Fine)
-										Max(max, iso) => if (day.is_after(max)) Ok(TooLate(iso)) else Err(Fine)
+										Min(min, iso) => if (day < min) Ok(TooEarly(iso)) else Err(Fine)
+										Max(max, iso) => if (day > max) Ok(TooLate(iso)) else Err(Fine)
 									},
 							)
 							{ value: Ok(day), codes }
 						}
-						Err(NotDate) => { value: Err(Unread), codes: [NotDate] }
+						Err(InvalidDateFormat) => { value: Err(Unread), codes: [NotDate] }
 					}
 				}
 			},
@@ -507,9 +507,9 @@ collapse_spaces = |typed| {
 
 must_date : Str -> Date
 must_date = |iso|
-	match Date.from_str(iso) {
+	match Date.from_iso_str(iso) {
 		Ok(day) => day
-		Err(NotDate) => crash "Value.date: ${Str.inspect(iso)} isn't a day: write one as 2026-01-31"
+		Err(InvalidDateFormat) => crash "Value.date: ${Str.inspect(iso)} isn't a day: write one as 2026-01-31"
 	}
 
 ## As `<input type="email">` checks an address (the HTML standard's own pattern).
@@ -599,7 +599,7 @@ expect Value.checkbox([Required]).parse("") == Err([Unchecked])
 expect Value.choice([("free", Free), ("pro", Pro)]).parse("pro") == Ok(Pro)
 expect Value.choice([("free", Free), ("pro", Pro)]).parse("") == Err([Required])
 expect Value.choice([("free", Free), ("pro", Pro)]).parse("gold") == Err([NotOneOf(["free", "pro"])])
-expect Value.date([]).parse("2026-11-21").map_ok(Date.to_str) == Ok("2026-11-21")
+expect Value.date([]).parse("2026-11-21").map_ok(Date.to_iso_str) == Ok("2026-11-21")
 expect Value.date([]).parse("2026-02-30") == Err([NotDate])
 expect Value.date([Min("2026-01-01"), Max("2026-12-31")]).parse("2025-12-31") == Err([TooEarly("2026-01-01")])
 expect Value.date([Min("2026-01-01"), Max("2026-12-31")]).parse("2027-01-01") == Err([TooLate("2026-12-31")])

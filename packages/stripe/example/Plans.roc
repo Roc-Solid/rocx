@@ -1,5 +1,5 @@
 import pf.Env
-import intl.Date
+import time.Date
 
 ## What the example sells: two plans to subscribe to and an e-book bought once, each one of your
 ## Stripe account's prices (made in the Dashboard's product catalog): `STRIPE_PRICE_BASIC` and
@@ -51,10 +51,10 @@ Plans := [].{
 		}
 	}
 
-	## A day as people read it, from milliseconds since 1970 (UTC): `2026-12-25` (packages/intl's
+	## A day as people read it, from milliseconds since 1970 (UTC): `2026-12-25` (packages/time's
 	## `Date`).
 	day : I64 -> Str
-	day = |ms| Date.of_millis(ms, 0).to_iso()
+	day = |ms| Date.from_millis_since_epoch(ms).to_iso_str()
 }
 
 ## The price in the environment variable `name` (`price_…`); "" when it isn't set, which only

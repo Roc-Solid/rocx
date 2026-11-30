@@ -9,7 +9,7 @@
 ## the app has no routes for links or providers and nobody signs in that way). packages/guard limits
 ## the tries at the password (`routes/api/sign-in/+middleware.roc`). The browser's program is the
 ## same pages, compiled to WebAssembly from the copy rocx writes of them.
-app [program] { auth: "../../packages/auth/main.roc", charts: "../../packages/charts/main.roc", crypto: "../../packages/crypto/main.roc", forms: "../../packages/forms/main.roc", guard: "../../packages/guard/main.roc", pf: platform "../../server/platform/main.roc", testing: "../../packages/testing/main.roc", tools: "../../packages/tools/main.roc" }
+app [program] { auth: "../../packages/auth/main.roc", charts: "../../packages/charts/main.roc", crypto: "../../packages/crypto/main.roc", forms: "../../packages/forms/main.roc", guard: "../../packages/guard/main.roc", pf: platform "../../server/platform/main.roc", testing: "../../packages/testing/main.roc", time: "../../packages/time/main.roc", tools: "../../packages/tools/main.roc" }
 
 import auth.Auth
 import Generated/App

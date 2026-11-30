@@ -1,3 +1,5 @@
+import crypto.Percent
+
 ## What a sign-in page says when a sign-in came back to it with `?error=` (packages/auth's codes),
 ## and the other fields the plugin puts in that query (`reason`, `email`, `then`). It names no
 ## platform, so a page reads it in the browser as on the server (`browser.roc` lists it).
@@ -40,50 +42,10 @@ SignInError := [].{
 	field : Str, Str -> Str
 	field = |query, name|
 		match query.split_on("&").find_first(|pair| pair.starts_with("${name}=")) {
-			Ok(pair) => decoded(pair.drop_prefix("${name}="))
+			Ok(pair) => Percent.form_decode(pair.drop_prefix("${name}="))
 			Err(_) => ""
 		}
 }
-
-## `%XX` as the byte it stands for, and `+` as a space; anything else as it is.
-decoded : Str -> Str
-decoded = |text| {
-	bytes = text.to_utf8()
-	var $out = []
-	var $i = 0
-	while $i < bytes.len() {
-		byte = bytes.get($i) ?? 0
-		if byte == '%' and $i + 2 < bytes.len() {
-			match (hex(bytes.get($i + 1) ?? 0), hex(bytes.get($i + 2) ?? 0)) {
-				(Ok(high), Ok(low)) => {
-					$out = $out.append(high * 16 + low)
-					$i = $i + 3
-				}
-				_ => {
-					$out = $out.append(byte)
-					$i = $i + 1
-				}
-			}
-		} else {
-			$out = $out.append(if (byte == '+') ' ' else byte)
-			$i = $i + 1
-		}
-	}
-	Str.from_utf8_lossy($out)
-}
-
-## A hex digit's value.
-hex : U8 -> Try(U8, [NotHex])
-hex = |byte|
-	if byte >= '0' and byte <= '9' {
-		Ok(byte - '0')
-	} else if byte >= 'a' and byte <= 'f' {
-		Ok(byte - 'a' + 10)
-	} else if byte >= 'A' and byte <= 'F' {
-		Ok(byte - 'A' + 10)
-	} else {
-		Err(NotHex)
-	}
 
 expect SignInError.message("error=refused&reason=Not%20on%20the%20list&email=a%40b.c") == "Not on the list"
 expect SignInError.message("error=link&then=%2Fnotes") == "That sign-in link has been used or has expired. Ask for another."

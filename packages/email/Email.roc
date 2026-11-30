@@ -4,7 +4,7 @@ import pf.Plugin
 import pf.Random
 import pf.Time
 import crypto.Base64
-import jobs.Calendar
+import time.Moment
 import Mailbox
 import Smtp
 
@@ -443,7 +443,7 @@ compose = |envelope, message, now, random| {
 	cc = if (envelope.cc.is_empty()) [] else [address_header("Cc", envelope.cc)]
 	reply_to = if (envelope.reply_to.is_empty()) [] else [address_header("Reply-To", envelope.reply_to)]
 	headers =
-		["Date: ${rfc5322(now)}", address_header("From", [envelope.from]), address_header("To", envelope.to)]
+		["Date: ${Moment.to_email_date(now)}", address_header("From", [envelope.from]), address_header("To", envelope.to)]
 			.concat(cc)
 			.concat(reply_to)
 			.concat(["Subject: ${encoded_header(message.subject)}", "Message-ID: <${id}@rocx>", "MIME-Version: 1.0"])
@@ -482,28 +482,6 @@ part = |kind, body| {
 encoded_header : Str -> Str
 encoded_header = |text|
 	if (text.to_utf8().all(|byte| byte >= ' ' and byte < 127)) text else "=?utf-8?b?${Base64.encode(text.to_utf8())}?="
-
-## A moment (milliseconds since the epoch) as email has it: `Fri, 20 Nov 2026 21:54:07 +0000`.
-rfc5322 : I64 -> Str
-rfc5322 = |ms| {
-	seconds = ms // 1000
-	days = seconds // 86400
-	of_day = seconds % 86400
-	date = Calendar.civil(days)
-	weekday_name = named(["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"], Calendar.weekday(days))
-	month_name = named(["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"], date.month - 1)
-	"${weekday_name}, ${date.day.to_str()} ${month_name} ${date.year.to_str()} ${two(of_day // 3600)}:${two(of_day % 3600 // 60)}:${two(of_day % 60)} +0000"
-}
-
-named : List(Str), I64 -> Str
-named = |all, index|
-	match all.get(index.to_u64_wrap()) {
-		Ok(name) => name
-		Err(_) => "?"
-	}
-
-two : I64 -> Str
-two = |n| if (n < 10) "0${n.to_str()}" else n.to_str()
 
 hex : U64 -> Str
 hex = |number| {
@@ -614,4 +592,3 @@ expect {
 	lines.len() == 5 and lines.all(|line| line.to_utf8().len() <= 78) and lines.drop_first(1).all(|line| line.starts_with(" \"Someone"))
 }
 expect address_header("To", [{ name: "", address: "a@x.example" }, { name: "", address: "b@x.example" }]) == "To: a@x.example, b@x.example"
-expect rfc5322(1795211647000) == "Fri, 20 Nov 2026 21:54:07 +0000"

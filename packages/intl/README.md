@@ -54,7 +54,6 @@ intl.t("cart.items", [("count", Int(3))])        # "3 produkty"
 | `Locales` | Each starter locale's data, from CLDR 48: `en`, `en_gb`, `de`, `fr`, `es`, `pl`, `cs`, `ru`, `ar`, `ja`, and `all`. A `Locales.Data` holds a locale's tag, its name in its own language, its number symbols, date names and patterns, relative-time words, and its plural rules (`cardinal`, `ordinal`). |
 | `Plural` | CLDR's categories (`Category : [Zero, One, Two, Few, Many, Other]`), each language's cardinal and ordinal rules, `operands` (a number's digits, as plural rules read them) and `of_dec`, `Forms` (a word for each category, `none` to spread) and `pick`, `name`, `from_name` |
 | `NumberFormat` | Numbers by a locale's `Symbols`: `format` with `Options` (`{ min_fraction, max_fraction, grouping }`, `defaults` up to three fraction digits, grouped), `percent`, `compact`, `currency`, `currency_digits`, `digits` |
-| `Date` | A day on the calendar: `ymd(2026, 11, 21)`, `of_millis(ms, offset_minutes)`, `from_days`/`to_days` (days since 1970), `weekday` (Sunday is 0), `add_days`, `add_months`, `days_between`, `days_in_month`, `is_leap_year`, `parse_iso`, `to_iso` |
 | `DateFormat` | Dates and times by CLDR's patterns (`d MMMM y`), in four styles (`Style : [Short, Medium, Long, Full]`) |
 | `RelativeTime` | "in 3 days", "3 dni temu" (`Unit : [Second, Minute, Hour, Day, Week, Month, Year]`): `format`, `days` (yesterday, today, tomorrow), and `between(ms)`, the unit a difference is said in |
 | `Message` | The ICU MessageFormat subset under [Messages](#messages): `parse`, `format`, `names`, `literal`, and `Arg : [Text(Str), Int(I64), Num(Dec), Moment(I64)]` |
@@ -227,7 +226,7 @@ language from, and its HTML is rendered once, at build time, in the default. It 
 once the page is drawn: `Browser.languages!` (D-164) gives the person's languages, and
 `Intl.choose` the closest supported one. A pick is kept on the device (packages/local), so only a
 pick is remembered and an unpicked app follows the device. `Language.store!` calls `remember!` on
-every switch, so such an app makes its store itself (PROPOSALS.md, 8). examples/rack's layout:
+every switch, so such an app makes its store itself (PROPOSALS.md, 7). examples/rack's layout:
 
 ```roc
 (intl!, set_intl!) = create_signal_with!(words("en"), { equals: |_, _| Bool.False })
@@ -256,7 +255,7 @@ on_settled!(|| set_intl!(words(I18n.start(Local.read!("rack.language"), Browser.
 | `date(ms, Short \| Medium \| Long \| Full)` | `11/21/26`, `Nov 21, 2026`, `November 21, 2026`, `Saturday, November 21, 2026` | `21.11.2026`, `21 lis 2026`, `21 listopada 2026`, `sobota, 21 listopada 2026` |
 | `time(ms, Short)`, `time(ms, Medium)` | `3:04 PM`, `3:04:05 PM` | `15:04`, `15:04:05` |
 | `date_time(ms, Long, Short)` | `November 21, 2026 at 3:04 PM` | `21 listopada 2026 15:04` |
-| `day(Date.ymd(2026, 1, 5), Long)`, a day with no time | `January 5, 2026` | `5 stycznia 2026` |
+| `day(Date.ymd(2026, 1, 5), Long)`, a day with no time (packages/time's `Date`) | `January 5, 2026` | `5 stycznia 2026` |
 | `month_year(date)`, `month_name(11)`, `weekday_name(6)` | `November 2026`, `November`, `Saturday` | `listopad 2026`, `listopad`, `sobota` |
 | `relative(-3, Day)`, `relative(2, Hour)` | `3 days ago`, `in 2 hours` | `3 dni temu`, `za 2 godziny` |
 | `relative_day(-1)` | `yesterday` | `wczoraj` |

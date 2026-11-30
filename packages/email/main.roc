@@ -3,4 +3,4 @@
 ## with no SMTP server, kept in the server's memory for the dev mailbox (`Mailbox`, `/__rocx/mail`
 ## under `--dev`), drawn in packages/admin's look. It names the server platform, so only an app on
 ## it names this package; the browser's half doesn't see it.
-package [Email, Mailbox, Smtp] { admin: "../admin/main.roc", crypto: "../crypto/main.roc", jobs: "../jobs/main.roc", pf: platform "../../server/platform/main.roc" }
+package [Email, Mailbox, Smtp] { admin: "../admin/main.roc", crypto: "../crypto/main.roc", pf: platform "../../server/platform/main.roc", time: "../time/main.roc" }

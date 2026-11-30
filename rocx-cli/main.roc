@@ -1,4 +1,4 @@
-app [main!] { headless: "../packages/headless/main.roc", pf: platform "../cli/platform/main.roc", qr: "../packages/qr/main.roc", tools: "../packages/tools/main.roc" }
+app [main!] { headless: "../packages/headless/main.roc", pf: platform "../cli/platform/main.roc", qr: "../packages/qr/main.roc", time: "../packages/time/main.roc", tools: "../packages/tools/main.roc" }
 
 import pf.Stdin
 import pf.Stdout

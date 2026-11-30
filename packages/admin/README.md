@@ -273,8 +273,8 @@ of `Look`, then the tables admin's own, `Look.tables_rules`), and the package's 
 mailbox (packages/email) looks the same, drawn as HTML for now: `Look` has the look on no platform,
 the rules every admin page shares, part by part (`Look.shared`: tokens for light and dark, the
 shell, the header, panels, tables, buttons, an empty panel, narrow screens), and the helpers
-(`side`, `nav_link`, `back_link`, `nav_label`, `header`, `panel`, `empty`, `icon`, `button`,
-`button_with`, `escape`, `brand_mark`, `brand_icon`, `brand_icon_url`, `brand_shapes`). `AdminHtml`
+(`side`, `nav_link`, `nav_label`, `header`, `panel`, `empty`, `icon`, `button_with`, `escape`,
+`brand_mark`, `brand_icon`, `brand_icon_url`, `brand_shapes`). `AdminHtml`
 (server only) draws the dev mailbox's pages with the shared rules among theirs, plus a few lines of
 script: a stream of changes that refreshes the page, times that count on, Escape to close a
 drawer, and its own links and forms answered in place as View Transitions (the sidebar stays still,

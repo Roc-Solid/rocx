@@ -201,7 +201,7 @@ view! = |_|
 						<tr><td><code>Value.dec(checks)</code></td><td><code>Dec</code>: <code>2.5</code>, <code>.5</code>; no exponent</td><td><code>Min(x)</code>, <code>Max(x)</code>, <code>Step(x)</code></td></tr>
 						<tr><td><code>Value.checkbox(checks)</code></td><td><code>Bool</code>: sent or not</td><td><code>[Required]</code>: it must be ticked</td></tr>
 						<tr><td><code>Value.choice(options)</code></td><td>what the option stands for: <code>{"[(\"free\", Free), (\"pro\", Pro)]"}</code></td><td>one of them</td></tr>
-						<tr><td><code>Value.date(checks)</code></td><td>a <code>Date</code>: <code>2026-11-21</code></td><td><code>Min("2026-01-01")</code>, <code>Max(…)</code></td></tr>
+						<tr><td><code>Value.date(checks)</code></td><td>a <code>Date</code> (<a href={Paths.ecosystem_time}>packages/time</a>'s): <code>2026-11-21</code></td><td><code>Min("2026-01-01")</code>, <code>Max(…)</code></td></tr>
 					</tbody>
 				</table>
 			</TableWrap>

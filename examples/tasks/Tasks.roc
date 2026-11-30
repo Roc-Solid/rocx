@@ -1,4 +1,4 @@
-import forms.Date
+import time.Date
 import TaskForm
 
 ## The app's rules: what a task is, which tasks a filter shows, and what each change the page
@@ -114,7 +114,7 @@ Tasks := [].{
 	## Tasks being added, at the end, as they will be once the server has them. Until then each has
 	## an id of its own, -1, -2…, which no task in the database has (`Tasks.is_saving`).
 	added : List(Task), List(TaskForm.Adding) -> List(Task)
-	added = |tasks, adding| tasks.concat(adding.map_with_index(|new, index| { id: -1 - index.to_i64_wrap(), title: new.title, notes: "", due: new.due.map_ok(Date.to_str) ?? "", assignee: new.assignee ?? "", done: Bool.False }))
+	added = |tasks, adding| tasks.concat(adding.map_with_index(|new, index| { id: -1 - index.to_i64_wrap(), title: new.title, notes: "", due: new.due.map_ok(Date.to_iso_str) ?? "", assignee: new.assignee ?? "", done: Bool.False }))
 
 	## Whether a task is on its way to the server, not in it yet.
 	is_saving : Task -> Bool
@@ -163,11 +163,11 @@ Tasks := [].{
 	## "Tomorrow", "Fri, Nov 27", "Dec 24", or "Mar 3, 2027" in another year.
 	due : Str, Str -> Try(Due, [NoDue])
 	due = |day, today|
-		match (Date.from_str(day), Date.from_str(today)) {
+		match (Date.from_iso_str(day), Date.from_iso_str(today)) {
 			(Ok(date), Ok(now)) => {
 				days = Date.days_between(now, date)
-				year = if (date.year() == now.year()) "" else ", ${date.year().to_str()}"
-				short = "${month_name(date.month())} ${date.day().to_str()}${year}"
+				year = if (date.year == now.year) "" else ", ${date.year.to_str()}"
+				short = "${month_name(date.month)} ${date.day.to_str()}${year}"
 				if days < 0 {
 					Ok({ label: "Overdue · ${short}", tone: Overdue })
 				} else if days == 0 {
@@ -206,9 +206,9 @@ Tasks := [].{
 month_name : I64 -> Str
 month_name = |month| ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"].get((month - 1).to_u64_wrap()) ?? ""
 
-## The day of the week: 1970-01-01, day 0, was a Thursday.
+## The day of the week's short name.
 weekday : Date -> Str
-weekday = |date| ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"].get(((Date.days(date) % 7 + 7 + 3) % 7).to_u64_wrap()) ?? ""
+weekday = |date| ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"].get(Date.weekday(date).to_u64_wrap()) ?? ""
 
 # The expects: `roc test main.roc` runs them.
 

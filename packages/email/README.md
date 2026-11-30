@@ -181,8 +181,8 @@ URL says `?tls=never`.
   forgets them. A kept message is published on the live topic `email:mailbox`, and an open mailbox
   page, which listens to a stream of events (`/__rocx/mail?events`), updates.
 
-The package depends on packages/admin (the mailbox's look), packages/jobs (its `Calendar`, for the
-`Date` header; admin's look uses it too) and packages/crypto (Base64).
+The package depends on packages/admin (the mailbox's look), packages/time (the `Date` header, as
+RFC 5322 writes it) and packages/crypto (Base64).
 
 ## The dev mailbox
 
@@ -202,15 +202,3 @@ JSON.
 - No groups in an address list (`undisclosed-recipients:;`), and no comments in an address
   (`ada@example.com (Ada)`).
 - Mail kept for the mailbox lives in memory only, so a restart forgets it. That is on purpose.
-
-## Moving from `pf.Email`
-
-Email used to be part of the server platform. An app that used it:
-
-- names the package in its header (`email: "…/packages/email/main.roc"`), and imports `email.Email`
-  instead of `pf.Email` (route files too);
-- lists the plugin, `plugins: [Email.plugin({})]`, for the dev mailbox and the check at start;
-- sets `SMTP_URL` and `MAIL_FROM` in the environment (or passes `from` and `smtp_url!`) instead of
-  the server's old `--smtp-url` and `--mail-from` flags, which the server now refuses, saying why.
-
-The mailbox's paths and its JSON didn't change.

@@ -1,6 +1,6 @@
 import forms.Form
 import forms.Value
-import forms.Date
+import time.Date
 import Plate
 
 ## The app's forms, each written once with packages/forms. The endpoint a form posts to names the
@@ -113,7 +113,7 @@ PlateForm := [].{
 	password = Form.text("password", [Required, Secret, MaxLength(200)])
 }
 
-expect PlateForm.amount.parse_body("amount=1.5&unit=0&meal=lunch&day=2026-11-22").map_ok(|it| (it.count, it.unit, it.meal, Date.to_str(it.day))) == Ok((1.5, "0", Lunch, "2026-11-22"))
+expect PlateForm.amount.parse_body("amount=1.5&unit=0&meal=lunch&day=2026-11-22").map_ok(|it| (it.count, it.unit, it.meal, Date.to_iso_str(it.day))) == Ok((1.5, "0", Lunch, "2026-11-22"))
 expect PlateForm.amount.parse_body("amount=0&unit=g&meal=lunch&day=2026-11-22").map_err(|issues| issues.map(|issue| issue.field)) == Err(["amount"])
 expect PlateForm.amount.parse_body("amount=2&unit=g&meal=brunch&day=2026-13-01").map_err(|issues| issues.map(|issue| issue.field)) == Err(["meal", "day"])
 

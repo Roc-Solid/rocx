@@ -1,6 +1,6 @@
 import forms.Form
 import forms.Value
-import forms.Date
+import time.Date
 
 ## The app's forms, each written once with packages/forms. The endpoint a form posts to names the
 ## one its body is read with (`post_body = TaskForm.adding`, D-093): what was posted, a form or
@@ -42,7 +42,7 @@ TaskForm := [].{
 }
 
 expect TaskForm.adding.parse_body("title=++Book+the+van++&due=&assignee=") == Ok({ title: "Book the van", due: Err(Missing), assignee: Err(Missing) })
-expect TaskForm.adding.parse_body("title=Book+the+van&due=2026-12-01&assignee=jun").map_ok(|task| task.due.map_ok(Date.to_str)) == Ok(Ok("2026-12-01"))
+expect TaskForm.adding.parse_body("title=Book+the+van&due=2026-12-01&assignee=jun").map_ok(|task| task.due.map_ok(Date.to_iso_str)) == Ok(Ok("2026-12-01"))
 expect TaskForm.adding.parse_body("title=+&due=2026-02-30&assignee=").map_err(|issues| issues.map(|issue| issue.field)) == Err(["title", "due"])
 expect TaskForm.editing.parse_body("title=Pick+a+date&notes=&due=&assignee=mila&done=on").map_ok(|task| task.done) == Ok(Bool.True)
 expect TaskForm.editing.parse_body("title=Pick+a+date&notes=&due=&assignee=mila").map_ok(|task| task.done) == Ok(Bool.False)
