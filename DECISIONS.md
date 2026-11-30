@@ -4666,8 +4666,9 @@ move back.
 
 ## D-072 Sign-in as a package: packages/auth
 
-**Status.** Changed by D-116 (2026-11-27: the package offers handlers, not routes) and D-134
-(2026-11-28: the package keeps the app's users).
+**Status.** Changed by D-116 (2026-11-27: the package offers handlers, not routes), D-134
+(2026-11-28: the package keeps the app's users) and D-182 (2026-11-30: the session cookie may name a
+domain, for its subdomains).
 
 The maintainer chose its shape: sign-in by a mailed link and at providers (Google, GitHub, any
 OpenID Connect one) first, passwords next, passkeys later; the package keeps sessions, links and
@@ -11368,3 +11369,65 @@ reported as having no `encode`, and markup as having no `fixed`, not as "expecte
 **Tests.** On the commit before a docs-only rebase (rocx-03's session): just check; just test-rocx 182 of 183 (1 skipped); just test-web 259 of 259; the huge-frame repro's page building in 9 s with master's frame size (28,672 bytes), where the first Html.attr_of took over 25 minutes; Chromium and Gecko by hand. On this branch rebased on master 0e10a80 (this session): just check; just test-server (the server's 243 passed, 9 skipped; the packages' 211 and packages/guard's example's 2; templates 43); just conformance --check (0 differing steps over 26 pages); just examples (13); just examples-release (25 of 25 ok).
 
 **Reversible:** yes; the transpiler and `Html.roc`.
+
+## D-182 A session on a domain's subdomains: packages/auth's cookie domain
+
+**Status.** Current (2026-11-30).
+
+The maintainer asked for an app whose users each have a subdomain to be signed in on all of them at
+once. It extends D-072's session cookie and follows D-177's way of taking a setting.
+
+**Context.** packages/auth's session cookie was the host's alone: `session` on HTTP, and on HTTPS
+`__Host-session`, a prefix browsers keep for a cookie with no `Domain`. An app that serves people
+on subdomains of its own domain (`ada.example.com`, `bo.example.com`, with sign-in on
+`example.com`) couldn't see the session there: each subdomain would need a sign-in of its own, or
+a handoff the app built itself. A provider can't help, as its redirect URI is one URL, not a
+pattern.
+
+**Options.**
+1. Nothing in the package: the app hands a session to each subdomain itself (a ticket, then
+   `Auth.sign_in!` there), one sign-in per subdomain.
+2. A cookie domain: the session cookie names a domain, and the browser sends it to that domain's
+   subdomains too; the plugin takes it as it takes its other settings (D-177).
+3. The cookie's whole options as a plugin option (`Server.CookieOpts`), domain among them.
+
+**Decision.** 2.
+
+- `Auth.plugin`'s `cookie_domain! : ({} => Str) ?? cookie_domain_from_env!`, called once as the
+  server starts, `AUTH_COOKIE_DOMAIN` from the environment unless the app gives a function. Given as
+  `.example.com` or `Example.com`, it is `example.com`. `""` (the default) keeps the cookie as it
+  was.
+- With a domain, the session cookie carries `Domain=<domain>`, and on HTTPS is named
+  `__Secure-session` (`Rules.session_cookie`), as a `__Host-` cookie can't carry a domain. It stays
+  `HttpOnly`, `SameSite=Lax`, and `Secure` on HTTPS. Everything that writes, reads, renews or
+  clears that cookie uses the same name and domain (signing in and out, `switch!`, a sign-in
+  waiting for its code, renewing, a phone app's tab), or a browser would keep a second one.
+- The other cookies (a provider's state, a phone's nonce, a phone app's tab) stay the host's: a
+  sign-in starts and comes back on one host, the public URL's.
+- The domain must be the public URL's host or a domain above it (`Rules.covers`); else the server
+  doesn't start, since a browser would drop the cookie and every sign-in would fail without a word.
+  A domain of one label (`localhost`) is let through with a warning on the log: browsers keep it as
+  that host's alone.
+- Locally, Chromium and Firefox both treat every `*.localhost` as this machine, and keep a cookie
+  for `app.localhost` for its subdomains (`ada.app.localhost`) but one for `localhost` for itself
+  alone. A local run that wants subdomains takes a base of two labels: `PUBLIC_URL=http://app.localhost:<port>`,
+  `AUTH_COOKIE_DOMAIN=app.localhost`.
+
+```roc
+Auth.plugin({ providers: Accounts.providers })   # AUTH_COOKIE_DOMAIN=example.com where it runs
+Auth.plugin({ providers: Accounts.providers, cookie_domain!: |{}| "example.com" })
+```
+
+**Why.** It is one attribute and one name, and the browser does the rest: a sign-in on the domain
+holds on every subdomain, and signing out on any of them ends it. Option 1 costs a round trip and a
+session per subdomain, and every app that wants it would write the same ticket. Option 3 would let
+an app make the cookie readable by scripts, or send it to other sites; the package keeps those.
+
+**Costs.** Every subdomain's requests carry the session. An app that serves other people's code on
+its subdomains must keep the `Cookie` header from that code (the cookie stays `HttpOnly`, so their
+pages' scripts can't read it, and the platform's same-origin check, by origin rather than site,
+refuses a post from one subdomain's page to another). A subdomain the app doesn't control (one that
+points at another service) gets the cookie too, so the domain is for apps that own all of it.
+
+**Reversible:** yes: unset, the cookie is the host's again (on HTTPS under its old name, so a
+browser holding the `__Secure-` one is signed out once).

@@ -382,7 +382,7 @@ spike's record, behind D-158, is `spike/one-runtime/REPORT.md` and `MERGE.md`.
 - D-035 Email is a package, and a plugin (changed by D-079)
 - D-043 guard keeps its state in `Kv`, with a compare-and-swap, and names the server platform (changed by D-057 and D-177)
 - D-047 Storage: one package, three backends (S3, files, memory) (changed by D-116)
-- D-072 Sign-in as a package: packages/auth (changed by D-116 and D-134)
+- D-072 Sign-in as a package: packages/auth (changed by D-116, D-134 and D-182)
 - D-077 packages/auth, round two: impersonation, and what moving the apps found
 - D-081 Two-factor sign-in: an authenticator app's codes, and recovery codes (changed by D-177)
 - D-082 Payments and subscriptions through Stripe: packages/stripe (changed by D-116 and D-177)
@@ -407,6 +407,7 @@ spike's record, behind D-158, is `spike/one-runtime/REPORT.md` and `MERGE.md`.
 - D-153 Chat platforms behind one interface (packages/chat), and Slack as the first (packages/slack)
 - D-175 A chart's legend can be left out: the donut's and the stacked area's
 - D-176 One `Date`: packages/time; percent-decoding in one place
+- D-182 A session on a domain's subdomains: packages/auth's cookie domain
 
 ### rocx, the build, the tests and these docs
 

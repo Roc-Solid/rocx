@@ -121,7 +121,15 @@ Auth := [].{
 	##   in (`link_for!`) and posts its token to `<at>/link` from a button. A mail scanner that
 	##   follows every link in a message then can't use one up. "" (the default): the link goes
 	##   straight to `<at>/link`, and opening it signs in.
-	## - `cookie`: the session cookie's name (`session`, `__Host-session` on HTTPS).
+	## - `cookie`: the session cookie's name (`session`, `__Host-session` on HTTPS; `__Secure-session`
+	##   when it has a domain, below).
+	## - `cookie_domain!`: the domain the session cookie is sent to, with every subdomain of it
+	##   (`example.com`: `example.com`, `ada.example.com` and the rest), so a sign-in on one host
+	##   holds on all of them. Called once as the server starts: `AUTH_COOKIE_DOMAIN` from the
+	##   environment unless the app gives a function of its own (D-177). "" (the default): the host
+	##   alone, as before. It must be the public URL's host or a domain above it, or the server
+	##   doesn't start (a browser would drop the cookie). The other cookies (a provider's state and
+	##   nonce, a phone app's tab) stay the host's: a sign-in starts and comes back on one host.
 	## - `refusal`: the words of the 401 `required` answers a signed-out request that isn't a page's
 	##   GET ("Sign in first.").
 	## - `two_factor`: whether a user may turn on two-factor sign-in (`two_factor_start!`): then a
@@ -158,6 +166,7 @@ Auth := [].{
 		code_page : Str ?? "/sign-in/code",
 		issuer : Str ?? "",
 		app_secret! : ({} => Str) ?? app_secret_from_env!,
+		cookie_domain! : ({} => Str) ?? cookie_domain_from_env!,
 		apps : List(Str) ?? [],
 		seen_ms : U64 ?? 10_000,
 	}
@@ -171,6 +180,7 @@ Auth := [].{
 		link_ms : I64,
 		link_page : Str,
 		cookie : Str,
+		cookie_domain : Str,
 		refusal : Str,
 		providers : List({ name : Str, label : Str }),
 		two_factor : Bool,
@@ -202,6 +212,7 @@ Auth := [].{
 	plugin = |options| {
 		settings = settings_of(options)
 		given_secret! = options.app_secret!
+		given_domain! = options.cookie_domain!
 		providers = options.providers
 		{
 			name: "auth",
@@ -210,7 +221,17 @@ Auth := [].{
 				|_context| {
 					# The phone apps (D-144): the options' and the environment's.
 					listed = (Env.var!("AUTH_APPS") ?? "").split_on(",").map(|each| each.trim()).keep_if(|each| !each.is_empty())
-					Plugin.keep!("auth:settings", Json.to_str({ ..settings, apps: settings.apps.concat(listed) }))
+					# The session cookie's domain, found once (D-177), and checked against where the app is.
+					domain = Rules.cookie_domain(given_domain!({}))
+					host = Rules.host_of(Env.public_url!({}))
+					if !Rules.covers(domain, host) {
+						return Err("auth: the session cookie's domain (AUTH_COOKIE_DOMAIN, or the plugin's cookie_domain!) is ${domain}, but the public URL's host is ${host}: a browser would drop the cookie. Give the host or a domain above it.")
+					}
+					if !domain.is_empty() and !domain.contains(".") {
+						# Browsers keep a cookie for a domain of one label (`localhost`) as that host's alone.
+						Log.warn!("auth: a session cookie for a domain of one label is kept by browsers for that host alone, not its subdomains: use one of two labels (app.localhost, its subdomains ada.app.localhost)", { domain: domain })
+					}
+					Plugin.keep!("auth:settings", Json.to_str({ ..settings, apps: settings.apps.concat(listed), cookie_domain: domain }))
 					# The secrets, found once (D-177): the app's, and each provider's client id and secret.
 					Plugin.keep!(secret_kept, given_secret!({}).trim())
 					var $found = []
@@ -487,7 +508,7 @@ Auth := [].{
 	session! = |request| {
 		settings = settings!({})
 		now = now!({})
-		match Server.cookie(request, Rules.cookie(settings.cookie, https!({}))) {
+		match Server.cookie(request, session_name(settings, https!({}))) {
 			Ok(token) if Rules.is_token(token) =>
 				match AuthStore.find!(Rules.hash(token), now) {
 					Ok(Found(row)) => Ok({ user: acting(row, now), id: row.id, expires_ms: row.expires_at, real_user: row.user_id })
@@ -580,7 +601,7 @@ Auth := [].{
 		asks = if (settings.two_factor) AuthStore.two_factor_on!(user)? else Bool.False
 		if asks {
 			AuthStore.wait!({ id: Rules.hash(token), user: user, then: settings.home, now: now, expires: now + Rules.code_ms })?
-			Ok(Server.set_cookie(answer, Rules.cookie(settings.cookie, https), token, cookie_opts(https, Rules.code_ms)))
+			Ok(Server.set_cookie(answer, session_name(settings, https), token, session_opts(settings, https, Rules.code_ms)))
 		} else {
 			AuthStore.start!({ id: Rules.hash(token), user: user, now: now, expires: now + settings.session_ms, kind: SignIn })?
 			Ok(with_session(answer, settings, https, token))
@@ -592,7 +613,7 @@ Auth := [].{
 	switch! : Server.Request, Server.Response, Str => Try(Server.Response, [DbErr(Str), ..others])
 	switch! = |request, answer, user| {
 		settings = settings!({})
-		match Server.cookie(request, Rules.cookie(settings.cookie, https!({}))) {
+		match Server.cookie(request, session_name(settings, https!({}))) {
 			Ok(token) if Rules.is_token(token) => {
 				_ = AuthStore.end!(Rules.hash(token))?
 				{}
@@ -635,7 +656,7 @@ Auth := [].{
 	sign_out! = |request, answer| {
 		settings = settings!({})
 		https = https!({})
-		name = Rules.cookie(settings.cookie, https)
+		name = session_name(settings, https)
 		match Server.cookie(request, name) {
 			Ok(token) if Rules.is_token(token) =>
 				match (AuthStore.end!(Rules.hash(token)), AuthStore.end_waiting!(Rules.hash(token))) {
@@ -644,7 +665,7 @@ Auth := [].{
 				}
 			_ => {}
 		}
-		Server.clear_cookie(answer, name, cookie_opts(https, 0))
+		Server.clear_cookie(answer, name, session_opts(settings, https, 0))
 	}
 
 	## Ends every session of `user` (signing out everywhere, or after their password or address
@@ -892,7 +913,7 @@ Auth := [].{
 	waiting! : Server.Request => Try({ user : Str, then : Str, tries_left : U64 }, [SignedOut])
 	waiting! = |request| {
 		settings = settings!({})
-		match Server.cookie(request, Rules.cookie(settings.cookie, https!({}))) {
+		match Server.cookie(request, session_name(settings, https!({}))) {
 			Ok(token) if Rules.is_token(token) =>
 				match AuthStore.waiting!(Rules.hash(token), now!({})) {
 					Ok(Found(row)) => Ok({ user: row.user_id, then: row.return_to, tries_left: (Rules.code_tries - row.attempts).to_u64_wrap() })
@@ -955,6 +976,7 @@ settings_of = |options| {
 	link_ms: options.link_ms.to_i64_wrap(),
 	link_page: options.link_page,
 	cookie: options.cookie,
+	cookie_domain: "",
 	refusal: options.refusal,
 	providers: options.providers.map(|provider| { name: provider.name, label: provider.label }),
 	two_factor: options.two_factor,
@@ -973,7 +995,7 @@ taking! = |request, methods, answer!| {
 
 ## The settings when the plugin isn't listed (or hasn't started): its options' defaults.
 defaults : Auth.Settings
-defaults = { at: "/auth", sign_in: "/sign-in", home: "/", session_ms: 30 * 86_400_000, link_ms: 15 * 60_000, link_page: "", cookie: "session", refusal: "Sign in first.", providers: [], two_factor: Bool.False, code_page: "/sign-in/code", issuer: "", apps: [], seen_ms: 10_000 }
+defaults = { at: "/auth", sign_in: "/sign-in", home: "/", session_ms: 30 * 86_400_000, link_ms: 15 * 60_000, link_page: "", cookie: "session", cookie_domain: "", refusal: "Sign in first.", providers: [], two_factor: Bool.False, code_page: "/sign-in/code", issuer: "", apps: [], seen_ms: 10_000 }
 
 ## Whom a session's row acts as at `now`: the user it impersonates, while that lasts; else its own.
 acting : AuthStore.Row, I64 -> Str
@@ -986,6 +1008,11 @@ acting = |row, now|
 ## `APP_SECRET`, from the environment; "" when it isn't set.
 app_secret_from_env! : {} => Str
 app_secret_from_env! = |{}| Env.var!("APP_SECRET") ?? ""
+
+## The session cookie's domain unless the app gives its own (D-177): `AUTH_COOKIE_DOMAIN`, else ""
+## (the host alone).
+cookie_domain_from_env! : {} => Str
+cookie_domain_from_env! = |{}| Env.var!("AUTH_COOKIE_DOMAIN") ?? ""
 
 ## Where the plugin's start keeps the app's secret, and each provider's client id and secret.
 secret_kept : Str
@@ -1064,9 +1091,19 @@ https! = |{}| Env.public_url!({}).starts_with("https://")
 cookie_opts : Bool, I64 -> Server.CookieOpts
 cookie_opts = |https, max_age_ms| { ..Server.cookie_defaults, secure: https, max_age_s: (max_age_ms // 1000).to_u64_wrap() }
 
+## The session cookie's name (`Rules.session_cookie`): `__Host-` on HTTPS, `__Secure-` when it has
+## a domain.
+session_name : Auth.Settings, Bool -> Str
+session_name = |settings, https| Rules.session_cookie(settings.cookie, settings.cookie_domain, https)
+
+## The session cookie's options: a cookie's (`cookie_opts`), sent to `cookie_domain` and its
+## subdomains when there is one.
+session_opts : Auth.Settings, Bool, I64 -> Server.CookieOpts
+session_opts = |settings, https, max_age_ms| { ..cookie_opts(https, max_age_ms), domain: settings.cookie_domain }
+
 ## `answer` with the session cookie holding `token`.
 with_session : Server.Response, Auth.Settings, Bool, Str -> Server.Response
-with_session = |answer, settings, https, token| Server.set_cookie(answer, Rules.cookie(settings.cookie, https), token, cookie_opts(https, settings.session_ms))
+with_session = |answer, settings, https, token| Server.set_cookie(answer, session_name(settings, https), token, session_opts(settings, https, settings.session_ms))
 
 ## The request's path and query: where to come back to.
 here : Server.Request -> Str
@@ -1087,7 +1124,7 @@ kept! = |request, session, answer| {
 	marked!(session, settings)
 	now = now!({})
 	https = https!({})
-	name = Rules.cookie(settings.cookie, https)
+	name = session_name(settings, https)
 	sets = answer.headers.any(|header| header.name.with_ascii_lowercased() == "set-cookie" and header.value.starts_with("${name}="))
 	if sets or !Rules.renew(session.expires_ms, now, settings.session_ms) {
 		answer
@@ -1136,7 +1173,7 @@ signed_in! = |settings, admit!, who, then| {
 		Ok(Admitted) => with_session(Server.redirect(Rules.path(then, settings.home)), settings, https!({}), token)
 		Ok(Waiting) => {
 			https = https!({})
-			Server.set_cookie(Server.redirect(Rules.onward(settings.code_page, Rules.path(then, settings.home))), Rules.cookie(settings.cookie, https), token, cookie_opts(https, Rules.code_ms))
+			Server.set_cookie(Server.redirect(Rules.onward(settings.code_page, Rules.path(then, settings.home))), session_name(settings, https), token, session_opts(settings, https, Rules.code_ms))
 		}
 		Ok(TurnedAway(why)) => Server.redirect(Rules.failed(settings.sign_in, { code: "refused", reason: why, email: who.email, then: then }))
 		Err(DbErr(why)) => unavailable!(settings, why)
@@ -1252,7 +1289,7 @@ tab! = |settings, request| {
 		Server.refused(403, "Open this from the app.")
 	} else {
 		https = https!({})
-		name = Rules.cookie(settings.cookie, https)
+		name = session_name(settings, https)
 		kept =
 			match Server.cookie(request, name) {
 				Ok(token) if Rules.is_token(token) => token
@@ -1270,7 +1307,7 @@ tab! = |settings, request| {
 						Some(user) => {
 							fresh = Rules.token(Random.bytes!(32))
 							match AuthStore.start!({ id: Rules.hash(fresh), user: user, now: now, expires: now + Rules.tab_ms, kind: Tab }) {
-								Ok({}) => Server.set_cookie(away, name, fresh, cookie_opts(https, Rules.tab_ms))
+								Ok({}) => Server.set_cookie(away, name, fresh, session_opts(settings, https, Rules.tab_ms))
 								Err(DbErr(why)) => unavailable!(settings, why)
 							}
 						}
@@ -1295,7 +1332,7 @@ bounced! = |settings, request, value, answer| {
 			if settings.two_factor and Auth.waiting!(request).is_ok() {
 				answer
 			} else {
-				name = Rules.cookie(settings.cookie, https)
+				name = session_name(settings, https)
 				now = now!({})
 				current =
 					match Server.cookie(request, name) {
@@ -1326,7 +1363,7 @@ bounced! = |settings, request, value, answer| {
 						}
 						to_app = dropped(Server.redirect(Rules.url(handoff.back, [("ticket", ticket)])))
 						if changed {
-							restored!(to_app, name, https, handoff.kept, now)
+							restored!(to_app, settings, https, handoff.kept, now)
 						} else {
 							to_app
 						}
@@ -1343,14 +1380,15 @@ bounced! = |settings, request, value, answer| {
 
 ## `answer` with the session cookie the browser had before its tab opened (`kept`), while that
 ## session lasts; else without one.
-restored! : Server.Response, Str, Bool, Str, I64 => Server.Response
-restored! = |answer, name, https, kept, now| {
-	gone = Server.clear_cookie(answer, name, cookie_opts(https, 0))
+restored! : Server.Response, Auth.Settings, Bool, Str, I64 => Server.Response
+restored! = |answer, settings, https, kept, now| {
+	name = session_name(settings, https)
+	gone = Server.clear_cookie(answer, name, session_opts(settings, https, 0))
 	if kept.is_empty() {
 		gone
 	} else {
 		match AuthStore.find!(Rules.hash(kept), now) {
-			Ok(Found(row)) => Server.set_cookie(answer, name, kept, cookie_opts(https, row.expires_at - now))
+			Ok(Found(row)) => Server.set_cookie(answer, name, kept, session_opts(settings, https, row.expires_at - now))
 			_ => gone
 		}
 	}
@@ -1388,7 +1426,7 @@ exchange! = |settings, request| {
 handed! : Auth.Settings, Server.Request, Str, Str => Server.Response
 handed! = |settings, request, user, then| {
 	https = https!({})
-	name = Rules.cookie(settings.cookie, https)
+	name = session_name(settings, https)
 	token = Rules.token(Random.bytes!(32))
 	now = now!({})
 	started = Db.transaction!(
@@ -1646,7 +1684,7 @@ coded! = |settings, request| {
 	body = Server.text_of(request)
 	asked = Rules.query(body, "then")
 	timed_out = Server.redirect(Rules.failed(settings.sign_in, { code: "timeout", reason: "", email: "", then: asked }))
-	match Server.cookie(request, Rules.cookie(settings.cookie, https!({}))) {
+	match Server.cookie(request, session_name(settings, https!({}))) {
 		Ok(token) if Rules.is_token(token) =>
 			match AuthStore.waiting!(Rules.hash(token), now!({})) {
 				Ok(Found(row)) => {
@@ -1714,7 +1752,7 @@ ended! = |settings, token, user, code, then| {
 	}
 	Log.warn!("auth: a sign-in ended after too many wrong codes", { user: user, why: code })
 	https = https!({})
-	Server.clear_cookie(Server.redirect(Rules.failed(settings.sign_in, { code: code, reason: "", email: "", then: then })), Rules.cookie(settings.cookie, https), cookie_opts(https, 0))
+	Server.clear_cookie(Server.redirect(Rules.failed(settings.sign_in, { code: code, reason: "", email: "", then: then })), session_name(settings, https), session_opts(settings, https, 0))
 }
 
 ## Whether `given` is `user`'s code now (taken, so it works once) or one of their unused recovery

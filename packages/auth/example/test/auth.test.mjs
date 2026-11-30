@@ -3,7 +3,8 @@
 // provider and at a GitHub-like one (both stood in for by a server of the test's own, which checks
 // PKCE's verifier, the client's secret and the redirect URI, and makes the ID token), what a state
 // that doesn't match does, `Auth.required` and `Auth.optional`, signing out, a user's sessions
-// listed and ended, the dev sign-in under `--dev` only, the cookies' `__Host-` names on HTTPS, and
+// listed and ended, the dev sign-in under `--dev` only, the cookies' `__Host-` names on HTTPS (the session's `__Secure-` with a cookie domain,
+// sent to its subdomains), and
 // two-factor sign-in (D-081): turning it on with an authenticator app's code (computed here with
 // Node's crypto, RFC 6238), a sign-in that waits for its code (not signed in meanwhile, the code
 // page, a wrong code, a code used twice, a recovery code used once, too many wrong codes, too
@@ -23,7 +24,7 @@ import { createServer } from "node:http";
 import { cpSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { buildForTests, links, startServer, testDatabase, testSqlite, until } from "../../../testing/index.mjs";
+import { buildForTests, eachEngine, launchBrowser, links, startServer, testDatabase, testSqlite, until } from "../../../testing/index.mjs";
 
 const example = join(dirname(fileURLToPath(import.meta.url)), "..");
 
@@ -189,8 +190,8 @@ async function provider() {
 }
 
 /** The example for `database`, in build/<database>/app, its providers pointed at `fake`: its folder. */
-function app(database, fake) {
-	const dir = join(example, "build", database, "app");
+function app(database, fake, folder = database) {
+	const dir = join(example, "build", folder, "app");
 	rmSync(dir, { recursive: true, force: true });
 	mkdirSync(dir, { recursive: true });
 	for (const each of ["routes", "migrations", "Middlewares.roc", "Policy.roc"]) cpSync(join(example, each), join(dir, each), { recursive: true });
@@ -1192,6 +1193,7 @@ for (const database of databases) {
 				assert.ok(cookie, "the session cookie is __Host-session");
 				assert.match(cookie, /; Secure/);
 				assert.match(cookie, /; HttpOnly/);
+				assert.doesNotMatch(cookie, /Domain=/i, "without a cookie domain, the host's alone");
 				assert.equal((await client.read("/me")).email, "dev@example.com");
 				const away = await client.get("/auth/test");
 				assert.ok(away.headers.getSetCookie().some((line) => line.startsWith("__Host-auth-state=")), "the state cookie is __Host-auth-state");
@@ -1200,5 +1202,117 @@ for (const database of databases) {
 				await dev.stop();
 			}
 		});
+
+		test("with a cookie domain, the session cookie is __Secure- and sent to its subdomains; the others stay the host's", async () => {
+			const env2 = { ...env, PUBLIC_URL: "https://app.auth.example", AUTH_COOKIE_DOMAIN: ".Auth.Example" };
+			const dev = await startServer(built.server, { database: db.url, dev: true, env: env2 });
+			try {
+				const client = dev.client();
+				const signed = await client.post("/auth/dev", { email: "domain@example.com", then: "/private" });
+				assert.equal(signed.status, 303);
+				const lines = signed.headers.getSetCookie();
+				assert.ok(!lines.some((line) => line.startsWith("__Host-session=")), "no __Host- cookie, which can't name a domain");
+				const cookie = lines.find((line) => line.startsWith("__Secure-session="));
+				assert.ok(cookie, "the session cookie is __Secure-session");
+				assert.match(cookie, /; Domain=auth\.example/);
+				assert.match(cookie, /; Secure/);
+				assert.match(cookie, /; HttpOnly/);
+				assert.match(cookie, /; SameSite=Lax/);
+				// A subdomain's request carries it (the browser sends it there); the server knows whom.
+				assert.equal((await client.read("/me")).email, "domain@example.com");
+				// A provider's state stays the host's: a sign-in starts and comes back on one host.
+				const away = await client.get("/auth/test");
+				const state = away.headers.getSetCookie().find((line) => line.startsWith("__Host-auth-state="));
+				assert.ok(state, "the state cookie is still __Host-auth-state");
+				assert.doesNotMatch(state, /Domain=/i);
+				// Signing out clears it at the same domain, or the browser would keep it.
+				const out = await client.post("/auth/sign-out", {});
+				const cleared = out.headers.getSetCookie().find((line) => line.startsWith("__Secure-session="));
+				assert.ok(cleared, "signing out clears __Secure-session");
+				assert.match(cleared, /; Domain=auth\.example/);
+				assert.match(cleared, /Max-Age=0/);
+				assert.equal((await client.read("/me")).signed_in, false);
+			} finally {
+				await dev.stop();
+			}
+			// A domain the public URL's host isn't under: the server doesn't start.
+			await assert.rejects(startServer(built.server, { database: db.url, env: { ...env2, AUTH_COOKIE_DOMAIN: "other.example" } }), /the session cookie's domain .* is other\.example, but the public URL's host is app\.auth\.example/);
+		});
 	});
 }
+
+// A browser keeps a cookie for a domain and sends it to that domain's subdomains: with a cookie
+// domain (`AUTH_COOKIE_DOMAIN`), a sign-in on app.localhost holds on ada.app.localhost too, and
+// without one it doesn't. Every `*.localhost` is this machine, in both engines. A cookie for
+// `localhost` itself is the one host's alone, so a local run takes a base of two labels.
+eachEngine("in a browser: a session on a domain's subdomains", {}, (engine) => {
+	let browser;
+	let fake;
+	let built;
+	let db;
+
+	before(async () => {
+		browser = await launchBrowser({ engine });
+		fake = await provider();
+		built = await buildForTests(app("sqlite", fake.origin, `browser-${engine}`), { client: false, opt: process.env.ROCX_TEST_OPT ?? "dev" });
+		db = testSqlite();
+	});
+
+	after(async () => {
+		await browser?.close();
+		await db?.drop();
+		await fake?.close();
+	});
+
+	/** What `/me` answers the page in `tab` (its cookies, its host): read by the page itself, as Gecko
+	 * shows a JSON document in a viewer of its own. */
+	const me = async (tab) => JSON.parse(await tab.page.eval(`(() => { const asked = new XMLHttpRequest(); asked.open("GET", "/me", false); asked.send(); return asked.responseText; })()`));
+
+	/** Signed in on app.localhost through the dev sign-in's form, the session cookie's domain `domain`; then whom `/me` says on ada.app.localhost. */
+	async function seenOnSubdomain(domain) {
+		const server = await startServer(built.server, { database: db.url, dev: true, env: { ...env, PUBLIC_URL: "http://app.localhost", AUTH_COOKIE_DOMAIN: domain } });
+		try {
+			const port = new URL(server.url).port;
+			// The dev sign-in's form, posted from a document on app.localhost that is plain text (a GET's
+			// 405 from /auth/sign-out: the build has no browser half, so no page of the app's hydrates).
+			const plain = "/auth/sign-out";
+			const tab = await browser.open(`http://app.localhost:${port}${plain}`, { strict: false });
+			await tab.page.eval(`(() => {
+				const form = document.createElement("form");
+				form.method = "post";
+				form.action = "/auth/dev";
+				for (const [name, value] of [["email", "ada@example.com"], ["then", "${plain}"]]) {
+					const input = document.createElement("input");
+					input.name = name;
+					input.value = value;
+					form.append(input);
+				}
+				document.body.append(form);
+				form.submit();
+				return true;
+			})()`);
+			const signed = await until(async () => {
+				const said = await me(tab).catch(() => null);
+				return said?.signed_in ? said : null;
+			}, { what: "the sign-in on app.localhost" });
+			assert.equal(signed.email, "ada@example.com", "signed in where the sign-in was");
+			await tab.goto(`http://ada.app.localhost:${port}${plain}`);
+			const seen = await me(tab);
+			await tab.close();
+			return seen;
+		} finally {
+			await server.stop();
+		}
+	}
+
+	test("with AUTH_COOKIE_DOMAIN=app.localhost, the subdomain is signed in as the same user", async () => {
+		const seen = await seenOnSubdomain("app.localhost");
+		assert.equal(seen.signed_in, true);
+		assert.equal(seen.email, "ada@example.com");
+	});
+
+	test("without it, the subdomain is signed out", async () => {
+		const seen = await seenOnSubdomain("");
+		assert.equal(seen.signed_in, false);
+	});
+});

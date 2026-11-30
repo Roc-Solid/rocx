@@ -45,6 +45,7 @@ It reads these as the server starts, once, unless the app gives a function of it
 | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | `Auth.google`'s `client_id!`, `client_secret!` | Its OAuth client |
 | `GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET` | `Auth.github`'s `client_id!`, `client_secret!` | Its OAuth app |
 | `AUTH_APPS` | the plugin's `apps` (both count) | More phone apps that sign in through a browser tab, commas between |
+| `AUTH_COOKIE_DOMAIN` | the plugin's `cookie_domain! : {} => Str` | The domain the session cookie is sent to, its subdomains too (`example.com`); unset, the host alone ([Subdomains](https://roc-solid.github.io/ecosystem/auth#subdomains)) |
 
 Each step of signing in is a route file of the app's, one line each, under `routes/auth/`, in no
 folder whose middleware turns a signed-out request away. `Accounts` is the app's module with its

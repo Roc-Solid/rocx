@@ -53,6 +53,40 @@ Rules := [].{
 	cookie : Str, Bool -> Str
 	cookie = |name, https| if (https) "__Host-${name}" else name
 
+	## The session cookie's name: `cookie`'s for a cookie of the host alone (`domain` ""); with a
+	## domain, `__Secure-` in front on HTTPS instead, as a `__Host-` cookie can't name a domain.
+	session_cookie : Str, Str, Bool -> Str
+	session_cookie = |name, domain, https| if (!https) name else if (domain.is_empty()) "__Host-${name}" else "__Secure-${name}"
+
+	## A cookie domain as given (`AUTH_COOKIE_DOMAIN`): trimmed, lower-cased, without a leading dot
+	## (`.example.com` is `example.com` to a browser).
+	cookie_domain : Str -> Str
+	cookie_domain = |given| given.trim().with_ascii_lowercased().drop_prefix(".")
+
+	## A URL's host, lower-cased, without its port: `https://Ada.Example.com:8443/x` is
+	## `ada.example.com`.
+	host_of : Str -> Str
+	host_of = |full| {
+		after = match full.split_on("://") {
+			[_, rest, ..] => rest
+			_ => full
+		}
+		authority = match after.split_on("/") {
+			[first, ..] => first
+			[] => ""
+		}
+		named = match authority.split_on(":") {
+			[first, ..] => first
+			[] => ""
+		}
+		named.with_ascii_lowercased()
+	}
+
+	## Whether a cookie for `domain` is one a browser keeps from `host`: no domain (the host alone),
+	## the host itself, or a domain above it (`example.com` over `ada.example.com`).
+	covers : Str, Str -> Bool
+	covers = |wanted, at| wanted.is_empty() or at == wanted or at.ends_with(".${wanted}")
+
 	## An email address as it is kept and compared: trimmed, lower-cased; `NotAnAddress` when it
 	## has no `@` with something on each side, or has a space or a control character in it.
 	address : Str -> Try(Str, [NotAnAddress])
@@ -452,6 +486,21 @@ expect Rules.challenge("dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk") == "E9Melh
 
 # ---- cookies, addresses, queries, URLs ----
 expect Rules.cookie("session", Bool.True) == "__Host-session"
+expect Rules.session_cookie("session", "", Bool.True) == "__Host-session"
+expect Rules.session_cookie("session", "example.com", Bool.True) == "__Secure-session"
+expect Rules.session_cookie("session", "example.com", Bool.False) == "session"
+expect Rules.session_cookie("session", "", Bool.False) == "session"
+expect Rules.cookie_domain(" .Example.COM ") == "example.com"
+expect Rules.cookie_domain("") == ""
+expect Rules.host_of("https://Ada.Example.com:8443/x?y") == "ada.example.com"
+expect Rules.host_of("http://localhost:9000") == "localhost"
+expect Rules.host_of("http://127.0.0.1:8080") == "127.0.0.1"
+expect Rules.covers("", "anything.example")
+expect Rules.covers("example.com", "example.com")
+expect Rules.covers("example.com", "ada.example.com")
+expect !Rules.covers("example.com", "badexample.com")
+expect !Rules.covers("example.com", "127.0.0.1")
+expect Rules.covers("localhost", "localhost")
 expect Rules.cookie("session", Bool.False) == "session"
 expect Rules.address("  Ada@Example.COM ") == Ok("ada@example.com")
 expect Rules.address("ada") == Err(NotAnAddress)

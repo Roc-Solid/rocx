@@ -233,7 +233,7 @@ view! = |_|
 				requests don't write to the database each time. The cookie is <code>HttpOnly</code> and
 				<code>SameSite=Lax</code>, for the whole site, and on HTTPS (the server's public URL)
 				<code>Secure</code> and named <code>__Host-session</code>, so no other site under the same domain
-				can set it.
+				can set it (<code>__Secure-session</code> with a cookie domain, <a href="#subdomains">below</a>).
 			</p>
 			<ul>
 				<li>
@@ -268,6 +268,43 @@ view! = |_|
 					Your own way in: <code>Auth.sign_in!</code> (above),
 					<code>{"Auth.switch!(request, answer, user)"}</code> when someone picks another person, and
 					<code>{"Auth.path!(then)"}</code> for where they may go after.
+				</li>
+			</ul>
+
+			<h3 id="subdomains">On a domain's subdomains</h3>
+			<p>
+				An app whose people each have a subdomain of its domain (<code>ada.example.com</code>, with sign-in on
+				<code>example.com</code>) gives the session cookie that domain: <code>AUTH_COOKIE_DOMAIN=example.com</code>
+				where the server runs, or the plugin's <code>cookie_domain!</code>. The cookie then names it
+				(<code>Domain=example.com</code>), and the browser sends it to the domain and every subdomain of it:
+				signed in on one, signed in on all, and signing out on any of them ends it everywhere. On HTTPS its
+				name is <code>__Secure-session</code>, as a <code>__Host-</code> cookie can't name a domain; it stays
+				<code>HttpOnly</code>, <code>SameSite=Lax</code> and <code>Secure</code>.
+			</p>
+			<ul>
+				<li>
+					The domain must be the public URL's host or a domain above it, or the server doesn't start: a
+					browser would drop the cookie, and every sign-in would fail without a word.
+				</li>
+				<li>
+					The other cookies (a provider's state, a phone's nonce, a phone app's tab) stay the host's. A
+					sign-in starts and comes back on one host, the public URL's, whose callback is the redirect URI
+					the provider knows: a subdomain's sign-in link goes there, with <code>then</code> back.
+				</li>
+				<li>
+					Every subdomain's requests carry the session. If your subdomains run code that isn't yours
+					(your users' own pages), keep the <code>Cookie</code> header from it. Their pages' scripts can't
+					read the cookie (<code>HttpOnly</code>), and the platform refuses a post from one subdomain's page
+					to another, as it checks the origin, not the site (<a href={"${Paths.safety}#origin"}>why</a>).
+				</li>
+				<li>
+					Locally: Chromium and Firefox take every <code>*.localhost</code> as this machine, and keep a
+					cookie for <code>app.localhost</code> for its subdomains, but one for <code>localhost</code> for
+					that host alone (the server says so on its log). So a local run with subdomains takes a base of
+					two labels: <code>PUBLIC_URL=http://app.localhost:8080</code> and
+					<code>AUTH_COOKIE_DOMAIN=app.localhost</code>, and <code>ada.app.localhost:8080</code> is signed in
+					too. A provider's redirect URI is then <code>http://app.localhost:8080/auth/&lt;name&gt;/callback</code>,
+					which not every provider takes; the dev sign-in under <code>--dev</code> needs none.
 				</li>
 			</ul>
 
@@ -645,7 +682,7 @@ view! = |_|
 			</p>
 			<Code
 				title="Auth.Options"
-				source={"Auth.Options := {\n\tat : Str ?? \"/auth\",                       # where your route files for its steps are (routes/auth/)\n\tsign_in : Str ?? \"/sign-in\",               # your sign-in page\n\thome : Str ?? \"/\",                         # where a sign-in goes when it wasn't going anywhere\n\tproviders : List(Auth.Provider) ?? [],     # where else one may sign in: the list the provider routes get too\n\tsession_ms : U64 ?? 2_592_000_000,         # how long a session lasts (30 days)\n\tlink_ms : U64 ?? 900_000,                  # how long a mailed link is good for (15 minutes)\n\tlink_page : Str ?? \"\",                     # your page a mailed link opens (\"\": /auth/link)\n\tcookie : Str ?? \"session\",                 # the session cookie's name\n\trefusal : Str ?? \"Sign in first.\",         # the words of required's 401\n\ttwo_factor : Bool ?? Bool.False,           # may users turn on two-factor sign-in\n\tcode_page : Str ?? \"/sign-in/code\",        # your page a sign-in waiting for its code goes to\n\tissuer : Str ?? \"\",                        # the name authenticator apps show (\"\": the public URL's host)\n\tapp_secret! : ({} => Str) ?? (APP_SECRET), # the app's secret, which the sealing key is derived from\n\tapps : List(Str) ?? [],                    # phone apps signing in through a browser tab, by the URI each goes back to, with AUTH_APPS's\n\tseen_ms : U64 ?? 10_000,                   # how often who was seen is written (last_seen_at)\n}"}
+				source={"Auth.Options := {\n\tat : Str ?? \"/auth\",                       # where your route files for its steps are (routes/auth/)\n\tsign_in : Str ?? \"/sign-in\",               # your sign-in page\n\thome : Str ?? \"/\",                         # where a sign-in goes when it wasn't going anywhere\n\tproviders : List(Auth.Provider) ?? [],     # where else one may sign in: the list the provider routes get too\n\tsession_ms : U64 ?? 2_592_000_000,         # how long a session lasts (30 days)\n\tlink_ms : U64 ?? 900_000,                  # how long a mailed link is good for (15 minutes)\n\tlink_page : Str ?? \"\",                     # your page a mailed link opens (\"\": /auth/link)\n\tcookie : Str ?? \"session\",                 # the session cookie's name\n\trefusal : Str ?? \"Sign in first.\",         # the words of required's 401\n\ttwo_factor : Bool ?? Bool.False,           # may users turn on two-factor sign-in\n\tcode_page : Str ?? \"/sign-in/code\",        # your page a sign-in waiting for its code goes to\n\tissuer : Str ?? \"\",                        # the name authenticator apps show (\"\": the public URL's host)\n\tapp_secret! : ({} => Str) ?? (APP_SECRET), # the app's secret, which the sealing key is derived from\n\tcookie_domain! : ({} => Str) ?? (AUTH_COOKIE_DOMAIN), # the session cookie's domain, its subdomains too (\"\": this host)\n\tapps : List(Str) ?? [],                    # phone apps signing in through a browser tab, by the URI each goes back to, with AUTH_APPS's\n\tseen_ms : U64 ?? 10_000,                   # how often who was seen is written (last_seen_at)\n}"}
 				numbers={Bool.False}
 			/>
 			<p>
@@ -660,6 +697,7 @@ view! = |_|
 						<tr><td><code>GOOGLE_CLIENT_ID</code>, <code>GOOGLE_CLIENT_SECRET</code></td><td><code>Auth.google</code>'s <code>client_id!</code>, <code>client_secret!</code></td><td>its OAuth client (<a href="#providers">providers</a>)</td></tr>
 						<tr><td><code>GITHUB_CLIENT_ID</code>, <code>GITHUB_CLIENT_SECRET</code></td><td><code>Auth.github</code>'s <code>client_id!</code>, <code>client_secret!</code></td><td>its OAuth app</td></tr>
 						<tr><td><code>AUTH_APPS</code></td><td><code>apps</code> (both count)</td><td>more phone apps that sign in through a browser tab, commas between (<a href="#phone">phone apps</a>)</td></tr>
+						<tr><td><code>AUTH_COOKIE_DOMAIN</code></td><td><code>{"cookie_domain! : {} => Str"}</code></td><td>the domain the session cookie is sent to, its subdomains too; unset, this host alone (<a href="#subdomains">subdomains</a>)</td></tr>
 					</tbody>
 				</table>
 			</TableWrap>
@@ -819,7 +857,9 @@ view! = |_|
 				</li>
 				<li>
 					Cookies are <code>HttpOnly</code> and <code>SameSite=Lax</code>, and on HTTPS <code>Secure</code>
-					and <code>__Host-</code>, so no other site under your domain can set them.
+					and <code>__Host-</code>, so no other site under your domain can set them; with a cookie domain,
+					the session's is <code>__Secure-</code> and sent to the domain's subdomains
+					(<a href="#subdomains">subdomains</a>).
 				</li>
 				<li>
 					The posts its routes answer come from your pages: the platform refuses one another site's page
