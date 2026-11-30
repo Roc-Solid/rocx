@@ -23,7 +23,7 @@ rust_version := "1.100.0"
 # which may lack the fixes. test/compiler-bugs/ has each bug it fixes, and `just compiler-bugs`
 # shows which a nightly still has. The nightly stays in .tools/roc/.
 roc_fork := env_var_or_default("ROC_FORK", env_var("HOME") + "/roc-fork")
-roc_fork_commit := "a6628342f1ba2ddd350f91f5436c8aaf091d746c"
+roc_fork_commit := "4abc379d9a2dcdde655c63dae337827d8c73d46a"
 # Where there is no fork to build it from (CI's machine, a newcomer's), `just setup` downloads the
 # fork's compiler prebuilt instead: a release of this repository, roc-fork-<the commit's first 10>,
 # the binary alone (not the fork's source), for macOS on Apple silicon and for Linux on arm64 (CI's
@@ -31,9 +31,9 @@ roc_fork_commit := "a6628342f1ba2ddd350f91f5436c8aaf091d746c"
 # roc-fork-linux [arm64|x86_64]` cross-builds Linux's on the machine with the fork; `just
 # publish-roc-fork` uploads what is built and prints the SHA-256s. A release of rocx (`just
 # release-compilers`) carries the same three.
-roc_fork_sha256_macos_apple_silicon := "27f73cac1eef00cd9e5d0d3b0a2bb10c2e34336db89f4b81ff2406ff47e7356b"
-roc_fork_sha256_linux_arm64 := "1e085e5d83de6cd10206c188519dfaf8f22eac00b4de9f18eba1ab1918186069"
-roc_fork_sha256_linux_x86_64 := "4918a303e9e745998685e96c0c712ae594e621d608b46416a6cef8c8c7d8eaf1"
+roc_fork_sha256_macos_apple_silicon := "e07ab0d27f8c772431b585ac0cd09faf19508bec2aed12f9340347dbd8b3bbb7"
+roc_fork_sha256_linux_arm64 := "e98af75028e38be98d4aa99707ff1174baaa2ee15df4bd505858fd337d31f0ff"
+roc_fork_sha256_linux_x86_64 := "657355005efef6e52ee6c411f97b05f3a68cdbeb7536db436caa26c8d904d1cf"
 
 # Variables are worked out when a recipe uses them: `just setup` needs no compiler yet.
 set lazy

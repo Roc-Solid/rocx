@@ -422,12 +422,13 @@ spike's record, behind D-158, is `spike/one-runtime/REPORT.md` and `MERGE.md`.
 - D-107 `rocx build` is the build to deploy; `rocx generate` writes the code; a CLI that draws its steps (changed by D-172)
 - D-108 rocx's rules for coding agents: a block in the app's AGENTS.md, a guide in each version
 - D-111 A dev server says where to go, a log line easier to read, and the build level a flag (changed by D-113 and D-143)
-- D-115 The fork on upstream's main: `rocx-fixes-5`, and `rocx --version` names its compiler (changed by D-157)
-- D-157 The pin moves to `rocx-fixes-7`: three more fixes, on upstream's newest main
+- D-115 The fork on upstream's main: `rocx-fixes-5`, and `rocx --version` names its compiler (changed by D-157 and D-179)
+- D-157 The pin moves to `rocx-fixes-7`: three more fixes, on upstream's newest main (changed by D-179)
 - D-166 Every browser test in both engines: `eachEngine`, and a driver whose two pages do the same
 - D-172 rocx's commands, trimmed: `rocx build` read once, `rocx lint` in `rocx check`, a page and an endpoint never at one path, no `rocx qr`, each command described once
 - D-174 The hosts and rocx are built by rocx alone; server/platform's copies of web/platform's modules aren't committed
 - D-178 Each decision says whether it holds: one Status line, and an index made from them
+- D-179 The pin moves to `rocx-fixes-8`: two checker fixes that attributes picked by type need
 
 ### Phones
 

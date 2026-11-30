@@ -13,17 +13,17 @@ D-069). Each fix there is a branch of two commits: a test that fails, then the f
 
 The compilers: upstream's nightly-2026-11-18-a520eed (the nightly rocx pinned until D-115); the fork
 at an old pin, 4674b5973d (`rocx-fixes-2`); upstream's main at f79ae91d2f (2026-11-27, 105 commits
-past the newest nightly, 890d6c8); and `rocx-fixes-7` (a6628342f1, the pin since D-157), the fork's
-fixes on that main, each two commits. An arrow in the pin's column is what `rocx-fixes-5`
-(2dd60e319d, the pin of D-115) still did, then what the pin does.
+past the newest nightly, 890d6c8); and `rocx-fixes-8` (4abc379d9a, the pin since D-179), the fork's
+fixes on that main, each two commits. An arrow in the pin's column is what `rocx-fixes-7`
+(a6628342f1, the pin of D-157) still did, then what the pin does.
 
-| Bug | In short | nightly | 4674b59 (old pin) | upstream main | rocx-fixes-7 (pin) |
+| Bug | In short | nightly | 4674b59 (old pin) | upstream main | rocx-fixes-8 (pin) |
 |---|---|---|---|---|---|
 | [effectful-closure-dec-default](effectful-closure-dec-default/) | a closure checked against `() => T` makes a number it captured a `Dec` | ✗ | ✗ | ✗ | ✓ |
 | [nested-lambda-literal-default](nested-lambda-literal-default/) | a number a local closure passes to a captured function becomes a `Dec` | ✗ | ✗ | ✗ | ✓ |
 | [rigid-others-row](rigid-others-row/) | `?` on a `[…, ..others]` error refused in a function whose result ends in the same `..others` | ✗ | ✗ | ✗ | ✓ |
-| [replayed-use-shared-receiver](replayed-use-shared-receiver/) | **open:** a where clause chaining two methods (`a.encode`, then the result's `out`) is refused when two of a body's uses pass the same value of a type not yet known; the fork's branch `fix-replayed-use-shared-receiver` fixes it, not yet in the pin | ✗ | ✗ | ✗ | ✗ |
-| [warm-cache-stale-slice](warm-cache-stale-slice/) | **open:** a module reused from the canonicalized cache (a second program sharing it, or after a module it imports changed) is refused ("never resolved to a concrete type") where a cold check passes: a checker loop read a constraint list that moved; the fork's branch `fix-warm-cache-stale-slice` fixes it, not yet in the pin | ✗ | ✗ | ✗ | ✗ |
+| [replayed-use-shared-receiver](replayed-use-shared-receiver/) | a where clause chaining two methods (`a.encode`, then the result's `out`) is refused when two of a body's uses pass the same value of a type not yet known; fixed in rocx-fixes-8 | ✗ | ✗ | ✗ | ✗ → ✓ |
+| [warm-cache-stale-slice](warm-cache-stale-slice/) | a module reused from the canonicalized cache (a second program sharing it, or after a module it imports changed) is refused ("never resolved to a concrete type") where a cold check passes: a checker loop read a constraint list that moved; fixed in rocx-fixes-8 | ✗ | ✗ | ✗ | ✗ → ✓ |
 | [two-formats-one-where](two-formats-one-where/) | a where clause asking one type for two formats crashes the compiler instead of being reported (it is a type error) | crash | crash | crash | reported |
 | [endpoint-capture-boxy](endpoint-capture-boxy/) | a stored closure capturing a nominal type over a function-only variable crashes `boxy_lowering` | crash | crash | crash | ✓ |
 | [nested-site-evidence-scope](nested-site-evidence-scope/) | a closure default left out of a record built in a generalized local function is lowered in the wrong scope: a crash, **or a wrong program** (`--specialize=yes`) | crash / wrong | crash / wrong | crash / wrong | ✓ |
@@ -33,10 +33,10 @@ fixes on that main, each two commits. An arrow in the pin's column is what `rocx
 | [recursive-constant-field-kind](recursive-constant-field-kind/) | an unannotated constant in a recursive group: its record field's slot is built from the field's kind, not its type: a crash (#13549) | ✓ | ✓ | crash | ✓ |
 | [constant-forwarded-field-kinds](constant-forwarded-field-kinds/) | such a constant read inside a generic function: Monotype finds no instance under `--specialize=yes` (#13549) | ✓ | ✓ | crash | ✓ |
 | [recursive-constant-literal](recursive-constant-literal/) | a constant in a recursive group makes its number literal's type generic: a crash in both strategies (#13549; the nightly refused it) | refused | refused | crash | ✓ |
-| [recursive-constant-generic-member](recursive-constant-generic-member/) | a constant and an unannotated function in one recursive group fail at run time (#13549, and the fork's nested-literal fix); fixed in rocx-fixes-7 | ✓ | ✓ | crash | **wrong** → ✓ |
+| [recursive-constant-generic-member](recursive-constant-generic-member/) | a constant and an unannotated function in one recursive group fail at run time (#13549, and the fork's nested-literal fix); fixed in rocx-fixes-7 | ✓ | ✓ | crash | ✓ |
 | [unboxed-model-constant-specialize](unboxed-model-constant-specialize/) | **open:** a constant read into a Model the platform passes unboxed has no instance under `--specialize=yes` (a debug compiler stops; a release one builds) | – | – | – | debug stops |
 | [rigid-row-rematch](rigid-row-rematch/) | **open:** handing on a rigid row's error by hand (`Err(e) => Err(e)`) is refused; `?` works | ✗ | ✗ | ✗ | ✗ |
-| [literal-misaligned-arm64mac-dev](literal-misaligned-arm64mac-dev/) | a `--opt=dev` archive for arm64mac put its read-only data 4 bytes off when its code's size isn't a multiple of 8, and letting go of a long string literal wrote to a read-only page (SIGBUS); upstream's #13568, fixed in rocx-fixes-7 | crash | crash | crash | **crash** → ✓ |
+| [literal-misaligned-arm64mac-dev](literal-misaligned-arm64mac-dev/) | a `--opt=dev` archive for arm64mac put its read-only data 4 bytes off when its code's size isn't a multiple of 8, and letting go of a long string literal wrote to a read-only page (SIGBUS); upstream's #13568, fixed in rocx-fixes-7 | crash | crash | crash | ✓ |
 | [huge-frame-opt-speed](huge-frame-opt-speed/) | specialized stack frames grow with the page (`./repro.sh`'s largest frame) | – | 41,744 B | **276,192 B** | 28,672 B |
 | [json-to-str-try-nominal](json-to-str-try-nominal/) | writing a record holding a nominal type to JSON crashes the compiler | crash | ✓ | crash | ✓ |
 | [list-map-reuse-opt-speed](list-map-reuse-opt-speed/) | `List.map` writes past its items under `--opt=speed` | crash | ✓ | crash | ✓ |
@@ -44,13 +44,12 @@ fixes on that main, each two commits. An arrow in the pin's column is what `rocx
 ✗ is a wrong answer (a type error that shouldn't be, or a wrong result); crash is the compiler or
 the built program crashing; wrong is a program built without a word that computes the wrong thing.
 – is not measured (the bug shows only with a debug build of that compiler, or didn't exist yet).
-**open** is a bug the pin still has: two with a workaround in their README, and two whose fixes wait for
-the pin to move.
+**open** is a bug the pin still has: two, each with its workaround in its README.
 On the nightly, the `--opt=speed` server repros now crash while compiling (`lambda_solve`), before
 they can show their own bug. On upstream's main their `--opt=dev` builds crash the compiler
 (`boxy_lowering`); the table reads their `--opt=speed` builds.
 
-So upstream's main still has every one of the seventeen the pin fixes, seven of which it brought
+So upstream's main still has every one of the nineteen the pin fixes, seven of which it brought
 with PR #13549's polymorphic constants (the `constant-*`, `recursive-constant-*` and `weak-value-*`
 folders): every fix of the fork is still needed there. Its slot-lifetime change (d48d0123aa) marks
 only slots passed to a call, which is why its frames are about ten times the pin's

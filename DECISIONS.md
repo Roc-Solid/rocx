@@ -7459,7 +7459,8 @@ and rendering on the server with an app's data (TODO.md).
 
 ## D-115 The fork on upstream's main: `rocx-fixes-5`, and `rocx --version` names its compiler
 
-**Status.** Changed by D-157 (2026-11-29: the pin is `rocx-fixes-7`).
+**Status.** Changed by D-157 (2026-11-29: the pin is `rocx-fixes-7`) and D-179 (2026-11-30: the pin
+is `rocx-fixes-8`).
 
 The maintainer's calls: keep the fork in step with upstream, on its main rather than a nightly,
 before the first release pins the compiler a release carries.
@@ -9530,7 +9531,7 @@ are read after the app's stylesheet even if one came before its `<link>`.
 
 ## D-157 The pin moves to `rocx-fixes-7`: three more fixes, on upstream's newest main
 
-**Status.** Current (2026-11-29).
+**Status.** Changed by D-179 (2026-11-30: the pin is `rocx-fixes-8`, two checker fixes more).
 
 The maintainer's go to fix what the pin still got wrong.
 
@@ -11246,3 +11247,50 @@ hand-kept piece, and the test says when a new entry needs one.
 Status too. Node runs the check, as it does the repository's other tests.
 
 **Reversible:** yes: the Status lines are text, and the index can be kept by hand again.
+
+## D-179 The pin moves to `rocx-fixes-8`: two checker fixes that attributes picked by type need
+
+**Status.** Current (2026-11-30).
+
+**Context.** D-180 picks an attribute's kind by its value's type, through the hole's own format
+(`Html.Hole`) and a method on what it encodes to (`in_hole` for a hole, `fixed` or `computed` for
+an attribute). `rocx-fixes-7` (D-157) refused that in some definitions where every type was right,
+"This in_hole call is on a value of type encoded, which never resolved to a concrete type":
+packages/admin's `Cell`, `Field` and `TablesList`, examples/uptime's `IncidentCard` and the template
+app's account page. Unrelated edits (a hole fewer) made it pass or fail. Two bugs in Roc's checker,
+not in rocx, each with a repro in test/compiler-bugs/:
+
+- `replayed-use-shared-receiver`: whole-use replay half-checked a replayed use's requirement when
+  that use shared a queued entry with another use (two uses passing one value whose type wasn't
+  known yet), then skipped the requirement the half-check derived, so the chained method's receiver
+  never resolved.
+- `warm-cache-stale-slice`: a module reused from its canonicalized cache entry was refused where a
+  cold check passed. An app's server and browser programs share its components and `Html.roc` byte
+  for byte, and `rocx check` checks both with one cache, so the second failed. `linkEntryUses` read a
+  slice of the type store's constraint list while the work it did appended to that list, and a
+  module loaded from its cache entry starts that list with no room, so the list moved under the
+  loop.
+
+Upstream's main (67e986d8bf, 2026-11-30) has both. Neither has an issue or a PR there yet.
+
+**Decision.**
+
+- **The pin is `rocx-fixes-8`**, 4abc379d9a: `rocx-fixes-7` (a6628342f1) plus two fixes, each a
+  failing test and then the fix:
+  - `fix-replayed-use-shared-receiver`: processing a queued entry leaves out the replayed uses'
+    requirements, and linking an entry's uses passes over the replayed ones. design.md's "Whole-use
+    replay" says so.
+  - `fix-warm-cache-stale-slice`, on it: `linkEntryUses` reads the entry's constraints one at a
+    time, as the list is at each step (`iterStaticDispatchConstraints`). A compiler test builds an
+    app, adds a function to a module it imports, builds again with the same cache, and compares
+    the reports with an uncached build's.
+
+  Each has a twin on upstream's main (`fix-…-main`, on 67e986d8bf) for its PR, which the
+  maintainer opens.
+- **`roc_commit` stays f79ae91d2f.** The glue spec and the glue `just glue` writes are unchanged.
+- **The compilers are published** as roc-fork-4abc379d9a (macOS on Apple silicon, Linux arm64 and
+  x86_64) and pinned by SHA-256 in the Justfile.
+
+**Tests.** On this branch rebased on master 0e10a80, every step on rocx-fixes-8's compiler (the worktree's own .tools): just check; just test-server (the server's 243 passed and 9 skipped; the packages' and examples' 211, and packages/guard's example's 2 run without a Postgres DATABASE_URL, which a SQLite app refuses to start with; templates 43); just conformance --check (0 differing steps over 26 pages); just examples (13); just examples-release (25 of 25 ok); just compiler-bugs (21 repros on the pin: replayed-use-shared-receiver and warm-cache-stale-slice fixed by it, rigid-row-rematch and unboxed-model-constant-specialize still open). Before the rebase, on the commit that held D-180 (rocx-03's session): just test-engine, just test-rocx 182 of 183 (1 skipped), just test-web 259 of 259. The fork's compilers for macOS arm64 and Linux arm64 and x86_64 published as the release roc-fork-4abc379d9a, their SHA-256s in the Justfile.
+
+**Reversible:** yes. The pin goes back to a6628342f1, and D-180 with it.

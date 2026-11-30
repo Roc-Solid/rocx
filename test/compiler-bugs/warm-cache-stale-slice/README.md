@@ -1,5 +1,9 @@
 # A module checked from the cache, and a list that moved under a loop
 
+**Status: fixed in the fork since `rocx-fixes-8`** (D-179, fork branch `fix-warm-cache-stale-slice`).
+A bug in Roc, not in rocx. Upstream has no issue or PR for it yet; its main (67e986d8bf,
+2026-11-30) still has it.
+
 ## In one sentence
 
 `roc check` refused a well-typed module when it reused that module's canonicalized cache entry (a
@@ -41,8 +45,9 @@ view = |{ cell }| {
 
 - Each program alone passes, with or without a cache.
 - Checked one after the other with one cache, the second is refused at `Cell.roc:14`, in either
-  order. The pin (a6628342f1), the old pin 4674b5973d and the nightlies a520eed and 890d6c8 all
-  do it; upstream's main (67e986d8bf) fails the fork's compiler test the same way.
+  order. `rocx-fixes-7` (a6628342f1, the pin before D-179), the old pin 4674b5973d and the
+  nightlies a520eed and 890d6c8 all do it; upstream's main (67e986d8bf) fails the fork's compiler
+  test the same way.
 - The same happens with one program: check it, add a function to `Lib` (or to `Dep`), check again.
 
 This is how rocx met it on branch `trim-bool-attrs`: an app's server program and its browser
@@ -82,9 +87,10 @@ something reads them"). Upstream has no issue or PR for it.
 
 ## Checked
 
-- **`repro.sh`:** with the pin (a6628342f1), the old pin 4674b5973d and the nightlies a520eed and
-  890d6c8, "a, then b: b" and "b, then a: a" exit 1 and the other four checks exit 0. With a
-  release build of `fix-warm-cache-stale-slice` (rocx-fork-4abc379d9a, both fixes) all six exit 0.
+- **`repro.sh`:** with `rocx-fixes-7` (a6628342f1), the old pin 4674b5973d and the nightlies
+  a520eed and 890d6c8, "a, then b: b" and "b, then a: a" exit 1 and the other four checks exit 0.
+  With a release build of `fix-warm-cache-stale-slice` (rocx-fork-4abc379d9a, both fixes, the pin
+  `rocx-fixes-8`) all six exit 0.
 - **The compiler test** fails at the first commit of both branches (the warm build reports the
   missing method; the cold and the uncached builds have no errors) and passes at the second.
 - **Suites (`zig build run-test-zig-module-compile run-test-zig-module-check`):** both pass on

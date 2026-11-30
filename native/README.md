@@ -1118,7 +1118,7 @@ against the old step (kotlinc and R8 over the shell, the halves and Kotlin's lib
     simulator since D-158 (`native/ios`, the Mac's arm64 Roc relabelled for it), over HTTPS too
     since D-165. Still to do: a fork target, signing and a device, `rocx build/dev --ios`, and the
     gaps TODO.md lists.
-12. **The dev backend on the Mac** (fixed in the pin, `rocx-fixes-7`, D-157). Built with
+12. **The dev backend on the Mac** (fixed in the fork since `rocx-fixes-7`, D-157). Built with
     `--opt=dev` for `arm64mac`, the app crashed in Roc's refcounting: a long string literal sat at
     an address that isn't a multiple of 8, because Roc's Mach-O writer put the read-only data where
     the code ended, often 4 bytes past a multiple of 8

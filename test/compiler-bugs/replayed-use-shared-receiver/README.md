@@ -1,5 +1,9 @@
 # A replayed use's requirement in an entry shared with another use
 
+**Status: fixed in the fork since `rocx-fixes-8`** (D-179, fork branch
+`fix-replayed-use-shared-receiver`). A bug in Roc, not in rocx. Upstream has no issue or PR for it
+yet; its main (67e986d8bf, 2026-11-30) still has it.
+
 ## In one sentence
 
 The checker refused a function whose where clause chains two methods (`a.encode` gives a value
@@ -51,8 +55,8 @@ Show := [].{
 }
 ```
 
-The pin (a6628342f1) says this; so do 4674b59, nightlies a520eed and 890d6c8, and upstream's main
-(67e986d8bf, 2026-11-30):
+`rocx-fixes-7` (a6628342f1, the pin before D-179), 4674b59, nightlies a520eed and 890d6c8, and
+upstream's main (67e986d8bf, 2026-11-30) say this, where `rocx-fixes-8` has no errors:
 
 ```
 ── ✗ missing method ── Show.roc:28:8
@@ -123,7 +127,7 @@ it needed.
 The branch `trim-bool-attrs` (`name={value}` picks a boolean attribute or a text one by the value's
 type, through `Html.Hole` and a chained `in_hole` / `fixed`) was refused in packages/admin's Cell,
 Field and TablesList, examples/uptime's IncidentCard and the template app's account page. With
-the fixed compiler (the pin and the fix's two commits) it checks. Until the pin moves there, the
-branch waits.
+the fixed compiler (`rocx-fixes-8`, the pin since D-179) it checks, and it
+lands with that pin (D-180).
 
 Run it with `ROC=…/roc ./repro.sh` (`just compiler-bugs` runs it on the nightly and the fork).

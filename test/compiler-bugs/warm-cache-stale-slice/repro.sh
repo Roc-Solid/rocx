@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Two programs, a/ and b/, share Main.roc, Cell.roc and Lib.roc byte for byte (shared/); each has
 # its own Dep.roc, which Lib imports. Each passes `roc check` alone. Checked one after the other
-# with one cache, the second must pass too; on the pin (a6628342f1), the nightly 890d6c8 and
+# with one cache, the second must pass too; on rocx-fixes-7 (a6628342f1), the nightly 890d6c8 and
 # upstream's main it is refused at Cell.roc: "This in_hole call is on a value of type encoded, which
 # never resolved to a concrete type". Loading Cell from its canonicalized cache entry leaves the
 # module's constraint list without room to grow, and a loop that reads a slice of it while linking
