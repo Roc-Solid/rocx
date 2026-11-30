@@ -6,7 +6,7 @@ import Context
 ## changes. The browser's timers are here too (`set_interval!`, `set_timeout!`), each stopped by
 ## the `clear!` it answers, or when what started it goes.
 ##
-##     import pf.Solid exposing [create_signal!, update!, create_memo!, create_selector!, create_optimistic!, create_effect!, create_render_effect!, create_effect_with!, on_cleanup!, on_settled!, refresh!, is_pending!, untrack!, use_context!, set_interval!]
+##     import pf.Solid exposing [create_signal!, update!, create_memo!, create_selector!, create_optimistic!, create_optimistic_store!, create_effect!, create_render_effect!, create_effect_with!, on_cleanup!, on_settled!, refresh!, is_pending!, untrack!, use_context!, set_interval!]
 ##
 ##     (count!, set_count!) = create_signal!(0.U64)
 ##     doubled! = create_memo!(|| count!() * 2)
@@ -137,10 +137,10 @@ Solid := [].{
 	##     }
 	##
 	## Two writes in one handler compose through `update!`: `update!(cards!, set_cards!, |cards| …)`
-	## is given what the first wrote. On the server there are no handlers: it is `compute`'s. Where
-	## several submissions may be on their way and each should come and go on its own, applied to the
-	## server's latest data, derive it instead from what they sent (`Submissions.pending_inputs!`,
-	## Solid Router's submissions' `input`, D-030).
+	## is given what the first wrote. On the server there are no handlers: it is `compute`'s. So it is
+	## for a value one handler knows (a name, a count). Where several submissions may be on their way
+	## and each should come and go on its own, applied to the server's latest data (cards dragged
+	## quickly), use `create_optimistic_store!`.
 	create_optimistic! : (() => a) => ((() => a), (a => {})) where [a.is_eq : a, a -> Bool]
 	create_optimistic! = |compute| {
 		source! = Solid.create_memo!(compute)
@@ -158,6 +158,67 @@ Solid := [].{
 			written : [Held(a), Unheld]
 			written = Held(next)
 			Host.optimistic_set!(id, Box.box(|| written))
+		}
+		(read!, write!)
+	}
+
+	## A value the page shows ahead of the server, each write a guess of its own (Solid 2.0's
+	## `createOptimisticStore`): its accessor and its setter. It is `compute`'s, a memo (the server's
+	## data: `|| board.read!()`), with the guesses held now applied to it. A write is a function from
+	## the value to what it will be once the server has the change (Solid's store setter is a function
+	## too, given a draft to change; Roc changes nothing in place, so it answers the new value). It
+	## shows once the handler is done, and is held until the submissions that handler sent are done
+	## (an action's, `Router.use_action!`; or the form its `submit` sends), the page's reads read again
+	## by then, so the server's data takes its place with no frame of the old. A refusal lets go of it
+	## at once, the refusal the submission's `error`. With nothing sent, it is let go of at once.
+	##
+	##     (cards!, set_cards!) = create_optimistic_store!(|| board.read!())
+	##     move! = use_action!(Api.post_move({}))
+	##     on_drop! = |day| {
+	##         card = dragged!()
+	##         set_cards!(|cards| cards.map(|c| if (c.id == card) { ..c, day } else c))
+	##         move!({ card, day })
+	##     }
+	##
+	## Each guess comes and goes on its own: with two cards on their way and one refused, that one
+	## goes back at once and the other stays. A read applies the guesses held, oldest first, to the
+	## source as it is then, so what nobody guesses is the server's, and what the server's data brings
+	## meanwhile (read again after another submission, a channel's news) shows at once, under the
+	## guesses. So write what a row becomes (`day: "wed"`), not a step (`count + 1`), and add a row
+	## only if it isn't there: the server's data may have the change before its submission is done.
+	## An insert or a delete is a guess like any other (`|cards| cards.append(card)`,
+	## `|cards| cards.drop_if(|c| c.id == id)`). Rows are kept by their `key` where they are shown
+	## (`.map`, D-071), so a guessed row that moves glides. On the server there are no handlers: it is
+	## `compute`'s.
+	create_optimistic_store! : (() => a) => ((() => a), ((a -> a) => {})) where [a.is_eq : a, a -> Bool]
+	create_optimistic_store! = |compute| {
+		source! = Solid.create_memo!(compute)
+		past : [Guess(a -> a), Past]
+		past = Past
+		# The store's own signal: the engine holds its guesses under it, and lets go of them with it.
+		id = Host.signal_new!(Box.box(|| past))
+		read! = || {
+			var $shown = source!()
+			var $at = 0.U64
+			var $more = Bool.True
+			while $more {
+				next = Box.unbox(Host.guess_at!(id, $at, Box.box(|| past)))
+				match next() {
+					Guess(change) => {
+						$shown = change($shown)
+						$at = $at + 1
+					}
+					Past => {
+						$more = Bool.False
+					}
+				}
+			}
+			$shown
+		}
+		write! = |change| {
+			guess : [Guess(a -> a), Past]
+			guess = Guess(change)
+			Host.guess!(id, Box.box(|| guess))
 		}
 		(read!, write!)
 	}

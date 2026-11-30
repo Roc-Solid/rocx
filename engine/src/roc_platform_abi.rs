@@ -1370,6 +1370,27 @@ pub struct HostFlashArgs {
     pub arg0: RocStr,
 }
 
+/// Arguments for Host.guess!
+/// Roc signature: U64, Box({} -> rigid) => {}
+/// Refcounted fields are owned by the hosted function.
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct HostGuessArgs {
+    pub arg0: u64,
+    pub arg1: RocErasedCallable,
+}
+
+/// Arguments for Host.guess_at!
+/// Roc signature: U64, U64, Box({} -> rigid) => Box({} -> rigid)
+/// Refcounted fields are owned by the hosted function.
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct HostGuessAtArgs {
+    pub arg0: u64,
+    pub arg1: u64,
+    pub arg2: RocErasedCallable,
+}
+
 /// Arguments for Host.head!
 /// Roc signature: Str, Str => {}
 /// Refcounted fields are owned by the hosted function.
@@ -1967,6 +1988,21 @@ unsafe extern "C" {
     /// Hosted symbol for Host.for_new!
     /// Roc signature: {} => U64
     pub fn roc_for_new() -> u64;
+
+    /// Hosted symbol for Host.guess!
+    /// Roc signature: U64, Box({} -> rigid) => {}
+    /// Owned arguments. Release each exactly once before returning, unless it is
+    /// moved into storage or into the result:
+    ///     unsafe { decref_erased_callable(arg1, roc_host); }
+    pub fn roc_guess(arg0: u64, arg1: RocErasedCallable);
+
+    /// Hosted symbol for Host.guess_at!
+    /// Roc signature: U64, U64, Box({} -> rigid) => Box({} -> rigid)
+    /// Owned arguments. Release each exactly once before returning, unless it is
+    /// moved into storage or into the result:
+    ///     unsafe { decref_erased_callable(arg2, roc_host); }
+    /// The result is owned by Roc: return exactly one owned reference.
+    pub fn roc_guess_at(arg0: u64, arg1: u64, arg2: RocErasedCallable) -> RocErasedCallable;
 
     /// Hosted symbol for Host.head!
     /// Roc signature: Str, Str => {}

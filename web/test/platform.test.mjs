@@ -2815,7 +2815,7 @@ window.mounted = true;
 
 	// ---- Drag and drop (D-029), actions and optimistic values (D-030), moves (D-031) ----
 
-	test("a planner: a card dragged to another day (the browser's own drag in Chromium, the DOM's drag events in Gecko) moves at once, before the slow endpoint answers, and stays while it is on its way and while the board is read again (is_pending! then), then is the server's, never showing where it was; two on their way at once, each on its own, the refused one back where it was, its refusal readable; cards glide between days (none with less motion asked for); a list with no drop handler takes no drop; a link's click taken over; hydrated strictly, rendered by the browser's build byte for byte, nothing left allocated", async () => {
+	test("a planner: a card dragged to another day (the browser's own drag in Chromium, the DOM's drag events in Gecko) moves at once, before the slow endpoint answers, and stays while it is on its way and while the board is read again (is_pending! then), then is the server's, never showing where it was; two on their way at once, each on its own, the refused one back where it was, its refusal readable; cards glide between days (none with less motion asked for); a list with no drop handler takes no drop; each move a guess of an optimistic store (D-181), so another's move of a card nobody guesses, read again while a guess is on its way, shows at once under it, a card added and refused goes at once while a move stays on its way, and a card added or removed shows at once; a link's click taken over; hydrated strictly, rendered by the browser's build byte for byte, nothing left allocated", async () => {
 		const server = await Engine.load(readFileSync(join(out, "planner-server.wasm")));
 		/** The server's board: a day holds two cards at most. */
 		let board = [
@@ -2841,11 +2841,21 @@ window.mounted = true;
 				if (holding) await holding;
 				return json(board);
 			}
-			if (path !== "/api/move") return null;
-			const move = { body: JSON.parse(body), headers: request.headers, answered: false };
+			if (!["/api/move", "/api/add", "/api/remove"].includes(path)) return null;
+			const move = { path, body: JSON.parse(body), headers: request.headers, answered: false, refuse: false };
 			posted.push(move);
 			await new Promise((resolve) => (move.release = resolve));
 			move.answered = true;
+			// An add (refused when the test says so) or a remove.
+			if (path === "/api/add") {
+				if (move.refuse) return { status: 409, body: "no room" };
+				board = [...board.filter((each) => each.id !== move.body.id), move.body];
+				return json("added");
+			}
+			if (path === "/api/remove") {
+				board = board.filter((each) => each.id !== move.body.card);
+				return json("removed");
+			}
 			const { card, day } = move.body;
 			if (board.filter((each) => each.day === day && each.id !== card).length >= 2) return { status: 409, body: `${day} is full` };
 			board = board.map((each) => (each.id === card ? { ...each, day } : each));
@@ -2989,6 +2999,79 @@ window.hydrated = true;
 			}
 			await tab.wait("document.getAnimations().length === 0", 3000);
 			assert.equal(await tab.eval("window.runtime.live()"), settled, "the rows that moved, and the reads read again, let go of");
+
+			// Another's change shows while a guess is on its way (D-181): Delta to Wednesday and Gamma to
+			// Monday at once, and meanwhile someone else moves Beta on the server. Gamma's answer has the
+			// board read again: Beta glides to where the server has it, Gamma is the server's, and Delta,
+			// still on its way, stays where it was dropped. Then a card added and refused while Delta is
+			// still on its way goes at once, and Delta stays.
+			const markMoves = await tab.eval("window.seen.length");
+			await tab.drag(".day[data-day=mon] .card", ".day[data-day=wed]");
+			await tab.wait(`${card("Delta")}?.closest('.day').dataset.day === 'wed'`, 2000);
+			const toWednesday = posted.at(-1);
+			await tab.drag(".day[data-day=tue] .card:last-child", ".day[data-day=mon]");
+			await tab.wait(`${card("Gamma")}?.closest('.day').dataset.day === 'mon'`, 2000);
+			assert.equal(await textOf(tab, ".pending"), "2 on their way");
+			assert.deepEqual(posted.at(-1).body, { card: "c", day: "mon" });
+			await tab.wait("document.getAnimations().length === 0", 3000);
+			board = board.map((each) => (each.id === "b" ? { ...each, day: "tue" } : each));
+			posted.at(-1).release();
+			await tab.wait(`document.querySelector('.pending').textContent === '1 on their way' && ${card("Beta")}?.closest('.day').dataset.day === 'tue' && ${glidingNow("Beta")} === 1`, 2000).catch(async (error) => {
+				throw new Error(`another's move shows, gliding: ${await textOf(tab, ".pending")}, ${JSON.stringify(await tab.eval("window.seen.slice(-3)"))}, ${await gliding("Beta")} glides (${error.message})`);
+			});
+			assert.deepEqual(await day("tue"), ["Alpha", "Beta"], "someone else's move of a card nobody guesses, read again, shows at once");
+			assert.deepEqual(await day("mon"), ["Gamma"], "Gamma's answer in: the server's");
+			assert.deepEqual(await day("wed"), ["Delta"], "Delta, still on its way, where it was dropped");
+			await tab.click(".add");
+			await tab.wait(`${card("Epsilon")}?.closest('.day').dataset.day === 'mon'`, 2000);
+			assert.deepEqual(posted.at(-1).body, { id: "e", title: "Epsilon", day: "mon" }, "added at once, the server not answering yet");
+			posted.at(-1).refuse = true;
+			posted.at(-1).release();
+			await tab.wait(`${card("Epsilon")} === undefined`, 2000);
+			assert.equal(await textOf(tab, ".add-refused"), "no room", "its refusal readable");
+			assert.deepEqual(await day("mon"), ["Gamma"], "refused: gone at once");
+			assert.deepEqual(await day("wed"), ["Delta"], "while Delta, on its way, stays");
+			assert.equal(await textOf(tab, ".pending"), "1 on their way");
+			toWednesday.release();
+			await tab.wait("document.querySelector('.pending').textContent === '0 on their way'", 2000);
+			assert.deepEqual(await day("wed"), ["Delta"], "the server's");
+			const movesSeen = (await tab.eval("window.seen")).slice(markMoves);
+			const droppedAt = movesSeen.findIndex((shown) => /wed:[^ ]*Delta/.test(shown));
+			assert.ok(droppedAt >= 0, "Delta showed on Wednesday");
+			assert.deepEqual(movesSeen.slice(droppedAt).filter((shown) => /mon:[^ ]*Delta/.test(shown)), [], "and never on Monday again, while Gamma's answer and the board came in");
+
+			// A card added shows at once, after the board's, and stays once the server has it; removed,
+			// it goes at once and stays gone (each a guess).
+			await tab.wait("document.getAnimations().length === 0", 3000);
+			const beforeAdds = await tab.eval("window.runtime.live()");
+			const markAdd = await tab.eval("window.seen.length");
+			let readsSoFar = reads.length;
+			await tab.click(".add");
+			await tab.wait(`${card("Epsilon")}?.closest('.day').dataset.day === 'mon'`, 2000);
+			assert.deepEqual(await day("mon"), ["Gamma", "Epsilon"], "added at once");
+			assert.equal(posted.at(-1).answered, false, "optimistic: the server hasn't answered");
+			assert.deepEqual(posted.at(-1).body, { id: "e", title: "Epsilon", day: "mon" });
+			posted.at(-1).release();
+			await until(() => reads.length === readsSoFar + 1, 2000, "the board read again after the add");
+			await sleep(100);
+			assert.deepEqual(await day("mon"), ["Gamma", "Epsilon"], "the server's, with the card added");
+			const markRemove = await tab.eval("window.seen.length");
+			readsSoFar = reads.length;
+			await tab.click(".remove");
+			await tab.wait(`${card("Epsilon")} === undefined`, 2000);
+			assert.deepEqual(await day("mon"), ["Gamma"], "removed at once");
+			assert.equal(posted.at(-1).answered, false, "before the server answers");
+			assert.deepEqual(posted.at(-1).body, { card: "e" });
+			posted.at(-1).release();
+			await until(() => reads.length === readsSoFar + 1, 2000, "the board read again after the remove");
+			await sleep(100);
+			assert.deepEqual(await day("mon"), ["Gamma"], "the server's, without it");
+			const addsSeen = await tab.eval("window.seen");
+			const mondays = (from, to) => addsSeen.slice(from, to).map((shown) => shown.split(" ")[0]);
+			assert.deepEqual([...new Set(mondays(markAdd, markRemove))], ["mon:Gamma,Epsilon"], "the card added never went while the server took it");
+			assert.deepEqual([...new Set(mondays(markRemove))], ["mon:Gamma"], "the card removed never came back");
+			await tab.wait("document.getAnimations().length === 0", 3000);
+			assert.equal(await tab.eval("window.runtime.live()"), beforeAdds, "the guesses let go of with their submissions");
 
 			// `.prevent`: the link's click is the page's.
 			await tab.click(".elsewhere");

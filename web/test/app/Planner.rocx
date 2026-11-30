@@ -1,17 +1,18 @@
 import pf.Html
-import pf.Solid exposing [create_signal!, create_memo!, is_pending!]
-import pf.Router exposing [use_action!, use_submissions!]
+import pf.Solid exposing [create_signal!, create_optimistic_store!, is_pending!]
+import pf.Router exposing [use_action!, use_submission!, use_submissions!]
 import pf.Endpoint
 import pf.Server
 import pf.Errored
 import pf.Transition
 
-## A planner, for the tests (D-029 to D-031): cards on days, each dragged from one day to another.
-## A move shows at once (the server's board with the moves on their way applied), is sent without
-## the handler waiting for it, and gives way to the server's board once that is read again; one the
-## server refuses goes back, its refusal shown until it is dismissed. Cards glide from day to day.
-## The days are marked stale while the board is read again (`is_pending!`). The tray has no drop
-## handler, so it takes no drop; the link's click is the page's.
+## A planner, for the tests (D-029 to D-031, D-181): cards on days, each dragged from one day to
+## another. A move shows at once (a guess in an optimistic store: the server's board with each move
+## on its way applied), is sent without the handler waiting for it, and gives way to the server's
+## board once that is read again; one the server refuses goes back at once, while the others on
+## their way stay, its refusal shown until it is dismissed. A card is added and removed the same way.
+## Cards glide from day to day. The days are marked stale while the board is read again
+## (`is_pending!`). The tray has no drop handler, so it takes no drop; the link's click is the page's.
 Planner := [].{
 	Card : { id : Str, title : Str, day : Str }
 	Move : { card : Str, day : Str }
@@ -24,6 +25,18 @@ Planner := [].{
 	## refuses a day that is full.
 	move : {} -> Endpoint({}, Move, Str)
 	move = |{}| Endpoint.remote("POST", "/api/move")
+
+	## POST /api/add: a card added (Epsilon, on Monday). The tests' server answers it when told to.
+	add : {} -> Endpoint({}, Card, Str)
+	add = |{}| Endpoint.remote("POST", "/api/add")
+
+	## POST /api/remove: a card removed. The tests' server answers it when told to.
+	remove : {} -> Endpoint({}, { card : Str }, Str)
+	remove = |{}| Endpoint.remote("POST", "/api/remove")
+
+	## The card the page adds.
+	epsilon : Card
+	epsilon = { id: "e", title: "Epsilon", day: "mon" }
 
 	## The cards with a move applied: what the server will have once it has it.
 	moved : List(Card), Move -> List(Card)
@@ -42,19 +55,31 @@ Planner := [].{
 	view! = |{}| {
 		moves = use_submissions!(Planner.move({}))
 		move! = use_action!(Planner.move({}))
+		add! = use_action!(Planner.add({}))
+		adding = use_submission!(Planner.add({}))
+		remove! = use_action!(Planner.remove({}))
 		(dragging!, set_dragging!) = create_signal!("")
 		(over!, set_over!) = create_signal!("")
 		(note!, set_note!) = create_signal!("")
 		shared = Planner.board({})
-		cards! = create_memo!(|| {
-			server = shared.read!()
-			moves.pending_inputs!().fold(server, Planner.moved)
-		})
+		# The server's board, each move, add and remove on its way a guess of its own over it.
+		(cards!, set_cards!) = create_optimistic_store!(|| shared.read!())
 		on_day! = |day| cards!().keep_if(|card| card.day == day)
 		dropped! = |day| {
 			card = dragging!()
 			set_dragging!("")
-			if (card.is_empty()) {} else move!({ card, day })
+			if (card.is_empty()) {} else {
+				set_cards!(|cards| Planner.moved(cards, { card, day }))
+				move!({ card, day })
+			}
+		}
+		added! = || {
+			set_cards!(|cards| if (cards.any(|card| card.id == Planner.epsilon.id)) cards else cards.append(Planner.epsilon))
+			add!(Planner.epsilon)
+		}
+		removed! = || {
+			set_cards!(|cards| cards.drop_if(|card| card.id == Planner.epsilon.id))
+			remove!({ card: Planner.epsilon.id })
 		}
 		<main class="planner">
 			<Errored fallback={|problem, _| <p class="problem">{problem}</p>}>
@@ -79,6 +104,9 @@ Planner := [].{
 			<ul class="tray" on:dragenter={|| set_note!("over the tray")}>
 				<li>Nothing goes here</li>
 			</ul>
+			<button class="add" type="button" on:click={added!}>Add Epsilon</button>
+			<p class="add-refused">{Planner.explained(adding.error!())}</p>
+			<button class="remove" type="button" on:click={removed!}>Remove Epsilon</button>
 			<p class="pending">{moves.all!().keep_if(|sent| sent.pending).len().to_str()} on their way</p>
 			{...moves.all!().keep_if(|sent| sent.error.is_ok()).map(|sent|
 				<p key={sent.id} class="refused">

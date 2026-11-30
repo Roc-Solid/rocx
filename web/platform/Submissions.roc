@@ -54,8 +54,9 @@ Submissions(arg, result) :: { url : Str, form : List({ name : Str, value : Str }
 
 	## What the submissions on their way sent, oldest first, as the endpoint reads it (each pending
 	## one's `input`, as Solid Router's `useSubmissions` gives it): what an optimistic value derived
-	## from them applies to the server's. None on the server. A value one handler knows is
-	## `create_optimistic!`'s instead.
+	## from them applies to the server's. None on the server. The guesses can be written instead in
+	## the handler that sends them, as Solid 2.0 writes them: `create_optimistic_store!`, each its
+	## own, or `create_optimistic!` for one value the handler knows.
 	pending_inputs! : Submissions(arg, result) => List(arg) where [arg.Json.Parseable([InvalidJson(Str)])]
 	pending_inputs! = |submissions|
 		match listed!(Submissions.url_of(submissions)) {

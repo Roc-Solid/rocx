@@ -10652,7 +10652,8 @@ again.
 
 ## D-171 The client platform, trimmed: stores, `latest!`, `with_fields` and `Call` gone; `with_query` takes pairs; optimistic writes entangle
 
-**Status.** Current (2026-11-30).
+**Status.** Changed by D-181 (2026-11-30: of option 3's ways, (c) is picked and built as
+`create_optimistic_store!`, with no key; the examples move to it next).
 
 From the audit of the framework that the maintainer approved; the query as pairs was the
 maintainer's call during it. Supersedes D-053's stores (`create_store!`, `Store`, `Host.tracking!`),
@@ -11369,6 +11370,124 @@ reported as having no `encode`, and markup as having no `fixed`, not as "expecte
 **Tests.** On the commit before a docs-only rebase (rocx-03's session): just check; just test-rocx 182 of 183 (1 skipped); just test-web 259 of 259; the huge-frame repro's page building in 9 s with master's frame size (28,672 bytes), where the first Html.attr_of took over 25 minutes; Chromium and Gecko by hand. On this branch rebased on master 0e10a80 (this session): just check; just test-server (the server's 243 passed, 9 skipped; the packages' 211 and packages/guard's example's 2; templates 43); just conformance --check (0 differing steps over 26 pages); just examples (13); just examples-release (25 of 25 ok).
 
 **Reversible:** yes; the transpiler and `Html.roc`.
+
+## D-181 An optimistic store: each write a guess of its own (`create_optimistic_store!`)
+
+**Status.** Current (2026-11-30).
+
+The maintainer's pick among D-171's ways for the examples' optimistic values: (c), Solid 2.0's
+`createOptimisticStore`, built first, then the examples moved onto it. This entry is the store: the
+platform, the engine and web/test's planner. examples/board, journal, plate, tasks and
+site/Demos/Planner still fold `pending_inputs!`, and move next (TODO.md). It changes D-171's
+optimistic part.
+
+**Context.**
+- Every example shows a change ahead of the server by folding `Submissions.pending_inputs!` over
+  the server's data (D-030): each submission on its way applied to the latest data, each going on
+  its own. Solid 2.0 writes it in the action that sends it, and the maintainer wants that way.
+- `create_optimistic!` (D-054) can't do the examples' work. It holds one value, and since D-171
+  writes to it from several transitions are one guess. With two moves on their way and one
+  refused, the refused card shows until the other is done too. And other people's changes (a
+  channel's news, a read after another submission) don't show while a guess is held, because the
+  held value is the whole board.
+- Solid 2.0's `createOptimisticStore(fn, seed)` is a derived store whose setter changes a draft.
+  What it changed are overrides per slot (a row's field, an index, the list when its keys change),
+  each living as long as its own hold: holds on different slots settle on their own, writes to one
+  slot entangle, and the server's data lands beneath an override (its RULES-DERIVED's D-33).
+- Roc has no proxies and no mutation: a store can't see which slots a setter wrote or read, and a
+  write is a function from the value to the next.
+
+**Options.**
+1. *The write:* (a) a function over the whole value, Solid's setter's shape:
+   `set_cards!(|cards| …)`; (b) one row, as D-171's sketch had it: `set_card!({ ..card, day })`,
+   with a tag of its own for a delete.
+2. *What a guess is, and so whether the store needs a key:*
+
+   ```roc
+   # (a) a key in the call: each write's answer compared, by key, with what showed, and each row
+   #     that differs held as a value, as Solid's slots are
+   (cards!, set_cards!) = create_optimistic_store!(|| board.read!(), |card| card.id)
+   # (b) the same, the key an option, as create_signal_with!'s equals is
+   (cards!, set_cards!) = create_optimistic_store_with!(|| board.read!(), { key: |card| card.id })
+   # (c) no key: each guess is the write's function, held by its transition, and applied again,
+   #     oldest first, to the source each time the store is read
+   (cards!, set_cards!) = create_optimistic_store!(|| board.read!())
+   ```
+
+   (a) and (b) are Solid's slots at a row's grain: a guessed row is a value, so the server's
+   changes to its other fields don't show until it goes; an inserted row needs a rule for where it
+   goes, a reorder is a guess of the whole list, and guesses of one row entangle, as Solid's do.
+   (c) is Solid's slots at the grain the function writes: `{ ..c, day }` changes `day` alone, and
+   the rest is the server's; an insert, a delete and a reorder are the function's.
+3. *The engine:* (i) hold a store's guesses as `create_optimistic!`'s writes are (one value,
+   entangled); (ii) hold each guess with its own transition, and let go of each on its own.
+
+**Decision.** 1 (a), 2 (c), 3 (ii).
+
+- **`create_optimistic_store!(compute)`** in `pf.Solid`:
+  `(() => a) => ((() => a), ((a -> a) => {}))`, `a` comparable. The accessor is `compute`'s memo
+  with the guesses held applied, oldest first; the setter, in a handler, adds a guess. Any value
+  works (a list of rows, one card, a `Try` of counts); a list of rows is the usual one.
+
+  ```roc
+  (cards!, set_cards!) = create_optimistic_store!(|| board.read!())
+  move! = use_action!(Api.post_move({}))
+  on_drop! = |day| {
+      card = dragged!()
+      set_cards!(|cards| cards.map(|c| if (c.id == card) { ..c, day } else c))
+      move!({ card, day })
+  }
+  ```
+- **Each guess on its own.** A store's write is queued with the handler's writes (`Write::Guess`),
+  so it opens the transition `create_optimistic!`'s write does (D-054), which the submissions sent
+  from the handler join. The engine keeps a store's guesses under the store's own signal
+  (`guesses`: each with its transition, in the order written). A transition that ends (its
+  submissions done and the page's reads in; at once on a refusal; at the flush's end with none
+  sent) lets go of its guesses in each store it guessed in, and only those, and tells the store's
+  readers in that flush, so the server's data takes a guess's place with no frame of the old.
+- **Two hosted functions**, written once in `engine/src/hosted.rs`: `Host.guess!(store, write)`, a
+  handler's (it fails elsewhere, as `optimistic_set!` does), and
+  `Host.guess_at!(store, index, fallback)`, the guess at that place or `fallback` past the last,
+  tracked as a read of the store's signal; while a page renders as the server's, `fallback`. No
+  target does anything of its own for them, so there is no `Platform` method. The server's
+  `Host.roc` declares both, for its copy of `Solid`.
+- **Not entangled.** Writes to one row from two holds don't wait for each other, as Solid's
+  writes to one slot do. A guess is a function applied again to what is there, so none is a value
+  another was made from (why D-171 entangled `create_optimistic!`'s writes): when one goes, the
+  others still apply to the server's latest data. A card moved twice whose second move is refused
+  shows the first move while that is on its way, where Solid shows the second until both are done.
+- **What nobody guesses is the server's**, read again after another submission or brought by a
+  channel, and shows at once under the guesses. So a write says what a row becomes
+  (`day: "wed"`), not a step, and adds a row only if it isn't there: the server's data may have
+  the change before its submission is done.
+- **No key.** Rows are kept by the `key` they are shown with (`.map`, D-071), as Solid's `<For>`
+  keeps them, so a guessed row that moves glides (D-031).
+- **The server** renders `compute`'s value: no handler runs there, so there are no guesses, and
+  the page hydrates as rendered.
+- **Where it differs from Solid 2.0,** besides the setter answering the new value and the guesses
+  not entangling: a guess made from another hold's guess read in the handler, not in the function,
+  outlives that guess (Solid entangles the two), so a write reads what its function is given. There
+  is no `seed`: until `compute`'s first value is in, reading the store waits, as a memo's reader
+  does. `until` and `affects` aren't built.
+- web/test's planner (`Planner.rocx`) moves to the store: its moves, and a card it adds and
+  removes, are guesses. Its test checks, besides what it did: another's move of a card nobody
+  guesses, read again while a move is on its way, showing at once and gliding; an add refused while
+  a move is on its way going at once, the move staying; an add and a remove showing at once and
+  never flickering as the server's data comes in; and their guesses let go of.
+
+**Why.** (c) is the smallest store that does the examples' work the Solid way: each guess comes
+and goes on its own, and the server's data shows under it, at the grain the function writes, with
+no key to give and no rule for where an inserted row goes. Applying functions again is what the
+examples' folds do already, so moving them changes where a guess is written (in the handler that
+sends it, as Solid writes it), not what shows. The engine's part is a list per store and a loop in
+`end_transition`.
+
+**Costs.** Each read applies every guess held to the source. A guess written as a step
+(`count + 1`, an append that doesn't check) counts twice once the source has the change, until its
+submission is done. There are two optimistic primitives: `create_optimistic!` for one value a
+handler knows, the store for a value several submissions change at once.
+
+**Reversible:** yes: the store is an addition, and the examples' folds work as before.
 
 ## D-182 A session on a domain's subdomains: packages/auth's cookie domain
 

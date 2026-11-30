@@ -43,6 +43,8 @@ platform ""
 		"roc_fetch": Host.fetch!,
 		"roc_flash": Host.flash!,
 		"roc_for_new": Host.for_new!,
+		"roc_guess": Host.guess!,
+		"roc_guess_at": Host.guess_at!,
 		"roc_head": Host.head!,
 		"roc_host_live_publish": Host.live_publish!,
 		"roc_interval": Host.interval!,

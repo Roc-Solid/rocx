@@ -225,6 +225,15 @@ Host := [].{
 	## undone at once.
 	optimistic_set! : U64, Box(() -> a) => {}
 
+	## `create_optimistic_store!`'s write, in a handler: a guess (the store's function), shown once
+	## the handler is done, and held, after the store's other guesses, until the submissions the
+	## handler sent are done; with none, let go of at once. Each guess goes with its own submissions.
+	guess! : U64, Box(() -> a) => {}
+
+	## The store's guesses held now, by their place (0 the first written), each read tracked as a
+	## read of the store: `fallback` past the last.
+	guess_at! : U64, U64, Box(() -> a) => Box(() -> a)
+
 	## `Solid.untrack!`: the running computation's reads aren't tracked from `Bool.True` on, until
 	## `Bool.False` (a computation made meanwhile tracks its own).
 	untrack! : Bool => {}

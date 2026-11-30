@@ -459,6 +459,10 @@ Host := [].{
 	## Submissions and optimistic writes are the browser's: nothing on the server.
 	submission_retry! : Str, U64 => {}
 	optimistic_set! : U64, Box(() -> a) => {}
+	guess! : U64, Box(() -> a) => {}
+
+	## An optimistic store's guesses: the browser's, so on the server `fallback`, as there are none.
+	guess_at! : U64, U64, Box(() -> a) => Box(() -> a)
 
 	## `Solid.untrack!`: the running computation's reads aren't tracked from `Bool.True` on, until
 	## `Bool.False`. The server tracks nothing, but a hole whose reads were all untracked is static.

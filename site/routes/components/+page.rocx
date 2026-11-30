@@ -1018,9 +1018,21 @@ view! = |_|
 				signal holding the server's value until a handler writes it. The write shows at once and holds until
 				that handler's submissions are done and the page's reads are in again; then it is undone in the same
 				update, with no flicker. A refusal undoes it at once, as does a write whose handler sent nothing. Use
-				it for a value the handler knows; use the memo above for many pending moves on the latest data.
+				it for a value the handler knows. Writes from several handlers on their way at once are one guess,
+				as Solid 2.0 entangles them: the latest shows until the last of them is done.
 			</p>
 			<Code title="A count shown ahead of the server" source={"(count!, set_count!) = create_optimistic!(|| Api.get_count({}).read!())\nadd! = use_action!(Api.post_add({}))\n\n<button on:click={|| {\n\tset_count!(count!() + 1)\n\tadd!({ by: 1 })\n}}>{count!().to_str()}</button>"} numbers={Bool.False} />
+			<p>
+				For a list that several submissions change at once, <code>{"create_optimistic_store!(|| board.read!())"}</code>
+				(Solid 2.0's <code>createOptimisticStore</code>) makes each write a guess of its own: a function from
+				the list to what it will be once the server has the change. Each is held by the submissions its
+				handler sent and goes with them, so a refused move goes back at once while another on its way stays,
+				and what nobody guesses (another's move, read again) shows under the guesses. An insert or a delete
+				is a guess like any other. Write what a row becomes, not a step: each guess is applied again to the
+				server's latest data, which may have it already. The memo above does the same from what the
+				submissions sent.
+			</p>
+			<Code title="Each move its own guess" source={"(cards!, set_cards!) = create_optimistic_store!(|| board.read!())\nmove! = use_action!(Api.post_move({}))\n\non_drop! = |day| {\n\tcard = dragged!()\n\tset_cards!(|cards| cards.map(|c| if (c.id == card) { ..c, day } else c))\n\tmove!({ card, day })\n}"} numbers={Bool.False} />
 			<ul>
 				<li>
 					<strong>What a result reads again</strong> is the endpoint's call (Solid Router's revalidate keys):
@@ -1230,6 +1242,7 @@ view! = |_|
 						<tr><td><code>{"const move = useAction(moveAction); move(card, day)"}</code></td><td><code>{"move! = use_action!(Api.post_move({}))"}</code>, <code>{"move!({ card, day })"}</code>, in a handler</td></tr>
 						<tr><td><code>useSubmissions(moveAction)</code></td><td><code>{"moves = use_submissions!(Api.post_move({}))"}</code>, <code>{"moves.all!()"}</code> as records</td></tr>
 						<tr><td><code>{"const [cards, setCards] = createOptimistic(() => board())"}</code>, written in the action</td><td><code>{"(cards!, set_cards!) = create_optimistic!(|| board.read!())"}</code>, written in the handler that sends it; or derived: <code>{"create_memo!(|| moves.pending_inputs!().fold(board.read!(), moved))"}</code></td></tr>
+						<tr><td><code>{"const [cards, setCards] = createOptimisticStore(() => board(), [])"}</code>, <code>{"setCards((cards) => { cards.push(card) })"}</code> in the action</td><td><code>{"(cards!, set_cards!) = create_optimistic_store!(|| board.read!())"}</code>, <code>{"set_cards!(|cards| cards.append(card))"}</code> in the handler that sends it: a function answering the new list</td></tr>
 						<tr><td><code>{"<form action={toggle.with(todo.id)} method=\"post\">"}</code></td><td><code>{"<form action={Endpoint.url_of(toggle.with_query([(\"id\", todo.id.to_str())]))} method=\"post\">"}</code></td></tr>
 						<tr><td><code>submission.retry()</code></td><td><code>{"submission.retry!()"}</code>, <code>{"moves.retry!(id)"}</code></td></tr>
 						<tr><td><code>{"return json(card, { revalidate: getBoard.key })"}</code></td><td><code>{"Router.revalidate!([Endpoint.url_of(Api.get_board({}))])"}</code>, in the endpoint's handler</td></tr>

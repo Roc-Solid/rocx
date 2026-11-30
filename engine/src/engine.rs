@@ -11,7 +11,7 @@
 //! the page is recorded again as the engine's way.
 //!
 //! Three of its parts are modules of this one, in engine/, reading and writing its state as this
-//! file does: submissions and optimistic values (`submissions.rs`), templates (`templates.rs`), and
+//! file does: submissions, optimistic values and stores (`submissions.rs`), templates (`templates.rs`), and
 //! Roc's transition directives and `on:frame` (`motion.rs`, D-142; what moves on the screen is each
 //! front end's: web/engine.js, native/core's motion.rs). Navigation is nav.rs's (D-138) and live
 //! updates live.rs's (D-140), each reaching in through the `pub(crate)` functions here. What isn't
@@ -44,7 +44,7 @@ pub use motion::{Leaving, Own, Spec, frame, frame_elements, is_leaving, leaving_
 use motion::{entered, keeping_inside, leave, set_transition, transitioned};
 pub(crate) use submissions::submission_redirected;
 pub use submissions::{action, app, submission, submission_clear, submission_drop, submit};
-use submissions::{end_transition, fail_around, hold, retry_submission, revalidate, revalidated, send_action, submission_done, submission_redirect, submitted, unread};
+use submissions::{end_transition, fail_around, hold, hold_guess, retry_submission, revalidate, revalidated, send_action, submission_done, submission_redirect, submitted, unread};
 use templates::{Template, compile, instantiate, template_html};
 pub use templates::{refuse_templates, template};
 
@@ -392,6 +392,8 @@ enum Write {
     Submit { method: String, url: String, body: String, input: String },
     /// `create_optimistic!`'s write (D-054): held by the transition the handler's writes open.
     Optimistic(u64, Callable),
+    /// `create_optimistic_store!`'s write (D-181), a store's guess: held by that transition too.
+    Guess(u64, Callable),
     /// `Router.revalidate!` (D-054): the reads of a GET whose URL is one of these, read again.
     Revalidate(Vec<String>),
     /// `retry!` (D-054): a submission (its endpoint, its id or 0 for the latest) sent again.
@@ -560,13 +562,15 @@ struct Sent {
     body: String,
 }
 
-/// A handler's optimistic writes (`create_optimistic!`, D-054), held until the submissions sent with
-/// them are done, or, with none, until the flush is over.
+/// A handler's optimistic writes (`create_optimistic!`, D-054) and stores' guesses
+/// (`create_optimistic_store!`, D-181), held until the submissions sent with them are done, or, with
+/// none, until the flush is over.
 #[derive(Default)]
 struct Transition {
     pending: usize,
     sent: bool,
     signals: Vec<u64>,
+    stores: Vec<u64>,
 }
 
 /// A signal's optimistic writes, each with its transition, and its value before them (`hold`).
@@ -708,6 +712,9 @@ pub struct Engine {
     transition: Option<u64>,
     transitions: HashMap<u64, Transition>,
     held: HashMap<u64, Held>,
+    /// Each optimistic store's guesses (D-181), by its signal: each write with the transition that
+    /// holds it, in the order written, each let go of when its own transition ends.
+    guesses: HashMap<u64, Vec<(Callable, u64)>>,
     /// The stylesheets `<link>`s name, by their `href`.
     sheets: HashMap<String, Sheet>,
     warned: HashSet<String>,
@@ -915,6 +922,7 @@ pub fn new(platform: Rc<dyn Platform>, origin: String, path: String) -> Engine {
             transition: None,
             transitions: HashMap::default(),
             held: HashMap::default(),
+            guesses: HashMap::default(),
             sheets: HashMap::default(),
             warned: HashSet::default(),
             template_ids: HashMap::default(),
@@ -1999,6 +2007,10 @@ fn sweep(garbage: Garbage) {
         }
         for id in garbage.signals {
             let value = engine.signals.remove(&id);
+            // An optimistic store's (D-181): its guesses go with it.
+            for (write, _) in engine.guesses.remove(&id).unwrap_or_default() {
+                roc::release(write);
+            }
             // Held (optimistic writes): it shows the latest write, so each write and its value
             // before them are let go of instead.
             match engine.held.remove(&id) {
@@ -2219,8 +2231,9 @@ fn refresh(memo: u64) {
 
 /// Writes a handler made, applied together once it is done (`apply`).
 fn apply(writes: Vec<Write>) {
-    // Optimistic writes (D-054) open a transition the submissions sent with them join.
-    if writes.iter().any(|write| matches!(write, Write::Optimistic(..))) {
+    // Optimistic writes (D-054) and stores' guesses (D-181) open a transition the submissions sent
+    // with them join.
+    if writes.iter().any(|write| matches!(write, Write::Optimistic(..) | Write::Guess(..))) {
         with(|engine| {
             let id = engine.id();
             engine.transitions.insert(id, Transition::default());
@@ -2247,6 +2260,7 @@ fn apply(writes: Vec<Write>) {
                 }
             }),
             Write::Optimistic(id, value) => hold(id, value),
+            Write::Guess(id, value) => hold_guess(id, value),
             Write::Revalidate(keys) => revalidate(Finish::Nothing, Some(keys), None),
             Write::Navigate { to, replace, scroll } => with(|engine| engine.tasks.push_back(Task::Navigate { to, replace, scroll })),
             Write::LeaveRetry(id, force) => with(|engine| engine.tasks.push_back(Task::LeaveRetry(id, force))),
@@ -2333,7 +2347,7 @@ fn go(id: u64) {
             let (writes, release, quiet) = with(|engine| engine.end_handler(id).map(|handler| (handler.writes, handler.release, handler.quiet)).unwrap_or_default());
             if quiet {
                 for write in writes {
-                    if let Write::Signal(_, value) | Write::Optimistic(_, value) = write {
+                    if let Write::Signal(_, value) | Write::Optimistic(_, value) | Write::Guess(_, value) = write {
                         roc::release(value);
                     }
                 }
@@ -2348,7 +2362,7 @@ fn go(id: u64) {
             let dropped = with(|engine| {
                 let writes = engine.handlers.get_mut(&id).map(|handler| core::mem::take(&mut handler.writes)).unwrap_or_default();
                 for write in writes {
-                    if let Write::Signal(_, value) | Write::Optimistic(_, value) = write {
+                    if let Write::Signal(_, value) | Write::Optimistic(_, value) | Write::Guess(_, value) = write {
                         roc::release(value);
                     }
                 }
@@ -4914,6 +4928,34 @@ pub fn optimistic_set(id: u64, value: Callable) -> Result<(), Callable> {
             Ok(())
         }
         None => Err(value),
+    })
+}
+
+/// `create_optimistic_store!`'s write (D-181): a guess, applied with the handler's writes, held by
+/// their transition.
+pub fn guess(id: u64, value: Callable) -> Result<(), Callable> {
+    with(|engine| match engine.handler() {
+        Some(handler) => {
+            handler.writes.push(Write::Guess(id, value));
+            Ok(())
+        }
+        None => Err(value),
+    })
+}
+
+/// An optimistic store's guess held now, by its place in the order written (0 the first), tracked
+/// as a read of the store's signal; `fallback` past the last (`guess_at!`, D-181).
+pub fn guess_at(id: u64, index: u64, fallback: Callable) -> Callable {
+    with(|engine| {
+        engine.touch(true);
+        engine.track(Source::Signal(id));
+        match engine.guesses.get(&id).and_then(|writes| writes.get(index as usize)) {
+            Some((write, _)) => {
+                roc::release(fallback);
+                roc::retain(*write)
+            }
+            None => fallback,
+        }
     })
 }
 

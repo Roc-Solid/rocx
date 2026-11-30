@@ -1,4 +1,4 @@
-//! web/platform's hosted functions (`Host.roc`, 68 of them), as every front end does them: each is
+//! web/platform's hosted functions (`Host.roc`, 69 of them), as every front end does them: each is
 //! the symbol the app's Roc calls (`roc_<name>`), with the glue's C signature
 //! (`roc_platform_abi.rs`), and does its work through the engine. One that ends the running
 //! computation (a read that waits, a failure) lets go of what it holds first, then jumps
@@ -187,6 +187,30 @@ pub extern "C" fn roc_optimistic_set(id: u64, value: Callable) {
         roc::release(value);
         fail("an optimistic value is written in a handler, not while computing".into())
     }
+}
+
+/// `create_optimistic_store!`'s write (D-181): a guess, held as `optimistic_set!`'s write is.
+#[unsafe(no_mangle)]
+pub extern "C" fn roc_guess(id: u64, value: Callable) {
+    let _host = roc::entered();
+    if outside() {
+        release_and_fail(value, "an optimistic store is written in a handler, not while computing")
+    }
+    if let Err(value) = engine::guess(id, handed(value)) {
+        roc::release(value);
+        fail("an optimistic store is written in a handler, not while computing".into())
+    }
+}
+
+/// A store's guess held now, by its place, or `fallback` past the last. While a page renders as
+/// the server's, no handler has run, so there are none.
+#[unsafe(no_mangle)]
+pub extern "C" fn roc_guess_at(id: u64, index: u64, fallback: Callable) -> Callable {
+    let _host = roc::entered();
+    if serving() || outside() {
+        return fallback;
+    }
+    engine::guess_at(id, index, fallback)
 }
 
 #[unsafe(no_mangle)]

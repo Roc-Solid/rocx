@@ -96,8 +96,9 @@ rocx's build puts both in one file, `/rocx/start.js`.
 **rocx-engine** (`engine/`, D-158). One engine runs an app's components everywhere: in the
 browser, on the phones, and in the server's render. It keeps the signals, memos, effects and
 boundaries, and a document of its own (`dom.rs`), built from the JSON that `Html.serialize!`
-writes (`json.rs`), with navigation (`nav.rs`), live updates (`live.rs`), forms and actions
-(`engine/src/engine/submissions.rs`). Each of web/platform's hosted functions (`Host.roc`, 68) is
+writes (`json.rs`), with navigation (`nav.rs`), live updates (`live.rs`), forms, actions and the
+optimistic writes and stores' guesses their transitions hold (`engine/src/engine/submissions.rs`).
+Each of web/platform's hosted functions (`Host.roc`, 69) is
 written once, in `engine/src/hosted.rs`; the server gives its own for what only it has (the
 request, its status, a read while rendering: `server/host`). What
 the engine can't do itself it asks of its front end's `Platform` (`engine/src/platform.rs`: a
@@ -284,8 +285,9 @@ spike's record, behind D-158, is `spike/one-runtime/REPORT.md` and `MERGE.md`.
 - D-109 A memo computed again to the same value tells no one
 - D-145 A signal given the value it has tells no one; `create_signal_with!` takes Solid's `equals`
 - D-169 One way to write each thing in markup: a component is a type, and what did nothing is refused (changed by D-180)
-- D-171 The client platform, trimmed: stores, `latest!`, `with_fields` and `Call` gone; `with_query` takes pairs; optimistic writes entangle
+- D-171 The client platform, trimmed: stores, `latest!`, `with_fields` and `Call` gone; `with_query` takes pairs; optimistic writes entangle (changed by D-181)
 - D-180 An attribute's kind comes from its value's type: a `Bool` makes a boolean attribute, and `name?=` is refused
+- D-181 An optimistic store: each write a guess of its own (`create_optimistic_store!`)
 
 ### Navigation and forms
 

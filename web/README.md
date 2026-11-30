@@ -874,9 +874,45 @@ both copies of the app: `use_submissions!(Api.post_move({}))` is a `Submissions(
   then the server's. So a later write, which may have been made from an earlier one, never gives
   way to the earlier one alone, and a refusal among them shows once they are all done.
 
-Use the D-030 memo over `pending_inputs!` (Solid Router's submissions' `input`) for many
-submissions on their way at once, each applied to the server's latest data and each going on its
-own. Use `create_optimistic!` for a value a handler knows.
+Use `create_optimistic!` for a value a handler knows (a name, a count). For a list that several
+submissions change at once, each applied to the server's latest data and each going on its own,
+use `create_optimistic_store!` (below).
+
+### `create_optimistic_store!` (D-181)
+
+`create_optimistic_store!` is Solid 2.0's `createOptimisticStore`: a value that is a memo's (the
+server's data, `|| board.read!()`), with each write a guess of its own.
+
+```roc
+(cards!, set_cards!) = create_optimistic_store!(|| board.read!())
+on_drop! = |day| {
+    set_cards!(|cards| cards.map(|c| if (c.id == dragged!()) { ..c, day } else c))
+    move!({ card: dragged!(), day })
+}
+```
+
+- A write is a function from the value to what it will be once the server has the change. Solid's
+  store setter is given a draft to change; Roc changes nothing in place, so the function answers the
+  new value. An insert and a delete are writes like any other.
+- Each guess is held by the transition its handler's writes open, as `create_optimistic!`'s write
+  is, and goes when that transition ends: once its submissions are done and the page's reads are
+  in, or at once on a refusal. The store's other guesses stay. They aren't entangled, as one
+  optimistic value's writes are (Solid 2.0 entangles a store's writes to one row, its RULES-DERIVED's
+  D-33): a guess is a function, applied again to what is there, so none is a value the others
+  were made from.
+- The engine keeps the guesses under the store's own signal, in the order written (`Host.guess!`;
+  `Host.guess_at!` reads one, tracked as a read of the store). A read applies them, oldest first,
+  to the source as it is then: what nobody guesses is the server's, and what the server's data
+  brings meanwhile (read again after another submission, a channel's news) shows at once, under the
+  guesses.
+- So write what a row becomes (`day: "wed"`), not a step (`count + 1`), and add a row only if it
+  isn't there: the source may have the change before its submission is done.
+- The store has no key: rows are kept by the `key` they are shown with (`.map`, D-071), so a
+  guessed row that moves glides.
+- On the server no handler runs, so there are no guesses: the page hydrates as rendered.
+
+The D-030 memo over `pending_inputs!` (Solid Router's submissions' `input`) does what the store
+does from what the submissions sent, and the examples still use it.
 
 ### The flash
 

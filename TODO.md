@@ -103,9 +103,11 @@ None known.
   platforms, `Static.features!` reading `on_frame!`. Roc has no optional positional arguments, so
   the option is a `_with!` variant, as `create_signal_with!`'s and `create_effect_with!`'s.
 - **An optimistic store first (Solid 2.0's `createOptimisticStore`), then the examples on it**
-  (D-171's option c): a keyed list whose rows each show their own guess until their write is done;
-  then examples/board, journal, plate, tasks and site/Demos/Planner move from folding
-  `pending_inputs!`, and agents/guide.md, README and the components page say so.
+  (D-171's option c): phase 1 landed, `create_optimistic_store!` (D-181: each write a function that
+  is a guess of its own, no key), with web/test's planner on it. Next, examples/board (its page and
+  `CardPanel`), journal (`ReactionBar`), plate (`Diary`, the recipe page), tasks and
+  site/Demos/Planner move from folding `pending_inputs!` to it, each guess written in the handler
+  that sends it, and README and the components page's planner demo say so.
 - **`{ name, value }` records for every name/value pair** (D-170's way): `Http.Init`'s `query`,
   `Http.form`'s fields, `Endpoint.with_query`'s pairs and packages/email's headers.
 - **A checked endpoint's typed arg written as its form's fields by the browser** (D-093): its

@@ -179,8 +179,11 @@ post! : { request : Server.Request, params : {}, context : Gate.Member, body : {
   `emptied!()` says so; `field!` is "" after a success that emptied it and what was typed after a
   refusal, so `value={submission.field!("name")}` puts it back. A `LiveForm` starts afresh with
   its emptied form by itself.
-- `use_action!(endpoint)` sends from code (a drag, a toggle); `create_optimistic!` shows the
-  change before the server answers.
+- `use_action!(endpoint)` sends from code (a drag, a toggle). To show the change before the server
+  answers, write it in the same handler: `create_optimistic!` for one value the handler knows, and
+  `create_optimistic_store!` for a list several submissions change at once, each write a function
+  that is its own guess (`set_cards!(|cards| cards.map(|c| if (c.id == id) { ..c, day } else c))`),
+  undone on its own when its submission is refused. Write what a row becomes, not a step.
 
 ## Navigation
 

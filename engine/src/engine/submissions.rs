@@ -1,7 +1,8 @@
 //! Submissions (D-054, D-095, D-117 to D-124, D-138): an endpoint's actions and the forms the engine
 //! sends, their answers and redirects, and the page's reads read again after them (`revalidate`);
-//! and optimistic values (`create_optimistic!`, D-054), held by their transition until its
-//! submissions are done. A part of the engine (a module of engine.rs): it reads and writes the
+//! optimistic values (`create_optimistic!`, D-054) and optimistic stores' guesses
+//! (`create_optimistic_store!`, D-181), held by their transition until its submissions are done. A
+//! part of the engine (a module of engine.rs): it reads and writes the
 //! engine's state as engine.rs does.
 
 use super::*;
@@ -571,7 +572,7 @@ pub(crate) fn submission_redirected(key: &str, entry: u64, plain: bool, keys: Op
     revalidate(Finish::Redirected { key: key.to_string(), entry, plain }, keys, Some(rest));
 }
 
-// ---- Optimistic values (`create_optimistic!`, D-054) ----
+// ---- Optimistic values (`create_optimistic!`, D-054) and stores (`create_optimistic_store!`, D-181) ----
 
 /// An optimistic write: the signal shows it, held (with its value before any, `base`) until its
 /// transition ends, and every other that wrote the signal too; the latest held shows (`hold`).
@@ -602,11 +603,32 @@ pub(super) fn hold(signal: u64, value: Callable) {
     });
 }
 
+/// An optimistic store's write (D-181): a guess, a function Roc applies to the store's source, after
+/// the guesses before it, each time the store is read. Held by the handler's transition, after the
+/// store's other guesses, until that transition ends; the store's readers are told now.
+pub(super) fn hold_guess(store: u64, value: Callable) {
+    with(|engine| {
+        let Some(transition) = engine.transition.filter(|_| engine.signals.contains_key(&store)) else {
+            roc::release(value);
+            return;
+        };
+        engine.guesses.entry(store).or_default().push((value, transition));
+        if let Some(open) = engine.transitions.get_mut(&transition)
+            && !open.stores.contains(&store)
+        {
+            open.stores.push(store);
+        }
+        engine.schedule_observers(&Source::Signal(store));
+    });
+}
+
 /// A transition is over: each signal it wrote shows its value before the writes again, unless
 /// another transition still open wrote it too. Writes to one value from several transitions are one
 /// guess (Solid 2.0 entangles them, its RULES-DERIVED's D-33): the latest shows until the last of
 /// them ends, so a later write, which may have been made from an earlier one, never gives way to
-/// the earlier one alone (`endTransition`).
+/// the earlier one alone (`endTransition`). Each store it guessed in lets go of its guesses, and
+/// only those: a store's guess is a function applied again to what is there, so the others still
+/// held apply to the source without it (D-181).
 pub(super) fn end_transition(transition: u64) {
     with(|engine| {
         let Some(open) = engine.transitions.remove(&transition) else { return };
@@ -626,6 +648,20 @@ pub(super) fn end_transition(transition: u64) {
             }
             engine.signals.insert(signal, held.base);
             engine.schedule_observers(&Source::Signal(signal));
+        }
+        for store in open.stores {
+            // Gone with its part: its guesses were let go of then.
+            let Some(writes) = engine.guesses.get_mut(&store) else { continue };
+            let (ended, kept): (Vec<_>, Vec<_>) = core::mem::take(writes).into_iter().partition(|(_, of)| *of == transition);
+            for (write, _) in ended {
+                roc::release(write);
+            }
+            if kept.is_empty() {
+                engine.guesses.remove(&store);
+            } else {
+                *writes = kept;
+            }
+            engine.schedule_observers(&Source::Signal(store));
         }
     });
 }
