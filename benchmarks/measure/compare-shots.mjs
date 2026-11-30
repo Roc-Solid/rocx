@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 // Two folders of screenshots compared picture by picture (the same file names): how many pixels
 // differ, and where, as a third picture with the differences in red over a faded copy of the first.
-// For shots.mjs's pictures: the same pages taken on two trees in the same browser (master's
-// runtime.js against the engine in the browser), where any difference is one the page shows.
+// For shots.mjs's pictures: the same pages taken on two trees in the same browser (master's against
+// a branch's, say), where any difference is one the page shows.
 //
 //   node benchmarks/measure/compare-shots.mjs <expected dir> <actual dir> [--out <dir>] [--only chromium-,gecko-] [--tolerance 16]
 //   just measure compare-shots <expected dir> <actual dir>

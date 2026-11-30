@@ -1228,10 +1228,9 @@ just test
   the recorded reference (`test/conformance/reference/`) and listing what differs; `--check` fails
   on a difference. The reference is runtime.js's documents, from master's last commit before D-158,
   for every page it rendered; a page changed since is recorded again from the engine (`--record
-  --pages <page> --targets web-engine`), its diff reviewed as the change it is.
-  `test/conformance/compare-hosts.sh` and `compare-server.mjs` compare the server's
-  pages, byte for byte, with a host from before D-158; `just measure` (`benchmarks/measure/`)
-  measures two trees side by side (downloads, render times, js-framework-benchmark).
+  --pages <page> --targets web-engine`), its diff reviewed as the change it is. `just measure`
+  (`benchmarks/measure/`) measures two trees side by side (downloads, render times,
+  js-framework-benchmark).
 - `site/test/site.test.mjs` builds the docs site, starts its server, hydrates every page strictly and
   uses every demo in a browser (the game with real keys). It compares every page the server renders
   with the site's browser half rendering it in Node (the same engine, in wasm), byte for byte

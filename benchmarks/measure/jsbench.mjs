@@ -1,10 +1,10 @@
-// krausest's js-framework-benchmark runner on builds of the keyed entry side by side (the clear
-// workstream's: runtime.js from master against the engine), without `just js-bench`'s entries,
+// krausest's js-framework-benchmark runner on builds of the keyed entry side by side (two trees'
+// builds of it: master's and a branch's, say), without `just js-bench`'s entries,
 // report or docs JSON: each build put in the benchmark's clone as an entry of its own, the runner run
 // on each benchmark with every entry in turn (the second round in reverse order), the means pooled,
 // then the entries taken out again.
 //
-//   node benchmarks/measure/jsbench.mjs master=<dir> engine=<dir> [--rounds 1] [--count 10]
+//   node benchmarks/measure/jsbench.mjs master=<dir> branch=<dir> [--rounds 1] [--count 10]
 //        [--benchmarks 01_,02_,…] [--out <file.md>]
 //
 // Each <dir> is a keyed entry built as rows.mjs's are (`rocx build benchmarks/jsframework/keyed

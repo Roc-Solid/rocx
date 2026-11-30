@@ -2,16 +2,16 @@
 // operation, the median of `n` clicks (from the click to the page changed and laid out, after five
 // warm cycles), each site in turn, `rounds` times over; then the memory each page holds after the
 // memory benchmarks' steps (performance.measureUserAgentSpecificMemory, after a GC, as the runner
-// measures it), and the wasm's own memory. For the clear workstream (notes/clear.md): a quick look
-// between full runs of `just js-bench`, and the only look when the machine is too busy for one.
+// measures it), and the wasm's own memory: a quick look between full runs of `just js-bench` (or
+// `jsbench.mjs`'s), and the only look when the machine is too busy for one.
 //
-//   node benchmarks/measure/rows.mjs today=<dir> engine=<dir> [--n 15] [--rounds 2]
+//   node benchmarks/measure/rows.mjs master=<dir> branch=<dir> [--n 15] [--rounds 2]
 //        [--ops create,replace,update,select,swap,remove,create10k,append,clear] [--throttle]
 //        [--memory] [--no-time]
 //
 // Each <dir> is a keyed entry built by `rocx build benchmarks/jsframework/keyed --static
-// <dir>/frameworks/keyed/roc-solid/ --base /frameworks/keyed/roc-solid/` (runtime.js's by master's
-// rocx, the engine's by this tree's). The pages are served cross-origin isolated (COOP and COEP), as
+// <dir>/frameworks/keyed/roc-solid/ --base /frameworks/keyed/roc-solid/`, each by its own tree's
+// rocx. The pages are served cross-origin isolated (COOP and COEP), as
 // the benchmark's server serves them, so the memory measure works and the clock is precise.
 // `--throttle` slows the CPU as the runner does for the operations it slows (update, select and
 // swap 4x, remove 2x, clear 4x). Ports: one free one per site, on 127.0.0.1. The browser is
