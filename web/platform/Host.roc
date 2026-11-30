@@ -14,8 +14,8 @@ Host := [].{
 	## Makes a memo from its computation, and runs it.
 	memo_new! : Box(() => Str) => U64
 
-	## The running memo's value. `same`: it equals the value the memo has (by Roc's `==`, as a
-	## store's selection and `create_memo!` compare it, D-109), so the memo's readers aren't told.
+	## The running memo's value. `same`: it equals the value the memo has (by Roc's `==`, as
+	## `create_memo!` compares it, D-109), so the memo's readers aren't told.
 	memo_done! : Box(() -> a), Bool => {}
 
 	## Aborts the caller while the memo waits, or fails it when the memo failed.
@@ -239,23 +239,17 @@ Host := [].{
 	## `compute` calls instead of the nearest <Errored>.
 	effect_options! : Bool, U64 => {}
 
-	## Whether the running computation tracks what it reads, and runs again when it changes (a hole,
-	## an attribute, a memo, an effect's compute): not a handler, a component's body, a part's first
-	## run, nor inside `untrack!`. Whether a store's selection is worth making (D-053).
-	tracking! : {} => Bool
-
-	## The running memo's value, or `fallback` when it has none yet: what a store's selection
-	## compares its new value with (D-053).
+	## The running memo's value, or `fallback` when it has none yet: what `create_memo!` compares its
+	## new value with (D-109).
 	memo_last! : Box(() -> a) => Box(() -> a)
 
 	## A signal's value as the running handler leaves it: its own write, not yet applied, if it made
-	## one, else the signal's. So two writes to a store in one handler compose, as two of Solid's
-	## draft setters do (D-053).
+	## one, else the signal's: what a setter compares the value it is given with (D-145).
 	signal_latest! : U64 => Box(() -> a)
 
 	## `Solid.update!` (D-094): from `Bool.True` on, until `Bool.False`, the running handler's reads
 	## of signals give what it wrote to each, not yet applied (its latest write, an optimistic one
-	## too, as `signal_latest!` gives a store's), else the signal's value. Anywhere but in a
+	## too, as `signal_latest!` gives it), else the signal's value. Anywhere but in a
 	## handler, it does nothing.
 	own_writes! : Bool => {}
 }

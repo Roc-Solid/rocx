@@ -3102,7 +3102,7 @@ platforms keep only what needs the host or the transpiler. **Reversible:** yes.
 
 ## D-052 Solid 2.0's primitives: untrack, its dev warning, latest, merge and omit, static holes
 
-**Status.** Built (2026-11-23), in two landings: first `untrack!` and the dev build's warning of a
+**Status.** `latest!` removed by D-171 (2026-11-30): it was `read!()`. Built (2026-11-23), in two landings: first `untrack!` and the dev build's warning of a
 read made once, a props record passed on (`..rest`, `{...rest}`), `latest!`, and holes that read
 nothing written as static by the server and adopted as text (4e3ece8); then, once plugin-files'
 second stage (D-051) had changed the code beside the effects, render effects and an effect's
@@ -3215,7 +3215,8 @@ transpiler's `dev` flag off writes no `read_at!`; a spread is new syntax nothing
 
 ## D-053 Solid 2.0's control flow and stores: keyed `<Show>`, `<Switch>`/`<Match>`, `createStore`; pure components stay values
 
-**Status.** Built (2026-11-23): keyed `<Show>`, `<Switch>` and `<Match>`; stores (designed in
+**Status.** Stores superseded by D-171 (2026-11-30): `create_store!`, `Store` and `Host.tracking!` are
+gone, a memo of each part doing a selection's work. Built (2026-11-23): keyed `<Show>`, `<Switch>` and `<Match>`; stores (designed in
 `spike/stores/DESIGN.md`, the coordinator's go given with two conditions, both met below); `<For
 compared>`; and the decision that a pure component stays a function of values.
 
@@ -3330,8 +3331,11 @@ on them (the `Dict` of keys is a plain speed-up).
 
 ## D-054 Solid Router's actions, createOptimistic, @solidjs/meta's head elements, form bodies in OpenAPI
 
-**Status.** Built (2026-11-23): items 1 to 4 of the brief. Item 5 (`Try` across the wire) since the
-fork pin 4674b5973d (2026-11-24), which has upstream's fix for it (`test/compiler-bugs/try-json-codec`).
+**Status.** Superseded in part by D-171 (2026-11-30): `.with` is the form's URL's query
+(`with_fields` and `base_of` are gone), and writes to one optimistic value from several
+transitions are one guess until the last ends. Built (2026-11-23): items 1 to 4 of the brief. Item 5
+(`Try` across the wire) since the fork pin 4674b5973d (2026-11-24), which has upstream's fix for it
+(`test/compiler-bugs/try-json-codec`).
 
 **Context.** D-030 built Solid Router's `useAction` and `useSubmissions`, with an optimistic value
 derived from the submissions on their way, and left the rest: `.with`, a submission's `retry`,
@@ -10394,3 +10398,142 @@ with its methods in its comment.
 
 **Reversible:** yes: each is an addition back, and the host's format choice a hosted function
 again.
+
+## D-171 The client platform, trimmed: stores, `latest!`, `with_fields` and `Call` gone; `with_query` takes pairs; optimistic writes entangle
+
+**Status.** Built (2026-11-30), from the audit of the framework that the maintainer approved; the
+query as pairs was the maintainer's call during it. Supersedes D-053's stores (`create_store!`,
+`Store`, `Host.tracking!`), D-052's `latest!`, D-054's `.with` (`Endpoint.with_fields`,
+`base_of`) and D-054's "several transitions held on one value, each undone on its own". The
+examples' optimistic values stay as they are for now: the maintainer picks how they move (below).
+
+**Context.**
+- A store (D-053) was a signal read through selections, each a memo of a part made in its reader's
+  run. Since D-109 every memo compares by `==`, so a memo of the part does what a selection did;
+  no app made a store, and one page (the docs' layout) read a path by parts with `Store.of`.
+  `Host.tracking!` existed only for `Store.get!`.
+- `Solid.latest!(read!)` was `read!()` (D-052), kept for when writes would be held back, which
+  never came.
+- `Endpoint.with_fields(endpoint, record)` (D-054's `.with`) wrote a record's fields into the
+  form's URL, and no app called it. `bound`, the field that carried them, made
+  `Submission.url_of` the URL without them: a form written `action={submission.url_of()}` lost
+  them.
+- `Call` was a public module of two functions: `Call.fetch!`, which `Endpoint.send!` used (and
+  `Endpoint.asked!` copied inline, to dodge a leak 0f2ef1f had fixed), and `Call.listen!`, which
+  only `Endpoint.listen!` used.
+- `Endpoint.with_query` took a query's text, so apps wrote
+  `with_query("q=${Server.encode_segment(q)}")`, and the platform encoded a query or a form's
+  body in five places (`Search.text`, `Submission.form_body`, two in `Endpoint`, `Http`'s).
+- `Search.here` (what `use_search_params!` gives) was reachable directly: examples/rack called it.
+- `Submission` and `Submissions` each had `succeeded`, a parser of the engine's JSON and the flash
+  fallback.
+- Every example shows a change ahead of the server by folding `Submissions.pending_inputs!` over
+  the server's data (D-030); the maintainer wants Solid 2.0's way, an action and
+  `createOptimistic`, which `create_optimistic!` is (D-054). Checked against Solid 2.0's rules
+  (packages/signals/docs, RULES-DERIVED's D-33): writes to one optimistic value from two
+  transitions are entangled, and it reverts only when the last of them settles. The engine undid
+  each transition's writes on its own, so a later write (made from an earlier one) that settled
+  first gave way to the earlier one alone: a card dragged second went back while the first was
+  still on its way.
+
+**Options.**
+1. *Stores:* keep them; or remove them, a memo of each part doing a selection's work.
+2. *`with_query`:* a query's text; `List((Str, Str))` pairs (what `Search.text` and `Http.Init`'s
+   `query` take); or records.
+3. *Optimistic values:* (a) every example on `create_optimistic!`, one per value: a refused write
+   among several shows until the last is done, and the channel's news doesn't show under a guess;
+   (b) `create_optimistic!` for a value one handler knows, `pending_inputs!` (Solid Router's
+   submissions' `input`) for a list several submissions change at once; (c) a keyed optimistic
+   list, Solid 2.0's `createOptimisticStore`, each row its own guess.
+
+**Decision.** 1: remove; 2: pairs; 3: the engine matches Solid 2.0 now (writes to one value
+entangle), and the examples wait for the maintainer's pick among (a), (b) and (c).
+
+- **Stores are gone:** `create_store!`, the `Store` module and `Host.tracking!` (the platforms,
+  `engine/src/hosted.rs`, the glue). A value of many parts is a signal, each part a memo, written
+  with `update!`:
+
+  ```roc
+  at = Store.of(|| Router.location!({}).path)                    # before
+  story! = || at.get!(Nav.is_story)
+  path! = create_memo!(|| Router.location!({}).path)              # now
+  story! = create_memo!(|| Nav.is_story(path!()))
+  ```
+
+  web/test/app's `Stores.rocx` is `Parts.rocx` (the conformance page `parts`): the same steps,
+  each part a memo of one signal.
+- **`latest!` is gone:** read the accessor.
+- **`with_fields`, `base_of` and `bound` are gone.** `url_of` is the endpoint's URL, with the query
+  `with_query` gave it, so a submission's `url_of` is the form's `action` too. The server still
+  reads a form's URL's query as fields before its body's, so fields given ahead of time are a
+  query: `action={Endpoint.url_of(toggle.with_query([("id", id)]))}`, and the engine keeps the
+  form's submissions under the endpoint's path.
+- **`Call` is folded into `Endpoint`** as private helpers (`fetch!`, `listen_to!`), and
+  `asked!` uses the one `fetch!`; its leak tests (0f2ef1f's) pass. The shared modules are 22:
+  `Store` and `Call` out, `Submitted` (below) in.
+- **`with_query` takes pairs**, each encoded: `Api.get_x({}).with_query([("q", q)])`. The page's own
+  query is `use_search_params!({}).all!()`. `Search.text` is the platform's one encoder of a query
+  or a form's body: `with_query`, `Submission.form_body`, a flash's input and `Http`'s query use it.
+  examples/plate's `Query.of` is gone (its `link` takes pairs, its `value` reads `Search.pairs`).
+- **`Search.here`** stays the platform's (Roc has no private members in a type's block, and the
+  hook is `Router`'s): an app's use is refused at `rocx build`. `Search.set_with!` stays: Solid
+  Router's options form, with a test and an app outside this repository using it.
+- **`Submitted`** is a shared module the platform doesn't expose: `succeeded`, the engine's JSON
+  read, and the flash fallback, for `Submission` and `Submissions`.
+- **Optimistic writes entangle:** a signal written by several transitions shows the latest write
+  until the last of them ends, then its source (`end_transition`). The examples' options, as
+  their code would read:
+
+  ```roc
+  # (a) one optimistic value
+  (board!, set_board!) = create_optimistic!(|| read.read!())
+  on_drop! = |to| {
+      update!(board!, set_board!, |shown| Board.moved(shown, to))
+      move!(to)
+  }
+  # (b) as now, the server's data with what is on its way applied
+  board! = create_memo!(|| moves.pending_inputs!().fold(read.read!(), Board.moved))
+  # (c) each card its own guess (not built)
+  (cards!, set_card!) = create_optimistic_by!(|| read.read!().cards, |card| card.id)
+  on_drop! = |to| {
+      set_card!({ ..card, column: to.column })
+      move!(to)
+  }
+  ```
+- **Old code** fails `rocx build` at its line, saying what to write (`rocx-cli/Retired.roc`):
+  `import pf.Store`, `create_store!`, `import pf.Call`, `Search.here`, `latest!` (imported from
+  `pf.Solid` or called as `Solid.latest!`), `.with_fields(`, `Endpoint.base_of(`, and
+  `with_query` given text (a literal after an endpoint's call, `Search.text(…)` or the location's
+  query); any other text is the compiler's type error.
+
+| Before | Now |
+| --- | --- |
+| `(todos, set_todos!) = create_store!(init)`, `todos.get!(\|s\| s.filter)` | `(todos!, set_todos!) = create_signal!(init)`, `filter! = create_memo!(\|\| todos!().filter)` |
+| `set_todos!(\|s\| { ..s, filter: Done })` | `update!(todos!, set_todos!, \|s\| { ..s, filter: Done })` |
+| `Store.of(read!).get!(select)` | `create_memo!(\|\| select(read!()))` |
+| `latest!(read!)` | `read!()` |
+| `Endpoint.url_of(Endpoint.with_fields(toggle, { id: 7 }))` | `Endpoint.url_of(toggle.with_query([("id", "7")]))` |
+| `Endpoint.base_of(endpoint)` | `Endpoint.url_of(endpoint)` |
+| `Call.fetch!(request)` | `Api.post_x({}).send!(arg)` |
+| `Call.listen!(url, heard!)` | `Api.events_x({}).listen!(heard!)` |
+| `with_query("q=${Server.encode_segment(q)}")` | `with_query([("q", q)])` |
+| `with_query(Router.location!({}).query)` | `with_query(use_search_params!({}).all!())` |
+| `Search.here.get!("game")` | `use_search_params!({}).get!("game")` |
+
+**On the way:** the docs said `Runtime.load` where it is `Engine.load` (D-158), and that a signal's
+write runs its readers when equal (wrong since D-145); the platform reference's groups place
+`Search`, `Leave`, `Navigate`, `Channel`, `Submissions` (requests) and `Blobs` (data), which were
+under "Other"; web/README's module table names `create_signal_with!` and `Browser.languages!`.
+
+**Why.** One way to do each thing: a memo is what a selection was, `read!()` what `latest!` was, a
+query what `with_fields` wrote, an endpoint's methods what `Call` did. A query is pairs that the
+platform encodes once, so no app writes `encode_segment` for one. And `create_optimistic!` does
+what Solid 2.0's `createOptimistic` does, so code written the Solid way behaves the Solid way.
+
+**Costs.** A value of many parts names a memo for each part read, where a store selected inline.
+An app outside this repository moves its `Call.fetch!`, its `with_query` calls and its
+`Search.here`. Under (a), the examples' boards would show a refused move until the moves sent with
+it are done, and a member's news only once one's own moves are; (c) would be built first.
+
+**Reversible:** yes: each is an addition back (a store over memos, `latest!` as `read!()`,
+`with_fields` writing a query), and the entanglement a rule in `end_transition`.

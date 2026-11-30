@@ -1,6 +1,7 @@
 import Host
 import Server
 import Submission
+import Submitted
 
 ## Every submission to an endpoint, each its own, as Solid Router's `useSubmissions` gives them
 ## (`Router.use_submissions!(endpoint)`): several may be on their way at once (two cards dragged
@@ -51,8 +52,10 @@ Submissions(arg, result) :: { url : Str, form : List({ name : Str, value : Str }
 			_ => Bool.False
 		}
 
-	## What the submissions on their way sent, oldest first, as the endpoint reads it: what an
-	## optimistic value applies to the server's. None on the server.
+	## What the submissions on their way sent, oldest first, as the endpoint reads it (each pending
+	## one's `input`, as Solid Router's `useSubmissions` gives it): what an optimistic value derived
+	## from them applies to the server's. None on the server. A value one handler knows is
+	## `create_optimistic!`'s instead.
 	pending_inputs! : Submissions(arg, result) => List(arg) where [arg.Json.Parseable([InvalidJson(Str)])]
 	pending_inputs! = |submissions|
 		match listed!(Submissions.url_of(submissions)) {
@@ -85,7 +88,7 @@ sent_of : U64, Bool, Try(arg, [NoInput]), U16, Str -> { id : U64, pending : Bool
 	where [result.Json.Parseable([InvalidJson(Str)])]
 sent_of = |id, pending, input, status, body| {
 	result =
-		if pending or !succeeded(status) {
+		if pending or !Submitted.succeeded(status) {
 			Err(NoResult)
 		} else {
 			match Json.parse(body) {
@@ -94,7 +97,7 @@ sent_of = |id, pending, input, status, body| {
 			}
 		}
 	error =
-		if pending or succeeded(status) {
+		if pending or Submitted.succeeded(status) {
 			Err(NoError)
 		} else if status == 0 {
 			Ok(HttpErr(body))
@@ -106,33 +109,18 @@ sent_of = |id, pending, input, status, body| {
 
 ## The runtime's submissions to the URL; or, with none (and none forgotten), the flash, if it is the
 ## endpoint's.
-listed! : Str => [Listed(List({ id : U64, state : Str, input : Str, json : Bool, status : U16, body : Str })), Flashed(Server.Flash), Unlisted]
-listed! = |url| {
-	live = Host.submissions!(url)
-	if live.is_empty() {
-		match Server.flash!({}) {
-			Ok(flash) => if (flash.url == url) Flashed(flash) else Unlisted
-			Err(NoFlash) => Unlisted
-		}
-	} else {
-		match parsed(live) {
-			Ok(found) => Listed(found.list)
-			Err(_) => Unlisted
-		}
+listed! : Str => [Listed(List(Submitted.Listed)), Flashed(Server.Flash), Unlisted]
+listed! = |url|
+	match Submitted.found!(url, Host.submissions!(url)) {
+		Flashed(flash) => Flashed(flash)
+		Live(live) =>
+			match Submitted.listed(live) {
+				Ok(found) => Listed(found.list)
+				Err(_) => Unlisted
+			}
+		Neither => Unlisted
 	}
-}
 
-## Whether an answer's status says the endpoint took what was sent: any 2xx (`Submission`'s rule).
-succeeded : U16 -> Bool
-succeeded = |status| status >= 200 and status <= 299
-
-## The runtime's submissions, as it gives them.
-parsed : Str -> Try({ cleared : Bool, list : List({ id : U64, state : Str, input : Str, json : Bool, status : U16, body : Str }) }, [InvalidJson(Str)])
-parsed = |live| Json.parse(live)
-
-expect parsed("{\"cleared\":false,\"list\":[{\"id\":3,\"state\":\"pending\",\"input\":\"{}\",\"json\":true,\"status\":0,\"body\":\"\"}]}") == Ok({ cleared: Bool.False, list: [{ id: 3, state: "pending", input: "{}", json: Bool.True, status: 0, body: "" }] })
-# The runtime's entries say whether each emptied its form too (`Submission.emptied!`): read past.
-expect parsed("{\"cleared\":false,\"list\":[{\"body\":\"\",\"emptied\":false,\"id\":3,\"input\":\"{}\",\"json\":true,\"state\":\"pending\",\"status\":0}]}").is_ok()
 # Any 2xx is a success: a 204 is no refusal, and has no result.
 expect {
 	empty : { id : U64, pending : Bool, input : Try({}, [NoInput]), result : Try({}, [NoResult]), error : Try(Server.Problem, [NoError]) }

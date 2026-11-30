@@ -1,4 +1,5 @@
 import pf.Html
+import pf.Search
 import pf.Solid exposing [create_memo!, untrack!]
 import forms.LiveForm
 import forms.TextField
@@ -45,7 +46,7 @@ Profile := [].{
 		)
 		# The targets as the form says them now; the saved ones while it says something that isn't a profile.
 		aim! = || {
-			typed = Query.of(live.fields!().map(|field| (field.name, field.value)))
+			typed = Search.text(Query.given(live.fields!().map(|field| (field.name, field.value))))
 			match PlateForm.profile.parse_body(typed) {
 				Ok(changed) => Plate.aim(changed, goals!().year)
 				Err(_) => Plate.aim(goals!().profile, goals!().year)

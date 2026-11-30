@@ -25,7 +25,7 @@ Decision numbers (D-0xx) point into `DECISIONS.md`, which records why things are
 - [Quick start](#quick-start)
 - [The big picture](#the-big-picture): the pieces, how a page comes alive, the modules, what an app ships
 - [Markup: what Roc hands the engine](#markup-what-roc-hands-the-engine)
-- [Reactivity](#reactivity): tracking, the flush, waiting, `is_pending!`, effects, ownership, timers, stores, selectors
+- [Reactivity](#reactivity): tracking, the flush, waiting, `is_pending!`, effects, ownership, timers, a value read by parts, selectors
 - [Components, props and control flow](#components-props-and-control-flow): props as getters, `if` and `match`, `.map`'s rows, `<Repeat>`, contexts
 - [Talking to the server](#talking-to-the-server): reads, forms, actions, optimistic values, the flash, channels
 - [Rendering on the server, and hydrating](#rendering-on-the-server-and-hydrating): documents, `<NoHydration>`, titles and the head
@@ -71,7 +71,7 @@ just test-web     # web/memory's cargo tests, then this platform's tests and the
 
 # One suite, or the tests whose name matches:
 node --test --test-concurrency=1 web/test/platform.test.mjs
-node --test --test-concurrency=1 --test-name-pattern="stores" web/test/platform.test.mjs
+node --test --test-concurrency=1 --test-name-pattern="a value read by parts" web/test/platform.test.mjs
 ```
 
 ## The big picture
@@ -135,21 +135,20 @@ platform's own, under the same name.
 | Module | Shared | What it is for |
 | --- | --- | --- |
 | `Html` | yes | Markup: elements, holes, attributes, handlers, parts, rows, boundaries. Its serializer, its escaping, and the safe-URL and safe-CSS checks. |
-| `Solid` | yes | `create_signal!`, `update!`, `create_memo!`, `create_selector!`, `create_store!`, `create_optimistic!`, `create_effect!`, `create_render_effect!`, `create_effect_with!`, `on_cleanup!`, `on_settled!`, `refresh!`, `is_pending!`, `latest!`, `untrack!`, `use_context!`, `set_interval!`, `set_timeout!`. |
-| `Store` | yes | A store's reads by part (`get!`) and `Store.of(accessor)`. |
+| `Solid` | yes | `create_signal!`, `create_signal_with!`, `update!`, `create_memo!`, `create_selector!`, `create_optimistic!`, `create_effect!`, `create_render_effect!`, `create_effect_with!`, `on_cleanup!`, `on_settled!`, `refresh!`, `is_pending!`, `untrack!`, `use_context!`, `set_interval!`, `set_timeout!`. |
 | `Repeat` | yes | `<Repeat>`: rows for a range of indexes. |
 | `Loading`, `Errored` | yes | The boundaries: a fallback while values come in, and one for a failure (`Errored.status_of`). |
 | `Context` | yes | Contexts and their providers. |
 | `Transition` | yes | What `transition`, `transition:in`, `transition:out` and `transition:move` play: `fade`, `fly`, `scale`, `grow`, `glide`, `style`, adjusted with `ms`, `delay`, `easing`, `origin`, `plus`. |
 | `Title` | yes | `<Title>`. (`<Meta>`, `<Link>` and `<Style>` are rocx's own tags, D-054.) |
 | `HttpStatusCode` | yes | `<HttpStatusCode code={404} />`: the status the server answers the page with. |
-| `Browser` | yes | `call!`: the page's own JavaScript, from a handler; `ask!`: a page's function that answers at once, anywhere (D-159); `focus!`. |
+| `Browser` | yes | `call!`: the page's own JavaScript, from a handler; `ask!`: a page's function that answers at once, anywhere (D-159); `focus!`; `languages!`: the person's languages (D-164). |
 | `Router` | yes | `location!`, `navigate!`, `navigate_with!`, `is_routing!`, `use_search_params!`, `use_before_leave!`, `use_submission!`, `use_submissions!`, `use_action!`, `revalidate!`, and `app!` (what `Generated/Root` tells the runtime about the app). |
-| `Search`, `Leave` | yes | The query (`get!`, `all!`, `set!`, `set_with!`); a navigation about to leave (`to`, `from`, `options`, `delta`, `default_prevented`, `prevent!`, `retry!`). |
+| `Search`, `Leave` | yes | The query (`get!`, `all!`, `set!`, `set_with!`; `pairs` and `text`, the platform's one encoder of a query); a navigation about to leave (`to`, `from`, `options`, `delta`, `default_prevented`, `prevent!`, `retry!`). |
 | `Navigate` | no | `<Navigate href>`: here, a navigation that replaces the history entry; the server's is a 303. |
-| `Call` | yes | `fetch!` (a request) and `listen!` (a stream of server-sent events). |
-| `Endpoint` | yes | An endpoint as a typed value, its methods called on it (D-102): read it (`read!`, `with_query`), send it (`send!`), listen to it (`listen!`), subscribe to a channel (`subscribe!`, `say!`, `resync!`, and on the server `publish!`, `publish_latest!`), bind a form (`url_of`, `with_fields`), check its body by the app's rules (`checked`, D-093), and, on the server, bind and answer it (`bind`, `respond!`, `for_runtime`, `posted_by`). |
+| `Endpoint` | yes | An endpoint as a typed value, its methods called on it (D-102): read it (`read!`, `with_query`: a query's pairs), send it (`send!`), listen to it (`listen!`), subscribe to a channel (`subscribe!`, `say!`, `resync!`, and on the server `publish!`, `publish_latest!`), bind a form (`url_of`), check its body by the app's rules (`checked`, D-093), and, on the server, bind and answer it (`bind`, `respond!`, `for_runtime`, `posted_by`). |
 | `Submission`, `Submissions` | yes | A form's or an action's submissions: `pending!`, `input!`, `field!`, `result!`, `error!`, `emptied!`, `clear!`, `retry!`; `all!`, `pending_inputs!`. |
+| `Submitted` | yes | Not exposed: what those two share (the runtime's submissions read, or the flash; what a success is). |
 | `FormBody` | yes | Reads a form's fields as the endpoint's body type (D-038). |
 | `Channel` | yes | What a route's `channel!` answers (`Channel.allow(who)`) and what a subscriber hears. |
 | `Server`, `Middleware`, `Events` | yes | HTTP's: requests and responses, cookies, the flash, uploads; middleware; event streams. Only the server runs most of them; Roc compiles only what a program reaches, so they cost the wasm nothing. (The OpenAPI document is packages/openapi's.) |
@@ -336,9 +335,9 @@ read one signal puts a thousand computations in the flush at once.
 
 `untrack!(read!)` (Solid's `untrack`) runs `read!` with the running computation's reads not
 noted (`Host.untrack!` on, then off). A memo made inside it tracks its own reads, and a read that
-waits still waits. `latest!(read!)` (Solid 2.0's `latest`) is just `read!()`. A memo read again
-already shows the value it last settled at, because nothing holds writes back until a change is
-done, as Solid 2.0's transitions do. It would differ only if writes were held back.
+waits still waits. Solid 2.0's `latest` has no name here (D-171): a memo read again already shows
+the value it last settled at, because nothing holds writes back until a change is done, as Solid
+2.0's transitions do.
 
 ### Waiting: reads that aren't in yet
 
@@ -447,7 +446,7 @@ last child first, then its cleanups, the last first.
 - A computation's cleanups run before it runs again. An effect's apply's cleanups run before the
   next apply.
 - `on_cleanup!` in an event handler fails, since nothing would run it.
-- A listen (`Call.listen!`) started in an owner is aborted when that owner is cleaned up. One
+- A listen (`Endpoint.listen!`) started in an owner is aborted when that owner is cleaned up. One
   started from a handler runs to the stream's end. A stream is fetched past the browser's HTTP
   cache (`cache: "no-store"`): in Firefox a stream written into the cache held its entry, and a read
   of the same URL (an endpoint's `read!` beside its `events!`) waited behind it for good.
@@ -477,41 +476,29 @@ server's, and hydration would refuse it. A date that decides what a page shows c
 server, and so does a deadline (a countdown counts to it by this clock). There is no
 `Time.sleep!` here: `set_timeout!` waits.
 
-### Stores (D-053)
+### A value read by parts (D-171)
 
-A store is Solid 2.0's `createStore`. The design, and what was weighed, is in
-`spike/stores/DESIGN.md`.
+Solid 2.0's stores (`createStore`) aren't here: D-053 had them, read by selections, and D-171
+took them out, since a memo does what a selection did. Keep a value of many parts in a signal, and
+read each part through a memo of it:
 
 ```roc
-(todos, set_todos!) = create_store!({ items: [], filter: All })
-<p>{Filter.name(todos.get!(|s| s.filter))}</p>
-<button on:click={|| set_todos!(|s| { ..s, filter: Done })}>Done</button>
+(todos!, set_todos!) = create_signal!({ items: [], filter: All })
+filter! = create_memo!(|| todos!().filter)
+<p>{Filter.name(filter!())}</p>
+<button on:click={|| update!(todos!, set_todos!, |s| { ..s, filter: Done })}>Done</button>
 ```
 
-`create_store!` makes a signal of the whole value and a `Store(s)` over it. Roc has no proxies, so
-a read can't see which field it touched. Instead, a read **selects** (`todos.get!(|s| s.filter)`)
-and is tracked by what it selected:
-
-- In a computation that tracks (a hole, an attribute, a memo, an effect's `compute`), `get!` makes
-  a **selection**: a memo of the part, owned by the reader's run. When the store changes, the
-  selection computes its part again and compares it with the last one by Roc's `==`
-  (`Host.memo_last!`). If equal, it says so (`Host.memo_done!`'s `same`), and the engine doesn't
-  tell its readers. So a write runs every live selection of the store once (a pure function and a
-  comparison each), and only the readers whose part changed run again.
-- Anywhere else (a handler, a component's body, a part's first run, inside `untrack!`, or on the
-  server: whatever `Host.tracking!` says isn't tracking), `get!` applies the selector once, and
-  nothing is made.
+- A write computes each memo of the value again and compares the part with its last one by Roc's
+  `==` (`Host.memo_last!`). If equal, it says so (`Host.memo_done!`'s `same`), and the engine
+  doesn't tell its readers (D-109). So a write runs every memo of the value once (a pure function
+  and a comparison each), and only the readers whose part changed run again.
 - A part must compare (`where [a.is_eq : …]`). Records, tags, lists, text and numbers do; a type of
-  your own needs its `is_eq`. A function or markup can't be selected, which keeps selections to
-  data.
-- The setter takes a function of the state, Solid 2.0's draft setter. It starts from the running
-  handler's own pending write, if it made one (`Host.signal_latest!`), so two writes in one
-  handler compose.
-- `Store.of(accessor)` reads any accessor by parts (an endpoint's answer, a memo, a prop's getter),
-  with no setter.
+  your own needs its `is_eq`.
+- `update!` is Solid 2.0's draft setter: it starts from the running handler's own pending write, if
+  it made one (`Host.signal_latest!`), so two writes in one handler compose.
 
-A selection belongs to its reader's run and is made anew when the reader runs again.
-`runtime.stats.selections` counts the selections' runs (the engine's count, `rocx_counts`); the
+`runtime.stats.selections` counts the memos' comparisons (the engine's count, `rocx_counts`); the
 tests read it.
 
 ### Selectors: `create_selector!` (D-083)
@@ -754,7 +741,8 @@ nearest `<Errored>` says why.
 ### Endpoint reads
 
 `endpoint.read!()` reads a GET endpoint as a plain value (`endpoint.send!({})` gives a refusal
-as a value; `endpoint.with_query(query)` adds a query). Both go through `Host.fetch!`:
+as a value; `endpoint.with_query([("q", q)])` adds a query, each pair encoded). Both go through
+`Host.fetch!`:
 
 - In the browser, the engine's `fetch_for` asks engine.js to fetch it from the server
   (`Platform::request`, `accept: application/json`). Until the answer is in, the read waits ([Waiting](#waiting-reads-that-arent-in-yet)). An answer that isn't
@@ -814,13 +802,13 @@ it goes does (D-118):
   emptied its form, so an input bound to it starts empty too, and what was typed after one that
   kept it; packages/forms' `LiveForm` starts afresh with its emptied form.
 
-A submission is kept under its endpoint's path (its query is fields, `with_fields`').
+A submission is kept under its endpoint's path (its query is fields given ahead of time).
 
 A form a component reads goes with its fields URL-encoded, `accept: application/json` and
 `x-rocx-submission: 1`. A form with files (`enctype="multipart/form-data"`, D-054) goes as the
 browser's `FormData`; its input is its fields URL-encoded, a file's field being the file's name. A form whose URL is a known
-endpoint's with fields after it (`Endpoint.with_fields(endpoint, { id })`, Solid Router's
-`action.with`: `/todos/toggle?id=7`) belongs to that endpoint. The URL's fields come first in its
+endpoint's with fields in its query (`Endpoint.url_of(toggle.with_query([("id", "7")]))`, Solid
+Router's `action.with`: `/todos/toggle?id=7`) belongs to that endpoint. The URL's fields come first in its
 input, as the server reads them, with or without JavaScript.
 
 The submissions to each URL are a list that computations read (`Host.submission!`, the latest;
@@ -908,10 +896,14 @@ both copies of the app: `use_submissions!(Api.post_move({}))` is a `Submissions(
 - When they are all done (a result after its reads are read again; a refusal at once), the
   transition's writes are undone in that same flush. The server's data takes the value's place with
   no frame of the old. With no submission sent, the write is undone at once.
-- With several held, the latest still held shows.
+- Writes from several handlers held at once are one guess (D-171), as Solid 2.0 entangles writes to
+  one value (its RULES-DERIVED's D-33): the latest shows until the last of their transitions ends,
+  then the server's. So a later write, which may have been made from an earlier one, never gives
+  way to the earlier one alone, and a refusal among them shows once they are all done.
 
-Use the D-030 memo over `pending_inputs!` for many submissions on their way at once, each applied
-to the server's latest data. Use `create_optimistic!` for a value a handler knows.
+Use the D-030 memo over `pending_inputs!` (Solid Router's submissions' `input`) for many
+submissions on their way at once, each applied to the server's latest data and each going on its
+own. Use `create_optimistic!` for a value a handler knows.
 
 ### The flash
 
@@ -1622,7 +1614,7 @@ area:
   effect and a handler, as they run), an accessor, and props passed on with `{...rest}` (D-052).
   The component is kept with its signals, and only what reads the prop is patched.
 - **Static holes and untracked reads** (`Untracked.rocx`, D-052): `untrack!` in a hole, a memo and a
-  body, `latest!`, a component given constants beside one given what changes, written without
+  body, a component given constants beside one given what changes, written without
   comments and taken as text, strictly, and never patched. A memo computed again to the same value
   telling no one, and the pure view given it kept (D-109). Built with `--dev` from a copy: the
   warning of a read in a body, once for two runs of its place.
@@ -1633,10 +1625,11 @@ area:
   their `clear!` and go with what started them; a handler reads the clock; a handler calls the
   page's own function once the page is patched, given `{ under }`, and one the page hasn't is
   reported.
-- **Stores** (`Stores.rocx`, D-053): a filter, a count and a list of todos in one store, each part a
-  hole of its own, a `.map` of the list, two writes in one handler, a handler reading it,
-  `Store.of` over a memo, and a grid of four hundred selections of one store: which holes each
-  write patches, how many selections it runs, and nothing left allocated. A signal's `update!`s
+- **A value read by parts** (`Parts.rocx`, D-171, as D-053's stores were read): a filter, a count
+  and a list of todos in one signal, each part a memo read by a hole of its own, a `.map` of the
+  list, two `update!`s in one handler, a handler reading it, a memo over a memo, and a grid of four
+  hundred memos of one signal: which holes each write patches, how many memos it computes, and
+  nothing left allocated. A signal's `update!`s
   (D-094): two in one handler adding two, a read after them the value before, a write then an
   update.
 - **Server reads.** `Echo.rocx`: a GET read with what is typed, rendered from the server's answer,
@@ -1769,19 +1762,19 @@ its `<NoHydration>`s.
   an app needs one.) `use_before_leave!` can't hold a navigation while it waits for the server: a
   listener decides from what the page has. Solid Router's `state` option isn't kept with an entry
   (§6.1).
-- **The rest of Solid 2.0's stores** (D-053): derived stores (`createStore(fn, seed)`,
-  `createProjection`; a memo is the derived read), `createOptimisticStore` (D-030's optimistic
-  memos cover actions), `reconcile` and `storePath` (a new list written whole, and Roc's record
-  update, do their work). A write runs every live selection of its store, where Solid's touches
-  only the paths written: four hundred take about half a millisecond a write (measured in D-053).
-  Within a row, a changed item runs all of the row's holes that read it; a row that wants finer
-  reads its item by parts (`Store.of(todo!).get!(|t| t.done)`).
+- **Solid 2.0's stores** (D-053 had `createStore`; D-171 took it out): a signal and a memo of each
+  part do what a store's reads do (`createStore(fn, seed)` and `createProjection` are memos too;
+  a new list written whole, and Roc's record update, do `reconcile`'s and `storePath`'s work). A
+  write computes every memo of the value again, where Solid's touches only the paths written: four
+  hundred take about half a millisecond a write (measured in D-053). Within a row, a changed item
+  runs all of the row's holes that read it; a row that wants finer reads its item through memos
+  (`done! = create_memo!(|| todo!().done)`).
 - **The dev warning sees only calls of accessors** in a component's body (`count!()`, a prop's
   getter). One a helper makes (`total!(items)`) isn't reported, nor one at the top of a `.map`'s row
   (made once too).
 - **The rest of Solid Router's actions and Solid 2.0's optimistic values:** `createOptimisticStore`;
-  `.with` binds a form's fields (`Endpoint.with_fields`), and an action's values are bound by a
-  closure instead; a revalidate key is a URL or the start of one, not a query's name and
+  `.with` is the form's URL's query (`Endpoint.url_of(toggle.with_query([("id", id)]))`), and an
+  action's values are bound by a closure instead; a revalidate key is a URL or the start of one, not a query's name and
   arguments; an optimistic write is a value, not a function applied again to the source's new
   value; a file is read whole with the request's body (`--max-body`), not streamed as it comes.
 - **Drags:** a keyboard drag (a sensor that moves a thing with the arrow keys) isn't the

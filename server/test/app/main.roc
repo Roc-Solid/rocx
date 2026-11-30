@@ -43,6 +43,7 @@ import pf.HttpStatusCode
 import pf.Context
 import pf.Server
 import pf.Endpoint
+import pf.Search
 import pf.Channel
 import pf.Middleware
 import pf.Plugin
@@ -2257,10 +2258,13 @@ probe! = |{}| {
 			# (the case its text): a part each.
 			Html.branched(|| Ok(if (count!() > 100) "0" else if (count!() > 10) "1" else "2"), || if (count!() > 100) Html.text("big") else if (count!() > 10) Html.element("p", [Html.attr("class", "matched")], [Html.text_of(|| count!().to_str())]) else Html.text("none")),
 			Html.switched(|| if (count!() > 10) Ok(Str.inspect(count!())) else Err(None), || Html.element("p", [Html.attr("class", "keyed")], [Html.text(count!().to_str())]), Html.empty({})),
-			# A store's parts (D-053): read once here, where nothing runs again, and holes all the same.
+			# A value read by parts, a memo of each (D-171, as D-053's stores read it): computed once here,
+			# where nothing runs again, and holes all the same.
 			{
-				(store, _) = Solid.create_store!({ name: "ada", n: 41.U64 })
-				Html.element("p", [Html.attr("class", "store")], [Html.text_of(|| store.get!(|s| s.name)), Html.text_of(|| store.get!(|s| s.n).to_str())])
+				(value!, _) = Solid.create_signal!({ name: "ada", n: 41.U64 })
+				name! = Solid.create_memo!(|| value!().name)
+				n! = Solid.create_memo!(|| value!().n)
+				Html.element("p", [Html.attr("class", "store")], [Html.text_of(|| name!()), Html.text_of(|| n!().to_str())])
 			},
 			Errored.view!({
 				fallback: |problem, _| Html.element("p", [Html.attr("class", "failed")], [Html.text_of(|| problem)]),
@@ -2358,7 +2362,7 @@ flash_endpoint = Endpoint.local(
 ## <NoHydration>, which isn't noted for the browser.
 reading! : {} => Html
 reading! = |{}| {
-	data! = Solid.create_memo!(|| reads_endpoint.with_query(Router.location!({}).query).read!())
+	data! = Solid.create_memo!(|| reads_endpoint.with_query(Search.pairs(Router.location!({}).query)).read!())
 	Html.element(
 		"html",
 		[],
@@ -2396,7 +2400,7 @@ reading! = |{}| {
 						],
 					),
 					Errored.view!({ fallback: |problem, _| Html.element("p", [Html.attr("class", "refused")], [Html.text_of(|| problem)]), children: [Html.text_of(|| missing_endpoint.read!())] }),
-					Html.no_hydration([Html.element("p", [Html.attr("class", "static")], [Html.text_of(|| reads_endpoint.with_query("weeks=region").read!().weeks)])]),
+					Html.no_hydration([Html.element("p", [Html.attr("class", "static")], [Html.text_of(|| reads_endpoint.with_query([("weeks", "region")]).read!().weeks)])]),
 				],
 			),
 		],
@@ -2666,7 +2670,7 @@ waiting! = |{}| {
 					Html.element("p", [Html.attr("class", "waited")], [Html.text_of(|| waited!())]),
 					Errored.view!({
 						fallback: |problem, _| Html.element("p", [Html.attr("class", "refused")], [Html.text_of(|| problem)]),
-						children: [Html.text_of(|| refusing_endpoint.with_query(at.query).read!())],
+						children: [Html.text_of(|| refusing_endpoint.with_query(Search.pairs(at.query)).read!())],
 					}),
 					Html.element(
 						"p",

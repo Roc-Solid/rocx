@@ -1,5 +1,4 @@
 import pf.Html
-import pf.Search
 import pf.Server
 import pf.Title
 import pf.Router exposing [use_search_params!]
@@ -21,7 +20,7 @@ meta = { title: "Notes" }
 view! = |_| {
 	search = use_search_params!({})
 	# The notebook, as `GET /api` answers it for this page's query (`?q=`, `?tag=`, `?archived=true`).
-	home! = create_memo!(|| Api.get_api({}).with_query(Search.text(search.all!())).read!())
+	home! = create_memo!(|| Api.get_api({}).with_query(search.all!()).read!())
 	<div class="notebook">
 		<Title>{"${heading_of(home!())} · Notes"}</Title>
 		{Topbar.view({ email: home!().email, query: home!().query })}

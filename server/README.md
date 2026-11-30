@@ -82,9 +82,10 @@ The platform's Roc (`platform/`):
   `Http.fetch!` answers, which apps name `Http.Response`: a module of its own because its `json`
   and `bytes` methods would meet `Http.json` and `Http.bytes` inside `Http`).
 - The shared modules, copied from `web/platform` (`SHARED_MODULES` in `build.mjs`): `Html`,
-  `Solid`, `Store`, `Repeat`, `Loading`, `Errored`, `Call`, `Context`, `Router`, `Search`, `Leave`,
-  `HttpStatusCode`, `Transition`, `Title`, `Browser`, `Submission`, `Submissions`, and HTTP's
-  `Server`, `Endpoint`, `FormBody`, `Channel`, `Middleware`, `Events`. They are
+  `Solid`, `Repeat`, `Loading`, `Errored`, `Context`, `Router`, `Search`, `Leave`,
+  `HttpStatusCode`, `Transition`, `Title`, `Browser`, `Submission`, `Submissions` (and `Submitted`,
+  what those two share, not exposed), and HTTP's `Server`, `Endpoint`, `FormBody`, `Channel`,
+  `Middleware`, `Events`. They are
   committed here too, so a fresh clone compiles.
 
 The app: `main.roc` calls `App.program({ … })`, and `rocx build` writes `Generated/App` (the
@@ -848,8 +849,10 @@ file's name. `Server.file(request, "photo")` gives the file (`Server.Upload`: fi
 bytes), `Server.files(request)` gives all of them, and `Storage.put_upload!(bucket, key, upload)`
 stores one.
 
-A form's URL query counts as fields too, before the body's (`Endpoint.with_fields`, Solid Router's
-`action.with`: `/todos/toggle?id=7`). For a non-list field both have, the body's wins.
+A form's URL query counts as fields too, before the body's (fields given ahead of time, Solid
+Router's `action.with`: `action="/todos/toggle?id=7"`, which
+`Endpoint.url_of(toggle.with_query([("id", "7")]))` writes). For a non-list field both have, the
+body's wins.
 
 A file is part of the request body, read whole: over `--max-body` (16 MiB by default) it is a 413,
 `the request's body is too large`, before Roc sees it.
@@ -1397,7 +1400,7 @@ held are freed when it ends.
 ### Endpoint reads while rendering
 
 A component reads a GET endpoint with `endpoint.read!()` (or `endpoint.send!({})`, which gives a
-refusal as a value; `endpoint.with_query(query)` adds a query). That asks the host (`Host.fetch!`, `roc_fetch` in
+refusal as a value; `endpoint.with_query([("q", q)])` adds a query). That asks the host (`Host.fetch!`, `roc_fetch` in
 `render.rs`; while a page renders, the engine's `server::fetch`, through its platform's `read`).
 
 While the host renders a page, a GET of one of the app's own paths (`/…`) is made in-process:

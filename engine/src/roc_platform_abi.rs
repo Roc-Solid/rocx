@@ -2284,10 +2284,6 @@ unsafe extern "C" {
     ///     unsafe { arg0.decref(roc_host); }
     pub fn roc_title(arg0: RocStr);
 
-    /// Hosted symbol for Host.tracking!
-    /// Roc signature: {} => Bool
-    pub fn roc_tracking() -> bool;
-
     /// Hosted symbol for Host.untrack!
     /// Roc signature: Bool => {}
     pub fn roc_untrack(arg0: bool);

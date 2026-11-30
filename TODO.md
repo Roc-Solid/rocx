@@ -28,8 +28,16 @@ None known.
   `engine/src/hosted.rs` (each target's frames are already driven by `wants_frames`), glue for both
   platforms, `Static.features!` reading `on_frame!`.
 - **Name/value pairs elsewhere (D-170):** headers are `{ name, value }` records everywhere now, but
-  `Http.Init`'s `query`, `Http.form`'s fields and packages/email's `headers` (a mail's) are still
-  `(name, value)` tuples. Records for them too, or tuples where they aren't HTTP headers.
+  `Http.Init`'s `query`, `Http.form`'s fields, `Endpoint.with_query`'s pairs (D-171) and
+  packages/email's `headers` (a mail's) are still `(name, value)` tuples. Records for them too, or
+  tuples where they aren't HTTP headers.
+- **The examples' optimistic values (D-171's options 3a, 3b, 3c):** every example folds
+  `pending_inputs!` over the server's data (examples/board's page and `Ui/CardPanel`,
+  examples/journal's `Ui/ReactionBar`, examples/plate's `components/Diary` and recipe page,
+  examples/tasks' list page, site/Demos/Planner). (a) moves them to one `create_optimistic!` each
+  (a refused write shows until the writes sent with it are done; news under a guess waits), (b)
+  keeps the fold for lists several submissions change at once, (c) builds a keyed optimistic list
+  (`createOptimisticStore`) first. Then agents/guide.md, README and the components page say which.
 - **examples/rack's start screen** (`examples/rack/stories/Intros.rocx`): the app's (a card for a
   new game and one for the games played, with the last game's result) or a plainer draft (two
   buttons). The other goes, and the file with it.

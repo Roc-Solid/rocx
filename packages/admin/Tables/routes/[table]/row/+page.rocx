@@ -1,7 +1,6 @@
 import pf.Html
 import pf.Solid exposing [create_memo!]
-import pf.Endpoint
-import pf.Router
+import pf.Router exposing [use_search_params!]
 import pf.Title
 import admin.TablesView
 import admin.RowForm
@@ -10,8 +9,9 @@ import ../../../Generated/Paths
 
 ## A row's page (`?k.id=7`, its key): its form, or its values for someone who may only look.
 view! = |{ params }| {
+	search = use_search_params!({})
 	row! : () => TablesView.Row
-	row! = create_memo!(|| Endpoint.with_query(Api.get_api_table_row({ table: params.table }), Router.location!({}).query).read!())
+	row! = create_memo!(|| Api.get_api_table_row({ table: params.table }).with_query(search.all!()).read!())
 	frame! : () => TablesView.Frame
 	frame! = create_memo!(|| Api.get_api({}).read!())
 	<>

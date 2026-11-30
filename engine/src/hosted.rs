@@ -146,16 +146,6 @@ pub extern "C" fn roc_memo_done(value: Callable, same: bool) {
     engine::memo_done(handed(value), same)
 }
 
-/// On the server nothing runs again: a store's part is read once, and no selection is made for it.
-#[unsafe(no_mangle)]
-pub extern "C" fn roc_tracking() -> bool {
-    let _host = roc::entered();
-    if serving() {
-        return false;
-    }
-    engine::tracking()
-}
-
 #[unsafe(no_mangle)]
 pub extern "C" fn roc_memo_last(fallback: Callable) -> Callable {
     let _host = roc::entered();

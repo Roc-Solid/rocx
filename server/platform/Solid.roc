@@ -1,13 +1,12 @@
 import Host
 import Context
-import Store
 
 ## Solid 2.0's primitives, as Roc names them: `createSignal` is `create_signal!`, and so on. A read
 ## is an accessor (`count!()`), and it is tracked: a computation that reads it runs again when it
 ## changes. The browser's timers are here too (`set_interval!`, `set_timeout!`), each stopped by
 ## the `clear!` it answers, or when what started it goes.
 ##
-##     import pf.Solid exposing [create_signal!, update!, create_memo!, create_selector!, create_optimistic!, create_store!, create_effect!, create_render_effect!, create_effect_with!, on_cleanup!, on_settled!, refresh!, is_pending!, latest!, untrack!, use_context!, set_interval!]
+##     import pf.Solid exposing [create_signal!, update!, create_memo!, create_selector!, create_optimistic!, create_effect!, create_render_effect!, create_effect_with!, on_cleanup!, on_settled!, refresh!, is_pending!, untrack!, use_context!, set_interval!]
 ##
 ##     (count!, set_count!) = create_signal!(0.U64)
 ##     doubled! = create_memo!(|| count!() * 2)
@@ -78,26 +77,6 @@ Solid := [].{
 		write!(change(latest))
 	}
 
-	## A store (Solid 2.0's `createStore`): state of many parts in one value, read by parts
-	## (`store.get!(|s| s.filter)`, tracked by the part it selects), and its setter, which takes a
-	## function of the state, Solid's draft setter: `set_todos!(|s| { ..s, filter: Done })`. Writes
-	## apply when the handler making them is done, as a signal's do, and two in one handler compose:
-	## the second is given what the first made. See `Store`.
-	create_store! : s => (Store(s), ((s -> s) => {}))
-	create_store! = |value| {
-		id = Host.signal_new!(Box.box(|| value))
-		read! = || {
-			current = Box.unbox(Host.signal_get!(id))
-			current()
-		}
-		write! = |update| {
-			latest = Box.unbox(Host.signal_latest!(id))
-			next = update(latest())
-			Host.signal_set!(id, Box.box(|| next))
-		}
-		(Store.of(read!), write!)
-	}
-
 	## A value computed from others, computed again when they change: its accessor. It is async when
 	## it calls the server: until the answer is in, reading it makes the reader wait (it runs again
 	## once the answer is in); a failure shows the nearest <Errored>.
@@ -145,7 +124,10 @@ Solid := [].{
 	## `submit` sends), the page's reads read again by then, so the server's data takes its place
 	## with no frame of the old. A refusal ends it too: the value is the server's again, the refusal
 	## the submission's `error`. With nothing sent, the write is undone at once, as Solid 2.0
-	## undoes one outside a transition. Several held at once: the latest still held shows.
+	## undoes one outside a transition. Writes from several handlers whose submissions are on their
+	## way at once are one guess, as Solid 2.0 entangles writes to one value: the latest shows until
+	## the last of those submissions is done, then the server's (a refusal among them shows only
+	## then).
 	##
 	##     (cards!, set_cards!) = create_optimistic!(|| board.read!())
 	##     move! = use_action!(Api.post_move({}))
@@ -156,8 +138,9 @@ Solid := [].{
 	##
 	## Two writes in one handler compose through `update!`: `update!(cards!, set_cards!, |cards| …)`
 	## is given what the first wrote. On the server there are no handlers: it is `compute`'s. Where
-	## several submissions may be on their way and each should apply to the server's latest data,
-	## derive it instead from what they sent (`Submissions.pending_inputs!`, D-030).
+	## several submissions may be on their way and each should come and go on its own, applied to the
+	## server's latest data, derive it instead from what they sent (`Submissions.pending_inputs!`,
+	## Solid Router's submissions' `input`, D-030).
 	create_optimistic! : (() => a) => ((() => a), (a => {})) where [a.is_eq : a, a -> Bool]
 	create_optimistic! = |compute| {
 		source! = Solid.create_memo!(compute)
@@ -208,20 +191,6 @@ Solid := [].{
 		}
 		Host.is_pending!(Box.box(probe!))
 	}
-
-	## The last value of what the accessor reads (Solid 2.0's `latest`): a memo being computed again
-	## (a `refresh!`, or a change of what it reads) gives the value it last settled at, and doesn't
-	## make the caller wait. Every read here does that already: a memo shows its last value while it
-	## is read again (`is_pending!` says it is), since nothing holds a write back until a change is
-	## done, as Solid 2.0's transitions do. So `latest!(read!)` is `read!()`, written as Solid code
-	## writes it; it would differ only if writes were held back. A handler's own writes, not yet
-	## applied, it doesn't give, as Solid 2.0's doesn't: `update!` is given those. A memo with no
-	## value yet still makes the caller wait (`<Loading>`'s), and one that failed still fails
-	## (`<Errored>`'s).
-	##
-	##     <input value={latest!(query!)} />
-	latest! : (() => a) => a
-	latest! = |read!| read!()
 
 	## Runs `read!` without tracking what it reads (Solid's `untrack`): its answer, and what it read
 	## doesn't make the hole, memo or effect running it run again. A computation made inside it

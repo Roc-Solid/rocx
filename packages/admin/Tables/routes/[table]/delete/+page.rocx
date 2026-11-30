@@ -1,7 +1,7 @@
 import pf.Html
 import pf.Solid exposing [create_memo!]
 import pf.Endpoint
-import pf.Router exposing [use_submission!]
+import pf.Router exposing [use_search_params!, use_submission!]
 import pf.Title
 import admin.TablesView
 import admin.Icon
@@ -12,8 +12,9 @@ import ../../../Generated/Paths
 ## The question before deleting a row (`?k.id=7`, its key), and the button that deletes it; what
 ## the database refused (a row others refer to), it says.
 view! = |{ params }| {
+	search = use_search_params!({})
 	asked! : () => TablesView.Deleting
-	asked! = create_memo!(|| Endpoint.with_query(Api.get_api_table_delete({ table: params.table }), Router.location!({}).query).read!())
+	asked! = create_memo!(|| Api.get_api_table_delete({ table: params.table }).with_query(search.all!()).read!())
 	frame! : () => TablesView.Frame
 	frame! = create_memo!(|| Api.get_api({}).read!())
 	remove = Api.post_api_table_delete({ table: params.table })

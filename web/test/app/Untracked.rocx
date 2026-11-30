@@ -1,8 +1,8 @@
 import pf.Html
-import pf.Solid exposing [create_signal!, create_memo!, untrack!, latest!]
+import pf.Solid exposing [create_signal!, create_memo!, untrack!]
 
 ## D-052, for the tests (`untracked_app.roc`): `untrack!` in a hole, in a memo and in a component's
-## body; `latest!`; static holes (a component given constants, whose holes and attributes read
+## body; static holes (a component given constants, whose holes and attributes read
 ## nothing that changes, beside one given what changes); and, built with --dev, the warning for a
 ## read in a component's body, said once a place. And a signal given the value it has, which tells
 ## no one (`.same`, as Solid's `createSignal` compares).
@@ -21,7 +21,6 @@ Untracked := [].{
 			<p class="tracked">{count!().to_str()}</p>
 			<p class="untracked">{untrack!(|| count!()).to_str()}</p>
 			<p class="sum">{sum!().to_str()}</p>
-			<p class="latest">{latest!(sum!).to_str()}</p>
 			<p class="badges">
 				<Badge label="fixed" tone="calm" strong={Bool.True} />
 				<Badge label={"n${count!().to_str()}"} tone="loud" strong={count!() > 1} />

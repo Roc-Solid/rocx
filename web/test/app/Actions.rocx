@@ -6,7 +6,7 @@ import pf.Router exposing [use_submission!, use_submissions!, use_action!, reval
 
 ## D-054, for the tests (`actions_app.roc`), a whole document: `<Meta>`, `<Link>` and `<Style>` in
 ## its `<head>`; a count shown ahead of the server (`create_optimistic!`), and another read; a form
-## whose `by` is given ahead of time (`Endpoint.with_fields`); a form with a file; an action given a
+## whose `by` is given ahead of time, in its URL's query (`with_query`); a form with a file; an action given a
 ## file's URL; a submission tried again (`retry!`); the reads a result, or a handler, reads again
 ## (`revalidate!`); two updates of the optimistic count in one handler, composing (D-094); and an
 ## add answered with nothing (a 204), which is no refusal.
@@ -103,7 +103,7 @@ Actions := [].{
 					<button class="read-other" on:click={|| revalidate!([Endpoint.url_of(others)])}>Read the other</button>
 					<button class="describe" on:click={|| set_description!("Second")}>Describe</button>
 					<button class="less" on:click={|| set_more!(!more!())}>Less</button>
-					<form class="with" method="post" action={Endpoint.url_of(Endpoint.with_fields(Actions.add({}), { by: 5.U64 }))}>
+					<form class="with" method="post" action={Endpoint.url_of(Actions.add({}).with_query([("by", "5")]))}>
 						<input name="note" value="formed" />
 						<button type="submit">Add 5</button>
 					</form>

@@ -2,6 +2,7 @@ import pf.Html
 import pf.Solid exposing [create_effect!, create_memo!, create_signal!, refresh!, set_interval!, set_timeout!, untrack!]
 import pf.Endpoint
 import pf.Router exposing [navigate!, use_submission!]
+import pf.Search
 import pf.Title
 import pf.Transition
 import pf.HttpStatusCode
@@ -28,7 +29,7 @@ view! = |_| {
 	filters! = create_memo!(|| JobsView.without(asked!(), "id"))
 	opened! = create_memo!(|| I64.from_str(JobsView.param(asked!(), "id")) ?? 0)
 	data! : () => JobsView.View
-	data! = create_memo!(|| Endpoint.with_query(Api.get_api({}), filters!()).read!())
+	data! = create_memo!(|| Api.get_api({}).with_query(Search.pairs(filters!())).read!())
 	job! = create_memo!(|| if (opened!() == 0) Closed else Opened(Api.get_api_jobs_id({ id: opened!() }).read!()))
 	state! = || JobsView.param(filters!(), "state")
 	kind! = || JobsView.param(filters!(), "kind")

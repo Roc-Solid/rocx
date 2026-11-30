@@ -472,12 +472,8 @@ Host := [].{
 	## runs on the server.
 	effect_options! : Bool, U64 => {}
 
-	## False: on the server nothing runs again, so a store's selection is read once, and nothing is
-	## made for it (D-053).
-	tracking! : {} => Bool
-
-	## The running memo's value, or `fallback` when it has none yet. Unused on the server, where
-	## nothing makes a selection.
+	## The running memo's value, or `fallback` when it has none yet: on the server, `fallback`, as a
+	## memo is computed once there.
 	memo_last! : Box(() -> a) => Box(() -> a)
 
 	## A signal's value: on the server no handler writes one.

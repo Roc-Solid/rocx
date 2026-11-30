@@ -20,7 +20,7 @@ SearchBox := [].{
 	view! : { lang : Str } => Html
 	view! = |{ lang }| {
 		intl = I18n.intl(lang)
-		read = Api.get_api_posts({}).with_query("lang=${lang}")
+		read = Api.get_api_posts({}).with_query([("lang", lang)])
 		posts! = create_memo!(|| read.read!())
 		search = use_search_params!({})
 		(query!, set_query!) = create_signal!(untrack!(|| search.get!("q") ?? ""))

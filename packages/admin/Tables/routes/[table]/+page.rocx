@@ -1,7 +1,6 @@
 import pf.Html
 import pf.Solid exposing [create_memo!]
-import pf.Endpoint
-import pf.Router
+import pf.Router exposing [use_search_params!]
 import pf.Title
 import admin.TablesView
 import admin.TablesList
@@ -11,8 +10,9 @@ import ../../Generated/Paths
 ## A table's rows, a page of them (`TablesList`): its query is the list's state (`q`, `f.…`, `sort`,
 ## `page`), so every link and form is the same page with another query, answered in place.
 view! = |{ params }| {
+	search = use_search_params!({})
 	listed! : () => TablesView.Listed
-	listed! = create_memo!(|| Endpoint.with_query(Api.get_api_table({ table: params.table }), Router.location!({}).query).read!())
+	listed! = create_memo!(|| Api.get_api_table({ table: params.table }).with_query(search.all!()).read!())
 	frame! : () => TablesView.Frame
 	frame! = create_memo!(|| Api.get_api({}).read!())
 	<>

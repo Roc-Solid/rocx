@@ -10,9 +10,10 @@
 ##   the browser's copy of an app answers none.
 ##
 ## The modules both platforms have are written here, and the server platform's build copies them:
-## the components' (`Html`, `Solid`, `Store`, `Repeat`, `Transition`, `Loading`, `Errored`, `Context`,
-## `Call`, `Router`, `Search`, `Leave`, `Submission`, `Submissions`, `Title`, `HttpStatusCode`,
-## `Browser`) and HTTP's (`Server`, `Endpoint`, `FormBody`, `Channel`, `Middleware`, `Events`).
+## the components' (`Html`, `Solid`, `Repeat`, `Transition`, `Loading`, `Errored`, `Context`,
+## `Router`, `Search`, `Leave`, `Submission`, `Submissions`, `Title`, `HttpStatusCode`, `Browser`)
+## and HTTP's (`Server`, `Endpoint`, `FormBody`, `Channel`, `Middleware`, `Events`), and what they
+## share without exposing it (`Submitted`).
 ## Roc compiles only what a program reaches, so what only the server uses (`Middleware`) costs the
 ## browser's wasm nothing. `Time` is the
 ## browser's own, under the server's names: the clock, for handlers, effects and timers.
@@ -20,7 +21,7 @@ platform ""
 	requires {
 		main! : {} => Html
 	}
-	exposes [Browser, Call, Channel, Context, Endpoint, Errored, Events, Html, HttpStatusCode, Leave, Loading, Middleware, Navigate, Repeat, Router, Search, Server, Solid, Store, Submission, Submissions, Time, Title, Transition]
+	exposes [Browser, Channel, Context, Endpoint, Errored, Events, Html, HttpStatusCode, Leave, Loading, Middleware, Navigate, Repeat, Router, Search, Server, Solid, Submission, Submissions, Time, Title, Transition]
 	packages {}
 	provides { "roc_mount": mount_for_host!, "roc_run": run_for_host! }
 	hosted {
@@ -90,7 +91,6 @@ platform ""
 		"roc_template": Host.template!,
 		"roc_timeout": Host.timeout!,
 		"roc_title": Host.title!,
-		"roc_tracking": Host.tracking!,
 		"roc_untrack": Host.untrack!,
 	}
 	targets: {
@@ -119,11 +119,9 @@ import Host
 import Html
 import Browser
 import Solid
-import Store
 import Repeat
 import Loading
 import Errored
-import Call
 import Channel
 import Server
 import Context

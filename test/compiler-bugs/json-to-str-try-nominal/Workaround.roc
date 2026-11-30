@@ -1,5 +1,5 @@
 ## The same, through a function whose error type is an open union naming the floats' failures,
-## as the platforms' `Server`, `Call`, `Endpoint` and `Browser` write it: `roc test Workaround.roc`
+## as the platforms' `Server`, `Endpoint` and `Browser` write it: `roc test Workaround.roc`
 ## passes. A type variable there (`Encodable(e)`) crashes as Crash.roc does. `[..]` passes here,
 ## but crashed in a bigger app once an `F64` was beside the nominal type, so the platforms name
 ## the floats' failures.

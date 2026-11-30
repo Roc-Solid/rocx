@@ -33,7 +33,7 @@ view! = |{ params, .. }| {
 	(query!, set_query!) = create_signal!(untrack!(words!))
 	create_render_effect!(words!, set_query!)
 	kitchen! : () => Try(Plate.Kitchen, Server.Problem)
-	kitchen! = create_memo!(|| Api.get_api_recipes_id({ id: params.id }).with_query(Query.of([("q", query!())])).send!({}))
+	kitchen! = create_memo!(|| Api.get_api_recipes_id({ id: params.id }).with_query(Query.given([("q", query!())])).send!({}))
 	search = { query!, set_query! }
 	<>{match kitchen!() {
 		Ok(found) => <Kitchen id={params.id} kitchen!={found} search={search} stale!={is_pending!(kitchen!)} />

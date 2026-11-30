@@ -48,6 +48,10 @@ Api := [].{
 	changes : {} -> Endpoint({}, {}, Events(Str))
 	changes = |{}| Endpoint.remote("GET", "/api/changes")
 
+	## GET /live, its events: a count, as the tests send it every 25 ms.
+	live : {} -> Endpoint({}, {}, Events(U64))
+	live = |{}| Endpoint.remote("GET", "/live")
+
 	## GET /api/slow: a read the tests answer slowly, with the page it was asked for (`?page=`) and
 	## how many times it has been asked (`version`).
 	slow : {} -> Endpoint({}, {}, { page : U64, version : U64 })

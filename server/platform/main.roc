@@ -49,10 +49,10 @@
 ## - A page's components are Solid-style: rocx-engine renders them here, and hydrates the document
 ##   in the browser (D-158). A GET endpoint a component reads while the host renders the page
 ##   (`Endpoint.read!`) is answered by its route, in-process (`Host.fetch!`). The modules
-##   components are written with (`Html`, `Solid`, `Store`, `Repeat`, `Loading`, `Errored`,
-##   `Context`, `Call`, `Router`, `Search`, `Leave`,
-##   `HttpStatusCode`, `Transition`, `Title`, `Browser`, `Submission`, `Submissions`), and HTTP's
-##   (`Server`, `Endpoint`, `FormBody`, `Channel`, `Middleware`, `Events`), are the browser's platform's (web/platform),
+##   components are written with (`Html`, `Solid`, `Repeat`, `Loading`, `Errored`, `Context`,
+##   `Router`, `Search`, `Leave`, `HttpStatusCode`, `Transition`, `Title`, `Browser`, `Submission`,
+##   `Submissions`, and `Submitted`, which those two share), and HTTP's (`Server`, `Endpoint`,
+##   `FormBody`, `Channel`, `Middleware`, `Events`), are the browser's platform's (web/platform),
 ##   copied here by the build, so the same code compiles on both.
 ##
 ## Each call is a coroutine on one of a few threads of Roc's own (D-027), which pauses while an
@@ -72,7 +72,7 @@ platform ""
 			routes : List({ method : Str, path : Str, file : Str }),
 		}
 	}
-	exposes [Actor, AesGcm, Blobs, Browser, Call, Channel, Context, Db, Endpoint, Env, Errored, Events, Html, Http, HttpStatusCode, Kv, Leave, Live, Loading, Log, Middleware, Navigate, P256, Plugin, Process, Random, Repeat, Router, Search, Server, Solid, Store, Submission, Submissions, Tcp, Time, Title, Transition]
+	exposes [Actor, AesGcm, Blobs, Browser, Channel, Context, Db, Endpoint, Env, Errored, Events, Html, Http, HttpStatusCode, Kv, Leave, Live, Loading, Log, Middleware, Navigate, P256, Plugin, Process, Random, Repeat, Router, Search, Server, Solid, Submission, Submissions, Tcp, Time, Title, Transition]
 	packages {}
 	provides {
 		"roc_actor": actor_for_host!,
@@ -229,7 +229,6 @@ platform ""
 		"roc_template": Host.template!,
 		"roc_timeout": Host.timeout!,
 		"roc_title": Host.title!,
-		"roc_tracking": Host.tracking!,
 		"roc_untrack": Host.untrack!,
 	}
 	targets: {
@@ -246,7 +245,6 @@ import ActorTurn
 import AesGcm
 import Blobs
 import Browser
-import Call
 import Channel
 import Context
 import Db
@@ -273,7 +271,6 @@ import Random
 import Router
 import Server
 import Solid
-import Store
 import Submission
 import Submissions
 import Tcp

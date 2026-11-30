@@ -7,7 +7,7 @@ import Server
 ##
 ##     search = use_search_params!({})
 ##     days! = || search.get!("days") ?? "7"
-##     report! = create_memo!(|| stats.with_query("days=${Server.encode_segment(days!())}").read!())
+##     report! = create_memo!(|| stats.with_query([("days", days!())]).read!())
 ##     <button aria-pressed={if (days!() == "30") "true" else "false"} on:click={|| search.set!([("days", "30")])}>30 days</button>
 ##
 ## A change of the query alone is made in place: the address changes (an entry pushed, Back goes
@@ -17,7 +17,8 @@ import Server
 ## made anew instead, and the page's document fetched for it.
 Search :: [Here].{
 
-	## The page's query (what `Router.use_search_params!` gives).
+	## The page's query: what `Router.use_search_params!` gives, the platform's own. An app calls the
+	## hook (`rocx build` refuses `Search.here` in an app's code, saying so).
 	here : Search
 	here = Here
 
@@ -82,7 +83,9 @@ Search :: [Here].{
 		$out
 	}
 
-	## Pairs as a query, without its `?`: each name and value encoded (`Server.encode_segment`).
+	## Pairs as a query, without its `?`: each name and value encoded (`Server.encode_segment`). The
+	## platform's one encoder of a query or a form's body: `Endpoint.with_query`, a submission's form,
+	## a flash's, and the server's `Http.Init` query write theirs with it.
 	text : List((Str, Str)) -> Str
 	text = |all| Str.join_with(all.map(|pair| "${Server.encode_segment(pair.0)}=${Server.encode_segment(pair.1)}"), "&")
 

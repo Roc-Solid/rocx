@@ -1,5 +1,5 @@
 import pf.Html
-import pf.Search
+import pf.Router exposing [use_search_params!]
 import pf.Title
 import pf.Solid exposing [create_effect!, create_memo!, create_signal!, use_context!]
 import intl.Intl
@@ -21,7 +21,8 @@ view! = |_| {
 	{ intl!, .. } = use_context!(Language.language_context)
 	(kept!, set_kept!) = Local.signal!("rack.games", Rack.no_games)
 	ready! = Local.loaded!({})
-	picked! = || Search.here.get!("game") ?? ""
+	search = use_search_params!({})
+	picked! = || search.get!("game") ?? ""
 	forget! = |started| set_kept!(kept!().drop_if(|game| game.started == started))
 	screen! = || if (ready!()) Played.screen(kept!(), picked!()) else Reading
 	<main class="played">

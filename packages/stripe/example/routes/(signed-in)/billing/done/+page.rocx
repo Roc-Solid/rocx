@@ -9,7 +9,7 @@ meta = { title: "Thank you" }
 
 ## What the checkout bought, as Stripe says now; a problem when it isn't the signed-in user's.
 bought! : Str => Try({ what : Str, subscription : Bool, paid : Bool }, Server.Problem)
-bought! = |id| Api.get_api_billing_done({}).with_query("session_id=${Server.encode_segment(id)}").send!({})
+bought! = |id| Api.get_api_billing_done({}).with_query([("session_id", id)]).send!({})
 
 ## What the page says of a checkout.
 said : { what : Str, subscription : Bool, paid : Bool } -> Str

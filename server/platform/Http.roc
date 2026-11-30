@@ -1,6 +1,6 @@
 import Host
 import HttpResponse
-import Server
+import Search
 
 ## Requests to other servers over HTTP/1.1, plain or over TLS (`https`, the server's certificate
 ## checked against the web's certificate authorities): an API, an OAuth server, S3. One effect makes
@@ -225,9 +225,10 @@ sent = |body|
 		Bytes(data) => ("", data)
 	}
 
-## Pairs as a query or a form writes them: `name=value`, each percent-encoded, joined by `&`.
+## Pairs as a query or a form writes them: `name=value`, each percent-encoded, joined by `&`
+## (`Search.text`, the platform's one encoder).
 encoded : List((Str, Str)) -> Str
-encoded = |pairs| Str.join_with(pairs.map(|(name, value)| "${Server.encode_segment(name)}=${Server.encode_segment(value)}"), "&")
+encoded = |pairs| Search.text(pairs)
 
 ## `url` with `pairs` added to its query: after a `?`, or a `&` if it has a query already, and
 ## before its fragment.

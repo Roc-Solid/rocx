@@ -74,12 +74,12 @@ view! = |_|
 			</p>
 			<p>
 				Both platforms compile the same component code. Its modules live in the browser platform
-				(<code>web/platform</code>), and the build copies them into the server's: <code>Html</code>, <code>Solid</code>, <code>Store</code>, <code>Repeat</code>,
+				(<code>web/platform</code>), and the build copies them into the server's: <code>Html</code>, <code>Solid</code>, <code>Repeat</code>,
 				<code>Loading</code>, <code>Errored</code>, <code>Context</code>, <code>Transition</code>,
 				<code>Router</code>, <code>Search</code>, <code>Leave</code>, <code>Title</code>,
 				<code>Submission</code>, <code>Submissions</code>, <code>Browser</code> and
 				<code>HttpStatusCode</code> for components; <code>Server</code>, <code>Endpoint</code>,
-				<code>FormBody</code>, <code>Call</code>, <code>Channel</code>, <code>Events</code> and
+				<code>FormBody</code>, <code>Channel</code>, <code>Events</code> and
 				<code>Middleware</code> for HTTP. The server renders a page with the engine
 				the browser runs (its server mode), so hydration finds what it expects.
 			</p>

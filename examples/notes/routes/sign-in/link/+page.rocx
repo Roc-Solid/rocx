@@ -1,5 +1,4 @@
 import pf.Html
-import pf.Search
 import pf.Router exposing [use_search_params!]
 import pf.Solid exposing [create_memo!]
 import ../../../Generated/Api
@@ -16,7 +15,7 @@ view! = |_| {
 	search = use_search_params!({})
 	token! = || search.get!("token") ?? ""
 	# Who the link signs in, or why it doesn't (used, or expired: 410), as a value: one read.
-	link! = create_memo!(|| Api.get_api_sign_in_link({}).with_query(Search.text([("token", token!())])).send!({}))
+	link! = create_memo!(|| Api.get_api_sign_in_link({}).with_query([("token", token!())]).send!({}))
 	<main id="main" class="link">
 		<div class="card">
 			<p class="brand">{Brand.view({})}</p>

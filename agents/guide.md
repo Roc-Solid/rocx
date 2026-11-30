@@ -144,7 +144,8 @@ post! : { request : Server.Request, params : {}, context : Gate.Member, body : {
 - A page reads its data with `Api.get_x(params).read!()` inside a memo. While the server renders,
   the read is answered in-process and the answer travels with the page, so hydrating fetches
   nothing. A refusal fails the read for the nearest `<Errored>`; use `.send!({})` to get it as a
-  value instead.
+  value instead. `.with_query([("q", q!())])` asks it with a query, each pair encoded (never build
+  one by hand); the page's own query is `use_search_params!({}).all!()`, read inside the memo.
 - **Data that changes**: hand components the memo's accessor (`data!`) and read it where it's
   shown. `refresh!(data!)` asks the server again and keeps the old value showing until the new one
   is in (`is_pending!` says it's waiting). Rows keyed by id then update in place, and a memo of the

@@ -30,7 +30,7 @@ meta = {
 		{ id: "kinds", label: "Pure and effectful components" },
 		{ id: "passing", label: "Props that change" },
 		{ id: "control", label: "if, match and .map" },
-		{ id: "stores", label: "Stores" },
+		{ id: "parts", label: "Parts of one value" },
 		{ id: "selectors", label: "Selectors" },
 		{ id: "contexts", label: "Contexts" },
 		{ id: "tree", label: "One page, one tree" },
@@ -177,9 +177,9 @@ view! = |_|
 				(a prop given a constant) is static too: plain text from the server, nothing kept in the browser.
 			</p>
 			<p>
-				A signal's write isn't compared with the old value: writing the same count again reruns every hole
-				that reads it (one whose text comes out the same patches nothing). Memos and
-				<a href="#stores">store selections</a> do compare, with <code>==</code>.
+				A signal's write is compared with the value it has, by <code>==</code>: writing the same count again
+				reruns nothing, as Solid's <code>createSignal</code> doesn't. Memos compare too
+				(<a href="#parts">parts of one value</a>).
 			</p>
 
 			<h3>Writing from the value</h3>
@@ -192,8 +192,8 @@ view! = |_|
 			</p>
 			<Code source={"import pf.Solid exposing [create_signal!, update!]\n\n(count!, set_count!) = create_signal!(0)\nadd! = |n| update!(count!, set_count!, |c| c + n)\n\n<button on:click={|| {\n\tadd!(1)\n\tadd!(1)\n}}>Two more</button>"} numbers={Bool.False} />
 			<p>
-				It also takes an <a href="#actions">optimistic value</a>'s accessor and setter. A
-				<a href="#stores">store's</a> setter already takes a function and composes the same way.
+				It also takes an <a href="#actions">optimistic value</a>'s accessor and setter, and a
+				<a href="#parts">value of many parts</a> is written with it.
 			</p>
 
 			<h3>Memos and the server</h3>
@@ -464,38 +464,32 @@ view! = |_|
 					<Code title={Sources.signals_picks.file} source={Sources.signals_picks.rocx} />
 				</details>
 
-				<Heading id="stores">Stores</Heading>
+				<Heading id="parts">Parts of one value</Heading>
 				<p>
-					A store (Solid 2.0's <code>createStore</code>) holds many parts in one value, each read on its own.
-					Use one where a single signal would rerun every reader on every change: a board, a big form, a
-					filtered list. Roc has no proxies, so a read <em>selects</em> a part with a function, tracked by the
-					value selected:
+					Solid 2.0 keeps state of many parts (a board, a big form, a filtered list) in a store
+					(<code>createStore</code>), whose proxy tells each reader only of the part it read. Roc has no
+					proxies: keep the whole in a signal, and read each part through a memo of it. A memo computed again
+					to a value <code>==</code> the one it had tells no one, so each part's readers rerun only when that
+					part changes:
 				</p>
-				<Code title="rocx" source={"import pf.Solid exposing [create_store!]\n\n(todos, set_todos!) = create_store!({ items: [], filter: All })\n\n<p>{Filter.name(todos.get!(|s| s.filter))}</p>\n<ul>{...todos.get!(|s| s.items).map(|todo| <li key={todo.id} class:done={todo.done}>{todo.title}</li>)}</ul>\n<button on:click={|| set_todos!(|s| { ..s, filter: Done })}>Done</button>"} numbers={Bool.False} />
+				<Code title="rocx" source={"import pf.Solid exposing [create_memo!, create_signal!, update!]\n\n(todos!, set_todos!) = create_signal!({ items: [], filter: All })\nfilter! = create_memo!(|| todos!().filter)\nitems! = create_memo!(|| todos!().items)\n\n<p>{Filter.name(filter!())}</p>\n<ul>{...items!().map(|todo| <li key={todo.id} class:done={todo.done}>{todo.title}</li>)}</ul>\n<button on:click={|| update!(todos!, set_todos!, |s| { ..s, filter: Done })}>Done</button>"} numbers={Bool.False} />
 				<ul>
 					<li>
-						<strong>A part's readers rerun only when it changes.</strong> Each write recomputes every
-						selection and compares it with its last value by <code>==</code>: clicking Done reruns the filter's
-						hole alone. So a part must be data (a type of your own needs an <code>is_eq</code>), not a function
-						or markup.
+						<strong>Clicking Done reruns the filter's hole alone</strong>: the items' memo is computed again
+						and finds the same list. A part must be data (a type of your own needs an <code>is_eq</code>),
+						not a function or markup.
 					</li>
 					<li>
-						<strong>A write is a function of the state</strong> (Solid 2.0's draft setter, with Roc's record
-						update as the draft). Two writes in one handler compose.
+						<strong>A write is a function of the whole</strong> with <code>update!</code> (Solid 2.0's draft
+						setter, with Roc's record update as the draft), so two in one handler compose.
 					</li>
 					<li>
-						<strong>A read outside a computation</strong> (a handler, a component's body,
-						<code>untrack!</code>) selects once, untracked.
-					</li>
-					<li>
-						<strong><code>Store.of(board!)</code></strong> (<code>import pf.Store</code>) reads any accessor by
-						parts: an endpoint's answer, a memo, a prop. It has no setter. In a hole or an effect's
-						<code>compute</code>, <code>{"Store.of(user!).get!(|u| u.id)"}</code> reruns only when the id
-						changes.
+						<strong>Any accessor reads so</strong>: an endpoint's answer, a prop. In an effect's
+						<code>compute</code>, <code>{"create_memo!(|| user!().id)"}</code> reruns it only when the id changes.
 					</li>
 				</ul>
 				<p>
-					The cost: each write runs every live selection of its store (four hundred take about half a
+					The cost: each write computes every memo of the value again (four hundred take about half a
 					millisecond). Solid's store touches only the paths written.
 				</p>
 
@@ -507,7 +501,7 @@ view! = |_|
 				</p>
 				<Code source={"import pf.Solid exposing [create_selector!, create_signal!]\n\n(picked!, set_picked!) = create_signal!(0)\nis_picked! = create_selector!(picked!)\n\n<ul>\n\t{...rows!().map(|row|\n\t\t<li key={row.id} class:picked={is_picked!(row.id)} on:click={|| set_picked!(row.id)}>{row.label}</li>\n\t)}\n</ul>"} numbers={Bool.False} />
 				<p>
-					Its source is any accessor (a signal, a memo, a store's part), and keys have its type. On the server
+					Its source is any accessor (a signal, a memo, a part of a value), and keys have its type. On the server
 					it is computed once, like a memo.
 				</p>
 
@@ -768,7 +762,8 @@ view! = |_|
 				<li>
 					<strong><code>apply</code> runs like a handler</strong>: untracked, its writes applied when it ends.
 					Every run of <code>compute</code> runs it, uncompared; to act only on a real change, read through a
-					selection: <code>{"create_effect!(|| Store.of(user!).get!(|u| u.id), |id| …)"}</code>.
+					memo: <code>{"create_effect!(|| user_id!(), |id| …)"}</code>, where
+					<code>{"user_id! = create_memo!(|| user!().id)"}</code>.
 				</li>
 				<li>
 					<strong>An effect goes with what made it</strong> (an <code>if</code> switching branch, a row
@@ -893,7 +888,7 @@ view! = |_|
 				reader it is about to change. The first load is <code>{"<Loading>"}</code>'s job; loading again is
 				<code>is_pending!</code>'s.
 			</p>
-			<Code source={"import pf.Solid exposing [create_signal!, create_memo!, refresh!, is_pending!]\n\n(page!, set_page!) = create_signal!(1.U64)\nposts! = create_memo!(|| Api.get_posts({}).with_query(\"page=\${page!().to_str()}\").read!())\n\n<Loading fallback={<p>Loading…</p>}>\n\t<ul class:stale={is_pending!(posts!)}>\n\t\t{...posts!().map(|post| <li key={post.id}>{post.title}</li>)}\n\t</ul>\n</Loading>\n<button on:click={|| refresh!(posts!)}>Refresh</button>\n<button on:click={|| set_page!(page!() + 1)}>Next page</button>\n{if (is_pending!(posts!)) <p>Updating…</p>}"} numbers={Bool.False} />
+			<Code source={"import pf.Solid exposing [create_signal!, create_memo!, refresh!, is_pending!]\n\n(page!, set_page!) = create_signal!(1.U64)\nposts! = create_memo!(|| Api.get_posts({}).with_query([(\"page\", page!().to_str())]).read!())\n\n<Loading fallback={<p>Loading…</p>}>\n\t<ul class:stale={is_pending!(posts!)}>\n\t\t{...posts!().map(|post| <li key={post.id}>{post.title}</li>)}\n\t</ul>\n</Loading>\n<button on:click={|| refresh!(posts!)}>Refresh</button>\n<button on:click={|| set_page!(page!() + 1)}>Next page</button>\n{if (is_pending!(posts!)) <p>Updating…</p>}"} numbers={Bool.False} />
 			<ul>
 				<li>
 					<strong>True</strong> while a memo the accessor reads has a value and waits for a new one, from
@@ -917,9 +912,8 @@ view! = |_|
 				</li>
 			</ul>
 			<p>
-				<code>latest!(posts!)</code> (Solid 2.0's <code>latest</code>) is the last value a memo settled at.
-				Every read here gives that already, since nothing holds writes back as Solid's transitions do; it
-				exists for code written the Solid way.
+				Solid 2.0's <code>latest</code> (the last value a memo settled at) has no name here: every read gives
+				that already, since nothing holds writes back as Solid's transitions do. Read the memo itself.
 			</p>
 			<p>
 				No live demo here: this site's static copy answers reads from files at once, so there would be
@@ -1039,10 +1033,11 @@ view! = |_|
 					resends what was sent, pending again.
 				</li>
 				<li>
-					<strong>A form's fields given ahead of time</strong> (Solid Router's <code>action.with</code>):
-					<code>{"Endpoint.url_of(Endpoint.with_fields(toggle, { id: todo.id }))"}</code> is the form's
-					<code>action</code>, its fields in the URL (<code>/todos/toggle?id=7</code>), read before the form's
-					own, with or without JavaScript. An action binds values with a closure instead.
+					<strong>A form's fields given ahead of time</strong> (Solid Router's <code>action.with</code>) are
+					its URL's query: <code>{"Endpoint.url_of(toggle.with_query([(\"id\", todo.id.to_str())]))"}</code> is the
+					form's <code>action</code> (<code>/todos/toggle?id=7</code>), its fields read before the form's own,
+					with or without JavaScript, and its submissions the endpoint's. An action binds values with a
+					closure instead.
 				</li>
 				<li>
 					<strong>Files:</strong> a form with an <code>{"<input type=\"file\">"}</code>
@@ -1199,7 +1194,7 @@ view! = |_|
 						<tr><td><code>{"const user = createMemo(() => …)"}</code></td><td><code>{"user! = create_memo!(|| …)"}</code></td></tr>
 						<tr><td><code>refresh(user)</code></td><td><code>refresh!(user!)</code></td></tr>
 						<tr><td><code>{"isPending(() => user())"}</code></td><td><code>is_pending!(user!)</code></td></tr>
-						<tr><td><code>{"latest(() => user())"}</code></td><td><code>latest!(user!)</code>, which every read already is</td></tr>
+						<tr><td><code>{"latest(() => user())"}</code></td><td><code>user!()</code>: every read gives the last settled value</td></tr>
 						<tr><td><code>{"untrack(() => base())"}</code></td><td><code>{"untrack!(|| base!())"}</code></td></tr>
 						<tr><td><code>{"<Heading text={user().name} />"}</code></td><td><code>{"<Heading text={user!().name} />"}</code>, a getter as in Solid; or <code>{"text!={user!().name}"}</code>, an accessor the child calls</td></tr>
 						<tr><td>a component that only renders its props</td><td>a pure one: <code>view</code>, no <code>!</code>, called where it is written</td></tr>
@@ -1211,9 +1206,9 @@ view! = |_|
 						<tr><td><code>{"<For each={…} keyed={(t) => t.id}>"}</code></td><td><code>{"{...ts!().map(|t| <li key={t.id}>…</li>)}"}</code></td></tr>
 						<tr><td><code>{"<For each={…} keyed={false}>"}</code></td><td><code>{"{...ts!().map_with_index(|t, i| <li key={i}>…</li>)}"}</code></td></tr>
 						<tr><td><code>{"<Repeat count={n()}>{(i) => …}</Repeat>"}</code></td><td><code>{"<Repeat count!={n!()}>{|i| …}</Repeat>"}</code></td></tr>
-						<tr><td><code>{"const [state, setState] = createStore(init)"}</code></td><td><code>{"(state, set_state!) = create_store!(init)"}</code></td></tr>
-						<tr><td><code>{"state.user.name"}</code></td><td><code>{"state.get!(|s| s.user.name)"}</code></td></tr>
-						<tr><td><code>{"setState((s) => { s.filter = \"done\" })"}</code></td><td><code>{"set_state!(|s| { ..s, filter: Done })"}</code></td></tr>
+						<tr><td><code>{"const [state, setState] = createStore(init)"}</code></td><td><code>{"(state!, set_state!) = create_signal!(init)"}</code></td></tr>
+						<tr><td><code>{"state.user.name"}</code>, read by its part</td><td><code>{"name! = create_memo!(|| state!().user.name)"}</code>, <code>{"name!()"}</code></td></tr>
+						<tr><td><code>{"setState((s) => { s.filter = \"done\" })"}</code></td><td><code>{"update!(state!, set_state!, |s| { ..s, filter: Done })"}</code></td></tr>
 						<tr><td><code>{"const isPicked = createSelector(picked)"}</code>, <code>{"isPicked(row.id)"}</code></td><td><code>{"is_picked! = create_selector!(picked!)"}</code>, <code>{"is_picked!(row.id)"}</code></td></tr>
 						<tr><td><code>{"const PicksContext = createContext()"}</code></td><td><code>{"picks_context = create_context()"}</code></td></tr>
 						<tr><td><code>{"<PicksContext value={store}>"}</code></td><td>the same</td></tr>
@@ -1235,7 +1230,7 @@ view! = |_|
 						<tr><td><code>{"const move = useAction(moveAction); move(card, day)"}</code></td><td><code>{"move! = use_action!(Api.post_move({}))"}</code>, <code>{"move!({ card, day })"}</code>, in a handler</td></tr>
 						<tr><td><code>useSubmissions(moveAction)</code></td><td><code>{"moves = use_submissions!(Api.post_move({}))"}</code>, <code>{"moves.all!()"}</code> as records</td></tr>
 						<tr><td><code>{"const [cards, setCards] = createOptimistic(() => board())"}</code>, written in the action</td><td><code>{"(cards!, set_cards!) = create_optimistic!(|| board.read!())"}</code>, written in the handler that sends it; or derived: <code>{"create_memo!(|| moves.pending_inputs!().fold(board.read!(), moved))"}</code></td></tr>
-						<tr><td><code>{"<form action={toggle.with(todo.id)} method=\"post\">"}</code></td><td><code>{"<form action={Endpoint.url_of(Endpoint.with_fields(toggle, { id: todo.id }))} method=\"post\">"}</code></td></tr>
+						<tr><td><code>{"<form action={toggle.with(todo.id)} method=\"post\">"}</code></td><td><code>{"<form action={Endpoint.url_of(toggle.with_query([(\"id\", todo.id.to_str())]))} method=\"post\">"}</code></td></tr>
 						<tr><td><code>submission.retry()</code></td><td><code>{"submission.retry!()"}</code>, <code>{"moves.retry!(id)"}</code></td></tr>
 						<tr><td><code>{"return json(card, { revalidate: getBoard.key })"}</code></td><td><code>{"Router.revalidate!([Endpoint.url_of(Api.get_board({}))])"}</code>, in the endpoint's handler</td></tr>
 						<tr><td><code>{"const navigate = useNavigate(); navigate(\"/blog/hello\", { replace: true })"}</code></td><td><code>{"navigate_with!(Paths.blog_slug({ slug: \"hello\" }), { replace: Bool.True, scroll: Bool.True })"}</code>, in a handler; a plain <code>{"<a href>"}</code> navigates in place, as Solid Router's does</td></tr>
@@ -1297,10 +1292,11 @@ view! = |_|
 					Roc can't tell which signal a setter writes.
 				</li>
 				<li>
-					<strong>Signals don't compare.</strong> A signal may hold functions, which Roc can't compare, so a
-					write always runs its readers (Solid skips an equal one). Memos and
-					<a href="#stores">store selections</a> compare with <code>==</code>. Keep state nothing shows (the
-					snake's time since its last move) in a signal nothing reads.
+					<strong>Values compare with <code>==</code></strong>, not by identity: Roc's values have none. An
+					equal write to a signal runs nothing, and a memo computed again to an equal value tells no one, as
+					Solid's do, so what they hold is data (a type of one's own needs its <code>is_eq</code>). A value
+					that doesn't compare, a timer's <code>clear!</code>, goes in
+					<code>{"create_signal_with!(value, { equals: |_, _| Bool.False })"}</code>.
 				</li>
 			</ul>
 
@@ -1351,7 +1347,7 @@ view! = |_|
 				<div class="roadmap-done">
 					<h3>Works now</h3>
 					<ul>
-						<li>Signals and <code>update!</code>, memos compared by <code>==</code>, <code>refresh!</code>, <code>is_pending!</code>, <code>latest!</code>, <code>untrack!</code></li>
+						<li>Signals and <code>update!</code>, memos compared by <code>==</code>, <code>refresh!</code>, <code>is_pending!</code>, <code>untrack!</code></li>
 						<li>Holes in text, attributes, classes and styles; static when nothing they read changes</li>
 						<li>Pure and effectful components; getter and accessor props; <code>{"{...rest}"}</code></li>
 						<li>Warnings for a value read once in a body, an arm or a row</li>
@@ -1376,9 +1372,8 @@ view! = |_|
 				<div class="roadmap-later">
 					<h3>Not yet</h3>
 					<ul>
-						<li>Derived stores and projections (<code>createStore(fn, seed)</code>, <code>createProjection</code>); a memo does for now</li>
-						<li><code>createOptimisticStore</code>; <code>reconcile</code> and <code>storePath</code></li>
-						<li>Store writes that touch only the paths written (each write runs every live selection)</li>
+						<li>Stores (<code>createStore</code>, <code>createProjection</code>, <code>createOptimisticStore</code>): a signal and a memo of each part do what a store's reads do</li>
+						<li>Writes that touch only the paths written (each write computes every memo of the value again)</li>
 						<li>Finer reads within a row (a changed item reruns all its row's holes)</li>
 						<li>A dev warning for a value read once in a helper function or at a <code>.map</code> row's top</li>
 						<li>Dragging by keyboard (offer another way, as the planner's menus do)</li>

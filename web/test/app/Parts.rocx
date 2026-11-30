@@ -1,0 +1,78 @@
+import pf.Html
+import pf.Repeat
+import pf.Solid exposing [create_memo!, create_signal!, update!]
+
+## A state of many parts read by parts, for the tests (`parts_app.roc`), as D-053's stores read it
+## until D-171: one signal of a filter, a count and a list of todos, each part a memo read by its
+## own hole (computed again to an equal value, it tells no one, D-109), a `.map` of the items, writes
+## from handlers (two `update!`s in one, composing), a handler reading the newest, a memo over a
+## memo, and a grid of many memos of one signal, one cell written at a time. And a signal's updates
+## (D-094): two `update!`s in one handler compose, two writes from its read don't, an update after
+## a write starts from it, and a read after an update is the value before.
+Parts := [].{
+	Todo : { id : U64, title : Str, done : Bool }
+
+	view! : {} => Html
+	view! = |{}| {
+		(todos!, set_todos!) = create_signal!({ filter: "all", count: 0.U64, items: Parts.start })
+		change! = |change| update!(todos!, set_todos!, change)
+		filter! = create_memo!(|| todos!().filter)
+		count! = create_memo!(|| todos!().count)
+		open! = create_memo!(|| todos!().items.keep_if(|t| !t.done).len())
+		items! = create_memo!(|| todos!().items)
+		(seen!, set_seen!) = create_signal!(0.U64)
+		total! = create_memo!(|| count!() * 10)
+		tens! = create_memo!(|| total!() // 10)
+		(grid!, set_grid!) = create_signal!({ cells: List.repeat(0.U64, 400), turn: 0.U64 })
+		(n!, set_n!) = create_signal!(0.U64)
+		(before!, set_before!) = create_signal!(0.U64)
+		add! = |by| update!(n!, set_n!, |was| was + by)
+		<div>
+			<button class="filter" on:click={|| change!(|s| { ..s, filter: if (s.filter == "all") "open" else "all" })}>Filter</button>
+			<button class="count" on:click={|| change!(|s| { ..s, count: s.count + 1 })}>Count</button>
+			<button class="both" on:click={|| {
+				change!(|s| { ..s, count: s.count + 1 })
+				change!(|s| { ..s, count: s.count + 1, filter: "both" })
+			}}>Both</button>
+			<button class="toggle" on:click={|| change!(|s| { ..s, items: s.items.map(|t| if (t.id == 2) { ..t, done: !t.done } else t) })}>Toggle</button>
+			<button class="add" on:click={|| change!(|s| { ..s, items: s.items.append({ id: s.items.len() + 1, title: "Todo ${(s.items.len() + 1).to_str()}", done: Bool.False }) })}>Add</button>
+			<button class="same" on:click={|| change!(|s| { ..s, items: s.items.map(|t| { ..t, title: t.title }) })}>Same</button>
+			<button class="seen" on:click={|| set_seen!(todos!().count)}>Seen</button>
+			<button class="cell" on:click={|| update!(grid!, set_grid!, |g| { ..g, cells: g.cells.update(g.turn % 400, |n| n + 1) ?? g.cells, turn: g.turn + 7 })}>Cell</button>
+			<button class="updates" on:click={|| {
+				add!(1)
+				add!(1)
+				set_before!(n!())
+			}}>Two updates</button>
+			<button class="reads" on:click={|| {
+				set_n!(n!() + 1)
+				set_n!(n!() + 1)
+			}}>Two writes</button>
+			<button class="after" on:click={|| {
+				set_n!(10)
+				add!(5)
+			}}>A write, then an update</button>
+			<p class="filter">{filter!()}</p>
+			<p class="count">{count!().to_str()}</p>
+			<p class="open">{open!().to_str()}</p>
+			<p class="seen">{seen!().to_str()}</p>
+			<p class="tens">{tens!().to_str()}</p>
+			<p class="n">{n!().to_str()}</p>
+			<p class="before">{before!().to_str()}</p>
+			<ul>
+				{...items!().map(|todo|
+					<li key={todo.id} class:done={todo.done}>{todo.title}</li>
+				)}
+			</ul>
+			<div class="grid">
+				<Repeat count!={400}>{|at| {
+					cell! = create_memo!(|| grid!().cells.get(at) ?? 0)
+					<i>{cell!().to_str()}</i>
+				}}</Repeat>
+			</div>
+		</div>
+	}
+
+	start : List(Parts.Todo)
+	start = [{ id: 1, title: "Todo 1", done: Bool.False }, { id: 2, title: "Todo 2", done: Bool.False }, { id: 3, title: "Todo 3", done: Bool.True }]
+}

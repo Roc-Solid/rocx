@@ -1,7 +1,7 @@
 import Text
 
-## Code an app may still have from APIs Roc Solid has taken away (D-170), each found at its line
-## with what to write instead. `rocx build` (and so `rocx check`) says these before the compiler
+## Code an app may still have from APIs Roc Solid has taken away (D-170, D-171), each found at its
+## line with what to write instead. `rocx build` (and so `rocx check`) says these before the compiler
 ## does, whose errors (a module the platform doesn't expose, a field the program doesn't have) don't
 ## say what replaced them. A line of comment is passed over.
 Retired := [].{
@@ -47,7 +47,14 @@ retired_in : Str, Str -> List(Str)
 retired_in = |line, http| {
 	fetch = "Http's API from before fetch! is gone (D-170): Http.fetch!(url, init), whose headers are { name, value } records and whose answer is an Http.Response (server/README.md, \"Requests to other servers\")"
 	old_http = if (http.is_empty()) [] else ["send!(", "send_request!(", "defaults", "post_form(", "post_json(", "with_header(", "get(", "header(", "text(", "Request", "Opts"].map(|name| "${http}.${name}")
+	store = "stores are gone (D-171): a signal of the whole (create_signal!) and a memo of each part read (create_memo!(|| todos!().filter)), which tells its readers only when that part changes"
 	checks = [
+		(["import pf.Store", "create_store!", "Solid.create_store!"], store),
+		(["import pf.Call"], "Call is gone (D-171): an endpoint's own methods send it and listen to it (Api.post_x({}).send!(arg), Api.events_x({}).listen!(heard!))"),
+		(["Search.here"], "Search.here is the platform's own (D-171): search = use_search_params!({}) (import pf.Router exposing [use_search_params!])"),
+		(["Solid.latest!"].concat(if (line.starts_with("import pf.Solid")) ["latest!"] else []), "latest! is gone (D-171): read the accessor itself (read!()); a memo read again shows its last value meanwhile"),
+		([".with_fields(", "Endpoint.base_of("], "with_fields and base_of are gone (D-171): a form's fields given ahead of time are a query, action={Endpoint.url_of(toggle.with_query([(\"id\", id)]))}; its submissions are the endpoint's (Endpoint.url_of)"),
+		(["}).with_query(\"", ".with_query(Search.text(", ".with_query(Router.location!({}).query)"], "with_query takes pairs now (D-171), each encoded: with_query([(\"q\", q)]); the page's own query is use_search_params!({}).all!()"),
 		(["import pf.OpenApi"], "OpenApi is a package now (D-170): name it in the app's header, openapi: \"…/packages/openapi/main.roc\", and import openapi.OpenApi"),
 		(["import pf.HttpResponse"], "HttpResponse is Http.Response now (D-170): import pf.Http and name Http.Response"),
 		(["logs: { format:", "logs: {format:"], "the program has no logs field now (D-170): ROCX_LOG=json or ROCX_LOG=pretty sets the log's format where the server runs, else it is pretty on a terminal and JSON elsewhere"),
@@ -58,18 +65,23 @@ retired_in = |line, http| {
 	checks.keep_if(|(words, _)| words.any(|word| has_word(line, word))).map(|(_, said)| said)
 }
 
-## Whether `word` is in `line` where a name starts (not inside a longer name: `MyHttp.get(`).
+## Whether `word` is in `line` where a name starts (not inside a longer name: `MyHttp.get(`). A
+## word that starts with `.` is a method's call, anywhere (`board.with_fields(`).
 has_word : Str, Str -> Bool
 has_word = |line, word|
-	match line.split_first(word) {
-		Ok({ before, after }) => {
-			last = before.to_utf8().last() ?? ' '
-			starts = !(Text.is_word(last) or last == '.')
-			# A name that goes on past `word` (`Http.defaults_for`) is another.
-			ends = word.ends_with("(") or !Text.is_word(after.to_utf8().first() ?? ' ')
-			if (starts and ends) Bool.True else has_word(after, word)
+	if word.starts_with(".") {
+		line.contains(word)
+	} else {
+		match line.split_first(word) {
+			Ok({ before, after }) => {
+				last = before.to_utf8().last() ?? ' '
+				starts = !(Text.is_word(last) or last == '.')
+				# A name that goes on past `word` (`Http.defaults_for`) is another.
+				ends = !Text.is_word(word.to_utf8().last() ?? ' ') or !Text.is_word(after.to_utf8().first() ?? ' ')
+				if (starts and ends) Bool.True else has_word(after, word)
+			}
+			Err(_) => Bool.False
 		}
-		Err(_) => Bool.False
 	}
 
 expect Retired.problems("import pf.OpenApi\n\nx = 1\n").map(|found| found.line) == [1]
@@ -83,3 +95,18 @@ expect Retired.problems("import pf.Http\n\nres : Http.Response\nres = Http.fetch
 # An app's own module called Http: its `get` and `Request` are its own.
 expect Retired.problems("import Http\n\nrequest : Http.Request\nrequest = Http.get(url, [])\n").is_empty()
 expect Retired.problems("import pf.Http\n\nx = MyHttp.get(1)\ny = Http.defaults_for(2)\n").is_empty()
+expect Retired.problems("import pf.Store\n\nat = Store.of(read!)\n").map(|found| found.line) == [1]
+expect Retired.problems("(todos, set_todos!) = Solid.create_store!({ items: [] })\n").len() == 1
+# An app's own module called Store is its own.
+expect Retired.problems("import Store\n\nids = Store.ids!({})\n").is_empty()
+expect Retired.problems("import pf.Call\n").len() == 1
+expect Retired.problems("picked! = || Search.here.get!(\"game\") ?? \"\"\n").len() == 1
+expect Retired.problems("import pf.Solid exposing [create_memo!, latest!]\n\nx = latest!(sum!)\n").map(|found| found.line) == [1]
+expect Retired.problems("x = Solid.latest!(sum!)\ny = phone_latest!(1)\nz = signal_latest!(2)\n").map(|found| found.line) == [1]
+expect Retired.problems("<form action={Endpoint.url_of(toggle.with_fields({ id: 7 }))}>\n").len() == 1
+expect Retired.problems("url = Endpoint.base_of(toggle)\n").len() == 1
+expect Retired.problems("r! = create_memo!(|| Api.get_x({}).with_query(\"days=7\").read!())\n").len() == 1
+# An app's own with_query of a URL is its own.
+expect Retired.problems("url = Http.with_query(\"https://example.com/auth\", [(\"state\", state)])\n").is_empty()
+expect Retired.problems("r! = create_memo!(|| Api.get_x({}).with_query(Router.location!({}).query).read!())\n").len() == 1
+expect Retired.problems("r! = create_memo!(|| stats.with_query([(\"days\", days!())]).read!())\n").is_empty()

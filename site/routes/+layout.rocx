@@ -1,6 +1,6 @@
 import pf.Html
 import pf.Router
-import pf.Store
+import pf.Solid exposing [create_memo!]
 import ../Facts
 import ../Ui/Nav
 import ../Ui/Topbar
@@ -17,18 +17,21 @@ import ../Generated/Styles
 ## this part's pages, what is on this one, and the footer with what the build measured. `meta` is the
 ## page's (its title, description and contents); where it is, the location's (`Router.location!`);
 ## the facts the build measured, the server's (`Facts.facts!`). Each part is a component of the
-## site's design system (site/Ui), with its stories. Where it is is read where it is used, each
-## part of it a selection of a store of the path (D-053), which tells its readers only when that
-## part changes: so a navigation keeps the layout (D-040), the sidebar is kept within a part, and
-## the bar, the pager and what is on the page are made again only when what they show changes.
+## site's design system (site/Ui), with its stories. What each part shows of where it is is a memo
+## of the path, which tells its readers only when what it computes changes (D-109): so a navigation
+## keeps the layout (D-040), the sidebar is kept within a part, and the bar, the pager and what is
+## on the page are made again only when what they show changes.
 view! = |{ meta, children, .. }| {
 	facts = Facts.facts!({})
-	at = Store.of(|| Router.location!({}).path)
+	path! = create_memo!(|| Router.location!({}).path)
 	# A story (a dev build's, at /__rocx/stories/…) is the component and nothing around it: no bar,
 	# no pager and no footer, in the front page's frame.
-	story! = || at.get!(Nav.is_story)
+	story! = create_memo!(|| Nav.is_story(path!()))
 	# The front page is Roc Solid's, in no part: no sidebar, and no part current in the bar.
-	landing! = || at.get!(Nav.is_landing)
+	landing! = create_memo!(|| Nav.is_landing(path!()))
+	current! = create_memo!(|| Nav.current_of(path!()))
+	section! = create_memo!(|| Nav.section_of(path!()))
+	neighbours! = create_memo!(|| Nav.neighbours(path!()))
 	<>
 		<!doctype html>
 		<html lang="en" data-rocx-transitions>
@@ -45,12 +48,12 @@ view! = |{ meta, children, .. }| {
 			</head>
 			<body>
 				<SkipLink />
-				{if (story!()) <></> else <Topbar sections={Nav.sections} current={at.get!(Nav.current_of)} landing={landing!()} />}
+				{if (story!()) <></> else <Topbar sections={Nav.sections} current={current!()} landing={landing!()} />}
 				<Frame landing={landing!()}>
-					{if (landing!()) <></> else <Sidebar title={at.get!(|path| Nav.section_of(path).name)} groups={at.get!(|path| Nav.section_of(path).groups)} path={at.get!(|path| path)} />}
+					{if (landing!()) <></> else <Sidebar title={section!().name} groups={section!().groups} path={path!()} />}
 					<main id="content">
 						{...children}
-						{if (story!()) <></> else <Pager previous={at.get!(Nav.neighbours).previous} next={at.get!(Nav.neighbours).next} />}
+						{if (story!()) <></> else <Pager previous={neighbours!().previous} next={neighbours!().next} />}
 					</main>
 					{if (landing!() or meta.toc.is_empty()) <></> else <Toc links={meta.toc} />}
 				</Frame>

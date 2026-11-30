@@ -591,7 +591,7 @@ struct Submission {
 #[derive(Clone, Default)]
 struct Sent {
     method: String,
-    /// Where it goes, when not its endpoint's path (a form's URL with fields, `with_fields`).
+    /// Where it goes, when not its endpoint's path (a form's URL with fields in its query).
     url: Option<String>,
     headers: Vec<(String, String)>,
     body: String,
@@ -607,7 +607,8 @@ struct Transition {
 }
 
 /// A signal's optimistic writes, each with its transition, and its value before them (`hold`).
-/// While held, the signal shows the latest write.
+/// While held, the signal shows the latest write; it is let go of once every transition that wrote
+/// it is over (`end_transition`).
 struct Held {
     base: Callable,
     writes: Vec<(Callable, u64)>,
@@ -5219,8 +5220,8 @@ fn posted_to(posts: &[String], action: &str) -> bool {
 }
 
 /// The endpoint a form posting to `action` (a path from the app's root, with its query) is sent to
-/// (D-095): one a component asks for by that URL, or by its URL with fields
-/// after it (`with_fields`, the longest), or else one of the app's that takes a POST, kept by its
+/// (D-095): one a component asks for by that URL, or by its URL with fields after it (a query
+/// given ahead of time, the longest), or else one of the app's that takes a POST, kept by its
 /// path (its query is fields); `None` for the browser's.
 fn form_key(actions: &HashMap<String, u32>, posts: &[String], action: &str) -> Option<String> {
     if actions.contains_key(action) {
@@ -5236,7 +5237,7 @@ fn form_key(actions: &HashMap<String, u32>, posts: &[String], action: &str) -> O
 
 /// A form submitted (`submitted`): its named fields (and its button's, if it has a name),
 /// URL-encoded. One posting to one of the app's endpoints (D-095), or to one a component reads the
-/// submission of (`with_fields` URLs too), is sent by the host: as the runtime's if a component reads
+/// submission of (with fields in its URL's query too), is sent by the host: as the runtime's if a component reads
 /// it, else as a plain form (D-118). Any other is the browser's, which a phone does as a navigation
 /// (D-138): a GET form goes to its URL with its fields as the query, a POST's answer (its redirect
 /// followed) is the page the app goes to.
@@ -5611,7 +5612,7 @@ pub(crate) fn submission_redirected(key: &str, entry: u64, plain: bool, keys: Op
 // ---- Optimistic values (`create_optimistic!`, D-054) ----
 
 /// An optimistic write: the signal shows it, held (with its value before any, `base`) until its
-/// transition ends; the latest held shows (`hold`).
+/// transition ends, and every other that wrote the signal too; the latest held shows (`hold`).
 fn hold(signal: u64, value: Callable) {
     with(|engine| {
         let Some(transition) = engine.transition else {
@@ -5639,8 +5640,11 @@ fn hold(signal: u64, value: Callable) {
     });
 }
 
-/// A transition is over: its writes are undone, each signal showing the latest still held, or its
-/// value before them (`endTransition`).
+/// A transition is over: each signal it wrote shows its value before the writes again, unless
+/// another transition still open wrote it too. Writes to one value from several transitions are one
+/// guess (Solid 2.0 entangles them, its RULES-DERIVED's D-33): the latest shows until the last of
+/// them ends, so a later write, which may have been made from an earlier one, never gives way to
+/// the earlier one alone (`endTransition`).
 fn end_transition(transition: u64) {
     with(|engine| {
         let Some(open) = engine.transitions.remove(&transition) else { return };
@@ -5648,22 +5652,17 @@ fn end_transition(transition: u64) {
             engine.transition = None;
         }
         for signal in open.signals {
+            let entangled = engine.held.get(&signal).is_some_and(|held| held.writes.iter().any(|(_, of)| engine.transitions.contains_key(of)));
+            if entangled {
+                continue;
+            }
             // Gone with its part: its writes were let go of then.
-            let Some(mut held) = engine.held.remove(&signal) else { continue };
-            let mut kept = Vec::new();
-            for (write, of) in held.writes.drain(..) {
-                if of == transition {
-                    roc::release(write);
-                } else {
-                    kept.push((write, of));
-                }
+            let Some(held) = engine.held.remove(&signal) else { continue };
+            // The signal holds the latest write, one of these: it is let go of with them.
+            for (write, _) in held.writes {
+                roc::release(write);
             }
-            let shown = kept.last().map(|(write, _)| *write).unwrap_or(held.base);
-            engine.signals.insert(signal, shown);
-            if !kept.is_empty() {
-                held.writes = kept;
-                engine.held.insert(signal, held);
-            }
+            engine.signals.insert(signal, held.base);
             engine.schedule_observers(&Source::Signal(signal));
         }
     });
@@ -5972,17 +5971,8 @@ pub fn memo_done(value: Callable, same: bool) {
     });
 }
 
-/// Whether the running computation tracks its reads, and so runs again when they change: a
-/// store's selection is made only then (`tracking!`, D-053).
-pub fn tracking() -> bool {
-    with(|engine| match engine.current {
-        Some(Current::Comp(id)) => engine.comps.get(&id).is_some_and(|comp| !comp.untracked && comp.kind != CompKind::Component && comp.making.as_ref().is_some_and(|making| making.untracked == 0)),
-        _ => false,
-    })
-}
-
-/// The running memo's value, for a store's selection to compare its new one with, or `fallback`
-/// when it has none yet (or failed) (`memo_last!`, D-053).
+/// The running memo's value, for `create_memo!` to compare its new one with (D-109), or `fallback`
+/// when it has none yet (or failed) (`memo_last!`).
 pub fn memo_last(fallback: Callable) -> Callable {
     with(|engine| {
         engine.counts.selections += 1;
@@ -6435,7 +6425,7 @@ mod tests {
         let actions: HashMap<String, u32> = [("/asked".to_string(), 1)].into_iter().collect();
         let key = |action: &str| form_key(&actions, &posts, action);
         assert_eq!(key("/notes").as_deref(), Some("/notes"));
-        assert_eq!(key("/items/3?star=yes").as_deref(), Some("/items/3"), "kept by its path: its query is fields (with_fields')");
+        assert_eq!(key("/items/3?star=yes").as_deref(), Some("/items/3"), "kept by its path: its query is fields");
         assert_eq!(key("/items/3/more"), None);
         assert_eq!(key("/").as_deref(), Some("/"));
         assert_eq!(key("/asked?id=7").as_deref(), Some("/asked"), "an endpoint a component asks for, with fields after its URL");

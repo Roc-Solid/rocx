@@ -1,4 +1,4 @@
-# Recorded from web-engine on the ci-green branch, 2026-11-29: runtime.js's documents but for the engine's labels: a <Show> whose case reads nothing that changes is static and has no comments, as the server writes none (D-052)
+# Recorded from web-engine at 09e43e143e and changes
 ## load
 <div>
   <button class="add">
@@ -14,9 +14,6 @@
     "1"
   " "
   <p class="sum">
-    "11"
-  " "
-  <p class="latest">
     "11"
   " "
   <p class="badges">
@@ -65,9 +62,6 @@
   <p class="sum">
     "12"
   " "
-  <p class="latest">
-    "12"
-  " "
   <p class="badges">
     <span class="badge" data-tone="calm">
       "fixed"
@@ -114,9 +108,6 @@
   <p class="sum">
     "12"
   " "
-  <p class="latest">
-    "12"
-  " "
   <p class="badges">
     <span class="badge" data-tone="calm">
       "fixed"
@@ -161,9 +152,6 @@
     "1"
   " "
   <p class="sum">
-    "23"
-  " "
-  <p class="latest">
     "23"
   " "
   <p class="badges">

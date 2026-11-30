@@ -126,7 +126,7 @@ Router := [].{
 	##     <form method="post" action={Endpoint.url_of(join)}>…</form>
 	use_submission! : Endpoint(context, arg, result) => Submission(arg, result)
 	use_submission! = |endpoint| {
-		url = Endpoint.base_of(endpoint)
+		url = Endpoint.url_of(endpoint)
 		Host.action!(url)
 		Submission.of(url, Endpoint.form_of(endpoint))
 	}
@@ -139,7 +139,7 @@ Router := [].{
 	##     <p class:saving={moves.pending!()}>…</p>
 	use_submissions! : Endpoint(context, arg, result) => Submissions(arg, result)
 	use_submissions! = |endpoint| {
-		url = Endpoint.base_of(endpoint)
+		url = Endpoint.url_of(endpoint)
 		Host.action!(url)
 		Submissions.of(url, Endpoint.form_of(endpoint))
 	}

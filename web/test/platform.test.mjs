@@ -65,7 +65,7 @@ if (!skip) {
 		["untracked-dev", join(out, "dev-app", "main.roc"), "dev"],
 		["render-effects", join(here, "app", "render_effects_app.roc"), "dev"],
 		["control", join(here, "app", "control_app.roc"), "dev"],
-		["stores", join(here, "app", "stores_app.roc"), "dev"],
+		["parts", join(here, "app", "parts_app.roc"), "dev"],
 		["rows", join(here, "app", "rows_app.roc"), "dev"],
 		["shortcuts", join(here, "app", "shortcuts_app.roc"), "dev"],
 		["glides", join(here, "app", "glides_app.roc"), "dev"],
@@ -600,13 +600,13 @@ window.hydrated = true;
 		}
 	});
 
-	test("untrack!, latest! and static holes (D-052): a hole whose reads are untracked, and a component's holes and attributes given constants, are written without comments and adopted as text, strictly; untrack! in a memo and a body; latest! is the memo's value; a dev build warns of a read in a component's body, once a place, and untrack! silences it", async () => {
+	test("untrack! and static holes (D-052): a hole whose reads are untracked, and a component's holes and attributes given constants, are written without comments and adopted as text, strictly; untrack! in a memo and a body; a dev build warns of a read in a component's body, once a place, and untrack! silences it", async () => {
 		const load = async (name) => {
 			const wasm = readFileSync(join(out, `${name}.wasm`));
 			return { wasm, html: (await Engine.load(wasm)).renderToString({ path: "/" }).html };
 		};
 		const { wasm, html } = await load("untracked");
-		assert.ok(html.includes(`<p class="tracked"><!--x-->1<!--/x--></p> <p class="untracked">1</p> <p class="sum"><!--x-->11<!--/x--></p> <p class="latest"><!--x-->11<!--/x--></p>`), "a hole that reads only inside untrack! is static: no comments");
+		assert.ok(html.includes(`<p class="tracked"><!--x-->1<!--/x--></p> <p class="untracked">1</p> <p class="sum"><!--x-->11<!--/x--></p>`), "a hole that reads only inside untrack! is static: no comments");
 		assert.ok(html.includes(`<span class="badge" data-tone="calm">fixed<b>!</b></span>`), "given constants, a component's text and markup holes are static");
 		assert.ok(html.includes(`<span class="badge" data-tone="loud"><!--x-->n1<!--/x--><!--show--><i>.</i><!--/show--></span>`), "given what changes, they are holes, and an if the part its branch makes (D-070)");
 		assert.ok(html.includes(`<p class="start">1 <!--x-->1<!--/x--> <!--x-->1<!--/x--></p>`));
@@ -630,13 +630,13 @@ window.hydrated = true;
 			await tab.wait("window.hydrated === true", 3000);
 			assert.deepEqual(tab.console, [], "hydrated strictly, the static holes taken as text; no warning in a build that isn't a dev one");
 			assert.equal(await tab.eval("window.runtime.stats.patches"), 0, "nothing patched");
-			const shown = () => tab.eval(`["tracked", "untracked", "sum", "latest"].map((name) => document.querySelector("p." + name).textContent).concat([...document.querySelectorAll(".badge, .start")].map((node) => node.textContent))`);
+			const shown = () => tab.eval(`["tracked", "untracked", "sum"].map((name) => document.querySelector("p." + name).textContent).concat([...document.querySelectorAll(".badge, .start")].map((node) => node.textContent))`);
 			await tab.eval(`window.patched = []; window.runtime.observer = { patch: ({ node }) => window.patched.push((node.nodeType === 1 ? node : node.parentElement)?.className) }`);
 			await tab.eval(`document.querySelector(".flag").kept = true`);
 			await tab.click(".add");
 			await tab.wait(`document.querySelector("p.tracked").textContent === "2"`);
-			assert.deepEqual(await shown(), ["2", "1", "12", "12", "fixed!", "n2!", "1 1 2", "1 1 2"], "untracked: once; the memo follows count, not base; the start read once in the body and through untrack!");
-			assert.deepEqual(await tab.eval("window.patched.sort()"), ["badge", "badge", "latest", "start", "start", "sum", "tracked"], "only holes that read what changed; the static ones have nothing to run");
+			assert.deepEqual(await shown(), ["2", "1", "12", "fixed!", "n2!", "1 1 2", "1 1 2"], "untracked: once; the memo follows count, not base; the start read once in the body and through untrack!");
+			assert.deepEqual(await tab.eval("window.patched.sort()"), ["badge", "badge", "start", "start", "sum", "tracked"], "only holes that read what changed; the static ones have nothing to run");
 			assert.equal(await tab.eval(`document.querySelector(".flag").kept`), true, "a memo computed again to the same value tells no one (D-109): the view given it isn't made again");
 			await tab.eval(`window.patched = []`);
 			await tab.click(".same");
@@ -645,7 +645,7 @@ window.hydrated = true;
 			await tab.click(".rebase");
 			await tab.click(".add");
 			await tab.wait(`document.querySelector("p.tracked").textContent === "3"`);
-			assert.deepEqual((await shown()).slice(0, 4), ["3", "1", "23", "23"], "the memo read base untracked: it took the new base when count changed");
+			assert.deepEqual((await shown()).slice(0, 3), ["3", "1", "23"], "the memo read base untracked: it took the new base when count changed");
 			assert.deepEqual(tab.errors, []);
 			const devTab = await browser.page();
 			await devTab.goto(`${site.url}/dev`);
@@ -654,7 +654,7 @@ window.hydrated = true;
 			await devTab.wait(`document.querySelector("p.tracked").textContent === "2"`);
 			assert.equal(devTab.console.length, 1, `one warning, for two <Start>s: ${JSON.stringify(devTab.console)}`);
 			assert.equal(devTab.console[0].type, "warning");
-			assert.match(devTab.console[0].text, /web\/test\/build\/dev-app\/Untracked\.rocx:53:11 reads a value that changes \(a signal, a memo or a prop\) in a component's body/, "said where: `first = start`; `untrack!(|| start)` isn't");
+			assert.match(devTab.console[0].text, /web\/test\/build\/dev-app\/Untracked\.rocx:52:11 reads a value that changes \(a signal, a memo or a prop\) in a component's body/, "said where: `first = start`; `untrack!(|| start)` isn't");
 			assert.deepEqual(devTab.errors, []);
 		} finally {
 			await site.close();
@@ -825,31 +825,31 @@ window.hydrated = true;
 		return { tab, site, html };
 	}
 
-	test("stores (D-053): a store's parts, each read by its own hole, run again only when that part changes, compared with ==; a write runs the store's live selections once each, and no more as writes go on; two writes in one handler compose; a handler reads the newest; a signal's update!s compose (D-094); Store.of over a memo; a <For compared> of a store's list patches one row; four hundred selections of one store stay cheap; rendered as the server would and hydrated strictly", async () => {
-		const { tab, site, html } = await hydrated("stores");
+	test("a value read by parts (D-171, as D-053's stores were): each part a memo of one signal, read by its own hole, runs again only when that part changes, compared with ==; a write computes the value's memos once each, and no more as writes go on; an equal write tells no one; two update!s in one handler compose; a handler reads the newest; a signal's update!s compose (D-094); a memo over a memo; a .map's row patched alone; four hundred memos of one signal stay cheap; rendered as the server would and hydrated strictly", async () => {
+		const { tab, site, html } = await hydrated("parts");
 		try {
 			assert.ok(html.includes(`<p class="filter"><!--x-->all<!--/x--></p> <p class="count"><!--x-->0<!--/x--></p> <p class="open"><!--x-->2<!--/x--></p>`), "the server reads each part once");
 			assert.deepEqual(tab.console, [], "hydrated strictly");
 			const shown = () => tab.eval(`["filter", "count", "open", "seen", "tens"].map((name) => document.querySelector("p." + name).textContent).concat([...document.querySelectorAll("li")].map((li) => li.className + ":" + li.textContent))`);
-			// A list written equal to itself: the store's live selections run, each once, and nothing else.
+			// A value written equal to itself: the signal tells no one (D-145), so nothing runs.
 			const same = await tab.eval(`window.step("button.same")`);
-			const live = same.selections;
-			assert.deepEqual([same.patched, same.runs, live], [[], 5, 5], "five parts are read where they are tracked (the filter, the count, the open ones, the .map's list, the memo's count): five selections run, and nothing else");
+			assert.deepEqual([same.patched, same.runs, same.selections], [[], 0, 0], "an equal write: nothing runs");
 			const filter = await tab.eval(`window.step("button.filter")`);
 			assert.deepEqual(filter.patched, ["filter"], "only the filter's hole: every other part is what it was");
-			assert.deepEqual([filter.selections, filter.runs], [live + 1, live + 2], "the selections, the one hole whose part changed, and the selection it made anew as it ran again (a selection is its reader run's)");
+			const live = filter.selections;
+			assert.deepEqual([live, filter.runs], [4, 5], "the four memos of the value (the filter, the count, the open ones, the items), and the one hole whose part changed");
 			const count = await tab.eval(`window.step("button.count")`);
-			assert.deepEqual(count.patched, ["count", "tens"], "the count's hole, and through the memo that reads it, Store.of's part");
-			assert.ok(count.selections > live, "the store's selections, then those its readers that ran again made anew (a selection is its reader run's)");
+			assert.deepEqual(count.patched, ["count", "tens"], "the count's hole, and through the memos over it, the tens'");
+			assert.deepEqual([count.selections, count.runs], [live + 2, live + 4], "the value's memos, and the two memos over the count, each with its hole");
 			const both = await tab.eval(`window.step("button.both")`);
 			assert.deepEqual(both.patched, ["count", "filter", "tens"]);
-			assert.deepEqual((await shown()).slice(0, 5), ["both", "3", "2", "0", "3"], "two writes in one handler: the second given what the first made");
+			assert.deepEqual((await shown()).slice(0, 5), ["both", "3", "2", "0", "3"], "two update!s in one handler: the second given what the first made");
 			const toggle = await tab.eval(`window.step("button.toggle")`);
 			// The engine's page side tells its observer once a batch is applied, so the row's <li> has its
-			// class by then (runtime.js told it before the change: "li").
-			assert.deepEqual(toggle.patched, ["done", "open"], "a <For compared>: the one row whose item changed, and the part that counts open ones");
+			// class by then.
+			assert.deepEqual(toggle.patched, ["done", "open"], "a .map's rows: the one row whose item changed, and the part that counts open ones");
 			await tab.eval(`window.step("button.seen")`);
-			assert.deepEqual((await shown()).slice(3, 4), ["3"], "a handler reads the store's newest");
+			assert.deepEqual((await shown()).slice(3, 4), ["3"], "a handler reads the value's newest");
 			// A signal's updates (D-094): two in one handler compose, and a read after them there is the value before.
 			await tab.eval(`window.step("button.updates")`);
 			assert.deepEqual([await textOf(tab, "p.n"), await textOf(tab, "p.before")], ["2", "0"], "two update!s add two; the handler's read after them is the value before them");
@@ -858,17 +858,17 @@ window.hydrated = true;
 			await tab.eval(`window.step("button.after")`);
 			assert.equal(await textOf(tab, "p.n"), "15", "an update after a write starts from what it wrote");
 			const again = await tab.eval(`window.step("button.filter")`);
-			assert.equal(again.selections, live + 1, "as many selections as before: none left behind by the runs that made them");
+			assert.equal(again.selections, live, "as many memos computed as before: none left behind");
 			assert.equal(again.live, 0, "and nothing left allocated");
 			const cells = [];
 			for (let i = 0; i < 5; i++) cells.push(await tab.eval(`window.step("button.cell")`));
 			for (const cell of cells) {
-				assert.deepEqual([cell.selections, cell.runs, cell.patched], [401, 402, ["i"]], "a write to the grid's store: its four hundred selections run, one hole runs again (making its selection anew), one patch");
-				assert.ok(cell.allocations < 4 * 400, `a selection's run allocates little: ${cell.allocations} for 400`);
+				assert.deepEqual([cell.selections, cell.runs, cell.patched], [400, 401, ["i"]], "a write to the grid's signal: its four hundred memos computed again, one hole runs again, one patch");
+				assert.ok(cell.allocations < 4 * 400, `a memo's run allocates little: ${cell.allocations} for 400`);
 			}
 			assert.deepEqual(cells.slice(1).map((cell) => cell.live), [0, 0, 0, 0], "nothing left allocated, write after write");
 			const ms = cells.map((cell) => cell.ms).sort((a, b) => a - b)[2];
-			assert.ok(ms < 250, `four hundred selections of one store, a dev build: ${ms.toFixed(1)} ms a write`);
+			assert.ok(ms < 250, `four hundred memos of one signal, a dev build: ${ms.toFixed(1)} ms a write`);
 			assert.deepEqual(tab.errors, []);
 			assert.deepEqual(tab.console, []);
 		} finally {
@@ -2644,7 +2644,7 @@ window.mounted = true;
 
 	// ---- Solid Router's actions, createOptimistic and @solidjs/meta's head elements (D-054) ----
 
-	test("actions (D-054): <Meta>, <Link> and <Style> in <head>, rendered by the server, kept by hydration strictly, following their holes, a later <Meta> in an earlier's place, gone with their part; a result reads again only the reads its answer names, or none, a handler's revalidate! its own; a 204 taken as a result is, every read read again; a form's fields given ahead of time; retry!; an optimistic value shown at once, held until its action is done, then the server's with no frame of the old, back at once when refused or with nothing sent, two update!s of it in one handler composing; a form with a file and an action given a file's URL go as multipart", async () => {
+	test("actions (D-054): <Meta>, <Link> and <Style> in <head>, rendered by the server, kept by hydration strictly, following their holes, a later <Meta> in an earlier's place, gone with their part; a result reads again only the reads its answer names, or none, a handler's revalidate! its own; a 204 taken as a result is, every read read again; a form's fields given ahead of time in its URL's query; retry!; an optimistic value shown at once, held until its action is done, then the server's with no frame of the old, back at once when refused or with nothing sent, two update!s of it in one handler composing, two handlers' writes to it one guess until both are done; a form with a file and an action given a file's URL go as multipart", async () => {
 		server.tallies = { count: 0, other: 0 };
 		const posted = [];
 		const uploads = [];
@@ -2718,7 +2718,8 @@ window.mounted = true;
 			await tab.click(".read-other");
 			await tab.wait(`document.querySelector('.other').textContent === '${server.tallies.other}'`, 3000);
 			assert.deepEqual(reads(mark), ["/api/tally/other"], "a handler's revalidate!: its own");
-			// A form whose `by` was given ahead of time: in its URL, its submissions the endpoint's.
+			// A form whose `by` was given ahead of time, in its URL's query (a plain query URL, as
+			// `with_query` writes it): read before its own fields, its submissions the endpoint's.
 			mark = asked.length;
 			await tab.click(".with button");
 			await tab.wait("document.querySelector('.adds').textContent.includes('5/formed:done')", 3000);
@@ -2766,6 +2767,24 @@ window.mounted = true;
 			assert.equal(await textOf(tab, ".count"), "39");
 			const twice = await tab.eval("window.counts");
 			assert.ok(twice.includes("39") && !twice.includes("29"), `shown at once as both updates leave it: ${twice}`);
+			// Two handlers' writes to it while the first's action is on its way, the second's refused: one
+			// guess, as Solid 2.0 entangles writes to one value (its RULES-DERIVED's D-33). The refusal
+			// doesn't put the first's write back alone; the latest shows until both are done, then the
+			// server's.
+			const times = (text) => (document.querySelector(".adds").textContent.match(new RegExp(text, "g")) ?? []).length;
+			await tab.eval(`window.times = ${times.toString()}; window.counts = []`);
+			release = null;
+			await tab.click(".optimistic");
+			await tab.wait("document.querySelector('.count').textContent === '49'", 1000);
+			await until(() => release !== null);
+			await tab.click(".refused");
+			await tab.wait("window.times('100/refuse:refused') === 2", 3000);
+			await sleep(100);
+			assert.equal(await textOf(tab, ".count"), "149", "the refused one's write still shows while the other is on its way");
+			release();
+			await tab.wait("window.times('10/slow:done') === 2", 3000);
+			assert.equal(await textOf(tab, ".count"), "49", "then the server's, which has the first");
+			assert.deepEqual(await tab.eval("window.counts"), ["49", "149", "49"], "never the first's write alone, nor the old value");
 
 			// A form with a file goes as the browser sends one; so does an action given a file's URL.
 			await tab.eval("const files = new DataTransfer(); files.items.add(new File(['PNG!'], 'sea.png', { type: 'image/png' })); document.querySelector('.files input[type=file]').files = files.files");

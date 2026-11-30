@@ -1,10 +1,10 @@
 import Server
 import Events
-import Call
 import Channel
 import FormBody
 import Host
 import ErrorLog
+import Search
 
 ## An HTTP endpoint: a method at a path, which a route's `+server.roc` defines (`get!`, `post!`,
 ## `put!`, `patch!`, `delete!`; `events!`, a stream of events, asked for with GET). Anyone may call
@@ -14,7 +14,7 @@ import ErrorLog
 ## reads a GET endpoint as a plain value (`Api.get_board({}).read!()`): while the server renders
 ## the page, the server answers it, and the page carries the answer to the browser. It sends any
 ## endpoint (`Api.post_card({}).send!(card)`, a refusal as a value; a GET too, with `{}`), or
-## listens to one's events (`listen!`), through the platform's `Call`. On the server, a handler
+## listens to one's events (`listen!`). On the server, a handler
 ## sends one of the app's own endpoints with `send!` too, answered in-process by its route, behind
 ## its middleware (D-103), and a channel's messages are published to it (`publish!`).
 ##
@@ -28,14 +28,15 @@ import ErrorLog
 ## number from its text, a box left unticked `Bool.False`, the values a name has as a `List`. The
 ## endpoint keeps that reader (`form`), made where its arg's type is known (`remote`, `local`).
 ##
-## A form's fields may be given ahead of time (`with_fields`, Solid Router's `action.with`): they go in the
-## URL the form posts to, and its own fields after them.
+## A form's URL may carry fields in its query, given ahead of time (`action="/todos/toggle?id=7"`,
+## what Solid Router's `action.with` does: `with_query`): the endpoint reads them before the form's
+## own, with JavaScript or without.
 ##
 ## Its arg may be checked as well as typed (`checked`, D-093): read by rules of the app's (a form of
 ## packages/forms), from a form's fields or a JSON object alike, and refused with their issues
 ## (422, as JSON) when it doesn't pass them. Generated/Api makes it so for a method whose route
 ## file names its body's rules (`post_body = Signup.form`).
-Endpoint(context, arg, result) :: { method : Str, url : Str, run : Server.Request, context, arg => Try(result, Endpoint.Refusal), form : [Typed(List({ name : Str, value : Str }) -> Try(arg, Str)), Checked({ read : List({ name : Str, value : Str }) -> Try(arg, Str), schema : Str }), Untyped], bound : Str }.{
+Endpoint(context, arg, result) :: { method : Str, url : Str, run : Server.Request, context, arg => Try(result, Endpoint.Refusal), form : [Typed(List({ name : Str, value : Str }) -> Try(arg, Str)), Checked({ read : List({ name : Str, value : Str }) -> Try(arg, Str), schema : Str }), Untyped] }.{
 
 	## What a handler may answer instead of its result: a status, and why (as text); a status, and a
 	## body of JSON (`Json`: what packages/forms' `Issues.refusal` answers, a 422 of a form's issues),
@@ -51,14 +52,14 @@ Endpoint(context, arg, result) :: { method : Str, url : Str, run : Server.Reques
 	## what it does (a test's, or a witness of its types). Its reader of a form (`FormBody`) is
 	## made here, where its arg's type is known.
 	local : Str, Str, (Server.Request, context, arg => Try(result, Refusal)) -> Endpoint(context, arg, result) where [arg.FormBody.Readable]
-	local = |method, url, handler| { method: method, url: url, run: handler, form: Typed(|fields| FormBody.parse(fields)), bound: "" }
+	local = |method, url, handler| { method: method, url: url, run: handler, form: Typed(|fields| FormBody.parse(fields)) }
 
 	## As `local`, for a function generic in its arg that knows it as JSON alone
 	## (`where [arg.Json.Parseable(…)]`, which can't be asked for with `FormBody`'s: see
 	## test/compiler-bugs/two-formats-one-where): a witness of types, say. A form posted
 	## to it is read as a record of strings.
 	local_json : Str, Str, (Server.Request, context, arg => Try(result, Refusal)) -> Endpoint(context, arg, result)
-	local_json = |method, url, handler| { method: method, url: url, run: handler, form: Untyped, bound: "" }
+	local_json = |method, url, handler| { method: method, url: url, run: handler, form: Untyped }
 
 	## A contract: its method and URL, and nothing it does; its types are the annotation's of what
 	## names it (`Generated/Api.roc`'s, copied from its handler's). Its `run` captures nothing, so
@@ -68,7 +69,7 @@ Endpoint(context, arg, result) :: { method : Str, url : Str, run : Server.Reques
 	## server's router reads a form posted to it with it (`bind` keeps it), and the browser what a
 	## form sent (`Router.use_submission!`).
 	remote : Str, Str -> Endpoint(context, arg, result) where [arg.FormBody.Readable]
-	remote = |method, url| { method: method, url: url, run: |_, _, _| crash "a contract (Generated/Api) has no handler: the router answers with Generated/Handlers' endpoint of the same name. Send it (Endpoint.send!)", form: Typed(|fields| FormBody.parse(fields)), bound: "" }
+	remote = |method, url| { method: method, url: url, run: |_, _, _| crash "a contract (Generated/Api) has no handler: the router answers with Generated/Handlers' endpoint of the same name. Send it (Endpoint.send!)", form: Typed(|fields| FormBody.parse(fields)) }
 
 	## On the server: the contract `endpoint` (Api's: its method, its URL, its types) with the
 	## handler that answers it, as `Generated/Handlers.roc` pairs each route's
@@ -76,7 +77,7 @@ Endpoint(context, arg, result) :: { method : Str, url : Str, run : Server.Reques
 	## context }))`), so the compiler checks that they agree. The router answers with it (`respond!`,
 	## `stream!`, `channel!`). It keeps the contract's reader of a form.
 	bind : Endpoint(context, arg, result), (Server.Request, context, arg => Try(result, Refusal)) -> Endpoint(context, arg, result)
-	bind = |endpoint, handler| { method: endpoint.method, url: endpoint.url, run: handler, form: endpoint.form, bound: endpoint.bound }
+	bind = |endpoint, handler| { method: endpoint.method, url: endpoint.url, run: handler, form: endpoint.form }
 
 	## A path's typed params (D-092), read from its parts as a form's fields are (`FormBody`):
 	## `[{ name: "id", value: "7" }]` as `{ id : I64 }`, or why not. Generated/Routes and Root read a
@@ -85,8 +86,8 @@ Endpoint(context, arg, result) :: { method : Str, url : Str, run : Server.Reques
 	read_params = |parts| FormBody.parse(parts)
 
 	## The endpoint, its arg read and checked by `rules` (D-093): a form's fields, or a JSON object's
-	## (as `with_fields` has them: text, numbers and yes-or-no as written, a list's items each a
-	## value), are given to `rules.parse`, which answers the arg or its issues; the issues are its
+	## (as fields: text, numbers and yes-or-no as written, a list's items each a value), are given to
+	## `rules.parse`, which answers the arg or its issues; the issues are its
 	## refusal, 422, as JSON (`application/json`). Its body's schema in /openapi.json is
 	## `rules.json_schema()`. Anything with those two methods is rules: packages/forms' `Form(a)`
 	## (`Endpoint.checked(Endpoint.remote("POST", "/signup"), Signup.form)`), which the platform
@@ -168,13 +169,19 @@ Endpoint(context, arg, result) :: { method : Str, url : Str, run : Server.Reques
 			}
 		}
 
-	## The endpoint, asked with a query (`weeks=1`, as a URL writes it after the `?`): the page's own,
-	## to read the data for what it shows (`Api.get_board({}).with_query(Router.location!({}).query)`).
-	## Its handler reads it as `request.query`. It replaces a query the URL had; an empty one leaves
-	## the endpoint as it was.
-	with_query : Endpoint(context, arg, result), Str -> Endpoint(context, arg, result)
-	with_query = |endpoint, query|
-		if query.is_empty() {
+	## The endpoint, asked with a query, its pairs of names and values, each encoded
+	## (`Search.text`): `Api.get_notes({}).with_query([("q", query!())])` asks `/api/notes?q=…`. The
+	## page's own query is `use_search_params!({}).all!()`, to read the data for what it shows. Its
+	## handler reads it as `request.query` (`Search.pairs` gives its pairs back). It replaces a query
+	## the URL had; no pairs leave the endpoint as it was.
+	##
+	## A form's fields given ahead of time (Solid Router's `action.with`) are a query too: the form's
+	## `action` is `Endpoint.url_of(toggle.with_query([("id", todo.id.to_str())]))`, which the
+	## endpoint reads before the form's own fields, with JavaScript or without. Its submissions are
+	## the endpoint's (`use_submission!(toggle)`): the runtime keeps a form's by its URL's path.
+	with_query : Endpoint(context, arg, result), List((Str, Str)) -> Endpoint(context, arg, result)
+	with_query = |endpoint, pairs|
+		if pairs.is_empty() {
 			endpoint
 		} else {
 			bare =
@@ -182,12 +189,13 @@ Endpoint(context, arg, result) :: { method : Str, url : Str, run : Server.Reques
 					Ok({ before, .. }) => before
 					Err(_) => endpoint.url
 				}
-			{ ..endpoint, url: "${bare}?${query}" }
+			{ ..endpoint, url: "${bare}?${Search.text(pairs)}" }
 		}
 
 	## Its answer, a refusal as a value: `Ok(result)`, or `Err(Refused(404, why))` and the like
-	## (`Api.post_api_shout({}).send!({ word })`). From a handler, in the browser, it is sent with the
-	## platform's `Call.fetch!`; the handler stops until the answer is in, and runs again then. A GET
+	## (`Api.post_api_shout({}).send!({ word })`). From a handler, in the browser, the handler stops
+	## until the answer is in, and runs again then; no answer at all (offline) shows the nearest
+	## <Errored>. A GET
 	## (`Api.get_board({}).send!({})`) is asked as `read!` asks it, while the page renders too, for a
 	## computation that shows a refusal itself.
 	## On the server, from the code answering a request (a handler, an MCP tool), one of the app's
@@ -200,17 +208,19 @@ Endpoint(context, arg, result) :: { method : Str, url : Str, run : Server.Reques
 		if endpoint.method == "GET" {
 			asked!(endpoint)
 		} else {
-			answered = Call.fetch!(Endpoint.to_request(endpoint, arg))
+			answered = fetch!(Endpoint.to_request(endpoint, arg))
 			Endpoint.answer(endpoint, Ok({ status: answered.status, headers: [], body: answered.body }))
 		}
 
-	## From a component, in the browser: listens to an endpoint's events with the platform's
-	## `Call.listen!` (`Api.events_api_count_to({ to }).listen!(heard!)`): `heard!` is
-	## given each event as it comes, typed, then `Ended`, or what went wrong.
+	## In the browser, from a handler (an effect's `apply`, an event's): listens to an endpoint's events
+	## (server-sent events: its `events!`), as they come (`Api.events_api_count_to({ to }).listen!(heard!)`): `heard!` runs, as
+	## a handler does, for each event, typed, then once with `Ended`; or with what went wrong: a
+	## refusal (an answer that isn't a stream), no answer (offline, or a stream cut off), or an event
+	## it can't read.
 	listen! : Endpoint(context, {}, Events(event)), ([Event(event), Ended, Failed(Server.Problem)] => {}) => {}
 		where [event.Json.Parseable([InvalidJson(Str)])]
 	listen! = |endpoint, heard!|
-		Call.listen!(
+		listen_to!(
 			endpoint.url,
 			|heard|
 				match heard {
@@ -376,49 +386,10 @@ Endpoint(context, arg, result) :: { method : Str, url : Str, run : Server.Reques
 	channel_asked : Server.Request -> Str
 	channel_asked = |request| Server.header(request, "x-rocx-channel") ?? ""
 
-	## Its URL: where a form posts to it, say, with the fields `with_fields` gave it in its query.
+	## Its URL, with the query `with_query` gave it: where a form posts to it (its `action`), what its
+	## submissions are kept by, and a revalidate key (`Router.revalidate!`).
 	url_of : Endpoint(context, arg, result) -> Str
-	url_of = |endpoint|
-		if endpoint.bound.is_empty() {
-			endpoint.url
-		} else if endpoint.url.contains("?") {
-			"${endpoint.url}&${endpoint.bound}"
-		} else {
-			"${endpoint.url}?${endpoint.bound}"
-		}
-
-	## Its URL without the fields `with_fields` gave it: what its submissions are kept by
-	## (`Router.use_submissions!`), so a form's with bound fields are the endpoint's too, as Solid
-	## Router keeps an `action.with`'s.
-	base_of : Endpoint(context, arg, result) -> Str
-	base_of = |endpoint| endpoint.url
-
-	## The endpoint with some of a form's fields given ahead of time (Solid Router's `action.with`):
-	## `bound`, a record of them (as JSON writes it: text, numbers, yes-or-no, choices, lists of them),
-	## goes in the URL the form posts to (`url_of`: `/todos/toggle?id=7`), read before the form's own
-	## fields, with JavaScript or without. Its submissions are the endpoint's (`base_of`).
-	##
-	##     <form method="post" action={Endpoint.url_of(Endpoint.with_fields(toggle, { id: todo.id }))}>
-	##         <button name="done" value="true">Done</button>
-	##     </form>
-	##
-	## The endpoint reads them as it reads any form's: an action (`Router.use_action!`) sends its whole
-	## arg as JSON, so a handler binds its values in a closure instead (`|done| toggle!({ id, done })`).
-	## A record inside a field has no form: it crashes, saying so.
-	with_fields : Endpoint(context, arg, result), bound -> Endpoint(context, arg, result) where [bound.Json.Encodable(e)]
-	with_fields = |endpoint, bound| {
-		fields =
-			match Json.to_str_try(bound) {
-				Ok(json) =>
-					match json_fields(json) {
-						Ok(found) => found
-						Err(why) => crash "Endpoint.with_fields(${endpoint.url}, …): ${why}"
-					}
-				Err(_) => crash "Endpoint.with_fields(${endpoint.url}, …): its fields ${Server.unwritable}"
-			}
-		encoded = Str.join_with(fields.map(|field| "${Server.encode_segment(field.name)}=${Server.encode_segment(field.value)}"), "&")
-		{ ..endpoint, bound: if (endpoint.bound.is_empty()) encoded else if (encoded.is_empty()) endpoint.bound else "${endpoint.bound}&${encoded}" }
-	}
+	url_of = |endpoint| endpoint.url
 
 	## The request the browser sends for it: `arg` as JSON in its body (with POST, PUT and PATCH;
 	## the others have none).
@@ -663,23 +634,50 @@ asked! : Endpoint(context, arg, result) => Try(result, Server.Problem)
 	where [result.Json.Parseable([InvalidJson(Str)])]
 asked! = |endpoint|
 	if endpoint.method == "GET" {
-		# `Call.fetch!`'s request, its header written as the host takes it: a read that isn't in yet
-		# unwinds this frame, and a list made for the header would never be let go of.
-		match fetched(Host.fetch!("GET", endpoint.url, "accept: application/json", "")) {
-			Ok(answered) => Endpoint.answer(endpoint, Ok({ status: answered.status, headers: [], body: answered.body }))
-			Err(InvalidJson(why)) => {
-				Host.fail!("GET ${endpoint.url}: ${why}")
-				crash "unreachable: fail! doesn't return"
-			}
-		}
+		answered = fetch!({ method: "GET", url: endpoint.url, headers: [{ name: "accept", value: "application/json" }], body: "" })
+		Endpoint.answer(endpoint, Ok({ status: answered.status, headers: [], body: answered.body }))
 	} else {
 		Host.fail!("${endpoint.method} ${endpoint.url} isn't read: send it with Endpoint.send!, from a handler")
 		crash "unreachable: fail! doesn't return"
 	}
 
-## The host's answer to a request (`Host.fetch!`), as `Call.fetch!` reads it.
-fetched : Str -> Try({ status : U16, body : Str }, [InvalidJson(Str)])
-fetched = |answer| Json.parse(answer)
+## An HTTP request (an endpoint's: `send!`, `read!`), its answer read as a plain value. In the
+## browser, a handler or computation that asks stops until it is in, and runs again then; no answer
+## at all (offline) shows the nearest <Errored>. On the server, while a page renders, a GET of one of
+## the app's own paths is answered in-process and noted for the page (`read!`), and any other
+## request is a handler's, which fails there; outside a render, a request of the code answering one
+## (a handler's `send!`) to one of the app's own paths is answered in-process, by its route, behind
+## its middleware (D-103).
+fetch! : { method : Str, url : Str, headers : List({ name : Str, value : Str }), body : Str } => { status : U16, body : Str }
+fetch! = |request| {
+	lines = Str.join_with(request.headers.map(|header| "${header.name}: ${header.value}"), "\n")
+	answered : Try({ status : U16, body : Str }, [InvalidJson(Str)])
+	answered = Json.parse(Host.fetch!(request.method, request.url, lines, request.body))
+	match answered {
+		Ok(answer) => answer
+		Err(InvalidJson(why)) => {
+			Host.fail!("${request.method} ${request.url}: ${why}")
+			crash "unreachable: fail! doesn't return"
+		}
+	}
+}
+
+## Listens to a stream of events at `url`, from a handler (`listen!`): `heard!` runs, as a handler
+## does, for each event's data as it comes, then once with `Ended`; or `Refused(status, why)` (an
+## answer that isn't a stream), or `Failed(why)` (offline, or a stream cut off).
+listen_to! : Str, ([Event(Str), Ended, Refused(U16, Str), Failed(Str)] => {}) => {}
+listen_to! = |url, heard!| {
+	each! = || {
+		heard =
+			match Json.parse(Host.event_value!({})) {
+				Ok(said) => said
+				Err(InvalidJson(why)) => Failed("${url}: ${why}")
+			}
+		heard!(heard)
+		""
+	}
+	Host.listen!(url, Box.box(each!))
+}
 
 ## What a subscription heard, as the runtime tells it (`Host.event_value!`): `"Resync"`,
 ## `{"Message":"<the message's JSON>"}`, `{"Refused":[403,"why"]}`, `{"Ended":"why"}`. A message it
@@ -733,8 +731,8 @@ closing : Str -> Try({ who : who, why : Channel.Closed }, [InvalidJson(Str)]) wh
 closing = |body| Json.parse(body)
 
 ## What an endpoint's arg is read from: a form's fields (`Fields`, read by the arg's type: the
-## URL's query first, its fields given ahead of time, `with_fields`; then the body's, URL-encoded or
-## multipart, a file's its name); the body as JSON, when it says it is JSON, or `{}` for no body
+## URL's query first, fields given ahead of time, `action="/todos/toggle?id=7"`; then the body's,
+## URL-encoded or multipart, a file's its name); the body as JSON, when it says it is JSON, or `{}` for no body
 ## (`Read`). A body of any other type isn't read (`Unread`, with its type): an upload, which the
 ## handler reads itself.
 input_of : Server.Request -> [Fields(List({ name : Str, value : Str })), Read(Str), Unread(Str)]
@@ -766,7 +764,7 @@ is_form = |type| type == "application/x-www-form-urlencoded" or type == "multipa
 form_input : [Fields(List({ name : Str, value : Str })), Read(Str), Unread(Str)] -> Str
 form_input = |read|
 	match read {
-		Fields(fields) => Str.join_with(fields.map(|field| "${Server.encode_segment(field.name)}=${Server.encode_segment(field.value)}"), "&")
+		Fields(fields) => Search.text(fields.map(|field| (field.name, field.value)))
 		Read(json) => json
 		Unread(_) => ""
 	}
@@ -948,9 +946,10 @@ expect {
 	read.is_err()
 }
 expect Endpoint.url_of(Endpoint.bind(Endpoint.remote("POST", "/shout"), |_, _, said| Ok(Str.concat(said, "!")))) == "/shout"
-expect Endpoint.url_of(Endpoint.with_query(shout, "weeks=1")) == "/shout?weeks=1"
-expect Endpoint.url_of(Endpoint.with_query(Endpoint.with_query(shout, "weeks=1"), "weeks=2")) == "/shout?weeks=2"
-expect Endpoint.url_of(Endpoint.with_query(shout, "")) == "/shout"
+expect Endpoint.url_of(Endpoint.with_query(shout, [("weeks", "1")])) == "/shout?weeks=1"
+expect Endpoint.url_of(Endpoint.with_query(Endpoint.with_query(shout, [("weeks", "1")]), [("weeks", "2")])) == "/shout?weeks=2"
+expect Endpoint.url_of(Endpoint.with_query(shout, [])) == "/shout"
+expect Endpoint.url_of(shout.with_query([("q", "tea & cake"), ("tag", "a/b")])) == "/shout?q=tea%20%26%20cake&tag=a%2Fb"
 expect input_of(Server.from_http("POST", "/shout", "content-type: application/json", "\"hi\"".to_utf8())) == Read("\"hi\"")
 expect input_of(Server.from_http("POST", "/shout", "Content-Type: application/merge-patch+json; charset=utf-8", "{}".to_utf8())) == Read("{}")
 expect input_of(Server.from_http("POST", "/shout", "content-type: application/x-www-form-urlencoded", "said=hi".to_utf8())) == Fields([{ name: "said", value: "hi" }])
@@ -970,9 +969,6 @@ expect redirected(Server.refused(409, "taken")).status == 409
 expect Endpoint.not_allowed(Server.from_host("/shout", ""), ["POST"]).headers.first() == Ok({ name: "allow", value: "POST" })
 expect json_fields("{\"done\":true,\"id\":7,\"note\":\"a, \\\"b\\\"\",\"tags\":[\"x\",\"y\"],\"gone\":null}") == Ok([{ name: "done", value: "true" }, { name: "id", value: "7" }, { name: "note", value: "a, \"b\"" }, { name: "tags", value: "x" }, { name: "tags", value: "y" }])
 expect json_fields("{\"at\":{\"x\":1}}") == Err("the field at is a record, which a form doesn't have")
-expect Endpoint.url_of(Endpoint.with_fields(shout, { id: 7.U64, tag: "a b" })) == "/shout?id=7&tag=a%20b"
-expect Endpoint.base_of(Endpoint.with_fields(shout, { id: 7.U64 })) == "/shout"
-expect Endpoint.url_of(Endpoint.with_fields(Endpoint.with_query(shout, "weeks=1"), { id: 7.U64 })) == "/shout?weeks=1&id=7"
 expect input_of(Server.from_http("POST", "/todos/toggle?id=7", "content-type: application/x-www-form-urlencoded", "done=on".to_utf8())) == Fields([{ name: "id", value: "7" }, { name: "done", value: "on" }])
 expect input_of(Server.from_http("POST", "/photos", "content-type: multipart/form-data; boundary=b", "--b\r\nContent-Disposition: form-data; name=\"photo\"; filename=\"a.png\"\r\n\r\nPNG\r\n--b--".to_utf8())) == Fields([{ name: "photo", value: "a.png" }])
 
@@ -1020,7 +1016,7 @@ expect Endpoint.form_of(signing)([{ name: "name", value: "Ada" }, { name: "age",
 expect Endpoint.form_of(signing)([{ name: "name", value: "Ada" }, { name: "age", value: "12" }]) == Err("[{\"field\":\"age\",\"message\":\"Enter 18 or more\"}]")
 expect Endpoint.checked_schema(signing) == Ok("{\"type\":\"object\",\"properties\":{\"age\":{\"type\":\"integer\",\"minimum\":18}}}")
 expect Endpoint.checked_schema(shout) == Err(Unchecked)
-expect Endpoint.url_of(Endpoint.with_query(signing, "x=1")) == "/sign?x=1"
+expect Endpoint.url_of(Endpoint.with_query(signing, [("x", "1")])) == "/sign?x=1"
 expect Endpoint.refused(Json(422, "[]")) == (422, "[]")
 expect Endpoint.refused(Failed("no such table: notes")) == (500, "Internal server error")
 expect refusal_answer(Failed("no such table: notes")).headers == [{ name: "content-type", value: "text/plain; charset=utf-8" }]

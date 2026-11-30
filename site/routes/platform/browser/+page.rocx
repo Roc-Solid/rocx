@@ -104,12 +104,12 @@ view! = |_| {
 			<ul>
 				<li>
 					<code>Html</code> (markup), <code>Solid</code> (signals, memos, effects, timers, contexts),
-					<code>Store</code>, <code>Context</code>, <code>Repeat</code> (a row per index in a range, what
+					<code>Context</code>, <code>Repeat</code> (a row per index in a range, what
 					<a href={Paths.ecosystem_virtual}>virtual lists</a> are made of), <code>Transition</code>, <code>Loading</code> and <code>Errored</code>:
 					<a href={Paths.components}>components</a>.
 				</li>
 				<li>
-					<code>Endpoint</code>, <code>Call</code>, <code>Events</code>, <code>Channel</code>,
+					<code>Endpoint</code>, <code>Events</code>, <code>Channel</code>,
 					<code>Submission</code> and <code>Submissions</code>: <a href={Paths.calls}>talking to the
 					server</a>.
 				</li>

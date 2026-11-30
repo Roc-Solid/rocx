@@ -113,10 +113,12 @@ view! = |_|
 					<code>routes/(members)/api/members/+server.roc</code> answers <code>GET /api/members</code>, which
 					the page at <code>/members</code> reads. Both are in the group <code>(members)</code>, behind its
 					<code>Middlewares.member</code> (both files below). To pass the page's query on,
-					<code>{"Api.get_api({}).with_query(Router.location!({}).query)"}</code> reads
-					<code>/api?weeks=1</code> for the page at <code>/?weeks=1</code>, and the handler reads
-					<code>request.query</code>. A layout, or a component many pages show, reads an endpoint at a path
-					of its own: this site's footer reads <code>GET /api/facts</code>.
+					<code>{"Api.get_api({}).with_query(search.all!())"}</code> (where
+					<code>{"search = use_search_params!({})"}</code>) reads <code>/api?weeks=1</code> for the page at
+					<code>/?weeks=1</code>, and the handler reads <code>request.query</code>. <code>with_query</code>
+					takes pairs and encodes them: <code>{"with_query([(\"q\", words!())])"}</code>. A layout, or a
+					component many pages show, reads an endpoint at a path of its own: this site's footer reads
+					<code>GET /api/facts</code>.
 				</p>
 			</Callout>
 			<Versus>
@@ -394,8 +396,9 @@ view! = |_|
 				endpoint into a string by itself.
 				</li>
 				<li>
-					Solid's <code>action.with</code> is <code>{"Endpoint.with_fields(endpoint, { id })"}</code>, which
-					puts fields in the form's URL; an action binds its values with a closure instead.
+					Solid's <code>action.with</code> is the form's URL's query:
+					<code>{"Endpoint.url_of(toggle.with_query([(\"id\", id)]))"}</code>, its fields read before the
+					form's own; an action binds its values with a closure instead.
 				</li>
 				<li>
 					Revalidate keys are URLs, not query keys: the handler names which of the page's reads a result

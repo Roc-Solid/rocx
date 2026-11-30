@@ -446,10 +446,10 @@ The names below come from `pf.Solid` unless the row says otherwise
 | `(count!, set_count!) = create_signal!(0)` | A **signal**: an accessor that reads it and a setter that writes it |
 | `update!(count!, set_count!, \|c\| c + 1)` | The setter's function form (Solid's `setCount((c) => c + 1)`), in a handler: the function is given the value the handler's writes so far leave, so two in one handler add two. A plain read there (`count!()`) is the value before them, so `set_count!(count!() + 1)` twice adds one. It takes an optimistic value's pair too |
 | `total! = create_memo!(\|\| …)` | A **memo**: a value computed from others, again when they change. Computed again to a value `==` the last, it tells no one (D-109), so its value must compare: data, not a function or markup (make those a plain function, `doubled! = \|\| count!() * 2`). One that reads an endpoint waits for it, and is read as a plain value |
-| `(todos, set_todos!) = create_store!(init)` | A **store** (Solid 2.0's `createStore`): `todos.get!(\|s\| s.filter)` reads one part, and its reader runs again only when that part changes (by `==`); `set_todos!(\|s\| { ..s, filter: Done })` writes |
+| `filter! = create_memo!(\|\| todos!().filter)` | A **part of a value** (what Solid 2.0's `createStore` reads): a memo of it, so its readers run again only when that part changes (by `==`); `update!(todos!, set_todos!, \|s\| { ..s, filter: Done })` writes the whole |
 | `is_picked! = create_selector!(picked!)` | A **selector** (Solid's `createSelector`): `is_picked!(row.id)` is whether `row.id` is what `picked!` holds, tracked by that key alone, so a pick runs the holes of the row it leaves and the row it comes to, not every row's |
 | `untrack!(\|\| base!())` | A read that isn't tracked: what reads it doesn't run again when `base!` changes. In a component's body, where every read happens once, it says that is meant (`create_signal!(untrack!(\|\| start))`). A dev build warns in the browser's console about a tracked read there, once per place |
-| `<ul class:dim={is_pending!(plans!)}>` | Whether a memo that is being read again (after `refresh!(plans!)`, or an action's result) is waiting for its new value, while the last one still shows (Solid 2.0's `isPending`). Always false on the server. `latest!(plans!)` is Solid 2.0's `latest`, the last settled value, which every read already is |
+| `<ul class:dim={is_pending!(plans!)}>` | Whether a memo that is being read again (after `refresh!(plans!)`, or an action's result) is waiting for its new value, while the last one still shows (Solid 2.0's `isPending`). Always false on the server. Solid 2.0's `latest` (the last settled value) is the read itself: `plans!()` |
 | `picks_context = create_context()`, `<PicksContext value={…}>`, `use_context!(picks_context)` | A **context** (Solid's): rocx names the provider after the definition. `create_context` is a definition at the module's top level, in a file with `import pf.Context` |
 
 **Effects and timers.** An **effect** runs code with side effects after the page shows a change. None
@@ -827,8 +827,8 @@ demos of each.
 **Reads.** A component reads a GET endpoint as a plain value with
 `Api.get_api_shelf({}).read!()`. An answer that isn't 200 fails the computation that read it,
 and the nearest `<Errored>` shows why. `(…).send!({})` gives a `Try(result, Server.Problem)`
-instead. `Api.get_api_shelf({}).with_query(query)` adds a query string, which the handler reads as
-`request.query`. What the route's directories' middleware handed on is the handler's `context`
+instead. `Api.get_api_shelf({}).with_query([("q", q)])` adds a query, each pair encoded, which the handler
+reads as `request.query` (`Search.pairs` gives the pairs back). What the route's directories' middleware handed on is the handler's `context`
 (`get! = |{ params, context, .. }| Ok(…)`).
 
 - A page's own data is its endpoint under `api/`, at the page's path: `routes/(members)/api/members/+server.roc`
@@ -901,8 +901,8 @@ with no frame of the old in between, and a refusal puts it back. Or write it as 
 `create_optimistic!(|| board.read!())`: a value a handler writes ahead of the server, held
 until what that handler sent is done.
 
-`Endpoint.with_fields` gives a form's fields ahead of time (Solid Router's `action.with`). A form
-with files, or an action given a dropped or picked file, is sent as multipart and read with
+A form's fields given ahead of time (Solid Router's `action.with`) are its URL's query:
+`action={Endpoint.url_of(toggle.with_query([("id", id)]))}`. A form with files, or an action given a dropped or picked file, is sent as multipart and read with
 `Server.file`.
 
 **Events.** An endpoint's `events!` streams server-sent events: a loop that sends and sleeps, a call
@@ -1213,7 +1213,7 @@ as Android's own views, with no WebView and no JavaScript: the same engine, unde
 | `cli/` | The command-line platform rocx runs on: its Roc modules (`cli/platform`: output, files, commands, a watched directory tree, signals, a GET of a local server, a WebSocket, and `Events.next!`, the one wait) and its Rust host (`cli/host`); see its README |
 | `agents/` | What rocx tells coding agents (D-108): `block.md`, the block `rocx agents` writes into an app's AGENTS.md, and `guide.md`, the guide it points at (`.rocx/agents/guide.md` in an app). Both ship with each version |
 | `server/` | The server platform: native Roc in a Rust host (tokio, hyper, Postgres or SQLite, plugins, channels, actors, `Kv`); see `server/README.md` |
-| `web/` | The browser platform: the modules components are written with (`Html`, `Solid`, `Store`, `Router`, …) and HTTP's (`Server`, `Endpoint`, `Channel`, `Events`, `Middleware`), which the server platform shares; its host (`web/host`: rocx-engine built for wasm32, linked into each app's wasm), Roc's memory there and on the phones (`web/memory`), and the page's side, `engine.js` and `start.js`; see `web/README.md` |
+| `web/` | The browser platform: the modules components are written with (`Html`, `Solid`, `Router`, …) and HTTP's (`Server`, `Endpoint`, `Channel`, `Events`, `Middleware`), which the server platform shares; its host (`web/host`: rocx-engine built for wasm32, linked into each app's wasm), Roc's memory there and on the phones (`web/memory`), and the page's side, `engine.js` and `start.js`; see `web/README.md` |
 | `packages/` | The ecosystem. Each package has a README, a `PROPOSALS.md` of what it waits on, and a page on the docs site. A package whose modules use the server platform names it in its `main.roc`, with a `browser.roc` beside it for what the browser's half sees |
 | `packages/charts` | Bar, stacked bar, line, stacked area, sparkline, donut, scatter and heatmap charts, styled by custom properties or coloured by their data: the arithmetic in plain Roc (scales, round ticks, SVG paths, in `Dec`), the components copied into each app |
 | `packages/forms` | Zod-like schemas: one for the page and the endpoint, issues shown in place, `LiveForm` |

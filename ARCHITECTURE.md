@@ -82,7 +82,7 @@ crash ends only that call. An app gives the platform a record, `program`, which
 made once), `respond!`, the database, migrations, actors, the log's format, plugins and routes.
 
 **The browser platform** (`web/`, `web/README.md`). The modules components are written with
-(`Html`, `Solid`, `Store`, `Router`, `Endpoint`, `Browser`…), most of them shared: each build
+(`Html`, `Solid`, `Router`, `Endpoint`, `Browser`…), most of them shared: each build
 copies them into `server/platform` (`Hosts.roc`'s `shared_modules`), so edit them in
 `web/platform`. An app's page is one wasm module: the app's Roc linked with `web/host`, which is
 rocx-engine built for wasm32 with no std, its memory `web/memory` (rocx-memory). On the page,

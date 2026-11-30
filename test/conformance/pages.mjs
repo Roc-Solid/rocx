@@ -46,7 +46,7 @@ export const PAGES = [
 	{ name: "nested", app: "web/test/app/nested_app.roc", mode: "mount", steps: buttons("add", "swap", "add") },
 	{ name: "props", app: "web/test/app/props_app.roc", mode: "mount", steps: buttons("set", "rename", "again", "toggle", "fill", "shows", "getter", "say", "toggle", "fill") },
 	{ name: "control", app: "web/test/app/control_app.roc", mode: "mount", steps: buttons("next", "rename", "same", "clear", "mode", "jump", "next", "mode") },
-	{ name: "stores", app: "web/test/app/stores_app.roc", mode: "mount", steps: buttons("filter", "count", "both", "toggle", "add", "same", "seen", "cell", "updates", "reads", "after", "filter") },
+	{ name: "parts", app: "web/test/app/parts_app.roc", mode: "mount", steps: buttons("filter", "count", "both", "toggle", "add", "same", "seen", "cell", "updates", "reads", "after", "filter") },
 	{ name: "rows", app: "web/test/app/rows_app.roc", mode: "mount", steps: buttons("one", "all", "swap", "pick", "more", "swap") },
 	{ name: "untracked", app: "web/test/app/untracked_app.roc", mode: "mount", steps: buttons("add", "rebase", "add") },
 	{ name: "render-effects", app: "web/test/app/render_effects_app.roc", mode: "mount", steps: buttons("more", "break", "more", "break") },

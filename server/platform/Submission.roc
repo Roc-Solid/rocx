@@ -1,5 +1,7 @@
 import Host
 import Server
+import Search
+import Submitted
 
 ## A submission to an endpoint, as Solid Router's `useSubmission` gives it: whether it is on its
 ## way, what was sent, and the endpoint's result or refusal. Its fields are methods:
@@ -55,7 +57,7 @@ Submission(arg, result) :: { url : Str, form : List({ name : Str, value : Str })
 		state = latest!(submission)
 		took =
 			match state {
-				Done(_, status, _) => succeeded(status)
+				Done(_, status, _) => Submitted.succeeded(status)
 				_ => Bool.False
 			}
 		if took and Submission.emptied!(submission) {
@@ -86,7 +88,7 @@ Submission(arg, result) :: { url : Str, form : List({ name : Str, value : Str })
 	result! : Submission(arg, result) => Try(result, [NoResult]) where [result.Json.Parseable([InvalidJson(Str)])]
 	result! = |submission|
 		match latest!(submission) {
-			Done(_, status, body) if succeeded(status) =>
+			Done(_, status, body) if Submitted.succeeded(status) =>
 				match Json.parse(body) {
 					Ok(parsed) => Ok(parsed)
 					Err(InvalidJson(_)) => Err(NoResult)
@@ -100,7 +102,7 @@ Submission(arg, result) :: { url : Str, form : List({ name : Str, value : Str })
 	error! = |submission|
 		match latest!(submission) {
 			Done(_, 0, why) => Ok(HttpErr(why))
-			Done(_, status, _) if succeeded(status) => Err(NoError)
+			Done(_, status, _) if Submitted.succeeded(status) => Err(NoError)
 			Done(_, status, why) => Ok(Refused(status, why))
 			_ => Err(NoError)
 		}
@@ -120,7 +122,7 @@ Submission(arg, result) :: { url : Str, form : List({ name : Str, value : Str })
 
 	## A form's fields as its body again (`name=Ada%20L`), as the runtime keeps one.
 	form_body : List({ name : Str, value : Str }) -> Str
-	form_body = |fields| Str.join_with(fields.map(|field| "${Server.encode_segment(field.name)}=${Server.encode_segment(field.value)}"), "&")
+	form_body = |fields| Search.text(fields.map(|field| (field.name, field.value)))
 
 	## The arg a submission's input is, as its endpoint reads it: a form's body (`name=Ada`), read by
 	## `form`, the endpoint's reader (its arg's types: a number from its text, a box left unticked
@@ -146,54 +148,39 @@ Submission(arg, result) :: { url : Str, form : List({ name : Str, value : Str })
 latest! : Submission(arg, result) => [Idle, Pending([Form(Str), Json(Str)]), Done([Form(Str), Json(Str)], U16, Str)]
 latest! = |submission| {
 	url = Submission.url_of(submission)
-	live = Host.submission!(url)
-	if live.is_empty() {
-		match Server.flash!({}) {
-			Ok(flash) => if (flash.url == url) Done(Form(Submission.form_body(flash.fields)), flash.status, flash.body) else Idle
-			Err(NoFlash) => Idle
-		}
-	} else {
-		match parsed(live) {
-			Ok(found) => {
-				sent = if (found.json) Json(found.input) else Form(found.input)
-				if found.state == "pending" {
-					Pending(sent)
-				} else if found.state == "done" {
-					Done(sent, found.status, found.body)
-				} else {
-					Idle
+	match Submitted.found!(url, Host.submission!(url)) {
+		Flashed(flash) => Done(Form(Submission.form_body(flash.fields)), flash.status, flash.body)
+		Live(live) =>
+			match Submitted.entry(live) {
+				Ok(found) => {
+					sent = if (found.json) Json(found.input) else Form(found.input)
+					if found.state == "pending" {
+						Pending(sent)
+					} else if found.state == "done" {
+						Done(sent, found.status, found.body)
+					} else {
+						Idle
+					}
 				}
+				Err(_) => Idle
 			}
-			Err(_) => Idle
-		}
+		Neither => Idle
 	}
 }
 
 ## Whether the latest submission to the endpoint at `url` emptied its form (`emptied!`): the
 ## runtime's says so; a plain post's flash, when it is the endpoint's and succeeded.
 was_emptied! : Str => Bool
-was_emptied! = |url| {
-	live = Host.submission!(url)
-	if live.is_empty() {
-		match Server.flash!({}) {
-			Ok(flash) => flash.url == url and succeeded(flash.status)
-			Err(NoFlash) => Bool.False
-		}
-	} else {
-		match parsed(live) {
-			Ok(found) => found.state == "done" and found.emptied
-			Err(_) => Bool.False
-		}
+was_emptied! = |url|
+	match Submitted.found!(url, Host.submission!(url)) {
+		Flashed(flash) => Submitted.succeeded(flash.status)
+		Live(live) =>
+			match Submitted.entry(live) {
+				Ok(found) => found.state == "done" and found.emptied
+				Err(_) => Bool.False
+			}
+		Neither => Bool.False
 	}
-}
-
-## Whether an answer's status says the endpoint took what was sent: any 2xx (a 204 has no body).
-succeeded : U16 -> Bool
-succeeded = |status| status >= 200 and status <= 299
-
-## The runtime's submission, as it gives it.
-parsed : Str -> Try({ state : Str, input : Str, json : Bool, status : U16, body : Str, emptied : Bool }, [InvalidJson(Str)])
-parsed = |live| Json.parse(live)
 
 ## What a submission sent.
 sent_of : [Idle, Pending([Form(Str), Json(Str)]), Done([Form(Str), Json(Str)], U16, Str)] -> Try([Form(Str), Json(Str)], [NoInput])
@@ -206,5 +193,3 @@ sent_of = |latest|
 
 expect Submission.form_body([{ name: "name", value: "Ada L" }, { name: "plan", value: "a&b" }]) == "name=Ada%20L&plan=a%26b"
 expect Server.form_fields(Submission.form_body([{ name: "name", value: "Ada L" }, { name: "plan", value: "a&b" }])) == [{ name: "name", value: "Ada L" }, { name: "plan", value: "a&b" }]
-expect parsed("{\"state\":\"done\",\"input\":\"name=\",\"json\":false,\"status\":400,\"body\":\"no\",\"emptied\":false}") == Ok({ state: "done", input: "name=", json: Bool.False, status: 400, body: "no", emptied: Bool.False })
-expect parsed("{\"body\":\"\\\"7\\\"\",\"emptied\":true,\"input\":\"title=Tea\",\"json\":false,\"state\":\"done\",\"status\":200}").map_ok(|found| found.emptied) == Ok(Bool.True)

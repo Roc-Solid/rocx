@@ -1025,7 +1025,7 @@ eachEngine("navigation in place", { skip, parallel: true }, (engine) => {
 			await tab.wait("window.ready.runtime.navigation === null");
 			assert.equal(await tab.eval("window.section === document.querySelector('.notes')"), true, "the page kept, not made anew");
 			assert.equal(await tab.eval("location.pathname"), "/notes");
-			// A param in the endpoint's path, and fields in the form's URL (`with_fields`'s).
+			// A param in the endpoint's path, and fields in the form's URL's query.
 			before = back();
 			await tab.click(".item button");
 			await until(() => site.posted.length === 2);

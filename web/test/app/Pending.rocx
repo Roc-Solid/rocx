@@ -3,6 +3,7 @@ import pf.Solid exposing [create_effect!, create_memo!, create_signal!, is_pendi
 import pf.Loading
 import pf.Errored
 import pf.Browser
+import pf.Search
 import Api
 import Upstream
 
@@ -12,16 +13,16 @@ import Upstream
 ## while it is. An effect tells the page (`pending`) each answer its compute gets, so the tests can
 ## count its runs. A button shows and hides an <Upstream> (a memo read only through another).
 Pending := [].{
-	## The read's query, `page=N`, built a byte at a time: Roc grows the list where it is or moves it
-	## (`roc_realloc`), so a run that waits at the read leaves a grown allocation for the host to let
-	## go of (web/host's tracking, which Roc's own realloc once bypassed).
-	query : U64 -> Str
+	## The read's query, `page=N` built a byte at a time, as its pairs: Roc grows the list where it is
+	## or moves it (`roc_realloc`), so a run that waits at the read leaves a grown allocation for the
+	## host to let go of (web/host's tracking, which Roc's own realloc once bypassed).
+	query : U64 -> List((Str, Str))
 	query = |page| {
 		var $bytes = []
 		for byte in "page=${page.to_str()}".to_utf8() {
 			$bytes = $bytes.append(byte)
 		}
-		Str.from_utf8($bytes) ?? ""
+		Search.pairs(Str.from_utf8($bytes) ?? "")
 	}
 
 	view! : {} => Html
