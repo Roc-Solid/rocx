@@ -1,5 +1,5 @@
 import pf.Html
-import pf.Solid exposing [create_signal!]
+import pf.Solid exposing [create_memo!, create_signal!]
 import pf.Endpoint
 import pf.Server as Http
 import ../Generated/Api
@@ -14,6 +14,9 @@ Chat := [].{
 
 	State : [Idle, Thinking, Failed(Str)]
 
+	## The notes an answer's last event said, once one has.
+	Kept : [Unanswered, Answered(List({ id : U64, text : Str }))]
+
 	view! : { chat : Str, notes : List({ id : U64, text : Str }) } => Html
 	view! = |{ chat, notes }| {
 		(draft!, set_draft!) = create_signal!("")
@@ -21,7 +24,15 @@ Chat := [].{
 		(reply!, set_reply!) = create_signal!("")
 		(status!, set_status!) = create_signal!("")
 		(state!, set_state!) = create_signal!(idle)
-		(kept!, set_kept!) = create_signal!(notes)
+		(answered!, set_answered!) = create_signal!(unanswered)
+		# The notes as the last answer left them; until one has, the page's.
+		kept! = create_memo!(
+			||
+				match answered!() {
+					Answered(listed) => listed
+					Unanswered => notes
+				},
+		)
 		(summary!, set_summary!) = create_signal!("")
 		heard! = |event|
 			match event {
@@ -32,7 +43,7 @@ Chat := [].{
 						}
 						set_reply!("")
 						set_status!("")
-						set_kept!(said.notes)
+						set_answered!(Answered(said.notes))
 						set_state!(if (said.problem.is_empty()) Idle else Failed(said.problem))
 					} else if !said.status.is_empty() {
 						set_status!(if (said.agent.is_empty() or said.agent == "assistant") said.status else "${said.agent}: ${said.status}")
@@ -162,6 +173,9 @@ Chat := [].{
 
 idle : Chat.State
 idle = Idle
+
+unanswered : Chat.Kept
+unanswered = Unanswered
 
 explain : Http.Problem -> Str
 explain = |problem|
