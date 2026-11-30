@@ -2,6 +2,7 @@ import pf.Html
 import pf.Endpoint
 import pf.Router
 import pf.Server
+import pf.Solid exposing [create_memo!]
 import pf.Router exposing [use_submission!]
 import auth.SignInError
 import ../../Generated/Api
@@ -10,16 +11,13 @@ import ../../Generated/Api
 ## address at once. Plain forms and links, so it works before the page's JavaScript has loaded.
 meta = { title: "Sign in" }
 
-## What the page offers (`GET /api/sign-in`).
-offered! : {} => { providers : List({ name : Str, label : Str, path : Str }), dev : Bool }
-offered! = |{}| Api.get_api_sign_in({}).read!()
-
 view! = |_| {
 	query = Router.location!({}).query
 	then = SignInError.field(query, "then")
 	problem = SignInError.message(query)
 	sending = use_submission!(Api.post_api_sign_in({}))
-	offers = offered!({})
+	# What the page offers (`GET /api/sign-in`).
+	offers! = create_memo!(|| Api.get_api_sign_in({}).read!())
 	<main>
 		<h1>Sign in</h1>
 		{if !problem.is_empty() {
@@ -40,11 +38,11 @@ view! = |_| {
 				</form>
 		}}
 		<ul>
-			{...offers.providers.map(|provider|
+			{...offers!().providers.map(|provider|
 				<li key={provider.name}><a href={"${provider.path}?then=${Server.encode_segment(then)}"}>Continue with {provider.label}</a></li>
 			)}
 		</ul>
-		{if offers.dev {
+		{if offers!().dev {
 			<form method="post" action="/auth/dev">
 				<input type="hidden" name="then" value={then} />
 				<label for="dev-email">Any address (--dev)</label>

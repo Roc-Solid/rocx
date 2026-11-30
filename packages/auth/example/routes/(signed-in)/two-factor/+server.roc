@@ -3,8 +3,6 @@ import pf.Endpoint
 import auth.Auth
 import ../../../Middlewares
 
-## Signed-in requests only, and the person's own: while an admin impersonates someone, these
-## refuse (403), as only the person may change how they sign in.
 ## GET /two-factor: whether the user's two-factor sign-in is on (`state`: off, pending or on), how
 ## many unused recovery codes they have, and while it waits for its first code, the secret again
 ## (`secret`, "" otherwise), for a page shown again.
@@ -25,6 +23,10 @@ get! = |{ context, .. }|
 ## POST /two-factor: starts turning it on: a new secret, for the authenticator app (the
 ## `otpauth://` URI, as a QR code, or the secret typed in), which `/two-factor/confirm` turns on
 ## with its first code.
+##
+## The person's own requests only: while an admin impersonates someone, this and the other
+## two-factor endpoints that change it (`confirm`, `disable`, `recovery-codes`) refuse (403), as
+## only the person may change how they sign in.
 post! : { request : Server.Request, params : {}, context : Middlewares.Me, body : {} } => Try({ secret : Str, uri : Str }, Endpoint.Refusal)
 post! = |{ context, .. }|
 	if context.user != context.real_user {
