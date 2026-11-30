@@ -25,7 +25,7 @@ view! = |_| {
 	picked! = || search.get!("game") ?? ""
 	forget! = |started| set_kept!(kept!().drop_if(|game| game.started == started))
 	screen! = || if (ready!()) Played.screen(kept!(), picked!()) else Reading
-	<main class="played">
+	<main class="played" class:wide={Played.wide(screen!())}>
 		<Title>{intl!().t("title.games", [])}</Title>
 		{match screen!() {
 			Reading => <p class="hint" aria-busy="true">{intl!().t("reading", [])}</p>
@@ -75,7 +75,7 @@ Replay := [].{
 		)
 		go! = |to| set_step!(At(U64.min(to, game.moves.len())))
 		<>
-			<p><a href={Paths.games}>{intl!().t("games.all", [])}</a></p>
+			<p class="back"><a href={Paths.games}>{intl!().t("games.all", [])}</a></p>
 			<h1>{intl!().t("games.of", [("day", Text(I18n.day(intl!(), game)))])}</h1>
 			<table class="sheet">
 				<thead>
@@ -91,14 +91,16 @@ Replay := [].{
 					)}
 				</tbody>
 			</table>
-			<h2 id="replay-title">{intl!().t("games.replay", [])}</h2>
-			<Grid cells!={cells!} cursor!={|| (0, 0)} playing={Bool.False} pick!={|_, _| {}} move!={|_| {}} />
-			<p class="step" aria-live="polite">{Played.step_said(intl!(), game, turns!(), shown!())}</p>
-			<div class="steps" role="group" aria-labelledby="replay-title">
-				<button type="button" disabled?={shown!() == 0} on:click={|| go!(0)}>{intl!().t("games.first", [])}</button>
-				<button type="button" disabled?={shown!() == 0} on:click={|| go!(shown!() - 1)}>{intl!().t("games.back", [])}</button>
-				<button type="button" disabled?={shown!() >= game.moves.len()} on:click={|| go!(shown!() + 1)}>{intl!().t("games.next", [])}</button>
-				<button type="button" disabled?={shown!() >= game.moves.len()} on:click={|| go!(game.moves.len())}>{intl!().t("games.last", [])}</button>
+			<div class="replay">
+				<h2 id="replay-title">{intl!().t("games.replay", [])}</h2>
+				<Grid cells!={cells!} cursor!={|| (0, 0)} playing={Bool.False} pick!={|_, _| {}} move!={|_| {}} />
+				<p class="step" aria-live="polite">{Played.step_said(intl!(), game, turns!(), shown!())}</p>
+				<div class="steps" role="group" aria-labelledby="replay-title">
+					<button type="button" disabled?={shown!() == 0} on:click={|| go!(0)}>{intl!().t("games.first", [])}</button>
+					<button type="button" disabled?={shown!() == 0} on:click={|| go!(shown!() - 1)}>{intl!().t("games.back", [])}</button>
+					<button type="button" disabled?={shown!() >= game.moves.len()} on:click={|| go!(shown!() + 1)}>{intl!().t("games.next", [])}</button>
+					<button type="button" disabled?={shown!() >= game.moves.len()} on:click={|| go!(game.moves.len())}>{intl!().t("games.last", [])}</button>
+				</div>
 			</div>
 			<h2>{intl!().t("moves", [])}</h2>
 			<table class="rounds">
@@ -152,6 +154,14 @@ Played := [].{
 		match games.find_first(|game| game.started.to_str() == picked) {
 			Ok(game) => One(game)
 			Err(_) => if (games.is_empty()) Nothing else All(games)
+		}
+
+	## Whether the page is wide on a desktop: one game's, its board replayed beside the rest.
+	wide : [Reading, Nothing, All(List(Rack.Finished)), One(Rack.Finished)] -> Bool
+	wide = |page|
+		match page {
+			One(_) => Bool.True
+			_ => Bool.False
 		}
 
 	## Whether a player won the game (one of those who tied, too).
@@ -340,6 +350,13 @@ Played := [].{
 		font-weight: 600;
 	}
 
+	/* The replay: its heading, the board, where it is, and the buttons that move it. */
+	.replay {
+		display: flex;
+		flex-direction: column;
+		gap: 0.6rem;
+	}
+
 	.steps {
 		display: flex;
 		gap: 0.4rem;
@@ -401,5 +418,64 @@ Played := [].{
 		overflow: hidden;
 		clip-path: inset(50%);
 		white-space: nowrap;
+	}
+
+	/* On a desktop, one game's page puts its board replayed on the left and the rest in a column
+	   beside it: the way back, the day, the sheet, the moves. The board, with its heading and buttons
+	   under it, is as tall as the screen lets it be (100vh less 12rem; the layout's --wide, made
+	   narrower here, so the header spans the two) and stays in sight while a long game's rounds
+	   scroll. */
+	@media (min-width: 60rem) {
+		:global(body:has(main.played.wide)) {
+			--wide: min(80rem, calc(100vh - 12rem + 1.5rem + 26rem));
+		}
+
+		.played.wide {
+			display: grid;
+			grid-template-columns: minmax(0, 1fr) 26rem;
+			grid-template-rows: auto auto auto auto auto 1fr;
+			grid-template-areas: "replay back" "replay title" "replay sheet" "replay moves" "replay rounds" "replay forget";
+			gap: 0.6rem 1.5rem;
+			align-items: start;
+			max-width: var(--wide);
+			padding-bottom: 1rem;
+		}
+
+		.replay {
+			position: sticky;
+			top: 0.5rem;
+			grid-area: replay;
+		}
+
+		.replay h2 {
+			margin: 0;
+		}
+
+		.back {
+			grid-area: back;
+		}
+
+		.played.wide > h1 {
+			grid-area: title;
+			margin: 0;
+		}
+
+		.sheet {
+			grid-area: sheet;
+		}
+
+		.played.wide > h2 {
+			grid-area: moves;
+			margin: 0.6rem 0 0;
+		}
+
+		.rounds {
+			grid-area: rounds;
+		}
+
+		.forget {
+			grid-area: forget;
+			justify-self: start;
+		}
 	}
 </style>

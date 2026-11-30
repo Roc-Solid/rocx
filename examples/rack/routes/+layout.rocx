@@ -200,4 +200,17 @@ Shell := [].{
 		background: var(--board-soft);
 		color: var(--board);
 	}
+
+	/* On a wide screen (a desktop's) a page with a board (`main.wide`) puts the board beside a column
+	   of 26rem with the rest: the board as tall as the screen lets it be under the header (100vh, less
+	   5.5rem), the two as wide as 80rem at most. The header spans them both. */
+	@media (min-width: 60rem) {
+		:global(html) {
+			--wide: min(80rem, calc(100vh - 5.5rem + 1.5rem + 26rem));
+		}
+
+		:global(body:has(main.wide)) .top {
+			max-width: var(--wide);
+		}
+	}
 </style>

@@ -922,5 +922,52 @@ Board := [].{
 			outline: 2px dashed var(--board);
 			outline-offset: -2px;
 		}
+
+		/* On a desktop the board is on the left (the page's width is the layout's --wide) and the rest
+		   is a column beside it, in the same order: the panel, the players, the letters not seen, the
+		   moves. The moves' box reaches down to the board's foot (at least 12rem: a panel taller than
+		   the board pushes it lower), and the board stays in sight while a long column scrolls. */
+		@media (min-width: 60rem) {
+			.game-board {
+				display: grid;
+				grid-template-columns: minmax(0, 1fr) 26rem;
+				grid-template-rows: auto auto auto auto 1fr;
+				grid-template-areas: "board panel" "board players" "board unseen" "board title" "board moves";
+				gap: 0.75rem 1.5rem;
+				align-items: start;
+			}
+
+			.game-board > :global(.grid) {
+				position: sticky;
+				top: 0.5rem;
+				grid-area: board;
+			}
+
+			.game-board > .enter {
+				grid-area: panel;
+			}
+
+			.players {
+				grid-area: players;
+				margin: 0;
+			}
+
+			.unseen {
+				grid-area: unseen;
+			}
+
+			.game-board > h2 {
+				grid-area: title;
+				margin: 0;
+			}
+
+			/* No height of its own, so the board alone sets the row's; then as tall as the row. */
+			.moves-box {
+				grid-area: moves;
+				box-sizing: border-box;
+				height: 0;
+				min-height: max(100%, 12rem);
+			}
+		}
 	</style>
 }

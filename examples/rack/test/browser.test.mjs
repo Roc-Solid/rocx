@@ -481,6 +481,53 @@ eachEngine("Rack in a browser", { parallel: true }, (engine) => {
 		}
 	});
 
+	test("on a desktop the board is beside the rest: the panel, the scores and the moves in a column on its right, the moves' box down to the board's foot, the header as wide as the two; a game played's replay beside its sheet; at 800 wide, one column", async () => {
+		const tab = await browser.open(`${app.url}/`, { viewport: { width: 1280, height: 800 } });
+		try {
+			const boxes = (selectors) => tab.page.eval(`Object.fromEntries(Object.entries(${JSON.stringify(selectors)}).map(([name, selector]) => { const box = document.querySelector(selector).getBoundingClientRect(); return [name, { left: box.left, right: box.right, top: box.top, bottom: box.bottom }]; }))`);
+			const near = (a, b, what) => assert.ok(Math.abs(a - b) < 1, `${what}: ${a} and ${b}`);
+			const game = { board: ".game-board > .grid", panel: ".game-board > .enter", players: ".players", moves: ".moves-box", header: ".top" };
+			await fresh(tab);
+			await newGame(tab, ["Ada", "Bo"]);
+			await tab.findByText("Ada's move");
+			await lay(tab, "G8", "kot");
+			await (await tab.findByLabelText(WORD)).press("Enter");
+			await tab.findByText("Bo's move");
+			const wide = await boxes(game);
+			assert.ok(wide.board.right < wide.panel.left, "the panel right of the board");
+			near(wide.panel.top, wide.board.top, "the panel level with the board's top");
+			near(wide.players.left, wide.panel.left, "the scores under the panel");
+			near(wide.moves.left, wide.panel.left, "the moves under the panel");
+			near(wide.moves.bottom, wide.board.bottom, "the moves' box down to the board's foot");
+			assert.ok(wide.board.bottom <= 800, "the whole board in the window");
+			// The header's content (inside its 1rem of padding) from the board's left to the column's right.
+			near(wide.header.left + 16, wide.board.left, "the header from the board's left");
+			near(wide.header.right - 16, wide.panel.right, "the header to the column's right");
+
+			// At 800 wide, one column: the panel above the board, as wide as it.
+			await tab.page.setViewport({ width: 800, height: 600 });
+			await tab.waitFor(async () => (await boxes(game)).panel.bottom < (await boxes(game)).board.top);
+			const narrow = await boxes(game);
+			near(narrow.panel.left, narrow.board.left, "the panel over the board");
+			near(narrow.panel.right, narrow.board.right, "as wide as the board");
+
+			// A game played: its replay on the left, its sheet and rounds beside it.
+			await tab.page.setViewport({ width: 1280, height: 800 });
+			await fromMenu(tab, "End the game");
+			await (await button(tab, "Finish the game")).click();
+			await tab.findByText(/^Move 1 of 1: Ada, KOT/);
+			const played = await boxes({ replay: ".replay", board: ".replay .grid", sheet: ".sheet", rounds: ".rounds", header: ".top" });
+			assert.ok(played.replay.right < played.sheet.left, "the sheet right of the replay");
+			near(played.rounds.left, played.sheet.left, "the rounds under the sheet");
+			assert.ok(played.replay.bottom <= 800, "the board and its buttons in the window");
+			near(played.header.left + 16, played.replay.left, "the header from the replay's left");
+			near(played.header.right - 16, played.sheet.right, "the header to the column's right");
+			assert.deepEqual(tab.errors, []);
+		} finally {
+			tab.close();
+		}
+	});
+
 	test("the game's menu at the panel's top: closed till ⋯ opens it, Escape closes it, each action closes it; throwing the game away asks first", async () => {
 		const tab = await browser.open(`${app.url}/`);
 		try {

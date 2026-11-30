@@ -37,7 +37,7 @@ view! = |_| {
 	}
 	quit! = || set_table!(Idle)
 	screen! = || if (ready!() and !leaving!()) Game.screen(table!()) else Reading
-	<main class="game">
+	<main class="game" class:wide={Game.wide(screen!())}>
 		<Title>{intl!().t("title.game", [])}</Title>
 		{match screen!() {
 			Reading => <p class="reading" aria-busy="true"></p>
@@ -57,6 +57,14 @@ Game := [].{
 			Idle => Start
 			Playing(game) => Board(game)
 		}
+
+	## Whether the page is wide on a desktop: the board's, with the rest beside it.
+	wide : [Reading, Start, Board(Rack.Game)] -> Bool
+	wide = |shown|
+		match shown {
+			Board(_) => Bool.True
+			_ => Bool.False
+		}
 }
 
 <style>
@@ -68,5 +76,13 @@ Game := [].{
 
 	.reading {
 		color: var(--ink-soft);
+	}
+
+	/* A desktop's: the board and the column beside it (the layout's --wide). */
+	@media (min-width: 60rem) {
+		.game.wide {
+			max-width: var(--wide);
+			padding-bottom: 1rem;
+		}
 	}
 </style>

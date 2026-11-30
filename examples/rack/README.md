@@ -43,6 +43,10 @@ Rack scores it:
   everyone else's.
 - **The games played**, with their day, winner and scores; each opens to its score sheet, its board
   replayed move by move, and its moves, round by round.
+- **On a desktop** (a window 60rem wide or more), a board's page puts the board on the left, as big
+  as the window's height lets it be, and the rest in a column beside it: the move's panel, the
+  scores, the letters not seen and the moves (their box reaching down to the board's foot), or a
+  game played's sheet and rounds. On a phone the page is one column, the board under the panel.
 
 Everything is kept on the device. Rack is the first example with no server: on the web it is a
 static copy any host serves, and on Android and iOS it is an app built with no server address that
@@ -115,17 +119,17 @@ screenshots in `screens/` were taken so: the docs' example page shows them
 | `Rack.roc` | The rules, pure: each language's letters, the board's bonus squares, a word laid from a square and checked, what it scores (every word it makes), a game's scores replayed from its moves, a past move changed (`edit`, with `retyped` to lay its word again), the letters not seen yet, the end, the winners, the players remembered. A move keeps only its tiles; its score is worked out again from the board before it. Its `expect`s are its tests. |
 | `I18n.roc` | Rack's two languages (packages/intl): every word in English and in Polish (with Polish's three plurals), the language a page starts in, a new game's tiles, a problem in words. |
 | `main.roc` | The program: no database, one plugin, `LocalStore.plugin({})`, the browser's half of packages/device. |
-| `routes/+layout.rocx` | The document around every page: the tab's icon (the R tile, an SVG in the page, so it shows under any base), the name as tiles, the two places, the language and its picker (a store of its own, given as intl's `Language` context: English as rendered, then the one picked before or the device's), the colours, the styles (a link outside `<NoHydration>`). |
+| `routes/+layout.rocx` | The document around every page: the tab's icon (the R tile, an SVG in the page, so it shows under any base), the name as tiles, the two places, the language and its picker (a store of its own, given as intl's `Language` context: English as rendered, then the one picked before or the device's), the colours, the width a board's page takes on a desktop (`--wide`; the header spans it too), the styles (a link outside `<NoHydration>`). |
 | `routes/+page.rocx` | The start: two signals kept on the device (`Local.signal!`: the game in progress, the games played), a placeholder until they are read (`Local.loaded!`), then the game's board, or the start screen. |
 | `routes/new/+page.rocx` | A new game: the players played with (kept on the device) and the form; with a game in progress, the way back to it instead. |
 | `components/Intro.rocx` | The start screen: a new game, the games played, the last game's result (the name is the header's). |
 | `components/NewGame.rocx` | The new game's form, in two parts: who plays, and whose tiles. |
 | `components/Grid.rocx` | The board: its squares, what each shows and is named, and the arrow keys. Played on or replayed. |
-| `components/Board.rocx` | The game in progress: the move's panel first (whose move, what to do, what the word scores, the buttons), then the scores (in the first round, who plays next), the board, the word being typed onto it and what it scores, the moves (each one changed in place), the letters not seen yet, the end. |
+| `components/Board.rocx` | The game in progress: the move's panel first (whose move, what to do, what the word scores, the buttons), then the scores (in the first round, who plays next), the board, the word being typed onto it and what it scores, the moves (each one changed in place), the letters not seen yet, the end. On a desktop, the board on the left and the rest beside it (a CSS grid's areas, the markup in the same order). |
 | `stories/Intros.rocx` | The start screen as the app shows it and a plainer draft, for the dev build's catalog; one will be picked and the file removed. |
 | `stories/Bonuses.rocx` | Three drafts of the bonus squares in the moves, for the dev build's catalog; one will be picked and the file removed. |
 | `components/Spelled.rocx` | A word a move made, as small tiles with each letter's points, and its score: in the moves and the games played's rounds. |
-| `routes/games/+page.rocx` | The games played; `?game=<start>` opens one (a query, so one static page serves them all) to its sheet and its replay. |
+| `routes/games/+page.rocx` | The games played; `?game=<start>` opens one (a query, so one static page serves them all) to its sheet and its replay, the replay beside the rest on a desktop. |
 | `test/` | `browser.test.mjs` plays a game in a real browser, in each engine (Chromium, and Gecko: Zen or Firefox; one whose browser isn't there is skipped), through a reload, by keyboard, with a past move changed, with the first round's order picked, and in Polish (picked, and a device's); `static.test.mjs` builds the static copy, serves it as plain files and plays there. |
 
 ## What it asked of the platform
