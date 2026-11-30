@@ -150,7 +150,10 @@ eachEngine("Rack in a browser", { parallel: true }, (engine) => {
 			await tab.findByText("Ada 20 · Bo -3");
 			await (await button(tab, "Finish the game")).click();
 			await tab.waitFor(async () => /^\?game=\d+$/.test(await tab.page.eval("location.search")));
-			await tab.findByText("Ada won with 20");
+			// The winner's row marked (and said: "won"), no line of its own.
+			await tab.waitFor(async () => (await tab.page.eval(`document.querySelector(".sheet tr.winner th")?.textContent ?? ""`)).replace(/\s+/g, " ").trim() === "Ada (went out), won");
+			assert.equal(await tab.page.eval(`document.querySelectorAll(".sheet tr.winner").length`), 1);
+			assert.equal(await tab.queryByText("Ada won with 20"), null);
 			assert.match(await tab.page.eval("location.search"), /^\?game=\d+$/);
 			await tab.findByText("Ada (went out)");
 			await tab.findByText("ŹA, −10");

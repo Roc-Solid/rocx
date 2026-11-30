@@ -118,7 +118,7 @@ screenshots in `screens/` were taken so: the docs' example page shows them
 | `routes/+layout.rocx` | The document around every page: the tab's icon (the R tile, an SVG in the page, so it shows under any base), the name as tiles, the two places, the language and its picker (a store of its own, given as intl's `Language` context: English as rendered, then the one picked before or the device's), the colours, the styles (a link outside `<NoHydration>`). |
 | `routes/+page.rocx` | The start: two signals kept on the device (`Local.signal!`: the game in progress, the games played), a placeholder until they are read (`Local.loaded!`), then the game's board, or the start screen. |
 | `routes/new/+page.rocx` | A new game: the players played with (kept on the device) and the form; with a game in progress, the way back to it instead. |
-| `components/Intro.rocx` | The start screen: the name as tiles, a new game, the games played, the last game's result. |
+| `components/Intro.rocx` | The start screen: a new game, the games played, the last game's result (the name is the header's). |
 | `components/NewGame.rocx` | The new game's form, in two parts: who plays, and whose tiles. |
 | `components/Grid.rocx` | The board: its squares, what each shows and is named, and the arrow keys. Played on or replayed. |
 | `components/Board.rocx` | The game in progress: the move's panel first (whose move, what to do, what the word scores, the buttons), then the scores (in the first round, who plays next), the board, the word being typed onto it and what it scores, the moves (each one changed in place), the letters not seen yet, the end. |

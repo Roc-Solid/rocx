@@ -82,15 +82,14 @@ Replay := [].{
 				</thead>
 				<tbody>
 					{...game.players.map_with_index(|name, at|
-						<tr key={at}>
-							<th scope="row">{Played.named(intl!(), game, at, name)}</th>
+						<tr key={at} class:winner={Played.won(game, name)}>
+							<th scope="row">{Played.named(intl!(), game, at, name)}{if (Played.won(game, name)) <span class="said">{", ${intl!().t("games.winner", [])}"}</span>}</th>
 							<td>{Played.left(intl!(), game, at)}</td>
 							<td class="score">{Played.score(game, at)}</td>
 						</tr>
 					)}
 				</tbody>
 			</table>
-			<p class="won">{I18n.won(intl!(), game)}</p>
 			<h2 id="replay-title">{intl!().t("games.replay", [])}</h2>
 			<Grid cells!={cells!} cursor!={|| (0, 0)} playing={Bool.False} pick!={|_, _| {}} move!={|_| {}} />
 			<p class="step" aria-live="polite">{Played.step_said(intl!(), game, turns!(), shown!())}</p>
@@ -153,6 +152,10 @@ Played := [].{
 			Ok(game) => One(game)
 			Err(_) => if (games.is_empty()) Nothing else All(games)
 		}
+
+	## Whether a player won the game (one of those who tied, too).
+	won : Rack.Finished, Str -> Bool
+	won = |game, name| Rack.winners(game).contains(name)
 
 	## A player's name, marked when they went out.
 	named : Intl, Rack.Finished, U64, Str -> Str
@@ -375,5 +378,27 @@ Played := [].{
 		color: #ffffff;
 		font-weight: 800;
 		text-decoration: none;
+	}
+
+	/* The winner's row: the board's green under it, the name in it. */
+	.sheet tr.winner th,
+	.sheet tr.winner td {
+		background: var(--board-soft);
+	}
+
+	.sheet tr.winner th {
+		position: relative;
+		box-shadow: inset 4px 0 0 var(--board);
+		color: var(--board);
+	}
+
+	/* The row's "won", for a screen reader: the row's colour shows it. */
+	.said {
+		position: absolute;
+		width: 1px;
+		height: 1px;
+		overflow: hidden;
+		clip-path: inset(50%);
+		white-space: nowrap;
 	}
 </style>

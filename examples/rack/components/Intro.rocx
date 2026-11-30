@@ -5,21 +5,15 @@ import ../I18n
 import ../Rack
 import ../Generated/Paths
 
-## Rack's start, when no game is in progress: its name as tiles, what it does, and two ways on: a
-## new game (its players and tiles, `/new`), and the games played (how many; the last one's day,
-## winner and scores, a tap from its sheet). It says that everything stays on the device.
+## Rack's start, when no game is in progress: two ways on, a new game (its players and tiles,
+## `/new`) and the games played (how many; the last one's day, winner and scores, a tap from its
+## sheet), and that everything stays on the device. Its name is the header's, once.
 Intro := [].{
 	view! : { games : List(Rack.Finished) } => Html
 	view! = |{ games }| {
 		{ intl!, .. } = use_context!(Language.language_context)
 		<section class="intro">
-			<div class="hero">
-				<div class="word" aria-hidden="true">
-					{...Intro.tiles.map(|(letter, points)| <span key={letter} class="tile">{letter}<sub>{points}</sub></span>)}
-				</div>
-				<h1 class="name">Rack</h1>
-				<p class="tagline">{intl!().t("intro.tagline", [])}</p>
-			</div>
+			<h1 class="name">Rack</h1>
 			<div class="choices">
 				<a class="choice main" href={Paths.new}>
 					<span class="title">{intl!().t("intro.new", [])}</span>
@@ -43,10 +37,6 @@ Intro := [].{
 		</section>
 	}
 
-	## R, A, C and K as tiles, each with its points in English's set.
-	tiles : List((Str, Str))
-	tiles = [("R", "1"), ("A", "1"), ("C", "3"), ("K", "5")]
-
 	## A game played, for the stories: Ada's KOT, Bo's ON, and the end.
 	sample : List(Rack.Finished)
 	sample = {
@@ -68,50 +58,11 @@ Intro := [].{
 		.intro {
 			display: flex;
 			flex-direction: column;
-			gap: 1.25rem;
-			padding: 1.5rem 0 1rem;
+			gap: 1rem;
+			padding: 1.25rem 0 1rem;
 		}
 
-		.hero {
-			display: flex;
-			flex-direction: column;
-			align-items: center;
-			gap: 0.6rem;
-			text-align: center;
-		}
-
-		.word {
-			display: flex;
-			gap: 0.4rem;
-		}
-
-		.tile {
-			position: relative;
-			display: flex;
-			align-items: center;
-			justify-content: center;
-			width: 3.4rem;
-			height: 3.4rem;
-			border: 1px solid var(--wood-edge);
-			border-radius: 0.5rem;
-			background: var(--wood);
-			box-shadow: inset 0 -4px 0 var(--wood-edge);
-			color: var(--ink);
-			font-size: 2rem;
-			font-weight: 800;
-		}
-
-		.tile sub {
-			position: absolute;
-			right: 0.3rem;
-			bottom: 0.3rem;
-			font-size: 0.8rem;
-			font-weight: 800;
-			line-height: 1;
-			vertical-align: baseline;
-		}
-
-		/* The name is the tiles: written once more for a screen reader and the tab's outline. */
+		/* The name is the header's: written once more, unseen, as the page's heading for a screen reader. */
 		.name {
 			position: absolute;
 			width: 1px;
@@ -119,14 +70,6 @@ Intro := [].{
 			overflow: hidden;
 			clip-path: inset(50%);
 			white-space: nowrap;
-		}
-
-		.tagline {
-			max-width: 24rem;
-			margin: 0;
-			color: var(--ink-soft);
-			font-size: 1.05rem;
-			line-height: 1.4;
 		}
 
 		.choices {
