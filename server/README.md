@@ -653,7 +653,9 @@ call pauses while it waits, as for `Db` and `Tcp`.
 - **Kept-alive connections** (D-056): a pool of idle connections per place (scheme, host, port,
   and the proxy on the way), at most 32 idle per place, any number open at once. An idle one is
   kept 30 s, or a second less than its server says (`keep-alive: timeout=5`). A connection goes
-  back to the pool once its body has been read to the end. A body dropped part-read (over
+  back to the pool once its body has been read to the end: `Http.fetch!` puts it back before it
+  answers, so a request made right after finds it (unless the request is still being sent, to a
+  server that answered before reading all of it). A body dropped part-read (over
   `max_bytes`) is drained if the rest has arrived, else its connection is closed. When a kept
   connection turns out to be closed by its server, the request is made again once on a new one,
   if it was never sent or may be sent twice (GET, HEAD, OPTIONS, TRACE, PUT, DELETE, or a request

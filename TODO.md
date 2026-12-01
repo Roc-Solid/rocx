@@ -468,13 +468,12 @@ None known.
   failed in CI's 25 master runs since it got its time limit (2026-11-29), and a stream's next event
   that doesn't come in 15 s fails it saying which stream waited, and servers.mjs kills a server
   that doesn't stop: if it comes back, it fails saying where. Its cause is still to find.
-- **The server's HTTP client may open a second connection for a request right after another**
-  (`server/host/src/client.rs`): a connection goes back to the pool from a task spawned when its
-  answer is sent (`checkin`), once hyper says it is ready again, so a request made as soon as the
-  last one's body is read finds none idle while that task waits for a thread, and connects anew.
-  server.test.mjs's "http: connections are kept alive…" ("five requests, one after another: one
-  connection") failed once on a loaded Linux machine (2026-12-01), never on CI. `fetch`, which reads
-  the body whole, could await the connection's return before it answers.
+- **`Http.fetch_chunks!` may leave a request right after it a new connection**
+  (`server/host/src/client.rs`): `fetch` keeps its connection before it answers (`Lent::back_now`),
+  but a chunked read's goes back from a task of its own (`open`'s `back_later`), so a request made
+  as soon as the last chunk is read can find none idle and connect anew (a missed reuse, not a
+  wrong answer). `Chunked` could keep its `Lent` and wait for it at the body's end; `let_go` runs
+  outside the runtime, so dropping one there would need the runtime's handle to keep it later.
 
 - **`server/test/server.test.mjs` is 156 tests on one server** (4,500 lines, one SMTP stand-in,
   one `server/test/app/main.roc` of 2,800), and `web/test/platform.test.mjs` 47 tests in 3,200

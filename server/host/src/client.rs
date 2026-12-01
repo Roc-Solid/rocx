@@ -7,7 +7,9 @@
 //! one (`keep-alive: timeout=5`), 32 at most a place; any number are open at once. A connection goes
 //! back to the pool once its answer's body has been read to its end (a body dropped part-read, as
 //! one over `max_bytes` is, is drained if the rest of it has come already, and its connection closed
-//! if not).
+//! if not). `fetch`, which reads the body whole, puts it back before it answers, so a request made
+//! as soon as it has finds it (`Lent::back_now`); the others, whose bodies are read later or
+//! elsewhere, from a task of their own.
 //! A request on a kept connection that its server closed meanwhile is made again on a new one, once:
 //! when it was never sent, or when its method is idempotent (GET, HEAD, OPTIONS, TRACE, PUT,
 //! DELETE, or an `idempotency-key` says so), as Go's client does.
@@ -47,6 +49,13 @@ const IDLE: Duration = Duration::from_secs(30);
 
 /// The most idle connections kept to one place; past it, the one idle longest goes.
 const IDLE_PER_PLACE: usize = 32;
+
+/// How long `fetch` waits, once it has read an answer whole, for its connection to be ready for
+/// another request (`Lent::back_now`): a moment, until the connection's task has seen the answer's
+/// end; longer only while the request is still being sent, to a server that answered before
+/// reading all of it, when the answer is given anyway and the connection kept later, if it can be
+/// (Go's client waits 50 ms for that).
+const RETURN_WAIT: Duration = Duration::from_millis(250);
 
 /// Which proxy a request goes through (`Http.Init`'s `proxy`).
 #[derive(Clone, Debug)]
@@ -135,56 +144,77 @@ pub async fn fetch(
     max_bytes: Option<u64>,
     follow: bool,
 ) -> Result<Fetched, Failure> {
-    let exchange = async {
-        let head = outbound.method == Method::HEAD;
-        let response = open(outbound, follow).await.map_err(Failure::Http)?;
-        let status = response.status().as_u16();
-        let headers: String = response
-            .headers()
-            .iter()
-            .map(|(name, value)| {
-                format!("{}: {}\n", name.as_str(), String::from_utf8_lossy(value.as_bytes()))
-            })
-            .collect();
-        // The answer to a HEAD (or a 204 or 304) has no body: its `content-length` is the size of
-        // what a GET would get (S3's HEAD says how large an object is), not of anything to read.
-        let bodiless = head || status == 204 || status == 304;
-        let declared = response
-            .headers()
-            .get(hyper::header::CONTENT_LENGTH)
-            .and_then(|value| value.to_str().ok()?.parse::<u64>().ok())
-            .filter(|_| !bodiless);
-        let body = response.into_body();
-        let body = match max_bytes {
-            Some(max) if declared.is_some_and(|length| length > max) => {
-                return Err(Failure::TooLarge);
-            }
-            Some(max) => Limited::new(body, usize::try_from(max).unwrap_or(usize::MAX))
-                .collect()
-                .await
-                .map_err(|error| {
-                    if error.is::<LengthLimitError>() {
-                        Failure::TooLarge
-                    } else {
-                        Failure::Http(format!("reading the answer: {}", described(&*error)))
-                    }
-                })?,
-            None => body.collect().await.map_err(|error| {
-                Failure::Http(format!("reading the answer: {}", described(&error)))
-            })?,
-        };
-        Ok(Fetched {
-            status,
-            headers: headers.trim_end_matches('\n').to_string(),
-            body: body.to_bytes().to_vec(),
-        })
-    };
-    match timeout {
-        Some(limit) => {
-            tokio::time::timeout(limit, exchange).await.unwrap_or(Err(Failure::TimedOut))
-        }
-        None => exchange.await,
+    let until = timeout.map(|limit| tokio::time::Instant::now() + limit);
+    let head = outbound.method == Method::HEAD;
+    let (response, lent) =
+        within(until, async { open_lent(outbound, follow).await.map_err(Failure::Http) }).await?;
+    let read = within(until, whole(response, head, max_bytes)).await;
+    // Its connection kept before the answer is given, so the next request finds it: a task that
+    // kept it later might not have run by then, and that request would connect anew.
+    match read {
+        Err(Failure::TimedOut) => lent.back_later(),
+        _ => lent.back_now().await,
     }
+    read
+}
+
+/// `work`, given up at `until` (`None`: never).
+async fn within<T>(
+    until: Option<tokio::time::Instant>,
+    work: impl Future<Output = Result<T, Failure>>,
+) -> Result<T, Failure> {
+    match until {
+        Some(at) => tokio::time::timeout_at(at, work).await.unwrap_or(Err(Failure::TimedOut)),
+        None => work.await,
+    }
+}
+
+/// `response` read whole: its body refused if over `max_bytes` (`None`: any size). `head`: the
+/// answer to a HEAD.
+async fn whole(
+    response: Response<Incoming>,
+    head: bool,
+    max_bytes: Option<u64>,
+) -> Result<Fetched, Failure> {
+    let status = response.status().as_u16();
+    let headers: String = response
+        .headers()
+        .iter()
+        .map(|(name, value)| {
+            format!("{}: {}\n", name.as_str(), String::from_utf8_lossy(value.as_bytes()))
+        })
+        .collect();
+    // The answer to a HEAD (or a 204 or 304) has no body: its `content-length` is the size of
+    // what a GET would get (S3's HEAD says how large an object is), not of anything to read.
+    let bodiless = head || status == 204 || status == 304;
+    let declared = response
+        .headers()
+        .get(hyper::header::CONTENT_LENGTH)
+        .and_then(|value| value.to_str().ok()?.parse::<u64>().ok())
+        .filter(|_| !bodiless);
+    let body = response.into_body();
+    let body = match max_bytes {
+        Some(max) if declared.is_some_and(|length| length > max) => return Err(Failure::TooLarge),
+        Some(max) => Limited::new(body, usize::try_from(max).unwrap_or(usize::MAX))
+            .collect()
+            .await
+            .map_err(|error| {
+                if error.is::<LengthLimitError>() {
+                    Failure::TooLarge
+                } else {
+                    Failure::Http(format!("reading the answer: {}", described(&*error)))
+                }
+            })?,
+        None => body
+            .collect()
+            .await
+            .map_err(|error| Failure::Http(format!("reading the answer: {}", described(&error))))?,
+    };
+    Ok(Fetched {
+        status,
+        headers: headers.trim_end_matches('\n').to_string(),
+        body: body.to_bytes().to_vec(),
+    })
 }
 
 /// An answer whose body Roc reads a chunk at a time (`chunk`): when its time is up, and how many
@@ -265,7 +295,7 @@ pub async fn chunk(id: u64) -> Result<Vec<u8>, Failure> {
 }
 
 /// Lets go of a body kept to be read in chunks: what has come of it is drained, or its connection
-/// closed (`checkin`).
+/// closed (`Lent::back`).
 pub fn let_go(id: u64) {
     CHUNKED.lock().unwrap().remove(&id);
 }
@@ -287,23 +317,38 @@ async fn data(body: &mut Incoming) -> Result<Option<Bytes>, Failure> {
 }
 
 /// Makes `outbound`, following redirects if `follow`: the answer, its body still to come (it
-/// streams as it is read). Any status is an answer; an error means there was none.
-pub async fn open(mut outbound: Outbound, follow: bool) -> Result<Response<Incoming>, String> {
+/// streams as it is read). Any status is an answer; an error means there was none. Its connection
+/// is kept once the body has been read to its end.
+pub async fn open(outbound: Outbound, follow: bool) -> Result<Response<Incoming>, String> {
+    let (response, lent) = open_lent(outbound, follow).await?;
+    lent.back_later();
+    Ok(response)
+}
+
+/// `open`, and the connection its answer came on, for the caller to keep (`Lent`).
+async fn open_lent(
+    mut outbound: Outbound,
+    follow: bool,
+) -> Result<(Response<Incoming>, Lent), String> {
     let mut uri = parse(&outbound.url)?;
     for _ in 0..=MAX_REDIRECTS {
-        let response = once(&outbound, &uri).await?;
+        let (response, lent) = once(&outbound, &uri).await?;
         let status = response.status();
         let location =
             response.headers().get(hyper::header::LOCATION).and_then(|value| value.to_str().ok());
         let (true, true, Some(location)) = (follow, status.is_redirection(), location) else {
-            return Ok(response);
+            return Ok((response, lent));
         };
         if !matches!(status.as_u16(), 301 | 302 | 303 | 307 | 308) {
-            return Ok(response);
+            return Ok((response, lent));
         }
         let next = resolve(&uri, location)?;
         redirected(&mut outbound, status, &uri, &next);
         uri = next;
+        // The redirect's body, dropped: drained, and its connection kept for the next request
+        // (often to the same place), or its connection closed.
+        drop(response);
+        lent.back_now().await;
     }
     Err(format!("{}: more than {MAX_REDIRECTS} redirects", outbound.url))
 }
@@ -469,15 +514,22 @@ fn checkout(key: &str) -> Option<Sender> {
     found
 }
 
-/// Keeps `sender`'s connection for the next request to `key`, for `keep` once it is idle: when the
-/// answer it is giving has been read to its end. One closed before then (its server said
-/// `connection: close`, or its body was dropped part-read) isn't kept.
-fn checkin(key: String, mut sender: Sender, keep: Duration) {
-    if keep.is_zero() {
-        return;
-    }
-    tokio::spawn(async move {
-        if sender.ready().await.is_err() {
+/// The connection an answer came on, to keep for the next request to its place (`key`), for `keep`
+/// once it is idle.
+struct Lent {
+    key: String,
+    sender: Sender,
+    keep: Duration,
+}
+
+impl Lent {
+    /// Keeps the connection once it is ready for another request: when the answer it is giving has
+    /// been read to its end (and its request sent whole). One closed before then (its server said
+    /// `connection: close`, or its body was dropped part-read), or that its server keeps for no
+    /// time, isn't kept.
+    async fn back(self) {
+        let Lent { key, mut sender, keep } = self;
+        if keep.is_zero() || sender.ready().await.is_err() {
             return;
         }
         let mut pool = POOL.lock().unwrap();
@@ -490,7 +542,22 @@ fn checkin(key: String, mut sender: Sender, keep: Duration) {
             pool.sweeping = true;
             tokio::spawn(sweep());
         }
-    });
+    }
+
+    /// `back`, from a task of its own: for an answer whose body is read later, or elsewhere.
+    fn back_later(self) {
+        tokio::spawn(self.back());
+    }
+
+    /// `back`, waited for, for an answer read whole: the connection is ready a moment after, so the
+    /// next request finds it kept. Past `RETURN_WAIT` (a request still being sent), from a task of
+    /// its own.
+    async fn back_now(self) {
+        let mut back = Box::pin(self.back());
+        if tokio::time::timeout(RETURN_WAIT, &mut back).await.is_err() {
+            tokio::spawn(back);
+        }
+    }
 }
 
 /// Closes the connections idle past their time, every second, until none is left.
@@ -561,8 +628,9 @@ fn went(error: &hyper::Error) -> bool {
         })
 }
 
-/// One exchange, on a kept connection or a new one: no redirect followed.
-async fn once(outbound: &Outbound, uri: &Uri) -> Result<Response<Incoming>, String> {
+/// One exchange, on a kept connection or a new one: no redirect followed. The answer, and its
+/// connection, to keep once the answer has been read (`Lent`).
+async fn once(outbound: &Outbound, uri: &Uri) -> Result<(Response<Incoming>, Lent), String> {
     let place = Place::of(uri);
     let proxy = proxy_for(&outbound.via, &place)?;
     // A plain request through a proxy is sent to it whole: any connection to it will do. One over
@@ -585,8 +653,7 @@ async fn once(outbound: &Outbound, uri: &Uri) -> Result<Response<Incoming>, Stri
         match sender.try_send_request(request).await {
             Ok(response) => {
                 let keep = kept(&response);
-                checkin(key, sender, keep);
-                return Ok(response);
+                return Ok((response, Lent { key, sender, keep }));
             }
             Err(mut failed) => {
                 let unsent = failed.take_message();
@@ -749,4 +816,146 @@ fn described(error: &(dyn Error + 'static)) -> String {
         source = cause.source();
     }
     said
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::Arc;
+    use std::sync::atomic::AtomicUsize;
+    use tokio::net::TcpListener;
+
+    /// A stand-in server on a port of its own that answers each request on a connection as `answer`
+    /// says from its head (in lower case) as soon as the head has come (`reads_bodies`: and its
+    /// body, by its `content-length`; else nothing more is read from that connection), and counts
+    /// the connections made to it: its URL, and the count.
+    async fn counting(
+        answer: fn(&str) -> &'static str,
+        reads_bodies: bool,
+    ) -> (String, Arc<AtomicUsize>) {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("http://{}/", listener.local_addr().unwrap());
+        let connections = Arc::new(AtomicUsize::new(0));
+        let counted = connections.clone();
+        tokio::spawn(async move {
+            while let Ok((mut stream, _)) = listener.accept().await {
+                counted.fetch_add(1, Ordering::SeqCst);
+                tokio::spawn(async move {
+                    let mut read = Vec::new();
+                    let mut chunk = vec![0; 64 * 1024];
+                    loop {
+                        while let Some(end) =
+                            read.windows(4).position(|window| window == b"\r\n\r\n")
+                        {
+                            let head = String::from_utf8_lossy(&read[..end]).to_ascii_lowercase();
+                            let length: usize = head
+                                .lines()
+                                .find_map(|line| line.strip_prefix("content-length:"))
+                                .map_or(0, |n| n.trim().parse().unwrap());
+                            if reads_bodies && read.len() < end + 4 + length {
+                                break;
+                            }
+                            read.drain(
+                                ..(end + 4 + if reads_bodies { length } else { 0 }).min(read.len()),
+                            );
+                            if stream.write_all(answer(&head).as_bytes()).await.is_err() {
+                                return;
+                            }
+                            if !reads_bodies {
+                                std::future::pending::<()>().await;
+                            }
+                        }
+                        match stream.read(&mut chunk).await {
+                            Ok(0) | Err(_) => return,
+                            Ok(n) => read.extend_from_slice(&chunk[..n]),
+                        }
+                    }
+                });
+            }
+        });
+        (url, connections)
+    }
+
+    const OK: &str = "HTTP/1.1 200 OK\r\ncontent-length: 2\r\n\r\nok";
+
+    async fn get(url: &str, follow: bool) -> Fetched {
+        let outbound =
+            Outbound::new("GET", url, "", Vec::new()).unwrap().through("direct").unwrap();
+        fetch(outbound, Some(Duration::from_secs(10)), None, follow).await.ok().expect("an answer")
+    }
+
+    /// On one thread the order is always the same: the answer comes whole in one read, and the next
+    /// request is made at once, before a task spawned meanwhile has run. A connection kept by a
+    /// task of its own wouldn't be kept yet, and the next request would connect anew.
+    #[tokio::test(flavor = "current_thread")]
+    async fn a_request_made_as_soon_as_an_answer_is_read_has_its_connection() {
+        let (url, connections) = counting(|_| OK, true).await;
+        for _ in 0..5 {
+            assert_eq!(get(&url, false).await.body, b"ok");
+        }
+        assert_eq!(
+            connections.load(Ordering::SeqCst),
+            1,
+            "five requests, one after another: one connection"
+        );
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+    async fn requests_one_after_another_on_many_threads_keep_one_connection() {
+        let (url, connections) = counting(|_| OK, true).await;
+        for _ in 0..200 {
+            assert_eq!(get(&url, false).await.body, b"ok");
+        }
+        assert_eq!(connections.load(Ordering::SeqCst), 1);
+    }
+
+    #[tokio::test(flavor = "current_thread")]
+    async fn a_redirect_to_the_same_place_is_followed_on_its_connection() {
+        let moved = |head: &str| {
+            if head.starts_with("get /moved ") {
+                "HTTP/1.1 302 Found\r\nlocation: /here\r\ncontent-length: 0\r\n\r\n"
+            } else {
+                OK
+            }
+        };
+        let (url, connections) = counting(moved, true).await;
+        assert_eq!(get(&format!("{url}moved"), true).await.body, b"ok");
+        assert_eq!(connections.load(Ordering::SeqCst), 1);
+    }
+
+    #[tokio::test(flavor = "current_thread")]
+    async fn a_connection_its_server_closes_or_keeps_for_no_time_is_not_kept() {
+        let closes =
+            |_: &str| "HTTP/1.1 200 OK\r\nconnection: close\r\ncontent-length: 2\r\n\r\nok";
+        let keeps_a_second =
+            |_: &str| "HTTP/1.1 200 OK\r\nkeep-alive: timeout=1\r\ncontent-length: 2\r\n\r\nok";
+        for answer in [closes, keeps_a_second] {
+            let (url, connections) = counting(answer, true).await;
+            assert_eq!(get(&url, false).await.body, b"ok");
+            assert_eq!(get(&url, false).await.body, b"ok");
+            assert_eq!(connections.load(Ordering::SeqCst), 2, "{:?}", answer(""));
+        }
+    }
+
+    /// A server that answers before it has read the request's body, then reads nothing more: the
+    /// connection can't take another request until the body is sent, so the answer is given without
+    /// it, and the next request connects anew.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn an_answer_that_comes_before_its_request_is_sent_whole_is_given_at_once() {
+        let (url, connections) = counting(|_| OK, false).await;
+        let outbound = Outbound::new("POST", &url, "", vec![b'x'; 16 << 20])
+            .unwrap()
+            .through("direct")
+            .unwrap();
+        let started = Instant::now();
+        let fetched = fetch(outbound, None, None, false).await.ok().expect("an answer");
+        assert_eq!(fetched.body, b"ok");
+        assert!(
+            started.elapsed() < Duration::from_secs(5),
+            "not held for its connection: {:?}",
+            started.elapsed()
+        );
+        assert_eq!(get(&url, false).await.body, b"ok");
+        assert_eq!(connections.load(Ordering::SeqCst), 2);
+    }
 }
