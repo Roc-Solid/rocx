@@ -548,21 +548,26 @@ impl Drop for Taken<'_> {
 /// Takes the space's instance for a request: at once if it is free (none yet, `None`, or the idle
 /// one, unless it runs an older build of the module), else after waiting for it, up to `WAIT`.
 fn take(runner: &Runner, key: (PathBuf, PathBuf), version: SystemTime) -> Result<(Taken<'_>, Option<Instance>), Refused> {
-    let deadline = Instant::now() + WAIT;
-    let mut slots = runner.slots.lock().unwrap_or_else(|p| p.into_inner());
+    let kept = claim(&runner.slots, &runner.freed, &key, version, Instant::now() + WAIT)?;
+    Ok((Taken { runner, key, kept: None }, kept))
+}
+
+/// Marks the slot at `key` busy for one request, waiting while another has it, until `deadline`,
+/// then refused busy; its kept instance, if it runs `version`. `take`'s, apart, so its waiting can
+/// be tested with a deadline of the test's own.
+fn claim(slots: &Mutex<HashMap<(PathBuf, PathBuf), Slot>>, freed: &Condvar, key: &(PathBuf, PathBuf), version: SystemTime, deadline: Instant) -> Result<Option<Instance>, Refused> {
+    let mut slots = slots.lock().unwrap_or_else(|p| p.into_inner());
     loop {
         let slot = slots.entry(key.clone()).or_insert_with(|| Slot { instance: None, busy: false, used: Instant::now() });
         if !slot.busy {
             slot.busy = true;
-            let kept = slot.instance.take().filter(|instance| instance.version == version);
-            drop(slots);
-            return Ok((Taken { runner, key, kept: None }, kept));
+            return Ok(slot.instance.take().filter(|instance| instance.version == version));
         }
         let now = Instant::now();
         if now >= deadline {
             return Err(Refused::Busy);
         }
-        slots = runner.freed.wait_timeout(slots, deadline - now).unwrap_or_else(|p| p.into_inner()).0;
+        slots = freed.wait_timeout(slots, deadline - now).unwrap_or_else(|p| p.into_inner()).0;
     }
 }
 
@@ -877,6 +882,52 @@ mod tests {
         mixed.push((PathBuf::from("stale.cwasm"), start, false));
         let going = modules_to_unload(at(start, 1000), &mixed);
         assert_eq!(going.iter().filter(|(path, _)| path == &PathBuf::from("stale.cwasm")).count(), 1);
+    }
+
+    /// The slots of one space whose instance a request is using now.
+    fn busy_space() -> (Arc<(Mutex<HashMap<(PathBuf, PathBuf), Slot>>, Condvar)>, (PathBuf, PathBuf)) {
+        let key = (PathBuf::from("app.cwasm"), PathBuf::from("data"));
+        let slots = HashMap::from([(key.clone(), Slot { instance: None, busy: true, used: Instant::now() })]);
+        (Arc::new((Mutex::new(slots), Condvar::new())), key)
+    }
+
+    #[test]
+    fn a_request_waits_for_its_busy_space_and_past_its_deadline_is_refused_busy() {
+        let (space, key) = busy_space();
+        let started = Instant::now();
+        let refused = claim(&space.0, &space.1, &key, SystemTime::UNIX_EPOCH, started + Duration::from_millis(150));
+        assert!(matches!(refused, Err(Refused::Busy)));
+        assert!(started.elapsed() >= Duration::from_millis(150), "refused only at its deadline");
+        // Still the other request's: a refusal takes nothing.
+        assert!(space.0.lock().unwrap()[&key].busy);
+    }
+
+    #[test]
+    fn a_request_waiting_for_its_busy_space_takes_it_once_freed() {
+        let (space, key) = busy_space();
+        let freeing = space.clone();
+        let (freeing_key, started) = (key.clone(), Instant::now());
+        let other = std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(100));
+            freeing.0.lock().unwrap().get_mut(&freeing_key).unwrap().busy = false;
+            freeing.1.notify_all();
+        });
+        let taken = claim(&space.0, &space.1, &key, SystemTime::UNIX_EPOCH, Instant::now() + Duration::from_secs(30));
+        other.join().unwrap();
+        assert!(matches!(taken, Ok(None)));
+        assert!(started.elapsed() >= Duration::from_millis(100), "waited for it");
+        assert!(space.0.lock().unwrap()[&key].busy, "now this request's");
+    }
+
+    #[test]
+    fn a_free_space_is_taken_at_once() {
+        let (space, key) = busy_space();
+        space.0.lock().unwrap().get_mut(&key).unwrap().busy = false;
+        assert!(matches!(claim(&space.0, &space.1, &key, SystemTime::UNIX_EPOCH, Instant::now()), Ok(None)));
+        // A space nobody has asked for yet is made, and taken.
+        let new = (PathBuf::from("other.cwasm"), PathBuf::from("data"));
+        assert!(matches!(claim(&space.0, &space.1, &new, SystemTime::UNIX_EPOCH, Instant::now()), Ok(None)));
+        assert!(space.0.lock().unwrap()[&new].busy);
     }
 
     #[test]

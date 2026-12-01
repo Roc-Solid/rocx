@@ -8,9 +8,9 @@
 // deletes its journal; a crash it guards is caught inside it; a loop with no end runs out of fuel
 // and is a 502, and the module answers the next request; memory past its cap (64 MiB) is refused; a
 // fetch reaches a URL it is allowed, by address, and is refused one it isn't, and a name that leads
-// to a private address. A request that waits for the busy instance is answered once it is free, and
-// past the wait (ten seconds) refused busy. Which idle instance, unused module and directory go is
-// wasm.rs's own unit tests'.
+// to a private address. A request that waits for the busy instance is answered once it is free. The
+// refusal past the wait (ten seconds, as long as a request may run), and which idle instance, unused
+// module and directory go, are wasm.rs's own unit tests'.
 //
 // Needs the toolchain (`just setup`: Roc, Rust with wasm32, Zig).
 import { test, before, after } from "node:test";
@@ -169,17 +169,12 @@ test("wasm: a fetch reaches what it is allowed, and nothing else", { skip }, asy
 	await until(() => /localhost is a private address/.test(server.said()), { what: "the refusal on the log" });
 });
 
-test("wasm: a request waits for its space's busy instance, and past ten seconds is refused busy", { skip, timeout: 30_000 }, async () => {
-	// A short hold: the waiting request is answered once the instance is free.
-	const held = get("/sleep?200");
+test("wasm: a request waits for its space's busy instance, and is answered once it is free", { skip }, async () => {
+	const held = get("/sleep?300");
 	await new Promise((resolve) => setTimeout(resolve, 50));
-	assert.equal((await get("/hello")).status, 200);
-	assert.deepEqual(await held, { status: 200, text: "slept" });
-	// Held for eleven seconds: the waiting request is refused after ten.
-	const holding = get("/sleep?11000");
-	await new Promise((resolve) => setTimeout(resolve, 100));
 	const started = Date.now();
-	assert.deepEqual(await get("/hello"), { status: 503, text: "busy" });
-	assert.ok(Date.now() - started >= 9_500, "refused only after the wait");
-	assert.deepEqual(await holding, { status: 200, text: "slept" });
+	assert.deepEqual(await get("/hello"), { status: 200, text: "hello from the module: GET /hello" });
+	assert.deepEqual(await held, { status: 200, text: "slept" });
+	// Waited for the hold (a second instance would have answered at once).
+	assert.ok(Date.now() - started >= 150, "waited for the instance");
 });
