@@ -234,6 +234,29 @@ Transpile := [].{
 	fail : Cfg, Str, U64 -> [Rocx(RocxError), Crash(Str)]
 	fail = |cfg, reason, pos| Rocx({ reason, file: cfg.file, line: Text.line_of(cfg.src, pos), column: Text.column(cfg.src, pos) })
 
+	## Whether `server!(` at `pos` in `src` can be D-023's server function, which is gone: a bare call
+	## (not a module's `Remote.server!(…)` nor a value's `client.server!(…)`) in a module whose code
+	## names `server!` nowhere but in bare calls. The removed form was the transpiler's own, never
+	## defined, taken or imported, so a module that defines one (`server! = |…| …`), takes one
+	## (`|server!|`) or imports one (`import Remote exposing [server!]`) calls its own.
+	removed_server_call : List(U8), U64 -> Bool
+	removed_server_call = |src, pos| {
+		if pos > 0 and Text.at(src, pos - 1) == '.' {
+			return Bool.False
+		}
+		code = Text.blank_code(src, [])
+		word = "server!".to_utf8()
+		var $i = 0
+		while $i + word.len() <= code.len() {
+			before = if ($i == 0) ' ' else Text.at(code, $i - 1)
+			if Text.starts_with_at(code, word, $i) and !(Text.is_word(before) or before == '.') and Text.at(code, $i + word.len()) != '(' {
+				return Bool.False
+			}
+			$i = $i + 1
+		}
+		Bool.True
+	}
+
 	## The value of `key` in `pairs`.
 	lookup : List({ key : Str, value : Str }), Str -> [Some(Str), None]
 	lookup = |pairs, key|
@@ -1294,7 +1317,7 @@ Transpile := [].{
 					}
 					$last = if (made.open) "(" else ")"
 				} else {
-					if word == "server!" and Text.at(src, end) == '(' {
+					if word == "server!" and Text.at(src, end) == '(' and Transpile.removed_server_call(src, pos) {
 						return Err(Transpile.fail(cfg, "server!(…) is gone (D-023): define a GET endpoint (get! in a route's +server.roc) and read it with Api.get_…(params).read!()", pos))
 					}
 					in_view = Transpile.view_at(cfg, pos)
@@ -3610,3 +3633,10 @@ Transpile := [].{
 		}
 	}
 }
+
+# D-023's server function is a bare `server!(…)` in a module that names `server!` nowhere else: one
+# the module defines, takes or imports is its own, and so is another module's or a value's.
+expect Transpile.removed_server_call("x! = server!(|_, m| m)\nsaid = \"server! = 1\" # server! = 2\n".to_utf8(), 5)
+expect !Transpile.removed_server_call("server! = |n| n\n\nx = server!(1)\n".to_utf8(), 21)
+expect !Transpile.removed_server_call("start! = |server!| server!(1)\n".to_utf8(), 19)
+expect !Transpile.removed_server_call("x = Remote.server!(1)\n".to_utf8(), 11)

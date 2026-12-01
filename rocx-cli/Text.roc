@@ -235,6 +235,150 @@ Text := [].{
 	lines : Str -> List(Str)
 	lines = |str| str.split_on("\n")
 
+	## Roc source's code alone: each byte that a string or a character holds, of a comment, and of
+	## `markup` (spans of a .rocx file's markup, `Transpile.code_spans`'s, whose `code` spans inside are
+	## code) a space, with quotes and newlines kept, so a byte's offset, column and line are as in
+	## `bytes`. A string's `${…}` is code.
+	blank_code : List(U8), List({ kind : Str, from : U64, to : U64 }) -> List(U8)
+	blank_code = |bytes, markup| {
+		n = bytes.len()
+		# Outer before inner.
+		spans = markup.sort_with(|a, b| if (a.from < b.from) Before else if (a.from > b.from) After else if (a.to > b.to) Before else if (a.to < b.to) After else Same)
+		var $out = List.with_capacity(n)
+		# What the bytes are in, innermost last: code (with the braces open in it, for a string's `${…}`),
+		# a string (`Quoted`, or `Line` to the line's end: `"""…` and `\\…`), or a comment.
+		var $in = [Code(0)]
+		# The spans open at `$i`, innermost last, and the next to open.
+		var $within = []
+		var $next = 0
+		var $i = 0
+		while $i < n {
+			here = $i
+			byte = Text.at(bytes, here)
+			var $opening = Bool.True
+			while $opening {
+				match spans.get($next) {
+					Ok(span) if span.from <= here => {
+						$within = $within.append(span)
+						$next = $next + 1
+					}
+					_ => {
+						$opening = Bool.False
+					}
+				}
+			}
+			$within = $within.drop_if(|span| span.to <= here)
+			in_markup =
+				match $within.last() {
+					Ok(span) => span.kind != "code"
+					Err(_) => Bool.False
+				}
+			state = $in.last() ?? Code(0)
+			if byte == '\n' {
+				# A line's end ends a comment and a string (a `"…"` left open is the compiler's to say).
+				$out = $out.append('\n')
+				$in =
+					match state {
+						Code(_) => $in
+						_ => $in.drop_last(1)
+					}
+				$i = here + 1
+			} else if in_markup {
+				$out = $out.append(' ')
+				$i = here + 1
+			} else {
+				match state {
+					Comment => {
+						$out = $out.append(' ')
+						$i = here + 1
+					}
+					Code(depth) => {
+						next = Text.at(bytes, here + 1)
+						if byte == '#' {
+							$in = $in.append(Comment)
+							$out = $out.append(' ')
+							$i = here + 1
+						} else if byte == '"' and next == '"' and Text.at(bytes, here + 2) == '"' {
+							$in = $in.append(Line)
+							$out = $out.concat(['"', '"', '"'])
+							$i = here + 3
+						} else if byte == '"' {
+							$in = $in.append(Quoted)
+							$out = $out.append('"')
+							$i = here + 1
+						} else if byte == '\\' and next == '\\' {
+							$in = $in.append(Line)
+							$out = $out.concat(['\\', '\\'])
+							$i = here + 2
+						} else if byte == '\'' {
+							# A character: to its closing quote, on its line.
+							var $j = here + 1
+							var $scanning = Bool.True
+							while $scanning {
+								c = Text.at(bytes, $j)
+								if $j >= n or c == '\n' or c == '\'' {
+									$scanning = Bool.False
+								} else if c == '\\' and $j + 1 < n and Text.at(bytes, $j + 1) != '\n' {
+									$j = $j + 2
+								} else {
+									$j = $j + 1
+								}
+							}
+							stop = if ($j > n) n else $j
+							$out = $out.append('\'').concat(List.repeat(' ', stop - here - 1))
+							if stop < n and Text.at(bytes, stop) == '\'' {
+								$out = $out.append('\'')
+								$i = stop + 1
+							} else {
+								$i = stop
+							}
+						} else if byte == '{' {
+							$in = $in.drop_last(1).append(Code(depth + 1))
+							$out = $out.append(byte)
+							$i = here + 1
+						} else if byte == '}' and depth == 0 and $in.len() > 1 {
+							# The end of a string's `${…}`: the string goes on.
+							$in = $in.drop_last(1)
+							$out = $out.append(byte)
+							$i = here + 1
+						} else if byte == '}' and depth > 0 {
+							$in = $in.drop_last(1).append(Code(depth - 1))
+							$out = $out.append(byte)
+							$i = here + 1
+						} else {
+							$out = $out.append(byte)
+							$i = here + 1
+						}
+					}
+					_ => {
+						# In a string: its `${…}` is code, an escape is two bytes, and `"` ends a `"…"`.
+						if byte == '\\' {
+							$out = $out.append(' ')
+							if here + 1 < n and Text.at(bytes, here + 1) != '\n' {
+								$out = $out.append(' ')
+								$i = here + 2
+							} else {
+								$i = here + 1
+							}
+						} else if byte == '$' and Text.at(bytes, here + 1) == '{' {
+							$in = $in.append(Code(0))
+							$out = $out.concat(['$', '{'])
+							$i = here + 2
+						} else if byte == '"' and state == Quoted {
+							$in = $in.drop_last(1)
+							$out = $out.append('"')
+							$i = here + 1
+						} else {
+							$out = $out.append(' ')
+							$i = here + 1
+						}
+					}
+				}
+			}
+		}
+		$out
+	}
+
 	is_upper : U8 -> Bool
 	is_upper = |b| b >= 'A' and b <= 'Z'
 

@@ -101,153 +101,17 @@ names_in = |lines, shorthands, own_with_fields| {
 ## hole's and an attribute's `{…}` are code. A .rocx file the transpiler can't read is read as Roc
 ## (rocx build says what is wrong with it).
 code_lines : Str, Bool -> List(Str)
-code_lines = |source, rocx| {
-	bytes = source.to_utf8()
-	n = bytes.len()
-	# Where the markup is and the code in it, outer before inner.
-	spans =
-		if rocx {
-			match Transpile.code_spans(source, "module.rocx") {
-				Ok(found) => found.sort_with(|a, b| if (a.from < b.from) Before else if (a.from > b.from) After else if (a.to > b.to) Before else if (a.to < b.to) After else Same)
-				Err(_) => []
-			}
-		} else {
-			[]
-		}
-	var $out = List.with_capacity(n)
-	# What the bytes are in, innermost last: code (with the braces open in it, for a string's `${…}`),
-	# a string (`Quoted`, or `Line` to the line's end: `"""…` and `\\…`), or a comment.
-	var $in = [Code(0)]
-	# The spans open at `$i`, innermost last, and the next to open.
-	var $within = []
-	var $next = 0
-	var $i = 0
-	while $i < n {
-		at = $i
-		byte = Text.at(bytes, at)
-		var $opening = Bool.True
-		while $opening {
-			match spans.get($next) {
-				Ok(span) if span.from <= at => {
-					$within = $within.append(span)
-					$next = $next + 1
-				}
-				_ => {
-					$opening = Bool.False
-				}
-			}
-		}
-		$within = $within.drop_if(|span| span.to <= at)
-		markup =
-			match $within.last() {
-				Ok(span) => span.kind != "code"
-				Err(_) => Bool.False
-			}
-		state = $in.last() ?? Code(0)
-		if byte == '\n' {
-			# A line's end ends a comment and a string (a `"…"` left open is the compiler's to say).
-			$out = $out.append('\n')
-			$in =
-				match state {
-					Code(_) => $in
-					_ => $in.drop_last(1)
-				}
-			$i = at + 1
-		} else if markup {
-			$out = $out.append(' ')
-			$i = at + 1
-		} else {
-			match state {
-				Comment => {
-					$out = $out.append(' ')
-					$i = at + 1
-				}
-				Code(depth) => {
-					next = Text.at(bytes, at + 1)
-					if byte == '#' {
-						$in = $in.append(Comment)
-						$out = $out.append(' ')
-						$i = at + 1
-					} else if byte == '"' and next == '"' and Text.at(bytes, at + 2) == '"' {
-						$in = $in.append(Line)
-						$out = $out.concat(['"', '"', '"'])
-						$i = at + 3
-					} else if byte == '"' {
-						$in = $in.append(Quoted)
-						$out = $out.append('"')
-						$i = at + 1
-					} else if byte == '\\' and next == '\\' {
-						$in = $in.append(Line)
-						$out = $out.concat(['\\', '\\'])
-						$i = at + 2
-					} else if byte == '\'' {
-						# A character: to its closing quote, on its line.
-						var $j = at + 1
-						var $scanning = Bool.True
-						while $scanning {
-							c = Text.at(bytes, $j)
-							if $j >= n or c == '\n' or c == '\'' {
-								$scanning = Bool.False
-							} else if c == '\\' and $j + 1 < n and Text.at(bytes, $j + 1) != '\n' {
-								$j = $j + 2
-							} else {
-								$j = $j + 1
-							}
-						}
-						stop = if ($j > n) n else $j
-						$out = $out.append('\'').concat(List.repeat(' ', stop - at - 1))
-						if stop < n and Text.at(bytes, stop) == '\'' {
-							$out = $out.append('\'')
-							$i = stop + 1
-						} else {
-							$i = stop
-						}
-					} else if byte == '{' {
-						$in = $in.drop_last(1).append(Code(depth + 1))
-						$out = $out.append(byte)
-						$i = at + 1
-					} else if byte == '}' and depth == 0 and $in.len() > 1 {
-						# The end of a string's `${…}`: the string goes on.
-						$in = $in.drop_last(1)
-						$out = $out.append(byte)
-						$i = at + 1
-					} else if byte == '}' and depth > 0 {
-						$in = $in.drop_last(1).append(Code(depth - 1))
-						$out = $out.append(byte)
-						$i = at + 1
-					} else {
-						$out = $out.append(byte)
-						$i = at + 1
-					}
-				}
-				_ => {
-					# In a string: its `${…}` is code, an escape is two bytes, and `"` ends a `"…"`.
-					if byte == '\\' {
-						$out = $out.append(' ')
-						if at + 1 < n and Text.at(bytes, at + 1) != '\n' {
-							$out = $out.append(' ')
-							$i = at + 2
-						} else {
-							$i = at + 1
-						}
-					} else if byte == '$' and Text.at(bytes, at + 1) == '{' {
-						$in = $in.append(Code(0))
-						$out = $out.concat(['$', '{'])
-						$i = at + 2
-					} else if byte == '"' and state == Quoted {
-						$in = $in.drop_last(1)
-						$out = $out.append('"')
-						$i = at + 1
-					} else {
-						$out = $out.append(' ')
-						$i = at + 1
-					}
-				}
-			}
-		}
+code_lines = |source, rocx| Text.lines(Str.from_utf8_lossy(Text.blank_code(source.to_utf8(), markup_of(source, rocx))))
+
+## Where a module's markup is and the code in it (`Transpile.code_spans`): none for Roc, or for a
+## .rocx file the transpiler can't read.
+markup_of : Str, Bool -> List({ kind : Str, from : U64, to : U64 })
+markup_of = |source, rocx|
+	if rocx {
+		Transpile.code_spans(source, "module.rocx") ?? []
+	} else {
+		[]
 	}
-	Text.lines(Str.from_utf8_lossy($out))
-}
 
 ## What the module's header calls the package in `folder` (`pf`: its platform); the folder's name
 ## with no header.

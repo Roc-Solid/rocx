@@ -261,6 +261,27 @@ test("server! is gone (D-023): refused at its line, saying what to write instead
 			{ reason: "server!(…) is gone (D-023): define a GET endpoint (get! in a route's +server.roc) and read it with Api.get_…(params).read!()", line: 3, column: 9 },
 		);
 	}
+	// Still the removed form beside a mention in a string or a comment, or another module's.
+	for (const source of [
+		"x! = server!(|_, m| m)\nsaid = \"server! = 1\" # server! = 2\n",
+		"import Remote\n\nx! = server!(|_, m| m)\ny = Remote.server!\n",
+	]) {
+		assert.throws(() => transpile(source, "Echo.rocx"), (error) => error instanceof RocxError && /server!\(…\) is gone \(D-023\)/.test(error.reason), source);
+	}
+});
+
+test("server! is an app's own where the module names it (D-023): defined, taken, imported, or another module's or value's", () => {
+	for (const source of [
+		"server! = |name| Ok(name)\n\nx = server!(\"acme\")\n",
+		"server! : Str => Try(Str, [])\nserver! = |name| Ok(name)\n\nx = server!(\"acme\")\n",
+		"start! = |server!| server!(\"acme\")\n",
+		"import Remote exposing [server!]\n\nx = server!(\"acme\")\n",
+		"import Remote\n\nx = Remote.server!(\"acme\")\n",
+		"x = |client| client.server!(\"acme\")\n",
+		"{ server! } = Remote.tools\nx = server!(\"acme\")\n",
+	]) {
+		assert.doesNotThrow(() => transpile(source, "Own.rocx"), source);
+	}
 });
 
 test("components: a record spread on a component passes its fields on as they are (D-052): Solid's merge (the last of a name wins) and, with a pattern's ..rest, its omit", () => {

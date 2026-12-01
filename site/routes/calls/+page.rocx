@@ -522,7 +522,8 @@ view! = |_|
 				framework picks. Roc Solid has none. A page's data is a <code>get!</code> endpoint at a URL you
 				choose, read with <code>{"Api.get_…(params).read!()"}</code>, so the server's render, hydration,
 				later reads, other clients and the OpenAPI document all meet one handler, behind one middleware.
-				<code>rocx build</code> refuses <code>{"server!(…)"}</code> and says what to write instead.
+				<code>rocx build</code> refuses the old server function, a bare <code>{"server!(…)"}</code>, and says
+				what to write instead; a <code>server!</code> your module defines, takes or imports is your own.
 			</p>
 
 			<Heading id="limits">Limits, for now</Heading>
