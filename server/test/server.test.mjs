@@ -572,6 +572,8 @@ test("a call that overflows its stack (8 MiB) ends the process, which says so on
 	await deep.get("/deep?n=100000000").catch(() => "gone");
 	const { signal } = await ended;
 	assert.ok(["SIGSEGV", "SIGBUS"].includes(signal), `ended by ${signal}`);
+	// What it said last, read whole: the process's exit may be heard before the end of its stderr.
+	await new Promise((resolve) => (deep.child.stderr.readableEnded ? resolve() : deep.child.stderr.once("end", resolve)));
 	assert.match(deep.logged(), /a call into Roc overflowed its stack \(8 MiB\): the process ends/);
 	assert.equal(await (await get("/deep?n=1000")).text(), String(deep1000()), "a stack not so deep is fine");
 });
@@ -1872,9 +1874,10 @@ test("plugins: an early path is answered before the app, only under the flag it 
 	const dev = await start(["--dev"]);
 	try {
 		assert.equal(await dev.text("/__rocx/fixture"), "early /__rocx/fixture");
-		// Under --dev, the places the plugins add, listed under the address, each a whole URL (D-111).
+		// Under --dev, the places the plugins add, listed under the address, each a whole URL (D-111):
+		// the line after the address's, which may come after the server is found listening.
+		await logsEvent({ msg: "rocx server: links" }, dev);
 		const listed = events(dev).find((event) => event.msg === "rocx server: links");
-		assert.ok(listed, dev.logged());
 		assert.deepEqual({ ...listed, time: "" }, { time: "", level: "info", msg: "rocx server: links", Mailbox: `${dev.url}/__rocx/mail` });
 	} finally {
 		await dev.stop();

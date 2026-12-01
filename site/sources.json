@@ -766,7 +766,9 @@
 			"const mail = await app.waitForMail(",
 			"assert.equal(mail.from,",
 			"assert.deepEqual(links(mail),",
-			"assert.ok(app.logs().some(",
+			"// And the server's log said so",
+			"// pipe and a thread of its own",
+			"await until(() => app.logs().some(",
 			"});"
 		] },
 		{ "name": "testing_node_jobs", "file": "packages/testing/test/app.test.mjs", "picks": [

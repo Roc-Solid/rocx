@@ -154,9 +154,10 @@ test("a chat: the assistant hands the note to the notes keeper, an agent it uses
 		{ role: "user", content: [{ type: "tool_result", tool_use_id: "toolu_01", content: [{ type: "text", text: "Added note 1: Buy oat milk." }] }] },
 	]);
 
-	// Each agent's turns are on the log under its name.
-	const labels = app.logs().filter((line) => line.msg === "ai.turn").map((line) => line.label);
-	for (const name of ["assistant", "notes_keeper"]) assert.ok(labels.includes(name), JSON.stringify(labels));
+	// Each agent's turns are on the log under its name (a line may come a moment after the answer:
+	// the log has a pipe and a thread of its own).
+	const labels = () => app.logs().filter((line) => line.msg === "ai.turn").map((line) => line.label);
+	await until(() => ["assistant", "notes_keeper"].every((name) => labels().includes(name)), { what: "both agents' turns on the log" });
 
 	// The chat goes on: the whole conversation, then the new message.
 	const third = api.requests.length;
@@ -387,7 +388,7 @@ test("a 429 is tried again after retry-after; a 400 isn't", async () => {
 	const answer = await app.client().json("/api/notes/summary", {});
 	assert.deepEqual(answer.json(), { text: "Fine now.", cost_usd: 0.0009424 }, "the 429 isn't billed: only the turn that answered counts");
 	assert.equal(api.requests.length, sent + 2);
-	assert.ok(app.logs().some((line) => line.msg === "ai.retry" || JSON.stringify(line).includes("ai.retry")), JSON.stringify(app.logs().slice(-5)));
+	await until(() => app.logs().some((line) => line.msg === "ai.retry" || JSON.stringify(line).includes("ai.retry")), { what: "the retry on the log" });
 
 	api.fail(400, "invalid_request_error", "max_tokens: too large");
 	const refused = await app.client().json("/api/notes/summary", {});
@@ -425,8 +426,8 @@ test("a page that goes stops the model: the API's stream is closed before its en
 });
 
 test("each turn is logged: its model, why it stopped, its tokens, what they cost", async () => {
-	const turns = app.logs().filter((line) => JSON.stringify(line).includes("ai.turn"));
-	assert.ok(turns.length >= 5, JSON.stringify(turns));
+	const logged = () => app.logs().filter((line) => JSON.stringify(line).includes("ai.turn"));
+	const turns = await until(() => logged().length >= 5 && logged(), { what: "five turns on the log" });
 	const line = JSON.stringify(turns[0]);
 	for (const part of ['"model":"claude-opus-5-5"', '"input":25', '"output":42', '"cache_read":12', '"cost_usd":0.0009424']) assert.ok(line.includes(part), line);
 });

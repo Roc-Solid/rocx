@@ -48,10 +48,13 @@ export function nestedTests({ test, server, engine, skip, prefix = "" }) {
 		assert.equal(await marks(outer), "", "the inner's committed write goes with the outer");
 
 		const crashed = fresh("crash");
+		const rolledBack = () => server().logged().match(/a call ended with its transaction open: rolled back/g)?.length ?? 0;
+		const before = rolledBack();
 		const crash = await fetch(`${server().url}/nested?run=${crashed}&inner=crash`, { method: "POST" });
 		assert.equal(crash.status, 500);
 		assert.equal(await marks(crashed), "");
-		assert.match(server().logged(), /a call ended with its transaction open: rolled back/);
+		// Said on the log, which may come a moment after the answer (a pipe and a thread of its own).
+		await until(async () => rolledBack() > before);
 
 		// The connections went back to the pool clean, and many at once (on Turso's MVCC, some run
 		// again) each leave their three marks, once.

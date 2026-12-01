@@ -397,8 +397,9 @@ view! = |_|
 			A <code>Server</code> has <code>url</code>, <code>client()</code>, <code>mail()</code> (each
 			message's <code>to</code>, <code>cc</code>, <code>bcc</code>, <code>reply_to</code>,
 			<code>headers</code>, …), <code>{"waitForMail(match, { after, ms })"}</code> (a list's field
-			matches when one item does), <code>logs()</code> (the JSON log, parsed) and
-			<code>stop()</code>.
+			matches when one item does), <code>logs()</code> (the JSON log, parsed, as far as it has come: the
+			server writes its log from a thread of its own, so a line logged while answering may come a moment
+			after the answer, and a test waits for it with <code>until</code>) and <code>stop()</code>.
 		</p>
 		<p>
 			A <code>Client</code> is one person's cookie jar: <code>get</code> (a page),

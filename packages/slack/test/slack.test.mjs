@@ -158,7 +158,7 @@ test("a rate limit is waited out, as retry-after says", async () => {
 	await send(callback({ type: "app_mention", user: "U2", text: `<@${BOT.user_id}> again`, ts: "1700000000.000700", channel: "C1" }));
 	const tries = await posts(sent, 2);
 	assert.equal(tries.length, 2, "asked again after the 429");
-	assert.ok(app.logs().some((line) => line.msg === "slack: rate limited, waiting"), JSON.stringify(app.logs().slice(-5)));
+	await until(() => app.logs().some((line) => line.msg === "slack: rate limited, waiting"), { ms: 5000, what: "the wait on the log" });
 });
 
 test("a handler that fails is logged, and the next message is still answered", async () => {
@@ -202,7 +202,7 @@ test("Socket Mode: connected with the app-level token, each envelope acknowledge
 		const dropped = slack.connections;
 		slack.drop();
 		await until(() => slack.connections > dropped, { ms: 10000 });
-		assert.ok(socketApp.logs().some((line) => line.msg === "slack: the Socket Mode connection broke, connecting again"));
+		await until(() => socketApp.logs().some((line) => line.msg === "slack: the Socket Mode connection broke, connecting again"), { ms: 5000, what: "the broken connection on the log" });
 	} finally {
 		await socketApp.stop();
 		await socketDb.drop();

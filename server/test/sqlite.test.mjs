@@ -267,6 +267,8 @@ function suite({ engine, name, tag, run, server, home }) {
 	});
 
 	test("what is notified is heard when its transaction commits, at once outside one, and never if it rolls back or crashes", { skip }, async () => {
+		const rolledBack = () => server().logged().match(/a call ended with its transaction open: rolled back/g)?.length ?? 0;
+		const before = rolledBack();
 		const heard = server().text("/listen?ms=1200");
 		await new Promise((resolve) => setTimeout(resolve, 200));
 		for (const [mode, payload] of [
@@ -279,7 +281,8 @@ function suite({ engine, name, tag, run, server, home }) {
 			await fetch(`${server().url}/notify?mode=${mode}&payload=${payload}`, { method: "POST" });
 		}
 		assert.equal(await heard, "a,c,e");
-		assert.match(server().logged(), /a call ended with its transaction open: rolled back/);
+		// The crash's rollback, said on the log, which may come a moment after the answer.
+		await until(async () => rolledBack() > before);
 	});
 
 	test("the platform's tables and a plugin's for SQLite are made, a plugin's for Postgres isn't; each recorded once, and a restart applies none again", { skip }, async () => {

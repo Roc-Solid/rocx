@@ -18,6 +18,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { buildApp, buildHost, hasRust, roc, root, start, syncShared, zig } from "../build.mjs";
+import { until } from "../../packages/testing/server.mjs";
 
 let hasRoc = true;
 try {
@@ -47,6 +48,9 @@ function buildModule(out) {
 
 before(async () => {
 	if (skip) return;
+	// The app here is SQLite's, which a Postgres URL in the environment (`just db`'s, CI's
+	// test-server job's) would stop at its start: the servers this file starts inherit it.
+	delete process.env.DATABASE_URL;
 	dir = mkdtempSync(join(tmpdir(), "rocx-wasm-"));
 	syncShared();
 	buildHost();
@@ -83,11 +87,15 @@ test("wasm: a module answers once migrated, compiled and started once", { skip }
 	assert.deepEqual(await get("/hello"), { status: 503, text: "not migrated: test/0001" });
 	assert.equal(await migrate(server.url), 204);
 	assert.equal(await migrate(server.url), 204);
-	assert.equal(server.said().match(/the test module migrated/g)?.length, 1);
 	assert.deepEqual(await get("/hello?x=1"), { status: 200, text: "hello from the module: GET /hello?x=1" });
 	assert.deepEqual(await get("/nope"), { status: 404, text: "no such path" });
-	assert.equal(server.said().match(/wasm: compiled/g)?.length, 1);
-	assert.equal(server.said().match(/the test module started/g)?.length, 1);
+	// Each once, on the log, whose lines may come a moment after the answers (a pipe and a thread of
+	// its own): waited for, then counted.
+	const said = (pattern) => server.said().match(pattern)?.length ?? 0;
+	await until(() => said(/the test module migrated/g) && said(/wasm: compiled/g) && said(/the test module started/g), { what: "the migration, the compile and the start on the log" });
+	assert.equal(said(/the test module migrated/g), 1);
+	assert.equal(said(/wasm: compiled/g), 1);
+	assert.equal(said(/the test module started/g), 1);
 });
 
 test("wasm: a module precompiled by the server (--precompile) is loaded, not compiled", { skip }, async () => {
@@ -101,7 +109,7 @@ test("wasm: a module precompiled by the server (--precompile) is loaded, not com
 		assert.equal(await migrate(other.url), 204);
 		const answered = await fetch(`${other.url}/hello`);
 		assert.deepEqual({ status: answered.status, text: await answered.text() }, { status: 200, text: "hello from the module: GET /hello" });
-		assert.match(other.said(), /wasm: loaded/);
+		await until(() => /wasm: loaded/.test(other.said()), { what: "the load on the log" });
 		assert.doesNotMatch(other.said(), /wasm: compiled/);
 	} finally {
 		await other.stop();
@@ -149,5 +157,6 @@ test("wasm: a fetch reaches what it is allowed, and nothing else", { skip }, asy
 	assert.deepEqual(await get("/fetch?http://example.com/"), { status: 200, text: "fetched: -1" });
 	// Allowed by name, but the name leads to this machine.
 	assert.deepEqual(await get(`/fetch?http://localhost:${port}/`), { status: 200, text: "fetched: -1" });
-	assert.match(server.said(), /localhost is a private address/);
+	// Said on the log, which may come a moment after the answer (a pipe and a thread of its own).
+	await until(() => /localhost is a private address/.test(server.said()), { what: "the refusal on the log" });
 });

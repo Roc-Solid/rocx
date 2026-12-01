@@ -801,7 +801,7 @@ for (const database of databases) {
 			assert.deepEqual(await first.read("/two-factor"), { state: "on", recovery_codes: 9, secret: "" });
 			const twice = await waiting("tf-bo@example.com");
 			assert.equal((await twice.client.post("/auth/code", { code: codes[0], then: "/private" })).location, "/sign-in/code?error=code&then=%2Fprivate");
-			assert.ok(server.logs().some((line) => line.msg === "auth: signed in with a recovery code" && line.user === user));
+			await until(() => server.logs().some((line) => line.msg === "auth: signed in with a recovery code" && line.user === user), { what: "the recovery code's sign-in on the log" });
 			// Cancelling (signing out) ends the waiting sign-in.
 			await twice.client.post("/auth/sign-out", {});
 			assert.ok(!twice.client.cookies.has("session"));

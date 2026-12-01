@@ -317,8 +317,9 @@ for (const database of databases) {
 			assert.equal(signed.status, 200, signed.text);
 			assert.deepEqual(JSON.parse(signed.text), { received: true });
 			assert.equal(await count(`select count(*) as n from stripe_events where id = '${event.id}'`), 1);
-			const refused = server.logs().filter((line) => line.msg === "stripe: a webhook was refused");
-			assert.ok(refused.some((line) => /isn't the webhook secret's/.test(line.reason)), JSON.stringify(refused));
+			// The server's log comes down a pipe of its own, written by a thread of its own (logging.rs):
+			// a line logged while answering may come after the answer.
+			await until(() => server.logs().some((line) => line.msg === "stripe: a webhook was refused" && /isn't the webhook secret's/.test(line.reason)), { what: "the refusal of the forged signature on the log" });
 		});
 
 		test("a subscription: Checkout completed, its events in any order, the pro pages and the portal; a late event never puts an older state back, and two in one second are asked of Stripe", async () => {
@@ -377,8 +378,8 @@ for (const database of databases) {
 			// A renewal whose payment failed: the app's on_event! logs it, for the subscription's user.
 			const invoice = stripe.failedInvoice(resumed);
 			assert.equal((await deliver(stripe.event("invoice.payment_failed", invoice, { created: t + 25 }))).status, 200);
-			const failed = server.logs().find((line) => line.msg === "billing: a payment failed" && line.invoice === invoice.id);
-			assert.ok(failed, "on the log");
+			// On the log, which may come a moment after the answer (its own pipe and thread).
+			const failed = await until(() => server.logs().find((line) => line.msg === "billing: a payment failed" && line.invoice === invoice.id), { what: "the failed payment on the log" });
 			assert.equal(failed.user, user);
 			assert.equal(failed.pay_at, invoice.hosted_invoice_url);
 
