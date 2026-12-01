@@ -4,13 +4,13 @@ import ../I18n
 ## The foot of every page: what the journal is, and its machine-readable parts (the language's
 ## Atom feed, the JSON API and its OpenAPI page). Static, rendered inside `<NoHydration>`.
 Footer := [].{
-	view : { lang : Str } -> Html
+	view : { lang : I18n.Lang } -> Html
 	view = |{ lang }| {
 		intl = I18n.intl(lang)
 		<footer class="footer">
 			<p class="about">{intl.t("footer.about", [])}</p>
 			<ul>
-				<li><a href={"/${lang}/feed.xml"} type="application/atom+xml">{intl.t("footer.feed", [])}</a></li>
+				<li><a href={"/${I18n.tag(lang)}/feed.xml"} type="application/atom+xml">{intl.t("footer.feed", [])}</a></li>
 				<li><a href="/openapi.html">{intl.t("footer.api", [])}</a></li>
 				<li><a href="/sitemap.xml">sitemap.xml</a></li>
 				<li class="made">{intl.t("footer.made", [])}</li>
@@ -19,7 +19,7 @@ Footer := [].{
 	}
 
 	<story name="In Polish">
-		<Footer lang="pl" />
+		<Footer lang={Pl} />
 	</story>
 
 	<style>

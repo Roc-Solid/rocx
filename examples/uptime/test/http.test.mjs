@@ -231,7 +231,7 @@ test("up, down three times, up: checks stored, an incident opened and closed, ma
 	await check(db, id);
 	const failing = await monitorNamed("Acme Widgets");
 	assert.equal(failing.monitor.state, "degraded", "two failures: not an incident yet");
-	assert.equal(failing.overview.banner.level, "degraded");
+	assert.equal(failing.overview.banner.level, "Degraded");
 	await check(db, id);
 
 	const down = await monitorNamed("Acme Widgets");

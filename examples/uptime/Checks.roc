@@ -53,7 +53,7 @@ Checks := [].{
 		asked = Http.fetch!(
 			url,
 			{
-				method: method(monitor.method),
+				method: monitor.method,
 				headers: [{ name: "user-agent", value: "Status/1.0 (uptime check)" }],
 				timeout_ms: monitor.timeout_ms,
 				max_bytes: Checks.max_bytes,
@@ -89,9 +89,9 @@ told! : Store.Monitor, Store.Found, Store.Outcome => {}
 told! = |monitor, found, outcome| {
 	what =
 		match outcome.decision {
-			Open => "opened"
-			Close => "closed"
-			Keep => if (found.up) "up" else "down"
+			Open => Opened
+			Close => Closed
+			Keep => if (found.up) Up else Down
 		}
 	News.tell!({ monitor: monitor.id, name: monitor.name, what })
 	Metrics.record!(monitor.name, found.latency_ms, found.up)
@@ -101,14 +101,6 @@ told! = |monitor, found, outcome| {
 		Keep => {}
 	}
 }
-
-method : Str -> Http.Method
-method = |name|
-	match name {
-		"HEAD" => Head
-		"POST" => Post
-		_ => Get
-	}
 
 expect Checks.judge(200, Answered(200), 42) == { up: Bool.True, status: 200, latency_ms: 42, error: "" }
 expect Checks.judge(200, Answered(503), 12) == { up: Bool.False, status: 503, latency_ms: 12, error: "expected 200, got 503" }

@@ -276,8 +276,8 @@ Board := [].{
 				<summary>{intl!().t("unseen", [("count", Int(Rack.unseen_count(game.language, now!()).to_i64_wrap()))])}</summary>
 				<ul aria-label={intl!().t("unseen.label", [])}>
 					{...Rack.unseen(game.language, now!()).map(|each|
-						<li key={each.letter} class:gone={each.left == 0}>
-							<span class="letter">{if (each.letter == "?") intl!().t("unseen.blank", []) else each.letter}</span>
+						<li key={Rack.piece_text(each.piece)} class:gone={each.left == 0}>
+							<span class="letter">{I18n.piece(intl!(), each.piece)}</span>
 							<span class="count">{each.left.to_str()}</span>
 						</li>
 					)}

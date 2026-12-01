@@ -69,12 +69,12 @@ OpenFoodFacts := [].{
 				(_, Err(_)) => Err(Unreadable("Open Food Facts doesn't say how much energy it has"))
 				(Ok(named), Ok(energy)) => {
 					extras = [
-						("Fibre", amount("fiber_100g"), "g", 1.0),
-						("Sugars", amount("sugars_100g"), "g", 1.0),
-						("Saturated fat", amount("saturated-fat_100g"), "g", 1.0),
-						("Sodium", amount("sodium_100g"), "mg", 1000.0),
+						(Fibre, amount("fiber_100g"), 1.0),
+						(Sugars, amount("sugars_100g"), 1.0),
+						(SatFat, amount("saturated-fat_100g"), 1.0),
+						(Sodium, amount("sodium_100g"), 1000.0),
 					]
-						.keep_oks(|(extra, value, unit, times)| value.map_ok(|known| { name: extra, amount: known * times, unit }))
+						.keep_oks(|(nutrient, value, times)| value.map_ok(|known| { nutrient, amount: known * times }))
 					serving = first_text(item, ["serving_size"]) ?? ""
 					grams = item.get("serving_quantity").map_ok(number) ?? Err(NotNumber)
 					portion =
@@ -124,7 +124,7 @@ found : Str
 found = "{\"code\":\"5000000000017\",\"product\":{\"brands\":\"Acme Mills, Acme\",\"nutriments\":{\"carbohydrates_100g\":64,\"energy-kcal_100g\":412,\"energy_100g\":1724,\"fat_100g\":14.5,\"fiber_100g\":\"6.1\",\"proteins_100g\":9.8,\"saturated-fat_100g\":2.4,\"sodium_100g\":0.12},\"product_name\":\"Honey granola\",\"serving_quantity\":\"45\",\"serving_size\":\"1 bowl (45 g)\"},\"status\":1,\"status_verbose\":\"product found\"}"
 
 expect OpenFoodFacts.product(found, "5000000000017").map_ok(|it| (it.name, it.brand, it.per100)) == Ok(("Honey granola", "Acme Mills", { kcal: 412.0, protein: 9.8, carbs: 64.0, fat: 14.5 }))
-expect OpenFoodFacts.product(found, "5000000000017").map_ok(|it| it.extras.map(|extra| (extra.name, extra.amount))) == Ok([("Fibre", 6.1), ("Saturated fat", 2.4), ("Sodium", 120.0)])
+expect OpenFoodFacts.product(found, "5000000000017").map_ok(|it| it.extras.map(|extra| (extra.nutrient, extra.amount))) == Ok([(Fibre, 6.1), (SatFat, 2.4), (Sodium, 120.0)])
 expect OpenFoodFacts.product(found, "5000000000017").map_ok(|it| it.portion) == Ok(Ok({ label: "1 bowl (45 g)", grams: 45.0 }))
 expect OpenFoodFacts.product("{\"code\":\"1\",\"status\":0,\"status_verbose\":\"product not found\"}", "1") == Err(NotFound)
 expect OpenFoodFacts.product("{\"code\":\"1\",\"product\":{\"product_name\":\"Tea\",\"nutriments\":{}},\"status\":1}", "1") == Err(Unreadable("Open Food Facts doesn't say how much energy it has"))

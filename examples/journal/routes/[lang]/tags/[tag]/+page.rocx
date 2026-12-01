@@ -2,10 +2,15 @@ import pf.Html
 import pf.Title
 import ../../../../I18n
 import ../../../../Ui/Listings
+import ../../../../Ui/NotFound
 
 ## A tag's posts (`/en/tags/bread`), newest first.
 view! = |{ params }|
-	<>
-		<Title>{I18n.intl(params.lang).t("tag.title", [("tag", Text(params.tag))])} · Journal</Title>
-		<NoHydration>{Listings.tag(params.lang, params.tag)}</NoHydration>
-	</>
+	<>{match I18n.from_tag(params.lang) {
+		Ok(lang) =>
+			<>
+				<Title>{I18n.intl(lang).t("tag.title", [("tag", Text(params.tag))])} · Journal</Title>
+				<NoHydration>{Listings.tag(lang, params.tag)}</NoHydration>
+			</>
+		Err(Unknown) => <NotFound lang={I18n.default} status={404} problem="" />
+	}}</>

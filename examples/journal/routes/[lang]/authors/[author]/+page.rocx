@@ -3,10 +3,15 @@ import pf.Title
 import ../../../../Authors
 import ../../../../I18n
 import ../../../../Ui/Listings
+import ../../../../Ui/NotFound
 
 ## A writer's page (`/en/authors/iris-vale`): who they are, and their posts.
 view! = |{ params }|
-	<>
-		<Title>{Authors.name_of(params.author)} · Journal</Title>
-		<NoHydration>{Listings.author(params.lang, params.author)}</NoHydration>
-	</>
+	<>{match I18n.from_tag(params.lang) {
+		Ok(lang) =>
+			<>
+				<Title>{Authors.name_of(params.author)} · Journal</Title>
+				<NoHydration>{Listings.author(lang, params.author)}</NoHydration>
+			</>
+		Err(Unknown) => <NotFound lang={I18n.default} status={404} problem="" />
+	}}</>

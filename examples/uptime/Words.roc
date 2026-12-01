@@ -26,7 +26,7 @@ Words := [].{
 	strip : List(Report.Day) -> Str
 	strip = |days| {
 		count = |level| days.count_if(|each| each.level == level)
-		parts = [("good", "fine"), ("minor", "with some downtime"), ("major", "with a lot of downtime"), ("none", "without checks")]
+		parts = [(Good, "fine"), (Minor, "with some downtime"), (Major, "with a lot of downtime"), (NoData, "without checks")]
 			.keep_if(|(level, _)| count(level) > 0)
 			.map(|(level, words)| "${count(level).to_str()} ${words}")
 		"The last ${days.len().to_str()} days: ${Str.join_with(parts, ", ")}."
@@ -34,19 +34,24 @@ Words := [].{
 
 	## A day of the strip, for its tooltip: `Nov 10: 99.62%`, or `Nov 10: no checks`.
 	day : Report.Day -> Str
-	day = |each| if (each.level == "none") "${Days.label(each.day)}: no checks" else "${Days.label(each.day)}: ${each.uptime}"
+	day = |each|
+		match each.level {
+			NoData => "${Days.label(each.day)}: no checks"
+			Good | Minor | Major => "${Days.label(each.day)}: ${each.uptime}"
+		}
 
-	## What the live channel said, as the page announces it (`aria-live`).
-	news : { name : Str, what : Str } -> Str
+	## What the live channel said, as the page announces it (`aria-live`): nothing for a check that
+	## passed.
+	news : { name : Str, what : Report.What } -> Str
 	news = |{ name, what }|
 		match what {
-			"opened" => "${name} is down: an incident is open."
-			"closed" => "${name} is back: its incident is resolved."
-			"down" => "${name} failed a check."
-			"paused" => "${name} is paused."
-			"resumed" => "${name} is checked again."
-			"updated" => "There is news about ${name}."
-			_ => ""
+			Opened => "${name} is down: an incident is open."
+			Closed => "${name} is back: its incident is resolved."
+			Up => ""
+			Down => "${name} failed a check."
+			Paused => "${name} is paused."
+			Resumed => "${name} is checked again."
+			Updated => "There is news about ${name}."
 		}
 
 	## How often a monitor is checked: `every 30 s`, `every 5 min`, `every 2 h`.
@@ -65,11 +70,11 @@ expect Words.latency(0) == "<1 ms"
 expect Words.latency(168) == "168 ms"
 expect Words.half_hours([120, 80, 95]) == [{ x: -1.0, y: 120.0 }, { x: -0.5, y: 80.0 }, { x: 0.0, y: 95.0 }]
 expect Words.hours_ago(0.0) == "now" and Words.hours_ago(-20.0) == "20 h ago" and Words.hours_ago(-3.5) == "3.5 h ago"
-expect Words.strip([{ day: "2026-11-20", level: "good", uptime: "100%" }, { day: "2026-11-21", level: "good", uptime: "100%" }, { day: "2026-11-22", level: "minor", uptime: "98.10%" }]) == "The last 3 days: 2 fine, 1 with some downtime."
-expect Words.day({ day: "2026-11-10", level: "minor", uptime: "98.10%" }) == "Nov 10: 98.10%"
-expect Words.day({ day: "2026-11-10", level: "none", uptime: "—" }) == "Nov 10: no checks"
-expect Words.news({ name: "Payments API", what: "opened" }) == "Payments API is down: an incident is open."
-expect Words.news({ name: "Payments API", what: "up" }) == ""
+expect Words.strip([{ day: "2026-11-20", level: Good, uptime: "100%" }, { day: "2026-11-21", level: Good, uptime: "100%" }, { day: "2026-11-22", level: Minor, uptime: "98.10%" }]) == "The last 3 days: 2 fine, 1 with some downtime."
+expect Words.day({ day: "2026-11-10", level: Minor, uptime: "98.10%" }) == "Nov 10: 98.10%"
+expect Words.day({ day: "2026-11-10", level: NoData, uptime: "—" }) == "Nov 10: no checks"
+expect Words.news({ name: "Payments API", what: Opened }) == "Payments API is down: an incident is open."
+expect Words.news({ name: "Payments API", what: Up }) == ""
 expect Words.every(30) == "every 30 s"
 expect Words.every(300) == "every 5 min"
 expect Words.every(7200) == "every 2 h"

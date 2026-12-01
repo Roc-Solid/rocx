@@ -1,3 +1,5 @@
+import I18n
+
 ## The journal's writers (made-up people). A post's `author` names one of these by `id`; the content
 ## rules refuse a post whose author isn't here. Plain data, small enough for the browser too.
 Authors := [].{
@@ -39,8 +41,12 @@ Authors := [].{
 		}
 
 	## A few lines about them, in `lang`.
-	bio : Authors.Author, Str -> Str
-	bio = |author, lang| if (lang == "pl") author.pl else author.en
+	bio : Authors.Author, I18n.Lang -> Str
+	bio = |author, lang|
+		match lang {
+			En => author.en
+			Pl => author.pl
+		}
 }
 
 expect Authors.name_of("hanna-wierzba") == "Hanna Wierzba"

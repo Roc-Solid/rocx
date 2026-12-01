@@ -17,7 +17,7 @@ Podium := [].{
 			<ol class="steps">
 				{...Podium.steps(ranked!()).map(|row|
 					<li key={row.id}
-						class={"step ${row.slot}"}
+						class={"step ${Podium.class_of(row.slot)}"}
 						class:me={row.id == me}
 						transition:in={Transition.grow(Bottom).ms(550).delay(Podium.delay(row.slot))}
 					>
@@ -43,19 +43,32 @@ Podium := [].{
 	## The podium's steps, left to right: the second, the first and the third on the board, each
 	## with the step it stands on (`slot`), so the middle one is the tallest even when places are
 	## tied. Fewer than three players fill fewer steps.
-	steps : List({ id : Str, name : Str, score : U64, place : U64 }) -> List({ id : Str, name : Str, score : U64, place : U64, slot : Str })
+	steps : List({ id : Str, name : Str, score : U64, place : U64 }) -> List({ id : Str, name : Str, score : U64, place : U64, slot : Podium.Slot })
 	steps = |ranked|
-		[(1, "second"), (0, "first"), (2, "third")].keep_oks(
+		[(1, Second), (0, First), (2, Third)].keep_oks(
 			|(at, slot)| ranked.get(at).map_ok(|row| { id: row.id, name: row.name, score: row.score, place: row.place, slot }),
 		)
 
+	## A step of the podium: the first's in the middle, the second's on its left, the third's on its
+	## right.
+	Slot : [First, Second, Third]
+
+	## A step's class, which sets its height and colour.
+	class_of : Podium.Slot -> Str
+	class_of = |slot|
+		match slot {
+			First => "first"
+			Second => "second"
+			Third => "third"
+		}
+
 	## When a step rises: the third first, the first last.
-	delay : Str -> U64
+	delay : Podium.Slot -> U64
 	delay = |slot|
 		match slot {
-			"first" => 1400
-			"second" => 700
-			_ => 0
+			First => 1400
+			Second => 700
+			Third => 0
 		}
 
 	<style>
@@ -172,7 +185,8 @@ Podium := [].{
 }
 
 expect Podium.steps([]) == []
-expect Podium.steps([{ id: "p1", name: "Ada", score: 900, place: 1 }]).map(|step| (step.id, step.slot)) == [("p1", "first")]
+expect Podium.steps([{ id: "p1", name: "Ada", score: 900, place: 1 }]).map(|step| (step.id, step.slot)) == [("p1", First)]
 expect
 	Podium.steps([{ id: "p1", name: "Ada", score: 900, place: 1 }, { id: "p2", name: "Bo", score: 800, place: 2 }, { id: "p3", name: "Cy", score: 800, place: 2 }, { id: "p4", name: "Di", score: 0, place: 4 }]).map(|step| (step.id, step.slot))
-		== [("p2", "second"), ("p1", "first"), ("p3", "third")]
+		== [("p2", Second), ("p1", First), ("p3", Third)]
+expect [First, Second, Third].map(Podium.class_of) == ["first", "second", "third"]

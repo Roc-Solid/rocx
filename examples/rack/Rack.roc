@@ -64,8 +64,11 @@ Rack := [].{
 	## A move, as the game and its replay show it: whose, what, and what it scored.
 	Turn : { player : U64, play : Rack.Play, words : List(Rack.Word), points : U64 }
 
+	## A tile as it is in the bag or on a rack: a letter (as the set writes it), or a blank.
+	Piece : [Letter(Str), Blank]
+
 	## Why a word can't be laid there.
-	Problem : [NoTiles, MoreThanRack, OffBoard, Taken(Str, Str), NotInLine, Gap, NotTouching, NotOnCentre, OneLetter, UnknownLetter(Str), TooMany(Str)]
+	Problem : [NoTiles, MoreThanRack, OffBoard, Taken(Str, Str), NotInLine, Gap, NotTouching, NotOnCentre, OneLetter, UnknownLetter(Str), TooMany(Str), TooManyBlanks]
 
 	## Why a past move can't be changed so: a later move (`at`) would no longer fit, a tile of its on a
 	## square the changed move now takes, or its tiles unplayable on the board before it.
@@ -228,12 +231,12 @@ Rack := [].{
 	## The letters typed, as the set writes them: small letters and capitals alike, spaces passed
 	## over. `Err(UnknownLetter(c))` for one the set hasn't.
 	spell : Rack.Language, Str -> Try(List(Str), [UnknownLetter(Str)])
-	spell = |language, typed| spell_from(Rack.letters_of(language), typed, Bool.False, Bool.False, [])
+	spell = |language, typed| spell_from(Rack.letters_of(language), typed, Bool.False, Bool.False, []).map_ok(letters_only)
 
 	## The letters typed so far, as the set writes them, what isn't a letter of the set left out: how
 	## far along the board a word being typed has come.
 	typed_letters : Rack.Language, Str -> List(Str)
-	typed_letters = |language, typed| spell_from(Rack.letters_of(language), typed, Bool.False, Bool.True, []) ?? []
+	typed_letters = |language, typed| letters_only(spell_from(Rack.letters_of(language), typed, Bool.False, Bool.True, []) ?? [])
 
 	## The square the next letter typed goes on: as many squares from the start as letters typed,
 	## the way the word goes; none past the board's edge.
@@ -245,18 +248,35 @@ Rack := [].{
 		if (row < Rack.size and col < Rack.size) [(row, col)] else []
 	}
 
-	## A rack's letters as typed: as `spell`'s, with `?` for a blank.
-	spell_rack : Rack.Language, Str -> Try(List(Str), [UnknownLetter(Str)])
+	## A rack's tiles as typed: as `spell`'s, with `?` typed for a blank.
+	spell_rack : Rack.Language, Str -> Try(List(Rack.Piece), [UnknownLetter(Str)])
 	spell_rack = |language, typed| spell_from(Rack.letters_of(language), typed, Bool.True, Bool.False, [])
 
 	## A rack's letters as the set writes them, one string (`ŹA?`); what isn't a letter of the set
 	## left out.
 	rack_text : Rack.Language, Str -> Str
-	rack_text = |language, typed| Str.join_with(spelled_rack(Rack.letters_of(language), typed), "")
+	rack_text = |language, typed| Str.join_with(spelled_rack(Rack.letters_of(language), typed).map(Rack.piece_text), "")
 
 	## What a rack's letters are worth (a blank nothing).
 	rack_points : Rack.Language, Str -> U64
-	rack_points = |language, rack| spelled_rack(Rack.letters_of(language), rack).map(|written| Rack.letter_points(language, written)).sum()
+	rack_points = |language, rack|
+		spelled_rack(Rack.letters_of(language), rack)
+			.map(
+				|piece|
+					match piece {
+						Letter(written) => Rack.letter_points(language, written)
+						Blank => 0
+					},
+			)
+			.sum()
+
+	## A tile as a rack's text writes it: its letter, `?` a blank.
+	piece_text : Rack.Piece -> Str
+	piece_text = |piece|
+		match piece {
+			Letter(written) => written
+			Blank => "?"
+		}
 
 	## The tile on a square, if there is one.
 	tile_at : List(Rack.Tile), U64, U64 -> Try(Rack.Tile, [Empty])
@@ -384,7 +404,7 @@ Rack := [].{
 			Err(_) => {}
 		}
 		if after.count_if(|tile| tile.blank) > Rack.blank_count {
-			return Err(TooMany("?"))
+			return Err(TooManyBlanks)
 		}
 		# The word along the line (both lines, for one tile), and each word across it.
 		lines =
@@ -550,12 +570,12 @@ Rack := [].{
 		players.map_with_index(|_, at| turns.fold(0.I64, |sum, each| if (each.player == at) sum + each.points.to_i64_wrap() else sum))
 	}
 
-	## The letters not on the board, so in the bag or on a rack, with how many of each: the set's
-	## order, `?` the blanks.
-	unseen : Rack.Language, List(Rack.Tile) -> List({ letter : Str, left : U64 })
+	## The tiles not on the board, so in the bag or on a rack, with how many of each: the set's
+	## order, the blanks last.
+	unseen : Rack.Language, List(Rack.Tile) -> List({ piece : Rack.Piece, left : U64 })
 	unseen = |language, board| {
-		letters = Rack.letters_of(language).map(|each| { letter: each.letter, left: each.count - U64.min(each.count, board.count_if(|tile| !tile.blank and tile.letter == each.letter)) })
-		letters.append({ letter: "?", left: Rack.blank_count - U64.min(Rack.blank_count, board.count_if(|tile| tile.blank)) })
+		letters = Rack.letters_of(language).map(|each| { piece: Letter(each.letter), left: each.count - U64.min(each.count, board.count_if(|tile| !tile.blank and tile.letter == each.letter)) })
+		letters.append({ piece: Blank, left: Rack.blank_count - U64.min(Rack.blank_count, board.count_if(|tile| tile.blank)) })
 	}
 
 	## How many tiles aren't on the board.
@@ -638,19 +658,20 @@ Rack := [].{
 letter : Str, Str, U64, U64 -> Rack.Letter
 letter = |written, small, points, count| { letter: written, small: small, points: points, count: count }
 
-## The letters left of `rest`, as the set writes them, after `so_far`: `?` a blank's where a rack's
-## are spelled (`rack`); what isn't a letter of the set passed over where `lenient`, else refused.
-spell_from : List(Rack.Letter), Str, Bool, Bool, List(Str) -> Try(List(Str), [UnknownLetter(Str)])
+## The tiles left of `rest`, each letter as the set writes it, after `so_far`: `?` a blank where a
+## rack's are spelled (`rack`); what isn't a letter of the set passed over where `lenient`, else
+## refused.
+spell_from : List(Rack.Letter), Str, Bool, Bool, List(Rack.Piece) -> Try(List(Rack.Piece), [UnknownLetter(Str)])
 spell_from = |set, rest, rack, lenient, so_far|
 	if rest.is_empty() {
 		Ok(so_far)
 	} else if rest.starts_with(" ") {
 		spell_from(set, rest.drop_prefix(" "), rack, lenient, so_far)
 	} else if rack and rest.starts_with("?") {
-		spell_from(set, rest.drop_prefix("?"), rack, lenient, so_far.append("?"))
+		spell_from(set, rest.drop_prefix("?"), rack, lenient, so_far.append(Blank))
 	} else {
 		match set.find_first(|each| rest.starts_with(each.letter) or rest.starts_with(each.small)) {
-			Ok(each) => spell_from(set, rest.drop_prefix(if (rest.starts_with(each.letter)) each.letter else each.small), rack, lenient, so_far.append(each.letter))
+			Ok(each) => spell_from(set, rest.drop_prefix(if (rest.starts_with(each.letter)) each.letter else each.small), rack, lenient, so_far.append(Letter(each.letter)))
 			Err(_) => {
 				unknown = first_character(rest)
 				if (lenient) spell_from(set, rest.drop_prefix(unknown), rack, lenient, so_far) else Err(UnknownLetter(unknown))
@@ -659,8 +680,19 @@ spell_from = |set, rest, rack, lenient, so_far|
 	}
 
 ## A rack's letters, spelled as far as they can be (what isn't a letter of the set left out).
-spelled_rack : List(Rack.Letter), Str -> List(Str)
+spelled_rack : List(Rack.Letter), Str -> List(Rack.Piece)
 spelled_rack = |set, rest| spell_from(set, rest, Bool.True, Bool.True, []) ?? []
+
+## The letters of spelled tiles (a word's have no blanks: a blank is marked on the board).
+letters_only : List(Rack.Piece) -> List(Str)
+letters_only = |pieces|
+	pieces.join_map(
+		|piece|
+			match piece {
+				Letter(written) => [written]
+				Blank => []
+			},
+	)
 
 ## The first character of a text (its first code point's bytes).
 first_character : Str -> Str
@@ -839,6 +871,9 @@ expect {
 	Rack.put(board, Polish, { row: 6, col: 8, direction: Down }, "źl", []) == Err(TooMany("Ź"))
 }
 
+# Three blanks: the set has two.
+expect Rack.put([], Polish, { row: 7, col: 6, direction: Across }, "kot", [(7, 6), (7, 7), (7, 8)]) == Err(TooManyBlanks)
+
 # All seven tiles: KOTEŁKA from H8 across (H8 to N8): K 2, O 1, T 2, E 1, Ł 3 on L8's double
 # letter (6), K 2, A 1: 15, doubled by the centre (30), and 50 more.
 expect {
@@ -878,8 +913,9 @@ expect {
 expect {
 	board = test_lay([], Polish, 7, 6, Across, "kot")
 	left = Rack.unseen(Polish, board)
-	left.find_first(|each| each.letter == "K").map_ok(|each| each.left) == Ok(2)
-		and left.find_first(|each| each.letter == "O").map_ok(|each| each.left) == Ok(5)
+	left.find_first(|each| each.piece == Letter("K")).map_ok(|each| each.left) == Ok(2)
+		and left.find_first(|each| each.piece == Letter("O")).map_ok(|each| each.left) == Ok(5)
+		and left.find_first(|each| each.piece == Blank).map_ok(|each| each.left) == Ok(2)
 		and Rack.unseen_count(Polish, board) == 97
 }
 

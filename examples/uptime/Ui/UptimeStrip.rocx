@@ -1,6 +1,7 @@
 import pf.Html
 import testing.Dom
 import ../Report
+import ../Uptime
 import ../Words
 
 ## The last 90 days, a bar a day, coloured by how the day went: green from 99% up, amber from 95%,
@@ -11,7 +12,7 @@ UptimeStrip := [].{
 	view = |{ days }|
 		<div class="strip">
 			<ol class="days" role="img" aria-label={Words.strip(days)}>
-				{...days.map(|day| <li class={"day ${day.level}"} title={Words.day(day)}></li>)}
+				{...days.map(|day| <li class={"day ${class_of(day.level)}"} title={Words.day(day)}></li>)}
 			</ol>
 			<p class="ends" aria-hidden="true">
 				<span>{"${days.len().to_str()} days ago"}</span>
@@ -20,7 +21,7 @@ UptimeStrip := [].{
 		</div>
 
 	<story name="A flaky service">
-		<UptimeStrip days={List.repeat(0, 90).map_with_index(|_, i| { day: "2026-11-10", level: if (i == 77) "major" else if (i % 23 == 5) "minor" else if (i < 3) "none" else "good", uptime: "99%" })} />
+		<UptimeStrip days={List.repeat(0, 90).map_with_index(|_, i| { day: "2026-11-10", level: if (i == 77) Major else if (i % 23 == 5) Minor else if (i < 3) NoData else Good, uptime: "99%" })} />
 	</story>
 
 	<style>
@@ -67,10 +68,20 @@ UptimeStrip := [].{
 	</style>
 }
 
+## A day's level as its class name.
+class_of : Uptime.Level -> Str
+class_of = |level|
+	match level {
+		Good => "good"
+		Minor => "minor"
+		Major => "major"
+		NoData => "none"
+	}
+
 strip = |days| Dom.parse(Html.to_str(UptimeStrip.view({ days: days })))
 
 three : List(Report.Day)
-three = [{ day: "2026-11-20", level: "good", uptime: "100%" }, { day: "2026-11-21", level: "major", uptime: "90.00%" }, { day: "2026-11-22", level: "none", uptime: "—" }]
+three = [{ day: "2026-11-20", level: Good, uptime: "100%" }, { day: "2026-11-21", level: Major, uptime: "90.00%" }, { day: "2026-11-22", level: NoData, uptime: "—" }]
 
 expect strip(three).contains(Named("img", "The last 3 days: 1 fine, 1 with a lot of downtime, 1 without checks."))
 expect strip(three).all(Tag("li")).map(|day| day.attr("title")) == [Ok("Nov 20: 100%"), Ok("Nov 21: 90.00%"), Ok("Nov 22: no checks")]

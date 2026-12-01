@@ -13,7 +13,7 @@ import ../I18n
 ## is here too: the elements `<Markdown>` makes are its own, so they are styled through
 ## `:global(…)` under this component's `.prose`.
 Prose := [].{
-	view : { doc : List(Block), lang : Str } -> Html
+	view : { doc : List(Block), lang : I18n.Lang } -> Html
 	view = |{ doc, lang }|
 		<div class="prose">
 			<Markdown doc={doc} class="markdown" heading={Prose.heading} code={Prose.code} image={Prose.image} footnote={Prose.footnote} notes={Prose.notes(lang)} />
@@ -40,7 +40,7 @@ Prose := [].{
 	footnote = |found| <sup class="ref"><a href={found.href} id={found.id} aria-describedby="footnotes">{found.number.to_str()}</a></sup>
 
 	## The notes, under a heading in `lang`, each with a link back to each place that refers to it.
-	notes : Str -> (List(Markdown.Note) -> Html)
+	notes : I18n.Lang -> (List(Markdown.Note) -> Html)
 	notes = |lang| |found| {
 		intl = I18n.intl(lang)
 		<section class="notes" aria-labelledby="footnotes">
@@ -61,7 +61,7 @@ Prose := [].{
 		</span>
 
 	<story name="Everything a post may have">
-		<Prose doc={Md.parse(sample)} lang="en" />
+		<Prose doc={Md.parse(sample)} lang={En} />
 	</story>
 
 	<style>
@@ -332,7 +332,7 @@ sample : Str
 sample = "## A heading\n\nA line with `code`, a [link](https://example.com) and a note[^salt].\n\n```sh\necho hello\n```\n\n| Flour | Water |\n|:--|--:|\n| 500 g | 350 g |\n\n![A round loaf](/images/bread.svg \"The loaf, two days in\")\n\n[^salt]: About 2% of the flour."
 
 rendered : Dom
-rendered = Dom.parse(Html.to_str(Prose.view({ doc: Md.parse(sample), lang: "pl" })))
+rendered = Dom.parse(Html.to_str(Prose.view({ doc: Md.parse(sample), lang: Pl })))
 
 expect rendered.get(Named("heading", "A heading")).map_ok(|heading| heading.attr("id")) == Ok(Ok("a-heading"))
 expect rendered.get(Tag("sup")).map_ok(|sup| sup.text()) == Ok("1")

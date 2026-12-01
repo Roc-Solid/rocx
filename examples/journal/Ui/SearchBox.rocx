@@ -17,10 +17,10 @@ import ./PostCard
 ## results for `q`, as the browser would. The field starts with the address's `q`
 ## (`use_search_params!`), read once: after that it is what is typed.
 SearchBox := [].{
-	view! : { lang : Str } => Html
+	view! : { lang : I18n.Lang } => Html
 	view! = |{ lang }| {
 		intl = I18n.intl(lang)
-		read = Api.get_api_posts({}).with_query([("lang", lang)])
+		read = Api.get_api_posts({}).with_query([("lang", I18n.tag(lang))])
 		posts! = create_memo!(|| read.read!())
 		search = use_search_params!({})
 		(query!, set_query!) = create_signal!(untrack!(|| search.get!("q") ?? ""))
@@ -30,7 +30,7 @@ SearchBox := [].{
 			if (query!().trim().is_empty()) intl.t("search.all", [("count", count)]) else intl.t("search.found", [("count", count), ("query", Text(query!().trim()))])
 		}
 		<div class="search">
-			<form role="search" method="get" action={Paths.lang_search({ lang: lang })}>
+			<form role="search" method="get" action={Paths.lang_search({ lang: I18n.tag(lang) })}>
 				<label class="label" for="search-q">{intl.t("search.label", [])}</label>
 				<div class="field">
 					<input id="search-q" name="q" type="search" value={query!()} autocomplete="off" spellcheck="false" on:input.value={set_query!} />

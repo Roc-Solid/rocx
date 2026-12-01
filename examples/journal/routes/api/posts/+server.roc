@@ -13,18 +13,29 @@ get! : { request : Server.Request, params : {}, context : c } => Try(List(Listin
 get! = |{ request, .. }| {
 	fields = Server.form_fields(request.query)
 	asked = |name| fields.find_first(|field| field.name == name).map_ok(|field| field.value) ?? ""
-	lang = asked("lang")
-	if !lang.is_empty() and !I18n.known(lang) {
-		Err(BadRequest("lang: the journal is written in ${Str.join_with(I18n.langs, " and ")}, not ${lang}"))
-	} else {
-		tag = asked("tag")
-		author = asked("author")
-		chosen =
-			Posts.all
-				.keep_if(|entry| lang.is_empty() or entry.lang == lang)
-				.keep_if(|entry| tag.is_empty() or entry.post.tags.contains(tag))
-				.keep_if(|entry| author.is_empty() or entry.post.author == author)
-				.map(Posts.summary)
-		Ok(Search.results(asked("q"), chosen))
+	# `?lang=` left out is every language's.
+	wanted = match asked("lang") {
+		"" => Ok(All)
+		tag => I18n.from_tag(tag).map_ok(|lang| One(lang))
+	}
+	match wanted {
+		Err(Unknown) => Err(BadRequest("lang: the journal is written in ${Str.join_with(I18n.langs.map(I18n.tag), " and ")}, not ${asked("lang")}"))
+		Ok(which) => {
+			tag = asked("tag")
+			author = asked("author")
+			chosen =
+				Posts.all
+					.keep_if(
+						|entry|
+							match which {
+								All => Bool.True
+								One(lang) => entry.lang == lang
+							},
+					)
+					.keep_if(|entry| tag.is_empty() or entry.post.tags.contains(tag))
+					.keep_if(|entry| author.is_empty() or entry.post.author == author)
+					.map(Posts.summary)
+			Ok(Search.results(asked("q"), chosen))
+		}
 	}
 }

@@ -19,12 +19,13 @@ import ../Generated/Api
 ## Each button is also a plain form, so without JavaScript a click posts the toggle and comes back
 ## to the page (`Endpoint.respond!`'s flash); with it, the click is taken over (`on:click.prevent`).
 ReactionBar := [].{
-	view! : { lang : Str, slug : Str } => Html
+	view! : { lang : I18n.Lang, slug : Str } => Html
 	view! = |{ lang, slug }| {
 		intl = I18n.intl(lang)
 		# The read named outside the memo: a computation's read that waits mustn't lose what it made.
-		counts = Api.get_api_posts_lang_slug_reactions({ lang, slug })
-		sender = Api.post_api_posts_lang_slug_reactions({ lang, slug })
+		at = { lang: I18n.tag(lang), slug }
+		counts = Api.get_api_posts_lang_slug_reactions(at)
+		sender = Api.post_api_posts_lang_slug_reactions(at)
 		toggles = use_submissions!(sender)
 		send! = use_action!(sender)
 		# The server's counts, each toggle on its way a guess over them.
@@ -41,20 +42,20 @@ ReactionBar := [].{
 					<h2 class="title" id="reactions-title">{intl.t("react.lead", [])}</h2>
 					<ul class="kinds" aria-label={intl.t("react.label", [])}>
 						{...Reaction.kinds.map(|kind|
-							<li key={kind.id}>
+							<li key={Reaction.id(kind)}>
 								<form method="post" action={Endpoint.url_of(sender)}>
-									<input type="hidden" name="kind" value={kind.id} />
-									<input type="hidden" name="on" value={if (Reaction.given(tally, kind.id)) "false" else "true"} />
+									<input type="hidden" name="kind" value={Reaction.field(kind)} />
+									<input type="hidden" name="on" value={if (Reaction.given(tally, kind)) "false" else "true"} />
 									<button
 										type="submit"
 										class="kind"
-										class:mine={Reaction.given(tally, kind.id)}
-										aria-pressed={if (Reaction.given(tally, kind.id)) "true" else "false"}
-										on:click.prevent={|| toggle!({ kind: kind.id, on: !Reaction.given(tally, kind.id) })}
+										class:mine={Reaction.given(tally, kind)}
+										aria-pressed={if (Reaction.given(tally, kind)) "true" else "false"}
+										on:click.prevent={|| toggle!({ kind, on: !Reaction.given(tally, kind) })}
 									>
-										<span class="emoji" aria-hidden="true">{kind.emoji}</span>
-										<span class="label">{intl.t("react.${kind.id}", [])}</span>
-										<span class="count">{intl.int(Reaction.count_of(tally, kind.id))}</span>
+										<span class="emoji" aria-hidden="true">{Reaction.emoji(kind)}</span>
+										<span class="label">{intl.t("react.${Reaction.id(kind)}", [])}</span>
+										<span class="count">{intl.int(Reaction.count_of(tally, kind))}</span>
 									</button>
 								</form>
 							</li>
@@ -72,7 +73,7 @@ ReactionBar := [].{
 	}
 
 	## Why a toggle was refused, as the page says it.
-	why : Str, Try(Server.Problem, [NoError]) -> Str
+	why : I18n.Lang, Try(Server.Problem, [NoError]) -> Str
 	why = |lang, error| {
 		intl = I18n.intl(lang)
 		match error {

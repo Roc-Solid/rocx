@@ -30,8 +30,8 @@ view! = |_| {
 	create_render_effect!(words!, set_query!)
 	found! : () => Plate.Search
 	found! = create_memo!(|| Api.get_api_add({}).with_query(Query.given([("q", query!()), ("day", asked_day!()), ("meal", asked_meal!())])).read!())
-	meal! = || Plate.meal_of(found!().meal)
-	where! = || { day: found!().day, meal: found!().meal }
+	meal! = || found!().meal
+	where! = || { day: found!().day, meal: Plate.meal_id(found!().meal) }
 	<section class="add">
 		<Title>Add to {Plate.meal_name(meal!())} · Plate</Title>
 		<header>
@@ -48,17 +48,17 @@ view! = |_| {
 		</nav>
 		<form class="search" method="get" action={Paths.add} role="search">
 			<input type="hidden" name="day" value={found!().day} />
-			<input type="hidden" name="meal" value={found!().meal} />
+			<input type="hidden" name="meal" value={Plate.meal_id(found!().meal)} />
 			<label class="hidden" for="q">Search foods</label>
 			<input id="q" type="search" name="q" value={query!()} placeholder="Search: oats, banana, chicken breast…" autocomplete="off" on:input.value={set_query!} />
 			<button class="button" type="submit">Search</button>
 		</form>
 		<div class="ways">
-			<a class="button quiet" href={Query.link(Paths.barcode, [("day", found!().day), ("meal", found!().meal)])}>
+			<a class="button quiet" href={Query.link(Paths.barcode, [("day", found!().day), ("meal", Plate.meal_id(found!().meal))])}>
 				<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5v14M7 5v14M10 5v14M14 5v14M17 5v14M20 5v14" /></svg>
 				Barcode
 			</a>
-			<a class="button quiet" href={Query.link(Paths.foods_new, [("day", found!().day), ("meal", found!().meal)])}>Make a food</a>
+			<a class="button quiet" href={Query.link(Paths.foods_new, [("day", found!().day), ("meal", Plate.meal_id(found!().meal))])}>Make a food</a>
 		</div>
 		<div class="results" class:stale={is_pending!(found!)}>
 			{if !found!().query.is_empty() {
@@ -83,7 +83,7 @@ Recent := [].{
 			<>
 				<h2 class="count">Lately</h2>
 				<ul class="card list" aria-label="Foods added lately">
-					{...found!().recent.map(|hit| <HitRow key={hit.id} hit={hit} href={Links.food(hit.id, { day: found!().day, meal: found!().meal })} />)}
+					{...found!().recent.map(|hit| <HitRow key={hit.id} hit={hit} href={Links.food(hit.id, { day: found!().day, meal: Plate.meal_id(found!().meal) })} />)}
 				</ul>
 			</>
 		} else {

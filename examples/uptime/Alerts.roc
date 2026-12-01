@@ -16,7 +16,7 @@ Alerts := [].{
 	## What happened to an incident: it opened, or it closed.
 	Kind : [Opened, Closed]
 
-	## A kind as a job's input and a key say it.
+	## A kind as a job's key says it.
 	kind_name : Alerts.Kind -> Str
 	kind_name = |kind|
 		match kind {
@@ -24,15 +24,15 @@ Alerts := [].{
 			Closed => "closed"
 		}
 
-	## Mails `subscriber` that `incident` opened or closed (`kind`, as `kind_name` says it). Nothing,
-	## if they unsubscribed since. An `Err` has the job tried again.
-	send! : { incident : I64, kind : Str, subscriber : I64 } => Try({}, Str)
+	## Mails `subscriber` that `incident` opened or closed (`kind`). Nothing, if they unsubscribed
+	## since. An `Err` has the job tried again.
+	send! : { incident : I64, kind : Alerts.Kind, subscriber : I64 } => Try({}, Str)
 	send! = |{ incident, kind, subscriber }|
 		match (Store.incident!(incident), Store.subscriber!(subscriber)) {
 			(Ok(found), Ok(who)) => {
 				origin = Env.public_url!({})
 				said = found.updates.first().map_ok(|update| update.body) ?? found.incident.title
-				message = Alerts.mail({ kind: if (kind == "closed") Closed else Opened, incident: found.incident, said, origin, to: who.email, token: who.token })
+				message = Alerts.mail({ kind, incident: found.incident, said, origin, to: who.email, token: who.token })
 				Email.send!(message).map_err(|EmailErr(why)| why)
 			}
 			(_, Err(NotFound)) => Ok({})

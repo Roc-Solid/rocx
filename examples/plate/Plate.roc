@@ -11,23 +11,32 @@ Plate := [].{
 	## and fat in grams.
 	Nutrients : { kcal : Dec, protein : Dec, carbs : Dec, fat : Dec }
 
-	## A nutrient that not every food's data gives (fibre, sugars, saturated fat, sodium): only
-	## the ones a food's data has are listed, so "not known" never shows as 0.
-	Extra : { name : Str, amount : Dec, unit : Str }
+	## A nutrient that not every food's data gives, and how much of it there is (in its unit,
+	## `nutrient_unit`): only the ones a food's data has are listed, so "not known" never shows as 0.
+	Extra : { nutrient : Plate.Nutrient, amount : Dec }
+
+	## The nutrients a food's data may give besides energy, protein, carbohydrate and fat.
+	Nutrient : [Fibre, Sugars, SatFat, Sodium]
+
+	## What an amount of a nutrient is counted in.
+	Unit : [Grams, Milligrams]
 
 	## A measure of a food and what it weighs: "1 cup, chopped", 76 g.
 	Portion : { label : Str, grams : Dec }
 
-	## A food, as its page shows it. `source` is where it came from: `usda` (FoodData Central),
-	## `off` (Open Food Facts, by its barcode), `mine` (made in the app) or `recipe` (one of your
-	## recipes, whose page is `recipe`'s, 0 for any other food); `source_id` is its id there (an FDC
-	## id, a barcode). Ids are numbers, as the database has them and the pages' paths take them.
+	## Where a food came from: FoodData Central, Open Food Facts (by its barcode), made in the app,
+	## or one of your recipes. The database says it as `source_key` does (`usda`).
+	Source : [Usda, Off, Mine, Recipe]
+
+	## A food, as its page shows it: where it came from (`source`), and its id there (`source_id`,
+	## an FDC id, a barcode); a recipe's page is `recipe`'s, 0 for any other food. Ids are numbers,
+	## as the database has them and the pages' paths take them.
 	Food : {
 		id : I64,
 		name : Str,
 		brand : Str,
 		group : Str,
-		source : Str,
+		source : Plate.Source,
 		source_id : Str,
 		per100 : Plate.Nutrients,
 		extras : List(Plate.Extra),
@@ -37,7 +46,7 @@ Plate := [].{
 
 	## A food in a search's results: its energy per 100 g, and its first portion ("" when it has
 	## none), to say what a usual amount is.
-	Hit : { id : I64, name : Str, brand : Str, source : Str, kcal : Dec, portion : Str }
+	Hit : { id : I64, name : Str, brand : Str, source : Plate.Source, kcal : Dec, portion : Str }
 
 	## A meal of the day.
 	Meal : [Breakfast, Lunch, Dinner, Snacks]
@@ -47,7 +56,7 @@ Plate := [].{
 	## doesn't change what a past day says. `food` is the food's id, 0 once that food is gone.
 	Entry : {
 		id : Str,
-		meal : Str,
+		meal : Plate.Meal,
 		food : I64,
 		name : Str,
 		amount : Str,
@@ -65,15 +74,24 @@ Plate := [].{
 	## Who the targets are for: what the energy a day needs is worked out from. `kcal_target` is
 	## one you set yourself, or 0 to have it worked out.
 	Profile : {
-		sex : Str,
+		sex : Plate.Sex,
 		birth_year : I64,
 		height_cm : Dec,
 		weight_kg : Dec,
-		activity : Str,
-		goal : Str,
+		activity : Plate.Activity,
+		goal : Plate.Goal,
 		kcal_target : Dec,
 		timezone : Str,
 	}
+
+	## Who the energy at rest is worked out for (`resting`).
+	Sex : [Female, Male, Unsaid]
+
+	## How active a day is (`activities`).
+	Activity : [Sedentary, Light, Moderate, VeryActive, ExtraActive]
+
+	## What you're aiming for (`goals`).
+	Goal : [Lose, LoseSlowly, Keep, Gain]
 
 	## A day's totals, for the trends.
 	Totals : { day : Str, kcal : Dec, protein : Dec, carbs : Dec, fat : Dec }
@@ -83,10 +101,10 @@ Plate := [].{
 
 	## The add page (`GET /api/add`): what was searched for, where it goes (a day and a meal), and
 	## what was found; before a search, the foods logged lately.
-	Search : { query : Str, day : Str, today : Str, meal : Str, hits : List(Plate.Hit), recent : List(Plate.Hit) }
+	Search : { query : Str, day : Str, today : Str, meal : Plate.Meal, hits : List(Plate.Hit), recent : List(Plate.Hit) }
 
 	## A food's page (`GET /api/foods/:id`): the food, today, and the meal the time of day suggests.
-	Pick : { food : Plate.Food, today : Str, meal : Str }
+	Pick : { food : Plate.Food, today : Str, meal : Plate.Meal }
 
 	## What goes into a recipe: a food, how many grams, and what that has.
 	Ingredient : { id : Str, food : I64, name : Str, grams : Dec, nutrients : Plate.Nutrients }
@@ -197,9 +215,13 @@ Plate := [].{
 			Snacks => "Snacks"
 		}
 
+	## The meal `id` names (`lunch`), as a URL, a form or the database says it.
+	meal_from : Str -> Try(Plate.Meal, [Unknown])
+	meal_from = |id| Plate.meals.find_first(|meal| Plate.meal_id(meal) == id).map_err(|_| Unknown)
+
 	## The meal `id` names; anything else is a snack.
 	meal_of : Str -> Plate.Meal
-	meal_of = |id| Plate.meals.find_first(|meal| Plate.meal_id(meal) == id) ?? Snacks
+	meal_of = |id| Plate.meal_from(id) ?? Snacks
 
 	## The meal a time of day suggests (hours 0 to 23): breakfast until 11, lunch until 16, dinner
 	## until 22, and a snack after.
@@ -243,7 +265,7 @@ Plate := [].{
 
 	## A meal's entries, in the order they were logged.
 	in_meal : List(Plate.Entry), Plate.Meal -> List(Plate.Entry)
-	in_meal = |entries, meal| entries.keep_if(|entry| entry.meal == Plate.meal_id(meal))
+	in_meal = |entries, meal| entries.keep_if(|entry| entry.meal == meal)
 
 	## What 100 g of a mix has, from its parts (each a food's per-100 g and its grams): a recipe.
 	## A mix of nothing has nothing.
@@ -287,28 +309,110 @@ Plate := [].{
 
 	# ---- Targets ----
 
-	## How active a day is, and what the energy the body uses at rest is multiplied by for it
-	## (the usual factors for the Mifflin–St Jeor equation).
-	activities : List({ id : Str, label : Str, factor : Dec })
-	activities = [
-		{ id: "sedentary", label: "Mostly sitting", factor: 1.2 },
-		{ id: "light", label: "Lightly active (exercise 1–3 days a week)", factor: 1.375 },
-		{ id: "moderate", label: "Moderately active (3–5 days)", factor: 1.55 },
-		{ id: "very", label: "Very active (6–7 days)", factor: 1.725 },
-		{ id: "extra", label: "Hard training or a physical job", factor: 1.9 },
-	]
+	## How active a day can be, in the order the goals page offers them.
+	activities : List(Plate.Activity)
+	activities = [Sedentary, Light, Moderate, VeryActive, ExtraActive]
 
-	## What you're aiming for, and what it changes the energy a day by.
-	goals : List({ id : Str, label : Str, kcal : Dec })
-	goals = [
-		{ id: "lose", label: "Lose weight (about 0.5 kg a week)", kcal: -500.0 },
-		{ id: "lose-slowly", label: "Lose weight slowly (about 0.25 kg a week)", kcal: -250.0 },
-		{ id: "keep", label: "Keep my weight", kcal: 0.0 },
-		{ id: "gain", label: "Gain weight slowly", kcal: 250.0 },
-	]
+	## How active a day is, as the profile's form and the database say it: `light`.
+	activity_key : Plate.Activity -> Str
+	activity_key = |activity|
+		match activity {
+			Sedentary => "sedentary"
+			Light => "light"
+			Moderate => "moderate"
+			VeryActive => "very"
+			ExtraActive => "extra"
+		}
 
-	sexes : List({ id : Str, label : Str })
-	sexes = [{ id: "female", label: "Female" }, { id: "male", label: "Male" }, { id: "unsaid", label: "Rather not say" }]
+	## The activity `key` names; anything else is mostly sitting.
+	activity_of : Str -> Plate.Activity
+	activity_of = |key| Plate.activities.find_first(|each| Plate.activity_key(each) == key) ?? Sedentary
+
+	## How active a day is, as the goals page says it.
+	activity_label : Plate.Activity -> Str
+	activity_label = |activity|
+		match activity {
+			Sedentary => "Mostly sitting"
+			Light => "Lightly active (exercise 1–3 days a week)"
+			Moderate => "Moderately active (3–5 days)"
+			VeryActive => "Very active (6–7 days)"
+			ExtraActive => "Hard training or a physical job"
+		}
+
+	## What the energy the body uses at rest is multiplied by for how active a day is (the usual
+	## factors for the Mifflin–St Jeor equation).
+	activity_factor : Plate.Activity -> Dec
+	activity_factor = |activity|
+		match activity {
+			Sedentary => 1.2
+			Light => 1.375
+			Moderate => 1.55
+			VeryActive => 1.725
+			ExtraActive => 1.9
+		}
+
+	## The goals, in the order the goals page offers them.
+	goals : List(Plate.Goal)
+	goals = [Lose, LoseSlowly, Keep, Gain]
+
+	## A goal as the profile's form and the database say it: `lose-slowly`.
+	goal_key : Plate.Goal -> Str
+	goal_key = |goal|
+		match goal {
+			Lose => "lose"
+			LoseSlowly => "lose-slowly"
+			Keep => "keep"
+			Gain => "gain"
+		}
+
+	## The goal `key` names; anything else is keeping your weight.
+	goal_of : Str -> Plate.Goal
+	goal_of = |key| Plate.goals.find_first(|each| Plate.goal_key(each) == key) ?? Keep
+
+	## A goal as the goals page says it.
+	goal_label : Plate.Goal -> Str
+	goal_label = |goal|
+		match goal {
+			Lose => "Lose weight (about 0.5 kg a week)"
+			LoseSlowly => "Lose weight slowly (about 0.25 kg a week)"
+			Keep => "Keep my weight"
+			Gain => "Gain weight slowly"
+		}
+
+	## What a goal changes the energy a day by, in kcal.
+	goal_change : Plate.Goal -> Dec
+	goal_change = |goal|
+		match goal {
+			Lose => -500.0
+			LoseSlowly => -250.0
+			Keep => 0.0
+			Gain => 250.0
+		}
+
+	sexes : List(Plate.Sex)
+	sexes = [Female, Male, Unsaid]
+
+	## A sex as the profile's form and the database say it: `female`.
+	sex_key : Plate.Sex -> Str
+	sex_key = |sex|
+		match sex {
+			Female => "female"
+			Male => "male"
+			Unsaid => "unsaid"
+		}
+
+	## The sex `key` names; anything else is not said.
+	sex_of : Str -> Plate.Sex
+	sex_of = |key| Plate.sexes.find_first(|each| Plate.sex_key(each) == key) ?? Unsaid
+
+	## A sex as the goals page says it.
+	sex_label : Plate.Sex -> Str
+	sex_label = |sex|
+		match sex {
+			Female => "Female"
+			Male => "Male"
+			Unsaid => "Rather not say"
+		}
 
 	## The fewest kcal a worked-out target goes down to.
 	floor_kcal : Dec
@@ -322,9 +426,9 @@ Plate := [].{
 		age = I64.max(0, year - profile.birth_year).to_dec()
 		base = 10.0 * profile.weight_kg + 6.25 * profile.height_cm - 5.0 * age
 		match profile.sex {
-			"male" => base + 5.0
-			"female" => base - 161.0
-			_ => base - 78.0
+			Male => base + 5.0
+			Female => base - 161.0
+			Unsaid => base - 78.0
 		}
 	}
 
@@ -336,9 +440,7 @@ Plate := [].{
 		if profile.kcal_target > 0.0 {
 			profile.kcal_target
 		} else {
-			factor = (Plate.activities.find_first(|each| each.id == profile.activity) ?? { id: "", label: "", factor: 1.2 }).factor
-			change = (Plate.goals.find_first(|each| each.id == profile.goal) ?? { id: "", label: "", kcal: 0.0 }).kcal
-			worked_out = Dec.round_to(Plate.resting(profile, year) * factor + change, { step: 10.0, ties: AwayFromZero })
+			worked_out = Dec.round_to(Plate.resting(profile, year) * Plate.activity_factor(profile.activity) + Plate.goal_change(profile.goal), { step: 10.0, ties: AwayFromZero })
 			Dec.max(worked_out, Plate.floor_kcal)
 		}
 
@@ -353,7 +455,7 @@ Plate := [].{
 
 	## The profile a new diary starts with, until you say otherwise.
 	starting : Plate.Profile
-	starting = { sex: "unsaid", birth_year: 1990, height_cm: 170.0, weight_kg: 70.0, activity: "light", goal: "keep", kcal_target: 0.0, timezone: "UTC" }
+	starting = { sex: Unsaid, birth_year: 1990, height_cm: 170.0, weight_kg: 70.0, activity: Light, goal: Keep, kcal_target: 0.0, timezone: "UTC" }
 
 	# ---- Words ----
 
@@ -445,14 +547,31 @@ Plate := [].{
 			Err(InvalidDateFormat) => day
 		}
 
+	sources : List(Plate.Source)
+	sources = [Usda, Off, Mine, Recipe]
+
+	## A source as the database says it: `usda`.
+	source_key : Plate.Source -> Str
+	source_key = |source|
+		match source {
+			Usda => "usda"
+			Off => "off"
+			Mine => "mine"
+			Recipe => "recipe"
+		}
+
+	## The source the database's `key` names; anything else is a food you made.
+	source_of : Str -> Plate.Source
+	source_of = |key| Plate.sources.find_first(|each| Plate.source_key(each) == key) ?? Mine
+
 	## Where a source's foods come from, as a food's page credits it.
-	source_name : Str -> Str
+	source_name : Plate.Source -> Str
 	source_name = |source|
 		match source {
-			"usda" => "USDA FoodData Central"
-			"off" => "Open Food Facts"
-			"recipe" => "Your recipe"
-			_ => "Your food"
+			Usda => "USDA FoodData Central"
+			Off => "Open Food Facts"
+			Recipe => "Your recipe"
+			Mine => "Your food"
 		}
 
 	## Where a food's data can be seen where it came from: its page on FoodData Central, or its
@@ -460,9 +579,27 @@ Plate := [].{
 	source_url : Plate.Food -> Try(Str, [None])
 	source_url = |food|
 		match food.source {
-			"usda" => Ok("https://fdc.nal.usda.gov/food-details/${food.source_id}/nutrients")
-			"off" => Ok("https://world.openfoodfacts.org/product/${food.source_id}")
-			_ => Err(None)
+			Usda => Ok("https://fdc.nal.usda.gov/food-details/${food.source_id}/nutrients")
+			Off => Ok("https://world.openfoodfacts.org/product/${food.source_id}")
+			Mine | Recipe => Err(None)
+		}
+
+	## A nutrient as a food's facts name it: "Saturated fat".
+	nutrient_name : Plate.Nutrient -> Str
+	nutrient_name = |nutrient|
+		match nutrient {
+			Fibre => "Fibre"
+			Sugars => "Sugars"
+			SatFat => "Saturated fat"
+			Sodium => "Sodium"
+		}
+
+	## What a nutrient is counted in: sodium in milligrams, the rest in grams.
+	nutrient_unit : Plate.Nutrient -> Plate.Unit
+	nutrient_unit = |nutrient|
+		match nutrient {
+			Fibre | Sugars | SatFat => Grams
+			Sodium => Milligrams
 		}
 
 	## A food's name with its brand, if it has one: "Granola · Acme Mills".
@@ -506,6 +643,16 @@ expect Plate.amount_label(12.5, "g", broccoli) == "12.5 g"
 
 expect Plate.meal_of("dinner") == Dinner
 expect Plate.meal_of("elevenses") == Snacks
+expect Plate.meal_from("") == Err(Unknown)
+expect Plate.meals.map(|meal| Plate.meal_from(Plate.meal_id(meal)) ?? Snacks) == Plate.meals
+expect Plate.sexes.map(|sex| Plate.sex_of(Plate.sex_key(sex))) == Plate.sexes
+expect Plate.sex_of("") == Unsaid
+expect Plate.activities.map(|activity| Plate.activity_of(Plate.activity_key(activity))) == Plate.activities
+expect Plate.activity_of("lazy") == Sedentary
+expect Plate.goals.map(|goal| Plate.goal_of(Plate.goal_key(goal))) == Plate.goals
+expect Plate.goal_of("") == Keep
+expect Plate.sources.map(|source| Plate.source_of(Plate.source_key(source))) == Plate.sources
+expect Plate.source_of("elsewhere") == Mine
 expect Plate.meal_at(7) == Breakfast
 expect Plate.meal_at(13) == Lunch
 expect Plate.meal_at(19) == Dinner
@@ -515,12 +662,12 @@ expect Plate.meal_at(2) == Snacks
 # A 36-year-old woman, 165 cm and 62 kg, lightly active, keeping her weight: at rest 10 × 62 +
 # 6.25 × 165 − 5 × 36 − 161 = 1310.25 kcal, times 1.375 is 1801.6…, so 1,800.
 someone : Plate.Profile
-someone = { sex: "female", birth_year: 1990, height_cm: 165.0, weight_kg: 62.0, activity: "light", goal: "keep", kcal_target: 0.0, timezone: "UTC" }
+someone = { sex: Female, birth_year: 1990, height_cm: 165.0, weight_kg: 62.0, activity: Light, goal: Keep, kcal_target: 0.0, timezone: "UTC" }
 
 expect Plate.resting(someone, 2026) == 1310.25
 expect Plate.kcal_for(someone, 2026) == 1800.0
-expect Plate.kcal_for({ ..someone, goal: "lose" }, 2026) == 1300.0
-expect Plate.kcal_for({ ..someone, goal: "lose", activity: "sedentary" }, 2026) == 1200.0
+expect Plate.kcal_for({ ..someone, goal: Lose }, 2026) == 1300.0
+expect Plate.kcal_for({ ..someone, goal: Lose, activity: Sedentary }, 2026) == 1200.0
 expect Plate.kcal_for({ ..someone, kcal_target: 2222.0 }, 2026) == 2222.0
 expect Plate.aim(someone, 2026) == { kcal: 1800.0, protein: 113.0, carbs: 203.0, fat: 60.0 }
 

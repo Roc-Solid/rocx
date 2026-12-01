@@ -76,15 +76,19 @@ Feed := [].{
 	vacant : Game.View -> Bool
 	vacant = |view| view.stage == Vacant
 
-	## Where the room is, as a word that changes when the phase does (`asking 2`): for effects
-	## that play a sound once per phase.
-	moment : Game.View -> Str
+	## Where the room is: its stage, with the question's number but nothing that changes within a
+	## stage (answers coming in, the clock), so it changes when the phase does. For effects that play
+	## a sound once per phase.
+	Moment : [Vacant, Lobby, Asking(U64), Revealing(U64), Finished]
+
+	## Where `view`'s room is.
+	moment : Game.View -> Feed.Moment
 	moment = |view|
 		match view.stage {
-			Vacant => "vacant"
-			Lobby => "lobby"
-			Asking(question) => "asking ${question.index.to_str()}"
-			Revealing(answer) => "revealing ${answer.index.to_str()}"
-			Finished => "finished"
+			Vacant => Vacant
+			Lobby => Lobby
+			Asking(question) => Asking(question.index)
+			Revealing(answer) => Revealing(answer.index)
+			Finished => Finished
 		}
 }

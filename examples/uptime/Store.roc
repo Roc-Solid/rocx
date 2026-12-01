@@ -1,5 +1,6 @@
 import pf.Db
 import pf.Endpoint
+import pf.Http
 import pf.Time
 import Incident
 
@@ -16,7 +17,7 @@ Store := [].{
 	Problem : [NotFound, DbErr(Str), BadRow(Str)]
 
 	## A monitor, as a check needs it.
-	Monitor : { id : I64, name : Str, url : Str, method : Str, expected_status : U64, timeout_ms : U64, threshold : U64, paused : Bool }
+	Monitor : { id : I64, name : Str, url : Str, method : Http.Method, expected_status : U64, timeout_ms : U64, threshold : U64, paused : Bool }
 
 	## What a check found: whether it passed, the status it was answered with (`0` for none), how
 	## long it took, and what was wrong (`""` when nothing was).
@@ -69,7 +70,12 @@ Store := [].{
 
 	## A monitor, as a check needs it.
 	monitor! : I64 => Try(Store.Monitor, Store.Problem)
-	monitor! = |id| Db.one!("select id, name, url, method, expected_status, timeout_ms, threshold, paused from monitors where id = $1", [Int(id)])
+	monitor! = |id| {
+		row : Try({ id : I64, name : Str, url : Str, method : Str, expected_status : U64, timeout_ms : U64, threshold : U64, paused : Bool }, Store.Problem)
+		row = Db.one!("select id, name, url, method, expected_status, timeout_ms, threshold, paused from monitors where id = $1", [Int(id)])
+		found = row?
+		Ok({ id: found.id, name: found.name, url: found.url, method: method_of(found.method), expected_status: found.expected_status, timeout_ms: found.timeout_ms, threshold: found.threshold, paused: found.paused })
+	}
 
 	## Stores what a check of `monitor` found, in one transaction: the check, the monitor's streak of
 	## failures, and the incident `Incident.decide` says to open or close, with its update and the
@@ -371,4 +377,17 @@ last_check = "c.id = (select id from checks where monitor_id = m.id order by at 
 incident_columns : Str
 incident_columns = "select i.id, i.monitor_id as monitor, m.name as monitor_name, i.title, ${iso("i.opened_at")} as opened_at, ${iso("i.closed_at")} as closed_at, max(0, (coalesce(i.closed_at, $2) - i.opened_at) / 60000) as minutes from incidents i join monitors m on m.id = i.monitor_id"
 
+## A monitor's `method` column as a request's method. The table allows `GET`, `HEAD` and `POST`;
+## any other would be sent as written.
+method_of : Str -> Http.Method
+method_of = |name|
+	match name {
+		"GET" => Get
+		"HEAD" => Head
+		"POST" => Post
+		_ => Other(name)
+	}
+
+expect method_of("HEAD") == Head
+expect method_of("PURGE") == Other("PURGE")
 expect iso("at") == "strftime('%Y-%m-%dT%H:%M:%SZ', at / 1000, 'unixepoch')"

@@ -132,7 +132,7 @@ summary = |row, { labels, tallies, days, hourly }| {
 		last_at: row.last_at,
 		latency_ms: row.last_latency_ms,
 		trend: Uptime.filled(hours.map(|ago| hourly.find_first(|each| each.monitor == row.id and each.hours_ago == ago).map_ok(|each| Value(each.latency_ms)) ?? Gap)),
-		days: Uptime.strip(combined, labels).map(|day| { day: day.day, level: Uptime.level_name(Uptime.level_of(day.tally)), uptime: Uptime.percent(day.tally) }),
+		days: Uptime.strip(combined, labels).map(|day| { day: day.day, level: Uptime.level_of(day.tally), uptime: Uptime.percent(day.tally) }),
 	}
 }
 

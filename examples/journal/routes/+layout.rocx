@@ -19,7 +19,7 @@ view! = |{ children, .. }| {
 	lang! = create_memo!(|| I18n.of_path(path!()))
 	<>
 		<!doctype html>
-		<html lang={lang!()}>
+		<html lang={I18n.tag(lang!())}>
 			<head>
 				<meta charset="utf-8" />
 				<meta name="viewport" content="width=device-width, initial-scale=1" />
@@ -30,8 +30,8 @@ view! = |{ children, .. }| {
 				<link rel="stylesheet" href="/print.css" media="print" />
 				<NoHydration>
 					<meta name="description" content={Links.description(path!())} />
-					{...I18n.langs.map(|each| <link rel="alternate" type="application/atom+xml" href={"/${each}/feed.xml"} title={"Journal (${I18n.name(each)})"} />)}
-					{...Links.alternates(path!()).keep_if(|other| other.same).map(|other| <link rel="alternate" hreflang={other.lang} href={other.url} />)}
+					{...I18n.langs.map(|each| <link rel="alternate" type="application/atom+xml" href={"/${I18n.tag(each)}/feed.xml"} title={"Journal (${I18n.name(each)})"} />)}
+					{...Links.alternates(path!()).keep_if(|other| other.same).map(|other| <link rel="alternate" hreflang={I18n.tag(other.lang)} href={other.url} />)}
 					{Styles.style}
 				</NoHydration>
 			</head>

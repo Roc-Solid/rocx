@@ -1,16 +1,17 @@
 import pf.Html
+import ../I18n
 import ../Generated/Paths
 
 ## A post's tags, each a link to its page (`/en/tags/bread`).
 TagList := [].{
-	view : { lang : Str, tags : List(Str), label : Str } -> Html
+	view : { lang : I18n.Lang, tags : List(Str), label : Str } -> Html
 	view = |{ lang, tags, label }|
 		<ul class="tags" aria-label={label}>
-			{...tags.map(|tag| <li><a href={Paths.lang_tags_tag({ lang, tag })}>{"#${tag}"}</a></li>)}
+			{...tags.map(|tag| <li><a href={Paths.lang_tags_tag({ lang: I18n.tag(lang), tag })}>{"#${tag}"}</a></li>)}
 		</ul>
 
 	<story name="Three">
-		<TagList lang="en" tags={["bread", "kitchen", "slow"]} label="Tags" />
+		<TagList lang={En} tags={["bread", "kitchen", "slow"]} label="Tags" />
 	</story>
 
 	<style>

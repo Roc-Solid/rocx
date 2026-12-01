@@ -12,15 +12,14 @@ import Post
 Rules := [].{
 
 	## A post as the rules see it: where it is, its frontmatter, and its body as written.
-	Draft : { lang : Str, slug : Str, post : Post, body : Str }
+	Draft : { lang : I18n.Lang, slug : Str, post : Post, body : Str }
 
 	## What is wrong with one post, each a sentence that starts with its file.
 	check : Rules.Draft -> List(Str)
 	check = |{ lang, slug, post, body }| {
-		file = "content/${lang}/${slug}.md"
+		file = "content/${I18n.tag(lang)}/${slug}.md"
 		doc = Md.parse(body)
 		found = [
-			if (I18n.known(lang)) [] else ["${lang} isn't one of the journal's languages (${Str.join_with(I18n.langs, ", ")})"],
 			if (Rules.is_slug(slug)) [] else ["its file name isn't a slug (lowercase letters, digits and single hyphens): ${slug}"],
 			Rules.of_title(post.title),
 			Rules.of_date(post.date),
@@ -42,7 +41,7 @@ Rules := [].{
 			|draft|
 				drafts
 					.keep_if(|other| draft.lang == I18n.default and other.slug == draft.slug and other.lang != draft.lang and other.post.author != draft.post.author)
-					.map(|other| "content/${other.lang}/${other.slug}.md: a translation of content/${draft.lang}/${draft.slug}.md by another writer (${other.post.author}, not ${draft.post.author})"),
+					.map(|other| "content/${I18n.tag(other.lang)}/${other.slug}.md: a translation of content/${I18n.tag(draft.lang)}/${draft.slug}.md by another writer (${other.post.author}, not ${draft.post.author})"),
 		)
 
 	## Lowercase letters and digits in words joined by single hyphens: `slow-bread`, `wheel-2`.
@@ -122,7 +121,7 @@ good : Post
 good = { title: "Notes on slow bread", date: "2026-02-08", author: "iris-vale", tags: ["bread", "kitchen"], summary: "Two days, almost no work.", cover: "", cover_alt: "" }
 
 checked : Post -> List(Str)
-checked = |post| Rules.check({ lang: "en", slug: "slow-bread", post, body: "## Why\n\nBecause." })
+checked = |post| Rules.check({ lang: En, slug: "slow-bread", post, body: "## Why\n\nBecause." })
 
 expect checked(good) == []
 expect checked({ ..good, date: "2026-02-30" }) == ["content/en/slow-bread.md: date: \"2026-02-30\" isn't a day written YYYY-MM-DD"]
@@ -132,7 +131,7 @@ expect checked({ ..good, tags: [] }) == ["content/en/slow-bread.md: tags: give a
 expect checked({ ..good, cover: "/images/bread.svg" }) == ["content/en/slow-bread.md: cover_alt: say what the cover shows, for readers who can't see it"]
 expect checked({ ..good, cover: "https://example.com/bread.jpg", cover_alt: "A loaf" }) == ["content/en/slow-bread.md: cover: \"https://example.com/bread.jpg\" isn't in /images/ (static/images/)"]
 expect checked({ ..good, summary: "" }) == ["content/en/slow-bread.md: summary: it is empty"]
-expect Rules.check({ lang: "en", slug: "slow-bread", post: good, body: "# Big\n\nWords." }) == ["content/en/slow-bread.md: \"# Big\" is a top-level heading: start at ## (the title is the page's heading)"]
-expect Rules.check({ lang: "de", slug: "Slow_Bread", post: good, body: "Words[^a]." }) == ["content/de/Slow_Bread.md: de isn't one of the journal's languages (en, pl)", "content/de/Slow_Bread.md: its file name isn't a slug (lowercase letters, digits and single hyphens): Slow_Bread", "content/de/Slow_Bread.md: [^a] refers to a note that isn't there"]
+expect Rules.check({ lang: En, slug: "slow-bread", post: good, body: "# Big\n\nWords." }) == ["content/en/slow-bread.md: \"# Big\" is a top-level heading: start at ## (the title is the page's heading)"]
+expect Rules.check({ lang: Pl, slug: "Slow_Bread", post: good, body: "Words[^a]." }) == ["content/pl/Slow_Bread.md: its file name isn't a slug (lowercase letters, digits and single hyphens): Slow_Bread", "content/pl/Slow_Bread.md: [^a] refers to a note that isn't there"]
 expect Rules.is_slug("night-trains") and !Rules.is_slug("night--trains") and !Rules.is_slug("-night") and !Rules.is_slug("")
-expect Rules.across([{ lang: "en", slug: "a", post: good, body: "" }, { lang: "pl", slug: "a", post: { ..good, author: "theo-marsh" }, body: "" }]) == ["content/pl/a.md: a translation of content/en/a.md by another writer (theo-marsh, not iris-vale)"]
+expect Rules.across([{ lang: En, slug: "a", post: good, body: "" }, { lang: Pl, slug: "a", post: { ..good, author: "theo-marsh" }, body: "" }]) == ["content/pl/a.md: a translation of content/en/a.md by another writer (theo-marsh, not iris-vale)"]

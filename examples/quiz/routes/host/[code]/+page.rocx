@@ -57,8 +57,14 @@ Screen := [].{
 			|now| {
 				before = last!()
 				if now.moment != before.moment {
-					if (now.moment.starts_with("asking")) Sound.play!(sound!(), Go) else if (now.moment.starts_with("revealing")) Sound.play!(sound!(), Right) else if (now.moment == "finished") Sound.play!(sound!(), Podium) else {}
-				} else if now.moment == "lobby" and now.players > before.players {
+					match now.moment {
+						Asking(_) => Sound.play!(sound!(), Go)
+						Revealing(_) => Sound.play!(sound!(), Right)
+						Finished => Sound.play!(sound!(), Podium)
+						Vacant => {}
+						Lobby => {}
+					}
+				} else if now.moment == Lobby and now.players > before.players {
 					Sound.play!(sound!(), Join)
 				}
 				set_last!(now)

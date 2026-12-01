@@ -6,10 +6,10 @@ import ../Generated/Paths
 ## The index's pages: newer and older, and each page by number, the current one marked. Page 1 is
 ## the language's index itself (`/en`), the rest `/en/page/2`, ….
 Pagination := [].{
-	view : { lang : Str, page : U64, pages : U64 } -> Html
+	view : { lang : I18n.Lang, page : U64, pages : U64 } -> Html
 	view = |{ lang, page, pages }| {
 		intl = I18n.intl(lang)
-		url = |number| if (number <= 1) Paths.lang({ lang: lang }) else Paths.lang_page_number({ lang, number })
+		url = |number| if (number <= 1) Paths.lang({ lang: I18n.tag(lang) }) else Paths.lang_page_number({ lang: I18n.tag(lang), number })
 		numbers = List.repeat(0, pages.to_u64()).map_with_index(|_, index| index + 1)
 		if pages <= 1 {
 			<></>
@@ -25,7 +25,7 @@ Pagination := [].{
 	}
 
 	<story name="Second of three">
-		<Pagination lang="en" page={2} pages={3} />
+		<Pagination lang={En} page={2} pages={3} />
 	</story>
 
 	<style>
@@ -72,7 +72,7 @@ Pagination := [].{
 }
 
 pages : U64, U64 -> Dom
-pages = |page, count| Dom.parse(Html.to_str(Pagination.view({ lang: "en", page, pages: count })))
+pages = |page, count| Dom.parse(Html.to_str(Pagination.view({ lang: En, page, pages: count })))
 
 expect pages(1, 1).count(Role("navigation")) == 0
 expect pages(1, 3).texts(Role("link")) == ["1", "2", "3", "Older posts →"]

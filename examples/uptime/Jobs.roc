@@ -26,7 +26,7 @@ Jobs := [].{
 	check = Job.define_with("check", { attempts: 3, timeout_ms: 45_000 }, |_context, { monitor }| Checks.run!(monitor, alert!))
 
 	## Mails one subscriber that an incident opened or closed.
-	alert : Job.Kind(_, { incident : I64, kind : Str, subscriber : I64 })
+	alert : Job.Kind(_, { incident : I64, kind : Alerts.Kind, subscriber : I64 })
 	alert = Job.define("alert", |_context, input| Alerts.send!(input))
 
 	## Queues an incident's alerts (what a check does when it opens or closes one, and the admin's
@@ -73,10 +73,9 @@ sweep! = |{}| {
 ## Queues an incident's alerts, one job a subscriber, in the transaction that opened or closed it,
 ## so they go only if it commits.
 alert! : I64, [Opened, Closed] => Try({}, [DbErr(Str), BadRow(Str), JobErr(Str)])
-alert! = |incident, what| {
-	kind = Alerts.kind_name(what)
+alert! = |incident, kind| {
 	for subscriber in Store.subscribers!({})? {
-		_ = Job.enqueue_keyed!(Jobs.alert, { incident, kind, subscriber: subscriber.id }, { key: "alert:${incident.to_str()}:${kind}:${subscriber.id.to_str()}" })?
+		_ = Job.enqueue_keyed!(Jobs.alert, { incident, kind, subscriber: subscriber.id }, { key: "alert:${incident.to_str()}:${Alerts.kind_name(kind)}:${subscriber.id.to_str()}" })?
 	}
 	Ok({})
 }

@@ -24,26 +24,36 @@ Facts := [].{
 					<td>{Plate.whole(food.per100.kcal)} kcal</td>
 					<td>{Plate.whole(got.kcal)} kcal</td>
 				</tr>
-				{Facts.row("Protein", food.per100.protein, got.protein, "g")}
-				{Facts.row("Carbohydrate", food.per100.carbs, got.carbs, "g")}
-				{Facts.row("Fat", food.per100.fat, got.fat, "g")}
-				{...food.extras.map(|extra| Facts.row(extra.name, extra.amount, extra.amount * times, extra.unit))}
+				{Facts.row({ kind: Macro, name: "Protein", per100: food.per100.protein, eaten: got.protein, unit: Grams })}
+				{Facts.row({ kind: Macro, name: "Carbohydrate", per100: food.per100.carbs, eaten: got.carbs, unit: Grams })}
+				{Facts.row({ kind: Macro, name: "Fat", per100: food.per100.fat, eaten: got.fat, unit: Grams })}
+				{...food.extras.map(|extra| Facts.row({ kind: Extra, name: Plate.nutrient_name(extra.nutrient), per100: extra.amount, eaten: extra.amount * times, unit: Plate.nutrient_unit(extra.nutrient) }))}
 			</tbody>
 		</table>
 	}
 
-	## A nutrient's row: per 100 g, and in the amount.
-	row : Str, Dec, Dec, Str -> Html
-	row = |name, per100, eaten, unit|
-		<tr class={if (name == "Protein" or name == "Carbohydrate" or name == "Fat") "macro" else "extra"}>
+	## A nutrient's row: per 100 g, and in the amount. A macronutrient's stands out; another's is
+	## set in under them.
+	row : { kind : [Macro, Extra], name : Str, per100 : Dec, eaten : Dec, unit : Plate.Unit } -> Html
+	row = |{ kind, name, per100, eaten, unit }|
+		<tr class={
+			match kind {
+				Macro => "macro"
+				Extra => "extra"
+			}
+		}>
 			<th scope="row">{name}</th>
 			<td>{Facts.amount(per100, unit)}</td>
 			<td>{Facts.amount(eaten, unit)}</td>
 		</tr>
 
 	## An amount and its unit: "12 g", "0.4 g", "320 mg".
-	amount : Dec, Str -> Str
-	amount = |x, unit| if (unit == "g") Plate.grams_label(x) else "${Plate.whole(x)} ${unit}"
+	amount : Dec, Plate.Unit -> Str
+	amount = |x, unit|
+		match unit {
+			Grams => Plate.grams_label(x)
+			Milligrams => "${Plate.whole(x)} mg"
+		}
 
 	<style>
 		.facts {
@@ -104,10 +114,10 @@ banana = {
 	name: "Bananas, raw",
 	brand: "",
 	group: "Fruits and Fruit Juices",
-	source: "usda",
+	source: Usda,
 	source_id: "173944",
 	per100: { kcal: 89.0, protein: 1.09, carbs: 22.84, fat: 0.33 },
-	extras: [{ name: "Fibre", amount: 2.6, unit: "g" }, { name: "Sodium", amount: 1.0, unit: "mg" }],
+	extras: [{ nutrient: Fibre, amount: 2.6 }, { nutrient: Sodium, amount: 1.0 }],
 	portions: [],
 	recipe: 0,
 }

@@ -21,14 +21,14 @@ Article := [].{
 		headings = Md.headings(entry.doc)
 		toc = if (headings.count_if(|heading| heading.level == 2) >= 2) <Toc lang={lang} headings={headings} /> else <></>
 		cover = if (post.cover.is_empty()) <></> else <figure class="cover"><img enhanced:src={post.cover} alt={post.cover_alt} width="1200" height="630" fetchpriority="high" /></figure>
-		translations = Posts.translations(entry).map(|other| <a class="translation" href={Posts.url(other)} lang={other.lang} hreflang={other.lang}>{I18n.t(other.lang, "post.read_here")} →</a>)
+		translations = Posts.translations(entry).map(|other| <a class="translation" href={Posts.url(other)} lang={I18n.tag(other.lang)} hreflang={I18n.tag(other.lang)}>{I18n.t(other.lang, "post.read_here")} →</a>)
 		<article class="article" aria-labelledby="title">
 			<header class="head">
 				<TagList lang={lang} tags={post.tags} label={intl.t("post.tags", [])} />
 				<h1 id="title">{post.title}</h1>
 				<p class="dek">{post.summary}</p>
 				<p class="byline">
-					<a href={Paths.lang_authors_author({ lang, author: post.author })}>{Authors.name_of(post.author)}</a>
+					<a href={Paths.lang_authors_author({ lang: I18n.tag(lang), author: post.author })}>{Authors.name_of(post.author)}</a>
 					<span aria-hidden="true">·</span>
 					<time datetime={post.date}>{I18n.day(lang, post.date)}</time>
 					<span aria-hidden="true">·</span>

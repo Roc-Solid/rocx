@@ -2,10 +2,16 @@ import pf.Html
 import pf.Title
 import ../../I18n
 import ../../Ui/Listings
+import ../../Ui/NotFound
 
-## A language's index (`/en`, `/pl`): its latest writing, newest first, a page of it.
+## A language's index (`/en`, `/pl`): its latest writing, newest first, a page of it. A language
+## the journal isn't written in is the 404.
 view! = |{ params }|
-	<>
-		<Title>{I18n.t(params.lang, "site.tagline")} · Journal</Title>
-		<NoHydration>{Listings.index(params.lang, 1)}</NoHydration>
-	</>
+	<>{match I18n.from_tag(params.lang) {
+		Ok(lang) =>
+			<>
+				<Title>{I18n.t(lang, "site.tagline")} · Journal</Title>
+				<NoHydration>{Listings.index(lang, 1)}</NoHydration>
+			</>
+		Err(Unknown) => <NotFound lang={I18n.default} status={404} problem="" />
+	}}</>

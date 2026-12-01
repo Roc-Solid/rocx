@@ -102,9 +102,9 @@ test("a food's page: its portions, its facts, and where its data came from", { s
 	const broccoli = await found(person, "broccoli raw");
 	const pick = await person.read(`/api/foods/${broccoli.id}`);
 	assert.equal(pick.food.name, "Broccoli, raw");
-	assert.equal(pick.food.source, "usda");
+	assert.equal(pick.food.source, "Usda");
 	assert.ok(pick.food.portions.some((portion) => portion.label === "1 cup, chopped" && portion.grams > 0));
-	assert.ok(pick.food.extras.some((extra) => extra.name === "Fibre"));
+	assert.ok(pick.food.extras.some((extra) => extra.nutrient === "Fibre"));
 	const page = await person.get(`/foods/${broccoli.id}?meal=dinner`);
 	assert.equal(page.dom.getByLabelText("Amount").attr("value"), "1");
 	assert.equal(page.dom.getAllByRole("option")[0].attr("selected"), "");
@@ -185,7 +185,7 @@ test("a day: its meals and totals, the days either side, and an entry taken off"
 	const sheet = await person.read(`/api/days/${day}`);
 	assert.equal(sheet.previous, shifted(day, -1));
 	assert.equal(sheet.next, shifted(day, 1));
-	assert.deepEqual(sheet.entries.map((entry) => [entry.meal, entry.grams]), [["lunch", 200], ["dinner", 100]]);
+	assert.deepEqual(sheet.entries.map((entry) => [entry.meal, entry.grams]), [["Lunch", 200], ["Dinner", 100]]);
 	const page = await person.get(`/days/${day}`);
 	const kcal = Math.round(sheet.entries.reduce((sum, entry) => sum + entry.kcal, 0));
 	page.dom.getByRole("img", { name: `${kcal.toLocaleString("en-US")} of ${sheet.target.kcal.toLocaleString("en-US")} kcal` });
@@ -195,7 +195,7 @@ test("a day: its meals and totals, the days either side, and an entry taken off"
 	await person.get(`/days/${day}`);
 	assert.equal((await person.post("/api/entries/delete", { id: lunch.id })).status, 303);
 	assert.equal((await person.submit("/api/entries/delete", { id: lunch.id })).status, 200);
-	assert.deepEqual((await person.read(`/api/days/${day}`)).entries.map((entry) => entry.meal), ["dinner"]);
+	assert.deepEqual((await person.read(`/api/days/${day}`)).entries.map((entry) => entry.meal), ["Dinner"]);
 	// Not a day: a 404.
 	assert.equal((await person.get("/days/2026-02-30")).status, 404);
 	assert.equal((await person.get("/days/yesterday")).status, 404);
@@ -216,7 +216,7 @@ test("a food of your own: as its label says it, kept per 100 g, found first", { 
 	assert.deepEqual(food, { source: "mine", name: "Oat bar", brand: "Acme Mills", barcode: "0012345678905", kcal: 450, protein: 10, fiber: 7.5, sugars: null });
 	const pick = await person.read(`/api/foods/${id}`);
 	assert.deepEqual(pick.food.portions, [{ label: "1 bar", grams: 40 }]);
-	assert.deepEqual(pick.food.extras.map((extra) => extra.name), ["Fibre"]);
+	assert.deepEqual(pick.food.extras.map((extra) => extra.nutrient), ["Fibre"]);
 	// Yours come before the USDA's.
 	assert.equal((await person.read("/api/add?q=oat+bar")).hits[0].id, Number(id));
 	// Another with its barcode, or with more macronutrients than weight, is refused.
@@ -236,10 +236,10 @@ test("a barcode: Open Food Facts is asked once, and the product kept as a food",
 	const pick = await person.read(`/api/foods/${id}`);
 	assert.equal(pick.food.name, "Honey granola");
 	assert.equal(pick.food.brand, "Acme Mills");
-	assert.equal(pick.food.source, "off");
+	assert.equal(pick.food.source, "Off");
 	assert.deepEqual(pick.food.per100, { kcal: 412, protein: 9.8, carbs: 64, fat: 14.5 });
 	assert.deepEqual(pick.food.portions, [{ label: "1 bowl (45 g)", grams: 45 }]);
-	assert.ok(pick.food.extras.some((extra) => extra.name === "Sodium" && extra.amount === 120));
+	assert.ok(pick.food.extras.some((extra) => extra.nutrient === "Sodium" && extra.amount === 120));
 	assert.equal(asked.filter((each) => each.code === granola.code).length, 1);
 	assert.match(asked[0].agent, /^Plate\//);
 	// The second time it is the diary's: Open Food Facts isn't asked again.
@@ -288,7 +288,7 @@ test("a recipe: its ingredients make a food, and a serving is logged like one", 
 	assert.deepEqual(kitchen.recipe.ingredients.map((each) => each.grams), [80, 300]);
 	// Its food: what 100 g of the mix has, and a serving of half its weight.
 	const pick = await person.read(`/api/foods/${kitchen.recipe.food}`);
-	assert.equal(pick.food.source, "recipe");
+	assert.equal(pick.food.source, "Recipe");
 	assert.equal(pick.food.recipe, Number(id));
 	assert.deepEqual(pick.food.portions, [{ label: "1 serving", grams: 190 }]);
 	const whole = kitchen.recipe.ingredients.reduce((sum, each) => sum + each.nutrients.kcal, 0);

@@ -16,9 +16,9 @@ Reactions := [].{
 		var $counts = []
 		var $mine = []
 		for kind in Reaction.kinds {
-			$counts = $counts.append({ kind: kind.id, count: count!(slug, kind.id) })
-			if !reader.is_empty() and marked!(slug, kind.id, reader) {
-				$mine = $mine.append(kind.id)
+			$counts = $counts.append({ kind, count: count!(slug, kind) })
+			if !reader.is_empty() and marked!(slug, kind, reader) {
+				$mine = $mine.append(kind)
 			}
 		}
 		{ counts: $counts, mine: $mine }
@@ -54,7 +54,7 @@ Reactions := [].{
 }
 
 ## A kind's count for the post, started at its seed the first time.
-count! : Str, Str => I64
+count! : Str, Reaction.Kind => I64
 count! = |slug, kind| {
 	key = count_key(slug, kind)
 	_ = Kv.add!(key, Reaction.seed(slug, kind), {})
@@ -64,15 +64,15 @@ count! = |slug, kind| {
 }
 
 ## Whether `reader` has given `kind` to the post.
-marked! : Str, Str, Str => Bool
+marked! : Str, Reaction.Kind, Str => Bool
 marked! = |slug, kind, reader| {
 	found : Try(Bool, [NotFound, BadValue(Str)])
 	found = Kv.get!(mark_key(slug, kind, reader))
 	found.is_ok()
 }
 
-count_key : Str, Str -> Str
-count_key = |slug, kind| "journal:reactions:${slug}:${kind}"
+count_key : Str, Reaction.Kind -> Str
+count_key = |slug, kind| "journal:reactions:${slug}:${Reaction.id(kind)}"
 
-mark_key : Str, Str, Str -> Str
-mark_key = |slug, kind, reader| "journal:reacted:${slug}:${kind}:${reader}"
+mark_key : Str, Reaction.Kind, Str -> Str
+mark_key = |slug, kind, reader| "journal:reacted:${slug}:${Reaction.id(kind)}:${reader}"

@@ -9,20 +9,25 @@ import ../../../../Ui/ReactionBar
 ## A post (`/en/posts/slow-bread`): the article and the posts around it, rendered on the server
 ## alone (`<NoHydration>`), and between them the reactions, the page's one island. A post this
 ## language doesn't have is a 404, and its reactions' endpoint refuses it too, so the island shows
-## nothing.
+## nothing; so is a language the journal isn't written in. The island reads its language from the
+## address, not from the match's arm, which a post in the other language keeps.
 view! = |{ params }|
-	<>
-		<NoHydration>
-			{match Posts.find(params.lang, params.slug) {
-				Ok(entry) => <><Title>{entry.post.title} · Journal</Title><Article entry={entry} /></>
-				Err(NotFound) => <NotFound lang={I18n.of_path("/${params.lang}")} status={404} problem="" />
-			}}
-		</NoHydration>
-		<ReactionBar lang={params.lang} slug={params.slug} />
-		<NoHydration>
-			{match Posts.find(params.lang, params.slug) {
-				Ok(entry) => Article.around({ entry: entry })
-				Err(NotFound) => <></>
-			}}
-		</NoHydration>
-	</>
+	<>{match I18n.from_tag(params.lang) {
+		Ok(lang) =>
+			<>
+				<NoHydration>
+					{match Posts.find(lang, params.slug) {
+						Ok(entry) => <><Title>{entry.post.title} · Journal</Title><Article entry={entry} /></>
+						Err(NotFound) => <NotFound lang={I18n.of_tag(params.lang)} status={404} problem="" />
+					}}
+				</NoHydration>
+				<ReactionBar lang={I18n.of_tag(params.lang)} slug={params.slug} />
+				<NoHydration>
+					{match Posts.find(lang, params.slug) {
+						Ok(entry) => Article.around({ entry: entry })
+						Err(NotFound) => <></>
+					}}
+				</NoHydration>
+			</>
+		Err(Unknown) => <NotFound lang={I18n.default} status={404} problem="" />
+	}}</>

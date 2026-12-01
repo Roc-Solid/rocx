@@ -13,7 +13,7 @@ get! = |{ request, .. }| {
 	today = Store.today!({}).map_err(Store.refusal)?
 	asked_day = Query.value(request.query, "day")
 	asked_meal = Query.value(request.query, "meal")
-	meal = if (asked_meal.is_empty()) Store.meal_now!({}).map_err(Store.refusal)? else Plate.meal_id(Plate.meal_of(asked_meal))
+	meal = if (asked_meal.is_empty()) Store.meal_now!({}).map_err(Store.refusal)? else Plate.meal_of(asked_meal)
 	hits = Store.search!(query, { limit: 30, except: 0 }).map_err(Store.refusal)?
 	recent = if (query.is_empty()) Store.recent!(12).map_err(Store.refusal)? else []
 	Ok({ query, day: if (asked_day.is_empty()) today else asked_day, today, meal, hits, recent })

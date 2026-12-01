@@ -2,13 +2,18 @@ import pf.Html
 import pf.Title
 import ../../../../I18n
 import ../../../../Ui/Listings
+import ../../../../Ui/NotFound
 
 ## The page's number (D-092): `/en/page/two` is the 404 before anything runs.
 Params : { number : U64 }
 
 ## The index's later pages: `/en/page/2`, ….
 view! = |{ params }|
-	<>
-		<Title>{I18n.intl(params.lang).t("index.numbered", [("page", Int(params.number.to_i64_wrap()))])} · Journal</Title>
-		<NoHydration>{Listings.index(params.lang, params.number)}</NoHydration>
-	</>
+	<>{match I18n.from_tag(params.lang) {
+		Ok(lang) =>
+			<>
+				<Title>{I18n.intl(lang).t("index.numbered", [("page", Int(params.number.to_i64_wrap()))])} · Journal</Title>
+				<NoHydration>{Listings.index(lang, params.number)}</NoHydration>
+			</>
+		Err(Unknown) => <NotFound lang={I18n.default} status={404} problem="" />
+	}}</>

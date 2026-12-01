@@ -8,7 +8,7 @@ import ../Generated/Paths
 ## (with `<HttpStatusCode code={404} />`, so it is answered 404 as well). Any other status is a
 ## failure: it says so, and what went wrong. Effectful (`view!`), since it sets the answer's status.
 NotFound := [].{
-	view! : { lang : Str, status : U16, problem : Str } => Html
+	view! : { lang : I18n.Lang, status : U16, problem : Str } => Html
 	view! = |{ lang, status, problem }| {
 		intl = I18n.intl(lang)
 		missing = status == 404
@@ -18,12 +18,12 @@ NotFound := [].{
 			<h1 id="missing-title">{intl.t(if (missing) "notfound.title" else "failed.title", [])}</h1>
 			<p>{intl.t(if (missing) "notfound.text" else "failed.text", [])}</p>
 			{if (missing or problem.is_empty()) <></> else <p class="problem"><code>{problem}</code></p>}
-			<p><a href={Paths.lang({ lang: lang })}>{intl.t("notfound.home", [])}</a> · <a href={Paths.lang_search({ lang: lang })}>{intl.t("nav.search", [])}</a></p>
+			<p><a href={Paths.lang({ lang: I18n.tag(lang) })}>{intl.t("notfound.home", [])}</a> · <a href={Paths.lang_search({ lang: I18n.tag(lang) })}>{intl.t("nav.search", [])}</a></p>
 		</section>
 	}
 
 	<story name="Not found, in Polish">
-		<NotFound lang="pl" status={404} problem="" />
+		<NotFound lang={Pl} status={404} problem="" />
 	</story>
 
 	<style>

@@ -10,7 +10,7 @@ import ./TagList
 ## search island's results (rendered again in the browser as you type) are the same component.
 ## `marked` is the search being made: the title's matching letters are marked (`<mark>`).
 PostCard := [].{
-	view : { post : Listing.Summary, lang : Str, marked : Str } -> Html
+	view : { post : Listing.Summary, lang : I18n.Lang, marked : Str } -> Html
 	view = |{ post, lang, marked }| {
 		title = Search.pieces(post.title, marked).map(|piece| if (piece.hit) <mark>{piece.text}</mark> else Html.text(piece.text))
 		cover = if (post.cover.is_empty()) <></> else <img class="cover" enhanced:src={post.cover} alt="" width="120" height="90" />
@@ -26,11 +26,11 @@ PostCard := [].{
 	}
 
 	<story name="With a cover">
-		<PostCard post={sample} lang="en" marked="" />
+		<PostCard post={sample} lang={En} marked="" />
 	</story>
 
 	<story name="Marked by a search, in Polish">
-		<PostCard post={{ ..sample, lang: "pl", title: "Ogród zimą", summary: "Z okna kuchni grządki wyglądają na puste." }} lang="pl" marked="ogrod" />
+		<PostCard post={{ ..sample, lang: "pl", title: "Ogród zimą", summary: "Z okna kuchni grządki wyglądają na puste." }} lang={Pl} marked="ogrod" />
 	</story>
 
 	<style>
@@ -118,11 +118,11 @@ sample = {
 	translations: [],
 }
 
-card : Listing.Summary, Str -> Dom
-card = |post, marked| Dom.parse(Html.to_str(PostCard.view({ post, lang: post.lang, marked })))
+card : Listing.Summary, I18n.Lang, Str -> Dom
+card = |post, lang, marked| Dom.parse(Html.to_str(PostCard.view({ post, lang, marked })))
 
-expect card(sample, "").text_of(Role("heading")) == Ok("A garden in winter")
-expect card(sample, "").get(Named("link", "A garden in winter")).map_ok(|link| link.attr("href")) == Ok(Ok("/en/posts/winter-garden"))
-expect card(sample, "").texts(Role("link")) == ["A garden in winter", "#garden", "#seasons"]
-expect card({ ..sample, lang: "pl", minutes: 5 }, "").texts(Tag("p")).any(|text| text.contains("10 stycznia 2026 · 5 minut czytania"))
-expect card(sample, "garden").texts(Tag("mark")) == ["garden"]
+expect card(sample, En, "").text_of(Role("heading")) == Ok("A garden in winter")
+expect card(sample, En, "").get(Named("link", "A garden in winter")).map_ok(|link| link.attr("href")) == Ok(Ok("/en/posts/winter-garden"))
+expect card(sample, En, "").texts(Role("link")) == ["A garden in winter", "#garden", "#seasons"]
+expect card({ ..sample, lang: "pl", minutes: 5 }, Pl, "").texts(Tag("p")).any(|text| text.contains("10 stycznia 2026 · 5 minut czytania"))
+expect card(sample, En, "garden").texts(Tag("mark")) == ["garden"]

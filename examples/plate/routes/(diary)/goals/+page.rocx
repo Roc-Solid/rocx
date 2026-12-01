@@ -34,12 +34,12 @@ Profile := [].{
 			PlateForm.profile,
 			Api.post_api_goals({}),
 			[
-				("sex", profile.sex),
+				("sex", Plate.sex_key(profile.sex)),
 				("birth_year", profile.birth_year.to_str()),
 				("height_cm", Plate.number(profile.height_cm)),
 				("weight_kg", Plate.number(profile.weight_kg)),
-				("activity", profile.activity),
-				("goal", profile.goal),
+				("activity", Plate.activity_key(profile.activity)),
+				("goal", Plate.goal_key(profile.goal)),
 				("kcal_target", if (profile.kcal_target > 0.0) Plate.number(profile.kcal_target) else ""),
 				("timezone", profile.timezone),
 			],
@@ -64,13 +64,13 @@ Profile := [].{
 			</section>
 			<form class="card" method="post" action={live.url()} novalidate data-rocx-keep>
 				<div class="grid">
-					<Choice live={live} name="sex" label="Sex" options={Plate.sexes.map(|each| (each.id, each.label))} />
+					<Choice live={live} name="sex" label="Sex" options={Plate.sexes.map(|each| (Plate.sex_key(each), Plate.sex_label(each)))} />
 					<TextField live={live} name="birth_year" label="Born in" hint="The year." />
 					<TextField live={live} name="height_cm" label="Height (cm)" />
 					<TextField live={live} name="weight_kg" label="Weight (kg)" hint="Logging a weight on Trends changes it." />
 				</div>
-				<Choice live={live} name="activity" label="How active you are" options={Plate.activities.map(|each| (each.id, each.label))} />
-				<Choice live={live} name="goal" label="Your goal" options={Plate.goals.map(|each| (each.id, each.label))} />
+				<Choice live={live} name="activity" label="How active you are" options={Plate.activities.map(|each| (Plate.activity_key(each), Plate.activity_label(each)))} />
+				<Choice live={live} name="goal" label="Your goal" options={Plate.goals.map(|each| (Plate.goal_key(each), Plate.goal_label(each)))} />
 				<div class="grid">
 					<TextField live={live} name="kcal_target" label="Your own energy target (kcal)" hint="Leave it empty to have it worked out." />
 					<TextField live={live} name="timezone" label="Time zone" hint="As Europe/Berlin or America/New_York: when your day starts." autocomplete="off" />

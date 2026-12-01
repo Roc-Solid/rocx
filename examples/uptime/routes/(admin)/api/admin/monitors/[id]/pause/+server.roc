@@ -10,7 +10,7 @@ post! = |{ params, .. }| {
 	id = params.id
 	match (Store.toggle_pause!(id), Store.monitor!(id)) {
 		(Ok(paused), Ok(monitor)) => {
-			News.tell!({ monitor: id, name: monitor.name, what: if (paused) "paused" else "resumed" })
+			News.tell!({ monitor: id, name: monitor.name, what: if (paused) Paused else Resumed })
 			Ok(if (paused) "Paused." else "Running again.")
 		}
 		(Err(problem), _) | (_, Err(problem)) => Err(Store.refused(problem))

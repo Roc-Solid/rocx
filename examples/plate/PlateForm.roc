@@ -91,12 +91,12 @@ PlateForm := [].{
 	## Who the targets are for.
 	profile : Form(Plate.Profile)
 	profile = {
-		sex: Form.choice("sex", Plate.sexes.map(|each| (each.id, each.id))),
+		sex: Form.choice("sex", Plate.sexes.map(|each| (Plate.sex_key(each), each))),
 		birth_year: Form.int("birth_year", [Min(1900), Max(2020)]),
 		height_cm: Form.dec("height_cm", [Min(100.0), Max(250.0)]),
 		weight_kg: Form.dec("weight_kg", [Min(25.0), Max(400.0)]),
-		activity: Form.choice("activity", Plate.activities.map(|each| (each.id, each.id))),
-		goal: Form.choice("goal", Plate.goals.map(|each| (each.id, each.id))),
+		activity: Form.choice("activity", Plate.activities.map(|each| (Plate.activity_key(each), each))),
+		goal: Form.choice("goal", Plate.goals.map(|each| (Plate.goal_key(each), each))),
 		kcal_target: Form.optional("kcal_target", Value.dec([Min(1000.0), Max(6000.0)])).map(|target| target ?? 0.0),
 		timezone: Form.text("timezone", [Trim, Required, MaxLength(64)]),
 	}.Form
@@ -126,6 +126,6 @@ expect PlateForm.food.parse_body(oat_bar.replace_each("serving_grams=40", "servi
 expect PlateForm.food.parse_body(oat_bar.replace_each("barcode=0012345678905", "barcode=12ab")).map_err(|issues| issues.map(|issue| issue.field)) == Err(["barcode"])
 expect PlateForm.barcode.parse_body("barcode=+5000159484695+") == Ok("5000159484695")
 expect PlateForm.barcode.parse_body("barcode=123").map_err(|issues| issues.map(|issue| issue.message)) == Err(["A barcode is 8 to 14 digits"])
-expect PlateForm.profile.parse_body("sex=female&birth_year=1990&height_cm=165&weight_kg=62&activity=light&goal=keep&kcal_target=&timezone=Europe%2FBerlin").map_ok(|profile| (profile.kcal_target, profile.timezone)) == Ok((0.0, "Europe/Berlin"))
+expect PlateForm.profile.parse_body("sex=female&birth_year=1990&height_cm=165&weight_kg=62&activity=light&goal=keep&kcal_target=&timezone=Europe%2FBerlin").map_ok(|profile| (profile.sex, profile.activity, profile.goal, profile.kcal_target, profile.timezone)) == Ok((Female, Light, Keep, 0.0, "Europe/Berlin"))
 expect PlateForm.recipe.parse_body("name=Overnight+oats&servings=2") == Ok({ name: "Overnight oats", servings: 2 })
 expect PlateForm.ingredient.parse_body("food=12&grams=40").map_ok(|it| it.grams) == Ok(40.0)

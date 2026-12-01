@@ -8,11 +8,11 @@ import ../Generated/Paths
 ## `alternates` is this page in each language (`Links.alternates`): the switcher keeps a reader on
 ## the same post when it has a translation.
 Masthead := [].{
-	view : { lang : Str, path : Str, alternates : List({ lang : Str, url : Str, same : Bool }) } -> Html
+	view : { lang : I18n.Lang, path : Str, alternates : List({ lang : I18n.Lang, url : Str, same : Bool }) } -> Html
 	view = |{ lang, path, alternates }| {
 		intl = I18n.intl(lang)
-		home = Paths.lang({ lang: lang })
-		tags = Paths.lang_tags({ lang: lang })
+		home = Paths.lang({ lang: I18n.tag(lang) })
+		tags = Paths.lang_tags({ lang: I18n.tag(lang) })
 		here = |url| if (path == url) "page" else ""
 		<header class="masthead">
 			<a class="skip" href="#content">{intl.t("skip", [])}</a>
@@ -24,7 +24,7 @@ Masthead := [].{
 				</a>
 				<nav class="languages" aria-label={intl.t("nav.language", [])}>
 					<ul>
-						{...alternates.map(|other| <li><a href={other.url} lang={other.lang} hreflang={other.lang} aria-current??={if (other.lang == lang) "true" else ""} class:current={other.lang == lang}>{I18n.name(other.lang)}</a></li>)}
+						{...alternates.map(|other| <li><a href={other.url} lang={I18n.tag(other.lang)} hreflang={I18n.tag(other.lang)} aria-current??={if (other.lang == lang) "true" else ""} class:current={other.lang == lang}>{I18n.name(other.lang)}</a></li>)}
 					</ul>
 				</nav>
 			</div>
@@ -35,7 +35,7 @@ Masthead := [].{
 						<li><a href={tags} aria-current??={here(tags)}>{intl.t("nav.tags", [])}</a></li>
 					</ul>
 				</nav>
-				<form class="search" role="search" method="get" action={Paths.lang_search({ lang: lang })}>
+				<form class="search" role="search" method="get" action={Paths.lang_search({ lang: I18n.tag(lang) })}>
 					<label class="visually-hidden" for="masthead-q">{intl.t("nav.search_label", [])}</label>
 					<input id="masthead-q" name="q" type="search" placeholder={intl.t("nav.search", [])} autocomplete="off" />
 					<button type="submit">{intl.t("search.button", [])}</button>

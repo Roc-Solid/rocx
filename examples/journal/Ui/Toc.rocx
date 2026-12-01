@@ -4,7 +4,7 @@ import ../I18n
 ## A post's table of contents: its sections (level 2) and their parts (level 3), each a link to the
 ## heading's id. Beside the text on a wide screen, above it on a narrow one.
 Toc := [].{
-	view : { lang : Str, headings : List({ level : U64, id : Str, text : Str }) } -> Html
+	view : { lang : I18n.Lang, headings : List({ level : U64, id : Str, text : Str }) } -> Html
 	view = |{ lang, headings }|
 		<nav class="toc" aria-labelledby="toc-title">
 			<p class="title" id="toc-title">{I18n.t(lang, "post.contents")}</p>
@@ -14,7 +14,7 @@ Toc := [].{
 		</nav>
 
 	<story name="Sections">
-		<Toc lang="en" headings={[{ level: 2, id: "why", text: "Why it takes two days" }, { level: 3, id: "salt", text: "Salt" }, { level: 2, id: "bake", text: "Baking" }]} />
+		<Toc lang={En} headings={[{ level: 2, id: "why", text: "Why it takes two days" }, { level: 3, id: "salt", text: "Salt" }, { level: 2, id: "bake", text: "Baking" }]} />
 	</story>
 
 	<style>

@@ -5,19 +5,21 @@ import ../../../Ui/NotFound
 import ../../../Ui/SearchBox
 
 ## Search (`/en/search?q=bread`): titles and tags, filtered as you type by the search island, or by
-## the server for a plain form's `q`.
+## the server for a plain form's `q`. A language the journal isn't written in is the 404. The island
+## reads its language from the address, not from the match's arm, which a search in the other
+## language keeps.
 view! = |{ params }|
-	<>
-		<Title>{I18n.t(params.lang, "search.title")} · Journal</Title>
-		{if I18n.known(params.lang) {
-			<section class="page-search">
-				<h1>{I18n.t(params.lang, "search.title")}</h1>
-				<SearchBox lang={params.lang} />
-			</section>
-		} else {
-			<NotFound lang={I18n.default} status={404} problem="" />
-		}}
-	</>
+	<>{match I18n.from_tag(params.lang) {
+		Ok(lang) =>
+			<>
+				<Title>{I18n.t(lang, "search.title")} · Journal</Title>
+				<section class="page-search">
+					<h1>{I18n.t(lang, "search.title")}</h1>
+					<SearchBox lang={I18n.of_tag(params.lang)} />
+				</section>
+			</>
+		Err(Unknown) => <NotFound lang={I18n.default} status={404} problem="" />
+	}}</>
 
 <style>
 	.page-search h1 {

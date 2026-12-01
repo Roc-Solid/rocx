@@ -9,7 +9,7 @@ import ../../../../../Posts
 ## have.
 get! : { request : Server.Request, params : { lang : Str, slug : Str }, context : c } => Try({ post : Listing.Summary, html : Str, words : U64, toc : List({ level : U64, id : Str, text : Str }) }, Endpoint.Refusal)
 get! = |{ params, .. }|
-	match Posts.find(params.lang, params.slug) {
+	match Posts.at(params.lang, params.slug) {
 		Ok(entry) => Ok({ post: Posts.summary(entry), html: Posts.html(entry), words: entry.words, toc: Md.headings(entry.doc) })
 		Err(NotFound) => Err(NotFound)
 	}

@@ -9,15 +9,15 @@ import ./PostCard
 
 ## The journal's lists, each a page's whole content: the index and its pages, a tag's posts, a
 ## writer's, and every tag. They read the posts, which only the server has, so their pages render
-## them inside `<NoHydration>`. A page that isn't there (a language the journal isn't written in,
-## a page past the last, a tag no post has, a writer who isn't one) is the 404.
+## them inside `<NoHydration>`. A page that isn't there (a page past the last, a tag no post has, a
+## writer who isn't one) is the 404; a language the journal isn't written in is its page's.
 Listings := [].{
 
 	## Page `page` of the language's index.
-	index : Str, U64 -> Html
+	index : I18n.Lang, U64 -> Html
 	index = |lang, page| {
 		pages = Posts.pages(lang)
-		if I18n.known(lang) and page >= 1 and page <= pages {
+		if page >= 1 and page <= pages {
 			intl = I18n.intl(lang)
 			<section class="listing" aria-labelledby="listing-title">
 				<header class="intro">
@@ -34,7 +34,7 @@ Listings := [].{
 	}
 
 	## The language's posts with `tag`.
-	tag : Str, Str -> Html
+	tag : I18n.Lang, Str -> Html
 	tag = |lang, wanted| {
 		posts = Posts.tagged(lang, wanted)
 		if posts.is_empty() {
@@ -43,7 +43,7 @@ Listings := [].{
 			intl = I18n.intl(lang)
 			<section class="listing" aria-labelledby="listing-title">
 				<header class="intro">
-					<p class="kicker"><a href={Paths.lang_tags({ lang: lang })}>{intl.t("tags.title", [])}</a></p>
+					<p class="kicker"><a href={Paths.lang_tags({ lang: I18n.tag(lang) })}>{intl.t("tags.title", [])}</a></p>
 					<h1 id="listing-title">{intl.t("tag.title", [("tag", Text(wanted))])}</h1>
 					<p>{intl.t("posts.count", [("count", Int(posts.len().to_i64_wrap()))])}</p>
 				</header>
@@ -53,10 +53,10 @@ Listings := [].{
 	}
 
 	## A writer, and their posts in the language.
-	author : Str, Str -> Html
+	author : I18n.Lang, Str -> Html
 	author = |lang, id|
 		match Authors.find(id) {
-			Ok(found) if I18n.known(lang) => {
+			Ok(found) => {
 				intl = I18n.intl(lang)
 				posts = Posts.by(lang, id)
 				<section class="listing" aria-labelledby="listing-title">
@@ -68,37 +68,34 @@ Listings := [].{
 					{Listings.cards(lang, posts)}
 				</section>
 			}
-			_ => Listings.missing(lang)
+			Err(NotFound) => Listings.missing(lang)
 		}
 
 	## Every tag the language's posts have, the most used first.
-	tags : Str -> Html
-	tags = |lang|
-		if I18n.known(lang) {
-			intl = I18n.intl(lang)
-			<section class="listing" aria-labelledby="listing-title">
-				<header class="intro">
-					<h1 id="listing-title">{intl.t("tags.title", [])}</h1>
-					<p>{intl.t("tags.lead", [])}</p>
-				</header>
-				<ul class="cloud">
-					{...Posts.tags(lang).map(|found| <li><a href={Paths.lang_tags_tag({ lang, tag: found.tag })}>{"#${found.tag}"}</a> <span class="count">{intl.t("posts.count", [("count", Int(found.count.to_i64_wrap()))])}</span></li>)}
-				</ul>
-			</section>
-		} else {
-			Listings.missing(lang)
-		}
+	tags : I18n.Lang -> Html
+	tags = |lang| {
+		intl = I18n.intl(lang)
+		<section class="listing" aria-labelledby="listing-title">
+			<header class="intro">
+				<h1 id="listing-title">{intl.t("tags.title", [])}</h1>
+				<p>{intl.t("tags.lead", [])}</p>
+			</header>
+			<ul class="cloud">
+				{...Posts.tags(lang).map(|found| <li><a href={Paths.lang_tags_tag({ lang: I18n.tag(lang), tag: found.tag })}>{"#${found.tag}"}</a> <span class="count">{intl.t("posts.count", [("count", Int(found.count.to_i64_wrap()))])}</span></li>)}
+			</ul>
+		</section>
+	}
 
 	## The posts, as cards.
-	cards : Str, List(Posts.Entry) -> Html
+	cards : I18n.Lang, List(Posts.Entry) -> Html
 	cards = |lang, posts|
 		<ol class="posts">
 			{...posts.map(|entry| <li><PostCard post={Posts.summary(entry)} lang={lang} marked="" /></li>)}
 		</ol>
 
-	## The 404, in `lang` (or the default, for a language the journal isn't written in).
-	missing : Str -> Html
-	missing = |lang| <NotFound lang={if (I18n.known(lang)) lang else I18n.default} status={404} problem="" />
+	## The 404, in `lang`.
+	missing : I18n.Lang -> Html
+	missing = |lang| <NotFound lang={lang} status={404} problem="" />
 
 	<style>
 		.listing {

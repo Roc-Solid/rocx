@@ -56,9 +56,9 @@ Store := [].{
 		Ok(((local % 86_400 + 86_400) % 86_400 // 3_600).to_u64_wrap())
 	}
 
-	## The meal the time of day suggests, as its id (`lunch`).
-	meal_now! : {} => Try(Str, Problem)
-	meal_now! = |{}| Ok(Plate.meal_id(Plate.meal_at(Store.hour!({})?)))
+	## The meal the time of day suggests.
+	meal_now! : {} => Try(Plate.Meal, Problem)
+	meal_now! = |{}| Ok(Plate.meal_at(Store.hour!({})?))
 
 	## The diary's day `day` (`2026-11-22`): its entries, in the order they were logged, the days
 	## either side, today, and the target. Not a day: `NotFound`.
@@ -67,11 +67,12 @@ Store := [].{
 		_ = Date.from_iso_str(day).map_err(|_| NotFound)?
 		sides : { previous : Str, next : Str }
 		sides = Db.one!("select date($1, '-1 day') as previous, date($1, '+1 day') as next", [Text(day)])?
-		entries : List(Plate.Entry)
-		entries = Db.all!(
+		rows : List({ id : Str, meal : Str, food : I64, name : Str, amount : Str, grams : Dec, kcal : Dec, protein : Dec, carbs : Dec, fat : Dec })
+		rows = Db.all!(
 			"select cast(id as text) as id, meal, coalesce(food_id, 0) as food, name, amount, grams, kcal, protein, carbs, fat from entries where day = $1 order by id",
 			[Text(day)],
 		)?
+		entries = rows.map(|row| { id: row.id, meal: Plate.meal_of(row.meal), food: row.food, name: row.name, amount: row.amount, grams: row.grams, kcal: row.kcal, protein: row.protein, carbs: row.carbs, fat: row.fat })
 		today = Store.today!({})?
 		target = Store.aim!({})?
 		Ok({ day, today, previous: sides.previous, next: sides.next, entries, target })
@@ -124,16 +125,11 @@ Store := [].{
 		)?
 		portions : List(Plate.Portion)
 		portions = Db.all!("select label, grams from portions where food_id = $1 order by position, id", [Int(id)])?
-		extras = [
-			("Fibre", row.fiber, "g"),
-			("Sugars", row.sugars, "g"),
-			("Saturated fat", row.sat_fat, "g"),
-			("Sodium", row.sodium, "mg"),
-		]
+		extras = [(Fibre, row.fiber), (Sugars, row.sugars), (SatFat, row.sat_fat), (Sodium, row.sodium)]
 			.keep_oks(
-				|(name, amount, unit)|
+				|(nutrient, amount)|
 					match amount {
-						Some(known) => Ok({ name, amount: known, unit })
+						Some(known) => Ok({ nutrient, amount: known })
 						Null => Err(Unknown)
 					},
 			)
@@ -142,7 +138,7 @@ Store := [].{
 			name: row.name,
 			brand: row.brand,
 			group: row.food_group,
-			source: row.source,
+			source: Plate.source_of(row.source),
 			source_id: row.source_id,
 			per100: { kcal: row.kcal, protein: row.protein, carbs: row.carbs, fat: row.fat },
 			extras,
@@ -165,6 +161,7 @@ Store := [].{
 				"select f.id, f.name, f.brand, f.source, f.kcal, coalesce((select label from portions p where p.food_id = f.id order by position, id limit 1), '') as portion from food_words join foods f on f.id = food_words.rowid left join (select food_id, count(*) as used from entries where food_id is not null group by food_id) u on u.food_id = f.id where food_words match $1 and f.id <> $3 order by coalesce(u.used, 0) desc, case f.source when 'recipe' then 0 when 'mine' then 1 when 'off' then 2 else 3 end, length(f.name), f.name limit $2",
 				[Text(Str.join_with(asked.map(|word| "\"${word}\"*"), " ")), Int(limit.to_i64_wrap()), Int(except)],
 			)
+				.map_ok(hits)
 				.map_err(Store.widen)
 		}
 	}
@@ -186,6 +183,7 @@ Store := [].{
 			"select f.id, f.name, f.brand, f.source, f.kcal, coalesce((select label from portions p where p.food_id = f.id order by position, id limit 1), '') as portion from foods f join (select food_id, max(id) as last from entries where food_id is not null group by food_id) r on r.food_id = f.id order by r.last desc limit $1",
 			[Int(limit.to_i64_wrap())],
 		)
+			.map_ok(hits)
 			.map_err(Store.widen)
 
 	## The food with the barcode `code`, if there is one.
@@ -196,18 +194,18 @@ Store := [].{
 		Ok(row.id)
 	}
 
-	## A new food: from Open Food Facts (`off`, by its barcode) or made in the app (`mine`), with
+	## A new food: from Open Food Facts (`Off`, by its barcode) or made in the app (`Mine`), with
 	## what 100 g of it has and maybe a portion. Its id.
-	add_food! : { source : Str, name : Str, brand : Str, barcode : Str, per100 : Plate.Nutrients, extras : List(Plate.Extra), portion : Try(Plate.Portion, [Missing]) } => Try(I64, Problem)
+	add_food! : { source : Plate.Source, name : Str, brand : Str, barcode : Str, per100 : Plate.Nutrients, extras : List(Plate.Extra), portion : Try(Plate.Portion, [Missing]) } => Try(I64, Problem)
 	add_food! = |food|
 		Db.transaction!(
 			|{}| {
-				extra = |name| food.extras.find_first(|each| each.name == name).map_ok(|each| dec(each.amount)) ?? Null
+				extra = |nutrient| food.extras.find_first(|each| each.nutrient == nutrient).map_ok(|each| dec(each.amount)) ?? Null
 				row : { id : I64 }
 				row = Db.one!(
 					"insert into foods (source, source_id, name, brand, barcode, kcal, protein, carbs, fat, fiber, sugars, sat_fat, sodium) values ($1, $2, $3, $4, nullif($2, ''), $5, $6, $7, $8, $9, $10, $11, $12) returning id",
 					[
-						Text(food.source),
+						Text(Plate.source_key(food.source)),
 						Text(food.barcode),
 						Text(food.name),
 						Text(food.brand),
@@ -215,10 +213,10 @@ Store := [].{
 						dec(food.per100.protein),
 						dec(food.per100.carbs),
 						dec(food.per100.fat),
-						extra("Fibre"),
-						extra("Sugars"),
-						extra("Saturated fat"),
-						extra("Sodium"),
+						extra(Fibre),
+						extra(Sugars),
+						extra(SatFat),
+						extra(Sodium),
 					],
 				)?
 				match food.portion {
@@ -349,7 +347,11 @@ Store := [].{
 
 	## The profile the targets are worked out from.
 	profile! : {} => Try(Plate.Profile, Problem)
-	profile! = |{}| Db.one!("select sex, birth_year, height_cm, weight_kg, activity, goal, kcal_target, timezone from profile", [])
+	profile! = |{}| {
+		row : { sex : Str, birth_year : I64, height_cm : Dec, weight_kg : Dec, activity : Str, goal : Str, kcal_target : Dec, timezone : Str }
+		row = Db.one!("select sex, birth_year, height_cm, weight_kg, activity, goal, kcal_target, timezone from profile", [])?
+		Ok({ sex: Plate.sex_of(row.sex), birth_year: row.birth_year, height_cm: row.height_cm, weight_kg: row.weight_kg, activity: Plate.activity_of(row.activity), goal: Plate.goal_of(row.goal), kcal_target: row.kcal_target, timezone: row.timezone })
+	}
 
 	## The profile, changed. A time zone the zone database doesn't have (`Time.offset!`) is
 	## `BadZone`.
@@ -359,7 +361,7 @@ Store := [].{
 		if known {
 			_ = Db.run!(
 				"update profile set sex = $1, birth_year = $2, height_cm = $3, weight_kg = $4, activity = $5, goal = $6, kcal_target = $7, timezone = $8",
-				[Text(profile.sex), Int(profile.birth_year), dec(profile.height_cm), dec(profile.weight_kg), Text(profile.activity), Text(profile.goal), dec(profile.kcal_target), Text(profile.timezone)],
+				[Text(Plate.sex_key(profile.sex)), Int(profile.birth_year), dec(profile.height_cm), dec(profile.weight_kg), Text(Plate.activity_key(profile.activity)), Text(Plate.goal_key(profile.goal)), dec(profile.kcal_target), Text(profile.timezone)],
 			)?
 			Ok({})
 		} else {
@@ -420,6 +422,10 @@ Store := [].{
 			BadRow(why) => BadRow(why)
 		}
 }
+
+## Found foods as the database gives them, their source decoded.
+hits : List({ id : I64, name : Str, brand : Str, source : Str, kcal : Dec, portion : Str }) -> List(Plate.Hit)
+hits = |rows| rows.map(|row| { id: row.id, name: row.name, brand: row.brand, source: Plate.source_of(row.source), kcal: row.kcal, portion: row.portion })
 
 ## An id from a form's field (an entry's, an ingredient's, a food picked): a number, or nothing there.
 ## A path's ids are typed by their routes (`params : { id : I64 }`, D-092) and come as numbers.

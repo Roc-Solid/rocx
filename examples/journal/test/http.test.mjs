@@ -249,14 +249,14 @@ test("reactions: counted once per reader, taken back, refused when wrong", async
 	page.dom.getByRole("region", { name: "Did this one land?" });
 	const url = "/api/posts/en/winter-garden/reactions";
 	const before = await reader.read(url);
-	const claps = (tally) => tally.counts.find((each) => each.kind === "clap").count;
+	const claps = (tally) => tally.counts.find((each) => each.kind === "Clap").count;
 	assert.deepEqual(before.mine, []);
 
-	const given = (await reader.json(url, { kind: "clap", on: true })).json();
+	const given = (await reader.json(url, { kind: "Clap", on: true })).json();
 	assert.equal(claps(given), claps(before) + 1);
-	assert.deepEqual(given.mine, ["clap"]);
+	assert.deepEqual(given.mine, ["Clap"]);
 	// Given again: no change. The Polish page counts the same post.
-	assert.equal(claps((await reader.json(url, { kind: "clap", on: true })).json()), claps(before) + 1);
+	assert.equal(claps((await reader.json(url, { kind: "Clap", on: true })).json()), claps(before) + 1);
 	assert.equal(claps(await reader.read("/api/posts/pl/winter-garden/reactions")), claps(before) + 1);
 	// Another reader sees the count, but not as theirs.
 	const other = app.client();
@@ -265,7 +265,7 @@ test("reactions: counted once per reader, taken back, refused when wrong", async
 	assert.equal(claps(seen), claps(before) + 1);
 	assert.deepEqual(seen.mine, []);
 	// Taken back.
-	const taken = (await reader.json(url, { kind: "clap", on: false })).json();
+	const taken = (await reader.json(url, { kind: "Clap", on: false })).json();
 	assert.equal(claps(taken), claps(before));
 	assert.deepEqual(taken.mine, []);
 
@@ -274,9 +274,9 @@ test("reactions: counted once per reader, taken back, refused when wrong", async
 		return [answer.status, answer.text];
 	};
 	assert.deepEqual((await refused(reader, url, { kind: "boo", on: true }))[0], 400);
-	assert.deepEqual((await refused(reader, url, { kind: "clap", on: "maybe" }))[0], 400);
-	assert.deepEqual((await refused(reader, "/api/posts/pl/rain-sounds/reactions", { kind: "clap", on: true }))[0], 404);
-	const stranger = await refused(app.client(), url, { kind: "clap", on: true });
+	assert.deepEqual((await refused(reader, url, { kind: "Clap", on: "maybe" }))[0], 400);
+	assert.deepEqual((await refused(reader, "/api/posts/pl/rain-sounds/reactions", { kind: "Clap", on: true }))[0], 404);
+	const stranger = await refused(app.client(), url, { kind: "Clap", on: true });
 	assert.equal(stranger[0], 403);
 	assert.match(stranger[1], /reader cookie/);
 });
@@ -287,13 +287,13 @@ test("reactions without JavaScript: each button is a form that posts and comes b
 	const before = await reader.read("/api/posts/en/json-by-hand/reactions");
 	const idea = page.dom.getByRole("button", { name: /Made me think/ });
 	assert.equal(idea.attr("aria-pressed"), "false");
-	const posted = await reader.post("/api/posts/en/json-by-hand/reactions", { kind: "idea", on: "true" });
+	const posted = await reader.post("/api/posts/en/json-by-hand/reactions", { kind: "Idea", on: "true" });
 	assert.equal(posted.status, 303);
 	assert.match(posted.location, /\/en\/posts\/json-by-hand$/);
 	const back = await posted.follow();
 	assert.equal(back.dom.getByRole("button", { name: /Made me think/ }).attr("aria-pressed"), "true");
 	const after = await reader.read("/api/posts/en/json-by-hand/reactions");
-	const ideas = (tally) => tally.counts.find((each) => each.kind === "idea").count;
+	const ideas = (tally) => tally.counts.find((each) => each.kind === "Idea").count;
 	assert.equal(ideas(after), ideas(before) + 1);
 });
 
@@ -302,9 +302,9 @@ test("reactions are rate limited by guard: 20 a minute from each reader", async 
 	await reader.get("/en/posts/truing-a-wheel");
 	const url = "/api/posts/en/truing-a-wheel/reactions";
 	const statuses = [];
-	for (let i = 0; i < 20; i++) statuses.push((await reader.json(url, { kind: "smile", on: i % 2 === 0 })).status);
+	for (let i = 0; i < 20; i++) statuses.push((await reader.json(url, { kind: "Smile", on: i % 2 === 0 })).status);
 	assert.deepEqual(statuses, Array(20).fill(200));
-	const limited = await reader.json(url, { kind: "smile", on: true });
+	const limited = await reader.json(url, { kind: "Smile", on: true });
 	assert.equal(limited.status, 429);
 	assert.ok(Number(limited.headers.get("retry-after")) > 0);
 	assert.equal(limited.headers.get("ratelimit-policy"), "20;w=60");
@@ -312,11 +312,11 @@ test("reactions are rate limited by guard: 20 a minute from each reader", async 
 	assert.equal((await reader.request(url, { headers: { accept: "application/json" } })).status, 200);
 	const other = app.client();
 	await other.get("/en/posts/truing-a-wheel");
-	assert.equal((await other.json(url, { kind: "smile", on: true })).status, 200);
+	assert.equal((await other.json(url, { kind: "Smile", on: true })).status, 200);
 	// Without the cookie, guard counts the connection's address (`request.peer`): each is refused
 	// (403) until the limit is reached, and then 429.
 	const strangers = [];
-	for (let i = 0; i < 21 && !strangers.includes(429); i++) strangers.push((await app.client().json(url, { kind: "smile", on: true })).status);
+	for (let i = 0; i < 21 && !strangers.includes(429); i++) strangers.push((await app.client().json(url, { kind: "Smile", on: true })).status);
 	assert.equal(strangers.at(-1), 429, strangers.join(" "));
 	assert.ok(strangers.slice(0, -1).every((status) => status === 403), strangers.join(" "));
 });

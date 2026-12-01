@@ -9,44 +9,67 @@ import intl.Catalog
 ## islands (the search, the reactions) write the same text.
 I18n := [].{
 
-	## The languages the journal is written in, the default first. Only these are compiled in.
+	## The languages the journal is written in. Paths, file names, `<html lang>` and the JSON API
+	## write each as its tag (`I18n.tag`), and `I18n.from_tag` reads one back where it arrives.
+	Lang : [En, Pl]
+
+	## The languages' rules, the default first. Only these are compiled in.
 	supported : List(Locales.Data)
 	supported = [Locales.en, Locales.pl]
 
-	## Their tags, as paths have them.
-	langs : List(Str)
-	langs = ["en", "pl"]
+	## Every language, the default first.
+	langs : List(I18n.Lang)
+	langs = [En, Pl]
 
 	## Where a reader goes whose browser asks for neither language.
-	default : Str
-	default = "en"
+	default : I18n.Lang
+	default = En
 
-	## Whether `lang` is one of the journal's languages.
-	known : Str -> Bool
-	known = |lang| I18n.langs.contains(lang)
+	## A language's tag, as paths, file names and `hreflang` write it.
+	tag : I18n.Lang -> Str
+	tag = |lang|
+		match lang {
+			En => "en"
+			Pl => "pl"
+		}
+
+	## The language a tag names (a path's first part, `?lang=`), or `Unknown` for one the journal
+	## isn't written in.
+	from_tag : Str -> Try(I18n.Lang, [Unknown])
+	from_tag = |text|
+		match text {
+			"en" => Ok(En)
+			"pl" => Ok(Pl)
+			_ => Err(Unknown)
+		}
+
+	## The language a tag names, or the default for one the journal isn't written in.
+	of_tag : Str -> I18n.Lang
+	of_tag = |text| I18n.from_tag(text) ?? I18n.default
 
 	## The language a path is in: its first part, when that is one of the journal's, else the
 	## default. The layout and the error page read it from the address.
-	of_path : Str -> Str
-	of_path = |path| {
-		first = path.drop_prefix("/").split_on("/").first() ?? ""
-		if (I18n.known(first)) first else I18n.default
-	}
+	of_path : Str -> I18n.Lang
+	of_path = |path| I18n.of_tag(path.drop_prefix("/").split_on("/").first() ?? "")
 
 	## A language's name in itself, as the switcher shows it.
-	name : Str -> Str
-	name = |lang| if (lang == "pl") "Polski" else "English"
+	name : I18n.Lang -> Str
+	name = |lang|
+		match lang {
+			En => "English"
+			Pl => "Polski"
+		}
 
 	## The journal's other languages than `lang`.
-	others : Str -> List(Str)
+	others : I18n.Lang -> List(I18n.Lang)
 	others = |lang| I18n.langs.drop_if(|other| other == lang)
 
 	## How `lang` writes things, with the journal's words.
-	intl : Str -> Intl
-	intl = |lang| Intl.for_tag(I18n.supported, lang).with_catalog(I18n.catalog)
+	intl : I18n.Lang -> Intl
+	intl = |lang| Intl.for_tag(I18n.supported, I18n.tag(lang)).with_catalog(I18n.catalog)
 
 	## A day written `2026-02-08`, as `lang` writes it: "February 8, 2026", "8 lutego 2026".
-	day : Str, Str -> Str
+	day : I18n.Lang, Str -> Str
 	day = |lang, iso|
 		match Date.from_iso_str(iso) {
 			Ok(date) => I18n.intl(lang).day(date, Long)
@@ -54,11 +77,11 @@ I18n := [].{
 		}
 
 	## How long a post takes to read: "5 min read", "5 minut czytania".
-	reading : Str, U64 -> Str
+	reading : I18n.Lang, U64 -> Str
 	reading = |lang, minutes| I18n.intl(lang).t("post.minutes", [("count", Int(minutes.to_i64_wrap()))])
 
 	## `key`'s words in `lang`, with no arguments.
-	t : Str, Str -> Str
+	t : I18n.Lang, Str -> Str
 	t = |lang, key| I18n.intl(lang).t(key, [])
 
 	## The interface's words: one set for each language, the default's first. A key missing from
@@ -188,22 +211,24 @@ I18n := [].{
 	)
 }
 
-read_in : Str, U64 -> Str
+read_in : I18n.Lang, U64 -> Str
 read_in = |lang, count| I18n.reading(lang, count)
 
 expect Catalog.problems(I18n.catalog) == []
-expect I18n.of_path("/pl/posts/slow-bread") == "pl"
-expect I18n.of_path("/de/posts/slow-bread") == "en"
-expect I18n.of_path("/") == "en"
+expect I18n.of_path("/pl/posts/slow-bread") == Pl
+expect I18n.of_path("/de/posts/slow-bread") == En
+expect I18n.of_path("/") == En
+expect I18n.langs.all(|lang| I18n.from_tag(I18n.tag(lang)) == Ok(lang))
+expect I18n.from_tag("de") == Err(Unknown) and I18n.from_tag("EN") == Err(Unknown)
 
 # "5 min read" and its translation: Polish says 1 minuta, 2 minuty, 5 minut, 22 minuty.
-expect read_in("en", 1) == "1 min read"
-expect read_in("en", 5) == "5 min read"
-expect read_in("pl", 1) == "1 minuta czytania"
-expect read_in("pl", 3) == "3 minuty czytania"
-expect read_in("pl", 5) == "5 minut czytania"
-expect read_in("pl", 22) == "22 minuty czytania"
-expect I18n.day("en", "2026-02-08") == "February 8, 2026"
-expect I18n.day("pl", "2026-02-08") == "8 lutego 2026"
-expect I18n.intl("pl").t("posts.count", [("count", Int(12))]) == "12 wpisów"
-expect I18n.intl("en").t("search.found", [("count", Int(0)), ("query", Text("kite"))]) == "Nothing matches “kite”."
+expect read_in(En, 1) == "1 min read"
+expect read_in(En, 5) == "5 min read"
+expect read_in(Pl, 1) == "1 minuta czytania"
+expect read_in(Pl, 3) == "3 minuty czytania"
+expect read_in(Pl, 5) == "5 minut czytania"
+expect read_in(Pl, 22) == "22 minuty czytania"
+expect I18n.day(En, "2026-02-08") == "February 8, 2026"
+expect I18n.day(Pl, "2026-02-08") == "8 lutego 2026"
+expect I18n.intl(Pl).t("posts.count", [("count", Int(12))]) == "12 wpisów"
+expect I18n.intl(En).t("search.found", [("count", Int(0)), ("query", Text("kite"))]) == "Nothing matches “kite”."

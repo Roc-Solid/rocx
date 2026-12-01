@@ -13,7 +13,7 @@ post_body = PlateForm.barcode
 
 ## POST /api/barcode: the food with a barcode, from the barcode form, and on to its page. One the
 ## diary has already is found in the database; any other is asked of Open Food Facts once, and kept
-## as a food (source `off`). One Open Food Facts doesn't know, or can't give the energy of, is
+## as a food (source `Off`). One Open Food Facts doesn't know, or can't give the energy of, is
 ## refused under the field (422), and the page offers to make it yourself.
 post! : { request : Server.Request, params : {}, context : {}, body : Str } => Try(Server.Response, Endpoint.Refusal)
 post! = |{ request, body, .. }| {
@@ -26,7 +26,7 @@ post! = |{ request, body, .. }| {
 		Err(NotFound) =>
 			match OpenFoodFacts.lookup!(code) {
 				Ok(product) => {
-					id = Store.add_food!({ source: "off", name: product.name, brand: product.brand, barcode: code, per100: product.per100, extras: product.extras, portion: product.portion }).map_err(Store.refusal)?
+					id = Store.add_food!({ source: Off, name: product.name, brand: product.brand, barcode: code, per100: product.per100, extras: product.extras, portion: product.portion }).map_err(Store.refusal)?
 					Log.info!("found on Open Food Facts", { barcode: code, name: product.name })
 					Ok(Server.redirect(Links.food(id, then)))
 				}

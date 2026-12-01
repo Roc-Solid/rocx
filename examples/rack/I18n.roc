@@ -64,7 +64,16 @@ I18n := [].{
 			NotOnCentre => intl.t("problem.not_on_centre", [])
 			OneLetter => intl.t("problem.one_letter", [])
 			UnknownLetter(letter) => intl.t("problem.unknown", [("letter", Text(letter))])
-			TooMany(letter) => if (letter == "?") intl.t("problem.blanks", []) else intl.t("problem.too_many", [("letter", Text(letter))])
+			TooMany(letter) => intl.t("problem.too_many", [("letter", Text(letter))])
+			TooManyBlanks => intl.t("problem.blanks", [])
+		}
+
+	## A tile not seen yet, in words: its letter, or `blank`.
+	piece : Intl, Rack.Piece -> Str
+	piece = |intl, each|
+		match each {
+			Letter(letter) => letter
+			Blank => intl.t("unseen.blank", [])
 		}
 
 	## Rack's words, in each language.

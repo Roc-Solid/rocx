@@ -22,7 +22,7 @@ post! = |{ params, body, .. }| {
 					Ok({}) => {
 						incident = Store.incident!(id)
 						match incident {
-							Ok(found) => News.tell!({ monitor: found.incident.monitor, name: found.incident.monitor_name, what: if (stage == Resolved) "closed" else "updated" })
+							Ok(found) => News.tell!({ monitor: found.incident.monitor, name: found.incident.monitor_name, what: if (stage == Resolved) Closed else Updated })
 							Err(_) => {}
 						}
 						Ok("Posted.")

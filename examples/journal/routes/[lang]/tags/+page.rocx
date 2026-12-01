@@ -2,10 +2,15 @@ import pf.Html
 import pf.Title
 import ../../../I18n
 import ../../../Ui/Listings
+import ../../../Ui/NotFound
 
 ## Every tag a language's posts have, the most used first (`/en/tags`).
 view! = |{ params }|
-	<>
-		<Title>{I18n.t(params.lang, "tags.title")} · Journal</Title>
-		<NoHydration>{Listings.tags(params.lang)}</NoHydration>
-	</>
+	<>{match I18n.from_tag(params.lang) {
+		Ok(lang) =>
+			<>
+				<Title>{I18n.t(lang, "tags.title")} · Journal</Title>
+				<NoHydration>{Listings.tags(lang)}</NoHydration>
+			</>
+		Err(Unknown) => <NotFound lang={I18n.default} status={404} problem="" />
+	}}</>

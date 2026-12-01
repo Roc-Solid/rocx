@@ -22,8 +22,8 @@ post! = |{ request, body, .. }| {
 	} else {
 		per = |amount| amount * 100.0 / food.per
 		extras =
-			[("Fibre", food.fiber, "g"), ("Sugars", food.sugars, "g"), ("Saturated fat", food.sat_fat, "g"), ("Sodium", food.sodium, "mg")]
-				.keep_oks(|(name, amount, unit)| amount.map_ok(|known| { name, amount: per(known), unit }).map_err(|_| Unknown))
+			[(Fibre, food.fiber), (Sugars, food.sugars), (SatFat, food.sat_fat), (Sodium, food.sodium)]
+				.keep_oks(|(nutrient, amount)| amount.map_ok(|known| { nutrient, amount: per(known) }).map_err(|_| Unknown))
 		portion =
 			match food.serving_grams {
 				Ok(grams) => Ok({ label: if (food.serving.is_empty()) "1 serving" else food.serving, grams })
@@ -31,7 +31,7 @@ post! = |{ request, body, .. }| {
 			}
 		id =
 			Store.add_food!({
-				source: "mine",
+				source: Mine,
 				name: food.name,
 				brand: food.brand,
 				barcode: food.barcode,

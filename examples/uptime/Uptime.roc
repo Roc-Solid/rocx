@@ -19,6 +19,13 @@ Uptime := [].{
 	## What a day of the strip shows: how its checks went.
 	Level : [Good, Minor, Major, NoData]
 
+	## How the monitors stand together, for the banner (paused and pending ones don't count):
+	## - `Operational`: none fails.
+	## - `Degraded`: some failed their last check, none has an open incident.
+	## - `Partial`: some have an open incident.
+	## - `Major`: every one has.
+	Overall : [Operational, Degraded, Partial, Major]
+
 	## A monitor's state now.
 	## - `Operational`: its last check passed.
 	## - `Degraded`: its last check failed, but not enough in a row to open an incident.
@@ -77,16 +84,6 @@ Uptime := [].{
 			Err(NoData) => NoData
 		}
 
-	## A level as a class name and a word, for the strip.
-	level_name : Uptime.Level -> Str
-	level_name = |level|
-		match level {
-			Good => "good"
-			Minor => "minor"
-			Major => "major"
-			NoData => "none"
-		}
-
 	## A monitor's state, from whether it is paused, how its last check went and whether it has an
 	## open incident.
 	state_of : { paused : Bool, last : [Up, Down, Never], open : Bool } -> Uptime.State
@@ -126,22 +123,22 @@ Uptime := [].{
 		}
 
 	## The banner over the page, from every monitor's state (paused and pending ones don't count):
-	## its level (`operational`, `degraded`, `partial`, `major`), title and a line under it.
-	banner : List(Uptime.State) -> { level : Str, title : Str, detail : Str }
+	## its level, title and a line under it.
+	banner : List(Uptime.State) -> { level : Uptime.Overall, title : Str, detail : Str }
 	banner = |states| {
 		watched = states.keep_if(|each| each != Paused and each != Pending)
 		down = watched.count_if(|each| each == Outage)
 		degraded = watched.count_if(|each| each == Degraded)
 		if watched.is_empty() {
-			{ level: "operational", title: "No services watched yet", detail: "Monitors that are paused or waiting for their first check don't count." }
+			{ level: Operational, title: "No services watched yet", detail: "Monitors that are paused or waiting for their first check don't count." }
 		} else if down > 0 and down == watched.len() {
-			{ level: "major", title: "Major outage", detail: "Every service is down. We're on it." }
+			{ level: Major, title: "Major outage", detail: "Every service is down. We're on it." }
 		} else if down > 0 {
-			{ level: "partial", title: "Partial outage", detail: "${count_of(down, "service is", "services are")} down; the rest are operational." }
+			{ level: Partial, title: "Partial outage", detail: "${count_of(down, "service is", "services are")} down; the rest are operational." }
 		} else if degraded > 0 {
-			{ level: "degraded", title: "Degraded performance", detail: "${count_of(degraded, "service has", "services have")} failed a check; no incident yet." }
+			{ level: Degraded, title: "Degraded performance", detail: "${count_of(degraded, "service has", "services have")} failed a check; no incident yet." }
 		} else {
-			{ level: "operational", title: "All systems operational", detail: "Every service passed its last check." }
+			{ level: Operational, title: "All systems operational", detail: "Every service passed its last check." }
 		}
 	}
 
@@ -225,8 +222,8 @@ expect Uptime.state_of({ paused: Bool.False, last: Never, open: Bool.False }) ==
 
 expect Uptime.banner([Operational, Operational, Paused]).title == "All systems operational"
 expect Uptime.banner([Operational, Degraded]).detail == "1 service has failed a check; no incident yet."
-expect Uptime.banner([Outage, Operational, Degraded]) == { level: "partial", title: "Partial outage", detail: "1 service is down; the rest are operational." }
-expect Uptime.banner([Outage, Outage, Paused]).level == "major"
+expect Uptime.banner([Outage, Operational, Degraded]) == { level: Partial, title: "Partial outage", detail: "1 service is down; the rest are operational." }
+expect Uptime.banner([Outage, Outage, Paused]).level == Major
 expect Uptime.banner([Paused, Pending]).title == "No services watched yet"
 
 expect Uptime.filled([Gap, Value(5), Gap, Value(7), Gap]) == [5, 5, 5, 7, 7]
