@@ -419,7 +419,7 @@ test("a crash, an overflow, or a crash after allocating is a 500; the server goe
 	await logsEvent({ level: "error", msg: "rocx server: Roc crashed", method: "GET", target: "/crash", error: "on purpose" });
 	await logs(/Integer subtraction overflowed/);
 	assert.equal(await text("/overflow"), "0", "the same route, not overflowing");
-	const answers = await Promise.all(Array.from({ length: 200 }, (_, i) => get(i % 2 ? `/big?${i}` : "/overflow?x").then((r) => r.status)));
+	const answers = await atOnce(200, (i) => get(i % 2 ? `/big?${i}` : "/overflow?x").then((r) => r.status));
 	assert.deepEqual(new Set(answers), new Set([500]));
 	assert.equal(await text("/"), "Hello from Roc, natively.");
 	// The background loops (workers, the cron ticker) allocate for a moment now and then: wait for them to settle.
@@ -3179,7 +3179,7 @@ test("kv: a value's time to live; add lets one in until it expires; a counter's 
 
 test("kv: 200 increments at once all count, and each gets its own number", { skip }, async () => {
 	const key = `${run}-kv-race`;
-	const answers = await Promise.all(Array.from({ length: 200 }, () => kv(`increment?key=${key}`)));
+	const answers = await atOnce(200, () => kv(`increment?key=${key}`));
 	assert.deepEqual(
 		answers.map(([, said]) => Number(said)).sort((a, b) => a - b),
 		Array.from({ length: 200 }, (_, at) => at + 1),
@@ -3190,7 +3190,7 @@ test("kv: 200 increments at once all count, and each gets its own number", { ski
 
 test("kv: update! reads, changes and swaps back as one step: 300 at once on one key all count, each its own step, none gives up; one that changes nothing writes nothing; a value of another type is refused", { skip }, async () => {
 	const key = `${run}-kv-update`;
-	const answers = await Promise.all(Array.from({ length: 300 }, () => kv(`update?key=${key}`)));
+	const answers = await atOnce(300, () => kv(`update?key=${key}`));
 	assert.deepEqual(answers.filter(([status]) => status !== 200), [], "none Busy");
 	assert.deepEqual(
 		answers.map(([, said]) => said.split(" ").map(Number)).sort((a, b) => a[1] - b[1]),
