@@ -25,21 +25,26 @@ fn rooms() -> &'static Mutex<HashMap<String, u64>> {
     ROOMS.get_or_init(Default::default)
 }
 
-fn channel(topic: &str) -> broadcast::Sender<Message> {
+/// `then`, given `topic`'s channel, under the topics' lock. A topic nobody listens to any more is
+/// forgotten whenever a topic is used, so a new topic's channel, which has no listener yet, is
+/// subscribed to before the lock is let go of (`listen`): forgotten in between, by another thread's
+/// use of any topic, its listener would hear nothing published after.
+fn channel<T>(topic: &str, then: impl FnOnce(&broadcast::Sender<Message>) -> T) -> T {
     let mut topics = topics().lock().unwrap();
-    // A topic nobody listens to any more is forgotten when it is next used.
     topics.retain(|_, sender| sender.receiver_count() > 0);
-    topics.entry(topic.to_string()).or_insert_with(|| broadcast::channel(BACKLOG).0).clone()
+    then(topics.entry(topic.to_string()).or_insert_with(|| broadcast::channel(BACKLOG).0))
 }
 
 /// Sends `text` to everyone listening to `topic` (no one, perhaps).
 pub fn publish(topic: &str, text: &str) {
-    let _ = channel(topic).send(Message { topic: topic.to_string(), text: text.to_string() });
+    channel(topic, |sender| {
+        let _ = sender.send(Message { topic: topic.to_string(), text: text.to_string() });
+    });
 }
 
 /// A way to hear what is published on `topic` from now on.
 pub fn listen(topic: &str) -> broadcast::Receiver<Message> {
-    channel(topic).subscribe()
+    channel(topic, broadcast::Sender::subscribe)
 }
 
 /// One more in `room`; those listening hear `join`.
@@ -64,4 +69,37 @@ pub fn leave(room: &str) {
 
 pub fn count(room: &str) -> u64 {
     rooms().lock().unwrap().get(room).copied().unwrap_or(0)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Listening and publishing on eight threads at once, each on topics of its own: each listener
+    /// hears what is published on its topic after it listened. While a new topic's channel had no
+    /// listener yet, another thread's use of any topic forgot it, and what was published went to a
+    /// channel made again, unheard (within a few rounds, every time, before `listen` subscribed
+    /// under the lock).
+    #[test]
+    fn a_listener_hears_what_is_published_after_it_listens_while_other_topics_come_and_go() {
+        let threads: Vec<_> = (0..8)
+            .map(|thread| {
+                std::thread::spawn(move || {
+                    for n in 0..2_000 {
+                        let topic = format!("test-{thread}-{n}");
+                        let mut heard = listen(&topic);
+                        publish(&topic, "hi");
+                        assert_eq!(
+                            heard.try_recv().map(|message| message.text).ok().as_deref(),
+                            Some("hi"),
+                            "{topic}, after {n} heard"
+                        );
+                    }
+                })
+            })
+            .collect();
+        for thread in threads {
+            thread.join().unwrap();
+        }
+    }
 }

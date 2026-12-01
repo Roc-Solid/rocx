@@ -460,14 +460,6 @@ None known.
   a file server, but not its `after`, which would close it. Seen running test/'s files with a
   pattern (`--test-name-pattern="rocx agents"`); a file with a server in its `before` may do the same.
 
-- **The channels "an open stream holds no thread" test hung under load**
-  (`server/test/server.test.mjs`, 40 streams on `--roc-threads 2`): twice on 2026-11-25 it never
-  finished (12 minutes, the server idle). An idle server and a test that never ends is what a lost
-  SIGTERM looked like (a stop sent as the server said it listens, fixed on 2026-12-01: lib.rs's
-  `run`), but this test stops its server long after it starts, so that may not be it. It hasn't
-  failed in CI's 25 master runs since it got its time limit (2026-11-29), and a stream's next event
-  that doesn't come in 15 s fails it saying which stream waited, and servers.mjs kills a server
-  that doesn't stop: if it comes back, it fails saying where. Its cause is still to find.
 - **`Http.fetch_chunks!` may leave a request right after it a new connection**
   (`server/host/src/client.rs`): `fetch` keeps its connection before it answers (`Lent::back_now`),
   but a chunked read's goes back from a task of its own (`open`'s `back_later`), so a request made
