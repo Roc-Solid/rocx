@@ -171,8 +171,10 @@ The boxes an answer doesn't use (the page, the stream) do nothing, and the host 
 6. The background loops start: the plugins' loops and checks (`roc_background_count`), each a call
    of its own. One that crashes starts again a second later. The intervals the start set
    (`Process.set_interval!`, D-151) start too: each first runs `ms` from now.
-7. The host logs what the file set (`rocx server: settings read`), then
-   `rocx server: http://… (Roc, native)`, and answers requests.
+7. The host handles SIGTERM and ^C from here on, logs what the file set (`rocx server: settings
+   read`), then `rocx server: http://… (Roc, native)`, and answers requests. A stop asked for the
+   moment that line is out is a stop, as any later one is (before the start's end, the signal
+   ends the process at once).
 
 Stopping (SIGTERM, or ^C): the server logs `rocx server: stopping`, stops listening, and waits up
 to ten seconds for the requests and streams still running. The background loops are told to stop

@@ -15,6 +15,7 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { buildApp, buildHost, hasRust, roc, root } from "../build.mjs";
+import { stopped } from "./servers.mjs";
 
 let hasRoc = true;
 try {
@@ -45,10 +46,11 @@ function start(context) {
 					logged: () => logged,
 					text: async (path) => (await fetch(`${match[1]}${path}`)).text(),
 					get: (path) => fetch(`${match[1]}${path}`),
-					stop: () => new Promise((done) => (child.exitCode !== null ? done(child.exitCode) : (child.once("exit", done), child.kill("SIGTERM")))),
+					stop: () => stopped(child, () => logged),
 				});
 		});
-		child.on("exit", (code) => reject(Object.assign(new Error(`the server exited (${code})`), { code, logged })));
+		// `close`, not `exit`: its stderr read to its end, so what it said last is in `logged`.
+		child.on("close", (code) => reject(Object.assign(new Error(`the server exited (${code})`), { code, logged })));
 	});
 }
 

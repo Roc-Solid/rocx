@@ -22,6 +22,7 @@ import { join } from "node:path";
 import { buildApp, buildHost, hasRust, roc, root } from "../build.mjs";
 import { adminWorks } from "./admin-checks.mjs";
 import { nestedTests } from "./nested-checks.mjs";
+import { listening, stopped } from "./servers.mjs";
 
 let hasRoc = true;
 try {
@@ -38,30 +39,22 @@ const apps = {};
 const engines = { sqlite: { name: "SQLite", tag: "Sqlite" }, turso: { name: "Turso", tag: "Turso" } };
 
 /** Starts `executable` in `cwd` (made if missing) with `flags`, DATABASE_URL unset unless `environment` sets it;
- * resolves when it listens, or rejects with its log if it exits first. */
-function start(flags = [], { executable, cwd = dir, environment = {} } = {}) {
+ * resolves when it listens, or rejects with its log if it exits first (servers.mjs's `listening`).
+ * Its `stop` fails unless it stops as asked (exit 0): one killed by the signal, or crashing on its
+ * way out, isn't stopped. */
+async function start(flags = [], { executable, cwd = dir, environment = {} } = {}) {
 	mkdirSync(cwd, { recursive: true });
 	const env = { ...process.env, ROCX_LOG: "pretty", ...environment };
 	if (!("DATABASE_URL" in environment)) delete env.DATABASE_URL;
 	const child = spawn(executable, ["--port", "0", ...flags], { cwd, stdio: ["ignore", "ignore", "pipe"], env });
-	let logged = "";
-	return new Promise((resolve, reject) => {
-		child.stderr.on("data", (chunk) => {
-			logged += chunk;
-			const match = /rocx server: (http:\/\/\S+)/.exec(logged);
-			if (match) {
-				const url = match[1];
-				resolve({
-					url,
-					logged: () => logged,
-					text: async (path, options) => (await fetch(`${url}${path}`, options)).text(),
-					post: async (path) => (await fetch(`${url}${path}`, { method: "POST" })).text(),
-					stop: () => new Promise((done) => (child.exitCode !== null ? done(child.exitCode) : (child.once("exit", done), child.kill("SIGTERM")))),
-				});
-			}
-		});
-		child.on("exit", (code) => reject(Object.assign(new Error(`the server exited (${code}):\n${logged}`), { code, logged })));
-	});
+	const { url, logged } = await listening(child);
+	return {
+		url,
+		logged,
+		text: async (path, options) => (await fetch(`${url}${path}`, options)).text(),
+		post: async (path) => (await fetch(`${url}${path}`, { method: "POST" })).text(),
+		stop: async () => assert.equal(await stopped(child, logged), 0, `the server stopped as asked:\n${logged().slice(-2000)}`),
+	};
 }
 
 /** The fixture's copy for Turso, in server/test/build/turso: its program says `Turso(…)`, its paths

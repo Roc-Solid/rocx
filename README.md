@@ -516,7 +516,10 @@ just test
   (`context.test.mjs`), `--env-file` (`envfile.test.mjs`), and the host's entries from Roc
   (`host-entries.test.mjs`, which also checks that `server/platform/Host.roc` declares
   web/platform's hosted functions as web/platform's `Host.roc` does). The server host's own Rust
-  tests are `just test-engine`'s.
+  tests are `just test-engine`'s. A server those files start (`server/test/servers.mjs`) that
+  doesn't say it listens, or doesn't stop, within 30 s (times `ROCX_TIME_SCALE`) is killed and
+  fails its test, and none outlives its file, so a stuck server fails a test rather than hold the
+  run.
 - `packages/testing/test/` tests that package's helpers against an app it builds; posthog, slack,
   and the guard, flags, push, auth, stripe, ai, video and websocket packages' examples, have tests of their
   own (stripe's against a stand-in for Stripe's API, ai's against one for Anthropic's Messages API,

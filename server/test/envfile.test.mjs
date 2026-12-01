@@ -13,6 +13,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { buildApp, buildHost, hasRust, roc, root } from "../build.mjs";
+import { stopped } from "./servers.mjs";
 
 let hasRoc = true;
 try {
@@ -50,10 +51,11 @@ function start(cwd, { flags = [], env = {} } = {}) {
 					url: match[1],
 					logged: () => logged,
 					env: async (name) => (await fetch(`${match[1]}/env/${name}`)).text(),
-					stop: () => new Promise((done) => (child.exitCode !== null ? done(child.exitCode) : (child.once("exit", done), child.kill("SIGTERM")))),
+					stop: () => stopped(child, () => logged),
 				});
 		});
-		child.on("exit", (code) => resolve({ exited: code, logged: () => logged }));
+		// `close`, not `exit`: its stderr read to its end, so what it said last is in `logged`.
+		child.on("close", (code) => resolve({ exited: code, logged: () => logged }));
 	});
 }
 

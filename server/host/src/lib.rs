@@ -292,10 +292,17 @@ async fn run(config: http::Config) -> Result<(), String> {
 
     let stop = std::sync::Arc::new(stop);
     let signalled = stop.clone();
+    // SIGTERM and ^C (SIGINT) are handled from here on, before the server says it listens. Made in
+    // the task below, a handler came only once the task first ran, so a stop asked for as soon as
+    // the server said it listens (a deploy's, a test's: 1 in 200 on a Linux machine like CI's) met
+    // the signal's default, which ended the process there and then, its log unflushed and its
+    // loops, intervals and stop hooks never told.
+    use tokio::signal::unix::{SignalKind, signal};
+    let mut terminate = signal(SignalKind::terminate()).map_err(|error| format!("a SIGTERM handler: {error}"))?;
+    let mut interrupt = signal(SignalKind::interrupt()).map_err(|error| format!("a SIGINT handler: {error}"))?;
     tokio::spawn(async move {
-        let mut terminate = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate()).expect("a SIGTERM handler");
         tokio::select! {
-            _ = tokio::signal::ctrl_c() => {}
+            _ = interrupt.recv() => {}
             _ = terminate.recv() => {}
         }
         logging::info("rocx server: stopping", &[]);

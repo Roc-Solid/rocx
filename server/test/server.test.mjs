@@ -43,6 +43,7 @@ import { buildApp, buildHost, hasRust, roc, root } from "../build.mjs";
 import { testDatabase } from "../../packages/testing/postgres.mjs";
 import { adminWorks } from "./admin-checks.mjs";
 import { nestedTests } from "./nested-checks.mjs";
+import { listening, stopped } from "./servers.mjs";
 
 
 let hasRoc = true;
@@ -84,22 +85,16 @@ async function start(flags = [], executable = app, environment = {}, { debug = t
 	// FIXTURE_KEY: the fixture plugin needs it set (`needs: [Env("FIXTURE_KEY")]`).
 	const env = { ...process.env, ROCX_LOG: "", ROCX_TEST_SETTING: SETTING, FIXTURE_KEY: "set", ...environment };
 	const child = spawn(executable, ["--port", "0", ...(debug ? ["--debug"] : []), "--context-file", join(dir, "context.txt"), ...flags], { stdio: ["ignore", "ignore", "pipe"], env });
-	let logged = "";
-	const url = await new Promise((resolve, reject) => {
-		child.stderr.on("data", (chunk) => {
-			logged += chunk;
-			const match = /rocx server: (http:\/\/\S+) /.exec(logged);
-			if (match) resolve(match[1]);
-		});
-		child.on("exit", (code) => reject(new Error(`the server exited (${code}):\n${logged}`)));
-	});
+	// servers.mjs: rejects if it exits first, or never says it listens; `stop` resolves with its exit
+	// code (0 for a stop) or the signal that ended it, and fails if it doesn't end in time.
+	const { url, logged } = await listening(child);
 	return {
 		url,
 		child,
-		logged: () => logged,
+		logged,
 		get: (path, options) => fetch(`${url}${path}`, options),
 		text: async (path, options) => (await fetch(`${url}${path}`, options)).text(),
-		stop: () => new Promise((resolve) => (child.exitCode !== null ? resolve(child.exitCode) : (child.once("exit", resolve), child.kill("SIGTERM")))),
+		stop: () => stopped(child, logged),
 	};
 }
 

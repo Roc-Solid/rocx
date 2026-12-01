@@ -175,7 +175,8 @@ export async function start(executable, flags = []) {
 			const match = /rocx server: (http:\/\/\S+) /.exec(said);
 			if (match) resolve(match[1]);
 		});
-		child.on("exit", (code) => reject(new Error(`${executable} exited (${code}):\n${said}`)));
+		// `close`, not `exit`: its stderr read to its end, so what it said last is in the error.
+		child.on("close", (code) => reject(new Error(`${executable} exited (${code}):\n${said}`)));
 	});
 	return {
 		url,

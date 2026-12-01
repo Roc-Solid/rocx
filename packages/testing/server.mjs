@@ -55,7 +55,8 @@ export async function startServer(executable, { database, dev = false, debug = t
 			if (listening) resolve(listening[1]);
 		});
 		child.on("error", reject);
-		child.on("exit", (code) => reject(new Error(`${executable} exited (${code}) before it listened:\n${said}`)));
+		// `close`, not `exit`: its stderr read to its end, so what it said last is in the error.
+		child.on("close", (code) => reject(new Error(`${executable} exited (${code}) before it listened:\n${said}`)));
 	});
 	const server = new Server(url, child, () => said);
 	if (database && typeof database === "object") database.server = server;
