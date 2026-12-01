@@ -14,6 +14,17 @@
 //!   `wait:<ms>`, `tap:<text>` (the view that says it, tapped at its centre), `type:<text>` (into
 //!   the first field, by UIKit's own text input), `enter`, `pause:<name>` (until a file named
 //!   `go-<name>` is in the app's tmp/, for a screenshot), `dump` (the views and their frames).
+//!
+//! # Safety
+//!
+//! The shell's unsafe blocks are Apple calls that objc2 marks unsafe because their types can't say
+//! all they need: what objc2 calls the shell's **objc2 rule**, which each block's comment names
+//! with the part it relies on. Each is made on the main thread (UIKit's; a `MainThreadMarker` where
+//! objc2 asks), on objects alive for the call, with arguments of the types Apple documents for the
+//! method. A selector given as an action or callback (`tapped:`, `keyboard:`, `frame:`, `edited:`)
+//! is one `Target` (classes.rs) defines, with the signature UIKit calls it with; an object UIKit
+//! keeps only weakly (a delegate, an observer) is the shell's `Target`, which lives as long as the
+//! app. A `msg_send!` names a method of the receiver's class, with its declared types.
 
 use crate::applier;
 use crate::classes::{AppDelegate, Controller, SceneDelegate, Target};
@@ -98,6 +109,7 @@ pub fn connect(scene: &UIScene) -> Option<Retained<UIWindow>> {
     applier::init(mtm, stage.clone(), screen.clone(), target.clone());
     // One tap recogniser for the screen: the tap goes to what is drawn where it lands (`tapped`).
     // It cancels nothing, so a field still takes its touches.
+    // SAFETY: objc2 rule: `tapped:` is `Target`'s, taking the recogniser.
     let tap = unsafe {
         UITapGestureRecognizer::initWithTarget_action(
             mtm.alloc(),
@@ -107,6 +119,8 @@ pub fn connect(scene: &UIScene) -> Option<Retained<UIWindow>> {
     };
     tap.setCancelsTouchesInView(false);
     stage.addGestureRecognizer(&tap);
+    // SAFETY: objc2 rule: `keyboard:` is `Target`'s, taking the notification; the center holds the
+    // observer weakly, and the target lives as long as the app.
     unsafe {
         NSNotificationCenter::defaultCenter().addObserver_selector_name_object(
             &target,
@@ -328,6 +342,7 @@ impl rocx_native::Platform for Ios {
                         value.get("text").and_then(|t| t.as_str()).map(str::to_string)
                     })
                     .unwrap_or_default();
+                // SAFETY: objc2 rule: an NSString for the general pasteboard, on the main thread.
                 unsafe {
                     UIPasteboard::generalPasteboard().setString(Some(&NSString::from_str(&text)))
                 };
@@ -361,6 +376,7 @@ impl rocx_native::Platform for Ios {
             }
             "local.set" => {
                 let value = NSString::from_str(&field("value"));
+                // SAFETY: objc2 rule: an NSString, a property list type as the defaults take.
                 unsafe { defaults.setObject_forKey(Some(&value), &key) };
                 Some("true".into())
             }
@@ -391,6 +407,7 @@ impl rocx_native::Platform for Ios {
         let Some(mtm) = MainThreadMarker::new() else { return false };
         let Some(url) = NSURL::URLWithString(&NSString::from_str(url)) else { return false };
         let app = UIApplication::sharedApplication(mtm);
+        // SAFETY: objc2 rule: a URL and empty options, with no completion handler.
         unsafe { app.openURL_options_completionHandler(&url, &NSDictionary::new(), None) };
         true
     }
@@ -442,9 +459,11 @@ impl rocx_native::Platform for Ios {
             let mut shell = shell.borrow_mut();
             let Some(shell) = shell.as_mut() else { return };
             if shell.link.is_none() {
+                // SAFETY: objc2 rule: `frame:` is `Target`'s, taking the display link.
                 let link = unsafe {
                     CADisplayLink::displayLinkWithTarget_selector(&shell.target, sel!(frame:))
                 };
+                // SAFETY: objc2 rule: the main run loop, in its common modes.
                 unsafe {
                     link.addToRunLoop_forMode(&NSRunLoop::mainRunLoop(), NSRunLoopCommonModes)
                 };
@@ -662,8 +681,10 @@ fn text_event(id: u64, name: &str, now: &str) {
 /// The keyboard's frame changed: the page's bottom is kept clear of it.
 pub fn keyboard(notification: &NotificationRef) {
     let Some(info) = notification.userInfo() else { return };
+    // SAFETY: UIKit's constant, set before any code runs and never changed.
     let Some(value) = info.objectForKey(unsafe { UIKeyboardFrameEndUserInfoKey }) else { return };
     let Some(value) = value.downcast_ref::<NSValue>() else { return };
+    // SAFETY: objc2 rule: this key's value is an NSValue of a CGRect (UIKit's documentation).
     let frame = unsafe { value.CGRectValue() };
     applier::with(|applier| {
         let screen = applier.screen();
@@ -932,6 +953,8 @@ fn type_into(arg: &str) {
     field.becomeFirstResponder();
     for char in text.chars() {
         let one = NSString::from_str(&char.to_string());
+        // SAFETY: objc2 rule: UITextField's `insertText:` (UIKeyInput), an NSString, returning
+        // nothing.
         unsafe {
             let _: () = msg_send![&*field, insertText: &*one];
         }

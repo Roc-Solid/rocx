@@ -439,11 +439,6 @@ None known.
 
 ### Tests and CI
 
-- **Unsafe blocks without a `// SAFETY:` comment: 83** (`just lint-rust unsafe` lists them:
-  native/ios 73, native/android 10; the glue's are left out). engine, web/memory, web/host,
-  cli/host, server/host and server/test's wasm module have none, and `just lint-rust` refuses a new
-  one there (its `documented`). Once every crate is in it, the recipe denies
-  `clippy::undocumented_unsafe_blocks` everywhere (the glue's module allows it).
 - **A jump out of a hosted function skips frames Rust says it mustn't** (rocx-engine's and
   server/host's `roc.rs`, "The guard"): rocx-engine's `abort`, and the server's `fail`,
   `crash_outward` and `hosted::preempted`, longjmp to the call's guard (the browser throws), which

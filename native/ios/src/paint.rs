@@ -177,6 +177,7 @@ impl Paint {
                     .max(0.0)
                     .min(rect.size.width / 2.0)
                     .min(rect.size.height / 2.0);
+                // SAFETY: shell.rs's objc2 rule: a rectangle and corners, and no transform (null).
                 let path =
                     unsafe { CGPath::with_rounded_rect(rect, corner, corner, std::ptr::null()) };
                 layer.setShadowPath(Some(&path));
@@ -225,6 +226,7 @@ impl Paint {
             );
             let r =
                 (corner - inset).max(0.0).min(rect.size.width / 2.0).min(rect.size.height / 2.0);
+            // SAFETY: shell.rs's objc2 rule: a rectangle and corners, and no transform (null).
             let path = unsafe { CGPath::with_rounded_rect(rect, r, r, std::ptr::null()) };
             sides.setPath(Some(&path));
             sides.setFillColor(None);
@@ -251,6 +253,7 @@ impl Paint {
         let mut colour = None;
         for (at, band) in bands.iter().enumerate() {
             if widths[at] > 0.0 && rgba(&colours[at]).is_some_and(|[_, _, _, a]| a > 0.0) {
+                // SAFETY: shell.rs's objc2 rule: a path of ours, a rectangle, and no transform.
                 unsafe { CGMutablePath::add_rect(Some(&path), std::ptr::null(), *band) };
                 colour.get_or_insert_with(|| colours[at].clone());
             }
@@ -309,6 +312,7 @@ impl Paint {
                         .max(0.0)
                         .min(rect.size.width.max(0.0) / 2.0)
                         .min(rect.size.height.max(0.0) / 2.0);
+                    // SAFETY: shell.rs's objc2 rule: a rectangle and corners, and no transform.
                     let path = unsafe { CGPath::with_rounded_rect(rect, r, r, std::ptr::null()) };
                     shape.setPath(Some(&path));
                     shape.setFillColor(None);
@@ -372,12 +376,14 @@ fn shade(layer: &CAGradientLayer, spec: &str, w: f64, h: f64) {
         places.push(NSNumber::new_f64(at.parse::<f64>().unwrap_or(0.0).clamp(0.0, 1.0)));
     }
     if colours.len() < 2 {
+        // SAFETY: shell.rs's objc2 rule: no colours.
         unsafe { layer.setColors(None) };
         return;
     }
     let objects: Vec<&objc2::runtime::AnyObject> =
         colours.iter().map(|colour| -> &objc2::runtime::AnyObject { colour.as_ref() }).collect();
     let array = NSArray::from_slice(&objects);
+    // SAFETY: shell.rs's objc2 rule: an array of CGColors, which a gradient layer's colours are.
     unsafe { layer.setColors(Some(&array)) };
     layer.setLocations(Some(&NSArray::from_retained_slice(&places)));
     match kind {
@@ -391,6 +397,7 @@ fn shade(layer: &CAGradientLayer, spec: &str, w: f64, h: f64) {
             let unit = |x: f64, y: f64| {
                 CGPoint::new(if w > 0.0 { x / w } else { 0.5 }, if h > 0.0 { y / h } else { 0.5 })
             };
+            // SAFETY: Core Animation's constant, set before any code runs and never changed.
             layer.setType(unsafe { kCAGradientLayerAxial });
             layer.setStartPoint(unit(cx - dx * half, cy - dy * half));
             layer.setEndPoint(unit(cx + dx * half, cy + dy * half));
@@ -401,6 +408,7 @@ fn shade(layer: &CAGradientLayer, spec: &str, w: f64, h: f64) {
             // Farthest corner, as CSS's default; the radii as shares of the box.
             let rx = (cx.max(1.0 - cx)) * std::f64::consts::SQRT_2;
             let ry = (cy.max(1.0 - cy)) * std::f64::consts::SQRT_2;
+            // SAFETY: Core Animation's constant, set before any code runs and never changed.
             layer.setType(unsafe { kCAGradientLayerRadial });
             layer.setStartPoint(CGPoint::new(cx, cy));
             layer.setEndPoint(CGPoint::new(cx + rx, cy + ry));
@@ -408,6 +416,7 @@ fn shade(layer: &CAGradientLayer, spec: &str, w: f64, h: f64) {
         _ => {
             let angle =
                 words.get(1).and_then(|a| a.parse::<f64>().ok()).unwrap_or(0.0).to_radians();
+            // SAFETY: Core Animation's constant, set before any code runs and never changed.
             layer.setType(unsafe { kCAGradientLayerConic });
             layer.setStartPoint(CGPoint::new(0.5, 0.5));
             layer.setEndPoint(CGPoint::new(0.5 + angle.sin() * 0.5, 0.5 - angle.cos() * 0.5));

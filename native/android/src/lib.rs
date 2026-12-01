@@ -72,6 +72,8 @@ impl Platform for Android {
         let fd = WAKE_WRITE.load(Ordering::Relaxed);
         if fd >= 0 {
             let byte = 1u8;
+            // SAFETY: C: one byte of this frame's, to the wake pipe's end (`prepare`'s, never
+            // closed).
             unsafe { libc::write(fd, &byte as *const u8 as *const c_void, 1) };
         }
     }
@@ -518,6 +520,7 @@ impl Platform for Android {
         };
         let tag = c"rocx";
         let line = CString::new(text.replace('\0', " ")).unwrap_or_default();
+        // SAFETY: C: two NUL-terminated strings, read during the call.
         unsafe { __android_log_write(priority, tag.as_ptr(), line.as_ptr()) };
         #[cfg(feature = "dev")]
         ship::line(level, text);
@@ -552,6 +555,7 @@ impl Android {
 /// The looper's callback, on the main thread: the pipe drained, then what other threads posted.
 extern "C" fn woken(fd: c_int, _events: c_int, _data: *mut c_void) -> c_int {
     let mut buffer = [0u8; 64];
+    // SAFETY: C: `read` writes at most `buffer.len()` bytes, into `buffer`.
     while unsafe { libc::read(fd, buffer.as_mut_ptr() as *mut c_void, buffer.len()) } > 0 {}
     core::pump();
     1
@@ -560,6 +564,7 @@ extern "C" fn woken(fd: c_int, _events: c_int, _data: *mut c_void) -> c_int {
 #[unsafe(no_mangle)]
 #[allow(clippy::not_unsafe_ptr_arg_deref, reason = "JNI's entry, given its VM by Android's loader")]
 pub extern "system" fn JNI_OnLoad(vm: *mut jni::sys::JavaVM, _reserved: *mut c_void) -> jint {
+    // SAFETY: Android's loader calls `JNI_OnLoad` with the process's VM, which lives as long as it.
     if let Ok(vm) = unsafe { JavaVM::from_raw(vm) } {
         let _ = VM.set(vm);
     }
@@ -580,7 +585,9 @@ fn prepare(env: &mut JNIEnv, class: &JClass) {
     }
     if WAKE_READ.load(Ordering::Relaxed) < 0 {
         let mut fds = [0 as c_int; 2];
+        // SAFETY: C: `pipe` writes two descriptors into `fds`, an array of two.
         if unsafe { libc::pipe(fds.as_mut_ptr()) } == 0 {
+            // SAFETY: C: numbers alone, the pipe's own descriptors.
             unsafe {
                 libc::fcntl(
                     fds[0],
@@ -595,6 +602,8 @@ fn prepare(env: &mut JNIEnv, class: &JClass) {
             }
             WAKE_READ.store(fds[0], Ordering::Relaxed);
             WAKE_WRITE.store(fds[1], Ordering::Relaxed);
+            // SAFETY: C: this thread's looper (`prepare` runs on the main thread, which has one),
+            // the pipe's read end, and `woken`, which takes no data (null).
             unsafe {
                 ALooper_addFd(
                     ALooper_forThread(),
@@ -656,13 +665,18 @@ pub extern "system" fn Java_dev_rocx_phone_Rocx_reload<'local>(
 #[cfg(feature = "dev")]
 fn load(library: &str) -> Result<(usize, usize), String> {
     let path = CString::new(library).map_err(|_| "a library path with a NUL in it".to_string())?;
+    // SAFETY: C: a NUL-terminated path, of the app's library as the dev server built it (its
+    // initializers are its own Roc's and Rust's); it is never closed, so what it holds stays.
     let handle = unsafe { libc::dlopen(path.as_ptr(), libc::RTLD_NOW | libc::RTLD_LOCAL) };
     if handle.is_null() {
+        // SAFETY: C: after a failed `dlopen`, `dlerror` gives a NUL-terminated message (not null),
+        // read at once, on this thread.
         let why =
             unsafe { std::ffi::CStr::from_ptr(libc::dlerror()) }.to_string_lossy().into_owned();
         return Err(format!("the app's library didn't load: {why}"));
     }
     let find = |name: &std::ffi::CStr| {
+        // SAFETY: C: the handle `dlopen` gave, and a NUL-terminated name.
         let found = unsafe { libc::dlsym(handle, name.as_ptr()) };
         if found.is_null() {
             Err(format!(

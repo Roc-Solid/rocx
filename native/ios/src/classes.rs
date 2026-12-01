@@ -65,6 +65,8 @@ define_class!(
         #[unsafe(method_id(init))]
         fn init(this: Allocated<Self>) -> Retained<Self> {
             let this = this.set_ivars(SceneIvars::default());
+            // SAFETY: shell.rs's objc2 rule: UIResponder's `init`, on the object just given its
+            // ivars.
             unsafe { msg_send![super(this), init] }
         }
     }
@@ -101,6 +103,7 @@ define_class!(
     impl Controller {
         #[unsafe(method(viewDidLayoutSubviews))]
         fn view_did_layout_subviews(&self) {
+            // SAFETY: shell.rs's objc2 rule: UIViewController's own, returning nothing.
             unsafe {
                 let _: () = msg_send![super(self), viewDidLayoutSubviews];
             }
@@ -110,6 +113,7 @@ define_class!(
         #[unsafe(method(pressesBegan:withEvent:))]
         fn presses_began(&self, presses: &NSSet<UIPress>, event: Option<&UIPressesEvent>) {
             if !shell::presses(presses, true) {
+                // SAFETY: shell.rs's objc2 rule: UIResponder's own, with the arguments it was given.
                 unsafe {
                     let _: () = msg_send![super(self), pressesBegan: presses, withEvent: event];
                 }
@@ -119,6 +123,7 @@ define_class!(
         #[unsafe(method(pressesEnded:withEvent:))]
         fn presses_ended(&self, presses: &NSSet<UIPress>, event: Option<&UIPressesEvent>) {
             if !shell::presses(presses, false) {
+                // SAFETY: shell.rs's objc2 rule: UIResponder's own, with the arguments it was given.
                 unsafe {
                     let _: () = msg_send![super(self), pressesEnded: presses, withEvent: event];
                 }
@@ -134,6 +139,7 @@ define_class!(
 
 impl Controller {
     pub fn new(mtm: MainThreadMarker) -> Retained<Controller> {
+        // SAFETY: shell.rs's objc2 rule: `init` of a controller just allocated, on the main thread.
         unsafe { msg_send![Controller::alloc(mtm), init] }
     }
 }
@@ -197,6 +203,8 @@ fn hit(view: &UIView, point: CGPoint, event: Option<&UIEvent>) -> Option<Retaine
 
 macro_rules! new_view {
     ($class:ty, $mtm:expr) => {{
+        // SAFETY: shell.rs's objc2 rule: UIView's `initWithFrame:` of a view just allocated, on the
+        // main thread.
         let view: Retained<$class> = unsafe { msg_send![<$class>::alloc($mtm), initWithFrame: CGRect::ZERO] };
         Retained::into_super(view)
     }};
@@ -290,6 +298,7 @@ define_class!(
 
 impl Target {
     pub fn new(mtm: MainThreadMarker) -> Retained<Target> {
+        // SAFETY: shell.rs's objc2 rule: NSObject's `init` of a target just allocated.
         unsafe { msg_send![Target::alloc(mtm), init] }
     }
 }

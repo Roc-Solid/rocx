@@ -484,33 +484,27 @@ fmt-rust *args:
 # and for Android (with its NDK) and the iOS simulator (on macOS) where rustup has their targets; and
 # server/test's wasm module. Each one a machine can't lint is skipped, and the run says so. Clippy is
 # the cargo on PATH's when it has it (CI's), else rustup's, given clippy. CI runs it in the engine's
-# job. In a crate whose every unsafe block says why it is sound (`documented`, below), one without
-# a `// SAFETY:` comment is an error (clippy::undocumented_unsafe_blocks); `just lint-rust unsafe`
-# lists those of the other crates instead, each once, and never fails (TODO.md).
-lint-rust what="":
+# job. An unsafe block without a `// SAFETY:` comment saying why it is sound is an error
+# (clippy::undocumented_unsafe_blocks), but in the glue.
+lint-rust:
     #!/usr/bin/env bash
     set -euo pipefail
     # The policy, for every crate (here alone, not in each crate's Cargo.toml): rustc's
-    # warnings and clippy's default lints are errors, except those allowed below, each with why. A
-    # lint allowed at one place in the code says why there (`reason = "…"`). The glue
-    # (roc_platform_abi.rs) is allowed clippy's lints where its module is declared.
+    # warnings and clippy's default lints are errors, and so is an unsafe block without a
+    # `// SAFETY:` comment, except those allowed below, each with why. A lint allowed at one place in
+    # the code says why there (`reason = "…"`). The glue (roc_platform_abi.rs) is allowed clippy's
+    # lints where its module is declared.
     allowed=(
         # Types are written where they're used (a map of callbacks, a node's parts): an alias for
         # each would hide what it holds.
         clippy::type_complexity
     )
-    levels=(-D warnings)
-    [ "{{ what }}" != unsafe ] || levels=(-W clippy::undocumented_unsafe_blocks)
+    levels=(-D warnings -W clippy::undocumented_unsafe_blocks)
     for lint in "${allowed[@]}"; do levels+=(-A "$lint"); done
-    # The crates whose every unsafe block has a `// SAFETY:` comment saying why it is sound: there a
-    # block without one is an error (the glue's module allows it). The rest are in TODO.md.
-    documented=(engine web/memory web/host cli/host server/host server/test/wasm/module)
     say() { echo "just lint-rust: $*" >&2; }
     failed=()
-    if [ "{{ what }}" != unsafe ]; then
-        say "formatting"
-        just fmt-rust --check || failed+=("formatting: run \`just fmt-rust\`")
-    fi
+    say "formatting"
+    just fmt-rust --check || failed+=("formatting: run \`just fmt-rust\`")
     if ! cargo clippy --version >/dev/null 2>&1; then
         if ! command -v rustup >/dev/null && [ -x .tools/rust/cargo/bin/rustup ]; then
             export RUSTUP_HOME=$PWD/.tools/rust/rustup CARGO_HOME=$PWD/.tools/rust/cargo PATH=$PWD/.tools/rust/cargo/bin:$PATH
@@ -553,8 +547,6 @@ lint-rust what="":
         "native|aarch64-apple-ios-sim|-p rocx-ios"
     )
     skipped=()
-    found=$(mktemp)
-    trap 'rm -f "$found"' EXIT
     for run in "${runs[@]}"; do
         IFS='|' read -r dir target flags <<< "$run"
         named="$dir${flags:+ $flags}"
@@ -575,23 +567,10 @@ lint-rust what="":
                 if [ -z "$clang" ]; then skipped+=("$named: no Android NDK (native/README.md)"); continue; fi
                 env=(CC_aarch64_linux_android="$clang" AR_aarch64_linux_android="$(dirname "$clang")/llvm-ar") ;;
         esac
-        if [ "{{ what }}" = unsafe ]; then
-            env ${env[@]+"${env[@]}"} cargo clippy -q --message-format=short "${args[@]}" -- "${levels[@]}" 2>&1 | sed -n "s|^\([^ ]*\.rs:[0-9]*\):[0-9]*: warning: unsafe block missing a safety comment|$dir/\1|p" >> "$found" || true
-            continue
-        fi
         say "$named"
-        run_levels=("${levels[@]}")
-        for each in "${documented[@]}"; do
-            [ "$dir" != "$each" ] || run_levels+=(-W clippy::undocumented_unsafe_blocks)
-        done
-        env ${env[@]+"${env[@]}"} cargo clippy -q "${args[@]}" -- "${run_levels[@]}" || failed+=("$named")
+        env ${env[@]+"${env[@]}"} cargo clippy -q "${args[@]}" -- "${levels[@]}" || failed+=("$named")
     done
     for why in ${skipped[@]+"${skipped[@]}"}; do say "skipped $why"; done
-    if [ "{{ what }}" = unsafe ]; then
-        sort -u "$found"
-        say "$(sort -u "$found" | wc -l | tr -d ' ') unsafe blocks with no SAFETY comment"
-        exit 0
-    fi
     if [ ${#failed[@]} -gt 0 ]; then
         for run in "${failed[@]}"; do say "failed: $run"; done
         exit 1

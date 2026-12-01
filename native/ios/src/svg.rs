@@ -65,6 +65,7 @@ fn path(d: &str) -> objc2_core_foundation::CFRetained<CGMutablePath> {
     while at < tokens.len() {
         let op = tokens[at];
         let n = |k: usize| number(at + 1 + k);
+        // SAFETY: shell.rs's objc2 rule: a path of ours, points by value, and no transform (null).
         unsafe {
             match op {
                 "M" => CGMutablePath::move_to_point(p, null, n(0), n(1)),
@@ -148,6 +149,7 @@ impl Drawing {
                         CGContext::set_line_cap(c, *cap);
                         CGContext::set_line_join(c, *join);
                         if dash.len() >= 2 {
+                            // SAFETY: `dash.len()` lengths at `dash.as_ptr()`, read during the call.
                             unsafe {
                                 CGContext::set_line_dash(c, *offset, dash.as_ptr(), dash.len())
                             };
@@ -166,6 +168,10 @@ impl Drawing {
                     let attributed =
                         CFMutableAttributedString::new(None, 0).expect("an attributed string");
                     let length = text.encode_utf16().count() as CFIndex;
+                    // SAFETY: shell.rs's objc2 rule: the new string's empty range replaced by the
+                    // text, then its whole range (`length`, in UTF-16 units) given CoreText's
+                    // attribute names (constants it never changes) with values of their types: the
+                    // font, a UIFont, toll-free bridged with CTFont, and a CGColor.
                     unsafe {
                         CFMutableAttributedString::replace_string(
                             Some(&attributed),
@@ -188,7 +194,9 @@ impl Drawing {
                             Some(&colour),
                         );
                     }
+                    // SAFETY: shell.rs's objc2 rule: a line of the attributed string.
                     let line = unsafe { CTLine::with_attributed_string(&attributed) };
+                    // SAFETY: null out-pointers, which CoreText takes as "not wanted".
                     let width = unsafe {
                         line.typographic_bounds(
                             std::ptr::null_mut(),
@@ -206,6 +214,7 @@ impl Drawing {
                         CGAffineTransform { a: 1.0, b: 0.0, c: 0.0, d: -1.0, tx: 0.0, ty: 0.0 },
                     );
                     CGContext::set_text_position(c, x + dx, *y);
+                    // SAFETY: the drawing's context, alive while the view draws.
                     unsafe { line.draw(context) };
                 }
             }

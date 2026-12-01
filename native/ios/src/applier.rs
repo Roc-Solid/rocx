@@ -218,6 +218,7 @@ fn check(
         CGSize::new(size - stroke, size - stroke),
     );
     let corner = if radio { (size - stroke) / 2.0 } else { size * 2.0 / 13.0 };
+    // SAFETY: shell.rs's objc2 rule: a rectangle and corners by value, and no transform (null).
     let shape = unsafe {
         objc2_core_graphics::CGPath::with_rounded_rect(rect, corner, corner, std::ptr::null())
     };
@@ -415,6 +416,8 @@ impl Applier {
                 field.setBorderStyle(UITextBorderStyle::None);
                 field.setAutocapitalizationType(UITextAutocapitalizationType::None);
                 field.setAutocorrectionType(UITextAutocorrectionType::No);
+                // SAFETY: shell.rs's objc2 rule: each action is `Target`'s, taking the field; the
+                // field keeps its target weakly, and the target lives as long as the app.
                 unsafe {
                     field.addTarget_action_forControlEvents(
                         Some(&self.target),
@@ -450,6 +453,8 @@ impl Applier {
                 });
                 area.textContainer().setLineFragmentPadding(0.0);
                 area.setAutocapitalizationType(UITextAutocapitalizationType::None);
+                // SAFETY: shell.rs's objc2 rule: the delegate, kept weakly, is the app's `Target`,
+                // which outlives the view.
                 unsafe { area.setDelegate(Some(ProtocolObject::from_ref(&*self.target))) };
                 Retained::into_super(Retained::into_super(area))
             }
@@ -868,6 +873,7 @@ impl Applier {
         if !holes.is_empty() {
             let mask = CAShapeLayer::new();
             let path = objc2_core_graphics::CGMutablePath::new();
+            // SAFETY: shell.rs's objc2 rule: a path of ours, a rectangle, and no transform (null).
             unsafe {
                 objc2_core_graphics::CGMutablePath::add_rect(Some(&path), std::ptr::null(), bounds)
             };
@@ -876,6 +882,7 @@ impl Applier {
                     self.views.get(hole).filter(|view| view.window().is_some() && !view.isHidden())
                 {
                     let cut = view.convertRect_toView(view.bounds(), Some(&self.stage));
+                    // SAFETY: as above.
                     unsafe {
                         objc2_core_graphics::CGMutablePath::add_rect(
                             Some(&path),
@@ -886,7 +893,9 @@ impl Applier {
                 }
             }
             mask.setPath(Some(&path));
+            // SAFETY: Core Animation's constant, set before any code runs and never changed.
             mask.setFillRule(unsafe { kCAFillRuleEvenOdd });
+            // SAFETY: shell.rs's objc2 rule: a shape layer of ours as the picture's mask.
             unsafe { picture.layer().setMask(Some(&mask)) };
         }
         self.stage.addSubview(&picture);

@@ -5,6 +5,14 @@
 //! own), and drawn as measured. The host's layout asks the size (`measure`: at most a width, on as
 //! few lines as it can, or as narrow as its words let it), which is what is drawn: Android's
 //! TextBox does the same with a StaticLayout.
+//!
+//! # Safety
+//!
+//! objc2 marks CoreText's and UIKit's calls unsafe where their types can't say all they need (see
+//! shell.rs's header): here each is made on the main thread, on objects alive for the call (held in
+//! a `Retained` or `CFRetained`), with a range inside the string it indexes (`0..length`, in UTF-16
+//! units, as CoreText counts), out-pointers to locals or null where CoreText takes null, and an
+//! attribute's value of the type CoreText documents for its name.
 
 use crate::paint;
 use objc2::rc::Retained;
@@ -25,9 +33,16 @@ use std::collections::HashMap;
 use std::ffi::c_void;
 use std::ptr::NonNull;
 
-/// A CF object as the CFType CoreText's attributes take (UIFont is a CTFont on iOS).
-fn cf<T: ?Sized>(object: &T) -> &CFType {
-    unsafe { &*(object as *const T as *const CFType) }
+/// A CF object as the CFType CoreText's attributes take.
+fn cf<T: AsRef<CFType> + ?Sized>(object: &T) -> &CFType {
+    object.as_ref()
+}
+
+/// A font as the CFType CoreText's attributes take: a UIFont is a CTFont on iOS.
+fn font_cf(font: &UIFont) -> &CFType {
+    // SAFETY: UIFont is toll-free bridged with CTFont on iOS (Apple's documentation), so a UIFont
+    // is a CF object, which `CFType` is objc2's type for; the reference keeps the font's lifetime.
+    unsafe { &*(font as *const UIFont as *const CFType) }
 }
 
 thread_local! {
@@ -63,15 +78,18 @@ pub fn font(size: f64, weight: i32, italic: bool, family: &str, tabular: bool) -
         _ => UIFont::systemFontOfSize_weight(size, w),
     };
     if family == "serif" || italic {
+        // SAFETY: shell.rs's objc2 rule: a font's descriptor, on the main thread.
         let mut descriptor = unsafe { made.fontDescriptor() };
+        // SAFETY: UIKit's constant, set before any code runs and never changed.
+        let serif_design = unsafe { UIFontDescriptorSystemDesignSerif };
         if family == "serif"
-            && let Some(serif) =
-                descriptor.fontDescriptorWithDesign(unsafe { UIFontDescriptorSystemDesignSerif })
+            && let Some(serif) = descriptor.fontDescriptorWithDesign(serif_design)
         {
             descriptor = serif;
         }
         if italic
             && let Some(slanted) = descriptor.fontDescriptorWithSymbolicTraits(
+                // SAFETY: shell.rs's objc2 rule: a descriptor's traits, on the main thread.
                 unsafe { descriptor.symbolicTraits() }
                     | UIFontDescriptorSymbolicTraits::TraitItalic,
             )
@@ -223,6 +241,7 @@ impl Text {
         let utf16: Vec<u16> = raw.encode_utf16().collect();
         let length = utf16.len();
         let attributed = CFMutableAttributedString::new(None, 0).expect("an attributed string");
+        // SAFETY: the empty range of a new string, replaced by a CFString alive for the call.
         unsafe {
             CFMutableAttributedString::replace_string(
                 Some(&attributed),
@@ -236,6 +255,9 @@ impl Text {
         let family = self.prop("style.fontFamily").unwrap_or("sans").to_string();
         let tabular = self.prop("style.tabular") == Some("true");
         let all = CFRange { location: 0, length: length as CFIndex };
+        // SAFETY: each call below passes a range inside the string (`all`, or a run's, clamped to
+        // `length`) and a value of the type CoreText documents for the name: a CTFont for the
+        // font, a CGColor for colours, a CFNumber for kerning and underline, a CTRunDelegate.
         let set = |range: CFRange, name: &CFString, value: &CFType| unsafe {
             CFMutableAttributedString::set_attribute(
                 Some(&attributed),
@@ -244,21 +266,30 @@ impl Text {
                 Some(value),
             )
         };
+        // SAFETY: CoreText's attribute names, constants it sets before any code runs and never
+        // changes.
+        let (font_name, colour_name, kern_name, underline_name, background_name, delegate_name) = unsafe {
+            (
+                kCTFontAttributeName, kCTForegroundColorAttributeName, kCTKernAttributeName,
+                kCTUnderlineStyleAttributeName, kCTBackgroundColorAttributeName,
+                kCTRunDelegateAttributeName,
+            )
+        };
         let base_font = font(size, weight, italic, &family, tabular);
         let colour = paint::cg(self.prop("style.color").unwrap_or("#ff000000"))
             .unwrap_or_else(|| objc2_core_graphics::CGColor::new_srgb(0.0, 0.0, 0.0, 1.0));
         let mut strikes = Vec::new();
         if length > 0 {
-            set(all, unsafe { kCTFontAttributeName }, cf(&*base_font));
-            set(all, unsafe { kCTForegroundColorAttributeName }, cf(&*colour));
+            set(all, font_name, font_cf(&base_font));
+            set(all, colour_name, cf(&*colour));
             if let Some(spacing) =
                 self.prop("style.letterSpacing").and_then(|s| s.parse::<f64>().ok())
             {
-                set(all, unsafe { kCTKernAttributeName }, cf(&*CFNumber::new_f64(spacing)));
+                set(all, kern_name, cf(&*CFNumber::new_f64(spacing)));
             }
             let decoration = self.prop("style.decoration").unwrap_or("");
             if decoration.contains("underline") {
-                set(all, unsafe { kCTUnderlineStyleAttributeName }, cf(&*CFNumber::new_i32(1)));
+                set(all, underline_name, cf(&*CFNumber::new_i32(1)));
             }
             if decoration.contains("line-through") {
                 let colour = decoration
@@ -299,27 +330,23 @@ impl Text {
                         run_family.unwrap_or(&family),
                         run_tabular || tabular,
                     );
-                    set(range, unsafe { kCTFontAttributeName }, cf(&*made));
+                    set(range, font_name, font_cf(&made));
                 }
                 if let Some(run_size) = run_size {
                     sizes.push((start, end, run_size));
                 }
                 if let Some(spacing) = num(run.get("spacing")) {
-                    set(range, unsafe { kCTKernAttributeName }, cf(&*CFNumber::new_f64(spacing)));
+                    set(range, kern_name, cf(&*CFNumber::new_f64(spacing)));
                 }
                 if let Some(colour) = text_of(run.get("color")).and_then(paint::cg) {
-                    set(range, unsafe { kCTForegroundColorAttributeName }, cf(&*colour));
+                    set(range, colour_name, cf(&*colour));
                 }
                 if let Some(background) = text_of(run.get("bg")).and_then(paint::cg) {
-                    set(range, unsafe { kCTBackgroundColorAttributeName }, cf(&*background));
+                    set(range, background_name, cf(&*background));
                 }
                 if let Some(deco) = text_of(run.get("deco")) {
                     if deco.contains("underline") {
-                        set(
-                            range,
-                            unsafe { kCTUnderlineStyleAttributeName },
-                            cf(&*CFNumber::new_i32(1)),
-                        );
+                        set(range, underline_name, cf(&*CFNumber::new_i32(1)));
                     }
                     if deco.contains("line-through") {
                         let colour = deco
@@ -341,13 +368,20 @@ impl Text {
                     // bits are the delegate's reference, a pointer never followed).
                     let bits = (gap.max(0.0).to_bits() >> 1 << 1).max(2) as usize;
                     if let Some(delegate) =
-                        unsafe { CTRunDelegate::new(NonNull::from(&GAP), bits as *mut c_void) }
+                        // SAFETY: `GAP` is a static's callbacks (version 1, no dealloc), alive for
+                        // good; the reference is the gap's bits, which the callbacks read as a
+                        // number and never follow.
+                        unsafe {
+                            CTRunDelegate::new(NonNull::from(&GAP), bits as *mut c_void)
+                        }
                     {
-                        set(range, unsafe { kCTRunDelegateAttributeName }, cf(&*delegate));
+                        set(range, delegate_name, cf(&*delegate));
                     }
                 }
             }
         }
+        // SAFETY: a typesetter of the attributed string, alive for the call (the typesetter keeps
+        // its own copy).
         let typesetter = unsafe { CTTypesetter::with_attributed_string(&attributed) };
         Built { attributed, typesetter, length, utf16, links, strikes, sizes, size }
     }
@@ -369,11 +403,13 @@ impl Text {
         let mut start = 0usize;
         let wrap = width.unwrap_or(1.0e7).max(1.0);
         while start < built.length {
+            // SAFETY: `start` is inside the string (`< length`).
             let mut count =
                 unsafe { built.typesetter.suggest_line_break(start as CFIndex, wrap) } as usize;
             if count == 0 {
                 count = 1;
             }
+            // SAFETY: the range CoreText suggested from `start` (at least one unit), inside the string.
             let mut line = unsafe {
                 built
                     .typesetter
@@ -383,6 +419,7 @@ impl Text {
                 max_lines.is_some_and(|max| lines.len() + 1 == max) && start + count < built.length;
             if (last || (ellipsis && width.is_some())) && ellipsis {
                 // What doesn't fit is cut with an ellipsis, in the look of the line's first run.
+                // SAFETY: from `start` to the string's end, inside it.
                 let rest = unsafe {
                     built.typesetter.line(CFRange {
                         location: start as CFIndex,
@@ -390,8 +427,11 @@ impl Text {
                     })
                 };
                 let mut range = CFRange { location: 0, length: 0 };
+                // SAFETY: `start` is inside the string; `range` is a local, written by the call.
                 let attributes =
                     unsafe { built.attributed.attributes(start as CFIndex, &mut range) };
+                // SAFETY: a new attributed string of a CFString and the attributes just read (a
+                // dictionary CoreText made, alive for the call).
                 let dots = unsafe {
                     CFAttributedString::new(
                         None,
@@ -399,7 +439,9 @@ impl Text {
                         attributes.as_deref(),
                     )
                 };
+                // SAFETY: a line of the attributed string, alive for the call.
                 let token = dots.map(|dots| unsafe { CTLine::with_attributed_string(&dots) });
+                // SAFETY: a line, a width and an ellipsis line (or none), all alive for the call.
                 if let Some(cut) = unsafe {
                     rest.truncated_line(
                         width.unwrap_or(wrap),
@@ -414,7 +456,9 @@ impl Text {
                 }
             }
             let (mut ascent, mut descent, mut leading) = (0.0, 0.0, 0.0);
+            // SAFETY: out-pointers to three locals.
             let full = unsafe { line.typographic_bounds(&mut ascent, &mut descent, &mut leading) };
+            // SAFETY: a line alive for the call.
             let trailing = unsafe { line.trailing_whitespace_width() };
             let biggest = built
                 .sizes
@@ -469,12 +513,14 @@ impl Text {
                 at += 1;
             }
             if at > start {
+                // SAFETY: a word's range, `start..at`, inside the string.
                 let line = unsafe {
                     built.typesetter.line(CFRange {
                         location: start as CFIndex,
                         length: (at - start) as CFIndex,
                     })
                 };
+                // SAFETY: null out-pointers, which CoreText takes as "not wanted".
                 let width = unsafe {
                     line.typographic_bounds(
                         std::ptr::null_mut(),
@@ -549,15 +595,18 @@ impl Text {
                 };
             let baseline = y + line.baseline;
             CGContext::set_text_position(c, x, baseline);
+            // SAFETY: the drawing's context, alive while the view draws (its `drawRect:`).
             unsafe { line.line.draw(context) };
             for (start, end, colour, size) in &strikes {
                 let (from, to) = ((*start).max(line.start), (*end).min(line.start + line.length));
                 if from >= to {
                     continue;
                 }
+                // SAFETY: an index inside the line's range; a null secondary offset, not wanted.
                 let x1 = x + unsafe {
                     line.line.offset_for_string_index(from as CFIndex, std::ptr::null_mut())
                 };
+                // SAFETY: as above.
                 let x2 = x + unsafe {
                     line.line.offset_for_string_index(to as CFIndex, std::ptr::null_mut())
                 };
@@ -586,6 +635,7 @@ impl Text {
         let mut y = top;
         for line in &laid.lines {
             if point.y >= y && point.y < y + line.height {
+                // SAFETY: a point, by value; the line alive for the call.
                 let index = unsafe {
                     line.line.string_index_for_position(CGPoint::new(point.x - left, 0.0))
                 } as usize;
@@ -622,6 +672,7 @@ impl Text {
                 };
                 let x = left
                     + shift
+                    // SAFETY: an index inside the string; a null secondary offset, not wanted.
                     + unsafe {
                         line.line.offset_for_string_index(middle as CFIndex, std::ptr::null_mut())
                     };

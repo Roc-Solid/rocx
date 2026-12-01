@@ -183,7 +183,7 @@ them, what the build makes, and which decisions still hold.
 | `just dev [port]` | The docs site at http://localhost:8080: its native server answers each page; it is rebuilt, restarted and reloaded on save |
 | `just check` | Checks formatting and that no package is copied into an app by hand (`test/no-copies.test.mjs`), then type-checks the site's two programs (errors at `.rocx` lines; its prepare step refuses `Html.source_text` in its hand-written Roc) and checks every example app and every package's example (`rocx check`: `just examples-check`) |
 | `just test` | Everything, in four parts: `just test-rocx` (the transpiler, routing, the `rocx` commands, every Roc module's `expect`s), `just test-web` (the hosts' shared memory, `web/memory`; the browser platform in Node and in both browser engines; the docs site in both), `just test-server` (the server platform, the packages' own test suites and examples, packages/headless, and `rocx new`'s template on each database), `just test-engine` (the Rust crates' own tests: rocx-engine's, the server's and the CLI's hosts', the phones') |
-| `just lint-rust` | That every Rust crate is formatted (`just fmt-rust --check`), then clippy on every Rust crate, each with the targets and features it is built with, its tests too, every warning an error ([Tests](#tests)); `just lint-rust unsafe` lists the unsafe blocks with no `// SAFETY:` comment |
+| `just lint-rust` | That every Rust crate is formatted (`just fmt-rust --check`), then clippy on every Rust crate, each with the targets and features it is built with, its tests too, every warning an error, an unsafe block without a `// SAFETY:` comment too ([Tests](#tests)) |
 | `just examples [name…]` | Builds, checks and tests every example app, or the ones named |
 | `just examples-release [name…]` | Every example app and package example as it is deployed: `rocx build`, then its tests against a server built `--opt=speed` (`ROCX_TEST_OPT=speed`), where compiler bugs a dev build hides show. Run it before a compiler pin bump |
 | `just fmt` | Formats the Roc in every `.rocx` file and hand-written `.roc` file |
@@ -503,10 +503,9 @@ just test
   the iOS simulator when their targets are installed (Android with its NDK, iOS on macOS; it says
   which it skipped), and their tests. rustc's warnings and clippy's default lints are errors; the
   recipe holds the few allowed everywhere, each with why, and a lint allowed in one place says why
-  there (`reason = "…"`). In a crate whose unsafe blocks each say why they are sound (the recipe's
-  `documented`; TODO.md has the rest), one without a `// SAFETY:` comment is an error too. It isn't
-  part of `just check` (a worktree's first run builds the crates'
-  dependencies for clippy: a minute or more, and 1.5 GB); a change to Rust runs it.
+  there (`reason = "…"`). An unsafe block without a `// SAFETY:` comment saying why it is sound is
+  an error too, but in the glue. It isn't part of `just check` (a worktree's first run builds the
+  crates' dependencies for clippy: a minute or more, and 1.5 GB); a change to Rust runs it.
 - `just conformance` (`test/conformance/`) runs web/test's pages step by step on each target: the
   browser on the engine in Chromium and in Gecko, and the phone's engine through
   the phones' runner (`native/mac`, on macOS or Linux), comparing the documents after each step with
