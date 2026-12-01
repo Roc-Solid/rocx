@@ -469,18 +469,21 @@ None known.
   a file server, but not its `after`, which would close it. Seen running test/'s files with a
   pattern (`--test-name-pattern="rocx agents"`); a file with a server in its `before` may do the same.
 
-- **The channels backlog test failed once on CI** (`just test-server`, "channels: a subscriber behind
-  its channel's backlog hears resync (and on_open!'s) instead of what it missed; latest-wins messages
-  replace each other…", on master 427df38, 2026-11-29; it passed on the next run, e5a53b0): find what it
-  waits on by time, as the other channels tests were made to wait on what they check.
-- **The channels "an open stream holds no thread" test hangs under load**
+- **The channels "an open stream holds no thread" test hung under load**
   (`server/test/server.test.mjs`, 40 streams on `--roc-threads 2`): twice on 2026-11-25 it never
-  finished (12 minutes, the server idle), once in a full run just after `just check` (load 11 to
-  14), once alone beside the site's tests (load about 4); alone on a quiet machine it passes in 1.5
-  to 2.7 s, on master and on the perf branch. Since 2026-11-29 it has a time limit, and a stream's
-  next event that doesn't come in 15 s fails the test saying which stream waited and what it had
-  heard: the next hang says where it waits (a stream's `next()`, or a request a busy Roc thread
-  never answers). Its cause is still to find.
+  finished (12 minutes, the server idle). An idle server and a test that never ends is what a lost
+  SIGTERM looked like (a stop sent as the server said it listens, fixed on 2026-12-01: lib.rs's
+  `run`), but this test stops its server long after it starts, so that may not be it. It hasn't
+  failed in CI's 25 master runs since it got its time limit (2026-11-29), and a stream's next event
+  that doesn't come in 15 s fails it saying which stream waited, and servers.mjs kills a server
+  that doesn't stop: if it comes back, it fails saying where. Its cause is still to find.
+- **The server's HTTP client may open a second connection for a request right after another**
+  (`server/host/src/client.rs`): a connection goes back to the pool from a task spawned when its
+  answer is sent (`checkin`), once hyper says it is ready again, so a request made as soon as the
+  last one's body is read finds none idle while that task waits for a thread, and connects anew.
+  server.test.mjs's "http: connections are kept alive…" ("five requests, one after another: one
+  connection") failed once on a loaded Linux machine (2026-12-01), never on CI. `fetch`, which reads
+  the body whole, could await the connection's return before it answers.
 
 - **`server/test/server.test.mjs` is 156 tests on one server** (4,500 lines, one SMTP stand-in,
   one `server/test/app/main.roc` of 2,800), and `web/test/platform.test.mjs` 47 tests in 3,200

@@ -29,7 +29,7 @@
 // always, and on S3 too when STORAGE_URL is set (a bucket the tests may write to: rustfs or MinIO
 // in Docker, say, with a bucket made, `s3://KEY:SECRET@127.0.0.1:9000/BUCKET?style=path&tls=no`);
 // its objects are under a run's own prefix.
-import { test, before, after } from "node:test";
+import { test, before, after, afterEach } from "node:test";
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
 import { createCipheriv, createDecipheriv, createECDH, createHash, createHmac, createPublicKey, hkdfSync, randomBytes, verify as cryptoVerify } from "node:crypto";
@@ -151,6 +151,25 @@ const until = async (check, ms = 5000) => {
  * as when other tests use it at once), so a count read twice, 200 ms apart, could be in the middle
  * of one, and a loop checked against it found fewer allocations once it had ended. */
 const settled = async () => (await until(async () => (await live()) === baseline)) && baseline;
+
+/** What Roc held as each test ended (`afterEach`): its name, the count, and whether that was the
+ * baseline. So a check that finds more than the baseline can say since which test the count stayed
+ * above it, which is where the leak is, rather than only fail in whichever later test checks. */
+const counts = [];
+afterEach(async (context) => {
+	if (skip || !server) return;
+	const count = await live().catch(() => NaN);
+	counts.push({ name: context.name, count, clean: count === baseline });
+});
+
+/** For a check's message: the tests since the last that ended at the baseline, each with the count
+ * it ended with (the first of them is where Roc began to hold more); or that none did before this. */
+function heldSince() {
+	const since = counts.slice(counts.findLastIndex((each) => each.clean) + 1);
+	if (!since.length) return "every test before this one ended at the baseline: this one holds it";
+	const named = since.slice(0, 6).map(({ name, count }) => `${count} after "${name.length > 70 ? `${name.slice(0, 70)}…` : name}"`);
+	return `above the baseline since "${since[0].name}" (${named.join(", ")}${since.length > 6 ? `, and ${since.length - 6} more` : ""})`;
+}
 
 /** The events on a server's log so far, each line parsed: with `ROCX_LOG` unset and stderr a pipe,
  * the log is JSON, an object a line (a line still arriving isn't one yet). */
@@ -402,7 +421,7 @@ test("a crash, an overflow, or a crash after allocating is a 500; the server goe
 	assert.deepEqual(new Set(answers), new Set([500]));
 	assert.equal(await text("/"), "Hello from Roc, natively.");
 	// The background loops (workers, the cron ticker) allocate for a moment now and then: wait for them to settle.
-	assert.equal(await until(async () => (await live()) === baseline), true, `every crash freed what its call had allocated: ${await live()} allocations, ${baseline} once started`);
+	assert.equal(await until(async () => (await live()) === baseline), true, `every crash freed what its call had allocated: ${await live()} allocations, ${baseline} once started; ${heldSince()}`);
 });
 
 test("a stream is a loop: each event sent as it is made, then `end`; it stops when its client goes", { skip }, async () => {
@@ -414,7 +433,7 @@ test("a stream is a loop: each event sent as it is made, then `end`; it stops wh
 	assert.equal(await text("/list"), "data: a\n\ndata: b\n\ndata: c\n\nevent: end\ndata: \n\n", "Events.from_list, a loop too");
 
 	const before = await settled();
-	assert.equal(before, baseline, "nothing held before the stream");
+	assert.equal(before, baseline, `nothing held before the stream: ${await live()} allocations, ${baseline} once started; ${heldSince()}`);
 	const gone = new AbortController();
 	const ticks = await listen("/ticks", gone.signal);
 	assert.equal(await ticks.next(), "tick 0");
@@ -425,7 +444,7 @@ test("a stream is a loop: each event sent as it is made, then `end`; it stops wh
 	const crashed = await get("/stream-crash");
 	assert.equal(await crashed.text(), "data: step 0\n\ndata: step 1\n\n", "a crash ends the stream");
 	await logsEvent({ level: "error", msg: "rocx server: a stream crashed", error: /a stream's third step/ });
-	assert.equal(await settled(), before, "and frees all it held, from before it began too");
+	assert.equal(await settled(), before, `and frees all it held, from before it began too: ${await live()} allocations, ${baseline} once started; ${heldSince()}`);
 });
 
 test("an open stream holds up nothing else: many sleep at once, and pages are answered meanwhile", { skip }, async () => {
@@ -651,7 +670,7 @@ test("bytes: a body is the bytes as they came (16 MiB of them at most), read as 
 	assert.equal(head.headers.get("content-type"), "application/octet-stream");
 	assert.equal((await head.arrayBuffer()).byteLength, 0);
 
-	assert.equal(await until(async () => (await live()) === baseline), true, `the bodies, each way, were let go of: ${await live()} allocations, ${baseline} once started`);
+	assert.equal(await until(async () => (await live()) === baseline), true, `the bodies, each way, were let go of: ${await live()} allocations, ${baseline} once started; ${heldSince()}`);
 });
 
 test("endpoints: a body is read when it says it is JSON or a form; an upload of any other type is the handler's to read, as it came", { skip }, async () => {
@@ -669,7 +688,7 @@ test("endpoints: a body is read when it says it is JSON or a form; an upload of 
 	assert.equal(plain.status, 415, "JSON that doesn't say so isn't read");
 	assert.equal(await plain.text(), "POST /endpoint/shout reads JSON (application/json) or a form, not text/plain");
 	assert.equal((await shout('{"word":', "application/json")).status, 400, "JSON that isn't");
-	assert.equal(await until(async () => (await live()) === baseline), true, `the uploads were let go of: ${await live()} allocations, ${baseline} once started`);
+	assert.equal(await until(async () => (await live()) === baseline), true, `the uploads were let go of: ${await live()} allocations, ${baseline} once started; ${heldSince()}`);
 });
 
 test("endpoints: a failure on the server's side (Failed, Server.failed!) is a plain 500, its why on the log alone, with the request's path, method and route", { skip }, async () => {
@@ -763,7 +782,7 @@ test("endpoints: a form with files (multipart, D-054) is read as a form, a file'
 	big.append("photo", new Blob([randomBytes(17 * MiB)], { type: "image/png" }), "big.png");
 	const refused = await get("/endpoint/photo", { method: "POST", body: big, headers: { accept: "application/json", "x-rocx-submission": "1" } });
 	assert.deepEqual([refused.status, await refused.text()], [413, "the request's body is too large"]);
-	assert.equal(await until(async () => (await live()) === baseline), true, `the uploads were let go of: ${await live()} allocations, ${baseline} once started`);
+	assert.equal(await until(async () => (await live()) === baseline), true, `the uploads were let go of: ${await live()} allocations, ${baseline} once started; ${heldSince()}`);
 });
 
 // ---- Forward ----
@@ -866,7 +885,7 @@ test("forward: a body fetched from another server and sent on as it comes, never
 		const big = await get(at("/big"));
 		assert.equal(big.headers.get("content-length"), String(40 * MiB));
 		assert.equal(sha256(Buffer.from(await big.arrayBuffer())), upstream.bigSha);
-		assert.equal(await until(async () => (await live()) === baseline), true, `Roc held none of it: ${await live()} allocations, ${baseline} once started`);
+		assert.equal(await until(async () => (await live()) === baseline), true, `Roc held none of it: ${await live()} allocations, ${baseline} once started; ${heldSince()}`);
 	} finally {
 		await upstream.close();
 	}
@@ -903,7 +922,7 @@ test("forward: an error upstream is its status and reason, never its body; a bod
 		);
 		const refused = await get(`/forward?url=${encodeURIComponent("ftp://127.0.0.1/file")}`);
 		assert.equal(refused.status, 502, "a URL that isn't http's");
-		assert.equal(await until(async () => (await live()) === baseline), true, `nothing held: ${await live()} allocations, ${baseline} once started`);
+		assert.equal(await until(async () => (await live()) === baseline), true, `nothing held: ${await live()} allocations, ${baseline} once started; ${heldSince()}`);
 	} finally {
 		await upstream.close();
 	}
@@ -1160,10 +1179,22 @@ test("jobs: a job of a kind the app doesn't list (another app's, sharing the dat
 });
 
 test("cron: a job every second, queued by its schedule and run by a worker", { skip: skipDb }, async () => {
+	const since = Math.max(0, ...(await jobRows("kind=tick&limit=1")).map((row) => row.id));
 	const first = Number(await text("/jobs/ticks"));
-	await new Promise((resolve) => setTimeout(resolve, 2200));
-	const then = Number(await text("/jobs/ticks"));
-	assert.ok(then - first >= 2 && then - first <= 3, `${then - first} ticks in 2.2 s`);
+	// Two more ticks in the job log, each written by a worker running the job: when is the
+	// machine's (a busy one runs them late). That they are a second apart is the schedule's: each job
+	// it queues is keyed by the second it was due (`cron:<its name>:<second>`), one for every second.
+	assert.ok(await until(async () => Number(await text("/jobs/ticks")) >= first + 2, 10_000 * SCALE), "two ticks run");
+	const due = (await text("/jobs/list?kind=tick&limit=50"))
+		.split("\n")
+		.filter((line) => Number(line.split(" ")[0]) > since)
+		.map((line) => Number(/ cron:tick [^:]*:(\d+) /.exec(line)?.[1]))
+		.sort((a, b) => a - b);
+	assert.ok(due.length >= 2, `the ticks queued since: ${due}`);
+	assert.ok(
+		due.every((second, i) => i === 0 || second === due[i - 1] + 1),
+		`one for each second, none skipped and none twice: ${due}`,
+	);
 });
 
 /** The jobs a list of the app's (`/jobs/list?…`) shows: `id kind state tried/attempts key error` each. */
@@ -1212,7 +1243,7 @@ test("jobs: a time limit cuts a run off at its next wait (Postgres, another serv
 		assert.equal(await until(async () => (await text("/jobs/sleepers")) === "0"), true, "the statements were cancelled");
 		const answers = await Promise.all(Array.from({ length: 20 }, () => text("/sleep")));
 		assert.deepEqual(new Set(answers), new Set(["slept"]));
-		assert.equal(await settled(), before, "what the runs allocated was freed");
+		assert.equal(await settled(), before, `what the runs allocated was freed: ${await live()} allocations, ${baseline} once started; ${heldSince()}`);
 	} finally {
 		for (const socket of sockets) socket.destroy();
 		await Promise.all([node.close(), new Promise((resolve) => silent.close(resolve))]);
@@ -1235,7 +1266,7 @@ test("jobs: a time limit cuts off Roc that never waits (D-057): a loop on number
 	assert.deepEqual(new Set(answers), new Set(["slept"]));
 	assert.equal(await post(`/jobs/slow?run=${run}afterloops&on=none`), "queued");
 	assert.equal(await finished(`${run}afterloops`), "done 1 ");
-	assert.equal(await settled(), before, "what the runs allocated was freed");
+	assert.equal(await settled(), before, `what the runs allocated was freed: ${await live()} allocations, ${baseline} once started; ${heldSince()}`);
 });
 
 test("jobs: the interrupt signals the server's own Roc thread alone (D-057): a shell that runs the server, trapping SIGURG, and this test's process hear none while a job that loops forever is cut off", { skip: skipDb }, async () => {
@@ -3039,8 +3070,10 @@ test("storage (memory): gone when the server stops; a signed link that has expir
 		assert.equal((await fetch(link)).status, 200);
 		const expired = link.replace(/expires=\d+/, "expires=1000");
 		assert.equal((await fetch(expired)).status, 403, "its expiry changed: its signature no longer fits");
-		await new Promise((resolve) => setTimeout(resolve, 2100));
-		assert.deepEqual([(await fetch(link)).status, await (await fetch(link)).text()], [403, "This link has expired."]);
+		// Its second runs out: refused from then on, saying why.
+		assert.ok(await until(async () => (await fetch(link)).status === 403, 5000 * SCALE), "refused once its second is out");
+		const late = await fetch(link);
+		assert.deepEqual([late.status, await late.text()], [403, "This link has expired."]);
 	} finally {
 		await first.stop();
 	}
@@ -3597,7 +3630,7 @@ test("channels: a check that starts failing ends its subscription at the next be
 	assert.equal(await text("/clock/publish", { method: "POST" }), "published");
 	assert.equal((await stream.next()).url, "/clock", "the stream goes on, without the ended channel");
 	gone.abort();
-	assert.equal(await until(async () => (await live()) === baseline), true, `the streams' checks and hooks held nothing: ${await live()} allocations, ${baseline} once started`);
+	assert.equal(await until(async () => (await live()) === baseline), true, `the streams' checks and hooks held nothing: ${await live()} allocations, ${baseline} once started; ${heldSince()}`);
 });
 
 test("channels: a subscriber behind its channel's backlog hears resync (and on_open!'s) instead of what it missed; latest-wins messages replace each other, with no resync", { skip }, async () => {
@@ -3607,11 +3640,10 @@ test("channels: a subscriber behind its channel's backlog hears resync (and on_o
 		const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
 		let text_ = "";
 		while (!text_.includes("welcome")) text_ += (await reader.read()).value;
-		// 2000 of 4 KB each, published while the stream isn't read: far more than its backlog and
-		// buffers. Latest-wins ones 16 KB each: Linux's sockets on loopback grow to some MB, and with
-		// 4 KB 1,245 of 2,000 came, few enough replaced (the ordered ones, as big, fell behind twice).
-		const size = latest ? 16000 : 4000;
-		assert.equal(await text(`/news/flood?org=acme&count=2000&size=${size}${latest ? "&latest=yes" : ""}`, { method: "POST" }), "flooded");
+		// 2000 of 16 KB each (32 MB), published while the stream isn't read: far more than its
+		// backlog, its queues and the sockets' buffers, which on Linux's loopback grow to some MB
+		// (with 4 KB each, 8 MB, CI's runners took in all but about 120 of the 2,000: barely behind).
+		assert.equal(await text(`/news/flood?org=acme&count=2000&size=16000${latest ? "&latest=yes" : ""}`, { method: "POST" }), "flooded");
 		// Read until the last comes (the stream beats meanwhile, so it is never quiet for long).
 		const last = /"n":2000[,}].*\n\n/;
 		const deadline = Date.now() + 10_000;
@@ -3622,21 +3654,46 @@ test("channels: a subscriber behind its channel's backlog hears resync (and on_o
 			text_ += read.value;
 		}
 		gone.abort();
-		// Whole events only: the last may still be arriving.
-		const events = text_.split("\n\n").slice(0, -1).filter((block) => block.startsWith("event: "));
-		const messages = events.filter((block) => block.startsWith("event: message")).map((block) => JSON.parse(block.split("\n")[2].slice(6)).n);
-		return { resyncs: events.filter((block) => block.startsWith("event: resync")).length, messages };
+		// Whole events only: the last may still be arriving. What it heard, in order: "resync", 0 for
+		// on_open!'s welcome, and each flooded message's n.
+		return text_
+			.split("\n\n")
+			.slice(0, -1)
+			.filter((block) => /^event: (resync|message)\n/.test(block))
+			.map((block) => (block.startsWith("event: resync") ? "resync" : JSON.parse(block.split("\n")[2].slice(6)).n));
+	};
+	/** Whether `heard` went in order, each n the one after the last unless a resync came between
+	 * them: none sent twice, none missed without a resync. Each resync followed by on_open!'s welcome. */
+	const inTurn = (heard) => {
+		let last = 0;
+		let resynced = false;
+		for (const [i, each] of heard.entries()) {
+			if (each === "resync") {
+				// (The last heard may have come as the reading stopped, before its welcome.)
+				if (i + 1 < heard.length) assert.equal(heard[i + 1], 0, `on_open!'s welcome after the resync at ${i}`);
+				resynced = true;
+			} else if (each > 0) {
+				assert.ok(each > last, `in order, none twice: ${each} after ${last}`);
+				assert.ok(each === last + 1 || resynced, `${last + 1} to ${each - 1} missed with no resync`);
+				last = each;
+				resynced = false;
+			}
+		}
+		return heard.filter((each) => each > 0);
 	};
 	const ordered = await flood(false);
-	assert.equal(ordered.resyncs, 2, "the first, and one for falling behind");
-	assert.ok(ordered.messages.length < 1500, `what it missed isn't sent (${ordered.messages.length})`);
-	assert.equal(ordered.messages.at(-1), 2000, "and it hears on from where it is");
-	const skips = ordered.messages.filter((n) => n > 0);
-	assert.ok(skips.every((n, i) => i === 0 || n > skips[i - 1]), "in order");
+	// The first resync opens the subscription; each after it is one for falling behind (more than one
+	// when it falls behind again after catching up), and what it missed isn't sent.
+	assert.ok(ordered.filter((each) => each === "resync").length >= 2, "the first, and one for falling behind");
+	const heard = inTurn(ordered);
+	assert.ok(heard.length < 2000, `what it missed isn't sent (${heard.length} of 2,000)`);
+	assert.equal(heard.at(-1), 2000, "and it hears on from where it is");
 	const latest = await flood(true);
-	assert.equal(latest.resyncs, 1, "no resync for latest-wins messages");
-	assert.ok(latest.messages.length < 1000, `the older ones replaced (${latest.messages.length})`);
-	assert.equal(latest.messages.at(-1), 2000, "the newest comes");
+	assert.deepEqual(latest.filter((each) => each === "resync" || each === 0), ["resync", 0], "no resync for latest-wins messages");
+	const newest = latest.filter((each) => each > 0);
+	assert.ok(newest.every((n, i) => i === 0 || n > newest[i - 1]), "in order, none twice");
+	assert.ok(newest.length < 2000, `the older ones replaced (${newest.length} of 2,000)`);
+	assert.equal(newest.at(-1), 2000, "the newest comes");
 });
 
 test("channels: an open stream holds no thread: with 2 of them for Roc, 40 streams stay open, each hears what is published, and requests answer at once; so do 8 events! streams, whose calls pause while they wait (D-027)", { skip, timeout: 120_000 * SCALE }, async () => {
@@ -3703,14 +3760,14 @@ test("actors: a crash in receive!, or an actor asking itself, again and again, l
 		await itself.text();
 	}
 	assert.equal(await text(`/actors/count/${key}`), "1", "the state as it was");
-	assert.equal(await until(async () => (await live()) === baseline), true, `${await live()} allocations, ${baseline} once started`);
+	assert.equal(await until(async () => (await live()) === baseline), true, `${await live()} allocations, ${baseline} once started; ${heldSince()}`);
 });
 
 test("actors: many asks answered, and relayed from one actor to another, leave nothing allocated, and free nothing twice", { skip }, async () => {
 	const key = `${run}asks`;
 	for (let i = 0; i < 25; i++) await Promise.all([post(`/actors/count/${key}?by=1`), post(`/actors/relay?run=${key}`), text(`/actors/count/${key}`)]);
 	assert.equal(await text(`/actors/count/${key}`), "25");
-	assert.equal(await until(async () => (await live()) === baseline), true, `${await live()} allocations, ${baseline} once started: neither more (held) nor fewer (freed twice)`);
+	assert.equal(await until(async () => (await live()) === baseline), true, `${await live()} allocations, ${baseline} once started: neither more (held) nor fewer (freed twice); ${heldSince()}`);
 });
 
 test("actors: a tell is handled after the messages before it, and an ask after tells sees them all", { skip }, async () => {
@@ -3750,7 +3807,7 @@ test("actors: an input a method doesn't take, a method its kind doesn't have, or
 	assert.equal(ghost.status, 500);
 	assert.match(await ghost.text(), /^no kind of actor is called ghost/);
 	await logsEvent({ level: "error", msg: "rocx actor: a message failed", actor: "ghost", key });
-	assert.equal(await until(async () => (await live()) === baseline), true, `${await live()} allocations, ${baseline} once started`);
+	assert.equal(await until(async () => (await live()) === baseline), true, `${await live()} allocations, ${baseline} once started; ${heldSince()}`);
 });
 
 test("actors: timers: a tell later (tell_after!), one cancelled before it fires (cancel!), and an actor's own (after!), each tick setting the next until it stops", { skip }, async () => {
@@ -3768,7 +3825,7 @@ test("actors: timers: a tell later (tell_after!), one cancelled before it fires 
 	const stopped = Number(await post(`/actors/tick/stop?run=${ticks}`));
 	await new Promise((resolve) => setTimeout(resolve, 200));
 	assert.equal(Number(await text(`/actors/tick?run=${ticks}`)), stopped, "and stops");
-	assert.equal(await until(async () => (await live()) === baseline), true, `${await live()} allocations, ${baseline} once started`);
+	assert.equal(await until(async () => (await live()) === baseline), true, `${await live()} allocations, ${baseline} once started; ${heldSince()}`);
 });
 
 test("actors: their state is in Postgres, there after a restart", { skip: skipDb }, async () => {
@@ -3934,7 +3991,7 @@ test("components and endpoint reads: rendering, reading, failing and crashing ag
 	}
 	// The background loops (workers, the cron ticker) allocate for a moment now and then, so a single
 	// sample may catch one: wait for them to settle back to what they held once started.
-	assert.equal(await until(async () => (await live()) === baseline), true, `${await live()} allocations, ${baseline} once started`);
+	assert.equal(await until(async () => (await live()) === baseline), true, `${await live()} allocations, ${baseline} once started; ${heldSince()}`);
 });
 
 // ---- Pages of components ----
@@ -4059,7 +4116,7 @@ test("pages of components: rendering, calling, failing, crashing and HEAD, 50 ro
 			text("/page-crash", { method: "HEAD" }),
 		]);
 	}
-	assert.equal(await until(async () => (await live()) === baseline), true, `${await live()} allocations, ${baseline} once started`);
+	assert.equal(await until(async () => (await live()) === baseline), true, `${await live()} allocations, ${baseline} once started; ${heldSince()}`);
 });
 
 test("pages of components: an effect, a cleanup and a timer don't run on the server: what they would write isn't written, and nothing is left held", { skip }, async () => {
@@ -4067,7 +4124,7 @@ test("pages of components: an effect, a cleanup and a timer don't run on the ser
 	assert.equal(page.status, 200);
 	assert.equal(await page.text(), `<!doctype html><html><body><p class="said"><!--x-->not run<!--/x--></p>${scripts("[]")}</body></html>`);
 	const before = await settled();
-	assert.equal(before, baseline, `nothing held before: ${await live()} allocations, ${baseline} once started`);
+	assert.equal(before, baseline, `nothing held before: ${await live()} allocations, ${baseline} once started; ${heldSince()}`);
 	for (let i = 0; i < 20; i++) await text("/page-effects");
 	assert.equal(await until(async () => (await live()) === before), true, `${await live()} allocations, ${before} before`);
 });
@@ -4104,7 +4161,7 @@ test("pages of components: a <NoHydration> is static markup between its markers,
 	assert.equal(refused.status, 500);
 	await logsEvent({ msg: "rocx server: Roc crashed", method: "GET", target: "/page-region-handler", error: "rocx: <button on:click> is inside <NoHydration>, which the browser never hydrates, so its handler would never run: render what has it outside <NoHydration>" });
 	const before = await settled();
-	assert.equal(before, baseline, `nothing held before: ${await live()} allocations, ${baseline} once started`);
+	assert.equal(before, baseline, `nothing held before: ${await live()} allocations, ${baseline} once started; ${heldSince()}`);
 	for (let i = 0; i < 20; i++) await Promise.all([text("/page-region"), text("/page-region-handler")]);
 	assert.equal(await until(async () => (await live()) === before), true, `${await live()} allocations, ${before} before`);
 });
@@ -4121,7 +4178,7 @@ test("pages of components: a read its middleware redirects (a signed-out visitor
 	assert.equal(signed.status, 200);
 	assert.match(await signed.text(), /<header><!--x-->signed in as Ada<!--\/x--><\/header>/);
 	const before = await settled();
-	assert.equal(before, baseline, `nothing held before: ${await live()} allocations, ${baseline} once started`);
+	assert.equal(before, baseline, `nothing held before: ${await live()} allocations, ${baseline} once started; ${heldSince()}`);
 	for (let i = 0; i < 20; i++) await text("/page-gated");
 	assert.equal(await until(async () => (await live()) === before), true, `${await live()} allocations, ${before} before`);
 });
@@ -4168,7 +4225,7 @@ test("endpoint reads: a page reads a GET endpoint as the server renders it, in-p
 	// Without the cookie, the page reads as nobody, and still renders.
 	assert.match(await text("/reads", { headers: { accept: "text/html" } }), /<p class="data"><!--x--> nobody <!--\/x--><\/p>/);
 	const before = await settled();
-	assert.equal(before, baseline, `nothing held before: ${await live()} allocations, ${baseline} once started`);
+	assert.equal(before, baseline, `nothing held before: ${await live()} allocations, ${baseline} once started; ${heldSince()}`);
 	for (let i = 0; i < 20; i++) await text("/reads?weeks=2", { headers: { cookie: "member=Ada", accept: "text/html" } });
 	assert.equal(await until(async () => (await live()) === before), true, `${await live()} allocations, ${before} before`);
 });
@@ -4292,7 +4349,7 @@ test("form actions: a script's post, or the runtime's, gets the endpoint's answe
 	assert.equal(plain.status, 303, "a plain form gets the endpoint's own answer as it is");
 	assert.equal(plain.headers.get("location"), "/members");
 	const before = await settled();
-	assert.equal(before, baseline, `nothing held before: ${await live()} allocations, ${baseline} once started`);
+	assert.equal(before, baseline, `nothing held before: ${await live()} allocations, ${baseline} once started; ${heldSince()}`);
 	for (let i = 0; i < 20; i++) {
 		const flashed = await plainPost("/flash/join", { name: "Al", secret: "x" }, { referer: `${server.url}/flash/sign-in` });
 		await text(i % 2 ? "/flash/page" : "/flash/sign-in", { headers: { cookie: flashOf(flashed), accept: "text/html" } });
@@ -4463,5 +4520,5 @@ async function intervals(ticking) {
 }
 
 test("after all of it, Roc holds no allocations it shouldn't: only what its background loops held from the start", { skip }, async () => {
-	assert.equal(await until(async () => (await live()) === baseline), true, `${await live()} allocations, ${baseline} once started`);
+	assert.equal(await until(async () => (await live()) === baseline), true, `${await live()} allocations, ${baseline} once started; ${heldSince()}`);
 });
