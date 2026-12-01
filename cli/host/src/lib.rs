@@ -225,8 +225,13 @@ pub extern "C" fn roc_host_write(to: u8, data: RocStr) {
     let data = taken(data);
     if to == 1 {
         let mut out = std::io::stdout().lock();
-        let _ = out.write_all(data.as_bytes());
-        let _ = out.flush();
+        let written = out.write_all(data.as_bytes()).and_then(|()| out.flush());
+        // What reads rocx's output has gone (`rocx routes | head`): end as SIGPIPE ended rocx
+        // before the host ignored it (128 + 13), its children with it, saying nothing.
+        if matches!(&written, Err(error) if error.kind() == std::io::ErrorKind::BrokenPipe) {
+            stop_children();
+            std::process::exit(141);
+        }
     } else {
         let _ = std::io::stderr().lock().write_all(data.as_bytes());
     }

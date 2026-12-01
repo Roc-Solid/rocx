@@ -305,6 +305,20 @@ test("rocx check --fix <dir>: every rewritable rule rewritten, the header too; t
 	}
 });
 
+test("rocx check --fix outside a git repository: git check-ignore ends at once, and rocx, writing it the app's paths, goes on (no SIGPIPE)", { skip }, () => {
+	// More paths than a pipe holds (64 KiB), so writing them to git, which ends at once outside a
+	// repository without reading them, meets a closed pipe every time, not only when git is quick.
+	const long = "a".repeat(200);
+	const many = Object.fromEntries(Array.from({ length: 400 }, (_, i) => [`notes/${long}/${long}${i}.roc`, "# A note.\n"]));
+	const dir = app(PAGE, many);
+	try {
+		const fixed = check(dir, "--fix");
+		assert.equal(fixed.code, 0, fixed.said);
+	} finally {
+		rmSync(dir, { recursive: true, force: true });
+	}
+});
+
 test("rocx check --fix: not with --sql or a command; a generated file and one git ignores are left as they are (D-190)", { skip }, () => {
 	const both = spawnSync(rocxBinary(), ["check", "--fix", "--sql", "."], { encoding: "utf8" });
 	assert.equal(both.status, 2);

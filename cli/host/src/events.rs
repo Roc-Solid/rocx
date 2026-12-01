@@ -73,6 +73,14 @@ extern "C" fn on_signal(signal: i32) {
 
 /// SIGINT, SIGTERM and SIGHUP become events: the app decides what to do (stop its children, exit).
 pub fn catch_signals() {
+    // Rust's own `main` would do this, and the server's host does: a write to a pipe whose reader
+    // has gone (a command's input, `git check-ignore --stdin` outside a repository, which ends at
+    // once) must be an error the writer sees, not a signal that ends rocx. rocx's own output to a
+    // reader that has gone ends it quietly instead (`roc_host_write`).
+    // SAFETY: C: SIGPIPE set to be ignored, on the main thread before any other starts.
+    unsafe {
+        libc::signal(libc::SIGPIPE, libc::SIG_IGN);
+    }
     let mut fds = [0i32; 2];
     // SAFETY: C: `pipe` writes two descriptors into `fds`, an array of two.
     if unsafe { libc::pipe(fds.as_mut_ptr()) } != 0 {
