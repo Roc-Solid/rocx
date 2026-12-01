@@ -8,7 +8,7 @@
 # roc_nightly is the nearest nightly, which a release's notices read Roc's license from (and `just
 # compiler-bugs` can compare the fork with).
 roc_nightly := "nightly-2026-11-26-890d6c8"
-roc_commit := "f79ae91d2f6aa4a25df8b96096d6bb8d7f6388e0"
+roc_commit := "3e495cfc8e96cae37e47f28f79ccf237dd30c7cb"
 zig_version := "0.17.1"
 # Rust: any 1.97 or newer builds the hosts (edition 2024; the server's wasmtime needs 1.97). The
 # system's, on PATH (e.g. from Nix), when it is; else rustup installs rust_version into .tools/rust,
@@ -24,7 +24,7 @@ rust_version := "1.100.0"
 # which may lack the fixes. test/compiler-bugs/ has each bug it fixes, and `just compiler-bugs`
 # shows which a nightly still has. The nightly stays in .tools/roc/.
 roc_fork := env_var_or_default("ROC_FORK", env_var("HOME") + "/roc-fork")
-roc_fork_commit := "4abc379d9a2dcdde655c63dae337827d8c73d46a"
+roc_fork_commit := "4b0100cba0f4191acaca9c7e5f04995a085643d9"
 # Where there is no fork to build it from (CI's machine, a newcomer's), `just setup` downloads the
 # fork's compiler prebuilt instead: a release of this repository, roc-fork-<the commit's first 10>,
 # the binary alone (not the fork's source), for macOS on Apple silicon and for Linux on arm64 (CI's
@@ -32,9 +32,9 @@ roc_fork_commit := "4abc379d9a2dcdde655c63dae337827d8c73d46a"
 # roc-fork-linux [arm64|x86_64]` cross-builds Linux's on the machine with the fork; `just
 # publish-roc-fork` uploads what is built and prints the SHA-256s. A release of rocx (`just
 # release-compilers`) carries the same three.
-roc_fork_sha256_macos_apple_silicon := "e07ab0d27f8c772431b585ac0cd09faf19508bec2aed12f9340347dbd8b3bbb7"
-roc_fork_sha256_linux_arm64 := "e98af75028e38be98d4aa99707ff1174baaa2ee15df4bd505858fd337d31f0ff"
-roc_fork_sha256_linux_x86_64 := "657355005efef6e52ee6c411f97b05f3a68cdbeb7536db436caa26c8d904d1cf"
+roc_fork_sha256_macos_apple_silicon := "383dbd292e17f21d3beda5eb4e056e1ad65ca6a062df6d6f66a1e730dd51133f"
+roc_fork_sha256_linux_arm64 := "dda69f9a7b2a911145a88c930b39828db95a102947aa635bacde465bd3dcf3c9"
+roc_fork_sha256_linux_x86_64 := "780e58e9bb08f0c85ceb1256e1dd648d9f38b9ffebf173f204acda181c555382"
 
 # Variables are worked out when a recipe uses them: `just setup` needs no compiler yet.
 set lazy

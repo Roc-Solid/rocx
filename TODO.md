@@ -85,7 +85,8 @@ and what is parked, with why.
 - **The VS Code extension on the Marketplace**: needs a Marketplace account (the user's call); until
   then `just vscode-extension` installs it from a clone.
 - **Fixes prepared on the fork wait for the user to open them as PRs**: each two-commit branch of
-  the pin's, `rocx-fixes-8` (below, "The Roc compiler"), and `rocx-fixes-3`'s nested codec
+  the pin's, `rocx-fixes-9` (below, "The Roc compiler"), and its fix for main's build
+  (`fix-main-frame-call`, 0a605344a8), and `rocx-fixes-3`'s nested codec
   derivation (dc48e823c8) and `List.map` output item (159add67a5); the Try codecs, `List.map`'s
   in-place extraction, the inlined call's clone and the binding group's claim are upstream's now.
   Nothing is pushed from here. Its compiler is, as a binary (D-069): a release of this repository
@@ -488,8 +489,9 @@ and what is parked, with why.
   fields by hand (site/Middlewares.roc:29, packages' example middlewares). A compiler feature Roc
   doesn't have yet, not something to work around in rocx.
 
-- **The pin is `rocx-fixes-8`** (4abc379d9a, D-179): upstream's main at f79ae91d2f, not a nightly
-  (the fixes go upstream as PRs against main), with the fork's fixes, each a two-commit branch (a
+- **The pin is `rocx-fixes-9`** (4b0100cba0, D-194): upstream's main at 3e495cfc8e (after Roc 0.1),
+  not a nightly or the 0.1.0 tag (the fixes go upstream as PRs against main), with a one-commit fix
+  main needs to build (`fix-main-frame-call`) and the fork's fixes, each a two-commit branch (a
   failing test, then the fix) with a repro and a plain-words README in `test/compiler-bugs/` (the
   index is its README.md). Upstream's main still has all nineteen bugs the pin fixes (its #13568
   among them); seven are regressions of PR #13549's polymorphic constants that rocx met on main, and

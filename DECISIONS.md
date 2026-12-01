@@ -11295,7 +11295,7 @@ Status too. Node runs the check, as it does the repository's other tests.
 
 ## D-179 The pin moves to `rocx-fixes-8`: two checker fixes that attributes picked by type need
 
-**Status.** Current (2026-11-30).
+**Status.** Changed by D-194 (2026-12-01: the same fixes, rebased onto upstream's main of that day, `rocx-fixes-9`).
 
 **Context.** D-180 picks an attribute's kind by its value's type, through the hole's own format
 (`Html.Hole`) and a method on what it encodes to (`in_hole` for a hole, `fixed` or `computed` for
@@ -13637,3 +13637,53 @@ server/test's jobs console test (a state is a tag, 400 for an unknown action, 40
 schedule, 409 for a job that isn't queued), packages/auth/example's tests (`/two-factor` and
 `/roles` as tags), `just check`, `just test-rocx`, `just test-server`, `just examples`, and
 `rocx check` of every package example and of a fresh `rocx new` app.
+
+## D-194 The pin moves to `rocx-fixes-9`: the fork's fixes on upstream's main after Roc 0.1
+
+**Status.** Current (2026-12-01).
+
+**Context.** Roc has released 0.1 (the tag `0.1.0`, cut from upstream's main on 2026-11-23 and
+kept on a branch of its own). The fork was `rocx-fixes-8` (D-179), 43 commits on upstream's main of
+2026-11-27 (f79ae91d2f); upstream's main had moved 72 commits on, to 3e495cfc8e. The maintainer
+asked for the fork's fixes on that newest main. Run against a compiler built from it, every one of
+the 21 repros in test/compiler-bugs still fails as before (huge-frame-opt-speed's largest frame is
+276,192 B, the fork's 28,672 B), so none of the fork's fixes can go yet.
+
+That main doesn't build: d5fdb4cf93 replaced `LIR.CallExtra`'s `replaces_frame` with `frame_call`,
+and 001a80c555, merged after it, still reads `replaces_frame` in `pure_total.zig` and in a test in
+`sink_pure.zig`. A bug in Roc's main, not in rocx.
+
+**Decision.**
+
+- **The pin is `rocx-fixes-9`**, 4b0100cba0: upstream's main at 3e495cfc8e, then
+  `fix-main-frame-call` (0a605344a8, one commit: both places read `frame_call == .ordinary`, as
+  `frame_callables.zig` does), then `rocx-fixes-8`'s 43 commits, rebased. Three of them met
+  upstream's changes:
+  - List.map's output operand (f92dda60bd): `LowLevel.zig`'s `list_map_can_reuse` and
+    `list_map_cast_unsafe` keep both upstream's flags (`observesRefcount`, `mutatesMemory`) and the
+    fork's `typeOnly(1)`.
+  - Marking every slotted local (46e13b024a): upstream extended the addressed-only marking this
+    fix replaces (operands a builtin takes by address); the fix's `MarkedLocals` marks a superset of
+    those, so it stays as it was.
+  - A constant's instance looked up with open field kinds (dba5f8f097), and a constant read back
+    in its recursive group (3463550e26): upstream's main now looks such a read up by its type with
+    every relation-freeze default applied (`typeIsSpecializationChoiceDefaultable`, field kinds at
+    `required` among them), which is what both changed in `lower.zig`, so that part takes
+    upstream's code. The rest of each (the instance's kind variables in `checked_artifact.zig`,
+    Boxy's read of a constant's own instance) stays, and both repros pass on the pin and fail on
+    main.
+- **`roc_commit` is 3e495cfc8e.** Its glue spec is f79ae91d2f's, and `just glue` writes the same
+  three files.
+- **The compilers are published** as roc-fork-4b0100cba0 (macOS on Apple silicon, Linux arm64 and
+  x86_64) and pinned by SHA-256 in the Justfile.
+
+**Tests.** The fork at 4b0100cba0: `zig build run-test-zig` (9,755 passed), `run-test-eval` (2,686
+passed, 57 skipped), `run-test-cli` (4,942 passed; its glue suite's 21 failures, Rust's `lld` and a
+tool it spawns missing on this Mac, fail the same on upstream's main with the build fix alone).
+rocx on that compiler, in a worktree with its own .tools: just check; just test-rocx (185 passed,
+10 skipped); just test-server (no failures; the Postgres tests skipped without a DATABASE_URL);
+just test-engine; just test-web (267 of 267); just examples-release (every example app and package
+example at `--opt=speed`, no failures); just compiler-bugs; each repro run against upstream's main
+with the build fix and against the pin.
+
+**Reversible:** yes. The pin goes back to 4abc379d9a and `roc_commit` to f79ae91d2f.

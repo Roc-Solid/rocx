@@ -12,12 +12,12 @@ D-069). Each fix there is a branch of two commits: a test that fails, then the f
 ## Where each one stands
 
 The compilers: upstream's nightly-2026-11-18-a520eed (the nightly rocx pinned until D-115); the fork
-at an old pin, 4674b5973d (`rocx-fixes-2`); upstream's main at f79ae91d2f (2026-11-27, 105 commits
-past the newest nightly, 890d6c8); and `rocx-fixes-8` (4abc379d9a, the pin since D-179), the fork's
-fixes on that main, each two commits. An arrow in the pin's column is what `rocx-fixes-7`
+at an old pin, 4674b5973d (`rocx-fixes-2`); upstream's main at 3e495cfc8e (2026-12-01, after Roc 0.1,
+with the one-commit fix it needs to build, 0a605344a8); and `rocx-fixes-9` (4b0100cba0, the pin
+since D-194), the fork's fixes on that main, each two commits. An arrow in the pin's column is what `rocx-fixes-7`
 (a6628342f1, the pin of D-157) still did, then what the pin does.
 
-| Bug | In short | nightly | 4674b59 (old pin) | upstream main | rocx-fixes-8 (pin) |
+| Bug | In short | nightly | 4674b59 (old pin) | upstream main | rocx-fixes-9 (pin) |
 |---|---|---|---|---|---|
 | [effectful-closure-dec-default](effectful-closure-dec-default/) | a closure checked against `() => T` makes a number it captured a `Dec` | ✗ | ✗ | ✗ | ✓ |
 | [nested-lambda-literal-default](nested-lambda-literal-default/) | a number a local closure passes to a captured function becomes a `Dec` | ✗ | ✗ | ✗ | ✓ |
@@ -34,7 +34,7 @@ fixes on that main, each two commits. An arrow in the pin's column is what `rocx
 | [constant-forwarded-field-kinds](constant-forwarded-field-kinds/) | such a constant read inside a generic function: Monotype finds no instance under `--specialize=yes` (#13549) | ✓ | ✓ | crash | ✓ |
 | [recursive-constant-literal](recursive-constant-literal/) | a constant in a recursive group makes its number literal's type generic: a crash in both strategies (#13549; the nightly refused it) | refused | refused | crash | ✓ |
 | [recursive-constant-generic-member](recursive-constant-generic-member/) | a constant and an unannotated function in one recursive group fail at run time (#13549, and the fork's nested-literal fix); fixed in rocx-fixes-7 | ✓ | ✓ | crash | ✓ |
-| [unboxed-model-constant-specialize](unboxed-model-constant-specialize/) | **open:** a constant read into a Model the platform passes unboxed has no instance under `--specialize=yes` (a debug compiler stops; a release one builds) | – | – | – | debug stops |
+| [unboxed-model-constant-specialize](unboxed-model-constant-specialize/) | **open:** a constant read into a Model the platform passes unboxed has no instance under `--specialize=yes` (a debug compiler stops; a release one builds) | – | – | crash (`--specialize=no`) | debug stops |
 | [rigid-row-rematch](rigid-row-rematch/) | **open:** handing on a rigid row's error by hand (`Err(e) => Err(e)`) is refused; `?` works | ✗ | ✗ | ✗ | ✗ |
 | [literal-misaligned-arm64mac-dev](literal-misaligned-arm64mac-dev/) | a `--opt=dev` archive for arm64mac put its read-only data 4 bytes off when its code's size isn't a multiple of 8, and letting go of a long string literal wrote to a read-only page (SIGBUS); upstream's #13568, fixed in rocx-fixes-7 | crash | crash | crash | ✓ |
 | [huge-frame-opt-speed](huge-frame-opt-speed/) | specialized stack frames grow with the page (`./repro.sh`'s largest frame) | – | 41,744 B | **276,192 B** | 28,672 B |
