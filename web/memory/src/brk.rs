@@ -8,6 +8,25 @@
 //! list doubling) grows where it is when what follows it is free or is memory's end. Memory is
 //! never given back to the browser (wasm can't shrink it): the least it can be is what was in use
 //! at the busiest moment, and this keeps it near that (D-158).
+//!
+//! # Safety
+//!
+//! The unsafe blocks here rest on three invariants, which their comments name:
+//!
+//! - **One thread.** The state is used by one call at a time: the module is built only for wasm32,
+//!   whose wasm has one thread (the crate refuses wasm's threads), and for its own test, one test.
+//!   Nothing here calls out (but `memory.grow`), so no call re-enters another, and the one
+//!   `&mut Brk` each function takes (`state`) is the only one.
+//! - **Slots.** A size's slots are carved from 64 KiB pages of its own, each slot at a multiple of
+//!   its size (a power of two, 8 bytes to 32 KiB) from the page's start; a freed slot is on its
+//!   size's list, the next one's address in its last word, until it is handed out again.
+//! - **Runs.** The runs list holds, by address, each free run of whole pages in the wasm's memory
+//!   (`memory.grow`'s pages, which nothing else uses): a run's first word is its length in pages,
+//!   its second the next run's address, and it is the allocator's until it is taken.
+//!
+//! `free` and `resize` take what `alloc` gave, with the length and alignment it was asked with:
+//! their callers' promise (each one's `# Safety`), which `Memory`'s callers have from `GlobalAlloc`'s
+//! contract.
 
 use core::alloc::{GlobalAlloc, Layout};
 use core::cell::UnsafeCell;
@@ -32,6 +51,8 @@ struct Brk {
 /// The allocator's state: one, the wasm being single-threaded.
 struct State(UnsafeCell<Brk>);
 
+// SAFETY: One thread: built only for wasm32's one thread and the module's one test, so the state is
+// never shared between threads.
 unsafe impl Sync for State {}
 
 static BRK: State = State(UnsafeCell::new(Brk {
@@ -40,7 +61,10 @@ static BRK: State = State(UnsafeCell::new(Brk {
     runs: 0,
 }));
 
+/// The state, for one call (One thread).
 fn state() -> &'static mut Brk {
+    // SAFETY: One thread: each public function takes this once, and no call runs inside another,
+    // so no other reference to the state is alive while this one is.
     unsafe { &mut *BRK.0.get() }
 }
 
@@ -72,15 +96,20 @@ fn run_next(run: usize) -> *mut usize {
     (run + WORD) as *mut usize
 }
 
-/// `len` bytes aligned to `alignment` (a power of two, at most a page), or null when memory can't
-/// grow.
+/// `len` bytes aligned to `alignment` (a power of two), or null when memory can't grow, or the
+/// alignment is more than a page's (pages are all this aligns to).
 pub fn alloc(len: usize, alignment: usize) -> *mut u8 {
+    if alignment > PAGE {
+        return core::ptr::null_mut();
+    }
     let brk = state();
     let Some(slot) = slot_of(len, alignment) else { return core::ptr::null_mut() };
     let class = class_of(slot);
     if class < SIZE_CLASSES {
         let top = brk.frees[class];
         if top != 0 {
+            // SAFETY: Slots: `top` heads this size's free list, so it is a free slot of `slot`
+            // bytes, whose last word holds the next one's address.
             brk.frees[class] = unsafe { *link(top, slot) };
             return top as *mut u8;
         }
@@ -101,12 +130,19 @@ pub fn alloc(len: usize, alignment: usize) -> *mut u8 {
 
 /// `len` bytes at `addr` (as allocated, or resized to), freed: a slot on its size's list, pages
 /// among the free runs.
-pub fn free(addr: *mut u8, len: usize, alignment: usize) {
+///
+/// # Safety
+///
+/// `addr` is what `alloc` gave for `len` bytes (or `resize` made them) aligned to `alignment`, not
+/// freed yet, and nothing uses it after.
+pub unsafe fn free(addr: *mut u8, len: usize, alignment: usize) {
     let brk = state();
     let addr = addr as usize;
     let Some(slot) = slot_of(len, alignment) else { return };
     let class = class_of(slot);
     if class < SIZE_CLASSES {
+        // SAFETY: Slots: the caller's `addr` is a slot of `slot` bytes, the caller's no longer, so
+        // its last word is ours to hold the list's link.
         unsafe { *link(addr, slot) = brk.frees[class] };
         brk.frees[class] = addr;
     } else {
@@ -117,7 +153,12 @@ pub fn free(addr: *mut u8, len: usize, alignment: usize) {
 /// Whether `len` bytes at `addr` can become `new_len` where they are: in the same slot, or, pages,
 /// fewer of them (the rest freed), or more taken from a free run that follows them or from memory
 /// grown where they end it.
-pub fn resize(addr: *mut u8, len: usize, alignment: usize, new_len: usize) -> bool {
+///
+/// # Safety
+///
+/// `addr` is what `alloc` gave for `len` bytes (or `resize` made them) aligned to `alignment`, not
+/// freed yet; when this answers true, it holds `new_len` bytes, and its pages past them are freed.
+pub unsafe fn resize(addr: *mut u8, len: usize, alignment: usize, new_len: usize) -> bool {
     let (Some(old_slot), Some(new_slot)) = (slot_of(len, alignment), slot_of(new_len, alignment))
     else {
         return false;
@@ -143,12 +184,15 @@ fn take_pages(brk: &mut Brk, n: usize) -> usize {
     let (mut before, mut at) = (0, brk.runs);
     let mut last = (0, 0);
     while at != 0 {
+        // SAFETY: Runs: `at` is on the runs list, a free run whose first two words are its own.
         let (pages, next) = unsafe { (*run_pages(at), *run_next(at)) };
         if pages >= n {
             if pages == n {
                 unlink(brk, before, next);
             } else {
                 let rest = at + n * PAGE;
+                // SAFETY: Runs: the run has more than `n` pages, so `rest` starts a free page of
+                // it, which becomes the run that is left.
                 unsafe {
                     *run_pages(rest) = pages - n;
                     *run_next(rest) = next;
@@ -163,6 +207,7 @@ fn take_pages(brk: &mut Brk, n: usize) -> usize {
     }
     let (before_last, last) = last;
     if last != 0 {
+        // SAFETY: Runs: `last` is the last run on the list.
         let pages = unsafe { *run_pages(last) };
         if last + pages * PAGE == memory_end() {
             if grow(n - pages) == 0 {
@@ -180,24 +225,31 @@ fn give_pages(brk: &mut Brk, addr: usize, n: usize) {
     let (mut before, mut at) = (0, brk.runs);
     while at != 0 && at < addr {
         before = at;
+        // SAFETY: Runs: `at` is on the runs list.
         at = unsafe { *run_next(at) };
     }
     let (mut start, mut pages, mut next) = (addr, n, at);
     if at != 0 && addr + n * PAGE == at {
+        // SAFETY: Runs: `at` is on the runs list.
         unsafe {
             pages += *run_pages(at);
             next = *run_next(at);
         }
     }
+    // SAFETY: Runs: `before` (not 0) is on the runs list.
     if before != 0 && before + unsafe { *run_pages(before) } * PAGE == addr {
         start = before;
+        // SAFETY: as above.
         pages += unsafe { *run_pages(before) };
+        // SAFETY: Runs: `start` is the run before, which takes in the pages freed.
         unsafe {
             *run_pages(start) = pages;
             *run_next(start) = next;
         }
         return;
     }
+    // SAFETY: the caller's pages at `addr` (= `start`) are the allocator's again (`free`'s and
+    // `resize`'s promise): a run, its first two words written here.
     unsafe {
         *run_pages(start) = pages;
         *run_next(start) = next;
@@ -211,15 +263,19 @@ fn extend_pages(brk: &mut Brk, end: usize, n: usize) -> bool {
     let (mut before, mut at) = (0, brk.runs);
     while at != 0 && at < end {
         before = at;
+        // SAFETY: Runs: `at` is on the runs list.
         at = unsafe { *run_next(at) };
     }
     if at == end {
+        // SAFETY: Runs: `at` (= `end`, not 0 as allocations aren't at 0) is on the runs list.
         let (pages, next) = unsafe { (*run_pages(at), *run_next(at)) };
         if pages >= n {
             if pages == n {
                 unlink(brk, before, next);
             } else {
                 let rest = at + n * PAGE;
+                // SAFETY: Runs: the run has more than `n` pages, so `rest` starts a free page of
+                // it, which becomes the run that is left.
                 unsafe {
                     *run_pages(rest) = pages - n;
                     *run_next(rest) = next;
@@ -243,6 +299,7 @@ fn unlink(brk: &mut Brk, before: usize, to: usize) {
     if before == 0 {
         brk.runs = to;
     } else {
+        // SAFETY: Runs: `before` (not 0) is on the runs list.
         unsafe { *run_next(before) = to };
     }
 }
@@ -261,17 +318,6 @@ fn memory_end() -> usize {
     core::arch::wasm32::memory_size(0) * 65536
 }
 
-// Elsewhere (`cargo check` on the machine's own target) there is nothing to grow.
-#[cfg(all(not(target_arch = "wasm32"), not(test)))]
-fn grow(_pages: usize) -> usize {
-    0
-}
-
-#[cfg(all(not(target_arch = "wasm32"), not(test)))]
-fn memory_end() -> usize {
-    0
-}
-
 // The tests' memory: a region of the machine's, grown a page at a time as wasm's is.
 #[cfg(all(not(target_arch = "wasm32"), test))]
 mod fake {
@@ -285,6 +331,7 @@ mod fake {
     fn base() -> usize {
         if BASE.load(Ordering::Relaxed) == 0 {
             let layout = std::alloc::Layout::from_size_align(PAGES * PAGE, PAGE).unwrap();
+            // SAFETY: the layout's size is nonzero.
             BASE.store(unsafe { std::alloc::alloc_zeroed(layout) } as usize, Ordering::Relaxed);
         }
         BASE.load(Ordering::Relaxed)
@@ -310,23 +357,36 @@ use fake::{grow, memory_end};
 /// The host's own allocations (its logs and lists) come from the same memory.
 pub struct Memory;
 
+// SAFETY: `alloc` answers null, or a block of at least the layout's size aligned to its alignment
+// that no other live block overlaps (Slots: a slot of a power of two at least the size and the
+// alignment, at a multiple of itself in a page aligned to 64 KiB; Runs: whole pages, aligned to 64
+// KiB, for a bigger one; null for an alignment past a page's). `realloc` keeps the contents up to
+// the smaller size, as below.
 unsafe impl GlobalAlloc for Memory {
     unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
         alloc(layout.size(), layout.align())
     }
 
     unsafe fn dealloc(&self, ptr: *mut u8, layout: Layout) {
-        free(ptr, layout.size(), layout.align())
+        // SAFETY: GlobalAlloc's contract: `ptr` is a block this allocator gave for `layout`, which
+        // the caller won't use again.
+        unsafe { free(ptr, layout.size(), layout.align()) }
     }
 
     unsafe fn realloc(&self, ptr: *mut u8, layout: Layout, new_size: usize) -> *mut u8 {
-        if resize(ptr, layout.size(), layout.align(), new_size) {
+        // SAFETY: GlobalAlloc's contract: `ptr` is a live block this allocator gave for `layout`.
+        if unsafe { resize(ptr, layout.size(), layout.align(), new_size) } {
             return ptr;
         }
         let moved = alloc(new_size, layout.align());
         if !moved.is_null() {
-            unsafe { core::ptr::copy_nonoverlapping(ptr, moved, layout.size().min(new_size)) };
-            free(ptr, layout.size(), layout.align());
+            // SAFETY: `ptr` holds `layout.size()` bytes (the contract), `moved` a new block of
+            // `new_size`, and two live blocks never overlap; then `ptr` is freed, which the caller
+            // won't use once it has `moved`.
+            unsafe {
+                core::ptr::copy_nonoverlapping(ptr, moved, layout.size().min(new_size));
+                free(ptr, layout.size(), layout.align());
+            }
         }
         moved
     }
@@ -336,12 +396,28 @@ unsafe impl GlobalAlloc for Memory {
 mod tests {
     use super::*;
 
+    /// `free`, of a block the test holds.
+    fn release(at: *mut u8, len: usize, alignment: usize) {
+        // SAFETY: each caller's `at` is a live block `alloc` gave (or `resize` made) for `len`
+        // bytes aligned to `alignment`, which it doesn't use after.
+        unsafe { free(at, len, alignment) }
+    }
+
+    /// `resize`, of a block the test holds.
+    fn resized(at: *mut u8, len: usize, alignment: usize, new_len: usize) -> bool {
+        // SAFETY: each caller's `at` is a live block `alloc` gave (or `resize` made) for `len`
+        // bytes aligned to `alignment`.
+        unsafe { resize(at, len, alignment, new_len) }
+    }
+
     /// Fills `len` bytes at `at` with `byte`, and checks them.
     fn fill(at: *mut u8, len: usize, byte: u8) {
+        // SAFETY: each caller's `at` is a live block of at least `len` bytes from `alloc`.
         unsafe { core::ptr::write_bytes(at, byte, len) };
     }
 
     fn holds(at: *mut u8, len: usize, byte: u8) -> bool {
+        // SAFETY: as `fill`'s: a live block of at least `len` bytes.
         (0..len).all(|i| unsafe { *at.add(i) } == byte)
     }
 
@@ -357,7 +433,7 @@ mod tests {
             32,
             "24 bytes take a slot of 32, no room kept for a link"
         );
-        free(a, 24, 8);
+        release(a, 24, 8);
         assert_eq!(alloc(20, 8), a);
         // Big ones: whole pages, as many as they need (65 pages for a little over 4 MiB, not 128).
         let end = memory_end();
@@ -366,29 +442,29 @@ mod tests {
         fill(big, 65 * PAGE - 10, 7);
         // Freed runs side by side join, and serve a bigger one without growing.
         let (x, y, z) = (alloc(2 * PAGE, 8), alloc(3 * PAGE, 8), alloc(PAGE + 1, 8));
-        free(x, 2 * PAGE, 8);
-        free(z, PAGE + 1, 8);
-        free(y, 3 * PAGE, 8);
+        release(x, 2 * PAGE, 8);
+        release(z, PAGE + 1, 8);
+        release(y, 3 * PAGE, 8);
         let grown = memory_end();
         let joined = alloc(7 * PAGE, 8);
         assert_eq!(joined, x, "the three runs joined");
         assert_eq!(memory_end(), grown, "nothing grown");
         // A run split: what is left serves the next.
-        free(joined, 7 * PAGE, 8);
+        release(joined, 7 * PAGE, 8);
         let first = alloc(4 * PAGE, 8);
         let second = alloc(3 * PAGE, 8);
         assert_eq!((first, second as usize), (x, x as usize + 4 * PAGE));
         // Growing where it is: into the free run that follows, then at memory's end.
-        free(second, 3 * PAGE, 8);
-        assert!(resize(first, 4 * PAGE, 8, 6 * PAGE), "into the run after it");
+        release(second, 3 * PAGE, 8);
+        assert!(resized(first, 4 * PAGE, 8, 6 * PAGE), "into the run after it");
         let last = alloc(2 * PAGE, 8);
         fill(last, 2 * PAGE, 3);
-        assert!(last as usize + 2 * PAGE == memory_end() || resize(last, 2 * PAGE, 8, 2 * PAGE));
+        assert!(last as usize + 2 * PAGE == memory_end() || resized(last, 2 * PAGE, 8, 2 * PAGE));
         if last as usize + 2 * PAGE == memory_end() {
-            assert!(resize(last, 2 * PAGE, 8, 5 * PAGE), "at memory's end, memory grows under it");
+            assert!(resized(last, 2 * PAGE, 8, 5 * PAGE), "at memory's end, memory grows under it");
             assert!(holds(last, 2 * PAGE, 3));
             // Shrunk: its end freed, and used again.
-            assert!(resize(last, 5 * PAGE, 8, PAGE));
+            assert!(resized(last, 5 * PAGE, 8, PAGE));
             assert_eq!(alloc(4 * PAGE, 8) as usize, last as usize + PAGE);
         }
         assert!(holds(big, 65 * PAGE - 10, 7), "nothing else wrote over it");
@@ -402,7 +478,7 @@ mod tests {
             if live.len() > 200 || (seed.is_multiple_of(3) && !live.is_empty()) {
                 let (at, len, byte) = live.swap_remove((seed as usize / 3) % live.len());
                 assert!(holds(at, len, byte), "round {round}: {len} bytes kept");
-                free(at, len, 8);
+                release(at, len, 8);
             } else {
                 let len = match seed % 10 {
                     0 => 40_000 + (seed as usize % 300_000),
@@ -417,7 +493,7 @@ mod tests {
         }
         for (at, len, byte) in live {
             assert!(holds(at, len, byte));
-            free(at, len, 8);
+            release(at, len, 8);
         }
     }
 }

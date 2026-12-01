@@ -129,7 +129,9 @@ from a `.env` into the repository either.
   `just examples <name>`, and for a change in `engine/` or `native/` `just test-engine` (their
   cargo tests) and `just conformance`. A change to any Rust (a `.rs` file or a `Cargo.toml`) runs
   `just fmt-rust` (rustfmt, by `rustfmt.toml`), then `just lint-rust`, which checks the formatting
-  and runs clippy; `just check` leaves both out. README's "Tests" says what each covers.
+  and runs clippy; `just check` leaves both out. README's "Tests" says what each covers. An unsafe
+  block says why it is sound in a `// SAFETY:` comment: the invariant, and what upholds it (a
+  module's header can state one that many blocks name).
 - A change to a page in `web/test/app` or `web/test/nav` records that page's conformance reference
   again (`just conformance --record --pages <page> --targets web-engine`), and you review its diff.
   CI runs `just conformance --check` and fails on any difference.

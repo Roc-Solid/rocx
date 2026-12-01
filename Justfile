@@ -484,9 +484,9 @@ fmt-rust *args:
 # and for Android (with its NDK) and the iOS simulator (on macOS) where rustup has their targets; and
 # server/test's wasm module. Each one a machine can't lint is skipped, and the run says so. Clippy is
 # the cargo on PATH's when it has it (CI's), else rustup's, given clippy. CI runs it in the engine's
-# job. `just lint-rust unsafe` lists the unsafe blocks with no `// SAFETY:` comment instead, each
-# once (clippy::undocumented_unsafe_blocks), and never fails: the gate doesn't have that lint yet
-# (TODO.md).
+# job. In a crate whose every unsafe block says why it is sound (`documented`, below), one without
+# a `// SAFETY:` comment is an error (clippy::undocumented_unsafe_blocks); `just lint-rust unsafe`
+# lists those of the other crates instead, each once, and never fails (TODO.md).
 lint-rust what="":
     #!/usr/bin/env bash
     set -euo pipefail
@@ -502,6 +502,9 @@ lint-rust what="":
     levels=(-D warnings)
     [ "{{ what }}" != unsafe ] || levels=(-W clippy::undocumented_unsafe_blocks)
     for lint in "${allowed[@]}"; do levels+=(-A "$lint"); done
+    # The crates whose every unsafe block has a `// SAFETY:` comment saying why it is sound: there a
+    # block without one is an error (the glue's module allows it). The rest are in TODO.md.
+    documented=(engine web/memory web/host cli/host)
     say() { echo "just lint-rust: $*" >&2; }
     failed=()
     if [ "{{ what }}" != unsafe ]; then
@@ -577,7 +580,11 @@ lint-rust what="":
             continue
         fi
         say "$named"
-        env ${env[@]+"${env[@]}"} cargo clippy -q "${args[@]}" -- "${levels[@]}" || failed+=("$named")
+        run_levels=("${levels[@]}")
+        for each in "${documented[@]}"; do
+            [ "$dir" != "$each" ] || run_levels+=(-W clippy::undocumented_unsafe_blocks)
+        done
+        env ${env[@]+"${env[@]}"} cargo clippy -q "${args[@]}" -- "${run_levels[@]}" || failed+=("$named")
     done
     for why in ${skipped[@]+"${skipped[@]}"}; do say "skipped $why"; done
     if [ "{{ what }}" = unsafe ]; then

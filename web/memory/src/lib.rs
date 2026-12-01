@@ -37,11 +37,39 @@
 //! wasm, ported), which the host makes its global allocator; on a phone, the system's. Calls into
 //! Roc are one at a time, on one thread: the state's lock only keeps it whole should another
 //! thread allocate.
+//!
+//! # Safety
+//!
+//! The unsafe blocks here rest on four invariants, which their comments name:
+//!
+//! - **One at a time.** The state is touched only inside `with`, which holds a spin lock on a
+//!   machine with threads, and needs none on wasm32, where the wasm has one thread (a build with
+//!   wasm's threads refuses to compile, below). `with` is never re-entered: what runs inside it
+//!   calls nothing but the global allocator, which never comes back here (brk keeps its own
+//!   state; a phone's is the system's).
+//! - **Headers.** What Roc is given (`ptr`) is `header` bytes into a block of the global
+//!   allocator's of `length + header` bytes, aligned to `header` (`LEAST << code`, at least a word
+//!   and a u32): its number (`number_of`, the u32 at `ptr - WORD - 4`) and its length (`length_of`,
+//!   the word at `ptr - WORD`) are inside that block and aligned, while it is allocated.
+//! - **Marks.** An address in `marks` is a live allocation's `ptr`: inserted when one is noted (made
+//!   or moved while a frame is open), removed whenever one is freed or moved away
+//!   (`dealloc_for_roc`, `realloc_for_roc`, `reclaim`). A header read once `marks` holds the address
+//!   reads a live header.
+//! - **Roc's ABI.** `dealloc_for_roc` and `realloc_for_roc` are given what `alloc_for_roc` or
+//!   `realloc_for_roc` returned, still allocated, with the alignment it was made with: their
+//!   callers' promise (each one's `# Safety`), which rocx-engine's `roc.rs` has from Roc's ABI.
 
 #![cfg_attr(not(test), no_std)]
 
+// The state needs no lock on wasm32 because the wasm has one thread (One at a time, above): a
+// build with wasm's threads would break that unseen, so it is refused.
+#[cfg(all(target_arch = "wasm32", target_feature = "atomics"))]
+compile_error!("rocx-memory assumes wasm32 has one thread: its state has no lock there");
+
 extern crate alloc;
 
+// The browser's allocator, for wasm32 alone (its One thread), and its test.
+#[cfg(any(target_arch = "wasm32", test))]
 pub mod brk;
 mod marks;
 
@@ -116,6 +144,8 @@ struct Locked {
     memory: UnsafeCell<Memory>,
 }
 
+// SAFETY: One at a time: `memory` is touched only inside `with`, under `busy` (a spin lock taken
+// with Acquire, let go of with Release) where there are threads, and on wasm32's one thread.
 unsafe impl Sync for Locked {}
 
 static MEMORY: Locked = Locked {
@@ -144,6 +174,8 @@ fn with<R>(f: impl FnOnce(&mut Memory) -> R) -> R {
     {
         core::hint::spin_loop();
     }
+    // SAFETY: One at a time: the lock is held (or the wasm has one thread), and `with` isn't
+    // re-entered, so this is the only reference to the state until `f` returns.
     let answer = f(unsafe { &mut *MEMORY.memory.get() });
     #[cfg(not(target_arch = "wasm32"))]
     MEMORY.busy.store(false, Ordering::Release);
@@ -161,8 +193,21 @@ fn align_code(alignment: usize) -> usize {
     (alignment.max(LEAST).ilog2() - LEAST.ilog2()) as usize
 }
 
-fn layout(length: usize, header: usize) -> Layout {
-    unsafe { Layout::from_size_align_unchecked(length + header, header) }
+/// The block for `length` bytes after a header of `header`: none when it is too big for any (its
+/// size overflows, or passes `isize::MAX` once aligned), which Roc is answered as no memory.
+fn layout(length: usize, header: usize) -> Option<Layout> {
+    Layout::from_size_align(length.checked_add(header)?, header).ok()
+}
+
+/// The block a live allocation takes, by its header.
+///
+/// # Safety
+///
+/// `ptr` is a live allocation's, made with a header of `header` bytes.
+unsafe fn layout_of(ptr: usize, header: usize) -> Layout {
+    // SAFETY: Headers: the caller's `ptr` is live, so its length is readable; `layout` accepted
+    // this size and alignment when the block was made or last moved, and they haven't changed.
+    unsafe { Layout::from_size_align_unchecked(*length_of(ptr) + header, header) }
 }
 
 fn number_of(ptr: usize) -> *mut u32 {
@@ -182,11 +227,15 @@ fn within(number: u32, first: u32, end: u32) -> bool {
 pub fn alloc_for_roc(length: usize, alignment: usize) -> *mut u8 {
     let code = align_code(alignment);
     let header = header_bytes(code);
-    let base = unsafe { alloc(layout(length, header)) };
+    let Some(layout) = layout(length, header) else { return core::ptr::null_mut() };
+    // SAFETY: the layout's size is at least `header`, never 0.
+    let base = unsafe { alloc(layout) };
     if base.is_null() {
         return base;
     }
     let ptr = base as usize + header;
+    // SAFETY: Headers: `base` is a new block of `length + header` bytes aligned to `header`, and
+    // the two fields are in its first `header` bytes, before `ptr`.
     unsafe {
         *length_of(ptr) = length;
         *number_of(ptr) = 0;
@@ -201,39 +250,64 @@ pub fn alloc_for_roc(length: usize, alignment: usize) -> *mut u8 {
     ptr as *mut u8
 }
 
-pub fn dealloc_for_roc(ptr: *mut u8, alignment: usize) {
+/// Frees an allocation Roc let go of.
+///
+/// # Safety
+///
+/// `ptr` is what `alloc_for_roc` or `realloc_for_roc` returned, still allocated, and `alignment` the
+/// one it was made with (Roc's ABI); nothing uses it after.
+pub unsafe fn dealloc_for_roc(ptr: *mut u8, alignment: usize) {
     let ptr = ptr as usize;
     with(|memory| {
         memory.live -= 1;
         memory.marks.remove(ptr);
     });
-    free_allocation(ptr, align_code(alignment));
+    // SAFETY: Roc's ABI: the caller's `ptr` is live, made with this alignment's code.
+    unsafe { free_allocation(ptr, align_code(alignment)) };
 }
 
-fn free_allocation(ptr: usize, code: usize) {
+/// # Safety
+///
+/// `ptr` is a live allocation's, made with alignment code `code`, and nothing uses it after.
+unsafe fn free_allocation(ptr: usize, code: usize) {
     let header = header_bytes(code);
-    unsafe { dealloc((ptr - header) as *mut u8, layout(*length_of(ptr), header)) };
+    // SAFETY: Headers: the caller's live `ptr` is `header` bytes into the global allocator's block,
+    // allocated with the layout its header gives (`layout_of`).
+    unsafe { dealloc((ptr - header) as *mut u8, layout_of(ptr, header)) };
 }
 
 /// Grown where it is if the allocator can, else moved: still the frame's that made it, if one open
-/// or unwound did (`renote`). Null when there is no memory (the host stops).
-pub fn realloc_for_roc(ptr: *mut u8, new_length: usize, alignment: usize) -> *mut u8 {
+/// or unwound did (`renote`). Null when there is no memory (the host stops), the allocation left as
+/// it was.
+///
+/// # Safety
+///
+/// `ptr` is what `alloc_for_roc` or `realloc_for_roc` returned, still allocated, and `alignment` the
+/// one it was made with (Roc's ABI); once this answers another address, nothing uses `ptr`.
+pub unsafe fn realloc_for_roc(ptr: *mut u8, new_length: usize, alignment: usize) -> *mut u8 {
     let ptr = ptr as usize;
     let code = align_code(alignment);
     let header = header_bytes(code);
-    let old_length = unsafe { *length_of(ptr) };
+    let Some(new_layout) = layout(new_length, header) else { return core::ptr::null_mut() };
+    // SAFETY: Roc's ABI: the caller's `ptr` is live, so its header is readable (Headers).
     let (number, noted) = with(|memory| (unsafe { *number_of(ptr) }, memory.marks.contains(ptr)));
     let base = (ptr - header) as *mut u8;
-    let moved_base = unsafe { grow(base, layout(old_length, header), new_length + header) };
+    // SAFETY: Roc's ABI and Headers: `base` is the global allocator's block, allocated with the
+    // layout its header gives; the new size is `new_layout`'s, nonzero and valid with that
+    // alignment.
+    let moved_base = unsafe { grow(base, layout_of(ptr, header), new_layout.size()) };
     if moved_base.is_null() {
         return moved_base;
     }
     let moved = moved_base as usize + header;
+    // SAFETY: Headers: `moved_base` is a block of `new_length + header` bytes aligned to `header`
+    // (realloc keeps the alignment), its header in its first `header` bytes.
     unsafe { *length_of(moved) = new_length };
     if moved == ptr {
         return moved as *mut u8;
     }
     // Moved: the old allocation is gone, and the new one is the frame's that made the old one.
+    // SAFETY: as above, `moved`'s header is in its block.
     unsafe { *number_of(moved) = 0 };
     with(|memory| {
         memory.marks.remove(ptr);
@@ -263,6 +337,7 @@ impl Memory {
             return self.innermost_unnoted();
         }
         self.notes.push(Note { at: ptr | code, number });
+        // SAFETY: Headers: `ptr` is the allocation `alloc_for_roc` just made, its header written.
         unsafe { *number_of(ptr) = number };
     }
 
@@ -295,6 +370,7 @@ impl Memory {
             kept = true;
         }
         if kept {
+            // SAFETY: Headers: `ptr` is the block `realloc_for_roc` just moved the allocation to.
             unsafe { *number_of(ptr) = number };
         } else {
             self.marks.remove(ptr);
@@ -356,6 +432,7 @@ impl Memory {
     fn own_allocation_holds(&self, frame: &Unwound, at: usize) -> bool {
         frame.notes.iter().any(|entry| {
             let ptr = entry.at & !7;
+            // SAFETY: Marks: `own` is true only once `marks` holds `ptr`, so its header is live.
             self.own(frame, entry, ptr) && at >= ptr && at < ptr + unsafe { *length_of(ptr) }
         })
     }
@@ -363,6 +440,7 @@ impl Memory {
     /// Whether the note is of the frame's own allocation, still allocated.
     fn own(&self, frame: &Unwound, entry: &Note, ptr: usize) -> bool {
         self.marks.contains(ptr)
+            // SAFETY: Marks: read only once `marks` holds `ptr`, so its header is live.
             && unsafe { *number_of(ptr) } == entry.number
             && within(entry.number, frame.first, frame.end)
     }
@@ -482,7 +560,13 @@ pub fn reclaim(id: u32) {
         Some(frees)
     });
     for entry in frees.unwrap_or_default() {
-        free_allocation(entry.at & !7, entry.at & 7);
+        // SAFETY: Marks: each was its frame's own and `marks` held it (`own`), so it is live, its
+        // alignment's code in the note's low bits, and it is out of `marks` now. Nothing uses it
+        // after: what the run made is reachable only from its frames, which are gone, and from the
+        // boxes it handed the engine, none of them still allocated (`held` was false). That last
+        // rests on Roc's values being immutable (the module's argument, above), which nothing here
+        // can check.
+        unsafe { free_allocation(entry.at & !7, entry.at & 7) };
     }
 }
 
@@ -510,8 +594,10 @@ pub fn held(allocation: usize) {
     with(|memory| {
         let Some(frame) = memory.frames.last() else { return };
         if memory.marks.contains(allocation)
+            // SAFETY: Marks: read only once `marks` holds the address, so a live allocation's.
             && within(unsafe { *number_of(allocation) }, frame.first, memory.next_number)
         {
+            // SAFETY: Marks, as above: a live allocation's header.
             unsafe { *number_of(allocation) = 0 };
         }
     })
@@ -560,7 +646,8 @@ mod tests {
         let frame = frame_begin();
         let a = alloc_for_roc(24, 8);
         let b = alloc_for_roc(16, 16);
-        let b = realloc_for_roc(b, 4096, 16);
+        // SAFETY: `b` is live, made with alignment 16.
+        let b = unsafe { realloc_for_roc(b, 4096, 16) };
         assert!(!a.is_null() && !b.is_null());
         frame_unwound(frame);
         assert_eq!(live(), before + 3);
@@ -576,7 +663,8 @@ mod tests {
         frame_unwound(frame);
         reclaim(frame);
         assert_eq!(live(), before + 2);
-        dealloc_for_roc(boxed, 8);
+        // SAFETY: `boxed` is live (nothing was freed), made with alignment 8.
+        unsafe { dealloc_for_roc(boxed, 8) };
 
         // Runs inside runs: the inner one unwinds, the outer returns: the inner's are the outer's,
         // Roc's to let go of.
@@ -586,8 +674,11 @@ mod tests {
         frame_unwound(inner);
         frame_end(outer);
         assert_eq!(live(), before + 2);
-        dealloc_for_roc(c, 8);
-        dealloc_for_roc(kept, 8);
+        // SAFETY: both are live (a frame that returned frees nothing), made with alignment 8.
+        unsafe {
+            dealloc_for_roc(c, 8);
+            dealloc_for_roc(kept, 8);
+        }
         assert_eq!(live(), before);
         assert_eq!(notes_kept(), 0);
     }

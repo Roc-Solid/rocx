@@ -173,6 +173,7 @@ mod fsevents {
 
     fn symbol(library: *mut c_void, name: &str) -> Result<*mut c_void, String> {
         let name = CString::new(name).unwrap();
+        // SAFETY: C: a handle `dlopen` gave (or RTLD_DEFAULT), and a NUL-terminated name.
         let found = unsafe { libc::dlsym(library, name.as_ptr()) };
         if found.is_null() {
             Err(format!("FSEvents: no {}", name.to_string_lossy()))
@@ -183,6 +184,7 @@ mod fsevents {
 
     fn open(path: &str) -> Result<*mut c_void, String> {
         let path = CString::new(path).unwrap();
+        // SAFETY: C: a NUL-terminated path, of a system framework, which runs no code of ours.
         let library = unsafe { libc::dlopen(path.as_ptr(), libc::RTLD_NOW) };
         if library.is_null() {
             Err(format!("FSEvents: can't load {}", path.to_string_lossy()))
@@ -199,11 +201,15 @@ mod fsevents {
         _flags: *const u32,
         _ids: *const u64,
     ) {
+        // SAFETY: `info` is the context's, the `Arc<Mutex<Tree>>` `start` gave up with
+        // `Arc::into_raw` and never takes back: it lives for the rest of the program.
         let tree = unsafe { &*(info as *const Mutex<Tree>) };
         let paths = paths as *const *const c_char;
         let mut found = Vec::new();
         let mut tree = tree.lock().unwrap();
         for i in 0..count {
+            // SAFETY: FSEvents calls back with `count` paths, NUL-terminated C strings (no
+            // kFSEventStreamCreateFlagUseCFTypes), alive for the callback.
             let path =
                 unsafe { std::ffi::CStr::from_ptr(*paths.add(i)) }.to_string_lossy().into_owned();
             tree.check(Path::new(&path), &mut found);
@@ -225,6 +231,11 @@ mod fsevents {
         let core_foundation =
             open("/System/Library/Frameworks/CoreFoundation.framework/CoreFoundation")?;
         let core_services = open("/System/Library/Frameworks/CoreServices.framework/CoreServices")?;
+        // SAFETY: each symbol is the framework's function of that name, transmuted to its C
+        // signature as Apple's headers declare it (`kCFTypeArrayCallBacks` is a data symbol,
+        // passed by address as CFArrayCreate takes it). The context's `info` outlives the stream
+        // (`changed`), which copies the context, and the strings passed are NUL-terminated and
+        // live for each call.
         unsafe {
             let string_create: extern "C" fn(*const c_void, *const c_char, u32) -> *const c_void =
                 std::mem::transmute(symbol(core_foundation, "CFStringCreateWithCString")?);

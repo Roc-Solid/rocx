@@ -439,10 +439,22 @@ None known.
 
 ### Tests and CI
 
-- **Unsafe blocks without a `// SAFETY:` comment: 297** (`just lint-rust unsafe` lists them: most
-  in server/host, native/ios, web/host and web/memory; the glue's are left out). Once each says why
-  it is sound, `just lint-rust` denies `clippy::undocumented_unsafe_blocks` (it can't warn there:
-  `-D warnings` makes a warning an error, and `--force-warn` would reach the glue).
+- **Unsafe blocks without a `// SAFETY:` comment: 191** (`just lint-rust unsafe` lists them:
+  server/host 92 (and its Linux-only ones), native/ios 73, server/test's wasm module 16,
+  native/android 10; the glue's are left out). engine, web/memory, web/host and cli/host have none,
+  and `just lint-rust` refuses a new one there (its `documented`). Once every crate is in it, the
+  recipe denies `clippy::undocumented_unsafe_blocks` everywhere (the glue's module allows it).
+- **A jump out of a hosted function skips frames Rust says it mustn't** (rocx-engine's and
+  server/host's `roc.rs`, "The guard"): rocx-engine's `abort`, and the server's `fail`,
+  `crash_outward` and `hosted::preempted`, longjmp to the call's guard (the browser throws), which
+  Rust allows only over frames with nothing to drop. Every server hosted function holds
+  `preempt::host()`'s guard (`Host`, which has `Drop`; rocx-engine's `Entered` on the server too):
+  its drop is skipped and the call's guard does its work (`preempt::restore`), so it works, but by
+  Rust's rules it is undefined. And a hosted function letting go of its own values (and of any
+  `engine::with` borrow) before it jumps is a rule nothing checks. A fix: the flag's guard with no
+  `Drop` (put back by hand where a hosted function returns, by the call's guard after a jump), and
+  hosted functions that jump only from a frame holding nothing (a result their `extern "C"` shim
+  turns into the jump).
 - **`just lint-rust` on CI lints Android's and iOS's crates for Linux only:** the runners have
   neither target (nor the NDK, nor Apple's SDK), so `rocx-android`'s and `rocx-ios`'s own code is
   linted on a Mac with them installed (`just lint-rust` says what it skipped).

@@ -60,6 +60,8 @@ static PIPE_WRITE: AtomicI32 = AtomicI32::new(-1);
 extern "C" fn on_signal(signal: i32) {
     // Only what a signal handler may do: one write to a pipe, read by the thread below.
     let byte = signal as u8;
+    // SAFETY: C: `write` is async-signal-safe, given one byte of this frame's; the descriptor is
+    // the pipe's, set before any handler was installed (an atomic, read lock-free).
     unsafe {
         libc::write(
             PIPE_WRITE.load(Ordering::Relaxed),
@@ -72,11 +74,14 @@ extern "C" fn on_signal(signal: i32) {
 /// SIGINT, SIGTERM and SIGHUP become events: the app decides what to do (stop its children, exit).
 pub fn catch_signals() {
     let mut fds = [0i32; 2];
+    // SAFETY: C: `pipe` writes two descriptors into `fds`, an array of two.
     if unsafe { libc::pipe(fds.as_mut_ptr()) } != 0 {
         return;
     }
     PIPE_WRITE.store(fds[1], Ordering::Relaxed);
     for signal in [libc::SIGINT, libc::SIGTERM, libc::SIGHUP] {
+        // SAFETY: C: a zeroed `sigaction` is a valid one (no flags, an empty mask once
+        // `sigemptyset` has made it so), given `on_signal`, which does only what a handler may.
         unsafe {
             let mut action: libc::sigaction = std::mem::zeroed();
             action.sa_sigaction = on_signal as extern "C" fn(i32) as usize;
@@ -88,6 +93,7 @@ pub fn catch_signals() {
     let read = fds[0];
     std::thread::spawn(move || {
         let mut byte = 0u8;
+        // SAFETY: C: `read` writes at most one byte, into `byte`.
         while unsafe { libc::read(read, &mut byte as *mut u8 as *mut libc::c_void, 1) } == 1 {
             push(Event::Signal(byte as i32));
         }

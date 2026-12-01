@@ -21,9 +21,17 @@ macro_rules! local {
 #[cfg(not(feature = "std"))]
 pub struct Local<T>(T);
 
-// One thread: nothing reads it from another.
+// SAFETY: without `std` the engine is built for a browser's wasm32 alone, which has one thread
+// (anything else is refused below), so nothing reads a `Local` from another thread.
 #[cfg(not(feature = "std"))]
 unsafe impl<T> Sync for Local<T> {}
+
+// What makes `Local` sound: without `std`, wasm32 with no threads.
+#[cfg(all(
+    not(feature = "std"),
+    not(all(target_arch = "wasm32", not(target_feature = "atomics")))
+))]
+compile_error!("rocx-engine without `std` is for a browser's wasm32, which has one thread");
 
 #[cfg(not(feature = "std"))]
 impl<T> Local<T> {

@@ -5,6 +5,20 @@
 //!
 //! The glue (`just glue`) names the result types after the first hosted function that returns
 //! each, so adding one can rename them: the aliases below are the one place that follows.
+//!
+//! # Safety
+//!
+//! The unsafe blocks here and in the modules below rest on these, which their comments name:
+//!
+//! - **Roc's ABI.** The exports Roc calls (`roc_alloc` and its kin, `roc_dbg`,
+//!   `roc_expect_failed`, `roc_crashed`, every `roc_host_*`) are called by the program's compiled
+//!   Roc, on the main thread, with what its ABI promises: `bytes` readable for `len` bytes; to free
+//!   or resize, what `roc_alloc` or `roc_realloc` gave, still allocated, with its alignment. A Str
+//!   or list a hosted function is given comes with a reference the host owns, let go of once
+//!   (`taken`, `taken_list`, `decref`); one the host makes for Roc (`roc_str`, `from_slice`) is
+//!   handed over with its one reference.
+//! - **C.** A C library call given plain numbers touches none of the host's memory; one given a
+//!   pointer is given a live buffer of the length it says, or a NUL-terminated string, for the call.
 
 // rustfmt leaves the glue as `just glue` writes it, which `just glue-check` compares.
 #[rustfmt::skip]
@@ -49,6 +63,8 @@ fn host() -> RocHost {
 
 #[unsafe(no_mangle)]
 pub extern "C" fn roc_alloc(length: usize, alignment: usize) -> NonNull<c_void> {
+    // SAFETY: Roc's ABI: Roc asks with a power-of-two alignment, and the glue's allocator checks
+    // the size for overflow itself; it never reads the host context it is given (null).
     unsafe { abi::DefaultAllocators::roc_alloc(std::ptr::null_mut(), length, alignment) }
 }
 
@@ -58,6 +74,7 @@ pub extern "C" fn roc_alloc(length: usize, alignment: usize) -> NonNull<c_void> 
     reason = "Roc's allocator, called by Roc with what roc_alloc gave it"
 )]
 pub extern "C" fn roc_dealloc(ptr: *mut c_void, alignment: usize) {
+    // SAFETY: Roc's ABI: `ptr` is what `roc_alloc` or `roc_realloc` gave, with its alignment.
     unsafe { abi::DefaultAllocators::roc_dealloc(std::ptr::null_mut(), ptr, alignment) }
 }
 
@@ -71,6 +88,7 @@ pub extern "C" fn roc_realloc(
     length: usize,
     alignment: usize,
 ) -> NonNull<c_void> {
+    // SAFETY: Roc's ABI: `ptr` is what `roc_alloc` or `roc_realloc` gave, with its alignment.
     unsafe { abi::DefaultAllocators::roc_realloc(std::ptr::null_mut(), ptr, length, alignment) }
 }
 
@@ -93,18 +111,22 @@ pub extern "C" fn roc_crashed(bytes: *const u8, len: usize) {
 }
 
 fn text(bytes: *const u8, len: usize) -> String {
+    // SAFETY: Roc's ABI: `bytes` is readable for `len` bytes for the call.
     String::from_utf8_lossy(unsafe { std::slice::from_raw_parts(bytes, len) }).into_owned()
 }
 
 /// A Roc string's text, the string released (hosted arguments are the host's to release).
 fn taken(value: RocStr) -> String {
     let owned = value.as_str().to_owned();
+    // SAFETY: Roc's ABI: the hosted function owns this reference, let go of once, after the copy.
     unsafe { value.decref(&host()) };
     owned
 }
 
 fn taken_list(value: RocList<RocStr>) -> Vec<String> {
     let owned = value.as_slice().iter().map(|item| item.as_str().to_owned()).collect();
+    // SAFETY: Roc's ABI: the hosted function owns this reference to the list (and so to its
+    // Strs, which this lets go of with it), once, after the copies.
     unsafe { abi::decref_list_of_str(value, &host()) };
     owned
 }
@@ -115,6 +137,9 @@ fn roc_str(value: &str) -> RocStr {
 
 fn roc_list(values: &[String]) -> RocList<RocStr> {
     let items: Vec<RocStr> = values.iter().map(|value| roc_str(value)).collect();
+    // SAFETY: a shallow copy, which `from_slice` asks to be the elements' only owner: each Str was
+    // just made with one reference, which moves into the list (a `RocStr` has no `Drop`, so
+    // `items` going lets go of none).
     unsafe { RocList::from_slice(&items, &host()) }
 }
 
@@ -132,8 +157,11 @@ fn roc_list(values: &[String]) -> RocList<RocStr> {
 pub extern "C" fn main(argc: c_int, argv: *const *const c_char) -> c_int {
     events::catch_signals();
     let args: Vec<String> = (1..argc as isize)
+        // SAFETY: the C runtime gives `main` `argc` NUL-terminated strings in `argv`, which live
+        // as long as the process.
         .map(|i| unsafe { CStr::from_ptr(*argv.offset(i)) }.to_string_lossy().into_owned())
         .collect();
+    // SAFETY: Roc's ABI: the program's `main!`, on the main thread, given a list it owns.
     let code = unsafe { abi::roc_main(roc_list(&args)) };
     let _ = std::io::stdout().flush();
     stop_children();
@@ -152,6 +180,7 @@ fn children() -> &'static Mutex<HashMap<u64, u32>> {
 /// SIGTERM to every child still running: none outlives the program.
 fn stop_children() {
     for pid in children().lock().unwrap().values() {
+        // SAFETY: C: numbers alone.
         unsafe { libc::kill(*pid as i32, libc::SIGTERM) };
     }
 }
@@ -291,6 +320,7 @@ pub extern "C" fn roc_host_stdin_line() -> TextResult {
 /// Whether the file descriptor (0, 1, 2) is a terminal.
 #[unsafe(no_mangle)]
 pub extern "C" fn roc_host_is_terminal(fd: u8) -> bool {
+    // SAFETY: C: a number alone.
     unsafe { libc::isatty(fd as c_int) == 1 }
 }
 
@@ -303,6 +333,7 @@ pub extern "C" fn roc_host_pid() -> u32 {
 /// (EPERM) is there too.
 #[unsafe(no_mangle)]
 pub extern "C" fn roc_host_alive(pid: u32) -> bool {
+    // SAFETY: C: numbers alone.
     let sent = unsafe { libc::kill(pid as i32, 0) };
     sent == 0 || std::io::Error::last_os_error().raw_os_error() == Some(libc::EPERM)
 }
@@ -447,6 +478,7 @@ pub extern "C" fn roc_host_read_bytes(path: RocStr) -> abi::HostReadBytesResult 
     match std::fs::read(taken(path)) {
         Ok(bytes) => abi::HostReadBytesResult {
             payload: abi::HostReadBytesResultPayload {
+                // SAFETY: bytes are plain values: a shallow copy owns them outright.
                 ok: ManuallyDrop::new(unsafe { abi::RocListWith::from_slice(&bytes, &host()) }),
             },
             tag: abi::HostReadBytesResultTag::Ok,
@@ -491,6 +523,7 @@ pub extern "C" fn roc_host_write_bytes(
 ) -> UnitResult {
     let path = taken(path);
     let bytes = data.as_slice().to_vec();
+    // SAFETY: Roc's ABI: the hosted function owns this reference, let go of once, after the copy.
     unsafe { data.decref(&host()) };
     let path = std::path::Path::new(&path);
     unit_result(
@@ -514,6 +547,7 @@ pub extern "C" fn roc_host_http_get(
         Ok(answer) => abi::HostHttpGetResult {
             payload: abi::HostHttpGetResultPayload {
                 ok: ManuallyDrop::new(abi::AnonStructD1699bdaa9628d69 {
+                    // SAFETY: bytes are plain values: a shallow copy owns them outright.
                     body: unsafe { abi::RocListWith::from_slice(&answer.body, &host()) },
                     content_type: roc_str(&answer.content_type),
                     status: answer.status,
@@ -715,6 +749,7 @@ pub extern "C" fn roc_host_spawn(
 #[unsafe(no_mangle)]
 pub extern "C" fn roc_host_kill(id: u64, signal: i32) {
     if let Some(pid) = children().lock().unwrap().get(&id) {
+        // SAFETY: C: numbers alone.
         unsafe { libc::kill(*pid as i32, signal) };
     }
 }

@@ -503,7 +503,9 @@ just test
   the iOS simulator when their targets are installed (Android with its NDK, iOS on macOS; it says
   which it skipped), and their tests. rustc's warnings and clippy's default lints are errors; the
   recipe holds the few allowed everywhere, each with why, and a lint allowed in one place says why
-  there (`reason = "…"`). It isn't part of `just check` (a worktree's first run builds the crates'
+  there (`reason = "…"`). In a crate whose unsafe blocks each say why they are sound (the recipe's
+  `documented`; TODO.md has the rest), one without a `// SAFETY:` comment is an error too. It isn't
+  part of `just check` (a worktree's first run builds the crates'
   dependencies for clippy: a minute or more, and 1.5 GB); a change to Rust runs it.
 - `just conformance` (`test/conformance/`) runs web/test's pages step by step on each target: the
   browser on the engine in Chromium and in Gecko, and the phone's engine through

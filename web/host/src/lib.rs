@@ -15,8 +15,29 @@
 //! Text in from the page is written in the scratch (`rocx_scratch`) as fields, each its length in
 //! bytes (u32, little-endian) then its UTF-8; text out goes as such fields too (`Out`), or as the
 //! document's ops (strings' lengths in UTF-16 units, their bytes after the ops, decoded at once).
+//!
+//! # Safety
+//!
+//! The unsafe blocks here rest on three invariants, which their comments name:
+//!
+//! - **One thread.** The wasm has one thread (a build with wasm's threads is refused, below), so the
+//!   host's state (`Global`) is never touched from two; within it, each is a `Cell` or a `RefCell`,
+//!   so a borrow held across a call out to the page that calls back in is a panic, never two
+//!   `&mut` of one value.
+//! - **The page.** Each `js_*` is web/engine.js's, as declared below (wasm checks an import's
+//!   types as the page instantiates the module; JavaScript's own are what engine.js does). A
+//!   pointer and length passed are a live slice of the wasm's memory that the call only reads, or,
+//!   `into`, the f32s it writes, there and then; nothing on the page keeps a pointer after its call.
+//!   Back into the wasm, the page calls only the exports (`rocx_*`).
+//! - **The guard.** A call into Roc runs inside `js_guarded`'s `try`, and a crash or a read that
+//!   waits throws out of it through the wasm frames between (`js_escape`), as rocx-engine's
+//!   `roc.rs` says of its guard: those frames hold nothing to drop.
 
 #![no_std]
+
+// One thread (above): the state is a plain static's, which wasm's threads would share.
+#[cfg(target_feature = "atomics")]
+compile_error!("the browser's host assumes the wasm has one thread: its state isn't locked");
 
 extern crate alloc;
 
@@ -25,7 +46,7 @@ use alloc::rc::Rc;
 use alloc::string::{String, ToString};
 use alloc::vec;
 use alloc::vec::Vec;
-use core::cell::UnsafeCell;
+use core::cell::{Cell, RefCell};
 use core::ffi::c_void;
 #[cfg(feature = "nav")]
 use rocx_engine::History;
@@ -53,6 +74,7 @@ fn panicked(info: &core::panic::PanicInfo) -> ! {
         let _ = info;
         "rocx: the browser's engine panicked (this build says no more: `rocx dev`'s says why and where)"
     };
+    // SAFETY: The page: `js_log` reads the message, a live slice, during the call.
     unsafe { js_log(3, text.as_ptr(), text.len()) };
     core::arch::wasm32::unreachable()
 }
@@ -115,62 +137,68 @@ unsafe extern "C" {
     fn js_measure(node: u32, into: *mut f32) -> u32;
 }
 
-/// The host's state, one of each: the wasm is one thread, and a call into it runs to its end or
-/// throws (nothing here is borrowed across a call out).
-struct Global<T>(UnsafeCell<T>);
+/// The host's state, one of each, for the wasm's one thread: a `Cell`, or a `RefCell` borrowed for
+/// as long as it is used, so a call out to the page that came back in while one is borrowed (none
+/// does) would panic rather than alias it.
+struct Global<T>(T);
 
+// SAFETY: One thread: no `Global` is ever touched from two threads, and within the one, `Cell` and
+// `RefCell` keep each use sound.
 unsafe impl<T> Sync for Global<T> {}
 
-impl<T> Global<T> {
-    const fn new(value: T) -> Self {
-        Self(UnsafeCell::new(value))
-    }
-
-    #[allow(clippy::mut_from_ref)]
-    fn get(&self) -> &mut T {
-        unsafe { &mut *self.0.get() }
+impl<T> core::ops::Deref for Global<T> {
+    type Target = T;
+    fn deref(&self) -> &T {
+        &self.0
     }
 }
 
 // ---- Guarded calls into Roc ----
 
 /// Calls into Roc being run, guarded (nested).
-static DEPTH: Global<i32> = Global::new(0);
+static DEPTH: Global<Cell<i32>> = Global(Cell::new(0));
 
 #[unsafe(no_mangle)]
 pub extern "C" fn rocx_guarded(call: extern "C" fn(*mut c_void), data: *mut c_void) -> i32 {
-    *DEPTH.get() += 1;
+    DEPTH.set(DEPTH.get() + 1);
+    // SAFETY: The page and The guard: `js_guarded` calls `rocx_call(call, data)` inside its `try`,
+    // with the two as given, and answers whether it threw.
     let ended = unsafe { js_guarded(call as usize, data as usize) };
-    *DEPTH.get() -= 1;
+    DEPTH.set(DEPTH.get() - 1);
     ended
 }
 
 #[unsafe(no_mangle)]
 pub extern "C" fn rocx_guard_active() -> i32 {
-    (*DEPTH.get() > 0) as i32
+    (DEPTH.get() > 0) as i32
 }
 
 #[unsafe(no_mangle)]
 pub extern "C" fn rocx_guard_escape() -> ! {
+    // SAFETY: The guard: rocx-engine's `abort` and `roc_crashed` call this only inside a guarded
+    // call (`rocx_guard_active`), whose `try` catches the throw; the frames it skips hold nothing
+    // to drop.
     unsafe { js_escape() }
 }
 
 /// JavaScript's side of a guard (`js_guarded`): runs `call(data)` inside its `try`.
 #[unsafe(no_mangle)]
 pub extern "C" fn rocx_call(call: usize, data: usize) {
+    // SAFETY: The page: `call` is the function `rocx_guarded` gave `js_guarded`, given back as it
+    // was (engine.js's `guarded`), so it is that function's address.
     let call: extern "C" fn(*mut c_void) = unsafe { core::mem::transmute(call) };
     call(data as *mut c_void);
 }
 
 // ---- Text in and out ----
 
-static SCRATCH: Global<Vec<u8>> = Global::new(Vec::new());
-static RESULT: Global<Vec<u8>> = Global::new(Vec::new());
+static SCRATCH: Global<RefCell<Vec<u8>>> = Global(RefCell::new(Vec::new()));
+static RESULT: Global<RefCell<Vec<u8>>> = Global(RefCell::new(Vec::new()));
 
 /// Room for `len` bytes from the page: where to write them.
 #[unsafe(no_mangle)]
 pub extern "C" fn rocx_scratch(len: usize) -> *mut u8 {
-    let scratch = SCRATCH.get();
+    let mut scratch = SCRATCH.borrow_mut();
     scratch.clear();
     scratch.resize(len, 0);
     scratch.as_mut_ptr()
@@ -180,23 +208,24 @@ pub extern "C" fn rocx_scratch(len: usize) -> *mut u8 {
 /// its length first.
 #[unsafe(no_mangle)]
 pub extern "C" fn rocx_result_room(len: usize) -> *mut u8 {
-    let result = RESULT.get();
+    let mut result = RESULT.borrow_mut();
     result.clear();
     result.extend_from_slice(&(len as u32).to_le_bytes());
     result.resize(4 + len, 0);
+    // SAFETY: the buffer was just made `4 + len` bytes long, so 4 is inside it (or its end, for 0).
     unsafe { result.as_mut_ptr().add(4) }
 }
 
 /// The last answer that had text (`rocx_describe`, `rocx_document_request`): its length (u32), then it.
 #[unsafe(no_mangle)]
 pub extern "C" fn rocx_result() -> *const u8 {
-    RESULT.get().as_ptr()
+    RESULT.borrow().as_ptr()
 }
 
 /// The fields the page answered a question with (`js_files`, `js_file`), in the result buffer.
 #[cfg(feature = "files")]
 fn result_fields() -> Vec<String> {
-    split_fields(RESULT.get().get(4..).unwrap_or_default())
+    split_fields(RESULT.borrow().get(4..).unwrap_or_default())
 }
 
 /// Files the page answered as name, type, size and URL each.
@@ -217,7 +246,7 @@ fn picked(fields: &[String]) -> Vec<Picked> {
 
 /// The scratch's fields, in order.
 fn fields() -> Vec<String> {
-    split_fields(SCRATCH.get())
+    split_fields(&SCRATCH.borrow())
 }
 
 /// Fields as the page writes them: each a u32 byte length, then its UTF-8.
@@ -249,7 +278,7 @@ impl Out {
 
 /// Sets the result (`rocx_result`): its length first.
 fn set_result(bytes: &[u8]) -> u32 {
-    let result = RESULT.get();
+    let mut result = RESULT.borrow_mut();
     result.clear();
     result.extend_from_slice(&(bytes.len() as u32).to_le_bytes());
     result.extend_from_slice(bytes);
@@ -263,15 +292,13 @@ fn log(level: Level, text: &str) {
         Level::Warn => 2,
         Level::Error => 3,
     };
+    // SAFETY: The page: `js_log` reads the text, a live slice, during the call.
     unsafe { js_log(level, text.as_ptr(), text.len()) }
 }
 
 // ---- The page, as the engine's platform ----
 
 struct Page;
-
-/// What `js_scroll` and `js_measure` write.
-static FLOATS: Global<[f32; 4]> = Global::new([0.0; 4]);
 
 impl Platform for Page {
     fn ops(&self) -> bool {
@@ -287,15 +314,19 @@ impl Platform for Page {
         true
     }
     fn epoch_ms(&self) -> u64 {
+        // SAFETY: The page: a number, from nothing.
         unsafe { js_epoch() as u64 }
     }
     fn epoch_nanos(&self) -> u64 {
+        // SAFETY: The page: a number, from nothing.
         (unsafe { js_epoch_precise() } * 1_000_000.0) as u64
     }
     fn now(&self) -> f64 {
+        // SAFETY: The page: a number, from nothing.
         unsafe { js_now() }
     }
     fn random(&self) -> u64 {
+        // SAFETY: The page: a number, from nothing.
         (unsafe { js_random() } * 9_007_199_254_740_991.0) as u64
     }
     fn log(&self, level: Level, text: &str) {
@@ -311,6 +342,7 @@ impl Platform for Page {
         for (name, value) in &request.headers {
             out.str(name).str(value);
         }
+        // SAFETY: The page: `js_request` reads the fields, a live slice, during the call.
         unsafe { js_request(request.id as f64, out.0.as_ptr(), out.0.len()) }
     }
     #[cfg(feature = "live")]
@@ -320,47 +352,58 @@ impl Platform for Page {
         for (name, value) in headers {
             out.str(name).str(value);
         }
+        // SAFETY: The page: `js_stream` reads the fields, a live slice, during the call.
         unsafe { js_stream(id as f64, out.0.as_ptr(), out.0.len()) }
     }
     #[cfg(feature = "live")]
     fn stop_stream(&self, id: u64) {
+        // SAFETY: The page: a number alone.
         unsafe { js_stop_stream(id as f64) }
     }
     fn timer(&self, id: u64, ms: u64, repeat: bool) {
+        // SAFETY: The page: numbers alone.
         unsafe { js_timer(id as f64, ms as f64, repeat as u32) }
     }
     fn clear_timer(&self, id: u64) {
+        // SAFETY: The page: a number alone.
         unsafe { js_clear_timer(id as f64) }
     }
     fn idle(&self, id: u64) {
+        // SAFETY: The page: a number alone.
         unsafe { js_idle(id as f64) }
     }
     fn call(&self, name: &str, arg: &str) -> bool {
         let mut out = Out::default();
         out.str(name).str(arg);
+        // SAFETY: The page: `js_call` reads the fields, a live slice, during the call.
         unsafe { js_call(out.0.as_ptr(), out.0.len()) != 0 }
     }
     fn ask(&self, name: &str, arg: &str) -> Option<String> {
         let mut out = Out::default();
         out.str(name).str(arg);
+        // SAFETY: The page: `js_ask` reads the fields, a live slice, and writes its answer through
+        // `rocx_result_room`, during the call.
         let found = unsafe { js_ask(out.0.as_ptr(), out.0.len()) };
         if found == 0 {
             return None;
         }
-        let result = RESULT.get();
+        let result = RESULT.borrow();
         Some(String::from_utf8_lossy(result.get(4..).unwrap_or_default()).into_owned())
     }
     fn open(&self, url: &str) -> bool {
+        // SAFETY: The page: `js_open` reads the URL, a live slice, during the call.
         unsafe { js_open(url.as_ptr(), url.len()) != 0 }
     }
     // Navigating in place's alone (the `nav` feature): without it, the trait's defaults, and their
     // imports and the page side's code for them go.
     #[cfg(feature = "nav")]
     fn page_transition(&self) {
+        // SAFETY: The page: no arguments.
         unsafe { js_page_transition() }
     }
     #[cfg(feature = "nav")]
     fn navigated(&self) {
+        // SAFETY: The page: no arguments.
         unsafe { js_navigated() }
     }
     #[cfg(feature = "nav")]
@@ -372,41 +415,49 @@ impl Platform for Page {
             History::Replace(href) => (1, href),
             History::Back => (2, ""),
         };
+        // SAFETY: The page: `js_history` reads the address, a live slice, during the call.
         unsafe { js_history(kind, index, href.as_ptr(), href.len()) }
     }
     #[cfg(feature = "nav")]
     fn scroll(&self) -> (f32, f32) {
-        let floats = FLOATS.get();
+        let mut floats = [0.0f32; 2];
+        // SAFETY: The page: `js_scroll` writes two f32s at `into`, this array, during the call.
         unsafe { js_scroll(floats.as_mut_ptr()) };
         (floats[0], floats[1])
     }
     fn focus(&self, node: NodeId) -> bool {
+        // SAFETY: The page: a number alone.
         unsafe { js_focus(node as u32) != 0 }
     }
     // The tab's id, live updates' alone (the `live` feature).
     #[cfg(feature = "live")]
     fn stored(&self, key: &str) -> Option<String> {
+        // SAFETY: The page: `js_stored` reads the key, a live slice, and writes its answer through
+        // `rocx_result_room`, during the call.
         let found = unsafe { js_stored(key.as_ptr(), key.len()) };
         if found == 0 {
             return None;
         }
-        let result = RESULT.get();
+        let result = RESULT.borrow();
         Some(String::from_utf8_lossy(result.get(4..).unwrap_or_default()).into_owned())
     }
     #[cfg(feature = "live")]
     fn store(&self, key: &str, value: Option<&str>) {
         let mut out = Out::default();
         out.str(key).str(value.unwrap_or(""));
+        // SAFETY: The page: `js_store` reads the fields, a live slice, during the call.
         unsafe { js_store(out.0.as_ptr(), out.0.len(), value.is_none() as u32) }
     }
     #[cfg(feature = "forms")]
     fn reset_form(&self, form: NodeId) {
+        // SAFETY: The page: a number alone.
         unsafe { js_reset(form as u32) }
     }
     /// A file input's files, as the page keeps them: each by its `blob:` URL (`path`), which a
     /// form's body names and the page puts the bytes in place of as it sends it.
     #[cfg(feature = "files")]
     fn files(&self, node: NodeId) -> Vec<Picked> {
+        // SAFETY: The page: a number; its answer comes through `rocx_result_room`, during the call.
         if unsafe { js_files(node as u32) } == 0 {
             return Vec::new();
         }
@@ -415,17 +466,21 @@ impl Platform for Page {
     /// The file a handler was given by its `blob:` URL, while the page keeps it.
     #[cfg(feature = "files")]
     fn file(&self, url: &str) -> Option<Picked> {
+        // SAFETY: The page: `js_file` reads the URL, a live slice, and answers through
+        // `rocx_result_room`, during the call.
         if unsafe { js_file(url.as_ptr(), url.len()) } == 0 {
             return None;
         }
         picked(&result_fields()).into_iter().next()
     }
     fn reveal(&self, node: NodeId) -> bool {
+        // SAFETY: The page: a number alone.
         unsafe { js_reveal(node as u32) != 0 }
     }
     fn measure(&self, node: NodeId) -> Option<[f32; 4]> {
-        let floats = FLOATS.get();
-        (unsafe { js_measure(node as u32, floats.as_mut_ptr()) } != 0).then_some(*floats)
+        let mut floats = [0.0f32; 4];
+        // SAFETY: The page: `js_measure` writes four f32s at `into`, this array, during the call.
+        (unsafe { js_measure(node as u32, floats.as_mut_ptr()) } != 0).then_some(floats)
     }
 }
 
@@ -433,10 +488,10 @@ impl Platform for Page {
 
 /// Whether the batch being made is the first, which hydrating doesn't apply (its nodes are the
 /// server's, claimed: `rocx_describe`).
-static CLAIMING: Global<bool> = Global::new(false);
+static CLAIMING: Global<Cell<bool>> = Global(Cell::new(false));
 
 /// Whether the batch being made is the first since the app started.
-static FIRST: Global<bool> = Global::new(false);
+static FIRST: Global<Cell<bool>> = Global(Cell::new(false));
 
 /// Starts the app, with the scratch's fields: the origin, the path, the answers the document
 /// carries (its `rocx-answers` script's JSON: `[[name, input, answer]]`), its flash (its
@@ -477,13 +532,13 @@ pub extern "C" fn rocx_start(claim: u32) {
     });
     // 2: rendering as the server would, in Node (`renderToString`): <NoHydration>'s children built.
     engine::render_regions(claim == 2);
-    *CLAIMING.get() = claim == 1;
-    *FIRST.get() = true;
+    CLAIMING.set(claim == 1);
+    FIRST.set(true);
     nav::start_here(&path, answers, flash);
     pump();
     engine::with(|engine| engine.claiming = false);
-    *CLAIMING.get() = false;
-    *FIRST.get() = false;
+    CLAIMING.set(false);
+    FIRST.set(false);
 }
 
 /// Templates refused from now on: rows are built node by
@@ -510,12 +565,15 @@ struct Rendering {
 #[cfg(feature = "render")]
 impl Platform for Rendering {
     fn epoch_ms(&self) -> u64 {
+        // SAFETY: The page: a number, from nothing.
         unsafe { js_epoch() as u64 }
     }
     fn now(&self) -> f64 {
+        // SAFETY: The page: a number, from nothing.
         unsafe { js_now() }
     }
     fn random(&self) -> u64 {
+        // SAFETY: The page: a number, from nothing.
         (unsafe { js_random() } * 9_007_199_254_740_991.0) as u64
     }
     fn log(&self, level: Level, text: &str) {
@@ -1058,13 +1116,13 @@ pub extern "C" fn rocx_left(token: f64) {
 /// else the page is to do.
 /// Whether a leave listener would stop a load now (asked ahead, its writes dropped: `nav::would_stop`),
 /// for the batch's `guard`: the page listens for `beforeunload` only then.
-static WOULD_STOP: Global<bool> = Global::new(false);
+static WOULD_STOP: Global<Cell<bool>> = Global(Cell::new(false));
 
 fn pump() {
     engine::flush();
     engine::with(nav::mark_links);
     engine::send_requests();
-    *WOULD_STOP.get() = nav::would_stop();
+    WOULD_STOP.set(nav::would_stop());
     send(take_ops());
     // What the channels told their subscribers, and what was said (one post a flush): sent now, not
     // at the next event, with what telling them changed.
@@ -1100,7 +1158,7 @@ fn send(mut ops: Vec<u8>) {
         ops.extend_from_slice(&0u32.to_le_bytes());
         ops.extend_from_slice(&0u32.to_le_bytes());
     }
-    let claiming = *CLAIMING.get();
+    let claiming = CLAIMING.get();
     let extras = engine::with(|engine| {
         let mut out = String::from("{");
         let mut first = true;
@@ -1184,7 +1242,7 @@ fn send(mut ops: Vec<u8>) {
         // Whether a leave listener would stop a load now (`use_before_leave!`, asked ahead with its
         // writes dropped as each batch is sent): the page listens for `beforeunload` only then.
         field(&mut out, "guard");
-        out.push_str(if *WOULD_STOP.get() { "true" } else { "false" });
+        out.push_str(if WOULD_STOP.get() { "true" } else { "false" });
         // In whole CSS pixels, as `scrollTo` takes them (and no float formatting in the wasm).
         if let Some((x, y)) = engine.nav.scroll_to.take() {
             field(&mut out, "scroll");
@@ -1215,7 +1273,7 @@ fn send(mut ops: Vec<u8>) {
         // What glides once this batch is applied: each element with a `transition:move` that is on
         // the page, measured before and after by the page (D-031).
         let moved = core::mem::take(&mut engine.moved);
-        let first = *FIRST.get();
+        let first = FIRST.get();
         if engine::MOTION && ((moved && !claiming) || first) {
             let gliding: Vec<(NodeId, String)> = engine
                 .motions
@@ -1296,6 +1354,7 @@ fn send(mut ops: Vec<u8>) {
     }
     engine::with(|engine| engine.dom.recycle());
     ops.extend_from_slice(extras.as_bytes());
+    // SAFETY: The page: `js_apply` reads the batch, a live slice, during the call.
     unsafe { js_apply(ops.as_ptr(), ops.len()) }
 }
 

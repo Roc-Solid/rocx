@@ -18,6 +18,28 @@
 //! page's freed when it has been written, as before D-158: rocx-memory's frames are per thread, and
 //! the server's Roc runs on many): the host hands them over once (`set_hooks`), and none of the
 //! symbols Roc links against is defined here.
+//!
+//! # Safety
+//!
+//! The unsafe blocks here rest on three invariants, which their comments name:
+//!
+//! - **Roc's ABI.** The functions Roc calls (`roc_alloc` and its kin, `roc_dbg`,
+//!   `roc_expect_failed`, `roc_crashed`, and `host()`'s callbacks, which the glue's helpers call)
+//!   are called by the app's compiled Roc with what its ABI promises: `bytes` readable for `len`
+//!   bytes; to free or resize, what `roc_alloc` or `roc_realloc` gave, still allocated, with the
+//!   alignment it was made with. A Str or box Roc hands the host comes with a reference the host
+//!   owns (the glue's ownership rules, atop `roc_platform_abi.rs`), so the host may read it, and
+//!   lets go of that reference once.
+//! - **The guard.** A jump out of a call into Roc (`abort` and a crash: `guard.c`'s longjmp, or
+//!   the browser's throw) skips every frame between it and the guard, which Rust allows only for
+//!   frames with nothing to drop. Roc's frames and the trampoline's hold nothing; a hosted function
+//!   lets go of what it holds before it calls `abort`, and borrows nothing of the engine then
+//!   (hosted.rs's header). That last is a rule each hosted function keeps, which nothing checks
+//!   (TODO.md).
+//! - **The app's entries.** Linked in, `roc_mount` and `roc_run` are the app's, as the glue
+//!   declares them. With `dynamic`, the two addresses `set_entries` was given are the loaded
+//!   library's `roc_mount` and `roc_run`, of the glue's signatures, and the library stays loaded
+//!   (the dev client's promise: native/android's `load`).
 
 use crate::abi::{self, RocErasedCallable as Callable, RocHost, RocStr};
 use crate::prelude::*;
@@ -64,7 +86,9 @@ fn allocate(length: usize, alignment: usize) -> NonNull<c_void> {
 #[cfg(not(feature = "server"))]
 fn deallocate(user: *mut c_void, alignment: usize) {
     if !user.is_null() {
-        memory::dealloc_for_roc(user.cast(), alignment);
+        // SAFETY: Roc's ABI: `user` is what `roc_alloc` or `roc_realloc` gave (rocx-memory's), still
+        // allocated, with its alignment.
+        unsafe { memory::dealloc_for_roc(user.cast(), alignment) };
     }
 }
 
@@ -73,7 +97,9 @@ fn resize(user: *mut c_void, length: usize, alignment: usize) -> NonNull<c_void>
     if user.is_null() {
         return allocate(length, alignment);
     }
-    allocated(memory::realloc_for_roc(user.cast(), length, alignment))
+    // SAFETY: Roc's ABI: `user` (not null) is what `roc_alloc` or `roc_realloc` gave, still
+    // allocated, with its alignment.
+    allocated(unsafe { memory::realloc_for_roc(user.cast(), length, alignment) })
 }
 
 #[cfg(not(feature = "server"))]
@@ -121,6 +147,7 @@ pub extern "C" fn roc_crashed(bytes: *const u8, len: usize) {
 
 #[cfg(not(feature = "server"))]
 fn text(bytes: *const u8, len: usize) -> String {
+    // SAFETY: Roc's ABI: `bytes` is readable for `len` bytes for the call.
     String::from_utf8_lossy(unsafe { core::slice::from_raw_parts(bytes, len) }).into_owned()
 }
 
@@ -184,6 +211,8 @@ pub fn given(text: &str) -> RocStr {
 pub fn taken(text: RocStr) -> String {
     let copy = text.as_str().to_owned();
     if !in_read_only_data(&text) {
+        // SAFETY: Roc's ABI: the hosted function was given this Str with a reference of its own,
+        // let go of here, once, after its text was copied; a literal (never counted) is left be.
         unsafe { text.decref(&host()) };
     }
     copy
@@ -207,6 +236,8 @@ fn in_read_only_data(text: &RocStr) -> bool {
 )]
 pub fn release(callable: Callable) {
     if !callable.is_null() {
+        // SAFETY: Roc's ABI: each caller holds a reference to this box (one Roc gave it, or one it
+        // took with `retain`), let go of here.
         unsafe { abi::decref_erased_callable(callable, &host()) }
     }
 }
@@ -217,6 +248,7 @@ pub fn release(callable: Callable) {
     reason = "a box from Roc, as every caller's is: an unsafe fn would only move the unsafe to each call"
 )]
 pub fn retain(callable: Callable) -> Callable {
+    // SAFETY: Roc's ABI: each caller holds a reference to this box, so it is live to count again.
     unsafe { abi::incref_erased_callable(callable, 1) };
     callable
 }
@@ -273,10 +305,13 @@ pub fn abort(why: Abort) -> ! {
 /// nothing to drop (and no borrow of the engine).
 #[cfg(not(feature = "server"))]
 pub fn abort(why: Abort) -> ! {
+    // SAFETY: asks the guard (guard.c, or web/host's) only whether a call is guarded.
     if unsafe { rocx_guard_active() } == 0 {
         crate::die(&format!("rocx native: Roc ended outside a call the host guards: {why:?}"));
     }
     ABORT.with(|slot| *slot.borrow_mut() = Some(why));
+    // SAFETY: The guard: a call is guarded (just asked), `why` is moved out, so this frame holds
+    // nothing to drop, and the caller holds nothing either (this function's contract).
     unsafe { rocx_guard_escape() }
 }
 
@@ -304,6 +339,8 @@ fn guarded<F: FnOnce() -> R, R>(call: F) -> Result<R, (Abort, Unwound)> {
         out: Option<R>,
     }
     extern "C" fn trampoline<F: FnOnce() -> R, R>(data: *mut c_void) {
+        // SAFETY: `data` is the `Slot` `guarded` passed `rocx_guarded` below, alive on its stack
+        // for this call, and nothing else uses it until `rocx_guarded` returns.
         let slot = unsafe { &mut *(data as *mut Slot<F, R>) };
         if let Some(call) = slot.call.take() {
             slot.out = Some(call());
@@ -311,6 +348,9 @@ fn guarded<F: FnOnce() -> R, R>(call: F) -> Result<R, (Abort, Unwound)> {
     }
     let mut slot = Slot { call: Some(call), out: None };
     let frame = memory::frame_begin();
+    // SAFETY: The guard: `rocx_guarded` calls the trampoline with `slot` once, with a jump target
+    // set; a jump out skips only the trampoline's and Roc's frames (and `call`'s, which holds
+    // nothing to drop: `mount`'s and `run`'s closures hold a box's address alone).
     let ended =
         unsafe { rocx_guarded(trampoline::<F, R>, &mut slot as *mut Slot<F, R> as *mut c_void) }
             != 0;
@@ -348,9 +388,11 @@ fn entries() -> (usize, usize) {
 fn call_mount() -> RocStr {
     #[cfg(feature = "dynamic")]
     {
+        // SAFETY: The app's entries: the address is the loaded library's `roc_mount`, of this type.
         let mount: extern "C" fn() -> RocStr = unsafe { core::mem::transmute(entries().0) };
         mount()
     }
+    // SAFETY: The app's entries: the linked app's `roc_mount`; called inside `guarded` (`mount`).
     #[cfg(not(feature = "dynamic"))]
     unsafe {
         abi::roc_mount()
@@ -361,9 +403,12 @@ fn call_mount() -> RocStr {
 fn call_run(callable: Callable) -> RocStr {
     #[cfg(feature = "dynamic")]
     {
+        // SAFETY: The app's entries: the address is the loaded library's `roc_run`, of this type.
         let run: extern "C" fn(Callable) -> RocStr = unsafe { core::mem::transmute(entries().1) };
         run(callable)
     }
+    // SAFETY: The app's entries: the linked app's `roc_run`, given a box with a reference for it
+    // (`run` retains one); called inside `guarded`.
     #[cfg(not(feature = "dynamic"))]
     unsafe {
         abi::roc_run(callable)
@@ -420,6 +465,8 @@ fn hooks() -> &'static Hooks {
     if hooks.is_null() {
         crate::die("rocx engine: the server's Roc wasn't handed over (roc::set_hooks)");
     }
+    // SAFETY: `set_hooks` stores only a `&'static Hooks` (Release, read here with Acquire), so a
+    // non-null pointer is one, alive for the rest of the program.
     unsafe { &*hooks }
 }
 
