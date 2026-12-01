@@ -164,7 +164,10 @@ export function renderBuildFlags(app, main = renderPlatform()) {
 }
 
 /** Starts a server built on the platform, with `flags`; resolves when it listens: its URL, what it
- * has logged, and how to stop it (SIGTERM; resolves to its exit code). */
+ * has logged, and how to stop it (SIGTERM; resolves to its exit code). It has this process's
+ * environment, DATABASE_URL too (test/e2e's app is Postgres's and reads it): a test file whose app
+ * is SQLite's deletes it first, as server/test's cmd and wasm do, or a Postgres URL (`just db`'s,
+ * CI's) stops its server at the start. */
 export async function start(executable, flags = []) {
 	const child = spawn(executable, ["--port", "0", ...flags], { stdio: ["ignore", "ignore", "pipe"] });
 	let said = "";
