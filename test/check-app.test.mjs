@@ -55,7 +55,9 @@ program = App.program({
 
 const check = (dir, ...flags) => {
 	const ran = spawnSync(rocxBinary(), ["check", ...flags, dir], { encoding: "utf8", env: { ...process.env, ROC: compiler, NO_COLOR: "1" } });
-	return { code: ran.status, said: `${ran.stdout}${ran.stderr}` };
+	// A signal or a failed spawn leaves no status: say which, so a failure says why.
+	const why = ran.status === null ? `\n(rocx ${ran.signal ? `stopped by ${ran.signal}` : `didn't run: ${ran.error?.message}`})` : "";
+	return { code: ran.status, said: `${ran.stdout ?? ""}${ran.stderr ?? ""}${why}` };
 };
 
 test("rocx check <dir>: a clean app passes (a number in a hole is text, D-070)", { skip }, () => {
