@@ -179,8 +179,8 @@ fn linear_points(args: &[&str]) -> Option<Vec<(f64, f64)>> {
             end += 1;
         }
         let (from, to) = (points[start].0.unwrap_or(0.0), points[end].0.unwrap_or(1.0));
-        for each in at..end {
-            points[each].0 = Some(from + (to - from) * (each - start) as f64 / (end - start) as f64);
+        for (each, point) in points.iter_mut().enumerate().take(end).skip(at) {
+            point.0 = Some(from + (to - from) * (each - start) as f64 / (end - start) as f64);
         }
         at = end;
     }

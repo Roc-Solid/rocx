@@ -26,7 +26,7 @@
 //! own.
 
 #[path = "roc_platform_abi.rs"]
-#[allow(unsafe_op_in_unsafe_fn)]
+#[allow(clippy::all, clippy::undocumented_unsafe_blocks, unsafe_op_in_unsafe_fn)]
 mod abi;
 mod actors;
 mod blobs;
@@ -109,6 +109,7 @@ async fn described(config: http::Config, mut given: std::collections::HashMap<St
 /// its own. Not under `cargo test`, whose harness has the `main`: the test executable keeps nothing
 /// that calls into an app, so it links with none (`just test-engine` runs the host's tests).
 #[cfg_attr(not(test), unsafe(no_mangle))]
+#[allow(clippy::not_unsafe_ptr_arg_deref, reason = "the process's entry, given its arguments by the C runtime")]
 pub extern "C" fn main(argc: c_int, argv: *const *const c_char) -> c_int {
     // Rust's own `main` would do this: a write to a client that has gone must be an error, not a
     // signal that ends the process.
@@ -143,6 +144,7 @@ pub extern "C" fn main(argc: c_int, argv: *const *const c_char) -> c_int {
 
 /// `--precompile IN OUT` (`Wasm`): the module at IN compiled by this server's wasmtime, as its
 /// runner compiles, written to OUT (a `.cwasm`, which the runner maps rather than compiles).
+#[cfg_attr(not(feature = "wasm"), allow(unused_variables))]
 fn precompiled(input: Option<&String>, output: Option<&String>) -> c_int {
     let (Some(input), Some(output)) = (input, output) else {
         eprintln!("--precompile needs IN.wasm OUT.cwasm");

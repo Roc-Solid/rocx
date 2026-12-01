@@ -516,10 +516,9 @@ fn duration<'a>(name: &'a str, value: &Value) -> Option<(&'a str, f64)> {
         (short, 1.0)
     } else if let Some(short) = name.strip_suffix("_us") {
         (short, 1e3)
-    } else if let Some(short) = name.strip_suffix("_ms") {
-        (short, 1e6)
     } else {
-        return None;
+        let short = name.strip_suffix("_ms")?;
+        (short, 1e6)
     };
     (!short.is_empty()).then_some((short, amount * per))
 }

@@ -228,11 +228,13 @@ pub fn lookup(src: &str) -> Option<Ready> {
             photo.ready.clone()
         }),
     };
-    if !current && !failed && !state.queued.contains(&path) {
-        if let Some(jobs) = &state.jobs {
-            state.queued.insert(path.clone());
-            let _ = jobs.send(path);
-        }
+    if !current
+        && !failed
+        && !state.queued.contains(&path)
+        && let Some(jobs) = &state.jobs
+    {
+        state.queued.insert(path.clone());
+        let _ = jobs.send(path);
     }
     ready
 }
@@ -345,12 +347,12 @@ fn work(queue: Arc<Mutex<Receiver<String>>>) {
             match outcome {
                 Ok((seen, made)) => {
                     let hash = made.ready.hash.clone();
-                    if let Some(made) = made.photo {
-                        if !state.photos.contains_key(&hash) {
-                            state.total += made.bytes;
-                            state.photos.insert(hash.clone(), made);
-                            over_size(state, Some(&hash));
-                        }
+                    if let Some(made) = made.photo
+                        && !state.photos.contains_key(&hash)
+                    {
+                        state.total += made.bytes;
+                        state.photos.insert(hash.clone(), made);
+                        over_size(state, Some(&hash));
                     }
                     if state.photos.contains_key(&hash) {
                         record(&state.dir, &path, &hash, &seen);

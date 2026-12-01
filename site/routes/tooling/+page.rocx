@@ -244,15 +244,15 @@ view! = |_|
 			</TableWrap>
 			<p>
 				To work on Roc Solid itself, clone the repository and run <code>just setup</code>. It uses your
-				system's Zig 0.17.1 and Rust 1.85 or newer (from Nix, say), else downloads them into
+				system's Zig 0.17.1 and Rust 1.97 or newer (from Nix, say), else downloads them into
 				<code>.tools/</code>, and adds Rust's <code>wasm32-unknown-unknown</code> target (for the browser's
 				host) with <code>rustup</code>. Roc is a fork of Roc's main, at a pinned commit, with the compiler
 				fixes Roc Solid needs: <code>just setup</code> builds it from a clone of the fork if there is one,
 				else downloads it prebuilt from the repository's releases (macOS on Apple silicon, Linux on arm64
 				or x86_64). Scripts use that compiler, never the <code>roc</code> on your <code>PATH</code>. Only
 				the repository's checks and tests, the site's build and the VS Code extension need Node; rocx and
-				your apps don't. CI runs <code>just check</code>, <code>just site</code>, the three parts of
-				<code>just test</code> and <code>just examples</code> on every push to master and every pull
+				your apps don't. CI runs <code>just check</code>, <code>just site</code>, the parts of
+				<code>just test</code>, <code>just lint-rust</code> (clippy on the Rust) and <code>just examples</code> on every push to master and every pull
 				request, on GitHub's Linux runners on arm64.
 			</p>
 			<Code

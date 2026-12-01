@@ -2794,11 +2794,10 @@ pub fn render() -> Vec<u8> {
                 let view = &views[&id];
                 if matches!(view.kind, "text" | "input" | "textarea" | "image" | "video" | "select")
                     && let Some(inset) = tree.inset(id)
+                    && shown.insets.get(&id) != Some(&inset)
                 {
-                    if shown.insets.get(&id) != Some(&inset) {
-                        ops.set(id, "style.inset", &format!("{} {} {} {}", inset[0], inset[1], inset[2], inset[3]));
-                        shown.insets.insert(id, inset);
-                    }
+                    ops.set(id, "style.inset", &format!("{} {} {} {}", inset[0], inset[1], inset[2], inset[3]));
+                    shown.insets.insert(id, inset);
                 }
                 let transform = match &view.transform {
                     Some(transform) => {
@@ -3999,10 +3998,10 @@ mod tests {
             let mut out = BTreeMap::new();
             let mut stack: Vec<u64> = self.root.into_iter().chain([LAYER]).collect();
             while let Some(view) = stack.pop() {
-                if let Some(shape) = self.views.get(&view) {
-                    if out.insert(view, shape.clone()).is_none() {
-                        stack.extend(shape.children.iter().copied());
-                    }
+                if let Some(shape) = self.views.get(&view)
+                    && out.insert(view, shape.clone()).is_none()
+                {
+                    stack.extend(shape.children.iter().copied());
                 }
             }
             out

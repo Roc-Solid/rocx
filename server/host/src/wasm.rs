@@ -463,14 +463,14 @@ fn instantiate(runner: &Runner, module: &Module, version: SystemTime, project: A
 fn start(runner: &Runner, module: &Module, version: SystemTime, project: Arc<Project>, asked: &Asked, runtime: tokio::runtime::Handle) -> Result<Instance, Refused> {
     let mut made = instantiate(runner, module, version, project, &asked.module, asked.http.clone(), runtime).map_err(Refused::Failed)?;
     let failed = |e: Error| Refused::Failed(format!("{}: its start stopped: {}", asked.module, stopped(&e)));
-    made.store.set_fuel(FUEL).map_err(|e| failed(e))?;
+    made.store.set_fuel(FUEL).map_err(&failed)?;
     made.store.set_epoch_deadline(DEADLINE_TICKS);
     let step: TypedFunc<(), i32> = made.instance.get_typed_func(&mut made.store, START).map_err(|e| Refused::Failed(format!("{}: {e}", asked.module)))?;
-    let code = step.call(&mut made.store, ()).map_err(|e| failed(e))?;
+    let code = step.call(&mut made.store, ()).map_err(&failed)?;
     if code == DONE {
         return Ok(made);
     }
-    let said = String::from_utf8_lossy(&made.out().map_err(|e| failed(e))?).into_owned();
+    let said = String::from_utf8_lossy(&made.out().map_err(failed)?).into_owned();
     if code == NOT_MIGRATED {
         Err(Refused::NotMigrated(said))
     } else {

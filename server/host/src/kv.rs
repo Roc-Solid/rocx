@@ -132,7 +132,7 @@ impl Store {
     /// Drops the least recently used entries, never `keep`, until the store is within its limit.
     fn make_room(&mut self, keep: &str) {
         while self.bytes > self.limit {
-            let oldest = self.by_use.iter().map(|(_, key)| key).find(|key| key.as_str() != keep).cloned();
+            let oldest = self.by_use.values().find(|key| key.as_str() != keep).cloned();
             match oldest {
                 Some(key) => {
                     self.forget(&key);

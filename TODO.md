@@ -92,8 +92,8 @@ None known.
     db-bench`.
 - **From the audit of 2026-11-30 (maintainability), three choices:**
   - *Rust formatting.* No Rust here is rustfmt'd (native.rs has lines of 390 characters). Either a
-    `rustfmt.toml` with a wide `max_width`, one large diff and `cargo fmt --check` in `just check`,
-    or a line in AGENTS.md that Rust is formatted by hand.
+    `rustfmt.toml` with a wide `max_width`, one large diff and `cargo fmt --check` in `just check`
+    (or in `just lint-rust`, which CI runs), or a line in AGENTS.md that Rust is formatted by hand.
   - *`rocx check --fix`.* An API change is 80 to 130 files by hand, here and in every app outside.
     `rocx-cli/Retired.roc` knows the new form for about half its rules (the renames): each could
     carry its rewrite, and one command apply them. New surface, so a choice: a flag of `check`, or
@@ -437,6 +437,14 @@ None known.
   and `site/js-framework-benchmark.json` the runner's run (above).
 
 ### Tests and CI
+
+- **Unsafe blocks without a `// SAFETY:` comment: 297** (`just lint-rust unsafe` lists them: most
+  in server/host, native/ios, web/host and web/memory; the glue's are left out). Once each says why
+  it is sound, `just lint-rust` denies `clippy::undocumented_unsafe_blocks` (it can't warn there:
+  `-D warnings` makes a warning an error, and `--force-warn` would reach the glue).
+- **`just lint-rust` on CI lints Android's and iOS's crates for Linux only:** the runners have
+  neither target (nor the NDK, nor Apple's SDK), so `rocx-android`'s and `rocx-ios`'s own code is
+  linted on a Mac with them installed (`just lint-rust` says what it skipped).
 
 - **The conformance suite (D-158, `just conformance`)** covers 26 pages; not yet channels, actions,
   drags, glides, fades, scrolling, or a page that makes the engine focus something. A page added for

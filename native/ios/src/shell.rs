@@ -33,7 +33,6 @@ use std::cell::RefCell;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
 struct Shell {
-    mtm: MainThreadMarker,
     controller: Retained<Controller>,
     target: Retained<Target>,
     link: Option<Retained<CADisplayLink>>,
@@ -106,7 +105,7 @@ pub fn connect(scene: &UIScene) -> Option<Retained<UIWindow>> {
     let origin = argument("--origin").or_else(|| info("RocxOrigin")).unwrap_or_else(|| "http://127.0.0.1:8730".into());
     let path = argument("--path").unwrap_or_else(|| "/".into());
     let steps = argument("--steps").map(|steps| steps.split(' ').filter(|s| !s.is_empty()).map(str::to_string).collect()).unwrap_or_default();
-    SHELL.with(|shell| *shell.borrow_mut() = Some(Shell { mtm, controller, target, link: None, viewport: (0.0, 0.0), started: false, origin, path, steps }));
+    SHELL.with(|shell| *shell.borrow_mut() = Some(Shell { controller, target, link: None, viewport: (0.0, 0.0), started: false, origin, path, steps }));
     Some(window)
 }
 

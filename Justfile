@@ -10,9 +10,10 @@
 roc_nightly := "nightly-2026-11-26-890d6c8"
 roc_commit := "f79ae91d2f6aa4a25df8b96096d6bb8d7f6388e0"
 zig_version := "0.17.1"
-# Rust: any 1.85 or newer builds the server's host (edition 2024). The system's, on PATH (e.g. from
-# Nix), when it is; else rustup installs rust_version into .tools/rust.
-rust_minimum := "1.85"
+# Rust: any 1.97 or newer builds the hosts (edition 2024; the server's wasmtime needs 1.97). The
+# system's, on PATH (e.g. from Nix), when it is; else rustup installs rust_version into .tools/rust,
+# with clippy (`just lint-rust`).
+rust_minimum := "1.97"
 rust_version := "1.100.0"
 
 # Until the compiler fixes rocx needs are upstream, rocx builds with a fork of upstream's main
@@ -134,7 +135,7 @@ setup:
         {{ curl }} -o .tools/download/rustup-init.sha256 "https://static.rust-lang.org/rustup/dist/$rust_os/rustup-init.sha256"
         echo "$(cut -d' ' -f1 .tools/download/rustup-init.sha256)  .tools/download/rustup-init" | shasum -a 256 -c -
         chmod +x .tools/download/rustup-init
-        RUSTUP_HOME="$PWD/.tools/rust/rustup" CARGO_HOME="$PWD/.tools/rust/cargo" .tools/download/rustup-init -y --no-modify-path --profile minimal --default-toolchain {{ rust_version }} --target wasm32-unknown-unknown
+        RUSTUP_HOME="$PWD/.tools/rust/rustup" CARGO_HOME="$PWD/.tools/rust/cargo" .tools/download/rustup-init -y --no-modify-path --profile minimal --component clippy --default-toolchain {{ rust_version }} --target wasm32-unknown-unknown
     fi
     rm -rf .tools/download
     commit={{ roc_fork_commit }}
@@ -452,6 +453,116 @@ test-engine:
     cargo test -q --manifest-path server/host/Cargo.toml
     cargo test -q --manifest-path cli/host/Cargo.toml
     cargo test -q --manifest-path native/Cargo.toml -p rocx-native --features dynamic
+
+# Rust's lints: clippy on every crate, as each is built, its tests too. rocx-engine with the features
+# each host builds it with: the server's (`server`), the phones' dev client's (`dynamic`) and app's
+# (its defaults), and a browser's on wasm32 (every feature, none, and the tests' `render`); the
+# hosts: server/host with every database engine and with SQLite alone, cli/host, web/host on wasm32
+# with each set of its features, web/memory here and on wasm32; the phones' crates (native/) here,
+# and for Android (with its NDK) and the iOS simulator (on macOS) where rustup has their targets; and
+# server/test's wasm module. Each one a machine can't lint is skipped, and the run says so. Clippy is
+# the cargo on PATH's when it has it (CI's), else rustup's, given clippy. CI runs it in the engine's
+# job. `just lint-rust unsafe` lists the unsafe blocks with no `// SAFETY:` comment instead, each
+# once (clippy::undocumented_unsafe_blocks), and never fails: the gate doesn't have that lint yet
+# (TODO.md).
+lint-rust what="":
+    #!/usr/bin/env bash
+    set -euo pipefail
+    # The policy, for every crate (here alone, not in each crate's Cargo.toml): rustc's
+    # warnings and clippy's default lints are errors, except those allowed below, each with why. A
+    # lint allowed at one place in the code says why there (`reason = "…"`). The glue
+    # (roc_platform_abi.rs) is allowed clippy's lints where its module is declared.
+    allowed=(
+        # Types are written where they're used (a map of callbacks, a node's parts): an alias for
+        # each would hide what it holds.
+        clippy::type_complexity
+    )
+    levels=(-D warnings)
+    [ "{{ what }}" != unsafe ] || levels=(-W clippy::undocumented_unsafe_blocks)
+    for lint in "${allowed[@]}"; do levels+=(-A "$lint"); done
+    say() { echo "just lint-rust: $*" >&2; }
+    if ! cargo clippy --version >/dev/null 2>&1; then
+        if ! command -v rustup >/dev/null && [ -x .tools/rust/cargo/bin/rustup ]; then
+            export RUSTUP_HOME=$PWD/.tools/rust/rustup CARGO_HOME=$PWD/.tools/rust/cargo PATH=$PWD/.tools/rust/cargo/bin:$PATH
+        fi
+        command -v rustup >/dev/null || { say "the cargo on PATH has no clippy, and there's no rustup to add it"; exit 1; }
+        cargo clippy --version >/dev/null 2>&1 || rustup component add clippy
+    fi
+    has() { [ -d "$(rustc --print sysroot)/lib/rustlib/$1" ]; }
+    has wasm32-unknown-unknown || rustup target add wasm32-unknown-unknown
+    say "$(cargo clippy --version)"
+    # Android's C (ring's) is compiled by the NDK's clang, as native/android/build.sh finds it.
+    ndk="${ANDROID_NDK:-}"
+    if [ -z "$ndk" ]; then
+        for candidate in "$PWD"/.tools/android-ndk/libexec/android-sdk/ndk/* "${ANDROID_HOME:-$HOME/Library/Android/sdk}"/ndk/*; do
+            [ -d "$candidate/toolchains" ] && ndk="$candidate"
+        done
+    fi
+    clang=$(ls "$ndk"/toolchains/llvm/prebuilt/*/bin/aarch64-linux-android29-clang 2>/dev/null | head -1 || true)
+    # Each run: a crate's folder, the target (- for this machine), cargo's flags.
+    runs=(
+        "engine|-|--all-targets --features server"
+        "engine|-|--all-targets --features dynamic"
+        "engine|-|--all-targets"
+        "engine|wasm32-unknown-unknown|--no-default-features --features hosted,browser,full"
+        "engine|wasm32-unknown-unknown|--no-default-features --features hosted,browser"
+        "engine|wasm32-unknown-unknown|--no-default-features --features hosted,browser,full,render"
+        "server/host|-|--all-targets"
+        "server/host|-|--no-default-features"
+        "cli/host|-|--all-targets"
+        "web/memory|-|--all-targets"
+        "web/memory|wasm32-unknown-unknown|"
+        "web/host|wasm32-unknown-unknown|"
+        "web/host|wasm32-unknown-unknown|--no-default-features"
+        "web/host|wasm32-unknown-unknown|--features render"
+        "server/test/wasm/module|wasm32-unknown-unknown|"
+        "native|-|--workspace --all-targets"
+        "native|-|-p rocx-native --all-targets --features dynamic"
+        "native|aarch64-linux-android|-p rocx-android"
+        "native|aarch64-linux-android|-p rocx-android-dev"
+        "native|aarch64-apple-ios-sim|-p rocx-ios"
+    )
+    failed=() skipped=()
+    found=$(mktemp)
+    trap 'rm -f "$found"' EXIT
+    for run in "${runs[@]}"; do
+        IFS='|' read -r dir target flags <<< "$run"
+        named="$dir${flags:+ $flags}"
+        [ "$target" = - ] || named="$named --target $target"
+        args=(--manifest-path "$dir/Cargo.toml")
+        read -r -a more <<< "$flags"
+        args+=(${more[@]+"${more[@]}"})
+        env=()
+        case "$target" in
+            *-ios-sim) if [ "$(uname -s)" != Darwin ]; then skipped+=("$named: iOS's SDK is macOS's"); continue; fi ;;
+        esac
+        if [ "$target" != - ]; then
+            args+=(--target "$target")
+            if ! has "$target"; then skipped+=("$named: no $target in this Rust (rustup target add $target)"); continue; fi
+        fi
+        case "$target" in
+            *-android)
+                if [ -z "$clang" ]; then skipped+=("$named: no Android NDK (native/README.md)"); continue; fi
+                env=(CC_aarch64_linux_android="$clang" AR_aarch64_linux_android="$(dirname "$clang")/llvm-ar") ;;
+        esac
+        if [ "{{ what }}" = unsafe ]; then
+            env ${env[@]+"${env[@]}"} cargo clippy -q --message-format=short "${args[@]}" -- "${levels[@]}" 2>&1 | sed -n "s|^\([^ ]*\.rs:[0-9]*\):[0-9]*: warning: unsafe block missing a safety comment|$dir/\1|p" >> "$found" || true
+            continue
+        fi
+        say "$named"
+        env ${env[@]+"${env[@]}"} cargo clippy -q "${args[@]}" -- "${levels[@]}" || failed+=("$named")
+    done
+    for why in ${skipped[@]+"${skipped[@]}"}; do say "skipped $why"; done
+    if [ "{{ what }}" = unsafe ]; then
+        sort -u "$found"
+        say "$(sort -u "$found" | wc -l | tr -d ' ') unsafe blocks with no SAFETY comment"
+        exit 0
+    fi
+    if [ ${#failed[@]} -gt 0 ]; then
+        for run in "${failed[@]}"; do say "failed: $run"; done
+        exit 1
+    fi
+    say "clean"
 
 # Type-checks the site, both programs, with reports pointed into .rocx files: the server's, and the
 # browser's, built from the copy of the site in which a route file has no middleware and a

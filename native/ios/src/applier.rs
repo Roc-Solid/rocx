@@ -423,10 +423,10 @@ impl Applier {
                     if now != value {
                         field.setText(Some(&NSString::from_str(value)));
                     }
-                } else if let Some(area) = view.downcast_ref::<UITextView>() {
-                    if area.text().to_string() != value {
-                        area.setText(Some(&NSString::from_str(value)));
-                    }
+                } else if let Some(area) = view.downcast_ref::<UITextView>()
+                    && area.text().to_string() != value
+                {
+                    area.setText(Some(&NSString::from_str(value)));
                 }
             }
             "options" => self.selects.entry(id).or_default().0 = value.to_string(),

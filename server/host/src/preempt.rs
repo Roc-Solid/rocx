@@ -180,10 +180,11 @@ pub fn set_deadline(deadline: Option<Instant>) {
     let at = deadline.map_or(0, nanos);
     slot.pending.store(false, Ordering::Relaxed);
     slot.deadline.store(at, Ordering::SeqCst);
-    if at != 0 && IDLE.load(Ordering::SeqCst) {
-        if let Some(watchdog) = WATCHDOG.get() {
-            watchdog.unpark();
-        }
+    if at != 0
+        && IDLE.load(Ordering::SeqCst)
+        && let Some(watchdog) = WATCHDOG.get()
+    {
+        watchdog.unpark();
     }
 }
 

@@ -310,9 +310,7 @@ fn follow() {
             return (!urls.is_empty()).then_some(urls);
         }
         // Not said hello yet: told once it has.
-        if stream.said.is_none() {
-            return None;
-        }
+        stream.said.as_ref()?;
         let id = stream.id;
         for url in &dropped {
             stream.urls.remove(url);

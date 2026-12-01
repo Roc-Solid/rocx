@@ -142,7 +142,7 @@ pub fn length(value: &str, ctx: Ctx) -> Option<Length> {
     }
     Some(match calc {
         Calc::Px(px) => Length::Px(px),
-        Calc::Number(n) if n == 0.0 => Length::Px(0.0),
+        Calc::Number(0.0) => Length::Px(0.0),
         Calc::Number(_) => return None,
         Calc::Percent(percent) => Length::Percent(percent),
         calc if !calc.has_percent() => Length::Px(calc.eval(0.0)),
@@ -512,8 +512,8 @@ fn colour_function(name: &str, inner: &str, current: Argb) -> Option<Argb> {
                 return None;
             }
             let h = channel(&parts[0], 360.0);
-            let s = channel(&parts[1].trim_end_matches('%').to_string(), 100.0) / 100.0;
-            let l = channel(&parts[2].trim_end_matches('%').to_string(), 100.0) / 100.0;
+            let s = channel(parts[1].trim_end_matches('%'), 100.0) / 100.0;
+            let l = channel(parts[2].trim_end_matches('%'), 100.0) / 100.0;
             let [r, g, b] = hsl_rgb(h, s, l);
             Some(pack(r * 255.0, g * 255.0, b * 255.0, alpha_of(alpha)))
         }
@@ -523,7 +523,7 @@ fn colour_function(name: &str, inner: &str, current: Argb) -> Option<Argb> {
                 return None;
             }
             let h = channel(&parts[0], 360.0);
-            let (mut w, mut bl) = (channel(&parts[1].trim_end_matches('%').to_string(), 100.0) / 100.0, channel(&parts[2].trim_end_matches('%').to_string(), 100.0) / 100.0);
+            let (mut w, mut bl) = (channel(parts[1].trim_end_matches('%'), 100.0) / 100.0, channel(parts[2].trim_end_matches('%'), 100.0) / 100.0);
             if w + bl > 1.0 {
                 let sum = w + bl;
                 w /= sum;
@@ -537,7 +537,7 @@ fn colour_function(name: &str, inner: &str, current: Argb) -> Option<Argb> {
             if parts.len() < 3 {
                 return None;
             }
-            let l = if parts[0].ends_with('%') { channel(&parts[0], 1.0) } else { channel(&parts[0], 1.0) };
+            let l = channel(&parts[0], 1.0);
             let (a, b) = if name == "oklab" {
                 (channel(&parts[1], 0.4), channel(&parts[2], 0.4))
             } else {
@@ -772,6 +772,7 @@ fn radial_geometry(head: &str, ctx: Ctx) -> String {
         None if head.starts_with("at") => (String::new(), head.trim_start_matches("at").trim().to_string()),
         None => (head.clone(), String::new()),
     };
+    #[allow(clippy::if_same_then_else, reason = "each axis's default, the centre for both")]
     let share = |word: &str, horizontal: bool| -> f32 {
         match word {
             "left" | "top" => 0.0,

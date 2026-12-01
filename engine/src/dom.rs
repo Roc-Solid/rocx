@@ -687,9 +687,8 @@ impl Dom {
         for node in self.inside(range) {
             self.detach(node);
         }
-        match self.nodes[range.end].parent {
-            Some(parent) => self.insert_before(parent, content, Some(range.end)),
-            None => {}
+        if let Some(parent) = self.nodes[range.end].parent {
+            self.insert_before(parent, content, Some(range.end));
         }
     }
 

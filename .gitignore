@@ -44,6 +44,8 @@ cli/platform/targets/
 server/host/target/
 server/platform/targets/
 server/test/build/
+# server/test's wasm module as `just lint-rust` checks it (its test builds it under server/test/build/)
+server/test/wasm/module/target/
 # rocx build's and rocx check --sql's (D-058) for the server's Postgres test app (test/check-sql.test.mjs)
 server/test/app/Generated/
 server/test/app/build/

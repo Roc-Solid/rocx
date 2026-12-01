@@ -536,10 +536,10 @@ async fn run(mut asking: Arc<Asking>, urls: Vec<String>, out: mpsc::Sender<Bytes
             loop {
                 match topic.recv().await {
                     Ok(message) => {
-                        if let Some(url) = message.text.strip_prefix("resync ") {
-                            if to.send((0, Heard::Resync(url.to_string()))).await.is_err() {
-                                return;
-                            }
+                        if let Some(url) = message.text.strip_prefix("resync ")
+                            && to.send((0, Heard::Resync(url.to_string()))).await.is_err()
+                        {
+                            return;
                         }
                     }
                     Err(broadcast::error::RecvError::Lagged(_)) => continue,
@@ -684,13 +684,12 @@ async fn run(mut asking: Arc<Asking>, urls: Vec<String>, out: mpsc::Sender<Bytes
     tab_forwarder.abort();
     if let Some(handle) = job.take() {
         for (op, answered) in handle.await.unwrap_or_default() {
-            if let Op::Open { id, .. } = op {
-                if let (Some(each), Ok(opened)) = (subscriptions.iter_mut().find(|each| each.id == id), opened_of(&answered)) {
-                    if answered.status == 200 {
-                        each.who = Some(opened.who);
-                        each.closes = opened.closes;
-                    }
-                }
+            if let Op::Open { id, .. } = op
+                && let (Some(each), Ok(opened)) = (subscriptions.iter_mut().find(|each| each.id == id), opened_of(&answered))
+                && answered.status == 200
+            {
+                each.who = Some(opened.who);
+                each.closes = opened.closes;
             }
         }
     }

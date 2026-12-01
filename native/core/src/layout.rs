@@ -286,10 +286,9 @@ impl View<'_> {
             if let Some(ratio) = style.aspect_ratio.filter(|r| *r > 0.0)
                 && matches!(style.display, Display::Flex | Display::Grid)
                 && style.size.height == Dimension::auto()
+                && let (Some(width), None) = (inputs.known_dimensions.width, inputs.known_dimensions.height)
             {
-                if let (Some(width), None) = (inputs.known_dimensions.width, inputs.known_dimensions.height) {
-                    inputs.known_dimensions.height = Some(width / ratio);
-                }
+                inputs.known_dimensions.height = Some(width / ratio);
             }
         }
         // A flex box sized by what it holds (a flex item, an inline box) is as wide as that, but no
@@ -943,20 +942,6 @@ fn line(style: &mut Style, text_align: Option<&str>) {
         _ => AlignContent::START,
     };
     style.gap = Size { width: LengthPercentage::length(0.0), height: LengthPercentage::length(0.0) };
-}
-
-#[cfg(test)]
-pub(crate) mod tests_support {
-    use super::*;
-    pub struct Rough2;
-    impl Measurer for Rough2 {
-        fn measure(&mut self, _id: u64, content: &Content, width: Width) -> (f32, f32) {
-            rough_measure(content, width)
-        }
-    }
-    pub fn computed(css: &str) -> Computed {
-        super::tests::computed(css)
-    }
 }
 
 #[cfg(test)]

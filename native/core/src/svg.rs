@@ -457,7 +457,7 @@ pub fn rect(x: f32, y: f32, width: f32, height: f32, rx: Option<f32>, ry: Option
 pub fn poly(points: &str, closed: bool) -> String {
     let numbers = numbers(points);
     let mut path = Path::default();
-    for (at, pair) in numbers.chunks_exact(2).enumerate() {
+    for (at, pair) in numbers.as_chunks::<2>().0.iter().enumerate() {
         if at == 0 {
             path.move_to(pair[0], pair[1]);
         } else {

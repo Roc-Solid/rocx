@@ -431,6 +431,7 @@ extern "C" fn woken(fd: c_int, _events: c_int, _data: *mut c_void) -> c_int {
 }
 
 #[unsafe(no_mangle)]
+#[allow(clippy::not_unsafe_ptr_arg_deref, reason = "JNI's entry, given its VM by Android's loader")]
 pub extern "system" fn JNI_OnLoad(vm: *mut jni::sys::JavaVM, _reserved: *mut c_void) -> jint {
     if let Ok(vm) = unsafe { JavaVM::from_raw(vm) } {
         let _ = VM.set(vm);
@@ -446,7 +447,7 @@ fn text(env: &mut JNIEnv, value: &JString) -> String {
 /// looper.
 fn prepare(env: &mut JNIEnv, class: &JClass) {
     if ROCX.get().is_none()
-        && let Ok(global) = env.new_global_ref(&class)
+        && let Ok(global) = env.new_global_ref(class)
     {
         let _ = ROCX.set(global);
     }

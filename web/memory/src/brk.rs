@@ -81,7 +81,7 @@ pub fn alloc(len: usize, alignment: usize) -> *mut u8 {
             return top as *mut u8;
         }
         let next = brk.next_addrs[class];
-        if next % PAGE == 0 {
+        if next.is_multiple_of(PAGE) {
             let addr = take_pages(brk, 1);
             if addr == 0 {
                 return core::ptr::null_mut();
@@ -300,6 +300,31 @@ mod fake {
 #[cfg(all(not(target_arch = "wasm32"), test))]
 use fake::{grow, memory_end};
 
+/// The host's own allocations (its logs and lists) come from the same memory.
+pub struct Memory;
+
+unsafe impl GlobalAlloc for Memory {
+    unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
+        alloc(layout.size(), layout.align())
+    }
+
+    unsafe fn dealloc(&self, ptr: *mut u8, layout: Layout) {
+        free(ptr, layout.size(), layout.align())
+    }
+
+    unsafe fn realloc(&self, ptr: *mut u8, layout: Layout, new_size: usize) -> *mut u8 {
+        if resize(ptr, layout.size(), layout.align(), new_size) {
+            return ptr;
+        }
+        let moved = alloc(new_size, layout.align());
+        if !moved.is_null() {
+            unsafe { core::ptr::copy_nonoverlapping(ptr, moved, layout.size().min(new_size)) };
+            free(ptr, layout.size(), layout.align());
+        }
+        moved
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -363,7 +388,7 @@ mod tests {
             seed ^= seed << 13;
             seed ^= seed >> 7;
             seed ^= seed << 17;
-            if live.len() > 200 || (seed % 3 == 0 && !live.is_empty()) {
+            if live.len() > 200 || (seed.is_multiple_of(3) && !live.is_empty()) {
                 let (at, len, byte) = live.swap_remove((seed as usize / 3) % live.len());
                 assert!(holds(at, len, byte), "round {round}: {len} bytes kept");
                 free(at, len, 8);
@@ -383,30 +408,5 @@ mod tests {
             assert!(holds(at, len, byte));
             free(at, len, 8);
         }
-    }
-}
-
-/// The host's own allocations (its logs and lists) come from the same memory.
-pub struct Memory;
-
-unsafe impl GlobalAlloc for Memory {
-    unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
-        alloc(layout.size(), layout.align())
-    }
-
-    unsafe fn dealloc(&self, ptr: *mut u8, layout: Layout) {
-        free(ptr, layout.size(), layout.align())
-    }
-
-    unsafe fn realloc(&self, ptr: *mut u8, layout: Layout, new_size: usize) -> *mut u8 {
-        if resize(ptr, layout.size(), layout.align(), new_size) {
-            return ptr;
-        }
-        let moved = alloc(new_size, layout.align());
-        if !moved.is_null() {
-            unsafe { core::ptr::copy_nonoverlapping(ptr, moved, layout.size().min(new_size)) };
-            free(ptr, layout.size(), layout.align());
-        }
-        moved
     }
 }

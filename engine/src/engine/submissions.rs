@@ -330,6 +330,7 @@ fn encode(text: &str) -> String {
 /// Sends a submission (`submit`): a new one in its endpoint's list, pending until it is answered.
 /// A form nothing on the page reads (`plain`) goes as the browser would post it (D-118: `accept:
 /// text/html` and `x-rocx-in-place`), answered as a plain form, its redirect followed in place.
+#[allow(clippy::too_many_arguments, reason = "a submission's parts, as its three callers have them")]
 fn send_submission(key: &str, url: Option<String>, method: &str, mut headers: Vec<(String, String)>, body: &str, input: &str, json: bool, plain: bool, form: Option<NodeId>) {
     if plain {
         headers.push(("accept".into(), "text/html,application/xhtml+xml,*/*;q=0.8".into()));

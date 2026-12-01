@@ -2397,7 +2397,7 @@ fn go(id: u64) {
                     let passed = with(|engine| {
                         let handler = engine.handlers.get(&id)?;
                         let effect = engine.comps.get(&handler.cleanups_of?)?;
-                        (effect.on_error != 0 && effect.on_error == handler.runner).then(|| handler.scope.errored)
+                        (effect.on_error != 0 && effect.on_error == handler.runner).then_some(handler.scope.errored)
                     });
                     match passed {
                         Some(Some(boundary)) => errored_fail(boundary, why, None),

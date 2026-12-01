@@ -192,6 +192,7 @@ fn in_read_only_data(text: &RocStr) -> bool {
 }
 
 /// Lets go of a reference to a box Roc gave the host.
+#[allow(clippy::not_unsafe_ptr_arg_deref, reason = "a box from Roc, as every caller's is: an unsafe fn would only move the unsafe to each call")]
 pub fn release(callable: Callable) {
     if !callable.is_null() {
         unsafe { abi::decref_erased_callable(callable, &host()) }
@@ -199,6 +200,7 @@ pub fn release(callable: Callable) {
 }
 
 /// Another reference to a box the host holds, for Roc to take.
+#[allow(clippy::not_unsafe_ptr_arg_deref, reason = "a box from Roc, as every caller's is: an unsafe fn would only move the unsafe to each call")]
 pub fn retain(callable: Callable) -> Callable {
     unsafe { abi::incref_erased_callable(callable, 1) };
     callable

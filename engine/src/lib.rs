@@ -24,7 +24,7 @@ extern crate alloc;
 // First: its `local!` is every module's.
 #[macro_use]
 mod slot;
-#[allow(clippy::all, unsafe_op_in_unsafe_fn)]
+#[allow(clippy::all, clippy::undocumented_unsafe_blocks, unsafe_op_in_unsafe_fn)]
 #[path = "roc_platform_abi.rs"]
 pub mod abi;
 pub mod dom;

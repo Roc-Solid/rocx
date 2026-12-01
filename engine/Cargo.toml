@@ -77,13 +77,6 @@ hashbrown = { version = "0.17", default-features = false }
 [build-dependencies]
 cc = "1"
 
-# Built alone (its tests): as web/host is built, for size. Inside native/'s workspace, the
-# workspace's profiles hold.
-[profile.release]
-opt-level = "s"
-lto = true
-codegen-units = 1
-panic = "abort"
-
-[profile.dev]
-panic = "abort"
+# No profiles: the engine is built as a dependency, with its host's (web/host's, server/host's,
+# native/'s). Built alone it is only tested and linted (`just test-engine`, `just lint-rust`), with
+# cargo's defaults: a test build unwinds whatever `panic` says, and nothing builds it with --release.

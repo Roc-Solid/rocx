@@ -233,7 +233,7 @@ pub fn expand(content_type: Option<&str>, body: &str) -> Result<Vec<u8>, String>
     let mut out = Vec::with_capacity(body.len());
     let mut rest = body;
     while let Some(start) = rest.find(FILE) {
-        out.extend_from_slice(rest[..start].as_bytes());
+        out.extend_from_slice(&rest.as_bytes()[..start]);
         let after = &rest[start + 1..];
         let end = after.find(FILE).ok_or("a file's place in a form's body isn't closed")?;
         let path = &after[..end];

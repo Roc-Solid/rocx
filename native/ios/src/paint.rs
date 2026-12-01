@@ -87,11 +87,6 @@ impl Paint {
         true
     }
 
-    /// Whether it draws anything but its corners.
-    pub fn has_corners(&self) -> bool {
-        self.radius.iter().any(|(r, _)| *r > 0.0)
-    }
-
     /// The corners' radii in points for a box of `w` by `h`, scaled down as CSS does when they
     /// don't fit.
     fn radii(&self, w: f64, h: f64) -> [f64; 4] {
@@ -179,7 +174,7 @@ impl Paint {
             sides.setStrokeColor(cg(&colours[0]).as_deref());
             sides.setLineWidth(widths[0]);
             let dash = if self.border_style.as_deref() == Some("dotted") { [widths[0], widths[0]] } else { [widths[0] * 3.0, widths[0] * 2.0] };
-            let pattern = NSArray::from_retained_slice(&dash.map(|d| NSNumber::new_f64(d)));
+            let pattern = NSArray::from_retained_slice(&dash.map(NSNumber::new_f64));
             sides.setLineDashPattern(Some(&pattern));
             return;
         }

@@ -7,7 +7,7 @@
 //! each, so adding one can rename them: the aliases below are the one place that follows.
 
 #[path = "roc_platform_abi.rs"]
-#[allow(unsafe_op_in_unsafe_fn)]
+#[allow(clippy::all, clippy::undocumented_unsafe_blocks, unsafe_op_in_unsafe_fn)]
 mod abi;
 mod events;
 mod http;
@@ -51,11 +51,13 @@ pub extern "C" fn roc_alloc(length: usize, alignment: usize) -> NonNull<c_void> 
 }
 
 #[unsafe(no_mangle)]
+#[allow(clippy::not_unsafe_ptr_arg_deref, reason = "Roc's allocator, called by Roc with what roc_alloc gave it")]
 pub extern "C" fn roc_dealloc(ptr: *mut c_void, alignment: usize) {
     unsafe { abi::DefaultAllocators::roc_dealloc(std::ptr::null_mut(), ptr, alignment) }
 }
 
 #[unsafe(no_mangle)]
+#[allow(clippy::not_unsafe_ptr_arg_deref, reason = "Roc's allocator, called by Roc with what roc_alloc gave it")]
 pub extern "C" fn roc_realloc(ptr: *mut c_void, length: usize, alignment: usize) -> NonNull<c_void> {
     unsafe { abi::DefaultAllocators::roc_realloc(std::ptr::null_mut(), ptr, length, alignment) }
 }
@@ -111,6 +113,7 @@ fn roc_list(values: &[String]) -> RocList<RocStr> {
 /// nothing that calls into a program, so it links with none (`just test-engine` runs the host's
 /// tests).
 #[cfg_attr(not(test), unsafe(no_mangle))]
+#[allow(clippy::not_unsafe_ptr_arg_deref, reason = "the process's entry, given its arguments by the C runtime")]
 pub extern "C" fn main(argc: c_int, argv: *const *const c_char) -> c_int {
     events::catch_signals();
     let args: Vec<String> = (1..argc as isize).map(|i| unsafe { CStr::from_ptr(*argv.offset(i)) }.to_string_lossy().into_owned()).collect();

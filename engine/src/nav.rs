@@ -431,7 +431,7 @@ fn tenths(ms: f64) -> String {
 /// ended (a guard's redirect followed), with what it seeds; one that can't be had mounts the app at
 /// `path` all the same (its reads fail there, as they would offline).
 pub fn start(path: &str) {
-    let url = Url::parse(&format!("{}{}", origin(), target(path))).unwrap_or_else(|| here());
+    let url = Url::parse(&format!("{}{}", origin(), target(path))).unwrap_or_else(here);
     if spa() {
         let started = engine::platform().now();
         drawing(true);

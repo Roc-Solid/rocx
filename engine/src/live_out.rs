@@ -8,7 +8,7 @@ use crate::platform::{Answered, Heard};
 use crate::prelude::*;
 
 #[derive(Default)]
-pub struct Live;
+pub struct Live {}
 
 pub fn set_first_wait(_engine: &mut crate::engine::Engine, _ms: u64) {}
 

@@ -202,7 +202,7 @@ fn result_fields() -> Vec<String> {
 /// Files the page answered as name, type, size and URL each.
 #[cfg(feature = "files")]
 fn picked(fields: &[String]) -> Vec<Picked> {
-    fields.chunks_exact(4).map(|file| Picked { name: file[0].clone(), kind: file[1].clone(), size: file[2].parse().unwrap_or(0), path: file[3].clone() }).collect()
+    fields.as_chunks::<4>().0.iter().map(|file| Picked { name: file[0].clone(), kind: file[1].clone(), size: file[2].parse().unwrap_or(0), path: file[3].clone() }).collect()
 }
 
 /// The scratch's fields, in order.
@@ -410,7 +410,7 @@ impl Platform for Page {
     }
     fn measure(&self, node: NodeId) -> Option<[f32; 4]> {
         let floats = FLOATS.get();
-        (unsafe { js_measure(node as u32, floats.as_mut_ptr()) } != 0).then(|| *floats)
+        (unsafe { js_measure(node as u32, floats.as_mut_ptr()) } != 0).then_some(*floats)
     }
 }
 
@@ -772,7 +772,7 @@ pub extern "C" fn rocx_event(node: u32, bubbles: u32) -> u32 {
     let given = fields();
     let (name, value) = (given.first().map(String::as_str).unwrap_or(""), given.get(1).map(String::as_str).unwrap_or(""));
     // After the name and value, what `.files` and `.data` handlers are given (`(".files", JSON)`).
-    let carried: Vec<(String, String)> = given.get(2..).unwrap_or_default().chunks_exact(2).map(|pair| (pair[0].clone(), pair[1].clone())).collect();
+    let carried: Vec<(String, String)> = given.get(2..).unwrap_or_default().as_chunks::<2>().0.iter().map(|pair| (pair[0].clone(), pair[1].clone())).collect();
     let prevented = if bubbles != 0 {
         engine::dispatch_given(node as usize, name, value, carried)
     } else {

@@ -141,7 +141,7 @@ mod fsevents {
 
     use super::{Tree, report};
     use std::ffi::{CString, c_char, c_void};
-    use std::path::{Path, PathBuf};
+    use std::path::Path;
     use std::sync::{Arc, Mutex};
 
     type Callback = extern "C" fn(*const c_void, *mut c_void, usize, *mut c_void, *const u32, *const u64);
@@ -185,7 +185,7 @@ mod fsevents {
         describe: *const c_void,
     }
 
-    pub fn start(root: &PathBuf, tree: Arc<Mutex<Tree>>) -> Result<(), String> {
+    pub fn start(root: &Path, tree: Arc<Mutex<Tree>>) -> Result<(), String> {
         let core_foundation = open("/System/Library/Frameworks/CoreFoundation.framework/CoreFoundation")?;
         let core_services = open("/System/Library/Frameworks/CoreServices.framework/CoreServices")?;
         unsafe {
