@@ -27,7 +27,7 @@ Agent(ctx) := {
 	description : Str,
 	system : Str,
 	tools : List(Tool(ctx)) ?? [],
-	model : Str ?? "",
+	model : Ai.Model ?? Default,
 	effort : [Low, Medium, High, XHigh, Max] ?? Medium,
 	max_turns : U64 ?? 10,
 	max_tokens : U64 ?? 64_000,

@@ -29,22 +29,33 @@ program = App.program({
 })
 ```
 
-The plugin reads its settings from the environment as the server starts (or the file `--env-file`
-names: `rocx dev` names the `.env` where it runs), unless its options give them (D-177). Outside
+The plugin reads its key and the API's address from the environment as the server starts (or the
+file `--env-file` names: `rocx dev` names the `.env` where it runs), unless its options give them
+(D-177). The model is the app's code, never a setting (D-193). Outside
 `--dev` the server doesn't start without a key (console.anthropic.com); under `--dev` it logs
 `AI off: no ANTHROPIC_API_KEY (each call answers NoKey)`, and each call answers `NoKey`.
 
 | Variable | Or the option | What it is |
 |---|---|---|
 | `ANTHROPIC_API_KEY` | `key! : {} => Str` | The API key: a secret, so the option is a function, called once as the server starts (`key!: \|{}\| Vault.anthropic_key!({})`) |
-| `ANTHROPIC_MODEL` | `model : Str` | The default model (`""`: the variable's, else `claude-opus-5-5`, `claude-haiku-5-5` under `--dev`) |
 | `ANTHROPIC_BASE_URL` | `base_url : Str` | Where the API is (`""`: the variable's, else `https://api.anthropic.com`; the tests point it at their stand-in) |
+
+A model is named by its family, `Ai.Model`: `Opus`, `Sonnet`, `Haiku` or `Fable`, each the family's
+newest, which rocx keeps current (`Ai.model_id`: `claude-opus-5-5`, `claude-sonnet-5-5`,
+`claude-haiku-5-5`, `claude-fable-5-2`), so a new version comes with a new rocx; or `Default`. The
+plugin's `model` is what a call that names none gets (`Default`: `Opus`, or `Haiku` under `--dev`);
+a request's or an agent's `model` is that call's (`Default`: the plugin's).
+
+```roc
+plugins: [Ai.plugin({ model: Sonnet })]
+summary = Ai.ask!({ prompt: note.body, model: Haiku })?.text
+```
 
 ## API
 
 | Module | What it is |
 |---|---|
-| `Ai` | `plugin` and its `Options`, `Request` and its `Effort`, `ask!`, `stream!`, `extract!` and `schema` (a `Schema`), `run!`, `run_with_cost!` and `tool`, `Heard`, `Reply`, `Problem`, `explain`, `without_calls` (a message without its tool calls, as `run!` keeps a turn cut off at `max_tokens`) |
+| `Ai` | `plugin` and its `Options`, `Model` and `model_id`, `Request` and its `Effort`, `ask!`, `stream!`, `extract!` and `schema` (a `Schema`), `run!`, `run_with_cost!` and `tool`, `Heard`, `Reply`, `Problem`, `explain`, `without_calls` (a message without its tool calls, as `run!` keeps a turn cut off at `max_tokens`) |
 | `Agent` | A model with its role and tools: `ask!`, `chat!`, `as_tool` |
 | `Message` | A conversation's message: `user`, `user_with` (its `Part`s: text, images, PDFs), `assistant`, `of_blocks`, `role_of`, `blocks`, `text`, `to_json`, `from_json`, `save`, `load`; `File`, what a request's `files` hold |
 | `Price` | What a request costs at the API's list prices: `usd`, `rates`; `Rates` |

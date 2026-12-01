@@ -32,7 +32,7 @@ import Turn
 ## heard, is tried again, twice, after the time the API asks for.
 ##
 ## ```roc
-## plugins: [Ai.plugin({})]   # ANTHROPIC_API_KEY, and ANTHROPIC_MODEL if it isn't the default
+## plugins: [Ai.plugin({})]   # ANTHROPIC_API_KEY; Opus, or Haiku under --dev, unless it names a model
 ##
 ## summary = Ai.ask!({ system: "Summarize in one sentence.", prompt: note.body })?.text
 ## ```
@@ -40,10 +40,29 @@ Ai := [].{
 
 	## The API's key, which `key!` finds when the server starts (`ANTHROPIC_API_KEY`, from the
 	## environment, unless the app gives a function of its own: a secret it keeps elsewhere); the
-	## model (`model`; "" for `ANTHROPIC_MODEL`, else `claude-opus-5-5`, or `claude-haiku-5-5`
+	## model a call that names none is given (`model`, an `Ai.Model`; `Default`: `Opus`, or `Haiku`
 	## under `--dev`, where answers should come fast and cost little); and where the API is
 	## (`base_url`; "" for `ANTHROPIC_BASE_URL`, else `https://api.anthropic.com`).
-	Options := { key! : ({} => Str) ?? key_from_env!, model : Str ?? "", base_url : Str ?? "" }
+	Options := { key! : ({} => Str) ?? key_from_env!, model : Ai.Model ?? Default, base_url : Str ?? "" }
+
+	## The models a call may ask for, by family, each the family's newest, which this package keeps
+	## current (`model_id`): an app names a family, never a version, and a new version comes with a
+	## new rocx (D-193). `Default` is the plugin's (for the plugin: `Opus`, or `Haiku` under
+	## `--dev`); it is one of the tags, so a model an app keeps (`model : Ai.Model`) goes wherever
+	## one is asked for.
+	Model : [Default, Opus, Sonnet, Haiku, Fable]
+
+	## The name the API knows a model by: the family's newest; "" for `Default`, which the plugin
+	## decides.
+	model_id : Ai.Model -> Str
+	model_id = |model|
+		match model {
+			Default => ""
+			Opus => "claude-opus-5-5"
+			Sonnet => "claude-sonnet-5-5"
+			Haiku => "claude-haiku-5-5"
+			Fable => "claude-fable-5-2"
+		}
 
 	## The AI plugin: its options, with the environment's where they leave something out, kept when
 	## the server starts, and a look once started (`ai.model`: `default AI model: claude-opus-5-5`,
@@ -53,7 +72,7 @@ Ai := [].{
 	plugin : Options -> Plugin.Value(context)
 	plugin = |options| {
 		key! = options.key!
-		model = options.model
+		model = Ai.model_id(options.model)
 		base_url = options.base_url
 		{
 			name: "ai",
@@ -75,7 +94,7 @@ Ai := [].{
 	##   `messages`);
 	## - `messages`: the conversation so far (an earlier `Reply`'s `messages`, or `Message.load`ed);
 	## - `system`: how the model should go about it: its role, the rules, the app's facts;
-	## - `model`: this call's model (`""`: the plugin's);
+	## - `model`: this call's model (`Ai.Model`; `Default`: the plugin's);
 	## - `max_tokens`: how much the model may write, its thinking too, at most (64,000);
 	## - `effort`: `Medium`;
 	## - `cache`: whether what is sent is kept in the API's prompt cache for the next call to read
@@ -86,7 +105,7 @@ Ai := [].{
 	##   what each part of the app spends can be told apart;
 	## - `updates`: whether `run!` tells its listener what to show while the model works (`Update`):
 	##   the progress notes the model writes between tool calls (asked of the models that write them:
-	##   Opus 5.5, Sonnet 5.5, Fable and Mythos), each of the app's tools as it starts to run, with what
+	##   every model but Haiku), each of the app's tools as it starts to run, with what
 	##   it says it is doing, and the same from every agent it calls as a tool (no, the default: only
 	##   text and `Calling`).
 	Request := {
@@ -94,7 +113,7 @@ Ai := [].{
 		files : List(Message.File) ?? [],
 		messages : List(Message) ?? [],
 		system : Str ?? "",
-		model : Str ?? "",
+		model : Ai.Model ?? Default,
 		max_tokens : U64 ?? 64_000,
 		effort : [Low, Medium, High, XHigh, Max] ?? Medium,
 		cache : Bool ?? Bool.True,
@@ -344,24 +363,24 @@ api_version = "2026-10-21"
 
 ## The model when none is named, and under `--dev`.
 default_model : Str
-default_model = "claude-opus-5-5"
+default_model = Ai.model_id(Opus)
 
 dev_model : Str
-dev_model = "claude-haiku-5-5"
+dev_model = Ai.model_id(Haiku)
 
 ## The models that take `"fallbacks": "default"`: when one declines, the API runs the request
-## again on the model it names for that refusal's category.
+## again on the model it names for that refusal's category. All but Haiku.
 falls_back : Str -> Bool
-falls_back = |model| ["claude-opus-5-5", "claude-opus-5", "claude-sonnet-5-5", "claude-fable-5-2", "claude-fable-5-1", "claude-mythos-5-2", "claude-mythos-5-1"].contains(model)
+falls_back = |model| [Opus, Sonnet, Fable].map(Ai.model_id).contains(model)
 
 ## The beta that `fallbacks` needs.
 fallback_beta : Str
 fallback_beta = "server-side-fallback-2026-07-01"
 
 ## The models that write progress notes between tool calls, sent as text with `display: "updates"`
-## and its beta: Opus 5.5, Sonnet 5.5, Fable and Mythos (not Haiku 5.5, whose notes come as text).
+## and its beta: all but Haiku, whose notes come as text.
 writes_updates : Str -> Bool
-writes_updates = |model| ["claude-opus-5-5", "claude-sonnet-5-5", "claude-fable-5-2", "claude-fable-5-1", "claude-fable-5", "claude-mythos-5-2", "claude-mythos-5-1"].contains(model)
+writes_updates = |model| [Opus, Sonnet, Fable].map(Ai.model_id).contains(model)
 
 ## The beta that `display: "updates"` needs.
 updates_beta : Str
@@ -399,9 +418,7 @@ key_from_env! = |{}| Env.var!("ANTHROPIC_API_KEY") ?? ""
 resolved! : Settings => Settings
 resolved! = |given| {
 	key = given.key.trim()
-	named = (if (given.model.is_empty()) (Env.var!("ANTHROPIC_MODEL") ?? "") else given.model).trim()
-	dev = Env.dev!({})
-	model = if (!named.is_empty()) named else if (dev) dev_model else default_model
+	model = if (!given.model.is_empty()) given.model else if (Env.dev!({})) dev_model else default_model
 	base = (if (given.base_url.is_empty()) (Env.var!("ANTHROPIC_BASE_URL") ?? "") else given.base_url).trim()
 	{ key: key, model: model, base_url: if (base.is_empty()) anthropic else base.drop_suffix("/") }
 }
@@ -451,7 +468,10 @@ anthropic = "https://api.anthropic.com"
 
 ## The request's model, or the plugin's.
 model_for : Settings, Ai.Request -> Str
-model_for = |settings, request| if (request.model.is_empty()) settings.model else request.model
+model_for = |settings, request| {
+	named = Ai.model_id(request.model)
+	if (named.is_empty()) settings.model else named
+}
 
 ## The conversation the request sends: its messages, then its prompt, its files before its text.
 conversation_of : Ai.Request -> List(Message)
@@ -869,3 +889,17 @@ expect {
 	Message.blocks(Ai.without_calls(cut)) == [Object([("type", String("text")), ("text", String("Let me add "))])] and Message.role_of(Ai.without_calls(cut)) == Assistant
 }
 expect Message.blocks(Ai.without_calls(Message.of_blocks(Assistant, [Object([("type", String("tool_use")), ("id", String("toolu_1")), ("name", String("x")), ("input", Object([]))])]))).is_empty()
+
+# Every model a call may name has a price, so what it costs counts (`cost_usd`), and a budget kept by
+# it stops it.
+expect [Opus, Sonnet, Haiku, Fable].all(|model| Price.rates(Ai.model_id(model), 0).is_ok())
+expect Ai.model_id(Default) == "" and Ai.model_id(Sonnet) == "claude-sonnet-5-5"
+# A model an app keeps, annotated, goes where a request asks for one.
+expect {
+	kept : Ai.Model
+	kept = Sonnet
+	request : Ai.Request
+	request = { prompt: "", model: kept }
+	Ai.model_id(request.model) == "claude-sonnet-5-5"
+}
+expect falls_back(Ai.model_id(Fable)) and !falls_back(Ai.model_id(Haiku)) and !writes_updates(Ai.model_id(Haiku))

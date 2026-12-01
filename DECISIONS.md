@@ -5431,7 +5431,8 @@ component's markup, made once, isn't a template).
 
 ## D-085 Claude from the server: packages/ai, and packages/tools
 
-**Status.** Changed by D-177 (2026-11-30: the key is a function, `key!`, else `ANTHROPIC_API_KEY`).
+**Status.** Changed by D-177 (2026-11-30: the key is a function, `key!`, else `ANTHROPIC_API_KEY`)
+and D-193 (2026-12-01: a model is its family's tag, `Ai.Model`; no `ANTHROPIC_MODEL`).
 
 The maintainer's ask (a way for apps to use AI, then agents usable as tools, as in Strands Agents),
 as a package in pure Roc on the server platform's `Http.fetch_chunks!`, with no platform change.
@@ -12220,3 +12221,70 @@ computation does. Only the browser runs one; while the server renders, nothing t
 
 **Why.** The right way to tick while something holds is the short one, and the mistakes (an
 interval that never stops, one restarted on every change) can't be written by accident.
+
+## D-193 A model is its family's tag: `Ai.Model`, each the family's newest, and never a setting
+
+**Status.** Current (2026-12-01).
+
+The maintainer's direction: a model is chosen in the app's code, not by an environment variable,
+and named by its family, which rocx keeps pinned to the family's newest version.
+
+**Context.** packages/ai named models as strings everywhere: the plugin's `model` and a request's
+and an agent's (`""` for the default), `ANTHROPIC_MODEL` for the plugin's when its option was `""`,
+and lists of names for the models that take fallbacks and write progress notes. A misspelt name
+compiled and failed at the API. A name `Price` doesn't know costs nothing in `cost_usd`, so a
+budget kept by it never stops a run. And a deployment's variable could change which model an app
+ran, and so its speed and cost, with nothing in the code to say so: an app measured on one model ran
+on another in production because its variable said so.
+
+**Options.**
+1. Keep strings, and check them against a list as the plugin starts.
+2. A tag a version (`Opus55`, `Sonnet55`, …), with `Named(Str)` for the rest.
+3. A tag a family (`Opus`, `Sonnet`, `Haiku`, `Fable`), each the family's newest, which rocx moves
+   to the next version when it ships; no strings and no variable.
+
+```roc
+plugins: [Ai.plugin({ model: Sonnet })]          # Default: Opus, or Haiku under --dev
+summary = Ai.ask!({ prompt: note.body, model: Haiku })?.text
+Ai.model_id(Sonnet)                              # "claude-sonnet-5-5"
+```
+
+**Choice.** 3.
+
+- **`Ai.Model : [Default, Opus, Sonnet, Haiku, Fable]`**, and `Ai.model_id`, the name the API
+  knows each by (`claude-opus-5-5`, `claude-sonnet-5-5`, `claude-haiku-5-5`, `claude-fable-5-2`
+  today; `""` for `Default`). A new version of a family is a change to `model_id`, its price in
+  `Price`, and a rocx release; an app that wants to stay on the old one stays on the old rocx.
+- **The plugin's, a request's and an agent's `model`** is `Ai.Model ?? Default`. The plugin's
+  `Default` is `Opus`, or `Haiku` under `--dev`; a request's or an agent's is the plugin's.
+  `Default` is one of the model's tags, not a wider type around it, because Roc doesn't widen a
+  closed union: a model an app keeps as `Ai.Model` (four tags) would not go into a field of five. `ANTHROPIC_MODEL` is no longer read. `ANTHROPIC_API_KEY` and
+  `ANTHROPIC_BASE_URL` stay: a secret, and where the API is, are the deployment's.
+- **Fallbacks and progress notes** are asked of every family but Haiku, as before.
+- **`Reply.model`, `Turn` and `Price` keep names**: they say what the API answered with and bills,
+  which after a fallback can be a model no tag stands for. An `expect` holds every tag to a price.
+- **Old code**: `Retired` refuses `model: "…"` in the options of `Ai.plugin`, `Ai.ask!`,
+  `Ai.stream!`, `Ai.extract!`, `Ai.run!` and `Ai.run_with_cost!` (written there, or a record bound
+  at a line's start to a name the call is given alone or first). `rocx check --fix` rewrites the
+  names the tags stand for now (`"claude-sonnet-5-5"` → `Sonnet`) and `""` → `Default`; an older
+  version stays the message, since moving to the newest is a choice. An agent's record (`keeper :
+  Agent({})`) is left to the compiler's error, which names the tags it takes.
+
+**Why.** A tag can't be misspelt, and every tag has a price, so a budget always counts. Naming the
+family, not the version, keeps an app on the newest model without touching its code, the way it
+gets every other fix: by moving to a new rocx. A model is a choice about the app's speed, cost and
+quality, measured against its prompts, so it belongs in the code that the measurements were made
+with, not in a deployment's environment.
+
+**Costs.** No older version, Mythos, or a proxy's own model name: an app that needs one can't name
+it (it can still point `ANTHROPIC_BASE_URL` at a proxy that maps the name). A new version reaches
+every app on its next rocx, whether or not it measured it. A deployment that set `ANTHROPIC_MODEL`
+silently gets the code's model.
+
+**Reversible:** yes: a `Named(Str)` tag could come back beside the families.
+
+**Tests.** `roc test packages/ai/main.roc` (every tag has a price; `Default` is the plugin's;
+fallbacks and notes all but Haiku); `roc test rocx-cli/main.roc` (the rule in a call's options and a
+bound record, a tag not refused, the rewrite of the current names and `""`, an older version left);
+test/check-app.test.mjs (the scratch app's `Ai.plugin({ model: "claude-sonnet-5-5" })` rewritten to
+`Sonnet` by `rocx check --fix`); the ai example's tests (the default model said at start).

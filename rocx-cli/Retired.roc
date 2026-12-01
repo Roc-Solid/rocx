@@ -4,7 +4,7 @@ import Transpile
 import Value
 
 ## Code an app may still have from APIs Roc Solid has taken away (D-170, D-171, D-176, D-177,
-## D-180, D-183), each found at its line with what to write instead. `rocx build` (and so `rocx
+## D-180, D-183, D-193), each found at its line with what to write instead. `rocx build` (and so `rocx
 ## check`) says these before the compiler does, whose errors (a module the platform or a package
 ## doesn't expose, a field the program doesn't have) don't say what replaced them.
 ## Only code is read: what a string, a character or a comment holds, and in a .rocx file its markup
@@ -21,8 +21,8 @@ import Value
 ## method of that name is refused too.
 ## Left to the compiler's errors: options given any other way (a name bound inside a function,
 ## which another function may bind to something else; a record update, `{ ..options, model: m }`; a
-## record of another module), and a plugin's module imported under another name (`import auth.Auth
-## as A`).
+## record of another module), a plugin's module imported under another name (`import auth.Auth
+## as A`), and an agent's model, in a record of packages/ai's `Agent` type.
 ##
 ## When an entry goes (D-188): each rule here (`checks_in`), and each refusal of a removed form
 ## the transpiler, the routes and the command raise where they are (`refusals`), says the day it was
@@ -100,7 +100,7 @@ Retired := [].{
 	## A rule's rewrite, which `rocx check --fix` makes where the move is certain (`fixed`): each is
 	## made only in a module the rule finds something in, only where the rule looks, and only in a
 	## shape whose new form is known to be right; anything else stays the rule's message.
-	Rewrite : [LogLine, WithoutCookie, Flag, Latest, WithQuery, HttpResponse, Date, Flags, Device, Webhook, ClientIds, OptionalAttr, EqualsHole]
+	Rewrite : [LogLine, WithoutCookie, Flag, Latest, WithQuery, HttpResponse, Date, Flags, Device, Webhook, ClientIds, AiModel, OptionalAttr, EqualsHole]
 
 	## Where a rewrite moves code to a package the app's header may not name yet (packages/time,
 	## packages/flags, packages/device): the name the header gives it (`Named`), the name and path
@@ -359,13 +359,18 @@ openers : List(Str) -> List(Retired.Opener)
 openers = |pf_names| {
 	of = |options, starts| starts.map(|start| { start, options, call: start, first: Bool.False })
 	solid = pf_names.map(|pf| { start: "import ${pf}.Solid exposing [", options: 0, call: "import pf.Solid exposing [", first: Bool.False })
-	of(1, ["Auth.plugin(", "Auth.oidc(", "Stripe.plugin(", "Ai.plugin(", "PostHog.plugin(", "Slack.plugin("])
+	of(1, ["Auth.plugin(", "Auth.oidc(", "Stripe.plugin(", "PostHog.plugin(", "Slack.plugin("].concat(ai_calls))
 		.concat(of(0, ["..Auth.google", "..Auth.github", "..Auth.oidc", "program = {"]))
 		.concat(solid)
 }
 
+## packages/ai's calls whose options name a model (D-193).
+ai_calls : List(Str)
+ai_calls = ["Ai.plugin(", "Ai.ask!(", "Ai.stream!(", "Ai.extract!(", "Ai.run!(", "Ai.run_with_cost!("]
+
 ## The records bound at a line's start (`options = {`, a module's own definition) to a name that a
-## call of `known` is given whole (`Ai.plugin(options)`): their fields are its options.
+## call of `known` is given whole, alone or first (`Ai.plugin(options)`, `Ai.run!(request, tools, …)`):
+## their fields are its options.
 bound_openers : List(Str), List(Retired.Opener) -> List(Retired.Opener)
 bound_openers = |lines, known| {
 	var $found = []
@@ -379,7 +384,7 @@ bound_openers = |lines, known| {
 			if Text.at(bytes, eq) == '=' and Text.at(bytes, eq + 1) != '=' and Text.at(bytes, brace) == '{' {
 				name = Text.cut(bytes, 0, name_end)
 				for opener in known {
-					if opener.options == 1 and lines.any(|other| has_word(other, "${opener.start}${name})")) {
+					if opener.options == 1 and lines.any(|other| has_word(other, "${opener.start}${name})") or has_word(other, "${opener.start}${name},")) {
 						$found = $found.append({ start: Text.cut(bytes, 0, brace + 1), options: 0, call: opener.call, first: Bool.True })
 					}
 				}
@@ -515,6 +520,7 @@ checks_in = |look, shorthands, names| {
 		{ since: "2026.11.30", found: given("Auth.plugin(", ["key_env:", "apps_env:"]), said: "Auth.plugin's key_env and apps_env are gone (D-177): it reads APP_SECRET and AUTH_APPS, and takes the secret from elsewhere as a function, app_secret!: |{}| … (called once as the server starts)", rewrite: None },
 		{ since: "2026.11.30", found: given("Auth.oidc(", ids) or given("..Auth.google", ids) or given("..Auth.github", ids) or given("..Auth.oidc", ids), said: "a provider's client id and secret are functions now (D-177): client_id!: |{}| Env.var!(\"ACME_ID\") ?? \"\", client_secret!: |{}| …, called once as the server starts", rewrite: Some(ClientIds) },
 		{ since: "2026.11.30", found: given("Stripe.plugin(", ["webhook_at:"]), said: "Stripe.plugin has no webhook_at now (D-177): the webhook is the app's route file, wherever it is, and the plugin needs nothing more", rewrite: Some(Webhook) },
+		{ since: "2026.12.01", found: ai_calls.any(|call| given(call, ["model: \""])), said: "a model is a tag now (D-193), its family's: model: Opus, Sonnet, Haiku or Fable (Ai.Model), each the family's newest, which rocx keeps current; Default (or no model) for the plugin's", rewrite: Some(AiModel) },
 		{ since: "2026.11.30", found: given("Ai.plugin(", ["key:"]), said: "Ai.plugin's key is key! now (D-177): the plugin reads ANTHROPIC_API_KEY, or calls key!: |{}| … once as the server starts", rewrite: None },
 		{ since: "2026.11.30", found: given("PostHog.plugin(", ["key:"]), said: "PostHog.plugin's key is key! now (D-177): the plugin reads POSTHOG_KEY, or calls key!: |{}| … once as the server starts", rewrite: None },
 		{ since: "2026.11.30", found: given("Slack.plugin(", ["bot_token:", "app_token:", "signing_secret:"]), said: "Slack.plugin's credentials are functions now (D-177): the plugin reads SLACK_BOT_TOKEN, SLACK_APP_TOKEN and SLACK_SIGNING_SECRET, or calls bot_token!: |{}| … (app_token!, signing_secret!) once as the server starts", rewrite: None },
@@ -653,7 +659,7 @@ fixed_rules = |source, reading, plan| {
 	)
 	var $edits = []
 	var $needs = []
-	for rewrite in [LogLine, WithoutCookie, Flag, Latest, WithQuery, HttpResponse, Date, Flags, Device, Webhook, ClientIds] {
+	for rewrite in [LogLine, WithoutCookie, Flag, Latest, WithQuery, HttpResponse, Date, Flags, Device, Webhook, ClientIds, AiModel] {
 		if wanted.contains(rewrite) {
 			made = rewritten(rewrite, mod)
 			$edits = $edits.concat(made.edits)
@@ -718,6 +724,7 @@ rewritten = |rewrite, mod| {
 		Device => device_imports(mod)
 		Webhook => { edits: webhooks(mod), needs: [] }
 		ClientIds => { edits: client_ids(mod), needs: [] }
+		AiModel => { edits: ai_models(mod), needs: [] }
 		OptionalAttr | EqualsHole => none
 	}
 }
@@ -1363,6 +1370,33 @@ webhooks = |mod|
 		|record| fields_named(mod, record, "webhook_at").map(|field| without_item(mod, record, field, "Stripe.plugin's webhook_at goes (D-177)")),
 	)
 
+## A model packages/ai's calls name by its API name, as its family's tag (D-193): only the names
+## each tag stands for now (`"claude-sonnet-5-5"` → `Sonnet`), and `""` → `Default`; an older
+## version is a choice to make, and stays the rule's message.
+ai_models : Module -> List(Edit)
+ai_models = |mod|
+	ai_calls.join_map(
+		|call|
+			records_of(mod, call).join_map(
+				|record|
+					fields_named(mod, record, "model").join_map(
+						|field| {
+							was = text_of(mod.raw, field.value)
+							tag =
+								match was {
+									"\"claude-opus-5-5\"" => "Opus"
+									"\"claude-sonnet-5-5\"" => "Sonnet"
+									"\"claude-haiku-5-5\"" => "Haiku"
+									"\"claude-fable-5-2\"" => "Fable"
+									"\"\"" => "Default"
+									_ => ""
+								}
+							if (tag.is_empty()) [] else [{ from: field.value.from, to: field.value.to, text: tag, said: "model: ${was} → model: ${tag} (D-193)" }]
+						},
+					),
+			),
+	)
+
 ## A provider's `client_id_env: "ACME_ID"` → `client_id!: |{}| Env.var!("ACME_ID") ?? ""`, and so
 ## its `client_secret_env` (D-177), importing pf.Env where the module doesn't.
 client_ids : Module -> List(Edit)
@@ -1528,7 +1562,7 @@ expect Retired.problems("r! = create_memo!(|| Api.get_x({}).with_query(Router.lo
 expect Retired.problems("r! = create_memo!(|| stats.with_query([(\"days\", days!())]).read!())\n", roc).is_empty()
 expect Retired.problems("import guard.FlagStore\n\nx = FlagStore.is_on!(f, who)\n", roc).map(|found| found.line) == [1, 3]
 expect Retired.problems("import guard.Guard\n\nm = Guard.feature(Features.beta, who)\n", roc).len() == 1
-expect Retired.problems("plugins: [Ai.plugin({ model: \"x\", key: k })]\n", roc).len() == 1
+expect Retired.problems("plugins: [Ai.plugin({ model: \"x\", key: k })]\n", roc).len() == 2
 expect Retired.problems("plugins: [Ai.plugin({ key!: |{}| Vault.key!({}) })]\n", roc).is_empty()
 expect Retired.problems("x = { key: 1 }\n", roc).is_empty()
 expect Retired.problems("app [program] { local: \"../../packages/local/main.roc\", pf: platform \"x\" }\nimport local.Local\n", roc).map(|found| found.line) == [1, 2]
@@ -1544,7 +1578,11 @@ expect Retired.problems("providers = [\n\t{\n\t\t..Auth.google,\n\t\tclient_id_e
 expect Retired.problems("acme = Auth.oidc({\n\tname: \"acme\",\n\tclient_id_env: \"ACME_ID\",\n})\nlater = { ..acme, label: \"Acme\" }\n", roc).map(|found| found.line) == [3]
 expect Retired.problems("acme = { ..Auth.oidc({ name: \"acme\" }), client_secret_env: \"ACME_SECRET\" }\n", roc).len() == 1
 expect Retired.problems("plugins: [\n\tStripe.plugin({\n\t\twebhook_at: \"/stripe/webhook\",\n\t}),\n]\n", roc).map(|found| found.line) == [3]
-expect Retired.problems("plugins: [\n\tAi.plugin({\n\t\tmodel: \"x\",\n\t\tkey: k,\n\t}),\n\tSlack.plugin({\n\t\ton_message!: answer!,\n\t\tbot_token: t,\n\t}),\n]\n", roc).map(|found| found.line) == [4, 8]
+expect Retired.problems("plugins: [\n\tAi.plugin({\n\t\tmodel: \"x\",\n\t\tkey: k,\n\t}),\n\tSlack.plugin({\n\t\ton_message!: answer!,\n\t\tbot_token: t,\n\t}),\n]\n", roc).map(|found| found.line) == [3, 4, 8]
+# A model named by a string, in a call's options or a record bound to them; a tag is the new form.
+expect Retired.problems("x = Ai.ask!({ prompt: p, model: \"claude-opus-5-5\" })\n", roc).map(|found| found.line) == [1]
+expect Retired.problems("request = {\n\tprompt: p,\n\tmodel: \"claude-haiku-4-5\",\n}\nx = Ai.run!(request, tools, {}, heard!)\n", roc).map(|found| found.line) == [3]
+expect Retired.problems("x = Ai.ask!({ prompt: p, model: Sonnet })\nother = { model: \"m\" }\n", roc).is_empty()
 # Once the call is closed, or deeper than its options, a field is the app's own.
 expect Retired.problems("plugins: [Ai.plugin({\n\tmodel: pick({ key: 1 }),\n})]\nkeys = { key: 1 }\nhook = { webhook_at: 1 }\n", roc).is_empty()
 # A call in a string or a comment (a sample on a docs page) isn't one.
@@ -1562,7 +1600,7 @@ expect {
 	Retired.problems(given, roc).map(|found| found.line) == [7]
 }
 # A string's brackets aren't the call's: its options go on past them.
-expect Retired.problems("plugins: [Ai.plugin({\n\tmodel: \")}]\",\n\tkey: k,\n})]\n", roc).map(|found| found.line) == [3]
+expect Retired.problems("plugins: [Ai.plugin({\n\tmodel: \")}]\",\n\tkey: k,\n})]\n", roc).map(|found| found.line) == [2, 3]
 # A header's paths are strings, read in the header alone.
 expect Retired.problems("app [program] {\n\tlocal: \"../../packages/local/main.roc\",\n\tpf: platform \"x\",\n}\n\nsample = \"local: ../../packages/local/main.roc\"\n", roc).map(|found| found.line) == [2]
 # In a .rocx file, markup's text and attributes' strings aren't code; its holes and attributes'
@@ -1586,7 +1624,7 @@ expect {
 expect Retired.problems("import store.Local\nimport local.Local\n", { rocx: Bool.False, shorthands: [{ name: "store", folder: "local" }, { name: "local", folder: "acme_local" }] }).map(|found| found.line) == [1]
 # A record bound at a line's start to the name a plugin's call is given whole: its fields are the
 # plugin's options. One bound inside a function, or given to no such call, is its own.
-expect Retired.problems("ai_options = {\n\tmodel: \"x\",\n\tkey: k,\n}\n\nprogram = App.program({ plugins: [Ai.plugin(ai_options)] })\n", roc).map(|found| found.line) == [3]
+expect Retired.problems("ai_options = {\n\tmodel: \"x\",\n\tkey: k,\n}\n\nprogram = App.program({ plugins: [Ai.plugin(ai_options)] })\n", roc).map(|found| found.line) == [2, 3]
 expect Retired.problems("settings = { key_env: \"ACME_SECRET\" }\nprogram = App.program({ plugins: [Auth.plugin(settings)] })\n", roc).map(|found| found.line) == [1]
 expect Retired.problems("options = { key: 1 }\nother = { key: 2 }\nx = Ai.plugin(other_options)\ny = Ai.plugin({ ..options, model: m })\nplugins! = |k| {\n\tlocal = { key: k }\n\t[Ai.plugin(local)]\n}\n", roc).is_empty()
 
@@ -1645,6 +1683,9 @@ expect fix("import guard.Guard\n\nm = Guard.maintenance(config)\nr = Guard.rate_
 expect fix("import Guard\n\nm = Guard.feature(beta)\n") == "import Guard\n\nm = Guard.feature(beta)\n"
 expect fix("import audio.Audio\nimport local.LocalStore as Store\n") == "import device.Audio\nimport device.LocalStore as Store\n"
 expect fix("plugins: [Stripe.plugin({ webhook_at: \"/stripe\" })]\n") == "plugins: [Stripe.plugin({})]\n"
+expect fix("plugins: [Ai.plugin({ model: \"claude-sonnet-5-5\" })]\nx = Ai.run_with_cost!({ model: \"\", prompt: p }, tools, w, h!)\n") == "plugins: [Ai.plugin({ model: Sonnet })]\nx = Ai.run_with_cost!({ model: Default, prompt: p }, tools, w, h!)\n"
+# An older version is a choice: it stays, and the rule says it.
+expect fix("x = Ai.ask!({ model: \"claude-opus-4-8\" })\n") == "x = Ai.ask!({ model: \"claude-opus-4-8\" })\n"
 expect fix("plugins: [\n\tStripe.plugin({\n\t\twebhook_at: \"/stripe\",\n\t\tsecret_key!: |{}| \"k\",\n\t}),\n]\nhook = { webhook_at: 1 }\n") == "plugins: [\n\tStripe.plugin({\n\t\tsecret_key!: |{}| \"k\",\n\t}),\n]\nhook = { webhook_at: 1 }\n"
 expect fix("stripe = {\n\tlabel: \"x\",\n\twebhook_at: \"/stripe\",\n}\nplugins = [Stripe.plugin(stripe)]\n") == "stripe = {\n\tlabel: \"x\",\n}\nplugins = [Stripe.plugin(stripe)]\n"
 expect fix("import pf.Html\n\nproviders = [{ ..Auth.google, client_id_env: \"ACME_ID\" }]\nsettings = { client_id_env: \"X\" }\n") == "import pf.Html\nimport pf.Env\n\nproviders = [{ ..Auth.google, client_id!: |{}| Env.var!(\"ACME_ID\") ?? \"\" }]\nsettings = { client_id_env: \"X\" }\n"

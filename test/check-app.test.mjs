@@ -162,12 +162,13 @@ test("rocx check <dir>: a match arm's value given to a component that reads it o
 // D-190: one use of every rule `rocx check --fix` has a rewrite for, as an app on rocx 2026.11.29 had
 // it. `rocx check` names each; `--fix` rewrites them all, the header too; then the app checks clean,
 // and a second `--fix` finds nothing.
-const OLD_MAIN = (packages) => `app [program] { audio: "${packages}/audio/main.roc", auth: "${packages}/auth/main.roc", forms: "${packages}/forms/main.roc", guard: "${packages}/guard/main.roc", pf: platform "PLATFORM", stripe: "${packages}/stripe/main.roc" }
+const OLD_MAIN = (packages) => `app [program] { ai: "${packages}/ai/main.roc", audio: "${packages}/audio/main.roc", auth: "${packages}/auth/main.roc", crypto: "${packages}/crypto/main.roc", forms: "${packages}/forms/main.roc", guard: "${packages}/guard/main.roc", pf: platform "PLATFORM", stripe: "${packages}/stripe/main.roc", tools: "${packages}/tools/main.roc" }
 
 import Generated/App
 import guard.FlagStore
 import audio.AudioPlayer
 import stripe.Stripe
+import ai.Ai
 import Acme
 
 program = App.program({
@@ -176,7 +177,7 @@ program = App.program({
 		Ok({})
 	},
 	database: Sqlite("data/acme.db"),
-	plugins: [FlagStore.plugin({}), AudioPlayer.plugin({}), Stripe.plugin({ webhook_at: "/stripe/webhook" })],
+	plugins: [FlagStore.plugin({}), AudioPlayer.plugin({}), Stripe.plugin({ webhook_at: "/stripe/webhook" }), Ai.plugin({ model: "claude-sonnet-5-5" })],
 })
 `;
 
@@ -279,7 +280,8 @@ test("rocx check --fix <dir>: every rewritable rule rewritten, the header too; t
 			/fixed routes\/\+page\.rocx:12: with_query\(text\) → with_query\(pairs\) \(D-171\)/,
 			/fixed main\.roc:4: FlagStore → FeatureFlags, in packages\/flags/,
 			/fixed main\.roc:5: import audio\.AudioPlayer → import device\.AudioPlayer \(D-177\)/,
-			/fixed main\.roc:15: Stripe\.plugin's webhook_at goes \(D-177\)/,
+			/fixed main\.roc:16: Stripe\.plugin's webhook_at goes \(D-177\)/,
+			/fixed main\.roc:16: model: "claude-sonnet-5-5" → model: Sonnet \(D-193\)/,
 			/fixed main\.roc:1: device: "[^"]*\/packages\/device\/main\.roc" in place of audio/,
 			/fixed main\.roc:1: flags: "[^"]*\/packages\/flags\/main\.roc" added/,
 			/fixed main\.roc:1: time: "[^"]*\/packages\/time\/main\.roc" added/,
@@ -287,8 +289,8 @@ test("rocx check --fix <dir>: every rewritable rule rewritten, the header too; t
 			assert.match(fixed.said, line);
 		}
 		const main = readFileSync(join(dir, "main.roc"), "utf8");
-		assert.match(main.split("\n")[0], /^app \[program\] \{ auth: "[^"]+", device: "[^"]+", flags: "[^"]+", forms: "[^"]+", guard: "[^"]+", pf: platform "[^"]+", stripe: "[^"]+", time: "[^"]+" \}$/);
-		assert.match(main, /plugins: \[FeatureFlags\.plugin\(\{\}\), AudioPlayer\.plugin\(\{\}\), Stripe\.plugin\(\{\}\)\]/);
+		assert.match(main.split("\n")[0], /^app \[program\] \{ ai: "[^"]+", auth: "[^"]+", crypto: "[^"]+", device: "[^"]+", flags: "[^"]+", forms: "[^"]+", guard: "[^"]+", pf: platform "[^"]+", stripe: "[^"]+", time: "[^"]+", tools: "[^"]+" \}$/);
+		assert.match(main, /plugins: \[FeatureFlags\.plugin\(\{\}\), AudioPlayer\.plugin\(\{\}\), Stripe\.plugin\(\{\}\), Ai\.plugin\(\{ model: Sonnet \}\)\]/);
 		const page = readFileSync(join(dir, "routes", "+page.rocx"), "utf8");
 		assert.match(page, /import pf\.Solid exposing \[create_signal!\]\n/);
 		assert.match(page, /disabled=\{count!\(\) > 9\}>Clicked \{count!\(\)\} times<\/button>\n\t\t<p>\{count!\(\)\}<\/p>/);

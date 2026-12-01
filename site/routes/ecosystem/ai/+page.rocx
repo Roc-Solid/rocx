@@ -70,14 +70,19 @@ view! = |_|
 				server doesn't start, except under <code>--dev</code>, where it logs
 				<code>AI off: no ANTHROPIC_API_KEY</code> and each call answers <code>NoKey</code>.
 			</p>
-			<p>The model it asks:</p>
+			<p>
+				A model is named by its family, <code>Ai.Model</code>: <code>Opus</code>, <code>Sonnet</code>,
+				<code>Haiku</code> or <code>Fable</code>, each the family's newest, which rocx keeps current
+				(<code>Ai.model_id</code>), so a new version comes with a new rocx; or <code>Default</code>, the
+				plugin's. The model is the app's code, never a setting. The model it asks:
+			</p>
 			<TableWrap>
 				<table>
 					<thead><tr><th>When</th><th>Model</th></tr></thead>
 					<tbody>
-						<tr><td>by default</td><td><code>claude-opus-5-5</code></td></tr>
-						<tr><td>under <code>--dev</code> (<code>rocx dev</code>)</td><td><code>claude-haiku-5-5</code>: fast and cheap while you develop</td></tr>
-						<tr><td><code>ANTHROPIC_MODEL</code> or the plugin's <code>model</code> names one</td><td>that model, under <code>--dev</code> too</td></tr>
+						<tr><td>by default</td><td><code>Opus</code> (<code>claude-opus-5-5</code>)</td></tr>
+						<tr><td>under <code>--dev</code> (<code>rocx dev</code>)</td><td><code>Haiku</code> (<code>claude-haiku-5-5</code>): fast and cheap while you develop</td></tr>
+						<tr><td>the plugin's <code>model</code> names one (<code>{"Ai.plugin({ model: Sonnet })"}</code>)</td><td>that model, under <code>--dev</code> too</td></tr>
 						<tr><td>a request names one (<code>model</code>)</td><td>that model, for that call</td></tr>
 					</tbody>
 				</table>
@@ -91,14 +96,14 @@ view! = |_|
 				Or give each in <code>{"Ai.plugin({ key!, model, base_url })"}</code>, which wins over the
 				environment. The key is a secret, so its option is a function, called once as the server
 				starts (<code>{"key!: |{}| Vault.anthropic_key!({})"}</code>): a secret is never a value in the
-				code. The others are values, <code>""</code> for the variable.
+				code. The address is a value, <code>""</code> for the variable; the model a tag,
+				<code>Default</code> for the one above.
 			</p>
 			<TableWrap>
 				<table>
 					<thead><tr><th>Variable</th><th>Or the option</th><th>Default</th></tr></thead>
 					<tbody>
 						<tr><td><code>ANTHROPIC_API_KEY</code></td><td><code>{"key! : {} => Str"}</code></td><td>none: outside <code>--dev</code> the server doesn't start</td></tr>
-						<tr><td><code>ANTHROPIC_MODEL</code></td><td><code>model</code></td><td><code>claude-opus-5-5</code>, or <code>claude-haiku-5-5</code> under <code>--dev</code></td></tr>
 						<tr><td><code>ANTHROPIC_BASE_URL</code></td><td><code>base_url</code></td><td><code>https://api.anthropic.com</code></td></tr>
 					</tbody>
 				</table>
@@ -120,7 +125,7 @@ view! = |_|
 						<tr><td><code>files</code></td><td><code>[]</code></td><td>images and PDFs sent with <code>prompt</code>, before its text (<a href="#files">images and PDFs</a>)</td></tr>
 						<tr><td><code>messages</code></td><td><code>[]</code></td><td>the conversation so far: an earlier reply's <code>messages</code>, or <code>Message.load</code>ed</td></tr>
 						<tr><td><code>system</code></td><td><code>""</code></td><td>its role, the rules, the app's facts</td></tr>
-						<tr><td><code>model</code></td><td>the plugin's</td><td>this call's model</td></tr>
+						<tr><td><code>model</code></td><td><code>Default</code>: the plugin's</td><td>this call's model, an <code>Ai.Model</code></td></tr>
 						<tr><td><code>max_tokens</code></td><td><code>64_000</code></td><td>how much the model may write, thinking included</td></tr>
 						<tr><td><code>effort</code></td><td><code>Medium</code></td><td><code>Low</code>, <code>Medium</code>, <code>High</code>, <code>XHigh</code> or <code>Max</code>: how hard it thinks. More costs more and takes longer</td></tr>
 						<tr><td><code>cache</code></td><td><code>Bool.True</code></td><td>use the API's prompt cache: a later call that starts the same reads it at a tenth of the price or less</td></tr>
@@ -323,7 +328,7 @@ view! = |_|
 						<tr><td><code>name</code>, <code>description</code></td><td>what a model using the agent as a tool reads</td></tr>
 						<tr><td><code>system</code></td><td>its role</td></tr>
 						<tr><td><code>tools</code></td><td>the tools it may use (<code>[]</code>)</td></tr>
-						<tr><td><code>model</code></td><td>its model (the plugin's)</td></tr>
+						<tr><td><code>model</code></td><td>its model, an <code>Ai.Model</code> (<code>Default</code>: the plugin's)</td></tr>
 						<tr><td><code>effort</code></td><td>how hard it thinks (<code>Medium</code>)</td></tr>
 						<tr><td><code>max_turns</code>, <code>max_tokens</code></td><td>as a request's (10, and 64,000)</td></tr>
 						<tr><td><code>updates</code></td><td>whether it reports what it is doing (<code>Bool.False</code>; <a href="#updates">updates</a>)</td></tr>
