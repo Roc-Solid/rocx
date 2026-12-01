@@ -3244,6 +3244,85 @@ window.hydrated = true;
 		}
 	});
 
+	test("a card gliding is no place the browser keeps still: the page scrolled to the planner's days, a card that glides there, partway, and then a change of the page leave the page where it was (Gecko's scroll anchoring followed a gliding card's transform, so the page scrolled by however far its glide had gone, and the next change's glides started that far off)", async () => {
+		const server = await Engine.load(readFileSync(join(out, "planner-server.wasm")));
+		let board = [
+			{ id: "a", title: "Alpha", day: "mon" },
+			{ id: "b", title: "Beta", day: "mon" },
+			{ id: "c", title: "Gamma", day: "tue" },
+			{ id: "d", title: "Delta", day: "wed" },
+		];
+		const answered = (cards) => [["GET /api/board", "", JSON.stringify(json(cards))]];
+		const { html } = server.renderToString({ path: "/", answers: answered(board) });
+		// The scripted server: a move or an add waits until the test lets it be answered.
+		const posted = [];
+		const api = async (method, path, body) => {
+			if (path === "/api/board") return json(board);
+			if (!["/api/move", "/api/add"].includes(path)) return null;
+			const sent = { path, body: JSON.parse(body) };
+			posted.push(sent);
+			await new Promise((resolve) => (sent.release = resolve));
+			if (path === "/api/add") board = [...board, sent.body];
+			else board = board.map((each) => (each.id === sent.body.card ? { ...each, day: sent.body.day } : each));
+			return json(path === "/api/add" ? "added" : "moved");
+		};
+		// The planner between two tall blocks, so the page scrolls to it, as the site's components page
+		// does to its planner.
+		const page = `<!doctype html><html><head><style>.days { display: flex; gap: 24px } .day { width: 160px; min-height: 120px; margin: 0; padding: 8px; list-style: none } .card { height: 24px; margin: 4px 0 } .tall { height: 1500px }</style></head><body><div class="tall"></div><div id="app">${html}${Engine.answersScript(answered(board))}</div><div class="tall"></div>
+<script type="module">
+import { Engine } from "/engine.js";
+${HOLD_ANIMATIONS}
+window.runtime = await Engine.load(fetch("/planner.wasm"));
+window.runtime.hydrate(document.getElementById("app"), { strict: true });
+window.hydrated = true;
+</script></body></html>`;
+		const dir = mkdtempSync(join(tmpdir(), "rocx-planner-anchor-"));
+		cpSync(join(web, "engine.js"), join(dir, "engine.js"));
+		cpSync(join(out, "planner.wasm"), join(dir, "planner.wasm"));
+		const site = await serve(dir, (path) => (path === "/" ? page : null), api);
+		try {
+			const tab = await browser.page();
+			await tab.setViewport({ width: 1000, height: 800 });
+			await tab.goto(`${site.url}/`);
+			await tab.wait("window.hydrated === true", 3000);
+			const { hold } = transitionsOf(tab);
+			const frames = (n) => tab.eval(`new Promise((resolve) => { let left = ${n}; const next = () => (--left > 0 ? requestAnimationFrame(next) : resolve()); requestAnimationFrame(next); })`);
+			// The page's top 2 px into the days: Monday's first card is the first thing wholly in sight,
+			// what a browser's scroll anchoring would keep still as the page changes.
+			const toDays = () => tab.eval("scrollTo(0, Math.round(document.querySelector('.days').getBoundingClientRect().top + scrollY + 2))");
+			// Alpha to Wednesday, its glides held where they start: Beta, under it on Monday, glides up into
+			// its place, and is Monday's first card now.
+			await hold();
+			await tab.drag(".day[data-day=mon] .card", ".day[data-day=wed]");
+			await tab.wait("[...document.querySelectorAll('.day[data-day=wed] .card')].map((card) => card.textContent).join() === 'Alpha,Delta'", 2000);
+			await until(() => posted.length === 1, 2000, "the move at the server");
+			await toDays();
+			await frames(2);
+			const beta = "[...document.querySelectorAll('.card')].find((card) => card.textContent === 'Beta')";
+			assert.equal(await tab.eval(`${beta}.getAnimations().length`), 1, "Beta glides");
+			const scrolled = await tab.eval("scrollY");
+			// Its glide partway (half its time), then a change of the page: a card added on Monday.
+			await tab.eval("for (const animation of window.held) animation.currentTime = 300");
+			await frames(2);
+			// Clicked where it is, without scrolling to it as a pointer's click would.
+			await tab.eval("document.querySelector('.add').click()");
+			await tab.wait("[...document.querySelectorAll('.day[data-day=mon] .card')].map((card) => card.textContent).join() === 'Beta,Epsilon'", 2000);
+			await frames(2);
+			assert.equal(await tab.eval("scrollY"), scrolled, "the page where it was, Beta partway along its glide");
+			assert.equal(await tab.eval(`${beta}.style.overflowAnchor`), "none", "while it glides");
+			await until(() => posted.length === 2, 2000, "the add at the server");
+			await tab.eval("window.letGo()");
+			for (const sent of posted) sent.release();
+			await tab.wait("document.querySelector('.pending').textContent === '0 on their way' && document.getAnimations().length === 0", 3000);
+			assert.equal(await tab.eval(`${beta}.style.overflowAnchor`), "", "and anchors again once its glide is over");
+			assert.deepEqual(tab.errors, []);
+			assert.deepEqual(tab.console, []);
+		} finally {
+			await site.close();
+			rmSync(dir, { recursive: true, force: true });
+		}
+	});
+
 	// ---- Channels (D-020): the hub, one stream for a tab's subscriptions ----
 
 	/**

@@ -1644,7 +1644,12 @@ inside a box that clips (`overflow: auto`) was clipped as it crossed into anothe
 browser gaps, 2026-11-22) it is lifted for its glide, fixed above the page with a hidden stand-in
 in its place, and put back when it lands, unless a box that makes fixed elements its own (a
 `transform`) holds it (**since D-055** it scales from its old size too, is clipped as it lands, and
-goes to the top layer inside a box that holds fixed elements). Each flush that
+goes to the top layer inside a box that holds fixed elements). While it glides an element is no
+scroll anchor (`overflow-anchor: none`, its own value put back as the glide ends; 2026-12-01):
+Gecko measures its anchor with its transform, so a page anchored on a gliding card scrolled at its
+next change by however far the card had glided, and that change's glides started that far off
+(the site's planner, a refusal dismissed right after it came: the dentist glided in from over
+Monday, where the test then dropped it). Each flush that
 changes structure while something glides costs two layout reads. A text change alone (a card's
 title growing) moves nothing. **Reversible:** yes.
 

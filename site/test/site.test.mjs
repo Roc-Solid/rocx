@@ -451,13 +451,17 @@ eachEngine("the site in a browser", { skip, parallel: true }, (engine) => {
 		assert.deepEqual(await plans("tue"), ["Release notes", "Review the parser"], "refused: back where it was");
 		await page.click("[data-demo=planner] .refused button");
 		await page.wait("document.querySelector('[data-demo=planner] .refused') === null");
-		// The dentist doesn't move.
+		// The dentist doesn't move. (Where its drop lands, for the failure's message: a plan gliding over
+		// Monday's middle takes it, as the dentist itself did while Gecko's scroll anchoring followed
+		// the plans' glides.)
+		await page.eval("document.addEventListener('drop', (event) => { window.droppedOn = `${event.target.localName}.${event.target.className} in ${event.target.closest('.day')?.dataset.day}`; }, { capture: true, once: true })");
 		await page.drag("[data-demo=planner] .day[data-day=wed] .plan", "[data-demo=planner] .day[data-day=mon]");
 		await page.wait("document.querySelector('[data-demo=planner] .refused span')?.textContent.startsWith('The dentist won')", 5000).catch(async (error) => {
-			// What the page shows, and the planner's requests that were answered (path, start, ms).
+			// What the page shows, where the drop landed, and the planner's requests that were answered
+			// (path, start, ms).
 			const refused = await page.eval("[...document.querySelectorAll('[data-demo=planner] .refused span')].map((span) => span.textContent)");
 			const asked = await page.eval("performance.getEntriesByType('resource').filter((entry) => entry.name.includes('/api/planner')).map((entry) => [new URL(entry.name).pathname, Math.round(entry.startTime), Math.round(entry.duration)])");
-			throw new Error(`${error.message}: refused ${JSON.stringify(refused)}, "${await status()}", Monday ${JSON.stringify(await plans("mon"))}, Wednesday ${JSON.stringify(await plans("wed"))}, answered ${JSON.stringify(asked)} by ${Math.round(await page.eval("performance.now()"))}, ${JSON.stringify(page.console)} ${JSON.stringify(page.errors)}`);
+			throw new Error(`${error.message}: refused ${JSON.stringify(refused)}, "${await status()}", Monday ${JSON.stringify(await plans("mon"))}, Wednesday ${JSON.stringify(await plans("wed"))}, dropped on ${await page.eval("window.droppedOn ?? 'nothing'")}, answered ${JSON.stringify(asked)} by ${Math.round(await page.eval("performance.now()"))}, ${JSON.stringify(page.console)} ${JSON.stringify(page.errors)}`);
 		});
 		assert.deepEqual(await plans("wed"), ["Dentist, 9:30"]);
 		assert.deepEqual(page.errors, []);
