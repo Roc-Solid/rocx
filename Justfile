@@ -12,7 +12,7 @@ roc_commit := "f79ae91d2f6aa4a25df8b96096d6bb8d7f6388e0"
 zig_version := "0.17.1"
 # Rust: any 1.97 or newer builds the hosts (edition 2024; the server's wasmtime needs 1.97). The
 # system's, on PATH (e.g. from Nix), when it is; else rustup installs rust_version into .tools/rust,
-# with clippy (`just lint-rust`).
+# with clippy and rustfmt (`just lint-rust`, `just fmt-rust`).
 rust_minimum := "1.97"
 rust_version := "1.100.0"
 
@@ -135,7 +135,7 @@ setup:
         {{ curl }} -o .tools/download/rustup-init.sha256 "https://static.rust-lang.org/rustup/dist/$rust_os/rustup-init.sha256"
         echo "$(cut -d' ' -f1 .tools/download/rustup-init.sha256)  .tools/download/rustup-init" | shasum -a 256 -c -
         chmod +x .tools/download/rustup-init
-        RUSTUP_HOME="$PWD/.tools/rust/rustup" CARGO_HOME="$PWD/.tools/rust/cargo" .tools/download/rustup-init -y --no-modify-path --profile minimal --component clippy --default-toolchain {{ rust_version }} --target wasm32-unknown-unknown
+        RUSTUP_HOME="$PWD/.tools/rust/rustup" CARGO_HOME="$PWD/.tools/rust/cargo" .tools/download/rustup-init -y --no-modify-path --profile minimal --component clippy --component rustfmt --default-toolchain {{ rust_version }} --target wasm32-unknown-unknown
     fi
     rm -rf .tools/download
     commit={{ roc_fork_commit }}
@@ -454,7 +454,29 @@ test-engine:
     cargo test -q --manifest-path cli/host/Cargo.toml
     cargo test -q --manifest-path native/Cargo.toml -p rocx-native --features dynamic
 
-# Rust's lints: clippy on every crate, as each is built, its tests too. rocx-engine with the features
+# Formats the Rust (rustfmt, by the settings in rustfmt.toml) of every crate: each of the Cargo
+# manifests below (the native workspace's every member), the glue left as `just glue` writes it (its
+# module is `#[rustfmt::skip]`). `just fmt-rust --check` only says what isn't formatted, which `just
+# lint-rust` does first. rustfmt is the cargo on PATH's when it has it, else rustup's, given rustfmt.
+fmt-rust *args:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    if ! cargo fmt --version >/dev/null 2>&1; then
+        if ! command -v rustup >/dev/null && [ -x .tools/rust/cargo/bin/rustup ]; then
+            export RUSTUP_HOME=$PWD/.tools/rust/rustup CARGO_HOME=$PWD/.tools/rust/cargo PATH=$PWD/.tools/rust/cargo/bin:$PATH
+        fi
+        command -v rustup >/dev/null || { echo "just fmt-rust: the cargo on PATH has no rustfmt, and there's no rustup to add it" >&2; exit 1; }
+        cargo fmt --version >/dev/null 2>&1 || rustup component add rustfmt
+    fi
+    status=0
+    for dir in engine native server/host server/host/patches/iana-time-zone cli/host web/host web/memory server/test/wasm/module; do
+        cargo fmt --manifest-path "$dir/Cargo.toml" {{ args }} || status=1
+    done
+    [ "$status" = 0 ] || [ "{{ args }}" != --check ] || echo "just fmt-rust: the Rust above isn't formatted: run \`just fmt-rust\`" >&2
+    exit "$status"
+
+# Rust's lints: first that every crate is formatted (`just fmt-rust --check`), then clippy on every
+# crate, as each is built, its tests too. rocx-engine with the features
 # each host builds it with: the server's (`server`), the phones' dev client's (`dynamic`) and app's
 # (its defaults), and a browser's on wasm32 (every feature, none, and the tests' `render`); the
 # hosts: server/host with every database engine and with SQLite alone, cli/host, web/host on wasm32
@@ -481,6 +503,11 @@ lint-rust what="":
     [ "{{ what }}" != unsafe ] || levels=(-W clippy::undocumented_unsafe_blocks)
     for lint in "${allowed[@]}"; do levels+=(-A "$lint"); done
     say() { echo "just lint-rust: $*" >&2; }
+    failed=()
+    if [ "{{ what }}" != unsafe ]; then
+        say "formatting"
+        just fmt-rust --check || failed+=("formatting: run \`just fmt-rust\`")
+    fi
     if ! cargo clippy --version >/dev/null 2>&1; then
         if ! command -v rustup >/dev/null && [ -x .tools/rust/cargo/bin/rustup ]; then
             export RUSTUP_HOME=$PWD/.tools/rust/rustup CARGO_HOME=$PWD/.tools/rust/cargo PATH=$PWD/.tools/rust/cargo/bin:$PATH
@@ -522,7 +549,7 @@ lint-rust what="":
         "native|aarch64-linux-android|-p rocx-android-dev"
         "native|aarch64-apple-ios-sim|-p rocx-ios"
     )
-    failed=() skipped=()
+    skipped=()
     found=$(mktemp)
     trap 'rm -f "$found"' EXIT
     for run in "${runs[@]}"; do

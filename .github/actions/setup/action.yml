@@ -1,5 +1,5 @@
 # The toolchain for a CI job, on Linux (arm64, GitHub's ubuntu-24.04-arm), or macOS for the compiler
-# bugs' workflow: Node, just, Rust (the Justfile's rust_version, with clippy) with the musl target the hosts are
+# bugs' workflow: Node, just, Rust (the Justfile's rust_version, with clippy and rustfmt) with the musl target the hosts are
 # built for and wasm32 (the browser's host), `just setup` (Zig and the pinned nightly, cached; the
 # Roc fork's compiler, which `just setup` downloads prebuilt from this repository's release of it;
 # bin/rocx, cached), the Rust crates' dependencies (cached), and, when a job asks for them, Chromium
@@ -53,12 +53,12 @@ runs:
 
     # Rust for the hosts (server/host, cli/host), built for musl: what Roc links on Linux; and for
     # wasm32, the browser's host (web/host). The Justfile's rust_version, so a new stable Rust
-    # doesn't change CI under a commit (nor clippy's lints, `just lint-rust`).
+    # doesn't change CI under a commit (nor clippy's lints and rustfmt's layout, `just lint-rust`).
     - uses: dtolnay/rust-toolchain@master
       with:
         toolchain: ${{ steps.pins.outputs.rust }}
         targets: aarch64-unknown-linux-musl, wasm32-unknown-unknown
-        components: clippy
+        components: clippy, rustfmt
 
     # Zig, the nightly and the glue spec, by the versions the Justfile pins (the fork's compiler is
     # downloaded each time: as quick as a cache, from the same place).

@@ -1,0 +1,5 @@
+# Commits that only reformatted code, which `git blame` looks past: `git config
+# blame.ignoreRevsFile .git-blame-ignore-revs` once in a clone (GitHub reads this file itself).
+
+# The Rust formatted by rustfmt, by rustfmt.toml (D-189).
+e6a0fd627256cca061829c144c4f48d7946e6fa8

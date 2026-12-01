@@ -11934,3 +11934,59 @@ fails until someone deletes it. Offline and without tags, the test sees only `ni
 release, and can't see an entry due.
 
 **Reversible:** yes: the test is the rule, and `since` is data.
+
+## D-189 The Rust is formatted by rustfmt, and the lints check it
+
+**Status.** Current (2026-12-01).
+
+**Context.** No Rust here had been through rustfmt. It was written by hand, four spaces an indent,
+the comments wrapped at 100 columns and 93% of the code within them, but with long one-line
+expressions beside them (native.rs had lines of 390 characters, engine.rs of 320), and each author
+laid out the rest their own way. The audit of 2026-11-30 left the choice open: rustfmt with
+`cargo fmt --check` in a recipe CI runs, or a line in AGENTS.md that Rust is formatted by hand.
+The agents settled it on the maintainer's instruction.
+
+**Options.**
+1. Formatted by hand, and AGENTS.md says so: no churn, and no layout anyone can check.
+2. rustfmt with its defaults (100 columns, and calls, chains and struct literals broken once they
+   pass a fraction of that): 21,000 lines added; a four-field struct literal goes one field a line.
+3. rustfmt at 100 columns with `use_small_heuristics = "Max"`: whatever fits in 100 stays on one
+   line, as the code was written; 13,000 lines added.
+4. The same at 120 or 140 columns: 7,800 or 4,700 lines added, and code running past the comments
+   beside it.
+
+**Decision.** 3, enforced.
+
+- `rustfmt.toml` at the root serves every crate (rustfmt looks in the folders above a file). Stable
+  options only, as the pinned toolchain is stable. A list of short items (CSS property names, a
+  call's plain arguments) fills its lines rather than going one a line.
+- `just fmt-rust` formats each Cargo manifest's crates (engine, native's workspace, server/host and
+  its iana-time-zone patch, cli/host, web/host, web/memory, server/test's wasm module), and `just
+  lint-rust` runs `just fmt-rust --check` first, so CI fails on Rust that isn't formatted.
+- The glue stays as `just glue` writes it: its `mod` is `#[rustfmt::skip]` where each crate declares
+  it (rustfmt's `ignore` isn't stable), so `just glue-check` still compares it byte for byte.
+- The commit that formatted everything holds nothing else, and `.git-blame-ignore-revs` lists it.
+
+```toml
+edition = "2024"
+style_edition = "2024"
+max_width = 100
+use_small_heuristics = "Max"
+short_array_element_width_threshold = 32
+```
+
+**Why.** One layout that a command makes and CI checks ends the question for every change, and an
+agent's editor and the next agent's agree. 100 is the width the comments and nearly all the code
+already had, so the code now lines up with the prose beside it; "Max" keeps the one-line literals
+and short chains the code was written with, where the defaults turned them into columns. At 120 or
+140 the long one-liners would still be broken, only later, and wider than the comments.
+
+**Costs.** One diff of 13,000 lines, which `git blame` looks past with
+`blame.ignoreRevsFile`; branches open at the time rebase by taking their side and running
+`just fmt-rust`. A string literal or comment past 100 stays as it is (rustfmt doesn't break
+either on stable).
+
+**Tests.** just lint-rust (formatting, then clippy on every crate); just glue-check; just
+test-engine; just check; just conformance --check; just test-server.
+
+**Reversible:** yes: the settings are one file, and dropping the check is one line of the recipe.

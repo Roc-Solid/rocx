@@ -109,7 +109,8 @@ To work on Roc Solid itself:
   host is Rust, built for it; Zig makes it the object Roc links, and builds the Roc fork). If the
   ones on your PATH (from Nix, say) match, they are used, and `just setup` adds the wasm32 target
   with `rustup` when it is missing; otherwise it downloads them into `.tools/`, Rust with clippy
-  (`just lint-rust` uses the PATH's when it has clippy, else adds clippy with `rustup`).
+  and rustfmt (`just lint-rust` and `just fmt-rust` use the PATH's when it has them, else add them
+  with `rustup`).
 - Roc: Roc Solid builds with a fork of Roc's main, at a pinned commit, that carries the compiler
   fixes rocx needs. `just setup` builds it from a local clone of the fork (`~/roc-fork`, or
   `$ROC_FORK`), or, without one, downloads it prebuilt from this repository's releases (macOS on
@@ -180,10 +181,11 @@ them, what the build makes, and which decisions still hold.
 | `just dev [port]` | The docs site at http://localhost:8080: its native server answers each page; it is rebuilt, restarted and reloaded on save |
 | `just check` | Checks formatting and that no package is copied into an app by hand (`test/no-copies.test.mjs`), then type-checks the site's two programs (errors at `.rocx` lines; its prepare step refuses `Html.source_text` in its hand-written Roc) and checks every example app and every package's example (`rocx check`: `just examples-check`) |
 | `just test` | Everything, in four parts: `just test-rocx` (the transpiler, routing, the `rocx` commands, every Roc module's `expect`s), `just test-web` (the hosts' shared memory, `web/memory`; the browser platform in Node and in both browser engines; the docs site in both), `just test-server` (the server platform, the packages' own test suites and examples, packages/headless, and `rocx new`'s template on each database), `just test-engine` (the Rust crates' own tests: rocx-engine's, the server's and the CLI's hosts', the phones') |
-| `just lint-rust` | Clippy on every Rust crate, each with the targets and features it is built with, its tests too, every warning an error ([Tests](#tests)); `just lint-rust unsafe` lists the unsafe blocks with no `// SAFETY:` comment |
+| `just lint-rust` | That every Rust crate is formatted (`just fmt-rust --check`), then clippy on every Rust crate, each with the targets and features it is built with, its tests too, every warning an error ([Tests](#tests)); `just lint-rust unsafe` lists the unsafe blocks with no `// SAFETY:` comment |
 | `just examples [name…]` | Builds, checks and tests every example app, or the ones named |
 | `just examples-release [name…]` | Every example app and package example as it is deployed: `rocx build`, then its tests against a server built `--opt=speed` (`ROCX_TEST_OPT=speed`), where compiler bugs a dev build hides show. Run it before a compiler pin bump |
 | `just fmt` | Formats the Roc in every `.rocx` file and hand-written `.roc` file |
+| `just fmt-rust` | Formats the Rust of every crate with rustfmt (`rustfmt.toml`); `just fmt-rust --check` only says what isn't |
 | `just db` | A Postgres in Docker for the server platform's Postgres tests; prints its `DATABASE_URL`. SQLite apps need none |
 | `just site` | The docs site as static files in `site/dist`, every page as its server renders it |
 | `just deploy-pages` | Builds that and publishes it to roc-solid.github.io (maintainers) |
@@ -209,7 +211,11 @@ self-build` rebuilds it when it is stale, and builds the hosts too (`rocx self-b
 server|web|cli`, which `just server-host`, `just web-host` and the release run). From another
 directory, run `<repo>/bin/rocx …`, or put `<repo>/bin` on your PATH. A Node script gets its path
 from `rocxBinary()` (`import { rocxBinary } from "<repo>/server/build.mjs"`). `just fmt` formats the
-repository (`rocx fmt`), and `just check` fails on a file that isn't formatted.
+repository's Roc (`rocx fmt`), and `just check` fails on a file that isn't formatted. `just fmt-rust`
+formats its Rust (rustfmt, by `rustfmt.toml` at the root: lines of 100, as the comments are
+wrapped), and `just lint-rust` fails on a crate that isn't formatted. The commit that first
+formatted the Rust is listed in `.git-blame-ignore-revs`: `git config blame.ignoreRevsFile
+.git-blame-ignore-revs` once in a clone makes `git blame` look past it (GitHub's blame does already).
 
 ## Examples
 
@@ -487,15 +493,16 @@ just test
   phones' (`cargo test -p rocx-native --features dynamic` in `native/`: the projection, CSS,
   layout). A host's library defines `main` for Roc, so a test build leaves it out, and links with
   no app, as nothing the tests run calls into one.
-- `just lint-rust` runs clippy on every crate, as each is built: rocx-engine with the server's
-  features, the phones' and a browser's (on wasm32: every feature, none, and the tests' `render`),
-  the hosts (server/host with every database engine and with SQLite alone, cli/host, web/host and
-  web/memory), native/'s crates, here and for Android and the iOS simulator when their targets are
-  installed (Android with its NDK, iOS on macOS; it says which it skipped), and their tests. rustc's
-  warnings and clippy's default lints are errors; the recipe holds the few allowed everywhere, each
-  with why, and a lint allowed in one place says why there (`reason = "…"`). It isn't part of `just
-  check` (a worktree's first run builds the crates' dependencies for clippy: a minute or more, and
-  1.5 GB); a change to Rust runs it.
+- `just lint-rust` checks first that every crate is formatted (`just fmt-rust --check`: rustfmt by
+  `rustfmt.toml`, the glue left as `just glue` writes it), then runs clippy on every crate, as each
+  is built: rocx-engine with the server's features, the phones' and a browser's (on wasm32: every
+  feature, none, and the tests' `render`), the hosts (server/host with every database engine and
+  with SQLite alone, cli/host, web/host and web/memory), native/'s crates, here and for Android and
+  the iOS simulator when their targets are installed (Android with its NDK, iOS on macOS; it says
+  which it skipped), and their tests. rustc's warnings and clippy's default lints are errors; the
+  recipe holds the few allowed everywhere, each with why, and a lint allowed in one place says why
+  there (`reason = "…"`). It isn't part of `just check` (a worktree's first run builds the crates'
+  dependencies for clippy: a minute or more, and 1.5 GB); a change to Rust runs it.
 - `just conformance` (`test/conformance/`) runs web/test's pages step by step on each target: the
   browser on the engine in Chromium and in Gecko, and the phone's engine through
   the phones' runner (`native/mac`, on macOS or Linux), comparing the documents after each step with

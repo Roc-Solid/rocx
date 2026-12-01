@@ -113,8 +113,9 @@ jobs:
         run: .github/watch.sh just test-web
 
   # `just test`'s fourth part, the engine's, the hosts' and the phones' Rust (cargo alone); their
-  # lints (`just lint-rust`: clippy on every crate as it is built, but for Android and iOS, whose
-  # targets a Linux runner lacks; it says so); then the conformance suite: the test apps' pages, step
+  # formatting and lints (`just lint-rust`: rustfmt's check of every crate, then clippy on every
+  # crate as it is built, but for Android and iOS, whose targets a Linux runner lacks; it says so);
+  # then the conformance suite: the test apps' pages, step
   # by step, in Chromium and in Firefox on the engine (and, on Linux, the phone's engine through the
   # runner), each document against the recorded reference. Every job that runs browser tests runs
   # them in both (web/test/browser.mjs's eachEngine).

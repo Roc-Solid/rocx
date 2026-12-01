@@ -438,6 +438,7 @@ spike's record, behind D-158, is `spike/one-runtime/REPORT.md` and `MERGE.md`.
 - D-178 Each decision says whether it holds: one Status line, and an index made from them
 - D-179 The pin moves to `rocx-fixes-8`: two checker fixes that attributes picked by type need
 - D-188 What refuses a removed API goes two releases after it first shipped: each entry says the day it was added
+- D-189 The Rust is formatted by rustfmt, and the lints check it
 
 ### Phones
 

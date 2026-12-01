@@ -90,10 +90,7 @@ None known.
     `concurrent-sale` and `concurrent-sale-job` (a sale in one transaction, with its receipt job and
     without) aren't in `site/sqlite-vs-turso.json`, so the docs page doesn't show them: `just
     db-bench`.
-- **From the audit of 2026-11-30 (maintainability), three choices:**
-  - *Rust formatting.* No Rust here is rustfmt'd (native.rs has lines of 390 characters). Either a
-    `rustfmt.toml` with a wide `max_width`, one large diff and `cargo fmt --check` in `just check`
-    (or in `just lint-rust`, which CI runs), or a line in AGENTS.md that Rust is formatted by hand.
+- **From the audit of 2026-11-30 (maintainability), two choices:**
   - *`rocx check --fix`.* An API change is 80 to 130 files by hand, here and in every app outside.
     `rocx-cli/Retired.roc` knows the new form for about half its rules (the renames): each could
     carry its rewrite, and one command apply them. New surface, so a choice: a flag of `check`, or
