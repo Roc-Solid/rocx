@@ -20,12 +20,17 @@ use crate::text::Text;
 use objc2::rc::Retained;
 use objc2::runtime::ProtocolObject;
 use objc2::{MainThreadMarker, sel};
-use objc2_ui_kit::{NSObjectUIAccessibility, UIAccessibilityIdentification};
 use objc2_core_foundation::{CGAffineTransform, CGPoint, CGRect, CGSize};
 use objc2_core_graphics::CGContext;
 use objc2_foundation::NSString;
 use objc2_quartz_core::{CAShapeLayer, kCAFillRuleEvenOdd};
-use objc2_ui_kit::{UIColor, UIControlEvents, UIImage, UIImageView, UIKeyboardType, UIScrollView, UITextAutocapitalizationType, UITextAutocorrectionType, UITextBorderStyle, UITextField, UITextFieldViewMode, UITextInputTraits, UITextView, UIView, UIViewContentMode, NSTextAlignment, UIGraphicsGetCurrentContext};
+use objc2_ui_kit::{NSObjectUIAccessibility, UIAccessibilityIdentification};
+use objc2_ui_kit::{
+    NSTextAlignment, UIColor, UIControlEvents, UIGraphicsGetCurrentContext, UIImage, UIImageView,
+    UIKeyboardType, UIScrollView, UITextAutocapitalizationType, UITextAutocorrectionType,
+    UITextBorderStyle, UITextField, UITextFieldViewMode, UITextInputTraits, UITextView, UIView,
+    UIViewContentMode,
+};
 use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, HashSet};
 
@@ -34,7 +39,13 @@ pub enum Drawn {
     Text(Text),
     Svg(Drawing, Text),
     /// A checkbox or radio: checked, whether it is a radio, its accent, disabled.
-    Check { checked: bool, radio: bool, accent: Option<String>, disabled: bool, dark: bool },
+    Check {
+        checked: bool,
+        radio: bool,
+        accent: Option<String>,
+        disabled: bool,
+        dark: bool,
+    },
 }
 
 thread_local! {
@@ -77,7 +88,12 @@ pub struct Applier {
     canvas: Option<String>,
 }
 
-pub fn init(mtm: MainThreadMarker, stage: Retained<UIView>, screen: Retained<UIScrollView>, target: Retained<Target>) {
+pub fn init(
+    mtm: MainThreadMarker,
+    stage: Retained<UIView>,
+    screen: Retained<UIScrollView>,
+    target: Retained<Target>,
+) {
     APPLIER.with(|applier| {
         *applier.borrow_mut() = Some(Applier {
             mtm,
@@ -107,7 +123,9 @@ pub fn init(mtm: MainThreadMarker, stage: Retained<UIView>, screen: Retained<UIS
 
 /// The applier, if the screen is there.
 pub fn with<R>(f: impl FnOnce(&mut Applier) -> R) -> Option<R> {
-    APPLIER.with(|applier| applier.try_borrow_mut().ok().and_then(|mut applier| applier.as_mut().map(f)))
+    APPLIER.with(|applier| {
+        applier.try_borrow_mut().ok().and_then(|mut applier| applier.as_mut().map(f))
+    })
 }
 
 pub fn applying() -> bool {
@@ -127,12 +145,23 @@ pub fn apply(ops: &[u8]) {
     if let Some((batches, views)) = done
         && batches <= 2
     {
-        rocx_native::log(rocx_native::Level::Info, &format!("batch {batches}: {} bytes, {views} views, applied in {:.2} ms", ops.len(), started.elapsed().as_secs_f64() * 1000.0));
+        rocx_native::log(
+            rocx_native::Level::Info,
+            &format!(
+                "batch {batches}: {} bytes, {views} views, applied in {:.2} ms",
+                ops.len(),
+                started.elapsed().as_secs_f64() * 1000.0
+            ),
+        );
     }
 }
 
 /// A text view's size for the host's layout (`Platform::measure`).
-pub fn measure(id: u64, content: &rocx_native::layout::Content, width: rocx_native::layout::Width) -> (f32, f32) {
+pub fn measure(
+    id: u64,
+    content: &rocx_native::layout::Content,
+    width: rocx_native::layout::Width,
+) -> (f32, f32) {
     DRAWN.with(|drawn| match drawn.borrow_mut().get_mut(&id) {
         Some(Drawn::Text(text)) => text.measure(width),
         _ => rocx_native::layout::rough_measure(content, width),
@@ -149,7 +178,9 @@ pub fn draw(view: &UIView) {
         match drawn.get_mut(&id) {
             Some(Drawn::Text(text)) => text.draw(&context, bounds),
             Some(Drawn::Svg(drawing, look)) => drawing.draw(&context, bounds, look.inset()),
-            Some(Drawn::Check { checked, radio, accent, disabled, dark }) => check(&context, bounds, *checked, *radio, accent.as_deref(), *disabled, *dark),
+            Some(Drawn::Check { checked, radio, accent, disabled, dark }) => {
+                check(&context, bounds, *checked, *radio, accent.as_deref(), *disabled, *dark)
+            }
             None => {}
         }
     });
@@ -157,17 +188,39 @@ pub fn draw(view: &UIView) {
 
 /// A browser's checkbox or radio, as big as its box: a ring or a rounded square, filled with
 /// `accent-color` once checked (a radio's dot, a checkbox's tick).
-fn check(context: &CGContext, bounds: CGRect, checked: bool, radio: bool, accent: Option<&str>, disabled: bool, dark: bool) {
+fn check(
+    context: &CGContext,
+    bounds: CGRect,
+    checked: bool,
+    radio: bool,
+    accent: Option<&str>,
+    disabled: bool,
+    dark: bool,
+) {
     let c = Some(context);
     let size = bounds.size.width.min(bounds.size.height);
     if size <= 0.0 {
         return;
     }
-    let accent = accent.and_then(paint::cg).unwrap_or_else(|| if dark { objc2_core_graphics::CGColor::new_srgb(0.6, 0.78, 1.0, 1.0) } else { objc2_core_graphics::CGColor::new_srgb(0.0, 0.46, 1.0, 1.0) });
+    let accent = accent.and_then(paint::cg).unwrap_or_else(|| {
+        if dark {
+            objc2_core_graphics::CGColor::new_srgb(0.6, 0.78, 1.0, 1.0)
+        } else {
+            objc2_core_graphics::CGColor::new_srgb(0.0, 0.46, 1.0, 1.0)
+        }
+    });
     let stroke = (size / 13.0).max(1.0);
-    let rect = CGRect::new(CGPoint::new((bounds.size.width - size) / 2.0 + stroke / 2.0, (bounds.size.height - size) / 2.0 + stroke / 2.0), CGSize::new(size - stroke, size - stroke));
+    let rect = CGRect::new(
+        CGPoint::new(
+            (bounds.size.width - size) / 2.0 + stroke / 2.0,
+            (bounds.size.height - size) / 2.0 + stroke / 2.0,
+        ),
+        CGSize::new(size - stroke, size - stroke),
+    );
     let corner = if radio { (size - stroke) / 2.0 } else { size * 2.0 / 13.0 };
-    let shape = unsafe { objc2_core_graphics::CGPath::with_rounded_rect(rect, corner, corner, std::ptr::null()) };
+    let shape = unsafe {
+        objc2_core_graphics::CGPath::with_rounded_rect(rect, corner, corner, std::ptr::null())
+    };
     CGContext::save_g_state(c);
     if disabled {
         CGContext::set_alpha(c, 0.5);
@@ -188,18 +241,31 @@ fn check(context: &CGContext, bounds: CGRect, checked: bool, radio: bool, accent
         CGContext::add_line_to_point(c, x + s * 0.78, y + s * 0.3);
         CGContext::stroke_path(c);
     } else {
-        let face = if dark { objc2_core_graphics::CGColor::new_srgb(0.23, 0.23, 0.23, 1.0) } else { objc2_core_graphics::CGColor::new_srgb(1.0, 1.0, 1.0, 1.0) };
+        let face = if dark {
+            objc2_core_graphics::CGColor::new_srgb(0.23, 0.23, 0.23, 1.0)
+        } else {
+            objc2_core_graphics::CGColor::new_srgb(1.0, 1.0, 1.0, 1.0)
+        };
         CGContext::add_path(c, Some(&shape));
         CGContext::set_fill_color_with_color(c, Some(&face));
         CGContext::fill_path(c);
-        let edge = if checked { accent.clone() } else if dark { objc2_core_graphics::CGColor::new_srgb(0.55, 0.55, 0.55, 1.0) } else { objc2_core_graphics::CGColor::new_srgb(0.46, 0.46, 0.46, 1.0) };
+        let edge = if checked {
+            accent.clone()
+        } else if dark {
+            objc2_core_graphics::CGColor::new_srgb(0.55, 0.55, 0.55, 1.0)
+        } else {
+            objc2_core_graphics::CGColor::new_srgb(0.46, 0.46, 0.46, 1.0)
+        };
         CGContext::add_path(c, Some(&shape));
         CGContext::set_stroke_color_with_color(c, Some(&edge));
         CGContext::set_line_width(c, stroke);
         CGContext::stroke_path(c);
         if checked && radio {
             let dot = size * 0.5;
-            let inner = CGRect::new(CGPoint::new((bounds.size.width - dot) / 2.0, (bounds.size.height - dot) / 2.0), CGSize::new(dot, dot));
+            let inner = CGRect::new(
+                CGPoint::new((bounds.size.width - dot) / 2.0, (bounds.size.height - dot) / 2.0),
+                CGSize::new(dot, dot),
+            );
             CGContext::set_fill_color_with_color(c, Some(&accent));
             CGContext::fill_ellipse_in_rect(c, inner);
         }
@@ -296,7 +362,10 @@ impl Applier {
                     self.snapshot(id, &holes);
                 }
                 op => {
-                    rocx_native::log(rocx_native::Level::Error, &format!("rocx ios: unknown op {op}"));
+                    rocx_native::log(
+                        rocx_native::Level::Error,
+                        &format!("rocx ios: unknown op {op}"),
+                    );
                     return;
                 }
             }
@@ -311,11 +380,24 @@ impl Applier {
                 RocxCanvas::make(mtm)
             }
             "svg" => {
-                DRAWN.with(|drawn| drawn.borrow_mut().insert(id, Drawn::Svg(Drawing::default(), Text::default())));
+                DRAWN.with(|drawn| {
+                    drawn.borrow_mut().insert(id, Drawn::Svg(Drawing::default(), Text::default()))
+                });
                 RocxCanvas::make(mtm)
             }
             "checkbox" | "radio" => {
-                DRAWN.with(|drawn| drawn.borrow_mut().insert(id, Drawn::Check { checked: false, radio: kind == "radio", accent: None, disabled: false, dark: self.dark() }));
+                DRAWN.with(|drawn| {
+                    drawn.borrow_mut().insert(
+                        id,
+                        Drawn::Check {
+                            checked: false,
+                            radio: kind == "radio",
+                            accent: None,
+                            disabled: false,
+                            dark: self.dark(),
+                        },
+                    )
+                });
                 RocxCanvas::make(mtm)
             }
             "scrolly" | "scrollx" | "scrollxy" => {
@@ -334,17 +416,38 @@ impl Applier {
                 field.setAutocapitalizationType(UITextAutocapitalizationType::None);
                 field.setAutocorrectionType(UITextAutocorrectionType::No);
                 unsafe {
-                    field.addTarget_action_forControlEvents(Some(&self.target), sel!(edited:), UIControlEvents::EditingChanged);
-                    field.addTarget_action_forControlEvents(Some(&self.target), sel!(began:), UIControlEvents::EditingDidBegin);
-                    field.addTarget_action_forControlEvents(Some(&self.target), sel!(ended:), UIControlEvents::EditingDidEnd);
-                    field.addTarget_action_forControlEvents(Some(&self.target), sel!(returned:), UIControlEvents::PrimaryActionTriggered);
+                    field.addTarget_action_forControlEvents(
+                        Some(&self.target),
+                        sel!(edited:),
+                        UIControlEvents::EditingChanged,
+                    );
+                    field.addTarget_action_forControlEvents(
+                        Some(&self.target),
+                        sel!(began:),
+                        UIControlEvents::EditingDidBegin,
+                    );
+                    field.addTarget_action_forControlEvents(
+                        Some(&self.target),
+                        sel!(ended:),
+                        UIControlEvents::EditingDidEnd,
+                    );
+                    field.addTarget_action_forControlEvents(
+                        Some(&self.target),
+                        sel!(returned:),
+                        UIControlEvents::PrimaryActionTriggered,
+                    );
                 }
                 Retained::into_super(Retained::into_super(field))
             }
             "textarea" => {
                 let area = UITextView::initWithFrame_textContainer(mtm.alloc(), CGRect::ZERO, None);
                 area.setBackgroundColor(Some(&UIColor::clearColor()));
-                area.setTextContainerInset(objc2_ui_kit::UIEdgeInsets { top: 0.0, left: 0.0, bottom: 0.0, right: 0.0 });
+                area.setTextContainerInset(objc2_ui_kit::UIEdgeInsets {
+                    top: 0.0,
+                    left: 0.0,
+                    bottom: 0.0,
+                    right: 0.0,
+                });
                 area.textContainer().setLineFragmentPadding(0.0);
                 area.setAutocapitalizationType(UITextAutocapitalizationType::None);
                 unsafe { area.setDelegate(Some(ProtocolObject::from_ref(&*self.target))) };
@@ -364,7 +467,10 @@ impl Applier {
                 layer
             }
             "video" => {
-                rocx_native::log(rocx_native::Level::Warn, "rocx ios: <video> isn't on iOS yet: an empty box");
+                rocx_native::log(
+                    rocx_native::Level::Warn,
+                    "rocx ios: <video> isn't on iOS yet: an empty box",
+                );
                 RocxBox::make(mtm)
             }
             _ => RocxBox::make(mtm),
@@ -377,7 +483,10 @@ impl Applier {
 
     /// Whether the page is dark (its canvas colour's lightness), for a control's face.
     fn dark(&self) -> bool {
-        self.canvas.as_deref().and_then(paint::rgba).is_some_and(|[r, g, b, _]| r * 0.299 + g * 0.587 + b * 0.114 < 0.5)
+        self.canvas
+            .as_deref()
+            .and_then(paint::rgba)
+            .is_some_and(|[r, g, b, _]| r * 0.299 + g * 0.587 + b * 0.114 < 0.5)
     }
 
     fn redraw(&self, id: u64) {
@@ -480,7 +589,11 @@ impl Applier {
             }
             "src" => {
                 if let Some(image) = view.downcast_ref::<UIImageView>() {
-                    let loaded = if value.is_empty() { None } else { UIImage::imageWithContentsOfFile(&NSString::from_str(value)) };
+                    let loaded = if value.is_empty() {
+                        None
+                    } else {
+                        UIImage::imageWithContentsOfFile(&NSString::from_str(value))
+                    };
                     image.setImage(loaded.as_deref());
                 }
             }
@@ -542,7 +655,8 @@ impl Applier {
 
     fn style(&mut self, id: u64, view: &UIView, kind: &str, name: &str, value: &str) {
         match name {
-            "background" | "gradient" | "border" | "borderStyle" | "radius" | "shadow" | "ring" | "outline" => {
+            "background" | "gradient" | "border" | "borderStyle" | "radius" | "shadow" | "ring"
+            | "outline" => {
                 let paint = self.paints.entry(id).or_default();
                 paint.set(name, value);
                 let (w, h) = self.sizes.get(&id).copied().unwrap_or((0.0, 0.0));
@@ -578,17 +692,25 @@ impl Applier {
                 } else if let Some(area) = view.downcast_ref::<UITextView>()
                     && parts.len() == 4
                 {
-                    area.setTextContainerInset(objc2_ui_kit::UIEdgeInsets { top: parts[0], left: parts[3], bottom: parts[2], right: parts[1] });
+                    area.setTextContainerInset(objc2_ui_kit::UIEdgeInsets {
+                        top: parts[0],
+                        left: parts[3],
+                        bottom: parts[2],
+                        right: parts[1],
+                    });
                 }
             }
-            "fontSize" | "fontWeight" | "italic" | "fontFamily" | "color" | "textAlign" => self.field_look(id, view, name, value),
+            "fontSize" | "fontWeight" | "italic" | "fontFamily" | "color" | "textAlign" => {
+                self.field_look(id, view, name, value)
+            }
             _ => {}
         }
     }
 
     /// A field's text look: its font, colour and alignment, as the host last set them.
     fn field_look(&mut self, id: u64, view: &UIView, name: &str, value: &str) {
-        let is_field = view.downcast_ref::<UITextField>().is_some() || view.downcast_ref::<UITextView>().is_some();
+        let is_field = view.downcast_ref::<UITextField>().is_some()
+            || view.downcast_ref::<UITextView>().is_some();
         if !is_field {
             return;
         }
@@ -600,7 +722,13 @@ impl Applier {
         });
         let size = look.get("fontSize").and_then(|s| s.parse().ok()).unwrap_or(16.0);
         let weight = look.get("fontWeight").and_then(|w| w.parse().ok()).unwrap_or(400);
-        let font = crate::text::font(size, weight, look.get("italic").is_some_and(|i| i == "true"), look.get("fontFamily").map(String::as_str).unwrap_or("sans"), false);
+        let font = crate::text::font(
+            size,
+            weight,
+            look.get("italic").is_some_and(|i| i == "true"),
+            look.get("fontFamily").map(String::as_str).unwrap_or("sans"),
+            false,
+        );
         let align = match look.get("textAlign").map(String::as_str) {
             Some("center") => NSTextAlignment::Center,
             Some("right") | Some("end") => NSTextAlignment::Right,
@@ -634,7 +762,8 @@ impl Applier {
             let Some(child) = self.views.get(child_id) else { continue };
             let subviews = parent.subviews();
             let here = (at < subviews.count()).then(|| subviews.objectAtIndex(at));
-            if here.as_deref().map(|here| here as *const UIView) != Some(&**child as *const UIView) {
+            if here.as_deref().map(|here| here as *const UIView) != Some(&**child as *const UIView)
+            {
                 parent.insertSubview_atIndex(child, at as isize);
             }
             at += 1;
@@ -739,11 +868,21 @@ impl Applier {
         if !holes.is_empty() {
             let mask = CAShapeLayer::new();
             let path = objc2_core_graphics::CGMutablePath::new();
-            unsafe { objc2_core_graphics::CGMutablePath::add_rect(Some(&path), std::ptr::null(), bounds) };
+            unsafe {
+                objc2_core_graphics::CGMutablePath::add_rect(Some(&path), std::ptr::null(), bounds)
+            };
             for hole in holes {
-                if let Some(view) = self.views.get(hole).filter(|view| view.window().is_some() && !view.isHidden()) {
+                if let Some(view) =
+                    self.views.get(hole).filter(|view| view.window().is_some() && !view.isHidden())
+                {
                     let cut = view.convertRect_toView(view.bounds(), Some(&self.stage));
-                    unsafe { objc2_core_graphics::CGMutablePath::add_rect(Some(&path), std::ptr::null(), cut) };
+                    unsafe {
+                        objc2_core_graphics::CGMutablePath::add_rect(
+                            Some(&path),
+                            std::ptr::null(),
+                            cut,
+                        )
+                    };
                 }
             }
             mask.setPath(Some(&path));
@@ -803,7 +942,10 @@ impl Applier {
 
     /// Each view with its id and kind (steps that find a view by what it says).
     pub fn each(&self) -> Vec<(u64, String, Retained<UIView>)> {
-        self.views.iter().map(|(id, view)| (*id, self.kinds.get(id).cloned().unwrap_or_default(), view.clone())).collect()
+        self.views
+            .iter()
+            .map(|(id, view)| (*id, self.kinds.get(id).cloned().unwrap_or_default(), view.clone()))
+            .collect()
     }
 }
 
@@ -852,7 +994,8 @@ fn transform(parts: &[f64], w: f64, h: f64) -> CGAffineTransform {
     if parts.len() != 7 {
         return CGAffineTransform { a: 1.0, b: 0.0, c: 0.0, d: 1.0, tx: 0.0, ty: 0.0 };
     }
-    let (tx, ty, sx, sy, degrees, ox, oy) = (parts[0], parts[1], parts[2], parts[3], parts[4], parts[5], parts[6]);
+    let (tx, ty, sx, sy, degrees, ox, oy) =
+        (parts[0], parts[1], parts[2], parts[3], parts[4], parts[5], parts[6]);
     // About (ox, oy): move the origin there, scale and rotate, move back; then translate. UIKit's
     // transforms are about the centre, so the origin is taken from it.
     let (px, py) = (ox - w / 2.0, oy - h / 2.0);

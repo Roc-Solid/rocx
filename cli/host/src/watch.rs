@@ -19,7 +19,12 @@ struct Tree {
 }
 
 fn stamp(meta: &std::fs::Metadata) -> (u64, u128) {
-    let modified = meta.modified().ok().and_then(|at| at.duration_since(std::time::UNIX_EPOCH).ok()).map(|since| since.as_nanos()).unwrap_or(0);
+    let modified = meta
+        .modified()
+        .ok()
+        .and_then(|at| at.duration_since(std::time::UNIX_EPOCH).ok())
+        .map(|since| since.as_nanos())
+        .unwrap_or(0);
     (meta.len(), modified)
 }
 
@@ -28,8 +33,11 @@ impl Tree {
     #[cfg_attr(not(target_os = "macos"), allow(dead_code))] // FSEvents' alone: Linux polls
     fn skipped(&self, path: &Path) -> bool {
         let Ok(rest) = path.strip_prefix(&self.root) else { return true };
-        let parts: Vec<_> = rest.components().map(|part| part.as_os_str().to_string_lossy().into_owned()).collect();
-        parts.iter().enumerate().any(|(i, part)| part.starts_with('.') || (i + 1 < parts.len() && self.skip.contains(part)))
+        let parts: Vec<_> =
+            rest.components().map(|part| part.as_os_str().to_string_lossy().into_owned()).collect();
+        parts.iter().enumerate().any(|(i, part)| {
+            part.starts_with('.') || (i + 1 < parts.len() && self.skip.contains(part))
+        })
     }
 
     /// Everything under `dir` looked at again: what changed, appeared or went.
@@ -41,7 +49,12 @@ impl Tree {
                 changed.push(path.clone());
             }
         }
-        let gone: Vec<PathBuf> = self.stamps.keys().filter(|path| path.starts_with(dir) && !found.contains_key(*path)).cloned().collect();
+        let gone: Vec<PathBuf> = self
+            .stamps
+            .keys()
+            .filter(|path| path.starts_with(dir) && !found.contains_key(*path))
+            .cloned()
+            .collect();
         for path in gone {
             self.stamps.remove(&path);
             changed.push(path);
@@ -76,7 +89,10 @@ impl Tree {
         }
         match std::fs::metadata(path) {
             Ok(meta) if meta.is_dir() => {
-                if !path.file_name().is_some_and(|name| self.skip.contains(&name.to_string_lossy().into_owned())) {
+                if !path
+                    .file_name()
+                    .is_some_and(|name| self.skip.contains(&name.to_string_lossy().into_owned()))
+                {
                     self.rescan(path, changed);
                 }
             }
@@ -88,7 +104,8 @@ impl Tree {
             }
             // Gone: the file, or a directory and everything that was in it.
             Err(_) => {
-                let gone: Vec<PathBuf> = self.stamps.keys().filter(|known| known.starts_with(path)).cloned().collect();
+                let gone: Vec<PathBuf> =
+                    self.stamps.keys().filter(|known| known.starts_with(path)).cloned().collect();
                 for known in gone {
                     self.stamps.remove(&known);
                     changed.push(known);
@@ -100,7 +117,9 @@ impl Tree {
 
 fn report(changed: Vec<PathBuf>) {
     if !changed.is_empty() {
-        push(Event::Changed(changed.into_iter().map(|path| path.to_string_lossy().into_owned()).collect()));
+        push(Event::Changed(
+            changed.into_iter().map(|path| path.to_string_lossy().into_owned()).collect(),
+        ));
     }
 }
 
@@ -144,7 +163,8 @@ mod fsevents {
     use std::path::Path;
     use std::sync::{Arc, Mutex};
 
-    type Callback = extern "C" fn(*const c_void, *mut c_void, usize, *mut c_void, *const u32, *const u64);
+    type Callback =
+        extern "C" fn(*const c_void, *mut c_void, usize, *mut c_void, *const u32, *const u64);
 
     const UTF8: u32 = 0x0800_0100;
     const SINCE_NOW: u64 = u64::MAX;
@@ -154,22 +174,38 @@ mod fsevents {
     fn symbol(library: *mut c_void, name: &str) -> Result<*mut c_void, String> {
         let name = CString::new(name).unwrap();
         let found = unsafe { libc::dlsym(library, name.as_ptr()) };
-        if found.is_null() { Err(format!("FSEvents: no {}", name.to_string_lossy())) } else { Ok(found) }
+        if found.is_null() {
+            Err(format!("FSEvents: no {}", name.to_string_lossy()))
+        } else {
+            Ok(found)
+        }
     }
 
     fn open(path: &str) -> Result<*mut c_void, String> {
         let path = CString::new(path).unwrap();
         let library = unsafe { libc::dlopen(path.as_ptr(), libc::RTLD_NOW) };
-        if library.is_null() { Err(format!("FSEvents: can't load {}", path.to_string_lossy())) } else { Ok(library) }
+        if library.is_null() {
+            Err(format!("FSEvents: can't load {}", path.to_string_lossy()))
+        } else {
+            Ok(library)
+        }
     }
 
-    extern "C" fn changed(_stream: *const c_void, info: *mut c_void, count: usize, paths: *mut c_void, _flags: *const u32, _ids: *const u64) {
+    extern "C" fn changed(
+        _stream: *const c_void,
+        info: *mut c_void,
+        count: usize,
+        paths: *mut c_void,
+        _flags: *const u32,
+        _ids: *const u64,
+    ) {
         let tree = unsafe { &*(info as *const Mutex<Tree>) };
         let paths = paths as *const *const c_char;
         let mut found = Vec::new();
         let mut tree = tree.lock().unwrap();
         for i in 0..count {
-            let path = unsafe { std::ffi::CStr::from_ptr(*paths.add(i)) }.to_string_lossy().into_owned();
+            let path =
+                unsafe { std::ffi::CStr::from_ptr(*paths.add(i)) }.to_string_lossy().into_owned();
             tree.check(Path::new(&path), &mut found);
         }
         drop(tree);
@@ -186,24 +222,56 @@ mod fsevents {
     }
 
     pub fn start(root: &Path, tree: Arc<Mutex<Tree>>) -> Result<(), String> {
-        let core_foundation = open("/System/Library/Frameworks/CoreFoundation.framework/CoreFoundation")?;
+        let core_foundation =
+            open("/System/Library/Frameworks/CoreFoundation.framework/CoreFoundation")?;
         let core_services = open("/System/Library/Frameworks/CoreServices.framework/CoreServices")?;
         unsafe {
-            let string_create: extern "C" fn(*const c_void, *const c_char, u32) -> *const c_void = std::mem::transmute(symbol(core_foundation, "CFStringCreateWithCString")?);
-            let array_create: extern "C" fn(*const c_void, *const *const c_void, isize, *const c_void) -> *const c_void = std::mem::transmute(symbol(core_foundation, "CFArrayCreate")?);
+            let string_create: extern "C" fn(*const c_void, *const c_char, u32) -> *const c_void =
+                std::mem::transmute(symbol(core_foundation, "CFStringCreateWithCString")?);
+            let array_create: extern "C" fn(
+                *const c_void,
+                *const *const c_void,
+                isize,
+                *const c_void,
+            ) -> *const c_void = std::mem::transmute(symbol(core_foundation, "CFArrayCreate")?);
             let array_callbacks = symbol(core_foundation, "kCFTypeArrayCallBacks")?;
-            let stream_create: extern "C" fn(*const c_void, Callback, *const Context, *const c_void, u64, f64, u32) -> *mut c_void = std::mem::transmute(symbol(core_services, "FSEventStreamCreate")?);
-            let set_queue: extern "C" fn(*mut c_void, *mut c_void) = std::mem::transmute(symbol(core_services, "FSEventStreamSetDispatchQueue")?);
-            let stream_start: extern "C" fn(*mut c_void) -> bool = std::mem::transmute(symbol(core_services, "FSEventStreamStart")?);
-            let queue_create: extern "C" fn(*const c_char, *const c_void) -> *mut c_void = std::mem::transmute(symbol(libc::RTLD_DEFAULT, "dispatch_queue_create")?);
+            let stream_create: extern "C" fn(
+                *const c_void,
+                Callback,
+                *const Context,
+                *const c_void,
+                u64,
+                f64,
+                u32,
+            ) -> *mut c_void = std::mem::transmute(symbol(core_services, "FSEventStreamCreate")?);
+            let set_queue: extern "C" fn(*mut c_void, *mut c_void) =
+                std::mem::transmute(symbol(core_services, "FSEventStreamSetDispatchQueue")?);
+            let stream_start: extern "C" fn(*mut c_void) -> bool =
+                std::mem::transmute(symbol(core_services, "FSEventStreamStart")?);
+            let queue_create: extern "C" fn(*const c_char, *const c_void) -> *mut c_void =
+                std::mem::transmute(symbol(libc::RTLD_DEFAULT, "dispatch_queue_create")?);
 
             let path = CString::new(root.to_string_lossy().into_owned()).unwrap();
             let cf_path = string_create(std::ptr::null(), path.as_ptr(), UTF8);
             let paths = array_create(std::ptr::null(), &cf_path, 1, array_callbacks);
             // The tree lives as long as the program: the stream is never stopped.
             let info = Arc::into_raw(tree) as *mut c_void;
-            let context = Context { version: 0, info, retain: std::ptr::null(), release: std::ptr::null(), describe: std::ptr::null() };
-            let stream = stream_create(std::ptr::null(), changed, &context, paths, SINCE_NOW, 0.05, NO_DEFER | FILE_EVENTS);
+            let context = Context {
+                version: 0,
+                info,
+                retain: std::ptr::null(),
+                release: std::ptr::null(),
+                describe: std::ptr::null(),
+            };
+            let stream = stream_create(
+                std::ptr::null(),
+                changed,
+                &context,
+                paths,
+                SINCE_NOW,
+                0.05,
+                NO_DEFER | FILE_EVENTS,
+            );
             if stream.is_null() {
                 return Err("FSEvents: no stream".to_string());
             }

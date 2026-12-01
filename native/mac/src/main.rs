@@ -64,7 +64,8 @@ static TAB: Mutex<String> = Mutex::new(String::new());
 /// The client id and the nonce Google's sheet was last shown with (D-150).
 static SHEET: Mutex<String> = Mutex::new(String::new());
 /// What packages/device keeps (`Browser.ask!("local.set", …)`, D-159), for the run.
-static LOCAL: Mutex<std::collections::BTreeMap<String, String>> = Mutex::new(std::collections::BTreeMap::new());
+static LOCAL: Mutex<std::collections::BTreeMap<String, String>> =
+    Mutex::new(std::collections::BTreeMap::new());
 
 impl Platform for Mac {
     fn wake(&self) {
@@ -85,19 +86,32 @@ impl Platform for Mac {
     }
     /// The system's languages (D-164): `ROCX_LANGUAGES` (`pl-PL,en`), none if it isn't set.
     fn languages(&self) -> Vec<String> {
-        std::env::var("ROCX_LANGUAGES").map(|tags| tags.split(',').map(str::trim).filter(|tag| !tag.is_empty()).map(str::to_string).collect()).unwrap_or_default()
+        std::env::var("ROCX_LANGUAGES")
+            .map(|tags| {
+                tags.split(',')
+                    .map(str::trim)
+                    .filter(|tag| !tag.is_empty())
+                    .map(str::to_string)
+                    .collect()
+            })
+            .unwrap_or_default()
     }
     /// Browser.ask!'s native halves (D-159), as a phone's: packages/device's `local.get` and
     /// `local.set`, kept in memory for the run (`LOCAL`).
     fn ask(&self, name: &str, arg: &str, _origin: &str) -> Option<String> {
         println!("  ask {name} {arg}");
         let arg = core::json::parse(arg)?;
-        let field = |name: &str| arg.get(name).and_then(|value| value.as_str()).unwrap_or_default().to_string();
+        let field = |name: &str| {
+            arg.get(name).and_then(|value| value.as_str()).unwrap_or_default().to_string()
+        };
         let mut local = LOCAL.lock().unwrap();
         match name {
             "local.get" => {
                 let mut answer = String::new();
-                core::json::quote(local.get(&field("key")).map(String::as_str).unwrap_or_default(), &mut answer);
+                core::json::quote(
+                    local.get(&field("key")).map(String::as_str).unwrap_or_default(),
+                    &mut answer,
+                );
                 Some(answer)
             }
             "local.set" => {
@@ -158,13 +172,23 @@ fn settle(woken: &Receiver<()>, ms: u64) {
 }
 
 fn find(kind: &str, text: Option<&str>) -> Option<u64> {
-    let mut views: Vec<(u64, std::rc::Rc<core::native::View>)> = core::native::shown_views().into_iter().collect();
+    let mut views: Vec<(u64, std::rc::Rc<core::native::View>)> =
+        core::native::shown_views().into_iter().collect();
     views.sort_by_key(|(id, _)| *id);
-    views.into_iter().find(|(_, view)| view.kind == kind && text.is_none_or(|text| view.props.get("text").map(String::as_str) == Some(text))).map(|(id, _)| id)
+    views
+        .into_iter()
+        .find(|(_, view)| {
+            view.kind == kind
+                && text.is_none_or(|text| view.props.get("text").map(String::as_str) == Some(text))
+        })
+        .map(|(id, _)| id)
 }
 
 /// The text a view shows, its children's too.
-fn said(views: &std::collections::HashMap<u64, std::rc::Rc<core::native::View>>, id: u64) -> String {
+fn said(
+    views: &std::collections::HashMap<u64, std::rc::Rc<core::native::View>>,
+    id: u64,
+) -> String {
     let Some(view) = views.get(&id) else { return String::new() };
     let mut out = view.props.get("text").cloned().unwrap_or_default();
     for child in &view.children {
@@ -184,7 +208,10 @@ fn tappable(text: &str) -> Option<u64> {
     let views = core::native::shown_views();
     let mut ids: Vec<&u64> = views.keys().collect();
     ids.sort();
-    ids.into_iter().copied().find(|id| views[id].props.get("click").is_some_and(|click| click == "true") && said(&views, *id).trim() == text)
+    ids.into_iter().copied().find(|id| {
+        views[id].props.get("click").is_some_and(|click| click == "true")
+            && said(&views, *id).trim() == text
+    })
 }
 
 fn main() {
@@ -207,8 +234,14 @@ fn main() {
     }
     if let Some(at) = args.iter().position(|arg| arg == "--trust") {
         let file = args.get(at + 1).cloned().unwrap_or_default();
-        match std::fs::read(&file).map_err(|why| why.to_string()).and_then(|pem| core::tls::trust(&pem)) {
-            Ok(count) => println!("  trusting {count} certificate authorit{} of {file}", if count == 1 { "y" } else { "ies" }),
+        match std::fs::read(&file)
+            .map_err(|why| why.to_string())
+            .and_then(|pem| core::tls::trust(&pem))
+        {
+            Ok(count) => println!(
+                "  trusting {count} certificate authorit{} of {file}",
+                if count == 1 { "y" } else { "ies" }
+            ),
             Err(why) => println!("  --trust {file}: {why}"),
         }
         args.drain(at..(at + 2).min(args.len()));
@@ -239,7 +272,8 @@ fn main() {
     let started = Instant::now();
     core::start(Box::new(Mac { wake: Mutex::new(sender) }), &origin, &path);
     println!("mounted in {:.1} ms", started.elapsed().as_secs_f64() * 1000.0);
-    let more = interactive.then(|| std::io::stdin().lines().map_while(Result::ok)).into_iter().flatten();
+    let more =
+        interactive.then(|| std::io::stdin().lines().map_while(Result::ok)).into_iter().flatten();
     for step in args.into_iter().chain(more) {
         let (name, value) = step.split_once(':').unwrap_or((step.as_str(), ""));
         match name {
@@ -277,7 +311,10 @@ fn main() {
                     core::native::invalidate();
                     core::pump();
                 }
-                println!("{n} renders: {:.2} ms each", started.elapsed().as_secs_f64() * 1000.0 / n as f64);
+                println!(
+                    "{n} renders: {:.2} ms each",
+                    started.elapsed().as_secs_f64() * 1000.0 / n as f64
+                );
             }
             "time" => println!("laid out in {:.2} ms", core::native::last_layout_ms()),
             // D-142: frames of the display, 16 ms apart, on the runner's clock.
@@ -293,7 +330,11 @@ fn main() {
                         break;
                     }
                 }
-                println!("{frames} frames ({:.0} ms on), {}", *clock, if core::native::moving() { "still moving" } else { "nothing moves" });
+                println!(
+                    "{frames} frames ({:.0} ms on), {}",
+                    *clock,
+                    if core::native::moving() { "still moving" } else { "nothing moves" }
+                );
             }
             // A view focused, as a keyboard's Tab focuses it (D-142).
             "focus" => {
@@ -301,17 +342,46 @@ fn main() {
                 println!("focus #{id}");
                 core::event(id, "focus", "");
             }
-            "moving" => println!("{}", if core::native::moving() || FRAMES.load(Ordering::Relaxed) && core::native::moving() { "moving" } else { "still" }),
+            "moving" => println!(
+                "{}",
+                if core::native::moving()
+                    || FRAMES.load(Ordering::Relaxed) && core::native::moving()
+                {
+                    "moving"
+                } else {
+                    "still"
+                }
+            ),
             "key" => {
                 // `Mod+K`: the key last, the modifier keys before it (Mod is Ctrl on a phone).
                 let mut parts: Vec<&str> = value.split('+').collect();
-                let key = if value.ends_with('+') && value.len() > 1 { "+" } else { parts.pop().unwrap_or("") };
-                let held = |name: &str| parts.iter().any(|part| *part == name || (name == "Ctrl" && *part == "Mod"));
-                let flags: String = [held("Shift"), held("Ctrl"), held("Alt"), held("Meta"), held("Ctrl")].iter().map(|on| if *on { '1' } else { '0' }).collect();
-                let typed = if key.len() == 1 && !held("Shift") { key.to_lowercase() } else { key.to_string() };
+                let key = if value.ends_with('+') && value.len() > 1 {
+                    "+"
+                } else {
+                    parts.pop().unwrap_or("")
+                };
+                let held = |name: &str| {
+                    parts.iter().any(|part| *part == name || (name == "Ctrl" && *part == "Mod"))
+                };
+                let flags: String =
+                    [held("Shift"), held("Ctrl"), held("Alt"), held("Meta"), held("Ctrl")]
+                        .iter()
+                        .map(|on| if *on { '1' } else { '0' })
+                        .collect();
+                let typed = if key.len() == 1 && !held("Shift") {
+                    key.to_lowercase()
+                } else {
+                    key.to_string()
+                };
                 let code = match key {
-                    single if single.len() == 1 && single.chars().all(|c| c.is_ascii_alphabetic()) => format!("Key{}", single.to_uppercase()),
-                    single if single.len() == 1 && single.chars().all(|c| c.is_ascii_digit()) => format!("Digit{single}"),
+                    single
+                        if single.len() == 1 && single.chars().all(|c| c.is_ascii_alphabetic()) =>
+                    {
+                        format!("Key{}", single.to_uppercase())
+                    }
+                    single if single.len() == 1 && single.chars().all(|c| c.is_ascii_digit()) => {
+                        format!("Digit{single}")
+                    }
                     "/" => "Slash".into(),
                     other => other.to_string(),
                 };
@@ -322,7 +392,10 @@ fn main() {
             }
             // A view by its id (`show` prints them): `at:<id>` taps it, `at:<id>=<text>` types into it.
             "at" => {
-                let (id, text) = value.split_once('=').map(|(id, text)| (id, Some(text))).unwrap_or((value, None));
+                let (id, text) = value
+                    .split_once('=')
+                    .map(|(id, text)| (id, Some(text)))
+                    .unwrap_or((value, None));
                 let id: u64 = id.trim_start_matches('#').parse().unwrap_or(0);
                 match text {
                     Some(text) => {
@@ -331,7 +404,12 @@ fn main() {
                     }
                     None => {
                         // A checkbox's view says whether it is checked now, as Android's does.
-                        let checkbox = core::native::shown_views().get(&id).filter(|view| matches!(view.kind, "checkbox" | "radio")).map(|view| view.props.get("checked").map(String::as_str) != Some("true"));
+                        let checkbox = core::native::shown_views()
+                            .get(&id)
+                            .filter(|view| matches!(view.kind, "checkbox" | "radio"))
+                            .map(|view| {
+                                view.props.get("checked").map(String::as_str) != Some("true")
+                            });
                         match checkbox {
                             Some(now) => {
                                 println!("check #{id}: {now}");
@@ -363,9 +441,18 @@ fn main() {
                 'look: for parent in parents {
                     let children = &views[parent].children;
                     for pair in children.windows(2) {
-                        let (Some(first), Some(second)) = (views.get(&pair[0]), views.get(&pair[1])) else { continue };
-                        if matches!(first.kind, "checkbox" | "radio") && second.props.get("text").is_some_and(|text| text.contains(value)) {
-                            found = Some((pair[0], first.props.get("checked").map(String::as_str) != Some("true")));
+                        let (Some(first), Some(second)) =
+                            (views.get(&pair[0]), views.get(&pair[1]))
+                        else {
+                            continue;
+                        };
+                        if matches!(first.kind, "checkbox" | "radio")
+                            && second.props.get("text").is_some_and(|text| text.contains(value))
+                        {
+                            found = Some((
+                                pair[0],
+                                first.props.get("checked").map(String::as_str) != Some("true"),
+                            ));
                             break 'look;
                         }
                     }
@@ -427,10 +514,16 @@ fn main() {
             },
             "nav" => {
                 println!("navigate {value:?}");
-                core::nav::navigate(value, core::nav::Options { scroll: true, ..Default::default() });
+                core::nav::navigate(
+                    value,
+                    core::nav::Options { scroll: true, ..Default::default() },
+                );
                 core::pump();
             }
-            "back" => println!("back: {}", if core::back() { "went back" } else { "at the first entry: the app closes" }),
+            "back" => println!(
+                "back: {}",
+                if core::back() { "went back" } else { "at the first entry: the app closes" }
+            ),
             // D-144: the tab's URL for a script to play it, and the app sent back by it.
             "tab-to" => {
                 let _ = std::fs::write(value, TAB.lock().unwrap().as_str());
@@ -454,7 +547,11 @@ fn main() {
                     }
                 };
                 let ours = core::ask("returned", &uri) == "1";
-                println!("returned {}: {}", uri.split('?').next().unwrap_or(""), if ours { "the app's" } else { "not the app's" });
+                println!(
+                    "returned {}: {}",
+                    uri.split('?').next().unwrap_or(""),
+                    if ours { "the app's" } else { "not the app's" }
+                );
             }
             // D-150: Google's sheet, played by the runner (or a script, by files).
             "google-to" => {
@@ -479,18 +576,50 @@ fn main() {
                     }
                 };
                 let waited = core::ask("google-signed", &format!("token\n{token}")) == "1";
-                println!("google gave a token: {}", if waited { "posted" } else { "no sign-in waited for it" });
+                println!(
+                    "google gave a token: {}",
+                    if waited { "posted" } else { "no sign-in waited for it" }
+                );
             }
-            "google-cancel" => println!("google sheet closed: {}", if core::ask("google-signed", "cancel\n") == "1" { "the app stays" } else { "no sign-in waited" }),
-            "google-fail" => println!("google sheet failed: {}", if core::ask("google-signed", &format!("failed\n{value}")) == "1" { "a tab instead" } else { "no sign-in waited" }),
+            "google-cancel" => println!(
+                "google sheet closed: {}",
+                if core::ask("google-signed", "cancel\n") == "1" {
+                    "the app stays"
+                } else {
+                    "no sign-in waited"
+                }
+            ),
+            "google-fail" => println!(
+                "google sheet failed: {}",
+                if core::ask("google-signed", &format!("failed\n{value}")) == "1" {
+                    "a tab instead"
+                } else {
+                    "no sign-in waited"
+                }
+            ),
             "where" => println!("{}", core::nav::describe()),
             "cookies" => {
-                for cookie in core::cookies::JAR.lock().unwrap().as_ref().map(|jar| jar.cookies().to_vec()).unwrap_or_default() {
-                    println!("cookie {}={} (domain {}, path {}, expires {:?})", cookie.name, cookie.value.chars().take(12).collect::<String>(), cookie.domain, cookie.path, cookie.expires);
+                for cookie in core::cookies::JAR
+                    .lock()
+                    .unwrap()
+                    .as_ref()
+                    .map(|jar| jar.cookies().to_vec())
+                    .unwrap_or_default()
+                {
+                    println!(
+                        "cookie {}={} (domain {}, path {}, expires {:?})",
+                        cookie.name,
+                        cookie.value.chars().take(12).collect::<String>(),
+                        cookie.domain,
+                        cookie.path,
+                        cookie.expires
+                    );
                 }
             }
             "css" => {
-                for warning in WARNINGS.lock().unwrap().iter().filter(|warning| warning.contains("CSS")) {
+                for warning in
+                    WARNINGS.lock().unwrap().iter().filter(|warning| warning.contains("CSS"))
+                {
                     println!("{warning}");
                 }
             }

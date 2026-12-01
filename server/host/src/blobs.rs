@@ -43,8 +43,10 @@ struct Kept {
     modified: SystemTime,
 }
 
-static MEMORY: LazyLock<Mutex<HashMap<String, HashMap<String, Arc<Kept>>>>> = LazyLock::new(|| Mutex::new(HashMap::new()));
-static SECRETS: LazyLock<Mutex<HashMap<String, String>>> = LazyLock::new(|| Mutex::new(HashMap::new()));
+static MEMORY: LazyLock<Mutex<HashMap<String, HashMap<String, Arc<Kept>>>>> =
+    LazyLock::new(|| Mutex::new(HashMap::new()));
+static SECRETS: LazyLock<Mutex<HashMap<String, String>>> =
+    LazyLock::new(|| Mutex::new(HashMap::new()));
 
 /// An object's details: its size, content type, ETag (no quotes) and when it was last written.
 #[derive(Clone, Debug)]
@@ -79,12 +81,18 @@ pub fn root(spec: &str) -> Result<Root, String> {
 /// The key's path under a directory, if it is a key: segments, none empty, `.` or `..`, the
 /// first not the root's own.
 fn path_of(dir: &Path, key: &str) -> Result<PathBuf, String> {
-    let refused = || format!("`{key}` isn't a key: segments between /s, none empty, . or .., not starting with {OWN}");
+    let refused = || {
+        format!(
+            "`{key}` isn't a key: segments between /s, none empty, . or .., not starting with {OWN}"
+        )
+    };
     if key.is_empty() || key.contains('\0') || key.contains('\\') {
         return Err(refused());
     }
     let segments: Vec<&str> = key.split('/').collect();
-    if segments.iter().any(|segment| segment.is_empty() || *segment == "." || *segment == "..") || segments[0] == OWN {
+    if segments.iter().any(|segment| segment.is_empty() || *segment == "." || *segment == "..")
+        || segments[0] == OWN
+    {
         return Err(refused());
     }
     let relative = Path::new(key);
@@ -117,7 +125,8 @@ fn temporary(dir: &Path) -> Result<(PathBuf, fs::File), String> {
     let tmp = dir.join(OWN).join("tmp");
     fs::create_dir_all(&tmp).map_err(|error| failed("can't make", &tmp, error))?;
     let mut random = [0u8; 12];
-    ring::rand::SecureRandom::fill(&ring::rand::SystemRandom::new(), &mut random).map_err(|_| "no random bytes".to_string())?;
+    ring::rand::SecureRandom::fill(&ring::rand::SystemRandom::new(), &mut random)
+        .map_err(|_| "no random bytes".to_string())?;
     let name: String = random.iter().map(|byte| format!("{byte:02x}")).collect();
     let path = tmp.join(name);
     let file = fs::File::create(&path).map_err(|error| failed("can't write", &path, error))?;
@@ -151,15 +160,27 @@ pub fn put(root: &Root, key: &str, bytes: Vec<u8>, content_type: &str) -> Result
         Root::Dir(dir) => {
             let target = path_of(dir, key)?;
             let (path, mut file) = temporary(dir)?;
-            file.write_all(&bytes).and_then(|()| file.sync_data()).map_err(|error| failed("can't write", &path, error))?;
+            file.write_all(&bytes)
+                .and_then(|()| file.sync_data())
+                .map_err(|error| failed("can't write", &path, error))?;
             drop(file);
             write_meta(dir, key, content_type, &etag)?;
             placed(&path, &target)
         }
         Root::Memory(name) => {
             checked(key)?;
-            let kept = Kept { bytes: Bytes::from(bytes), content_type: content_type.to_string(), etag, modified: SystemTime::now() };
-            MEMORY.lock().unwrap().entry(name.clone()).or_default().insert(key.to_string(), Arc::new(kept));
+            let kept = Kept {
+                bytes: Bytes::from(bytes),
+                content_type: content_type.to_string(),
+                etag,
+                modified: SystemTime::now(),
+            };
+            MEMORY
+                .lock()
+                .unwrap()
+                .entry(name.clone())
+                .or_default()
+                .insert(key.to_string(), Arc::new(kept));
             Ok(())
         }
     }
@@ -173,27 +194,48 @@ pub fn find(root: &Root, key: &str) -> Result<Found, String> {
             let metadata = match fs::metadata(&path) {
                 Ok(metadata) if metadata.is_file() => metadata,
                 Ok(_) => return Err(NOT_FOUND.into()),
-                Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Err(NOT_FOUND.into()),
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+                    return Err(NOT_FOUND.into());
+                }
                 Err(error) => return Err(failed("can't read", &path, error)),
             };
             let modified = metadata.modified().unwrap_or(UNIX_EPOCH);
-            let meta: Option<Value> = fs::read_to_string(meta_path(dir, key)).ok().and_then(|text| serde_json::from_str(&text).ok());
-            let text = |name: &str| meta.as_ref().and_then(|meta| meta.get(name)).and_then(Value::as_str).map(str::to_string);
+            let meta: Option<Value> = fs::read_to_string(meta_path(dir, key))
+                .ok()
+                .and_then(|text| serde_json::from_str(&text).ok());
+            let text = |name: &str| {
+                meta.as_ref()
+                    .and_then(|meta| meta.get(name))
+                    .and_then(Value::as_str)
+                    .map(str::to_string)
+            };
             // An object put there by hand has no details: its type from its name, an ETag from its
             // size and when it was written.
             let since = modified.duration_since(UNIX_EPOCH).unwrap_or_default();
             let info = Info {
                 size: metadata.len(),
-                content_type: text("content_type").unwrap_or_else(|| crate::http::content_type(&path).to_string()),
-                etag: text("etag").unwrap_or_else(|| format!("{:x}-{:x}", metadata.len(), since.as_nanos())),
+                content_type: text("content_type")
+                    .unwrap_or_else(|| crate::http::content_type(&path).to_string()),
+                etag: text("etag")
+                    .unwrap_or_else(|| format!("{:x}-{:x}", metadata.len(), since.as_nanos())),
                 modified,
             };
             Ok(Found::File(path, info))
         }
         Root::Memory(name) => {
             checked(key)?;
-            let kept = MEMORY.lock().unwrap().get(name).and_then(|objects| objects.get(key).cloned()).ok_or_else(|| NOT_FOUND.to_string())?;
-            let info = Info { size: kept.bytes.len() as u64, content_type: kept.content_type.clone(), etag: kept.etag.clone(), modified: kept.modified };
+            let kept = MEMORY
+                .lock()
+                .unwrap()
+                .get(name)
+                .and_then(|objects| objects.get(key).cloned())
+                .ok_or_else(|| NOT_FOUND.to_string())?;
+            let info = Info {
+                size: kept.bytes.len() as u64,
+                content_type: kept.content_type.clone(),
+                etag: kept.etag.clone(),
+                modified: kept.modified,
+            };
             Ok(Found::Memory(kept.bytes.clone(), info))
         }
     }
@@ -212,10 +254,14 @@ pub fn range(root: &Root, key: &str, offset: u64, length: u64) -> Result<(Vec<u8
         Found::File(path, info) => {
             let start = offset.min(info.size);
             let wanted = length.min(info.size - start);
-            let mut file = fs::File::open(&path).map_err(|error| failed("can't read", &path, error))?;
-            file.seek(SeekFrom::Start(start)).map_err(|error| failed("can't read", &path, error))?;
+            let mut file =
+                fs::File::open(&path).map_err(|error| failed("can't read", &path, error))?;
+            file.seek(SeekFrom::Start(start))
+                .map_err(|error| failed("can't read", &path, error))?;
             let mut bytes = Vec::with_capacity(wanted as usize);
-            file.take(wanted).read_to_end(&mut bytes).map_err(|error| failed("can't read", &path, error))?;
+            file.take(wanted)
+                .read_to_end(&mut bytes)
+                .map_err(|error| failed("can't read", &path, error))?;
             Ok((bytes, info.size))
         }
         Found::Memory(bytes, info) => {
@@ -279,7 +325,9 @@ pub fn compose(root: &Root, parts: &[String], key: &str, content_type: &str) -> 
     for part in parts {
         let info = head(root, part)?;
         for at in (0..info.etag.len()).step_by(2) {
-            digests.push(u8::from_str_radix(info.etag.get(at..at + 2).unwrap_or("00"), 16).unwrap_or(0));
+            digests.push(
+                u8::from_str_radix(info.etag.get(at..at + 2).unwrap_or("00"), 16).unwrap_or(0),
+            );
         }
     }
     let etag = format!("{}-{}", md5_hex(&digests), parts.len());
@@ -289,9 +337,13 @@ pub fn compose(root: &Root, parts: &[String], key: &str, content_type: &str) -> 
             let (path, mut file) = temporary(dir)?;
             let written: Result<(), String> = (|| {
                 for part in parts {
-                    let Found::File(from, _) = find(root, part)? else { return Err(NOT_FOUND.into()) };
-                    let mut reader = fs::File::open(&from).map_err(|error| failed("can't read", &from, error))?;
-                    std::io::copy(&mut reader, &mut file).map_err(|error| failed("can't write", &path, error))?;
+                    let Found::File(from, _) = find(root, part)? else {
+                        return Err(NOT_FOUND.into());
+                    };
+                    let mut reader = fs::File::open(&from)
+                        .map_err(|error| failed("can't read", &from, error))?;
+                    std::io::copy(&mut reader, &mut file)
+                        .map_err(|error| failed("can't write", &path, error))?;
                 }
                 file.sync_data().map_err(|error| failed("can't write", &path, error))
             })();
@@ -309,8 +361,18 @@ pub fn compose(root: &Root, parts: &[String], key: &str, content_type: &str) -> 
             for part in parts {
                 whole.extend_from_slice(&get(root, part)?);
             }
-            let kept = Kept { bytes: Bytes::from(whole), content_type: content_type.to_string(), etag, modified: SystemTime::now() };
-            MEMORY.lock().unwrap().entry(name.clone()).or_default().insert(key.to_string(), Arc::new(kept));
+            let kept = Kept {
+                bytes: Bytes::from(whole),
+                content_type: content_type.to_string(),
+                etag,
+                modified: SystemTime::now(),
+            };
+            MEMORY
+                .lock()
+                .unwrap()
+                .entry(name.clone())
+                .or_default()
+                .insert(key.to_string(), Arc::new(kept));
             Ok(())
         }
     }
@@ -351,7 +413,12 @@ pub fn keys(root: &Root, prefix: &str) -> Result<Vec<String>, String> {
             }
             keys
         }
-        Root::Memory(name) => MEMORY.lock().unwrap().get(name).map(|objects| objects.keys().filter(|key| key.starts_with(prefix)).cloned().collect()).unwrap_or_default(),
+        Root::Memory(name) => MEMORY
+            .lock()
+            .unwrap()
+            .get(name)
+            .map(|objects| objects.keys().filter(|key| key.starts_with(prefix)).cloned().collect())
+            .unwrap_or_default(),
     };
     found.sort();
     Ok(found)

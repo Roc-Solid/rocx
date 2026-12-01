@@ -8,7 +8,9 @@
 use crate::http::Body;
 use bytes::Bytes;
 use http_body_util::{BodyExt, Full};
-use hyper::header::{ALLOW, CACHE_CONTROL, CONTENT_LENGTH, CONTENT_TYPE, ETAG, HeaderValue, IF_NONE_MATCH};
+use hyper::header::{
+    ALLOW, CACHE_CONTROL, CONTENT_LENGTH, CONTENT_TYPE, ETAG, HeaderValue, IF_NONE_MATCH,
+};
 use hyper::{Method, Request, Response, StatusCode};
 use std::sync::{LazyLock, RwLock};
 
@@ -28,7 +30,10 @@ static SCRIPTS: LazyLock<RwLock<Vec<String>>> = LazyLock::new(|| RwLock::new(Vec
 /// Keeps a file to serve at `url` (one there already is replaced: the platform hands each once).
 pub fn add(url: String, content_type: String, body: Vec<u8>) {
     let digest = ring::digest::digest(&ring::digest::SHA256, &body);
-    let etag = format!("\"{}\"", digest.as_ref().iter().take(16).map(|byte| format!("{byte:02x}")).collect::<String>());
+    let etag = format!(
+        "\"{}\"",
+        digest.as_ref().iter().take(16).map(|byte| format!("{byte:02x}")).collect::<String>()
+    );
     let mut files = FILES.write().unwrap_or_else(|poisoned| poisoned.into_inner());
     files.retain(|file| file.url != url);
     files.push(File { url, content_type, body: Bytes::from(body), etag });
@@ -43,7 +48,15 @@ pub fn set_scripts(urls: Vec<String>) {
 /// writes them where it writes the document's end, `engine/src/server.rs`).
 pub fn script_tags() -> String {
     let scripts = SCRIPTS.read().unwrap_or_else(|poisoned| poisoned.into_inner());
-    scripts.iter().map(|url| format!(r#"<script type="module" data-rocx src="{}"></script>"#, rocx_engine::html::escaped(url))).collect()
+    scripts
+        .iter()
+        .map(|url| {
+            format!(
+                r#"<script type="module" data-rocx src="{}"></script>"#,
+                rocx_engine::html::escaped(url)
+            )
+        })
+        .collect()
 }
 
 /// The answer for a request at `path`, if a plugin has a file there.
@@ -52,20 +65,28 @@ pub fn answer<B>(request: &Request<B>, path: &str, dev: bool) -> Option<Response
     let file = files.iter().find(|file| file.url == path)?;
     let method = request.method();
     if method != Method::GET && method != Method::HEAD {
-        let mut refused = Response::new(Full::new(Bytes::from_static(b"Method Not Allowed")).boxed());
+        let mut refused =
+            Response::new(Full::new(Bytes::from_static(b"Method Not Allowed")).boxed());
         *refused.status_mut() = StatusCode::METHOD_NOT_ALLOWED;
         refused.headers_mut().insert(ALLOW, HeaderValue::from_static("GET, HEAD"));
-        refused.headers_mut().insert(CONTENT_TYPE, HeaderValue::from_static("text/plain; charset=utf-8"));
+        refused
+            .headers_mut()
+            .insert(CONTENT_TYPE, HeaderValue::from_static("text/plain; charset=utf-8"));
         return Some(refused);
     }
     let etag = HeaderValue::from_str(&file.etag).ok()?;
     let cache = HeaderValue::from_static(if dev { "no-store" } else { "no-cache" });
-    let met = request.headers().get_all(IF_NONE_MATCH).iter().filter_map(|value| value.to_str().ok()).any(|given| {
-        given.split(',').any(|tag| {
-            let tag = tag.trim();
-            tag == "*" || tag.trim_start_matches("W/") == file.etag
-        })
-    });
+    let met = request
+        .headers()
+        .get_all(IF_NONE_MATCH)
+        .iter()
+        .filter_map(|value| value.to_str().ok())
+        .any(|given| {
+            given.split(',').any(|tag| {
+                let tag = tag.trim();
+                tag == "*" || tag.trim_start_matches("W/") == file.etag
+            })
+        });
     let (status, body) = if met {
         (StatusCode::NOT_MODIFIED, Bytes::new())
     } else if method == Method::HEAD {
@@ -79,7 +100,11 @@ pub fn answer<B>(request: &Request<B>, path: &str, dev: bool) -> Option<Response
     headers.insert(ETAG, etag);
     headers.insert(CACHE_CONTROL, cache);
     if !met {
-        headers.insert(CONTENT_TYPE, HeaderValue::from_str(&file.content_type).unwrap_or(HeaderValue::from_static("application/octet-stream")));
+        headers.insert(
+            CONTENT_TYPE,
+            HeaderValue::from_str(&file.content_type)
+                .unwrap_or(HeaderValue::from_static("application/octet-stream")),
+        );
         headers.insert(CONTENT_LENGTH, HeaderValue::from(file.body.len()));
     }
     Some(response)

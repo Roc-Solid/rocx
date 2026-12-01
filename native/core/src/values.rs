@@ -51,8 +51,12 @@ impl Calc {
                 let by = b.eval(basis);
                 if by == 0.0 { 0.0 } else { a.eval(basis) / by }
             }
-            Calc::Min(items) => items.iter().map(|item| item.eval(basis)).fold(f32::INFINITY, f32::min),
-            Calc::Max(items) => items.iter().map(|item| item.eval(basis)).fold(f32::NEG_INFINITY, f32::max),
+            Calc::Min(items) => {
+                items.iter().map(|item| item.eval(basis)).fold(f32::INFINITY, f32::min)
+            }
+            Calc::Max(items) => {
+                items.iter().map(|item| item.eval(basis)).fold(f32::NEG_INFINITY, f32::max)
+            }
         }
     }
 
@@ -60,7 +64,9 @@ impl Calc {
         match self {
             Calc::Percent(_) => true,
             Calc::Px(_) | Calc::Number(_) => false,
-            Calc::Add(a, b) | Calc::Sub(a, b) | Calc::Mul(a, b) | Calc::Div(a, b) => a.has_percent() || b.has_percent(),
+            Calc::Add(a, b) | Calc::Sub(a, b) | Calc::Mul(a, b) | Calc::Div(a, b) => {
+                a.has_percent() || b.has_percent()
+            }
             Calc::Min(items) | Calc::Max(items) => items.iter().any(Calc::has_percent),
         }
     }
@@ -89,7 +95,13 @@ pub fn calc_handle(calc: &Calc) -> u64 {
 
 /// The value of the calc expression a handle names, a percentage of `basis`.
 pub fn calc_value(handle: u64, basis: f32) -> f32 {
-    CALCS.with(|calcs| calcs.borrow().get(((handle >> 3) as usize).wrapping_sub(1)).map(|calc| calc.eval(basis)).unwrap_or(0.0))
+    CALCS.with(|calcs| {
+        calcs
+            .borrow()
+            .get(((handle >> 3) as usize).wrapping_sub(1))
+            .map(|calc| calc.eval(basis))
+            .unwrap_or(0.0)
+    })
 }
 
 /// A length, a percentage, a calc with one, or a keyword.
@@ -132,7 +144,13 @@ pub fn length(value: &str, ctx: Ctx) -> Option<Length> {
     let lower = value.to_ascii_lowercase();
     match lower.as_str() {
         "auto" => return Some(Length::Auto),
-        "min-content" | "max-content" | "fit-content" | "none" | "normal" | "stretch" | "-webkit-fill-available" => return Some(Length::Keyword(lower)),
+        "min-content"
+        | "max-content"
+        | "fit-content"
+        | "none"
+        | "normal"
+        | "stretch"
+        | "-webkit-fill-available" => return Some(Length::Keyword(lower)),
         _ => {}
     }
     let mut parser = Parser { tokens: tokens(&lower), at: 0, ctx };
@@ -161,10 +179,16 @@ pub fn number(value: &str) -> Option<f32> {
     if let Ok(number) = value.parse::<f32>() {
         return Some(number);
     }
-    let mut parser = Parser { tokens: tokens(&value.to_ascii_lowercase()), at: 0, ctx: Ctx::default() };
+    let mut parser =
+        Parser { tokens: tokens(&value.to_ascii_lowercase()), at: 0, ctx: Ctx::default() };
     match parser.sum()? {
         Calc::Number(number) if parser.at == parser.tokens.len() => Some(number),
-        calc if parser.at == parser.tokens.len() && !calc.has_percent() && !matches!(calc, Calc::Px(_)) => Some(calc.eval(0.0)),
+        calc if parser.at == parser.tokens.len()
+            && !calc.has_percent()
+            && !matches!(calc, Calc::Px(_)) =>
+        {
+            Some(calc.eval(0.0))
+        }
         _ => None,
     }
 }
@@ -173,7 +197,11 @@ pub fn number(value: &str) -> Option<f32> {
 pub fn angle(value: &str) -> Option<f32> {
     let value = value.trim().to_ascii_lowercase();
     let at = |suffix: &str| value.strip_suffix(suffix).and_then(|n| n.trim().parse::<f32>().ok());
-    at("deg").or_else(|| at("grad").map(|n| n * 0.9)).or_else(|| at("rad").map(|n| n.to_degrees())).or_else(|| at("turn").map(|n| n * 360.0)).or_else(|| (value == "0").then_some(0.0))
+    at("deg")
+        .or_else(|| at("grad").map(|n| n * 0.9))
+        .or_else(|| at("rad").map(|n| n.to_degrees()))
+        .or_else(|| at("turn").map(|n| n * 360.0))
+        .or_else(|| (value == "0").then_some(0.0))
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -196,11 +224,20 @@ fn tokens(text: &str) -> Vec<Token> {
             continue;
         }
         let after_value = matches!(out.last(), Some(Token::Number(..)) | Some(Token::Close));
-        let starts_number = c.is_ascii_digit() || (c == '.' && chars.get(at + 1).is_some_and(|n| n.is_ascii_digit())) || ((c == '-' || c == '+') && !after_value && chars.get(at + 1).is_some_and(|n| n.is_ascii_digit() || *n == '.'));
+        let starts_number = c.is_ascii_digit()
+            || (c == '.' && chars.get(at + 1).is_some_and(|n| n.is_ascii_digit()))
+            || ((c == '-' || c == '+')
+                && !after_value
+                && chars.get(at + 1).is_some_and(|n| n.is_ascii_digit() || *n == '.'));
         if starts_number {
             let start = at;
             at += 1;
-            while at < chars.len() && (chars[at].is_ascii_digit() || chars[at] == '.' || ((chars[at] == 'e' || chars[at] == 'E') && chars.get(at + 1).is_some_and(|n| n.is_ascii_digit() || *n == '-'))) {
+            while at < chars.len()
+                && (chars[at].is_ascii_digit()
+                    || chars[at] == '.'
+                    || ((chars[at] == 'e' || chars[at] == 'E')
+                        && chars.get(at + 1).is_some_and(|n| n.is_ascii_digit() || *n == '-')))
+            {
                 if chars[at] == 'e' || chars[at] == 'E' {
                     at += 1;
                 }
@@ -215,7 +252,9 @@ fn tokens(text: &str) -> Vec<Token> {
             out.push(Token::Number(number.parse().unwrap_or(0.0), unit));
             continue;
         }
-        if c.is_ascii_alphabetic() || (c == '-' && chars.get(at + 1).is_some_and(|n| n.is_ascii_alphabetic())) {
+        if c.is_ascii_alphabetic()
+            || (c == '-' && chars.get(at + 1).is_some_and(|n| n.is_ascii_alphabetic()))
+        {
             let start = at;
             while at < chars.len() && (chars[at].is_ascii_alphanumeric() || chars[at] == '-') {
                 at += 1;
@@ -265,7 +304,11 @@ impl Parser {
         while let Some(Token::Op(op @ ('+' | '-'))) = self.peek().cloned() {
             self.at += 1;
             let right = self.product()?;
-            left = fold(if op == '+' { Calc::Add(Box::new(left), Box::new(right)) } else { Calc::Sub(Box::new(left), Box::new(right)) });
+            left = fold(if op == '+' {
+                Calc::Add(Box::new(left), Box::new(right))
+            } else {
+                Calc::Sub(Box::new(left), Box::new(right))
+            });
         }
         Some(left)
     }
@@ -275,7 +318,11 @@ impl Parser {
         while let Some(Token::Op(op @ ('*' | '/'))) = self.peek().cloned() {
             self.at += 1;
             let right = self.unit()?;
-            left = fold(if op == '*' { Calc::Mul(Box::new(left), Box::new(right)) } else { Calc::Div(Box::new(left), Box::new(right)) });
+            left = fold(if op == '*' {
+                Calc::Mul(Box::new(left), Box::new(right))
+            } else {
+                Calc::Div(Box::new(left), Box::new(right))
+            });
         }
         Some(left)
     }
@@ -332,7 +379,9 @@ fn fold(calc: Calc) -> Calc {
             if px { Calc::Px(value) } else { Calc::Number(value) }
         }
         Calc::Mul(a, b) => match (&**a, &**b) {
-            (Calc::Number(n), Calc::Percent(p)) | (Calc::Percent(p), Calc::Number(n)) => Calc::Percent(n * p),
+            (Calc::Number(n), Calc::Percent(p)) | (Calc::Percent(p), Calc::Number(n)) => {
+                Calc::Percent(n * p)
+            }
             _ => calc,
         },
         Calc::Div(a, b) => match (&**a, &**b) {
@@ -359,8 +408,12 @@ fn unit_px(n: f32, unit: &str, ctx: Ctx) -> Option<f32> {
         "cap" => n * ctx.em * 0.7,
         "lh" => n * ctx.em * 1.2,
         "rlh" => n * ctx.rem * 1.2,
-        "vw" | "svw" | "lvw" | "dvw" | "vi" | "svi" | "lvi" | "dvi" | "cqw" | "cqi" => n * ctx.vw / 100.0,
-        "vh" | "svh" | "lvh" | "dvh" | "vb" | "svb" | "lvb" | "dvb" | "cqh" | "cqb" => n * ctx.vh / 100.0,
+        "vw" | "svw" | "lvw" | "dvw" | "vi" | "svi" | "lvi" | "dvi" | "cqw" | "cqi" => {
+            n * ctx.vw / 100.0
+        }
+        "vh" | "svh" | "lvh" | "dvh" | "vb" | "svb" | "lvb" | "dvb" | "cqh" | "cqb" => {
+            n * ctx.vh / 100.0
+        }
         "vmin" | "svmin" | "lvmin" | "dvmin" | "cqmin" => n * ctx.vw.min(ctx.vh) / 100.0,
         "vmax" | "svmax" | "lvmax" | "dvmax" | "cqmax" => n * ctx.vw.max(ctx.vh) / 100.0,
         "pt" => n * 4.0 / 3.0,
@@ -468,7 +521,12 @@ fn pack(r: f32, g: f32, b: f32, a: f32) -> Argb {
 }
 
 fn channels(color: Argb) -> [f32; 4] {
-    [((color >> 16) & 0xff) as f32, ((color >> 8) & 0xff) as f32, (color & 0xff) as f32, ((color >> 24) & 0xff) as f32 / 255.0]
+    [
+        ((color >> 16) & 0xff) as f32,
+        ((color >> 8) & 0xff) as f32,
+        (color & 0xff) as f32,
+        ((color >> 24) & 0xff) as f32 / 255.0,
+    ]
 }
 
 /// A function's arguments, commas or spaces, its alpha after `/` (or a fourth with commas).
@@ -477,13 +535,27 @@ fn colour_args(inner: &str) -> (Vec<String>, Option<String>) {
         Some((main, alpha)) => (main, Some(alpha.trim().to_string())),
         None => (inner, None),
     };
-    let mut parts: Vec<String> = main.split([',', ' ']).map(str::trim).filter(|part| !part.is_empty()).map(str::to_string).collect();
+    let mut parts: Vec<String> = main
+        .split([',', ' '])
+        .map(str::trim)
+        .filter(|part| !part.is_empty())
+        .map(str::to_string)
+        .collect();
     let alpha = alpha.or_else(|| (parts.len() == 4).then(|| parts.pop()).flatten());
     (parts, alpha)
 }
 
 fn alpha_of(alpha: Option<String>) -> f32 {
-    alpha.map(|alpha| if let Some(p) = alpha.strip_suffix('%') { p.trim().parse::<f32>().unwrap_or(100.0) / 100.0 } else { alpha.parse::<f32>().unwrap_or(1.0) }).unwrap_or(1.0).clamp(0.0, 1.0)
+    alpha
+        .map(|alpha| {
+            if let Some(p) = alpha.strip_suffix('%') {
+                p.trim().parse::<f32>().unwrap_or(100.0) / 100.0
+            } else {
+                alpha.parse::<f32>().unwrap_or(1.0)
+            }
+        })
+        .unwrap_or(1.0)
+        .clamp(0.0, 1.0)
 }
 
 /// A channel: a number, or a percentage of `full`; `none` is 0.
@@ -493,7 +565,10 @@ fn channel(part: &str, full: f32) -> f32 {
     }
     match part.strip_suffix('%') {
         Some(p) => p.trim().parse::<f32>().unwrap_or(0.0) * full / 100.0,
-        None => angle(part).filter(|_| part.ends_with("deg") || part.ends_with("turn") || part.ends_with("rad")).or_else(|| part.parse::<f32>().ok()).unwrap_or(0.0),
+        None => angle(part)
+            .filter(|_| part.ends_with("deg") || part.ends_with("turn") || part.ends_with("rad"))
+            .or_else(|| part.parse::<f32>().ok())
+            .unwrap_or(0.0),
     }
 }
 
@@ -504,7 +579,12 @@ fn colour_function(name: &str, inner: &str, current: Argb) -> Option<Argb> {
             if parts.len() < 3 {
                 return None;
             }
-            Some(pack(channel(&parts[0], 255.0), channel(&parts[1], 255.0), channel(&parts[2], 255.0), alpha_of(alpha)))
+            Some(pack(
+                channel(&parts[0], 255.0),
+                channel(&parts[1], 255.0),
+                channel(&parts[2], 255.0),
+                alpha_of(alpha),
+            ))
         }
         "hsl" | "hsla" => {
             let (parts, alpha) = colour_args(inner);
@@ -523,7 +603,10 @@ fn colour_function(name: &str, inner: &str, current: Argb) -> Option<Argb> {
                 return None;
             }
             let h = channel(&parts[0], 360.0);
-            let (mut w, mut bl) = (channel(parts[1].trim_end_matches('%'), 100.0) / 100.0, channel(parts[2].trim_end_matches('%'), 100.0) / 100.0);
+            let (mut w, mut bl) = (
+                channel(parts[1].trim_end_matches('%'), 100.0) / 100.0,
+                channel(parts[2].trim_end_matches('%'), 100.0) / 100.0,
+            );
             if w + bl > 1.0 {
                 let sum = w + bl;
                 w /= sum;
@@ -559,7 +642,12 @@ fn colour_function(name: &str, inner: &str, current: Argb) -> Option<Argb> {
             if parts.len() < 4 {
                 return None;
             }
-            Some(pack(channel(&parts[1], 1.0) * 255.0, channel(&parts[2], 1.0) * 255.0, channel(&parts[3], 1.0) * 255.0, alpha_of(alpha)))
+            Some(pack(
+                channel(&parts[1], 1.0) * 255.0,
+                channel(&parts[2], 1.0) * 255.0,
+                channel(&parts[3], 1.0) * 255.0,
+                alpha_of(alpha),
+            ))
         }
         _ => None,
     }
@@ -591,7 +679,11 @@ fn oklab_srgb([l, a, b]: [f32; 3]) -> [f32; 3] {
     let r = 4.076_741_7 * l3 - 3.307_711_6 * m3 + 0.230_969_94 * s3;
     let g = -1.268_438 * l3 + 2.609_757_4 * m3 - 0.341_319_38 * s3;
     let bl = -0.004_196_086_3 * l3 - 0.703_418_6 * m3 + 1.707_614_7 * s3;
-    [from_linear(r).clamp(0.0, 1.0), from_linear(g).clamp(0.0, 1.0), from_linear(bl).clamp(0.0, 1.0)]
+    [
+        from_linear(r).clamp(0.0, 1.0),
+        from_linear(g).clamp(0.0, 1.0),
+        from_linear(bl).clamp(0.0, 1.0),
+    ]
 }
 
 fn srgb_oklab([r, g, b]: [f32; 3]) -> [f32; 3] {
@@ -599,7 +691,11 @@ fn srgb_oklab([r, g, b]: [f32; 3]) -> [f32; 3] {
     let l = (0.412_221_47 * r + 0.536_332_55 * g + 0.051_445_995 * b).cbrt();
     let m = (0.211_903_5 * r + 0.680_699_5 * g + 0.107_396_96 * b).cbrt();
     let s = (0.088_302_46 * r + 0.281_718_85 * g + 0.629_978_7 * b).cbrt();
-    [0.210_454_26 * l + 0.793_617_8 * m - 0.004_072_047 * s, 1.977_998_5 * l - 2.428_592_2 * m + 0.450_593_7 * s, 0.025_904_037 * l + 0.782_771_77 * m - 0.808_675_77 * s]
+    [
+        0.210_454_26 * l + 0.793_617_8 * m - 0.004_072_047 * s,
+        1.977_998_5 * l - 2.428_592_2 * m + 0.450_593_7 * s,
+        0.025_904_037 * l + 0.782_771_77 * m - 0.808_675_77 * s,
+    ]
 }
 
 /// `color-mix(in <space>, a [p], b [q])`: mixed in sRGB, or in Oklab for the Ok spaces (and the
@@ -617,7 +713,9 @@ fn colour_mix(inner: &str, current: Argb) -> Option<Argb> {
             match word.strip_suffix('%').and_then(|p| p.trim().parse::<f32>().ok()) {
                 Some(p) if !word.contains('(') => percent = Some(p),
                 // A worked-out share (`calc(var(--strength) * 100%)`, a heatmap's cells, D-141).
-                _ if word.to_ascii_lowercase().starts_with("calc(") && matches!(length(&word, Ctx::default()), Some(Length::Percent(_))) => {
+                _ if word.to_ascii_lowercase().starts_with("calc(")
+                    && matches!(length(&word, Ctx::default()), Some(Length::Percent(_))) =>
+                {
                     if let Some(Length::Percent(p)) = length(&word, Ctx::default()) {
                         percent = Some(p.clamp(0.0, 100.0));
                     }
@@ -647,7 +745,11 @@ fn colour_mix(inner: &str, current: Argb) -> Option<Argb> {
         return Some(0);
     }
     let rgb = if space.starts_with("srgb") || space == "hsl" || space == "hwb" {
-        [(ra * aa * wa + rb * ab * wb) / alpha, (ga * aa * wa + gb * ab * wb) / alpha, (ba * aa * wa + bb * ab * wb) / alpha]
+        [
+            (ra * aa * wa + rb * ab * wb) / alpha,
+            (ga * aa * wa + gb * ab * wb) / alpha,
+            (ba * aa * wa + bb * ab * wb) / alpha,
+        ]
     } else {
         let la = srgb_oklab([ra / 255.0, ga / 255.0, ba / 255.0]);
         let lb = srgb_oklab([rb / 255.0, gb / 255.0, bb / 255.0]);
@@ -682,13 +784,19 @@ pub fn gradient(value: &str, current: Argb, ctx: Ctx) -> Option<String> {
     let mut angle_deg = 180.0;
     for (at, part) in parts.iter().enumerate() {
         let words = split(part, None);
-        let first_colour = words.first().and_then(|word| colour(word, current)).or_else(|| words.last().and_then(|word| colour(word, current)).filter(|_| words.len() > 1 && at > 0));
+        let first_colour = words.first().and_then(|word| colour(word, current)).or_else(|| {
+            words
+                .last()
+                .and_then(|word| colour(word, current))
+                .filter(|_| words.len() > 1 && at > 0)
+        });
         if at == 0 && first_colour.is_none() {
             head = part.clone();
             continue;
         }
         let Some(color) = first_colour else { continue };
-        let positions: Vec<f32> = words[1..].iter().filter_map(|word| stop_position(word, ctx)).collect();
+        let positions: Vec<f32> =
+            words[1..].iter().filter_map(|word| stop_position(word, ctx)).collect();
         if positions.is_empty() {
             stops.push((color, None));
         }
@@ -720,7 +828,11 @@ pub fn gradient(value: &str, current: Argb, ctx: Ctx) -> Option<String> {
             angle(&head).unwrap_or(180.0)
         };
     } else if name == "conic-gradient" {
-        angle_deg = head.trim().strip_prefix("from").and_then(|rest| angle(rest.split(" at ").next().unwrap_or(""))).unwrap_or(0.0);
+        angle_deg = head
+            .trim()
+            .strip_prefix("from")
+            .and_then(|rest| angle(rest.split(" at ").next().unwrap_or("")))
+            .unwrap_or(0.0);
     }
     // Positions not given: the first 0, the last 1, the rest spread between those around them.
     let count = stops.len();
@@ -769,7 +881,9 @@ fn radial_geometry(head: &str, ctx: Ctx) -> String {
     let head = head.trim().to_ascii_lowercase();
     let (shape, position) = match head.split_once("at ") {
         Some((shape, position)) => (shape.trim().to_string(), position.trim().to_string()),
-        None if head.starts_with("at") => (String::new(), head.trim_start_matches("at").trim().to_string()),
+        None if head.starts_with("at") => {
+            (String::new(), head.trim_start_matches("at").trim().to_string())
+        }
         None => (head.clone(), String::new()),
     };
     #[allow(clippy::if_same_then_else, reason = "each axis's default, the centre for both")]
@@ -778,7 +892,11 @@ fn radial_geometry(head: &str, ctx: Ctx) -> String {
             "left" | "top" => 0.0,
             "right" | "bottom" => 1.0,
             "center" => 0.5,
-            other => other.strip_suffix('%').and_then(|p| p.trim().parse::<f32>().ok()).map(|p| p / 100.0).unwrap_or_else(|| if horizontal { 0.5 } else { 0.5 }),
+            other => other
+                .strip_suffix('%')
+                .and_then(|p| p.trim().parse::<f32>().ok())
+                .map(|p| p / 100.0)
+                .unwrap_or_else(|| if horizontal { 0.5 } else { 0.5 }),
         }
     };
     let words: Vec<&str> = position.split_whitespace().collect();
@@ -822,7 +940,11 @@ fn radial_geometry(head: &str, ctx: Ctx) -> String {
         }
     }
     let rx = radii.first().cloned().unwrap_or_else(|| "fc".into());
-    let ry = if circle || radii.len() < 2 { if circle { "=".to_string() } else { radii.first().cloned().unwrap_or_else(|| "fc".into()) } } else { radii[1].clone() };
+    let ry = if circle || radii.len() < 2 {
+        if circle { "=".to_string() } else { radii.first().cloned().unwrap_or_else(|| "fc".into()) }
+    } else {
+        radii[1].clone()
+    };
     format!("{cx} {cy} {rx} {ry}")
 }
 
@@ -863,7 +985,14 @@ pub fn shadow(value: &str, current: Argb, ctx: Ctx) -> Option<String> {
         if color >> 24 == 0 {
             continue;
         }
-        return Some(format!("{:.1} {:.1} {:.1} {:.1} {}", at(0), at(1), at(2), at(3), argb(color)));
+        return Some(format!(
+            "{:.1} {:.1} {:.1} {:.1} {}",
+            at(0),
+            at(1),
+            at(2),
+            at(3),
+            argb(color)
+        ));
     }
     None
 }
@@ -892,7 +1021,14 @@ pub fn shadow_any(value: &str, current: Argb, ctx: Ctx) -> Option<String> {
             continue;
         }
         let at = |i: usize| lengths.get(i).copied().unwrap_or(0.0);
-        return Some(format!("{:.1} {:.1} {:.1} {:.1} {}", at(0), at(1), at(2), at(3), argb(color)));
+        return Some(format!(
+            "{:.1} {:.1} {:.1} {:.1} {}",
+            at(0),
+            at(1),
+            at(2),
+            at(3),
+            argb(color)
+        ));
     }
     None
 }
@@ -943,7 +1079,11 @@ impl Transform {
     }
 
     pub fn is_identity(&self) -> bool {
-        self.tx.as_ref().is_none_or(|tx| tx.px(1.0) == Some(0.0)) && self.ty.as_ref().is_none_or(|ty| ty.px(1.0) == Some(0.0)) && self.sx == 1.0 && self.sy == 1.0 && self.rotate == 0.0
+        self.tx.as_ref().is_none_or(|tx| tx.px(1.0) == Some(0.0))
+            && self.ty.as_ref().is_none_or(|ty| ty.px(1.0) == Some(0.0))
+            && self.sx == 1.0
+            && self.sy == 1.0
+            && self.rotate == 0.0
     }
 
     /// In px for a box of `w` by `h`: `tx ty sx sy degrees`.
@@ -979,17 +1119,28 @@ fn as_calc(length: Length) -> Calc {
 
 /// `transform`, with `translate`, `scale` and `rotate` (the properties) after it, as CSS applies
 /// them: translate, rotate, scale, then the transform's own functions.
-pub fn transform(transform: Option<&str>, translate: Option<&str>, scale: Option<&str>, rotate: Option<&str>, ctx: Ctx) -> Transform {
+pub fn transform(
+    transform: Option<&str>,
+    translate: Option<&str>,
+    scale: Option<&str>,
+    rotate: Option<&str>,
+    ctx: Ctx,
+) -> Transform {
     let mut out = Transform::identity();
     if let Some(translate) = translate.filter(|t| *t != "none") {
         let parts = split(translate, None);
-        out.add_translate(parts.first().and_then(|x| length(x, ctx)), parts.get(1).and_then(|y| length(y, ctx)));
+        out.add_translate(
+            parts.first().and_then(|x| length(x, ctx)),
+            parts.get(1).and_then(|y| length(y, ctx)),
+        );
     }
     if let Some(rotate) = rotate.filter(|r| *r != "none") {
-        out.rotate += angle(split(rotate, None).last().map(String::as_str).unwrap_or("")).unwrap_or(0.0);
+        out.rotate +=
+            angle(split(rotate, None).last().map(String::as_str).unwrap_or("")).unwrap_or(0.0);
     }
     if let Some(scale) = scale.filter(|s| *s != "none") {
-        let parts: Vec<f32> = split(scale, None).iter().filter_map(|part| scale_number(part)).collect();
+        let parts: Vec<f32> =
+            split(scale, None).iter().filter_map(|part| scale_number(part)).collect();
         if let Some(&x) = parts.first() {
             out.sx *= x;
             out.sy *= parts.get(1).copied().unwrap_or(x);
@@ -1013,7 +1164,9 @@ pub fn transform(transform: Option<&str>, translate: Option<&str>, scale: Option
             }
             "scalex" => out.sx *= args.first().and_then(|a| scale_number(a)).unwrap_or(1.0),
             "scaley" => out.sy *= args.first().and_then(|a| scale_number(a)).unwrap_or(1.0),
-            "rotate" | "rotatez" => out.rotate += args.first().and_then(|a| angle(a)).unwrap_or(0.0),
+            "rotate" | "rotatez" => {
+                out.rotate += args.first().and_then(|a| angle(a)).unwrap_or(0.0)
+            }
             _ => {}
         }
     }
@@ -1042,9 +1195,13 @@ mod tests {
         assert_eq!(length("calc(1rem + 4px)", ctx), Some(Length::Px(20.0)));
         assert_eq!(length("clamp(1rem, 10vw, 2rem)", ctx), Some(Length::Px(32.0)));
         assert_eq!(length("min(560px, calc(100vw - 32px))", ctx), Some(Length::Px(368.0)));
-        let Some(Length::Calc(calc)) = length("calc(100% - 2rem)", ctx) else { panic!("a calc with a percentage") };
+        let Some(Length::Calc(calc)) = length("calc(100% - 2rem)", ctx) else {
+            panic!("a calc with a percentage")
+        };
         assert_eq!(calc.eval(300.0), 268.0);
-        let Some(Length::Calc(calc)) = length("calc(3 * ((100% - 32px) / 5 + 8px))", ctx) else { panic!() };
+        let Some(Length::Calc(calc)) = length("calc(3 * ((100% - 32px) / 5 + 8px))", ctx) else {
+            panic!()
+        };
         assert!((calc.eval(332.0) - 204.0).abs() < 0.01);
         assert_eq!(length("calc((18px - 40px) / 2 - 2px)", ctx), Some(Length::Px(-13.0)));
         assert_eq!(length("-4px", ctx), Some(Length::Px(-4.0)));
@@ -1064,9 +1221,19 @@ mod tests {
         assert_eq!(colour("currentColor", 0xff123456), Some(0xff123456));
         assert_eq!(colour("transparent", 0), Some(0));
         assert_eq!(colour("color-mix(in srgb, #ff0000 50%, #0000ff)", 0), Some(0xff800080));
-        assert_eq!(colour("color-mix(in srgb, currentColor 12%, transparent)", 0xff000000), Some(0x1f000000));
-        assert_eq!(colour("color-mix(in srgb, #ff0000 calc(0.5 * 100%), #0000ff)", 0), Some(0xff800080), "a share worked out by calc()");
-        assert_eq!(colour("color-mix(in oklab, #ff0000 calc(1 * 100%), #0000ff)", 0), Some(0xffff0000));
+        assert_eq!(
+            colour("color-mix(in srgb, currentColor 12%, transparent)", 0xff000000),
+            Some(0x1f000000)
+        );
+        assert_eq!(
+            colour("color-mix(in srgb, #ff0000 calc(0.5 * 100%), #0000ff)", 0),
+            Some(0xff800080),
+            "a share worked out by calc()"
+        );
+        assert_eq!(
+            colour("color-mix(in oklab, #ff0000 calc(1 * 100%), #0000ff)", 0),
+            Some(0xffff0000)
+        );
         let white = colour("oklch(1 0 0)", 0).unwrap();
         assert!(white & 0xffffff >= 0xfefefe, "{white:x}");
         assert_eq!(colour("light-dark(#fff, #000)", 0), Some(0xffffffff));
@@ -1076,14 +1243,32 @@ mod tests {
     #[test]
     fn gradients_shadows_transforms() {
         let ctx = Ctx::default();
-        assert_eq!(gradient("linear-gradient(to right, #000, #fff)", 0, ctx).as_deref(), Some("linear 90 #ff000000@0.0000 #ffffffff@1.0000"));
-        assert_eq!(gradient("linear-gradient(135deg, red 10%, blue, lime)", 0, ctx).as_deref(), Some("linear 135 #ffff0000@0.1000 #ff0000ff@0.5500 #ff00ff00@1.0000"));
-        assert_eq!(shadow("0 1px 2px rgb(0 0 0 / 10%), 0 8px 24px #0003", 0, ctx).as_deref(), Some("0.0 1.0 2.0 0.0 #1a000000"));
+        assert_eq!(
+            gradient("linear-gradient(to right, #000, #fff)", 0, ctx).as_deref(),
+            Some("linear 90 #ff000000@0.0000 #ffffffff@1.0000")
+        );
+        assert_eq!(
+            gradient("linear-gradient(135deg, red 10%, blue, lime)", 0, ctx).as_deref(),
+            Some("linear 135 #ffff0000@0.1000 #ff0000ff@0.5500 #ff00ff00@1.0000")
+        );
+        assert_eq!(
+            shadow("0 1px 2px rgb(0 0 0 / 10%), 0 8px 24px #0003", 0, ctx).as_deref(),
+            Some("0.0 1.0 2.0 0.0 #1a000000")
+        );
         assert_eq!(shadow("inset 0 0 0 1px red", 0, ctx), None);
-        let t = transform(Some("translate(-50%, 4px) scale(1.04) rotate(45deg)"), None, None, None, ctx);
+        let t = transform(
+            Some("translate(-50%, 4px) scale(1.04) rotate(45deg)"),
+            None,
+            None,
+            None,
+            ctx,
+        );
         assert_eq!(t.resolve(200.0, 100.0), [-100.0, 4.0, 1.04, 1.04, 45.0]);
         assert!(transform(Some("none"), None, None, None, ctx).is_identity());
-        assert_eq!(transform(None, Some("10px 20px"), Some("2"), None, ctx).resolve(0.0, 0.0), [10.0, 20.0, 2.0, 2.0, 0.0]);
+        assert_eq!(
+            transform(None, Some("10px 20px"), Some("2"), None, ctx).resolve(0.0, 0.0),
+            [10.0, 20.0, 2.0, 2.0, 0.0]
+        );
     }
 
     #[test]

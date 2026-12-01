@@ -36,7 +36,14 @@ pub enum Rendered {
 }
 
 /// The server's Roc, for the engine (`rocx_engine::roc::set_hooks`, at the start).
-pub static HOOKS: Hooks = Hooks { host: engine_host, run: engine_run, fail: engine_fail, crash: engine_crash, enter: crate::preempt::enter_host, leave: crate::preempt::restore };
+pub static HOOKS: Hooks = Hooks {
+    host: engine_host,
+    run: engine_run,
+    fail: engine_fail,
+    crash: engine_crash,
+    enter: crate::preempt::enter_host,
+    leave: crate::preempt::restore,
+};
 
 /// The server's allocator, as the glue's helpers in the engine take it: the same struct, generated
 /// from the same `Host` by the same glue (each crate has its own copy of the type).
@@ -50,8 +57,14 @@ const _: () = {
     use std::mem::{align_of, offset_of, size_of};
     type Server = crate::abi::RocHost;
     type Engine = rocx_engine::abi::RocHost;
-    assert!(size_of::<Server>() == size_of::<Engine>(), "RocHost: the server's and the engine's sizes differ");
-    assert!(align_of::<Server>() == align_of::<Engine>(), "RocHost: the server's and the engine's alignments differ");
+    assert!(
+        size_of::<Server>() == size_of::<Engine>(),
+        "RocHost: the server's and the engine's sizes differ"
+    );
+    assert!(
+        align_of::<Server>() == align_of::<Engine>(),
+        "RocHost: the server's and the engine's alignments differ"
+    );
     assert!(
         offset_of!(Server, env) == offset_of!(Engine, env)
             && offset_of!(Server, roc_alloc) == offset_of!(Engine, roc_alloc)
@@ -99,12 +112,16 @@ pub fn render_page(page: roc::Page) -> Result<Rendered, Crash> {
     let scripts = crate::files::script_tags();
     let around = Around { scripts: &scripts, version: crate::http::version() };
     let platform: Rc<dyn Platform> = Rc::new(Server);
-    let done = page.rendering(|| engine_server::render(platform, here, roc::page_box(&page), &around));
+    let done =
+        page.rendering(|| engine_server::render(platform, here, roc::page_box(&page), &around));
     if let Ok(done) = &done
         && !done.refused.is_empty()
     {
         let path = hosted::asked().map(|asked| asked.target).unwrap_or_default();
-        crate::logging::warn("rocx server: markup named what a page can't have, which wasn't written", &[("path", path.into()), ("names", done.refused.join(", ").into())]);
+        crate::logging::warn(
+            "rocx server: markup named what a page can't have, which wasn't written",
+            &[("path", path.into()), ("names", done.refused.join(", ").into())],
+        );
     }
     roc::drop_page(page);
     match done {
@@ -121,7 +138,10 @@ struct Server;
 
 impl Platform for Server {
     fn epoch_ms(&self) -> u64 {
-        std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|since| since.as_millis() as u64).unwrap_or(0)
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|since| since.as_millis() as u64)
+            .unwrap_or(0)
     }
     fn now(&self) -> f64 {
         0.0
@@ -147,7 +167,11 @@ impl Platform for Server {
     fn read(&self, url: &str) -> Result<Read, String> {
         let label = format!("GET {url}");
         let (answer, redirect) = in_process(&label, "GET", url, "application/json", None, &[])?;
-        Ok(Read { status: answer.status, text: answer.text, redirect: redirect.map(|redirect| (redirect.status, redirect.headers)) })
+        Ok(Read {
+            status: answer.status,
+            text: answer.text,
+            redirect: redirect.map(|redirect| (redirect.status, redirect.headers)),
+        })
     }
 
     fn enhanced(&self, said: &[(String, String)]) -> Vec<String> {
@@ -171,7 +195,14 @@ struct InProcess {
 /// it, for the page to answer with (the first such). A crash is a 500 (why, under --dev), logged.
 /// `label` names the request in what goes wrong: an answer that is a stream, a page or a body from
 /// elsewhere isn't one to read.
-fn in_process(label: &str, method: &str, target: &str, accept: &str, content_type: Option<&str>, body: &[u8]) -> Result<(InProcess, Option<Redirect>), String> {
+fn in_process(
+    label: &str,
+    method: &str,
+    target: &str,
+    accept: &str,
+    content_type: Option<&str>,
+    body: &[u8],
+) -> Result<(InProcess, Option<Redirect>), String> {
     let Some(page) = hosted::asked() else {
         return Err(format!("{label} is asked while the server answers no request"));
     };
@@ -179,17 +210,35 @@ fn in_process(label: &str, method: &str, target: &str, accept: &str, content_typ
         .headers
         .lines()
         .filter(|line| {
-            let header = line.split_once(':').map_or(*line, |(header, _)| header).trim().to_ascii_lowercase();
+            let header = line
+                .split_once(':')
+                .map_or(*line, |(header, _)| header)
+                .trim()
+                .to_ascii_lowercase();
             // Its own: what it accepts and sends. The page's conditions and range are the page's,
             // not its data's (a 304 or a 206 isn't an answer to read).
             !matches!(
                 header.as_str(),
-                "accept" | "content-type" | "content-length" | "transfer-encoding" | "origin" | "range" | "if-range" | "if-none-match" | "if-modified-since" | "if-match" | "if-unmodified-since"
+                "accept"
+                    | "content-type"
+                    | "content-length"
+                    | "transfer-encoding"
+                    | "origin"
+                    | "range"
+                    | "if-range"
+                    | "if-none-match"
+                    | "if-modified-since"
+                    | "if-match"
+                    | "if-unmodified-since"
             )
         })
         .map(str::to_string)
         .collect();
-    let host = page.headers.lines().find_map(|line| line.split_once(": ").filter(|(header, _)| header.eq_ignore_ascii_case("host")).map(|(_, value)| value.to_string()));
+    let host = page.headers.lines().find_map(|line| {
+        line.split_once(": ")
+            .filter(|(header, _)| header.eq_ignore_ascii_case("host"))
+            .map(|(_, value)| value.to_string())
+    });
     if let Some(host) = host {
         headers.push(format!("origin: http://{host}"));
     }
@@ -197,7 +246,14 @@ fn in_process(label: &str, method: &str, target: &str, accept: &str, content_typ
     if let Some(content_type) = content_type {
         headers.push(format!("content-type: {content_type}"));
     }
-    let asked = Asked::new(method, target.to_string(), headers.join("\n"), Bytes::copy_from_slice(body), page.peer.clone(), page.dev);
+    let asked = Asked::new(
+        method,
+        target.to_string(),
+        headers.join("\n"),
+        Bytes::copy_from_slice(body),
+        page.peer.clone(),
+        page.dev,
+    );
     let answered = hosted::call_asking(asked.clone(), || roc::respond(&asked));
     match answered {
         Ok(answer) => {
@@ -207,13 +263,21 @@ fn in_process(label: &str, method: &str, target: &str, accept: &str, content_typ
                 let kept: Vec<&str> = answer
                     .headers
                     .lines()
-                    .filter(|line| line.split_once(':').is_some_and(|(header, _)| matches!(header.trim().to_ascii_lowercase().as_str(), "location" | "set-cookie")))
+                    .filter(|line| {
+                        line.split_once(':').is_some_and(|(header, _)| {
+                            matches!(
+                                header.trim().to_ascii_lowercase().as_str(),
+                                "location" | "set-cookie"
+                            )
+                        })
+                    })
                     .collect();
                 if kept.iter().any(|line| line.to_ascii_lowercase().starts_with("location")) {
                     redirect = Some(Redirect { status: answer.status, headers: kept.join("\n") });
                 }
             }
-            let (streams, page, forwards) = (answer.feed.is_some(), answer.page.is_some(), answer.forward.is_some());
+            let (streams, page, forwards) =
+                (answer.feed.is_some(), answer.page.is_some(), answer.forward.is_some());
             if let Some(feed) = answer.feed {
                 roc::drop_feed(feed);
             }
@@ -225,15 +289,37 @@ fn in_process(label: &str, method: &str, target: &str, accept: &str, content_typ
                 None => answer.body,
             };
             match answer.status {
-                200 if streams => Err(format!("{label} answered with a stream of events, not an answer")),
+                200 if streams => {
+                    Err(format!("{label} answered with a stream of events, not an answer"))
+                }
                 200 if page => Err(format!("{label} answered with a page, not an answer")),
-                200 if forwards => Err(format!("{label} answered with a body from elsewhere, not an answer")),
+                200 if forwards => {
+                    Err(format!("{label} answered with a body from elsewhere, not an answer"))
+                }
                 status => Ok((InProcess { status, text }, redirect)),
             }
         }
         Err(Crash(crashed)) => {
-            crate::logging::error("rocx server: Roc crashed", &[("method", method.into()), ("target", target.into()), ("in_process", true.into()), ("error", crashed.as_str().into())]);
-            Ok((InProcess { status: 500, text: if page.dev { format!("Roc crashed: {crashed}") } else { "Something went wrong.".into() } }, None))
+            crate::logging::error(
+                "rocx server: Roc crashed",
+                &[
+                    ("method", method.into()),
+                    ("target", target.into()),
+                    ("in_process", true.into()),
+                    ("error", crashed.as_str().into()),
+                ],
+            );
+            Ok((
+                InProcess {
+                    status: 500,
+                    text: if page.dev {
+                        format!("Roc crashed: {crashed}")
+                    } else {
+                        "Something went wrong.".into()
+                    },
+                },
+                None,
+            ))
         }
     }
 }
@@ -272,18 +358,30 @@ pub extern "C" fn roc_fetch(method: RocStr, url: RocStr, headers: RocStr, body: 
     let own = url.starts_with('/') && !url.starts_with("//");
     if !own {
         drop((headers, body));
-        let message = format!("{method} {url} is sent from the browser (a handler's); the server renders without it");
+        let message = format!(
+            "{method} {url} is sent from the browser (a handler's); the server renders without it"
+        );
         drop((method, url));
         roc::fail(message)
     }
-    let named = |wanted: &str| headers.lines().find_map(|line| line.split_once(':').filter(|(name, _)| name.trim().eq_ignore_ascii_case(wanted)).map(|(_, value)| value.trim().to_string()));
+    let named = |wanted: &str| {
+        headers.lines().find_map(|line| {
+            line.split_once(':')
+                .filter(|(name, _)| name.trim().eq_ignore_ascii_case(wanted))
+                .map(|(_, value)| value.trim().to_string())
+        })
+    };
     let accept = named("accept").unwrap_or_else(|| "application/json".into());
     let content_type = named("content-type");
     let label = format!("{method} {url}");
-    let answered = in_process(&label, &method, &url, &accept, content_type.as_deref(), body.as_bytes());
+    let answered =
+        in_process(&label, &method, &url, &accept, content_type.as_deref(), body.as_bytes());
     drop((method, url, headers, body));
     match answered {
-        Ok((InProcess { status, text }, _)) => given(&format!("{{\"status\":{status},\"body\":{}}}", serde_json::to_string(&text).unwrap_or_else(|_| "\"\"".into()))),
+        Ok((InProcess { status, text }, _)) => given(&format!(
+            "{{\"status\":{status},\"body\":{}}}",
+            serde_json::to_string(&text).unwrap_or_else(|_| "\"\"".into())
+        )),
         Err(message) => roc::fail(message),
     }
 }
@@ -311,12 +409,20 @@ fn enhanced_attributes(said: &[(String, String)]) -> Vec<String> {
         // route's photo is asked of the server, which needs a Roc thread to answer it.
         let found = if crate::images::waits() {
             let src = src.to_string();
-            crate::hosted::wait(async move { tokio::task::spawn_blocking(move || Ok(crate::images::wait(&src))).await.unwrap_or(Ok(None)) }).ok().flatten()
+            crate::hosted::wait(async move {
+                tokio::task::spawn_blocking(move || Ok(crate::images::wait(&src)))
+                    .await
+                    .unwrap_or(Ok(None))
+            })
+            .ok()
+            .flatten()
         } else {
             crate::images::lookup(src)
         };
         let Some(ready) = found else { return Vec::new() };
-        let number = |name: &str| written(name).and_then(|v| v.trim().parse::<u32>().ok()).filter(|n| *n > 0);
+        let number = |name: &str| {
+            written(name).and_then(|v| v.trim().parse::<u32>().ok()).filter(|n| *n > 0)
+        };
         let mut out = vec![format!("srcset=\"{}\"", rocx_engine::html::escaped(&ready.srcset()))];
         if written("sizes").is_none() {
             out.push(match number("width") {
@@ -331,12 +437,18 @@ fn enhanced_attributes(said: &[(String, String)]) -> Vec<String> {
             }
             (Some(_), None) => {
                 if let Some(width) = number("width") {
-                    out.push(format!("height=\"{}\"", crate::images::height_at(ready.width, ready.height, width)));
+                    out.push(format!(
+                        "height=\"{}\"",
+                        crate::images::height_at(ready.width, ready.height, width)
+                    ));
                 }
             }
             (None, Some(_)) => {
                 if let Some(height) = number("height") {
-                    out.push(format!("width=\"{}\"", crate::images::height_at(ready.height, ready.width, height)));
+                    out.push(format!(
+                        "width=\"{}\"",
+                        crate::images::height_at(ready.height, ready.width, height)
+                    ));
                 }
             }
             (Some(_), Some(_)) => {}
@@ -349,4 +461,3 @@ fn enhanced_attributes(said: &[(String, String)]) -> Vec<String> {
         Vec::new()
     }
 }
-

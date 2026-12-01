@@ -17,13 +17,15 @@
 use crate::shell;
 use objc2::rc::{Allocated, Retained};
 use objc2::runtime::{NSObject, NSObjectProtocol};
-use objc2::{DefinedClass, Message, MainThreadMarker, MainThreadOnly, define_class, msg_send};
+use objc2::{DefinedClass, MainThreadMarker, MainThreadOnly, Message, define_class, msg_send};
 use objc2_core_foundation::{CGPoint, CGRect};
 use objc2_foundation::{NSDictionary, NSNotification, NSSet};
 use objc2_quartz_core::CADisplayLink;
 use objc2_ui_kit::{
-    UIApplication, UIApplicationDelegate, UIEvent, UIGestureRecognizer, UIPress, UIPressesEvent, UIResponder, UIScene, UISceneConnectionOptions, UISceneDelegate, UISceneSession, UITextField, UITextView, UITextViewDelegate, UIScrollViewDelegate, UIView, UIViewController, UIWindow,
-    UIWindowSceneDelegate,
+    UIApplication, UIApplicationDelegate, UIEvent, UIGestureRecognizer, UIPress, UIPressesEvent,
+    UIResponder, UIScene, UISceneConnectionOptions, UISceneDelegate, UISceneSession,
+    UIScrollViewDelegate, UITextField, UITextView, UITextViewDelegate, UIView, UIViewController,
+    UIWindow, UIWindowSceneDelegate,
 };
 use std::cell::RefCell;
 
@@ -37,7 +39,11 @@ define_class!(
 
     unsafe impl UIApplicationDelegate for AppDelegate {
         #[unsafe(method(application:didFinishLaunchingWithOptions:))]
-        fn did_finish_launching(&self, _application: &UIApplication, _options: Option<&NSDictionary>) -> bool {
+        fn did_finish_launching(
+            &self,
+            _application: &UIApplication,
+            _options: Option<&NSDictionary>,
+        ) -> bool {
             true
         }
     }

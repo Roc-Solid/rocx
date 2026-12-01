@@ -79,7 +79,10 @@ pub async fn open(url: &str) -> Result<Flavor, String> {
         };
         open_turso(path, mvcc).await?
     } else {
-        return Err(format!("database url `{}`: neither postgres://…, sqlite:<path> nor turso:<path>", scheme_only(url)));
+        return Err(format!(
+            "database url `{}`: neither postgres://…, sqlite:<path> nor turso:<path>",
+            scheme_only(url)
+        ));
     };
     OPENED.set(flavor).map_err(|_| "the database is open already".to_string())?;
     Ok(flavor)
@@ -116,7 +119,9 @@ fn left_out(flavor: Flavor) -> String {
         Flavor::Sqlite => ("SQLite", "database: Sqlite(path)"),
         Flavor::Turso => ("Turso", "database: Turso(path)"),
     };
-    format!("this server was built without {engine}: `rocx build` and `rocx build --image` build in the engine the app's program names alone, so say `{said}` in the program to have it")
+    format!(
+        "this server was built without {engine}: `rocx build` and `rocx build --image` build in the engine the app's program names alone, so say `{said}` in the program to have it"
+    )
 }
 
 /// A URL's scheme alone, for a message: its password stays out of the log.
@@ -160,7 +165,9 @@ pub enum Param {
 
 /// The parameters, from the JSON array `Db` sends: text, an integer, a boolean or null.
 fn parameters(json: &str) -> Result<Vec<Param>, String> {
-    let Value::Array(items) = serde_json::from_str(json).map_err(|error| format!("parameters: {error}"))? else {
+    let Value::Array(items) =
+        serde_json::from_str(json).map_err(|error| format!("parameters: {error}"))?
+    else {
         return Err("parameters: not a list".into());
     };
     items
@@ -169,8 +176,13 @@ fn parameters(json: &str) -> Result<Vec<Param>, String> {
             Value::String(text) => Ok(Param::Text(text)),
             Value::Null => Ok(Param::Null),
             Value::Bool(yes) => Ok(Param::Bool(yes)),
-            Value::Number(number) => number.as_i64().map(Param::Int).ok_or_else(|| format!("parameters: {number} isn't an I64")),
-            other => Err(format!("parameters: {other} is neither text, an integer, a boolean nor null")),
+            Value::Number(number) => number
+                .as_i64()
+                .map(Param::Int)
+                .ok_or_else(|| format!("parameters: {number} isn't an I64")),
+            other => {
+                Err(format!("parameters: {other} is neither text, an integer, a boolean nor null"))
+            }
         })
         .collect()
 }
@@ -256,7 +268,10 @@ pub fn is_conflict(why: &str) -> bool {
 /// again: random (so the losers don't all come back at once), up to 1 ms, then 2, 4… 64 ms.
 pub fn backoff(lost: u32) -> std::time::Duration {
     let ceiling_us = 1000u64 << lost.saturating_sub(1).min(6);
-    let noise = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|now| now.subsec_nanos() as u64).unwrap_or(0);
+    let noise = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|now| now.subsec_nanos() as u64)
+        .unwrap_or(0);
     // A cheap scramble of the clock's nanoseconds (splitmix64's finish): random enough to spread
     // the losers out.
     let mut x = noise ^ (u64::from(lost) << 32) ^ 0x9e37_79b9_7f4a_7c15;
@@ -312,7 +327,12 @@ pub async fn release(client: &Client, depth: usize) -> Result<(), String> {
 /// Undoes what level `depth` wrote, and ends it: the level around it goes on (on Postgres, even
 /// after a statement of the level failed).
 pub async fn rollback_to(client: &Client, depth: usize) -> Result<(), String> {
-    script(client, true, &format!("rollback to savepoint rocx_{depth}; release savepoint rocx_{depth}")).await
+    script(
+        client,
+        true,
+        &format!("rollback to savepoint rocx_{depth}; release savepoint rocx_{depth}"),
+    )
+    .await
 }
 
 /// Postgres's `pg_notify` on `client`: delivered when its transaction commits, or at once. (On

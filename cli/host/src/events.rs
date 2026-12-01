@@ -60,7 +60,13 @@ static PIPE_WRITE: AtomicI32 = AtomicI32::new(-1);
 extern "C" fn on_signal(signal: i32) {
     // Only what a signal handler may do: one write to a pipe, read by the thread below.
     let byte = signal as u8;
-    unsafe { libc::write(PIPE_WRITE.load(Ordering::Relaxed), &byte as *const u8 as *const libc::c_void, 1) };
+    unsafe {
+        libc::write(
+            PIPE_WRITE.load(Ordering::Relaxed),
+            &byte as *const u8 as *const libc::c_void,
+            1,
+        )
+    };
 }
 
 /// SIGINT, SIGTERM and SIGHUP become events: the app decides what to do (stop its children, exit).

@@ -90,7 +90,11 @@ pub extern "C" fn roc_dealloc(ptr: *mut c_void, alignment: usize) {
 
 #[cfg(not(feature = "server"))]
 #[unsafe(no_mangle)]
-pub extern "C" fn roc_realloc(ptr: *mut c_void, length: usize, alignment: usize) -> NonNull<c_void> {
+pub extern "C" fn roc_realloc(
+    ptr: *mut c_void,
+    length: usize,
+    alignment: usize,
+) -> NonNull<c_void> {
     resize(ptr, length, alignment)
 }
 
@@ -129,7 +133,12 @@ extern "C" fn host_dealloc(_: *mut RocHost, ptr: *mut c_void, alignment: usize) 
     deallocate(ptr, alignment)
 }
 #[cfg(not(feature = "server"))]
-extern "C" fn host_realloc(_: *mut RocHost, ptr: *mut c_void, length: usize, alignment: usize) -> NonNull<c_void> {
+extern "C" fn host_realloc(
+    _: *mut RocHost,
+    ptr: *mut c_void,
+    length: usize,
+    alignment: usize,
+) -> NonNull<c_void> {
     resize(ptr, length, alignment)
 }
 #[cfg(not(feature = "server"))]
@@ -192,7 +201,10 @@ fn in_read_only_data(text: &RocStr) -> bool {
 }
 
 /// Lets go of a reference to a box Roc gave the host.
-#[allow(clippy::not_unsafe_ptr_arg_deref, reason = "a box from Roc, as every caller's is: an unsafe fn would only move the unsafe to each call")]
+#[allow(
+    clippy::not_unsafe_ptr_arg_deref,
+    reason = "a box from Roc, as every caller's is: an unsafe fn would only move the unsafe to each call"
+)]
 pub fn release(callable: Callable) {
     if !callable.is_null() {
         unsafe { abi::decref_erased_callable(callable, &host()) }
@@ -200,7 +212,10 @@ pub fn release(callable: Callable) {
 }
 
 /// Another reference to a box the host holds, for Roc to take.
-#[allow(clippy::not_unsafe_ptr_arg_deref, reason = "a box from Roc, as every caller's is: an unsafe fn would only move the unsafe to each call")]
+#[allow(
+    clippy::not_unsafe_ptr_arg_deref,
+    reason = "a box from Roc, as every caller's is: an unsafe fn would only move the unsafe to each call"
+)]
 pub fn retain(callable: Callable) -> Callable {
     unsafe { abi::incref_erased_callable(callable, 1) };
     callable
@@ -245,8 +260,12 @@ pub fn abort(why: Abort) -> ! {
     match why {
         Abort::Failed(why, _) => (hooks().fail)(why),
         Abort::Crash(why) => (hooks().crash)(why),
-        Abort::Wait(Wait::Memo(_)) => (hooks().fail)("rocx: a memo was read before its value was in".into()),
-        Abort::Wait(Wait::Request(_)) => (hooks().fail)("rocx: a read waited on the server, where nothing waits".into()),
+        Abort::Wait(Wait::Memo(_)) => {
+            (hooks().fail)("rocx: a memo was read before its value was in".into())
+        }
+        Abort::Wait(Wait::Request(_)) => {
+            (hooks().fail)("rocx: a read waited on the server, where nothing waits".into())
+        }
     }
 }
 
@@ -292,10 +311,14 @@ fn guarded<F: FnOnce() -> R, R>(call: F) -> Result<R, (Abort, Unwound)> {
     }
     let mut slot = Slot { call: Some(call), out: None };
     let frame = memory::frame_begin();
-    let ended = unsafe { rocx_guarded(trampoline::<F, R>, &mut slot as *mut Slot<F, R> as *mut c_void) } != 0;
+    let ended =
+        unsafe { rocx_guarded(trampoline::<F, R>, &mut slot as *mut Slot<F, R> as *mut c_void) }
+            != 0;
     if ended {
         memory::frame_unwound(frame);
-        let why = ABORT.with(|slot| slot.borrow_mut().take()).unwrap_or_else(|| Abort::Crash("crashed".into()));
+        let why = ABORT
+            .with(|slot| slot.borrow_mut().take())
+            .unwrap_or_else(|| Abort::Crash("crashed".into()));
         return Err((why, Unwound(frame)));
     }
     memory::frame_end(frame);
@@ -382,7 +405,8 @@ pub struct Hooks {
 }
 
 #[cfg(feature = "server")]
-static HOOKS: core::sync::atomic::AtomicPtr<Hooks> = core::sync::atomic::AtomicPtr::new(core::ptr::null_mut());
+static HOOKS: core::sync::atomic::AtomicPtr<Hooks> =
+    core::sync::atomic::AtomicPtr::new(core::ptr::null_mut());
 
 /// The server's Roc, for every engine on every thread after it.
 #[cfg(feature = "server")]
@@ -410,7 +434,12 @@ pub fn run(callable: Callable) -> Result<String, (Abort, Unwound)> {
 /// The app's markup: on the server a page's mount is a box the engine runs (`run`).
 #[cfg(feature = "server")]
 pub fn mount() -> Result<String, (Abort, Unwound)> {
-    Err((Abort::Crash("rocx engine: a server's render mounts its page's box (server::render)".into()), Unwound(0)))
+    Err((
+        Abort::Crash(
+            "rocx engine: a server's render mounts its page's box (server::render)".into(),
+        ),
+        Unwound(0),
+    ))
 }
 
 /// The host's code runs from here until this is dropped: the first line of every function Roc

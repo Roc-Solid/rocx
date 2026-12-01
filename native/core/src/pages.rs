@@ -86,7 +86,12 @@ pub(crate) fn before(event: &str, target: NodeId, value: &str, submitter: Option
     match crate::page_hook("before", event, target as u64 + 1, value, submitter_id, token) {
         0 => Said::Go,
         2 => {
-            PAGES.with(|pages| pages.borrow_mut().held.insert(token, Held { event: event.to_string(), target, value: value.to_string(), submitter }));
+            PAGES.with(|pages| {
+                pages.borrow_mut().held.insert(
+                    token,
+                    Held { event: event.to_string(), target, value: value.to_string(), submitter },
+                )
+            });
             Said::Held
         }
         _ => Said::Stopped,
@@ -98,7 +103,14 @@ pub(crate) fn after(event: &str, target: NodeId, value: &str, submitter: Option<
     if !wants(event) {
         return;
     }
-    crate::page_hook("after", event, target as u64 + 1, value, submitter.map(|node| node as u64 + 1).unwrap_or(0), 0);
+    crate::page_hook(
+        "after",
+        event,
+        target as u64 + 1,
+        value,
+        submitter.map(|node| node as u64 + 1).unwrap_or(0),
+        0,
+    );
 }
 
 /// After a flush (`pump`): the halves told of a navigation the app made since they last were.
@@ -106,7 +118,11 @@ pub(crate) fn after_flush() {
     if PAGES.with(|pages| pages.borrow().wanted.is_empty() && pages.borrow().told.is_some()) {
         return;
     }
-    let Some((count, path)) = engine::with(|engine| engine.nav.started.then(|| (engine.nav.navigations, engine.path.clone()))) else { return };
+    let Some((count, path)) = engine::with(|engine| {
+        engine.nav.started.then(|| (engine.nav.navigations, engine.path.clone()))
+    }) else {
+        return;
+    };
     let new = PAGES.with(|pages| {
         let mut pages = pages.borrow_mut();
         let new = pages.told != Some(count);
@@ -129,10 +145,22 @@ pub enum Work {
 pub(crate) fn work(work: Work) {
     match work {
         Work::Resume(token) => {
-            let Some(held) = PAGES.with(|pages| pages.borrow_mut().held.remove(&token)) else { return };
-            let alive = engine::with(|engine| held.target < engine.dom.nodes.len() && engine.dom.connected(held.target) && engine.dom.tag(held.target).is_some());
+            let Some(held) = PAGES.with(|pages| pages.borrow_mut().held.remove(&token)) else {
+                return;
+            };
+            let alive = engine::with(|engine| {
+                held.target < engine.dom.nodes.len()
+                    && engine.dom.connected(held.target)
+                    && engine.dom.tag(held.target).is_some()
+            });
             if !alive {
-                crate::log(crate::Level::Warn, &format!("rocx native: a held {} wasn't sent on: its element is gone", held.event));
+                crate::log(
+                    crate::Level::Warn,
+                    &format!(
+                        "rocx native: a held {} wasn't sent on: its element is gone",
+                        held.event
+                    ),
+                );
                 return;
             }
             if held.event == "submit" {
@@ -146,7 +174,9 @@ pub(crate) fn work(work: Work) {
             PAGES.with(|pages| pages.borrow_mut().resuming = false);
         }
         Work::Toggle(node) => {
-            if engine::with(|engine| node < engine.dom.nodes.len() && engine.dom.tag(node) == Some("details")) {
+            if engine::with(|engine| {
+                node < engine.dom.nodes.len() && engine.dom.tag(node) == Some("details")
+            }) {
                 engine::dispatch(node, "toggle", "");
             }
         }
@@ -156,17 +186,26 @@ pub(crate) fn work(work: Work) {
 /// What a page half asks of the page (`crate::ask`), on the main thread; None for a question that
 /// isn't one of these.
 pub(crate) fn ask(what: &str, arg: &str) -> Option<String> {
-    let now = || std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|since| since.as_millis() as u64).unwrap_or(0);
+    let now = || {
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|since| since.as_millis() as u64)
+            .unwrap_or(0)
+    };
     Some(match what {
         // The events the app's halves see (names apart by spaces).
         "page-events" => {
-            PAGES.with(|pages| pages.borrow_mut().wanted = arg.split_whitespace().map(str::to_string).collect());
+            PAGES.with(|pages| {
+                pages.borrow_mut().wanted = arg.split_whitespace().map(str::to_string).collect()
+            });
             String::new()
         }
         // Where the app is (`location.pathname + location.search`), "" before its first page.
         "path" => {
             if engine::started() {
-                engine::with(|engine| if engine.nav.started { engine.path.clone() } else { String::new() })
+                engine::with(
+                    |engine| if engine.nav.started { engine.path.clone() } else { String::new() },
+                )
             } else {
                 String::new()
             }
@@ -186,13 +225,25 @@ pub(crate) fn ask(what: &str, arg: &str) -> Option<String> {
             if !engine::started() {
                 return Some(String::new());
             }
-            engine::with(|engine| all(&engine.dom, &engine.values, &query).iter().map(|node| (node + 1).to_string()).collect::<Vec<_>>().join("\n"))
+            engine::with(|engine| {
+                all(&engine.dom, &engine.values, &query)
+                    .iter()
+                    .map(|node| (node + 1).to_string())
+                    .collect::<Vec<_>>()
+                    .join("\n")
+            })
         }
         // `element.querySelectorAll(selector)` (`<id>\n<selector>`): what is inside it that the
         // selector finds, a line each, in the document's order.
         "within" => node_and(arg, |dom, values, node, selector| {
             let query = css::Query::parse(selector)?;
-            Some(all_in(dom, values, node, &query).iter().map(|found| (found + 1).to_string()).collect::<Vec<_>>().join("\n"))
+            Some(
+                all_in(dom, values, node, &query)
+                    .iter()
+                    .map(|found| (found + 1).to_string())
+                    .collect::<Vec<_>>()
+                    .join("\n"),
+            )
         }),
         // `element.closest(selector)` (`<id>\n<selector>`): its id, or "".
         "closest" => node_and(arg, |dom, values, node, selector| {
@@ -207,7 +258,12 @@ pub(crate) fn ask(what: &str, arg: &str) -> Option<String> {
         // `element.box` (`<id>`): its box on the page as laid out (`x y w h`, dp, not scrolled),
         // whether the phone has a view for it or not (a layout-only box has none, D-155); "" for
         // an element with no box.
-        "box" => arg.parse::<u64>().ok().and_then(crate::native::page_box).map(|[x, y, w, h]| format!("{x} {y} {w} {h}")).unwrap_or_default(),
+        "box" => arg
+            .parse::<u64>()
+            .ok()
+            .and_then(crate::native::page_box)
+            .map(|[x, y, w, h]| format!("{x} {y} {w} {h}"))
+            .unwrap_or_default(),
         // `a.contains(b)` (`<a>\n<b>`): "1" or "".
         "contains" => node_and(arg, |dom, _, node, other| {
             let other = other.parse::<u64>().ok().and_then(crate::native::node_of)?;
@@ -217,9 +273,13 @@ pub(crate) fn ask(what: &str, arg: &str) -> Option<String> {
         // `<details>`' `open` changed fires its `toggle` next.
         "set" => {
             let mut parts = arg.splitn(3, '\n');
-            let (Some(id), Some(name)) = (parts.next(), parts.next()) else { return Some(String::new()) };
+            let (Some(id), Some(name)) = (parts.next(), parts.next()) else {
+                return Some(String::new());
+            };
             let value = parts.next().and_then(|value| value.strip_prefix('='));
-            let Some(node) = id.parse::<u64>().ok().and_then(crate::native::node_of) else { return Some(String::new()) };
+            let Some(node) = id.parse::<u64>().ok().and_then(crate::native::node_of) else {
+                return Some(String::new());
+            };
             if !engine::started() {
                 return Some(String::new());
             }
@@ -232,7 +292,9 @@ pub(crate) fn ask(what: &str, arg: &str) -> Option<String> {
                     Some(value) => engine.dom.set_attr(node, name, value),
                     None => engine.dom.remove_attr(node, name),
                 }
-                engine.dom.tag(node) == Some("details") && name == "open" && was.is_some() != value.is_some()
+                engine.dom.tag(node) == Some("details")
+                    && name == "open"
+                    && was.is_some() != value.is_some()
             });
             if toggled {
                 crate::post(crate::Message::Page(crate::generation(), Work::Toggle(node)));
@@ -259,9 +321,14 @@ pub(crate) fn ask(what: &str, arg: &str) -> Option<String> {
 }
 
 /// A question about an element (`<id>\n<rest>`): `f`'s answer, "" when there is none.
-fn node_and(arg: &str, f: impl FnOnce(&Dom, &HashMap<NodeId, String>, NodeId, &str) -> Option<String>) -> String {
+fn node_and(
+    arg: &str,
+    f: impl FnOnce(&Dom, &HashMap<NodeId, String>, NodeId, &str) -> Option<String>,
+) -> String {
     let Some((id, rest)) = arg.split_once('\n') else { return String::new() };
-    let Some(node) = id.parse::<u64>().ok().and_then(crate::native::node_of) else { return String::new() };
+    let Some(node) = id.parse::<u64>().ok().and_then(crate::native::node_of) else {
+        return String::new();
+    };
     if !engine::started() {
         return String::new();
     }
@@ -287,7 +354,11 @@ impl<'a> Page<'a> {
         Page { node, ..*self }
     }
 
-    fn element(&self, mut at: Option<NodeId>, step: impl Fn(NodeId) -> Option<NodeId>) -> Option<Page<'a>> {
+    fn element(
+        &self,
+        mut at: Option<NodeId>,
+        step: impl Fn(NodeId) -> Option<NodeId>,
+    ) -> Option<Page<'a>> {
         while let Some(node) = at {
             if self.dom.tag(node).is_some() {
                 return Some(self.at(node));
@@ -336,8 +407,18 @@ impl<'a> Elem<'a> for Page<'a> {
     }
     fn state(self, state: State) -> bool {
         match state {
-            State::Checked => self.values.get(&self.node).map(|now| now == "true").unwrap_or_else(|| self.dom.attr(self.node, "checked").is_some()),
-            State::Blank => self.values.get(&self.node).map(String::as_str).or_else(|| self.dom.attr(self.node, "value")).unwrap_or("").is_empty(),
+            State::Checked => self
+                .values
+                .get(&self.node)
+                .map(|now| now == "true")
+                .unwrap_or_else(|| self.dom.attr(self.node, "checked").is_some()),
+            State::Blank => self
+                .values
+                .get(&self.node)
+                .map(String::as_str)
+                .or_else(|| self.dom.attr(self.node, "value"))
+                .unwrap_or("")
+                .is_empty(),
             State::Focus | State::Active => false,
         }
     }
@@ -352,7 +433,12 @@ fn all(dom: &Dom, values: &HashMap<NodeId, String>, query: &css::Query) -> Vec<N
 }
 
 /// Every element inside `root` (not itself) the query matches, in the document's order.
-fn all_in(dom: &Dom, values: &HashMap<NodeId, String>, root: NodeId, query: &css::Query) -> Vec<NodeId> {
+fn all_in(
+    dom: &Dom,
+    values: &HashMap<NodeId, String>,
+    root: NodeId,
+    query: &css::Query,
+) -> Vec<NodeId> {
     let mut found = Vec::new();
     let mut stack = vec![root];
     while let Some(node) = stack.pop() {
@@ -367,7 +453,12 @@ fn all_in(dom: &Dom, values: &HashMap<NodeId, String>, root: NodeId, query: &css
 }
 
 /// The element itself or the nearest above it that the query matches (`closest`).
-fn closest(dom: &Dom, values: &HashMap<NodeId, String>, node: NodeId, query: &css::Query) -> Option<NodeId> {
+fn closest(
+    dom: &Dom,
+    values: &HashMap<NodeId, String>,
+    node: NodeId,
+    query: &css::Query,
+) -> Option<NodeId> {
     let mut at = Some(node);
     while let Some(each) = at {
         if each == dom.root {
@@ -412,7 +503,8 @@ mod tests {
         let root = dom.root;
         let body = add(&mut dom, root, "body", &[]);
         let header = add(&mut dom, body, "header", &[]);
-        let account = add(&mut dom, header, "details", &[("class", "menu"), ("data-menu", ""), ("open", "")]);
+        let account =
+            add(&mut dom, header, "details", &[("class", "menu"), ("data-menu", ""), ("open", "")]);
         let summary = add(&mut dom, account, "summary", &[]);
         let picture = add(&mut dom, summary, "img", &[]);
         let items = add(&mut dom, account, "div", &[("class", "items end")]);
@@ -430,19 +522,36 @@ mod tests {
         let (dom, [account, picture, profile, sign_out, orgs, main]) = menus();
         let values = HashMap::default();
         let open = css::Query::parse("details[data-menu][open]").unwrap();
-        assert_eq!(all(&dom, &values, &open), vec![account], "querySelectorAll finds the open menu alone");
+        assert_eq!(
+            all(&dom, &values, &open),
+            vec![account],
+            "querySelectorAll finds the open menu alone"
+        );
         let both = css::Query::parse("details[data-menu]").unwrap();
         assert_eq!(all(&dom, &values, &both), vec![account, orgs], "in the document's order");
-        let chosen = css::Query::parse("details[data-menu] > :not(summary) :is(a, button)").unwrap();
-        assert_eq!(closest(&dom, &values, profile, &chosen), Some(profile), "a link in the menu is a choice");
-        assert_eq!(closest(&dom, &values, sign_out, &chosen), Some(sign_out), "so is a form's button in it");
+        let chosen =
+            css::Query::parse("details[data-menu] > :not(summary) :is(a, button)").unwrap();
+        assert_eq!(
+            closest(&dom, &values, profile, &chosen),
+            Some(profile),
+            "a link in the menu is a choice"
+        );
+        assert_eq!(
+            closest(&dom, &values, sign_out, &chosen),
+            Some(sign_out),
+            "so is a form's button in it"
+        );
         assert_eq!(closest(&dom, &values, picture, &chosen), None, "the summary's picture isn't");
         let menu = css::Query::parse("details[data-menu]").unwrap();
         assert_eq!(closest(&dom, &values, sign_out, &menu), Some(account));
         assert_eq!(closest(&dom, &values, main, &menu), None);
         assert!(contains(&dom, account, picture) && contains(&dom, account, account));
         let links = css::Query::parse("a, button").unwrap();
-        assert_eq!(all_in(&dom, &values, account, &links), vec![profile, sign_out], "querySelectorAll inside the menu");
+        assert_eq!(
+            all_in(&dom, &values, account, &links),
+            vec![profile, sign_out],
+            "querySelectorAll inside the menu"
+        );
         assert!(all_in(&dom, &values, orgs, &links).is_empty());
         assert!(!contains(&dom, account, main) && !contains(&dom, account, orgs));
     }

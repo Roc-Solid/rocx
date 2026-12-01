@@ -25,6 +25,8 @@ extern crate alloc;
 #[macro_use]
 mod slot;
 #[allow(clippy::all, clippy::undocumented_unsafe_blocks, unsafe_op_in_unsafe_fn)]
+// rustfmt leaves the glue as `just glue` writes it, which `just glue-check` compares.
+#[rustfmt::skip]
 #[path = "roc_platform_abi.rs"]
 pub mod abi;
 pub mod dom;
@@ -65,7 +67,6 @@ pub(crate) mod prelude {
     pub use alloc::vec;
     pub use alloc::vec::Vec;
 }
-
 
 /// A log line, said by the current engine's platform (`Platform::log`); before there is one (a
 /// test), on stderr with std, nowhere without. Never borrows the engine: callable anywhere.

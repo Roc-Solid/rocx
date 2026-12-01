@@ -80,7 +80,10 @@ const MOST_WAIT_FOR_OLD: Duration = Duration::from_secs(10);
 const STREAM_ID_BYTES: usize = 24;
 
 /// The request headers a channel's requests don't pass on: their own, and the stream's conditions.
-const NOT_PASSED: [&str; 10] = ["accept", "content-type", "content-length", "transfer-encoding", "connection", "range", "if-none-match", "if-modified-since", "x-rocx-channel", "x-rocx-tab"];
+const NOT_PASSED: [&str; 10] = [
+    "accept", "content-type", "content-length", "transfer-encoding", "connection", "range",
+    "if-none-match", "if-modified-since", "x-rocx-channel", "x-rocx-tab",
+];
 
 /// What every request about a stream's (or a post's) channels is made with: its request's headers
 /// (cookies among them), the address its connection came from, and the tab.
@@ -96,7 +99,9 @@ impl Asking {
         let headers = headers
             .iter()
             .filter(|(name, _)| !NOT_PASSED.contains(&name.as_str()))
-            .map(|(name, value)| format!("{}: {}", name.as_str(), String::from_utf8_lossy(value.as_bytes())))
+            .map(|(name, value)| {
+                format!("{}: {}", name.as_str(), String::from_utf8_lossy(value.as_bytes()))
+            })
             .collect::<Vec<_>>()
             .join("\n");
         Asking { headers, peer, dev: config.dev, tab }
@@ -112,9 +117,15 @@ struct Answered {
 impl Answered {
     /// Why it refused, for the page: its text, or where it would have sent the visitor.
     fn why(&self, headers: &str) -> String {
-        let location = headers.lines().find_map(|line| line.split_once(':').filter(|(name, _)| name.trim().eq_ignore_ascii_case("location")).map(|(_, value)| value.trim().to_string()));
+        let location = headers.lines().find_map(|line| {
+            line.split_once(':')
+                .filter(|(name, _)| name.trim().eq_ignore_ascii_case("location"))
+                .map(|(_, value)| value.trim().to_string())
+        });
         match location {
-            Some(location) if (300..400).contains(&self.status) => format!("redirected to {location}"),
+            Some(location) if (300..400).contains(&self.status) => {
+                format!("redirected to {location}")
+            }
             _ => self.text.chars().take(500).collect(),
         }
     }
@@ -124,7 +135,11 @@ impl Answered {
 /// call into Roc (`in_roc`), as a request of its own. A crash is a 500.
 fn ask(asking: &Asking, op: &str, method: &str, url: &str, body: String) -> (Answered, String) {
     let mut headers = asking.headers.clone();
-    for line in ["accept: application/json".to_string(), format!("x-rocx-channel: {op}"), format!("x-rocx-tab: {}", asking.tab)] {
+    for line in [
+        "accept: application/json".to_string(),
+        format!("x-rocx-channel: {op}"),
+        format!("x-rocx-tab: {}", asking.tab),
+    ] {
         if !headers.is_empty() {
             headers.push('\n');
         }
@@ -133,7 +148,14 @@ fn ask(asking: &Asking, op: &str, method: &str, url: &str, body: String) -> (Ans
     if !body.is_empty() {
         headers.push_str("\ncontent-type: application/json");
     }
-    let asked = hosted::Asked::new(method, url.to_string(), headers, Bytes::from(body), asking.peer.clone(), asking.dev);
+    let asked = hosted::Asked::new(
+        method,
+        url.to_string(),
+        headers,
+        Bytes::from(body),
+        asking.peer.clone(),
+        asking.dev,
+    );
     let answered = hosted::call_asking(asked.clone(), || roc::respond(&asked));
     match answered {
         Ok(answer) => {
@@ -150,8 +172,19 @@ fn ask(asking: &Asking, op: &str, method: &str, url: &str, body: String) -> (Ans
             (Answered { status: answer.status, text }, answer.headers)
         }
         Err(crash) => {
-            logging::error("rocx server: Roc crashed", &[("channel", url.into()), ("asked", op.into()), ("error", crash.0.as_str().into())]);
-            let text = if asking.dev { format!("Roc crashed: {}", crash.0) } else { "Something went wrong.".into() };
+            logging::error(
+                "rocx server: Roc crashed",
+                &[
+                    ("channel", url.into()),
+                    ("asked", op.into()),
+                    ("error", crash.0.as_str().into()),
+                ],
+            );
+            let text = if asking.dev {
+                format!("Roc crashed: {}", crash.0)
+            } else {
+                "Something went wrong.".into()
+            };
             (Answered { status: 500, text }, String::new())
         }
     }
@@ -159,13 +192,18 @@ fn ask(asking: &Asking, op: &str, method: &str, url: &str, body: String) -> (Ans
 
 /// A channel's URL as a query names it: a path (`/org/acme/news`), no query, nothing that isn't text.
 fn channel_url(given: &str) -> Option<String> {
-    let fine = given.starts_with('/') && !given.starts_with("//") && given.len() <= 2048 && !given.chars().any(|c| c.is_control() || c == '?' || c == '#');
+    let fine = given.starts_with('/')
+        && !given.starts_with("//")
+        && given.len() <= 2048
+        && !given.chars().any(|c| c.is_control() || c == '?' || c == '#');
     fine.then(|| given.to_string())
 }
 
 /// A tab's id as a query names it: up to 64 letters, digits, `-` and `_`.
 fn tab_id(given: &str) -> Option<String> {
-    let fine = !given.is_empty() && given.len() <= 64 && given.bytes().all(|byte| byte.is_ascii_alphanumeric() || byte == b'-' || byte == b'_');
+    let fine = !given.is_empty()
+        && given.len() <= 64
+        && given.bytes().all(|byte| byte.is_ascii_alphanumeric() || byte == b'-' || byte == b'_');
     fine.then(|| given.to_string())
 }
 
@@ -200,7 +238,8 @@ fn random_hex(count: usize) -> String {
 fn same_origin(headers: &HeaderMap) -> bool {
     let Some(origin) = headers.get("origin") else { return true };
     let origin = String::from_utf8_lossy(origin.as_bytes());
-    let host = headers.get("host").map(|host| String::from_utf8_lossy(host.as_bytes()).into_owned());
+    let host =
+        headers.get("host").map(|host| String::from_utf8_lossy(host.as_bytes()).into_owned());
     match origin.split_once("://") {
         Some((_, after)) => host.as_deref() == Some(after),
         None => false,
@@ -230,12 +269,15 @@ fn ended_event(url: &str, why: &str) -> Bytes {
 fn text(status: StatusCode, body: impl Into<Bytes>) -> Response<Body> {
     let mut response = Response::new(Full::new(body.into()).boxed());
     *response.status_mut() = status;
-    response.headers_mut().insert(CONTENT_TYPE, HeaderValue::from_static("text/plain; charset=utf-8"));
+    response
+        .headers_mut()
+        .insert(CONTENT_TYPE, HeaderValue::from_static("text/plain; charset=utf-8"));
     response
 }
 
 fn not_allowed(path: &str, allowed: &'static str, method: &Method) -> Response<Body> {
-    let mut response = text(StatusCode::METHOD_NOT_ALLOWED, format!("{path} takes {allowed}, not {method}"));
+    let mut response =
+        text(StatusCode::METHOD_NOT_ALLOWED, format!("{path} takes {allowed}, not {method}"));
     response.headers_mut().insert(ALLOW, HeaderValue::from_static(allowed));
     response
 }
@@ -269,10 +311,16 @@ impl Place {
     /// The stream for `tab` from now on, and the one it replaces, if the tab had one: told so here.
     fn take(tab: &str) -> (Place, Option<watch::Receiver<bool>>) {
         static NUMBERS: OnceLock<std::sync::atomic::AtomicU64> = OnceLock::new();
-        let number = NUMBERS.get_or_init(Default::default).fetch_add(1, std::sync::atomic::Ordering::Relaxed) + 1;
+        let number = NUMBERS
+            .get_or_init(Default::default)
+            .fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+            + 1;
         let replaced = Arc::new(Notify::new());
         let (ended, ended_heard) = watch::channel(false);
-        let old = held().lock().unwrap_or_else(|poisoned| poisoned.into_inner()).insert(tab.to_string(), Held { number, replaced: replaced.clone(), ended: ended_heard });
+        let old = held().lock().unwrap_or_else(|poisoned| poisoned.into_inner()).insert(
+            tab.to_string(),
+            Held { number, replaced: replaced.clone(), ended: ended_heard },
+        );
         let old = old.map(|old| {
             old.replaced.notify_one();
             old.ended
@@ -319,7 +367,10 @@ struct StreamId(String);
 impl StreamId {
     fn new(tab: &str, control: mpsc::UnboundedSender<Control>) -> StreamId {
         let id = random_hex(STREAM_ID_BYTES);
-        reachable().lock().unwrap_or_else(|poisoned| poisoned.into_inner()).insert(id.clone(), Reachable { tab: tab.to_string(), control });
+        reachable()
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .insert(id.clone(), Reachable { tab: tab.to_string(), control });
         StreamId(id)
     }
 }
@@ -339,15 +390,24 @@ pub fn stream(request: Request<Incoming>, config: &Config, peer: String) -> Resp
         return not_allowed("/rocx/live", "GET", request.method());
     }
     let fields = query_fields(request.uri().query().unwrap_or(""));
-    let tab = fields.iter().find(|(name, _)| name == "tab").and_then(|(_, value)| tab_id(value)).unwrap_or_else(fresh_tab);
+    let tab = fields
+        .iter()
+        .find(|(name, _)| name == "tab")
+        .and_then(|(_, value)| tab_id(value))
+        .unwrap_or_else(fresh_tab);
     let mut urls: Vec<String> = Vec::new();
-    for url in fields.iter().filter(|(name, _)| name == "c").filter_map(|(_, value)| channel_url(value)) {
+    for url in
+        fields.iter().filter(|(name, _)| name == "c").filter_map(|(_, value)| channel_url(value))
+    {
         if !urls.contains(&url) {
             urls.push(url);
         }
     }
     if urls.len() > MOST_CHANNELS {
-        return text(StatusCode::BAD_REQUEST, format!("a stream carries {MOST_CHANNELS} channels at the most"));
+        return text(
+            StatusCode::BAD_REQUEST,
+            format!("a stream carries {MOST_CHANNELS} channels at the most"),
+        );
     }
     let mut response = Response::builder()
         .status(StatusCode::OK)
@@ -364,7 +424,9 @@ pub fn stream(request: Request<Incoming>, config: &Config, peer: String) -> Resp
     let (control_to, control) = mpsc::unbounded_channel();
     let id = StreamId::new(&asking.tab, control_to);
     tokio::spawn(run(asking, urls, out, config.live_beat, id, control));
-    let frames = futures_util::stream::unfold(frames, |mut frames| async move { frames.recv().await.map(|data| (Ok::<_, Infallible>(Frame::data(data)), frames)) });
+    let frames = futures_util::stream::unfold(frames, |mut frames| async move {
+        frames.recv().await.map(|data| (Ok::<_, Infallible>(Frame::data(data)), frames))
+    });
     response = response.header("x-rocx-live", "1");
     response.body(StreamBody::new(frames).boxed()).unwrap()
 }
@@ -421,7 +483,12 @@ enum Op {
 
 /// Forwards what is published on a channel's topic, in order, to the stream's queue: when that is
 /// full, it waits, and its topic's backlog holds what comes (and, past it, the stream hears `Behind`).
-fn forward(id: u64, url: String, mut topic: broadcast::Receiver<live::Message>, to: mpsc::Sender<(u64, Heard)>) -> JoinHandle<()> {
+fn forward(
+    id: u64,
+    url: String,
+    mut topic: broadcast::Receiver<live::Message>,
+    to: mpsc::Sender<(u64, Heard)>,
+) -> JoinHandle<()> {
     tokio::spawn(async move {
         loop {
             let heard = match topic.recv().await {
@@ -438,7 +505,12 @@ fn forward(id: u64, url: String, mut topic: broadcast::Receiver<live::Message>, 
 
 /// Forwards a channel's latest-wins messages (`<key JSON>\n<message JSON>`): never waiting, and a
 /// subscriber behind on them misses the older ones, with no resync.
-fn forward_latest(id: u64, url: String, mut topic: broadcast::Receiver<live::Message>, to: mpsc::UnboundedSender<(u64, String, Bytes)>) -> JoinHandle<()> {
+fn forward_latest(
+    id: u64,
+    url: String,
+    mut topic: broadcast::Receiver<live::Message>,
+    to: mpsc::UnboundedSender<(u64, String, Bytes)>,
+) -> JoinHandle<()> {
     tokio::spawn(async move {
         loop {
             match topic.recv().await {
@@ -497,29 +569,66 @@ struct Opened {
 }
 
 fn opened_of(answered: &Answered) -> Result<Opened, String> {
-    let value: Value = serde_json::from_str(&answered.text).map_err(|error| format!("the channel's answer isn't one ({error})"))?;
-    let url = value.get("url").and_then(Value::as_str).ok_or("the channel's answer has no url")?.to_string();
+    let value: Value = serde_json::from_str(&answered.text)
+        .map_err(|error| format!("the channel's answer isn't one ({error})"))?;
+    let url = value
+        .get("url")
+        .and_then(Value::as_str)
+        .ok_or("the channel's answer has no url")?
+        .to_string();
     let who = value.get("who").map(Value::to_string).ok_or("the channel's answer has no who")?;
-    let opened = value.get("opened").and_then(Value::as_array).map(|messages| messages.iter().map(Value::to_string).collect()).unwrap_or_default();
+    let opened = value
+        .get("opened")
+        .and_then(Value::as_array)
+        .map(|messages| messages.iter().map(Value::to_string).collect())
+        .unwrap_or_default();
     let closes = value.get("closes").and_then(Value::as_bool).unwrap_or(false);
     Ok(Opened { url, who, opened, closes })
 }
 
 /// Listens to a channel's topics, and adds its subscription, its check still to run (`Opening`).
 /// Listening before the check runs: nothing published meanwhile is missed.
-fn subscribed(subscriptions: &mut Vec<Subscription>, id: u64, url: String, heard_to: &mpsc::Sender<(u64, Heard)>, latest_to: &mpsc::UnboundedSender<(u64, String, Bytes)>) {
-    let ordered = forward(id, url.clone(), live::listen(&format!("channel:{url}")), heard_to.clone());
-    let newest = forward_latest(id, url.clone(), live::listen(&format!("latest:{url}")), latest_to.clone());
-    subscriptions.push(Subscription { id, url, state: State::Opening, who: None, closes: false, held: Vec::new(), behind: false, dropped: false, forwarders: vec![ordered, newest] });
+fn subscribed(
+    subscriptions: &mut Vec<Subscription>,
+    id: u64,
+    url: String,
+    heard_to: &mpsc::Sender<(u64, Heard)>,
+    latest_to: &mpsc::UnboundedSender<(u64, String, Bytes)>,
+) {
+    let ordered =
+        forward(id, url.clone(), live::listen(&format!("channel:{url}")), heard_to.clone());
+    let newest =
+        forward_latest(id, url.clone(), live::listen(&format!("latest:{url}")), latest_to.clone());
+    subscriptions.push(Subscription {
+        id,
+        url,
+        state: State::Opening,
+        who: None,
+        closes: false,
+        held: Vec::new(),
+        behind: false,
+        dropped: false,
+        forwarders: vec![ordered, newest],
+    });
 }
 
 /// The stream, from its start to its client's going (or the server's stopping): each channel's
 /// check, then what is published, a beat at a time, and the channels the page subscribes to and
 /// drops (`control`); then each subscription's end, told.
-async fn run(mut asking: Arc<Asking>, urls: Vec<String>, out: mpsc::Sender<Bytes>, beat: Duration, id: StreamId, mut control: mpsc::UnboundedReceiver<Control>) {
+async fn run(
+    mut asking: Arc<Asking>,
+    urls: Vec<String>,
+    out: mpsc::Sender<Bytes>,
+    beat: Duration,
+    id: StreamId,
+    mut control: mpsc::UnboundedReceiver<Control>,
+) {
     let (heard_to, mut heard) = mpsc::channel::<(u64, Heard)>(256);
     let (latest_to, mut latest_heard) = mpsc::unbounded_channel::<(u64, String, Bytes)>();
-    let mut queue: VecDeque<Bytes> = VecDeque::from([Bytes::from_static(b": rocx live\n\n"), Bytes::from(format!("event: hello\ndata: {}\n\n", id.0))]);
+    let mut queue: VecDeque<Bytes> = VecDeque::from([
+        Bytes::from_static(b": rocx live\n\n"),
+        Bytes::from(format!("event: hello\ndata: {}\n\n", id.0)),
+    ]);
     let mut latest: Vec<(u64, String, Bytes)> = Vec::new();
     let mut subscriptions: Vec<Subscription> = Vec::new();
     let mut ids = 0;
@@ -556,7 +665,8 @@ async fn run(mut asking: Arc<Asking>, urls: Vec<String>, out: mpsc::Sender<Bytes
         let _ = tokio::time::timeout(MOST_WAIT_FOR_OLD, old.wait_for(|ended| *ended)).await;
     }
 
-    let mut ops: VecDeque<Op> = subscriptions.iter().map(|each| Op::Open { id: each.id, url: each.url.clone() }).collect();
+    let mut ops: VecDeque<Op> =
+        subscriptions.iter().map(|each| Op::Open { id: each.id, url: each.url.clone() }).collect();
     let mut job = None;
     let mut checking = false;
     let mut beats = tokio::time::interval_at(tokio::time::Instant::now() + beat, beat);
@@ -685,7 +795,8 @@ async fn run(mut asking: Arc<Asking>, urls: Vec<String>, out: mpsc::Sender<Bytes
     if let Some(handle) = job.take() {
         for (op, answered) in handle.await.unwrap_or_default() {
             if let Op::Open { id, .. } = op
-                && let (Some(each), Ok(opened)) = (subscriptions.iter_mut().find(|each| each.id == id), opened_of(&answered))
+                && let (Some(each), Ok(opened)) =
+                    (subscriptions.iter_mut().find(|each| each.id == id), opened_of(&answered))
                 && answered.status == 200
             {
                 each.who = Some(opened.who);
@@ -695,13 +806,24 @@ async fn run(mut asking: Arc<Asking>, urls: Vec<String>, out: mpsc::Sender<Bytes
     }
     let mut closes: Vec<Op> = ops.drain(..).filter(|op| matches!(op, Op::Close { .. })).collect();
     closes.extend(subscriptions.drain(..).filter_map(|each| match (&each.who, each.closes) {
-        (Some(who), true) => Some(Op::Close { url: each.url.clone(), who: who.clone(), why: Value::String(if each.dropped { "Dropped" } else { "Gone" }.into()) }),
+        (Some(who), true) => Some(Op::Close {
+            url: each.url.clone(),
+            who: who.clone(),
+            why: Value::String(if each.dropped { "Dropped" } else { "Gone" }.into()),
+        }),
         _ => None,
     }));
     if !closes.is_empty() {
         for (op, answered) in asked(&asking, closes).await.unwrap_or_default() {
             if let (Op::Close { url, .. }, true) = (op, answered.status >= 300) {
-                logging::warn("rocx server: a channel's on_close! failed", &[("channel", url.as_str().into()), ("status", answered.status.into()), ("error", answered.text.as_str().into())]);
+                logging::warn(
+                    "rocx server: a channel's on_close! failed",
+                    &[
+                        ("channel", url.as_str().into()),
+                        ("status", answered.status.into()),
+                        ("error", answered.text.as_str().into()),
+                    ],
+                );
             }
         }
     }
@@ -724,7 +846,15 @@ fn resync(each: &mut Subscription, ops: &mut VecDeque<Op>) {
 
 /// What a channel's check answered as it was opened (or opened again). One the page dropped
 /// meanwhile is gone now, its route's `on_close!` told `Dropped` (in `first`) if it was in.
-fn opened(subscriptions: &mut Vec<Subscription>, id: u64, url: &str, answered: Answered, queue: &mut VecDeque<Bytes>, ops: &mut VecDeque<Op>, first: &mut Vec<Op>) {
+fn opened(
+    subscriptions: &mut Vec<Subscription>,
+    id: u64,
+    url: &str,
+    answered: Answered,
+    queue: &mut VecDeque<Bytes>,
+    ops: &mut VecDeque<Op>,
+    first: &mut Vec<Op>,
+) {
     let Some(at) = subscriptions.iter().position(|each| each.id == id) else { return };
     let let_in = if answered.status == 200 {
         match opened_of(&answered) {
@@ -743,7 +873,11 @@ fn opened(subscriptions: &mut Vec<Subscription>, id: u64, url: &str, answered: A
             Err(_) => (each.who.clone(), each.closes),
         };
         if let (Some(who), true) = (who, closes) {
-            first.push(Op::Close { url: each.url.clone(), who, why: Value::String("Dropped".into()) });
+            first.push(Op::Close {
+                url: each.url.clone(),
+                who,
+                why: Value::String("Dropped".into()),
+            });
         }
         return;
     }
@@ -774,15 +908,35 @@ fn opened(subscriptions: &mut Vec<Subscription>, id: u64, url: &str, answered: A
 
 /// What a channel's check answered at a beat: still in (who it is now), or ended. A server error
 /// (500) ends nothing: the next beat checks again.
-fn checked(subscriptions: &mut Vec<Subscription>, id: u64, url: &str, answered: Answered, queue: &mut VecDeque<Bytes>, ops: &mut VecDeque<Op>) {
-    let Some(at) = subscriptions.iter().position(|each| each.id == id && each.state == State::Open) else { return };
+fn checked(
+    subscriptions: &mut Vec<Subscription>,
+    id: u64,
+    url: &str,
+    answered: Answered,
+    queue: &mut VecDeque<Bytes>,
+    ops: &mut VecDeque<Op>,
+) {
+    let Some(at) = subscriptions.iter().position(|each| each.id == id && each.state == State::Open)
+    else {
+        return;
+    };
     match answered.status {
         200 => {
-            if let Some(who) = serde_json::from_str::<Value>(&answered.text).ok().and_then(|value| value.get("who").map(Value::to_string)) {
+            if let Some(who) = serde_json::from_str::<Value>(&answered.text)
+                .ok()
+                .and_then(|value| value.get("who").map(Value::to_string))
+            {
                 subscriptions[at].who = Some(who);
             }
         }
-        500.. => logging::warn("rocx server: a channel's check failed at a beat", &[("channel", url.into()), ("status", answered.status.into()), ("error", answered.text.as_str().into())]),
+        500.. => logging::warn(
+            "rocx server: a channel's check failed at a beat",
+            &[
+                ("channel", url.into()),
+                ("status", answered.status.into()),
+                ("error", answered.text.as_str().into()),
+            ],
+        ),
         _ => ended(subscriptions, at, &answered.text, queue, ops),
     }
 }
@@ -791,10 +945,19 @@ fn checked(subscriptions: &mut Vec<Subscription>, id: u64, url: &str, answered: 
 /// with it, and its route's `on_close!` is told `Dropped`, if its check let it in. One whose check
 /// hasn't been asked is gone at once (it never was in, unless it was being opened again); one whose
 /// check is being answered goes once it has been (`opened`).
-fn unsubscribed(subscriptions: &mut Vec<Subscription>, url: &str, queue: &mut VecDeque<Bytes>, latest: &mut Vec<(u64, String, Bytes)>, ops: &mut VecDeque<Op>) {
-    let Some(at) = subscriptions.iter().position(|each| each.url == url && !each.dropped) else { return };
+fn unsubscribed(
+    subscriptions: &mut Vec<Subscription>,
+    url: &str,
+    queue: &mut VecDeque<Bytes>,
+    latest: &mut Vec<(u64, String, Bytes)>,
+    ops: &mut VecDeque<Op>,
+) {
+    let Some(at) = subscriptions.iter().position(|each| each.url == url && !each.dropped) else {
+        return;
+    };
     let id = subscriptions[at].id;
-    let asked = |op: &Op| matches!(op, Op::Open { id: of, .. } | Op::Check { id: of, .. } if *of == id);
+    let asked =
+        |op: &Op| matches!(op, Op::Open { id: of, .. } | Op::Check { id: of, .. } if *of == id);
     let waiting = ops.iter().any(|op| matches!(op, Op::Open { id: of, .. } if *of == id));
     ops.retain(|op| !asked(op));
     queue.retain(|frame| !for_channel(frame, url));
@@ -812,7 +975,11 @@ fn unsubscribed(subscriptions: &mut Vec<Subscription>, url: &str, queue: &mut Ve
     let each = subscriptions.remove(at);
     let was_in = each.state != State::Opening;
     if let (Some(who), true, true) = (&each.who, each.closes, was_in) {
-        ops.push_back(Op::Close { url: each.url.clone(), who: who.clone(), why: Value::String("Dropped".into()) });
+        ops.push_back(Op::Close {
+            url: each.url.clone(),
+            who: who.clone(),
+            why: Value::String("Dropped".into()),
+        });
     }
 }
 
@@ -820,15 +987,26 @@ fn unsubscribed(subscriptions: &mut Vec<Subscription>, url: &str, queue: &mut Ve
 fn for_channel(frame: &Bytes, url: &str) -> bool {
     let text = String::from_utf8_lossy(frame);
     let mut lines = text.split('\n');
-    lines.next().is_some_and(|line| line.starts_with("event: ")) && lines.next().and_then(|line| line.strip_prefix("data: ")) == Some(url)
+    lines.next().is_some_and(|line| line.starts_with("event: "))
+        && lines.next().and_then(|line| line.strip_prefix("data: ")) == Some(url)
 }
 
 /// A subscription its check now refuses: `ended`, its route's `on_close!` told, and it is gone.
-fn ended(subscriptions: &mut Vec<Subscription>, at: usize, why: &str, queue: &mut VecDeque<Bytes>, ops: &mut VecDeque<Op>) {
+fn ended(
+    subscriptions: &mut Vec<Subscription>,
+    at: usize,
+    why: &str,
+    queue: &mut VecDeque<Bytes>,
+    ops: &mut VecDeque<Op>,
+) {
     let each = subscriptions.remove(at);
     queue.push_back(ended_event(&each.url, why));
     if let (Some(who), true) = (&each.who, each.closes) {
-        ops.push_back(Op::Close { url: each.url.clone(), who: who.clone(), why: serde_json::json!({ "Refused": why }) });
+        ops.push_back(Op::Close {
+            url: each.url.clone(),
+            who: who.clone(),
+            why: serde_json::json!({ "Refused": why }),
+        });
     }
 }
 
@@ -846,26 +1024,55 @@ pub async fn send(request: Request<Incoming>, config: Arc<Config>, peer: String)
         return not_allowed("/rocx/live/send", "POST", request.method());
     }
     if !same_origin(request.headers()) {
-        return text(StatusCode::FORBIDDEN, "POST /rocx/live/send is sent from a page of this site");
+        return text(
+            StatusCode::FORBIDDEN,
+            "POST /rocx/live/send is sent from a page of this site",
+        );
     }
     // JSON only: a form from another site can't send it without asking first (CORS).
-    let json = request.headers().get(CONTENT_TYPE).and_then(|value| value.to_str().ok()).is_some_and(|value| value.split(';').next().unwrap_or("").trim().eq_ignore_ascii_case("application/json"));
+    let json = request
+        .headers()
+        .get(CONTENT_TYPE)
+        .and_then(|value| value.to_str().ok())
+        .is_some_and(|value| {
+            value.split(';').next().unwrap_or("").trim().eq_ignore_ascii_case("application/json")
+        });
     if !json {
-        return text(StatusCode::UNSUPPORTED_MEDIA_TYPE, "/rocx/live/send reads JSON (application/json)");
+        return text(
+            StatusCode::UNSUPPORTED_MEDIA_TYPE,
+            "/rocx/live/send reads JSON (application/json)",
+        );
     }
     let fields = query_fields(request.uri().query().unwrap_or(""));
     let tab = fields.iter().find(|(name, _)| name == "tab").and_then(|(_, value)| tab_id(value));
-    let stream = fields.iter().find(|(name, _)| name == "stream").map(|(_, value)| value.clone()).unwrap_or_default();
-    let asking = Arc::new(Asking::new(request.headers(), &config, tab.clone().unwrap_or_default(), peer));
+    let stream = fields
+        .iter()
+        .find(|(name, _)| name == "stream")
+        .map(|(_, value)| value.clone())
+        .unwrap_or_default();
+    let asking =
+        Arc::new(Asking::new(request.headers(), &config, tab.clone().unwrap_or_default(), peer));
     let body = match Limited::new(request.into_body(), MOST_SAID_BYTES).collect().await {
         Ok(collected) => collected.to_bytes(),
-        Err(error) if error.is::<LengthLimitError>() => return text(StatusCode::PAYLOAD_TOO_LARGE, "what was said is too large"),
+        Err(error) if error.is::<LengthLimitError>() => {
+            return text(StatusCode::PAYLOAD_TOO_LARGE, "what was said is too large");
+        }
         Err(_) => return text(StatusCode::BAD_REQUEST, "could not read what was said"),
     };
     let items = match serde_json::from_slice::<Value>(&body) {
         Ok(Value::Array(items)) if items.len() <= MOST_SAID => items,
-        Ok(Value::Array(_)) => return text(StatusCode::BAD_REQUEST, format!("say {MOST_SAID} things a post at the most")),
-        _ => return text(StatusCode::BAD_REQUEST, "/rocx/live/send reads a list: [{\"channel\":\"/…\",\"message\":…}]"),
+        Ok(Value::Array(_)) => {
+            return text(
+                StatusCode::BAD_REQUEST,
+                format!("say {MOST_SAID} things a post at the most"),
+            );
+        }
+        _ => {
+            return text(
+                StatusCode::BAD_REQUEST,
+                "/rocx/live/send reads a list: [{\"channel\":\"/…\",\"message\":…}]",
+            );
+        }
     };
     let mut refused = Vec::new();
     let mut said = Vec::new();
@@ -884,7 +1091,13 @@ pub async fn send(request: Request<Incoming>, config: Arc<Config>, peer: String)
             let changed = match &control {
                 Some(control) => {
                     let asking = asking.clone();
-                    control.send(if subscribe { Control::Subscribe { url, asking } } else { Control::Unsubscribe { url, asking } }).is_ok()
+                    control
+                        .send(if subscribe {
+                            Control::Subscribe { url, asking }
+                        } else {
+                            Control::Unsubscribe { url, asking }
+                        })
+                        .is_ok()
                 }
                 None => false,
             };
@@ -903,7 +1116,15 @@ pub async fn send(request: Request<Incoming>, config: Arc<Config>, peer: String)
         }
     }
     if !said.is_empty() {
-        let answers = in_roc(move || said.into_iter().map(|(index, url, message)| (index, ask(&asking, "receive", "POST", &url, message))).collect::<Vec<_>>()).await.unwrap_or_default();
+        let answers = in_roc(move || {
+            said.into_iter()
+                .map(|(index, url, message)| {
+                    (index, ask(&asking, "receive", "POST", &url, message))
+                })
+                .collect::<Vec<_>>()
+        })
+        .await
+        .unwrap_or_default();
         for (index, (answered, headers)) in answers {
             if !(200..300).contains(&answered.status) {
                 refused.push(serde_json::json!({ "index": index, "status": answered.status, "why": answered.why(&headers) }));
@@ -916,8 +1137,9 @@ pub async fn send(request: Request<Incoming>, config: Arc<Config>, peer: String)
         return response;
     }
     refused.sort_by_key(|each| each["index"].as_u64());
-    let mut response = Response::new(Full::new(Bytes::from(serde_json::json!({ "refused": refused }).to_string())).boxed());
+    let mut response = Response::new(
+        Full::new(Bytes::from(serde_json::json!({ "refused": refused }).to_string())).boxed(),
+    );
     response.headers_mut().insert(CONTENT_TYPE, HeaderValue::from_static("application/json"));
     response
 }
-

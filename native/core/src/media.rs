@@ -21,7 +21,11 @@ use std::path::{Path, PathBuf};
 pub enum Image {
     Loading,
     /// On disk at `path`, `width` by `height` pixels (turned upright by its EXIF orientation).
-    Ready { path: String, width: u32, height: u32 },
+    Ready {
+        path: String,
+        width: u32,
+        height: u32,
+    },
     /// An SVG file (D-162), drawn once it is in (`crate::native::svg_image`): an `<img>` of it is
     /// an `svg` view, as an inline `<svg>` is.
     Svg(crate::native::SvgFile),
@@ -47,7 +51,11 @@ pub fn video_size(src: &str) -> Option<(u32, u32)> {
 /// A player's `loadedmetadata` (`<width>x<height> <duration ms>`): the video's size, its element's
 /// natural size from now on.
 pub fn video_said(src: &str, value: &str) {
-    let size = value.split_whitespace().next().and_then(|size| size.split_once('x')).and_then(|(w, h)| Some((w.parse().ok()?, h.parse().ok()?)));
+    let size = value
+        .split_whitespace()
+        .next()
+        .and_then(|size| size.split_once('x'))
+        .and_then(|(w, h)| Some((w.parse().ok()?, h.parse().ok()?)));
     if let Some(size) = size.filter(|(w, h): &(u32, u32)| *w > 0 && *h > 0) {
         VIDEOS.with(|videos| videos.borrow_mut().insert(src.to_string(), size));
     }
@@ -103,9 +111,13 @@ pub fn loaded(mut loaded: Loaded) {
         };
     }
     if let Image::Failed(why) = &loaded.image {
-        crate::log(crate::Level::Warn, &format!("rocx native: the image {} isn't shown: {why}", shown(&loaded.url)));
+        crate::log(
+            crate::Level::Warn,
+            &format!("rocx native: the image {} isn't shown: {why}", shown(&loaded.url)),
+        );
     }
-    let nodes = WAITING.with(|waiting| waiting.borrow_mut().remove(&loaded.url)).unwrap_or_default();
+    let nodes =
+        WAITING.with(|waiting| waiting.borrow_mut().remove(&loaded.url)).unwrap_or_default();
     IMAGES.with(|images| images.borrow_mut().insert(loaded.url, loaded.image));
     crate::engine::with(|engine| {
         for node in nodes {
@@ -129,7 +141,8 @@ pub fn forget() {
 }
 
 fn cache_dir() -> PathBuf {
-    let dir = crate::cache_dir().map(PathBuf::from).unwrap_or_else(std::env::temp_dir).join("rocx-media");
+    let dir =
+        crate::cache_dir().map(PathBuf::from).unwrap_or_else(std::env::temp_dir).join("rocx-media");
     let _ = std::fs::create_dir_all(&dir);
     dir
 }
@@ -142,7 +155,10 @@ fn key(url: &str) -> String {
 }
 
 fn now_secs() -> u64 {
-    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|since| since.as_secs()).unwrap_or(0)
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|since| since.as_secs())
+        .unwrap_or(0)
 }
 
 /// An image's file and size: a picked file as it is, a URL's from the cache while it is fresh, else
@@ -157,11 +173,20 @@ fn load(url: &str, dir: &Path) -> Image {
     }
     let file = dir.join(key(url));
     let until = dir.join(format!("{}.until", key(url)));
-    let fresh = std::fs::read_to_string(&until).ok().and_then(|text| text.trim().parse::<u64>().ok()).is_some_and(|until| until > now_secs());
+    let fresh = std::fs::read_to_string(&until)
+        .ok()
+        .and_then(|text| text.trim().parse::<u64>().ok())
+        .is_some_and(|until| until > now_secs());
     if fresh && let Ok(bytes) = std::fs::read(&file) {
         return sized(file.to_string_lossy().into_owned(), &bytes);
     }
-    let answer = match crate::http::fetch_bytes("GET", url, &[("accept".into(), "image/webp,image/png,image/jpeg,image/*;q=0.8".into())], &[], false) {
+    let answer = match crate::http::fetch_bytes(
+        "GET",
+        url,
+        &[("accept".into(), "image/webp,image/png,image/jpeg,image/*;q=0.8".into())],
+        &[],
+        false,
+    ) {
         Ok(answer) => answer,
         Err(why) => return Image::Failed(why),
     };
@@ -185,7 +210,9 @@ fn load(url: &str, dir: &Path) -> Image {
 fn sized(path: String, bytes: &[u8]) -> Image {
     match size_of(bytes) {
         Some((width, height)) => Image::Ready { path, width, height },
-        None if looks_like_svg(bytes) => Image::SvgText(String::from_utf8_lossy(bytes).into_owned()),
+        None if looks_like_svg(bytes) => {
+            Image::SvgText(String::from_utf8_lossy(bytes).into_owned())
+        }
         None => Image::Failed("not a PNG, JPEG, GIF or WebP image".into()),
     }
 }
@@ -207,7 +234,9 @@ pub fn kept_for(cache_control: Option<&str>) -> Option<u64> {
         if part == "immutable" {
             max_age = Some(max_age.unwrap_or(365 * 24 * 3600));
         }
-        if let Some(age) = part.strip_prefix("max-age=").and_then(|age| age.trim_matches('"').parse::<u64>().ok()) {
+        if let Some(age) =
+            part.strip_prefix("max-age=").and_then(|age| age.trim_matches('"').parse::<u64>().ok())
+        {
             max_age = Some(age);
         }
     }
@@ -219,9 +248,15 @@ pub fn kept_for(cache_control: Option<&str>) -> Option<u64> {
 /// An image's size in pixels, from its first bytes: PNG, GIF, WebP (lossy, lossless, extended) and
 /// JPEG (turned by its EXIF orientation, as a browser shows it: 5 to 8 swap the sides).
 pub fn size_of(bytes: &[u8]) -> Option<(u32, u32)> {
-    let be16 = |at: usize| -> Option<u32> { Some(u16::from_be_bytes(bytes.get(at..at + 2)?.try_into().ok()?) as u32) };
-    let le16 = |at: usize| -> Option<u32> { Some(u16::from_le_bytes(bytes.get(at..at + 2)?.try_into().ok()?) as u32) };
-    let be32 = |at: usize| -> Option<u32> { Some(u32::from_be_bytes(bytes.get(at..at + 4)?.try_into().ok()?)) };
+    let be16 = |at: usize| -> Option<u32> {
+        Some(u16::from_be_bytes(bytes.get(at..at + 2)?.try_into().ok()?) as u32)
+    };
+    let le16 = |at: usize| -> Option<u32> {
+        Some(u16::from_le_bytes(bytes.get(at..at + 2)?.try_into().ok()?) as u32)
+    };
+    let be32 = |at: usize| -> Option<u32> {
+        Some(u32::from_be_bytes(bytes.get(at..at + 4)?.try_into().ok()?))
+    };
     let le24 = |at: usize| -> Option<u32> {
         let b = bytes.get(at..at + 3)?;
         Some(b[0] as u32 | (b[1] as u32) << 8 | (b[2] as u32) << 16)
@@ -268,7 +303,11 @@ pub fn size_of(bytes: &[u8]) -> Option<(u32, u32)> {
             // A frame's header (SOF0 to SOF15, but DHT, JPG and DAC): its height, then its width.
             if (0xc0..=0xcf).contains(&marker) && !matches!(marker, 0xc4 | 0xc8 | 0xcc) {
                 let (height, width) = (be16(at + 5)?, be16(at + 7)?);
-                return Some(if (5..=8).contains(&orientation) { (height, width) } else { (width, height) });
+                return Some(if (5..=8).contains(&orientation) {
+                    (height, width)
+                } else {
+                    (width, height)
+                });
             }
             at += 2 + length;
         }
@@ -355,7 +394,8 @@ pub fn candidates(srcset: &str) -> Vec<Candidate> {
         for descriptor in descriptors.split_whitespace() {
             if let Some(x) = descriptor.strip_suffix('x').and_then(|x| x.parse::<f32>().ok()) {
                 candidate.density = Some(x);
-            } else if let Some(w) = descriptor.strip_suffix('w').and_then(|w| w.parse::<f32>().ok()) {
+            } else if let Some(w) = descriptor.strip_suffix('w').and_then(|w| w.parse::<f32>().ok())
+            {
                 candidate.width = Some(w);
             }
         }
@@ -377,7 +417,11 @@ pub fn sizes_width(sizes: Option<&str>, screen: crate::css::Media) -> f32 {
             continue;
         }
         let (condition, length) = match entry.rfind(')') {
-            Some(end) if entry.starts_with('(') || entry.to_ascii_lowercase().starts_with("not") => (Some(&entry[..=end]), entry[end + 1..].trim()),
+            Some(end)
+                if entry.starts_with('(') || entry.to_ascii_lowercase().starts_with("not") =>
+            {
+                (Some(&entry[..=end]), entry[end + 1..].trim())
+            }
             _ => (None, entry),
         };
         if condition.is_none_or(|condition| crate::css::media_applies(condition, screen))
@@ -393,17 +437,26 @@ pub fn sizes_width(sizes: Option<&str>, screen: crate::css::Media) -> f32 {
 /// (the image's pixels a CSS px, which its natural size is divided by): of `srcset`'s candidates
 /// (with `src` as `1x` when there is no `1x` and no widths), the smallest density at least the
 /// screen's, else the largest.
-pub fn pick(src: Option<&str>, srcset: Option<&str>, sizes: Option<&str>, density: f32, screen: crate::css::Media) -> Option<(String, f32)> {
+pub fn pick(
+    src: Option<&str>,
+    srcset: Option<&str>,
+    sizes: Option<&str>,
+    density: f32,
+    screen: crate::css::Media,
+) -> Option<(String, f32)> {
     let mut all = srcset.map(candidates).unwrap_or_default();
     let widths = all.iter().any(|candidate| candidate.width.is_some());
     let drawn = sizes_width(sizes, screen).max(1.0);
-    let mut options: Vec<(String, f32)> = all.drain(..).map(|candidate| {
-        let own = match candidate.width {
-            Some(w) => w / drawn,
-            None => candidate.density.unwrap_or(1.0),
-        };
-        (candidate.url, own)
-    }).collect();
+    let mut options: Vec<(String, f32)> = all
+        .drain(..)
+        .map(|candidate| {
+            let own = match candidate.width {
+                Some(w) => w / drawn,
+                None => candidate.density.unwrap_or(1.0),
+            };
+            (candidate.url, own)
+        })
+        .collect();
     if let Some(src) = src.filter(|src| !src.is_empty())
         && !widths
         && !options.iter().any(|(_, own)| (*own - 1.0).abs() < 0.001)
@@ -414,7 +467,8 @@ pub fn pick(src: Option<&str>, srcset: Option<&str>, sizes: Option<&str>, densit
         return None;
     }
     options.sort_by(|a, b| a.1.partial_cmp(&b.1).unwrap_or(std::cmp::Ordering::Equal));
-    let chosen = options.iter().find(|(_, own)| *own >= density - 0.01).or_else(|| options.last())?;
+    let chosen =
+        options.iter().find(|(_, own)| *own >= density - 0.01).or_else(|| options.last())?;
     Some(chosen.clone())
 }
 
@@ -430,12 +484,19 @@ pub fn position(value: Option<&str>, ctx: crate::values::Ctx) -> String {
             Some("left" | "top") => "0%".into(),
             Some("right" | "bottom") => "100%".into(),
             Some(other) if other.ends_with('%') => other.to_string(),
-            Some(other) => crate::values::px(other, ctx).map(|px| format!("{px}px")).unwrap_or_else(|| "50%".into()),
+            Some(other) => crate::values::px(other, ctx)
+                .map(|px| format!("{px}px"))
+                .unwrap_or_else(|| "50%".into()),
         }
     };
     let (first, second) = (words.first(), words.get(1));
-    let swapped = first.is_some_and(|w| w == "top" || w == "bottom") || second.is_some_and(|w| w == "left" || w == "right");
-    if swapped { format!("{} {}", axis(second), axis(first)) } else { format!("{} {}", axis(first), axis(second)) }
+    let swapped = first.is_some_and(|w| w == "top" || w == "bottom")
+        || second.is_some_and(|w| w == "left" || w == "right");
+    if swapped {
+        format!("{} {}", axis(second), axis(first))
+    } else {
+        format!("{} {}", axis(first), axis(second))
+    }
 }
 
 #[cfg(test)]
@@ -453,11 +514,17 @@ mod tests {
         assert_eq!(size_of(&png), Some((640, 480)));
         assert_eq!(size_of(b"GIF89a\x10\x00\x20\x00"), Some((16, 32)));
         // A JPEG: SOI, an APP0, then a baseline frame's header (height 300, width 400).
-        let jpeg = [0xff, 0xd8, 0xff, 0xe0, 0x00, 0x04, 0x00, 0x00, 0xff, 0xc0, 0x00, 0x11, 0x08, 0x01, 0x2c, 0x01, 0x90, 0x03];
+        let jpeg = [
+            0xff, 0xd8, 0xff, 0xe0, 0x00, 0x04, 0x00, 0x00, 0xff, 0xc0, 0x00, 0x11, 0x08, 0x01,
+            0x2c, 0x01, 0x90, 0x03,
+        ];
         assert_eq!(size_of(&jpeg), Some((400, 300)));
         // The same with an EXIF orientation of 6 (turned a quarter): upright, it is 300 wide.
         let mut turned = vec![0xff, 0xd8, 0xff, 0xe1];
-        let tiff = [b'M', b'M', 0, 42, 0, 0, 0, 8, 0, 1, 0x01, 0x12, 0, 3, 0, 0, 0, 1, 0, 6, 0, 0, 0, 0, 0, 0, 0, 0];
+        let tiff = [
+            b'M', b'M', 0, 42, 0, 0, 0, 8, 0, 1, 0x01, 0x12, 0, 3, 0, 0, 0, 1, 0, 6, 0, 0, 0, 0, 0,
+            0, 0, 0,
+        ];
         let length = (2 + 6 + tiff.len()) as u16;
         turned.extend_from_slice(&length.to_be_bytes());
         turned.extend_from_slice(b"Exif\0\0");
@@ -486,21 +553,51 @@ mod tests {
                 Candidate { url: "/b.jpg".into(), density: None, width: None },
             ]
         );
-        assert_eq!(candidates("/x,y.png 640w, /z.png 1280w")[0], Candidate { url: "/x,y.png".into(), density: None, width: Some(640.0) });
-        assert_eq!(candidates("/one.png,/two.png 2x").len(), 1, "a comma inside a URL is the URL's");
+        assert_eq!(
+            candidates("/x,y.png 640w, /z.png 1280w")[0],
+            Candidate { url: "/x,y.png".into(), density: None, width: Some(640.0) }
+        );
+        assert_eq!(
+            candidates("/one.png,/two.png 2x").len(),
+            1,
+            "a comma inside a URL is the URL's"
+        );
         assert_eq!(candidates("/one.png, /two.png 2x").len(), 2);
     }
 
     #[test]
     fn a_source_is_picked_by_the_screens_density() {
         // Densities: the smallest at least the screen's.
-        assert_eq!(pick(Some("/a.png"), Some("/a@2x.png 2x, /a@3x.png 3x"), None, 2.625, PHONE), Some(("/a@3x.png".into(), 3.0)));
-        assert_eq!(pick(Some("/a.png"), Some("/a@2x.png 2x"), None, 1.0, PHONE), Some(("/a.png".into(), 1.0)));
-        assert_eq!(pick(Some("/a.png"), Some("/a@2x.png 2x"), None, 4.0, PHONE), Some(("/a@2x.png".into(), 2.0)), "none dense enough: the densest");
+        assert_eq!(
+            pick(Some("/a.png"), Some("/a@2x.png 2x, /a@3x.png 3x"), None, 2.625, PHONE),
+            Some(("/a@3x.png".into(), 3.0))
+        );
+        assert_eq!(
+            pick(Some("/a.png"), Some("/a@2x.png 2x"), None, 1.0, PHONE),
+            Some(("/a.png".into(), 1.0))
+        );
+        assert_eq!(
+            pick(Some("/a.png"), Some("/a@2x.png 2x"), None, 4.0, PHONE),
+            Some(("/a@2x.png".into(), 2.0)),
+            "none dense enough: the densest"
+        );
         // Widths: against the width `sizes` says, on a 412-wide screen at 2.625 (1081.5 pixels).
         let srcset = "/p-320.webp 320w, /p-640.webp 640w, /p-1280.webp 1280w, /p-1920.webp 1920w";
-        assert_eq!(pick(Some("/p.jpg"), Some(srcset), Some("(max-width: 1200px) 100vw, 1200px"), 2.625, PHONE).map(|(url, _)| url), Some("/p-1280.webp".into()));
-        assert_eq!(pick(Some("/p.jpg"), Some(srcset), Some("200px"), 2.625, PHONE).map(|(url, _)| url), Some("/p-640.webp".into()));
+        assert_eq!(
+            pick(
+                Some("/p.jpg"),
+                Some(srcset),
+                Some("(max-width: 1200px) 100vw, 1200px"),
+                2.625,
+                PHONE
+            )
+            .map(|(url, _)| url),
+            Some("/p-1280.webp".into())
+        );
+        assert_eq!(
+            pick(Some("/p.jpg"), Some(srcset), Some("200px"), 2.625, PHONE).map(|(url, _)| url),
+            Some("/p-640.webp".into())
+        );
         let (_, density) = pick(Some("/p.jpg"), Some(srcset), Some("200px"), 2.625, PHONE).unwrap();
         assert!((density - 3.2).abs() < 0.001, "640 pixels drawn in 200 px: {density}");
         assert_eq!(pick(Some("/p.jpg"), None, None, 2.0, PHONE), Some(("/p.jpg".into(), 1.0)));
@@ -535,7 +632,10 @@ mod tests {
         let path = dir.join("a photo.gif");
         std::fs::write(&path, b"GIF89a\x02\x00\x03\x00").unwrap();
         let url = format!("file://{}", path.to_string_lossy().replace(' ', "%20"));
-        assert_eq!(load(&url, &dir), Image::Ready { path: path.to_string_lossy().into_owned(), width: 2, height: 3 });
+        assert_eq!(
+            load(&url, &dir),
+            Image::Ready { path: path.to_string_lossy().into_owned(), width: 2, height: 3 }
+        );
         assert!(matches!(load("file:///nowhere/at/all.png", &dir), Image::Failed(_)));
         let _ = std::fs::remove_dir_all(&dir);
     }

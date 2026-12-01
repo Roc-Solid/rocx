@@ -20,7 +20,10 @@ pub fn is_dir(path: &str) -> bool {
 
 /// Nanoseconds since the epoch; 0 when there is nothing there.
 pub fn modified(path: &str) -> u64 {
-    std::fs::metadata(path).and_then(|meta| meta.modified()).map(|at| at.duration_since(UNIX_EPOCH).map(|since| since.as_nanos() as u64).unwrap_or(0)).unwrap_or(0)
+    std::fs::metadata(path)
+        .and_then(|meta| meta.modified())
+        .map(|at| at.duration_since(UNIX_EPOCH).map(|since| since.as_nanos() as u64).unwrap_or(0))
+        .unwrap_or(0)
 }
 
 pub fn read(path: &str) -> Result<String, String> {
@@ -42,7 +45,12 @@ pub fn write(path: &str, bytes: &[u8]) -> Result<(), String> {
 
 /// Made only if nothing is there (`O_EXCL`): true when made, false when something was.
 pub fn create_new(path: &str, text: &str) -> Result<bool, String> {
-    match std::fs::OpenOptions::new().write(true).create_new(true).open(path).and_then(|mut file| file.write_all(text.as_bytes())) {
+    match std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(path)
+        .and_then(|mut file| file.write_all(text.as_bytes()))
+    {
         Ok(()) => Ok(true),
         Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => Ok(false),
         Err(error) => Err(said(error)),
@@ -64,7 +72,10 @@ pub fn make_dirs(path: &str) -> Result<(), String> {
 /// A directory's entries, their names alone, sorted.
 pub fn list(path: &str) -> Result<Vec<String>, String> {
     let entries = std::fs::read_dir(path).map_err(said)?;
-    let mut names = entries.map(|entry| entry.map(|entry| entry.file_name().to_string_lossy().into_owned())).collect::<Result<Vec<_>, _>>().map_err(said)?;
+    let mut names = entries
+        .map(|entry| entry.map(|entry| entry.file_name().to_string_lossy().into_owned()))
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(said)?;
     names.sort();
     Ok(names)
 }

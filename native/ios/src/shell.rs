@@ -21,12 +21,18 @@ use dispatch2::DispatchQueue;
 use objc2::rc::Retained;
 use objc2::{ClassType, MainThreadMarker, msg_send, sel};
 use objc2_core_foundation::{CGPoint, CGRect, CGSize};
-use objc2_foundation::{NSDictionary, NSNotification, NSNotificationCenter, NSRunLoop, NSRunLoopCommonModes, NSSet, NSString, NSLocale, NSURL, NSUserDefaults, NSValue};
+use objc2_foundation::{
+    NSDictionary, NSLocale, NSNotification, NSNotificationCenter, NSRunLoop, NSRunLoopCommonModes,
+    NSSet, NSString, NSURL, NSUserDefaults, NSValue,
+};
 use objc2_quartz_core::CADisplayLink;
 use objc2_ui_kit::NSObjectUIAccessibility;
-use objc2_ui_kit::{NSValueUIGeometryExtensions, 
-    UIAlertAction, UIAlertActionStyle, UIAlertController, UIAlertControllerStyle, UIApplication, UIGestureRecognizer, UIGestureRecognizerState, UIKeyModifierFlags, UIKeyboardFrameEndUserInfoKey, UIKeyboardWillChangeFrameNotification, UIPasteboard, UIPress, UIScene, UIScrollView, UITapGestureRecognizer, UITextField, UITextView,
-    UIView, UIWindow, UIWindowScene, UIScrollViewContentInsetAdjustmentBehavior,
+use objc2_ui_kit::{
+    NSValueUIGeometryExtensions, UIAlertAction, UIAlertActionStyle, UIAlertController,
+    UIAlertControllerStyle, UIApplication, UIGestureRecognizer, UIGestureRecognizerState,
+    UIKeyModifierFlags, UIKeyboardFrameEndUserInfoKey, UIKeyboardWillChangeFrameNotification,
+    UIPasteboard, UIPress, UIScene, UIScrollView, UIScrollViewContentInsetAdjustmentBehavior,
+    UITapGestureRecognizer, UITextField, UITextView, UIView, UIWindow, UIWindowScene,
 };
 use rocx_native::Level;
 use std::cell::RefCell;
@@ -92,20 +98,46 @@ pub fn connect(scene: &UIScene) -> Option<Retained<UIWindow>> {
     applier::init(mtm, stage.clone(), screen.clone(), target.clone());
     // One tap recogniser for the screen: the tap goes to what is drawn where it lands (`tapped`).
     // It cancels nothing, so a field still takes its touches.
-    let tap = unsafe { UITapGestureRecognizer::initWithTarget_action(mtm.alloc(), Some(&target), Some(sel!(tapped:))) };
+    let tap = unsafe {
+        UITapGestureRecognizer::initWithTarget_action(
+            mtm.alloc(),
+            Some(&target),
+            Some(sel!(tapped:)),
+        )
+    };
     tap.setCancelsTouchesInView(false);
     stage.addGestureRecognizer(&tap);
     unsafe {
-        NSNotificationCenter::defaultCenter().addObserver_selector_name_object(&target, sel!(keyboard:), Some(UIKeyboardWillChangeFrameNotification), None);
+        NSNotificationCenter::defaultCenter().addObserver_selector_name_object(
+            &target,
+            sel!(keyboard:),
+            Some(UIKeyboardWillChangeFrameNotification),
+            None,
+        );
     }
     let scale = scene.screen().scale();
     DENSITY.store(scale.to_bits(), Ordering::Relaxed);
     window.setRootViewController(Some(&controller));
     window.makeKeyAndVisible();
-    let origin = argument("--origin").or_else(|| info("RocxOrigin")).unwrap_or_else(|| "http://127.0.0.1:8730".into());
+    let origin = argument("--origin")
+        .or_else(|| info("RocxOrigin"))
+        .unwrap_or_else(|| "http://127.0.0.1:8730".into());
     let path = argument("--path").unwrap_or_else(|| "/".into());
-    let steps = argument("--steps").map(|steps| steps.split(' ').filter(|s| !s.is_empty()).map(str::to_string).collect()).unwrap_or_default();
-    SHELL.with(|shell| *shell.borrow_mut() = Some(Shell { controller, target, link: None, viewport: (0.0, 0.0), started: false, origin, path, steps }));
+    let steps = argument("--steps")
+        .map(|steps| steps.split(' ').filter(|s| !s.is_empty()).map(str::to_string).collect())
+        .unwrap_or_default();
+    SHELL.with(|shell| {
+        *shell.borrow_mut() = Some(Shell {
+            controller,
+            target,
+            link: None,
+            viewport: (0.0, 0.0),
+            started: false,
+            origin,
+            path,
+            steps,
+        })
+    });
     Some(window)
 }
 
@@ -113,7 +145,11 @@ pub fn connect(scene: &UIScene) -> Option<Retained<UIWindow>> {
 /// without its document is styled by them): the bundle's `rocx/<file>.rcss`, handed to the host
 /// before the app starts.
 fn sheets() {
-    let Some(dir) = std::env::current_exe().ok().and_then(|exe| exe.parent().map(|bundle| bundle.join("rocx"))) else { return };
+    let Some(dir) =
+        std::env::current_exe().ok().and_then(|exe| exe.parent().map(|bundle| bundle.join("rocx")))
+    else {
+        return;
+    };
     let Ok(entries) = std::fs::read_dir(&dir) else { return };
     for entry in entries.flatten() {
         let file = entry.file_name().to_string_lossy().into_owned();
@@ -121,10 +157,18 @@ fn sheets() {
         match std::fs::read(entry.path()) {
             Ok(table) => {
                 if !rocx_native::native::add_table(name, table) {
-                    log(Level::Warn, &format!("rocx ios: the stylesheet {name} was compiled by another version: it is fetched"));
+                    log(
+                        Level::Warn,
+                        &format!(
+                            "rocx ios: the stylesheet {name} was compiled by another version: it is fetched"
+                        ),
+                    );
                 }
             }
-            Err(why) => log(Level::Warn, &format!("rocx ios: the stylesheet {name} couldn't be read: {why}")),
+            Err(why) => log(
+                Level::Warn,
+                &format!("rocx ios: the stylesheet {name} couldn't be read: {why}"),
+            ),
         }
     }
 }
@@ -134,10 +178,21 @@ fn sheets() {
 /// authority installed on the phone (a simulator's `xcrun simctl keychain … add-root-cert`) needs
 /// none: Apple's own check trusts it.
 fn trusted() {
-    let Some(file) = std::env::current_exe().ok().and_then(|exe| exe.parent().map(|bundle| bundle.join("rocx/trust.pem"))) else { return };
+    let Some(file) = std::env::current_exe()
+        .ok()
+        .and_then(|exe| exe.parent().map(|bundle| bundle.join("rocx/trust.pem")))
+    else {
+        return;
+    };
     let Ok(pem) = std::fs::read(&file) else { return };
     match rocx_native::tls::trust(&pem) {
-        Ok(count) => log(Level::Info, &format!("rocx ios: trusting {count} certificate authorit{} of the app's own beside the phone's", if count == 1 { "y" } else { "ies" })),
+        Ok(count) => log(
+            Level::Info,
+            &format!(
+                "rocx ios: trusting {count} certificate authorit{} of the app's own beside the phone's",
+                if count == 1 { "y" } else { "ies" }
+            ),
+        ),
         Err(why) => log(Level::Error, &format!("rocx ios: the app's rocx/trust.pem: {why}")),
     }
 }
@@ -148,7 +203,13 @@ pub fn laid_out() {
     let Some(stage) = applier::with(|applier| applier.stage()) else { return };
     let bounds = stage.bounds();
     let insets = stage.safeAreaInsets();
-    let frame = CGRect::new(CGPoint::new(insets.left, insets.top), CGSize::new(bounds.size.width - insets.left - insets.right, bounds.size.height - insets.top - insets.bottom));
+    let frame = CGRect::new(
+        CGPoint::new(insets.left, insets.top),
+        CGSize::new(
+            bounds.size.width - insets.left - insets.right,
+            bounds.size.height - insets.top - insets.bottom,
+        ),
+    );
     if frame.size.width <= 0.0 || frame.size.height <= 0.0 {
         return;
     }
@@ -171,22 +232,39 @@ pub fn laid_out() {
         rocx_native::viewport(size.0 as f32, size.1 as f32);
     }
     if start {
-        let home = std::env::var("HOME").unwrap_or_else(|_| std::env::temp_dir().display().to_string());
+        let home =
+            std::env::var("HOME").unwrap_or_else(|_| std::env::temp_dir().display().to_string());
         let files = format!("{home}/Library/Application Support");
         let _ = std::fs::create_dir_all(&files);
         rocx_native::files(&files);
         sheets();
         trusted();
-        log(Level::Info, &format!("rocx ios: starting at {origin}{path} ({}x{} pt, scale {})", size.0, size.1, density()));
+        log(
+            Level::Info,
+            &format!(
+                "rocx ios: starting at {origin}{path} ({}x{} pt, scale {})",
+                size.0,
+                size.1,
+                density()
+            ),
+        );
         let started = std::time::Instant::now();
         rocx_native::start(Box::new(Ios), &origin, &path);
-        log(Level::Info, &format!("rocx ios: mounted and its first batch applied in {:.1} ms", started.elapsed().as_secs_f64() * 1000.0));
+        log(
+            Level::Info,
+            &format!(
+                "rocx ios: mounted and its first batch applied in {:.1} ms",
+                started.elapsed().as_secs_f64() * 1000.0
+            ),
+        );
         SHELL.with(|shell| {
             if let Some(shell) = shell.borrow().as_ref() {
                 let _ = shell.controller.becomeFirstResponder();
             }
         });
-        let steps = SHELL.with(|shell| shell.borrow().as_ref().map(|shell| shell.steps.clone()).unwrap_or_default());
+        let steps = SHELL.with(|shell| {
+            shell.borrow().as_ref().map(|shell| shell.steps.clone()).unwrap_or_default()
+        });
         if !steps.is_empty() {
             run_steps(steps, 0);
         }
@@ -245,8 +323,14 @@ impl rocx_native::Platform for Ios {
     fn call(&self, name: &str, arg: &str, _origin: &str) -> bool {
         match name {
             "clipboard.write" => {
-                let text = rocx_native::json::parse(arg).and_then(|value| value.get("text").and_then(|t| t.as_str()).map(str::to_string)).unwrap_or_default();
-                unsafe { UIPasteboard::generalPasteboard().setString(Some(&NSString::from_str(&text))) };
+                let text = rocx_native::json::parse(arg)
+                    .and_then(|value| {
+                        value.get("text").and_then(|t| t.as_str()).map(str::to_string)
+                    })
+                    .unwrap_or_default();
+                unsafe {
+                    UIPasteboard::generalPasteboard().setString(Some(&NSString::from_str(&text)))
+                };
                 true
             }
             _ => false,
@@ -262,12 +346,15 @@ impl rocx_native::Platform for Ios {
     /// the app's `NSUserDefaults` under `rocx.local.<key>`, as the browser's `localStorage`.
     fn ask(&self, name: &str, arg: &str, _origin: &str) -> Option<String> {
         let arg = rocx_native::json::parse(arg)?;
-        let field = |name: &str| arg.get(name).and_then(|value| value.as_str()).unwrap_or_default().to_string();
+        let field = |name: &str| {
+            arg.get(name).and_then(|value| value.as_str()).unwrap_or_default().to_string()
+        };
         let key = NSString::from_str(&format!("rocx.local.{}", field("key")));
         let defaults = NSUserDefaults::standardUserDefaults();
         match name {
             "local.get" => {
-                let kept = defaults.stringForKey(&key).map(|text| text.to_string()).unwrap_or_default();
+                let kept =
+                    defaults.stringForKey(&key).map(|text| text.to_string()).unwrap_or_default();
                 let mut answer = String::new();
                 rocx_native::json::quote(&kept, &mut answer);
                 Some(answer)
@@ -309,7 +396,11 @@ impl rocx_native::Platform for Ios {
     }
 
     fn focus(&self, views: &[u64]) -> bool {
-        let Some(view) = applier::with(|applier| views.iter().find_map(|id| applier.view(*id))).flatten() else { return false };
+        let Some(view) =
+            applier::with(|applier| views.iter().find_map(|id| applier.view(*id))).flatten()
+        else {
+            return false;
+        };
         view.becomeFirstResponder();
         true
     }
@@ -325,7 +416,12 @@ impl rocx_native::Platform for Ios {
         .unwrap_or(false)
     }
 
-    fn measure(&self, id: u64, content: &rocx_native::layout::Content, width: rocx_native::layout::Width) -> (f32, f32) {
+    fn measure(
+        &self,
+        id: u64,
+        content: &rocx_native::layout::Content,
+        width: rocx_native::layout::Width,
+    ) -> (f32, f32) {
         applier::measure(id, content, width)
     }
 
@@ -346,8 +442,12 @@ impl rocx_native::Platform for Ios {
             let mut shell = shell.borrow_mut();
             let Some(shell) = shell.as_mut() else { return };
             if shell.link.is_none() {
-                let link = unsafe { CADisplayLink::displayLinkWithTarget_selector(&shell.target, sel!(frame:)) };
-                unsafe { link.addToRunLoop_forMode(&NSRunLoop::mainRunLoop(), NSRunLoopCommonModes) };
+                let link = unsafe {
+                    CADisplayLink::displayLinkWithTarget_selector(&shell.target, sel!(frame:))
+                };
+                unsafe {
+                    link.addToRunLoop_forMode(&NSRunLoop::mainRunLoop(), NSRunLoopCommonModes)
+                };
                 shell.link = Some(link);
             }
             if let Some(link) = &shell.link {
@@ -370,7 +470,12 @@ pub fn frame(link: &CADisplayLink) {
         *spent += took;
         *most = most.max(took);
         if *count == 120 || !more {
-            let said = format!("frames: {count} ticks, {:.3} ms each, at most {:.3} ms{}", *spent / *count as f64, most, if more { "" } else { "; nothing moves now" });
+            let said = format!(
+                "frames: {count} ticks, {:.3} ms each, at most {:.3} ms{}",
+                *spent / *count as f64,
+                most,
+                if more { "" } else { "; nothing moves now" }
+            );
             (*count, *spent, *most) = (0, 0.0, 0.0);
             Some(said)
         } else {
@@ -454,17 +559,31 @@ fn tap_at(stage: &UIView, point: CGPoint) {
     // A tap off the focused field blurs it and the keyboard goes, as in a phone's browser.
     stage.endEditing(true);
     if let Some(id) = took {
-        log(Level::Info, &format!("tap on #{id}: handled and the screen patched in {:.2} ms", started.elapsed().as_secs_f64() * 1000.0));
+        log(
+            Level::Info,
+            &format!(
+                "tap on #{id}: handled and the screen patched in {:.2} ms",
+                started.elapsed().as_secs_f64() * 1000.0
+            ),
+        );
     }
 }
 
 /// A select's options as an action sheet; a choice is the select's `input` then `change` (D-139).
 fn choose(id: u64, view: &UIView) {
     let Some(mtm) = MainThreadMarker::new() else { return };
-    let Some((options, value)) = applier::with(|applier| applier.select(id)).flatten() else { return };
+    let Some((options, value)) = applier::with(|applier| applier.select(id)).flatten() else {
+        return;
+    };
     rocx_native::event(id, "focus", &value);
-    let sheet = UIAlertController::alertControllerWithTitle_message_preferredStyle(None, None, UIAlertControllerStyle::ActionSheet, mtm);
-    let options = rocx_native::json::parse(&options).and_then(|o| o.into_array()).unwrap_or_default();
+    let sheet = UIAlertController::alertControllerWithTitle_message_preferredStyle(
+        None,
+        None,
+        UIAlertControllerStyle::ActionSheet,
+        mtm,
+    );
+    let options =
+        rocx_native::json::parse(&options).and_then(|o| o.into_array()).unwrap_or_default();
     for option in options {
         let label = option.get("label").and_then(|l| l.as_str()).unwrap_or("").to_string();
         let own = option.get("value").and_then(|v| v.as_str()).unwrap_or("").to_string();
@@ -474,11 +593,21 @@ fn choose(id: u64, view: &UIView) {
             rocx_native::event(id, "input", &own);
             rocx_native::event(id, "change", &own);
         });
-        let action = UIAlertAction::actionWithTitle_style_handler(Some(&NSString::from_str(&shown)), UIAlertActionStyle::Default, Some(&handler), mtm);
+        let action = UIAlertAction::actionWithTitle_style_handler(
+            Some(&NSString::from_str(&shown)),
+            UIAlertActionStyle::Default,
+            Some(&handler),
+            mtm,
+        );
         action.setEnabled(!disabled);
         sheet.addAction(&action);
     }
-    let cancel = UIAlertAction::actionWithTitle_style_handler(Some(&NSString::from_str("Cancel")), UIAlertActionStyle::Cancel, None, mtm);
+    let cancel = UIAlertAction::actionWithTitle_style_handler(
+        Some(&NSString::from_str("Cancel")),
+        UIAlertActionStyle::Cancel,
+        None,
+        mtm,
+    );
     sheet.addAction(&cancel);
     // On an iPad the sheet points at the select.
     if let Some(popover) = sheet.popoverPresentationController() {
@@ -541,7 +670,12 @@ pub fn keyboard(notification: &NotificationRef) {
         let local = screen.convertRect_fromView(frame, None);
         let bounds = screen.bounds();
         let overlap = (bounds.origin.y + bounds.size.height - local.origin.y).max(0.0);
-        screen.setContentInset(objc2_ui_kit::UIEdgeInsets { top: 0.0, left: 0.0, bottom: overlap, right: 0.0 });
+        screen.setContentInset(objc2_ui_kit::UIEdgeInsets {
+            top: 0.0,
+            left: 0.0,
+            bottom: overlap,
+            right: 0.0,
+        });
     });
 }
 
@@ -558,7 +692,14 @@ pub fn presses(presses: &NSSet<UIPress>, down: bool) -> bool {
         let Some((name, code)) = key_name(&key) else { continue };
         let flags = key.modifierFlags();
         let on = |flag: UIKeyModifierFlags| if flags.contains(flag) { '1' } else { '0' };
-        let value = format!("{}{}{}{}{}{name}\t{code}", on(UIKeyModifierFlags::Shift), on(UIKeyModifierFlags::Control), on(UIKeyModifierFlags::Alternate), on(UIKeyModifierFlags::Command), on(UIKeyModifierFlags::Command));
+        let value = format!(
+            "{}{}{}{}{}{name}\t{code}",
+            on(UIKeyModifierFlags::Shift),
+            on(UIKeyModifierFlags::Control),
+            on(UIKeyModifierFlags::Alternate),
+            on(UIKeyModifierFlags::Command),
+            on(UIKeyModifierFlags::Command)
+        );
         taken |= rocx_native::key(0, if down { "keydown" } else { "keyup" }, &value);
     }
     taken
@@ -597,7 +738,9 @@ fn key_name(key: &objc2_ui_kit::UIKey) -> Option<(String, String)> {
     }
     let flags = key.modifierFlags();
     // What the key types with Shift alone held (⌘K is `k`, as in a browser).
-    let typed = if flags.intersects(UIKeyModifierFlags::Command | UIKeyModifierFlags::Control | UIKeyModifierFlags::Alternate) {
+    let typed = if flags.intersects(
+        UIKeyModifierFlags::Command | UIKeyModifierFlags::Control | UIKeyModifierFlags::Alternate,
+    ) {
         let plain = key.charactersIgnoringModifiers().to_string();
         if flags.contains(UIKeyModifierFlags::Shift) { plain.to_uppercase() } else { plain }
     } else {
@@ -652,7 +795,9 @@ fn run_steps(steps: Vec<String>, at: usize) {
         "tap" => tap_text(&arg),
         "type" => type_into(&arg),
         "enter" => {
-            if let Some(field) = LAST_FIELD.with(|last| last.borrow().clone()).or_else(|| first_field(None)) {
+            if let Some(field) =
+                LAST_FIELD.with(|last| last.borrow().clone()).or_else(|| first_field(None))
+            {
                 field_event(&field, "enter");
             }
         }
@@ -680,7 +825,11 @@ fn tap_text(text: &str) {
     let views = applier::with(|applier| applier.each()).unwrap_or_default();
     // Where the field last typed into is: of several views that say the text (each column's
     // "Add"), the one nearest it.
-    let near = LAST_FIELD.with(|last| last.borrow().as_ref().map(|field| field.convertPoint_toView(CGPoint::new(0.0, 0.0), Some(&stage))));
+    let near = LAST_FIELD.with(|last| {
+        last.borrow()
+            .as_ref()
+            .map(|field| field.convertPoint_toView(CGPoint::new(0.0, 0.0), Some(&stage)))
+    });
     let mut found: Option<(u64, Retained<UIView>)> = None;
     let mut best = (usize::MAX, f64::MAX);
     for (id, _kind, view) in views {
@@ -688,8 +837,13 @@ fn tap_text(text: &str) {
             continue;
         }
         // What the view says, or what VoiceOver says of it (D-161: an `aria-label`).
-        let labelled = MainThreadMarker::new().and_then(|mtm| view.accessibilityLabel(mtm)).map(|label| label.to_string());
-        let Some(said) = applier::said(id).filter(|said| !said.trim().is_empty()).or(labelled) else { continue };
+        let labelled = MainThreadMarker::new()
+            .and_then(|mtm| view.accessibilityLabel(mtm))
+            .map(|label| label.to_string());
+        let Some(said) = applier::said(id).filter(|said| !said.trim().is_empty()).or(labelled)
+        else {
+            continue;
+        };
         let said = said.replace('\u{fffc}', "");
         let said = said.trim();
         if said != text && !said.contains(text) {
@@ -697,7 +851,8 @@ fn tap_text(text: &str) {
         }
         let length = if said == text { 0 } else { said.len() };
         let at = view.convertPoint_toView(CGPoint::new(0.0, 0.0), Some(&stage));
-        let distance = near.map(|near| (at.x - near.x).hypot(at.y - near.y)).unwrap_or(at.y * 10000.0 + at.x);
+        let distance =
+            near.map(|near| (at.x - near.x).hypot(at.y - near.y)).unwrap_or(at.y * 10000.0 + at.x);
         if (length, distance) < best {
             best = (length, distance);
             found = Some((id, view));
@@ -719,7 +874,8 @@ fn tap_text(text: &str) {
     }
     let size = view.bounds().size;
     // At the text's middle character (a link's run inside a paragraph), else the view's centre.
-    let local = applier::point_of(id, text, size.width).unwrap_or(CGPoint::new(size.width / 2.0, size.height / 2.0));
+    let local = applier::point_of(id, text, size.width)
+        .unwrap_or(CGPoint::new(size.width / 2.0, size.height / 2.0));
     let point = view.convertPoint_toView(local, Some(&stage));
     tap_at(&stage, point);
 }
@@ -792,10 +948,29 @@ fn dump() {
         let id = view.tag() as u64;
         if id != 0 && !view.isHidden() {
             let frame = view.convertRect_toView(view.bounds(), Some(stage));
-            let kind = applier::with(|applier| applier.kind(id).map(str::to_string)).flatten().unwrap_or_default();
-            let said = applier::said(id).map(|s| format!(" {:?}", s.chars().take(60).collect::<String>())).unwrap_or_default();
-            let value = view.downcast_ref::<UITextField>().map(|f| format!(" value={:?}", f.text().map(|t| t.to_string()).unwrap_or_default())).unwrap_or_default();
-            log(Level::Info, &format!("rocx-dump: {}#{id} {kind} [{:.0} {:.0} {:.0}x{:.0}]{said}{value}", "  ".repeat(depth), frame.origin.x, frame.origin.y, frame.size.width, frame.size.height));
+            let kind = applier::with(|applier| applier.kind(id).map(str::to_string))
+                .flatten()
+                .unwrap_or_default();
+            let said = applier::said(id)
+                .map(|s| format!(" {:?}", s.chars().take(60).collect::<String>()))
+                .unwrap_or_default();
+            let value = view
+                .downcast_ref::<UITextField>()
+                .map(|f| {
+                    format!(" value={:?}", f.text().map(|t| t.to_string()).unwrap_or_default())
+                })
+                .unwrap_or_default();
+            log(
+                Level::Info,
+                &format!(
+                    "rocx-dump: {}#{id} {kind} [{:.0} {:.0} {:.0}x{:.0}]{said}{value}",
+                    "  ".repeat(depth),
+                    frame.origin.x,
+                    frame.origin.y,
+                    frame.size.width,
+                    frame.size.height
+                ),
+            );
         }
         let children = view.subviews();
         for at in 0..children.count() {

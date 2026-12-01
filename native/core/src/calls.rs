@@ -28,7 +28,11 @@ pub fn call(name: &str, arg: &str) -> bool {
     let field = |key: &str| arg.get(key).and_then(Value::as_str).map(str::to_string);
     match name {
         "go" => {
-            let Some(url) = field("url").filter(|url| url.starts_with('/') && !url.starts_with("//")) else { return false };
+            let Some(url) =
+                field("url").filter(|url| url.starts_with('/') && !url.starts_with("//"))
+            else {
+                return false;
+            };
             crate::nav::navigate(&url, crate::nav::Options { scroll: true, ..Default::default() });
             true
         }
@@ -51,7 +55,9 @@ pub fn call(name: &str, arg: &str) -> bool {
         }
         "focus" | "click" | "reveal" => {
             let Some(selector) = field("selector") else { return false };
-            let Some(found) = engine::with(|engine| first(&engine.dom, &selector)) else { return true };
+            let Some(found) = engine::with(|engine| first(&engine.dom, &selector)) else {
+                return true;
+            };
             match name {
                 "click" => {
                     engine::dispatch(found, "click", "");
@@ -86,7 +92,10 @@ fn by_id(dom: &Dom, id: &str) -> Option<NodeId> {
 /// A target (`/path?a=1&b=2`) without the query's field `drop`.
 fn without(target: &str, drop: &str) -> String {
     let Some((path, query)) = target.split_once('?') else { return target.to_string() };
-    let kept: Vec<&str> = query.split('&').filter(|pair| !pair.is_empty() && pair.split('=').next() != Some(drop)).collect();
+    let kept: Vec<&str> = query
+        .split('&')
+        .filter(|pair| !pair.is_empty() && pair.split('=').next() != Some(drop))
+        .collect();
     if kept.is_empty() { path.to_string() } else { format!("{path}?{}", kept.join("&")) }
 }
 
@@ -120,7 +129,9 @@ fn parse(selector: &str) -> Option<Vec<Compound>> {
                 let inside = &rest[..end];
                 rest = &rest[end + 1..];
                 let (name, value) = match inside.split_once('=') {
-                    Some((name, value)) => (name.trim(), Some(value.trim().trim_matches(['\'', '"']).to_string())),
+                    Some((name, value)) => {
+                        (name.trim(), Some(value.trim().trim_matches(['\'', '"']).to_string()))
+                    }
                     None => (inside.trim(), None),
                 };
                 compound.attributes.push((name.to_string(), value));
@@ -229,7 +240,10 @@ mod tests {
         let chip = parse(".chip[data-post='p 7']").unwrap();
         assert_eq!(chip[0].attributes, vec![("data-post".to_string(), Some("p 7".to_string()))]);
         assert_eq!(parse("#palette-query").unwrap()[0].id.as_deref(), Some("palette-query"));
-        assert_eq!(parse(".timeline timeline-wheel").unwrap()[1].tag.as_deref(), Some("timeline-wheel"));
+        assert_eq!(
+            parse(".timeline timeline-wheel").unwrap()[1].tag.as_deref(),
+            Some("timeline-wheel")
+        );
     }
 
     #[test]

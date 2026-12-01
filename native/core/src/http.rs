@@ -43,33 +43,68 @@ const POOLED: usize = 6;
 
 /// Sends a request on a thread of its own; its answer or why there is none comes back as
 /// `Message::Answer(id, …)`. `retry`: a refused connection is tried again for a while (`connect`).
-pub fn send(id: u64, method: String, url: String, headers: Vec<(String, String)>, body: String, retry: bool) {
+pub fn send(
+    id: u64,
+    method: String,
+    url: String,
+    headers: Vec<(String, String)>,
+    body: String,
+    retry: bool,
+) {
     let made = crate::generation();
     // An app built with no server (D-160): nothing to ask, so no thread and no network.
     if url.starts_with(crate::nav::NO_SERVER) {
-        crate::post(crate::Message::Answer(made, id, Err(format!("{method} {url}: this app has no server"))));
+        crate::post(crate::Message::Answer(
+            made,
+            id,
+            Err(format!("{method} {url}: this app has no server")),
+        ));
         return;
     }
     std::thread::spawn(move || {
         // A form's files are read now, off the main thread (D-139: `controls::expand`).
-        let content_type = headers.iter().find(|(name, _)| name.eq_ignore_ascii_case("content-type")).map(|(_, value)| value.as_str());
+        let content_type = headers
+            .iter()
+            .find(|(name, _)| name.eq_ignore_ascii_case("content-type"))
+            .map(|(_, value)| value.as_str());
         let result = crate::controls::expand(content_type, &body)
             .and_then(|bytes| fetch_bytes(&method, &url, &headers, &bytes, retry))
-            .map(|raw| Answered { status: raw.status, headers: raw.headers, body: String::from_utf8_lossy(&raw.body).into_owned(), url: raw.url, redirected: raw.redirected })
+            .map(|raw| Answered {
+                status: raw.status,
+                headers: raw.headers,
+                body: String::from_utf8_lossy(&raw.body).into_owned(),
+                url: raw.url,
+                redirected: raw.redirected,
+            })
             .map_err(|why| format!("{method} {url}: {why}"));
         crate::post(crate::Message::Answer(made, id, result));
     });
 }
 
 fn now_ms() -> u64 {
-    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|since| since.as_millis() as u64).unwrap_or(0)
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|since| since.as_millis() as u64)
+        .unwrap_or(0)
 }
 
 /// A request, its redirects followed and its cookies kept, as `fetch` makes one: the answer at the
 /// end.
-pub fn fetch(method: &str, url: &str, headers: &[(String, String)], body: &str, retry: bool) -> Result<Answered, String> {
+pub fn fetch(
+    method: &str,
+    url: &str,
+    headers: &[(String, String)],
+    body: &str,
+    retry: bool,
+) -> Result<Answered, String> {
     let raw = fetch_bytes(method, url, headers, body.as_bytes(), retry)?;
-    Ok(Answered { status: raw.status, headers: raw.headers, body: String::from_utf8_lossy(&raw.body).into_owned(), url: raw.url, redirected: raw.redirected })
+    Ok(Answered {
+        status: raw.status,
+        headers: raw.headers,
+        body: String::from_utf8_lossy(&raw.body).into_owned(),
+        url: raw.url,
+        redirected: raw.redirected,
+    })
 }
 
 /// An answer as bytes (an image's, a video's part: D-139), with what `Answered` says beside it.
@@ -84,12 +119,21 @@ pub struct Bytes {
 
 impl Bytes {
     pub fn header(&self, name: &str) -> Option<&str> {
-        self.headers.iter().find(|(each, _)| each.eq_ignore_ascii_case(name)).map(|(_, value)| value.as_str())
+        self.headers
+            .iter()
+            .find(|(each, _)| each.eq_ignore_ascii_case(name))
+            .map(|(_, value)| value.as_str())
     }
 }
 
 /// `fetch` with a body of bytes and the answer's as bytes (D-139: a file's upload, an image).
-pub fn fetch_bytes(method: &str, url: &str, headers: &[(String, String)], body: &[u8], retry: bool) -> Result<Bytes, String> {
+pub fn fetch_bytes(
+    method: &str,
+    url: &str,
+    headers: &[(String, String)],
+    body: &[u8],
+    retry: bool,
+) -> Result<Bytes, String> {
     let mut method = method.to_string();
     let mut url = url.to_string();
     let mut headers = headers.to_vec();
@@ -105,21 +149,42 @@ pub fn fetch_bytes(method: &str, url: &str, headers: &[(String, String)], body: 
         }
         let (status, mut answer_headers, answer_body) = once(&method, &url, &sent, &body, retry)?;
         crate::cookies::from_answer(&url, &answer_headers, now_ms());
-        let location = answer_headers.iter().find(|(name, _)| name == "location").map(|(_, value)| value.clone());
+        let location = answer_headers
+            .iter()
+            .find(|(name, _)| name == "location")
+            .map(|(_, value)| value.clone());
         if let (301 | 302 | 303 | 307 | 308, Some(location)) = (status, location) {
             let at = Url::parse(&url);
-            let next = at.as_ref().and_then(|at| at.join(&location)).ok_or_else(|| format!("a redirect to {location}, which isn't an HTTP URL"))?;
+            let next = at
+                .as_ref()
+                .and_then(|at| at.join(&location))
+                .ok_or_else(|| format!("a redirect to {location}, which isn't an HTTP URL"))?;
             // Another site's (a sign-in with a provider): not followed, but said, as where the answer
             // ended, for a navigation to open it in the system's browser (a page's fetch would be
             // refused there by CORS, and the browser would load it).
             if at.is_some_and(|at| at.origin != next.origin) {
                 let body = unpacked(&mut answer_headers, answer_body)?;
-                return Ok(Bytes { status, headers: answer_headers, body, url: next.href(), redirected: true });
+                return Ok(Bytes {
+                    status,
+                    headers: answer_headers,
+                    body,
+                    url: next.href(),
+                    redirected: true,
+                });
             }
-            if (status == 303 && method != "HEAD") || (matches!(status, 301 | 302) && method == "POST") {
+            if (status == 303 && method != "HEAD")
+                || (matches!(status, 301 | 302) && method == "POST")
+            {
                 method = "GET".into();
                 body.clear();
-                headers.retain(|(name, _)| !["content-type", "content-length", "content-encoding", "content-language", "content-location"].iter().any(|each| name.eq_ignore_ascii_case(each)));
+                headers.retain(|(name, _)| {
+                    ![
+                        "content-type", "content-length", "content-encoding", "content-language",
+                        "content-location",
+                    ]
+                    .iter()
+                    .any(|each| name.eq_ignore_ascii_case(each))
+                });
             }
             url = next.without_hash();
             redirected = true;
@@ -134,7 +199,9 @@ pub fn fetch_bytes(method: &str, url: &str, headers: &[(String, String)], body: 
 /// An answer's body as it was before the server compressed it (`content-encoding: gzip`, which
 /// `fetch_bytes` asks for), its headers saying so no more.
 fn unpacked(headers: &mut Vec<(String, String)>, body: Vec<u8>) -> Result<Vec<u8>, String> {
-    let Some(at) = headers.iter().position(|(name, _)| name == "content-encoding") else { return Ok(body) };
+    let Some(at) = headers.iter().position(|(name, _)| name == "content-encoding") else {
+        return Ok(body);
+    };
     let encoding = headers[at].1.trim().to_ascii_lowercase();
     match encoding.as_str() {
         "" | "identity" => Ok(body),
@@ -142,11 +209,15 @@ fn unpacked(headers: &mut Vec<(String, String)>, body: Vec<u8>) -> Result<Vec<u8
         "gzip" | "x-gzip" if body.is_empty() => Ok(body),
         "gzip" | "x-gzip" => {
             let mut plain = Vec::with_capacity(body.len() * 4);
-            flate2::read::MultiGzDecoder::new(&body[..]).read_to_end(&mut plain).map_err(|why| format!("a gzip answer that doesn't unpack: {why}"))?;
+            flate2::read::MultiGzDecoder::new(&body[..])
+                .read_to_end(&mut plain)
+                .map_err(|why| format!("a gzip answer that doesn't unpack: {why}"))?;
             headers.retain(|(name, _)| name != "content-encoding" && name != "content-length");
             Ok(plain)
         }
-        other => Err(format!("an answer in `{other}`, which the phone doesn't read (it asks for gzip)")),
+        other => {
+            Err(format!("an answer in `{other}`, which the phone doesn't read (it asks for gzip)"))
+        }
     }
 }
 
@@ -183,17 +254,40 @@ fn place(url: &str) -> Result<Place, String> {
         None => (rest, "/"),
     };
     let path = path.split('#').next().unwrap_or("/");
-    let path = if path.is_empty() { "/".to_string() } else if path.starts_with('?') { format!("/{path}") } else { path.to_string() };
-    let has_port = authority.rsplit_once(':').is_some_and(|(_, port)| !port.is_empty() && port.chars().all(|c| c.is_ascii_digit())) && !authority.ends_with(']');
-    let address = if has_port { authority.to_string() } else { format!("{authority}:{}", if secure { 443 } else { 80 }) };
-    let host = if has_port { authority.rsplit_once(':').map_or(authority, |(host, _)| host) } else { authority };
+    let path = if path.is_empty() {
+        "/".to_string()
+    } else if path.starts_with('?') {
+        format!("/{path}")
+    } else {
+        path.to_string()
+    };
+    let has_port = authority
+        .rsplit_once(':')
+        .is_some_and(|(_, port)| !port.is_empty() && port.chars().all(|c| c.is_ascii_digit()))
+        && !authority.ends_with(']');
+    let address = if has_port {
+        authority.to_string()
+    } else {
+        format!("{authority}:{}", if secure { 443 } else { 80 })
+    };
+    let host = if has_port {
+        authority.rsplit_once(':').map_or(authority, |(host, _)| host)
+    } else {
+        authority
+    };
     let host = host.trim_start_matches('[').trim_end_matches(']').to_string();
     Ok(Place { secure, authority: authority.to_string(), host, address, path })
 }
 
 /// One request and its answer, on a kept connection when there is one (sent again on a new one if
 /// the server had closed it).
-fn once(method: &str, url: &str, headers: &[(String, String)], body: &[u8], retry: bool) -> Result<Answer, String> {
+fn once(
+    method: &str,
+    url: &str,
+    headers: &[(String, String)],
+    body: &[u8],
+    retry: bool,
+) -> Result<Answer, String> {
     let place = place(url)?;
     let request = request_bytes(method, &place.authority, &place.path, headers, body, true);
     if let Some(conn) = pooled(&place.key()) {
@@ -222,17 +316,36 @@ fn once(method: &str, url: &str, headers: &[(String, String)], body: &[u8], retr
     }
 }
 
-fn request_text(method: &str, authority: &str, path: &str, headers: &[(String, String)], body: &str, keep: bool) -> String {
-    String::from_utf8_lossy(&request_bytes(method, authority, path, headers, body.as_bytes(), keep)).into_owned()
+fn request_text(
+    method: &str,
+    authority: &str,
+    path: &str,
+    headers: &[(String, String)],
+    body: &str,
+    keep: bool,
+) -> String {
+    String::from_utf8_lossy(&request_bytes(method, authority, path, headers, body.as_bytes(), keep))
+        .into_owned()
 }
 
-fn request_bytes(method: &str, authority: &str, path: &str, headers: &[(String, String)], body: &[u8], keep: bool) -> Vec<u8> {
-    let mut text = format!("{method} {path} HTTP/1.1\r\nhost: {authority}\r\nuser-agent: rocx-native\r\n");
+fn request_bytes(
+    method: &str,
+    authority: &str,
+    path: &str,
+    headers: &[(String, String)],
+    body: &[u8],
+    keep: bool,
+) -> Vec<u8> {
+    let mut text =
+        format!("{method} {path} HTTP/1.1\r\nhost: {authority}\r\nuser-agent: rocx-native\r\n");
     if !keep {
         text.push_str("connection: close\r\n");
     }
     for (name, value) in headers {
-        if name.eq_ignore_ascii_case("host") || name.eq_ignore_ascii_case("content-length") || name.eq_ignore_ascii_case("connection") {
+        if name.eq_ignore_ascii_case("host")
+            || name.eq_ignore_ascii_case("content-length")
+            || name.eq_ignore_ascii_case("connection")
+        {
             continue;
         }
         text.push_str(&format!("{name}: {}\r\n", value.replace(['\r', '\n'], " ")));
@@ -255,11 +368,26 @@ enum Exchange {
 type Answer = (u16, Vec<(String, String)>, Vec<u8>);
 
 /// Sends a request and reads its answer whole; the connection back if another request may use it.
-fn exchange(mut conn: Conn, request: &[u8], method: &str) -> Result<(Answer, Option<Conn>), Exchange> {
+fn exchange(
+    mut conn: Conn,
+    request: &[u8],
+    method: &str,
+) -> Result<(Answer, Option<Conn>), Exchange> {
     conn.socket().set_read_timeout(Some(ANSWER)).ok();
     conn.socket().set_write_timeout(Some(ANSWER)).ok();
     if let Err(why) = conn.write_all(request).and_then(|_| conn.flush()) {
-        return Err(if matches!(why.kind(), std::io::ErrorKind::BrokenPipe | std::io::ErrorKind::ConnectionReset | std::io::ErrorKind::ConnectionAborted) { Exchange::Stale } else { Exchange::Failed(why.to_string()) });
+        return Err(
+            if matches!(
+                why.kind(),
+                std::io::ErrorKind::BrokenPipe
+                    | std::io::ErrorKind::ConnectionReset
+                    | std::io::ErrorKind::ConnectionAborted
+            ) {
+                Exchange::Stale
+            } else {
+                Exchange::Failed(why.to_string())
+            },
+        );
     }
     let mut reader = BufReader::new(conn);
     let head = match read_head(&mut reader) {
@@ -267,19 +395,33 @@ fn exchange(mut conn: Conn, request: &[u8], method: &str) -> Result<(Answer, Opt
         Ok(None) => return Err(Exchange::Stale),
         // A TLS connection the server closed without saying so (no close_notify): rustls says
         // UnexpectedEof where TCP says nothing.
-        Err(why) if matches!(why.kind(), std::io::ErrorKind::ConnectionReset | std::io::ErrorKind::UnexpectedEof) => return Err(Exchange::Stale),
+        Err(why)
+            if matches!(
+                why.kind(),
+                std::io::ErrorKind::ConnectionReset | std::io::ErrorKind::UnexpectedEof
+            ) =>
+        {
+            return Err(Exchange::Stale);
+        }
         Err(why) => return Err(Exchange::Failed(why.to_string())),
     };
     let (version, status, headers) = head;
     let framing = Framing::of(status, &headers, method);
     let body = read_body(&mut reader, &framing).map_err(|why| Exchange::Failed(why.to_string()))?;
-    let closes = version == "HTTP/1.0" || headers.iter().any(|(name, value)| name == "connection" && value.to_ascii_lowercase().contains("close"));
-    let reusable = (!closes && !matches!(framing, Framing::UntilClosed) && reader.buffer().is_empty()).then(|| reader.into_inner());
+    let closes = version == "HTTP/1.0"
+        || headers.iter().any(|(name, value)| {
+            name == "connection" && value.to_ascii_lowercase().contains("close")
+        });
+    let reusable =
+        (!closes && !matches!(framing, Framing::UntilClosed) && reader.buffer().is_empty())
+            .then(|| reader.into_inner());
     Ok(((status, headers, body), reusable))
 }
 
 /// An answer's status line and headers; none if the connection closed before any of it came.
-fn read_head(reader: &mut impl BufRead) -> std::io::Result<Option<(String, u16, Vec<(String, String)>)>> {
+fn read_head(
+    reader: &mut impl BufRead,
+) -> std::io::Result<Option<(String, u16, Vec<(String, String)>)>> {
     loop {
         let mut line = String::new();
         if reader.read_line(&mut line)? == 0 {
@@ -287,7 +429,9 @@ fn read_head(reader: &mut impl BufRead) -> std::io::Result<Option<(String, u16, 
         }
         let mut parts = line.split_whitespace();
         let version = parts.next().unwrap_or("").to_string();
-        let status: u16 = parts.next().and_then(|code| code.parse().ok()).ok_or_else(|| std::io::Error::other(format!("an answer without a status: {}", line.trim())))?;
+        let status: u16 = parts.next().and_then(|code| code.parse().ok()).ok_or_else(|| {
+            std::io::Error::other(format!("an answer without a status: {}", line.trim()))
+        })?;
         let mut headers = Vec::new();
         loop {
             let mut line = String::new();
@@ -323,10 +467,16 @@ impl Framing {
         if method == "HEAD" || status == 204 || status == 304 {
             return Framing::None;
         }
-        if headers.iter().any(|(name, value)| name == "transfer-encoding" && value.to_ascii_lowercase().contains("chunked")) {
+        if headers.iter().any(|(name, value)| {
+            name == "transfer-encoding" && value.to_ascii_lowercase().contains("chunked")
+        }) {
             return Framing::Chunked;
         }
-        match headers.iter().find(|(name, _)| name == "content-length").and_then(|(_, value)| value.parse().ok()) {
+        match headers
+            .iter()
+            .find(|(name, _)| name == "content-length")
+            .and_then(|(_, value)| value.parse().ok())
+        {
             Some(length) => Framing::Length(length),
             None => Framing::UntilClosed,
         }
@@ -371,9 +521,13 @@ impl Chunks {
         }
         let mut line = String::new();
         if reader.read_line(&mut line)? == 0 {
-            return Err(std::io::Error::new(std::io::ErrorKind::UnexpectedEof, "a chunked answer cut off"));
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::UnexpectedEof,
+                "a chunked answer cut off",
+            ));
         }
-        let size = usize::from_str_radix(line.trim().split(';').next().unwrap_or("").trim(), 16).map_err(|_| std::io::Error::other("a chunk's size isn't a number"))?;
+        let size = usize::from_str_radix(line.trim().split(';').next().unwrap_or("").trim(), 16)
+            .map_err(|_| std::io::Error::other("a chunk's size isn't a number"))?;
         if size == 0 {
             // The trailer, to its blank line.
             loop {
@@ -468,15 +622,20 @@ fn open(place: &Place, retry: bool) -> Result<Conn, String> {
 /// TLS over a connected socket: the handshake done now (10 s at most), so a refused certificate
 /// fails here, said plainly and logged, before anything of the request is sent.
 fn secure(mut socket: TcpStream, place: &Place) -> Result<Conn, String> {
-    let name = rustls::pki_types::ServerName::try_from(place.host.clone()).map_err(|_| format!("{}: not a name a certificate can be checked against", place.host))?;
-    let mut tls = rustls::ClientConnection::new(crate::tls::config(), name).map_err(|why| crate::tls::said(&why, &place.host))?;
+    let name = rustls::pki_types::ServerName::try_from(place.host.clone())
+        .map_err(|_| format!("{}: not a name a certificate can be checked against", place.host))?;
+    let mut tls = rustls::ClientConnection::new(crate::tls::config(), name)
+        .map_err(|why| crate::tls::said(&why, &place.host))?;
     socket.set_read_timeout(Some(CONNECT)).ok();
     socket.set_write_timeout(Some(CONNECT)).ok();
     while tls.is_handshaking() {
         if let Err(why) = tls.complete_io(&mut socket) {
             let (said, logged) = crate::tls::said_io(&why, &place.host);
             if let Some(logged) = logged {
-                crate::log(crate::Level::Error, &format!("rocx: https://{}: {logged} (nothing was sent)", place.authority));
+                crate::log(
+                    crate::Level::Error,
+                    &format!("rocx: https://{}: {logged} (nothing was sent)", place.authority),
+                );
             }
             return Err(said);
         }
@@ -487,7 +646,8 @@ fn secure(mut socket: TcpStream, place: &Place) -> Result<Conn, String> {
 /// A connection to the server; refused, tried again for up to 3 s when `retry` (nothing was sent
 /// yet), as a server being restarted (`rocx dev`, a deploy) is back within that.
 fn connect(address: &str, retry: bool) -> Result<TcpStream, String> {
-    let addresses: Vec<SocketAddr> = address.to_socket_addrs().map_err(|why| format!("{address}: {why}"))?.collect();
+    let addresses: Vec<SocketAddr> =
+        address.to_socket_addrs().map_err(|why| format!("{address}: {why}"))?.collect();
     let mut tries = 0;
     loop {
         let mut last = None;
@@ -501,7 +661,9 @@ fn connect(address: &str, retry: bool) -> Result<TcpStream, String> {
             }
         }
         match last {
-            Some(why) if retry && why.kind() == std::io::ErrorKind::ConnectionRefused && tries < 20 => {
+            Some(why)
+                if retry && why.kind() == std::io::ErrorKind::ConnectionRefused && tries < 20 =>
+            {
                 tries += 1;
                 std::thread::sleep(Duration::from_millis(150));
             }
@@ -523,7 +685,9 @@ pub struct Stopper {
 impl Stopper {
     pub fn stop(&self) {
         self.stopped.store(true, Ordering::Relaxed);
-        if let Some(socket) = self.socket.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).take() {
+        if let Some(socket) =
+            self.socket.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).take()
+        {
             let _ = socket.shutdown(std::net::Shutdown::Both);
         }
     }
@@ -540,7 +704,11 @@ pub fn stream(id: u64, url: String, headers: Vec<(String, String)>, stopper: Sto
     let made = crate::generation();
     // An app built with no server (D-160): closed at once, as a stream that can't connect is.
     if url.starts_with(crate::nav::NO_SERVER) {
-        crate::post(crate::Message::Heard(made, id, Heard::Closed(Some(format!("{url}: this app has no server")))));
+        crate::post(crate::Message::Heard(
+            made,
+            id,
+            Heard::Closed(Some(format!("{url}: this app has no server"))),
+        ));
         return;
     }
     std::thread::spawn(move || {
@@ -554,7 +722,12 @@ pub fn stream(id: u64, url: String, headers: Vec<(String, String)>, stopper: Sto
     });
 }
 
-fn read_stream(url: &str, headers: &[(String, String)], stopper: &Stopper, tell: &dyn Fn(Heard)) -> Result<(), String> {
+fn read_stream(
+    url: &str,
+    headers: &[(String, String)],
+    stopper: &Stopper,
+    tell: &dyn Fn(Heard),
+) -> Result<(), String> {
     let mut url = url.to_string();
     for _ in 0..=20 {
         let place = place(&url)?;
@@ -565,7 +738,8 @@ fn read_stream(url: &str, headers: &[(String, String)], stopper: &Stopper, tell:
         let request = request_text("GET", &place.authority, &place.path, &sent, "", false);
         let socket = connect(&place.address, true)?;
         // Held before TLS's handshake, so a stop ends that too.
-        *stopper.socket.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) = socket.try_clone().ok();
+        *stopper.socket.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) =
+            socket.try_clone().ok();
         if stopper.stopped() {
             let _ = socket.shutdown(std::net::Shutdown::Both);
             return Ok(());
@@ -582,19 +756,38 @@ fn read_stream(url: &str, headers: &[(String, String)], stopper: &Stopper, tell:
         // The server says something at least every 15 s (`: beat`): a minute of nothing is a
         // connection that has gone.
         conn.socket().set_read_timeout(Some(Duration::from_secs(60))).ok();
-        conn.write_all(request.as_bytes()).and_then(|_| conn.flush()).map_err(|why| why.to_string())?;
+        conn.write_all(request.as_bytes())
+            .and_then(|_| conn.flush())
+            .map_err(|why| why.to_string())?;
         let mut reader = BufReader::new(conn);
-        let (_, status, answer_headers) = read_head(&mut reader).map_err(|why| why.to_string())?.ok_or("the server closed the connection without an answer")?;
+        let (_, status, answer_headers) = read_head(&mut reader)
+            .map_err(|why| why.to_string())?
+            .ok_or("the server closed the connection without an answer")?;
         crate::cookies::from_answer(&url, &answer_headers, now_ms());
-        if let (301 | 302 | 303 | 307 | 308, Some(location)) = (status, answer_headers.iter().find(|(name, _)| name == "location").map(|(_, value)| value.clone())) {
-            url = Url::parse(&url).and_then(|at| at.join(&location)).ok_or("a redirect that isn't an HTTP URL")?.without_hash();
+        if let (301 | 302 | 303 | 307 | 308, Some(location)) = (
+            status,
+            answer_headers
+                .iter()
+                .find(|(name, _)| name == "location")
+                .map(|(_, value)| value.clone()),
+        ) {
+            url = Url::parse(&url)
+                .and_then(|at| at.join(&location))
+                .ok_or("a redirect that isn't an HTTP URL")?
+                .without_hash();
             continue;
         }
-        let events = answer_headers.iter().any(|(name, value)| name == "content-type" && value.to_ascii_lowercase().starts_with("text/event-stream"));
+        let events = answer_headers.iter().any(|(name, value)| {
+            name == "content-type" && value.to_ascii_lowercase().starts_with("text/event-stream")
+        });
         let framing = Framing::of(status, &answer_headers, "GET");
         if !events {
             let body = read_body(&mut reader, &framing).map_err(|why| why.to_string())?;
-            tell(Heard::Opened { status, events: false, body: String::from_utf8_lossy(&body).into_owned() });
+            tell(Heard::Opened {
+                status,
+                events: false,
+                body: String::from_utf8_lossy(&body).into_owned(),
+            });
             return Ok(());
         }
         tell(Heard::Opened { status, events: true, body: String::new() });
@@ -613,7 +806,9 @@ fn read_stream(url: &str, headers: &[(String, String)], stopper: &Stopper, tell:
                     match reader.read(&mut buffer) {
                         Ok(0) => return Ok(()),
                         // A TLS server that closed without close_notify: the stream's end all the same.
-                        Err(why) if why.kind() == std::io::ErrorKind::UnexpectedEof => return Ok(()),
+                        Err(why) if why.kind() == std::io::ErrorKind::UnexpectedEof => {
+                            return Ok(());
+                        }
                         Ok(read) => buffer[..read].to_vec(),
                         Err(_) if stopper.stopped() => return Ok(()),
                         Err(why) => return Err(why.to_string()),
@@ -662,7 +857,10 @@ impl Events {
                 }
             }
             if !data.is_empty() {
-                out.push((if name.is_empty() { "message".to_string() } else { name }, data.join("\n")));
+                out.push((
+                    if name.is_empty() { "message".to_string() } else { name },
+                    data.join("\n"),
+                ));
             }
         }
     }
@@ -685,10 +883,17 @@ mod tests {
 
     /// `serve`, over TLS when `tls` is given (its origin `https://localhost:<port>`), noting each
     /// connection's handshake: the name the client asked for (SNI) and the protocol agreed (ALPN).
-    fn serve_with(answers: Vec<&'static str>, tls: Option<Arc<rustls::ServerConfig>>) -> (String, Arc<Mutex<Vec<String>>>, Arc<Mutex<Vec<String>>>) {
+    fn serve_with(
+        answers: Vec<&'static str>,
+        tls: Option<Arc<rustls::ServerConfig>>,
+    ) -> (String, Arc<Mutex<Vec<String>>>, Arc<Mutex<Vec<String>>>) {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let port = listener.local_addr().unwrap().port();
-        let origin = if tls.is_some() { format!("https://localhost:{port}") } else { format!("http://127.0.0.1:{port}") };
+        let origin = if tls.is_some() {
+            format!("https://localhost:{port}")
+        } else {
+            format!("http://127.0.0.1:{port}")
+        };
         let heard = Arc::new(Mutex::new(Vec::new()));
         let shaken = Arc::new(Mutex::new(Vec::new()));
         let (noted, hands) = (heard.clone(), shaken.clone());
@@ -698,7 +903,10 @@ mod tests {
                 let Ok(stream) = stream else { return };
                 let stream: Box<dyn Duplex> = match &tls {
                     Some(config) => {
-                        let mut tls = rustls::StreamOwned::new(rustls::ServerConnection::new(config.clone()).unwrap(), stream);
+                        let mut tls = rustls::StreamOwned::new(
+                            rustls::ServerConnection::new(config.clone()).unwrap(),
+                            stream,
+                        );
                         while tls.conn.is_handshaking() {
                             if tls.conn.complete_io(&mut tls.sock).is_err() {
                                 break;
@@ -708,8 +916,15 @@ mod tests {
                             hands.lock().unwrap().push(format!("refused#{connection}"));
                             continue;
                         }
-                        let alpn = tls.conn.alpn_protocol().map(|protocol| String::from_utf8_lossy(protocol).into_owned());
-                        hands.lock().unwrap().push(format!("{}/{}#{connection}", tls.conn.server_name().unwrap_or("-"), alpn.as_deref().unwrap_or("-")));
+                        let alpn = tls
+                            .conn
+                            .alpn_protocol()
+                            .map(|protocol| String::from_utf8_lossy(protocol).into_owned());
+                        hands.lock().unwrap().push(format!(
+                            "{}/{}#{connection}",
+                            tls.conn.server_name().unwrap_or("-"),
+                            alpn.as_deref().unwrap_or("-")
+                        ));
                         Box::new(tls)
                     }
                     None => Box::new(stream),
@@ -730,10 +945,17 @@ mod tests {
                     if head.is_empty() {
                         break;
                     }
-                    let length = head.lines().find_map(|line| line.strip_prefix("content-length: ")).and_then(|n| n.trim().parse().ok()).unwrap_or(0);
+                    let length = head
+                        .lines()
+                        .find_map(|line| line.strip_prefix("content-length: "))
+                        .and_then(|n| n.trim().parse().ok())
+                        .unwrap_or(0);
                     let mut body = vec![0; length];
                     reader.read_exact(&mut body).unwrap();
-                    noted.lock().unwrap().push(format!("{head}{}#{connection}", String::from_utf8_lossy(&body)));
+                    noted
+                        .lock()
+                        .unwrap()
+                        .push(format!("{head}{}#{connection}", String::from_utf8_lossy(&body)));
                     let Some(answer) = answers.next() else { return };
                     if answer == "CLOSE" {
                         break;
@@ -756,7 +978,14 @@ mod tests {
             "HTTP/1.1 308 Permanent Redirect\r\nlocation: /board/\r\ncontent-length: 0\r\n\r\n",
             "HTTP/1.1 200 OK\r\ncontent-type: text/plain\r\ncontent-length: 5\r\n\r\nhello",
         ]);
-        let answer = fetch("POST", &format!("{origin}/auth/dev"), &[("content-type".into(), "application/x-www-form-urlencoded".into())], "email=a%40acme.example", false).unwrap();
+        let answer = fetch(
+            "POST",
+            &format!("{origin}/auth/dev"),
+            &[("content-type".into(), "application/x-www-form-urlencoded".into())],
+            "email=a%40acme.example",
+            false,
+        )
+        .unwrap();
         assert_eq!(answer.status, 200);
         assert_eq!(answer.body, "hello");
         assert!(answer.redirected);
@@ -764,51 +993,106 @@ mod tests {
         let heard = heard.lock().unwrap();
         assert!(heard[0].starts_with("POST /auth/dev HTTP/1.1"), "{}", heard[0]);
         assert!(heard[0].ends_with("email=a%40acme.example#0"));
-        assert!(heard[1].starts_with("GET /board?from=x HTTP/1.1"), "a 303 goes on as a GET: {}", heard[1]);
+        assert!(
+            heard[1].starts_with("GET /board?from=x HTTP/1.1"),
+            "a 303 goes on as a GET: {}",
+            heard[1]
+        );
         assert!(!heard[1].contains("content-type"), "without the body's headers");
-        assert!(heard[1].contains("cookie: session=s1"), "the redirect's cookie is sent: {}", heard[1]);
+        assert!(
+            heard[1].contains("cookie: session=s1"),
+            "the redirect's cookie is sent: {}",
+            heard[1]
+        );
         assert!(heard[2].starts_with("GET /board/ HTTP/1.1"));
-        assert!(heard.iter().all(|each| each.ends_with("#0")), "one connection, kept alive for all three");
+        assert!(
+            heard.iter().all(|each| each.ends_with("#0")),
+            "one connection, kept alive for all three"
+        );
     }
 
     #[test]
     fn a_307_keeps_the_method_and_body() {
-        let (origin, heard) = serve(vec!["HTTP/1.1 307 Temporary Redirect\r\nlocation: /two\r\ncontent-length: 0\r\n\r\n", "HTTP/1.1 201 Created\r\ntransfer-encoding: chunked\r\n\r\n3\r\nabc\r\n2\r\nde\r\n0\r\n\r\n"]);
-        let answer = fetch("POST", &format!("{origin}/one"), &[("content-type".into(), "application/json".into())], "{\"a\":1}", false).unwrap();
+        let (origin, heard) = serve(vec![
+            "HTTP/1.1 307 Temporary Redirect\r\nlocation: /two\r\ncontent-length: 0\r\n\r\n",
+            "HTTP/1.1 201 Created\r\ntransfer-encoding: chunked\r\n\r\n3\r\nabc\r\n2\r\nde\r\n0\r\n\r\n",
+        ]);
+        let answer = fetch(
+            "POST",
+            &format!("{origin}/one"),
+            &[("content-type".into(), "application/json".into())],
+            "{\"a\":1}",
+            false,
+        )
+        .unwrap();
         assert_eq!((answer.status, answer.body.as_str()), (201, "abcde"));
         let heard = heard.lock().unwrap();
-        assert!(heard[1].starts_with("POST /two HTTP/1.1") && heard[1].ends_with("{\"a\":1}#0"), "{}", heard[1]);
+        assert!(
+            heard[1].starts_with("POST /two HTTP/1.1") && heard[1].ends_with("{\"a\":1}#0"),
+            "{}",
+            heard[1]
+        );
     }
 
     #[test]
     fn a_connection_the_server_closed_is_replaced() {
         // The first answer keeps the connection; the server closes it before the second request.
-        let (origin, heard) = serve(vec!["HTTP/1.1 200 OK\r\ncontent-length: 2\r\n\r\nok", "CLOSE", "HTTP/1.1 200 OK\r\ncontent-length: 5\r\n\r\nagain"]);
+        let (origin, heard) = serve(vec![
+            "HTTP/1.1 200 OK\r\ncontent-length: 2\r\n\r\nok",
+            "CLOSE",
+            "HTTP/1.1 200 OK\r\ncontent-length: 5\r\n\r\nagain",
+        ]);
         assert_eq!(fetch("GET", &format!("{origin}/a"), &[], "", false).unwrap().body, "ok");
         assert_eq!(fetch("GET", &format!("{origin}/b"), &[], "", false).unwrap().body, "again");
         let heard = heard.lock().unwrap();
         assert_eq!(heard.len(), 3);
-        assert!(heard[1].ends_with("#0") && heard[2].starts_with("GET /b ") && heard[2].ends_with("#1"), "the second request sent again on a new connection");
+        assert!(
+            heard[1].ends_with("#0") && heard[2].starts_with("GET /b ") && heard[2].ends_with("#1"),
+            "the second request sent again on a new connection"
+        );
     }
 
     #[test]
     fn events_are_parsed_as_they_come() {
         let mut events = Events::default();
         assert_eq!(events.feed(b"event: hello\ndata: s1\n\n: beat\n\nevent: message\r\ndata: /api/live\r\ndata: {\"a\""), vec![("hello".to_string(), "s1".to_string())]);
-        assert_eq!(events.feed(b":1}\r\n\r\ndata: plain\n\n"), vec![("message".to_string(), "/api/live\n{\"a\":1}".to_string()), ("message".to_string(), "plain".to_string())]);
+        assert_eq!(
+            events.feed(b":1}\r\n\r\ndata: plain\n\n"),
+            vec![
+                ("message".to_string(), "/api/live\n{\"a\":1}".to_string()),
+                ("message".to_string(), "plain".to_string())
+            ]
+        );
         assert_eq!(events.feed("data: caf\u{e9}".as_bytes()[..10].as_ref()), vec![]);
-        assert_eq!(events.feed(&"data: caf\u{e9}\n\n".as_bytes()[10..]), vec![("message".to_string(), "caf\u{e9}".to_string())], "a character cut between reads");
+        assert_eq!(
+            events.feed(&"data: caf\u{e9}\n\n".as_bytes()[10..]),
+            vec![("message".to_string(), "caf\u{e9}".to_string())],
+            "a character cut between reads"
+        );
     }
 
     #[test]
     fn a_stream_is_read_as_it_comes() {
-        let (origin, _) = serve(vec!["HTTP/1.1 200 OK\r\ncontent-type: text/event-stream\r\ntransfer-encoding: chunked\r\n\r\n12\r\nevent: a\ndata: 1\n\n\r\n0\r\n\r\n"]);
+        let (origin, _) = serve(vec![
+            "HTTP/1.1 200 OK\r\ncontent-type: text/event-stream\r\ntransfer-encoding: chunked\r\n\r\n12\r\nevent: a\ndata: 1\n\n\r\n0\r\n\r\n",
+        ]);
         let heard = Arc::new(Mutex::new(Vec::new()));
         let noted = heard.clone();
         let stopper = Stopper::default();
-        let ended = read_stream(&format!("{origin}/events"), &[("accept".into(), "text/event-stream".into())], &stopper, &move |each| noted.lock().unwrap().push(each));
+        let ended = read_stream(
+            &format!("{origin}/events"),
+            &[("accept".into(), "text/event-stream".into())],
+            &stopper,
+            &move |each| noted.lock().unwrap().push(each),
+        );
         assert_eq!(ended, Ok(()));
-        assert_eq!(*heard.lock().unwrap(), vec![Heard::Opened { status: 200, events: true, body: String::new() }, Heard::Event { name: "a".into(), data: "1".into() }]);
+        assert_eq!(
+            *heard.lock().unwrap(),
+            vec![
+                Heard::Opened { status: 200, events: true, body: String::new() },
+                Heard::Event { name: "a".into(), data: "1".into() }
+            ]
+        );
     }
 
     #[test]
@@ -833,30 +1117,49 @@ mod tests {
         });
         let answer = fetch("GET", &format!("{origin}/big"), &[], "", false).unwrap();
         assert_eq!(answer.body, body);
-        assert!(!answer.headers.iter().any(|(name, _)| name == "content-encoding" || name == "content-length"), "{:?}", answer.headers);
+        assert!(
+            !answer
+                .headers
+                .iter()
+                .any(|(name, _)| name == "content-encoding" || name == "content-length"),
+            "{:?}",
+            answer.headers
+        );
         assert!(heard.lock().unwrap().contains("accept-encoding: gzip"));
         let mut headers = vec![("content-encoding".to_string(), "br".to_string())];
         assert!(unpacked(&mut headers, b"x".to_vec()).unwrap_err().contains("`br`"));
-        assert!(!request_text("GET", "acme.example", "/rocx/live", &[], "", false).contains("accept-encoding"), "a stream's events come as written");
+        assert!(
+            !request_text("GET", "acme.example", "/rocx/live", &[], "", false)
+                .contains("accept-encoding"),
+            "a stream's events come as written"
+        );
     }
 
     // ---- HTTPS (D-165) ----
 
-    use rcgen::{BasicConstraints, CertificateParams, CertifiedIssuer, DnType, IsCa, KeyPair, KeyUsagePurpose};
+    use rcgen::{
+        BasicConstraints, CertificateParams, CertifiedIssuer, DnType, IsCa, KeyPair,
+        KeyUsagePurpose,
+    };
 
     /// A certificate authority of the tests' own.
     fn authority(name: &str) -> CertifiedIssuer<'static, KeyPair> {
         let mut params = CertificateParams::new(Vec::<String>::new()).unwrap();
         params.is_ca = IsCa::Ca(BasicConstraints::Unconstrained);
         params.distinguished_name.push(DnType::CommonName, name);
-        params.key_usages = vec![KeyUsagePurpose::KeyCertSign, KeyUsagePurpose::CrlSign, KeyUsagePurpose::DigitalSignature];
+        params.key_usages = vec![
+            KeyUsagePurpose::KeyCertSign,
+            KeyUsagePurpose::CrlSign,
+            KeyUsagePurpose::DigitalSignature,
+        ];
         CertifiedIssuer::self_signed(params, KeyPair::generate().unwrap()).unwrap()
     }
 
     /// The authority the app trusts (`tls::trust`, as build.sh's `--trust ca.pem` makes it), made
     /// and trusted once for every test.
     fn trusted() -> &'static CertifiedIssuer<'static, KeyPair> {
-        static TRUSTED: std::sync::OnceLock<CertifiedIssuer<'static, KeyPair>> = std::sync::OnceLock::new();
+        static TRUSTED: std::sync::OnceLock<CertifiedIssuer<'static, KeyPair>> =
+            std::sync::OnceLock::new();
         TRUSTED.get_or_init(|| {
             let made = authority("Acme test authority");
             assert_eq!(crate::tls::trust(made.pem().as_bytes()), Ok(1));
@@ -866,20 +1169,32 @@ mod tests {
 
     /// A server's TLS configuration: a certificate for `names` that `by` signed, valid from a year
     /// ago to a year on unless `expired`.
-    fn server(names: &[&str], by: &CertifiedIssuer<'static, KeyPair>, expired: bool) -> Arc<rustls::ServerConfig> {
-        let mut params = CertificateParams::new(names.iter().map(|name| name.to_string()).collect::<Vec<_>>()).unwrap();
+    fn server(
+        names: &[&str],
+        by: &CertifiedIssuer<'static, KeyPair>,
+        expired: bool,
+    ) -> Arc<rustls::ServerConfig> {
+        let mut params =
+            CertificateParams::new(names.iter().map(|name| name.to_string()).collect::<Vec<_>>())
+                .unwrap();
         let year = 365 * 24 * 3600;
         let now = std::time::SystemTime::now();
-        (params.not_before, params.not_after) = if expired { ((now - Duration::from_secs(2 * year)).into(), (now - Duration::from_secs(year)).into()) } else { ((now - Duration::from_secs(year)).into(), (now + Duration::from_secs(year)).into()) };
+        (params.not_before, params.not_after) = if expired {
+            ((now - Duration::from_secs(2 * year)).into(), (now - Duration::from_secs(year)).into())
+        } else {
+            ((now - Duration::from_secs(year)).into(), (now + Duration::from_secs(year)).into())
+        };
         let key = KeyPair::generate().unwrap();
         let certificate = params.signed_by(&key, by).unwrap();
         let key = rustls::pki_types::PrivateKeyDer::try_from(key.serialize_der()).unwrap();
-        let mut config = rustls::ServerConfig::builder_with_provider(Arc::new(rustls::crypto::ring::default_provider()))
-            .with_safe_default_protocol_versions()
-            .unwrap()
-            .with_no_client_auth()
-            .with_single_cert(vec![certificate.der().clone(), by.der().clone()], key)
-            .unwrap();
+        let mut config = rustls::ServerConfig::builder_with_provider(Arc::new(
+            rustls::crypto::ring::default_provider(),
+        ))
+        .with_safe_default_protocol_versions()
+        .unwrap()
+        .with_no_client_auth()
+        .with_single_cert(vec![certificate.der().clone(), by.der().clone()], key)
+        .unwrap();
         config.alpn_protocols = vec![b"h2".to_vec(), b"http/1.1".to_vec()];
         Arc::new(config)
     }
@@ -887,44 +1202,106 @@ mod tests {
     #[test]
     fn https_is_tls_kept_alive_with_its_name_and_http_1_1() {
         let (origin, heard, shaken) = serve_with(
-            vec!["HTTP/1.1 303 See Other\r\nlocation: /board\r\nset-cookie: session=s1; Path=/; Secure; HttpOnly\r\ncontent-length: 0\r\n\r\n", "HTTP/1.1 200 OK\r\ncontent-type: text/plain\r\ncontent-length: 5\r\n\r\nhello"],
+            vec![
+                "HTTP/1.1 303 See Other\r\nlocation: /board\r\nset-cookie: session=s1; Path=/; Secure; HttpOnly\r\ncontent-length: 0\r\n\r\n",
+                "HTTP/1.1 200 OK\r\ncontent-type: text/plain\r\ncontent-length: 5\r\n\r\nhello",
+            ],
             Some(server(&["localhost"], trusted(), false)),
         );
-        let answer = fetch("POST", &format!("{origin}/auth/dev"), &[("content-type".into(), "application/x-www-form-urlencoded".into())], "email=a%40acme.example", false).unwrap();
-        assert_eq!((answer.status, answer.body.as_str(), answer.url.as_str()), (200, "hello", format!("{origin}/board").as_str()));
+        let answer = fetch(
+            "POST",
+            &format!("{origin}/auth/dev"),
+            &[("content-type".into(), "application/x-www-form-urlencoded".into())],
+            "email=a%40acme.example",
+            false,
+        )
+        .unwrap();
+        assert_eq!(
+            (answer.status, answer.body.as_str(), answer.url.as_str()),
+            (200, "hello", format!("{origin}/board").as_str())
+        );
         let heard = heard.lock().unwrap();
-        assert!(heard[0].starts_with("POST /auth/dev HTTP/1.1") && heard[0].contains(&format!("host: {}", origin.trim_start_matches("https://"))), "{}", heard[0]);
-        assert!(heard[1].starts_with("GET /board HTTP/1.1") && heard[1].contains("cookie: session=s1"), "a Secure cookie goes back over HTTPS: {}", heard[1]);
-        assert!(heard.iter().all(|each| each.ends_with("#0")), "one TLS connection, kept alive for both");
-        assert_eq!(*shaken.lock().unwrap(), vec!["localhost/http/1.1#0".to_string()], "SNI's name, and ALPN's HTTP/1.1");
+        assert!(
+            heard[0].starts_with("POST /auth/dev HTTP/1.1")
+                && heard[0].contains(&format!("host: {}", origin.trim_start_matches("https://"))),
+            "{}",
+            heard[0]
+        );
+        assert!(
+            heard[1].starts_with("GET /board HTTP/1.1") && heard[1].contains("cookie: session=s1"),
+            "a Secure cookie goes back over HTTPS: {}",
+            heard[1]
+        );
+        assert!(
+            heard.iter().all(|each| each.ends_with("#0")),
+            "one TLS connection, kept alive for both"
+        );
+        assert_eq!(
+            *shaken.lock().unwrap(),
+            vec!["localhost/http/1.1#0".to_string()],
+            "SNI's name, and ALPN's HTTP/1.1"
+        );
     }
 
     #[test]
     fn a_tls_connection_the_server_closed_is_replaced() {
-        let (origin, heard, _) = serve_with(vec!["HTTP/1.1 200 OK\r\ncontent-length: 2\r\n\r\nok", "CLOSE", "HTTP/1.1 200 OK\r\ncontent-length: 5\r\n\r\nagain"], Some(server(&["localhost"], trusted(), false)));
+        let (origin, heard, _) = serve_with(
+            vec![
+                "HTTP/1.1 200 OK\r\ncontent-length: 2\r\n\r\nok",
+                "CLOSE",
+                "HTTP/1.1 200 OK\r\ncontent-length: 5\r\n\r\nagain",
+            ],
+            Some(server(&["localhost"], trusted(), false)),
+        );
         assert_eq!(fetch("GET", &format!("{origin}/a"), &[], "", false).unwrap().body, "ok");
         assert_eq!(fetch("GET", &format!("{origin}/b"), &[], "", false).unwrap().body, "again");
         let heard = heard.lock().unwrap();
-        assert!(heard[2].starts_with("GET /b ") && heard[2].ends_with("#1"), "the second request sent again on a new connection: {heard:?}");
+        assert!(
+            heard[2].starts_with("GET /b ") && heard[2].ends_with("#1"),
+            "the second request sent again on a new connection: {heard:?}"
+        );
     }
 
     #[test]
     fn a_stream_is_read_over_tls() {
-        let (origin, _, _) = serve_with(vec!["HTTP/1.1 200 OK\r\ncontent-type: text/event-stream\r\ntransfer-encoding: chunked\r\n\r\n12\r\nevent: a\ndata: 1\n\n\r\n0\r\n\r\n"], Some(server(&["localhost"], trusted(), false)));
+        let (origin, _, _) = serve_with(
+            vec![
+                "HTTP/1.1 200 OK\r\ncontent-type: text/event-stream\r\ntransfer-encoding: chunked\r\n\r\n12\r\nevent: a\ndata: 1\n\n\r\n0\r\n\r\n",
+            ],
+            Some(server(&["localhost"], trusted(), false)),
+        );
         let heard = Arc::new(Mutex::new(Vec::new()));
         let noted = heard.clone();
-        let ended = read_stream(&format!("{origin}/rocx/live"), &[("accept".into(), "text/event-stream".into())], &Stopper::default(), &move |each| noted.lock().unwrap().push(each));
+        let ended = read_stream(
+            &format!("{origin}/rocx/live"),
+            &[("accept".into(), "text/event-stream".into())],
+            &Stopper::default(),
+            &move |each| noted.lock().unwrap().push(each),
+        );
         assert_eq!(ended, Ok(()));
-        assert_eq!(*heard.lock().unwrap(), vec![Heard::Opened { status: 200, events: true, body: String::new() }, Heard::Event { name: "a".into(), data: "1".into() }]);
+        assert_eq!(
+            *heard.lock().unwrap(),
+            vec![
+                Heard::Opened { status: 200, events: true, body: String::new() },
+                Heard::Event { name: "a".into(), data: "1".into() }
+            ]
+        );
     }
 
     #[test]
     fn a_certificate_neither_the_phone_nor_the_app_trusts_is_refused() {
         let stranger = authority("Someone else");
-        let (origin, heard, shaken) = serve_with(vec!["HTTP/1.1 200 OK\r\ncontent-length: 2\r\n\r\nok"], Some(server(&["localhost"], &stranger, false)));
+        let (origin, heard, shaken) = serve_with(
+            vec!["HTTP/1.1 200 OK\r\ncontent-length: 2\r\n\r\nok"],
+            Some(server(&["localhost"], &stranger, false)),
+        );
         trusted();
-        let why = fetch("POST", &format!("{origin}/login"), &[], "password=secret", false).unwrap_err();
-        assert_eq!(why, "localhost's certificate was refused: no certificate authority this phone trusts signed it (a self-signed certificate, or a private authority's)");
+        let why =
+            fetch("POST", &format!("{origin}/login"), &[], "password=secret", false).unwrap_err();
+        assert_eq!(
+            why,
+            "localhost's certificate was refused: no certificate authority this phone trusts signed it (a self-signed certificate, or a private authority's)"
+        );
         std::thread::sleep(Duration::from_millis(50));
         assert!(heard.lock().unwrap().is_empty(), "nothing was sent");
         assert_eq!(*shaken.lock().unwrap(), vec!["refused#0".to_string()]);
@@ -934,32 +1311,63 @@ mod tests {
     #[test]
     fn a_certificate_for_another_name_or_expired_is_refused() {
         let (origin, _, _) = serve_with(vec![], Some(server(&["acme.example"], trusted(), false)));
-        assert_eq!(fetch("GET", &format!("{origin}/"), &[], "", false).unwrap_err(), "localhost's certificate was refused: it is for another name (acme.example)");
+        assert_eq!(
+            fetch("GET", &format!("{origin}/"), &[], "", false).unwrap_err(),
+            "localhost's certificate was refused: it is for another name (acme.example)"
+        );
         let (origin, _, _) = serve_with(vec![], Some(server(&["localhost"], trusted(), true)));
-        assert_eq!(fetch("GET", &format!("{origin}/"), &[], "", false).unwrap_err(), "localhost's certificate was refused: it has expired");
+        assert_eq!(
+            fetch("GET", &format!("{origin}/"), &[], "", false).unwrap_err(),
+            "localhost's certificate was refused: it has expired"
+        );
     }
 
     #[test]
     fn a_plain_server_asked_for_tls_fails_the_handshake() {
         let (plain, _) = serve(vec!["HTTP/1.1 200 OK\r\ncontent-length: 2\r\n\r\nok"]);
-        let why = fetch("GET", &format!("{}/", plain.replace("http://127.0.0.1", "https://localhost")), &[], "", false).unwrap_err();
+        let why = fetch(
+            "GET",
+            &format!("{}/", plain.replace("http://127.0.0.1", "https://localhost")),
+            &[],
+            "",
+            false,
+        )
+        .unwrap_err();
         assert!(why.starts_with("TLS with localhost: "), "{why}");
     }
 
     #[test]
     fn the_apps_own_authorities_must_be_certificates() {
         assert!(crate::tls::trust(b"hello").is_err());
-        assert!(crate::tls::trust(b"-----BEGIN CERTIFICATE-----\nAAAA\n-----END CERTIFICATE-----\n").is_err());
+        assert!(
+            crate::tls::trust(b"-----BEGIN CERTIFICATE-----\nAAAA\n-----END CERTIFICATE-----\n")
+                .is_err()
+        );
     }
 
     #[test]
     fn urls_are_placed_with_their_schemes_port() {
         let at = place("https://acme.example/a?b=1#c").unwrap();
-        assert_eq!((at.secure, at.authority.as_str(), at.host.as_str(), at.address.as_str(), at.path.as_str()), (true, "acme.example", "acme.example", "acme.example:443", "/a?b=1"));
+        assert_eq!(
+            (
+                at.secure,
+                at.authority.as_str(),
+                at.host.as_str(),
+                at.address.as_str(),
+                at.path.as_str()
+            ),
+            (true, "acme.example", "acme.example", "acme.example:443", "/a?b=1")
+        );
         let at = place("http://[::1]:8140?x").unwrap();
-        assert_eq!((at.secure, at.host.as_str(), at.address.as_str(), at.path.as_str()), (false, "::1", "[::1]:8140", "/?x"));
+        assert_eq!(
+            (at.secure, at.host.as_str(), at.address.as_str(), at.path.as_str()),
+            (false, "::1", "[::1]:8140", "/?x")
+        );
         let at = place("https://[::1]").unwrap();
-        assert_eq!((at.host.as_str(), at.address.as_str(), at.key()), ("::1", "[::1]:443", "https://[::1]:443".to_string()));
+        assert_eq!(
+            (at.host.as_str(), at.address.as_str(), at.key()),
+            ("::1", "[::1]:443", "https://[::1]:443".to_string())
+        );
         assert!(place("ftp://acme.example/").is_err());
     }
 
@@ -976,6 +1384,10 @@ mod tests {
     fn a_public_sites_certificate_is_checked_by_the_platform() {
         let answer = fetch("GET", "https://roc-solid.github.io/", &[], "", false).unwrap();
         assert_eq!(answer.status, 200);
-        assert!(answer.body.contains("Roc Solid"), "{}", &answer.body[..200.min(answer.body.len())]);
+        assert!(
+            answer.body.contains("Roc Solid"),
+            "{}",
+            &answer.body[..200.min(answer.body.len())]
+        );
     }
 }

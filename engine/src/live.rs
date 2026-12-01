@@ -111,11 +111,12 @@ fn random_id(platform: &dyn crate::Platform) -> String {
 fn tab(live: &mut Live, platform: &dyn crate::Platform) -> String {
     // A browser keeps it for the tab (sessionStorage: a reload keeps it).
     if live.tab.is_empty() {
-        live.tab = platform.stored("rocx-tab").filter(|kept| !kept.is_empty()).unwrap_or_else(|| {
-            let id = random_id(platform);
-            platform.store("rocx-tab", Some(&id));
-            id
-        });
+        live.tab =
+            platform.stored("rocx-tab").filter(|kept| !kept.is_empty()).unwrap_or_else(|| {
+                let id = random_id(platform);
+                platform.store("rocx-tab", Some(&id));
+                id
+            });
     }
     live.tab.clone()
 }
@@ -124,7 +125,9 @@ fn encode(text: &str) -> String {
     let mut out = String::new();
     for byte in text.bytes() {
         match byte {
-            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => out.push(byte as char),
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => {
+                out.push(byte as char)
+            }
             _ => out.push_str(&format!("%{byte:02X}")),
         }
     }
@@ -135,16 +138,24 @@ fn encode(text: &str) -> String {
 
 /// `Endpoint.listen!(url, handler)` (`listenTo`): the stream read, its handler run for each event.
 pub fn listen(url: String, runner: crate::abi::RocErasedCallable) {
-    let held = engine::live_keep(runner, false).unwrap_or_else(|_| unreachable!("a listen! is kept whether or not something owns it"));
+    let held = engine::live_keep(runner, false)
+        .unwrap_or_else(|_| unreachable!("a listen! is kept whether or not something owns it"));
     let full = engine::with(|engine| engine.full_url(&url));
     engine::with(|engine| {
-        engine.live.listening.insert(held.id, Listening { kept: held.kept, scope: held.scope, owner: held.owner, url: url.clone() });
+        engine.live.listening.insert(
+            held.id,
+            Listening { kept: held.kept, scope: held.scope, owner: held.owner, url: url.clone() },
+        );
     });
     engine::platform().stream(held.id, &full, &[("accept".into(), "text/event-stream".into())]);
 }
 
 fn listen_heard(id: u64, heard: Heard) {
-    let found = engine::with(|engine| engine.live.listening.get(&id).map(|listening| (listening.kept, listening.scope.clone(), listening.owner, listening.url.clone())));
+    let found = engine::with(|engine| {
+        engine.live.listening.get(&id).map(|listening| {
+            (listening.kept, listening.scope.clone(), listening.owner, listening.url.clone())
+        })
+    });
     let Some((kept, scope, owner, url)) = found else { return };
     log(Level::Debug, &format!("rocx: {url} heard {heard:?}"));
     let (said, done) = match heard {
@@ -161,8 +172,13 @@ fn listen_heard(id: u64, heard: Heard) {
                 (format!("{{\"Event\":{}}}", json::quoted(&data)), false)
             }
         }
-        Heard::Closed(None) => (format!("{{\"Failed\":{}}}", json::quoted("the stream was cut off before it ended")), true),
-        Heard::Closed(Some(why)) => (format!("{{\"Failed\":{}}}", json::quoted(&format!("{url}: {why}"))), true),
+        Heard::Closed(None) => (
+            format!("{{\"Failed\":{}}}", json::quoted("the stream was cut off before it ended")),
+            true,
+        ),
+        Heard::Closed(Some(why)) => {
+            (format!("{{\"Failed\":{}}}", json::quoted(&format!("{url}: {why}"))), true)
+        }
     };
     if engine::with(|engine| engine.has_kept(kept)) {
         engine::handle(kept, said, scope, owner, None, None);
@@ -200,7 +216,9 @@ pub fn subscribe(url: String, runner: crate::abi::RocErasedCallable) -> Result<(
         Ok(held) => held,
         Err(runner) => {
             crate::roc::release(runner);
-            return Err(format!("Endpoint.subscribe!({url}) is called in a component, a computation or an effect, not in a handler: nothing would end it"));
+            return Err(format!(
+                "Endpoint.subscribe!({url}) is called in a component, a computation or an effect, not in a handler: nothing would end it"
+            ));
         }
     };
     engine::with(|engine| {
@@ -217,11 +235,22 @@ pub fn subscribe(url: String, runner: crate::abi::RocErasedCallable) -> Result<(
             channel.ended.as_ref().map(|ended| format!("{{\"Ended\":{ended}}}"))
         };
         let open = channel.open;
-        live.subscribers.insert(held.id, Subscriber { kept: held.kept, url: url.clone(), scope: held.scope, owner: held.owner, queue: VecDeque::new() });
+        live.subscribers.insert(
+            held.id,
+            Subscriber {
+                kept: held.kept,
+                url: url.clone(),
+                scope: held.scope,
+                owner: held.owner,
+                queue: VecDeque::new(),
+            },
+        );
         match told {
             Some(told) => live.told.push((held.id, told)),
             // A new subscriber to a channel the stream has open: its resync again.
-            None if open => post(live, format!("{{\"channel\":{},\"resync\":true}}", json::quoted(&url)), None),
+            None if open => {
+                post(live, format!("{{\"channel\":{},\"resync\":true}}", json::quoted(&url)), None)
+            }
             None => {}
         }
         if fresh {
@@ -252,14 +281,24 @@ fn unsubscribe(id: u64) {
 
 /// `Endpoint.say!(url, json)`: for the next post.
 pub fn say(url: String, said: String) {
-    engine::with(|engine| post(&mut engine.live, format!("{{\"channel\":{},\"message\":{said}}}", json::quoted(&url)), None));
+    engine::with(|engine| {
+        post(
+            &mut engine.live,
+            format!("{{\"channel\":{},\"message\":{said}}}", json::quoted(&url)),
+            None,
+        )
+    });
 }
 
 /// `Endpoint.resync!(url)`: asked of the server, if the channel is open.
 pub fn resync(url: String) {
     engine::with(|engine| {
         if engine.live.channels.get(&url).is_some_and(|channel| channel.open) {
-            post(&mut engine.live, format!("{{\"channel\":{},\"resync\":true}}", json::quoted(&url)), None);
+            post(
+                &mut engine.live,
+                format!("{{\"channel\":{},\"resync\":true}}", json::quoted(&url)),
+                None,
+            );
         }
     });
 }
@@ -319,10 +358,18 @@ fn follow() {
             stream.urls.insert(url.clone());
         }
         for url in dropped {
-            post(live, format!("{{\"channel\":{},\"unsubscribe\":true}}", json::quoted(&url)), Some(id));
+            post(
+                live,
+                format!("{{\"channel\":{},\"unsubscribe\":true}}", json::quoted(&url)),
+                Some(id),
+            );
         }
         for url in added {
-            post(live, format!("{{\"channel\":{},\"subscribe\":true}}", json::quoted(&url)), Some(id));
+            post(
+                live,
+                format!("{{\"channel\":{},\"subscribe\":true}}", json::quoted(&url)),
+                Some(id),
+            );
         }
         None
     });
@@ -344,12 +391,21 @@ fn open(urls: BTreeSet<String>) {
             channel.refused = None;
             channel.ended = None;
         }
-        let query: Vec<String> = core::iter::once(format!("tab={}", encode(&tab))).chain(urls.iter().map(|url| format!("c={}", encode(url)))).collect();
+        let query: Vec<String> = core::iter::once(format!("tab={}", encode(&tab)))
+            .chain(urls.iter().map(|url| format!("c={}", encode(url))))
+            .collect();
         live.stream = Some(Stream { id, urls, opened: platform.now(), said: None, legacy: false });
         (id, engine.full_url(&format!("/rocx/live?{}", query.join("&"))))
     });
     log(Level::Info, "rocx: the channels' stream opened (/rocx/live)");
-    engine::platform().stream(id, &url, &[("accept".into(), "text/event-stream".into()), ("cache-control".into(), "no-store".into())]);
+    engine::platform().stream(
+        id,
+        &url,
+        &[
+            ("accept".into(), "text/event-stream".into()),
+            ("cache-control".into(), "no-store".into()),
+        ],
+    );
 }
 
 fn stream_heard(heard: Heard) {
@@ -367,7 +423,10 @@ fn stream_heard(heard: Heard) {
             }
         }
         Heard::Event { name, data } => {
-            let (url, said) = data.split_once('\n').map(|(url, said)| (url.to_string(), said.to_string())).unwrap_or((data.clone(), String::new()));
+            let (url, said) = data
+                .split_once('\n')
+                .map(|(url, said)| (url.to_string(), said.to_string()))
+                .unwrap_or((data.clone(), String::new()));
             if name == "hello" {
                 engine::with(|engine| {
                     if let Some(stream) = engine.live.stream.as_mut() {
@@ -403,14 +462,20 @@ fn dropped(why: String) {
         let stream = live.stream.take()?;
         platform.stop_stream(stream.id);
         live.drops = if platform.now() - stream.opened >= STEADY { 0 } else { live.drops + 1 };
-        let doubled = live.first_wait.unwrap_or(FIRST_WAIT).saturating_mul(1u64 << live.drops.saturating_sub(1).min(16));
+        let doubled = live
+            .first_wait
+            .unwrap_or(FIRST_WAIT)
+            .saturating_mul(1u64 << live.drops.saturating_sub(1).min(16));
         let jitter = 1.0 + (random_id(&*platform).as_bytes()[0] as f64 % 16.0) / 64.0;
         live.retrying = true;
         live.retry_timer = Some(timer);
         Some((timer, ((doubled.min(MOST_WAIT)) as f64 * jitter) as u64))
     });
     let Some((timer, wait)) = wait else { return };
-    log(Level::Info, &format!("rocx: the channels' stream dropped ({why}): opened again in {wait} ms"));
+    log(
+        Level::Info,
+        &format!("rocx: the channels' stream dropped ({why}): opened again in {wait} ms"),
+    );
     engine::platform().timer(timer, wait, false);
 }
 
@@ -443,10 +508,14 @@ fn give_up() {
         if let Some(stream) = live.stream.take() {
             engine.platform.stop_stream(stream.id);
         }
-        live.unavailable = Some((404, "no server answers channels here (a static copy of the site?)".into()));
+        live.unavailable =
+            Some((404, "no server answers channels here (a static copy of the site?)".into()));
         live.subscribers.keys().copied().collect::<Vec<u64>>()
     });
-    let told = format!("{{\"Refused\":[404,{}]}}", json::quoted("no server answers channels here (a static copy of the site?)"));
+    let told = format!(
+        "{{\"Refused\":[404,{}]}}",
+        json::quoted("no server answers channels here (a static copy of the site?)")
+    );
     for subscriber in subscribers {
         deliver(subscriber, told.clone());
     }
@@ -474,14 +543,24 @@ fn dispatch(kind: &str, url: &str, said: &str) {
             "message" => format!("{{\"Message\":{}}}", json::quoted(said)),
             "refused" => {
                 let refusal = json::parse(said);
-                let status = refusal.as_ref().and_then(|value| value.get("status")).and_then(Value::as_u64).unwrap_or(0);
-                let why = refusal.as_ref().and_then(|value| value.get("why")).and_then(Value::as_str).unwrap_or("").to_string();
+                let status = refusal
+                    .as_ref()
+                    .and_then(|value| value.get("status"))
+                    .and_then(Value::as_u64)
+                    .unwrap_or(0);
+                let why = refusal
+                    .as_ref()
+                    .and_then(|value| value.get("why"))
+                    .and_then(Value::as_str)
+                    .unwrap_or("")
+                    .to_string();
                 channel.refused = Some((status, why.clone()));
                 format!("{{\"Refused\":[{status},{}]}}", json::quoted(&why))
             }
             "ended" => {
                 channel.open = false;
-                let ended = if json::parse(said).is_some() { said.to_string() } else { json::quoted(said) };
+                let ended =
+                    if json::parse(said).is_some() { said.to_string() } else { json::quoted(said) };
                 channel.ended = Some(ended.clone());
                 format!("{{\"Ended\":{ended}}}")
             }
@@ -523,24 +602,47 @@ fn send() {
         let platform = engine.platform.clone();
         let live = &mut engine.live;
         let current = live.stream.as_ref().map(|stream| stream.id);
-        let items: Vec<(String, Option<u64>)> = core::mem::take(&mut live.outbox).into_iter().filter(|(_, stream)| stream.is_none() || *stream == current).collect();
+        let items: Vec<(String, Option<u64>)> = core::mem::take(&mut live.outbox)
+            .into_iter()
+            .filter(|(_, stream)| stream.is_none() || *stream == current)
+            .collect();
         if items.is_empty() {
             return;
         }
         let said = live.stream.as_ref().and_then(|stream| stream.said.clone());
-        let query = format!("tab={}{}", encode(&tab(live, &*platform)), said.map(|said| format!("&stream={}", encode(&said))).unwrap_or_default());
-        let body = format!("[{}]", items.iter().map(|(item, _)| item.as_str()).collect::<Vec<_>>().join(","));
+        let query = format!(
+            "tab={}{}",
+            encode(&tab(live, &*platform)),
+            said.map(|said| format!("&stream={}", encode(&said))).unwrap_or_default()
+        );
+        let body = format!(
+            "[{}]",
+            items.iter().map(|(item, _)| item.as_str()).collect::<Vec<_>>().join(",")
+        );
         let url = engine.full_url(&format!("/rocx/live/send?{query}"));
-        engine.ask(Asked::LiveSend(items, current), "POST", url, vec![("content-type".into(), "application/json".into())], body);
+        engine.ask(
+            Asked::LiveSend(items, current),
+            "POST",
+            url,
+            vec![("content-type".into(), "application/json".into())],
+            body,
+        );
     });
 }
 
 /// The post's answer (`Hub.send`'s): refusals said, a stream the server doesn't know replaced, and
 /// the stream closed once nothing is left to subscribe to.
-pub fn sent(items: Vec<(String, Option<u64>)>, stream: Option<u64>, result: Result<Answered, String>) {
+pub fn sent(
+    items: Vec<(String, Option<u64>)>,
+    stream: Option<u64>,
+    result: Result<Answered, String>,
+) {
     match result {
         Ok(answer) if answer.status == 200 => {
-            let refused = json::parse(&answer.body).and_then(|body| body.get("refused").cloned()).and_then(Value::into_array).unwrap_or_default();
+            let refused = json::parse(&answer.body)
+                .and_then(|body| body.get("refused").cloned())
+                .and_then(Value::into_array)
+                .unwrap_or_default();
             for each in refused {
                 let index = each.get("index").and_then(Value::as_u64).unwrap_or(0) as usize;
                 let status = each.get("status").and_then(Value::as_u64).unwrap_or(0);
@@ -548,7 +650,8 @@ pub fn sent(items: Vec<(String, Option<u64>)>, stream: Option<u64>, result: Resu
                 let Some((item, named)) = items.get(index) else { continue };
                 if named.is_some() && status == 404 {
                     // The stream it named has ended (or the server never had it): a new one.
-                    let current = engine::with(|engine| engine.live.stream.as_ref().map(|stream| stream.id));
+                    let current =
+                        engine::with(|engine| engine.live.stream.as_ref().map(|stream| stream.id));
                     if current == stream && stream.is_some() {
                         engine::with(|engine| {
                             if let Some(old) = engine.live.stream.take() {
@@ -558,15 +661,28 @@ pub fn sent(items: Vec<(String, Option<u64>)>, stream: Option<u64>, result: Resu
                         });
                     }
                 } else {
-                    let channel = json::parse(item).and_then(|item| item.get("channel").and_then(Value::as_str).map(str::to_string)).unwrap_or_default();
-                    log(Level::Warn, &format!("rocx: {channel} refused what was said: {status} {why}"));
+                    let channel = json::parse(item)
+                        .and_then(|item| {
+                            item.get("channel").and_then(Value::as_str).map(str::to_string)
+                        })
+                        .unwrap_or_default();
+                    log(
+                        Level::Warn,
+                        &format!("rocx: {channel} refused what was said: {status} {why}"),
+                    );
                 }
             }
         }
         Ok(answer) if answer.status == 404 || answer.status == 405 => engine::with(|engine| {
-            engine.live.unavailable.get_or_insert((404, "no server answers channels here (a static copy of the site?)".into()));
+            engine.live.unavailable.get_or_insert((
+                404,
+                "no server answers channels here (a static copy of the site?)".into(),
+            ));
         }),
-        Ok(answer) if answer.status >= 300 => log(Level::Warn, &format!("rocx: what was said wasn't heard: {} {}", answer.status, answer.body)),
+        Ok(answer) if answer.status >= 300 => log(
+            Level::Warn,
+            &format!("rocx: what was said wasn't heard: {} {}", answer.status, answer.body),
+        ),
         // Offline: what was said is lost, as it would be if the tab closed.
         _ => {}
     }

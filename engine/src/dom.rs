@@ -51,7 +51,12 @@ pub enum Kind {
     /// are its skeleton's: an element made, or a copy of a template, allocates no text of its own.
     /// `order`: the markup's order of its attributes, class and style, where its storage's isn't
     /// (one with computed attributes, flags, or class or style parts: `Dom::set_order`).
-    Element { tag: Rc<str>, attrs: Vec<(Rc<str>, Rc<str>)>, styles: Vec<(String, String)>, order: Option<Box<Order>> },
+    Element {
+        tag: Rc<str>,
+        attrs: Vec<(Rc<str>, Rc<str>)>,
+        styles: Vec<(String, String)>,
+        order: Option<Box<Order>>,
+    },
     Text(String),
     /// A range's marker, and what the server writes in it (`<!--x-->`: `Label`).
     Comment(Label),
@@ -175,14 +180,41 @@ impl Dom {
     }
 
     pub fn new(recording: bool) -> Dom {
-        let mut dom = Dom { nodes: Vec::new(), root: 0, recording, ops: Vec::new(), texts: Vec::new(), freed: Vec::new(), spare: Vec::new(), unsent: Vec::new(), unsent_from: usize::MAX, unsent_to: 0, quiet: false, sent: Vec::new(), names: HashSet::default(), version: 0, links_changed: false };
+        let mut dom = Dom {
+            nodes: Vec::new(),
+            root: 0,
+            recording,
+            ops: Vec::new(),
+            texts: Vec::new(),
+            freed: Vec::new(),
+            spare: Vec::new(),
+            unsent: Vec::new(),
+            unsent_from: usize::MAX,
+            unsent_to: 0,
+            quiet: false,
+            sent: Vec::new(),
+            names: HashSet::default(),
+            version: 0,
+            links_changed: false,
+        };
         dom.root = dom.element("rocx-root");
         dom
     }
 
     fn add(&mut self, kind: Kind) -> NodeId {
         self.version += 1;
-        let node = Node { kind: Kind::Comment(""), parent: None, first: None, last: None, prev: None, next: None, gone: false, named: false, changed: self.version, inside: self.version };
+        let node = Node {
+            kind: Kind::Comment(""),
+            parent: None,
+            first: None,
+            last: None,
+            prev: None,
+            next: None,
+            gone: false,
+            named: false,
+            changed: self.version,
+            inside: self.version,
+        };
         let id = match self.spare.pop() {
             Some(id) => {
                 self.nodes[id] = node;
@@ -338,7 +370,9 @@ impl Dom {
                 let ones = (!(bits >> first)).trailing_zeros() as usize;
                 let (start, end) = (base + first, base + first + ones);
                 match open {
-                    Some(_) if start - open_end <= 64 && self.nodes[open_end..start].iter().all(|node| node.gone) => {}
+                    Some(_)
+                        if start - open_end <= 64
+                            && self.nodes[open_end..start].iter().all(|node| node.gone) => {}
                     Some(at) => {
                         runs.extend_from_slice(&[at as u32, (open_end - at) as u32]);
                         open = Some(start);
@@ -429,7 +463,10 @@ impl Dom {
             core::mem::swap(&mut self.spare, &mut self.freed);
             return;
         }
-        let (mut old, mut new) = (core::mem::take(&mut self.spare).into_iter().peekable(), self.freed.drain(..).peekable());
+        let (mut old, mut new) = (
+            core::mem::take(&mut self.spare).into_iter().peekable(),
+            self.freed.drain(..).peekable(),
+        );
         let mut merged = Vec::with_capacity(old.len() + new.len());
         while let (Some(&a), Some(&b)) = (old.peek(), new.peek()) {
             merged.push(if a > b { old.next() } else { new.next() }.unwrap_or_default());
@@ -478,7 +515,12 @@ impl Dom {
 
     /// The same, its tag kept already (`name`): a template's copy looks nothing up.
     pub fn element_named(&mut self, tag: &Rc<str>) -> NodeId {
-        self.add(Kind::Element { tag: tag.clone(), attrs: Vec::new(), styles: Vec::new(), order: None })
+        self.add(Kind::Element {
+            tag: tag.clone(),
+            attrs: Vec::new(),
+            styles: Vec::new(),
+            order: None,
+        })
     }
 
     /// A tag or an attribute's name, kept once: the same text, shared.
@@ -609,9 +651,16 @@ impl Dom {
             // into the root, which the page has as the document (or a test's container), and takes
             // only comments into.
             let before = before.filter(|&before| self.nodes[before].parent == Some(parent));
-            let whole = self.recording && !self.quiet && parent != self.root && self.nodes[node].first.is_some();
+            let whole = self.recording
+                && !self.quiet
+                && parent != self.root
+                && self.nodes[node].first.is_some();
             if whole {
-                self.op(5, &[parent as u32, node as u32, before.map_or(u32::MAX, |before| before as u32)], &[]);
+                self.op(
+                    5,
+                    &[parent as u32, node as u32, before.map_or(u32::MAX, |before| before as u32)],
+                    &[],
+                );
                 self.quiet = true;
             }
             while let Some(child) = self.nodes[node].first {
@@ -632,7 +681,11 @@ impl Dom {
         self.unlink(node);
         // A `before` that isn't `parent`'s child puts the node last, as it always has here.
         let before = before.filter(|&before| self.nodes[before].parent == Some(parent));
-        self.op(5, &[parent as u32, node as u32, before.map_or(u32::MAX, |before| before as u32)], &[]);
+        self.op(
+            5,
+            &[parent as u32, node as u32, before.map_or(u32::MAX, |before| before as u32)],
+            &[],
+        );
         let prev = match before {
             Some(before) => self.nodes[before].prev,
             None => self.nodes[parent].last,
@@ -736,7 +789,9 @@ impl Dom {
 
     pub fn attr(&self, node: NodeId, name: &str) -> Option<&str> {
         match &self.nodes[node].kind {
-            Kind::Element { attrs, .. } => attrs.iter().find(|(named, _)| &**named == name).map(|(_, value)| &**value),
+            Kind::Element { attrs, .. } => {
+                attrs.iter().find(|(named, _)| &**named == name).map(|(_, value)| &**value)
+            }
             _ => None,
         }
     }
@@ -785,12 +840,15 @@ impl Dom {
     }
 
     pub fn has_class(&self, node: NodeId, name: &str) -> bool {
-        self.attr(node, "class").is_some_and(|classes| classes.split_whitespace().any(|class| class == name))
+        self.attr(node, "class")
+            .is_some_and(|classes| classes.split_whitespace().any(|class| class == name))
     }
 
     pub fn toggle_class(&mut self, node: NodeId, name: &str, on: bool) {
         // A `class:name` of the markup's: its part on or off, the class written in the markup's order.
-        let part = self.order_mut(node).and_then(|order| order.classes.iter_mut().find(|part| part.name.as_deref() == Some(name)));
+        let part = self.order_mut(node).and_then(|order| {
+            order.classes.iter_mut().find(|part| part.name.as_deref() == Some(name))
+        });
         if let Some(part) = part {
             if part.on == on {
                 return;
@@ -799,7 +857,8 @@ impl Dom {
             self.compose_class(node);
             return;
         }
-        let mut classes: Vec<String> = self.attr(node, "class").unwrap_or("").split_whitespace().map(str::to_string).collect();
+        let mut classes: Vec<String> =
+            self.attr(node, "class").unwrap_or("").split_whitespace().map(str::to_string).collect();
         let has = classes.iter().any(|class| class == name);
         if on && !has {
             classes.push(name.to_string());
@@ -813,7 +872,11 @@ impl Dom {
 
     pub fn style(&self, node: NodeId, name: &str) -> &str {
         match &self.nodes[node].kind {
-            Kind::Element { styles, .. } => styles.iter().find(|(named, _)| named == name).map(|(_, value)| value.as_str()).unwrap_or(""),
+            Kind::Element { styles, .. } => styles
+                .iter()
+                .find(|(named, _)| named == name)
+                .map(|(_, value)| value.as_str())
+                .unwrap_or(""),
             _ => "",
         }
     }
@@ -866,7 +929,11 @@ impl Dom {
     /// A computed `class={…}`'s text now (`always`: written even empty); whether the element has
     /// such a part (else the caller keeps its class itself).
     pub fn set_class_part(&mut self, node: NodeId, text: &str) -> bool {
-        let Some(part) = self.order_mut(node).and_then(|order| order.classes.iter_mut().find(|part| part.name.is_none() && part.computed)) else { return false };
+        let Some(part) = self.order_mut(node).and_then(|order| {
+            order.classes.iter_mut().find(|part| part.name.is_none() && part.computed)
+        }) else {
+            return false;
+        };
         if part.text == text && part.on == (part.always || !text.is_empty()) {
             return true;
         }
@@ -878,7 +945,12 @@ impl Dom {
 
     /// A computed `style={…}`'s text now, for the style the server writes (`style_text`).
     pub fn set_style_part(&mut self, node: NodeId, text: &str) {
-        if let Some(StylePart::Whole { text: at, .. }) = self.order_mut(node).and_then(|order| order.styles.iter_mut().find(|part| matches!(part, StylePart::Whole { computed: true, .. }))) {
+        if let Some(StylePart::Whole { text: at, .. }) = self.order_mut(node).and_then(|order| {
+            order
+                .styles
+                .iter_mut()
+                .find(|part| matches!(part, StylePart::Whole { computed: true, .. }))
+        }) {
             at.clear();
             at.push_str(text);
         }
@@ -894,11 +966,24 @@ impl Dom {
     /// added another way.
     fn compose_class_without(&mut self, node: NodeId, was: &str) {
         let Some(order) = self.order(node) else { return };
-        let shown: Vec<&str> = order.classes.iter().filter(|part| part.on).map(|part| part.text.as_str()).collect();
+        let shown: Vec<&str> =
+            order.classes.iter().filter(|part| part.on).map(|part| part.text.as_str()).collect();
         let any = !shown.is_empty();
         let mut whole = shown.join(" ");
-        let known = |name: &str| was.split_whitespace().any(|each| each == name) || order.classes.iter().any(|part| part.text.split_whitespace().any(|each| each == name));
-        let foreign: Vec<String> = self.attr(node, "class").unwrap_or("").split_whitespace().filter(|name| !known(name)).map(str::to_string).collect();
+        let known = |name: &str| {
+            was.split_whitespace().any(|each| each == name)
+                || order
+                    .classes
+                    .iter()
+                    .any(|part| part.text.split_whitespace().any(|each| each == name))
+        };
+        let foreign: Vec<String> = self
+            .attr(node, "class")
+            .unwrap_or("")
+            .split_whitespace()
+            .filter(|name| !known(name))
+            .map(str::to_string)
+            .collect();
         for name in &foreign {
             if !whole.is_empty() {
                 whole.push(' ');
@@ -919,18 +1004,23 @@ impl Dom {
     /// as it is, a `style:name` as `name: value`), then any set another way, `; ` between; "" for
     /// none.
     pub fn style_text(&self, node: NodeId) -> String {
-        let Kind::Element { attrs, styles, order, .. } = &self.nodes[node].kind else { return String::new() };
+        let Kind::Element { attrs, styles, order, .. } = &self.nodes[node].kind else {
+            return String::new();
+        };
         let mut parts: Vec<String> = Vec::new();
         let mut named: Vec<&str> = Vec::new();
         match order.as_deref() {
             Some(order) if !order.styles.is_empty() => {
                 for part in &order.styles {
                     match part {
-                        StylePart::Whole { text, .. } if !text.is_empty() => parts.push(text.clone()),
+                        StylePart::Whole { text, .. } if !text.is_empty() => {
+                            parts.push(text.clone())
+                        }
                         StylePart::Whole { .. } => {}
                         StylePart::Named(name) => {
                             named.push(name);
-                            if let Some((_, value)) = styles.iter().find(|(each, _)| each == &**name)
+                            if let Some((_, value)) =
+                                styles.iter().find(|(each, _)| each == &**name)
                                 && !value.is_empty()
                             {
                                 parts.push(format!("{name}: {value}"));
@@ -974,7 +1064,10 @@ impl Dom {
         let set: Vec<Rc<str>> = attrs.iter().map(|(name, _)| name.clone()).collect();
         let styled = !styles.is_empty();
         let wanted = self.attributes(node);
-        if !styled && wanted.len() == set.len() && wanted.iter().zip(&set).all(|((name, _), each)| name == each) {
+        if !styled
+            && wanted.len() == set.len()
+            && wanted.iter().zip(&set).all(|((name, _), each)| name == each)
+        {
             return;
         }
         for name in set.iter().map(|name| &**name).chain(styled.then_some("style")) {
@@ -1008,7 +1101,10 @@ impl Dom {
         }
         let style = self.style_text(node);
         if !style.is_empty() {
-            out.push((self.names.get("style").cloned().unwrap_or_else(|| Rc::from("style")), Some(style)));
+            out.push((
+                self.names.get("style").cloned().unwrap_or_else(|| Rc::from("style")),
+                Some(style),
+            ));
         }
         out
     }
@@ -1110,12 +1206,31 @@ mod tests {
         // `<a href={…} class:on={…} title="t" class="link" hidden style:color={…} style="margin: 0">`,
         // set as the engine sets them: written ones first, computed ones after.
         let order = Order {
-            attrs: vec![(dom.name("href"), false), (dom.name("title"), false), (dom.name("hidden"), true)],
-            classes: vec![
-                ClassPart { name: Some(dom.name("on")), computed: true, text: "on".into(), on: false, always: false },
-                ClassPart { name: None, computed: false, text: "link".into(), on: true, always: true },
+            attrs: vec![
+                (dom.name("href"), false),
+                (dom.name("title"), false),
+                (dom.name("hidden"), true),
             ],
-            styles: vec![StylePart::Named(dom.name("color")), StylePart::Whole { computed: false, text: "margin: 0".into(), always: true }],
+            classes: vec![
+                ClassPart {
+                    name: Some(dom.name("on")),
+                    computed: true,
+                    text: "on".into(),
+                    on: false,
+                    always: false,
+                },
+                ClassPart {
+                    name: None,
+                    computed: false,
+                    text: "link".into(),
+                    on: true,
+                    always: true,
+                },
+            ],
+            styles: vec![
+                StylePart::Named(dom.name("color")),
+                StylePart::Whole { computed: false, text: "margin: 0".into(), always: true },
+            ],
         };
         dom.set_attr(a, "title", "t");
         dom.set_attr(a, "hidden", "");
@@ -1126,7 +1241,10 @@ mod tests {
         dom.toggle_class(a, "on", true);
         let mut out = String::new();
         written(&dom, a, &mut out);
-        assert_eq!(out, "<a class=\"on link\" href=\"/x\" title=\"t\" hidden style=\"color: red; margin: 0\"></a>");
+        assert_eq!(
+            out,
+            "<a class=\"on link\" href=\"/x\" title=\"t\" hidden style=\"color: red; margin: 0\"></a>"
+        );
         // Off and on again: back in its place, not last; a class a script added stays after.
         dom.toggle_class(a, "on", false);
         assert_eq!(dom.attr(a, "class"), Some("link"));
@@ -1147,8 +1265,20 @@ mod tests {
         let order = Order {
             attrs: Vec::new(),
             classes: vec![
-                ClassPart { name: Some(dom.name("big")), computed: false, text: "big".into(), on: true, always: false },
-                ClassPart { name: None, computed: true, text: String::new(), on: false, always: false },
+                ClassPart {
+                    name: Some(dom.name("big")),
+                    computed: false,
+                    text: "big".into(),
+                    on: true,
+                    always: false,
+                },
+                ClassPart {
+                    name: None,
+                    computed: true,
+                    text: String::new(),
+                    on: false,
+                    always: false,
+                },
             ],
             styles: Vec::new(),
         };
@@ -1226,7 +1356,8 @@ mod tests {
         // Their ids are used again, the least first, once the batch is over.
         dom.ops.clear();
         dom.recycle();
-        let gone: Vec<NodeId> = (0..dom.nodes.len()).filter(|&id| dom.is_gone(id)).take(2).collect();
+        let gone: Vec<NodeId> =
+            (0..dom.nodes.len()).filter(|&id| dom.is_gone(id)).take(2).collect();
         assert_eq!([dom.text("y"), dom.text("z")], [gone[0], gone[1]]);
     }
 
@@ -1257,7 +1388,11 @@ mod tests {
         dom.flush_frees();
         assert_eq!(dom.ops[0], 15, "one CLEAR");
         let runs = free_runs(&dom.ops[9..]);
-        assert_eq!(runs.iter().map(|(_, count)| *count).sum::<u32>(), 20, "the page told of all twenty nodes: {runs:?}");
+        assert_eq!(
+            runs.iter().map(|(_, count)| *count).sum::<u32>(),
+            20,
+            "the page told of all twenty nodes: {runs:?}"
+        );
         // The document lets go of them later: nothing told again, the named ones given back, and
         // their ids used again only after that.
         dom.ops.clear();

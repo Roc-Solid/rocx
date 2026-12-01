@@ -31,11 +31,27 @@ impl Spec {
         let hidden = value
             .get("h")
             .and_then(Value::as_array)
-            .map(|pairs| pairs.iter().filter_map(|pair| Some((pair.as_array()?.first()?.as_str()?.to_string(), pair.as_array()?.get(1)?.as_str()?.to_string()))).collect())
+            .map(|pairs| {
+                pairs
+                    .iter()
+                    .filter_map(|pair| {
+                        Some((
+                            pair.as_array()?.first()?.as_str()?.to_string(),
+                            pair.as_array()?.get(1)?.as_str()?.to_string(),
+                        ))
+                    })
+                    .collect()
+            })
             .unwrap_or_default();
         let number = |name: &str| value.get(name).and_then(Value::as_u64).map(|n| n as f64);
         let text = |name: &str| value.get(name).and_then(Value::as_str).unwrap_or("").to_string();
-        Spec { hidden, ms: number("ms").unwrap_or(200.0), delay: number("delay").unwrap_or(0.0), easing: text("easing"), origin: text("origin") }
+        Spec {
+            hidden,
+            ms: number("ms").unwrap_or(200.0),
+            delay: number("delay").unwrap_or(0.0),
+            easing: text("easing"),
+            origin: text("origin"),
+        }
     }
 
     /// Its hidden style as declarations over the element's own: its origin too.
@@ -67,7 +83,9 @@ pub(super) fn keeping_inside(release: impl FnOnce()) {
 /// An element's transition (`way`: in, out, both or move), from the markup or a computation.
 pub(super) fn set_transition(element: NodeId, way: &str, spec: &Value) {
     if !MOTION {
-        return with(|engine| left_out(engine, "motion", "transitions (transition:in, out, both and move)"));
+        return with(|engine| {
+            left_out(engine, "motion", "transitions (transition:in, out, both and move)")
+        });
     }
     let spec = Spec::of(spec);
     with(|engine| {
@@ -100,7 +118,13 @@ pub(super) fn transitioned(range: Range, outs: bool) -> Vec<NodeId> {
         if !engine.animates {
             return found;
         }
-        fn visit(engine: &Engine, first: Option<NodeId>, end: Option<NodeId>, outs: bool, found: &mut Vec<NodeId>) {
+        fn visit(
+            engine: &Engine,
+            first: Option<NodeId>,
+            end: Option<NodeId>,
+            outs: bool,
+            found: &mut Vec<NodeId>,
+        ) {
             let mut at = first;
             while let Some(node) = at {
                 if Some(node) == end {
@@ -112,7 +136,9 @@ pub(super) fn transitioned(range: Range, outs: bool) -> Vec<NodeId> {
                 }
                 if engine.dom.tag(node).is_some() {
                     let own = engine.motions.get(&node);
-                    if own.is_some_and(|own| if outs { own.leave.is_some() } else { own.enter.is_some() }) {
+                    if own.is_some_and(
+                        |own| if outs { own.leave.is_some() } else { own.enter.is_some() },
+                    ) {
                         found.push(node);
                     }
                     visit(engine, engine.dom.first_child(node), None, outs, found);
@@ -224,7 +250,14 @@ pub fn frames_new(runner: Callable) -> Result<(), String> {
         }
         let (scope, owner) = (engine.current_scope(), engine.owner());
         let component = component_of(engine, owner);
-        engine.frames.push(FrameListener { runner: id, scope, owner, component, shown: false, last: None });
+        engine.frames.push(FrameListener {
+            runner: id,
+            scope,
+            owner,
+            component,
+            shown: false,
+            last: None,
+        });
         false
     });
     if refused {
@@ -249,7 +282,10 @@ fn component_of(engine: &Engine, owner: Option<u64>) -> Option<u64> {
 
 /// A frame handler's component's first element, once its markup is built.
 fn first_of(engine: &Engine, listener: &FrameListener) -> Option<NodeId> {
-    listener.component.and_then(|component| engine.comps.get(&component)).and_then(|component| component.first)
+    listener
+        .component
+        .and_then(|component| engine.comps.get(&component))
+        .and_then(|component| component.first)
 }
 
 /// The element a frame handler is named by: its component's first, while it is on the page.
@@ -274,14 +310,21 @@ pub fn frame(now: f64) -> (bool, bool) {
                 return false;
             }
             if !listener.shown {
-                if first_of(engine, listener).is_some_and(|element| !engine.dom.connected(element)) {
+                if first_of(engine, listener).is_some_and(|element| !engine.dom.connected(element))
+                {
                     return true;
                 }
                 listener.shown = true;
             }
-            let ms = listener.last.map(|last| (now - last).clamp(0.0, 100.0)).unwrap_or(1000.0 / 60.0);
+            let ms =
+                listener.last.map(|last| (now - last).clamp(0.0, 100.0)).unwrap_or(1000.0 / 60.0);
             listener.last = Some(now);
-            due.push((listener.runner, format!("{}", (ms * 1000.0 + 0.5) as u64), listener.scope.clone(), listener.owner));
+            due.push((
+                listener.runner,
+                format!("{}", (ms * 1000.0 + 0.5) as u64),
+                listener.scope.clone(),
+                listener.owner,
+            ));
             true
         });
         engine.frames = frames;
@@ -298,10 +341,21 @@ pub fn frame(now: f64) -> (bool, bool) {
 /// read before `frame` runs them, each handler's component's first element, while it is on the page
 /// (a handler whose component has none, or whose first element left, is run unnamed).
 pub fn frame_elements() -> Vec<NodeId> {
-    with(|engine| engine.frames.iter().filter(|listener| engine.kept.contains_key(&listener.runner)).filter_map(|listener| named(engine, listener)).collect())
+    with(|engine| {
+        engine
+            .frames
+            .iter()
+            .filter(|listener| engine.kept.contains_key(&listener.runner))
+            .filter_map(|listener| named(engine, listener))
+            .collect()
+    })
 }
 
 /// Whether anything wants the display's frames (`on_frame!`).
 pub fn wants_frames() -> bool {
-    FRAMES && started() && with(|engine| engine.frames.iter().any(|listener| engine.kept.contains_key(&listener.runner)))
+    FRAMES
+        && started()
+        && with(|engine| {
+            engine.frames.iter().any(|listener| engine.kept.contains_key(&listener.runner))
+        })
 }

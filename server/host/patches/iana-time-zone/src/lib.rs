@@ -29,7 +29,9 @@ impl std::error::Error for GetTimezoneError {
 impl std::fmt::Display for GetTimezoneError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            GetTimezoneError::FailedParsingString => f.write_str("GetTimezoneError::FailedParsingString"),
+            GetTimezoneError::FailedParsingString => {
+                f.write_str("GetTimezoneError::FailedParsingString")
+            }
             GetTimezoneError::IoError(error) => error.fmt(f),
             GetTimezoneError::OsError => f.write_str("OsError"),
         }
@@ -49,7 +51,10 @@ pub fn get_timezone() -> Result<String, GetTimezoneError> {
 
 /// What /etc/localtime links to, after its zoneinfo directory.
 fn localtime() -> Result<String, GetTimezoneError> {
-    let target = read_link("/etc/localtime")?.into_os_string().into_string().map_err(|_| GetTimezoneError::FailedParsingString)?;
+    let target = read_link("/etc/localtime")?
+        .into_os_string()
+        .into_string()
+        .map_err(|_| GetTimezoneError::FailedParsingString)?;
     match target.rsplit_once("zoneinfo/") {
         Some((_, zone)) if !zone.is_empty() => Ok(zone.to_string()),
         _ => Err(GetTimezoneError::FailedParsingString),

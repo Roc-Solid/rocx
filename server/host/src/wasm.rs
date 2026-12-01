@@ -42,7 +42,10 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Condvar, LazyLock, Mutex};
 use std::time::{Duration, Instant, SystemTime};
-use wasmtime::{Caller, Config, Engine, Error, Linker, Memory, Module, Store, StoreLimits, StoreLimitsBuilder, TypedFunc};
+use wasmtime::{
+    Caller, Config, Engine, Error, Linker, Memory, Module, Store, StoreLimits, StoreLimitsBuilder,
+    TypedFunc,
+};
 
 /// What one request may compute (wasmtime's fuel: about an instruction each).
 const FUEL: u64 = 20_000_000_000;
@@ -136,8 +139,20 @@ struct Project {
 impl Project {
     fn open(dir: &Path) -> Result<Project, String> {
         fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
-        let main = OpenOptions::new().read(true).write(true).create(true).truncate(false).open(dir.join("app.db")).map_err(|e| format!("{}: {e}", dir.display()))?;
-        Ok(Project { main, journal_path: dir.join("app.db-journal"), journal: Mutex::new(None), locks: Mutex::new(Locks::default()), freed: Condvar::new() })
+        let main = OpenOptions::new()
+            .read(true)
+            .write(true)
+            .create(true)
+            .truncate(false)
+            .open(dir.join("app.db"))
+            .map_err(|e| format!("{}: {e}", dir.display()))?;
+        Ok(Project {
+            main,
+            journal_path: dir.join("app.db-journal"),
+            journal: Mutex::new(None),
+            locks: Mutex::new(Locks::default()),
+            freed: Condvar::new(),
+        })
     }
 
     /// SQLite's lock protocol for holder `who` at `held`, asking for `level`. A reader asking for
@@ -220,7 +235,15 @@ impl Project {
             if !create && !self.journal_path.exists() {
                 return None;
             }
-            *j = Some(OpenOptions::new().read(true).write(true).create(true).truncate(false).open(&self.journal_path).ok()?);
+            *j = Some(
+                OpenOptions::new()
+                    .read(true)
+                    .write(true)
+                    .create(true)
+                    .truncate(false)
+                    .open(&self.journal_path)
+                    .ok()?,
+            );
         }
         j.as_ref().map(f)
     }
@@ -263,7 +286,8 @@ struct Instance {
 
 impl Instance {
     fn out(&mut self) -> Result<Vec<u8>, Error> {
-        let (p, l) = (self.out_ptr.call(&mut self.store, ())?, self.out_len.call(&mut self.store, ())?);
+        let (p, l) =
+            (self.out_ptr.call(&mut self.store, ())?, self.out_len.call(&mut self.store, ())?);
         Ok(self.memory.data(&self.store).get(p as usize..(p + l) as usize).unwrap_or(&[]).to_vec())
     }
 
@@ -271,7 +295,12 @@ impl Instance {
     /// or why there is none. `Err` of the outer result: the instance trapped, and is done.
     fn request(&mut self, asked: &Asked) -> Result<Result<Answered, String>, Error> {
         let mut fields = Vec::new();
-        for field in [asked.method.as_bytes(), asked.target.as_bytes(), asked.headers.as_bytes(), &asked.body] {
+        for field in [
+            asked.method.as_bytes(),
+            asked.target.as_bytes(),
+            asked.headers.as_bytes(),
+            &asked.body,
+        ] {
             fields.extend_from_slice(&(field.len() as u32).to_le_bytes());
             fields.extend_from_slice(field);
         }
@@ -291,8 +320,14 @@ impl Instance {
             parts.push(out[at + 4..at + 4 + n].to_vec());
             at += 4 + n;
         }
-        let text = |i: usize| parts.get(i).map(|p| String::from_utf8_lossy(p).into_owned()).unwrap_or_default();
-        Ok(Ok(Answered { status: text(0).parse().unwrap_or(500), headers: text(1), body: parts.get(2).cloned().unwrap_or_default() }))
+        let text = |i: usize| {
+            parts.get(i).map(|p| String::from_utf8_lossy(p).into_owned()).unwrap_or_default()
+        };
+        Ok(Ok(Answered {
+            status: text(0).parse().unwrap_or(500),
+            headers: text(1),
+            body: parts.get(2).cloned().unwrap_or_default(),
+        }))
     }
 }
 
@@ -344,22 +379,33 @@ fn runner() -> Result<Runner, String> {
     let ticker = engine.clone();
     std::thread::Builder::new()
         .name("rocx-wasm-epoch".into())
-        .spawn(move || loop {
-            std::thread::sleep(TICK);
-            ticker.increment_epoch();
+        .spawn(move || {
+            loop {
+                std::thread::sleep(TICK);
+                ticker.increment_epoch();
+            }
         })
         .map_err(|e| e.to_string())?;
     std::thread::Builder::new()
         .name("rocx-wasm-sweep".into())
-        .spawn(move || loop {
-            std::thread::sleep(SWEEP);
-            if let Ok(runner) = RUNNER.as_ref() {
-                sweep(runner);
+        .spawn(move || {
+            loop {
+                std::thread::sleep(SWEEP);
+                if let Ok(runner) = RUNNER.as_ref() {
+                    sweep(runner);
+                }
             }
         })
         .map_err(|e| e.to_string())?;
     let linker = imports(&engine).map_err(|e| format!("wasm: {e}"))?;
-    Ok(Runner { engine, linker, modules: Mutex::default(), projects: Mutex::default(), slots: Mutex::default(), freed: Condvar::new() })
+    Ok(Runner {
+        engine,
+        linker,
+        modules: Mutex::default(),
+        projects: Mutex::default(),
+        slots: Mutex::default(),
+        freed: Condvar::new(),
+    })
 }
 
 /// Whether a space's instance goes: idle (not answering a request) and unused for `INSTANCE_IDLE`.
@@ -370,9 +416,17 @@ fn instance_goes(now: Instant, busy: bool, used: Instant) -> bool {
 /// Which modules to unload, with why, given each one's path, when it was last asked for, and
 /// whether a space has an instance of it (`live`): each with no instance unused for `MODULE_IDLE`;
 /// then, while more than `MODULES_MAX` stay loaded, the least recently used with no instance.
-fn modules_to_unload(now: Instant, modules: &[(PathBuf, Instant, bool)]) -> Vec<(PathBuf, &'static str)> {
-    let mut going: Vec<(PathBuf, &'static str)> = modules.iter().filter(|(_, used, live)| !live && now.saturating_duration_since(*used) >= MODULE_IDLE).map(|(path, _, _)| (path.clone(), "unused")).collect();
-    let mut rest: Vec<&(PathBuf, Instant, bool)> = modules.iter().filter(|(path, _, _)| !going.iter().any(|(gone, _)| gone == path)).collect();
+fn modules_to_unload(
+    now: Instant,
+    modules: &[(PathBuf, Instant, bool)],
+) -> Vec<(PathBuf, &'static str)> {
+    let mut going: Vec<(PathBuf, &'static str)> = modules
+        .iter()
+        .filter(|(_, used, live)| !live && now.saturating_duration_since(*used) >= MODULE_IDLE)
+        .map(|(path, _, _)| (path.clone(), "unused"))
+        .collect();
+    let mut rest: Vec<&(PathBuf, Instant, bool)> =
+        modules.iter().filter(|(path, _, _)| !going.iter().any(|(gone, _)| gone == path)).collect();
     rest.sort_by_key(|(_, used, _)| *used);
     let mut left = rest.len();
     for (path, _, live) in rest {
@@ -414,12 +468,22 @@ fn sweep(runner: &Runner) {
     };
     for (module, data, bytes, instance) in asleep {
         drop(instance);
-        crate::logging::info("wasm: an idle instance let go of", &[("module", Value::from(module.display().to_string())), ("data", Value::from(data.display().to_string())), ("memory_bytes", Value::from(bytes as u64))]);
+        crate::logging::info(
+            "wasm: an idle instance let go of",
+            &[
+                ("module", Value::from(module.display().to_string())),
+                ("data", Value::from(data.display().to_string())),
+                ("memory_bytes", Value::from(bytes as u64)),
+            ],
+        );
     }
     let mut unloaded = Vec::new();
     {
         let mut modules = runner.modules.lock().unwrap_or_else(|p| p.into_inner());
-        let known: Vec<(PathBuf, Instant, bool)> = modules.iter().map(|(path, loaded)| (path.clone(), loaded.used, live.contains(path))).collect();
+        let known: Vec<(PathBuf, Instant, bool)> = modules
+            .iter()
+            .map(|(path, loaded)| (path.clone(), loaded.used, live.contains(path)))
+            .collect();
         for (path, why) in modules_to_unload(now, &known) {
             if let Some(loaded) = modules.remove(&path) {
                 unloaded.push((path, why, loaded));
@@ -428,20 +492,30 @@ fn sweep(runner: &Runner) {
     }
     for (path, why, loaded) in unloaded {
         drop(loaded);
-        crate::logging::info("wasm: a module unloaded", &[("module", Value::from(path.display().to_string())), ("why", Value::from(why))]);
+        crate::logging::info(
+            "wasm: a module unloaded",
+            &[("module", Value::from(path.display().to_string())), ("why", Value::from(why))],
+        );
     }
     let closed: Vec<PathBuf> = {
         let mut projects = runner.projects.lock().unwrap_or_else(|p| p.into_inner());
         // A request about to use a directory takes it from this list, under this lock, so none can
         // be between the count and the close.
-        let idle: Vec<PathBuf> = projects.iter().filter(|(_, project)| directory_closes(Arc::strong_count(project))).map(|(path, _)| path.clone()).collect();
+        let idle: Vec<PathBuf> = projects
+            .iter()
+            .filter(|(_, project)| directory_closes(Arc::strong_count(project)))
+            .map(|(path, _)| path.clone())
+            .collect();
         for path in &idle {
             projects.remove(path);
         }
         idle
     };
     for data in closed {
-        crate::logging::info("wasm: a directory closed", &[("data", Value::from(data.display().to_string()))]);
+        crate::logging::info(
+            "wasm: a directory closed",
+            &[("data", Value::from(data.display().to_string()))],
+        );
     }
 }
 
@@ -450,7 +524,8 @@ fn sweep(runner: &Runner) {
 pub fn precompile(input: &Path, output: &Path) -> Result<(), String> {
     let engine = Engine::new(&config()).map_err(|e| format!("wasm: {e}"))?;
     let bytes = fs::read(input).map_err(|e| format!("{}: {e}", input.display()))?;
-    let compiled = engine.precompile_module(&bytes).map_err(|e| format!("{}: {e}", input.display()))?;
+    let compiled =
+        engine.precompile_module(&bytes).map_err(|e| format!("{}: {e}", input.display()))?;
     fs::write(output, compiled).map_err(|e| format!("{}: {e}", output.display()))
 }
 
@@ -458,7 +533,9 @@ pub fn precompile(input: &Path, output: &Path) -> Result<(), String> {
 /// else compiled.
 fn module_of(runner: &Runner, path: &str) -> Result<(PathBuf, SystemTime, Module), String> {
     let module_path = fs::canonicalize(path).map_err(|e| format!("{path}: {e}"))?;
-    let version = fs::metadata(&module_path).and_then(|m| m.modified()).map_err(|e| format!("{path}: {e}"))?;
+    let version = fs::metadata(&module_path)
+        .and_then(|m| m.modified())
+        .map_err(|e| format!("{path}: {e}"))?;
     let mut modules = runner.modules.lock().unwrap_or_else(|p| p.into_inner());
     if let Some(loaded) = modules.get_mut(&module_path)
         && loaded.version == version
@@ -479,8 +556,17 @@ fn module_of(runner: &Runner, path: &str) -> Result<(PathBuf, SystemTime, Module
         Module::from_file(&runner.engine, &module_path)
     }
     .map_err(|e| format!("{path}: {e}"))?;
-    crate::logging::info(if precompiled { "wasm: loaded" } else { "wasm: compiled" }, &[("module", Value::from(path.to_string())), ("duration_ms", Value::from(started.elapsed().as_millis() as u64))]);
-    modules.insert(module_path.clone(), Loaded { version, module: module.clone(), used: Instant::now() });
+    crate::logging::info(
+        if precompiled { "wasm: loaded" } else { "wasm: compiled" },
+        &[
+            ("module", Value::from(path.to_string())),
+            ("duration_ms", Value::from(started.elapsed().as_millis() as u64)),
+        ],
+    );
+    modules.insert(
+        module_path.clone(),
+        Loaded { version, module: module.clone(), used: Instant::now() },
+    );
     Ok((module_path, version, module))
 }
 
@@ -503,13 +589,21 @@ fn project_of(runner: &Runner, data: &str) -> Result<(PathBuf, Arc<Project>), St
 /// Migrates directory `data` for module `module` (`Wasm.migrate!`): the module's platform starts
 /// in an instance of its own (`rocx_migrate`: its checks, its migrations), which is then let go of.
 /// Blocks: run it on a thread for blocking work.
-pub fn migrate(module: &str, data: &str, http: Vec<String>, runtime: tokio::runtime::Handle) -> Result<(), String> {
+pub fn migrate(
+    module: &str,
+    data: &str,
+    http: Vec<String>,
+    runtime: tokio::runtime::Handle,
+) -> Result<(), String> {
     let runner = RUNNER.as_ref().map_err(Clone::clone)?;
     let (_, version, compiled) = module_of(runner, module)?;
     let (_, project) = project_of(runner, data)?;
     let mut instance = instantiate(runner, &compiled, version, project, module, http, runtime)?;
     let failed = |e: Error| format!("{module}: its migrations stopped: {}", stopped(&e));
-    let step: TypedFunc<(), i32> = instance.instance.get_typed_func(&mut instance.store, MIGRATE).map_err(|e| format!("{module}: {e}"))?;
+    let step: TypedFunc<(), i32> = instance
+        .instance
+        .get_typed_func(&mut instance.store, MIGRATE)
+        .map_err(|e| format!("{module}: {e}"))?;
     if step.call(&mut instance.store, ()).map_err(failed)? != DONE {
         let why = instance.out().map_err(failed)?;
         return Err(format!("{module}: its migrations failed: {}", String::from_utf8_lossy(&why)));
@@ -547,7 +641,11 @@ impl Drop for Taken<'_> {
 
 /// Takes the space's instance for a request: at once if it is free (none yet, `None`, or the idle
 /// one, unless it runs an older build of the module), else after waiting for it, up to `WAIT`.
-fn take(runner: &Runner, key: (PathBuf, PathBuf), version: SystemTime) -> Result<(Taken<'_>, Option<Instance>), Refused> {
+fn take(
+    runner: &Runner,
+    key: (PathBuf, PathBuf),
+    version: SystemTime,
+) -> Result<(Taken<'_>, Option<Instance>), Refused> {
     let kept = claim(&runner.slots, &runner.freed, &key, version, Instant::now() + WAIT)?;
     Ok((Taken { runner, key, kept: None }, kept))
 }
@@ -555,10 +653,20 @@ fn take(runner: &Runner, key: (PathBuf, PathBuf), version: SystemTime) -> Result
 /// Marks the slot at `key` busy for one request, waiting while another has it, until `deadline`,
 /// then refused busy; its kept instance, if it runs `version`. `take`'s, apart, so its waiting can
 /// be tested with a deadline of the test's own.
-fn claim(slots: &Mutex<HashMap<(PathBuf, PathBuf), Slot>>, freed: &Condvar, key: &(PathBuf, PathBuf), version: SystemTime, deadline: Instant) -> Result<Option<Instance>, Refused> {
+fn claim(
+    slots: &Mutex<HashMap<(PathBuf, PathBuf), Slot>>,
+    freed: &Condvar,
+    key: &(PathBuf, PathBuf),
+    version: SystemTime,
+    deadline: Instant,
+) -> Result<Option<Instance>, Refused> {
     let mut slots = slots.lock().unwrap_or_else(|p| p.into_inner());
     loop {
-        let slot = slots.entry(key.clone()).or_insert_with(|| Slot { instance: None, busy: false, used: Instant::now() });
+        let slot = slots.entry(key.clone()).or_insert_with(|| Slot {
+            instance: None,
+            busy: false,
+            used: Instant::now(),
+        });
         if !slot.busy {
             slot.busy = true;
             return Ok(slot.instance.take().filter(|instance| instance.version == version));
@@ -575,7 +683,8 @@ fn claim(slots: &Mutex<HashMap<(PathBuf, PathBuf), Slot>>, freed: &Condvar, key:
 /// on a thread for blocking work.
 pub fn respond(asked: Asked, runtime: tokio::runtime::Handle) -> Result<Answered, Refused> {
     let runner = RUNNER.as_ref().map_err(|why| Refused::Failed(why.clone()))?;
-    let (module_path, version, module) = module_of(runner, &asked.module).map_err(Refused::Failed)?;
+    let (module_path, version, module) =
+        module_of(runner, &asked.module).map_err(Refused::Failed)?;
     let (data_path, project) = project_of(runner, &asked.data).map_err(Refused::Failed)?;
     let (taken, kept) = take(runner, (module_path, data_path), version)?;
     let mut instance = match kept {
@@ -589,7 +698,9 @@ pub fn respond(asked: Asked, runtime: tokio::runtime::Handle) -> Result<Answered
             answer.map_err(Refused::Failed)
         }
         // A trap: the instance is done (its locks are given back as it goes).
-        Err(trap) => Err(Refused::Failed(format!("{}: the app stopped: {}", asked.module, stopped(&trap)))),
+        Err(trap) => {
+            Err(Refused::Failed(format!("{}: the app stopped: {}", asked.module, stopped(&trap))))
+        }
     }
 }
 
@@ -604,7 +715,15 @@ fn stopped(trap: &Error) -> String {
 }
 
 /// An instance of `module` on `project`, nothing in it run yet.
-fn instantiate(runner: &Runner, module: &Module, version: SystemTime, project: Arc<Project>, name: &str, http: Vec<String>, runtime: tokio::runtime::Handle) -> Result<Instance, String> {
+fn instantiate(
+    runner: &Runner,
+    module: &Module,
+    version: SystemTime,
+    project: Arc<Project>,
+    name: &str,
+    http: Vec<String>,
+    runtime: tokio::runtime::Handle,
+) -> Result<Instance, String> {
     let state = State {
         project,
         module: name.to_string(),
@@ -634,12 +753,25 @@ fn instantiate(runner: &Runner, module: &Module, version: SystemTime, project: A
 }
 
 /// An instance started (`rocx_start`: the app's context), for requests.
-fn start(runner: &Runner, module: &Module, version: SystemTime, project: Arc<Project>, asked: &Asked, runtime: tokio::runtime::Handle) -> Result<Instance, Refused> {
-    let mut made = instantiate(runner, module, version, project, &asked.module, asked.http.clone(), runtime).map_err(Refused::Failed)?;
-    let failed = |e: Error| Refused::Failed(format!("{}: its start stopped: {}", asked.module, stopped(&e)));
+fn start(
+    runner: &Runner,
+    module: &Module,
+    version: SystemTime,
+    project: Arc<Project>,
+    asked: &Asked,
+    runtime: tokio::runtime::Handle,
+) -> Result<Instance, Refused> {
+    let mut made =
+        instantiate(runner, module, version, project, &asked.module, asked.http.clone(), runtime)
+            .map_err(Refused::Failed)?;
+    let failed =
+        |e: Error| Refused::Failed(format!("{}: its start stopped: {}", asked.module, stopped(&e)));
     made.store.set_fuel(FUEL).map_err(&failed)?;
     made.store.set_epoch_deadline(DEADLINE_TICKS);
-    let step: TypedFunc<(), i32> = made.instance.get_typed_func(&mut made.store, START).map_err(|e| Refused::Failed(format!("{}: {e}", asked.module)))?;
+    let step: TypedFunc<(), i32> = made
+        .instance
+        .get_typed_func(&mut made.store, START)
+        .map_err(|e| Refused::Failed(format!("{}: {e}", asked.module)))?;
     let code = step.call(&mut made.store, ()).map_err(&failed)?;
     if code == DONE {
         return Ok(made);
@@ -655,52 +787,83 @@ fn start(runner: &Runner, module: &Module, version: SystemTime, project: Arc<Pro
 // ---- The imports ----
 
 fn memory(c: &mut Caller<'_, State>) -> Result<Memory, Error> {
-    c.get_export("memory").and_then(|e| e.into_memory()).ok_or_else(|| Error::msg("the module has no memory"))
+    c.get_export("memory")
+        .and_then(|e| e.into_memory())
+        .ok_or_else(|| Error::msg("the module has no memory"))
 }
 
 fn text(c: &mut Caller<'_, State>, ptr: i32, len: i32) -> Result<String, Error> {
     let m = memory(c)?;
-    let bytes = m.data(&*c).get(ptr as usize..(ptr as usize).saturating_add(len as usize)).ok_or_else(|| Error::msg("out of bounds"))?;
+    let bytes = m
+        .data(&*c)
+        .get(ptr as usize..(ptr as usize).saturating_add(len as usize))
+        .ok_or_else(|| Error::msg("out of bounds"))?;
     Ok(String::from_utf8_lossy(bytes).into_owned())
 }
 
 fn imports(engine: &Engine) -> Result<Linker<State>, Error> {
     let mut l = Linker::new(engine);
-    l.func_wrap("rocx", "file_read", |mut c: Caller<'_, State>, id: i32, off: i64, ptr: i32, len: i32| -> Result<i32, Error> {
-        let m = memory(&mut c)?;
-        let project = c.data().project.clone();
-        let mut buf = vec![0u8; len.max(0) as usize];
-        let got = project
-            .with_file(id, false, |f| {
-                let mut got = 0;
-                while got < buf.len() {
-                    match f.read_at(&mut buf[got..], off as u64 + got as u64) {
-                        Ok(0) => break,
-                        Ok(k) => got += k,
-                        Err(_) => return -1,
+    l.func_wrap(
+        "rocx",
+        "file_read",
+        |mut c: Caller<'_, State>, id: i32, off: i64, ptr: i32, len: i32| -> Result<i32, Error> {
+            let m = memory(&mut c)?;
+            let project = c.data().project.clone();
+            let mut buf = vec![0u8; len.max(0) as usize];
+            let got = project
+                .with_file(id, false, |f| {
+                    let mut got = 0;
+                    while got < buf.len() {
+                        match f.read_at(&mut buf[got..], off as u64 + got as u64) {
+                            Ok(0) => break,
+                            Ok(k) => got += k,
+                            Err(_) => return -1,
+                        }
                     }
-                }
-                got as i32
-            })
-            .unwrap_or(0);
-        if got > 0 {
-            let to = m.data_mut(&mut c).get_mut(ptr as usize..ptr as usize + got as usize).ok_or_else(|| Error::msg("out of bounds"))?;
-            to.copy_from_slice(&buf[..got as usize]);
-        }
-        Ok(got)
-    })?;
-    l.func_wrap("rocx", "file_write", |mut c: Caller<'_, State>, id: i32, off: i64, ptr: i32, len: i32| -> Result<i32, Error> {
-        let m = memory(&mut c)?;
-        let bytes = m.data(&c).get(ptr as usize..ptr as usize + len.max(0) as usize).ok_or_else(|| Error::msg("out of bounds"))?.to_vec();
-        Ok(c.data().project.with_file(id, true, |f| f.write_all_at(&bytes, off as u64).is_err() as i32).unwrap_or(1))
-    })?;
+                    got as i32
+                })
+                .unwrap_or(0);
+            if got > 0 {
+                let to = m
+                    .data_mut(&mut c)
+                    .get_mut(ptr as usize..ptr as usize + got as usize)
+                    .ok_or_else(|| Error::msg("out of bounds"))?;
+                to.copy_from_slice(&buf[..got as usize]);
+            }
+            Ok(got)
+        },
+    )?;
+    l.func_wrap(
+        "rocx",
+        "file_write",
+        |mut c: Caller<'_, State>, id: i32, off: i64, ptr: i32, len: i32| -> Result<i32, Error> {
+            let m = memory(&mut c)?;
+            let bytes = m
+                .data(&c)
+                .get(ptr as usize..ptr as usize + len.max(0) as usize)
+                .ok_or_else(|| Error::msg("out of bounds"))?
+                .to_vec();
+            Ok(c.data()
+                .project
+                .with_file(id, true, |f| f.write_all_at(&bytes, off as u64).is_err() as i32)
+                .unwrap_or(1))
+        },
+    )?;
     l.func_wrap("rocx", "file_size", |c: Caller<'_, State>, id: i32| -> i64 {
-        c.data().project.with_file(id, false, |f| f.metadata().map(|m| m.len() as i64).unwrap_or(-1)).unwrap_or(0)
+        c.data()
+            .project
+            .with_file(id, false, |f| f.metadata().map(|m| m.len() as i64).unwrap_or(-1))
+            .unwrap_or(0)
     })?;
     l.func_wrap("rocx", "file_truncate", |c: Caller<'_, State>, id: i32, size: i64| -> i32 {
-        c.data().project.with_file(id, true, |f| f.set_len(size as u64).is_err() as i32).unwrap_or(1)
+        c.data()
+            .project
+            .with_file(id, true, |f| f.set_len(size as u64).is_err() as i32)
+            .unwrap_or(1)
     })?;
-    l.func_wrap("rocx", "file_sync", |c: Caller<'_, State>, id: i32| -> i32 { c.data().project.with_file(id, false, |f| f.sync_all().is_err() as i32).unwrap_or(0) })?;
+    l.func_wrap("rocx", "file_sync", |c: Caller<'_, State>, id: i32| -> i32 {
+        c.data().project.with_file(id, false, |f| f.sync_all().is_err() as i32).unwrap_or(0)
+    })?;
     l.func_wrap("rocx", "file_delete", |c: Caller<'_, State>, id: i32| -> i32 {
         if id != 1 {
             return 1;
@@ -713,7 +876,9 @@ fn imports(engine: &Engine) -> Result<Linker<State>, Error> {
             Err(_) => 1,
         }
     })?;
-    l.func_wrap("rocx", "file_exists", |c: Caller<'_, State>, id: i32| -> i32 { if id == 0 { 1 } else { c.data().project.journal_path.exists() as i32 } })?;
+    l.func_wrap("rocx", "file_exists", |c: Caller<'_, State>, id: i32| -> i32 {
+        if id == 0 { 1 } else { c.data().project.journal_path.exists() as i32 }
+    })?;
     l.func_wrap("rocx", "lock", |mut c: Caller<'_, State>, level: i32| -> i32 {
         let s = c.data_mut();
         let project = s.project.clone();
@@ -725,84 +890,153 @@ fn imports(engine: &Engine) -> Result<Linker<State>, Error> {
         project.unlock(s.who, &mut s.held, level);
         0
     })?;
-    l.func_wrap("rocx", "check_reserved", |c: Caller<'_, State>| -> i32 { c.data().project.check_reserved() })?;
-    l.func_wrap("rocx", "sleep_us", |_c: Caller<'_, State>, us: i64| std::thread::sleep(Duration::from_micros(us.clamp(0, 1_000_000) as u64)))?;
-    l.func_wrap("rocx", "now_ms", |_c: Caller<'_, State>| -> i64 { SystemTime::now().duration_since(SystemTime::UNIX_EPOCH).map(|d| d.as_millis() as i64).unwrap_or(0) })?;
-    l.func_wrap("rocx", "random", |mut c: Caller<'_, State>, ptr: i32, len: i32| -> Result<(), Error> {
-        use ring::rand::SecureRandom;
-        let m = memory(&mut c)?;
-        let to = m.data_mut(&mut c).get_mut(ptr as usize..ptr as usize + len.max(0) as usize).ok_or_else(|| Error::msg("out of bounds"))?;
-        ring::rand::SystemRandom::new().fill(to).map_err(|_| Error::msg("no random bytes"))
+    l.func_wrap("rocx", "check_reserved", |c: Caller<'_, State>| -> i32 {
+        c.data().project.check_reserved()
     })?;
-    l.func_wrap("rocx", "log_line", |mut c: Caller<'_, State>, level: i32, ptr: i32, len: i32| -> Result<(), Error> {
-        let line = text(&mut c, ptr, len)?;
-        let fields = [("module", Value::from(c.data().module.clone()))];
-        match level {
-            3.. => crate::logging::error(&line, &fields),
-            2 => crate::logging::warn(&line, &fields),
-            1 => crate::logging::info(&line, &fields),
-            _ => crate::logging::debug(&line, &fields),
-        }
-        Ok(())
+    l.func_wrap("rocx", "sleep_us", |_c: Caller<'_, State>, us: i64| {
+        std::thread::sleep(Duration::from_micros(us.clamp(0, 1_000_000) as u64))
     })?;
-    l.func_wrap("rocx", "guarded", |mut c: Caller<'_, State>, call: i32, data: i32| -> Result<i32, Error> {
-        let sp = c.get_export("__stack_pointer").and_then(|e| e.into_global()).ok_or_else(|| Error::msg("the module has no stack pointer"))?;
-        let before = sp.get(&mut c);
-        let run = c.get_export(CALL).and_then(|e| e.into_func()).ok_or_else(|| Error::msg("the module has no rocx_call"))?.typed::<(i32, i32), ()>(&c)?;
-        match run.call(&mut c, (call, data)) {
-            Ok(()) => Ok(0),
-            Err(trap) => {
-                // Out of fuel or time is the whole request's end, not the guarded call's.
-                if let Some(code) = trap.downcast_ref::<wasmtime::Trap>()
-                    && matches!(code, wasmtime::Trap::OutOfFuel | wasmtime::Trap::Interrupt)
-                {
-                    return Err(trap);
+    l.func_wrap("rocx", "now_ms", |_c: Caller<'_, State>| -> i64 {
+        SystemTime::now()
+            .duration_since(SystemTime::UNIX_EPOCH)
+            .map(|d| d.as_millis() as i64)
+            .unwrap_or(0)
+    })?;
+    l.func_wrap(
+        "rocx",
+        "random",
+        |mut c: Caller<'_, State>, ptr: i32, len: i32| -> Result<(), Error> {
+            use ring::rand::SecureRandom;
+            let m = memory(&mut c)?;
+            let to = m
+                .data_mut(&mut c)
+                .get_mut(ptr as usize..ptr as usize + len.max(0) as usize)
+                .ok_or_else(|| Error::msg("out of bounds"))?;
+            ring::rand::SystemRandom::new().fill(to).map_err(|_| Error::msg("no random bytes"))
+        },
+    )?;
+    l.func_wrap(
+        "rocx",
+        "log_line",
+        |mut c: Caller<'_, State>, level: i32, ptr: i32, len: i32| -> Result<(), Error> {
+            let line = text(&mut c, ptr, len)?;
+            let fields = [("module", Value::from(c.data().module.clone()))];
+            match level {
+                3.. => crate::logging::error(&line, &fields),
+                2 => crate::logging::warn(&line, &fields),
+                1 => crate::logging::info(&line, &fields),
+                _ => crate::logging::debug(&line, &fields),
+            }
+            Ok(())
+        },
+    )?;
+    l.func_wrap(
+        "rocx",
+        "guarded",
+        |mut c: Caller<'_, State>, call: i32, data: i32| -> Result<i32, Error> {
+            let sp = c
+                .get_export("__stack_pointer")
+                .and_then(|e| e.into_global())
+                .ok_or_else(|| Error::msg("the module has no stack pointer"))?;
+            let before = sp.get(&mut c);
+            let run = c
+                .get_export(CALL)
+                .and_then(|e| e.into_func())
+                .ok_or_else(|| Error::msg("the module has no rocx_call"))?
+                .typed::<(i32, i32), ()>(&c)?;
+            match run.call(&mut c, (call, data)) {
+                Ok(()) => Ok(0),
+                Err(trap) => {
+                    // Out of fuel or time is the whole request's end, not the guarded call's.
+                    if let Some(code) = trap.downcast_ref::<wasmtime::Trap>()
+                        && matches!(code, wasmtime::Trap::OutOfFuel | wasmtime::Trap::Interrupt)
+                    {
+                        return Err(trap);
+                    }
+                    sp.set(&mut c, before)?;
+                    Ok(1)
                 }
-                sp.set(&mut c, before)?;
-                Ok(1)
             }
-        }
+        },
+    )?;
+    l.func_wrap("rocx", "escape", |_c: Caller<'_, State>| -> Result<(), Error> {
+        Err(Error::msg("escape"))
     })?;
-    l.func_wrap("rocx", "escape", |_c: Caller<'_, State>| -> Result<(), Error> { Err(Error::msg("escape")) })?;
-    l.func_wrap("rocx", "http_fetch", |mut c: Caller<'_, State>, mp: i32, ml: i32, up: i32, ul: i32| -> Result<i32, Error> {
-        let method = text(&mut c, mp, ml)?;
-        let url = text(&mut c, up, ul)?;
-        let fetched = fetch(&method, &url, &c.data().http, &c.data().runtime);
-        Ok(match fetched {
-            Ok((status, body)) => {
-                c.data_mut().http_body = body;
-                status as i32
-            }
-            Err(why) => {
-                crate::logging::warn("wasm: a fetch refused", &[("module", Value::from(c.data().module.clone())), ("url", Value::from(url)), ("why", Value::from(why))]);
-                -1
-            }
-        })
+    l.func_wrap(
+        "rocx",
+        "http_fetch",
+        |mut c: Caller<'_, State>, mp: i32, ml: i32, up: i32, ul: i32| -> Result<i32, Error> {
+            let method = text(&mut c, mp, ml)?;
+            let url = text(&mut c, up, ul)?;
+            let fetched = fetch(&method, &url, &c.data().http, &c.data().runtime);
+            Ok(match fetched {
+                Ok((status, body)) => {
+                    c.data_mut().http_body = body;
+                    status as i32
+                }
+                Err(why) => {
+                    crate::logging::warn(
+                        "wasm: a fetch refused",
+                        &[
+                            ("module", Value::from(c.data().module.clone())),
+                            ("url", Value::from(url)),
+                            ("why", Value::from(why)),
+                        ],
+                    );
+                    -1
+                }
+            })
+        },
+    )?;
+    l.func_wrap("rocx", "http_len", |c: Caller<'_, State>| -> i32 {
+        c.data().http_body.len() as i32
     })?;
-    l.func_wrap("rocx", "http_len", |c: Caller<'_, State>| -> i32 { c.data().http_body.len() as i32 })?;
     l.func_wrap("rocx", "http_take", |mut c: Caller<'_, State>, ptr: i32| -> Result<(), Error> {
         let m = memory(&mut c)?;
         let body = std::mem::take(&mut c.data_mut().http_body);
-        let to = m.data_mut(&mut c).get_mut(ptr as usize..ptr as usize + body.len()).ok_or_else(|| Error::msg("out of bounds"))?;
+        let to = m
+            .data_mut(&mut c)
+            .get_mut(ptr as usize..ptr as usize + body.len())
+            .ok_or_else(|| Error::msg("out of bounds"))?;
         to.copy_from_slice(&body);
         Ok(())
     })?;
     // The browser's start, which an app's server half never calls.
-    l.func_wrap("env", "roc_mount", |_c: Caller<'_, State>, _out: i32| -> Result<(), Error> { Err(Error::msg("roc_mount isn't the server's")) })?;
+    l.func_wrap("env", "roc_mount", |_c: Caller<'_, State>, _out: i32| -> Result<(), Error> {
+        Err(Error::msg("roc_mount isn't the server's"))
+    })?;
     Ok(l)
 }
 
 /// Whether `ip` is one no fetch may reach unless its URL is allowed by address.
 fn private(ip: IpAddr) -> bool {
     match ip {
-        IpAddr::V4(v4) => v4.is_private() || v4.is_loopback() || v4.is_link_local() || v4.is_unspecified() || v4.is_broadcast() || v4.octets()[0] == 100 && (v4.octets()[1] & 0xc0) == 64,
-        IpAddr::V6(v6) => v6.is_loopback() || v6.is_unspecified() || (v6.segments()[0] & 0xfe00) == 0xfc00 || (v6.segments()[0] & 0xffc0) == 0xfe80 || v6.to_ipv4_mapped().is_some_and(|v4| private(IpAddr::V4(v4))),
+        IpAddr::V4(v4) => {
+            v4.is_private()
+                || v4.is_loopback()
+                || v4.is_link_local()
+                || v4.is_unspecified()
+                || v4.is_broadcast()
+                || v4.octets()[0] == 100 && (v4.octets()[1] & 0xc0) == 64
+        }
+        IpAddr::V6(v6) => {
+            v6.is_loopback()
+                || v6.is_unspecified()
+                || (v6.segments()[0] & 0xfe00) == 0xfc00
+                || (v6.segments()[0] & 0xffc0) == 0xfe80
+                || v6.to_ipv4_mapped().is_some_and(|v4| private(IpAddr::V4(v4)))
+        }
     }
 }
 
 /// A module's fetch: a GET of a URL one of `allowed` begins, to an address that isn't private
 /// unless the URL names it as an address; redirects are answers, not followed.
-fn fetch(method: &str, url: &str, allowed: &[String], runtime: &tokio::runtime::Handle) -> Result<(u16, Vec<u8>), String> {
+fn fetch(
+    method: &str,
+    url: &str,
+    allowed: &[String],
+    runtime: &tokio::runtime::Handle,
+) -> Result<(u16, Vec<u8>), String> {
     if !allowed.iter().any(|prefix| !prefix.is_empty() && url.starts_with(prefix.as_str())) {
         return Err("not an allowed URL".into());
     }
@@ -817,13 +1051,21 @@ fn fetch(method: &str, url: &str, allowed: &[String], runtime: &tokio::runtime::
         },
     };
     if name.parse::<IpAddr>().is_err() {
-        let addresses: Vec<_> = runtime.block_on(tokio::net::lookup_host((name, port))).map_err(|e| e.to_string())?.collect();
+        let addresses: Vec<_> = runtime
+            .block_on(tokio::net::lookup_host((name, port)))
+            .map_err(|e| e.to_string())?
+            .collect();
         if addresses.iter().any(|a| private(a.ip())) {
             return Err(format!("{name} is a private address"));
         }
     }
     let outbound = client::Outbound::new(method, url, "", Vec::new())?;
-    let fetched = runtime.block_on(client::fetch(outbound, Some(Duration::from_secs(10)), Some(8 << 20), false));
+    let fetched = runtime.block_on(client::fetch(
+        outbound,
+        Some(Duration::from_secs(10)),
+        Some(8 << 20),
+        false,
+    ));
     match fetched {
         Ok(answer) => Ok((answer.status, answer.body)),
         Err(client::Failure::Http(why)) => Err(why),
@@ -870,24 +1112,47 @@ mod tests {
         let now = at(start, 10);
         // MODULES_MAX + 3 loaded, all recent: the three least recently used with no instance go,
         // skipping the oldest, which has one.
-        let mut modules: Vec<(PathBuf, Instant, bool)> = (0..MODULES_MAX + 3).map(|i| (PathBuf::from(format!("m{i}.cwasm")), start + Duration::from_millis(i as u64), i == 0)).collect();
+        let mut modules: Vec<(PathBuf, Instant, bool)> = (0..MODULES_MAX + 3)
+            .map(|i| {
+                (
+                    PathBuf::from(format!("m{i}.cwasm")),
+                    start + Duration::from_millis(i as u64),
+                    i == 0,
+                )
+            })
+            .collect();
         modules.reverse();
         let going = modules_to_unload(now, &modules);
-        assert_eq!(going, vec![(PathBuf::from("m1.cwasm"), "too many loaded"), (PathBuf::from("m2.cwasm"), "too many loaded"), (PathBuf::from("m3.cwasm"), "too many loaded")]);
+        assert_eq!(
+            going,
+            vec![
+                (PathBuf::from("m1.cwasm"), "too many loaded"),
+                (PathBuf::from("m2.cwasm"), "too many loaded"),
+                (PathBuf::from("m3.cwasm"), "too many loaded")
+            ]
+        );
         // Every one live: none goes, however many.
-        let live: Vec<_> = modules.iter().map(|(path, used, _)| (path.clone(), *used, true)).collect();
+        let live: Vec<_> =
+            modules.iter().map(|(path, used, _)| (path.clone(), *used, true)).collect();
         assert!(modules_to_unload(now, &live).is_empty());
         // Unused ones count toward the most first: no module goes twice.
         let mut mixed = modules.clone();
         mixed.push((PathBuf::from("stale.cwasm"), start, false));
         let going = modules_to_unload(at(start, 1000), &mixed);
-        assert_eq!(going.iter().filter(|(path, _)| path == &PathBuf::from("stale.cwasm")).count(), 1);
+        assert_eq!(
+            going.iter().filter(|(path, _)| path == &PathBuf::from("stale.cwasm")).count(),
+            1
+        );
     }
 
     /// The slots of one space whose instance a request is using now.
-    fn busy_space() -> (Arc<(Mutex<HashMap<(PathBuf, PathBuf), Slot>>, Condvar)>, (PathBuf, PathBuf)) {
+    fn busy_space() -> (Arc<(Mutex<HashMap<(PathBuf, PathBuf), Slot>>, Condvar)>, (PathBuf, PathBuf))
+    {
         let key = (PathBuf::from("app.cwasm"), PathBuf::from("data"));
-        let slots = HashMap::from([(key.clone(), Slot { instance: None, busy: true, used: Instant::now() })]);
+        let slots = HashMap::from([(
+            key.clone(),
+            Slot { instance: None, busy: true, used: Instant::now() },
+        )]);
         (Arc::new((Mutex::new(slots), Condvar::new())), key)
     }
 
@@ -895,7 +1160,13 @@ mod tests {
     fn a_request_waits_for_its_busy_space_and_past_its_deadline_is_refused_busy() {
         let (space, key) = busy_space();
         let started = Instant::now();
-        let refused = claim(&space.0, &space.1, &key, SystemTime::UNIX_EPOCH, started + Duration::from_millis(150));
+        let refused = claim(
+            &space.0,
+            &space.1,
+            &key,
+            SystemTime::UNIX_EPOCH,
+            started + Duration::from_millis(150),
+        );
         assert!(matches!(refused, Err(Refused::Busy)));
         assert!(started.elapsed() >= Duration::from_millis(150), "refused only at its deadline");
         // Still the other request's: a refusal takes nothing.
@@ -912,7 +1183,13 @@ mod tests {
             freeing.0.lock().unwrap().get_mut(&freeing_key).unwrap().busy = false;
             freeing.1.notify_all();
         });
-        let taken = claim(&space.0, &space.1, &key, SystemTime::UNIX_EPOCH, Instant::now() + Duration::from_secs(30));
+        let taken = claim(
+            &space.0,
+            &space.1,
+            &key,
+            SystemTime::UNIX_EPOCH,
+            Instant::now() + Duration::from_secs(30),
+        );
         other.join().unwrap();
         assert!(matches!(taken, Ok(None)));
         assert!(started.elapsed() >= Duration::from_millis(100), "waited for it");
@@ -923,10 +1200,16 @@ mod tests {
     fn a_free_space_is_taken_at_once() {
         let (space, key) = busy_space();
         space.0.lock().unwrap().get_mut(&key).unwrap().busy = false;
-        assert!(matches!(claim(&space.0, &space.1, &key, SystemTime::UNIX_EPOCH, Instant::now()), Ok(None)));
+        assert!(matches!(
+            claim(&space.0, &space.1, &key, SystemTime::UNIX_EPOCH, Instant::now()),
+            Ok(None)
+        ));
         // A space nobody has asked for yet is made, and taken.
         let new = (PathBuf::from("other.cwasm"), PathBuf::from("data"));
-        assert!(matches!(claim(&space.0, &space.1, &new, SystemTime::UNIX_EPOCH, Instant::now()), Ok(None)));
+        assert!(matches!(
+            claim(&space.0, &space.1, &new, SystemTime::UNIX_EPOCH, Instant::now()),
+            Ok(None)
+        ));
         assert!(space.0.lock().unwrap()[&new].busy);
     }
 

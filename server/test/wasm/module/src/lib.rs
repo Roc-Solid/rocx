@@ -80,7 +80,11 @@ pub extern "C" fn rocx_start() -> i32 {
     if !migrated() {
         let names = b"test/0001";
         unsafe {
-            core::ptr::copy_nonoverlapping(names.as_ptr(), addr_of_mut!(OUT) as *mut u8, names.len());
+            core::ptr::copy_nonoverlapping(
+                names.as_ptr(),
+                addr_of_mut!(OUT) as *mut u8,
+                names.len(),
+            );
             OUT_LEN = names.len();
         }
         return 2;
@@ -116,7 +120,12 @@ fn field(at: usize) -> &'static [u8] {
     let scratch = unsafe { &*addr_of_mut!(SCRATCH) };
     let mut from = 0;
     for index in 0..=at {
-        let len = u32::from_le_bytes([scratch[from], scratch[from + 1], scratch[from + 2], scratch[from + 3]]) as usize;
+        let len = u32::from_le_bytes([
+            scratch[from],
+            scratch[from + 1],
+            scratch[from + 2],
+            scratch[from + 3],
+        ]) as usize;
         if index == at {
             return &scratch[from + 4..from + 4 + len];
         }
@@ -239,7 +248,15 @@ pub extern "C" fn rocx_handle() -> i32 {
             let there = file_exists(1);
             file_delete(1);
             let gone = file_exists(1) == 0;
-            answer(b"200", &[b"journal there: ", number(there as i64, &mut buf), b", gone after: ", number(gone as i64, &mut [0u8; 24])])
+            answer(
+                b"200",
+                &[
+                    b"journal there: ",
+                    number(there as i64, &mut buf),
+                    b", gone after: ",
+                    number(gone as i64, &mut [0u8; 24]),
+                ],
+            )
         },
         _ => answer(b"404", &[b"no such path"]),
     }

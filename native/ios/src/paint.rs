@@ -9,7 +9,10 @@ use objc2::rc::Retained;
 use objc2_core_foundation::{CGPoint, CGRect, CGSize};
 use objc2_core_graphics::{CGColor, CGMutablePath, CGPath};
 use objc2_foundation::{NSArray, NSNumber};
-use objc2_quartz_core::{CACornerMask, CAGradientLayer, CALayer, CAShapeLayer, kCAGradientLayerAxial, kCAGradientLayerConic, kCAGradientLayerRadial};
+use objc2_quartz_core::{
+    CACornerMask, CAGradientLayer, CALayer, CAShapeLayer, kCAGradientLayerAxial,
+    kCAGradientLayerConic, kCAGradientLayerRadial,
+};
 use objc2_ui_kit::UIView;
 
 /// A colour the host sent (`#aarrggbb`): red, green, blue and alpha in 0..1.
@@ -68,19 +71,48 @@ impl Paint {
             "borderStyle" => self.border_style = some(value),
             "radius" => {
                 let parts: Vec<&str> = value.split(' ').collect();
-                self.radius = if parts.len() == 4 { [0, 1, 2, 3].map(|at| (parts[at].trim_end_matches('%').parse().unwrap_or(0.0), parts[at].ends_with('%'))) } else { [(0.0, false); 4] };
+                self.radius = if parts.len() == 4 {
+                    [0, 1, 2, 3].map(|at| {
+                        (
+                            parts[at].trim_end_matches('%').parse().unwrap_or(0.0),
+                            parts[at].ends_with('%'),
+                        )
+                    })
+                } else {
+                    [(0.0, false); 4]
+                };
             }
             "shadow" => {
                 let parts: Vec<&str> = value.split(' ').collect();
-                self.shadow = if parts.len() == 5 { Some(([0, 1, 2, 3].map(|at| parts[at].parse().unwrap_or(0.0)), parts[4].to_string())) } else { None };
+                self.shadow = if parts.len() == 5 {
+                    Some((
+                        [0, 1, 2, 3].map(|at| parts[at].parse().unwrap_or(0.0)),
+                        parts[4].to_string(),
+                    ))
+                } else {
+                    None
+                };
             }
             "ring" => {
                 let parts: Vec<&str> = value.split(' ').collect();
-                self.ring = if parts.len() == 2 { Some((parts[0].parse().unwrap_or(0.0), parts[1].to_string())) } else { None };
+                self.ring = if parts.len() == 2 {
+                    Some((parts[0].parse().unwrap_or(0.0), parts[1].to_string()))
+                } else {
+                    None
+                };
             }
             "outline" => {
                 let parts: Vec<&str> = value.split(' ').collect();
-                self.outline = if parts.len() >= 3 { Some((parts[0].parse().unwrap_or(0.0), parts[1].parse().unwrap_or(0.0), parts[2].to_string(), parts.get(3).unwrap_or(&"solid").to_string())) } else { None };
+                self.outline = if parts.len() >= 3 {
+                    Some((
+                        parts[0].parse().unwrap_or(0.0),
+                        parts[1].parse().unwrap_or(0.0),
+                        parts[2].to_string(),
+                        parts.get(3).unwrap_or(&"solid").to_string(),
+                    ))
+                } else {
+                    None
+                };
             }
             _ => return false,
         }
@@ -92,8 +124,14 @@ impl Paint {
     fn radii(&self, w: f64, h: f64) -> [f64; 4] {
         let r = self.radius.map(|(r, percent)| if percent { r / 100.0 * w.min(h) } else { r });
         let mut scale: f64 = 1.0;
-        let fit = |a: f64, b: f64, room: f64| if a + b > room && a + b > 0.0 { room / (a + b) } else { 1.0 };
-        scale = scale.min(fit(r[0], r[1], w)).min(fit(r[3], r[2], w)).min(fit(r[0], r[3], h)).min(fit(r[1], r[2], h));
+        let fit = |a: f64, b: f64, room: f64| {
+            if a + b > room && a + b > 0.0 { room / (a + b) } else { 1.0 }
+        };
+        scale = scale
+            .min(fit(r[0], r[1], w))
+            .min(fit(r[3], r[2], w))
+            .min(fit(r[0], r[3], h))
+            .min(fit(r[1], r[2], h));
         r.map(|r| r * scale)
     }
 
@@ -108,7 +146,15 @@ impl Paint {
         let biggest = radii.iter().cloned().fold(0.0, f64::max);
         layer.setCornerRadius(biggest);
         let mut corners = CACornerMask::empty();
-        for (at, corner) in [CACornerMask::LayerMinXMinYCorner, CACornerMask::LayerMaxXMinYCorner, CACornerMask::LayerMaxXMaxYCorner, CACornerMask::LayerMinXMaxYCorner].into_iter().enumerate() {
+        for (at, corner) in [
+            CACornerMask::LayerMinXMinYCorner,
+            CACornerMask::LayerMaxXMinYCorner,
+            CACornerMask::LayerMaxXMaxYCorner,
+            CACornerMask::LayerMinXMaxYCorner,
+        ]
+        .into_iter()
+        .enumerate()
+        {
             if radii[at] > 0.0 {
                 corners |= corner;
             }
@@ -123,9 +169,16 @@ impl Paint {
                 layer.setShadowOpacity(a as f32);
                 layer.setShadowOffset(CGSize::new(*x, *y));
                 layer.setShadowRadius(blur / 2.0);
-                let rect = CGRect::new(CGPoint::new(-spread, -spread), CGSize::new((w + 2.0 * spread).max(0.0), (h + 2.0 * spread).max(0.0)));
-                let corner = (biggest + spread).max(0.0).min(rect.size.width / 2.0).min(rect.size.height / 2.0);
-                let path = unsafe { CGPath::with_rounded_rect(rect, corner, corner, std::ptr::null()) };
+                let rect = CGRect::new(
+                    CGPoint::new(-spread, -spread),
+                    CGSize::new((w + 2.0 * spread).max(0.0), (h + 2.0 * spread).max(0.0)),
+                );
+                let corner = (biggest + spread)
+                    .max(0.0)
+                    .min(rect.size.width / 2.0)
+                    .min(rect.size.height / 2.0);
+                let path =
+                    unsafe { CGPath::with_rounded_rect(rect, corner, corner, std::ptr::null()) };
                 layer.setShadowPath(Some(&path));
             }
             None => {
@@ -166,14 +219,22 @@ impl Paint {
         if dashed && same_width && same_colour {
             // A dashed or dotted line around the box, along the border's middle.
             let inset = widths[0] / 2.0;
-            let rect = CGRect::new(CGPoint::new(inset, inset), CGSize::new((w - widths[0]).max(0.0), (h - widths[0]).max(0.0)));
-            let r = (corner - inset).max(0.0).min(rect.size.width / 2.0).min(rect.size.height / 2.0);
+            let rect = CGRect::new(
+                CGPoint::new(inset, inset),
+                CGSize::new((w - widths[0]).max(0.0), (h - widths[0]).max(0.0)),
+            );
+            let r =
+                (corner - inset).max(0.0).min(rect.size.width / 2.0).min(rect.size.height / 2.0);
             let path = unsafe { CGPath::with_rounded_rect(rect, r, r, std::ptr::null()) };
             sides.setPath(Some(&path));
             sides.setFillColor(None);
             sides.setStrokeColor(cg(&colours[0]).as_deref());
             sides.setLineWidth(widths[0]);
-            let dash = if self.border_style.as_deref() == Some("dotted") { [widths[0], widths[0]] } else { [widths[0] * 3.0, widths[0] * 2.0] };
+            let dash = if self.border_style.as_deref() == Some("dotted") {
+                [widths[0], widths[0]]
+            } else {
+                [widths[0] * 3.0, widths[0] * 2.0]
+            };
             let pattern = NSArray::from_retained_slice(&dash.map(NSNumber::new_f64));
             sides.setLineDashPattern(Some(&pattern));
             return;
@@ -204,7 +265,11 @@ impl Paint {
     }
 
     fn gradients(&mut self, layer: &CALayer, w: f64, h: f64, corner: f64) {
-        let specs: Vec<String> = self.gradient.as_deref().map(|g| g.split(" | ").map(str::to_string).collect()).unwrap_or_default();
+        let specs: Vec<String> = self
+            .gradient
+            .as_deref()
+            .map(|g| g.split(" | ").map(str::to_string).collect())
+            .unwrap_or_default();
         while self.gradients.len() > specs.len() {
             if let Some(gone) = self.gradients.pop() {
                 gone.removeFromSuperlayer();
@@ -225,41 +290,64 @@ impl Paint {
     }
 
     fn ring_and_outline(&mut self, layer: &CALayer, w: f64, h: f64, corner: f64) {
-        let stroke = |slot: &mut Option<Retained<CAShapeLayer>>, rect: Option<(CGRect, f64, f64, String, Option<&str>)>| match rect {
-            None => {
-                if let Some(gone) = slot.take() {
-                    gone.removeFromSuperlayer();
+        let stroke =
+            |slot: &mut Option<Retained<CAShapeLayer>>,
+             rect: Option<(CGRect, f64, f64, String, Option<&str>)>| match rect {
+                None => {
+                    if let Some(gone) = slot.take() {
+                        gone.removeFromSuperlayer();
+                    }
                 }
-            }
-            Some((rect, r, width, colour, style)) => {
-                let shape = slot.get_or_insert_with(|| {
-                    let shape = CAShapeLayer::new();
-                    layer.addSublayer(&shape);
-                    shape
-                });
-                shape.setFrame(CGRect::new(CGPoint::new(0.0, 0.0), CGSize::new(w, h)));
-                let r = r.max(0.0).min(rect.size.width.max(0.0) / 2.0).min(rect.size.height.max(0.0) / 2.0);
-                let path = unsafe { CGPath::with_rounded_rect(rect, r, r, std::ptr::null()) };
-                shape.setPath(Some(&path));
-                shape.setFillColor(None);
-                shape.setStrokeColor(cg(&colour).as_deref());
-                shape.setLineWidth(width);
-                let dash = match style {
-                    Some("dotted") => Some([width, width]),
-                    Some("dashed") => Some([width * 3.0, width * 2.0]),
-                    _ => None,
-                };
-                shape.setLineDashPattern(dash.map(|dash| NSArray::from_retained_slice(&dash.map(NSNumber::new_f64))).as_deref());
-            }
-        };
+                Some((rect, r, width, colour, style)) => {
+                    let shape = slot.get_or_insert_with(|| {
+                        let shape = CAShapeLayer::new();
+                        layer.addSublayer(&shape);
+                        shape
+                    });
+                    shape.setFrame(CGRect::new(CGPoint::new(0.0, 0.0), CGSize::new(w, h)));
+                    let r = r
+                        .max(0.0)
+                        .min(rect.size.width.max(0.0) / 2.0)
+                        .min(rect.size.height.max(0.0) / 2.0);
+                    let path = unsafe { CGPath::with_rounded_rect(rect, r, r, std::ptr::null()) };
+                    shape.setPath(Some(&path));
+                    shape.setFillColor(None);
+                    shape.setStrokeColor(cg(&colour).as_deref());
+                    shape.setLineWidth(width);
+                    let dash = match style {
+                        Some("dotted") => Some([width, width]),
+                        Some("dashed") => Some([width * 3.0, width * 2.0]),
+                        _ => None,
+                    };
+                    shape.setLineDashPattern(
+                        dash.map(|dash| NSArray::from_retained_slice(&dash.map(NSNumber::new_f64)))
+                            .as_deref(),
+                    );
+                }
+            };
         let ring = self.ring.as_ref().map(|(width, colour)| {
             let inset = width / 2.0;
-            (CGRect::new(CGPoint::new(inset, inset), CGSize::new(w - width, h - width)), corner - inset, *width, colour.clone(), None)
+            (
+                CGRect::new(CGPoint::new(inset, inset), CGSize::new(w - width, h - width)),
+                corner - inset,
+                *width,
+                colour.clone(),
+                None,
+            )
         });
         stroke(&mut self.ring_layer, ring);
         let outline = self.outline.as_ref().map(|(width, offset, colour, style)| {
             let grow = offset + width / 2.0;
-            (CGRect::new(CGPoint::new(-grow, -grow), CGSize::new(w + 2.0 * grow, h + 2.0 * grow)), if corner > 0.0 { corner + grow } else { 0.0 }, *width, colour.clone(), Some(style.as_str()))
+            (
+                CGRect::new(
+                    CGPoint::new(-grow, -grow),
+                    CGSize::new(w + 2.0 * grow, h + 2.0 * grow),
+                ),
+                if corner > 0.0 { corner + grow } else { 0.0 },
+                *width,
+                colour.clone(),
+                Some(style.as_str()),
+            )
         });
         stroke(&mut self.outline_layer, outline);
     }
@@ -287,18 +375,22 @@ fn shade(layer: &CAGradientLayer, spec: &str, w: f64, h: f64) {
         unsafe { layer.setColors(None) };
         return;
     }
-    let objects: Vec<&objc2::runtime::AnyObject> = colours.iter().map(|colour| -> &objc2::runtime::AnyObject { colour.as_ref() }).collect();
+    let objects: Vec<&objc2::runtime::AnyObject> =
+        colours.iter().map(|colour| -> &objc2::runtime::AnyObject { colour.as_ref() }).collect();
     let array = NSArray::from_slice(&objects);
     unsafe { layer.setColors(Some(&array)) };
     layer.setLocations(Some(&NSArray::from_retained_slice(&places)));
     match kind {
         "linear" => {
             // CSS's angle: 0 is up, clockwise; the line reaches the corners.
-            let angle = words.get(1).and_then(|a| a.parse::<f64>().ok()).unwrap_or(180.0).to_radians();
+            let angle =
+                words.get(1).and_then(|a| a.parse::<f64>().ok()).unwrap_or(180.0).to_radians();
             let (dx, dy) = (angle.sin(), -angle.cos());
             let half = (w / 2.0 * dx).abs() + (h / 2.0 * dy).abs();
             let (cx, cy) = (w / 2.0, h / 2.0);
-            let unit = |x: f64, y: f64| CGPoint::new(if w > 0.0 { x / w } else { 0.5 }, if h > 0.0 { y / h } else { 0.5 });
+            let unit = |x: f64, y: f64| {
+                CGPoint::new(if w > 0.0 { x / w } else { 0.5 }, if h > 0.0 { y / h } else { 0.5 })
+            };
             layer.setType(unsafe { kCAGradientLayerAxial });
             layer.setStartPoint(unit(cx - dx * half, cy - dy * half));
             layer.setEndPoint(unit(cx + dx * half, cy + dy * half));
@@ -314,7 +406,8 @@ fn shade(layer: &CAGradientLayer, spec: &str, w: f64, h: f64) {
             layer.setEndPoint(CGPoint::new(cx + rx, cy + ry));
         }
         _ => {
-            let angle = words.get(1).and_then(|a| a.parse::<f64>().ok()).unwrap_or(0.0).to_radians();
+            let angle =
+                words.get(1).and_then(|a| a.parse::<f64>().ok()).unwrap_or(0.0).to_radians();
             layer.setType(unsafe { kCAGradientLayerConic });
             layer.setStartPoint(CGPoint::new(0.5, 0.5));
             layer.setEndPoint(CGPoint::new(0.5 + angle.sin() * 0.5, 0.5 - angle.cos() * 0.5));

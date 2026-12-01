@@ -223,7 +223,19 @@ pub fn pages_of(table: &Value) -> Vec<Page> {
             pages
                 .iter()
                 .filter_map(|page| page.get("path").and_then(Value::as_str))
-                .map(|path| Page { parts: path.split('/').filter(|part| !part.is_empty()).map(|part| if part.starts_with('[') && part.ends_with(']') { None } else { Some(part.to_string()) }).collect() })
+                .map(|path| Page {
+                    parts: path
+                        .split('/')
+                        .filter(|part| !part.is_empty())
+                        .map(|part| {
+                            if part.starts_with('[') && part.ends_with(']') {
+                                None
+                            } else {
+                                Some(part.to_string())
+                            }
+                        })
+                        .collect(),
+                })
                 .collect()
         })
         .unwrap_or_default()
@@ -235,7 +247,14 @@ pub fn is_page(nav: &Nav, path: &str) -> bool {
         return true;
     }
     let Some(segments) = segments(path) else { return false };
-    nav.pages.iter().any(|page| page.parts.len() == segments.len() && page.parts.iter().zip(&segments).all(|(part, segment)| part.as_ref().is_none_or(|part| part == segment)))
+    nav.pages.iter().any(|page| {
+        page.parts.len() == segments.len()
+            && page
+                .parts
+                .iter()
+                .zip(&segments)
+                .all(|(part, segment)| part.as_ref().is_none_or(|part| part == segment))
+    })
 }
 
 /// Whether a link to `href` is where the app is (`"page"`), above it (`"true"`), or neither
@@ -245,8 +264,14 @@ pub fn link_mark(href: &str, here: &str) -> Option<&'static str> {
         return None;
     }
     let wanted = target(href);
-    let (path, query) = wanted.split_once('?').map(|(path, query)| (path.to_string(), query.to_string())).unwrap_or((wanted.clone(), String::new()));
-    let (now, asked) = here.split_once('?').map(|(path, query)| (path.to_string(), query.to_string())).unwrap_or((here.to_string(), String::new()));
+    let (path, query) = wanted
+        .split_once('?')
+        .map(|(path, query)| (path.to_string(), query.to_string()))
+        .unwrap_or((wanted.clone(), String::new()));
+    let (now, asked) = here
+        .split_once('?')
+        .map(|(path, query)| (path.to_string(), query.to_string()))
+        .unwrap_or((here.to_string(), String::new()));
     if path == now {
         return (query.is_empty() || query == asked).then_some("page");
     }
@@ -255,11 +280,21 @@ pub fn link_mark(href: &str, here: &str) -> Option<&'static str> {
 
 /// The app's URL now: its origin and the location.
 fn here() -> Url {
-    engine::with(|engine| Url::parse(&format!("{}{}", engine.origin.trim_end_matches('/'), engine.path)).unwrap_or_else(|| Url { origin: engine.origin.clone(), path: "/".into(), query: None, hash: None }))
+    engine::with(|engine| {
+        Url::parse(&format!("{}{}", engine.origin.trim_end_matches('/'), engine.path))
+            .unwrap_or_else(|| Url {
+                origin: engine.origin.clone(),
+                path: "/".into(),
+                query: None,
+                hash: None,
+            })
+    })
 }
 
 fn origin() -> String {
-    engine::with(|engine| Url::parse(&engine.origin).map(|url| url.origin).unwrap_or_else(|| engine.origin.clone()))
+    engine::with(|engine| {
+        Url::parse(&engine.origin).map(|url| url.origin).unwrap_or_else(|| engine.origin.clone())
+    })
 }
 
 /// The address a phone app built with no server is given (D-160: `build.sh --no-server`, the
@@ -298,13 +333,16 @@ pub fn seeds(html: &str) -> (Vec<(String, String)>, Option<String>) {
             list.into_iter()
                 .filter_map(|each| {
                     let each = each.into_array()?;
-                    let (name, input, answer) = (each.first()?.as_str()?, each.get(1)?.as_str()?, each.get(2)?.as_str()?);
+                    let (name, input, answer) =
+                        (each.first()?.as_str()?, each.get(1)?.as_str()?, each.get(2)?.as_str()?);
                     Some((format!("{name}\n{input}"), answer.to_string()))
                 })
                 .collect()
         })
         .unwrap_or_default();
-    let flash = script("rocx-flash").and_then(|text| json::parse(&text)).and_then(|value| value.as_str().map(str::to_string));
+    let flash = script("rocx-flash")
+        .and_then(|text| json::parse(&text))
+        .and_then(|value| value.as_str().map(str::to_string));
     (answers, flash)
 }
 
@@ -371,13 +409,20 @@ pub fn sheets(html: &str) -> Vec<HeadSheet> {
                 return if quote == '"' || quote == '\'' {
                     value[1..].find(quote).map(|close| value[1..1 + close].replace("&amp;", "&"))
                 } else {
-                    Some(value.split(|c: char| c.is_whitespace() || c == '/').next().unwrap_or("").to_string())
+                    Some(
+                        value
+                            .split(|c: char| c.is_whitespace() || c == '/')
+                            .next()
+                            .unwrap_or("")
+                            .to_string(),
+                    )
                 };
             }
             None
         };
-        if attr("rel").is_some_and(|rel| rel.split_whitespace().any(|word| word.eq_ignore_ascii_case("stylesheet")))
-            && let Some(href) = attr("href").filter(|href| !href.is_empty())
+        if attr("rel").is_some_and(|rel| {
+            rel.split_whitespace().any(|word| word.eq_ignore_ascii_case("stylesheet"))
+        }) && let Some(href) = attr("href").filter(|href| !href.is_empty())
         {
             out.push(HeadSheet { href, media: attr("media") });
         }
@@ -405,13 +450,18 @@ impl From<&str> for HeadSheet {
 /// Its build may be another than the app's (a server rebuilt since): the phone's code is what it
 /// is, so that is only said.
 fn app_document(answer: &Answered, build: &str) -> bool {
-    let html = answer.header("content-type").is_some_and(|kind| kind.to_ascii_lowercase().starts_with("text/html")) && starts_app(&answer.body);
+    let html = answer
+        .header("content-type")
+        .is_some_and(|kind| kind.to_ascii_lowercase().starts_with("text/html"))
+        && starts_app(&answer.body);
     // A browser renders in place only a document of this build (its bootstrap's `data-build`, where
     // the app said its build), and loads another's, whose code may differ (D-040 §10.3).
     if !html || !engine::platform().loads_documents() {
         return html;
     }
-    build.is_empty() || !answer.body.contains("data-build=\"") || answer.body.contains(&format!("data-build=\"{build}\""))
+    build.is_empty()
+        || !answer.body.contains("data-build=\"")
+        || answer.body.contains(&format!("data-build=\"{build}\""))
 }
 
 /// Whether a document has rocx's start script: the `<script type="module" data-rocx …>` every
@@ -448,14 +498,34 @@ pub fn start(path: &str) {
             // The first page wants the stylesheets too when the build gave the phone none (the dev
             // client's, the Mac runner's): its document's `<head>` names them.
             background(&url, engine::with(|engine| engine.nav.sheets.is_empty()));
-            log(Level::Info, &format!("rocx: the first page drawn from the app in {} ms", tenths(engine::platform().now() - started)));
+            log(
+                Level::Info,
+                &format!(
+                    "rocx: the first page drawn from the app in {} ms",
+                    tenths(engine::platform().now() - started)
+                ),
+            );
         }
         return;
     }
     let id = engine::with(|engine| engine.next_id());
     engine::with(|engine| {
-        engine.nav.navigation = Some(Navigation { id, url: url.clone(), options: Options::default(), after: None, first: true, posted: false, started: engine.platform.now() });
-        engine.ask(Asked::Navigation(id), "GET", url.without_hash(), document_headers(), String::new());
+        engine.nav.navigation = Some(Navigation {
+            id,
+            url: url.clone(),
+            options: Options::default(),
+            after: None,
+            first: true,
+            posted: false,
+            started: engine.platform.now(),
+        });
+        engine.ask(
+            Asked::Navigation(id),
+            "GET",
+            url.without_hash(),
+            document_headers(),
+            String::new(),
+        );
     });
 }
 
@@ -482,7 +552,8 @@ pub fn start_here(path: &str, answers: Vec<(String, String)>, flash: Option<Stri
 pub fn is_ours(to: &str) -> bool {
     let base = here();
     let Some(url) = base.join(to) else { return false };
-    url.origin == base.origin && engine::with(|engine| engine.nav.started && is_page(&engine.nav, &url.path))
+    url.origin == base.origin
+        && engine::with(|engine| engine.nav.started && is_page(&engine.nav, &url.path))
 }
 
 /// A click on a link in a browser (`clicked`): one of the app's pages navigated to in place
@@ -500,7 +571,8 @@ pub fn link(href: &str, replace: bool, noscroll: bool) -> bool {
 /// now, navigated to in place, its leave listeners asked first. False when they stopped it (the
 /// browser is to go back where it was) or there is no such entry.
 pub fn popped(index: usize) -> bool {
-    let (now, entry) = engine::with(|engine| (engine.nav.index, engine.nav.history.get(index).cloned()));
+    let (now, entry) =
+        engine::with(|engine| (engine.nav.index, engine.nav.history.get(index).cloned()));
     let Some(entry) = entry else { return false };
     if index == now {
         return true;
@@ -517,7 +589,12 @@ pub fn popped(index: usize) -> bool {
         return false;
     }
     keep_scroll();
-    go(&to, Options { pop: Some(index), asked: true, scroll: true, ..Options::default() }, None, None);
+    go(
+        &to,
+        Options { pop: Some(index), asked: true, scroll: true, ..Options::default() },
+        None,
+        None,
+    );
     true
 }
 
@@ -542,22 +619,31 @@ pub fn document_request(to: &str) -> Option<(String, Vec<(String, String)>)> {
 fn query_alone(url: &Url) -> bool {
     let to = target(&url.target());
     let now = engine::with(|engine| engine.path.clone());
-    to != now && to.split('?').next() == now.split('?').next() && !reads_once() && engine::failed_boundaries().is_empty()
+    to != now
+        && to.split('?').next() == now.split('?').next()
+        && !reads_once()
+        && engine::failed_boundaries().is_empty()
 }
 
 fn document_headers() -> Vec<(String, String)> {
-    vec![("accept".into(), "text/html,application/xhtml+xml,*/*;q=0.8".into()), ("x-rocx-navigate".into(), "1".into())]
+    vec![
+        ("accept".into(), "text/html,application/xhtml+xml,*/*;q=0.8".into()),
+        ("x-rocx-navigate".into(), "1".into()),
+    ]
 }
 
 fn mount_first(answer: Option<Answered>, url: &Url) {
     let at = match &answer {
-        Some(answer) if answer.redirected => Url::parse(&answer.url).filter(|ended| ended.origin == url.origin).unwrap_or_else(|| url.clone()),
+        Some(answer) if answer.redirected => Url::parse(&answer.url)
+            .filter(|ended| ended.origin == url.origin)
+            .unwrap_or_else(|| url.clone()),
         _ => url.clone(),
     };
     let target = target(&at.target());
     engine::with(|engine| {
         engine.path = target.clone();
-        engine.nav.history = vec![Entry { target: target.clone(), hash: at.hash.clone(), scroll: (0.0, 0.0) }];
+        engine.nav.history =
+            vec![Entry { target: target.clone(), hash: at.hash.clone(), scroll: (0.0, 0.0) }];
         engine.nav.index = 0;
         engine.nav.started = true;
         if let Some(answer) = &answer
@@ -603,7 +689,12 @@ fn drawn(to: &str) -> bool {
     if !waited || !has_server() {
         return true;
     }
-    log(Level::Info, &format!("rocx: {to} reads its data outside its markup, so its document is asked for, as a browser asks for it"));
+    log(
+        Level::Info,
+        &format!(
+            "rocx: {to} reads its data outside its markup, so its document is asked for, as a browser asks for it"
+        ),
+    );
     navigate(to, Options { replace: true, scroll: false, document: true, ..Options::default() });
     false
 }
@@ -628,7 +719,13 @@ fn background(url: &Url, sheets: bool) {
     }
     let to = target(&url.target());
     engine::with(|engine| {
-        engine.ask(Asked::Document(to), "GET", url.without_hash(), document_headers(), String::new());
+        engine.ask(
+            Asked::Document(to),
+            "GET",
+            url.without_hash(),
+            document_headers(),
+            String::new(),
+        );
     });
 }
 
@@ -638,7 +735,10 @@ fn background(url: &Url, sheets: bool) {
 pub fn backgrounded(to: &str, result: Result<Answered, String>) {
     let Ok(answer) = result else { return };
     let build = engine::with(|engine| engine.nav.build.clone());
-    if answer.redirected || !app_document(&answer, &build) || engine::with(|engine| engine.path != to) {
+    if answer.redirected
+        || !app_document(&answer, &build)
+        || engine::with(|engine| engine.path != to)
+    {
         return;
     }
     engine::with(|engine| {
@@ -668,7 +768,12 @@ pub fn refused_read() -> bool {
     if again {
         return false;
     }
-    log(Level::Info, &format!("rocx: a read on {path} was refused, so its document is asked for: the server says where the app goes"));
+    log(
+        Level::Info,
+        &format!(
+            "rocx: a read on {path} was refused, so its document is asked for: the server says where the app goes"
+        ),
+    );
     navigate(&path, Options { replace: true, scroll: false, document: true, ..Options::default() });
     true
 }
@@ -683,7 +788,10 @@ pub fn redirected_read(ended: &str) -> bool {
     }
     let Some(url) = Url::parse(ended) else { return false };
     let base = here();
-    if url.origin != base.origin || url.path == base.path || !engine::with(|engine| is_page(&engine.nav, &url.path)) {
+    if url.origin != base.origin
+        || url.path == base.path
+        || !engine::with(|engine| is_page(&engine.nav, &url.path))
+    {
         return false;
     }
     log(Level::Info, &format!("rocx: a read was sent to {}, so the app goes there", url.target()));
@@ -737,7 +845,12 @@ fn go(to: &str, options: Options, form: Option<Form>, after: Option<After>) {
         return;
     }
     // A place on this page (the hash alone changed): nothing to fetch.
-    if form.is_none() && options.pop.is_none() && url.hash.is_some() && url.path == base.path && url.query == base.query {
+    if form.is_none()
+        && options.pop.is_none()
+        && url.hash.is_some()
+        && url.path == base.path
+        && url.query == base.query
+    {
         finish_after(after);
         return;
     }
@@ -761,10 +874,18 @@ fn go(to: &str, options: Options, form: Option<Form>, after: Option<After>) {
     // A phone draws one of the app's pages itself, with no document (D-160): its reads ask their
     // endpoints. A form's post, a submission's redirect and the way back from a browser tab still
     // bring the page the server sends: where it decides to go, and the flash it says.
-    if spa() && form.is_none() && after.is_none() && !options.returning && !options.document && engine::with(|engine| is_page(&engine.nav, &url.path)) {
+    if spa()
+        && form.is_none()
+        && after.is_none()
+        && !options.returning
+        && !options.document
+        && engine::with(|engine| is_page(&engine.nav, &url.path))
+    {
         let started = engine::platform().now();
         engine::with(|engine| engine.nav.refused = None);
-        let overtaken = engine::with(|engine| engine.nav.navigation.take().and_then(|navigation| navigation.after));
+        let overtaken = engine::with(|engine| {
+            engine.nav.navigation.take().and_then(|navigation| navigation.after)
+        });
         finish_after(overtaken);
         let to = target(&url.target());
         enter(&url, &options);
@@ -776,14 +897,28 @@ fn go(to: &str, options: Options, form: Option<Form>, after: Option<After>) {
         if drawn(&to) {
             scrolled(&options);
             background(&url, false);
-            log(Level::Info, &format!("rocx: navigated to {to} in {} ms, drawn from the app", tenths(engine::platform().now() - started)));
+            log(
+                Level::Info,
+                &format!(
+                    "rocx: navigated to {to} in {} ms, drawn from the app",
+                    tenths(engine::platform().now() - started)
+                ),
+            );
         }
         return;
     }
     let id = engine::with(|engine| engine.next_id());
     let overtaken = engine::with(|engine| {
         let overtaken = engine.nav.navigation.take().and_then(|navigation| navigation.after);
-        engine.nav.navigation = Some(Navigation { id, url: url.clone(), options, after, first: false, posted: form.is_some(), started: engine.platform.now() });
+        engine.nav.navigation = Some(Navigation {
+            id,
+            url: url.clone(),
+            options,
+            after,
+            first: false,
+            posted: form.is_some(),
+            started: engine.platform.now(),
+        });
         let mut headers = document_headers();
         let (method, body) = match form {
             Some(form) => {
@@ -809,7 +944,8 @@ fn in_place(url: &Url, options: &Options) -> bool {
     if !query_alone(url) {
         return false;
     }
-    let overtaken = engine::with(|engine| engine.nav.navigation.take().and_then(|navigation| navigation.after));
+    let overtaken =
+        engine::with(|engine| engine.nav.navigation.take().and_then(|navigation| navigation.after));
     finish_after(overtaken);
     set_routing(false);
     let started = engine::platform().now();
@@ -821,7 +957,13 @@ fn in_place(url: &Url, options: &Options) -> bool {
     engine::flush();
     engine::with(|engine| engine.nav.navigations += 1);
     scrolled(options);
-    log(Level::Info, &format!("rocx: navigated to {to} in place in {} ms", tenths(engine::platform().now() - started)));
+    log(
+        Level::Info,
+        &format!(
+            "rocx: navigated to {to} in place in {} ms",
+            tenths(engine::platform().now() - started)
+        ),
+    );
     true
 }
 
@@ -831,7 +973,8 @@ fn enter(url: &Url, options: &Options) {
     let href = url.target_with_hash();
     let change = engine::with(|engine| {
         let nav = &mut engine.nav;
-        let entry = Entry { target: target(&url.target()), hash: url.hash.clone(), scroll: (0.0, 0.0) };
+        let entry =
+            Entry { target: target(&url.target()), hash: url.hash.clone(), scroll: (0.0, 0.0) };
         match options.pop {
             Some(at) if at < nav.history.len() => {
                 nav.index = at;
@@ -865,7 +1008,11 @@ pub fn answered(id: u64, result: Result<Answered, String>) {
         return;
     }
     let navigation = engine::with(|engine| {
-        if engine.nav.navigation.as_ref().is_some_and(|navigation| navigation.id == id) { engine.nav.navigation.take() } else { None }
+        if engine.nav.navigation.as_ref().is_some_and(|navigation| navigation.id == id) {
+            engine.nav.navigation.take()
+        } else {
+            None
+        }
     });
     // Overtaken by a newer one, which finished what this one would have.
     let Some(navigation) = navigation else { return };
@@ -878,7 +1025,13 @@ pub fn answered(id: u64, result: Result<Answered, String>) {
             }
         };
         mount_first(answer, &navigation.url);
-        log(Level::Info, &format!("rocx: the first page's document in and mounted in {} ms", tenths(engine::platform().now() - navigation.started)));
+        log(
+            Level::Info,
+            &format!(
+                "rocx: the first page's document in and mounted in {} ms",
+                tenths(engine::platform().now() - navigation.started)
+            ),
+        );
         return;
     }
     let Navigation { url, options, after, started, posted, .. } = navigation;
@@ -910,7 +1063,9 @@ pub fn answered(id: u64, result: Result<Answered, String>) {
     let mut at = url.clone();
     if answer.redirected
         && let Some(ended) = Url::parse(&answer.url)
-        && !(ended.origin == url.origin && ended.path == format!("{}/", url.path) && ended.query == url.query)
+        && !(ended.origin == url.origin
+            && ended.path == format!("{}/", url.path)
+            && ended.query == url.query)
     {
         at = Url { hash: url.hash.clone(), ..ended };
     }
@@ -923,15 +1078,28 @@ pub fn answered(id: u64, result: Result<Answered, String>) {
         // A browser loads one of the app's own that isn't its page too (a text 401, a crash, another
         // build's), so the visitor sees what the server said.
         let loads = engine::platform().loads_documents() && !posted;
-        if at.origin != url.origin || (answer.status < 400 && !(posted && !answer.redirected)) || loads {
+        if at.origin != url.origin
+            || (answer.status < 400 && !(posted && !answer.redirected))
+            || loads
+        {
             // One of the app's paths that left the site as a GET (a provider's sign-in, an account
             // connected at another site): done in a browser tab, which comes back (D-144).
-            let handed = at.origin != url.origin && !posted && !options.returning && engine::platform().leave_site(&url, &at);
+            let handed = at.origin != url.origin
+                && !posted
+                && !options.returning
+                && engine::platform().leave_site(&url, &at);
             if !handed {
                 open(&at.href());
             }
         } else {
-            log(Level::Warn, &format!("rocx: {} answered {} with what isn't one of the app's pages", at.target(), answer.status));
+            log(
+                Level::Warn,
+                &format!(
+                    "rocx: {} answered {} with what isn't one of the app's pages",
+                    at.target(),
+                    answer.status
+                ),
+            );
         }
         finish_after(after);
         return;
@@ -951,7 +1119,15 @@ pub fn answered(id: u64, result: Result<Answered, String>) {
         scrolled(&options);
     }
     engine::platform().navigated();
-    log(Level::Info, &format!("rocx: navigated to {to} in {} ms ({}{})", tenths(engine::platform().now() - started), answer.status, if answer.redirected { ", redirected" } else { "" }));
+    log(
+        Level::Info,
+        &format!(
+            "rocx: navigated to {to} in {} ms ({}{})",
+            tenths(engine::platform().now() - started),
+            answer.status,
+            if answer.redirected { ", redirected" } else { "" }
+        ),
+    );
     finish_after(after);
 }
 
@@ -998,7 +1174,9 @@ fn commit(document: Option<&str>, to: &str, refresh: bool) {
 /// location once, or the page on screen is navigated to again. Otherwise the levels that read it
 /// once are made anew, and a boundary that showed its fallback is tried again once they are there.
 fn remake_root(to: &str) -> bool {
-    let (previous, root_once, refreshing) = engine::with(|engine| (engine.nav.left_from.take(), engine.nav.root_once, engine.nav.refreshing));
+    let (previous, root_once, refreshing) = engine::with(|engine| {
+        (engine.nav.left_from.take(), engine.nav.root_once, engine.nav.refreshing)
+    });
     let kept = !(root_once || (previous.as_deref() == Some(to) && !refreshing));
     if !kept {
         if root_once {
@@ -1025,7 +1203,12 @@ fn remake_root(to: &str) -> bool {
 }
 
 fn made_anew(what: &str) {
-    log(Level::Info, &format!("rocx: {what} was made anew: it read Router.location! once, in its body, and the location changed. Read it where it is used (in markup, or a memo) for it to be kept across navigations (D-040)"));
+    log(
+        Level::Info,
+        &format!(
+            "rocx: {what} was made anew: it read Router.location! once, in its body, and the location changed. Read it where it is used (in markup, or a memo) for it to be kept across navigations (D-040)"
+        ),
+    );
 }
 
 /// After a navigation's flush, the computations it kept read again what its document answered
@@ -1035,12 +1218,16 @@ fn refresh_kept(before: &[u64], flash_before: &str) {
     let mut again = false;
     for &computation in before {
         let Some(reads) = engine::reads_of(computation) else { continue };
-        let all = engine::with(|engine| reads.iter().all(|(key, _)| engine.nav.answers.contains_key(key)));
+        let all = engine::with(|engine| {
+            reads.iter().all(|(key, _)| engine.nav.answers.contains_key(key))
+        });
         if reads.is_empty() || !all {
             continue;
         }
         refreshed.push(computation);
-        let differ = engine::with(|engine| reads.iter().any(|(key, value)| engine.nav.answers.get(key) != value.as_ref()));
+        let differ = engine::with(|engine| {
+            reads.iter().any(|(key, value)| engine.nav.answers.get(key) != value.as_ref())
+        });
         if differ {
             engine::read_again(computation, reads.iter().map(|(key, _)| key.clone()).collect());
             again = true;
@@ -1057,7 +1244,8 @@ fn refresh_kept(before: &[u64], flash_before: &str) {
     }
     engine::with(|engine| {
         let readers = core::mem::take(&mut engine.nav.flash_readers);
-        engine.nav.flash_readers = readers.into_iter().filter(|&reader| engine::alive(engine, reader)).collect();
+        engine.nav.flash_readers =
+            readers.into_iter().filter(|&reader| engine::alive(engine, reader)).collect();
         engine.nav.refreshed = Some(refreshed);
     });
     if again {
@@ -1067,7 +1255,10 @@ fn refresh_kept(before: &[u64], flash_before: &str) {
 
 /// Whether a level that read the location once is still there, or the root read it so.
 fn reads_once() -> bool {
-    engine::with(|engine| engine.nav.root_once || engine.nav.once_levels.iter().any(|&level| engine::alive(engine, level)))
+    engine::with(|engine| {
+        engine.nav.root_once
+            || engine.nav.once_levels.iter().any(|&level| engine::alive(engine, level))
+    })
 }
 
 /// A read of the location that won't follow it (`readOnce`): noted on the level it is in, or on the
@@ -1089,7 +1280,8 @@ pub fn read_once(engine: &mut engine::Engine, level: Option<u64>) {
 fn finish_after(after: Option<After>) {
     let Some(after) = after else { return };
     let refreshed = engine::with(|engine| engine.nav.refreshed.take().unwrap_or_default());
-    let rest: Vec<u64> = after.before.iter().copied().filter(|each| !refreshed.contains(each)).collect();
+    let rest: Vec<u64> =
+        after.before.iter().copied().filter(|each| !refreshed.contains(each)).collect();
     engine::submission_redirected(&after.key, after.entry, after.plain, after.keys, rest);
 }
 
@@ -1111,7 +1303,8 @@ fn scrolled(options: &Options) {
     engine::with(|engine| {
         let nav = &mut engine.nav;
         if options.pop.is_some() {
-            nav.scroll_to = Some(nav.history.get(nav.index).map(|entry| entry.scroll).unwrap_or((0.0, 0.0)));
+            nav.scroll_to =
+                Some(nav.history.get(nav.index).map(|entry| entry.scroll).unwrap_or((0.0, 0.0)));
         } else if options.scroll {
             nav.scroll_to = Some((0.0, 0.0));
         }
@@ -1136,7 +1329,12 @@ fn set_routing(on: bool) {
 /// Android's back (the button, the gesture): the entry before, as the browser's back is, its leave
 /// listeners asked first (`popped`). False at the first entry: the app closes.
 pub fn back() -> bool {
-    let (index, entry) = engine::with(|engine| (engine.nav.index, engine.nav.index.checked_sub(1).and_then(|at| engine.nav.history.get(at).cloned())));
+    let (index, entry) = engine::with(|engine| {
+        (
+            engine.nav.index,
+            engine.nav.index.checked_sub(1).and_then(|at| engine.nav.history.get(at).cloned()),
+        )
+    });
     let Some(entry) = entry else { return false };
     let to = match &entry.hash {
         Some(hash) => format!("{}#{hash}", entry.target),
@@ -1147,7 +1345,12 @@ pub fn back() -> bool {
         return true;
     }
     keep_scroll();
-    go(&to, Options { pop: Some(index - 1), asked: true, scroll: true, ..Options::default() }, None, None);
+    go(
+        &to,
+        Options { pop: Some(index - 1), asked: true, scroll: true, ..Options::default() },
+        None,
+        None,
+    );
     true
 }
 
@@ -1156,14 +1359,25 @@ pub fn back() -> bool {
 /// Whether the app may leave for `url` (`mayLeave`): each listener run as a handler, in the order
 /// they came, given the leave; one may stop it. With none, it may.
 fn may_leave(url: &Url, replace: bool, scroll: bool, delta: i64) -> bool {
-    let listeners: Vec<(u64, engine::Scope, Option<u64>)> = engine::with(|engine| engine.nav.listeners.iter().map(|listener| (listener.runner, listener.scope.clone(), listener.owner)).collect());
+    let listeners: Vec<(u64, engine::Scope, Option<u64>)> = engine::with(|engine| {
+        engine
+            .nav
+            .listeners
+            .iter()
+            .map(|listener| (listener.runner, listener.scope.clone(), listener.owner))
+            .collect()
+    });
     if listeners.is_empty() {
         return true;
     }
     let id = engine::with(|engine| engine.next_id());
     let leave = Leave { id, url: url.clone(), replace, scroll, delta, prevented: false };
     let event = engine::with(|engine| {
-        let (path, query) = engine.path.split_once('?').map(|(path, query)| (path.to_string(), query.to_string())).unwrap_or((engine.path.clone(), String::new()));
+        let (path, query) = engine
+            .path
+            .split_once('?')
+            .map(|(path, query)| (path.to_string(), query.to_string()))
+            .unwrap_or((engine.path.clone(), String::new()));
         engine.nav.leaves.push_back(leave.clone());
         while engine.nav.leaves.len() > LEAVES {
             engine.nav.leaves.pop_front();
@@ -1172,14 +1386,28 @@ fn may_leave(url: &Url, replace: bool, scroll: bool, delta: i64) -> bool {
     });
     let outer = engine::with(|engine| engine.nav.leave_asked.replace(id));
     for (runner, scope, owner) in listeners {
-        let prevented = engine::with(|engine| engine.nav.leaves.iter().find(|each| each.id == id).is_some_and(|each| each.prevented));
-        let text = [id.to_string(), target(&url.target()), event.0.clone(), event.1.clone(), (replace as u8).to_string(), (scroll as u8).to_string(), delta.to_string(), (prevented as u8).to_string()].join("\n");
+        let prevented = engine::with(|engine| {
+            engine.nav.leaves.iter().find(|each| each.id == id).is_some_and(|each| each.prevented)
+        });
+        let text = [
+            id.to_string(),
+            target(&url.target()),
+            event.0.clone(),
+            event.1.clone(),
+            (replace as u8).to_string(),
+            (scroll as u8).to_string(),
+            delta.to_string(),
+            (prevented as u8).to_string(),
+        ]
+        .join("\n");
         if engine::with(|engine| engine.has_kept(runner)) {
             engine::handle(runner, text, scope, owner, None, None);
         }
     }
     engine::with(|engine| engine.nav.leave_asked = outer);
-    !engine::with(|engine| engine.nav.leaves.iter().find(|each| each.id == id).is_some_and(|each| each.prevented))
+    !engine::with(|engine| {
+        engine.nav.leaves.iter().find(|each| each.id == id).is_some_and(|each| each.prevented)
+    })
 }
 
 /// Whether a load would be stopped now (the browser's `beforeunload`): each leave listener asked
@@ -1189,26 +1417,55 @@ pub fn would_stop() -> bool {
     if !IN_PLACE {
         return false;
     }
-    let listeners: Vec<(u64, engine::Scope, Option<u64>)> = engine::with(|engine| engine.nav.listeners.iter().map(|listener| (listener.runner, listener.scope.clone(), listener.owner)).collect());
+    let listeners: Vec<(u64, engine::Scope, Option<u64>)> = engine::with(|engine| {
+        engine
+            .nav
+            .listeners
+            .iter()
+            .map(|listener| (listener.runner, listener.scope.clone(), listener.owner))
+            .collect()
+    });
     if listeners.is_empty() {
         return false;
     }
     let id = engine::with(|engine| engine.next_id());
     let url = here();
     let (path, query) = engine::with(|engine| {
-        engine.nav.leaves.push_back(Leave { id, url, replace: false, scroll: true, delta: 0, prevented: false });
-        engine.path.split_once('?').map(|(path, query)| (path.to_string(), query.to_string())).unwrap_or((engine.path.clone(), String::new()))
+        engine.nav.leaves.push_back(Leave {
+            id,
+            url,
+            replace: false,
+            scroll: true,
+            delta: 0,
+            prevented: false,
+        });
+        engine
+            .path
+            .split_once('?')
+            .map(|(path, query)| (path.to_string(), query.to_string()))
+            .unwrap_or((engine.path.clone(), String::new()))
     });
     let outer = engine::with(|engine| engine.nav.leave_asked.replace(id));
     for (runner, scope, owner) in listeners {
-        let text = [id.to_string(), String::new(), path.clone(), query.clone(), "0".into(), "1".into(), "0".into(), "0".into()].join("\n");
+        let text = [
+            id.to_string(),
+            String::new(),
+            path.clone(),
+            query.clone(),
+            "0".into(),
+            "1".into(),
+            "0".into(),
+            "0".into(),
+        ]
+        .join("\n");
         if engine::with(|engine| engine.has_kept(runner)) {
             engine::handle_quietly(runner, text, scope, owner);
         }
     }
     engine::with(|engine| {
         engine.nav.leave_asked = outer;
-        let prevented = engine.nav.leaves.iter().find(|each| each.id == id).is_some_and(|each| each.prevented);
+        let prevented =
+            engine.nav.leaves.iter().find(|each| each.id == id).is_some_and(|each| each.prevented);
         engine.nav.leaves.retain(|each| each.id != id);
         prevented
     })
@@ -1228,7 +1485,11 @@ pub fn prevent(id: u64) {
 /// `Leave.retry!(id, force)`, once its handler is done (`retryLeave`): navigated to again, its
 /// listeners asked again unless `force`; back goes back again.
 pub fn retry(id: u64, force: bool) {
-    let Some(leave) = engine::with(|engine| engine.nav.leaves.iter().find(|each| each.id == id).cloned()) else { return };
+    let Some(leave) =
+        engine::with(|engine| engine.nav.leaves.iter().find(|each| each.id == id).cloned())
+    else {
+        return;
+    };
     if leave.delta < 0 {
         let index = engine::with(|engine| engine.nav.index);
         if index == 0 {
@@ -1236,13 +1497,23 @@ pub fn retry(id: u64, force: bool) {
         }
         if force {
             keep_scroll();
-            go(&leave.url.href(), Options { pop: Some(index - 1), asked: true, scroll: true, ..Options::default() }, None, None);
+            go(
+                &leave.url.href(),
+                Options { pop: Some(index - 1), asked: true, scroll: true, ..Options::default() },
+                None,
+                None,
+            );
         } else {
             back();
         }
         return;
     }
-    go(&leave.url.href(), Options { replace: leave.replace, scroll: leave.scroll, force, ..Options::default() }, None, None);
+    go(
+        &leave.url.href(),
+        Options { replace: leave.replace, scroll: leave.scroll, force, ..Options::default() },
+        None,
+        None,
+    );
 }
 
 // ---- Links ----
@@ -1250,8 +1521,17 @@ pub fn retry(id: u64, force: bool) {
 /// A tap on a link (`clicked` and `linkOf`): its `href` navigated to, or, with a `target` (not
 /// `_self`) or `download`, opened by the system; a link elsewhere opens elsewhere (`go`). Whether
 /// it was a link.
-pub fn tapped_link(href: &str, target_attr: Option<&str>, download: bool, replace: bool, noscroll: bool) {
-    if download || target_attr.is_some_and(|wanted| !wanted.is_empty() && !wanted.eq_ignore_ascii_case("_self")) {
+pub fn tapped_link(
+    href: &str,
+    target_attr: Option<&str>,
+    download: bool,
+    replace: bool,
+    noscroll: bool,
+) {
+    if download
+        || target_attr
+            .is_some_and(|wanted| !wanted.is_empty() && !wanted.eq_ignore_ascii_case("_self"))
+    {
         match here().join(href) {
             Some(url) => open(&url.href()),
             None => open(href),
@@ -1264,7 +1544,10 @@ pub fn tapped_link(href: &str, target_attr: Option<&str>, download: bool, replac
 /// Opens `url` in the system's browser (or the app for `mailto:`, `tel:`): `Platform::open`.
 fn open(url: &str) {
     if !engine::platform().open(url) {
-        log(Level::Warn, &format!("rocx: {url} is elsewhere, and this platform opens nothing: ignored"));
+        log(
+            Level::Warn,
+            &format!("rocx: {url} is elsewhere, and this platform opens nothing: ignored"),
+        );
     }
 }
 
@@ -1296,7 +1579,9 @@ pub fn mark_links(engine: &mut engine::Engine) {
         // One whose markup names `aria-current` (`aria-current??={…}` too, absent while empty: as
         // the server's writer has it), or one this host didn't mark:
         // its own.
-        let owns = engine.dom.order(node).is_some_and(|order| order.attrs.iter().any(|(name, _)| name.eq_ignore_ascii_case("aria-current")));
+        let owns = engine.dom.order(node).is_some_and(|order| {
+            order.attrs.iter().any(|(name, _)| name.eq_ignore_ascii_case("aria-current"))
+        });
         if owns || (now.is_some() && engine.nav.marked.get(&node) != Some(&now)) {
             continue;
         }
@@ -1317,7 +1602,10 @@ pub fn link_with_text(text: &str) -> Option<u64> {
     engine::with(|engine| {
         let mut stack = vec![engine.dom.root];
         while let Some(node) = stack.pop() {
-            if engine.dom.tag(node) == Some("a") && engine.dom.attr(node, "href").is_some() && engine.dom.connected(node) {
+            if engine.dom.tag(node) == Some("a")
+                && engine.dom.attr(node, "href").is_some()
+                && engine.dom.connected(node)
+            {
                 let mut words = String::new();
                 let mut inside = vec![node];
                 while let Some(at) = inside.pop() {
@@ -1343,8 +1631,26 @@ pub fn link_with_text(text: &str) -> Option<u64> {
 /// Where the app is and its history, as a line (`native/mac`'s `where`).
 pub fn describe() -> String {
     engine::with(|engine| {
-        let entries: Vec<String> = engine.nav.history.iter().enumerate().map(|(at, entry)| if at == engine.nav.index { format!("[{}]", entry.target) } else { entry.target.clone() }).collect();
-        format!("at {} (history: {}){}; {} answers kept", engine.path, entries.join(" "), if engine.nav.routing { ", routing" } else { "" }, engine.answers_kept())
+        let entries: Vec<String> = engine
+            .nav
+            .history
+            .iter()
+            .enumerate()
+            .map(|(at, entry)| {
+                if at == engine.nav.index {
+                    format!("[{}]", entry.target)
+                } else {
+                    entry.target.clone()
+                }
+            })
+            .collect();
+        format!(
+            "at {} (history: {}){}; {} answers kept",
+            engine.path,
+            entries.join(" "),
+            if engine.nav.routing { ", routing" } else { "" },
+            engine.answers_kept()
+        )
     })
 }
 
@@ -1365,31 +1671,79 @@ mod tests {
     fn a_document_seeds_its_answers_and_flash() {
         let html = r#"<html><body><p>hi</p><script type="application/json" class="rocx-flash">"{\"status\":422}"</script><script type="application/json" class="rocx-answers">[["GET /api/viewer","","{\"status\":200,\"body\":\"{}\"}"],["GET /api/posts?from=x","","{\"status\":200,\"body\":\"[1]\"}"]]</script><script type="module" data-rocx src="/rocx/start.js"></script></body></html>"#;
         let (answers, flash) = seeds(html);
-        assert_eq!(answers, vec![("GET /api/viewer\n".to_string(), "{\"status\":200,\"body\":\"{}\"}".to_string()), ("GET /api/posts?from=x\n".to_string(), "{\"status\":200,\"body\":\"[1]\"}".to_string())]);
+        assert_eq!(
+            answers,
+            vec![
+                ("GET /api/viewer\n".to_string(), "{\"status\":200,\"body\":\"{}\"}".to_string()),
+                (
+                    "GET /api/posts?from=x\n".to_string(),
+                    "{\"status\":200,\"body\":\"[1]\"}".to_string()
+                )
+            ]
+        );
         assert_eq!(flash.as_deref(), Some("{\"status\":422}"));
         assert_eq!(seeds("<html></html>"), (Vec::new(), None));
         let html = r#"<html><head><meta charset="utf-8"><link rel="icon" href="/favicon.ico"><link rel="stylesheet" href="/rocx/styles-00ff.css"><link href='/a.css?x=1&amp;y=2' rel='preload stylesheet'></head><body><link rel="stylesheet" href="/late.css"></body></html>"#;
         let hrefs: Vec<String> = sheets(html).into_iter().map(|sheet| sheet.href).collect();
-        assert_eq!(hrefs, vec!["/rocx/styles-00ff.css".to_string(), "/a.css?x=1&y=2".to_string()], "the head's, in order");
+        assert_eq!(
+            hrefs,
+            vec!["/rocx/styles-00ff.css".to_string(), "/a.css?x=1&y=2".to_string()],
+            "the head's, in order"
+        );
         let html = r#"<html><head><link rel="stylesheet" href="/app.css"><link rel="stylesheet" href="/print.css" media="print"></head></html>"#;
-        let media: Vec<Option<String>> = sheets(html).into_iter().map(|sheet| sheet.media).collect();
-        assert_eq!(media, vec![None, Some("print".to_string())], "each with its medium, for the phone to judge");
+        let media: Vec<Option<String>> =
+            sheets(html).into_iter().map(|sheet| sheet.media).collect();
+        assert_eq!(
+            media,
+            vec![None, Some("print".to_string())],
+            "each with its medium, for the phone to judge"
+        );
     }
 
     #[test]
     fn a_document_is_the_apps_by_its_start_script() {
-        assert!(starts_app(r#"<html><body><script type="module" data-rocx data-build="ab12" src="/rocx/start.js?v=3"></script></body></html>"#));
-        assert!(starts_app(r#"<html><body><script type="module" data-rocx src="/docs/rocx/start.js"></script></body></html>"#), "under a base");
-        assert!(starts_app(r#"<html><body><script type="module" data-rocx data-build="ab12" src="/elsewhere/start.js"></script></body></html>"#), "its file served from another path");
-        assert!(!starts_app(r#"<html><head><title data-rocx>Hi</title></head><body><a data-rocx-preload="off" href="/rocx/start.js">a link</a></body></html>"#), "a title or a link isn't the bootstrap");
-        assert!(!starts_app("<html><body><script src=\"/app.js\"></script></body></html>"), "another site's page");
+        assert!(starts_app(
+            r#"<html><body><script type="module" data-rocx data-build="ab12" src="/rocx/start.js?v=3"></script></body></html>"#
+        ));
+        assert!(
+            starts_app(
+                r#"<html><body><script type="module" data-rocx src="/docs/rocx/start.js"></script></body></html>"#
+            ),
+            "under a base"
+        );
+        assert!(
+            starts_app(
+                r#"<html><body><script type="module" data-rocx data-build="ab12" src="/elsewhere/start.js"></script></body></html>"#
+            ),
+            "its file served from another path"
+        );
+        assert!(
+            !starts_app(
+                r#"<html><head><title data-rocx>Hi</title></head><body><a data-rocx-preload="off" href="/rocx/start.js">a link</a></body></html>"#
+            ),
+            "a title or a link isn't the bootstrap"
+        );
+        assert!(
+            !starts_app("<html><body><script src=\"/app.js\"></script></body></html>"),
+            "another site's page"
+        );
     }
 
     #[test]
     fn pages_are_matched_as_root_matches_them() {
         let table = json::parse(r#"{"pages":[{"path":"/"},{"path":"/posts/[id]"},{"path":"/posts/new"},{"path":"/login"}],"posts":["/logout"]}"#).unwrap();
         let nav = Nav { pages: pages_of(&table), has_table: true, ..Nav::default() };
-        for (path, page) in [("/", true), ("/posts/7", true), ("/posts/new", true), ("/posts", false), ("/login", true), ("/logout", false), ("/posts/a%20b", true), ("/posts/%zz", false), ("/posts/%+f", false)] {
+        for (path, page) in [
+            ("/", true),
+            ("/posts/7", true),
+            ("/posts/new", true),
+            ("/posts", false),
+            ("/login", true),
+            ("/logout", false),
+            ("/posts/a%20b", true),
+            ("/posts/%zz", false),
+            ("/posts/%+f", false),
+        ] {
             assert_eq!(is_page(&nav, path), page, "{path}");
         }
         assert!(is_page(&Nav::default(), "/anything"), "no route table: every path");

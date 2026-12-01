@@ -527,7 +527,10 @@ pub extern "C" fn roc_resync(url: RocStr) {
 pub extern "C" fn roc_host_live_publish(topic: RocStr, message: RocStr) {
     let _host = roc::entered();
     drop((taken(topic), taken(message)));
-    fail("Endpoint.publish! is the server's: a page says things on a channel with Endpoint.say!".into())
+    fail(
+        "Endpoint.publish! is the server's: a page says things on a channel with Endpoint.say!"
+            .into(),
+    )
 }
 
 /// A timer is the browser's: rendering, the server starts none. Its handler is let go of, its id is
@@ -594,7 +597,9 @@ pub extern "C" fn roc_browser_call(name: RocStr, arg: RocStr) {
     let (name, arg) = (taken(name), taken(arg));
     if serving() {
         drop(arg);
-        let message = format!("Browser.call!(\"{name}\") is a handler's, in the browser; the server renders without it");
+        let message = format!(
+            "Browser.call!(\"{name}\") is a handler's, in the browser; the server renders without it"
+        );
         drop(name);
         fail(message)
     }
@@ -660,7 +665,9 @@ pub extern "C" fn roc_flash(found: RocStr) -> RocStr {
     if serving() {
         let found = taken(found);
         if found.is_empty() {
-            return given(&crate::server::notes(|render| render.flash.clone()).flatten().unwrap_or_default());
+            return given(
+                &crate::server::notes(|render| render.flash.clone()).flatten().unwrap_or_default(),
+            );
         }
         crate::server::notes(|render| render.flash = Some(found.clone()));
         return given(&found);

@@ -74,7 +74,8 @@ impl Outbound {
     /// A request from what Roc gives: the method, the URL, a header a line (`name: value`), the body;
     /// through the environment's proxy, if it names one (`via` says otherwise).
     pub fn new(method: &str, url: &str, headers: &str, body: Vec<u8>) -> Result<Outbound, String> {
-        let method = Method::from_bytes(method.as_bytes()).map_err(|_| format!("{method} isn't a method"))?;
+        let method = Method::from_bytes(method.as_bytes())
+            .map_err(|_| format!("{method} isn't a method"))?;
         let headers = headers
             .lines()
             .filter(|line| !line.is_empty())
@@ -83,7 +84,13 @@ impl Outbound {
                 None => Err(format!("a header without a value: {line}")),
             })
             .collect::<Result<_, _>>()?;
-        Ok(Outbound { method, url: url.to_string(), headers, body: Bytes::from(body), via: Via::FromEnv })
+        Ok(Outbound {
+            method,
+            url: url.to_string(),
+            headers,
+            body: Bytes::from(body),
+            via: Via::FromEnv,
+        })
     }
 
     /// The same request, through `via`: what Roc says, `env` (the environment's proxy), `direct`
@@ -122,7 +129,12 @@ pub struct Fetched {
 /// Makes `outbound` and reads its answer whole: given up after `timeout` (`None`: never), refused
 /// if its body is over `max_bytes` (`None`: any size). A redirect is followed if `follow`, or is the
 /// answer. Any status is an answer.
-pub async fn fetch(outbound: Outbound, timeout: Option<Duration>, max_bytes: Option<u64>, follow: bool) -> Result<Fetched, Failure> {
+pub async fn fetch(
+    outbound: Outbound,
+    timeout: Option<Duration>,
+    max_bytes: Option<u64>,
+    follow: bool,
+) -> Result<Fetched, Failure> {
     let exchange = async {
         let head = outbound.method == Method::HEAD;
         let response = open(outbound, follow).await.map_err(Failure::Http)?;
@@ -130,7 +142,9 @@ pub async fn fetch(outbound: Outbound, timeout: Option<Duration>, max_bytes: Opt
         let headers: String = response
             .headers()
             .iter()
-            .map(|(name, value)| format!("{}: {}\n", name.as_str(), String::from_utf8_lossy(value.as_bytes())))
+            .map(|(name, value)| {
+                format!("{}: {}\n", name.as_str(), String::from_utf8_lossy(value.as_bytes()))
+            })
             .collect();
         // The answer to a HEAD (or a 204 or 304) has no body: its `content-length` is the size of
         // what a GET would get (S3's HEAD says how large an object is), not of anything to read.
@@ -142,16 +156,33 @@ pub async fn fetch(outbound: Outbound, timeout: Option<Duration>, max_bytes: Opt
             .filter(|_| !bodiless);
         let body = response.into_body();
         let body = match max_bytes {
-            Some(max) if declared.is_some_and(|length| length > max) => return Err(Failure::TooLarge),
-            Some(max) => Limited::new(body, usize::try_from(max).unwrap_or(usize::MAX)).collect().await.map_err(|error| {
-                if error.is::<LengthLimitError>() { Failure::TooLarge } else { Failure::Http(format!("reading the answer: {}", described(&*error))) }
+            Some(max) if declared.is_some_and(|length| length > max) => {
+                return Err(Failure::TooLarge);
+            }
+            Some(max) => Limited::new(body, usize::try_from(max).unwrap_or(usize::MAX))
+                .collect()
+                .await
+                .map_err(|error| {
+                    if error.is::<LengthLimitError>() {
+                        Failure::TooLarge
+                    } else {
+                        Failure::Http(format!("reading the answer: {}", described(&*error)))
+                    }
+                })?,
+            None => body.collect().await.map_err(|error| {
+                Failure::Http(format!("reading the answer: {}", described(&error)))
             })?,
-            None => body.collect().await.map_err(|error| Failure::Http(format!("reading the answer: {}", described(&error))))?,
         };
-        Ok(Fetched { status, headers: headers.trim_end_matches('\n').to_string(), body: body.to_bytes().to_vec() })
+        Ok(Fetched {
+            status,
+            headers: headers.trim_end_matches('\n').to_string(),
+            body: body.to_bytes().to_vec(),
+        })
     };
     match timeout {
-        Some(limit) => tokio::time::timeout(limit, exchange).await.unwrap_or(Err(Failure::TimedOut)),
+        Some(limit) => {
+            tokio::time::timeout(limit, exchange).await.unwrap_or(Err(Failure::TimedOut))
+        }
         None => exchange.await,
     }
 }
@@ -172,12 +203,19 @@ static NEXT_CHUNKED: AtomicU64 = AtomicU64::new(1);
 /// Makes `outbound`, as `fetch` does, and keeps its answer's body to be read in chunks (`chunk`):
 /// an id for it, the status, and the headers (a `name: value` a line). The time limit runs from
 /// now to the body's last byte; a body whose `content-length` is over `max_bytes` is refused here.
-pub async fn open_chunked(outbound: Outbound, timeout: Option<Duration>, max_bytes: Option<u64>, follow: bool) -> Result<(u64, u16, String), Failure> {
+pub async fn open_chunked(
+    outbound: Outbound,
+    timeout: Option<Duration>,
+    max_bytes: Option<u64>,
+    follow: bool,
+) -> Result<(u64, u16, String), Failure> {
     let until = timeout.map(|limit| Instant::now() + limit);
     let head = outbound.method == Method::HEAD;
     let opening = open(outbound, follow);
     let response = match until {
-        Some(at) => tokio::time::timeout_at(at.into(), opening).await.map_err(|_| Failure::TimedOut)?,
+        Some(at) => {
+            tokio::time::timeout_at(at.into(), opening).await.map_err(|_| Failure::TimedOut)?
+        }
         None => opening.await,
     }
     .map_err(Failure::Http)?;
@@ -185,15 +223,24 @@ pub async fn open_chunked(outbound: Outbound, timeout: Option<Duration>, max_byt
     let headers: String = response
         .headers()
         .iter()
-        .map(|(name, value)| format!("{}: {}\n", name.as_str(), String::from_utf8_lossy(value.as_bytes())))
+        .map(|(name, value)| {
+            format!("{}: {}\n", name.as_str(), String::from_utf8_lossy(value.as_bytes()))
+        })
         .collect();
     let bodiless = head || status == 204 || status == 304;
-    let declared = response.headers().get(hyper::header::CONTENT_LENGTH).and_then(|value| value.to_str().ok()?.parse::<u64>().ok()).filter(|_| !bodiless);
+    let declared = response
+        .headers()
+        .get(hyper::header::CONTENT_LENGTH)
+        .and_then(|value| value.to_str().ok()?.parse::<u64>().ok())
+        .filter(|_| !bodiless);
     if max_bytes.is_some_and(|max| declared.is_some_and(|length| length > max)) {
         return Err(Failure::TooLarge);
     }
     let id = NEXT_CHUNKED.fetch_add(1, Ordering::Relaxed);
-    CHUNKED.lock().unwrap().insert(id, Chunked { body: response.into_body(), until, left: max_bytes });
+    CHUNKED
+        .lock()
+        .unwrap()
+        .insert(id, Chunked { body: response.into_body(), until, left: max_bytes });
     Ok((id, status, headers.trim_end_matches('\n').to_string()))
 }
 
@@ -204,7 +251,9 @@ pub async fn chunk(id: u64) -> Result<Vec<u8>, Failure> {
         return Err(Failure::Http("that answer's body was read to its end, or let go".into()));
     };
     let next = match chunked.until {
-        Some(at) => tokio::time::timeout_at(at.into(), data(&mut chunked.body)).await.unwrap_or(Err(Failure::TimedOut)),
+        Some(at) => tokio::time::timeout_at(at.into(), data(&mut chunked.body))
+            .await
+            .unwrap_or(Err(Failure::TimedOut)),
         None => data(&mut chunked.body).await,
     };
     let Some(data) = next? else { return Ok(Vec::new()) };
@@ -226,7 +275,9 @@ async fn data(body: &mut Incoming) -> Result<Option<Bytes>, Failure> {
     loop {
         match body.frame().await {
             None => return Ok(None),
-            Some(Err(error)) => return Err(Failure::Http(format!("reading the answer: {}", described(&error)))),
+            Some(Err(error)) => {
+                return Err(Failure::Http(format!("reading the answer: {}", described(&error))));
+            }
             Some(Ok(frame)) => match frame.into_data() {
                 Ok(data) if !data.is_empty() => return Ok(Some(data)),
                 _ => {}
@@ -242,8 +293,11 @@ pub async fn open(mut outbound: Outbound, follow: bool) -> Result<Response<Incom
     for _ in 0..=MAX_REDIRECTS {
         let response = once(&outbound, &uri).await?;
         let status = response.status();
-        let location = response.headers().get(hyper::header::LOCATION).and_then(|value| value.to_str().ok());
-        let (true, true, Some(location)) = (follow, status.is_redirection(), location) else { return Ok(response) };
+        let location =
+            response.headers().get(hyper::header::LOCATION).and_then(|value| value.to_str().ok());
+        let (true, true, Some(location)) = (follow, status.is_redirection(), location) else {
+            return Ok(response);
+        };
         if !matches!(status.as_u16(), 301 | 302 | 303 | 307 | 308) {
             return Ok(response);
         }
@@ -258,16 +312,29 @@ pub async fn open(mut outbound: Outbound, follow: bool) -> Result<Response<Incom
 /// a GET without its body; credentials don't go to another origin.
 fn redirected(outbound: &mut Outbound, status: StatusCode, from: &Uri, to: &Uri) {
     let code = status.as_u16();
-    if (code == 303 && outbound.method != Method::HEAD) || (matches!(code, 301 | 302) && outbound.method == Method::POST) {
+    if (code == 303 && outbound.method != Method::HEAD)
+        || (matches!(code, 301 | 302) && outbound.method == Method::POST)
+    {
         outbound.method = Method::GET;
         outbound.body = Bytes::new();
         outbound.headers.retain(|(name, _)| {
-            !["content-type", "content-length", "content-encoding", "content-language", "content-location"].iter().any(|each| name.eq_ignore_ascii_case(each))
+            ![
+                "content-type", "content-length", "content-encoding", "content-language",
+                "content-location",
+            ]
+            .iter()
+            .any(|each| name.eq_ignore_ascii_case(each))
         });
     }
-    let same_origin = from.scheme_str() == to.scheme_str() && from.host() == to.host() && port_of(from) == port_of(to);
+    let same_origin = from.scheme_str() == to.scheme_str()
+        && from.host() == to.host()
+        && port_of(from) == port_of(to);
     if !same_origin {
-        outbound.headers.retain(|(name, _)| !["authorization", "cookie", "proxy-authorization", "host"].iter().any(|each| name.eq_ignore_ascii_case(each)));
+        outbound.headers.retain(|(name, _)| {
+            !["authorization", "cookie", "proxy-authorization", "host"]
+                .iter()
+                .any(|each| name.eq_ignore_ascii_case(each))
+        });
     }
     outbound.url = to.to_string();
 }
@@ -331,13 +398,26 @@ impl Place {
         let port = port_of(uri);
         let https = uri.scheme_str() == Some("https");
         let default = port == if https { 443 } else { 80 };
-        let authority = if default || uri.port().is_none() { host.to_string() } else { format!("{host}:{port}") };
-        Place { https, host: host.trim_start_matches('[').trim_end_matches(']').to_ascii_lowercase(), port, authority }
+        let authority = if default || uri.port().is_none() {
+            host.to_string()
+        } else {
+            format!("{host}:{port}")
+        };
+        Place {
+            https,
+            host: host.trim_start_matches('[').trim_end_matches(']').to_ascii_lowercase(),
+            port,
+            authority,
+        }
     }
 
     /// `host:port`, as a tunnel asks for it.
     fn host_port(&self) -> String {
-        if self.host.contains(':') { format!("[{}]:{}", self.host, self.port) } else { format!("{}:{}", self.host, self.port) }
+        if self.host.contains(':') {
+            format!("[{}]:{}", self.host, self.port)
+        } else {
+            format!("{}:{}", self.host, self.port)
+        }
     }
 }
 
@@ -347,7 +427,10 @@ fn proxy_for(via: &Via, place: &Place) -> Result<Option<Proxy>, String> {
     match via {
         Via::Direct => Ok(None),
         Via::Proxy(url) => proxy::parse(url, "proxy").map(Some),
-        Via::FromEnv => proxy::environment().proxy_for(place.https, &place.host, place.port).transpose().map(|proxy| proxy.cloned()),
+        Via::FromEnv => proxy::environment()
+            .proxy_for(place.https, &place.host, place.port)
+            .transpose()
+            .map(|proxy| proxy.cloned()),
     }
 }
 
@@ -430,12 +513,17 @@ async fn sweep() {
 /// How long a connection may be kept once idle, from its answer: 30 s, or a second less than its
 /// server's `keep-alive: timeout=N` when that is shorter (0: not kept).
 fn kept(response: &Response<Incoming>) -> Duration {
-    let said = response.headers().get("keep-alive").and_then(|value| value.to_str().ok()).and_then(|value| {
-        value.split(',').find_map(|part| {
-            let (name, seconds) = part.trim().split_once('=')?;
-            name.trim().eq_ignore_ascii_case("timeout").then(|| seconds.trim().parse::<u64>().ok()).flatten()
-        })
-    });
+    let said = response.headers().get("keep-alive").and_then(|value| value.to_str().ok()).and_then(
+        |value| {
+            value.split(',').find_map(|part| {
+                let (name, seconds) = part.trim().split_once('=')?;
+                name.trim()
+                    .eq_ignore_ascii_case("timeout")
+                    .then(|| seconds.trim().parse::<u64>().ok())
+                    .flatten()
+            })
+        },
+    );
     match said {
         Some(seconds) => IDLE.min(Duration::from_secs(seconds.saturating_sub(1))),
         None => IDLE,
@@ -445,8 +533,13 @@ fn kept(response: &Response<Incoming>) -> Duration {
 /// Whether `outbound` may be made again after it may have reached its server: an idempotent method,
 /// or a key that says the server takes it once.
 fn idempotent(outbound: &Outbound) -> bool {
-    matches!(outbound.method, Method::GET | Method::HEAD | Method::OPTIONS | Method::TRACE | Method::PUT | Method::DELETE)
-        || outbound.headers.iter().any(|(name, _)| name.eq_ignore_ascii_case("idempotency-key") || name.eq_ignore_ascii_case("x-idempotency-key"))
+    matches!(
+        outbound.method,
+        Method::GET | Method::HEAD | Method::OPTIONS | Method::TRACE | Method::PUT | Method::DELETE
+    ) || outbound.headers.iter().any(|(name, _)| {
+        name.eq_ignore_ascii_case("idempotency-key")
+            || name.eq_ignore_ascii_case("x-idempotency-key")
+    })
 }
 
 /// Whether `error` is a connection that went (its server closed it), not an answer that was wrong.
@@ -460,7 +553,12 @@ fn went(error: &hyper::Error) -> bool {
         }
         source = cause.source();
     }
-    error.is_incomplete_message() || error.is_canceled() || error.is_closed() || io.is_some_and(|kind| matches!(kind, BrokenPipe | ConnectionAborted | ConnectionReset | UnexpectedEof))
+    error.is_incomplete_message()
+        || error.is_canceled()
+        || error.is_closed()
+        || io.is_some_and(|kind| {
+            matches!(kind, BrokenPipe | ConnectionAborted | ConnectionReset | UnexpectedEof)
+        })
 }
 
 /// One exchange, on a kept connection or a new one: no redirect followed.
@@ -471,7 +569,9 @@ async fn once(outbound: &Outbound, uri: &Uri) -> Result<Response<Incoming>, Stri
     // TLS goes through a tunnel of its own, to its place.
     let forwarded = proxy.as_ref().filter(|_| !place.https);
     let key = match (&proxy, place.https) {
-        (None, _) => format!("{}://{}", if place.https { "https" } else { "http" }, place.host_port()),
+        (None, _) => {
+            format!("{}://{}", if place.https { "https" } else { "http" }, place.host_port())
+        }
         (Some(proxy), false) => format!("http via {}", proxy.key),
         (Some(proxy), true) => format!("https://{} via {}", place.host_port(), proxy.key),
     };
@@ -508,30 +608,47 @@ async fn once(outbound: &Outbound, uri: &Uri) -> Result<Response<Incoming>, Stri
 }
 
 /// The request to send for `outbound`: to `place`, or (`forwarded`) to that proxy, the URL whole.
-fn request_for(outbound: &Outbound, uri: &Uri, place: &Place, forwarded: Option<&Proxy>) -> Result<Request<Full<Bytes>>, String> {
+fn request_for(
+    outbound: &Outbound,
+    uri: &Uri,
+    place: &Place,
+    forwarded: Option<&Proxy>,
+) -> Result<Request<Full<Bytes>>, String> {
     let path = uri.path_and_query().map(|path| path.as_str()).unwrap_or("/");
     let target = match forwarded {
-        Some(_) => format!("http://{}{path}", uri.authority().map(|authority| authority.as_str()).unwrap_or_default()),
+        Some(_) => format!(
+            "http://{}{path}",
+            uri.authority().map(|authority| authority.as_str()).unwrap_or_default()
+        ),
         None => path.to_string(),
     };
     let mut request = Request::builder().method(outbound.method.clone()).uri(target);
-    let given = |wanted: &str| outbound.headers.iter().any(|(name, _)| name.eq_ignore_ascii_case(wanted));
+    let given =
+        |wanted: &str| outbound.headers.iter().any(|(name, _)| name.eq_ignore_ascii_case(wanted));
     if !given("host") {
         request = request.header(hyper::header::HOST, place.authority.as_str());
     }
-    if let Some(authorization) = forwarded.and_then(|proxy| proxy.authorization.as_ref()).filter(|_| !given("proxy-authorization")) {
+    if let Some(authorization) = forwarded
+        .and_then(|proxy| proxy.authorization.as_ref())
+        .filter(|_| !given("proxy-authorization"))
+    {
         request = request.header(hyper::header::PROXY_AUTHORIZATION, authorization.as_str());
     }
-    let sends_body = !outbound.body.is_empty() || matches!(outbound.method, Method::POST | Method::PUT | Method::PATCH);
+    let sends_body = !outbound.body.is_empty()
+        || matches!(outbound.method, Method::POST | Method::PUT | Method::PATCH);
     if sends_body && !given("content-length") {
         request = request.header(hyper::header::CONTENT_LENGTH, outbound.body.len());
     }
     for (name, value) in &outbound.headers {
-        let name = HeaderName::from_bytes(name.as_bytes()).map_err(|_| format!("{name:?} isn't a header's name"))?;
-        let value = HeaderValue::from_str(value).map_err(|_| format!("{name}: {value:?} isn't a header's value"))?;
+        let name = HeaderName::from_bytes(name.as_bytes())
+            .map_err(|_| format!("{name:?} isn't a header's name"))?;
+        let value = HeaderValue::from_str(value)
+            .map_err(|_| format!("{name}: {value:?} isn't a header's value"))?;
         request = request.header(name, value);
     }
-    request.body(Full::new(outbound.body.clone())).map_err(|error| format!("{}: {error}", outbound.url))
+    request
+        .body(Full::new(outbound.body.clone()))
+        .map_err(|error| format!("{}: {error}", outbound.url))
 }
 
 /// A new connection to `place`, or through `proxy` to it, its HTTP driven on a task of its own for
@@ -543,12 +660,26 @@ async fn connect(place: &Place, proxy: Option<&Proxy>) -> Result<Sender, String>
             if place.https { tls(Box::new(tcp), &place.host).await? } else { Box::new(tcp) }
         }
         Some(proxy) => {
-            let tcp = tcp(&proxy.host, proxy.port).await.map_err(|why| format!("the proxy {}: {why}", proxy.shown))?;
-            let to_proxy: Box<dyn Io> = if proxy.tls { tls(Box::new(tcp), &proxy.host).await.map_err(|why| format!("the proxy {}: {why}", proxy.shown))? } else { Box::new(tcp) };
-            if place.https { tls(tunnel(to_proxy, place, proxy).await?, &place.host).await? } else { to_proxy }
+            let tcp = tcp(&proxy.host, proxy.port)
+                .await
+                .map_err(|why| format!("the proxy {}: {why}", proxy.shown))?;
+            let to_proxy: Box<dyn Io> = if proxy.tls {
+                tls(Box::new(tcp), &proxy.host)
+                    .await
+                    .map_err(|why| format!("the proxy {}: {why}", proxy.shown))?
+            } else {
+                Box::new(tcp)
+            };
+            if place.https {
+                tls(tunnel(to_proxy, place, proxy).await?, &place.host).await?
+            } else {
+                to_proxy
+            }
         }
     };
-    let (sender, connection) = hyper::client::conn::http1::handshake(TokioIo::new(io)).await.map_err(|error| format!("{}: {}", place.host_port(), described(&error)))?;
+    let (sender, connection) = hyper::client::conn::http1::handshake(TokioIo::new(io))
+        .await
+        .map_err(|error| format!("{}: {}", place.host_port(), described(&error)))?;
     tokio::spawn(async move {
         let _ = connection.await;
     });
@@ -556,16 +687,24 @@ async fn connect(place: &Place, proxy: Option<&Proxy>) -> Result<Sender, String>
 }
 
 async fn tcp(host: &str, port: u16) -> Result<TcpStream, String> {
-    let tcp = TcpStream::connect((host, port)).await.map_err(|error| format!("{host}:{port}: {error}"))?;
+    let tcp = TcpStream::connect((host, port))
+        .await
+        .map_err(|error| format!("{host}:{port}: {error}"))?;
     tcp.set_nodelay(true).ok();
     Ok(tcp)
 }
 
 /// TLS over `io` with `host`, its certificate checked against the web's authorities.
 async fn tls(io: Box<dyn Io>, host: &str) -> Result<Box<dyn Io>, String> {
-    let name = rustls::pki_types::ServerName::try_from(host.to_string()).map_err(|error| format!("{host}: {error}"))?;
+    let name = rustls::pki_types::ServerName::try_from(host.to_string())
+        .map_err(|error| format!("{host}: {error}"))?;
     let connector = tokio_rustls::TlsConnector::from(crate::tls::http_config());
-    Ok(Box::new(connector.connect(name, io).await.map_err(|error| format!("TLS with {host}: {}", described(&error)))?))
+    Ok(Box::new(
+        connector
+            .connect(name, io)
+            .await
+            .map_err(|error| format!("TLS with {host}: {}", described(&error)))?,
+    ))
 }
 
 /// A tunnel through `proxy` to `place` (`CONNECT host:port`): what is sent on it after a 2xx reaches
@@ -583,7 +722,10 @@ async fn tunnel(mut io: Box<dyn Io>, place: &Place, proxy: &Proxy) -> Result<Box
     let mut head = Vec::new();
     while !head.ends_with(b"\r\n\r\n") {
         if head.len() > 16 * 1024 {
-            return Err(format!("the proxy {}: an answer to CONNECT whose head doesn't end", proxy.shown));
+            return Err(format!(
+                "the proxy {}: an answer to CONNECT whose head doesn't end",
+                proxy.shown
+            ));
         }
         head.push(io.read_u8().await.map_err(failed)?);
     }

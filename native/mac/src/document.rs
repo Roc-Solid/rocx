@@ -101,7 +101,9 @@ pub fn fire(value: &str) {
     let kind = parts.next().unwrap_or("");
     let node: NodeId = parts.next().unwrap_or("").parse().unwrap_or(usize::MAX);
     let value = parts.next().unwrap_or("");
-    let known = engine::with(|engine| engine.dom.nodes.get(node).is_some_and(|_| engine.dom.connected(node)));
+    let known = engine::with(|engine| {
+        engine.dom.nodes.get(node).is_some_and(|_| engine.dom.connected(node))
+    });
     if !known {
         println!("fire {kind}: no node {node}");
         return;

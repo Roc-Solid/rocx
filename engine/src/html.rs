@@ -13,7 +13,10 @@
 use crate::dom::{Dom, NodeId};
 use crate::prelude::*;
 
-const VOID: [&str; 13] = ["area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "source", "track", "wbr"];
+const VOID: [&str; 13] = [
+    "area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "source", "track",
+    "wbr",
+];
 const RAW: [&str; 4] = ["script", "style", "textarea", "title"];
 
 /// The regions a document's HTML has (`<!--nohydration-->…<!--/nohydration-->`), each one's HTML,
@@ -42,7 +45,8 @@ pub fn decode(text: &str) -> String {
         let tail = &rest[at..];
         // A reference is short: its `;` within 12 bytes (looked for in bytes: the 12th may be inside
         // a character).
-        let Some(end) = tail.as_bytes()[..tail.len().min(12)].iter().position(|byte| *byte == b';') else {
+        let Some(end) = tail.as_bytes()[..tail.len().min(12)].iter().position(|byte| *byte == b';')
+        else {
             out.push('&');
             rest = &tail[1..];
             continue;
@@ -55,7 +59,9 @@ pub fn decode(text: &str) -> String {
             "quot" => Some('"'),
             "apos" => Some('\''),
             "nbsp" => Some('\u{a0}'),
-            _ if name.starts_with("#x") || name.starts_with("#X") => u32::from_str_radix(&name[2..], 16).ok().and_then(char::from_u32),
+            _ if name.starts_with("#x") || name.starts_with("#X") => {
+                u32::from_str_radix(&name[2..], 16).ok().and_then(char::from_u32)
+            }
             _ if name.starts_with('#') => name[1..].parse::<u32>().ok().and_then(char::from_u32),
             _ => None,
         };
@@ -108,7 +114,8 @@ pub fn read(dom: &mut Dom, html: &str) -> NodeId {
     let mut open: Vec<(NodeId, String)> = Vec::new();
     let bytes = html.as_bytes();
     let mut at = 0;
-    let parent = |open: &Vec<(NodeId, String)>| open.last().map(|(node, _)| *node).unwrap_or(fragment);
+    let parent =
+        |open: &Vec<(NodeId, String)>| open.last().map(|(node, _)| *node).unwrap_or(fragment);
     while at < html.len() {
         if bytes[at] != b'<' {
             let end = html[at..].find('<').map(|end| at + end).unwrap_or(html.len());
@@ -138,7 +145,10 @@ pub fn read(dom: &mut Dom, html: &str) -> NodeId {
         }
         // An element: its tag, its attributes, then `>` or `/>`.
         let mut cursor = at + 1;
-        let name_end = html[cursor..].find(|c: char| c.is_ascii_whitespace() || c == '>' || c == '/').map(|end| cursor + end).unwrap_or(html.len());
+        let name_end = html[cursor..]
+            .find(|c: char| c.is_ascii_whitespace() || c == '>' || c == '/')
+            .map(|end| cursor + end)
+            .unwrap_or(html.len());
         let written = &html[cursor..name_end];
         let tag = written.to_ascii_lowercase();
         // Foreign content: an `<svg>` and everything in it keep their names as written.
@@ -172,20 +182,33 @@ pub fn read(dom: &mut Dom, html: &str) -> NodeId {
                 }
                 _ => {}
             }
-            let name_end = html[cursor..].find(|c: char| c.is_ascii_whitespace() || c == '=' || c == '>' || c == '/').map(|end| cursor + end).unwrap_or(html.len());
-            let name = if svg { String::from(&html[cursor..name_end]) } else { html[cursor..name_end].to_ascii_lowercase() };
+            let name_end = html[cursor..]
+                .find(|c: char| c.is_ascii_whitespace() || c == '=' || c == '>' || c == '/')
+                .map(|end| cursor + end)
+                .unwrap_or(html.len());
+            let name = if svg {
+                String::from(&html[cursor..name_end])
+            } else {
+                html[cursor..name_end].to_ascii_lowercase()
+            };
             cursor = name_end;
             let mut value = String::new();
             if cursor < html.len() && bytes[cursor] == b'=' {
                 cursor += 1;
                 match bytes.get(cursor) {
                     Some(&quote) if quote == b'"' || quote == b'\'' => {
-                        let end = html[cursor + 1..].find(quote as char).map(|end| cursor + 1 + end).unwrap_or(html.len());
+                        let end = html[cursor + 1..]
+                            .find(quote as char)
+                            .map(|end| cursor + 1 + end)
+                            .unwrap_or(html.len());
                         value = decode(&html[cursor + 1..end]);
                         cursor = (end + 1).min(html.len());
                     }
                     _ => {
-                        let end = html[cursor..].find(|c: char| c.is_ascii_whitespace() || c == '>').map(|end| cursor + end).unwrap_or(html.len());
+                        let end = html[cursor..]
+                            .find(|c: char| c.is_ascii_whitespace() || c == '>')
+                            .map(|end| cursor + end)
+                            .unwrap_or(html.len());
                         value = decode(&html[cursor..end]);
                         cursor = end;
                     }
@@ -204,10 +227,15 @@ pub fn read(dom: &mut Dom, html: &str) -> NodeId {
         if RAW.contains(&tag.as_str()) {
             // Its text, as it is up to its end tag (read for `<textarea>` and `<title>`).
             let close = alloc::format!("</{tag}");
-            let end = html[at..].to_ascii_lowercase().find(&close).map(|end| at + end).unwrap_or(html.len());
+            let end = html[at..]
+                .to_ascii_lowercase()
+                .find(&close)
+                .map(|end| at + end)
+                .unwrap_or(html.len());
             let raw = &html[at..end];
             if !raw.is_empty() {
-                let text = if tag == "script" || tag == "style" { String::from(raw) } else { decode(raw) };
+                let text =
+                    if tag == "script" || tag == "style" { String::from(raw) } else { decode(raw) };
                 let text = dom.text(&text);
                 dom.append(element, text);
             }
@@ -226,7 +254,13 @@ mod tests {
     #[test]
     fn a_documents_regions_are_found_in_order() {
         let html = "<head><!--nohydration--><link rel=\"stylesheet\" href=\"/s.css\"><!--/nohydration--></head><body><!--show--><!--nohydration--><p>a</p><!--/nohydration--></body>";
-        assert_eq!(regions(html), vec![String::from("<link rel=\"stylesheet\" href=\"/s.css\">"), String::from("<p>a</p>")]);
+        assert_eq!(
+            regions(html),
+            vec![
+                String::from("<link rel=\"stylesheet\" href=\"/s.css\">"),
+                String::from("<p>a</p>")
+            ]
+        );
     }
 
     #[test]
@@ -249,14 +283,22 @@ mod tests {
         assert_eq!(dom.tag(svg), Some("svg"));
         assert_eq!(dom.attr(svg, "viewBox"), Some("0 0 64 64"));
         let inside: Vec<NodeId> = dom.children(svg).collect();
-        assert_eq!(inside.iter().map(|node| dom.tag(*node)).collect::<Vec<_>>(), vec![Some("defs"), Some("circle")], "</linearGradient> closed its element");
+        assert_eq!(
+            inside.iter().map(|node| dom.tag(*node)).collect::<Vec<_>>(),
+            vec![Some("defs"), Some("circle")],
+            "</linearGradient> closed its element"
+        );
         let gradient = dom.children(inside[0]).next().unwrap();
         assert_eq!(dom.tag(gradient), Some("linearGradient"));
         assert_eq!(dom.attr(gradient, "gradientUnits"), Some("userSpaceOnUse"));
         let mut html = Dom::new(false);
         let fragment = read(&mut html, "<DIV DATA-X=\"1\"></DIV>");
         let div = dom_first(&html, fragment);
-        assert_eq!((html.tag(div), html.attr(div, "data-x")), (Some("div"), Some("1")), "outside an svg, lowercase as before");
+        assert_eq!(
+            (html.tag(div), html.attr(div, "data-x")),
+            (Some("div"), Some("1")),
+            "outside an svg, lowercase as before"
+        );
     }
 
     fn dom_first(dom: &Dom, parent: NodeId) -> NodeId {
@@ -266,7 +308,10 @@ mod tests {
     #[test]
     fn markup_is_read_into_the_document() {
         let mut dom = Dom::new(false);
-        let fragment = read(&mut dom, "<header class=\"bar x\"><a href=\"/en?a=1&amp;b=2\" aria-current=\"page\">Home &amp; away</a><img src=\"/m.svg\" alt=\"\"> <br/><p>it&#39;s <em>here</em></p><style>a > b { color: red }</style></header>tail");
+        let fragment = read(
+            &mut dom,
+            "<header class=\"bar x\"><a href=\"/en?a=1&amp;b=2\" aria-current=\"page\">Home &amp; away</a><img src=\"/m.svg\" alt=\"\"> <br/><p>it&#39;s <em>here</em></p><style>a > b { color: red }</style></header>tail",
+        );
         let children: Vec<NodeId> = dom.children(fragment).collect();
         assert_eq!(children.len(), 2);
         let header = children[0];

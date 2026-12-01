@@ -137,7 +137,11 @@ static MEMORY: Locked = Locked {
 /// so the lock is never wanted twice. A browser's wasm has one thread: no lock there.
 fn with<R>(f: impl FnOnce(&mut Memory) -> R) -> R {
     #[cfg(not(target_arch = "wasm32"))]
-    while MEMORY.busy.compare_exchange_weak(false, true, Ordering::Acquire, Ordering::Relaxed).is_err() {
+    while MEMORY
+        .busy
+        .compare_exchange_weak(false, true, Ordering::Acquire, Ordering::Relaxed)
+        .is_err()
+    {
         core::hint::spin_loop();
     }
     let answer = f(unsafe { &mut *MEMORY.memory.get() });
@@ -267,7 +271,11 @@ impl Memory {
     fn renote(&mut self, ptr: usize, code: usize, number: u32) {
         let entry = Note { at: ptr | code, number };
         let mut kept = false;
-        if self.frames.first().is_some_and(|outermost| within(number, outermost.first, self.next_number)) {
+        if self
+            .frames
+            .first()
+            .is_some_and(|outermost| within(number, outermost.first, self.next_number))
+        {
             if self.marks.insert(ptr) && self.notes.try_reserve(1).is_ok() {
                 self.notes.push(entry);
                 kept = true;
@@ -354,7 +362,9 @@ impl Memory {
 
     /// Whether the note is of the frame's own allocation, still allocated.
     fn own(&self, frame: &Unwound, entry: &Note, ptr: usize) -> bool {
-        self.marks.contains(ptr) && unsafe { *number_of(ptr) } == entry.number && within(entry.number, frame.first, frame.end)
+        self.marks.contains(ptr)
+            && unsafe { *number_of(ptr) } == entry.number
+            && within(entry.number, frame.first, frame.end)
     }
 }
 
@@ -453,7 +463,8 @@ pub fn reclaim(id: u32) {
         let at = memory.unwound.iter().position(|frame| frame.id == id)?;
         let mut frame = memory.unwound.swap_remove(at);
         frame.noted = memory.take_waiting(frame.id, frame.last, frame.noted);
-        let held = !frame.noted || frame.handed.iter().any(|&boxed| memory.own_allocation_holds(&frame, boxed));
+        let held = !frame.noted
+            || frame.handed.iter().any(|&boxed| memory.own_allocation_holds(&frame, boxed));
         if held {
             memory.hand_on(frame);
             return None;
@@ -498,7 +509,9 @@ pub fn hand(at: usize) {
 pub fn held(allocation: usize) {
     with(|memory| {
         let Some(frame) = memory.frames.last() else { return };
-        if memory.marks.contains(allocation) && within(unsafe { *number_of(allocation) }, frame.first, memory.next_number) {
+        if memory.marks.contains(allocation)
+            && within(unsafe { *number_of(allocation) }, frame.first, memory.next_number)
+        {
             unsafe { *number_of(allocation) = 0 };
         }
     })
@@ -518,7 +531,8 @@ pub fn allocated() -> i64 {
 /// room it keeps for them.
 pub fn notes_kept() -> u32 {
     with(|memory| {
-        let unwound: usize = memory.unwound.iter().map(|frame| frame.notes.len() + frame.handed.len()).sum();
+        let unwound: usize =
+            memory.unwound.iter().map(|frame| frame.notes.len() + frame.handed.len()).sum();
         (memory.notes.len() + memory.handed.len() + unwound) as u32
     })
 }

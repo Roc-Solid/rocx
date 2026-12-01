@@ -28,15 +28,25 @@ fn main() {
     }
     println!("cargo:rerun-if-changed={archive}");
     let target = std::env::var("TARGET").unwrap_or_default();
-    let simulator = target.ends_with("-sim") || std::env::var("CARGO_CFG_TARGET_ABI").as_deref() == Ok("sim");
+    let simulator =
+        target.ends_with("-sim") || std::env::var("CARGO_CFG_TARGET_ABI").as_deref() == Ok("sim");
     let platform = if simulator { PLATFORM_IOSSIMULATOR } else { PLATFORM_IOS };
     let out = PathBuf::from(std::env::var("OUT_DIR").unwrap()).join("roc-objects");
     let _ = std::fs::remove_dir_all(&out);
     std::fs::create_dir_all(&out).expect("the objects' directory");
     let archive = std::fs::canonicalize(&archive).unwrap_or_else(|_| PathBuf::from(&archive));
-    let status = std::process::Command::new("ar").arg("x").arg(&archive).current_dir(&out).status().expect("ar runs");
+    let status = std::process::Command::new("ar")
+        .arg("x")
+        .arg(&archive)
+        .current_dir(&out)
+        .status()
+        .expect("ar runs");
     assert!(status.success(), "ar x {} failed", archive.display());
-    let mut objects: Vec<PathBuf> = std::fs::read_dir(&out).expect("the objects").filter_map(|entry| entry.ok().map(|entry| entry.path())).filter(|path| path.extension().is_some_and(|ext| ext == "o")).collect();
+    let mut objects: Vec<PathBuf> = std::fs::read_dir(&out)
+        .expect("the objects")
+        .filter_map(|entry| entry.ok().map(|entry| entry.path()))
+        .filter(|path| path.extension().is_some_and(|ext| ext == "o"))
+        .collect();
     objects.sort();
     assert!(!objects.is_empty(), "{} has no objects", archive.display());
     for object in &objects {
@@ -48,7 +58,8 @@ fn main() {
 /// The object's LC_BUILD_VERSION, if it has one, says `platform` and iOS's versions.
 fn retag(path: &Path, platform: u32) {
     let mut bytes = std::fs::read(path).expect("an object");
-    let u32_at = |bytes: &[u8], at: usize| u32::from_le_bytes(bytes[at..at + 4].try_into().unwrap());
+    let u32_at =
+        |bytes: &[u8], at: usize| u32::from_le_bytes(bytes[at..at + 4].try_into().unwrap());
     // A 64-bit Mach-O object: its header, then `ncmds` load commands.
     assert_eq!(u32_at(&bytes, 0), 0xfeed_facf, "{} isn't a 64-bit Mach-O object", path.display());
     let commands = u32_at(&bytes, 16) as usize;

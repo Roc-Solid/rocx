@@ -7,9 +7,9 @@
 //! transaction that sent it commits) is published on the live topic `db:<channel>`. That is how
 //! the job workers, in Roc, hear that a job was queued.
 
+use super::Param;
 use deadpool_postgres::{Manager, ManagerConfig, Pool, RecyclingMethod};
 use futures_util::StreamExt;
-use super::Param;
 use serde_json::{Map, Value};
 use std::collections::HashSet;
 use std::error::Error;
@@ -30,9 +30,17 @@ fn tls() -> MakeRustlsConnect {
 
 /// Connects the pool to `url` (connections open as they are first needed).
 pub fn connect(url: &str) -> Result<(), String> {
-    let config: tokio_postgres::Config = url.parse().map_err(|error| format!("database url: {error}"))?;
-    let manager = Manager::from_config(config, tls(), ManagerConfig { recycling_method: RecyclingMethod::Fast });
-    let pool = Pool::builder(manager).max_size(16).build().map_err(|error| format!("database pool: {error}"))?;
+    let config: tokio_postgres::Config =
+        url.parse().map_err(|error| format!("database url: {error}"))?;
+    let manager = Manager::from_config(
+        config,
+        tls(),
+        ManagerConfig { recycling_method: RecyclingMethod::Fast },
+    );
+    let pool = Pool::builder(manager)
+        .max_size(16)
+        .build()
+        .map_err(|error| format!("database pool: {error}"))?;
     POOL.set(pool).map_err(|_| "the database is already connected".to_string())
 }
 
@@ -41,18 +49,26 @@ pub type Client = deadpool_postgres::Object;
 
 /// Opens the connection that listens, and publishes what it hears.
 pub async fn start_listening(url: &str) -> Result<(), String> {
-    let config: tokio_postgres::Config = url.parse().map_err(|error| format!("database url: {error}"))?;
-    let (client, mut connection) = config.connect(tls()).await.map_err(|error| format!("database: {}", described(error)))?;
+    let config: tokio_postgres::Config =
+        url.parse().map_err(|error| format!("database url: {error}"))?;
+    let (client, mut connection) =
+        config.connect(tls()).await.map_err(|error| format!("database: {}", described(error)))?;
     tokio::spawn(async move {
-        let mut messages = futures_util::stream::poll_fn(move |context| connection.poll_message(context));
+        let mut messages =
+            futures_util::stream::poll_fn(move |context| connection.poll_message(context));
         while let Some(message) = messages.next().await {
             match message {
-                Ok(AsyncMessage::Notification(notice)) => crate::live::publish(&format!("db:{}", notice.channel()), notice.payload()),
+                Ok(AsyncMessage::Notification(notice)) => {
+                    crate::live::publish(&format!("db:{}", notice.channel()), notice.payload())
+                }
                 Ok(_) => {}
                 Err(error) => {
                     // A check's scratch database (D-058) is dropped with this connection open.
                     if !super::check::active() {
-                        crate::logging::error("rocx server: the connection that listens to Postgres failed", &[("error", described(error).into())]);
+                        crate::logging::error(
+                            "rocx server: the connection that listens to Postgres failed",
+                            &[("error", described(error).into())],
+                        );
                     }
                     break;
                 }
@@ -65,7 +81,8 @@ pub async fn start_listening(url: &str) -> Result<(), String> {
 /// Listens to `channel`, if nothing has yet.
 pub async fn listen(channel: &str) -> Result<(), String> {
     let Some(client) = LISTENER.get() else { return Err(super::NONE.into()) };
-    let fresh = CHANNELS.lock().unwrap().get_or_insert_with(HashSet::new).insert(channel.to_string());
+    let fresh =
+        CHANNELS.lock().unwrap().get_or_insert_with(HashSet::new).insert(channel.to_string());
     if fresh {
         let quoted = channel.replace('"', "\"\"");
         if let Err(error) = client.batch_execute(&format!("listen \"{quoted}\"")).await {
@@ -90,7 +107,11 @@ fn pool() -> Result<&'static Pool, String> {
 struct Text(Option<String>);
 
 impl ToSql for Text {
-    fn to_sql(&self, _: &Type, out: &mut bytes::BytesMut) -> Result<IsNull, Box<dyn Error + Sync + Send>> {
+    fn to_sql(
+        &self,
+        _: &Type,
+        out: &mut bytes::BytesMut,
+    ) -> Result<IsNull, Box<dyn Error + Sync + Send>> {
         match &self.0 {
             Some(text) => {
                 out.extend_from_slice(text.as_bytes());
@@ -141,7 +162,8 @@ pub fn described(error: tokio_postgres::Error) -> String {
 pub async fn query(client: &Client, sql: &str, params: &[Param]) -> Result<String, String> {
     let params = parameters(params);
     let statement = client.prepare_cached(sql).await.map_err(described)?;
-    let refs: Vec<&(dyn ToSql + Sync)> = params.iter().map(|param| param as &(dyn ToSql + Sync)).collect();
+    let refs: Vec<&(dyn ToSql + Sync)> =
+        params.iter().map(|param| param as &(dyn ToSql + Sync)).collect();
     let rows = client.query(&statement, &refs).await.map_err(described)?;
 
     let mut keys = Vec::new();
@@ -170,7 +192,8 @@ pub async fn query(client: &Client, sql: &str, params: &[Param]) -> Result<Strin
 pub async fn execute(client: &Client, sql: &str, params: &[Param]) -> Result<u64, String> {
     let params = parameters(params);
     let statement = client.prepare_cached(sql).await.map_err(described)?;
-    let refs: Vec<&(dyn ToSql + Sync)> = params.iter().map(|param| param as &(dyn ToSql + Sync)).collect();
+    let refs: Vec<&(dyn ToSql + Sync)> =
+        params.iter().map(|param| param as &(dyn ToSql + Sync)).collect();
     client.execute(&statement, &refs).await.map_err(described)
 }
 
@@ -205,7 +228,11 @@ pub fn abandon(client: Client, runtime: &tokio::runtime::Handle) {
 /// Tells Postgres's listeners `payload` on `channel` (`pg_notify`): when the transaction `client` is
 /// in commits, or at once outside one.
 pub async fn notify(client: &Client, channel: &str, payload: &str) -> Result<(), String> {
-    client.execute("select pg_notify($1, $2)", &[&channel, &payload]).await.map(|_| ()).map_err(described)
+    client
+        .execute("select pg_notify($1, $2)", &[&channel, &payload])
+        .await
+        .map(|_| ())
+        .map_err(described)
 }
 
 /// Begins a transaction on `client`, which the call that asked keeps until it ends.
@@ -239,7 +266,10 @@ fn read(row: &Row, index: usize) -> Result<Option<Value>, String> {
             row.try_get::<_, Option<String>>(index).map_err(failed)?.map(Value::from)
         }
         Type::JSON | Type::JSONB => row.try_get::<_, Option<Value>>(index).map_err(failed)?,
-        Type::UUID => row.try_get::<_, Option<uuid::Uuid>>(index).map_err(failed)?.map(|id| Value::from(id.to_string())),
+        Type::UUID => row
+            .try_get::<_, Option<uuid::Uuid>>(index)
+            .map_err(failed)?
+            .map(|id| Value::from(id.to_string())),
         Type::TIMESTAMPTZ => row
             .try_get::<_, Option<chrono::DateTime<chrono::Utc>>>(index)
             .map_err(failed)?
@@ -248,7 +278,10 @@ fn read(row: &Row, index: usize) -> Result<Option<Value>, String> {
             .try_get::<_, Option<chrono::NaiveDateTime>>(index)
             .map_err(failed)?
             .map(|at| Value::from(at.format("%Y-%m-%dT%H:%M:%S%.f").to_string())),
-        Type::DATE => row.try_get::<_, Option<chrono::NaiveDate>>(index).map_err(failed)?.map(|day| Value::from(day.to_string())),
+        Type::DATE => row
+            .try_get::<_, Option<chrono::NaiveDate>>(index)
+            .map_err(failed)?
+            .map(|day| Value::from(day.to_string())),
         _ => {
             return Err(format!(
                 "column `{}` is a {ty}, which Db can't read yet: cast it (`{}::text`)",
@@ -265,7 +298,8 @@ fn read(row: &Row, index: usize) -> Result<Option<Value>, String> {
 /// is `not null` (`pg_attribute.attnotnull`).
 pub async fn describe(client: &Client, sql: &str) -> Result<Value, String> {
     let statement = client.prepare(sql).await.map_err(described)?;
-    let params: Vec<Value> = (1..=statement.params().len()).map(|n| Value::from(format!("${n}"))).collect();
+    let params: Vec<Value> =
+        (1..=statement.params().len()).map(|n| Value::from(format!("${n}"))).collect();
     let types: Vec<Value> = statement.params().iter().map(|ty| Value::from(ty.name())).collect();
     let mut columns = Vec::new();
     for column in statement.columns() {
@@ -280,7 +314,15 @@ pub async fn describe(client: &Client, sql: &str) -> Result<Value, String> {
             _ => None,
         };
         let ty = column.type_();
-        columns.push(super::check::Column { name: column.name().to_string(), declared: Some(ty.name().to_string()), kind: Some(kind(ty)), origin }.json());
+        columns.push(
+            super::check::Column {
+                name: column.name().to_string(),
+                declared: Some(ty.name().to_string()),
+                kind: Some(kind(ty)),
+                origin,
+            }
+            .json(),
+        );
     }
     Ok(serde_json::json!({ "params": params, "param_types": types, "columns": columns }))
 }
@@ -291,7 +333,15 @@ fn kind(ty: &Type) -> &'static str {
         Type::BOOL => "boolean",
         Type::INT2 | Type::INT4 | Type::INT8 | Type::OID => "integer",
         Type::FLOAT4 | Type::FLOAT8 => "real",
-        Type::TEXT | Type::VARCHAR | Type::BPCHAR | Type::NAME | Type::UNKNOWN | Type::UUID | Type::TIMESTAMPTZ | Type::TIMESTAMP | Type::DATE => "text",
+        Type::TEXT
+        | Type::VARCHAR
+        | Type::BPCHAR
+        | Type::NAME
+        | Type::UNKNOWN
+        | Type::UUID
+        | Type::TIMESTAMPTZ
+        | Type::TIMESTAMP
+        | Type::DATE => "text",
         Type::JSON | Type::JSONB => "json",
         _ => "unreadable",
     }
@@ -299,10 +349,12 @@ fn kind(ty: &Type) -> &'static str {
 
 /// Makes the database `name` on the server `url` names (D-058's scratch database).
 pub async fn create_database(url: &str, name: &str) -> Result<(), String> {
-    let config: tokio_postgres::Config = url.parse().map_err(|error| format!("database url: {error}"))?;
+    let config: tokio_postgres::Config =
+        url.parse().map_err(|error| format!("database url: {error}"))?;
     let (client, connection) = config.connect(tls()).await.map_err(described)?;
     let task = tokio::spawn(connection);
-    let made = client.batch_execute(&format!("create database \"{name}\"")).await.map_err(described);
+    let made =
+        client.batch_execute(&format!("create database \"{name}\"")).await.map_err(described);
     drop(client);
     let _ = task.await;
     made
@@ -310,10 +362,14 @@ pub async fn create_database(url: &str, name: &str) -> Result<(), String> {
 
 /// Drops the database `name` on the server `url` names, ending what is connected to it.
 pub async fn drop_database(url: &str, name: &str) -> Result<(), String> {
-    let config: tokio_postgres::Config = url.parse().map_err(|error| format!("database url: {error}"))?;
+    let config: tokio_postgres::Config =
+        url.parse().map_err(|error| format!("database url: {error}"))?;
     let (client, connection) = config.connect(tls()).await.map_err(described)?;
     let task = tokio::spawn(connection);
-    let dropped = client.batch_execute(&format!("drop database if exists \"{name}\" with (force)")).await.map_err(described);
+    let dropped = client
+        .batch_execute(&format!("drop database if exists \"{name}\" with (force)"))
+        .await
+        .map_err(described);
     drop(client);
     let _ = task.await;
     dropped
@@ -329,4 +385,3 @@ pub fn with_database(url: &str, name: &str) -> Result<String, String> {
     let server = address.split_once('/').map_or(address, |(server, _)| server);
     Ok(format!("{scheme}://{server}/{name}{query}"))
 }
-

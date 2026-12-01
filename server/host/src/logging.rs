@@ -45,9 +45,9 @@ use chrono::{DateTime, Utc};
 use serde_json::Value;
 use std::cell::Cell;
 use std::io::{BufWriter, Write};
-use std::sync::{Mutex, OnceLock};
 use std::sync::atomic::{AtomicU8, Ordering};
 use std::sync::mpsc::{Receiver, SyncSender, TrySendError, sync_channel};
+use std::sync::{Mutex, OnceLock};
 use std::time::Duration;
 
 unsafe extern "C" {
@@ -259,11 +259,17 @@ pub fn start() {
     }
     std::panic::set_hook(Box::new(|info| {
         let thread = std::thread::current().name().unwrap_or("unnamed").to_string();
-        error("rocx server: the host panicked", &[("thread", thread.into()), ("error", info.to_string().into())]);
+        error(
+            "rocx server: the host panicked",
+            &[("thread", thread.into()), ("error", info.to_string().into())],
+        );
         flush();
     }));
     if let Some(said) = &given().unknown {
-        warn("rocx server: ROCX_LOG is a format (pretty or json) and a lowest level (debug, info, warn or error); a word it doesn't know is left out", &[("ROCX_LOG", said.as_str().into())]);
+        warn(
+            "rocx server: ROCX_LOG is a format (pretty or json) and a lowest level (debug, info, warn or error); a word it doesn't know is left out",
+            &[("ROCX_LOG", said.as_str().into())],
+        );
     }
 }
 
@@ -306,7 +312,11 @@ pub fn error(message: &str, fields: &[(&str, Value)]) {
 /// The places to open, from the platform (`Host.dev_links!`): a line each, its label, a tab, then its
 /// path or URL. A line without a tab is left out.
 pub fn set_links(text: &str) {
-    let links = text.lines().filter_map(|line| line.split_once('\t')).map(|(label, at)| (label.to_string(), at.to_string())).collect();
+    let links = text
+        .lines()
+        .filter_map(|line| line.split_once('\t'))
+        .map(|(label, at)| (label.to_string(), at.to_string()))
+        .collect();
     *LINKS.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) = links;
 }
 
@@ -322,7 +332,13 @@ pub fn listing(message: &str, items: &[(String, String)]) {
     if !wanted(Level::Info) {
         return;
     }
-    queued(Record { time: Utc::now(), format: format(), level: Level::Info, message: message.to_string(), fields: Fields::Listing(items.to_vec()) });
+    queued(Record {
+        time: Utc::now(),
+        format: format(),
+        level: Level::Info,
+        message: message.to_string(),
+        fields: Fields::Listing(items.to_vec()),
+    });
 }
 
 /// Logs an event: its level, its message and its fields.
@@ -331,7 +347,13 @@ pub fn log(level: Level, message: &str, fields: &[(&str, Value)]) {
         return;
     }
     let fields = fields.iter().map(|(key, value)| (key.to_string(), value.clone())).collect();
-    queued(Record { time: Utc::now(), format: format(), level, message: message.to_string(), fields: Fields::Pairs(fields) });
+    queued(Record {
+        time: Utc::now(),
+        format: format(),
+        level,
+        message: message.to_string(),
+        fields: Fields::Pairs(fields),
+    });
 }
 
 /// An event from Roc (`Host.log!`): its level's code, its message, and its fields as JSON, an
@@ -341,7 +363,13 @@ pub fn from_roc(level: u8, message: String, fields: String) {
     if !wanted(level) {
         return;
     }
-    queued(Record { time: Utc::now(), format: format(), level, message, fields: Fields::Json(fields) });
+    queued(Record {
+        time: Utc::now(),
+        format: format(),
+        level,
+        message,
+        fields: Fields::Json(fields),
+    });
 }
 
 /// Puts the event on the queue, waiting for room if it is full; with no writer to take it (not
@@ -424,7 +452,10 @@ fn line(record: &Record) -> String {
             if record.format == Format::Pretty {
                 return listed(items);
             }
-            parsed = items.iter().map(|(label, value)| (label.clone(), Value::String(value.clone()))).collect();
+            parsed = items
+                .iter()
+                .map(|(label, value)| (label.clone(), Value::String(value.clone())))
+                .collect();
             &parsed
         }
     };
@@ -452,7 +483,13 @@ fn line(record: &Record) -> String {
             one_line(&record.message, &mut out);
             for (index, (name, value)) in arranged(fields).iter().enumerate() {
                 // Two spaces after the message; none before the first field when there is no message.
-                out.push_str(if index > 0 { " " } else if record.message.is_empty() { "" } else { "  " });
+                out.push_str(if index > 0 {
+                    " "
+                } else if record.message.is_empty() {
+                    ""
+                } else {
+                    "  "
+                });
                 if colour {
                     out.push_str(DIM);
                 }
@@ -582,7 +619,9 @@ fn pretty(value: &Value) -> String {
         Value::String(text) => text.clone(),
         other => other.to_string(),
     };
-    if text.is_empty() || text.chars().any(|c| c.is_whitespace() || c.is_control() || c == '"' || c == '=') {
+    if text.is_empty()
+        || text.chars().any(|c| c.is_whitespace() || c.is_control() || c == '"' || c == '=')
+    {
         json_string(&text)
     } else {
         text
@@ -608,13 +647,22 @@ mod tests {
     #[test]
     fn rocx_log_names_a_format_and_a_lowest_level() {
         let both = read_given("json,debug");
-        assert!(both.format == Some(Format::Json) && both.level == Some(Level::Debug) && both.unknown.is_none());
+        assert!(
+            both.format == Some(Format::Json)
+                && both.level == Some(Level::Debug)
+                && both.unknown.is_none()
+        );
         let level = read_given(" WARN ");
-        assert!(level.format.is_none() && level.level == Some(Level::Warn) && level.unknown.is_none());
+        assert!(
+            level.format.is_none() && level.level == Some(Level::Warn) && level.unknown.is_none()
+        );
         let format = read_given("pretty");
         assert!(format.format == Some(Format::Pretty) && format.level.is_none());
         let unknown = read_given("loud, error");
-        assert!(unknown.level == Some(Level::Error) && unknown.unknown.as_deref() == Some("loud, error"));
+        assert!(
+            unknown.level == Some(Level::Error)
+                && unknown.unknown.as_deref() == Some("loud, error")
+        );
         let unset = read_given("");
         assert!(unset.format.is_none() && unset.level.is_none() && unset.unknown.is_none());
     }

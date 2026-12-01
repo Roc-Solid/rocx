@@ -34,7 +34,9 @@ impl Value {
     /// An object's entry named `key`.
     pub fn get(&self, key: &str) -> Option<&Value> {
         match self {
-            Value::Object(entries) => entries.iter().find(|(name, _)| name == key).map(|(_, value)| value),
+            Value::Object(entries) => {
+                entries.iter().find(|(name, _)| name == key).map(|(_, value)| value)
+            }
             _ => None,
         }
     }
@@ -49,7 +51,11 @@ impl Value {
     pub fn as_u64(&self) -> Option<u64> {
         match self {
             Value::Number(Number::Whole(number)) => Some(*number),
-            Value::Number(Number::Fraction(number)) if *number >= 0.0 && (*number as u64) as f64 == *number => Some(*number as u64),
+            Value::Number(Number::Fraction(number))
+                if *number >= 0.0 && (*number as u64) as f64 == *number =>
+            {
+                Some(*number as u64)
+            }
             _ => None,
         }
     }
@@ -93,7 +99,10 @@ impl Value {
 
     /// A text node's markup (`{"t":"s","v":…}`).
     pub fn text_node(text: Text) -> Value {
-        Value::Object(vec![(Cow::Borrowed("t"), Value::String(Cow::Borrowed("s"))), (Cow::Borrowed("v"), Value::String(text))])
+        Value::Object(vec![
+            (Cow::Borrowed("t"), Value::String(Cow::Borrowed("s"))),
+            (Cow::Borrowed("v"), Value::String(text)),
+        ])
     }
 }
 
@@ -358,7 +367,9 @@ impl Reader<'_> {
     fn hex(&mut self) -> Option<u32> {
         let digits = self.bytes.get(self.at..self.at + 4)?;
         self.at += 4;
-        digits.iter().try_fold(0u32, |value, &digit| Some(value * 16 + (digit as char).to_digit(16)?))
+        digits
+            .iter()
+            .try_fold(0u32, |value, &digit| Some(value * 16 + (digit as char).to_digit(16)?))
     }
 
     /// A number: a whole one exactly (Roc's ids), one with a fraction or an exponent roughly.
@@ -371,7 +382,8 @@ impl Reader<'_> {
         let mut overflow = false;
         let mut digits = 0;
         while let Some(digit @ b'0'..=b'9') = self.peek() {
-            match whole.checked_mul(10).and_then(|value| value.checked_add(u64::from(digit - b'0'))) {
+            match whole.checked_mul(10).and_then(|value| value.checked_add(u64::from(digit - b'0')))
+            {
                 Some(value) => whole = value,
                 None => overflow = true,
             }
@@ -549,18 +561,46 @@ mod tests {
         assert_eq!(node.get("tag").and_then(Value::as_str), Some("td"));
         let attrs = node.get("a").and_then(Value::as_array).unwrap();
         assert_eq!(attrs[1].as_array().unwrap()[2].as_u64(), Some(12));
-        assert_eq!(node.get("c").and_then(Value::as_array).unwrap()[0].get("r").and_then(Value::as_u64), Some(7));
-        assert!(matches!(node.get("t"), Some(Value::String(Cow::Borrowed(_)))), "a kind is borrowed");
+        assert_eq!(
+            node.get("c").and_then(Value::as_array).unwrap()[0].get("r").and_then(Value::as_u64),
+            Some(7)
+        );
+        assert!(
+            matches!(node.get("t"), Some(Value::String(Cow::Borrowed(_)))),
+            "a kind is borrowed"
+        );
         assert!(node.get("nothing").is_none());
     }
 
     #[test]
     fn strings_numbers_and_the_rest() {
-        assert_eq!(parse(r#""a \"quote\", a \\ and a line\nand é and 😀""#).and_then(|value| value.as_str().map(str::to_string)), Some("a \"quote\", a \\ and a line\nand é and 😀".to_string()));
-        assert_eq!(parse(" [ 1 , -2, 3.5, 1e3, true, false, null, {} ] "), Some(Value::Array(vec![Value::Number(Number::Whole(1)), Value::Number(Number::Negative(-2)), Value::Number(Number::Fraction(3.5)), Value::Number(Number::Fraction(1000.0)), Value::Bool(true), Value::Bool(false), Value::Null, Value::Object(Vec::new())])));
+        assert_eq!(
+            parse(r#""a \"quote\", a \\ and a line\nand é and 😀""#)
+                .and_then(|value| value.as_str().map(str::to_string)),
+            Some("a \"quote\", a \\ and a line\nand é and 😀".to_string())
+        );
+        assert_eq!(
+            parse(" [ 1 , -2, 3.5, 1e3, true, false, null, {} ] "),
+            Some(Value::Array(vec![
+                Value::Number(Number::Whole(1)),
+                Value::Number(Number::Negative(-2)),
+                Value::Number(Number::Fraction(3.5)),
+                Value::Number(Number::Fraction(1000.0)),
+                Value::Bool(true),
+                Value::Bool(false),
+                Value::Null,
+                Value::Object(Vec::new())
+            ]))
+        );
         assert_eq!(parse("18446744073709551615").and_then(|value| value.as_u64()), Some(u64::MAX));
-        assert_eq!(parse(r#"["a","b"]"#).and_then(Value::into_strings), Some(vec!["a".to_string(), "b".to_string()]));
-        assert_eq!(parse(r#"{"a":1,"a":2}"#).and_then(|value| value.get("a").and_then(Value::as_u64)), Some(2));
+        assert_eq!(
+            parse(r#"["a","b"]"#).and_then(Value::into_strings),
+            Some(vec!["a".to_string(), "b".to_string()])
+        );
+        assert_eq!(
+            parse(r#"{"a":1,"a":2}"#).and_then(|value| value.get("a").and_then(Value::as_u64)),
+            Some(2)
+        );
         for bad in ["", "[1,", "{\"a\" 1}", "tru", "[1] 2", "\"open", "{1:2}", "-"] {
             assert_eq!(parse(bad), None, "{bad:?}");
         }
@@ -570,7 +610,10 @@ mod tests {
     fn json_is_written_compactly_its_keys_sorted() {
         let mut out = String::new();
         write(&parse(r#" { "url" : "/a", "input": "x=1&y=%C3%A9", "status": 409, "list": [true, null, -2, {"b": 1, "a": "é"}] } "#).unwrap(), &mut out);
-        assert_eq!(out, r#"{"input":"x=1&y=%C3%A9","list":[true,null,-2,{"a":"é","b":1}],"status":409,"url":"/a"}"#);
+        assert_eq!(
+            out,
+            r#"{"input":"x=1&y=%C3%A9","list":[true,null,-2,{"a":"é","b":1}],"status":409,"url":"/a"}"#
+        );
     }
 
     #[test]
@@ -578,10 +621,16 @@ mod tests {
         let mut out = String::new();
         quote("a \"b\" \\ c\n\t\u{1}é", &mut out);
         assert_eq!(out, r#""a \"b\" \\ c\n\t\u0001é""#);
-        assert_eq!(parse(&out).and_then(|value| value.as_str().map(str::to_string)), Some("a \"b\" \\ c\n\t\u{1}é".to_string()));
+        assert_eq!(
+            parse(&out).and_then(|value| value.as_str().map(str::to_string)),
+            Some("a \"b\" \\ c\n\t\u{1}é".to_string())
+        );
         // As serde_json writes it (the server's HTML holds these: the answers and flash scripts).
         let text = "a\"b\\c\u{8}\u{c}\n\r\t\u{1}\u{1f}\u{7f}é</script>";
         assert_eq!(quoted(text), "\"a\\\"b\\\\c\\b\\f\\n\\r\\t\\u0001\\u001f\u{7f}é</script>\"");
-        assert_eq!(parse(&quoted(text)).and_then(|value| value.as_str().map(str::to_string)), Some(text.to_string()));
+        assert_eq!(
+            parse(&quoted(text)).and_then(|value| value.as_str().map(str::to_string)),
+            Some(text.to_string())
+        );
     }
 }

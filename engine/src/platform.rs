@@ -66,7 +66,10 @@ pub struct Answered {
 
 impl Answered {
     pub fn header(&self, name: &str) -> Option<&str> {
-        self.headers.iter().find(|(each, _)| each.eq_ignore_ascii_case(name)).map(|(_, value)| value.as_str())
+        self.headers
+            .iter()
+            .find(|(each, _)| each.eq_ignore_ascii_case(name))
+            .map(|(_, value)| value.as_str())
     }
 }
 
@@ -246,7 +249,13 @@ pub trait Platform {
     /// An event on its way to `target`, before the page's handlers: a front end's own listeners see
     /// it first (a phone's page halves, D-141), and may stop or hold it. `submitter`: the button a
     /// `submit` was sent by. Outside the borrow.
-    fn before(&self, _event: &str, _target: NodeId, _value: &str, _submitter: Option<NodeId>) -> Said {
+    fn before(
+        &self,
+        _event: &str,
+        _target: NodeId,
+        _value: &str,
+        _submitter: Option<NodeId>,
+    ) -> Said {
         Said::Go
     }
     /// An event after the page's handlers had it, before its default action. Outside the borrow.
@@ -262,7 +271,13 @@ pub trait Platform {
     }
     /// The first field of `form` that keeps it from being sent, and why (constraint validation).
     /// `values` is what fields hold now (`Engine::values`). Under the borrow.
-    fn invalid(&self, _dom: &Dom, _values: &HashMap<NodeId, String>, _form: NodeId, _submitter: Option<NodeId>) -> Option<(NodeId, String)> {
+    fn invalid(
+        &self,
+        _dom: &Dom,
+        _values: &HashMap<NodeId, String>,
+        _form: NodeId,
+        _submitter: Option<NodeId>,
+    ) -> Option<(NodeId, String)> {
         None
     }
     /// A field's message beside it (none: it changed, the message goes). Outside the borrow.

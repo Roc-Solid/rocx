@@ -40,11 +40,17 @@ mod motion;
 mod submissions;
 mod templates;
 
-pub use motion::{Leaving, Own, Spec, frame, frame_elements, frames_new, is_leaving, leaving_now, leaving_token_of, left, wants_frames};
+pub use motion::{
+    Leaving, Own, Spec, frame, frame_elements, frames_new, is_leaving, leaving_now,
+    leaving_token_of, left, wants_frames,
+};
 use motion::{entered, keeping_inside, leave, set_transition, transitioned};
 pub(crate) use submissions::submission_redirected;
 pub use submissions::{action, app, submission, submission_clear, submission_drop, submit};
-use submissions::{end_transition, fail_around, hold, hold_guess, retry_submission, revalidate, revalidated, send_action, submission_done, submission_redirect, submitted, unread};
+use submissions::{
+    end_transition, fail_around, hold, hold_guess, retry_submission, revalidate, revalidated,
+    send_action, submission_done, submission_redirect, submitted, unread,
+};
 use templates::{Template, compile, instantiate, template_html};
 pub use templates::{refuse_templates, template};
 
@@ -195,7 +201,12 @@ struct Made {
 impl Made {
     /// Read and made nothing that changes (D-052): a hole whose run is inert is static.
     fn inert(&self) -> bool {
-        !self.live && self.sources.is_empty() && self.children.is_empty() && self.signals.is_empty() && self.cleanups.is_empty() && self.queries.is_empty()
+        !self.live
+            && self.sources.is_empty()
+            && self.children.is_empty()
+            && self.signals.is_empty()
+            && self.cleanups.is_empty()
+            && self.queries.is_empty()
     }
 }
 
@@ -396,7 +407,12 @@ enum Write {
     Effect(String, String),
     Cleared(String),
     Dropped(String, u64),
-    Submit { method: String, url: String, body: String, input: String },
+    Submit {
+        method: String,
+        url: String,
+        body: String,
+        input: String,
+    },
     /// `create_optimistic!`'s write (D-054): held by the transition the handler's writes open.
     Optimistic(u64, Callable),
     /// `create_optimistic_store!`'s write (D-181), a store's guess: held by that transition too.
@@ -406,7 +422,11 @@ enum Write {
     /// `retry!` (D-054): a submission (its endpoint, its id or 0 for the latest) sent again.
     Retried(String, u64),
     /// `Router.navigate!` (D-040, D-138): once the handler is done.
-    Navigate { to: String, replace: bool, scroll: bool },
+    Navigate {
+        to: String,
+        replace: bool,
+        scroll: bool,
+    },
     /// `Leave.retry!`: a leave let go after all.
     LeaveRetry(u64, bool),
 }
@@ -454,18 +474,43 @@ impl KeyPress {
     pub fn of(value: &str) -> KeyPress {
         let (head, code) = value.split_once('\t').unwrap_or((value, ""));
         let flags: Vec<char> = head.chars().take(5).collect();
-        if head.len() > 5 && flags.len() == 5 && flags.iter().all(|flag| matches!(flag, '0' | '1')) {
+        if head.len() > 5 && flags.len() == 5 && flags.iter().all(|flag| matches!(flag, '0' | '1'))
+        {
             let on = |at: usize| flags[at] == '1';
-            return KeyPress { shift: on(0), ctrl: on(1), alt: on(2), meta: on(3), modifier: on(4), key: head[5..].to_string(), code: code.to_string() };
+            return KeyPress {
+                shift: on(0),
+                ctrl: on(1),
+                alt: on(2),
+                meta: on(3),
+                modifier: on(4),
+                key: head[5..].to_string(),
+                code: code.to_string(),
+            };
         }
-        KeyPress { shift: false, ctrl: false, alt: false, meta: false, modifier: false, key: head.to_string(), code: code.to_string() }
+        KeyPress {
+            shift: false,
+            ctrl: false,
+            alt: false,
+            meta: false,
+            modifier: false,
+            key: head.to_string(),
+            code: code.to_string(),
+        }
     }
 
     /// As `.keys` gives it to Roc (`keysOf`): the flags, Mod (Ctrl on a phone, as on Linux and
     /// Windows) last, then the key.
     pub fn keys(&self) -> String {
         let flag = |on: bool| if on { '1' } else { '0' };
-        format!("{}{}{}{}{}{}", flag(self.shift), flag(self.ctrl), flag(self.alt), flag(self.meta), flag(self.modifier), self.key)
+        format!(
+            "{}{}{}{}{}{}",
+            flag(self.shift),
+            flag(self.ctrl),
+            flag(self.alt),
+            flag(self.meta),
+            flag(self.modifier),
+            self.key
+        )
     }
 
     /// Whether it is the key a handler is for (`Enter`, `Shift+Enter`, `Mod+K`), with exactly those
@@ -485,13 +530,18 @@ impl KeyPress {
             return false;
         }
         let mod_key = if self.modifier && self.meta && !self.ctrl { "Meta" } else { "Ctrl" };
-        let held: Vec<&str> = parts.iter().map(|name| if *name == "Mod" { mod_key } else { *name }).collect();
+        let held: Vec<&str> =
+            parts.iter().map(|name| if *name == "Mod" { mod_key } else { *name }).collect();
         let single = key.len() == 1 && key.chars().all(|c| c.is_ascii_alphanumeric());
         let same_key = if single {
             if self.key.len() == 1 && self.key.chars().all(|c| c.is_ascii_alphanumeric()) {
                 self.key.eq_ignore_ascii_case(key)
             } else {
-                let code = if key.chars().all(|c| c.is_ascii_digit()) { format!("Digit{key}") } else { format!("Key{}", key.to_ascii_uppercase()) };
+                let code = if key.chars().all(|c| c.is_ascii_digit()) {
+                    format!("Digit{key}")
+                } else {
+                    format!("Key{}", key.to_ascii_uppercase())
+                };
                 self.code == code
             }
         } else {
@@ -500,13 +550,15 @@ impl KeyPress {
         if !same_key {
             return false;
         }
-        [("Shift", self.shift), ("Ctrl", self.ctrl), ("Alt", self.alt), ("Meta", self.meta)].iter().all(|(name, on)| {
-            let own = match *name {
-                "Ctrl" => "Control",
-                other => other,
-            };
-            key == own || *on == held.contains(name)
-        })
+        [("Shift", self.shift), ("Ctrl", self.ctrl), ("Alt", self.alt), ("Meta", self.meta)]
+            .iter()
+            .all(|(name, on)| {
+                let own = match *name {
+                    "Ctrl" => "Control",
+                    other => other,
+                };
+                key == own || *on == held.contains(name)
+            })
     }
 }
 
@@ -599,7 +651,10 @@ struct Submissions {
 /// What a request was made for: a computation's or handler's read, or a submission.
 pub enum Asked {
     Read,
-    Submission { key: String, id: u64 },
+    Submission {
+        key: String,
+        id: u64,
+    },
     /// A stylesheet a `<link rel="stylesheet">` names (the app's, a file since D-040).
     Sheet(String),
     /// A navigation's document (D-138: `nav::answered`).
@@ -650,7 +705,11 @@ enum Task {
     /// A handler whose answer is in, run again.
     Wake(u64),
     /// `Router.navigate!`, once the handler that called it is done (D-138).
-    Navigate { to: String, replace: bool, scroll: bool },
+    Navigate {
+        to: String,
+        replace: bool,
+        scroll: bool,
+    },
     /// `Leave.retry!`, likewise.
     LeaveRetry(u64, bool),
 }
@@ -889,83 +948,83 @@ pub fn new(platform: Rc<dyn Platform>, origin: String, path: String) -> Engine {
     });
     let recording = platform.ops();
     Engine {
-            instance,
-            platform,
-            ids: 0,
-            dom: Dom::new(recording),
-            origin,
-            path,
-            nav: crate::nav::Nav::default(),
-            root: None,
-            live: crate::live::Live::default(),
-            kept: HashMap::default(),
-            signals: HashMap::default(),
-            comps: HashMap::default(),
-            observers: HashMap::default(),
-            lists: HashMap::default(),
-            boundaries: HashMap::default(),
-            loadings: HashMap::default(),
-            handlers: HashMap::default(),
-            probes: HashMap::default(),
-            current: None,
-            dirty: BTreeSet::new(),
-            due: BTreeSet::new(),
-            tasks: VecDeque::new(),
-            waiters: HashMap::default(),
-            requests: HashMap::default(),
-            asked: HashMap::default(),
-            readers: HashSet::default(),
-            listeners: HashMap::default(),
-            values: HashMap::default(),
-            classes: HashMap::default(),
-            timers: HashMap::default(),
-            titles: HashMap::default(),
-            title_seqs: 0,
-            title: None,
-            calling: Vec::new(),
-            place: String::new(),
-            actions: HashMap::default(),
-            posts: Vec::new(),
-            submissions: HashMap::default(),
-            revalidations: HashMap::default(),
-            transition: None,
-            transitions: HashMap::default(),
-            held: HashMap::default(),
-            guesses: HashMap::default(),
-            sheets: HashMap::default(),
-            warned: HashSet::default(),
-            template_ids: HashMap::default(),
-            templates: vec![None],
-            outbox: Vec::new(),
-            motions: HashMap::default(),
-            animates: false,
-            keys: HashMap::default(),
-            drags: HashMap::default(),
-            enhanced: HashMap::default(),
-            holding_effects: false,
-            claiming: false,
-            templates_refused: false,
-            counts: Counts::default(),
-            remade: Vec::new(),
-            entering: Vec::new(),
-            leaving: HashMap::default(),
-            parts: HashMap::default(),
-            keeping: false,
-            moved: false,
-            frames: Vec::new(),
-            documents: Vec::new(),
-            submitter: None,
-            events: HashSet::default(),
-            new_events: Vec::new(),
-            new_views: Vec::new(),
-            new_points: Vec::new(),
-            heads: HashMap::default(),
-            head_seqs: 0,
-            head_changed: false,
-            garbage: Garbage::default(),
-            garbage_call: None,
-            #[cfg(feature = "render")]
-            server: None,
+        instance,
+        platform,
+        ids: 0,
+        dom: Dom::new(recording),
+        origin,
+        path,
+        nav: crate::nav::Nav::default(),
+        root: None,
+        live: crate::live::Live::default(),
+        kept: HashMap::default(),
+        signals: HashMap::default(),
+        comps: HashMap::default(),
+        observers: HashMap::default(),
+        lists: HashMap::default(),
+        boundaries: HashMap::default(),
+        loadings: HashMap::default(),
+        handlers: HashMap::default(),
+        probes: HashMap::default(),
+        current: None,
+        dirty: BTreeSet::new(),
+        due: BTreeSet::new(),
+        tasks: VecDeque::new(),
+        waiters: HashMap::default(),
+        requests: HashMap::default(),
+        asked: HashMap::default(),
+        readers: HashSet::default(),
+        listeners: HashMap::default(),
+        values: HashMap::default(),
+        classes: HashMap::default(),
+        timers: HashMap::default(),
+        titles: HashMap::default(),
+        title_seqs: 0,
+        title: None,
+        calling: Vec::new(),
+        place: String::new(),
+        actions: HashMap::default(),
+        posts: Vec::new(),
+        submissions: HashMap::default(),
+        revalidations: HashMap::default(),
+        transition: None,
+        transitions: HashMap::default(),
+        held: HashMap::default(),
+        guesses: HashMap::default(),
+        sheets: HashMap::default(),
+        warned: HashSet::default(),
+        template_ids: HashMap::default(),
+        templates: vec![None],
+        outbox: Vec::new(),
+        motions: HashMap::default(),
+        animates: false,
+        keys: HashMap::default(),
+        drags: HashMap::default(),
+        enhanced: HashMap::default(),
+        holding_effects: false,
+        claiming: false,
+        templates_refused: false,
+        counts: Counts::default(),
+        remade: Vec::new(),
+        entering: Vec::new(),
+        leaving: HashMap::default(),
+        parts: HashMap::default(),
+        keeping: false,
+        moved: false,
+        frames: Vec::new(),
+        documents: Vec::new(),
+        submitter: None,
+        events: HashSet::default(),
+        new_events: Vec::new(),
+        new_views: Vec::new(),
+        new_points: Vec::new(),
+        heads: HashMap::default(),
+        head_seqs: 0,
+        head_changed: false,
+        garbage: Garbage::default(),
+        garbage_call: None,
+        #[cfg(feature = "render")]
+        server: None,
     }
 }
 
@@ -990,7 +1049,14 @@ impl Engine {
 
     /// A request of the host's own (a navigation's document, a stream's), sent once the engine is
     /// let go of; its answer goes where `asked` says (`answered`). Its id.
-    pub fn ask(&mut self, asked: Asked, method: &str, url: String, headers: Vec<(String, String)>, body: String) -> u64 {
+    pub fn ask(
+        &mut self,
+        asked: Asked,
+        method: &str,
+        url: String,
+        headers: Vec<(String, String)>,
+        body: String,
+    ) -> u64 {
         let request = self.id();
         self.asked.insert(request, asked);
         self.outbox.push((request, method.to_string(), url, headers, body));
@@ -1031,7 +1097,9 @@ impl Engine {
     /// The key of the row whose range opens with `start` (a `<!--row-->` comment), for an observer's
     /// row events.
     pub fn row_key(&self, start: NodeId) -> Option<String> {
-        self.lists.values().find_map(|list| list.rows.iter().find(|(_, row)| row.range.start == start).map(|(key, _)| key.clone()))
+        self.lists.values().find_map(|list| {
+            list.rows.iter().find(|(_, row)| row.range.start == start).map(|(key, _)| key.clone())
+        })
     }
 
     /// Which of an `<img enhanced:src>`'s server-written attributes (`ENHANCED`, as bits) its markup
@@ -1047,7 +1115,12 @@ impl Engine {
 
     /// Each endpoint's submissions' states, by its URL (for the tests).
     pub fn submission_states(&self) -> Vec<(String, Vec<&'static str>)> {
-        self.submissions.iter().map(|(url, source)| (url.clone(), source.list.iter().map(|entry| entry.state).collect())).collect()
+        self.submissions
+            .iter()
+            .map(|(url, source)| {
+                (url.clone(), source.list.iter().map(|entry| entry.state).collect())
+            })
+            .collect()
     }
 
     /// How many timers run (for the tests).
@@ -1056,7 +1129,10 @@ impl Engine {
     }
 
     pub fn listens(&self, node: NodeId, event: &str) -> bool {
-        self.listeners.get(&node).is_some_and(|listeners| listeners.iter().any(|listener| listener.event == event)) || (DRAG && event == "dragstart" && self.drags.contains_key(&node))
+        self.listeners
+            .get(&node)
+            .is_some_and(|listeners| listeners.iter().any(|listener| listener.event == event))
+            || (DRAG && event == "dragstart" && self.drags.contains_key(&node))
     }
 
     /// The stylesheets asked of the server so far (rocx-native's tests').
@@ -1068,7 +1144,8 @@ impl Engine {
     /// Whether anything listens on the element at all (D-155: a phone keeps its view); one whose
     /// drag carries or shows something starts drags (`listens`).
     pub fn listens_any(&self, node: NodeId) -> bool {
-        self.listeners.get(&node).is_some_and(|listeners| !listeners.is_empty()) || self.drags.contains_key(&node)
+        self.listeners.get(&node).is_some_and(|listeners| !listeners.is_empty())
+            || self.drags.contains_key(&node)
     }
 
     fn comp(&mut self, id: u64) -> Option<&mut Comp> {
@@ -1084,7 +1161,15 @@ impl Engine {
     }
 
     /// A new computation, adopted by its owner's run (or its last run's).
-    fn new_comp(&mut self, kind: CompKind, runner: Callable, owner: Option<u64>, scope: Scope, target: Target, name: &str) -> u64 {
+    fn new_comp(
+        &mut self,
+        kind: CompKind,
+        runner: Callable,
+        owner: Option<u64>,
+        scope: Scope,
+        target: Target,
+        name: &str,
+    ) -> u64 {
         let id = self.id();
         let mut comp = Comp::new(kind, runner, scope, target, name);
         comp.owner = owner;
@@ -1146,7 +1231,8 @@ impl Engine {
 
     fn unobserve(&mut self, source: &Source, id: u64) {
         // Found once: the last reader gone takes the entry with it.
-        if let hashbrown::hash_map::EntryRef::Occupied(mut entry) = self.observers.entry_ref(source) {
+        if let hashbrown::hash_map::EntryRef::Occupied(mut entry) = self.observers.entry_ref(source)
+        {
             let list = entry.get_mut();
             list.retain(|&each| each != id);
             if list.is_empty() {
@@ -1206,7 +1292,13 @@ impl Engine {
         let request = self.id();
         self.asked.insert(request, Asked::Sheet(href.to_string()));
         let full = self.under(href);
-        self.outbox.push((request, "GET".into(), full, vec![("accept".into(), "text/css".into())], String::new()));
+        self.outbox.push((
+            request,
+            "GET".into(),
+            full,
+            vec![("accept".into(), "text/css".into())],
+            String::new(),
+        ));
         Sheet::Loading
     }
 
@@ -1219,8 +1311,12 @@ impl Engine {
     /// The scope the running computation or handler is in.
     fn current_scope(&self) -> Scope {
         match self.current {
-            Some(Current::Comp(id)) => self.comps.get(&id).map(|comp| comp.scope.clone()).unwrap_or_default(),
-            Some(Current::Handler(id)) => self.handlers.get(&id).map(|handler| handler.scope.clone()).unwrap_or_default(),
+            Some(Current::Comp(id)) => {
+                self.comps.get(&id).map(|comp| comp.scope.clone()).unwrap_or_default()
+            }
+            Some(Current::Handler(id)) => {
+                self.handlers.get(&id).map(|handler| handler.scope.clone()).unwrap_or_default()
+            }
             _ => Scope::default(),
         }
     }
@@ -1280,7 +1376,11 @@ impl Engine {
     /// What runs now belongs to (`owner()`): a computation, itself; a handler, the one that made it.
     fn owner(&self) -> Option<u64> {
         match self.current {
-            Some(Current::Comp(id)) if self.comps.get(&id).is_some_and(|comp| comp.making.is_some()) => Some(id),
+            Some(Current::Comp(id))
+                if self.comps.get(&id).is_some_and(|comp| comp.making.is_some()) =>
+            {
+                Some(id)
+            }
             Some(Current::Handler(id)) => self.handlers.get(&id).and_then(|handler| handler.owner),
             _ => None,
         }
@@ -1290,30 +1390,38 @@ impl Engine {
     /// apply. False with neither.
     fn push_cleanup(&mut self, cleanup: Cleanup) -> Result<(), Cleanup> {
         match self.current {
-            Some(Current::Comp(id)) => match self.comps.get_mut(&id).and_then(|comp| comp.making.as_mut()) {
-                Some(making) => {
-                    making.cleanups.push(cleanup);
-                    Ok(())
-                }
-                None => Err(cleanup),
-            },
-            Some(Current::Handler(id)) => match self.handlers.get(&id).and_then(|handler| handler.cleanups_of) {
-                Some(effect) => match self.comps.get_mut(&effect) {
-                    Some(effect) => {
-                        effect.cleanups.push(cleanup);
+            Some(Current::Comp(id)) => {
+                match self.comps.get_mut(&id).and_then(|comp| comp.making.as_mut()) {
+                    Some(making) => {
+                        making.cleanups.push(cleanup);
                         Ok(())
                     }
                     None => Err(cleanup),
-                },
-                None => Err(cleanup),
-            },
+                }
+            }
+            Some(Current::Handler(id)) => {
+                match self.handlers.get(&id).and_then(|handler| handler.cleanups_of) {
+                    Some(effect) => match self.comps.get_mut(&effect) {
+                        Some(effect) => {
+                            effect.cleanups.push(cleanup);
+                            Ok(())
+                        }
+                        None => Err(cleanup),
+                    },
+                    None => Err(cleanup),
+                }
+            }
             _ => Err(cleanup),
         }
     }
 
     /// A URL the app gives, as the phone asks for it: a path is the server's.
     fn under(&self, url: &str) -> String {
-        if url.starts_with('/') && !url.starts_with("//") { format!("{}{url}", self.origin.trim_end_matches('/')) } else { url.to_string() }
+        if url.starts_with('/') && !url.starts_with("//") {
+            format!("{}{url}", self.origin.trim_end_matches('/'))
+        } else {
+            url.to_string()
+        }
     }
 
     fn submissions_changed(&mut self, key: &str) {
@@ -1346,7 +1454,9 @@ pub fn run(id: u64) -> Option<Outcome> {
         return None;
     }
     with(|engine| engine.counts.runs += 1);
-    let cleanups = with(|engine| engine.comp(id).map(|comp| core::mem::take(&mut comp.made.cleanups)).unwrap_or_default());
+    let cleanups = with(|engine| {
+        engine.comp(id).map(|comp| core::mem::take(&mut comp.made.cleanups)).unwrap_or_default()
+    });
     clean_up(cleanups);
     let previous = with(|engine| {
         let comp = engine.comp(id)?;
@@ -1355,7 +1465,8 @@ pub fn run(id: u64) -> Option<Outcome> {
         Some(engine.current.replace(Current::Comp(id)))
     })?;
     // A phone's and a browser's root is the app's mount; a server's, its page's box (`mount_page`).
-    let result = if kind == CompKind::Root && runner.is_null() { roc::mount() } else { roc::run(runner) };
+    let result =
+        if kind == CompKind::Root && runner.is_null() { roc::mount() } else { roc::run(runner) };
     let serving = with(|engine| {
         engine.current = previous;
         engine.serving()
@@ -1426,7 +1537,12 @@ pub fn run(id: u64) -> Option<Outcome> {
             let old = core::mem::replace(&mut comp.made, making);
             comp.queries = comp.made.queries.clone();
             let used = core::mem::take(&mut comp.used);
-            let dropped: Vec<u64> = comp.calls.iter().filter(|(key, _)| !used.contains(*key)).map(|(_, &request)| request).collect();
+            let dropped: Vec<u64> = comp
+                .calls
+                .iter()
+                .filter(|(key, _)| !used.contains(*key))
+                .map(|(_, &request)| request)
+                .collect();
             comp.calls.retain(|key, _| used.contains(key));
             engine.forget_requests(&dropped);
             Some(old)
@@ -1453,7 +1569,10 @@ pub fn run(id: u64) -> Option<Outcome> {
         }
         if outcome == Outcome::Pending {
             if kind == CompKind::Root && !with(crate::nav::waited_outside_markup) {
-                log(Level::Error, "rocx: a component read a value that isn't in yet outside its markup: read it in a hole ({…}), which waits");
+                log(
+                    Level::Error,
+                    "rocx: a component read a value that isn't in yet outside its markup: read it in a hole ({…}), which waits",
+                );
             }
             if kind != CompKind::Reaction {
                 loading_wait(id);
@@ -1465,7 +1584,9 @@ pub fn run(id: u64) -> Option<Outcome> {
     if kind == CompKind::Memo {
         with(|engine| {
             if let Some(comp) = engine.comp(id) {
-                comp.refreshing = outcome == Outcome::Pending && !comp.value.is_null() && comp.state != MemoState::Failed;
+                comp.refreshing = outcome == Outcome::Pending
+                    && !comp.value.is_null()
+                    && comp.state != MemoState::Failed;
             }
         });
         restale(id);
@@ -1501,7 +1622,15 @@ fn restale(id: u64) {
             return None;
         }
         comp.stale = stale;
-        Some(engine.observers_of(&Source::Memo(id)).into_iter().filter(|observer| engine.comps.get(observer).is_some_and(|comp| comp.kind == CompKind::Memo)).collect::<Vec<_>>())
+        Some(
+            engine
+                .observers_of(&Source::Memo(id))
+                .into_iter()
+                .filter(|observer| {
+                    engine.comps.get(observer).is_some_and(|comp| comp.kind == CompKind::Memo)
+                })
+                .collect::<Vec<_>>(),
+        )
     });
     if let Some(memos) = changed {
         recheck_readers(id);
@@ -1534,7 +1663,20 @@ fn pending(memos: &[u64]) -> bool {
 
 /// Whether an `is_pending!` the computation's last run called answers otherwise now.
 fn answers_changed(id: u64) -> bool {
-    let queries = with(|engine| engine.comps.get(&id).map(|comp| comp.queries.iter().map(|query| (engine.kept.get(&query.probe).copied(), query.memos.clone(), query.answer)).collect::<Vec<_>>()).unwrap_or_default());
+    let queries = with(|engine| {
+        engine
+            .comps
+            .get(&id)
+            .map(|comp| {
+                comp.queries
+                    .iter()
+                    .map(|query| {
+                        (engine.kept.get(&query.probe).copied(), query.memos.clone(), query.answer)
+                    })
+                    .collect::<Vec<_>>()
+            })
+            .unwrap_or_default()
+    });
     for (probe_box, memos, answer) in queries {
         let Some(probe_box) = probe_box else { return true };
         let now = probe(probe_box);
@@ -1554,7 +1696,9 @@ pub fn probe(callable: Callable) -> Vec<u64> {
     });
     let result = roc::run(callable);
     match result {
-        Err((Abort::Crash(why), _)) => log(Level::Error, &format!("rocx native: Roc crashed in a probe: {why}")),
+        Err((Abort::Crash(why), _)) => {
+            log(Level::Error, &format!("rocx native: Roc crashed in a probe: {why}"))
+        }
         Err((_, frame)) => frame.reclaim(),
         Ok(_) => {}
     }
@@ -1578,7 +1722,11 @@ fn stop_render(engine: &mut Engine, why: String, crashed: bool) {
 
 /// A complete run's answer, applied: the node patched, or the memo's value set (`settle`).
 fn settle(id: u64, out: String) {
-    let Some((kind, target, name)) = with(|engine| engine.comps.get(&id).map(|comp| (comp.kind, comp.target, comp.name.clone()))) else { return };
+    let Some((kind, target, name)) = with(|engine| {
+        engine.comps.get(&id).map(|comp| (comp.kind, comp.target, comp.name.clone()))
+    }) else {
+        return;
+    };
     match kind {
         CompKind::Memo => {
             let waiters = with(|engine| {
@@ -1651,7 +1799,12 @@ fn settle(id: u64, out: String) {
                 set_transition(node, &name, &spec);
             }
         }
-        CompKind::Text | CompKind::Attr | CompKind::Optional | CompKind::Style | CompKind::Flag | CompKind::Class => {
+        CompKind::Text
+        | CompKind::Attr
+        | CompKind::Optional
+        | CompKind::Style
+        | CompKind::Flag
+        | CompKind::Class => {
             let Target::Node(node) = target else { return };
             let value = json::parse(&out).unwrap_or(Value::Null);
             with(|engine| {
@@ -1660,7 +1813,9 @@ fn settle(id: u64, out: String) {
                 #[cfg(feature = "render")]
                 if engine.serving() {
                     let value = match kind {
-                        CompKind::Flag | CompKind::Class => Value::Bool(crate::server::truthy(&value)),
+                        CompKind::Flag | CompKind::Class => {
+                            Value::Bool(crate::server::truthy(&value))
+                        }
                         _ => Value::String(crate::server::shown(&out, &value).into()),
                     };
                     return patch(engine, kind, node, &name, &value);
@@ -1690,7 +1845,9 @@ fn settle(id: u64, out: String) {
             // D-070's hole while it shows text alone: its text patched; markup now, its text's place a
             // range from here on.
             let target = match target {
-                Target::Node(text) if with(|engine| engine.comps.get(&id).is_some_and(|comp| comp.hole_text)) => {
+                Target::Node(text)
+                    if with(|engine| engine.comps.get(&id).is_some_and(|comp| comp.hole_text)) =>
+                {
                     if let Some(value) = lone_text(&nodes) {
                         with(|engine| {
                             if engine.dom.text_of(text) != value {
@@ -1700,7 +1857,11 @@ fn settle(id: u64, out: String) {
                         return;
                     }
                     with(|engine| {
-                        let (kept, label) = engine.comps.get(&id).map(|comp| (comp.text_range, comp.scope.label("html"))).unwrap_or((None, ""));
+                        let (kept, label) = engine
+                            .comps
+                            .get(&id)
+                            .map(|comp| (comp.text_range, comp.scope.label("html")))
+                            .unwrap_or((None, ""));
                         // Its text's `x` range, a markup hole's from now on (`html`).
                         let range = match kept {
                             Some(range) => {
@@ -1722,7 +1883,9 @@ fn settle(id: u64, out: String) {
             let Target::Range(range) = target else { return };
             // Markup made anew moves what is around it: what glides, measured (D-031).
             with(|engine| engine.moved = true);
-            let scope = with(|engine| engine.comps.get(&id).map(|comp| comp.scope.clone()).unwrap_or_default());
+            let scope = with(|engine| {
+                engine.comps.get(&id).map(|comp| comp.scope.clone()).unwrap_or_default()
+            });
             // One node (a row's, mostly) goes in as it is; more, through a fragment.
             let fragment = match nodes.as_slice() {
                 [only] => build(only, Some(id), &scope),
@@ -1752,7 +1915,9 @@ fn settle(id: u64, out: String) {
 /// What D-070's hole shows, when it is text alone (one text node's JSON): that text.
 fn lone_text(nodes: &[Value]) -> Option<String> {
     match nodes {
-        [only] if only.get("t").and_then(Value::as_str) == Some("s") => Some(only.get("v").and_then(Value::as_str).unwrap_or("").to_string()),
+        [only] if only.get("t").and_then(Value::as_str) == Some("s") => {
+            Some(only.get("v").and_then(Value::as_str).unwrap_or("").to_string())
+        }
         _ => None,
     }
 }
@@ -1769,7 +1934,8 @@ fn patch(engine: &mut Engine, kind: CompKind, node: NodeId, name: &str, value: &
         }
         // A computed `class`: its part, in the markup's order (`Dom::set_class_part`); or, on an element
         // with no order kept, the `class:name`s that are on beside it stay.
-        CompKind::Attr | CompKind::Optional if name == "class" && engine.dom.set_class_part(node, &text) => {}
+        CompKind::Attr | CompKind::Optional
+            if name == "class" && engine.dom.set_class_part(node, &text) => {}
         CompKind::Attr | CompKind::Optional if name == "class" => {
             engine.dom.name_node(node);
             let old = engine.classes.insert(node, text.clone()).unwrap_or_default();
@@ -1789,7 +1955,11 @@ fn patch(engine: &mut Engine, kind: CompKind, node: NodeId, name: &str, value: &
             }
             if name == "value" {
                 // What a field shows is its property once someone has typed in it.
-                let now = engine.values.get(&node).cloned().or_else(|| engine.dom.attr(node, "value").map(str::to_string));
+                let now = engine
+                    .values
+                    .get(&node)
+                    .cloned()
+                    .or_else(|| engine.dom.attr(node, "value").map(str::to_string));
                 if now.as_deref() != Some(text.as_str()) {
                     engine.dom.set_attr(node, name, &text);
                     engine.dom.name_node(node);
@@ -1846,7 +2016,9 @@ fn whole_class(now: &str, old: &str, new: &str) -> String {
 /// else shows the nearest <Errored> (`failed`).
 fn failed(id: u64, why: String, memo: Option<u64>) {
     loading_done(id);
-    let (kind, errored, on_error) = match with(|engine| engine.comps.get(&id).map(|comp| (comp.kind, comp.scope.errored, comp.on_error))) {
+    let (kind, errored, on_error) = match with(|engine| {
+        engine.comps.get(&id).map(|comp| (comp.kind, comp.scope.errored, comp.on_error))
+    }) {
         Some(found) => found,
         None => return,
     };
@@ -1904,7 +2076,11 @@ pub struct Garbage {
 
 impl Garbage {
     fn is_empty(&self) -> bool {
-        self.comps.is_empty() && self.kept.is_empty() && self.signals.is_empty() && self.items.is_empty() && self.nodes.is_empty()
+        self.comps.is_empty()
+            && self.kept.is_empty()
+            && self.signals.is_empty()
+            && self.items.is_empty()
+            && self.nodes.is_empty()
     }
 }
 
@@ -1926,7 +2102,11 @@ fn retire(id: u64, garbage: &mut Garbage) {
         }
         comp.disposed = true;
         let kind = comp.kind;
-        let cleanups = if kind == CompKind::Reaction { core::mem::take(&mut comp.cleanups) } else { Vec::new() };
+        let cleanups = if kind == CompKind::Reaction {
+            core::mem::take(&mut comp.cleanups)
+        } else {
+            Vec::new()
+        };
         let made = core::mem::take(&mut comp.made);
         let part = comp.part.take();
         let list = comp.list;
@@ -2111,7 +2291,8 @@ fn clean_up(cleanups: Vec<Cleanup>) {
                 engine.release_kept(id);
             }),
             Cleanup::Leave(id) => with(|engine| {
-                if let Some(at) = engine.nav.listeners.iter().position(|listener| listener.id == id) {
+                if let Some(at) = engine.nav.listeners.iter().position(|listener| listener.id == id)
+                {
                     let listener = engine.nav.listeners.remove(at);
                     engine.release_kept(listener.runner);
                 }
@@ -2160,10 +2341,18 @@ pub fn flush() {
             Some(Step::Apply(id)) => apply_reaction(id),
             Some(Step::Task(Task::Fallback(id))) => errored_fallback(id),
             Some(Step::Task(Task::ReleaseKept(id))) => with(|engine| engine.release_kept(id)),
-            Some(Step::Task(Task::Navigate { to, replace, scroll })) => crate::nav::navigate(&to, crate::nav::Options { replace, scroll, ..Default::default() }),
+            Some(Step::Task(Task::Navigate { to, replace, scroll })) => crate::nav::navigate(
+                &to,
+                crate::nav::Options { replace, scroll, ..Default::default() },
+            ),
             Some(Step::Task(Task::LeaveRetry(id, force))) => crate::nav::retry(id, force),
             Some(Step::Task(Task::Wake(id))) => {
-                let runs = with(|engine| engine.handlers.get(&id).is_some_and(|handler| engine.kept.contains_key(&handler.runner)));
+                let runs = with(|engine| {
+                    engine
+                        .handlers
+                        .get(&id)
+                        .is_some_and(|handler| engine.kept.contains_key(&handler.runner))
+                });
                 if runs {
                     go(id);
                 } else {
@@ -2174,7 +2363,14 @@ pub fn flush() {
                 // The flush is over: a transition open since a handler's optimistic writes is
                 // closed, and ends now if no submission joined it (Solid 2.0 undoes an optimistic
                 // write outside a transition); the undo runs in this flush.
-                let unsent = with(|engine| engine.transition.take().filter(|id| engine.transitions.get(id).is_some_and(|transition| !transition.sent || transition.pending == 0)));
+                let unsent = with(|engine| {
+                    engine.transition.take().filter(|id| {
+                        engine
+                            .transitions
+                            .get(id)
+                            .is_some_and(|transition| !transition.sent || transition.pending == 0)
+                    })
+                });
                 match unsent {
                     Some(id) => end_transition(id),
                     None => break,
@@ -2275,8 +2471,12 @@ fn apply(writes: Vec<Write>) {
             Write::Optimistic(id, value) => hold(id, value),
             Write::Guess(id, value) => hold_guess(id, value),
             Write::Revalidate(keys) => revalidate(Finish::Nothing, Some(keys), None),
-            Write::Navigate { to, replace, scroll } => with(|engine| engine.tasks.push_back(Task::Navigate { to, replace, scroll })),
-            Write::LeaveRetry(id, force) => with(|engine| engine.tasks.push_back(Task::LeaveRetry(id, force))),
+            Write::Navigate { to, replace, scroll } => {
+                with(|engine| engine.tasks.push_back(Task::Navigate { to, replace, scroll }))
+            }
+            Write::LeaveRetry(id, force) => {
+                with(|engine| engine.tasks.push_back(Task::LeaveRetry(id, force)))
+            }
             Write::Retried(key, id) => retry_submission(&key, id),
             Write::Refresh(memo) => refresh(memo),
             Write::Retry(boundary) => errored_retry(boundary),
@@ -2313,10 +2513,31 @@ fn later(write: Write) {
 /// Runs a handler, a box the engine keeps (`handle`). If it waits for an answer from the server,
 /// its writes are dropped, and it runs again once the answer is in. `owner`: what a timer it starts
 /// belongs to; `cleanups_of`: an effect whose apply it is; `release`: a box let go of once it ran.
-pub fn handle(runner: u64, event: String, scope: Scope, owner: Option<u64>, cleanups_of: Option<u64>, release: Option<u64>) {
+pub fn handle(
+    runner: u64,
+    event: String,
+    scope: Scope,
+    owner: Option<u64>,
+    cleanups_of: Option<u64>,
+    release: Option<u64>,
+) {
     let id = with(|engine| {
         let id = engine.id();
-        engine.handlers.insert(id, Handler { runner, calls: HashMap::default(), writes: Vec::new(), event, scope, owner, cleanups_of, release, own: 0, quiet: false });
+        engine.handlers.insert(
+            id,
+            Handler {
+                runner,
+                calls: HashMap::default(),
+                writes: Vec::new(),
+                event,
+                scope,
+                owner,
+                cleanups_of,
+                release,
+                own: 0,
+                quiet: false,
+            },
+        );
         id
     });
     go(id);
@@ -2328,13 +2549,29 @@ pub fn handle(runner: u64, event: String, scope: Scope, owner: Option<u64>, clea
 pub fn handle_quietly(runner: u64, event: String, scope: Scope, owner: Option<u64>) {
     let id = with(|engine| {
         let id = engine.id();
-        engine.handlers.insert(id, Handler { runner, calls: HashMap::default(), writes: Vec::new(), event, scope, owner, cleanups_of: None, release: None, own: 0, quiet: true });
+        engine.handlers.insert(
+            id,
+            Handler {
+                runner,
+                calls: HashMap::default(),
+                writes: Vec::new(),
+                event,
+                scope,
+                owner,
+                cleanups_of: None,
+                release: None,
+                own: 0,
+                quiet: true,
+            },
+        );
         id
     });
     go(id);
     with(|engine| {
         engine.handlers.remove(&id);
-        engine.waiters.values_mut().for_each(|waiters| waiters.retain(|waiter| !matches!(waiter, Waiter::Handler(each) if *each == id)));
+        engine.waiters.values_mut().for_each(|waiters| {
+            waiters.retain(|waiter| !matches!(waiter, Waiter::Handler(each) if *each == id))
+        });
     });
 }
 
@@ -2346,7 +2583,10 @@ fn go(id: u64) {
         let runner = handler.runner;
         let effect = handler.cleanups_of;
         let callable = engine.kept.get(&runner).copied()?;
-        let mark = effect.and_then(|effect| engine.comps.get(&effect)).map(|effect| effect.cleanups.len()).unwrap_or(0);
+        let mark = effect
+            .and_then(|effect| engine.comps.get(&effect))
+            .map(|effect| effect.cleanups.len())
+            .unwrap_or(0);
         Some((callable, effect, mark, engine.current.replace(Current::Handler(id))))
     });
     let Some((callable, effect, mark, previous)) = found else {
@@ -2357,10 +2597,18 @@ fn go(id: u64) {
     with(|engine| engine.current = previous);
     match result {
         Ok(_) => {
-            let (writes, release, quiet) = with(|engine| engine.end_handler(id).map(|handler| (handler.writes, handler.release, handler.quiet)).unwrap_or_default());
+            let (writes, release, quiet) = with(|engine| {
+                engine
+                    .end_handler(id)
+                    .map(|handler| (handler.writes, handler.release, handler.quiet))
+                    .unwrap_or_default()
+            });
             if quiet {
                 for write in writes {
-                    if let Write::Signal(_, value) | Write::Optimistic(_, value) | Write::Guess(_, value) = write {
+                    if let Write::Signal(_, value)
+                    | Write::Optimistic(_, value)
+                    | Write::Guess(_, value) = write
+                    {
                         roc::release(value);
                     }
                 }
@@ -2373,13 +2621,23 @@ fn go(id: u64) {
         }
         Err((why, frame)) => {
             let dropped = with(|engine| {
-                let writes = engine.handlers.get_mut(&id).map(|handler| core::mem::take(&mut handler.writes)).unwrap_or_default();
+                let writes = engine
+                    .handlers
+                    .get_mut(&id)
+                    .map(|handler| core::mem::take(&mut handler.writes))
+                    .unwrap_or_default();
                 for write in writes {
-                    if let Write::Signal(_, value) | Write::Optimistic(_, value) | Write::Guess(_, value) = write {
+                    if let Write::Signal(_, value)
+                    | Write::Optimistic(_, value)
+                    | Write::Guess(_, value) = write
+                    {
                         roc::release(value);
                     }
                 }
-                effect.and_then(|effect| engine.comp(effect)).map(|effect| effect.cleanups.split_off(mark.min(effect.cleanups.len()))).unwrap_or_default()
+                effect
+                    .and_then(|effect| engine.comp(effect))
+                    .map(|effect| effect.cleanups.split_off(mark.min(effect.cleanups.len())))
+                    .unwrap_or_default()
             });
             clean_up(dropped);
             if !matches!(why, Abort::Crash(_)) {
@@ -2397,14 +2655,21 @@ fn go(id: u64) {
                     let passed = with(|engine| {
                         let handler = engine.handlers.get(&id)?;
                         let effect = engine.comps.get(&handler.cleanups_of?)?;
-                        (effect.on_error != 0 && effect.on_error == handler.runner).then_some(handler.scope.errored)
+                        (effect.on_error != 0 && effect.on_error == handler.runner)
+                            .then_some(handler.scope.errored)
                     });
                     match passed {
                         Some(Some(boundary)) => errored_fail(boundary, why, None),
-                        Some(None) => log(Level::Error, &format!("rocx: {why} (passed on by an effect's error handler, with no <Errored> around it)")),
+                        Some(None) => log(
+                            Level::Error,
+                            &format!(
+                                "rocx: {why} (passed on by an effect's error handler, with no <Errored> around it)"
+                            ),
+                        ),
                         None => log(Level::Error, &format!("rocx: a handler failed: {why}")),
                     }
-                    let release = with(|engine| engine.end_handler(id).and_then(|handler| handler.release));
+                    let release =
+                        with(|engine| engine.end_handler(id).and_then(|handler| handler.release));
                     if let Some(kept) = release {
                         with(|engine| engine.release_kept(kept));
                     }
@@ -2418,7 +2683,9 @@ fn go(id: u64) {
 
 fn loading_wait(id: u64) {
     with(|engine| {
-        let Some(loading) = engine.comps.get(&id).and_then(|comp| comp.scope.loading) else { return };
+        let Some(loading) = engine.comps.get(&id).and_then(|comp| comp.scope.loading) else {
+            return;
+        };
         if let Some(loading) = engine.loadings.get_mut(&loading)
             && !loading.revealed
         {
@@ -2453,7 +2720,14 @@ fn errored_build(boundary: u64) -> NodeId {
         let errored = engine.boundaries.get(&boundary).expect("an <Errored> it builds");
         let (owner, scope, nodes) = (errored.owner, errored.scope.clone(), errored.nodes.clone());
         let inner = Scope { errored: Some(boundary), ..scope };
-        let inside = engine.new_comp(CompKind::Boundary, core::ptr::null_mut(), owner, inner.clone(), Target::None, "");
+        let inside = engine.new_comp(
+            CompKind::Boundary,
+            core::ptr::null_mut(),
+            owner,
+            inner.clone(),
+            Target::None,
+            "",
+        );
         if let Some(errored) = engine.boundaries.get_mut(&boundary) {
             errored.inside = Some(inside);
         }
@@ -2501,7 +2775,8 @@ fn errored_fallback(boundary: u64) {
     // Its fallback shows: `<!--errored:failed-->`, as the server writes it.
     with(|engine| engine.dom.relabel(range, scope.label("errored:failed")));
     let fallback = with(|engine| {
-        let fallback = engine.new_comp(CompKind::Html, runner, owner, scope, Target::Range(range), "fallback");
+        let fallback =
+            engine.new_comp(CompKind::Html, runner, owner, scope, Target::Range(range), "fallback");
         if let Some(comp) = engine.comp(fallback) {
             comp.boundary = Some(boundary);
         }
@@ -2527,7 +2802,8 @@ fn errored_retry(boundary: u64) {
         dispose(fallback);
     }
     with(|engine| {
-        let label = if engine.dom.label(range.start).unwrap_or("").is_empty() { "" } else { "errored" };
+        let label =
+            if engine.dom.label(range.start).unwrap_or("").is_empty() { "" } else { "errored" };
         engine.dom.relabel(range, label);
     });
     let failed = with(|engine| {
@@ -2560,7 +2836,16 @@ fn errored_retry(boundary: u64) {
 
 /// A part of the markup, built in `range`, owned by a computation of its own (`part`).
 fn part(nodes: &[Value], scope: &Scope, range: Range) -> u64 {
-    let owner = with(|engine| engine.new_comp(CompKind::Boundary, core::ptr::null_mut(), None, scope.clone(), Target::None, ""));
+    let owner = with(|engine| {
+        engine.new_comp(
+            CompKind::Boundary,
+            core::ptr::null_mut(),
+            None,
+            scope.clone(),
+            Target::None,
+            "",
+        )
+    });
     let fragment = with(|engine| engine.dom.fragment());
     for node in nodes {
         let built = build(node, Some(owner), scope);
@@ -2576,7 +2861,11 @@ fn part(nodes: &[Value], scope: &Scope, range: Range) -> u64 {
 /// D-053, D-040), its case's name (`"#…"`), a new one making it anew.
 fn settle_show(id: u64, answer: String) {
     #[cfg(feature = "render")]
-    let holds = if with(|engine| engine.serving()) { json::parse(&answer).is_some_and(|value| crate::server::truthy(&value)) } else { !matches!(answer.as_str(), "false" | "null" | "\"\"" | "0") };
+    let holds = if with(|engine| engine.serving()) {
+        json::parse(&answer).is_some_and(|value| crate::server::truthy(&value))
+    } else {
+        !matches!(answer.as_str(), "false" | "null" | "\"\"" | "0")
+    };
     #[cfg(not(feature = "render"))]
     let holds = !matches!(answer.as_str(), "false" | "null" | "\"\"" | "0");
     let found = with(|engine| {
@@ -2637,7 +2926,14 @@ fn settle_show(id: u64, answer: String) {
         // A function child: made when it shows, by its own computation, once, untracked.
         let made = with(|engine| {
             let runner = engine.kept.get(&with_box).copied().unwrap_or(core::ptr::null_mut());
-            let made = engine.new_comp(CompKind::Html, runner, None, scope.clone(), Target::Range(range), "");
+            let made = engine.new_comp(
+                CompKind::Html,
+                runner,
+                None,
+                scope.clone(),
+                Target::Range(range),
+                "",
+            );
             if let Some(comp) = engine.comp(made) {
                 comp.untracked = true;
                 comp.choosing = choosing_part;
@@ -2648,7 +2944,11 @@ fn settle_show(id: u64, answer: String) {
         run(made);
         made
     } else {
-        let nodes: Vec<Value> = if holds { node.get("c").and_then(Value::as_array).cloned().unwrap_or_default() } else { node.get("fallback").cloned().into_iter().collect() };
+        let nodes: Vec<Value> = if holds {
+            node.get("c").and_then(Value::as_array).cloned().unwrap_or_default()
+        } else {
+            node.get("fallback").cloned().into_iter().collect()
+        };
         part(&nodes, &scope, range)
     };
     with(|engine| {
@@ -2681,7 +2981,8 @@ fn settle_for(id: u64, entries: Vec<Value>) {
     // The rows' boxes aren't the run's to let go of: each is its row's, or let go of below. Taken out
     // of what the run keeps in one pass (one search a row was quadratic in the rows: 50 million
     // comparisons making ten thousand).
-    let runners: HashSet<u64> = entries.iter().filter_map(|entry| entry.get("r").and_then(Value::as_u64)).collect();
+    let runners: HashSet<u64> =
+        entries.iter().filter_map(|entry| entry.get("r").and_then(Value::as_u64)).collect();
     if !runners.is_empty() {
         with(|engine| {
             if let Some(making) = engine.comp(id).and_then(|comp| comp.making.as_mut()) {
@@ -2692,7 +2993,8 @@ fn settle_for(id: u64, entries: Vec<Value>) {
     let mut made = Vec::new();
     let mut made_now = 0;
     let mut order = Vec::new();
-    let mut seen: HashSet<String> = HashSet::with_capacity_and_hasher(entries.len(), Default::default());
+    let mut seen: HashSet<String> =
+        HashSet::with_capacity_and_hasher(entries.len(), Default::default());
     // Whether a row kept moved to another index, and whether the rows kept are in the order they
     // were (each one's index before greater than the one's before it): then none moves on the page.
     let mut shifted = false;
@@ -2702,7 +3004,11 @@ fn settle_for(id: u64, entries: Vec<Value>) {
         let key = entry.get("k").and_then(Value::as_str).unwrap_or("").to_string();
         let runner = entry.get("r").and_then(Value::as_u64).unwrap_or(0);
         let fresh = with(|engine| {
-            let was = engine.lists.get_mut(&list).and_then(|list| list.indexes.get_mut(&key)).map(|at| core::mem::replace(at, index as u64));
+            let was = engine
+                .lists
+                .get_mut(&list)
+                .and_then(|list| list.indexes.get_mut(&key))
+                .map(|at| core::mem::replace(at, index as u64));
             if let Some(was) = was {
                 // Still there: the box this run made for it isn't needed.
                 if runner != 0 {
@@ -2720,13 +3026,21 @@ fn settle_for(id: u64, entries: Vec<Value>) {
             }
             let (row_range, fragment) = engine.dom.make_range(scope.label("row"));
             let callable = engine.kept.get(&runner).copied().unwrap_or(core::ptr::null_mut());
-            let comp = engine.new_comp(CompKind::Html, callable, None, scope.clone(), Target::Range(row_range), "");
+            let comp = engine.new_comp(
+                CompKind::Html,
+                callable,
+                None,
+                scope.clone(),
+                Target::Range(row_range),
+                "",
+            );
             if let Some(row) = engine.comp(comp) {
                 row.untracked = true;
             }
             let list = engine.lists.get_mut(&list)?;
             list.indexes.insert(key.clone(), index as u64);
-            list.rows.insert(key.clone(), Row { runner, range: row_range, comp, fresh: Some(fragment) });
+            list.rows
+                .insert(key.clone(), Row { runner, range: row_range, comp, fresh: Some(fragment) });
             Some(comp)
         });
         if let Some(comp) = fresh {
@@ -2741,14 +3055,33 @@ fn settle_for(id: u64, entries: Vec<Value>) {
         }
     }
     // Rows whose key is gone.
-    let gone: Vec<String> = with(|engine| engine.lists.get(&list).map(|list| list.rows.keys().filter(|key| !seen.contains(*key)).cloned().collect())).unwrap_or_default();
+    let gone: Vec<String> = with(|engine| {
+        engine
+            .lists
+            .get(&list)
+            .map(|list| list.rows.keys().filter(|key| !seen.contains(*key)).cloned().collect())
+    })
+    .unwrap_or_default();
     let gone_none = gone.is_empty();
     // Every row there was going at once (the list emptied, or every row replaced by new ones), none
     // with a transition out, nothing on its way out anywhere: the rows' nodes taken off in one go (as
     // vanillajs clears), not row by row. The new rows aren't in the range yet (each in its fragment).
     let quietly = gone.len() > 1
-        && with(|engine| !engine.keeping && engine.leaving.is_empty() && engine.lists.get(&list).is_some_and(|list| list.rows.len() - made_now == gone.len()))
-        && (!MOTION || !gone.iter().any(|key| with(|engine| engine.lists.get(&list).and_then(|list| list.rows.get(key)).map(|row| row.range)).is_some_and(|range| !transitioned(range, true).is_empty())));
+        && with(|engine| {
+            !engine.keeping
+                && engine.leaving.is_empty()
+                && engine
+                    .lists
+                    .get(&list)
+                    .is_some_and(|list| list.rows.len() - made_now == gone.len())
+        })
+        && (!MOTION
+            || !gone.iter().any(|key| {
+                with(|engine| {
+                    engine.lists.get(&list).and_then(|list| list.rows.get(key)).map(|row| row.range)
+                })
+                .is_some_and(|range| !transitioned(range, true).is_empty())
+            }));
     // The items of keys that are gone, with the rows (left for later when they go quietly).
     let mut garbage = Garbage::default();
     with(|engine| {
@@ -2756,7 +3089,8 @@ fn settle_for(id: u64, entries: Vec<Value>) {
         if seen.is_empty() {
             garbage.items.extend(list.items.drain().map(|(_, item)| item));
         } else {
-            let keys: Vec<String> = list.items.keys().filter(|key| !seen.contains(*key)).cloned().collect();
+            let keys: Vec<String> =
+                list.items.keys().filter(|key| !seen.contains(*key)).cloned().collect();
             garbage.items.extend(keys.iter().filter_map(|key| list.items.remove(key)));
         }
     });
@@ -2787,9 +3121,13 @@ fn settle_for(id: u64, entries: Vec<Value>) {
         with(|engine| engine.moved = true);
     }
     // The order the rows were in, for the moves below (the new order is the list's once they are done).
-    let was = with(|engine| engine.lists.get_mut(&list).map(|list| core::mem::take(&mut list.order))).unwrap_or_default();
+    let was =
+        with(|engine| engine.lists.get_mut(&list).map(|list| core::mem::take(&mut list.order)))
+            .unwrap_or_default();
     // The fallback while there are no rows.
-    let (part_now, fallback_range) = with(|engine| engine.comp(id).map(|comp| (comp.part, comp.fallback_range)).unwrap_or_default());
+    let (part_now, fallback_range) = with(|engine| {
+        engine.comp(id).map(|comp| (comp.part, comp.fallback_range)).unwrap_or_default()
+    });
     if !order.is_empty() {
         if let Some(part) = part_now {
             dispose(part);
@@ -2830,7 +3168,8 @@ fn settle_for(id: u64, entries: Vec<Value>) {
         }
         let Some(parent) = engine.dom.nodes[range.start].parent else { return };
         let Some(rows) = engine.lists.get(&list).map(|list| &list.rows) else { return };
-        let position: HashMap<&str, usize> = was.iter().enumerate().map(|(at, key)| (key.as_str(), at)).collect();
+        let position: HashMap<&str, usize> =
+            was.iter().enumerate().map(|(at, key)| (key.as_str(), at)).collect();
         let places: Vec<Option<usize>> = order
             .iter()
             .map(|key| match rows.get(key) {
@@ -2841,7 +3180,10 @@ fn settle_for(id: u64, entries: Vec<Value>) {
         let stays = steady(&places);
         let mut before = range.end;
         for (at, key) in order.iter().enumerate().rev() {
-            let Some(row) = engine.lists.get_mut(&list).and_then(|list| list.rows.get_mut(key)) else { continue };
+            let Some(row) = engine.lists.get_mut(&list).and_then(|list| list.rows.get_mut(key))
+            else {
+                continue;
+            };
             let (row_range, fresh) = (row.range, row.fresh.take());
             if !stays[at] {
                 match fresh {
@@ -2859,7 +3201,9 @@ fn settle_for(id: u64, entries: Vec<Value>) {
     });
     // The rows that came play their transitions in (D-142).
     for key in made {
-        if let Some(range) = with(|engine| engine.lists.get(&list).and_then(|list| list.rows.get(&key)).map(|row| row.range)) {
+        if let Some(range) = with(|engine| {
+            engine.lists.get(&list).and_then(|list| list.rows.get(&key)).map(|row| row.range)
+        }) {
             entered(range);
         }
     }
@@ -2903,7 +3247,8 @@ fn drop_row(list: u64, key: &str, animated: bool) {
     });
     let Some(row) = row else { return };
     let keeping = with(|engine| engine.keeping);
-    let outs = if MOTION && animated && !keeping { transitioned(row.range, true) } else { Vec::new() };
+    let outs =
+        if MOTION && animated && !keeping { transitioned(row.range, true) } else { Vec::new() };
     if !MOTION || outs.is_empty() {
         dispose(row.comp);
     } else {
@@ -2952,7 +3297,10 @@ fn forget_node(engine: &mut Engine, node: NodeId) {
     if !engine.enhanced.is_empty() {
         engine.enhanced.remove(&node);
     }
-    if !engine.parts.is_empty() && engine.parts.remove(&node).is_some() && !engine.leaving.is_empty() {
+    if !engine.parts.is_empty()
+        && engine.parts.remove(&node).is_some()
+        && !engine.leaving.is_empty()
+    {
         // A part on its way out that went with what it was in: nothing waits for its end (its ids
         // name other nodes once this render is over).
         engine.leaving.retain(|_, leaving| leaving.range.start != node);
@@ -3020,7 +3368,8 @@ pub struct Dragged {
 /// one sort's code for every caller: a sort is a few KB of a browser's wasm for each type it sorts,
 /// so the keys and places are sorted (always `(u64, usize)`), and the items put in that order.
 fn sorted_by<T>(items: Vec<T>, key: impl Fn(&T) -> u64) -> Vec<T> {
-    let mut order: Vec<(u64, usize)> = items.iter().enumerate().map(|(at, item)| (key(item), at)).collect();
+    let mut order: Vec<(u64, usize)> =
+        items.iter().enumerate().map(|(at, item)| (key(item), at)).collect();
     order.sort_unstable();
     let mut slots: Vec<Option<T>> = items.into_iter().map(Some).collect();
     order.into_iter().filter_map(|(_, at)| slots[at].take()).collect()
@@ -3031,14 +3380,23 @@ pub fn body() -> Option<NodeId> {
     with(|engine| {
         let dom = &engine.dom;
         let html = dom.children(dom.root).find(|&child| dom.tag(child) == Some("html"));
-        let body = html.and_then(|html| dom.children(html).find(|&child| dom.tag(child) == Some("body")));
+        let body =
+            html.and_then(|html| dom.children(html).find(|&child| dom.tag(child) == Some("body")));
         Some(body.unwrap_or(dom.root))
     })
 }
 
 /// Whether a read (or a stylesheet) is on its way: the page isn't whole yet (D-142).
 pub fn reading() -> bool {
-    started() && with(|engine| engine.asked.values().any(|asked| matches!(asked, Asked::Read | Asked::Sheet(_) | Asked::Navigation(_) | Asked::Document(_))))
+    started()
+        && with(|engine| {
+            engine.asked.values().any(|asked| {
+                matches!(
+                    asked,
+                    Asked::Read | Asked::Sheet(_) | Asked::Navigation(_) | Asked::Document(_)
+                )
+            })
+        })
 }
 
 /// A `.map`'s rows retired with what made them (`dropList`): each row's computations, its box, and
@@ -3088,7 +3446,8 @@ fn forget(id: u64, owner: Option<u64>) {
 }
 
 fn is_static(id: u64, outcome: Option<Outcome>) -> bool {
-    outcome == Some(Outcome::Ok) && with(|engine| engine.comps.get(&id).is_some_and(|comp| comp.made.inert()))
+    outcome == Some(Outcome::Ok)
+        && with(|engine| engine.comps.get(&id).is_some_and(|comp| comp.made.inert()))
 }
 
 /// Builds a node of the markup's JSON (`build`): a node of the engine's document, or a fragment.
@@ -3100,12 +3459,26 @@ pub fn build(node: &Value, owner: Option<u64>, scope: &Scope) -> NodeId {
         return built;
     }
     match kind {
-        "s" | "raw" => with(|engine| engine.dom.text(node.get("v").and_then(Value::as_str).unwrap_or(""))),
+        "s" | "raw" => {
+            with(|engine| engine.dom.text(node.get("v").and_then(Value::as_str).unwrap_or("")))
+        }
         "x" => {
             let (text, comp) = with(|engine| {
                 let text = engine.dom.text("");
-                let runner = reference.and_then(|id| engine.kept.get(&id).copied()).unwrap_or(core::ptr::null_mut());
-                (text, engine.new_comp(CompKind::Text, runner, owner, scope.clone(), Target::Node(text), ""))
+                let runner = reference
+                    .and_then(|id| engine.kept.get(&id).copied())
+                    .unwrap_or(core::ptr::null_mut());
+                (
+                    text,
+                    engine.new_comp(
+                        CompKind::Text,
+                        runner,
+                        owner,
+                        scope.clone(),
+                        Target::Node(text),
+                        "",
+                    ),
+                )
             });
             let outcome = run(comp);
             if is_static(comp, outcome) {
@@ -3126,7 +3499,8 @@ pub fn build(node: &Value, owner: Option<u64>, scope: &Scope) -> NodeId {
         "h" | "l" => {
             let runner = kept_box(reference);
             let comp = with(|engine| {
-                let comp = engine.new_comp(CompKind::Html, runner, owner, scope.clone(), Target::None, "");
+                let comp =
+                    engine.new_comp(CompKind::Html, runner, owner, scope.clone(), Target::None, "");
                 if let Some(made) = engine.comp(comp) {
                     made.peek = true;
                 }
@@ -3147,7 +3521,8 @@ pub fn build(node: &Value, owner: Option<u64>, scope: &Scope) -> NodeId {
                 return fragment;
             }
             let (range, fragment) = with(|engine| {
-                let (range, fragment) = engine.dom.make_range(scope.label(if kind == "h" { "html" } else { "list" }));
+                let (range, fragment) =
+                    engine.dom.make_range(scope.label(if kind == "h" { "html" } else { "list" }));
                 if let Some(made) = engine.comp(comp) {
                     made.target = Target::Range(range);
                 }
@@ -3166,7 +3541,8 @@ pub fn build(node: &Value, owner: Option<u64>, scope: &Scope) -> NodeId {
         "hx" => {
             let runner = kept_box(reference);
             let comp = with(|engine| {
-                let comp = engine.new_comp(CompKind::Html, runner, owner, scope.clone(), Target::None, "");
+                let comp =
+                    engine.new_comp(CompKind::Html, runner, owner, scope.clone(), Target::None, "");
                 if let Some(made) = engine.comp(comp) {
                     made.peek = true;
                 }
@@ -3254,7 +3630,10 @@ pub fn build(node: &Value, owner: Option<u64>, scope: &Scope) -> NodeId {
             });
             let Some(template) = template else {
                 return with(|engine| {
-                    engine.warn_once("tpl", "rocx native: a template's copy came before its skeleton: left out");
+                    engine.warn_once(
+                        "tpl",
+                        "rocx native: a template's copy came before its skeleton: left out",
+                    );
                     engine.dom.fragment()
                 });
             };
@@ -3266,7 +3645,16 @@ pub fn build(node: &Value, owner: Option<u64>, scope: &Scope) -> NodeId {
                 let at = engine.id();
                 let (range, fragment) = engine.dom.make_range(scope.label("loading"));
                 let children = engine.dom.fragment();
-                engine.loadings.insert(at, Loading { waiting: HashSet::default(), revealed: false, built: false, range, children });
+                engine.loadings.insert(
+                    at,
+                    Loading {
+                        waiting: HashSet::default(),
+                        revealed: false,
+                        built: false,
+                        range,
+                        children,
+                    },
+                );
                 (at, range, fragment, Scope { loading: Some(at), ..scope.clone() })
             });
             for child in children(node) {
@@ -3298,8 +3686,16 @@ pub fn build(node: &Value, owner: Option<u64>, scope: &Scope) -> NodeId {
             let runner = kept_box(reference);
             let shared = Rc::new(node.clone());
             let (comp, fragment) = with(|engine| {
-                let (range, fragment) = engine.dom.make_range(scope.label(if kind == "show" { "show" } else { "for" }));
-                let comp = engine.new_comp(if kind == "show" { CompKind::Show } else { CompKind::For }, runner, owner, scope.clone(), Target::Range(range), "");
+                let (range, fragment) =
+                    engine.dom.make_range(scope.label(if kind == "show" { "show" } else { "for" }));
+                let comp = engine.new_comp(
+                    if kind == "show" { CompKind::Show } else { CompKind::For },
+                    runner,
+                    owner,
+                    scope.clone(),
+                    Target::Range(range),
+                    "",
+                );
                 let list = node.get("id").and_then(Value::as_u64);
                 if let Some(list) = list {
                     engine.lists.entry(list).or_default();
@@ -3317,7 +3713,9 @@ pub fn build(node: &Value, owner: Option<u64>, scope: &Scope) -> NodeId {
             // writes no comments around it, so its range is the engine's own.
             if kind == "show" && is_static(comp, outcome) {
                 with(|engine| {
-                    if let Some(Target::Range(range)) = engine.comps.get(&comp).map(|comp| comp.target) {
+                    if let Some(Target::Range(range)) =
+                        engine.comps.get(&comp).map(|comp| comp.target)
+                    {
                         engine.dom.relabel(range, "");
                     }
                 });
@@ -3329,14 +3727,33 @@ pub fn build(node: &Value, owner: Option<u64>, scope: &Scope) -> NodeId {
             let (boundary, range, fragment) = with(|engine| {
                 let (range, fragment) = engine.dom.make_range(scope.label("errored"));
                 let boundary = engine.id();
-                engine.boundaries.insert(boundary, Errored { runner, nodes: children(node).cloned().collect(), owner, scope: scope.clone(), range, failed: None, memos: Vec::new(), inside: None, fallback: None });
+                engine.boundaries.insert(
+                    boundary,
+                    Errored {
+                        runner,
+                        nodes: children(node).cloned().collect(),
+                        owner,
+                        scope: scope.clone(),
+                        range,
+                        failed: None,
+                        memos: Vec::new(),
+                        inside: None,
+                        fallback: None,
+                    },
+                );
                 (boundary, range, fragment)
             });
             let built = errored_build(boundary);
             with(|engine| engine.dom.insert_before(fragment, built, Some(range.end)));
             // A server's render: the fallback where the boundary is, now that what is inside is
             // built (`errored_fail` queues nothing there).
-            if with(|engine| engine.serving() && engine.boundaries.get(&boundary).is_some_and(|errored| errored.failed.is_some())) {
+            if with(|engine| {
+                engine.serving()
+                    && engine
+                        .boundaries
+                        .get(&boundary)
+                        .is_some_and(|errored| errored.failed.is_some())
+            }) {
                 errored_fallback(boundary);
             }
             fragment
@@ -3361,7 +3778,9 @@ pub fn build(node: &Value, owner: Option<u64>, scope: &Scope) -> NodeId {
         }
         "ctx" => {
             let mut contexts = (*scope.contexts).clone();
-            if let (Some(name), Some(value)) = (node.get("n").and_then(Value::as_str), node.get("v").and_then(Value::as_u64)) {
+            if let (Some(name), Some(value)) =
+                (node.get("n").and_then(Value::as_str), node.get("v").and_then(Value::as_u64))
+            {
                 contexts.insert(name.to_string(), value);
             }
             let inner = Scope { contexts: Rc::new(contexts), ..scope.clone() };
@@ -3402,7 +3821,13 @@ pub fn build(node: &Value, owner: Option<u64>, scope: &Scope) -> NodeId {
         // `<Document on:keydown.Mod+K={…} />`, `<Window …>` (D-142): handlers
         // for the events that reach the page, after its elements' own, while their owner lasts.
         "listen" => with(|engine| {
-            for attr in node.get("a").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_array) {
+            for attr in node
+                .get("a")
+                .and_then(Value::as_array)
+                .into_iter()
+                .flatten()
+                .filter_map(Value::as_array)
+            {
                 let kind = text_at(attr, 0);
                 if !matches!(kind, "on" | "onp" | "onk") {
                     continue;
@@ -3410,12 +3835,22 @@ pub fn build(node: &Value, owner: Option<u64>, scope: &Scope) -> NodeId {
                 let runner = attr.get(2).and_then(Value::as_u64).unwrap_or(0);
                 let wanted = attr.get(3).and_then(Value::as_str).map(str::to_string);
                 engine.note_event(text_at(attr, 1));
-                engine.documents.push(DocumentListener { event: text_at(attr, 1).to_string(), kind: kind.to_string(), runner, wanted, scope: scope.clone(), owner });
+                engine.documents.push(DocumentListener {
+                    event: text_at(attr, 1).to_string(),
+                    kind: kind.to_string(),
+                    runner,
+                    wanted,
+                    scope: scope.clone(),
+                    owner,
+                });
             }
             engine.dom.fragment()
         }),
         other => with(|engine| {
-            engine.warn_once(&format!("node {other}"), &format!("rocx native: unknown node {other}: ignored"));
+            engine.warn_once(
+                &format!("node {other}"),
+                &format!("rocx native: unknown node {other}: ignored"),
+            );
             engine.dom.fragment()
         }),
     }
@@ -3433,7 +3868,8 @@ fn children(node: &Value) -> impl Iterator<Item = &Value> {
 #[cfg(feature = "render")]
 fn server_build(node: &Value, kind: &str, owner: Option<u64>, scope: &Scope) -> Option<NodeId> {
     use crate::server;
-    let (serving, halted) = with(|engine| (engine.serving(), engine.serving() && engine.halted(scope)));
+    let (serving, halted) =
+        with(|engine| (engine.serving(), engine.serving() && engine.halted(scope)));
     if !serving {
         return None;
     }
@@ -3442,7 +3878,11 @@ fn server_build(node: &Value, kind: &str, owner: Option<u64>, scope: &Scope) -> 
     }
     match kind {
         "raw" | "doctype" => Some(with(|engine| {
-            let text = if kind == "doctype" { "<!doctype html>" } else { node.get("v").and_then(Value::as_str).unwrap_or("") };
+            let text = if kind == "doctype" {
+                "<!doctype html>"
+            } else {
+                node.get("v").and_then(Value::as_str).unwrap_or("")
+            };
             let made = engine.dom.text(text);
             if let Some(render) = engine.server.as_deref_mut() {
                 render.raw.insert(made);
@@ -3477,11 +3917,21 @@ fn server_build(node: &Value, kind: &str, owner: Option<u64>, scope: &Scope) -> 
             Some(fragment)
         }
         "listen" => Some(with(|engine| {
-            let first = node.get("a").and_then(Value::as_array).and_then(|handlers| handlers.first()).and_then(Value::as_array).and_then(|handler| handler.get(1)).and_then(Value::as_str);
+            let first = node
+                .get("a")
+                .and_then(Value::as_array)
+                .and_then(|handlers| handlers.first())
+                .and_then(Value::as_array)
+                .and_then(|handler| handler.get(1))
+                .and_then(Value::as_str);
             if let Some(event) = first
                 && scope.region
             {
-                let tag = if node.get("to").and_then(Value::as_str) == Some("window") { "Window" } else { "Document" };
+                let tag = if node.get("to").and_then(Value::as_str) == Some("window") {
+                    "Window"
+                } else {
+                    "Document"
+                };
                 server::stop_crashed(engine, server::in_region(tag, event));
             }
             engine.dom.fragment()
@@ -3509,7 +3959,9 @@ fn server_element(node: &Value, owner: Option<u64>, scope: &Scope) -> NodeId {
     let mut kept: Vec<&Vec<Value>> = Vec::new();
     let (mut secret, mut named, mut authored, mut enhanced) = (false, String::new(), false, false);
     let mut refused: Vec<String> = Vec::new();
-    for attr in node.get("a").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_array) {
+    for attr in
+        node.get("a").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_array)
+    {
         let (kind, name) = (text_at(attr, 0), text_at(attr, 1));
         if name.eq_ignore_ascii_case("aria-current") {
             authored = true;
@@ -3558,11 +4010,21 @@ fn server_element(node: &Value, owner: Option<u64>, scope: &Scope) -> NodeId {
             render.secrets.push(core::mem::take(&mut named));
         }
         let said: Vec<(String, String)> = if enhanced && tag.eq_ignore_ascii_case("img") {
-            ["src", "width", "height", "sizes"].iter().filter_map(|name| engine.dom.attr(element, name).map(|value| (name.to_string(), value.to_string()))).collect()
+            ["src", "width", "height", "sizes"]
+                .iter()
+                .filter_map(|name| {
+                    engine
+                        .dom
+                        .attr(element, name)
+                        .map(|value| (name.to_string(), value.to_string()))
+                })
+                .collect()
         } else {
             Vec::new()
         };
-        let href = (tag == "a" && !authored).then(|| engine.dom.attr(element, "href").map(str::to_string)).flatten();
+        let href = (tag == "a" && !authored)
+            .then(|| engine.dom.attr(element, "href").map(str::to_string))
+            .flatten();
         (said, href, engine.server.as_deref().map(|render| render.here.clone()).unwrap_or_default())
     });
     let mut extra = Vec::new();
@@ -3582,7 +4044,11 @@ fn server_element(node: &Value, owner: Option<u64>, scope: &Scope) -> NodeId {
         });
     }
     let rcdata = matches!(tag, "title" | "textarea");
-    let inner = if rcdata && !scope.rcdata { Scope { rcdata: true, ..scope.clone() } } else { scope.clone() };
+    let inner = if rcdata && !scope.rcdata {
+        Scope { rcdata: true, ..scope.clone() }
+    } else {
+        scope.clone()
+    };
     for child in children(node) {
         let built = build(child, owner, &inner);
         with(|engine| engine.dom.append(element, built));
@@ -3593,7 +4059,13 @@ fn server_element(node: &Value, owner: Option<u64>, scope: &Scope) -> NodeId {
 /// An element, its attributes set and its holes and handlers bound (`element`, `bind`).
 fn element(node: &Value, owner: Option<u64>, scope: &Scope) -> NodeId {
     let tag = node.get("tag").and_then(Value::as_str).unwrap_or("div");
-    let mut attrs: Vec<&Vec<Value>> = node.get("a").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_array).collect();
+    let mut attrs: Vec<&Vec<Value>> = node
+        .get("a")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(Value::as_array)
+        .collect();
     // What markup may not name (D-079) is never made, as the server never writes it: an element
     // (nothing in its place) or an attribute (a computed one's box let go of), each said once.
     if !names::written_element(tag, node) {
@@ -3607,7 +4079,9 @@ fn element(node: &Value, owner: Option<u64>, scope: &Scope) -> NodeId {
             engine.dom.fragment()
         });
     }
-    if attrs.iter().any(|attr| names::named_kind(text_at(attr, 0)) && !names::plain_attribute(text_at(attr, 1))) {
+    if attrs.iter().any(|attr| {
+        names::named_kind(text_at(attr, 0)) && !names::plain_attribute(text_at(attr, 1))
+    }) {
         with(|engine| {
             attrs.retain(|attr| {
                 let (kind, name) = (text_at(attr, 0), text_at(attr, 1));
@@ -3626,7 +4100,11 @@ fn element(node: &Value, owner: Option<u64>, scope: &Scope) -> NodeId {
     let element = element_of(tag, &attrs, owner, scope);
     // RCDATA's text (a `<title>`'s, a `<textarea>`'s): the server writes no comments in it.
     let rcdata = matches!(tag, "title" | "textarea");
-    let inner = if rcdata && !scope.rcdata { Scope { rcdata: true, ..scope.clone() } } else { scope.clone() };
+    let inner = if rcdata && !scope.rcdata {
+        Scope { rcdata: true, ..scope.clone() }
+    } else {
+        scope.clone()
+    };
     for child in children(node) {
         let built = build(child, owner, &inner);
         with(|engine| engine.dom.append(element, built));
@@ -3644,12 +4122,24 @@ fn element_of(tag: &str, attrs: &[&Vec<Value>], owner: Option<u64>, scope: &Scop
 /// An element given its attributes `own` (`all` of them, in the markup's order; the others are on
 /// it already, a template's written ones): set, bound and computed; for a
 /// browser's DOM, its attributes then in the server's order (`Dom::reorder`).
-fn fill(element: NodeId, all: &[&Vec<Value>], own: &[&Vec<Value>], owner: Option<u64>, scope: &Scope) {
+fn fill(
+    element: NodeId,
+    all: &[&Vec<Value>],
+    own: &[&Vec<Value>],
+    owner: Option<u64>,
+    scope: &Scope,
+) {
     fill_unordered(element, all, own, owner, scope);
     with(|engine| engine.dom.reorder(element));
 }
 
-fn fill_unordered(element: NodeId, all: &[&Vec<Value>], own: &[&Vec<Value>], owner: Option<u64>, scope: &Scope) {
+fn fill_unordered(
+    element: NodeId,
+    all: &[&Vec<Value>],
+    own: &[&Vec<Value>],
+    owner: Option<u64>,
+    scope: &Scope,
+) {
     with(|engine| {
         // The markup's order, kept beside the element where its storage's differs (computed
         // attributes come after written ones, a flag is stored as "", the class and style have
@@ -3662,9 +4152,15 @@ fn fill_unordered(element: NodeId, all: &[&Vec<Value>], own: &[&Vec<Value>], own
             let name = text_at(attr, 1);
             match kind {
                 "v" if name != "class" => engine.dom.set_attr(element, name, text_at(attr, 2)),
-                "o" if name != "class" && !text_at(attr, 2).is_empty() => engine.dom.set_attr(element, name, text_at(attr, 2)),
-                "f" if attr.get(2).and_then(Value::as_bool) == Some(true) => engine.dom.set_attr(element, name, ""),
-                "sv" if !text_at(attr, 2).is_empty() => engine.dom.set_style(element, name, text_at(attr, 2)),
+                "o" if name != "class" && !text_at(attr, 2).is_empty() => {
+                    engine.dom.set_attr(element, name, text_at(attr, 2))
+                }
+                "f" if attr.get(2).and_then(Value::as_bool) == Some(true) => {
+                    engine.dom.set_attr(element, name, "")
+                }
+                "sv" if !text_at(attr, 2).is_empty() => {
+                    engine.dom.set_style(element, name, text_at(attr, 2))
+                }
                 _ => {}
             }
         }
@@ -3682,7 +4178,9 @@ fn fill_unordered(element: NodeId, all: &[&Vec<Value>], own: &[&Vec<Value>], own
         };
         if let Some(computed) = computed {
             let runner = kept_box(attr.get(2).and_then(Value::as_u64));
-            let comp = with(|engine| engine.new_comp(computed, runner, owner, scope.clone(), Target::Node(element), name));
+            let comp = with(|engine| {
+                engine.new_comp(computed, runner, owner, scope.clone(), Target::Node(element), name)
+            });
             let outcome = run(comp);
             if is_static(comp, outcome) {
                 forget(comp, owner);
@@ -3696,7 +4194,14 @@ fn fill_unordered(element: NodeId, all: &[&Vec<Value>], own: &[&Vec<Value>], own
                 with(|engine| {
                     engine.note_event(name);
                     engine.dom.name_node(element);
-                    engine.listeners.entry(element).or_default().push(Listener { event: name.to_string(), kind: kind.to_string(), runner, wanted, scope: scope.clone(), owner })
+                    engine.listeners.entry(element).or_default().push(Listener {
+                        event: name.to_string(),
+                        kind: kind.to_string(),
+                        runner,
+                        wanted,
+                        scope: scope.clone(),
+                        owner,
+                    })
                 });
             }
             // `on:viewport` (D-137): its handler told the element's scroll and size once it is laid
@@ -3706,19 +4211,35 @@ fn fill_unordered(element: NodeId, all: &[&Vec<Value>], own: &[&Vec<Value>], own
                 with(|engine| {
                     engine.new_views.push(element);
                     engine.dom.name_node(element);
-                    engine.listeners.entry(element).or_default().push(Listener { event: "viewport".to_string(), kind: kind.to_string(), runner, wanted: None, scope: scope.clone(), owner })
+                    engine.listeners.entry(element).or_default().push(Listener {
+                        event: "viewport".to_string(),
+                        kind: kind.to_string(),
+                        runner,
+                        wanted: None,
+                        scope: scope.clone(),
+                        owner,
+                    })
                 });
             }
             // `on:pointermove.point`: its handler given where the pointer is
             // over the element, `x,y` in thousandths; a browser measures it and fires `pt:<event>` on
             // the element alone (the batch's points). A phone has no pointer to say it.
-            "pt" if !POINT => with(|engine| left_out(engine, "point", "pointer handlers (on:<event>.point)")),
+            "pt" if !POINT => {
+                with(|engine| left_out(engine, "point", "pointer handlers (on:<event>.point)"))
+            }
             "pt" => {
                 let runner = attr.get(2).and_then(Value::as_u64).unwrap_or(0);
                 with(|engine| {
                     engine.new_points.push((element, name.to_string()));
                     engine.dom.name_node(element);
-                    engine.listeners.entry(element).or_default().push(Listener { event: format!("pt:{name}"), kind: "on".to_string(), runner, wanted: None, scope: scope.clone(), owner })
+                    engine.listeners.entry(element).or_default().push(Listener {
+                        event: format!("pt:{name}"),
+                        kind: "on".to_string(),
+                        runner,
+                        wanted: None,
+                        scope: scope.clone(),
+                        owner,
+                    })
                 });
             }
             // Roc's transition directives (D-142): kept by element, played as it comes, goes or moves.
@@ -3730,8 +4251,17 @@ fn fill_unordered(element: NodeId, all: &[&Vec<Value>], own: &[&Vec<Value>], own
             // An `<img enhanced:src>` (D-125): what the server may write beside its markup that the
             // markup doesn't.
             "e" => {
-                let written = |added: &str| all.iter().any(|attr| matches!(text_at(attr, 0), "v" | "o" | "vo" | "oo" | "f" | "fo") && text_at(attr, 1) == added);
-                let mask = ENHANCED.iter().enumerate().filter(|(_, added)| !written(added)).fold(0u8, |mask, (bit, _)| mask | (1 << bit));
+                let written = |added: &str| {
+                    all.iter().any(|attr| {
+                        matches!(text_at(attr, 0), "v" | "o" | "vo" | "oo" | "f" | "fo")
+                            && text_at(attr, 1) == added
+                    })
+                };
+                let mask = ENHANCED
+                    .iter()
+                    .enumerate()
+                    .filter(|(_, added)| !written(added))
+                    .fold(0u8, |mask, (bit, _)| mask | (1 << bit));
                 with(|engine| {
                     engine.dom.name_node(element);
                     engine.enhanced.insert(element, mask);
@@ -3742,16 +4272,35 @@ fn fill_unordered(element: NodeId, all: &[&Vec<Value>], own: &[&Vec<Value>], own
             "dd" => with(|engine| set_drag(engine, element, name, text_at(attr, 2))),
             "ddo" => {
                 let runner = kept_box(attr.get(2).and_then(Value::as_u64));
-                let comp = with(|engine| engine.new_comp(CompKind::Drag, runner, owner, scope.clone(), Target::Node(element), name));
+                let comp = with(|engine| {
+                    engine.new_comp(
+                        CompKind::Drag,
+                        runner,
+                        owner,
+                        scope.clone(),
+                        Target::Node(element),
+                        name,
+                    )
+                });
                 let outcome = run(comp);
                 if is_static(comp, outcome) {
                     forget(comp, owner);
                 }
             }
             "tro" | "ko" => {
-                let runner = kept_box(attr.get(if kind == "ko" { 1 } else { 2 }).and_then(Value::as_u64));
+                let runner =
+                    kept_box(attr.get(if kind == "ko" { 1 } else { 2 }).and_then(Value::as_u64));
                 let computed = if kind == "ko" { CompKind::Key } else { CompKind::Motion };
-                let comp = with(|engine| engine.new_comp(computed, runner, owner, scope.clone(), Target::Node(element), name));
+                let comp = with(|engine| {
+                    engine.new_comp(
+                        computed,
+                        runner,
+                        owner,
+                        scope.clone(),
+                        Target::Node(element),
+                        name,
+                    )
+                });
                 let outcome = run(comp);
                 if is_static(comp, outcome) {
                     forget(comp, owner);
@@ -3768,7 +4317,8 @@ fn fill_unordered(element: NodeId, all: &[&Vec<Value>], own: &[&Vec<Value>], own
 fn markup_order(dom: &mut Dom, all: &[&Vec<Value>]) -> Option<crate::dom::Order> {
     let needed = all.iter().any(|attr| {
         let (kind, name) = (text_at(attr, 0), text_at(attr, 1));
-        matches!(kind, "vo" | "oo" | "f" | "fo" | "ci" | "co" | "sv" | "so") || (matches!(kind, "v" | "o") && (name == "class" || name == "style"))
+        matches!(kind, "vo" | "oo" | "f" | "fo" | "ci" | "co" | "sv" | "so")
+            || (matches!(kind, "v" | "o") && (name == "class" || name == "style"))
     });
     if !needed {
         return None;
@@ -3779,14 +4329,58 @@ fn markup_order(dom: &mut Dom, all: &[&Vec<Value>]) -> Option<crate::dom::Order>
         let (kind, name) = (text_at(attr, 0), text_at(attr, 1));
         let written = text_at(attr, 2);
         match (kind, name) {
-            ("v", "class") => order.classes.push(ClassPart { name: None, computed: false, text: written.to_string(), on: true, always: true }),
-            ("o", "class") => order.classes.push(ClassPart { name: None, computed: false, text: written.to_string(), on: !written.is_empty(), always: false }),
-            ("vo", "class") => order.classes.push(ClassPart { name: None, computed: true, text: String::new(), on: true, always: true }),
-            ("oo", "class") => order.classes.push(ClassPart { name: None, computed: true, text: String::new(), on: false, always: false }),
-            ("ci", _) => order.classes.push(ClassPart { name: Some(dom.name(name)), computed: false, text: name.to_string(), on: attr.get(2).and_then(Value::as_bool) == Some(true), always: false }),
-            ("co", _) => order.classes.push(ClassPart { name: Some(dom.name(name)), computed: true, text: name.to_string(), on: false, always: false }),
-            ("v" | "o", "style") => order.styles.push(StylePart::Whole { computed: false, text: written.to_string(), always: kind == "v" }),
-            ("vo" | "oo", "style") => order.styles.push(StylePart::Whole { computed: true, text: String::new(), always: kind == "vo" }),
+            ("v", "class") => order.classes.push(ClassPart {
+                name: None,
+                computed: false,
+                text: written.to_string(),
+                on: true,
+                always: true,
+            }),
+            ("o", "class") => order.classes.push(ClassPart {
+                name: None,
+                computed: false,
+                text: written.to_string(),
+                on: !written.is_empty(),
+                always: false,
+            }),
+            ("vo", "class") => order.classes.push(ClassPart {
+                name: None,
+                computed: true,
+                text: String::new(),
+                on: true,
+                always: true,
+            }),
+            ("oo", "class") => order.classes.push(ClassPart {
+                name: None,
+                computed: true,
+                text: String::new(),
+                on: false,
+                always: false,
+            }),
+            ("ci", _) => order.classes.push(ClassPart {
+                name: Some(dom.name(name)),
+                computed: false,
+                text: name.to_string(),
+                on: attr.get(2).and_then(Value::as_bool) == Some(true),
+                always: false,
+            }),
+            ("co", _) => order.classes.push(ClassPart {
+                name: Some(dom.name(name)),
+                computed: true,
+                text: name.to_string(),
+                on: false,
+                always: false,
+            }),
+            ("v" | "o", "style") => order.styles.push(StylePart::Whole {
+                computed: false,
+                text: written.to_string(),
+                always: kind == "v",
+            }),
+            ("vo" | "oo", "style") => order.styles.push(StylePart::Whole {
+                computed: true,
+                text: String::new(),
+                always: kind == "vo",
+            }),
             ("sv" | "so", _) => order.styles.push(StylePart::Named(dom.name(name))),
             ("v" | "o" | "vo" | "oo", _) => order.attrs.push((dom.name(name), false)),
             ("f" | "fo", _) => order.attrs.push((dom.name(name), true)),
@@ -3801,15 +4395,19 @@ fn text_at(attr: &[Value], at: usize) -> &str {
     attr.get(at).and_then(Value::as_str).unwrap_or("")
 }
 
-
 /// A component, run where it is rendered, once, its reads untracked (`component`).
-fn component(reference: Option<u64>, owner: Option<u64>, scope: &Scope) -> (Option<u64>, Vec<Value>) {
+fn component(
+    reference: Option<u64>,
+    owner: Option<u64>,
+    scope: &Scope,
+) -> (Option<u64>, Vec<Value>) {
     let runner = kept_box(reference);
     if with(|engine| engine.halted(scope)) {
         return (None, Vec::new());
     }
     let (comp, previous, place) = with(|engine| {
-        let comp = engine.new_comp(CompKind::Component, runner, owner, scope.clone(), Target::None, "");
+        let comp =
+            engine.new_comp(CompKind::Component, runner, owner, scope.clone(), Target::None, "");
         if let Some(made) = engine.comp(comp) {
             made.making = Some(Made::default());
         }
@@ -3829,7 +4427,10 @@ fn component(reference: Option<u64>, owner: Option<u64>, scope: &Scope) -> (Opti
         // A wait here is the app's mistake, and its frame stays (as the browser's throws).
         Err((Abort::Wait(_), _)) => {
             if !with(crate::nav::waited_outside_markup) {
-                log(Level::Error, "rocx: a component read a value that isn't in yet outside its markup: read it in a hole ({…}), which waits");
+                log(
+                    Level::Error,
+                    "rocx: a component read a value that isn't in yet outside its markup: read it in a hole ({…}), which waits",
+                );
             }
             (Some(comp), Vec::new())
         }
@@ -3857,7 +4458,14 @@ pub fn mount() {
         let (range, fragment) = engine.dom.make_range("");
         let root = engine.dom.root;
         engine.dom.append(root, fragment);
-        let id = engine.new_comp(CompKind::Root, core::ptr::null_mut(), None, Scope::default(), Target::Range(range), "");
+        let id = engine.new_comp(
+            CompKind::Root,
+            core::ptr::null_mut(),
+            None,
+            Scope::default(),
+            Target::Range(range),
+            "",
+        );
         engine.root = Some(id);
         id
     });
@@ -3872,7 +4480,8 @@ pub fn mount_page(page: Callable) {
         let (range, fragment) = engine.dom.make_range("");
         let root = engine.dom.root;
         engine.dom.append(root, fragment);
-        let id = engine.new_comp(CompKind::Root, page, None, Scope::default(), Target::Range(range), "");
+        let id =
+            engine.new_comp(CompKind::Root, page, None, Scope::default(), Target::Range(range), "");
         engine.root = Some(id);
         id
     });
@@ -3935,7 +4544,14 @@ pub(crate) fn remake_root() {
     };
     dispose(old);
     let root = with(|engine| {
-        let id = engine.new_comp(CompKind::Root, core::ptr::null_mut(), None, Scope::default(), Target::Range(range), "");
+        let id = engine.new_comp(
+            CompKind::Root,
+            core::ptr::null_mut(),
+            None,
+            Scope::default(),
+            Target::Range(range),
+            "",
+        );
         engine.root = Some(id);
         id
     });
@@ -4055,12 +4671,27 @@ pub(crate) fn read_again(id: u64, keys: Vec<String>) {
 
 /// The `<Errored>` boundaries that show their fallback now.
 pub(crate) fn failed_boundaries() -> Vec<u64> {
-    with(|engine| engine.boundaries.iter().filter(|(_, boundary)| boundary.failed.is_some() && boundary.fallback.is_some() && engine.dom.connected(boundary.range.start)).map(|(&id, _)| id).collect())
+    with(|engine| {
+        engine
+            .boundaries
+            .iter()
+            .filter(|(_, boundary)| {
+                boundary.failed.is_some()
+                    && boundary.fallback.is_some()
+                    && engine.dom.connected(boundary.range.start)
+            })
+            .map(|(&id, _)| id)
+            .collect()
+    })
 }
 
 /// A boundary that still shows its fallback, tried again.
 pub(crate) fn retry_failed(boundary: u64) {
-    let failed = with(|engine| engine.boundaries.get(&boundary).is_some_and(|boundary| boundary.failed.is_some() && engine.dom.connected(boundary.range.start)));
+    let failed = with(|engine| {
+        engine.boundaries.get(&boundary).is_some_and(|boundary| {
+            boundary.failed.is_some() && engine.dom.connected(boundary.range.start)
+        })
+    });
     if failed {
         errored_retry(boundary);
     }
@@ -4076,8 +4707,17 @@ pub(crate) fn remake_level(level: u64) {
             // Its key (the level's case: its route file, after a marker), said once it is made anew.
             let key = comp.holds.replace(REMADE.to_string());
             // The marker before the name dropped.
-            let named = key.as_deref().map(|key| json::parse(key).and_then(|value| value.as_str().map(str::to_string)).unwrap_or_else(|| key.to_string())).map(|key| key.chars().skip(1).collect::<String>());
-            engine.remade.push(named.filter(|name| !name.is_empty()).unwrap_or_else(|| "a <Show>'s part".into()));
+            let named = key
+                .as_deref()
+                .map(|key| {
+                    json::parse(key)
+                        .and_then(|value| value.as_str().map(str::to_string))
+                        .unwrap_or_else(|| key.to_string())
+                })
+                .map(|key| key.chars().skip(1).collect::<String>());
+            engine.remade.push(
+                named.filter(|name| !name.is_empty()).unwrap_or_else(|| "a <Show>'s part".into()),
+            );
         }
         engine.schedule(level);
     });
@@ -4095,7 +4735,19 @@ const REMADE: &str = "\u{1}remade";
 /// An event for the element alone, which doesn't bubble (`on:viewport`'s, D-137): its own handlers
 /// for it run, given `value`.
 pub fn fire(node: NodeId, event: &str, value: &str) {
-    let listeners: Vec<(u64, Scope, Option<u64>)> = with(|engine| engine.listeners.get(&node).map(|listeners| listeners.iter().filter(|listener| listener.event == event).map(|listener| (listener.runner, listener.scope.clone(), listener.owner)).collect()).unwrap_or_default());
+    let listeners: Vec<(u64, Scope, Option<u64>)> = with(|engine| {
+        engine
+            .listeners
+            .get(&node)
+            .map(|listeners| {
+                listeners
+                    .iter()
+                    .filter(|listener| listener.event == event)
+                    .map(|listener| (listener.runner, listener.scope.clone(), listener.owner))
+                    .collect()
+            })
+            .unwrap_or_default()
+    });
     for (runner, scope, owner) in listeners {
         if with(|engine| engine.kept.contains_key(&runner)) {
             handle(runner, value.to_string(), scope, owner, None, None);
@@ -4123,7 +4775,12 @@ local! {
 /// `dispatch`, with what the event carries for handlers that ask for it rather than its value
 /// (`given`: `(".files", JSON)`, `(".data", JSON)`), read off the event by the front end: a
 /// browser's drop, paste or file input.
-pub fn dispatch_given(node: NodeId, event: &str, value: &str, given: Vec<(String, String)>) -> bool {
+pub fn dispatch_given(
+    node: NodeId,
+    event: &str,
+    value: &str,
+    given: Vec<(String, String)>,
+) -> bool {
     GIVEN.with(|slot| *slot.borrow_mut() = given);
     let prevented = dispatch(node, event, value);
     GIVEN.with(|slot| slot.borrow_mut().clear());
@@ -4155,7 +4812,8 @@ pub fn dispatch(node: NodeId, event: &str, value: &str) -> bool {
             }
             engine.dom.name_node(node);
             engine.values.insert(node, value.to_string());
-            if kind == "radio" && value == "true"
+            if kind == "radio"
+                && value == "true"
                 && let Some(name) = engine.dom.attr(node, "name").map(str::to_string)
             {
                 let mut top = node;
@@ -4167,7 +4825,14 @@ pub fn dispatch(node: NodeId, event: &str, value: &str) -> bool {
                 }
                 let mut stack = vec![top];
                 while let Some(at) = stack.pop() {
-                    if at != node && engine.dom.tag(at) == Some("input") && engine.dom.attr(at, "name") == Some(name.as_str()) && engine.dom.attr(at, "type").is_some_and(|kind| kind.eq_ignore_ascii_case("radio")) {
+                    if at != node
+                        && engine.dom.tag(at) == Some("input")
+                        && engine.dom.attr(at, "name") == Some(name.as_str())
+                        && engine
+                            .dom
+                            .attr(at, "type")
+                            .is_some_and(|kind| kind.eq_ignore_ascii_case("radio"))
+                    {
                         engine.dom.name_node(at);
                         engine.values.insert(at, "false".into());
                     }
@@ -4196,7 +4861,8 @@ pub fn dispatch(node: NodeId, event: &str, value: &str) -> bool {
     let mut prevented = false;
     // A key's event (D-142): its key, its code and the modifier keys held.
     let press = matches!(event, "keydown" | "keyup").then(|| KeyPress::of(value));
-    let heard = |listeners: Vec<(u64, Scope, Option<u64>, Option<String>, String)>, prevented: &mut bool| {
+    let heard = |listeners: Vec<(u64, Scope, Option<u64>, Option<String>, String)>,
+                 prevented: &mut bool| {
         for (runner, scope, owner, wanted, kind) in listeners {
             // A key's handler (`on:keydown.Enter`, `Mod+K`) runs for that key with exactly those
             // modifier keys; `.checked`, `.data`, `.files` say what a handler is given, not which
@@ -4223,10 +4889,37 @@ pub fn dispatch(node: NodeId, event: &str, value: &str) -> bool {
                 Some(press) if kind == "onk" => press.keys(),
                 // A `.keys` handler of another event (`on:click.keys`): the modifier keys the front end
                 // read off it (`.keys`, no key), none held where it gives none (a phone's tap).
-                None if kind == "onk" => GIVEN.with(|given| given.borrow().iter().find(|(name, _)| name == ".keys").map(|(_, flags)| flags.clone())).unwrap_or_else(|| "00000".into()),
-                Some(_) => with(|engine| engine.values.get(&node).cloned().or_else(|| engine.dom.attr(node, "value").map(str::to_string)).unwrap_or_default()),
+                None if kind == "onk" => GIVEN
+                    .with(|given| {
+                        given
+                            .borrow()
+                            .iter()
+                            .find(|(name, _)| name == ".keys")
+                            .map(|(_, flags)| flags.clone())
+                    })
+                    .unwrap_or_else(|| "00000".into()),
+                Some(_) => with(|engine| {
+                    engine
+                        .values
+                        .get(&node)
+                        .cloned()
+                        .or_else(|| engine.dom.attr(node, "value").map(str::to_string))
+                        .unwrap_or_default()
+                }),
                 // `.files` and `.data`: what the event carries, where the front end gave it.
-                None => wanted.as_deref().filter(|wanted| wanted.starts_with('.')).and_then(|wanted| GIVEN.with(|given| given.borrow().iter().find(|(name, _)| name == wanted).map(|(_, value)| value.clone()))).unwrap_or_else(|| value.to_string()),
+                None => wanted
+                    .as_deref()
+                    .filter(|wanted| wanted.starts_with('.'))
+                    .and_then(|wanted| {
+                        GIVEN.with(|given| {
+                            given
+                                .borrow()
+                                .iter()
+                                .find(|(name, _)| name == wanted)
+                                .map(|(_, value)| value.clone())
+                        })
+                    })
+                    .unwrap_or_else(|| value.to_string()),
             };
             if with(|engine| engine.kept.contains_key(&runner)) {
                 handle(runner, given, scope, owner, None, None);
@@ -4235,13 +4928,34 @@ pub fn dispatch(node: NodeId, event: &str, value: &str) -> bool {
     };
     for at in &path {
         let listeners: Vec<(u64, Scope, Option<u64>, Option<String>, String)> = with(|engine| {
-            engine.listeners.get(at).map(|listeners| listeners.iter().filter(|listener| listener.event == event).map(|listener| (listener.runner, listener.scope.clone(), listener.owner, listener.wanted.clone(), listener.kind.clone())).collect()).unwrap_or_default()
+            engine
+                .listeners
+                .get(at)
+                .map(|listeners| {
+                    listeners
+                        .iter()
+                        .filter(|listener| listener.event == event)
+                        .map(|listener| {
+                            (
+                                listener.runner,
+                                listener.scope.clone(),
+                                listener.owner,
+                                listener.wanted.clone(),
+                                listener.kind.clone(),
+                            )
+                        })
+                        .collect()
+                })
+                .unwrap_or_default()
         });
         heard(listeners, &mut prevented);
         // A custom element's phone half (D-139): told of what happens on it and inside it, as its
         // script's listeners on it are in a browser.
         if !crate::BROWSER
-            && let Some(tag) = with(|engine| engine.dom.tag(*at).filter(|tag| tag.contains('-')).map(str::to_string)) {
+            && let Some(tag) = with(|engine| {
+                engine.dom.tag(*at).filter(|tag| tag.contains('-')).map(str::to_string)
+            })
+        {
             platform().element(*at, &tag, event, node, value);
         }
     }
@@ -4250,7 +4964,20 @@ pub fn dispatch(node: NodeId, event: &str, value: &str) -> bool {
     let documents: Vec<(u64, Scope, Option<u64>, Option<String>, String)> = with(|engine| {
         let kept = &engine.kept;
         engine.documents.retain(|listener| kept.contains_key(&listener.runner));
-        engine.documents.iter().filter(|listener| listener.event == event).map(|listener| (listener.runner, listener.scope.clone(), listener.owner, listener.wanted.clone(), listener.kind.clone())).collect()
+        engine
+            .documents
+            .iter()
+            .filter(|listener| listener.event == event)
+            .map(|listener| {
+                (
+                    listener.runner,
+                    listener.scope.clone(),
+                    listener.owner,
+                    listener.wanted.clone(),
+                    listener.kind.clone(),
+                )
+            })
+            .collect()
     });
     heard(documents, &mut prevented);
     // Then a script's listener on `window` would have it (D-141), before what the browser does.
@@ -4264,27 +4991,49 @@ pub fn dispatch(node: NodeId, event: &str, value: &str) -> bool {
     }
     if event == "click" && !prevented {
         let (form, link) = with(|engine| {
-            let submits = engine.dom.tag(node) == Some("button") && !engine.dom.attr(node, "type").is_some_and(|kind| kind.eq_ignore_ascii_case("button") || kind.eq_ignore_ascii_case("reset"));
-            let form = if submits { path.iter().copied().find(|&at| engine.dom.tag(at) == Some("form")) } else { None };
+            let submits = engine.dom.tag(node) == Some("button")
+                && !engine.dom.attr(node, "type").is_some_and(|kind| {
+                    kind.eq_ignore_ascii_case("button") || kind.eq_ignore_ascii_case("reset")
+                });
+            let form = if submits {
+                path.iter().copied().find(|&at| engine.dom.tag(at) == Some("form"))
+            } else {
+                None
+            };
             // A link (D-138): the nearest `<a>` with an `href`, as the browser's `linkOf` finds it.
-            let link = path.iter().copied().find(|&at| engine.dom.tag(at) == Some("a")).and_then(|anchor| {
-                let href = engine.dom.attr(anchor, "href").or_else(|| engine.dom.attr(anchor, "xlink:href"))?.to_string();
-                Some((href, engine.dom.attr(anchor, "target").map(str::to_string), engine.dom.attr(anchor, "download").is_some(), engine.dom.attr(anchor, "replace").is_some(), engine.dom.attr(anchor, "noscroll").is_some()))
-            });
+            let link = path.iter().copied().find(|&at| engine.dom.tag(at) == Some("a")).and_then(
+                |anchor| {
+                    let href = engine
+                        .dom
+                        .attr(anchor, "href")
+                        .or_else(|| engine.dom.attr(anchor, "xlink:href"))?
+                        .to_string();
+                    Some((
+                        href,
+                        engine.dom.attr(anchor, "target").map(str::to_string),
+                        engine.dom.attr(anchor, "download").is_some(),
+                        engine.dom.attr(anchor, "replace").is_some(),
+                        engine.dom.attr(anchor, "noscroll").is_some(),
+                    ))
+                },
+            );
             (form, link)
         });
         if let Some(form) = form {
             submit_form(form, Some(node));
         } else if let Some((href, target, download, replace, noscroll)) = link {
             crate::nav::tapped_link(&href, target.as_deref(), download, replace, noscroll);
-        } else if let Some(activation) = with(|engine| engine.platform.clone().activation(&engine.dom, &path)) {
+        } else if let Some(activation) =
+            with(|engine| engine.platform.clone().activation(&engine.dom, &path))
+        {
             // D-139: a summary's, a label's, a file input's default action.
             activate(activation);
         }
     }
     // The keyboard's Enter in a form's field submits it, as a browser's implicit submission does
     // (the form has a submit button, or this is its one field).
-    if event == "keydown" && press.as_ref().is_some_and(|press| press.key == "Enter") && !prevented {
+    if event == "keydown" && press.as_ref().is_some_and(|press| press.key == "Enter") && !prevented
+    {
         let form = with(|engine| {
             if engine.dom.tag(node) != Some("input") {
                 return None;
@@ -4294,9 +5043,32 @@ pub fn dispatch(node: NodeId, event: &str, value: &str) -> bool {
             let mut stack = vec![form];
             while let Some(at) = stack.pop() {
                 match engine.dom.tag(at) {
-                    Some("input") if !engine.dom.attr(at, "type").is_some_and(|kind| matches!(kind.to_ascii_lowercase().as_str(), "hidden" | "checkbox" | "radio" | "submit" | "button")) => fields += 1,
-                    Some("input") if engine.dom.attr(at, "type").is_some_and(|kind| kind.eq_ignore_ascii_case("submit")) => button = true,
-                    Some("button") if !engine.dom.attr(at, "type").is_some_and(|kind| kind.eq_ignore_ascii_case("button") || kind.eq_ignore_ascii_case("reset")) => button = true,
+                    Some("input")
+                        if !engine.dom.attr(at, "type").is_some_and(|kind| {
+                            matches!(
+                                kind.to_ascii_lowercase().as_str(),
+                                "hidden" | "checkbox" | "radio" | "submit" | "button"
+                            )
+                        }) =>
+                    {
+                        fields += 1
+                    }
+                    Some("input")
+                        if engine
+                            .dom
+                            .attr(at, "type")
+                            .is_some_and(|kind| kind.eq_ignore_ascii_case("submit")) =>
+                    {
+                        button = true
+                    }
+                    Some("button")
+                        if !engine.dom.attr(at, "type").is_some_and(|kind| {
+                            kind.eq_ignore_ascii_case("button")
+                                || kind.eq_ignore_ascii_case("reset")
+                        }) =>
+                    {
+                        button = true
+                    }
                     _ => {}
                 }
                 stack.extend(engine.dom.children(at));
@@ -4321,7 +5093,9 @@ fn defaults() -> bool {
 /// while a field keeps it back (`controls::invalid`: the field focused, its message beside it),
 /// then its `submit` event, then, unless a handler took it, sent.
 fn submit_form(form: NodeId, submitter: Option<NodeId>) {
-    if let Some((field, said)) = with(|engine| engine.platform.clone().invalid(&engine.dom, &engine.values, form, submitter)) {
+    if let Some((field, said)) =
+        with(|engine| engine.platform.clone().invalid(&engine.dom, &engine.values, form, submitter))
+    {
         platform().set_invalid(field, Some(said));
         dispatch(field, "invalid", "");
         platform().focus(field);
@@ -4380,7 +5154,11 @@ fn activate(activation: Activation) {
         Activation::Label(control) => {
             let (tag, kind, checked) = with(|engine| {
                 let kind = engine.dom.attr(control, "type").unwrap_or("").to_ascii_lowercase();
-                let checked = engine.values.get(&control).map(|now| now == "true").unwrap_or_else(|| engine.dom.attr(control, "checked").is_some());
+                let checked = engine
+                    .values
+                    .get(&control)
+                    .map(|now| now == "true")
+                    .unwrap_or_else(|| engine.dom.attr(control, "checked").is_some());
                 (engine.dom.tag(control).unwrap_or("").to_string(), kind, checked)
             });
             if with(|engine| engine.dom.attr(control, "disabled").is_some()) {
@@ -4414,7 +5192,13 @@ fn activate(activation: Activation) {
 /// A file input's picker opened by the phone (its `accept` and `multiple`); what is picked comes
 /// back as the input's `files` event (`crate::event`).
 fn pick(input: NodeId) {
-    let (accept, multiple, disabled) = with(|engine| (engine.dom.attr(input, "accept").unwrap_or("").to_string(), engine.dom.attr(input, "multiple").is_some(), engine.dom.attr(input, "disabled").is_some()));
+    let (accept, multiple, disabled) = with(|engine| {
+        (
+            engine.dom.attr(input, "accept").unwrap_or("").to_string(),
+            engine.dom.attr(input, "multiple").is_some(),
+            engine.dom.attr(input, "disabled").is_some(),
+        )
+    });
     if !disabled && !platform().pick(input, &accept, multiple) {
         log(Level::Warn, "rocx: this platform has no file picker");
     }
@@ -4433,9 +5217,15 @@ pub fn fetch_for(method: &str, url: &str, headers: &str, body: &str) -> Result<S
         let key = format!("{method} {url}\n{body}");
         let current = engine.current;
         let known = match current {
-            Some(Current::Comp(id)) => engine.comps.get(&id).and_then(|comp| comp.calls.get(&key).copied()),
-            Some(Current::Handler(id)) => engine.handlers.get(&id).and_then(|handler| handler.calls.get(&key).copied()),
-            Some(Current::Probe(id)) => engine.probes.get(&id).and_then(|probe| probe.calls.get(&key).copied()),
+            Some(Current::Comp(id)) => {
+                engine.comps.get(&id).and_then(|comp| comp.calls.get(&key).copied())
+            }
+            Some(Current::Handler(id)) => {
+                engine.handlers.get(&id).and_then(|handler| handler.calls.get(&key).copied())
+            }
+            Some(Current::Probe(id)) => {
+                engine.probes.get(&id).and_then(|probe| probe.calls.get(&key).copied())
+            }
             None => None,
         };
         let seeded = if known.is_none() { engine.nav.answers.get(&key).cloned() } else { None };
@@ -4469,9 +5259,23 @@ pub fn fetch_for(method: &str, url: &str, headers: &str, body: &str) -> Result<S
                 let request = engine.id();
                 engine.requests.insert(request, Answer::Pending);
                 engine.asked.insert(request, Asked::Read);
-                let lines: Vec<(String, String)> = headers.lines().filter_map(|line| line.split_once(": ")).map(|(name, value)| (name.to_string(), value.to_string())).collect();
+                let lines: Vec<(String, String)> = headers
+                    .lines()
+                    .filter_map(|line| line.split_once(": "))
+                    .map(|(name, value)| (name.to_string(), value.to_string()))
+                    .collect();
                 let full = engine.under(url);
-                engine.outbox.push((request, method.to_string(), full, lines, if method == "GET" || method == "HEAD" { String::new() } else { body.to_string() }));
+                engine.outbox.push((
+                    request,
+                    method.to_string(),
+                    full,
+                    lines,
+                    if method == "GET" || method == "HEAD" {
+                        String::new()
+                    } else {
+                        body.to_string()
+                    },
+                ));
                 match current {
                     Some(Current::Comp(id)) => {
                         if let Some(comp) = engine.comp(id) {
@@ -4497,12 +5301,31 @@ pub fn fetch_for(method: &str, url: &str, headers: &str, body: &str) -> Result<S
             && let Some(comp) = engine.comps.get_mut(&id)
         {
             comp.used.insert(key.clone());
-            const READERS: [CompKind; 10] = [CompKind::Memo, CompKind::Text, CompKind::Attr, CompKind::Flag, CompKind::Class, CompKind::Optional, CompKind::Style, CompKind::Html, CompKind::Show, CompKind::For];
-            if method == "GET" && tracked && (READERS.contains(&comp.kind) || comp.kind == CompKind::Reaction) {
+            const READERS: [CompKind; 10] = [
+                CompKind::Memo,
+                CompKind::Text,
+                CompKind::Attr,
+                CompKind::Flag,
+                CompKind::Class,
+                CompKind::Optional,
+                CompKind::Style,
+                CompKind::Html,
+                CompKind::Show,
+                CompKind::For,
+            ];
+            if method == "GET"
+                && tracked
+                && (READERS.contains(&comp.kind) || comp.kind == CompKind::Reaction)
+            {
                 engine.readers.insert(id);
             }
         }
-        match engine.requests.get(&request).cloned().unwrap_or(Answer::Failed(format!("{method} {url}: lost"))) {
+        match engine
+            .requests
+            .get(&request)
+            .cloned()
+            .unwrap_or(Answer::Failed(format!("{method} {url}: lost")))
+        {
             Answer::Pending => Err(Abort::Wait(Wait::Request(request))),
             Answer::Failed(why) => Err(Abort::Failed(why, None)),
             Answer::Ok(json) => Ok(json),
@@ -4516,8 +5339,20 @@ pub fn send_requests() {
         let outbox = core::mem::take(&mut engine.outbox);
         let origin = crate::url::Url::parse(&engine.origin).map(|url| url.origin);
         // The page the app is on, once it is on one (D-141): a request's `referer`.
-        let page = origin.as_ref().filter(|_| engine.nav.started).map(|origin| format!("{origin}{}", engine.path));
-        (outbox.into_iter().map(|request| (matches!(engine.asked.get(&request.0), Some(Asked::Sheet(_))), request)).collect::<Vec<_>>(), origin, page)
+        let page = origin
+            .as_ref()
+            .filter(|_| engine.nav.started)
+            .map(|origin| format!("{origin}{}", engine.path));
+        (
+            outbox
+                .into_iter()
+                .map(|request| {
+                    (matches!(engine.asked.get(&request.0), Some(Asked::Sheet(_))), request)
+                })
+                .collect::<Vec<_>>(),
+            origin,
+            page,
+        )
     });
     for (sheet, (id, method, url, mut headers, body)) in outbox {
         // As a browser's request says the page it was made on (`Referer`, by the default policy,
@@ -4527,8 +5362,11 @@ pub fn send_requests() {
         if let (Some(page), Some(origin)) = (&page, &origin)
             && !headers.iter().any(|(name, _)| name.eq_ignore_ascii_case("referer"))
         {
-            let same = url.strip_prefix(origin.as_str()).is_some_and(|rest| rest.is_empty() || rest.starts_with(['/', '?', '#']));
-            headers.push(("referer".into(), if same { page.clone() } else { format!("{origin}/") }));
+            let same = url
+                .strip_prefix(origin.as_str())
+                .is_some_and(|rest| rest.is_empty() || rest.starts_with(['/', '?', '#']));
+            headers
+                .push(("referer".into(), if same { page.clone() } else { format!("{origin}/") }));
         }
         // As a page's request carries its site (D-138): a form's post without it is a cross-site one
         // to a server that checks (SvelteKit's check, the app's own).
@@ -4569,17 +5407,37 @@ pub fn answered(id: u64, result: Result<Answered, String>) {
         Some(Asked::Sheet(href)) if !crate::BROWSER => with(|engine| {
             let sheet = match result {
                 // A browser takes a stylesheet only as CSS (a redirect to a sign-in page isn't one).
-                Ok(answer) if answer.status == 200 && answer.header("content-type").is_none_or(|kind| kind.to_ascii_lowercase().starts_with("text/css")) => Sheet::Loaded(answer.body),
+                Ok(answer)
+                    if answer.status == 200
+                        && answer.header("content-type").is_none_or(|kind| {
+                            kind.to_ascii_lowercase().starts_with("text/css")
+                        }) =>
+                {
+                    Sheet::Loaded(answer.body)
+                }
                 Ok(answer) if answer.status == 200 => {
-                    log(Level::Warn, &format!("rocx native: the stylesheet {href} wasn't had: {} answered {}", answer.url, answer.header("content-type").unwrap_or("")));
+                    log(
+                        Level::Warn,
+                        &format!(
+                            "rocx native: the stylesheet {href} wasn't had: {} answered {}",
+                            answer.url,
+                            answer.header("content-type").unwrap_or("")
+                        ),
+                    );
                     Sheet::Failed
                 }
                 Ok(Answered { status, .. }) => {
-                    log(Level::Warn, &format!("rocx native: the stylesheet {href} wasn't had: {status}"));
+                    log(
+                        Level::Warn,
+                        &format!("rocx native: the stylesheet {href} wasn't had: {status}"),
+                    );
                     Sheet::Failed
                 }
                 Err(why) => {
-                    log(Level::Warn, &format!("rocx native: the stylesheet {href} wasn't had: {why}"));
+                    log(
+                        Level::Warn,
+                        &format!("rocx native: the stylesheet {href} wasn't had: {why}"),
+                    );
                     Sheet::Failed
                 }
             };
@@ -4589,7 +5447,9 @@ pub fn answered(id: u64, result: Result<Answered, String>) {
             match result {
                 Ok(answer) => {
                     let to = answer.header("x-rocx-redirect").map(str::to_string);
-                    let revalidating = answer.header("x-rocx-revalidate").and_then(|value| json::parse(value).and_then(Value::into_strings));
+                    let revalidating = answer
+                        .header("x-rocx-revalidate")
+                        .and_then(|value| json::parse(value).and_then(Value::into_strings));
                     let Answered { status, body, url, redirected, .. } = answer;
                     // A redirect of the endpoint's own (`x-rocx-redirect`), or one the client followed
                     // (a middleware's, a plain form's flash back): where the app goes (`sendSubmission`).
@@ -4597,7 +5457,13 @@ pub fn answered(id: u64, result: Result<Answered, String>) {
                         submission_redirect(&key, entry, to.unwrap_or(url), revalidating);
                         return;
                     }
-                    let plain = with(|engine| engine.submissions.get(&key).and_then(|source| source.list.iter().find(|each| each.id == entry)).is_some_and(|each| each.plain));
+                    let plain = with(|engine| {
+                        engine
+                            .submissions
+                            .get(&key)
+                            .and_then(|source| source.list.iter().find(|each| each.id == entry))
+                            .is_some_and(|each| each.plain)
+                    });
                     if (200..300).contains(&status) {
                         // Taken (any 2xx: a 204 has no result): the reads the answer names
                         // (`x-rocx-revalidate`, `Router.revalidate!` in the endpoint, D-054), or
@@ -4606,7 +5472,13 @@ pub fn answered(id: u64, result: Result<Answered, String>) {
                     } else if plain {
                         // A plain form's answer that isn't where to go (a crash, a middleware's
                         // refusal): shown where the form is, as the browser would show it (D-121).
-                        let form = with(|engine| engine.submissions.get(&key).and_then(|source| source.list.iter().find(|each| each.id == entry)).and_then(|each| each.form));
+                        let form = with(|engine| {
+                            engine
+                                .submissions
+                                .get(&key)
+                                .and_then(|source| source.list.iter().find(|each| each.id == entry))
+                                .and_then(|each| each.form)
+                        });
                         fail_around(form, format!("POST {key}: {status}: {body}"));
                         submission_done(&key, entry, status, body);
                     } else {
@@ -4633,7 +5505,11 @@ pub fn answered(id: u64, result: Result<Answered, String>) {
                 };
                 // What asked for it went meanwhile (a page left, a run that asks no more): let go of.
                 if !engine.requests.contains_key(&id) {
-                    return engine.waiters.remove(&Wait::Request(id)).map(|_| Vec::new()).unwrap_or_default();
+                    return engine
+                        .waiters
+                        .remove(&Wait::Request(id))
+                        .map(|_| Vec::new())
+                        .unwrap_or_default();
                 }
                 engine.requests.insert(id, answer);
                 engine.waiters.remove(&Wait::Request(id)).unwrap_or_default()
@@ -4712,9 +5588,17 @@ pub fn clear_timer(id: u64) {
 pub fn title(text: String) -> Result<(), String> {
     with(|engine| {
         engine.touch(false);
-        let Some(Current::Comp(owner)) = engine.current else { return Err("a <Title> says the title in its own hole: Html.document_title is rocx's to write".into()) };
+        let Some(Current::Comp(owner)) = engine.current else {
+            return Err(
+                "a <Title> says the title in its own hole: Html.document_title is rocx's to write"
+                    .into(),
+            );
+        };
         if engine.push_cleanup(Cleanup::Title(owner)).is_err() {
-            return Err("a <Title> says the title in its own hole: Html.document_title is rocx's to write".into());
+            return Err(
+                "a <Title> says the title in its own hole: Html.document_title is rocx's to write"
+                    .into(),
+            );
         }
         let seq = match engine.comps.get_mut(&owner) {
             Some(comp) => {
@@ -4737,7 +5621,9 @@ pub fn title(text: String) -> Result<(), String> {
 pub fn head(key: String, markup: String) -> Result<(), String> {
     with(|engine| {
         engine.touch(false);
-        let Some(Current::Comp(owner)) = engine.current else { return Err("a <Meta>, <Link> or <Style> says its element in its own hole: Html.document_head is rocx's to write".into()) };
+        let Some(Current::Comp(owner)) = engine.current else {
+            return Err("a <Meta>, <Link> or <Style> says its element in its own hole: Html.document_head is rocx's to write".into());
+        };
         if engine.push_cleanup(Cleanup::Head(owner)).is_err() {
             return Err("a <Meta>, <Link> or <Style> says its element in its own hole: Html.document_head is rocx's to write".into());
         }
@@ -4761,7 +5647,10 @@ pub fn head_tags(engine: &mut Engine) -> Option<Vec<(String, String)>> {
     if !core::mem::take(&mut engine.head_changed) {
         return None;
     }
-    let all = sorted_by(engine.heads.values().collect::<Vec<&(u64, String, String)>>(), |(seq, _, _)| *seq);
+    let all =
+        sorted_by(engine.heads.values().collect::<Vec<&(u64, String, String)>>(), |(seq, _, _)| {
+            *seq
+        });
     let mut out: Vec<(String, String)> = Vec::new();
     for (_, key, markup) in all {
         if !key.is_empty()
@@ -4775,7 +5664,8 @@ pub fn head_tags(engine: &mut Engine) -> Option<Vec<(String, String)>> {
 }
 
 fn show_title(engine: &mut Engine) {
-    engine.title = engine.titles.values().max_by_key(|(seq, _)| *seq).map(|(_, title)| title.clone());
+    engine.title =
+        engine.titles.values().max_by_key(|(seq, _)| *seq).map(|(_, title)| title.clone());
 }
 
 // ---- What the hosted functions do ----
@@ -4804,7 +5694,9 @@ pub fn signal_new(value: Callable) -> u64 {
 
 pub fn signal_get(id: u64) -> Result<Callable, String> {
     with(|engine| {
-        let mut value = engine.signals.get(&id).copied().ok_or_else(|| "rocx: a signal was read after the part that made it went away".to_string())?;
+        let mut value = engine.signals.get(&id).copied().ok_or_else(|| {
+            "rocx: a signal was read after the part that made it went away".to_string()
+        })?;
         engine.track(Source::Signal(id));
         // Inside `update!` (D-094): the handler's own write, not yet applied, if it made one.
         if let Some(handler) = engine.handler()
@@ -4821,7 +5713,9 @@ pub fn signal_get(id: u64) -> Result<Callable, String> {
 /// too); none if it wrote none.
 fn own_write(handler: &Handler, id: u64) -> Option<Callable> {
     handler.writes.iter().rev().find_map(|write| match write {
-        Write::Signal(signal, written) | Write::Optimistic(signal, written) if *signal == id => Some(*written),
+        Write::Signal(signal, written) | Write::Optimistic(signal, written) if *signal == id => {
+            Some(*written)
+        }
         _ => None,
     })
 }
@@ -4879,7 +5773,12 @@ pub fn selector_new(runner: Callable) -> u64 {
 pub fn selector_is(id: u64, key: String) -> Result<bool, Abort> {
     with(|engine| {
         engine.touch(true);
-        let Some(selector) = engine.comps.get(&id) else { return Err(Abort::Failed("rocx: a selector was read after the part that made it went away".into(), None)) };
+        let Some(selector) = engine.comps.get(&id) else {
+            return Err(Abort::Failed(
+                "rocx: a selector was read after the part that made it went away".into(),
+                None,
+            ));
+        };
         let answer = selector.holds.as_ref().map(|held| *held == key);
         engine.track(Source::Selector(id, key));
         answer.ok_or(Abort::Wait(Wait::Memo(id)))
@@ -4908,7 +5807,15 @@ pub fn memo_last(fallback: Callable) -> Callable {
     with(|engine| {
         engine.counts.selections += 1;
         let last = match engine.current {
-            Some(Current::Comp(id)) => engine.comps.get(&id).filter(|comp| comp.kind == CompKind::Memo && comp.state == MemoState::Ok && !comp.value.is_null()).map(|comp| comp.value),
+            Some(Current::Comp(id)) => engine
+                .comps
+                .get(&id)
+                .filter(|comp| {
+                    comp.kind == CompKind::Memo
+                        && comp.state == MemoState::Ok
+                        && !comp.value.is_null()
+                })
+                .map(|comp| comp.value),
             _ => None,
         };
         match last {
@@ -4926,7 +5833,9 @@ pub fn memo_last(fallback: Callable) -> Callable {
 /// Untracked.
 pub fn signal_latest(id: u64) -> Result<Callable, String> {
     with(|engine| {
-        let mut value = engine.signals.get(&id).copied().ok_or_else(|| "rocx: a signal was read after the part that made it went away".to_string())?;
+        let mut value = engine.signals.get(&id).copied().ok_or_else(|| {
+            "rocx: a signal was read after the part that made it went away".to_string()
+        })?;
         if let Some(written) = engine.handler().and_then(|handler| own_write(handler, id)) {
             value = written;
         }
@@ -4976,13 +5885,17 @@ pub fn guess_at(id: u64, index: u64, fallback: Callable) -> Callable {
 
 /// `Router.revalidate!` in a handler (D-054): the reads of those URLs read again once it is done.
 pub fn revalidate_keys(keys: String) -> Result<(), String> {
-    let keys = json::parse(&keys).and_then(Value::into_strings).ok_or_else(|| format!("Router.revalidate!: not a list of strings: {keys}"))?;
-    with(|engine| match engine.handler() {
+    let keys = json::parse(&keys)
+        .and_then(Value::into_strings)
+        .ok_or_else(|| format!("Router.revalidate!: not a list of strings: {keys}"))?;
+    with(|engine| {
+        match engine.handler() {
         Some(handler) => {
             handler.writes.push(Write::Revalidate(keys));
             Ok(())
         }
         None => Err("Router.revalidate! reads again from a handler (an event, a timer, an effect's apply), not while computing".into()),
+    }
     })
 }
 
@@ -4993,7 +5906,9 @@ pub fn navigate(to: String, replace: bool, scroll: bool) -> Result<(), String> {
             handler.writes.push(Write::Navigate { to, replace, scroll });
             Ok(())
         }
-        None => Err(format!("Router.navigate!(\"{to}\") is a handler's: call it from an event, a timer or an effect's apply, not while computing (render <Navigate> to send the visitor elsewhere as a page renders)")),
+        None => Err(format!(
+            "Router.navigate!(\"{to}\") is a handler's: call it from an event, a timer or an effect's apply, not while computing (render <Navigate> to send the visitor elsewhere as a page renders)"
+        )),
     })
 }
 
@@ -5018,7 +5933,12 @@ pub fn before_leave(runner: Callable) -> Result<(), Callable> {
         let kept = engine.keep(runner);
         let id = engine.id();
         let scope = engine.current_scope();
-        engine.nav.listeners.push(crate::nav::Listener { id, runner: kept, scope, owner: Some(owner) });
+        engine.nav.listeners.push(crate::nav::Listener {
+            id,
+            runner: kept,
+            scope,
+            owner: Some(owner),
+        });
         let _ = engine.push_cleanup(Cleanup::Leave(id));
         Ok(())
     })
@@ -5026,12 +5946,14 @@ pub fn before_leave(runner: Callable) -> Result<(), Callable> {
 
 /// `Leave.retry!`: once the handler is done, as `navigate!` is.
 pub fn leave_retry(id: u64, force: bool) -> Result<(), String> {
-    with(|engine| match engine.handler() {
+    with(|engine| {
+        match engine.handler() {
         Some(handler) => {
             handler.writes.push(Write::LeaveRetry(id, force));
             Ok(())
         }
         None => Err("Leave.retry! is a handler's: call it from an event, a timer or an effect's apply, not while computing".into()),
+    }
     })
 }
 
@@ -5062,7 +5984,12 @@ pub fn memo_get(id: u64) -> Result<Callable, Abort> {
             probe.memos.push(id);
         }
         engine.track(Source::Memo(id));
-        let Some(memo) = engine.comps.get(&id) else { return Err(Abort::Failed("rocx: a memo was read after the part that made it went away".into(), None)) };
+        let Some(memo) = engine.comps.get(&id) else {
+            return Err(Abort::Failed(
+                "rocx: a memo was read after the part that made it went away".into(),
+                None,
+            ));
+        };
         if memo.state == MemoState::Failed {
             return Err(Abort::Failed(memo.error.clone(), Some(id)));
         }
@@ -5109,7 +6036,9 @@ pub fn event_value() -> String {
 
 pub fn boundary() -> u64 {
     with(|engine| match engine.current {
-        Some(Current::Comp(id)) => engine.comps.get(&id).and_then(|comp| comp.boundary).unwrap_or(0),
+        Some(Current::Comp(id)) => {
+            engine.comps.get(&id).and_then(|comp| comp.boundary).unwrap_or(0)
+        }
         _ => 0,
     })
 }
@@ -5120,7 +6049,10 @@ pub fn problem() -> String {
             Some(Current::Comp(id)) => engine.comps.get(&id).and_then(|comp| comp.boundary),
             _ => None,
         };
-        boundary.and_then(|boundary| engine.boundaries.get(&boundary)).and_then(|errored| errored.failed.clone()).unwrap_or_default()
+        boundary
+            .and_then(|boundary| engine.boundaries.get(&boundary))
+            .and_then(|errored| errored.failed.clone())
+            .unwrap_or_default()
     })
 }
 
@@ -5138,7 +6070,8 @@ pub fn for_new() -> u64 {
 
 pub fn row_index(list: u64, key: String) -> u64 {
     with(|engine| {
-        let index = engine.lists.get(&list).and_then(|list| list.indexes.get(&key).copied()).unwrap_or(0);
+        let index =
+            engine.lists.get(&list).and_then(|list| list.indexes.get(&key).copied()).unwrap_or(0);
         engine.track(Source::Index(list, key));
         index
     })
@@ -5178,7 +6111,11 @@ pub fn row_last(list: u64, key: String, fallback: Callable) -> Callable {
 
 pub fn row_get(list: u64, key: String) -> Result<Callable, String> {
     with(|engine| {
-        let item = engine.lists.get(&list).and_then(|list| list.items.get(&key).copied()).ok_or_else(|| format!("rocx: no row {key} in its <For>"))?;
+        let item = engine
+            .lists
+            .get(&list)
+            .and_then(|list| list.items.get(&key).copied())
+            .ok_or_else(|| format!("rocx: no row {key} in its <For>"))?;
         engine.track(Source::Item(list, key));
         Ok(roc::retain(item))
     })
@@ -5193,7 +6130,11 @@ pub fn context_find(name: &str) -> u64 {
 }
 
 pub fn context_get(id: u64) -> Result<Callable, String> {
-    with(|engine| engine.kept.get(&id).copied().map(roc::retain).ok_or_else(|| "rocx: a context's value was read after what provided it went".to_string()))
+    with(|engine| {
+        engine.kept.get(&id).copied().map(roc::retain).ok_or_else(|| {
+            "rocx: a context's value was read after what provided it went".to_string()
+        })
+    })
 }
 
 /// Whether a computation is an `if`'s or `match`'s part picking its branch (D-070), or made by one
@@ -5223,7 +6164,9 @@ pub fn location() -> String {
         if let Some(Current::Comp(id)) = engine.current
             && let Some(comp) = engine.comps.get(&id)
             && !choosing(engine, id)
-            && (comp.kind == CompKind::Component || comp.untracked || comp.making.as_ref().is_some_and(|making| making.untracked > 0))
+            && (comp.kind == CompKind::Component
+                || comp.untracked
+                || comp.making.as_ref().is_some_and(|making| making.untracked > 0))
         {
             let level = comp.scope.level;
             crate::nav::read_once(engine, level);
@@ -5253,7 +6196,9 @@ pub fn browser_call(name: String, arg: String) -> Result<(), String> {
             handler.writes.push(Write::Effect(name, arg));
             Ok(())
         }
-        None => Err(format!("Browser.call!(\"{name}\") is a handler's: call it from an event, a frame or a timer, not while computing")),
+        None => Err(format!(
+            "Browser.call!(\"{name}\") is a handler's: call it from an event, a frame or a timer, not while computing"
+        )),
     })
 }
 
@@ -5313,7 +6258,8 @@ pub fn cleanup(runner: Callable) -> Result<(), String> {
 pub fn untrack(on: bool) {
     with(|engine| {
         if let Some(making) = engine.making() {
-            making.untracked = if on { making.untracked + 1 } else { making.untracked.saturating_sub(1) };
+            making.untracked =
+                if on { making.untracked + 1 } else { making.untracked.saturating_sub(1) };
         }
     });
 }
@@ -5334,7 +6280,9 @@ mod tests {
     fn keys_match_as_runtime_js_matches_them() {
         // Ctrl held, Mod with it (a phone's Keys.kt, a browser off macOS).
         let k = KeyPress::of("01001k\tKeyK");
-        assert!(k.matches("Mod+K") && k.matches("Ctrl+k") && !k.matches("K") && !k.matches("Meta+K"));
+        assert!(
+            k.matches("Mod+K") && k.matches("Ctrl+k") && !k.matches("K") && !k.matches("Meta+K")
+        );
         assert_eq!(k.keys(), "01001k");
         let meta = KeyPress::of("00010k\tKeyK");
         assert!(meta.matches("Meta+K") && !meta.matches("Mod+K"));

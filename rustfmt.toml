@@ -1,0 +1,19 @@
+# rustfmt's settings for every crate in the repository (rustfmt looks for this file in the folders
+# above the one it formats). `just lint-rust` checks that the Rust is formatted (`cargo fmt
+# --check`); `cargo fmt --all --manifest-path <crate>/Cargo.toml` formats a crate. Stable options
+# only: the pinned toolchain (the Justfile's rust_version) is stable.
+
+# The crates' edition, so that rustfmt run on a file alone (an editor's) reads and lays it out as
+# `cargo fmt` does.
+edition = "2024"
+style_edition = "2024"
+
+# Lines of 100, as the comments are wrapped, with nothing narrower inside them: a call, a chain, a
+# struct literal or an `if` stays on one line whenever the whole fits in 100, as the code was
+# written before rustfmt, not only when it is a fraction of that.
+max_width = 100
+use_small_heuristics = "Max"
+
+# A list of short items (CSS property names, a call's plain arguments) fills its lines, rather than
+# one item a line.
+short_array_element_width_threshold = 32

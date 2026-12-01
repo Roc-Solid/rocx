@@ -20,9 +20,12 @@
 //!   it, so a submission's body stays text (sent again as it was by `retry!`).
 
 use rocx_engine::dom::{Dom, Kind, NodeId};
+pub use rocx_engine::forms::{
+    Activation, FILE, Part, Picked, descendants, is_email, multipart, option_value, options_of,
+    text_of, value_of,
+};
 use rocx_engine::fx::HashMap as Values;
 use rocx_engine::json;
-pub use rocx_engine::forms::{Activation, FILE, Part, Picked, descendants, is_email, multipart, option_value, options_of, text_of, value_of};
 use std::cell::RefCell;
 use std::collections::HashMap;
 
@@ -37,7 +40,8 @@ pub fn activation(dom: &Dom, path: &[NodeId]) -> Option<Activation> {
             "input" | "select" | "textarea" | "button" | "video" => return None,
             "a" if dom.attr(node, "href").is_some() => return None,
             "summary" => {
-                if let Some(details) = parent_element(dom, node).filter(|&parent| dom.tag(parent) == Some("details"))
+                if let Some(details) =
+                    parent_element(dom, node).filter(|&parent| dom.tag(parent) == Some("details"))
                     && first_summary(dom, details) == Some(node)
                 {
                     return Some(Activation::Toggle(details));
@@ -45,7 +49,9 @@ pub fn activation(dom: &Dom, path: &[NodeId]) -> Option<Activation> {
             }
             "label" => {
                 // A tap on the label's own control is the control's (it is in `path` before the label).
-                return control_of(dom, node).filter(|control| !path[..at].contains(control)).map(Activation::Label);
+                return control_of(dom, node)
+                    .filter(|control| !path[..at].contains(control))
+                    .map(Activation::Label);
             }
             _ => {}
         }
@@ -95,7 +101,10 @@ pub fn control_of(dom: &Dom, label: NodeId) -> Option<NodeId> {
     };
     if let Some(id) = dom.attr(label, "for") {
         let root = document_root(dom, label);
-        return descendants(dom, root).into_iter().find(|&node| dom.attr(node, "id") == Some(id)).filter(|&node| labelable(node));
+        return descendants(dom, root)
+            .into_iter()
+            .find(|&node| dom.attr(node, "id") == Some(id))
+            .filter(|&node| labelable(node));
     }
     descendants(dom, label).into_iter().find(|&node| labelable(node))
 }
@@ -124,8 +133,15 @@ pub fn picked(node: NodeId, json: &str) -> String {
         .unwrap_or_default()
         .iter()
         .filter_map(|item| {
-            let text = |key: &str| item.get(key).and_then(rocx_engine::json::Value::as_str).map(str::to_string);
-            Some(Picked { name: text("name").unwrap_or_default(), kind: text("type").unwrap_or_default(), size: item.get("size").and_then(rocx_engine::json::Value::as_u64).unwrap_or(0), path: text("path")? })
+            let text = |key: &str| {
+                item.get(key).and_then(rocx_engine::json::Value::as_str).map(str::to_string)
+            };
+            Some(Picked {
+                name: text("name").unwrap_or_default(),
+                kind: text("type").unwrap_or_default(),
+                size: item.get("size").and_then(rocx_engine::json::Value::as_u64).unwrap_or(0),
+                path: text("path")?,
+            })
         })
         .collect();
     let out = files_json(&files);
@@ -135,7 +151,18 @@ pub fn picked(node: NodeId, json: &str) -> String {
 
 /// Files as handlers are given them: `Html.File`'s JSON.
 pub fn files_json(files: &[Picked]) -> String {
-    let items: Vec<String> = files.iter().map(|file| format!("{{\"name\":{},\"type\":{},\"size\":{},\"url\":{}}}", json::quoted(&file.name), json::quoted(&file.kind), file.size, json::quoted(&file.url()))).collect();
+    let items: Vec<String> = files
+        .iter()
+        .map(|file| {
+            format!(
+                "{{\"name\":{},\"type\":{},\"size\":{},\"url\":{}}}",
+                json::quoted(&file.name),
+                json::quoted(&file.kind),
+                file.size,
+                json::quoted(&file.url())
+            )
+        })
+        .collect();
     format!("[{}]", items.join(","))
 }
 
@@ -159,13 +186,23 @@ pub fn forget_files(node: NodeId) {
 /// The first field in `form` that keeps it from being sent, and why: `required` and empty (a
 /// checkbox unticked, a radio group with none ticked), or an `email` field that isn't an address.
 /// None when the form (or its button) has `novalidate`.
-pub fn invalid(dom: &Dom, values: &Values<NodeId, String>, form: NodeId, submitter: Option<NodeId>) -> Option<(NodeId, String)> {
-    if dom.attr(form, "novalidate").is_some() || submitter.is_some_and(|button| dom.attr(button, "formnovalidate").is_some()) {
+pub fn invalid(
+    dom: &Dom,
+    values: &Values<NodeId, String>,
+    form: NodeId,
+    submitter: Option<NodeId>,
+) -> Option<(NodeId, String)> {
+    if dom.attr(form, "novalidate").is_some()
+        || submitter.is_some_and(|button| dom.attr(button, "formnovalidate").is_some())
+    {
         return None;
     }
     for node in descendants(dom, form) {
         let tag = dom.tag(node).unwrap_or("");
-        if !matches!(tag, "input" | "select" | "textarea") || dom.attr(node, "disabled").is_some() || dom.attr(node, "readonly").is_some() {
+        if !matches!(tag, "input" | "select" | "textarea")
+            || dom.attr(node, "disabled").is_some()
+            || dom.attr(node, "readonly").is_some()
+        {
             continue;
         }
         let kind = dom.attr(node, "type").unwrap_or("text").to_ascii_lowercase();
@@ -173,23 +210,43 @@ pub fn invalid(dom: &Dom, values: &Values<NodeId, String>, form: NodeId, submitt
             continue;
         }
         let required = dom.attr(node, "required").is_some();
-        let checked = |at: NodeId| values.get(&at).map(|now| now == "true").unwrap_or_else(|| dom.attr(at, "checked").is_some());
+        let checked = |at: NodeId| {
+            values
+                .get(&at)
+                .map(|now| now == "true")
+                .unwrap_or_else(|| dom.attr(at, "checked").is_some())
+        };
         match kind.as_str() {
-            "checkbox" if required && !checked(node) => return Some((node, "Tick this box to go on.".into())),
+            "checkbox" if required && !checked(node) => {
+                return Some((node, "Tick this box to go on.".into()));
+            }
             "radio" if required => {
                 let name = dom.attr(node, "name");
-                let group: Vec<NodeId> = descendants(dom, form).into_iter().filter(|&other| dom.tag(other) == Some("input") && is_type(dom, other, "radio") && dom.attr(other, "name") == name).collect();
+                let group: Vec<NodeId> = descendants(dom, form)
+                    .into_iter()
+                    .filter(|&other| {
+                        dom.tag(other) == Some("input")
+                            && is_type(dom, other, "radio")
+                            && dom.attr(other, "name") == name
+                    })
+                    .collect();
                 if !group.iter().any(|&other| checked(other)) {
                     return Some((node, "Choose one of these options.".into()));
                 }
             }
             "checkbox" | "radio" => {}
-            "file" if required && files_of(node).is_empty() => return Some((node, "Choose a file.".into())),
+            "file" if required && files_of(node).is_empty() => {
+                return Some((node, "Choose a file.".into()));
+            }
             "file" => {}
             _ => {
                 let value = value_of(dom, values, node);
                 if required && value.trim().is_empty() {
-                    let said = if tag == "select" { "Choose an item in the list." } else { "Fill in this field." };
+                    let said = if tag == "select" {
+                        "Choose an item in the list."
+                    } else {
+                        "Fill in this field."
+                    };
                     return Some((node, said.into()));
                 }
                 if kind == "email" && !value.is_empty() && !is_email(&value) {
@@ -227,7 +284,10 @@ pub fn invalid_message(node: NodeId) -> Option<String> {
 /// A body's bytes: a multipart body's file tokens replaced by the files' bytes (read now, on the
 /// request's thread); any other body as it is.
 pub fn expand(content_type: Option<&str>, body: &str) -> Result<Vec<u8>, String> {
-    if !content_type.is_some_and(|kind| kind.to_ascii_lowercase().starts_with("multipart/form-data")) || !body.contains(FILE) {
+    if !content_type
+        .is_some_and(|kind| kind.to_ascii_lowercase().starts_with("multipart/form-data"))
+        || !body.contains(FILE)
+    {
         return Ok(body.as_bytes().to_vec());
     }
     let mut out = Vec::with_capacity(body.len());
@@ -237,7 +297,8 @@ pub fn expand(content_type: Option<&str>, body: &str) -> Result<Vec<u8>, String>
         let after = &rest[start + 1..];
         let end = after.find(FILE).ok_or("a file's place in a form's body isn't closed")?;
         let path = &after[..end];
-        let bytes = std::fs::read(path).map_err(|why| format!("the file {path} can't be read: {why}"))?;
+        let bytes =
+            std::fs::read(path).map_err(|why| format!("the file {path} can't be read: {why}"))?;
         out.extend_from_slice(&bytes);
         rest = &after[end + 1..];
     }
@@ -317,7 +378,11 @@ mod tests {
         let second = add(&mut dom, group, "option", &[]);
         let text = dom.text("  Public \n video ");
         dom.append(second, text);
-        assert_eq!(value_of(&dom, &values, select), "Public video", "the first that isn't disabled, its text");
+        assert_eq!(
+            value_of(&dom, &values, select),
+            "Public video",
+            "the first that isn't disabled, its text"
+        );
         add(&mut dom, select, "option", &[("value", "private"), ("selected", "")]);
         assert_eq!(value_of(&dom, &values, select), "private");
         values.insert(select, "unlisted".into());
@@ -338,7 +403,10 @@ mod tests {
         let terms = add(&mut dom, form, "input", &[("type", "checkbox"), ("required", "")]);
         assert_eq!(invalid(&dom, &values, form, None).map(|(node, _)| node), Some(email));
         values.insert(email, "someone".into());
-        assert!(invalid(&dom, &values, form, None).is_some_and(|(node, said)| node == email && said.contains("email address")));
+        assert!(
+            invalid(&dom, &values, form, None)
+                .is_some_and(|(node, said)| node == email && said.contains("email address"))
+        );
         values.insert(email, "someone@acme.example".into());
         assert_eq!(invalid(&dom, &values, form, None).map(|(node, _)| node), Some(terms));
         values.insert(terms, "true".into());
@@ -346,7 +414,12 @@ mod tests {
         values.insert(email, String::new());
         dom.set_attr(form, "novalidate", "");
         assert_eq!(invalid(&dom, &values, form, None), None);
-        assert!(is_email("a.b+c@mail.acme.example") && !is_email("a@") && !is_email("@acme.example") && !is_email("a b@acme.example"));
+        assert!(
+            is_email("a.b+c@mail.acme.example")
+                && !is_email("a@")
+                && !is_email("@acme.example")
+                && !is_email("a b@acme.example")
+        );
     }
 
     #[test]
@@ -355,8 +428,16 @@ mod tests {
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join("photo.jpg");
         std::fs::write(&path, [0xff, 0xd8, 0x00, 0x01]).unwrap();
-        let file = Picked { name: "my \"photo\".jpg".into(), kind: "image/jpeg".into(), size: 4, path: path.to_string_lossy().into_owned() };
-        let (kind, body) = multipart(&[("caption".into(), Part::Text("Hello".into())), ("image".into(), Part::File(file))], "XYZ");
+        let file = Picked {
+            name: "my \"photo\".jpg".into(),
+            kind: "image/jpeg".into(),
+            size: 4,
+            path: path.to_string_lossy().into_owned(),
+        };
+        let (kind, body) = multipart(
+            &[("caption".into(), Part::Text("Hello".into())), ("image".into(), Part::File(file))],
+            "XYZ",
+        );
         assert_eq!(kind, "multipart/form-data; boundary=XYZ");
         let bytes = expand(Some(&kind), &body).unwrap();
         let mut want = b"--XYZ\r\ncontent-disposition: form-data; name=\"caption\"\r\n\r\nHello\r\n--XYZ\r\ncontent-disposition: form-data; name=\"image\"; filename=\"my %22photo%22.jpg\"\r\ncontent-type: image/jpeg\r\n\r\n".to_vec();
@@ -369,9 +450,18 @@ mod tests {
 
     #[test]
     fn picked_files_are_given_as_a_browser_gives_them() {
-        let given = picked(7, r#"[{"name":"a b.png","type":"image/png","size":12,"path":"/data/cache/rocx-picked/1/a b.png"}]"#);
-        assert_eq!(given, r#"[{"name":"a b.png","type":"image/png","size":12,"url":"file:///data/cache/rocx-picked/1/a%20b.png"}]"#);
-        assert_eq!(file_of("file:///data/cache/rocx-picked/1/a%20b.png").map(|file| file.size), Some(12));
+        let given = picked(
+            7,
+            r#"[{"name":"a b.png","type":"image/png","size":12,"path":"/data/cache/rocx-picked/1/a b.png"}]"#,
+        );
+        assert_eq!(
+            given,
+            r#"[{"name":"a b.png","type":"image/png","size":12,"url":"file:///data/cache/rocx-picked/1/a%20b.png"}]"#
+        );
+        assert_eq!(
+            file_of("file:///data/cache/rocx-picked/1/a%20b.png").map(|file| file.size),
+            Some(12)
+        );
         assert_eq!(files_of(7).len(), 1);
         forget_files(7);
         assert!(files_of(7).is_empty());

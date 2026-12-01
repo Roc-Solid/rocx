@@ -98,8 +98,13 @@ pub fn default_threads() -> usize {
 
 /// Starts Roc's `count` threads, which poll futures with `runtime` entered.
 pub fn start(count: usize, runtime: tokio::runtime::Handle) -> Result<(), String> {
-    let threads = (0..count.max(1)).map(|_| Arc::new(Shared { woken: Mutex::new(Vec::new()), thread: OnceLock::new() })).collect();
-    if POOL.set(Pool { queue: Mutex::new(Queue { jobs: VecDeque::new(), idle: Vec::new() }), threads }).is_err() {
+    let threads = (0..count.max(1))
+        .map(|_| Arc::new(Shared { woken: Mutex::new(Vec::new()), thread: OnceLock::new() }))
+        .collect();
+    if POOL
+        .set(Pool { queue: Mutex::new(Queue { jobs: VecDeque::new(), idle: Vec::new() }), threads })
+        .is_err()
+    {
         return Err("Roc's threads have started already".into());
     }
     let pool = POOL.get().expect("just set");
@@ -203,10 +208,12 @@ pub fn pause<F: Future>(future: F) -> Option<F::Output> {
             output = Some(future.await);
         };
         let mut wrapped = std::pin::pin!(wrapped);
-        let future: *mut (dyn Future<Output = ()> + '_) = unsafe { wrapped.as_mut().get_unchecked_mut() };
+        let future: *mut (dyn Future<Output = ()> + '_) =
+            unsafe { wrapped.as_mut().get_unchecked_mut() };
         // The future borrows from this frame, which is kept while the call is paused, and the
         // thread polls it only until it is done, before the call resumes: never after.
-        let future: *mut (dyn Future<Output = ()> + 'static) = unsafe { std::mem::transmute(future) };
+        let future: *mut (dyn Future<Output = ()> + 'static) =
+            unsafe { std::mem::transmute(future) };
         let mut waiting = Waiting { future, panicked: false };
         unsafe { (*yielder).suspend(&mut waiting) };
         waiting.panicked
@@ -246,7 +253,11 @@ impl Wake for Signal {
 
     fn wake_by_ref(self: &Arc<Self>) {
         if !self.queued.swap(true, Ordering::AcqRel) {
-            self.shared.woken.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).push((self.slot, self.generation));
+            self.shared
+                .woken
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner())
+                .push((self.slot, self.generation));
             self.shared.unpark();
         }
     }
@@ -277,14 +288,18 @@ fn work(index: usize, runtime: tokio::runtime::Handle) {
     crate::preempt::register();
     let pool = POOL.get().expect("Roc's threads start after the pool");
     let shared = pool.threads[index].clone();
-    let mut local = Local { shared: shared.clone(), slots: Vec::new(), free: Vec::new(), stacks: Vec::new() };
+    let mut local =
+        Local { shared: shared.clone(), slots: Vec::new(), free: Vec::new(), stacks: Vec::new() };
     let mut woken = Vec::new();
     loop {
         if HALTED.load(Ordering::Acquire) {
             std::thread::park();
             continue;
         }
-        std::mem::swap(&mut woken, &mut *shared.woken.lock().unwrap_or_else(|poisoned| poisoned.into_inner()));
+        std::mem::swap(
+            &mut woken,
+            &mut *shared.woken.lock().unwrap_or_else(|poisoned| poisoned.into_inner()),
+        );
         for (slot, generation) in woken.drain(..) {
             local.woken(slot, generation);
         }
@@ -302,7 +317,11 @@ fn work(index: usize, runtime: tokio::runtime::Handle) {
                 if shared.woken.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).is_empty() {
                     std::thread::park();
                 }
-                pool.queue.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).idle.retain(|each| *each != index);
+                pool.queue
+                    .lock()
+                    .unwrap_or_else(|poisoned| poisoned.into_inner())
+                    .idle
+                    .retain(|each| *each != index);
             }
         }
     }
@@ -317,17 +336,21 @@ impl Local {
                 Ok(stack) => stack,
                 Err(error) => {
                     // Dropped: its caller hears that it was lost.
-                    crate::logging::error("rocx server: no stack for a call into Roc", &[("error", error.to_string().into())]);
+                    crate::logging::error(
+                        "rocx server: no stack for a call into Roc",
+                        &[("error", error.to_string().into())],
+                    );
                     return;
                 }
             },
         };
         let low = stack.low;
-        let coroutine = Coroutine::with_stack(stack, move |yielder: &Yielder<(), *mut Waiting>, ()| {
-            RUNNING.with(|running| running.set(yielder));
-            let _ = catch_unwind(AssertUnwindSafe(job));
-            RUNNING.with(|running| running.set(ptr::null()));
-        });
+        let coroutine =
+            Coroutine::with_stack(stack, move |yielder: &Yielder<(), *mut Waiting>, ()| {
+                RUNNING.with(|running| running.set(yielder));
+                let _ = catch_unwind(AssertUnwindSafe(job));
+                RUNNING.with(|running| running.set(ptr::null()));
+            });
         self.advance(Call { coroutine, low }, None);
     }
 
@@ -385,8 +408,14 @@ impl Local {
     fn claim(&mut self) -> usize {
         let index = self.free.pop().unwrap_or(self.slots.len());
         let generation = self.slots.get(index).map_or(0, |slot| slot.generation + 1);
-        let signal = Arc::new(Signal { shared: self.shared.clone(), slot: index, generation, queued: AtomicBool::new(false) });
-        let slot = Slot { generation, signal: signal.clone(), waker: Waker::from(signal), paused: None };
+        let signal = Arc::new(Signal {
+            shared: self.shared.clone(),
+            slot: index,
+            generation,
+            queued: AtomicBool::new(false),
+        });
+        let slot =
+            Slot { generation, signal: signal.clone(), waker: Waker::from(signal), paused: None };
         if index == self.slots.len() {
             self.slots.push(slot);
         } else {
@@ -416,7 +445,12 @@ impl CallStack {
                 return Err(std::io::Error::last_os_error());
             }
             let stack = CallStack { low: mapped as usize };
-            if libc::mprotect((stack.low + GUARD) as *mut c_void, STACK, libc::PROT_READ | libc::PROT_WRITE) != 0 {
+            if libc::mprotect(
+                (stack.low + GUARD) as *mut c_void,
+                STACK,
+                libc::PROT_READ | libc::PROT_WRITE,
+            ) != 0
+            {
                 return Err(std::io::Error::last_os_error());
             }
             Ok(stack)
@@ -448,7 +482,14 @@ unsafe impl Stack for CallStack {
 fn signal_stack() -> Option<usize> {
     static HANDLED: OnceLock<()> = OnceLock::new();
     unsafe {
-        let mapped = libc::mmap(ptr::null_mut(), SIGNAL_STACK, libc::PROT_READ | libc::PROT_WRITE, libc::MAP_PRIVATE | libc::MAP_ANONYMOUS, -1, 0);
+        let mapped = libc::mmap(
+            ptr::null_mut(),
+            SIGNAL_STACK,
+            libc::PROT_READ | libc::PROT_WRITE,
+            libc::MAP_PRIVATE | libc::MAP_ANONYMOUS,
+            -1,
+            0,
+        );
         if mapped == libc::MAP_FAILED {
             return None;
         }

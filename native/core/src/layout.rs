@@ -8,11 +8,13 @@
 //! one: in its containing block; a fixed one: on the screen) and its size, in CSS px (dp).
 
 use crate::css::Computed;
-use crate::values::{self, Length};
 use crate::fx::HashMap;
+use crate::values::{self, Length};
 use taffy::prelude::*;
 use taffy::{
-    AlignContent, AlignItems, BoxSizing, CacheTree, CalcHandle, DetailedLayoutInfo, GridPlacement, GridTemplateArea, GridTemplateAreas, GridTemplateComponent, LayoutInput, LayoutOutput, Overflow, Point, Position, RunMode,
+    AlignContent, AlignItems, BoxSizing, CacheTree, CalcHandle, DetailedLayoutInfo, GridPlacement,
+    GridTemplateArea, GridTemplateAreas, GridTemplateComponent, LayoutInput, LayoutOutput,
+    Overflow, Point, Position, RunMode,
 };
 
 /// How a leaf's content is sized.
@@ -47,11 +49,14 @@ pub trait Measurer {
 /// A rough measure, for the Mac and tests: each character as wide as half the font size, words
 /// wrapped greedily.
 pub fn rough_measure(content: &Content, width: Width) -> (f32, f32) {
-    let Content::Text { chars, font_size, line_height, nowrap, .. } = content else { return (0.0, 0.0) };
+    let Content::Text { chars, font_size, line_height, nowrap, .. } = content else {
+        return (0.0, 0.0);
+    };
     let advance = font_size * 0.5;
     let lines: Vec<usize> = chars.clone();
     let words_widest = lines.iter().copied().max().unwrap_or(0) as f32 * advance;
-    let total: f32 = lines.iter().map(|w| *w as f32 * advance).sum::<f32>() + lines.len().saturating_sub(1) as f32 * advance;
+    let total: f32 = lines.iter().map(|w| *w as f32 * advance).sum::<f32>()
+        + lines.len().saturating_sub(1) as f32 * advance;
     let (w, rows) = match width {
         Width::MaxContent => (total, 1),
         Width::MinContent if !nowrap => (words_widest, lines.len().max(1)),
@@ -184,7 +189,8 @@ impl Tree {
             wanted.push((at, want.children.to_vec()));
         }
         // Gone views' nodes let go of.
-        let gone: Vec<u64> = self.by_view.keys().filter(|view| !seen.contains_key(*view)).copied().collect();
+        let gone: Vec<u64> =
+            self.by_view.keys().filter(|view| !seen.contains_key(*view)).copied().collect();
         for view in gone {
             if let Some(at) = self.by_view.remove(&view) {
                 self.touched = true;
@@ -198,7 +204,8 @@ impl Tree {
             }
         }
         for (at, children) in wanted {
-            let ids: Vec<usize> = children.iter().filter_map(|child| self.by_view.get(child).copied()).collect();
+            let ids: Vec<usize> =
+                children.iter().filter_map(|child| self.by_view.get(child).copied()).collect();
             if self.nodes[at].children != ids {
                 for &old in &self.nodes[at].children.clone() {
                     if self.nodes[old].parent == Some(at) {
@@ -231,7 +238,14 @@ impl Tree {
             self.touched = true;
         }
         let mut view = View { tree: self, measurer };
-        taffy::compute_root_layout(&mut view, NodeId::from(at), Size { width: AvailableSpace::Definite(width), height: AvailableSpace::Definite(height) });
+        taffy::compute_root_layout(
+            &mut view,
+            NodeId::from(at),
+            Size {
+                width: AvailableSpace::Definite(width),
+                height: AvailableSpace::Definite(height),
+            },
+        );
         taffy::round_layout(&mut view, NodeId::from(at));
     }
 
@@ -241,14 +255,25 @@ impl Tree {
         let node = &self.nodes[*self.by_view.get(&view)?];
         let layout = &node.final_layout;
         let overflow = layout.scrollable_overflow_rect;
-        let content = [(layout.border.left + overflow.right().abs()).max(layout.size.width), (layout.border.top + overflow.bottom().abs()).max(layout.size.height)];
-        Some(([layout.location.x, layout.location.y, layout.size.width, layout.size.height], content))
+        let content = [
+            (layout.border.left + overflow.right().abs()).max(layout.size.width),
+            (layout.border.top + overflow.bottom().abs()).max(layout.size.height),
+        ];
+        Some((
+            [layout.location.x, layout.location.y, layout.size.width, layout.size.height],
+            content,
+        ))
     }
 
     /// Where a view's content box is in it: its border and padding, `top right bottom left`.
     pub fn inset(&self, view: u64) -> Option<[f32; 4]> {
         let layout = &self.nodes[*self.by_view.get(&view)?].final_layout;
-        Some([layout.border.top + layout.padding.top, layout.border.right + layout.padding.right, layout.border.bottom + layout.padding.bottom, layout.border.left + layout.padding.left])
+        Some([
+            layout.border.top + layout.padding.top,
+            layout.border.right + layout.padding.right,
+            layout.border.bottom + layout.padding.bottom,
+            layout.border.left + layout.padding.left,
+        ])
     }
 
     /// A view's border widths, `top right bottom left`.
@@ -273,7 +298,12 @@ struct View<'t> {
 }
 
 impl View<'_> {
-    fn child_layout(&mut self, node_id: NodeId, inputs: LayoutInput, block_ctx: Option<&mut taffy::BlockContext<'_>>) -> LayoutOutput {
+    fn child_layout(
+        &mut self,
+        node_id: NodeId,
+        inputs: LayoutInput,
+        block_ctx: Option<&mut taffy::BlockContext<'_>>,
+    ) -> LayoutOutput {
         if inputs.run_mode == RunMode::PerformHiddenLayout {
             self.tree.node_mut(node_id).final_layout = Layout::with_order(0);
             return taffy::compute_hidden_layout(self, node_id);
@@ -286,7 +316,8 @@ impl View<'_> {
             if let Some(ratio) = style.aspect_ratio.filter(|r| *r > 0.0)
                 && matches!(style.display, Display::Flex | Display::Grid)
                 && style.size.height == Dimension::auto()
-                && let (Some(width), None) = (inputs.known_dimensions.width, inputs.known_dimensions.height)
+                && let (Some(width), None) =
+                    (inputs.known_dimensions.width, inputs.known_dimensions.height)
             {
                 inputs.known_dimensions.height = Some(width / ratio);
             }
@@ -305,22 +336,45 @@ impl View<'_> {
             if first.size.width <= room + 0.5 {
                 return first;
             }
-            let narrowest = LayoutInput { run_mode: RunMode::ComputeSize, axis: taffy::RequestedAxis::Horizontal, available_space: Size { width: AvailableSpace::MinContent, height: inputs.available_space.height }, ..inputs };
+            let narrowest = LayoutInput {
+                run_mode: RunMode::ComputeSize,
+                axis: taffy::RequestedAxis::Horizontal,
+                available_space: Size {
+                    width: AvailableSpace::MinContent,
+                    height: inputs.available_space.height,
+                },
+                ..inputs
+            };
             let least = self.cached(node_id, narrowest, None).size.width;
-            let fitted = LayoutInput { known_dimensions: Size { width: Some(room.max(least)), height: inputs.known_dimensions.height }, ..inputs };
+            let fitted = LayoutInput {
+                known_dimensions: Size {
+                    width: Some(room.max(least)),
+                    height: inputs.known_dimensions.height,
+                },
+                ..inputs
+            };
             return self.cached(node_id, fitted, None);
         }
         self.cached(node_id, inputs, block_ctx)
     }
 
-    fn cached(&mut self, node_id: NodeId, inputs: LayoutInput, block_ctx: Option<&mut taffy::BlockContext<'_>>) -> LayoutOutput {
+    fn cached(
+        &mut self,
+        node_id: NodeId,
+        inputs: LayoutInput,
+        block_ctx: Option<&mut taffy::BlockContext<'_>>,
+    ) -> LayoutOutput {
         taffy::compute_cached_layout(self, node_id, inputs, |view, node_id, inputs| {
             let display = view.tree.node(node_id).style.display;
             let has_children = !view.tree.node(node_id).children.is_empty();
             let mut output = match (display, has_children) {
                 (Display::None, _) => taffy::compute_hidden_layout(view, node_id),
-                (Display::Block, true) => taffy::compute_block_layout(view, node_id, inputs, block_ctx),
-                (Display::FlowRoot, true) => taffy::compute_block_layout(view, node_id, inputs, None),
+                (Display::Block, true) => {
+                    taffy::compute_block_layout(view, node_id, inputs, block_ctx)
+                }
+                (Display::FlowRoot, true) => {
+                    taffy::compute_block_layout(view, node_id, inputs, None)
+                }
                 (Display::Flex, true) => taffy::compute_flexbox_layout(view, node_id, inputs),
                 (Display::Grid, true) => taffy::compute_grid_layout(view, node_id, inputs),
                 (_, false) => view.leaf(node_id, inputs),
@@ -340,46 +394,66 @@ impl View<'_> {
         let (view, content) = (node.view, node.content.clone());
         let measured = &mut node.measured;
         let style = &node.style;
-        taffy::compute_leaf_layout(inputs, style, |handle: CalcHandle, basis| values::calc_value(handle.to_bits(), basis), |known, available| {
-            if let (Some(width), Some(height)) = (known.width, known.height) {
-                return Size { width, height };
-            }
-            match &content {
-                Content::None => Size { width: known.width.unwrap_or(0.0), height: known.height.unwrap_or(0.0) },
-                // Its own size (a ratio it keeps is its style's `aspect_ratio`, which Taffy applies).
-                Content::Fixed { width, height } => Size { width: known.width.unwrap_or(*width), height: known.height.unwrap_or(*height) },
-                Content::Field { width, height } => Size { width: known.width.unwrap_or(*width), height: known.height.unwrap_or(*height) },
-                Content::Text { version, .. } => {
-                    let width = match known.width {
-                        Some(w) => Width::AtMost(w),
-                        None => match available.width {
-                            AvailableSpace::Definite(w) => Width::AtMost(w),
-                            AvailableSpace::MinContent => Width::MinContent,
-                            AvailableSpace::MaxContent => Width::MaxContent,
-                        },
-                    };
-                    let width = match width {
-                        Width::AtMost(w) => Width::AtMost((w.max(0.0) * 4.0).round() / 4.0),
-                        other => other,
-                    };
-                    let found = measured.iter().find(|(v, w, _)| v == version && *w == width).map(|(_, _, size)| *size);
-                    let (w, h) = match found {
-                        Some(size) => size,
-                        None => {
-                            let size = measurer.measure(view, &content, width);
-                            if measured.len() > 8 {
-                                measured.remove(0);
-                            }
-                            measured.push((*version, width, size));
-                            size
-                        }
-                    };
-                    // Whole dp, up: the layout rounds edges to whole dp, and a text a hair wider than
-                    // its frame would wrap.
-                    Size { width: known.width.unwrap_or(w.ceil()), height: known.height.unwrap_or(h.ceil()) }
+        taffy::compute_leaf_layout(
+            inputs,
+            style,
+            |handle: CalcHandle, basis| values::calc_value(handle.to_bits(), basis),
+            |known, available| {
+                if let (Some(width), Some(height)) = (known.width, known.height) {
+                    return Size { width, height };
                 }
-            }
-        })
+                match &content {
+                    Content::None => Size {
+                        width: known.width.unwrap_or(0.0),
+                        height: known.height.unwrap_or(0.0),
+                    },
+                    // Its own size (a ratio it keeps is its style's `aspect_ratio`, which Taffy applies).
+                    Content::Fixed { width, height } => Size {
+                        width: known.width.unwrap_or(*width),
+                        height: known.height.unwrap_or(*height),
+                    },
+                    Content::Field { width, height } => Size {
+                        width: known.width.unwrap_or(*width),
+                        height: known.height.unwrap_or(*height),
+                    },
+                    Content::Text { version, .. } => {
+                        let width = match known.width {
+                            Some(w) => Width::AtMost(w),
+                            None => match available.width {
+                                AvailableSpace::Definite(w) => Width::AtMost(w),
+                                AvailableSpace::MinContent => Width::MinContent,
+                                AvailableSpace::MaxContent => Width::MaxContent,
+                            },
+                        };
+                        let width = match width {
+                            Width::AtMost(w) => Width::AtMost((w.max(0.0) * 4.0).round() / 4.0),
+                            other => other,
+                        };
+                        let found = measured
+                            .iter()
+                            .find(|(v, w, _)| v == version && *w == width)
+                            .map(|(_, _, size)| *size);
+                        let (w, h) = match found {
+                            Some(size) => size,
+                            None => {
+                                let size = measurer.measure(view, &content, width);
+                                if measured.len() > 8 {
+                                    measured.remove(0);
+                                }
+                                measured.push((*version, width, size));
+                                size
+                            }
+                        };
+                        // Whole dp, up: the layout rounds edges to whole dp, and a text a hair wider than
+                        // its frame would wrap.
+                        Size {
+                            width: known.width.unwrap_or(w.ceil()),
+                            height: known.height.unwrap_or(h.ceil()),
+                        }
+                    }
+                }
+            },
+        )
     }
 }
 
@@ -492,7 +566,12 @@ impl taffy::LayoutBlockContainer for View<'_> {
         &self.tree.node(child_node_id).style
     }
 
-    fn compute_block_child_layout(&mut self, node_id: NodeId, inputs: LayoutInput, block_ctx: Option<&mut taffy::BlockContext<'_>>) -> LayoutOutput {
+    fn compute_block_child_layout(
+        &mut self,
+        node_id: NodeId,
+        inputs: LayoutInput,
+        block_ctx: Option<&mut taffy::BlockContext<'_>>,
+    ) -> LayoutOutput {
         self.child_layout(node_id, inputs, block_ctx)
     }
 }
@@ -582,7 +661,9 @@ fn lp(length: &Length) -> LengthPercentage {
     match length {
         Length::Px(px) => LengthPercentage::length(*px),
         Length::Percent(p) => LengthPercentage::percent(p / 100.0),
-        Length::Calc(calc) => LengthPercentage::calc(CalcHandle::from_bits(values::calc_handle(calc))),
+        Length::Calc(calc) => {
+            LengthPercentage::calc(CalcHandle::from_bits(values::calc_handle(calc)))
+        }
         _ => LengthPercentage::length(0.0),
     }
 }
@@ -591,7 +672,9 @@ fn lpa(length: &Length) -> LengthPercentageAuto {
     match length {
         Length::Px(px) => LengthPercentageAuto::length(*px),
         Length::Percent(p) => LengthPercentageAuto::percent(p / 100.0),
-        Length::Calc(calc) => LengthPercentageAuto::calc(CalcHandle::from_bits(values::calc_handle(calc))),
+        Length::Calc(calc) => {
+            LengthPercentageAuto::calc(CalcHandle::from_bits(values::calc_handle(calc)))
+        }
         _ => LengthPercentageAuto::auto(),
     }
 }
@@ -627,7 +710,12 @@ pub fn border_width(c: &Computed, side: &str) -> f32 {
 
 fn align_items(value: Option<&str>) -> Option<AlignItems> {
     let value = value?.trim().to_ascii_lowercase();
-    let value = value.replace("first baseline", "baseline").replace("last baseline", "baseline").replace("left", "start").replace("right", "end").replace("anchor-center", "center");
+    let value = value
+        .replace("first baseline", "baseline")
+        .replace("last baseline", "baseline")
+        .replace("left", "start")
+        .replace("right", "end")
+        .replace("anchor-center", "center");
     if value == "legacy" || value.starts_with("legacy ") {
         return None;
     }
@@ -636,7 +724,12 @@ fn align_items(value: Option<&str>) -> Option<AlignItems> {
 
 fn align_content(value: Option<&str>) -> Option<AlignContent> {
     let value = value?.trim().to_ascii_lowercase();
-    let value = value.replace("left", "start").replace("right", "end").replace("first baseline", "start").replace("last baseline", "end").replace("baseline", "start");
+    let value = value
+        .replace("left", "start")
+        .replace("right", "end")
+        .replace("first baseline", "start")
+        .replace("last baseline", "end")
+        .replace("baseline", "start");
     value.parse::<AlignContent>().ok()
 }
 
@@ -648,7 +741,11 @@ fn plain_units(value: &str, c: &Computed) -> String {
         if word.is_empty() {
             return;
         }
-        let keep = word.ends_with("px") || word.ends_with('%') || word.ends_with("fr") || word.parse::<f32>().is_ok() || !word.starts_with(|ch: char| ch.is_ascii_digit() || ch == '.' || ch == '-');
+        let keep = word.ends_with("px")
+            || word.ends_with('%')
+            || word.ends_with("fr")
+            || word.parse::<f32>().is_ok()
+            || !word.starts_with(|ch: char| ch.is_ascii_digit() || ch == '.' || ch == '-');
         if word.parse::<f32>().is_ok_and(|n| n == 0.0) {
             // A bare 0 is 0px (Taffy's parser wants the unit).
             out.push_str("0px");
@@ -669,7 +766,10 @@ fn plain_units(value: &str, c: &Computed) -> String {
     while at < chars.len() {
         let ch = chars[at];
         // A calc() with no percentage in it: its value in px.
-        if depth == 0 && value[value.char_indices().nth(at).map(|(i, _)| i).unwrap_or(0)..].starts_with("calc(") {
+        if depth == 0
+            && value[value.char_indices().nth(at).map(|(i, _)| i).unwrap_or(0)..]
+                .starts_with("calc(")
+        {
             flush(&mut word, &mut out);
             depth = 0;
             calc.clear();
@@ -705,7 +805,10 @@ fn plain_units(value: &str, c: &Computed) -> String {
     out
 }
 
-fn grid_tracks(value: &str, c: &Computed) -> Option<(Vec<GridTemplateComponent<String>>, Vec<Vec<String>>)> {
+fn grid_tracks(
+    value: &str,
+    c: &Computed,
+) -> Option<(Vec<GridTemplateComponent<String>>, Vec<Vec<String>>)> {
     if value.trim() == "none" {
         return Some((Vec::new(), Vec::new()));
     }
@@ -714,14 +817,19 @@ fn grid_tracks(value: &str, c: &Computed) -> Option<(Vec<GridTemplateComponent<S
         return None;
     }
     let plain = plain_units(value, c);
-    let parsed: taffy::GridTemplateTracks<String, GridTemplateComponent<String>> = match plain.parse() {
-        Ok(parsed) => parsed,
-        Err(_) => {
-            warn_once(format!("CSS grid tracks `{value}` aren't on phones yet: one column"));
-            return None;
-        }
+    let parsed: taffy::GridTemplateTracks<String, GridTemplateComponent<String>> =
+        match plain.parse() {
+            Ok(parsed) => parsed,
+            Err(_) => {
+                warn_once(format!("CSS grid tracks `{value}` aren't on phones yet: one column"));
+                return None;
+            }
+        };
+    let names = if parsed.line_names.iter().all(|names| names.is_empty()) {
+        Vec::new()
+    } else {
+        parsed.line_names
     };
-    let names = if parsed.line_names.iter().all(|names| names.is_empty()) { Vec::new() } else { parsed.line_names };
     Some((parsed.tracks, names))
 }
 
@@ -740,7 +848,15 @@ fn grid_areas(value: &str) -> Option<GridTemplateAreas<String>> {
     if value.trim() == "none" {
         return None;
     }
-    let rows: Vec<Vec<String>> = values::split(value, None).iter().map(|row| row.trim_matches(|c| c == '"' || c == '\'').split_whitespace().map(str::to_string).collect()).collect();
+    let rows: Vec<Vec<String>> = values::split(value, None)
+        .iter()
+        .map(|row| {
+            row.trim_matches(|c| c == '"' || c == '\'')
+                .split_whitespace()
+                .map(str::to_string)
+                .collect()
+        })
+        .collect();
     let row_count = rows.len() as u16;
     let column_count = rows.iter().map(Vec::len).max().unwrap_or(0) as u16;
     let mut areas: Vec<GridTemplateArea<String>> = Vec::new();
@@ -757,7 +873,13 @@ fn grid_areas(value: &str) -> Option<GridTemplateAreas<String>> {
                     area.column_start = area.column_start.min(col);
                     area.column_end = area.column_end.max(col + 1);
                 }
-                None => areas.push(GridTemplateArea { name: name.clone(), row_start: r, row_end: r + 1, column_start: col, column_end: col + 1 }),
+                None => areas.push(GridTemplateArea {
+                    name: name.clone(),
+                    row_start: r,
+                    row_end: r + 1,
+                    column_start: col,
+                    column_end: col + 1,
+                }),
             }
         }
     }
@@ -765,12 +887,23 @@ fn grid_areas(value: &str) -> Option<GridTemplateAreas<String>> {
 }
 
 fn placement(value: Option<&str>) -> GridPlacement<String> {
-    value.and_then(|value| value.trim().parse::<GridPlacement<String>>().ok()).unwrap_or(GridPlacement::Auto)
+    value
+        .and_then(|value| value.trim().parse::<GridPlacement<String>>().ok())
+        .unwrap_or(GridPlacement::Auto)
 }
 
 /// Whether a `display` is a flex or grid container's (whose children are its items, blockified).
 pub fn lays_out_items(display: &str) -> bool {
-    matches!(display, "flex" | "inline-flex" | "grid" | "inline-grid" | "table-row" | "-webkit-box" | "-webkit-inline-box")
+    matches!(
+        display,
+        "flex"
+            | "inline-flex"
+            | "grid"
+            | "inline-grid"
+            | "table-row"
+            | "-webkit-box"
+            | "-webkit-inline-box"
+    )
 }
 
 /// The Taffy style of a view, from its computed CSS (an anonymous view's is its parent's, for its
@@ -787,7 +920,9 @@ pub fn style(c: &Computed, role: Role, text_align: Option<&str>) -> Style {
     let display = c.display();
     style.display = match display {
         "none" => Display::None,
-        "flex" | "inline-flex" | "table-row" | "-webkit-box" | "-webkit-inline-box" => Display::Flex,
+        "flex" | "inline-flex" | "table-row" | "-webkit-box" | "-webkit-inline-box" => {
+            Display::Flex
+        }
         "grid" | "inline-grid" => Display::Grid,
         "flow-root" => Display::FlowRoot,
         _ => Display::Block,
@@ -809,9 +944,12 @@ pub fn style(c: &Computed, role: Role, text_align: Option<&str>) -> Style {
         "fixed" => Position::Fixed,
         _ => Position::Static,
     };
-    style.box_sizing = if c.is("box-sizing", "border-box") { BoxSizing::BorderBox } else { BoxSizing::ContentBox };
+    style.box_sizing =
+        if c.is("box-sizing", "border-box") { BoxSizing::BorderBox } else { BoxSizing::ContentBox };
     let get = |name: &str| c.length(name);
-    if matches!(style.position, Position::Relative | Position::Absolute | Position::Fixed) && !c.is("position", "sticky") {
+    if matches!(style.position, Position::Relative | Position::Absolute | Position::Fixed)
+        && !c.is("position", "sticky")
+    {
         style.inset = taffy::Rect {
             left: get("left").map(|l| lpa(&l)).unwrap_or(LengthPercentageAuto::auto()),
             right: get("right").map(|l| lpa(&l)).unwrap_or(LengthPercentageAuto::auto()),
@@ -819,7 +957,10 @@ pub fn style(c: &Computed, role: Role, text_align: Option<&str>) -> Style {
             bottom: get("bottom").map(|l| lpa(&l)).unwrap_or(LengthPercentageAuto::auto()),
         };
     }
-    style.size = Size { width: get("width").map(|l| dimension(&l)).unwrap_or(Dimension::auto()), height: get("height").map(|l| dimension(&l)).unwrap_or(Dimension::auto()) };
+    style.size = Size {
+        width: get("width").map(|l| dimension(&l)).unwrap_or(Dimension::auto()),
+        height: get("height").map(|l| dimension(&l)).unwrap_or(Dimension::auto()),
+    };
     let bound = |name: &str| match get(name) {
         Some(Length::Keyword(_)) | Some(Length::Auto) | None => LengthPercentageAuto::auto(),
         Some(length) => lpa(&length),
@@ -829,7 +970,10 @@ pub fn style(c: &Computed, role: Role, text_align: Option<&str>) -> Style {
     if let Some(ratio) = c.get("aspect-ratio") {
         let ratio = ratio.replace("auto", "");
         let ratio = match ratio.split_once('/') {
-            Some((w, h)) => values::number(w).zip(values::number(h)).filter(|(_, h)| *h > 0.0).map(|(w, h)| w / h),
+            Some((w, h)) => values::number(w)
+                .zip(values::number(h))
+                .filter(|(_, h)| *h > 0.0)
+                .map(|(w, h)| w / h),
             None => values::number(&ratio),
         };
         style.aspect_ratio = ratio.filter(|r| *r > 0.0);
@@ -837,12 +981,22 @@ pub fn style(c: &Computed, role: Role, text_align: Option<&str>) -> Style {
     let side = |prefix: &str, name: &str| get(&format!("{prefix}-{name}"));
     style.margin = taffy::Rect {
         left: side("margin", "left").map(|l| lpa(&l)).unwrap_or(LengthPercentageAuto::length(0.0)),
-        right: side("margin", "right").map(|l| lpa(&l)).unwrap_or(LengthPercentageAuto::length(0.0)),
+        right: side("margin", "right")
+            .map(|l| lpa(&l))
+            .unwrap_or(LengthPercentageAuto::length(0.0)),
         top: side("margin", "top").map(|l| lpa(&l)).unwrap_or(LengthPercentageAuto::length(0.0)),
-        bottom: side("margin", "bottom").map(|l| lpa(&l)).unwrap_or(LengthPercentageAuto::length(0.0)),
+        bottom: side("margin", "bottom")
+            .map(|l| lpa(&l))
+            .unwrap_or(LengthPercentageAuto::length(0.0)),
     };
-    let pad = |name: &str| side("padding", name).map(|l| lp(&l)).unwrap_or(LengthPercentage::length(0.0));
-    style.padding = taffy::Rect { left: pad("left"), right: pad("right"), top: pad("top"), bottom: pad("bottom") };
+    let pad =
+        |name: &str| side("padding", name).map(|l| lp(&l)).unwrap_or(LengthPercentage::length(0.0));
+    style.padding = taffy::Rect {
+        left: pad("left"),
+        right: pad("right"),
+        top: pad("top"),
+        bottom: pad("bottom"),
+    };
     style.border = taffy::Rect {
         left: LengthPercentage::length(border_width(c, "left")),
         right: LengthPercentage::length(border_width(c, "right")),
@@ -899,7 +1053,9 @@ pub fn style(c: &Computed, role: Role, text_align: Option<&str>) -> Style {
     style.gap = Size { width: gap("column-gap"), height: gap("row-gap") };
     // Grid.
     if style.display == Display::Grid {
-        if let Some((tracks, names)) = c.get("grid-template-columns").and_then(|v| grid_tracks(v, c)) {
+        if let Some((tracks, names)) =
+            c.get("grid-template-columns").and_then(|v| grid_tracks(v, c))
+        {
             style.grid_template_columns = tracks;
             style.grid_template_column_names = names;
         }
@@ -910,19 +1066,31 @@ pub fn style(c: &Computed, role: Role, text_align: Option<&str>) -> Style {
         if let Some(areas) = c.get("grid-template-areas").and_then(grid_areas) {
             style.grid_template_areas = Some(areas);
         }
-        let auto = |name: &str| c.get(name).and_then(|value| plain_units(value, c).parse::<taffy::GridAutoTracks>().ok()).map(|tracks| tracks.0);
+        let auto = |name: &str| {
+            c.get(name)
+                .and_then(|value| plain_units(value, c).parse::<taffy::GridAutoTracks>().ok())
+                .map(|tracks| tracks.0)
+        };
         if let Some(tracks) = auto("grid-auto-columns") {
             style.grid_auto_columns = tracks;
         }
         if let Some(tracks) = auto("grid-auto-rows") {
             style.grid_auto_rows = tracks;
         }
-        if let Some(flow) = c.get("grid-auto-flow").and_then(|v| v.parse::<taffy::GridAutoFlow>().ok()) {
+        if let Some(flow) =
+            c.get("grid-auto-flow").and_then(|v| v.parse::<taffy::GridAutoFlow>().ok())
+        {
             style.grid_auto_flow = flow;
         }
     }
-    style.grid_row = taffy::Line { start: placement(c.get("grid-row-start")), end: placement(c.get("grid-row-end")) };
-    style.grid_column = taffy::Line { start: placement(c.get("grid-column-start")), end: placement(c.get("grid-column-end")) };
+    style.grid_row = taffy::Line {
+        start: placement(c.get("grid-row-start")),
+        end: placement(c.get("grid-row-end")),
+    };
+    style.grid_column = taffy::Line {
+        start: placement(c.get("grid-column-start")),
+        end: placement(c.get("grid-column-end")),
+    };
     if role == Role::Line {
         style.display = Display::Flex;
         line(&mut style, text_align);
@@ -941,7 +1109,8 @@ fn line(style: &mut Style, text_align: Option<&str>) {
         "right" | "end" | "-webkit-right" => AlignContent::END,
         _ => AlignContent::START,
     };
-    style.gap = Size { width: LengthPercentage::length(0.0), height: LengthPercentage::length(0.0) };
+    style.gap =
+        Size { width: LengthPercentage::length(0.0), height: LengthPercentage::length(0.0) };
 }
 
 #[cfg(test)]
@@ -995,7 +1164,9 @@ mod tests {
 
     #[test]
     fn css_maps_to_taffy() {
-        let c = computed("display: flex; flex-direction: column; gap: 8px 4px; padding: 1rem 2px; margin: 0 auto; width: calc(100% - 2rem); max-width: 30rem; position: relative; top: 4px; box-sizing: border-box; flex: 1; align-items: center; justify-content: space-between; border: 2px solid red; overflow: hidden auto;");
+        let c = computed(
+            "display: flex; flex-direction: column; gap: 8px 4px; padding: 1rem 2px; margin: 0 auto; width: calc(100% - 2rem); max-width: 30rem; position: relative; top: 4px; box-sizing: border-box; flex: 1; align-items: center; justify-content: space-between; border: 2px solid red; overflow: hidden auto;",
+        );
         let s = style(&c, Role::Element, None);
         assert_eq!(s.display, Display::Flex);
         assert_eq!(s.flex_direction, FlexDirection::Column);
@@ -1013,11 +1184,21 @@ mod tests {
         assert_eq!(s.justify_content, AlignContent::SPACE_BETWEEN);
         assert_eq!(s.border.left, LengthPercentage::length(2.0));
         assert_eq!(s.overflow, Point { x: Overflow::Hidden, y: Overflow::Scroll });
-        let g = style(&computed("display: grid; grid-template-columns: repeat(auto-fill, minmax(12rem, 1fr)); grid-template-areas: 'a a' 'b c'; grid-area: b;"), Role::Element, None);
+        let g = style(
+            &computed(
+                "display: grid; grid-template-columns: repeat(auto-fill, minmax(12rem, 1fr)); grid-template-areas: 'a a' 'b c'; grid-area: b;",
+            ),
+            Role::Element,
+            None,
+        );
         assert_eq!(g.display, Display::Grid);
         assert_eq!(g.grid_template_columns.len(), 1);
         assert!(g.grid_template_columns[0].is_auto_repetition());
-        let two = style(&computed("display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)) [end];"), Role::Element, None);
+        let two = style(
+            &computed("display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)) [end];"),
+            Role::Element,
+            None,
+        );
         assert_eq!(two.grid_template_columns.len(), 1, "minmax(0, …): a bare 0 read");
         let areas = g.grid_template_areas.as_ref().expect("areas");
         assert_eq!((areas.row_count, areas.column_count), (2, 2));
@@ -1031,13 +1212,31 @@ mod tests {
     #[test]
     fn block_flex_grid_and_absolute() {
         let mut tree = Tree::default();
-        let root_style = style(&computed("display: block; padding: 10px; position: relative;"), Role::Element, None);
+        let root_style = style(
+            &computed("display: block; padding: 10px; position: relative;"),
+            Role::Element,
+            None,
+        );
         let row = style(&computed("display: flex; gap: 10px;"), Role::Element, None);
         let item = style(&computed("flex: 1; height: 20px;"), Role::Element, None);
-        let grid = style(&computed("display: grid; grid-template-columns: 1fr 2fr; gap: 6px;"), Role::Element, None);
+        let grid = style(
+            &computed("display: grid; grid-template-columns: 1fr 2fr; gap: 6px;"),
+            Role::Element,
+            None,
+        );
         let cell = style(&computed("height: 10px;"), Role::Element, None);
-        let badge = style(&computed("position: absolute; top: 0; right: 0; width: 8px; height: 8px;"), Role::Element, None);
-        let text = Content::Text { version: 1, chars: vec![5, 5, 5, 5], font_size: 16.0, line_height: 20.0, nowrap: false };
+        let badge = style(
+            &computed("position: absolute; top: 0; right: 0; width: 8px; height: 8px;"),
+            Role::Element,
+            None,
+        );
+        let text = Content::Text {
+            version: 1,
+            chars: vec![5, 5, 5, 5],
+            font_size: 16.0,
+            line_height: 20.0,
+            nowrap: false,
+        };
         let plain = style(&computed("display: block;"), Role::Element, None);
         let none = Content::None;
         let wants: Vec<(u64, Want)> = vec![
@@ -1060,20 +1259,48 @@ mod tests {
         assert_eq!(f[3], [95.0, 0.0, 85.0, 20.0]);
         assert_eq!(f[5], [0.0, 0.0, 58.0, 10.0]);
         assert_eq!(f[6], [64.0, 0.0, 116.0, 10.0]);
-        assert_eq!(f[7], [192.0, 0.0, 8.0, 8.0], "absolute: in its containing block, its top right corner");
-        assert_eq!(f[8], [10.0, 40.0, 180.0, 40.0], "four five-letter words at 8 px a letter wrap onto two lines of 180");
+        assert_eq!(
+            f[7],
+            [192.0, 0.0, 8.0, 8.0],
+            "absolute: in its containing block, its top right corner"
+        );
+        assert_eq!(
+            f[8],
+            [10.0, 40.0, 180.0, 40.0],
+            "four five-letter words at 8 px a letter wrap onto two lines of 180"
+        );
     }
 
     #[test]
     fn a_field_and_its_button_share_a_wrapping_row() {
         let mut tree = Tree::default();
-        let row = style(&computed("display: flex; flex-wrap: wrap; align-items: flex-end; gap: 12px; width: 372px;"), Role::Element, None);
+        let row = style(
+            &computed(
+                "display: flex; flex-wrap: wrap; align-items: flex-end; gap: 12px; width: 372px;",
+            ),
+            Role::Element,
+            None,
+        );
         let grow = style(&computed("flex: 1 1 240px;"), Role::Element, None);
-        let mut input = style(&computed("display: inline-block; box-sizing: border-box; padding: 10px 12px; border: 1.5px solid red; width: 100%;"), Role::Element, None);
+        let mut input = style(
+            &computed(
+                "display: inline-block; box-sizing: border-box; padding: 10px 12px; border: 1.5px solid red; width: 100%;",
+            ),
+            Role::Element,
+            None,
+        );
         input.item_is_compressible_replaced = true;
-        let button = style(&computed("display: inline-flex; padding: 0 18px; height: 40px;"), Role::Element, None);
+        let button = style(
+            &computed("display: inline-flex; padding: 0 18px; height: 40px;"),
+            Role::Element,
+            None,
+        );
         let label = style(&computed("display: block;"), Role::Element, None);
-        let (field, none, text) = (Content::Fixed { width: 160.0, height: 17.0 }, Content::None, Content::Fixed { width: 70.0, height: 20.0 });
+        let (field, none, text) = (
+            Content::Fixed { width: 160.0, height: 17.0 },
+            Content::None,
+            Content::Fixed { width: 70.0, height: 20.0 },
+        );
         let wants: Vec<(u64, Want)> = vec![
             (1, Want { style: &row, children: &[2, 4], content: &none, same: false }),
             (2, Want { style: &grow, children: &[3], content: &none, same: false }),
@@ -1083,17 +1310,38 @@ mod tests {
         ];
         tree.sync(1, wants.into_iter());
         tree.compute(1, 412.0, 800.0, &mut Rough);
-        assert_eq!(frames(&tree, &[2, 3, 4, 5]), vec![[0.0, 0.0, 254.0, 40.0], [0.0, 0.0, 254.0, 40.0], [266.0, 0.0, 106.0, 40.0], [18.0, 0.0, 70.0, 40.0]]);
+        assert_eq!(
+            frames(&tree, &[2, 3, 4, 5]),
+            vec![
+                [0.0, 0.0, 254.0, 40.0],
+                [0.0, 0.0, 254.0, 40.0],
+                [266.0, 0.0, 106.0, 40.0],
+                [18.0, 0.0, 70.0, 40.0]
+            ]
+        );
     }
 
     #[test]
     fn a_flex_item_that_holds_a_long_text_fits_its_room() {
         let mut tree = Tree::default();
-        let column = style(&computed("display: flex; flex-direction: column; align-items: flex-start; width: 372px;"), Role::Element, None);
-        let alert = style(&computed("display: flex; gap: 8px; padding: 10px 12px;"), Role::Element, None);
+        let column = style(
+            &computed(
+                "display: flex; flex-direction: column; align-items: flex-start; width: 372px;",
+            ),
+            Role::Element,
+            None,
+        );
+        let alert =
+            style(&computed("display: flex; gap: 8px; padding: 10px 12px;"), Role::Element, None);
         let icon = style(&computed("width: 19px; height: 19px; flex: none;"), Role::Element, None);
         let block = style(&computed("display: block;"), Role::Element, None);
-        let text = Content::Text { version: 1, chars: vec![9, 5, 5, 4, 2, 4, 8, 4, 3, 2, 5], font_size: 16.0, line_height: 20.0, nowrap: false };
+        let text = Content::Text {
+            version: 1,
+            chars: vec![9, 5, 5, 4, 2, 4, 8, 4, 3, 2, 5],
+            font_size: 16.0,
+            line_height: 20.0,
+            nowrap: false,
+        };
         let none = Content::None;
         let wants: Vec<(u64, Want)> = vec![
             (1, Want { style: &column, children: &[2], content: &none, same: false }),
@@ -1113,7 +1361,11 @@ mod tests {
     fn aspect_ratio_holds_for_grids_too() {
         let mut tree = Tree::default();
         let root = style(&computed("display: block; width: 180px;"), Role::Element, None);
-        let grid = style(&computed("display: grid; aspect-ratio: 9 / 13; place-items: center;"), Role::Element, None);
+        let grid = style(
+            &computed("display: grid; aspect-ratio: 9 / 13; place-items: center;"),
+            Role::Element,
+            None,
+        );
         let block = style(&computed("display: block; aspect-ratio: 9 / 13;"), Role::Element, None);
         let play = style(&computed("width: 52px; height: 52px;"), Role::Element, None);
         let none = Content::None;
@@ -1125,6 +1377,9 @@ mod tests {
         ];
         tree.sync(1, wants.into_iter());
         tree.compute(1, 400.0, 800.0, &mut Rough);
-        assert_eq!(frames(&tree, &[2, 3, 4]), vec![[0.0, 0.0, 180.0, 260.0], [64.0, 104.0, 52.0, 52.0], [0.0, 260.0, 180.0, 260.0]]);
+        assert_eq!(
+            frames(&tree, &[2, 3, 4]),
+            vec![[0.0, 0.0, 180.0, 260.0], [64.0, 104.0, 52.0, 52.0], [0.0, 260.0, 180.0, 260.0]]
+        );
     }
 }

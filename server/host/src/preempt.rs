@@ -63,7 +63,8 @@ thread_local! {
 static SLOTS: Mutex<Vec<&'static Slot>> = Mutex::new(Vec::new());
 
 /// The executable's own code: its executable segments, [low, high) each ((0, 0) for none).
-static CODE: [(AtomicUsize, AtomicUsize); 4] = [const { (AtomicUsize::new(0), AtomicUsize::new(0)) }; 4];
+static CODE: [(AtomicUsize, AtomicUsize); 4] =
+    [const { (AtomicUsize::new(0), AtomicUsize::new(0)) }; 4];
 
 static WATCHDOG: OnceLock<Thread> = OnceLock::new();
 /// Whether the watchdog sleeps until a deadline is set (none was, the last time it looked).
@@ -87,7 +88,10 @@ pub fn start() {
     let _ = epoch();
     let found = executable_code();
     if found.is_empty() {
-        crate::logging::warn("rocx server: the executable's code wasn't found: a time limit cuts a call off only at an effect that waits", &[]);
+        crate::logging::warn(
+            "rocx server: the executable's code wasn't found: a time limit cuts a call off only at an effect that waits",
+            &[],
+        );
         return;
     }
     for ((low, high), (into_low, into_high)) in found.iter().zip(CODE.iter()) {
@@ -110,7 +114,11 @@ pub fn start() {
 
 /// Gives this thread (one of Roc's, starting) its slot.
 pub fn register() {
-    let slot: &'static Slot = Box::leak(Box::new(Slot { deadline: AtomicU64::new(0), pending: AtomicBool::new(false), thread: unsafe { libc::pthread_self() } as usize }));
+    let slot: &'static Slot = Box::leak(Box::new(Slot {
+        deadline: AtomicU64::new(0),
+        pending: AtomicBool::new(false),
+        thread: unsafe { libc::pthread_self() } as usize,
+    }));
     SLOT.with(|this| this.set(slot));
     IN_ROC.with(|in_roc| in_roc.set(false));
     SLOTS.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).push(slot);
@@ -214,11 +222,17 @@ fn watch() {
             next = Some(next.map_or(wake, |next| next.min(wake)));
         }
         match next {
-            Some(wake) => std::thread::park_timeout(Duration::from_nanos(wake.saturating_sub(now)).min(MOST_ASLEEP)),
+            Some(wake) => std::thread::park_timeout(
+                Duration::from_nanos(wake.saturating_sub(now)).min(MOST_ASLEEP),
+            ),
             None => {
                 IDLE.store(true, Ordering::SeqCst);
                 // A deadline set since the look above, before IDLE was: it didn't wake this.
-                let set = SLOTS.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).iter().any(|slot| slot.deadline.load(Ordering::SeqCst) != 0);
+                let set = SLOTS
+                    .lock()
+                    .unwrap_or_else(|poisoned| poisoned.into_inner())
+                    .iter()
+                    .any(|slot| slot.deadline.load(Ordering::SeqCst) != 0);
                 if !set {
                     std::thread::park();
                 }
@@ -337,7 +351,8 @@ fn executable_code() -> Vec<(usize, usize)> {
                     found.push((low, low + segment.vmsize as usize));
                 }
             }
-            command = (command as *const u8).add((*command).cmdsize as usize) as *const libc::load_command;
+            command = (command as *const u8).add((*command).cmdsize as usize)
+                as *const libc::load_command;
         }
     }
     found.truncate(CODE.len());
@@ -352,7 +367,11 @@ fn executable_code() -> Vec<(usize, usize)> {
         code: Vec<(usize, usize)>,
         seen: bool,
     }
-    unsafe extern "C" fn each(info: *mut libc::dl_phdr_info, _: libc::size_t, data: *mut libc::c_void) -> libc::c_int {
+    unsafe extern "C" fn each(
+        info: *mut libc::dl_phdr_info,
+        _: libc::size_t,
+        data: *mut libc::c_void,
+    ) -> libc::c_int {
         let found = unsafe { &mut *(data as *mut Found) };
         // The executable is the first object listed.
         if found.seen {
@@ -362,7 +381,10 @@ fn executable_code() -> Vec<(usize, usize)> {
         let info = unsafe { &*info };
         for index in 0..info.dlpi_phnum as usize {
             let header = unsafe { &*info.dlpi_phdr.add(index) };
-            if header.p_type == libc::PT_LOAD && header.p_flags & libc::PF_X != 0 && header.p_memsz > 0 {
+            if header.p_type == libc::PT_LOAD
+                && header.p_flags & libc::PF_X != 0
+                && header.p_memsz > 0
+            {
                 let low = info.dlpi_addr as usize + header.p_vaddr as usize;
                 found.code.push((low, low + header.p_memsz as usize));
             }

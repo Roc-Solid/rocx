@@ -15,7 +15,13 @@ pub(crate) struct Template {
 /// in the markup's order (`None` where a part goes), the text written in the file, a slot.
 pub(super) enum Skel {
     Text(Rc<str>),
-    Element { tag: Rc<str>, written: Vec<(Rc<str>, Rc<str>)>, attrs: Vec<Option<Vec<Value>>>, parts: bool, children: Vec<Skel> },
+    Element {
+        tag: Rc<str>,
+        written: Vec<(Rc<str>, Rc<str>)>,
+        attrs: Vec<Option<Vec<Value>>>,
+        parts: bool,
+        children: Vec<Skel>,
+    },
     Slot,
 }
 
@@ -30,12 +36,20 @@ pub(super) fn compile(dom: &mut Dom, node: &Value) -> Skel {
                 .into_iter()
                 .flatten()
                 .filter_map(Value::as_array)
-                .map(|attr| (attr.first().and_then(Value::as_str) != Some("?")).then(|| attr.clone()))
+                .map(|attr| {
+                    (attr.first().and_then(Value::as_str) != Some("?")).then(|| attr.clone())
+                })
                 .collect();
-            let field = |attr: &Vec<Value>, at: usize| attr.get(at).and_then(Value::as_str).unwrap_or("").to_string();
+            let field = |attr: &Vec<Value>, at: usize| {
+                attr.get(at).and_then(Value::as_str).unwrap_or("").to_string()
+            };
             let written: Vec<&Vec<Value>> = attrs.iter().flatten().collect();
             // The classes first, then the others, as `fill` sets them.
-            let classes: Vec<String> = written.iter().filter(|attr| field(attr, 1) == "class").map(|attr| field(attr, 2)).collect();
+            let classes: Vec<String> = written
+                .iter()
+                .filter(|attr| field(attr, 1) == "class")
+                .map(|attr| field(attr, 2))
+                .collect();
             let mut shared = Vec::new();
             if !classes.is_empty() {
                 shared.push((dom.name("class"), Rc::from(classes.join(" "))));
@@ -69,7 +83,13 @@ enum Slot<'a> {
 /// and copied on the page at once (a CLONE op, its markup sent the first time: TEMPLATE), then each
 /// slot filled in its parts' order, an element's attribute parts as `element` sets and binds them,
 /// a child built where its placeholder was.
-pub(super) fn instantiate(id: usize, template: &Template, parts: &[Value], owner: Option<u64>, scope: &Scope) -> NodeId {
+pub(super) fn instantiate(
+    id: usize,
+    template: &Template,
+    parts: &[Value],
+    owner: Option<u64>,
+    scope: &Scope,
+) -> NodeId {
     let mut slots = Vec::new();
     let root = with(|engine| {
         if engine.dom.records() && !engine.dom.template_sent(id) {
@@ -95,10 +115,18 @@ pub(super) fn instantiate(id: usize, template: &Template, parts: &[Value], owner
                                 // leaves it out.
                                 if names::named_kind(kind) && !names::plain_attribute(name) {
                                     with(|engine| {
-                                        let what = format!("{name} on <{}>", engine.dom.tag(element).unwrap_or(""));
-                                        engine.warn_once(&format!("d079 {what}"), &names::refusal(&what));
+                                        let what = format!(
+                                            "{name} on <{}>",
+                                            engine.dom.tag(element).unwrap_or("")
+                                        );
+                                        engine.warn_once(
+                                            &format!("d079 {what}"),
+                                            &names::refusal(&what),
+                                        );
                                         if kind.len() == 2 {
-                                            engine.release_kept(part.get(2).and_then(Value::as_u64).unwrap_or(0));
+                                            engine.release_kept(
+                                                part.get(2).and_then(Value::as_u64).unwrap_or(0),
+                                            );
                                         }
                                     });
                                 } else {
@@ -130,7 +158,12 @@ pub(super) fn instantiate(id: usize, template: &Template, parts: &[Value], owner
 /// text written in the file (but empty text, which markup can't hold), and a placeholder comment
 /// where each other child goes; each node in document order (`nodes`), each slot in its parts'
 /// order (`slots`).
-fn skeletal<'a>(dom: &mut Dom, node: &'a Skel, nodes: &mut Vec<NodeId>, slots: &mut Vec<Slot<'a>>) -> Option<NodeId> {
+fn skeletal<'a>(
+    dom: &mut Dom,
+    node: &'a Skel,
+    nodes: &mut Vec<NodeId>,
+    slots: &mut Vec<Slot<'a>>,
+) -> Option<NodeId> {
     match node {
         Skel::Text(text) => {
             if text.is_empty() {
@@ -171,11 +204,24 @@ pub(super) fn template_html(node: &Value, out: &mut String) {
         Some("s") => html::escape(node.get("v").and_then(Value::as_str).unwrap_or(""), out),
         Some("e") => {
             let tag = node.get("tag").and_then(Value::as_str).unwrap_or("div");
-            let written: Vec<&Vec<Value>> = node.get("a").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_array).filter(|attr| attr.first().and_then(Value::as_str) != Some("?")).collect();
-            let field = |attr: &Vec<Value>, at: usize| attr.get(at).and_then(Value::as_str).unwrap_or("").to_string();
+            let written: Vec<&Vec<Value>> = node
+                .get("a")
+                .and_then(Value::as_array)
+                .into_iter()
+                .flatten()
+                .filter_map(Value::as_array)
+                .filter(|attr| attr.first().and_then(Value::as_str) != Some("?"))
+                .collect();
+            let field = |attr: &Vec<Value>, at: usize| {
+                attr.get(at).and_then(Value::as_str).unwrap_or("").to_string()
+            };
             out.push('<');
             out.push_str(tag);
-            let classes: Vec<String> = written.iter().filter(|attr| field(attr, 1) == "class").map(|attr| field(attr, 2)).collect();
+            let classes: Vec<String> = written
+                .iter()
+                .filter(|attr| field(attr, 1) == "class")
+                .map(|attr| field(attr, 2))
+                .collect();
             if !classes.is_empty() {
                 out.push_str(" class=\"");
                 html::escape(&classes.join(" "), out);
@@ -192,7 +238,22 @@ pub(super) fn template_html(node: &Value, out: &mut String) {
                 }
             }
             out.push('>');
-            if matches!(tag, "area" | "base" | "br" | "col" | "embed" | "hr" | "img" | "input" | "link" | "meta" | "source" | "track" | "wbr") {
+            if matches!(
+                tag,
+                "area"
+                    | "base"
+                    | "br"
+                    | "col"
+                    | "embed"
+                    | "hr"
+                    | "img"
+                    | "input"
+                    | "link"
+                    | "meta"
+                    | "source"
+                    | "track"
+                    | "wbr"
+            ) {
                 return;
             }
             for child in children(node) {

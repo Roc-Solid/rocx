@@ -79,7 +79,11 @@ pub struct Ready {
 impl Ready {
     /// `srcset`'s value: each copy's URL and width.
     pub fn srcset(&self) -> String {
-        self.widths.iter().map(|w| format!("{URL_PREFIX}{}-{w}.webp {w}w", self.hash)).collect::<Vec<_>>().join(", ")
+        self.widths
+            .iter()
+            .map(|w| format!("{URL_PREFIX}{}-{w}.webp {w}w", self.hash))
+            .collect::<Vec<_>>()
+            .join(", ")
     }
 }
 
@@ -142,7 +146,12 @@ pub struct Config {
 }
 
 impl Config {
-    pub fn new(dir: Option<PathBuf>, max_mb: Option<u64>, static_dirs: Vec<PathBuf>, wait: bool) -> Config {
+    pub fn new(
+        dir: Option<PathBuf>,
+        max_mb: Option<u64>,
+        static_dirs: Vec<PathBuf>,
+        wait: bool,
+    ) -> Config {
         let cores = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(2);
         Config {
             dir: dir.unwrap_or_else(|| PathBuf::from("data/images")),
@@ -176,7 +185,8 @@ pub fn start(config: Config, routes: RouteReader) {
     let queue = Arc::new(Mutex::new(queue));
     for n in 0..config.workers {
         let queue = Arc::clone(&queue);
-        let _ = std::thread::Builder::new().name(format!("rocx-images-{n}")).spawn(move || work(queue));
+        let _ =
+            std::thread::Builder::new().name(format!("rocx-images-{n}")).spawn(move || work(queue));
     }
     let _ = std::thread::Builder::new().name("rocx-images-sweep".into()).spawn(|| {
         loop {
@@ -214,7 +224,10 @@ pub fn lookup(src: &str) -> Option<Ready> {
         },
         None => false,
     };
-    let known = state.sources.get(&path).and_then(|s| if current && s.failed.is_some() { None } else { s.hash.clone() });
+    let known = state
+        .sources
+        .get(&path)
+        .and_then(|s| if current && s.failed.is_some() { None } else { s.hash.clone() });
     let failed = current && state.sources.get(&path).is_some_and(|s| s.failed.is_some());
     // A file that changed is a photo not known yet (the old copies aren't its); a route's answer
     // past its time keeps its copies while it is read again.
@@ -257,7 +270,8 @@ pub fn wait(src: &str) -> Option<Ready> {
     drop(guard);
     let mut guard = STATE.lock().unwrap();
     let state = guard.as_mut()?;
-    let hash = state.sources.get(&path).filter(|s| s.failed.is_none()).and_then(|s| s.hash.clone())?;
+    let hash =
+        state.sources.get(&path).filter(|s| s.failed.is_none()).and_then(|s| s.hash.clone())?;
     state.photos.get(&hash).map(|photo| photo.ready.clone())
 }
 
@@ -283,7 +297,9 @@ pub fn source_path(src: &str) -> Option<String> {
     if !path.starts_with('/') || path.starts_with("//") || path.contains('\\') {
         return None;
     }
-    if path.split('/').any(|segment| segment == ".." || segment == ".") || path.starts_with(URL_PREFIX) {
+    if path.split('/').any(|segment| segment == ".." || segment == ".")
+        || path.starts_with(URL_PREFIX)
+    {
         return None;
     }
     Some(path.to_string())
@@ -315,7 +331,8 @@ pub fn height_at(width: u32, height: u32, at: u32) -> u32 {
 fn seen(state: &State, path: &str) -> Option<Seen> {
     let file = static_file(&state.static_dirs, path)?;
     let meta = fs::metadata(file).ok()?;
-    meta.is_file().then(|| Seen::File(meta.len(), meta.modified().unwrap_or(SystemTime::UNIX_EPOCH)))
+    meta.is_file()
+        .then(|| Seen::File(meta.len(), meta.modified().unwrap_or(SystemTime::UNIX_EPOCH)))
 }
 
 /// What a source is now, for a failure that didn't say (a panic).
@@ -340,7 +357,8 @@ fn work(queue: Arc<Mutex<Receiver<String>>>) {
             Ok(path) => path,
             Err(_) => return,
         };
-        let outcome = std::panic::catch_unwind(|| make_source(&path)).unwrap_or_else(|_| Err((seen_now(&path), "the image library panicked".into())));
+        let outcome = std::panic::catch_unwind(|| make_source(&path))
+            .unwrap_or_else(|_| Err((seen_now(&path), "the image library panicked".into())));
         let mut guard = STATE.lock().unwrap();
         if let Some(state) = guard.as_mut() {
             state.queued.remove(&path);
@@ -360,7 +378,9 @@ fn work(queue: Arc<Mutex<Receiver<String>>>) {
                     state.sources.insert(path, Source { seen, hash: Some(hash), failed: None });
                 }
                 Err((seen, why)) => {
-                    eprintln!("rocx server: enhanced:src {path}: {why}; its page keeps the original");
+                    eprintln!(
+                        "rocx server: enhanced:src {path}: {why}; its page keeps the original"
+                    );
                     let _ = fs::remove_file(state.dir.join(source_name(&path)));
                     state.sources.insert(path, Source { seen, hash: None, failed: Some(why) });
                 }
@@ -381,12 +401,15 @@ struct Made {
 fn make_source(path: &str) -> Result<(Seen, Made), (Seen, String)> {
     let (dir, static_dirs) = {
         let guard = STATE.lock().unwrap();
-        let state = guard.as_ref().ok_or((Seen::Route(Instant::now()), "the server stopped".to_string()))?;
+        let state = guard
+            .as_ref()
+            .ok_or((Seen::Route(Instant::now()), "the server stopped".to_string()))?;
         (state.dir.clone(), state.static_dirs.clone())
     };
     let (seen, bytes) = match static_file(&static_dirs, path) {
         Some(file) => {
-            let meta = fs::metadata(&file).map_err(|e| (Seen::Route(Instant::now()), e.to_string()))?;
+            let meta =
+                fs::metadata(&file).map_err(|e| (Seen::Route(Instant::now()), e.to_string()))?;
             let seen = Seen::File(meta.len(), meta.modified().unwrap_or(SystemTime::UNIX_EPOCH));
             if meta.len() > MAX_SOURCE_BYTES as u64 {
                 return Err((seen, format!("over {} MiB", MAX_SOURCE_BYTES / 1024 / 1024)));
@@ -435,7 +458,9 @@ pub struct Copies {
 /// Decodes a JPEG, PNG or WebP, turns it upright (its EXIF orientation), and makes its copies.
 pub fn make(bytes: &[u8]) -> Result<Copies, String> {
     use image::{ImageDecoder, ImageFormat, ImageReader};
-    let mut reader = ImageReader::new(std::io::Cursor::new(bytes)).with_guessed_format().map_err(|e| e.to_string())?;
+    let mut reader = ImageReader::new(std::io::Cursor::new(bytes))
+        .with_guessed_format()
+        .map_err(|e| e.to_string())?;
     match reader.format() {
         Some(ImageFormat::Jpeg | ImageFormat::Png | ImageFormat::WebP) => {}
         Some(other) => return Err(format!("{other:?} isn't a JPEG, PNG or WebP")),
@@ -457,13 +482,21 @@ pub fn make(bytes: &[u8]) -> Result<Copies, String> {
     image.apply_orientation(orientation);
     let (width, height) = (image.width(), image.height());
     let alpha = image.color().has_alpha();
-    let pixels = if alpha { image::DynamicImage::ImageRgba8(image.to_rgba8()) } else { image::DynamicImage::ImageRgb8(image.to_rgb8()) };
+    let pixels = if alpha {
+        image::DynamicImage::ImageRgba8(image.to_rgba8())
+    } else {
+        image::DynamicImage::ImageRgb8(image.to_rgb8())
+    };
     drop(image);
     let mut copies = Vec::new();
     for at in widths(width) {
         let at_height = height_at(width, height, at);
         let resized = resize(&pixels, at, at_height)?;
-        let encoder = if alpha { webp::Encoder::from_rgba(&resized, at, at_height) } else { webp::Encoder::from_rgb(&resized, at, at_height) };
+        let encoder = if alpha {
+            webp::Encoder::from_rgba(&resized, at, at_height)
+        } else {
+            webp::Encoder::from_rgb(&resized, at, at_height)
+        };
         let encoded = encoder.encode_simple(false, QUALITY).map_err(|e| format!("WebP: {e:?}"))?;
         copies.push((at, encoded.to_vec()));
     }
@@ -476,7 +509,11 @@ fn resize(pixels: &image::DynamicImage, width: u32, height: u32) -> Result<Vec<u
     if pixels.width() == width && pixels.height() == height {
         return Ok(pixels.as_bytes().to_vec());
     }
-    let kind = if pixels.color().has_alpha() { fast_image_resize::PixelType::U8x4 } else { fast_image_resize::PixelType::U8x3 };
+    let kind = if pixels.color().has_alpha() {
+        fast_image_resize::PixelType::U8x4
+    } else {
+        fast_image_resize::PixelType::U8x3
+    };
     let mut into = Image::new(width, height, kind);
     let options = ResizeOptions::new().resize_alg(ResizeAlg::Convolution(FilterType::Lanczos3));
     Resizer::new().resize(pixels, &mut into, &options).map_err(|e| e.to_string())?;
@@ -504,7 +541,11 @@ fn write(dir: &Path, hash: &str, made: &Copies) -> Result<Photo, String> {
     let txt = describe(made.width, made.height, &widths);
     put(&format!("{hash}.txt"), txt.as_bytes())?;
     bytes += txt.len() as u64;
-    Ok(Photo { ready: Ready { hash: hash.to_string(), width: made.width, height: made.height, widths }, bytes, used: SystemTime::now() })
+    Ok(Photo {
+        ready: Ready { hash: hash.to_string(), width: made.width, height: made.height, widths },
+        bytes,
+        used: SystemTime::now(),
+    })
 }
 
 /// A `.txt`: `<width> <height> <copy width> …`.
@@ -546,7 +587,11 @@ fn read_dir(state: &mut State) {
     let mut kept: HashSet<String> = HashSet::new();
     for (hash, used) in described {
         let txt = format!("{hash}.txt");
-        let Some((width, height, widths)) = fs::read_to_string(state.dir.join(&txt)).ok().as_deref().and_then(read_description) else { continue };
+        let Some((width, height, widths)) =
+            fs::read_to_string(state.dir.join(&txt)).ok().as_deref().and_then(read_description)
+        else {
+            continue;
+        };
         let names: Vec<String> = widths.iter().map(|w| format!("{hash}-{w}.webp")).collect();
         if !names.iter().all(|n| files.contains_key(n)) {
             continue;
@@ -555,7 +600,10 @@ fn read_dir(state: &mut State) {
         kept.insert(txt);
         kept.extend(names);
         state.total += bytes;
-        state.photos.insert(hash.clone(), Photo { ready: Ready { hash, width, height, widths }, bytes, used });
+        state.photos.insert(
+            hash.clone(),
+            Photo { ready: Ready { hash, width, height, widths }, bytes, used },
+        );
     }
     for name in files.keys() {
         if !kept.contains(name) && (name.ends_with(".webp") || name.ends_with(".txt")) {
@@ -566,7 +614,9 @@ fn read_dir(state: &mut State) {
     for name in files.keys().filter(|name| name.ends_with(".src")) {
         let file = state.dir.join(name);
         match fs::read_to_string(&file).ok().as_deref().and_then(read_source) {
-            Some((path, hash, seen)) if state.photos.contains_key(&hash) && source_name(&path) == *name => {
+            Some((path, hash, seen))
+                if state.photos.contains_key(&hash) && source_name(&path) == *name =>
+            {
                 state.sources.insert(path, Source { seen, hash: Some(hash), failed: None });
             }
             _ => {
@@ -587,13 +637,18 @@ fn source_name(path: &str) -> String {
 /// then its path), to a file of its own first, renamed into its place.
 fn record(dir: &Path, path: &str, hash: &str, seen: &Seen) {
     let kind = match seen {
-        Seen::File(length, modified) => format!("file {length} {}", modified.duration_since(SystemTime::UNIX_EPOCH).unwrap_or_default().as_nanos()),
+        Seen::File(length, modified) => format!(
+            "file {length} {}",
+            modified.duration_since(SystemTime::UNIX_EPOCH).unwrap_or_default().as_nanos()
+        ),
         Seen::Route(_) => "route".to_string(),
     };
     let name = source_name(path);
     let tmp = dir.join(".tmp");
     let part = tmp.join(&name);
-    if fs::create_dir_all(&tmp).is_ok() && fs::write(&part, format!("{hash}\n{kind}\n{path}\n")).is_ok() {
+    if fs::create_dir_all(&tmp).is_ok()
+        && fs::write(&part, format!("{hash}\n{kind}\n{path}\n")).is_ok()
+    {
         let _ = fs::rename(&part, dir.join(name));
     }
 }
@@ -606,11 +661,17 @@ fn read_source(text: &str) -> Option<(String, String, Seen)> {
     let kind = lines.next()?;
     let path = lines.next()?.to_string();
     let seen = match kind.split_whitespace().collect::<Vec<_>>().as_slice() {
-        ["file", length, nanos] => Seen::File(length.parse().ok()?, SystemTime::UNIX_EPOCH + Duration::from_nanos(nanos.parse().ok()?)),
-        ["route"] => Seen::Route(Instant::now().checked_sub(ROUTE_FRESH).unwrap_or_else(Instant::now)),
+        ["file", length, nanos] => Seen::File(
+            length.parse().ok()?,
+            SystemTime::UNIX_EPOCH + Duration::from_nanos(nanos.parse().ok()?),
+        ),
+        ["route"] => {
+            Seen::Route(Instant::now().checked_sub(ROUTE_FRESH).unwrap_or_else(Instant::now))
+        }
         _ => return None,
     };
-    (hash.len() == 16 && source_path(&path).as_deref() == Some(path.as_str())).then_some((path, hash, seen))
+    (hash.len() == 16 && source_path(&path).as_deref() == Some(path.as_str()))
+        .then_some((path, hash, seen))
 }
 
 /// Writes down that a page used a photo: its `.txt`'s modification time.
@@ -622,7 +683,12 @@ fn touch(dir: &Path, hash: &str, now: SystemTime) {
 
 /// Removes the photos no page used for `MAX_AGE`, then the least recently used while over the size.
 fn sweep(state: &mut State, now: SystemTime) {
-    let old: Vec<String> = state.photos.iter().filter(|(_, p)| now.duration_since(p.used).unwrap_or_default() > MAX_AGE).map(|(h, _)| h.clone()).collect();
+    let old: Vec<String> = state
+        .photos
+        .iter()
+        .filter(|(_, p)| now.duration_since(p.used).unwrap_or_default() > MAX_AGE)
+        .map(|(h, _)| h.clone())
+        .collect();
     for hash in old {
         remove(state, &hash);
     }
@@ -632,7 +698,12 @@ fn sweep(state: &mut State, now: SystemTime) {
 /// Removes the least recently used photos while the directory is over its size, never `keep`.
 fn over_size(state: &mut State, keep: Option<&str>) {
     while state.total > state.max_bytes {
-        let oldest = state.photos.iter().filter(|(h, _)| Some(h.as_str()) != keep).min_by_key(|(_, p)| p.used).map(|(h, _)| h.clone());
+        let oldest = state
+            .photos
+            .iter()
+            .filter(|(h, _)| Some(h.as_str()) != keep)
+            .min_by_key(|(_, p)| p.used)
+            .map(|(h, _)| h.clone());
         match oldest {
             Some(hash) => remove(state, &hash),
             None => return,
@@ -704,7 +775,9 @@ mod tests {
     }
 
     fn jpeg(width: u32, height: u32) -> Vec<u8> {
-        let image = image::RgbImage::from_fn(width, height, |x, y| image::Rgb([(x % 256) as u8, (y % 256) as u8, 128]));
+        let image = image::RgbImage::from_fn(width, height, |x, y| {
+            image::Rgb([(x % 256) as u8, (y % 256) as u8, 128])
+        });
         let mut out = std::io::Cursor::new(Vec::new());
         image::DynamicImage::ImageRgb8(image).write_to(&mut out, image::ImageFormat::Jpeg).unwrap();
         out.into_inner()
@@ -714,10 +787,14 @@ mod tests {
     fn a_jpeg_makes_webp_copies() {
         let made = make(&jpeg(1000, 500)).unwrap();
         assert_eq!((made.width, made.height), (1000, 500));
-        assert_eq!(made.copies.iter().map(|(w, _)| *w).collect::<Vec<_>>(), vec![160, 320, 640, 960, 1000]);
+        assert_eq!(
+            made.copies.iter().map(|(w, _)| *w).collect::<Vec<_>>(),
+            vec![160, 320, 640, 960, 1000]
+        );
         for (w, bytes) in &made.copies {
             assert_eq!(&bytes[..4], b"RIFF");
-            let copy = image::load_from_memory_with_format(bytes, image::ImageFormat::WebP).unwrap();
+            let copy =
+                image::load_from_memory_with_format(bytes, image::ImageFormat::WebP).unwrap();
             assert_eq!((copy.width(), copy.height()), (*w, height_at(1000, 500, *w)));
         }
     }
@@ -749,7 +826,10 @@ mod tests {
             queued: HashSet::new(),
             jobs: None,
         };
-        let file_seen = Seen::File(1234, SystemTime::UNIX_EPOCH + Duration::from_nanos(1_700_000_000_123_456_789));
+        let file_seen = Seen::File(
+            1234,
+            SystemTime::UNIX_EPOCH + Duration::from_nanos(1_700_000_000_123_456_789),
+        );
         record(&dir, "/images/a.jpg", &hash, &file_seen);
         record(&dir, "/photos/7", &hash, &Seen::Route(Instant::now()));
         record(&dir, "/gone.jpg", "eeeeeeeeeeeeeeee", &Seen::Route(Instant::now()));
@@ -758,7 +838,9 @@ mod tests {
         // Which photo each source is, read back: a file's as it was, a route's due to be asked again.
         assert_eq!(state.sources["/images/a.jpg"].seen, file_seen);
         assert_eq!(state.sources["/images/a.jpg"].hash.as_deref(), Some(hash.as_str()));
-        assert!(matches!(state.sources["/photos/7"].seen, Seen::Route(at) if at.elapsed() >= ROUTE_FRESH || at.elapsed() < Duration::from_secs(1)));
+        assert!(
+            matches!(state.sources["/photos/7"].seen, Seen::Route(at) if at.elapsed() >= ROUTE_FRESH || at.elapsed() < Duration::from_secs(1))
+        );
         assert!(!state.sources.contains_key("/gone.jpg"), "its photo isn't there");
         assert!(!dir.join(source_name("/gone.jpg")).exists());
         assert_eq!(state.total, photo.bytes);
@@ -769,7 +851,10 @@ mod tests {
         assert_eq!(state.total, 0);
         assert!(!dir.join(format!("{hash}.txt")).exists());
         assert!(!dir.join(format!("{hash}-160.webp")).exists());
-        assert!(!dir.join(source_name("/images/a.jpg")).exists(), "its sources' records go with it");
+        assert!(
+            !dir.join(source_name("/images/a.jpg")).exists(),
+            "its sources' records go with it"
+        );
         assert!(state.sources.is_empty());
         let _ = fs::remove_dir_all(&dir);
     }

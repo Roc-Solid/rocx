@@ -48,18 +48,20 @@
 //! Numbers are little-endian; a string is its UTF-8 length (u32) and its bytes. The Kotlin
 //! applier (native/android) walks a batch in one JNI call.
 
+use crate::controls;
 use crate::css::{self, Computed, Pseudo, State};
 use crate::dom::{Dom, Kind, NodeId};
 use crate::engine::{self, Engine};
+use crate::fx::HashMap;
 use crate::json;
 use crate::layout::{self, Content, Role};
-use crate::controls;
 use crate::media;
-use crate::motion::{self, Animation, Easing, Fill, Keyframe, Kind as Moving, Motion, Timing, Track};
+use crate::motion::{
+    self, Animation, Easing, Fill, Keyframe, Kind as Moving, Motion, Timing, Track,
+};
 use crate::svg;
 use crate::values::{self, Ctx, Length};
 use std::cell::RefCell;
-use crate::fx::HashMap;
 use std::collections::BTreeMap;
 use std::hash::{Hash, Hasher};
 use std::rc::Rc;
@@ -164,7 +166,11 @@ impl Pose {
 }
 
 /// A transform as the applier takes it (`tx ty sx sy degrees ox oy`), for a frame.
-fn transform_look(transform: &values::Transform, origin: &(Length, Length), frame: [f32; 4]) -> String {
+fn transform_look(
+    transform: &values::Transform,
+    origin: &(Length, Length),
+    frame: [f32; 4],
+) -> String {
     let [tx, ty, sx, sy, rotate] = transform.resolve(frame[2], frame[3]);
     let ox = origin.0.px(frame[2]).unwrap_or(frame[2] / 2.0);
     let oy = origin.1.px(frame[3]).unwrap_or(frame[3] / 2.0);
@@ -184,7 +190,8 @@ fn origin_of(c: &Computed) -> (Length, Length) {
     };
     let (first, second) = (origin.first(), origin.get(1));
     // `top left` and `left top` are one origin.
-    let swapped = first.is_some_and(|w| w == "top" || w == "bottom") || second.is_some_and(|w| w == "left" || w == "right");
+    let swapped = first.is_some_and(|w| w == "top" || w == "bottom")
+        || second.is_some_and(|w| w == "left" || w == "right");
     if swapped { (axis(second), axis(first)) } else { (axis(first), axis(second)) }
 }
 
@@ -280,7 +287,9 @@ pub fn page_transition() {
     let wanted = !reduced
         && engine::with(|engine| {
             let dom = &engine.dom;
-            dom.children(dom.root).find(|&child| dom.tag(child) == Some("html")).is_some_and(|html| dom.attr(html, "data-rocx-transitions").is_some())
+            dom.children(dom.root)
+                .find(|&child| dom.tag(child) == Some("html"))
+                .is_some_and(|html| dom.attr(html, "data-rocx-transitions").is_some())
         });
     PAGE_WANTED.with(|page| page.set(wanted));
 }
@@ -359,7 +368,8 @@ pub fn forget_shown() {
     MOTION.with(|motion| *motion.borrow_mut() = Motion::default());
     GLIDERS.with(|gliders| *gliders.borrow_mut() = Default::default());
     // Parts on their way out go at once: nothing plays their animations any more.
-    let outs: Vec<u64> = OUTS.with(|outs| outs.borrow_mut().drain().map(|(token, _)| token).collect());
+    let outs: Vec<u64> =
+        OUTS.with(|outs| outs.borrow_mut().drain().map(|(token, _)| token).collect());
     DONE.with(|done| done.borrow_mut().extend(outs));
     CONTAINERS.with(|containers| containers.borrow_mut().clear());
     KEPT.with(|kept| *kept.borrow_mut() = Default::default());
@@ -452,8 +462,18 @@ impl<'a> css::Elem<'a> for El<'a> {
                 }
                 false
             }),
-            State::Checked => self.values.get(&self.node).map(|now| now == "true").unwrap_or_else(|| self.dom.attr(self.node, "checked").is_some()),
-            State::Blank => self.values.get(&self.node).map(String::as_str).or_else(|| self.dom.attr(self.node, "value")).unwrap_or("").is_empty(),
+            State::Checked => self
+                .values
+                .get(&self.node)
+                .map(|now| now == "true")
+                .unwrap_or_else(|| self.dom.attr(self.node, "checked").is_some()),
+            State::Blank => self
+                .values
+                .get(&self.node)
+                .map(String::as_str)
+                .or_else(|| self.dom.attr(self.node, "value"))
+                .unwrap_or("")
+                .is_empty(),
         }
     }
     fn is(self, other: Self) -> bool {
@@ -469,10 +489,16 @@ impl<'a> css::Elem<'a> for El<'a> {
 pub fn project(engine: &mut Engine) -> (u64, HashMap<u64, Rc<View>>, bool) {
     let (table, text, loading) = stylesheet(engine);
     let screen = SCREEN.with(|screen| *screen.borrow());
-    let media = css::Media { width: screen.width, height: screen.height, dark: screen.dark, reduced: screen.reduced };
+    let media = css::Media {
+        width: screen.width,
+        height: screen.height,
+        dark: screen.dark,
+        reduced: screen.reduced,
+    };
     // The app's stylesheet from its compiled table (D-156), the page's `<style>`s parsed after it.
     let sheet = match &table {
-        Some(table) => css::Sheet::with_table(table, &text, media).unwrap_or_else(|| css::Sheet::of(&text, media)),
+        Some(table) => css::Sheet::with_table(table, &text, media)
+            .unwrap_or_else(|| css::Sheet::of(&text, media)),
         None => css::Sheet::of(&text, media),
     };
     HAS_ACTIVE.with(|has| has.set(sheet.has_active()));
@@ -507,13 +533,17 @@ pub fn project(engine: &mut Engine) -> (u64, HashMap<u64, Rc<View>>, bool) {
         }
         let containers_moved = CONTAINERS_MOVED.with(|moved| moved.replace(false));
         // A sheet serves every screen (D-156): one whose `@media` answers changed takes nothing again.
-        let may_reuse = !containers_moved && last_sheet.as_ref().is_some_and(|last| Rc::ptr_eq(last, &sheet)) && *last_media == Some(media) && SHOWN.with(|shown| shown.borrow().is_some());
+        let may_reuse = !containers_moved
+            && last_sheet.as_ref().is_some_and(|last| Rc::ptr_eq(last, &sheet))
+            && *last_media == Some(media)
+            && SHOWN.with(|shown| shown.borrow().is_some());
         (std::mem::take(entries), *last, may_reuse)
     });
     let mut views = HashMap::default();
     let mut warnings = Vec::new();
     let empty = HashMap::default();
-    let old_views = SHOWN.with(|shown| shown.borrow_mut().as_mut().map(|shown| std::mem::take(&mut shown.views)));
+    let old_views = SHOWN
+        .with(|shown| shown.borrow_mut().as_mut().map(|shown| std::mem::take(&mut shown.views)));
     let kept_now;
     let root = {
         let dom = &engine.dom;
@@ -564,7 +594,10 @@ pub fn project(engine: &mut Engine) -> (u64, HashMap<u64, Rc<View>>, bool) {
         });
     }
     let version = engine.dom.version;
-    KEPT.with(|kept| *kept.borrow_mut() = (kept_now, version, Some(sheet.clone()), values.clone(), focus, Some(media)));
+    KEPT.with(|kept| {
+        *kept.borrow_mut() =
+            (kept_now, version, Some(sheet.clone()), values.clone(), focus, Some(media))
+    });
     for warning in warnings {
         engine.warn_once(&warning, &format!("rocx native: {warning}"));
     }
@@ -609,7 +642,12 @@ fn stylesheet(engine: &mut Engine) -> (Option<std::sync::Arc<[u8]>>, String, boo
     // head's as the document's below.
     let screen = SCREEN.with(|screen| {
         let screen = screen.borrow();
-        css::Media { width: screen.width, height: screen.height, dark: screen.dark, reduced: screen.reduced }
+        css::Media {
+            width: screen.width,
+            height: screen.height,
+            dark: screen.dark,
+            reduced: screen.reduced,
+        }
     });
     for sheet in engine.nav.sheets.clone() {
         if sheet.media.as_deref().is_some_and(|media| !css::media_applies(media, screen)) {
@@ -628,11 +666,20 @@ fn stylesheet(engine: &mut Engine) -> (Option<std::sync::Arc<[u8]>>, String, boo
                 }
                 continue;
             }
-            Some("link") if dom.attr(node, "rel").is_some_and(|rel| rel.split_whitespace().any(|each| each.eq_ignore_ascii_case("stylesheet"))) => {
+            Some("link")
+                if dom.attr(node, "rel").is_some_and(|rel| {
+                    rel.split_whitespace().any(|each| each.eq_ignore_ascii_case("stylesheet"))
+                }) =>
+            {
                 // A sheet for another medium (`media="print"`) isn't the screen's, as a browser has it.
                 let screen = SCREEN.with(|screen| {
                     let screen = screen.borrow();
-                    css::Media { width: screen.width, height: screen.height, dark: screen.dark, reduced: screen.reduced }
+                    css::Media {
+                        width: screen.width,
+                        height: screen.height,
+                        dark: screen.dark,
+                        reduced: screen.reduced,
+                    }
                 });
                 if dom.attr(node, "media").is_some_and(|media| !css::media_applies(media, screen)) {
                     continue;
@@ -654,7 +701,8 @@ fn stylesheet(engine: &mut Engine) -> (Option<std::sync::Arc<[u8]>>, String, boo
 
 /// The app's compiled stylesheets (D-156), by file name (`styles-<hash>.css`): the APK's, which the
 /// shell gives the host at start (`add_table`).
-static TABLES: std::sync::Mutex<BTreeMap<String, std::sync::Arc<[u8]>>> = std::sync::Mutex::new(BTreeMap::new());
+static TABLES: std::sync::Mutex<BTreeMap<String, std::sync::Arc<[u8]>>> =
+    std::sync::Mutex::new(BTreeMap::new());
 
 /// A compiled stylesheet of the app's (D-156), by its file's name: a `<link>` to that file is read
 /// from it from now on, not fetched and parsed. False (and nothing kept) for a table this host
@@ -683,7 +731,10 @@ fn table_for(href: &str) -> Option<std::sync::Arc<[u8]>> {
 }
 
 /// Tags whose element is replaced by what the phone shows (an inline box of its own).
-const REPLACED: [&str; 12] = ["img", "svg", "input", "textarea", "select", "button", "video", "canvas", "iframe", "progress", "meter", "audio"];
+const REPLACED: [&str; 12] = [
+    "img", "svg", "input", "textarea", "select", "button", "video", "canvas", "iframe", "progress",
+    "meter", "audio",
+];
 
 /// A piece of a line's inline content: text, with the style of the inline element it is in.
 #[derive(Clone)]
@@ -747,17 +798,29 @@ impl Projection<'_> {
         if !FLATTEN.with(|on| on.get()) {
             return;
         }
-        let ids: Vec<u64> = self.views.keys().copied().filter(|id| *id != root && *id & !LOW == 0).collect();
+        let ids: Vec<u64> =
+            self.views.keys().copied().filter(|id| *id != root && *id & !LOW == 0).collect();
         for id in ids {
             let view = &self.views[&id];
             if view.kind != "box" || self.old.get(&id).is_some_and(|old| Rc::ptr_eq(old, view)) {
                 continue;
             }
-            if !view.props.is_empty() || view.transform.is_some() || view.motion.is_some() || view.named || view.style.position.is_out_of_flow() || view.tag.contains('-') {
+            if !view.props.is_empty()
+                || view.transform.is_some()
+                || view.motion.is_some()
+                || view.named
+                || view.style.position.is_out_of_flow()
+                || view.tag.contains('-')
+            {
                 continue;
             }
             let Some(node) = node_of(id) else { continue };
-            if self.engine.listens_any(node) || (self.sheet.has_active() && self.sheet.styles_active(El { focus: (self.focus.0, Some(node)), ..self.el(node) })) {
+            if self.engine.listens_any(node)
+                || (self.sheet.has_active()
+                    && self
+                        .sheet
+                        .styles_active(El { focus: (self.focus.0, Some(node)), ..self.el(node) }))
+            {
                 continue;
             }
             Rc::make_mut(self.views.get_mut(&id).expect("a view")).kind = "flat";
@@ -767,13 +830,27 @@ impl Projection<'_> {
     /// Subgrids' columns (D-141): each takes its layout parent's tracks, their names, and its gap
     /// unless it has its own.
     fn subgrids(&mut self) {
-        let wanted: Vec<(u64, u64, bool)> = self.views.iter().filter_map(|(id, view)| view.subgrid.and_then(|own_gap| self.parents.get(id).map(|parent| (*id, *parent, own_gap)))).collect();
+        let wanted: Vec<(u64, u64, bool)> = self
+            .views
+            .iter()
+            .filter_map(|(id, view)| {
+                view.subgrid
+                    .and_then(|own_gap| self.parents.get(id).map(|parent| (*id, *parent, own_gap)))
+            })
+            .collect();
         for (id, parent, own_gap) in wanted {
             let Some(from) = self.views.get(&parent) else { continue };
-            let (columns, names, gap) = (from.style.grid_template_columns.clone(), from.style.grid_template_column_names.clone(), from.style.gap.width);
+            let (columns, names, gap) = (
+                from.style.grid_template_columns.clone(),
+                from.style.grid_template_column_names.clone(),
+                from.style.gap.width,
+            );
             if let Some(view) = self.views.get_mut(&id) {
                 let gap = if own_gap { view.style.gap.width } else { gap };
-                if view.style.grid_template_columns != columns || view.style.grid_template_column_names != names || view.style.gap.width != gap {
+                if view.style.grid_template_columns != columns
+                    || view.style.grid_template_column_names != names
+                    || view.style.gap.width != gap
+                {
                     let view = Rc::make_mut(view);
                     view.style.grid_template_columns = columns;
                     view.style.grid_template_column_names = names;
@@ -861,9 +938,17 @@ impl<'a> Projection<'a> {
         let id = self.element(node, computed.clone()).unwrap_or(native_id(node));
         self.keep(node, false, (id, true, false), 0, computed);
         // The canvas: the root element's background, or else the body's, under the whole screen.
-        let background = |views: &HashMap<u64, Rc<View>>, id: u64| views.get(&id).and_then(|view| view.props.get("style.background")).cloned();
-        let body = self.views.get(&id).and_then(|view| view.flow.iter().copied().find(|child| self.views.get(child).is_some_and(|child| child.tag == "body")));
-        let canvas = background(self.views, id).or_else(|| body.and_then(|body| background(self.views, body)));
+        let background = |views: &HashMap<u64, Rc<View>>, id: u64| {
+            views.get(&id).and_then(|view| view.props.get("style.background")).cloned()
+        };
+        let body = self.views.get(&id).and_then(|view| {
+            view.flow
+                .iter()
+                .copied()
+                .find(|child| self.views.get(child).is_some_and(|child| child.tag == "body"))
+        });
+        let canvas = background(self.views, id)
+            .or_else(|| body.and_then(|body| background(self.views, body)));
         if let Some(view) = self.views.get_mut(&id) {
             let view = Rc::make_mut(view);
             view.props.insert("canvas".into(), canvas.unwrap_or_else(|| "#ffffffff".into()));
@@ -894,15 +979,28 @@ impl<'a> Projection<'a> {
                 if kind == "checkbox" || kind == "radio" {
                     view.kind = if kind == "radio" { "radio" } else { "checkbox" };
                     // `appearance: none`: the CSS draws it, not the platform (D-139).
-                    if computed.get("appearance").or_else(|| computed.get("-webkit-appearance")).is_some_and(|look| look == "none") {
+                    if computed
+                        .get("appearance")
+                        .or_else(|| computed.get("-webkit-appearance"))
+                        .is_some_and(|look| look == "none")
+                    {
                         view.props.insert("appearance".into(), "none".into());
                     }
                     // A tap's state until the app sets it (`engine::dispatch`, D-138).
-                    let checked = self.engine.values.get(&node).map(|now| now == "true").unwrap_or_else(|| attr("checked").is_some());
+                    let checked = self
+                        .engine
+                        .values
+                        .get(&node)
+                        .map(|now| now == "true")
+                        .unwrap_or_else(|| attr("checked").is_some());
                     view.props.insert("checked".into(), flag(checked));
                     view.props.insert("type".into(), kind);
                     // Its checked face's colour (D-141).
-                    if let Some(accent) = computed.get("accent-color").filter(|value| *value != "auto").and_then(css::colour) {
+                    if let Some(accent) = computed
+                        .get("accent-color")
+                        .filter(|value| *value != "auto")
+                        .and_then(css::colour)
+                    {
                         view.props.insert("accent".into(), accent);
                     }
                     view.content = Content::Field { width: 13.0, height: 13.0 };
@@ -913,24 +1011,47 @@ impl<'a> Projection<'a> {
                     // what it holds, as a browser's file input does.
                     let files = controls::files_of(node);
                     let said = match files.len() {
-                        0 => if attr("multiple").is_some() { "Choose files" } else { "Choose a file" }.to_string(),
+                        0 => if attr("multiple").is_some() {
+                            "Choose files"
+                        } else {
+                            "Choose a file"
+                        }
+                        .to_string(),
                         1 => files[0].name.clone(),
                         n => format!("{n} files"),
                     };
                     view.kind = "text";
-                    let piece = Piece { key: native_id(node), text: said, style: computed.clone(), link: None, decoration: None, gap: 0.0 };
+                    let piece = Piece {
+                        key: native_id(node),
+                        text: said,
+                        style: computed.clone(),
+                        link: None,
+                        decoration: None,
+                        gap: 0.0,
+                    };
                     self.text_view(&mut view, &[piece], &computed, true, true);
                     view.props.insert("click".into(), "true".into());
                 } else {
                     view.kind = "input";
-                    view.props.insert("value".into(), self.values.get(&node).cloned().or_else(|| attr("value")).unwrap_or_default());
-                    view.props.insert("placeholder".into(), attr("placeholder").unwrap_or_default());
+                    view.props.insert(
+                        "value".into(),
+                        self.values
+                            .get(&node)
+                            .cloned()
+                            .or_else(|| attr("value"))
+                            .unwrap_or_default(),
+                    );
+                    view.props
+                        .insert("placeholder".into(), attr("placeholder").unwrap_or_default());
                     view.props.insert("type".into(), kind);
                     self.field_props(node, &mut view);
                     self.placeholder(node, &computed, &mut view);
                     // A field's line is the font's own (`normal`), whatever its line-height, as a
                     // browser's is.
-                    view.content = Content::Field { width: computed.font_size * 10.0, height: (computed.font_size * 1.2).ceil() };
+                    view.content = Content::Field {
+                        width: computed.font_size * 10.0,
+                        height: (computed.font_size * 1.2).ceil(),
+                    };
                 }
             }
             "select" => {
@@ -942,34 +1063,59 @@ impl<'a> Projection<'a> {
                 let mut label = String::new();
                 for option in controls::options_of(self.dom, node) {
                     let own = controls::option_value(self.dom, option);
-                    let text = attr_of(self.dom, option, "label").unwrap_or_else(|| controls::text_of(self.dom, option).split_whitespace().collect::<Vec<_>>().join(" "));
-                    let group = parent_tag(self.dom, option, "optgroup").and_then(|group| attr_of(self.dom, group, "label")).unwrap_or_default();
-                    let disabled = self.dom.attr(option, "disabled").is_some() || parent_tag(self.dom, option, "optgroup").is_some_and(|group| self.dom.attr(group, "disabled").is_some());
+                    let text = attr_of(self.dom, option, "label").unwrap_or_else(|| {
+                        controls::text_of(self.dom, option)
+                            .split_whitespace()
+                            .collect::<Vec<_>>()
+                            .join(" ")
+                    });
+                    let group = parent_tag(self.dom, option, "optgroup")
+                        .and_then(|group| attr_of(self.dom, group, "label"))
+                        .unwrap_or_default();
+                    let disabled = self.dom.attr(option, "disabled").is_some()
+                        || parent_tag(self.dom, option, "optgroup")
+                            .is_some_and(|group| self.dom.attr(group, "disabled").is_some());
                     if label.is_empty() && own == value {
                         label = text.clone();
                     }
-                    options.push(format!("{{\"label\":{},\"value\":{},\"group\":{},\"disabled\":{disabled}}}", json::quoted(&text), json::quoted(&own), json::quoted(&group)));
+                    options.push(format!(
+                        "{{\"label\":{},\"value\":{},\"group\":{},\"disabled\":{disabled}}}",
+                        json::quoted(&text),
+                        json::quoted(&own),
+                        json::quoted(&group)
+                    ));
                 }
                 view.props.insert("options".into(), format!("[{}]", options.join(",")));
                 view.props.insert("value".into(), value);
                 if label.is_empty() {
                     label = "\u{a0}".into();
                 }
-                let piece = Piece { key: native_id(node), text: label, style: computed.clone(), link: None, decoration: None, gap: 0.0 };
+                let piece = Piece {
+                    key: native_id(node),
+                    text: label,
+                    style: computed.clone(),
+                    link: None,
+                    decoration: None,
+                    gap: 0.0,
+                };
                 self.text_view(&mut view, &[piece], &computed, true, true);
                 view.props.insert("style.nowrap".into(), "true".into());
                 self.field_props(node, &mut view);
             }
             "textarea" => {
                 view.kind = "textarea";
-                let value = self.values.get(&node).cloned().unwrap_or_else(|| self.text_content(node));
+                let value =
+                    self.values.get(&node).cloned().unwrap_or_else(|| self.text_content(node));
                 view.props.insert("value".into(), value);
                 view.props.insert("placeholder".into(), attr("placeholder").unwrap_or_default());
                 self.field_props(node, &mut view);
                 self.placeholder(node, &computed, &mut view);
                 let rows = attr("rows").and_then(|rows| rows.parse::<f32>().ok()).unwrap_or(2.0);
                 let line = computed.line_height().unwrap_or(computed.font_size * 1.2);
-                view.content = Content::Field { width: computed.font_size * 10.0, height: (line * rows).ceil() };
+                view.content = Content::Field {
+                    width: computed.font_size * 10.0,
+                    height: (line * rows).ceil(),
+                };
             }
             "img" => {
                 // D-139: the source a browser on this screen picks, its file loaded off the main
@@ -977,15 +1123,29 @@ impl<'a> Projection<'a> {
                 view.kind = "image";
                 view.props.insert("alt".into(), attr("alt").unwrap_or_default());
                 let screen = SCREEN.with(|screen| *screen.borrow());
-                let media = css::Media { width: screen.width, height: screen.height, dark: screen.dark, reduced: screen.reduced };
-                let picked = media::pick(attr("src").as_deref(), attr("srcset").as_deref(), attr("sizes").as_deref(), crate::density(), media);
+                let media = css::Media {
+                    width: screen.width,
+                    height: screen.height,
+                    dark: screen.dark,
+                    reduced: screen.reduced,
+                };
+                let picked = media::pick(
+                    attr("src").as_deref(),
+                    attr("srcset").as_deref(),
+                    attr("sizes").as_deref(),
+                    crate::density(),
+                    media,
+                );
                 let mut natural = None;
                 if let Some((url, density)) = picked {
                     match media::image(&self.resolve(&url), node) {
                         media::Image::Ready { path, width, height } => {
                             view.props.insert("src".into(), path);
                             natural = Some((width as f32 / density, height as f32 / density));
-                            view.props.insert("natural".into(), format!("{} {}", width as f32 / density, height as f32 / density));
+                            view.props.insert(
+                                "natural".into(),
+                                format!("{} {}", width as f32 / density, height as f32 / density),
+                            );
                         }
                         // An SVG file (D-162): drawn as an inline <svg> is, its drawing made once as
                         // it loaded (`svg_image`), fitted into the box as the shells fit a viewBox.
@@ -997,20 +1157,27 @@ impl<'a> Projection<'a> {
                         _ => {}
                     }
                 }
-                view.props.insert("fit".into(), computed.get("object-fit").unwrap_or("fill").to_string());
-                view.props.insert("position".into(), media::position(computed.get("object-position"), computed.ctx));
+                view.props
+                    .insert("fit".into(), computed.get("object-fit").unwrap_or("fill").to_string());
+                view.props.insert(
+                    "position".into(),
+                    media::position(computed.get("object-position"), computed.ctx),
+                );
                 view.content = self.replaced_size(node, natural, None);
             }
             "video" => {
                 // D-139: a native player; its poster (an image, loaded as an <img>'s) shown until it
                 // plays, its natural size the video's once the player knows it, else the poster's.
                 view.kind = "video";
-                if let Some(src) = attr("src").filter(|src| !src.is_empty()).or_else(|| self.source_of(node)) {
+                if let Some(src) =
+                    attr("src").filter(|src| !src.is_empty()).or_else(|| self.source_of(node))
+                {
                     view.props.insert("src".into(), self.resolve(&src));
                 }
                 let mut natural = None;
                 if let Some(poster) = attr("poster").filter(|poster| !poster.is_empty())
-                    && let media::Image::Ready { path, width, height } = media::image(&self.resolve(&poster), node)
+                    && let media::Image::Ready { path, width, height } =
+                        media::image(&self.resolve(&poster), node)
                 {
                     view.props.insert("poster".into(), path);
                     natural = Some((width as f32, height as f32));
@@ -1025,14 +1192,22 @@ impl<'a> Projection<'a> {
                         view.props.insert(flag.into(), "true".into());
                     }
                 }
-                view.props.insert("fit".into(), computed.get("object-fit").unwrap_or("contain").to_string());
+                view.props.insert(
+                    "fit".into(),
+                    computed.get("object-fit").unwrap_or("contain").to_string(),
+                );
                 view.content = self.replaced_size(node, natural, Some((300.0, 150.0)));
             }
             "svg" => {
                 view.kind = "svg";
                 let drawing = self.svg(node, &computed);
                 let ratio = drawing.view_box.map(|[_, _, w, h]| if w > 0.0 { h / w } else { 0.0 });
-                let size = |name: &str| attr(name).and_then(|value| css::length(&value, computed.font_size, 16.0).or_else(|| value.trim().parse::<f32>().ok()));
+                let size = |name: &str| {
+                    attr(name).and_then(|value| {
+                        css::length(&value, computed.font_size, 16.0)
+                            .or_else(|| value.trim().parse::<f32>().ok())
+                    })
+                };
                 let (width, height) = (size("width"), size("height"));
                 let (width, height) = match (width, height, ratio) {
                     (Some(w), Some(h), _) => (w, h),
@@ -1059,7 +1234,13 @@ impl<'a> Projection<'a> {
             // A box: what it holds makes it a text view, a line of inline boxes, or a box of blocks.
             let items = self.items(node, &computed, Self::items_of(&display));
             let only_text = items.iter().all(|item| matches!(item, Item::Pieces(_)));
-            let pieces: Vec<Piece> = items.iter().filter_map(|item| if let Item::Pieces(pieces) = item { Some(pieces.clone()) } else { None }).flatten().collect();
+            let pieces: Vec<Piece> = items
+                .iter()
+                .filter_map(|item| {
+                    if let Item::Pieces(pieces) = item { Some(pieces.clone()) } else { None }
+                })
+                .flatten()
+                .collect();
             if only_text && !Self::items_of(&display) && has_text(&pieces, &computed) {
                 view.kind = "text";
                 self.text_view(&mut view, &pieces, &computed, true, true);
@@ -1073,7 +1254,9 @@ impl<'a> Projection<'a> {
                 if Self::items_of(&display) {
                     view.flow = self.as_items(items, &computed);
                     // `order` (Taffy has none): the items laid out, and drawn, in its order.
-                    view.flow.sort_by_key(|child| self.views.get(child).map(|child| child.order).unwrap_or(0));
+                    view.flow.sort_by_key(|child| {
+                        self.views.get(child).map(|child| child.order).unwrap_or(0)
+                    });
                 } else if !has_block && has_inline_box {
                     role = Role::Line;
                     view.flow = self.line(items, &computed);
@@ -1082,10 +1265,14 @@ impl<'a> Projection<'a> {
                 }
                 if is_scroller(&computed) {
                     // Its scroll told to the host (`scroll` events) when something listens.
-                    if self.engine.listens(node, "scroll") || self.engine.listens(node, "viewport") {
+                    if self.engine.listens(node, "scroll") || self.engine.listens(node, "viewport")
+                    {
                         view.props.insert("watch".into(), "true".into());
                     }
-                    view.kind = match (scrolls(computed.get("overflow-x")), scrolls(computed.get("overflow-y"))) {
+                    view.kind = match (
+                        scrolls(computed.get("overflow-x")),
+                        scrolls(computed.get("overflow-y")),
+                    ) {
                         (true, true) => "scrollxy",
                         (true, false) => "scrollx",
                         _ => "scrolly",
@@ -1110,14 +1297,20 @@ impl<'a> Projection<'a> {
             view.props.insert("disabled".into(), "true".into());
         }
         view.style = layout::style(&computed, role, computed.get("text-align"));
-        if computed.get("display") == Some("grid") && computed.get("grid-template-columns").is_some_and(|tracks| tracks.trim() == "subgrid") {
+        if computed.get("display") == Some("grid")
+            && computed
+                .get("grid-template-columns")
+                .is_some_and(|tracks| tracks.trim() == "subgrid")
+        {
             view.subgrid = Some(computed.get("column-gap").is_some_and(|gap| gap != "normal"));
         }
         // Replaced elements: a percentage size of theirs adds nothing to their container's
         // intrinsic size (CSS sizing's compressible rule), as a browser's.
         match view.kind {
             "svg" | "image" | "video" => view.style.item_is_replaced = true,
-            "input" | "textarea" | "checkbox" | "radio" | "select" => view.style.item_is_compressible_replaced = true,
+            "input" | "textarea" | "checkbox" | "radio" | "select" => {
+                view.style.item_is_compressible_replaced = true
+            }
             _ => {}
         }
         if matches!(view.kind, "svg" | "image" | "video")
@@ -1135,7 +1328,10 @@ impl<'a> Projection<'a> {
         // `accessibilityLabel`): its element's `aria-label`, on what a person reaches (a tap, the
         // keyboard, a control, an image, `role="img"`). A box that only lays out stays flat (D-155).
         if let Some(label) = attr("aria-label").filter(|label| !label.trim().is_empty())
-            && (view.props.contains_key("click") || view.props.contains_key("focusable") || !matches!(view.kind, "box" | "text") || attr("role").as_deref() == Some("img"))
+            && (view.props.contains_key("click")
+                || view.props.contains_key("focusable")
+                || !matches!(view.kind, "box" | "text")
+                || attr("role").as_deref() == Some("img"))
         {
             view.props.insert("label".into(), label);
         }
@@ -1148,7 +1344,10 @@ impl<'a> Projection<'a> {
             view.props.insert("press".into(), colour);
         }
         view.order = computed.get("order").and_then(|order| order.trim().parse().ok()).unwrap_or(0);
-        view.container = computed.get("container-type").or_else(|| computed.get("container")).is_some_and(|kind| kind.contains("size"));
+        view.container = computed
+            .get("container-type")
+            .or_else(|| computed.get("container"))
+            .is_some_and(|kind| kind.contains("size"));
         if matches!(view.kind, "input" | "textarea") {
             view.props.extend(text_props(&computed));
         }
@@ -1163,9 +1362,15 @@ impl<'a> Projection<'a> {
     /// `autofocus`, `inputmode`, `enterkeyhint`, `min`, `max`, `autocomplete`, and the message a form
     /// that wasn't sent left beside it (`invalid`).
     fn field_props(&self, node: NodeId, view: &mut View) {
-        for name in ["maxlength", "readonly", "required", "autofocus", "inputmode", "enterkeyhint", "min", "max", "autocomplete", "multiple"] {
+        for name in [
+            "maxlength", "readonly", "required", "autofocus", "inputmode", "enterkeyhint", "min",
+            "max", "autocomplete", "multiple",
+        ] {
             if let Some(value) = self.dom.attr(node, name) {
-                view.props.insert(name.into(), if value.is_empty() { "true".into() } else { value.to_string() });
+                view.props.insert(
+                    name.into(),
+                    if value.is_empty() { "true".into() } else { value.to_string() },
+                );
             }
         }
         if let Some(said) = controls::invalid_message(node) {
@@ -1191,19 +1396,36 @@ impl<'a> Projection<'a> {
             return self.engine.full_url(url);
         }
         let page = self.engine.full_url(&self.engine.path);
-        crate::url::Url::parse(&page).and_then(|page| page.join(url)).map(|url| url.href()).unwrap_or_else(|| self.engine.full_url(url))
+        crate::url::Url::parse(&page)
+            .and_then(|page| page.join(url))
+            .map(|url| url.href())
+            .unwrap_or_else(|| self.engine.full_url(url))
     }
 
     /// A `<video>`'s first `<source src>`.
     fn source_of(&self, node: NodeId) -> Option<String> {
-        self.dom.children(node).find(|&child| self.dom.tag(child) == Some("source")).and_then(|source| self.dom.attr(source, "src")).map(str::to_string)
+        self.dom
+            .children(node)
+            .find(|&child| self.dom.tag(child) == Some("source"))
+            .and_then(|source| self.dom.attr(source, "src"))
+            .map(str::to_string)
     }
 
     /// A replaced element's size for layout: its `width` and `height` attributes (HTML's
     /// presentational hints, which CSS overrides), else its natural size (`natural`, once known),
     /// one side from the other by its ratio; `fallback` when neither says (a video's 300 by 150).
-    fn replaced_size(&self, node: NodeId, natural: Option<(f32, f32)>, fallback: Option<(f32, f32)>) -> Content {
-        let size = |name: &str| self.dom.attr(node, name).and_then(|value| value.trim().trim_end_matches("px").parse::<f32>().ok()).filter(|value| *value >= 0.0);
+    fn replaced_size(
+        &self,
+        node: NodeId,
+        natural: Option<(f32, f32)>,
+        fallback: Option<(f32, f32)>,
+    ) -> Content {
+        let size = |name: &str| {
+            self.dom
+                .attr(node, name)
+                .and_then(|value| value.trim().trim_end_matches("px").parse::<f32>().ok())
+                .filter(|value| *value >= 0.0)
+        };
         let ratio = match (size("width"), size("height")) {
             (Some(w), Some(h)) if w > 0.0 && h > 0.0 => Some(w / h),
             _ => natural.filter(|(w, h)| *w > 0.0 && *h > 0.0).map(|(w, h)| w / h),
@@ -1226,14 +1448,25 @@ impl<'a> Projection<'a> {
         }
         match self.dom.attr(node, "tabindex").and_then(|index| index.trim().parse::<i32>().ok()) {
             Some(index) => index >= 0,
-            None => matches!(tag, "button" | "summary") || (tag == "a" && self.dom.attr(node, "href").is_some()),
+            None => {
+                matches!(tag, "button" | "summary")
+                    || (tag == "a" && self.dom.attr(node, "href").is_some())
+            }
         }
     }
 
     /// Whether a tap on the element goes to it: a link, a button, a label, a summary, or an
     /// element with a click handler.
     fn clickable(&self, node: NodeId, tag: &str) -> bool {
-        matches!(tag, "button" | "label" | "summary") || (tag == "a" && self.dom.attr(node, "href").is_some()) || self.engine.listens(node, "click") || self.dom.attr(node, "role").is_some_and(|role| matches!(role, "button" | "link" | "tab" | "menuitem" | "option" | "checkbox" | "switch"))
+        matches!(tag, "button" | "label" | "summary")
+            || (tag == "a" && self.dom.attr(node, "href").is_some())
+            || self.engine.listens(node, "click")
+            || self.dom.attr(node, "role").is_some_and(|role| {
+                matches!(
+                    role,
+                    "button" | "link" | "tab" | "menuitem" | "option" | "checkbox" | "switch"
+                )
+            })
     }
 
     /// An element's children as its layout sees them: runs of inline content, boxes in the flow
@@ -1254,12 +1487,26 @@ impl<'a> Projection<'a> {
         out
     }
 
-    fn children_items(&mut self, node: NodeId, computed: &Rc<Computed>, items: bool, pieces: &mut Vec<Piece>, out: &mut Vec<Item>) {
+    fn children_items(
+        &mut self,
+        node: NodeId,
+        computed: &Rc<Computed>,
+        items: bool,
+        pieces: &mut Vec<Piece>,
+        out: &mut Vec<Item>,
+    ) {
         let children: Vec<NodeId> = self.dom.children(node).collect();
         for child in children {
             match &self.dom.nodes[child].kind {
                 Kind::Text(text) => {
-                    pieces.push(Piece { key: native_id(child), text: text.clone(), style: computed.clone(), link: None, decoration: None, gap: 0.0 });
+                    pieces.push(Piece {
+                        key: native_id(child),
+                        text: text.clone(),
+                        style: computed.clone(),
+                        link: None,
+                        decoration: None,
+                        gap: 0.0,
+                    });
                     continue;
                 }
                 Kind::Element { .. } => {}
@@ -1271,7 +1518,14 @@ impl<'a> Projection<'a> {
             }
             let tag = self.dom.tag(child).unwrap_or("").to_string();
             if tag == "br" {
-                pieces.push(Piece { key: native_id(child), text: "\u{2028}".into(), style: computed.clone(), link: None, decoration: None, gap: 0.0 });
+                pieces.push(Piece {
+                    key: native_id(child),
+                    text: "\u{2028}".into(),
+                    style: computed.clone(),
+                    link: None,
+                    decoration: None,
+                    gap: 0.0,
+                });
                 continue;
             }
             // Nothing it comes from changed: what the last projection made of it, again.
@@ -1320,7 +1574,13 @@ impl<'a> Projection<'a> {
                         }
                         if let Some(id) = self.element(child, child_computed.clone()) {
                             out.push(Item::Box(id, holds_blocks));
-                            self.keep(child, items, (id, holds_blocks, false), start, child_computed);
+                            self.keep(
+                                child,
+                                items,
+                                (id, holds_blocks, false),
+                                start,
+                                child_computed,
+                            );
                         }
                         continue;
                     }
@@ -1343,9 +1603,17 @@ impl<'a> Projection<'a> {
     }
 
     /// What an element's projection made, kept for the next.
-    fn keep(&mut self, node: NodeId, items: bool, item: (u64, bool, bool), start: usize, computed: Rc<Computed>) {
+    fn keep(
+        &mut self,
+        node: NodeId,
+        items: bool,
+        item: (u64, bool, bool),
+        start: usize,
+        computed: Rc<Computed>,
+    ) {
         let ids = self.made[start..].to_vec();
-        let parents = ids.iter().filter_map(|id| self.parents.get(id).map(|parent| (*id, *parent))).collect();
+        let parents =
+            ids.iter().filter_map(|id| self.parents.get(id).map(|parent| (*id, *parent))).collect();
         self.kept.insert(node, Kept { items, item, ids, parents, computed });
     }
 
@@ -1354,12 +1622,31 @@ impl<'a> Projection<'a> {
     fn inline(&mut self, node: NodeId, computed: &Rc<Computed>) -> Option<Vec<Piece>> {
         let mut out = Vec::new();
         let link = self.clickable(node, self.dom.tag(node).unwrap_or("")).then(|| native_id(node));
-        let decoration = computed.get("text-decoration-line").filter(|line| *line != "none").map(|line| format!("{line} {}", values::argb(computed.colour_of("text-decoration-color").unwrap_or(computed.color))));
+        let decoration =
+            computed.get("text-decoration-line").filter(|line| *line != "none").map(|line| {
+                format!(
+                    "{line} {}",
+                    values::argb(
+                        computed.colour_of("text-decoration-color").unwrap_or(computed.color)
+                    )
+                )
+            });
         // Its horizontal margin, border and padding: room at its start and end, as an inline box's.
-        let room = |side: &str| computed.px(&format!("margin-{side}"), 0.0).unwrap_or(0.0) + computed.px(&format!("padding-{side}"), 0.0).unwrap_or(0.0) + layout::border_width(computed, side);
+        let room = |side: &str| {
+            computed.px(&format!("margin-{side}"), 0.0).unwrap_or(0.0)
+                + computed.px(&format!("padding-{side}"), 0.0).unwrap_or(0.0)
+                + layout::border_width(computed, side)
+        };
         let (start, end) = (room("left"), room("right"));
         if start > 0.5 {
-            out.push(Piece { key: GAP | native_id(node), text: "\u{fffc}".into(), style: computed.clone(), link: None, decoration: None, gap: start });
+            out.push(Piece {
+                key: GAP | native_id(node),
+                text: "\u{fffc}".into(),
+                style: computed.clone(),
+                link: None,
+                decoration: None,
+                gap: start,
+            });
         }
         let before = self.pseudo_text(node, computed, Pseudo::Before);
         if let Some(piece) = before {
@@ -1372,7 +1659,14 @@ impl<'a> Projection<'a> {
             out.push(piece);
         }
         if end > 0.5 {
-            out.push(Piece { key: GAP | native_id(node), text: "\u{fffc}".into(), style: computed.clone(), link: None, decoration: None, gap: end });
+            out.push(Piece {
+                key: GAP | native_id(node),
+                text: "\u{fffc}".into(),
+                style: computed.clone(),
+                link: None,
+                decoration: None,
+                gap: end,
+            });
         }
         for piece in &mut out {
             if piece.link.is_none() {
@@ -1385,11 +1679,23 @@ impl<'a> Projection<'a> {
         Some(out)
     }
 
-    fn inline_children(&mut self, node: NodeId, computed: &Rc<Computed>, out: &mut Vec<Piece>) -> bool {
+    fn inline_children(
+        &mut self,
+        node: NodeId,
+        computed: &Rc<Computed>,
+        out: &mut Vec<Piece>,
+    ) -> bool {
         let children: Vec<NodeId> = self.dom.children(node).collect();
         for child in children {
             match &self.dom.nodes[child].kind {
-                Kind::Text(text) => out.push(Piece { key: native_id(child), text: text.clone(), style: computed.clone(), link: None, decoration: None, gap: 0.0 }),
+                Kind::Text(text) => out.push(Piece {
+                    key: native_id(child),
+                    text: text.clone(),
+                    style: computed.clone(),
+                    link: None,
+                    decoration: None,
+                    gap: 0.0,
+                }),
                 Kind::Fragment => {
                     if !self.inline_children(child, computed, out) {
                         return false;
@@ -1398,7 +1704,14 @@ impl<'a> Projection<'a> {
                 Kind::Comment(_) => {}
                 Kind::Element { tag, .. } => {
                     if &**tag == "br" {
-                        out.push(Piece { key: native_id(child), text: "\u{2028}".into(), style: computed.clone(), link: None, decoration: None, gap: 0.0 });
+                        out.push(Piece {
+                            key: native_id(child),
+                            text: "\u{2028}".into(),
+                            style: computed.clone(),
+                            link: None,
+                            decoration: None,
+                            gap: 0.0,
+                        });
                         continue;
                     }
                     let tag = tag.to_string();
@@ -1413,7 +1726,10 @@ impl<'a> Projection<'a> {
                         }
                         continue;
                     }
-                    if display != "inline" || REPLACED.contains(&tag.as_str()) || matches!(child_computed.get("position"), Some("absolute" | "fixed")) {
+                    if display != "inline"
+                        || REPLACED.contains(&tag.as_str())
+                        || matches!(child_computed.get("position"), Some("absolute" | "fixed"))
+                    {
                         return false;
                     }
                     match self.inline(child, &child_computed) {
@@ -1438,7 +1754,9 @@ impl<'a> Projection<'a> {
                 if display == "contents" {
                     return self.holds_blocks(child, &c);
                 }
-                !display.starts_with("inline") && !REPLACED.contains(&&**tag) && !matches!(c.get("position"), Some("absolute" | "fixed"))
+                !display.starts_with("inline")
+                    && !REPLACED.contains(&&**tag)
+                    && !matches!(c.get("position"), Some("absolute" | "fixed"))
             }
             Kind::Fragment => self.holds_blocks(child, computed),
             _ => false,
@@ -1453,7 +1771,9 @@ impl<'a> Projection<'a> {
             "disc" => "• ".to_string(),
             "circle" => "◦ ".to_string(),
             "square" => "▪ ".to_string(),
-            quoted if quoted.starts_with('"') || quoted.starts_with('\'') => quoted.trim_matches(|c| c == '"' || c == '\'').to_string(),
+            quoted if quoted.starts_with('"') || quoted.starts_with('\'') => {
+                quoted.trim_matches(|c| c == '"' || c == '\'').to_string()
+            }
             _ => {
                 let el = self.el(node);
                 let mut index = 1;
@@ -1468,25 +1788,58 @@ impl<'a> Projection<'a> {
             }
         };
         let style = Rc::new(self.sheet.compute(self.el(node), computed, &[], Some(Pseudo::Marker)));
-        pieces.push(Piece { key: MARKER | native_id(node), text, style, link: None, decoration: None, gap: 0.0 });
+        pieces.push(Piece {
+            key: MARKER | native_id(node),
+            text,
+            style,
+            link: None,
+            decoration: None,
+            gap: 0.0,
+        });
     }
 
     /// A `::before` or `::after` with text and nothing else, as a piece of the line.
-    fn pseudo_text(&mut self, node: NodeId, computed: &Rc<Computed>, which: Pseudo) -> Option<Piece> {
+    fn pseudo_text(
+        &mut self,
+        node: NodeId,
+        computed: &Rc<Computed>,
+        which: Pseudo,
+    ) -> Option<Piece> {
         let style = self.sheet.compute(self.el(node), computed, &[], Some(which));
         let text = content(style.get("content")?, self.el(node))?;
-        if style.display() != "inline" || matches!(style.get("position"), Some("absolute" | "fixed")) || text.is_empty() {
+        if style.display() != "inline"
+            || matches!(style.get("position"), Some("absolute" | "fixed"))
+            || text.is_empty()
+        {
             return None;
         }
         let bit = if which == Pseudo::Before { BEFORE } else { AFTER };
-        Some(Piece { key: bit | native_id(node), text, style: Rc::new(style), link: None, decoration: None, gap: 0.0 })
+        Some(Piece {
+            key: bit | native_id(node),
+            text,
+            style: Rc::new(style),
+            link: None,
+            decoration: None,
+            gap: 0.0,
+        })
     }
 
     /// An element's `::before` or `::after`: a piece of its line (text, inline), or a view of its
     /// own (a box: positioned, a block, or shaped by its CSS).
-    fn pseudo(&mut self, node: NodeId, computed: &Rc<Computed>, which: Pseudo, items: bool, pieces: &mut Vec<Piece>, out: &mut Vec<Item>) {
+    fn pseudo(
+        &mut self,
+        node: NodeId,
+        computed: &Rc<Computed>,
+        which: Pseudo,
+        items: bool,
+        pieces: &mut Vec<Piece>,
+        out: &mut Vec<Item>,
+    ) {
         let style = self.sheet.compute(self.el(node), computed, &[], Some(which));
-        let Some(text) = style.get("content").and_then(|value| content(value, self.el(node))) else { return };
+        let Some(text) = style.get("content").and_then(|value| content(value, self.el(node)))
+        else {
+            return;
+        };
         if style.hidden() {
             return;
         }
@@ -1495,14 +1848,29 @@ impl<'a> Projection<'a> {
         let positioned = matches!(style.get("position"), Some("absolute" | "fixed"));
         let display = style.display().to_string();
         if !positioned && !items && display == "inline" && !text.is_empty() {
-            pieces.push(Piece { key: id, text, style: Rc::new(style), link: None, decoration: None, gap: 0.0 });
+            pieces.push(Piece {
+                key: id,
+                text,
+                style: Rc::new(style),
+                link: None,
+                decoration: None,
+                gap: 0.0,
+            });
             return;
         }
-        let mut view = View::new("box", if which == Pseudo::Before { "::before" } else { "::after" });
+        let mut view =
+            View::new("box", if which == Pseudo::Before { "::before" } else { "::after" });
         let style = Rc::new(style);
         if !text.is_empty() {
             view.kind = "text";
-            let piece = Piece { key: id, text, style: style.clone(), link: None, decoration: None, gap: 0.0 };
+            let piece = Piece {
+                key: id,
+                text,
+                style: style.clone(),
+                link: None,
+                decoration: None,
+                gap: 0.0,
+            };
             self.text_view(&mut view, &[piece], &style, true, true);
         }
         view.style = layout::style(&style, Role::Element, style.get("text-align"));
@@ -1543,13 +1911,18 @@ impl<'a> Projection<'a> {
                 Item::Pieces(pieces) => {
                     if has_text(pieces, computed) {
                         out.extend(self.anonymous_text(pieces, computed, at == 0, at + 1 == count));
-                    } else if at > 0 && inline_box(items.get(at - 1)) && inline_box(items.get(at + 1)) && pieces.iter().any(|piece| !piece.text.is_empty()) {
+                    } else if at > 0
+                        && inline_box(items.get(at - 1))
+                        && inline_box(items.get(at + 1))
+                        && pieces.iter().any(|piece| !piece.text.is_empty())
+                    {
                         // Whitespace between two inline boxes: a space's width between them.
                         if let Some(first) = pieces.first() {
                             let id = ANON | first.key;
                             let mut space = View::new("box", "space");
                             space.style = layout::style(computed, Role::Anonymous, None);
-                            space.style.size.width = taffy::Dimension::length((first.style.font_size * 0.27).round());
+                            space.style.size.width =
+                                taffy::Dimension::length((first.style.font_size * 0.27).round());
                             space.style.flex_shrink = 0.0;
                             self.put(id, space);
                             out.push(id);
@@ -1602,7 +1975,11 @@ impl<'a> Projection<'a> {
             self.put(id, view);
             out.push(id);
         } else {
-            let pieces: Vec<Piece> = items.into_iter().filter_map(|item| if let Item::Pieces(p) = item { Some(p) } else { None }).flatten().collect();
+            let pieces: Vec<Piece> = items
+                .into_iter()
+                .filter_map(|item| if let Item::Pieces(p) = item { Some(p) } else { None })
+                .flatten()
+                .collect();
             if has_text(&pieces, computed) {
                 out.extend(self.anonymous_text(&pieces, computed, true, true));
             }
@@ -1610,7 +1987,13 @@ impl<'a> Projection<'a> {
     }
 
     /// Text beside boxes: an anonymous text view of its own.
-    fn anonymous_text(&mut self, pieces: &[Piece], computed: &Rc<Computed>, first: bool, last: bool) -> Option<u64> {
+    fn anonymous_text(
+        &mut self,
+        pieces: &[Piece],
+        computed: &Rc<Computed>,
+        first: bool,
+        last: bool,
+    ) -> Option<u64> {
         let key = pieces.first()?.key;
         let id = ANON | key;
         let mut view = View::new("text", "anon");
@@ -1620,12 +2003,17 @@ impl<'a> Projection<'a> {
         view.style = layout::style(computed, Role::Anonymous, None);
         // Its element's `color` transition (D-142): the text inherits the colour as it moves, as a
         // browser's anonymous box does.
-        let colour: Vec<(String, Timing)> = motion::transitions(computed.get("transition-property"), computed.get("transition-duration"), computed.get("transition-timing-function"), computed.get("transition-delay"))
-            .into_iter()
-            .filter(|(property, _)| motion::keys_of(property).contains(&"style.color"))
-            .map(|(_, timing)| ("style.color".to_string(), timing))
-            .take(1)
-            .collect();
+        let colour: Vec<(String, Timing)> = motion::transitions(
+            computed.get("transition-property"),
+            computed.get("transition-duration"),
+            computed.get("transition-timing-function"),
+            computed.get("transition-delay"),
+        )
+        .into_iter()
+        .filter(|(property, _)| motion::keys_of(property).contains(&"style.color"))
+        .map(|(_, timing)| ("style.color".to_string(), timing))
+        .take(1)
+        .collect();
         if !colour.is_empty() {
             view.motion = Some(Box::new(Moves { transitions: colour, ..Moves::default() }));
         }
@@ -1635,7 +2023,14 @@ impl<'a> Projection<'a> {
 
     /// A text view's properties (its text, its runs, its look) and what layout measures; false
     /// when it shows nothing.
-    fn text_view(&mut self, view: &mut View, pieces: &[Piece], computed: &Computed, first: bool, last: bool) -> bool {
+    fn text_view(
+        &mut self,
+        view: &mut View,
+        pieces: &[Piece],
+        computed: &Computed,
+        first: bool,
+        last: bool,
+    ) -> bool {
         let white_space = computed.get("white-space").unwrap_or("normal").to_string();
         let (collapse_spaces, keep_breaks) = match white_space.as_str() {
             "pre" | "pre-wrap" | "break-spaces" => (false, true),
@@ -1659,7 +2054,9 @@ impl<'a> Projection<'a> {
                     started = true;
                     continue;
                 }
-                if collapse_spaces && (ch == ' ' || ch == '\t' || (ch == '\n' && !keep_breaks) || ch == '\r') {
+                if collapse_spaces
+                    && (ch == ' ' || ch == '\t' || (ch == '\n' && !keep_breaks) || ch == '\r')
+                {
                     if pending.is_none() && (started || !first) {
                         pending = Some(here);
                     }
@@ -1708,7 +2105,8 @@ impl<'a> Projection<'a> {
             }
             // An inline element's background (the block's own is the view's paint).
             if !std::ptr::eq(&*piece.style, computed)
-                && let Some(background) = piece.style.colour_of("background-color").filter(|c| c >> 24 != 0)
+                && let Some(background) =
+                    piece.style.colour_of("background-color").filter(|c| c >> 24 != 0)
             {
                 fields.push(format!("\"bg\":\"{}\"", values::argb(background)));
             }
@@ -1727,7 +2125,11 @@ impl<'a> Projection<'a> {
                 if json.len() > 1 {
                     json.push(',');
                 }
-                json.push_str(&format!("{{\"s\":{offset},\"e\":{},{}}}", offset + length, fields.join(",")));
+                json.push_str(&format!(
+                    "{{\"s\":{offset},\"e\":{},{}}}",
+                    offset + length,
+                    fields.join(",")
+                ));
             }
             offset += length;
         }
@@ -1739,8 +2141,18 @@ impl<'a> Projection<'a> {
         for (key, value) in text_props(computed) {
             view.props.insert(key, value);
         }
-        if let Some(decoration) = computed.get("text-decoration-line").filter(|line| *line != "none") {
-            view.props.insert("style.decoration".into(), format!("{decoration} {}", values::argb(computed.colour_of("text-decoration-color").unwrap_or(computed.color))));
+        if let Some(decoration) =
+            computed.get("text-decoration-line").filter(|line| *line != "none")
+        {
+            view.props.insert(
+                "style.decoration".into(),
+                format!(
+                    "{decoration} {}",
+                    values::argb(
+                        computed.colour_of("text-decoration-color").unwrap_or(computed.color)
+                    )
+                ),
+            );
         }
         let nowrap = matches!(white_space.as_str(), "nowrap" | "pre");
         if nowrap {
@@ -1753,19 +2165,39 @@ impl<'a> Projection<'a> {
         if clips && computed.is("text-overflow", "ellipsis") {
             view.props.insert("style.ellipsis".into(), "true".into());
         }
-        if let Some(lines) = computed.get("-webkit-line-clamp").and_then(|n| n.parse::<u32>().ok()) {
+        if let Some(lines) = computed.get("-webkit-line-clamp").and_then(|n| n.parse::<u32>().ok())
+        {
             view.props.insert("style.maxLines".into(), lines.to_string());
             view.props.insert("style.ellipsis".into(), "true".into());
         }
         let mut hasher = std::collections::hash_map::DefaultHasher::new();
         for (key, value) in &view.props {
-            if key == "text" || key == "runs" || key.starts_with("style.font") || matches!(key.as_str(), "style.lineHeight" | "style.lineScale" | "style.letterSpacing" | "style.nowrap" | "style.pre" | "style.maxLines" | "style.tabular") {
+            if key == "text"
+                || key == "runs"
+                || key.starts_with("style.font")
+                || matches!(
+                    key.as_str(),
+                    "style.lineHeight"
+                        | "style.lineScale"
+                        | "style.letterSpacing"
+                        | "style.nowrap"
+                        | "style.pre"
+                        | "style.maxLines"
+                        | "style.tabular"
+                )
+            {
                 key.hash(&mut hasher);
                 value.hash(&mut hasher);
             }
         }
         let words: Vec<usize> = text.split_whitespace().map(|word| word.chars().count()).collect();
-        view.content = Content::Text { version: hasher.finish(), chars: words, font_size: computed.font_size, line_height: computed.line_height().unwrap_or(computed.font_size * 1.2), nowrap };
+        view.content = Content::Text {
+            version: hasher.finish(),
+            chars: words,
+            font_size: computed.font_size,
+            line_height: computed.line_height().unwrap_or(computed.font_size * 1.2),
+            nowrap,
+        };
         true
     }
 
@@ -1783,7 +2215,10 @@ impl<'a> Projection<'a> {
                 match values::gradient(&layer, c.color, c.ctx) {
                     Some(gradient) => layers.push(gradient),
                     None if layer.starts_with("url(") => {}
-                    None => self.warnings.push(format!("CSS background-image `{}` isn't on phones yet: ignored", layer.chars().take(40).collect::<String>())),
+                    None => self.warnings.push(format!(
+                        "CSS background-image `{}` isn't on phones yet: ignored",
+                        layer.chars().take(40).collect::<String>()
+                    )),
                 }
             }
             if !layers.is_empty() {
@@ -1793,36 +2228,79 @@ impl<'a> Projection<'a> {
         let sides = ["top", "right", "bottom", "left"];
         let widths: Vec<f32> = sides.iter().map(|side| layout::border_width(c, side)).collect();
         if widths.iter().any(|w| *w > 0.0) {
-            let colours: Vec<String> = sides.iter().map(|side| values::argb(c.colour_of(&format!("border-{side}-color")).unwrap_or(c.color))).collect();
-            props.insert("style.border".into(), format!("{} {} {} {} {}", widths[0], widths[1], widths[2], widths[3], colours.join(" ")));
-            let dashed = sides.iter().find_map(|side| c.get(&format!("border-{side}-style")).filter(|s| matches!(*s, "dashed" | "dotted")));
+            let colours: Vec<String> = sides
+                .iter()
+                .map(|side| {
+                    values::argb(c.colour_of(&format!("border-{side}-color")).unwrap_or(c.color))
+                })
+                .collect();
+            props.insert(
+                "style.border".into(),
+                format!(
+                    "{} {} {} {} {}",
+                    widths[0],
+                    widths[1],
+                    widths[2],
+                    widths[3],
+                    colours.join(" ")
+                ),
+            );
+            let dashed = sides.iter().find_map(|side| {
+                c.get(&format!("border-{side}-style")).filter(|s| matches!(*s, "dashed" | "dotted"))
+            });
             if let Some(dashed) = dashed {
                 props.insert("style.borderStyle".into(), dashed.to_string());
             }
         }
         let corners: Vec<String> = ["top-left", "top-right", "bottom-right", "bottom-left"]
             .iter()
-            .map(|corner| match c.get(&format!("border-{corner}-radius")).map(|value| values::split(value, None).first().cloned().unwrap_or_default()) {
-                Some(value) if value.ends_with('%') => value,
-                Some(value) => values::px(&value, c.ctx).map(|px| format!("{px}")).unwrap_or_else(|| "0".into()),
-                None => "0".into(),
+            .map(|corner| {
+                match c
+                    .get(&format!("border-{corner}-radius"))
+                    .map(|value| values::split(value, None).first().cloned().unwrap_or_default())
+                {
+                    Some(value) if value.ends_with('%') => value,
+                    Some(value) => values::px(&value, c.ctx)
+                        .map(|px| format!("{px}"))
+                        .unwrap_or_else(|| "0".into()),
+                    None => "0".into(),
+                }
             })
             .collect();
         if corners.iter().any(|corner| corner != "0") {
             props.insert("style.radius".into(), corners.join(" "));
         }
-        if let Some(shadow) = c.get("box-shadow").and_then(|shadow| values::shadow(shadow, c.color, c.ctx)) {
+        if let Some(shadow) =
+            c.get("box-shadow").and_then(|shadow| values::shadow(shadow, c.color, c.ctx))
+        {
             props.insert("style.shadow".into(), shadow);
         }
-        if let Some(ring) = c.get("box-shadow").and_then(|shadow| values::inset_shadow(shadow, c.color, c.ctx)) {
+        if let Some(ring) =
+            c.get("box-shadow").and_then(|shadow| values::inset_shadow(shadow, c.color, c.ctx))
+        {
             props.insert("style.ring".into(), ring);
         }
-        if let Some(opacity) = c.get("opacity").and_then(|o| if let Some(p) = o.strip_suffix('%') { p.trim().parse::<f32>().ok().map(|p| p / 100.0) } else { values::number(o) }).filter(|o| *o < 1.0) {
+        if let Some(opacity) = c
+            .get("opacity")
+            .and_then(|o| {
+                if let Some(p) = o.strip_suffix('%') {
+                    p.trim().parse::<f32>().ok().map(|p| p / 100.0)
+                } else {
+                    values::number(o)
+                }
+            })
+            .filter(|o| *o < 1.0)
+        {
             props.insert("style.opacity".into(), format!("{}", opacity.max(0.0)));
         }
         // Clipped away whole (`clip-path: inset(50%)`, `clip: rect(0 0 0 0)`: a visually hidden
         // element's) shows nothing.
-        let clipped_away = c.get("clip-path").is_some_and(|path| path.replace(' ', "").starts_with("inset(50%")) || c.get("clip").is_some_and(|clip| clip.replace([' ', ','], "") == "rect(0000)" || clip.replace(' ', "") == "rect(0,0,0,0)");
+        let clipped_away =
+            c.get("clip-path").is_some_and(|path| path.replace(' ', "").starts_with("inset(50%"))
+                || c.get("clip").is_some_and(|clip| {
+                    clip.replace([' ', ','], "") == "rect(0000)"
+                        || clip.replace(' ', "") == "rect(0,0,0,0)"
+                });
         if c.is("visibility", "hidden") || c.is("visibility", "collapse") || clipped_away {
             props.insert("style.visibility".into(), "hidden".into());
         }
@@ -1835,16 +2313,33 @@ impl<'a> Projection<'a> {
             };
             if width > 0.0 {
                 let offset = c.px("outline-offset", 0.0).unwrap_or(0.0);
-                let style = c.get("outline-style").filter(|style| matches!(*style, "dashed" | "dotted")).unwrap_or("solid");
-                props.insert("style.outline".into(), format!("{width} {offset} {} {style}", values::argb(c.colour_of("outline-color").unwrap_or(c.color))));
+                let style = c
+                    .get("outline-style")
+                    .filter(|style| matches!(*style, "dashed" | "dotted"))
+                    .unwrap_or("solid");
+                props.insert(
+                    "style.outline".into(),
+                    format!(
+                        "{width} {offset} {} {style}",
+                        values::argb(c.colour_of("outline-color").unwrap_or(c.color))
+                    ),
+                );
             }
         }
-        let clips = |axis: &str| matches!(c.get(axis).unwrap_or("visible"), "hidden" | "clip" | "auto" | "scroll" | "overlay");
+        let clips = |axis: &str| {
+            matches!(
+                c.get(axis).unwrap_or("visible"),
+                "hidden" | "clip" | "auto" | "scroll" | "overlay"
+            )
+        };
         if clips("overflow-x") || clips("overflow-y") {
             props.insert("style.clip".into(), "true".into());
         }
         if c.is("position", "sticky") {
-            let offset = c.px("top", 0.0).map(|top| format!("top {top}")).or_else(|| c.px("bottom", 0.0).map(|bottom| format!("bottom {bottom}")));
+            let offset = c
+                .px("top", 0.0)
+                .map(|top| format!("top {top}"))
+                .or_else(|| c.px("bottom", 0.0).map(|bottom| format!("bottom {bottom}")));
             if let Some(offset) = offset {
                 props.insert("style.sticky".into(), offset);
             }
@@ -1852,10 +2347,19 @@ impl<'a> Projection<'a> {
         if c.is("pointer-events", "none") {
             props.insert("style.untouchable".into(), "true".into());
         }
-        let transform = values::transform(c.get("transform"), c.get("translate"), c.get("scale"), c.get("rotate"), c.ctx);
+        let transform = values::transform(
+            c.get("transform"),
+            c.get("translate"),
+            c.get("scale"),
+            c.get("rotate"),
+            c.ctx,
+        );
         let position = c.get("position").unwrap_or("static");
         let z_index = c.get("z-index").is_some_and(|z| z.trim().parse::<i32>().is_ok());
-        view.stacking = (position != "static" && z_index) || matches!(position, "fixed" | "sticky") || props.contains_key("style.opacity") || !transform.is_identity();
+        view.stacking = (position != "static" && z_index)
+            || matches!(position, "fixed" | "sticky")
+            || props.contains_key("style.opacity")
+            || !transform.is_identity();
         if !transform.is_identity() {
             view.transform = Some(transform);
             view.origin = origin_of(c);
@@ -1867,7 +2371,12 @@ impl<'a> Projection<'a> {
     /// its colour), and Roc's transition directives on it (their hidden looks).
     fn moves(&mut self, node: NodeId, view: &mut View, c: &Computed) {
         let mut moves = Moves::default();
-        for (property, timing) in motion::transitions(c.get("transition-property"), c.get("transition-duration"), c.get("transition-timing-function"), c.get("transition-delay")) {
+        for (property, timing) in motion::transitions(
+            c.get("transition-property"),
+            c.get("transition-duration"),
+            c.get("transition-timing-function"),
+            c.get("transition-delay"),
+        ) {
             for key in motion::keys_of(&property) {
                 moves.transitions.retain(|(have, _)| have != key);
                 moves.transitions.push((key.to_string(), timing.clone()));
@@ -1881,22 +2390,48 @@ impl<'a> Projection<'a> {
             };
             let mut frames = Vec::new();
             for rule in rules.iter() {
-                let easing = rule.declarations.iter().rev().find(|(name, _)| name == "animation-timing-function").and_then(|(_, value)| Easing::parse(value));
-                let declarations: Vec<(String, String)> = rule.declarations.iter().filter(|(name, _)| !name.starts_with("animation")).cloned().collect();
+                let easing = rule
+                    .declarations
+                    .iter()
+                    .rev()
+                    .find(|(name, _)| name == "animation-timing-function")
+                    .and_then(|(_, value)| Easing::parse(value));
+                let declarations: Vec<(String, String)> = rule
+                    .declarations
+                    .iter()
+                    .filter(|(name, _)| !name.starts_with("animation"))
+                    .cloned()
+                    .collect();
                 let pose = self.pose(c, &declarations);
                 for at in &rule.at {
                     frames.push((*at, easing.clone(), pose.clone()));
                 }
             }
-            moves.animations.push(CssAnimation { name: named.name, index, timing: named.timing, easing: named.easing, paused: named.paused, frames });
+            moves.animations.push(CssAnimation {
+                name: named.name,
+                index,
+                timing: named.timing,
+                easing: named.easing,
+                paused: named.paused,
+                frames,
+            });
         }
         if let Some(own) = self.engine.motions.get(&node).cloned() {
-            let pace = |spec: &engine::Spec, fill: Fill| Timing::once(spec.ms, spec.delay, Easing::parse(&spec.easing).unwrap_or(Easing::Cubic([0.0, 0.0, 0.58, 1.0])), fill);
+            let pace = |spec: &engine::Spec, fill: Fill| {
+                Timing::once(
+                    spec.ms,
+                    spec.delay,
+                    Easing::parse(&spec.easing).unwrap_or(Easing::Cubic([0.0, 0.0, 0.58, 1.0])),
+                    fill,
+                )
+            };
             if let Some(spec) = &own.enter {
-                moves.enter = Some((self.pose(c, &spec.declarations()), pace(spec, Fill::Backwards)));
+                moves.enter =
+                    Some((self.pose(c, &spec.declarations()), pace(spec, Fill::Backwards)));
             }
             if let Some(spec) = &own.leave {
-                let timing = Timing { direction: motion::Direction::Reverse, ..pace(spec, Fill::Forwards) };
+                let timing =
+                    Timing { direction: motion::Direction::Reverse, ..pace(spec, Fill::Forwards) };
                 moves.leave = Some((self.pose(c, &spec.declarations()), timing));
             }
             if let Some(spec) = &own.glide {
@@ -1951,22 +2486,51 @@ impl<'a> Projection<'a> {
             let mut pose = Pose::default();
             pose.looks.insert("style.opacity".into(), "0".into());
             let at = if part == "old" { 1.0 } else { 0.0 };
-            return vec![CssAnimation { name: format!("-ua-view-transition-fade-{part}"), index: 0, timing: Timing { fill: Fill::Both, ..Timing::once(250.0, 0.0, Easing::Linear, Fill::Both) }, easing: Easing::EASE, paused: false, frames: vec![(at, None, pose)] }];
+            return vec![CssAnimation {
+                name: format!("-ua-view-transition-fade-{part}"),
+                index: 0,
+                timing: Timing {
+                    fill: Fill::Both,
+                    ..Timing::once(250.0, 0.0, Easing::Linear, Fill::Both)
+                },
+                easing: Easing::EASE,
+                paused: false,
+                frames: vec![(at, None, pose)],
+            }];
         }
-        let get = |name: &str| declarations.iter().rev().find(|(have, _)| have == name).map(|(_, value)| value.clone());
+        let get = |name: &str| {
+            declarations.iter().rev().find(|(have, _)| have == name).map(|(_, value)| value.clone())
+        };
         let mut out = Vec::new();
         for (index, named) in motion::animations(&get).into_iter().enumerate() {
             let Some(rules) = self.sheet.keyframes(&named.name).cloned() else { continue };
             let mut frames = Vec::new();
             for rule in rules.iter() {
-                let easing = rule.declarations.iter().rev().find(|(name, _)| name == "animation-timing-function").and_then(|(_, value)| Easing::parse(value));
-                let declarations: Vec<(String, String)> = rule.declarations.iter().filter(|(name, _)| !name.starts_with("animation")).cloned().collect();
+                let easing = rule
+                    .declarations
+                    .iter()
+                    .rev()
+                    .find(|(name, _)| name == "animation-timing-function")
+                    .and_then(|(_, value)| Easing::parse(value));
+                let declarations: Vec<(String, String)> = rule
+                    .declarations
+                    .iter()
+                    .filter(|(name, _)| !name.starts_with("animation"))
+                    .cloned()
+                    .collect();
                 let pose = self.pose(c, &declarations);
                 for at in &rule.at {
                     frames.push((*at, easing.clone(), pose.clone()));
                 }
             }
-            out.push(CssAnimation { name: named.name, index, timing: named.timing, easing: named.easing, paused: named.paused, frames });
+            out.push(CssAnimation {
+                name: named.name,
+                index,
+                timing: named.timing,
+                easing: named.easing,
+                paused: named.paused,
+                frames,
+            });
         }
         out
     }
@@ -1976,7 +2540,9 @@ impl<'a> Projection<'a> {
     /// when it says one; else its own colour, faint (12%), as Material's pressed state is.
     fn press(&self, node: NodeId, c: &Computed) -> Option<String> {
         if let Some(highlight) = c.get("-webkit-tap-highlight-color") {
-            return values::colour(highlight, c.color).filter(|colour| colour >> 24 != 0).map(values::argb);
+            return values::colour(highlight, c.color)
+                .filter(|colour| colour >> 24 != 0)
+                .map(values::argb);
         }
         let pressed = El { focus: (self.focus.0, Some(node)), ..self.el(node) };
         if self.sheet.styles_active(pressed) {
@@ -2005,7 +2571,11 @@ impl<'a> Projection<'a> {
             let mut at = self.parents.get(&id).copied();
             let mut block = root;
             while let Some(up) = at {
-                if self.views.get(&up).is_some_and(|view| view.style.position != taffy::Position::Static) {
+                if self
+                    .views
+                    .get(&up)
+                    .is_some_and(|view| view.style.position != taffy::Position::Static)
+                {
                     block = up;
                     break;
                 }
@@ -2017,7 +2587,10 @@ impl<'a> Projection<'a> {
             let mut stack = block;
             while stack != root {
                 let Some(view) = self.views.get(&stack) else { break };
-                if view.stacking || view.kind.starts_with("scroll") || view.props.contains_key("style.clip") {
+                if view.stacking
+                    || view.kind.starts_with("scroll")
+                    || view.props.contains_key("style.clip")
+                {
                     break;
                 }
                 match self.parents.get(&stack) {
@@ -2040,7 +2613,16 @@ impl<'a> Projection<'a> {
             if self.old.get(&id).is_some_and(|old| Rc::ptr_eq(old, view)) {
                 continue;
             }
-            let mut children: Vec<u64> = view.flow.iter().copied().filter(|child| self.views.get(child).is_some_and(|child| !child.style.position.is_out_of_flow())).collect();
+            let mut children: Vec<u64> = view
+                .flow
+                .iter()
+                .copied()
+                .filter(|child| {
+                    self.views
+                        .get(child)
+                        .is_some_and(|child| !child.style.position.is_out_of_flow())
+                })
+                .collect();
             if let Some(more) = hoisted.get(&id) {
                 let mut more = more.clone();
                 more.sort();
@@ -2088,11 +2670,19 @@ impl<'a> Projection<'a> {
 
     /// An SVG element's paint: its presentation attributes, then its CSS (rules, then `style`).
     fn svg_paint(&mut self, node: NodeId, styles: &Computed, style: &mut svg::Style) {
-        const PAINT: [&str; 14] = ["color", "fill", "stroke", "stroke-width", "stroke-linecap", "stroke-linejoin", "stroke-dasharray", "stroke-dashoffset", "fill-opacity", "stroke-opacity", "font-size", "font-weight", "text-anchor", "opacity"];
+        const PAINT: [&str; 14] = [
+            "color", "fill", "stroke", "stroke-width", "stroke-linecap", "stroke-linejoin",
+            "stroke-dasharray", "stroke-dashoffset", "fill-opacity", "stroke-opacity", "font-size",
+            "font-weight", "text-anchor", "opacity",
+        ];
         let mut warned = Vec::new();
         for from_css in [false, true] {
             for name in PAINT {
-                let value = if from_css { styles.get(name).map(str::to_string) } else { self.dom.attr(node, name).map(str::to_string) };
+                let value = if from_css {
+                    styles.get(name).map(str::to_string)
+                } else {
+                    self.dom.attr(node, name).map(str::to_string)
+                };
                 let Some(value) = value else { continue };
                 if value.trim_start().starts_with("url(") {
                     warned.push(format!("SVG paint `{name}: {value}` (gradients and patterns) isn't on phones yet: drawn as none"));
@@ -2105,7 +2695,9 @@ impl<'a> Projection<'a> {
                     continue;
                 } else {
                     let current = styles.color;
-                    style.set(name, &value, |value| values::colour(value, current).map(values::argb));
+                    style.set(name, &value, |value| {
+                        values::colour(value, current).map(values::argb)
+                    });
                 }
             }
         }
@@ -2114,11 +2706,21 @@ impl<'a> Projection<'a> {
         }
     }
 
-    fn svg_children(&mut self, node: NodeId, matrix: svg::Matrix, style: &svg::Style, styles: &Computed, drawing: &mut svg::Drawing) {
+    fn svg_children(
+        &mut self,
+        node: NodeId,
+        matrix: svg::Matrix,
+        style: &svg::Style,
+        styles: &Computed,
+        drawing: &mut svg::Drawing,
+    ) {
         let children: Vec<NodeId> = self.dom.children(node).collect();
         for child in children {
             // What only a reference draws (`<use>`): `<defs>`' content and `<symbol>`s.
-            if matches!(self.dom.tag(child), Some("title" | "desc" | "metadata" | "style" | "defs" | "symbol")) {
+            if matches!(
+                self.dom.tag(child),
+                Some("title" | "desc" | "metadata" | "style" | "defs" | "symbol")
+            ) {
                 continue;
             }
             self.svg_element(child, matrix, style, styles, drawing);
@@ -2126,7 +2728,14 @@ impl<'a> Projection<'a> {
     }
 
     /// One SVG element's shapes, inside a parent drawn with `matrix`, `style` and `styles`.
-    fn svg_element(&mut self, child: NodeId, matrix: svg::Matrix, style: &svg::Style, styles: &Computed, drawing: &mut svg::Drawing) {
+    fn svg_element(
+        &mut self,
+        child: NodeId,
+        matrix: svg::Matrix,
+        style: &svg::Style,
+        styles: &Computed,
+        drawing: &mut svg::Drawing,
+    ) {
         {
             let Some(tag) = self.dom.tag(child).map(str::to_string) else { return };
             let computed = self.compute(child, styles);
@@ -2137,7 +2746,8 @@ impl<'a> Projection<'a> {
             own.color = computed.colour();
             self.svg_paint(child, &computed, &mut own);
             let attr = |name: &str| self.dom.attr(child, name).map(str::to_string);
-            let number = |name: &str| attr(name).and_then(|value| svg::numbers(&value).first().copied());
+            let number =
+                |name: &str| attr(name).and_then(|value| svg::numbers(&value).first().copied());
             let at = |name: &str| number(name).unwrap_or(0.0);
             let matrix = match attr("transform") {
                 Some(transform) => matrix.then(svg::transform(&transform)),
@@ -2145,7 +2755,11 @@ impl<'a> Projection<'a> {
             };
             let d = match tag.as_str() {
                 "g" | "a" | "svg" | "switch" | "symbol" => {
-                    let matrix = if tag == "svg" { matrix.then(svg::transform(&format!("translate({} {})", at("x"), at("y")))) } else { matrix };
+                    let matrix = if tag == "svg" {
+                        matrix.then(svg::transform(&format!("translate({} {})", at("x"), at("y"))))
+                    } else {
+                        matrix
+                    };
                     self.svg_children(child, matrix, &own, &computed, drawing);
                     return;
                 }
@@ -2153,24 +2767,45 @@ impl<'a> Projection<'a> {
                     // `<use href="#id" x y>`: the element it names, drawn here moved by `x` and `y`,
                     // inheriting from the `<use>` (SVG 2's shadow tree); a few deep at most, so one
                     // that names its own ancestor ends.
-                    let target = attr("href").or_else(|| attr("xlink:href")).and_then(|href| href.strip_prefix('#').map(str::to_string)).and_then(|id| self.svg_by_id(child, &id));
-                    let moved = matrix.then(svg::transform(&format!("translate({} {})", at("x"), at("y"))));
+                    let target = attr("href")
+                        .or_else(|| attr("xlink:href"))
+                        .and_then(|href| href.strip_prefix('#').map(str::to_string))
+                        .and_then(|id| self.svg_by_id(child, &id));
+                    let moved =
+                        matrix.then(svg::transform(&format!("translate({} {})", at("x"), at("y"))));
                     match target {
                         Some(target) if USE_DEPTH.with(|depth| depth.get()) < 8 => {
                             USE_DEPTH.with(|depth| depth.set(depth.get() + 1));
                             self.svg_element(target, moved, &own, &computed, drawing);
                             USE_DEPTH.with(|depth| depth.set(depth.get() - 1));
                         }
-                        Some(_) => self.warn("an SVG <use> nested too deep (it names its own ancestor?) is left out".into()),
-                        None => self.warn("an SVG <use> whose href names no element of its <svg> is left out".into()),
+                        Some(_) => self.warn(
+                            "an SVG <use> nested too deep (it names its own ancestor?) is left out"
+                                .into(),
+                        ),
+                        None => self.warn(
+                            "an SVG <use> whose href names no element of its <svg> is left out"
+                                .into(),
+                        ),
                     }
                     return;
                 }
                 "path" => svg::path_data(&attr("d").unwrap_or_default()),
-                "rect" => svg::rect(at("x"), at("y"), at("width"), at("height"), number("rx").or_else(|| computed.get("rx").and_then(|rx| css::length(rx, 16.0, 16.0))), number("ry")),
+                "rect" => svg::rect(
+                    at("x"),
+                    at("y"),
+                    at("width"),
+                    at("height"),
+                    number("rx")
+                        .or_else(|| computed.get("rx").and_then(|rx| css::length(rx, 16.0, 16.0))),
+                    number("ry"),
+                ),
                 "circle" => {
                     // CSS's geometry (`r: 6px`, a chart's dots) over the attribute.
-                    let r = computed.get("r").and_then(|r| css::length(r, 16.0, 16.0)).unwrap_or(at("r"));
+                    let r = computed
+                        .get("r")
+                        .and_then(|r| css::length(r, 16.0, 16.0))
+                        .unwrap_or(at("r"));
                     svg::ellipse(at("cx"), at("cy"), r, r)
                 }
                 "ellipse" => svg::ellipse(at("cx"), at("cy"), at("rx"), at("ry")),
@@ -2180,7 +2815,9 @@ impl<'a> Projection<'a> {
                 "text" => {
                     let text = self.text_content(child);
                     let text = transform_text(&text, computed.get("text-transform"));
-                    own.tabular = computed.get("font-variant-numeric").is_some_and(|numeric| numeric.contains("tabular-nums"));
+                    own.tabular = computed
+                        .get("font-variant-numeric")
+                        .is_some_and(|numeric| numeric.contains("tabular-nums"));
                     drawing.text(&text, at("x"), at("y"), matrix, &own);
                     return;
                 }
@@ -2195,7 +2832,11 @@ impl<'a> Projection<'a> {
 
     /// The element with this `id` in the outermost `<svg>` around `from`, for a `<use>`.
     fn svg_by_id(&self, from: NodeId, id: &str) -> Option<NodeId> {
-        let root = std::iter::successors(Some(from), |&node| self.dom.nodes.get(node).and_then(|n| n.parent)).filter(|&node| self.dom.tag(node) == Some("svg")).last()?;
+        let root = std::iter::successors(Some(from), |&node| {
+            self.dom.nodes.get(node).and_then(|n| n.parent)
+        })
+        .filter(|&node| self.dom.tag(node) == Some("svg"))
+        .last()?;
         let mut stack = vec![root];
         while let Some(node) = stack.pop() {
             if self.dom.attr(node, "id") == Some(id) && self.dom.tag(node).is_some() {
@@ -2236,7 +2877,10 @@ pub struct SvgFile {
 pub fn svg_image(text: &str) -> Result<SvgFile, String> {
     let mut dom = Dom::new(false);
     let fragment = rocx_engine::html::read(&mut dom, text);
-    let root = dom.children(fragment).find(|&node| dom.tag(node) == Some("svg")).ok_or_else(|| "it has no <svg> element".to_string())?;
+    let root = dom
+        .children(fragment)
+        .find(|&node| dom.tag(node) == Some("svg"))
+        .ok_or_else(|| "it has no <svg> element".to_string())?;
     let mut styles = String::new();
     let mut stack = vec![root];
     while let Some(node) = stack.pop() {
@@ -2252,7 +2896,12 @@ pub fn svg_image(text: &str) -> Result<SvgFile, String> {
     }
     let styles = styles.replace("<![CDATA[", "").replace("]]>", "");
     let screen = SCREEN.with(|screen| *screen.borrow());
-    let media = css::Media { width: screen.width, height: screen.height, dark: screen.dark, reduced: screen.reduced };
+    let media = css::Media {
+        width: screen.width,
+        height: screen.height,
+        dark: screen.dark,
+        reduced: screen.reduced,
+    };
     let sheet = css::Sheet::of(&styles, media);
     if !engine::started() {
         return Err("the engine isn't started".into());
@@ -2290,14 +2939,23 @@ pub fn svg_image(text: &str) -> Result<SvgFile, String> {
         if value.ends_with('%') {
             return None;
         }
-        css::length(&value, 16.0, 16.0).or_else(|| value.parse::<f32>().ok()).filter(|length| *length > 0.0)
+        css::length(&value, 16.0, 16.0)
+            .or_else(|| value.parse::<f32>().ok())
+            .filter(|length| *length > 0.0)
     };
-    let ratio = drawing.view_box.filter(|[_, _, w, h]| *w > 0.0 && *h > 0.0).map(|[_, _, w, h]| h / w);
+    let ratio =
+        drawing.view_box.filter(|[_, _, w, h]| *w > 0.0 && *h > 0.0).map(|[_, _, w, h]| h / w);
     let (width, height) = match (length("width"), length("height"), ratio) {
         (Some(w), Some(h), _) => (w, h),
         (Some(w), None, Some(r)) => (w, w * r),
         (None, Some(h), Some(r)) => (h / r, h),
-        (None, None, Some(r)) => if r <= 0.5 { (300.0, 300.0 * r) } else { (150.0 / r, 150.0) },
+        (None, None, Some(r)) => {
+            if r <= 0.5 {
+                (300.0, 300.0 * r)
+            } else {
+                (150.0 / r, 150.0)
+            }
+        }
         (Some(w), None, None) => (w, 150.0),
         (None, Some(h), None) => (300.0, h),
         (None, None, None) => (300.0, 150.0),
@@ -2319,7 +2977,11 @@ fn parent_tag(dom: &Dom, node: NodeId, tag: &str) -> Option<NodeId> {
 
 fn z_of(c: &Computed) -> (i32, bool) {
     let positioned = !matches!(c.get("position").unwrap_or("static"), "static");
-    let z = c.get("z-index").and_then(|z| z.trim().parse::<i32>().ok()).filter(|_| positioned || c.get("z-index").is_some()).unwrap_or(0);
+    let z = c
+        .get("z-index")
+        .and_then(|z| z.trim().parse::<i32>().ok())
+        .filter(|_| positioned || c.get("z-index").is_some())
+        .unwrap_or(0);
     (z, positioned)
 }
 
@@ -2335,7 +2997,13 @@ fn is_scroller(c: &Computed) -> bool {
 /// Whether pieces show anything (whitespace alone doesn't, but under `white-space: pre`).
 fn has_text(pieces: &[Piece], computed: &Computed) -> bool {
     let pre = matches!(computed.get("white-space"), Some("pre" | "pre-wrap" | "break-spaces"));
-    pieces.iter().any(|piece| if pre { !piece.text.is_empty() } else { !piece.text.trim().is_empty() || piece.text.contains('\u{2028}') })
+    pieces.iter().any(|piece| {
+        if pre {
+            !piece.text.is_empty()
+        } else {
+            !piece.text.trim().is_empty() || piece.text.contains('\u{2028}')
+        }
+    })
 }
 
 /// `content`'s text: strings, `attr(x)`, joined; none for `none`, `normal` and what isn't text.
@@ -2349,11 +3017,16 @@ fn content(value: &str, element: El) -> Option<String> {
         if part == "/" {
             break;
         }
-        if let Some(text) = part.strip_prefix('"').and_then(|p| p.strip_suffix('"')).or_else(|| part.strip_prefix('\'').and_then(|p| p.strip_suffix('\''))) {
+        if let Some(text) = part
+            .strip_prefix('"')
+            .and_then(|p| p.strip_suffix('"'))
+            .or_else(|| part.strip_prefix('\'').and_then(|p| p.strip_suffix('\'')))
+        {
             out.push_str(&unescape(text));
         } else if let Some(name) = part.strip_prefix("attr(").and_then(|p| p.strip_suffix(')')) {
             out.push_str(css::Elem::attr(element, name.trim()).unwrap_or(""));
-        } else if part.starts_with("counter") || part.starts_with("url(") || part.contains("quote") {
+        } else if part.starts_with("counter") || part.starts_with("url(") || part.contains("quote")
+        {
             continue;
         } else {
             return None;
@@ -2422,13 +3095,30 @@ fn family(list: Option<&str>) -> &'static str {
     let Some(list) = list else { return "sans" };
     for name in list.split(',') {
         let name = name.trim().trim_matches(|c| c == '"' || c == '\'').to_ascii_lowercase();
-        if name.contains("mono") || name.contains("menlo") || name.contains("consolas") || name.contains("courier") || name == "sf mono" {
+        if name.contains("mono")
+            || name.contains("menlo")
+            || name.contains("consolas")
+            || name.contains("courier")
+            || name == "sf mono"
+        {
             return "mono";
         }
-        if name == "serif" || name == "ui-serif" || name.contains("georgia") || name.contains("times") {
+        if name == "serif"
+            || name == "ui-serif"
+            || name.contains("georgia")
+            || name.contains("times")
+        {
             return "serif";
         }
-        if name.contains("sans") || name.contains("system") || name.contains("rounded") || name.contains("roboto") || name.contains("helvetica") || name.contains("arial") || name.contains("inter") || name == "-apple-system" {
+        if name.contains("sans")
+            || name.contains("system")
+            || name.contains("rounded")
+            || name.contains("roboto")
+            || name.contains("helvetica")
+            || name.contains("arial")
+            || name.contains("inter")
+            || name == "-apple-system"
+        {
             return "sans";
         }
     }
@@ -2445,7 +3135,9 @@ fn text_style(c: &Computed) -> BTreeMap<&'static str, String> {
         out.insert("italic", "true".into());
     }
     out.insert("family", family(c.get("font-family")).to_string());
-    if let Some(spacing) = c.get("letter-spacing").filter(|s| *s != "normal").and_then(|s| values::px(s, c.ctx)) {
+    if let Some(spacing) =
+        c.get("letter-spacing").filter(|s| *s != "normal").and_then(|s| values::px(s, c.ctx))
+    {
         out.insert("spacing", format!("{spacing:.2}"));
     }
     if c.get("font-variant-numeric").is_some_and(|numeric| numeric.contains("tabular-nums")) {
@@ -2476,10 +3168,14 @@ fn text_props(c: &Computed) -> BTreeMap<String, String> {
             }
         }
     }
-    if let Some(spacing) = c.get("letter-spacing").filter(|s| *s != "normal").and_then(|s| values::px(s, c.ctx)) {
+    if let Some(spacing) =
+        c.get("letter-spacing").filter(|s| *s != "normal").and_then(|s| values::px(s, c.ctx))
+    {
         props.insert("style.letterSpacing".into(), format!("{spacing:.2}"));
     }
-    if let Some(align) = c.get("text-align").filter(|a| !matches!(*a, "start" | "left" | "-webkit-auto")) {
+    if let Some(align) =
+        c.get("text-align").filter(|a| !matches!(*a, "start" | "left" | "-webkit-auto"))
+    {
         props.insert("style.textAlign".into(), align.to_string());
     }
     if c.get("font-variant-numeric").is_some_and(|numeric| numeric.contains("tabular-nums")) {
@@ -2510,7 +3206,8 @@ pub fn render() -> Vec<u8> {
         FOCUS.with(|focus| focus.borrow().hash(&mut hasher));
         SCREEN.with(|screen| {
             let screen = screen.borrow();
-            (screen.width.to_bits(), screen.height.to_bits(), screen.dark, screen.reduced).hash(&mut hasher);
+            (screen.width.to_bits(), screen.height.to_bits(), screen.dark, screen.reduced)
+                .hash(&mut hasher);
         });
         css.len().hash(&mut hasher);
         loading.hash(&mut hasher);
@@ -2534,7 +3231,8 @@ pub fn render() -> Vec<u8> {
     // whose own size or transform their style changed (a transition of those is a change of style,
     // not of layout, as CSS's).
     let mut starts: Vec<(u64, String, String, Timing)> = Vec::new();
-    let mut restyled: std::collections::HashSet<(u64, &'static str)> = std::collections::HashSet::new();
+    let mut restyled: std::collections::HashSet<(u64, &'static str)> =
+        std::collections::HashSet::new();
     let settling = SETTLING.with(|settling| settling.get()) || !WHOLE.with(|whole| whole.get());
     // The views sent last time and taken again unchanged (the layout's tree has them already).
     let mut same: crate::fx::HashSet<u64> = Default::default();
@@ -2556,8 +3254,12 @@ pub fn render() -> Vec<u8> {
         };
         // A navigation's view transition (D-142): the page left pictured first, before anything of
         // it changes, with holes where its named views are (they stay, live).
-        if PAGE_WANTED.with(|page| page.replace(false)) && !old.is_empty() && PAGE_ANIMATIONS.with(|page| page.borrow().is_some()) {
-            let mut named: Vec<u64> = old.iter().filter(|(_, view)| view.named).map(|(id, _)| *id).collect();
+        if PAGE_WANTED.with(|page| page.replace(false))
+            && !old.is_empty()
+            && PAGE_ANIMATIONS.with(|page| page.borrow().is_some())
+        {
+            let mut named: Vec<u64> =
+                old.iter().filter(|(_, view)| view.named).map(|(id, _)| *id).collect();
             named.sort_unstable();
             ops.snapshot(PAGE, &named);
             PAGE_PLAY.with(|play| play.set(true));
@@ -2600,7 +3302,10 @@ pub fn render() -> Vec<u8> {
                     && motion::KEYS.contains(&key.as_str())
                 {
                     if let Some(timing) = transition_of(view, key).filter(|_| !settling) {
-                        let from = MOTION.with(|motion| motion.borrow().shown(*id, key).map(str::to_string)).or_else(|| was.props.get(key).cloned()).unwrap_or_default();
+                        let from = MOTION
+                            .with(|motion| motion.borrow().shown(*id, key).map(str::to_string))
+                            .or_else(|| was.props.get(key).cloned())
+                            .unwrap_or_default();
                         starts.push((*id, key.clone(), from, timing));
                         return;
                     }
@@ -2628,15 +3333,24 @@ pub fn render() -> Vec<u8> {
                 if was.transform != view.transform || was.origin != view.origin {
                     restyled.insert((*id, "style.transform"));
                 }
-                if was.style.size != view.style.size || was.style.min_size != view.style.min_size || was.style.max_size != view.style.max_size || was.style.inset != view.style.inset {
+                if was.style.size != view.style.size
+                    || was.style.min_size != view.style.min_size
+                    || was.style.max_size != view.style.max_size
+                    || was.style.inset != view.style.inset
+                {
                     restyled.insert((*id, motion::FRAME));
                 }
             }
         }
-        kinds_changed = views.iter().any(|(id, view)| old.get(id).is_some_and(|was| was.kind != view.kind));
+        kinds_changed =
+            views.iter().any(|(id, view)| old.get(id).is_some_and(|was| was.kind != view.kind));
         // A view made again (its kind changed) is put back in its parent: the parent's children are
         // sent again though their ids are the same.
-        let remade: std::collections::HashSet<u64> = ids.iter().filter(|id| old.get(**id).is_some_and(|was| was.kind != views[**id].kind)).map(|id| **id).collect();
+        let remade: std::collections::HashSet<u64> = ids
+            .iter()
+            .filter(|id| old.get(**id).is_some_and(|was| was.kind != views[**id].kind))
+            .map(|id| **id)
+            .collect();
         for &id in &ids {
             let view = &views[id];
             let was = was(id, view);
@@ -2647,7 +3361,10 @@ pub fn render() -> Vec<u8> {
             let now = drawn_children(&view.children, &views);
             let then = was.map(|was| drawn_children(&was.children, old));
             let moved = !remade.is_empty() && now.iter().any(|child| remade.contains(child));
-            if (moved || then.as_deref() != Some(&*now)) && (matches!(view.kind, "box" | "scrollx" | "scrolly" | "scrollxy" | "layer") || was.is_some_and(|was| !was.children.is_empty())) {
+            if (moved || then.as_deref() != Some(&*now))
+                && (matches!(view.kind, "box" | "scrollx" | "scrolly" | "scrollxy" | "layer")
+                    || was.is_some_and(|was| !was.children.is_empty()))
+            {
                 ops.children(*id, &now);
             }
         }
@@ -2674,10 +3391,13 @@ pub fn render() -> Vec<u8> {
             ops.title(title);
         }
         // A view made again is sent its frame and transform again.
-        let remade: Vec<u64> = views.iter().filter(|(id, view)| was(id, view).is_none()).map(|(id, _)| *id).collect();
+        let remade: Vec<u64> =
+            views.iter().filter(|(id, view)| was(id, view).is_none()).map(|(id, _)| *id).collect();
         let (mut frames, mut transforms, mut insets, mut lifts) = match shown.take() {
             Some(last) => (last.frames, last.transforms, last.insets, last.lifts),
-            None => (HashMap::default(), HashMap::default(), HashMap::default(), HashMap::default()),
+            None => {
+                (HashMap::default(), HashMap::default(), HashMap::default(), HashMap::default())
+            }
         };
         for id in remade {
             frames.remove(&id);
@@ -2685,7 +3405,15 @@ pub fn render() -> Vec<u8> {
             insets.remove(&id);
             lifts.remove(&id);
         }
-        *shown = Some(Shown { root, views: HashMap::default(), title, frames, transforms, insets, lifts });
+        *shown = Some(Shown {
+            root,
+            views: HashMap::default(),
+            title,
+            frames,
+            transforms,
+            insets,
+            lifts,
+        });
         Some(ops.bytes)
     });
     let Some(first) = first else { return Vec::new() };
@@ -2698,7 +3426,20 @@ pub fn render() -> Vec<u8> {
     let started = std::time::Instant::now();
     TREE.with(|tree| {
         let mut tree = tree.borrow_mut();
-        tree.sync(root, views.iter().filter(|(id, _)| **id != LAYER).map(|(id, view)| (*id, layout::Want { style: &view.style, children: &view.flow, content: &view.content, same: same.contains(id) })));
+        tree.sync(
+            root,
+            views.iter().filter(|(id, _)| **id != LAYER).map(|(id, view)| {
+                (
+                    *id,
+                    layout::Want {
+                        style: &view.style,
+                        children: &view.flow,
+                        content: &view.content,
+                        same: same.contains(id),
+                    },
+                )
+            }),
+        );
         tree.compute(root, screen.width, screen.height, &mut crate::PlatformMeasurer);
     });
     let laid_out = started.elapsed();
@@ -2711,7 +3452,11 @@ pub fn render() -> Vec<u8> {
             // Nothing laid out moved, and no view made flat or given its view again: only the views
             // that changed can have a new frame, inset or transform.
             let whole = tree.touched() || kinds_changed;
-            let mut ids: Vec<u64> = if whole { views.keys().copied().collect() } else { views.keys().copied().filter(|id| !same.contains(id)).collect() };
+            let mut ids: Vec<u64> = if whole {
+                views.keys().copied().collect()
+            } else {
+                views.keys().copied().filter(|id| !same.contains(id)).collect()
+            };
             ids.sort();
             // Where flat views put what they hold, in the view the phone has it in.
             let lifts = whole.then(|| lifts_of(root, &views, &tree));
@@ -2726,11 +3471,19 @@ pub fn render() -> Vec<u8> {
                 }
             }
             let mut placed: HashMap<u64, [f32; 2]> = HashMap::default();
-            fn place(id: u64, views: &HashMap<u64, Rc<View>>, drawn_in: &HashMap<u64, u64>, tree: &layout::Tree, placed: &mut HashMap<u64, [f32; 2]>, depth: u32) -> [f32; 2] {
+            fn place(
+                id: u64,
+                views: &HashMap<u64, Rc<View>>,
+                drawn_in: &HashMap<u64, u64>,
+                tree: &layout::Tree,
+                placed: &mut HashMap<u64, [f32; 2]>,
+                depth: u32,
+            ) -> [f32; 2] {
                 if let Some(at) = placed.get(&id) {
                     return *at;
                 }
-                let own = tree.frame(id).map(|(frame, _)| [frame[0], frame[1]]).unwrap_or([0.0, 0.0]);
+                let own =
+                    tree.frame(id).map(|(frame, _)| [frame[0], frame[1]]).unwrap_or([0.0, 0.0]);
                 let mut at = own;
                 if let Some(block) = views.get(&id).and_then(|view| view.hoisted_from)
                     && depth < 64
@@ -2779,9 +3532,19 @@ pub fn render() -> Vec<u8> {
                 if placed_anew || lifted {
                     // A size or place its style changed, with a transition (D-142): the view moves
                     // there; what that moves around it goes at once.
-                    let timed = shown.frames.get(&id).filter(|old| old.0 != frame.0 && restyled.contains(&(id, motion::FRAME))).and_then(|old| transition_of(&views[&id], motion::FRAME).map(|timing| (old.0, timing)));
+                    let timed = shown
+                        .frames
+                        .get(&id)
+                        .filter(|old| old.0 != frame.0 && restyled.contains(&(id, motion::FRAME)))
+                        .and_then(|old| {
+                            transition_of(&views[&id], motion::FRAME).map(|timing| (old.0, timing))
+                        });
                     if let Some((old, timing)) = timed {
-                        let from = MOTION.with(|motion| motion.borrow().shown(id, motion::FRAME).map(str::to_string)).unwrap_or_else(|| frame_text(old));
+                        let from = MOTION
+                            .with(|motion| {
+                                motion.borrow().shown(id, motion::FRAME).map(str::to_string)
+                            })
+                            .unwrap_or_else(|| frame_text(old));
                         starts.push((id, motion::FRAME.to_string(), from, timing));
                     } else if !MOTION.with(|motion| motion.borrow().drives(id, motion::FRAME)) {
                         ops.frame(id, lifted_frame(frame.0, lift));
@@ -2796,7 +3559,11 @@ pub fn render() -> Vec<u8> {
                     && let Some(inset) = tree.inset(id)
                     && shown.insets.get(&id) != Some(&inset)
                 {
-                    ops.set(id, "style.inset", &format!("{} {} {} {}", inset[0], inset[1], inset[2], inset[3]));
+                    ops.set(
+                        id,
+                        "style.inset",
+                        &format!("{} {} {} {}", inset[0], inset[1], inset[2], inset[3]),
+                    );
                     shown.insets.insert(id, inset);
                 }
                 let transform = match &view.transform {
@@ -2809,9 +3576,16 @@ pub fn render() -> Vec<u8> {
                     None => String::new(),
                 };
                 if shown.transforms.get(&id).map(String::as_str).unwrap_or("") != transform {
-                    let timed = (known && restyled.contains(&(id, "style.transform"))).then(|| transition_of(view, "style.transform")).flatten();
+                    let timed = (known && restyled.contains(&(id, "style.transform")))
+                        .then(|| transition_of(view, "style.transform"))
+                        .flatten();
                     if let Some(timing) = timed {
-                        let from = MOTION.with(|motion| motion.borrow().shown(id, "style.transform").map(str::to_string)).or_else(|| shown.transforms.get(&id).cloned()).unwrap_or_default();
+                        let from = MOTION
+                            .with(|motion| {
+                                motion.borrow().shown(id, "style.transform").map(str::to_string)
+                            })
+                            .or_else(|| shown.transforms.get(&id).cloned())
+                            .unwrap_or_default();
                         starts.push((id, "style.transform".into(), from, timing));
                     } else if !MOTION.with(|motion| motion.borrow().drives(id, "style.transform")) {
                         ops.set(id, "style.transform", &transform);
@@ -2827,13 +3601,17 @@ pub fn render() -> Vec<u8> {
             // projected again (`take_rerender`), its queries answered by it.
             let mut widths: HashMap<NodeId, f32> = HashMap::default();
             for (id, _) in views.iter().filter(|(_, view)| view.container) {
-                if let (Some(node), Some((frame, _)), Some(inset)) = (node_of(*id), tree.frame(*id), tree.inset(*id)) {
+                if let (Some(node), Some((frame, _)), Some(inset)) =
+                    (node_of(*id), tree.frame(*id), tree.inset(*id))
+                {
                     widths.insert(node, (frame[2] - inset[1] - inset[3]).max(0.0));
                 }
             }
             CONTAINERS.with(|containers| {
                 let mut containers = containers.borrow_mut();
-                let moved = widths.iter().any(|(node, width)| containers.get(node).is_none_or(|was| (was - width).abs() > 0.5)) || containers.len() != widths.len();
+                let moved = widths.iter().any(|(node, width)| {
+                    containers.get(node).is_none_or(|was| (was - width).abs() > 0.5)
+                }) || containers.len() != widths.len();
                 if moved {
                     *containers = widths;
                     CONTAINERS_MOVED.with(|flag| flag.set(true));
@@ -2848,7 +3626,14 @@ pub fn render() -> Vec<u8> {
         });
         // `on:viewport`: an element's scroll and its padding box's size, as a browser's tells it
         // (`scrollTop,scrollLeft,clientWidth,clientHeight`), when they changed.
-        let listening: Vec<(u64, NodeId)> = engine::with(|engine| views.keys().filter(|id| **id & !LOW == 0).filter_map(|id| node_of(*id).map(|node| (*id, node))).filter(|(_, node)| engine.listens(*node, "viewport")).collect());
+        let listening: Vec<(u64, NodeId)> = engine::with(|engine| {
+            views
+                .keys()
+                .filter(|id| **id & !LOW == 0)
+                .filter_map(|id| node_of(*id).map(|node| (*id, node)))
+                .filter(|(_, node)| engine.listens(*node, "viewport"))
+                .collect()
+        });
         if !listening.is_empty() {
             TREE.with(|tree| {
                 let tree = tree.borrow();
@@ -2857,8 +3642,16 @@ pub fn render() -> Vec<u8> {
                     for (id, node) in listening {
                         let Some((frame, _)) = shown.frames.get(&id) else { continue };
                         let border = tree.border(id).unwrap_or([0.0; 4]);
-                        let (top, left) = SCROLLS.with(|scrolls| scrolls.borrow().get(&node).copied()).unwrap_or((0.0, 0.0));
-                        let said = format!("{},{},{},{}", top.round(), left.round(), (frame[2] - border[1] - border[3]).round(), (frame[3] - border[0] - border[2]).round());
+                        let (top, left) = SCROLLS
+                            .with(|scrolls| scrolls.borrow().get(&node).copied())
+                            .unwrap_or((0.0, 0.0));
+                        let said = format!(
+                            "{},{},{},{}",
+                            top.round(),
+                            left.round(),
+                            (frame[2] - border[1] - border[3]).round(),
+                            (frame[3] - border[0] - border[2]).round()
+                        );
                         if viewports.0.get(&node) != Some(&said) {
                             viewports.0.insert(node, said.clone());
                             viewports.1.push((node, said));
@@ -2876,8 +3669,16 @@ pub fn render() -> Vec<u8> {
     });
     LAST_LAYOUT.with(|last| last.set(laid_out.as_secs_f64() * 1000.0));
     let ms = |d: std::time::Duration| d.as_secs_f64() * 1000.0;
-    let count = SHOWN.with(|shown| shown.borrow().as_ref().map(|shown| shown.views.len()).unwrap_or(0));
-    let said = format!("rocx: render of {count} views: projected and diffed in {:.2} ms, {} bytes applied in {:.2} ms, laid out in {:.2} ms, {} bytes of frames", ms(projected), first.len(), ms(applied - projected), ms(laid_out), ops.bytes.len());
+    let count =
+        SHOWN.with(|shown| shown.borrow().as_ref().map(|shown| shown.views.len()).unwrap_or(0));
+    let said = format!(
+        "rocx: render of {count} views: projected and diffed in {:.2} ms, {} bytes applied in {:.2} ms, laid out in {:.2} ms, {} bytes of frames",
+        ms(projected),
+        first.len(),
+        ms(applied - projected),
+        ms(laid_out),
+        ops.bytes.len()
+    );
     RENDERS.with(|renders| {
         let n = renders.get();
         renders.set(n + 1);
@@ -2887,7 +3688,10 @@ pub fn render() -> Vec<u8> {
 }
 
 /// A view's children as the phone has them: a flat child's own in its place (and so on down).
-fn drawn_children<'a>(children: &'a [u64], views: &HashMap<u64, Rc<View>>) -> std::borrow::Cow<'a, [u64]> {
+fn drawn_children<'a>(
+    children: &'a [u64],
+    views: &HashMap<u64, Rc<View>>,
+) -> std::borrow::Cow<'a, [u64]> {
     if !children.iter().any(|child| views.get(child).is_some_and(|view| view.kind == "flat")) {
         return std::borrow::Cow::Borrowed(children);
     }
@@ -2908,7 +3712,11 @@ fn drawn_children<'a>(children: &'a [u64], views: &HashMap<u64, Rc<View>>) -> st
 /// frame is Taffy's in the view it is drawn in). Each place is on the screen's pixels, as the
 /// applier rounds a view's edges in its parent: the view lands on the very pixels it would have
 /// with a view for each box.
-fn lifts_of(root: u64, views: &HashMap<u64, Rc<View>>, tree: &layout::Tree) -> HashMap<u64, [f32; 2]> {
+fn lifts_of(
+    root: u64,
+    views: &HashMap<u64, Rc<View>>,
+    tree: &layout::Tree,
+) -> HashMap<u64, [f32; 2]> {
     let mut lifts = HashMap::default();
     if !views.values().any(|view| view.kind == "flat") {
         return lifts;
@@ -2919,7 +3727,10 @@ fn lifts_of(root: u64, views: &HashMap<u64, Rc<View>>, tree: &layout::Tree) -> H
     while let Some((id, at)) = stack.pop() {
         let Some(view) = views.get(&id) else { continue };
         if view.kind == "flat" {
-            let own = tree.frame(id).map(|(frame, _)| [snap(frame[0]), snap(frame[1])]).unwrap_or([0.0, 0.0]);
+            let own = tree
+                .frame(id)
+                .map(|(frame, _)| [snap(frame[0]), snap(frame[1])])
+                .unwrap_or([0.0, 0.0]);
             let at = [at[0] + own[0], at[1] + own[1]];
             stack.extend(view.children.iter().map(|child| (*child, at)));
         } else {
@@ -2938,7 +3749,12 @@ fn lifted_frame(frame: [f32; 4], lift: [f32; 2]) -> [f32; 4] {
 
 /// A key's transition on a view, if its style has one (D-142).
 fn transition_of(view: &View, key: &str) -> Option<Timing> {
-    view.motion.as_ref()?.transitions.iter().find(|(have, _)| have == key).map(|(_, timing)| timing.clone())
+    view.motion
+        .as_ref()?
+        .transitions
+        .iter()
+        .find(|(have, _)| have == key)
+        .map(|(_, timing)| timing.clone())
 }
 
 fn frame_text(frame: [f32; 4]) -> String {
@@ -2959,7 +3775,11 @@ fn under_of(shown: &Shown, id: u64, key: &str) -> (Option<String>, [f32; 4]) {
 /// A CSS animation as motion.rs plays it: a track a key its keyframes set, each keyframe's segment
 /// eased by its own timing function or the animation's, an implicit first keyframe the element's own.
 fn css_animation(animation: &CssAnimation, frame: [f32; 4]) -> Animation {
-    let resolved: Vec<(f64, Option<Easing>, BTreeMap<String, String>)> = animation.frames.iter().map(|(at, easing, pose)| (*at, easing.clone(), pose.resolve(frame))).collect();
+    let resolved: Vec<(f64, Option<Easing>, BTreeMap<String, String>)> = animation
+        .frames
+        .iter()
+        .map(|(at, easing, pose)| (*at, easing.clone(), pose.resolve(frame)))
+        .collect();
     let mut keys: Vec<String> = Vec::new();
     for (_, _, looks) in &resolved {
         for key in looks.keys() {
@@ -2971,14 +3791,30 @@ fn css_animation(animation: &CssAnimation, frame: [f32; 4]) -> Animation {
     let tracks = keys
         .iter()
         .map(|key| {
-            let mut frames: Vec<Keyframe> = resolved.iter().filter_map(|(at, easing, looks)| looks.get(key).map(|look| Keyframe { at: *at, look: Some(look.clone()), easing: Some(easing.clone().unwrap_or_else(|| animation.easing.clone())) })).collect();
+            let mut frames: Vec<Keyframe> = resolved
+                .iter()
+                .filter_map(|(at, easing, looks)| {
+                    looks.get(key).map(|look| Keyframe {
+                        at: *at,
+                        look: Some(look.clone()),
+                        easing: Some(easing.clone().unwrap_or_else(|| animation.easing.clone())),
+                    })
+                })
+                .collect();
             if !frames.iter().any(|frame| frame.at <= 0.0) {
-                frames.insert(0, Keyframe { at: 0.0, look: None, easing: Some(animation.easing.clone()) });
+                frames.insert(
+                    0,
+                    Keyframe { at: 0.0, look: None, easing: Some(animation.easing.clone()) },
+                );
             }
             Track::new(key, frames)
         })
         .collect();
-    let mut played = Animation::new(Moving::Css(animation.name.clone(), animation.index), animation.timing.clone(), tracks);
+    let mut played = Animation::new(
+        Moving::Css(animation.name.clone(), animation.index),
+        animation.timing.clone(),
+        tracks,
+    );
     if animation.paused {
         played.paused_at = Some(0.0);
     }
@@ -3014,7 +3850,12 @@ pub fn take_done() -> Vec<u64> {
 /// (from what was shown to the view's own); the CSS animations each view's style names now; Roc's
 /// transitions in of what came and out of what is going; the glides of what a change of the page
 /// moved; then every moving view's look as it is now, into `ops`.
-fn moves_after_layout(shown: &Shown, starts: Vec<(u64, String, String, Timing)>, reduced: bool, ops: &mut Ops) {
+fn moves_after_layout(
+    shown: &Shown,
+    starts: Vec<(u64, String, String, Timing)>,
+    reduced: bool,
+    ops: &mut Ops,
+) {
     let frame_of = |id: u64| shown.frames.get(&id).map(|frame| frame.0).unwrap_or([0.0; 4]);
     let moves_of = |id: u64| shown.views.get(&id).and_then(|view| view.motion.as_deref());
     let entering = engine::with(|engine| std::mem::take(&mut engine.entering));
@@ -3023,37 +3864,83 @@ fn moves_after_layout(shown: &Shown, starts: Vec<(u64, String, String, Timing)>,
     MOTION.with(|motion| {
         let mut motion = motion.borrow_mut();
         for (id, key, from, timing) in starts {
-            let track = Track::new(&key, vec![Keyframe { at: 0.0, look: Some(from), easing: None }, Keyframe { at: 1.0, look: None, easing: None }]);
+            let track = Track::new(
+                &key,
+                vec![
+                    Keyframe { at: 0.0, look: Some(from), easing: None },
+                    Keyframe { at: 1.0, look: None, easing: None },
+                ],
+            );
             motion.play(id, Animation::new(Moving::Transition(key), timing, vec![track]));
         }
         // CSS animations: each view's declared now, and those that had some.
-        let mut animated: Vec<u64> = shown.views.iter().filter(|(_, view)| view.motion.as_ref().is_some_and(|moves| !moves.animations.is_empty())).map(|(id, _)| *id).collect();
-        let had: Vec<u64> = motion.running.iter().filter(|(id, list)| !animated.contains(id) && list.iter().any(|animation| matches!(animation.kind, Moving::Css(..)))).map(|(id, _)| *id).collect();
+        let mut animated: Vec<u64> = shown
+            .views
+            .iter()
+            .filter(|(_, view)| {
+                view.motion.as_ref().is_some_and(|moves| !moves.animations.is_empty())
+            })
+            .map(|(id, _)| *id)
+            .collect();
+        let had: Vec<u64> = motion
+            .running
+            .iter()
+            .filter(|(id, list)| {
+                !animated.contains(id)
+                    && list.iter().any(|animation| matches!(animation.kind, Moving::Css(..)))
+            })
+            .map(|(id, _)| *id)
+            .collect();
         animated.extend(had);
         for id in animated {
-            let declared = moves_of(id).map(|moves| moves.animations.iter().map(|animation| css_animation(animation, frame_of(id))).collect()).unwrap_or_default();
+            let declared = moves_of(id)
+                .map(|moves| {
+                    moves
+                        .animations
+                        .iter()
+                        .map(|animation| css_animation(animation, frame_of(id)))
+                        .collect()
+                })
+                .unwrap_or_default();
             motion.declare(id, declared);
         }
         // Roc's: what came plays from its hidden look to its own; what goes from its own to its
         // hidden look, held there until its part is taken away. None for less motion.
         for node in entering {
             let id = native_id(node);
-            let Some((pose, timing)) = moves_of(id).and_then(|moves| moves.enter.clone()) else { continue };
+            let Some((pose, timing)) = moves_of(id).and_then(|moves| moves.enter.clone()) else {
+                continue;
+            };
             if reduced {
                 continue;
             }
-            let tracks = pose.resolve(frame_of(id)).into_iter().map(|(key, look)| Track::new(&key, vec![Keyframe { at: 0.0, look: Some(look), easing: None }])).collect();
+            let tracks = pose
+                .resolve(frame_of(id))
+                .into_iter()
+                .map(|(key, look)| {
+                    Track::new(&key, vec![Keyframe { at: 0.0, look: Some(look), easing: None }])
+                })
+                .collect();
             motion.play(id, Animation::new(Moving::In, timing, tracks));
         }
         for (token, outs) in leaving {
             let mut started = 0;
             for node in outs {
                 let id = native_id(node);
-                let Some((pose, timing)) = moves_of(id).and_then(|moves| moves.leave.clone()) else { continue };
+                let Some((pose, timing)) = moves_of(id).and_then(|moves| moves.leave.clone())
+                else {
+                    continue;
+                };
                 if reduced {
                     continue;
                 }
-                let tracks = pose.resolve(frame_of(id)).into_iter().map(|(key, look)| Track::new(&key, vec![Keyframe { at: 0.0, look: Some(look), easing: None }])).collect();
+                let tracks = pose
+                    .resolve(frame_of(id))
+                    .into_iter()
+                    .map(|(key, look)| {
+                        Track::new(&key, vec![Keyframe { at: 0.0, look: Some(look), easing: None }])
+                    })
+                    .collect();
                 motion.play(id, Animation::new(Moving::Out(token), timing, tracks));
                 started += 1;
             }
@@ -3073,9 +3960,16 @@ fn moves_after_layout(shown: &Shown, starts: Vec<(u64, String, String, Timing)>,
         let frame = motion.frame(now, false, &|id, key| under_of(shown, id, key));
         for (id, key, value) in frame.sets {
             if key == motion::FRAME {
-                let n: Vec<f32> = value.split_whitespace().filter_map(|word| word.parse().ok()).collect();
+                let n: Vec<f32> =
+                    value.split_whitespace().filter_map(|word| word.parse().ok()).collect();
                 if n.len() == 4 {
-                    ops.moved(id, lifted_frame([n[0], n[1], n[2], n[3]], shown.lifts.get(&id).copied().unwrap_or([0.0, 0.0])));
+                    ops.moved(
+                        id,
+                        lifted_frame(
+                            [n[0], n[1], n[2], n[3]],
+                            shown.lifts.get(&id).copied().unwrap_or([0.0, 0.0]),
+                        ),
+                    );
                 }
             } else {
                 ops.set(id, &key, &value);
@@ -3148,7 +4042,9 @@ fn glide(shown: &Shown, motion: &mut Motion, moved: bool) {
         .filter_map(|(id, view)| {
             let timing = view.motion.as_ref()?.glide.clone()?;
             let node = node_of(*id)?;
-            let (key, leaving) = engine::with(|engine| (engine.keys.get(&node).cloned(), engine::is_leaving(engine, node)));
+            let (key, leaving) = engine::with(|engine| {
+                (engine.keys.get(&node).cloned(), engine::is_leaving(engine, node))
+            });
             Some((*id, timing, key, leaving))
         })
         .collect();
@@ -3177,11 +4073,18 @@ fn glide(shown: &Shown, motion: &mut Motion, moved: bool) {
             }
             Some([x, y, frame[2], frame[3]])
         };
-        let boxes: HashMap<u64, [f32; 4]> = gliders.iter().filter_map(|(id, ..)| page_box(*id).map(|place| (*id, place))).collect();
+        let boxes: HashMap<u64, [f32; 4]> =
+            gliders.iter().filter_map(|(id, ..)| page_box(*id).map(|place| (*id, place))).collect();
         if moved {
-            let staying: std::collections::HashSet<u64> = gliders.iter().filter(|glider| !glider.3).map(|glider| glider.0).collect();
+            let staying: std::collections::HashSet<u64> =
+                gliders.iter().filter(|glider| !glider.3).map(|glider| glider.0).collect();
             // The keyed ones that went (taken away, or on their way out): where they were.
-            let went: HashMap<&String, (u64, [f32; 4])> = last.1.iter().filter(|(_, (id, _))| !staying.contains(id)).map(|(key, place)| (key, *place)).collect();
+            let went: HashMap<&String, (u64, [f32; 4])> = last
+                .1
+                .iter()
+                .filter(|(_, (id, _))| !staying.contains(id))
+                .map(|(key, place)| (key, *place))
+                .collect();
             let mut moving: Vec<(u64, [f32; 4], [f32; 4], Timing)> = Vec::new();
             for (id, timing, key, leaving) in &gliders {
                 if *leaving {
@@ -3193,15 +4096,30 @@ fn glide(shown: &Shown, motion: &mut Motion, moved: bool) {
                     // the box with its glide's translation, and the next glide starts there).
                     Some(from) => {
                         let seen = |text: Option<&str>| -> [f32; 2] {
-                            let n: Vec<f32> = text.unwrap_or("").split_whitespace().filter_map(|word| word.parse().ok()).collect();
+                            let n: Vec<f32> = text
+                                .unwrap_or("")
+                                .split_whitespace()
+                                .filter_map(|word| word.parse().ok())
+                                .collect();
                             if n.len() == 7 { [n[0], n[1]] } else { [0.0, 0.0] }
                         };
-                        let (shown_at, own) = (seen(motion.shown(*id, "style.transform")), seen(shown.transforms.get(id).map(String::as_str)));
-                        let away = if motion.drives(*id, "style.transform") { [shown_at[0] - own[0], shown_at[1] - own[1]] } else { [0.0, 0.0] };
+                        let (shown_at, own) = (
+                            seen(motion.shown(*id, "style.transform")),
+                            seen(shown.transforms.get(id).map(String::as_str)),
+                        );
+                        let away = if motion.drives(*id, "style.transform") {
+                            [shown_at[0] - own[0], shown_at[1] - own[1]]
+                        } else {
+                            [0.0, 0.0]
+                        };
                         [from[0] + away[0], from[1] + away[1], from[2], from[3]]
                     }
                     None => {
-                        let Some((other, from)) = key.as_ref().and_then(|key| went.get(key)).copied() else { continue };
+                        let Some((other, from)) =
+                            key.as_ref().and_then(|key| went.get(key)).copied()
+                        else {
+                            continue;
+                        };
                         // A pair: no transition in for it, and the other's part gone at once.
                         motion.stop(*id, |kind| matches!(kind, Moving::In));
                         if let Some(token) = node_of(other).and_then(engine::leaving_token_of) {
@@ -3231,12 +4149,31 @@ fn glide(shown: &Shown, motion: &mut Motion, moved: bool) {
                 }
                 let scale = |a: f32, b: f32| if b > 0.0 { a / b } else { 1.0 };
                 if std::env::var("ROCX_TRACE_GLIDES").is_ok() {
-                    crate::log(crate::Level::Info, &format!("rocx: glide #{id} from {from:?} to {to:?}"));
+                    crate::log(
+                        crate::Level::Info,
+                        &format!("rocx: glide #{id} from {from:?} to {to:?}"),
+                    );
                 }
-                motion.play(id, Animation::new(Moving::Glide([from[0] - to[0], from[1] - to[1], scale(from[2], to[2]), scale(from[3], to[3])]), timing, Vec::new()));
+                motion.play(
+                    id,
+                    Animation::new(
+                        Moving::Glide([
+                            from[0] - to[0],
+                            from[1] - to[1],
+                            scale(from[2], to[2]),
+                            scale(from[3], to[3]),
+                        ]),
+                        timing,
+                        Vec::new(),
+                    ),
+                );
             }
         }
-        let keyed: HashMap<String, (u64, [f32; 4])> = gliders.iter().filter(|glider| !glider.3).filter_map(|(id, _, key, _)| Some((key.clone()?, (*id, *boxes.get(id)?)))).collect();
+        let keyed: HashMap<String, (u64, [f32; 4])> = gliders
+            .iter()
+            .filter(|glider| !glider.3)
+            .filter_map(|(id, _, key, _)| Some((key.clone()?, (*id, *boxes.get(id)?))))
+            .collect();
         *last = (boxes, keyed);
     });
 }
@@ -3249,20 +4186,29 @@ pub fn tick(now: f64) -> (Vec<u8>, Vec<(NodeId, &'static str, String)>) {
     let frame = SHOWN.with(|shown| {
         let shown = shown.borrow();
         let shown = shown.as_ref()?;
-        Some(MOTION.with(|motion| motion.borrow_mut().frame(now, true, &|id, key| under_of(shown, id, key))))
+        Some(MOTION.with(|motion| {
+            motion.borrow_mut().frame(now, true, &|id, key| under_of(shown, id, key))
+        }))
     });
     let Some(frame) = frame else { return (Vec::new(), Vec::new()) };
     // The old page's picture goes once its animation is over.
-    if PAGE_SHOWN.with(|page| page.get()) && !MOTION.with(|motion| motion.borrow().running.contains_key(&PAGE)) {
+    if PAGE_SHOWN.with(|page| page.get())
+        && !MOTION.with(|motion| motion.borrow().running.contains_key(&PAGE))
+    {
         PAGE_SHOWN.with(|page| page.set(false));
         MOTION.with(|motion| motion.borrow_mut().forget(PAGE));
         ops.destroy(PAGE);
     }
     for (id, key, value) in frame.sets {
         if key == motion::FRAME {
-            let n: Vec<f32> = value.split_whitespace().filter_map(|word| word.parse().ok()).collect();
+            let n: Vec<f32> =
+                value.split_whitespace().filter_map(|word| word.parse().ok()).collect();
             if n.len() == 4 {
-                let lift = SHOWN.with(|shown| shown.borrow().as_ref().and_then(|shown| shown.lifts.get(&id).copied())).unwrap_or([0.0, 0.0]);
+                let lift = SHOWN
+                    .with(|shown| {
+                        shown.borrow().as_ref().and_then(|shown| shown.lifts.get(&id).copied())
+                    })
+                    .unwrap_or([0.0, 0.0]);
                 ops.moved(id, lifted_frame([n[0], n[1], n[2], n[3]], lift));
             }
         } else {
@@ -3270,7 +4216,12 @@ pub fn tick(now: f64) -> (Vec<u8>, Vec<(NodeId, &'static str, String)>) {
         }
     }
     out_ended(frame.ended);
-    let events = frame.events.into_iter().filter(|(id, ..)| *id & !LOW == 0).filter_map(|(id, name, value)| Some((node_of(id)?, name, value))).collect();
+    let events = frame
+        .events
+        .into_iter()
+        .filter(|(id, ..)| *id & !LOW == 0)
+        .filter_map(|(id, name, value)| Some((node_of(id)?, name, value)))
+        .collect();
     (ops.bytes, events)
 }
 
@@ -3429,7 +4380,8 @@ pub fn describe(ops: &[u8]) -> Vec<String> {
             }
             3 => {
                 let view = id(&mut at);
-                let count = u32::from_le_bytes(ops[at..at + 4].try_into().unwrap_or_default()) as usize;
+                let count =
+                    u32::from_le_bytes(ops[at..at + 4].try_into().unwrap_or_default()) as usize;
                 at += 4;
                 let children: Vec<String> = (0..count).map(|_| id(&mut at).to_string()).collect();
                 out.push(format!("children {view} [{}]", children.join(", ")));
@@ -3454,7 +4406,8 @@ pub fn describe(ops: &[u8]) -> Vec<String> {
             }
             10 => {
                 let view = id(&mut at);
-                let count = u32::from_le_bytes(ops[at..at + 4].try_into().unwrap_or_default()) as usize;
+                let count =
+                    u32::from_le_bytes(ops[at..at + 4].try_into().unwrap_or_default()) as usize;
                 at += 4;
                 let holes: Vec<String> = (0..count).map(|_| id(&mut at).to_string()).collect();
                 out.push(format!("snapshot {view} [{}]", holes.join(", ")));
@@ -3476,9 +4429,23 @@ pub fn outline() -> String {
         let mut out = String::new();
         fn walk(shown: &Shown, id: u64, depth: usize, out: &mut String) {
             let Some(view) = shown.views.get(&id) else { return };
-            let said = view.props.get("text").or_else(|| view.props.get("value")).map(|text| format!(" {text:?}")).unwrap_or_default();
-            let frame = shown.frames.get(&id).map(|(f, _)| format!(" [{} {} {}x{}]", f[0], f[1], f[2], f[3])).unwrap_or_default();
-            out.push_str(&format!("{}{} <{}> #{id}{frame}{said}\n", "  ".repeat(depth), view.kind, view.tag));
+            let said = view
+                .props
+                .get("text")
+                .or_else(|| view.props.get("value"))
+                .map(|text| format!(" {text:?}"))
+                .unwrap_or_default();
+            let frame = shown
+                .frames
+                .get(&id)
+                .map(|(f, _)| format!(" [{} {} {}x{}]", f[0], f[1], f[2], f[3]))
+                .unwrap_or_default();
+            out.push_str(&format!(
+                "{}{} <{}> #{id}{frame}{said}\n",
+                "  ".repeat(depth),
+                view.kind,
+                view.tag
+            ));
             for &child in &view.children {
                 walk(shown, child, depth + 1, out);
             }
@@ -3504,8 +4471,26 @@ pub fn boxes() -> String {
             let frame = shown.frames.get(&id).map(|(f, _)| *f).unwrap_or([0.0; 4]);
             let here = (at.0 + frame[0], at.1 + frame[1]);
             if id & !LOW == 0 {
-                let class = engine::with(|engine| node_of(id).and_then(|node| engine.dom.attr(node, "class")).unwrap_or("").to_string());
-                out.push_str(&format!("{}\t{}\t{}\t{}\t{}\t{}\t{}\n", view.tag, class, here.0, here.1, frame[2], frame[3], view.props.get("text").map(|t| t.chars().take(30).collect::<String>()).unwrap_or_default().replace('\n', " ")));
+                let class = engine::with(|engine| {
+                    node_of(id)
+                        .and_then(|node| engine.dom.attr(node, "class"))
+                        .unwrap_or("")
+                        .to_string()
+                });
+                out.push_str(&format!(
+                    "{}\t{}\t{}\t{}\t{}\t{}\t{}\n",
+                    view.tag,
+                    class,
+                    here.0,
+                    here.1,
+                    frame[2],
+                    frame[3],
+                    view.props
+                        .get("text")
+                        .map(|t| t.chars().take(30).collect::<String>())
+                        .unwrap_or_default()
+                        .replace('\n', " ")
+                ));
             }
             for &child in &view.children {
                 walk(shown, child, here, out);
@@ -3544,12 +4529,20 @@ pub fn page_box(id: u64) -> Option<[f32; 4]> {
 
 /// The views shown now, by id (the Mac runner's, to find one to tap).
 pub fn shown_views() -> std::collections::HashMap<u64, Rc<View>> {
-    SHOWN.with(|shown| shown.borrow().as_ref().map(|shown| shown.views.iter().map(|(id, view)| (*id, view.clone())).collect()).unwrap_or_default())
+    SHOWN.with(|shown| {
+        shown
+            .borrow()
+            .as_ref()
+            .map(|shown| shown.views.iter().map(|(id, view)| (*id, view.clone())).collect())
+            .unwrap_or_default()
+    })
 }
 
 /// A view's frame as last sent (the Mac runner's and tests').
 pub fn frame_of(id: u64) -> Option<[f32; 4]> {
-    SHOWN.with(|shown| shown.borrow().as_ref().and_then(|shown| shown.frames.get(&id).map(|(frame, _)| *frame)))
+    SHOWN.with(|shown| {
+        shown.borrow().as_ref().and_then(|shown| shown.frames.get(&id).map(|(frame, _)| *frame))
+    })
 }
 
 #[cfg(test)]
@@ -3589,17 +4582,34 @@ mod tests {
         set_viewport(400.0, 800.0);
         engine::with(|engine| {
             let root = engine.dom.root;
-            let page = Make::El("html", &[], vec![Make::El("head", &[], vec![Make::El("style", &[], vec![Make::Text(css)])]), Make::El("body", &[], body)]);
+            let page = Make::El(
+                "html",
+                &[],
+                vec![
+                    Make::El("head", &[], vec![Make::El("style", &[], vec![Make::Text(css)])]),
+                    Make::El("body", &[], body),
+                ],
+            );
             build(&mut engine.dom, root, &page);
         });
         render();
         shown_views()
     }
 
-    fn find<'a>(views: &'a std::collections::HashMap<u64, Rc<View>>, kind: &str, text: &str) -> (u64, &'a View) {
+    fn find<'a>(
+        views: &'a std::collections::HashMap<u64, Rc<View>>,
+        kind: &str,
+        text: &str,
+    ) -> (u64, &'a View) {
         let mut ids: Vec<&u64> = views.keys().collect();
         ids.sort();
-        let id = **ids.iter().find(|id| views[id].kind == kind && views[id].props.get("text").is_some_and(|said| said == text)).unwrap_or_else(|| panic!("no {kind} says {text:?}"));
+        let id = **ids
+            .iter()
+            .find(|id| {
+                views[id].kind == kind
+                    && views[id].props.get("text").is_some_and(|said| said == text)
+            })
+            .unwrap_or_else(|| panic!("no {kind} says {text:?}"));
         (id, &views[&id])
     }
 
@@ -3610,21 +4620,45 @@ mod tests {
         let mark = svg_image("<?xml version=\"1.0\"?><svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 64 64\"><circle cx=\"32\" cy=\"32\" r=\"30\" fill=\"#a3381c\"/></svg>").expect("drawn");
         assert_eq!((mark.width, mark.height), (150.0, 150.0));
         assert!(mark.drawing.starts_with("{\"box\":[0,0,64,64]"), "{}", mark.drawing);
-        let wide = svg_image("<svg viewBox=\"0 0 1200 630\"><rect width=\"1200\" height=\"630\"/></svg>").unwrap();
-        assert!((wide.width - 285.714).abs() < 0.01 && wide.height == 150.0, "{} {}", wide.width, wide.height);
-        let sized = svg_image("<svg width=\"36\" height=\"24px\" viewBox=\"0 0 64 64\"></svg>").unwrap();
+        let wide =
+            svg_image("<svg viewBox=\"0 0 1200 630\"><rect width=\"1200\" height=\"630\"/></svg>")
+                .unwrap();
+        assert!(
+            (wide.width - 285.714).abs() < 0.01 && wide.height == 150.0,
+            "{} {}",
+            wide.width,
+            wide.height
+        );
+        let sized =
+            svg_image("<svg width=\"36\" height=\"24px\" viewBox=\"0 0 64 64\"></svg>").unwrap();
         assert_eq!((sized.width, sized.height), (36.0, 24.0));
         let half = svg_image("<svg width=\"100\" viewBox=\"0 0 200 50\"></svg>").unwrap();
         assert_eq!((half.width, half.height), (100.0, 25.0), "a width and the viewBox's ratio");
-        assert_eq!(svg_image("<p>not an svg</p>").map(|_| ()), Err("it has no <svg> element".to_string()));
+        assert_eq!(
+            svg_image("<p>not an svg</p>").map(|_| ()),
+            Err("it has no <svg> element".to_string())
+        );
         // Its own <style> applies, and its <use>s draw what they name, moved.
         let styled = svg_image("<svg viewBox=\"0 0 10 10\"><style>.a { fill: #ff0000 }</style><rect class=\"a\" width=\"10\" height=\"10\"/></svg>").unwrap();
         assert!(styled.drawing.contains("ffff0000"), "{}", styled.drawing);
         let used = svg_image("<svg viewBox=\"0 0 100 100\"><defs><g id=\"dot\"><circle r=\"5\" fill=\"#00ff00\"/></g></defs><use href=\"#dot\" x=\"10\"/><use xlink:href=\"#dot\" x=\"20\" y=\"30\"/><use href=\"#nothing\"/></svg>").unwrap();
-        assert_eq!(used.drawing.matches("ff00ff00").count(), 2, "two copies of the dot, and none for <defs> itself or a <use> of nothing: {}", used.drawing);
-        assert!(used.drawing.contains("\"m\":[1,0,0,1,20,30]"), "the second moved by x and y: {}", used.drawing);
+        assert_eq!(
+            used.drawing.matches("ff00ff00").count(),
+            2,
+            "two copies of the dot, and none for <defs> itself or a <use> of nothing: {}",
+            used.drawing
+        );
+        assert!(
+            used.drawing.contains("\"m\":[1,0,0,1,20,30]"),
+            "the second moved by x and y: {}",
+            used.drawing
+        );
         let looped = svg_image("<svg viewBox=\"0 0 10 10\"><g id=\"g\"><use href=\"#g\"/><rect width=\"1\" height=\"1\"/></g></svg>").unwrap();
-        assert!(looped.drawing.matches("\"d\"").count() <= 9, "a <use> of its own ancestor ends: {}", looped.drawing);
+        assert!(
+            looped.drawing.matches("\"d\"").count() <= 9,
+            "a <use> of its own ancestor ends: {}",
+            looped.drawing
+        );
     }
 
     #[test]
@@ -3633,21 +4667,54 @@ mod tests {
         engine::init(std::rc::Rc::new(crate::Phone), "http://localhost:1".into(), "/".into());
         let file = svg_image("<svg viewBox=\"0 0 1200 630\"><rect width=\"1200\" height=\"630\" fill=\"#d8c3a2\"/></svg>").unwrap();
         media::known("https://example.com/cover.svg", media::Image::Svg(file.clone()));
-        media::known("https://example.com/mark.svg", media::Image::Svg(svg_image("<svg viewBox=\"0 0 64 64\"><circle r=\"30\"/></svg>").unwrap()));
+        media::known(
+            "https://example.com/mark.svg",
+            media::Image::Svg(
+                svg_image("<svg viewBox=\"0 0 64 64\"><circle r=\"30\"/></svg>").unwrap(),
+            ),
+        );
         let views = screen(
             "body { margin: 0; } .cover { display: block; width: 240px; }",
             vec![
-                El("img", &[("class", "cover"), ("src", "https://example.com/cover.svg"), ("alt", "A cover")], vec![]),
-                El("img", &[("src", "https://example.com/mark.svg"), ("width", "36"), ("height", "36"), ("alt", "")], vec![]),
+                El(
+                    "img",
+                    &[
+                        ("class", "cover"),
+                        ("src", "https://example.com/cover.svg"),
+                        ("alt", "A cover"),
+                    ],
+                    vec![],
+                ),
+                El(
+                    "img",
+                    &[
+                        ("src", "https://example.com/mark.svg"),
+                        ("width", "36"),
+                        ("height", "36"),
+                        ("alt", ""),
+                    ],
+                    vec![],
+                ),
             ],
         );
-        let svgs: Vec<(u64, &View)> = views.iter().filter(|(_, view)| view.kind == "svg").map(|(id, view)| (*id, &**view)).collect();
+        let svgs: Vec<(u64, &View)> = views
+            .iter()
+            .filter(|(_, view)| view.kind == "svg")
+            .map(|(id, view)| (*id, &**view))
+            .collect();
         assert_eq!(svgs.len(), 2, "both images are svg views");
-        let (cover_id, cover) = *svgs.iter().find(|(_, view)| view.props.get("svg") == Some(&file.drawing)).expect("the cover's drawing");
+        let (cover_id, cover) = *svgs
+            .iter()
+            .find(|(_, view)| view.props.get("svg") == Some(&file.drawing))
+            .expect("the cover's drawing");
         assert_eq!(cover.props.get("alt").map(String::as_str), Some("A cover"));
         let [_, _, w, h] = frame_of(cover_id).expect("laid out");
-        assert!((w - 240.0).abs() < 0.5 && (h - 126.0).abs() < 0.5, "its CSS width, its height by the file's ratio: {w} by {h}");
-        let (mark_id, _) = *svgs.iter().find(|(_, view)| view.props.get("svg") != Some(&file.drawing)).unwrap();
+        assert!(
+            (w - 240.0).abs() < 0.5 && (h - 126.0).abs() < 0.5,
+            "its CSS width, its height by the file's ratio: {w} by {h}"
+        );
+        let (mark_id, _) =
+            *svgs.iter().find(|(_, view)| view.props.get("svg") != Some(&file.drawing)).unwrap();
         let [_, _, w, h] = frame_of(mark_id).unwrap();
         assert_eq!([w, h], [36.0, 36.0], "its width and height attributes");
     }
@@ -3657,12 +4724,26 @@ mod tests {
         use Make::*;
         let views = screen(
             "body { margin: 0; color: #111; } strong { color: #f00; } a { text-decoration: underline; } .pill { background: #eee; }",
-            vec![El("p", &[], vec![Text("Read   the "), El("strong", &[], vec![Text("terms")]), Text(" and "), El("a", &[("href", "/x")], vec![Text("more")]), Text(" "), El("span", &[("class", "pill")], vec![Text("new")])])],
+            vec![El(
+                "p",
+                &[],
+                vec![
+                    Text("Read   the "),
+                    El("strong", &[], vec![Text("terms")]),
+                    Text(" and "),
+                    El("a", &[("href", "/x")], vec![Text("more")]),
+                    Text(" "),
+                    El("span", &[("class", "pill")], vec![Text("new")]),
+                ],
+            )],
         );
         let (_, p) = find(&views, "text", "Read the terms and more new");
         assert_eq!(p.tag, "p");
         let runs = p.props.get("runs").expect("runs");
-        assert!(runs.contains("\"s\":9,\"e\":14,\"color\":\"#ffff0000\""), "strong's run, red: {runs}");
+        assert!(
+            runs.contains("\"s\":9,\"e\":14,\"color\":\"#ffff0000\""),
+            "strong's run, red: {runs}"
+        );
         assert!(runs.contains("\"deco\":\"underline"), "the link's underline: {runs}");
         assert!(runs.contains("\"k\":"), "the link's run is tappable: {runs}");
         assert!(runs.contains("\"bg\":\"#ffeeeeee\""), "an inline element's background: {runs}");
@@ -3674,28 +4755,71 @@ mod tests {
         let views = screen(
             ".row { display: flex; } .hidden { display: none; } .contents { display: contents; } .chip { display: inline-block; padding: 2px; } .abs { position: absolute; } .box { position: relative; z-index: 1; } li { list-style: none; } p::before { content: '★ '; } .deco::after { content: ''; position: absolute; inset: 0; }",
             vec![
-                El("div", &[("class", "row")], vec![Text("text alone "), El("span", &[], vec![Text("an item")])]),
+                El(
+                    "div",
+                    &[("class", "row")],
+                    vec![Text("text alone "), El("span", &[], vec![Text("an item")])],
+                ),
                 El("div", &[("class", "hidden")], vec![Text("gone")]),
                 El("div", &[("class", "contents")], vec![El("p", &[], vec![Text("lifted")])]),
-                El("div", &[], vec![Text("before "), El("span", &[("class", "chip")], vec![Text("chip")]), Text(" after")]),
-                El("div", &[("class", "box deco")], vec![El("span", &[("class", "abs")], vec![Text("floating")]), El("p", &[], vec![Text("in flow")])]),
+                El(
+                    "div",
+                    &[],
+                    vec![
+                        Text("before "),
+                        El("span", &[("class", "chip")], vec![Text("chip")]),
+                        Text(" after"),
+                    ],
+                ),
+                El(
+                    "div",
+                    &[("class", "box deco")],
+                    vec![
+                        El("span", &[("class", "abs")], vec![Text("floating")]),
+                        El("p", &[], vec![Text("in flow")]),
+                    ],
+                ),
             ],
         );
         let (item, _) = find(&views, "text", "an item");
         let row = *views.iter().find(|(_, view)| view.flow.contains(&item)).expect("the row").0;
-        let row_flow: Vec<String> = views[&row].flow.iter().map(|id| format!("{} {:?}", views[id].tag, views[id].props.get("text"))).collect();
+        let row_flow: Vec<String> = views[&row]
+            .flow
+            .iter()
+            .map(|id| format!("{} {:?}", views[id].tag, views[id].props.get("text")))
+            .collect();
         assert_eq!(views[&row].flow.len(), 2, "text and an item, each a flex item: {row_flow:?}");
-        assert!(!views.values().any(|view| view.props.get("text").is_some_and(|text| text == "gone")));
+        assert!(
+            !views.values().any(|view| view.props.get("text").is_some_and(|text| text == "gone"))
+        );
         let (_, lifted) = find(&views, "text", "★ lifted");
-        assert_eq!(lifted.tag, "p", "display: contents gives its child to its parent; ::before is a run");
+        assert_eq!(
+            lifted.tag, "p",
+            "display: contents gives its child to its parent; ::before is a run"
+        );
         let (chip, _) = find(&views, "text", "chip");
         let line = views.values().find(|view| view.flow.contains(&chip)).expect("the chip's line");
-        assert_eq!(line.style.flex_wrap, taffy::FlexWrap::Wrap, "an inline box among text makes a line: {} {:?}", line.tag, line.style.display);
+        assert_eq!(
+            line.style.flex_wrap,
+            taffy::FlexWrap::Wrap,
+            "an inline box among text makes a line: {} {:?}",
+            line.tag,
+            line.style.display
+        );
         assert_eq!(line.flow.len(), 3);
         let (floating, _) = find(&views, "text", "floating");
-        let block = views.values().find(|view| view.children.contains(&floating)).expect("its containing block");
-        assert!(block.flow.contains(&floating) && block.tag == "div", "drawn in its containing block");
-        assert!(block.children.iter().any(|child| *child & AFTER != 0), "a decorative ::after is a box of its own");
+        let block = views
+            .values()
+            .find(|view| view.children.contains(&floating))
+            .expect("its containing block");
+        assert!(
+            block.flow.contains(&floating) && block.tag == "div",
+            "drawn in its containing block"
+        );
+        assert!(
+            block.children.iter().any(|child| *child & AFTER != 0),
+            "a decorative ::after is a box of its own"
+        );
         let (_, in_flow) = find(&views, "text", "★ in flow");
         assert_eq!(in_flow.kind, "text");
     }
@@ -3704,12 +4828,24 @@ mod tests {
     fn a_subgrid_lays_its_items_in_its_parent_grids_columns() {
         use Make::*;
         let css = "body { margin: 0; } ul { display: grid; grid-template-columns: 20px minmax(0, 1fr) 60px; gap: 4px 10px; margin: 0; padding: 0; } li { display: grid; grid-column: 1 / -1; grid-template-columns: subgrid; } span { display: block; }";
-        let row = |label: &'static str, value: &'static str| El("li", &[], vec![El("span", &[], vec![Text("■")]), El("span", &[], vec![Text(label)]), El("span", &[], vec![Text(value)])]);
-        let views = screen(css, vec![El("ul", &[], vec![row("Facebook", "253"), row("LinkedIn", "198")])]);
+        let row = |label: &'static str, value: &'static str| {
+            El(
+                "li",
+                &[],
+                vec![
+                    El("span", &[], vec![Text("■")]),
+                    El("span", &[], vec![Text(label)]),
+                    El("span", &[], vec![Text(value)]),
+                ],
+            )
+        };
+        let views =
+            screen(css, vec![El("ul", &[], vec![row("Facebook", "253"), row("LinkedIn", "198")])]);
         let (label, _) = find(&views, "text", "Facebook");
         let (value, _) = find(&views, "text", "253");
         let (other, _) = find(&views, "text", "198");
-        let (label, value, other) = (frame_of(label).unwrap(), frame_of(value).unwrap(), frame_of(other).unwrap());
+        let (label, value, other) =
+            (frame_of(label).unwrap(), frame_of(value).unwrap(), frame_of(other).unwrap());
         assert_eq!(label[1], value[1], "one row, not stacked");
         assert_eq!(label[0], 30.0, "the second column, after the first and the parent's gap");
         assert_eq!(value[0], 340.0, "the last column, at the parent's place for it");
@@ -3720,26 +4856,89 @@ mod tests {
     fn a_menu_is_drawn_in_its_stacking_context_over_what_follows() {
         use Make::*;
         let css = "body { margin: 0; } header { position: sticky; top: 0; z-index: 10; } details { position: relative; } .menu { position: absolute; top: 30px; left: 8px; width: 100px; } nav { height: 20px; }";
-        let views = screen(css, vec![El("header", &[], vec![El("form", &[], vec![El("details", &[("open", "")], vec![El("summary", &[], vec![Text("Org")]), El("div", &[("class", "menu")], vec![Text("menu")])])]), El("nav", &[], vec![Text("links")])])]);
+        let views = screen(
+            css,
+            vec![El(
+                "header",
+                &[],
+                vec![
+                    El(
+                        "form",
+                        &[],
+                        vec![El(
+                            "details",
+                            &[("open", "")],
+                            vec![
+                                El("summary", &[], vec![Text("Org")]),
+                                El("div", &[("class", "menu")], vec![Text("menu")]),
+                            ],
+                        )],
+                    ),
+                    El("nav", &[], vec![Text("links")]),
+                ],
+            )],
+        );
         let (menu, _) = find(&views, "text", "menu");
-        let (header, _) = views.iter().find(|(_, view)| view.tag == "header").map(|(id, view)| (*id, view)).unwrap();
-        assert!(views[&header].children.contains(&menu), "drawn in the header (a stacking context), not in its details");
+        let (header, _) = views
+            .iter()
+            .find(|(_, view)| view.tag == "header")
+            .map(|(id, view)| (*id, view))
+            .unwrap();
+        assert!(
+            views[&header].children.contains(&menu),
+            "drawn in the header (a stacking context), not in its details"
+        );
         assert_eq!(views[&header].children.last(), Some(&menu), "over the nav that follows");
         let (summary, _) = find(&views, "text", "Org");
-        let details = views.iter().find(|(_, view)| view.flow.contains(&summary)).map(|(id, _)| *id).unwrap();
+        let details =
+            views.iter().find(|(_, view)| view.flow.contains(&summary)).map(|(id, _)| *id).unwrap();
         let at = frame_of(details).unwrap();
-        let form = frame_of(views.iter().find(|(_, view)| view.tag == "form").map(|(id, _)| *id).unwrap()).unwrap();
-        assert_eq!(frame_of(menu).map(|f| [f[0], f[1]]), Some([form[0] + at[0] + 8.0, form[1] + at[1] + 30.0]), "where its containing block puts it");
+        let form =
+            frame_of(views.iter().find(|(_, view)| view.tag == "form").map(|(id, _)| *id).unwrap())
+                .unwrap();
+        assert_eq!(
+            frame_of(menu).map(|f| [f[0], f[1]]),
+            Some([form[0] + at[0] + 8.0, form[1] + at[1] + 30.0]),
+            "where its containing block puts it"
+        );
     }
 
     #[test]
     fn transitions_a_view_can_make() {
         use Make::*;
-        let views = screen(".a { transition: opacity 0.15s ease, color 120ms; } .b { transition: transform 200ms 50ms; } .c { transition: background 120ms; } .d { transition: width 200ms; }", vec![El("p", &[("class", "a")], vec![Text("a")]), El("p", &[("class", "b")], vec![Text("b")]), El("p", &[("class", "c")], vec![Text("c")]), El("p", &[("class", "d")], vec![Text("d")])]);
-        let keys = |text: &str| -> Vec<(String, f64, f64)> { find(&views, "text", text).1.motion.as_ref().map(|moves| moves.transitions.iter().map(|(key, timing)| (key.clone(), timing.duration, timing.delay)).collect()).unwrap_or_default() };
-        assert_eq!(keys("a"), vec![("style.opacity".into(), 150.0, 0.0), ("style.color".into(), 120.0, 0.0)]);
+        let views = screen(
+            ".a { transition: opacity 0.15s ease, color 120ms; } .b { transition: transform 200ms 50ms; } .c { transition: background 120ms; } .d { transition: width 200ms; }",
+            vec![
+                El("p", &[("class", "a")], vec![Text("a")]),
+                El("p", &[("class", "b")], vec![Text("b")]),
+                El("p", &[("class", "c")], vec![Text("c")]),
+                El("p", &[("class", "d")], vec![Text("d")]),
+            ],
+        );
+        let keys = |text: &str| -> Vec<(String, f64, f64)> {
+            find(&views, "text", text)
+                .1
+                .motion
+                .as_ref()
+                .map(|moves| {
+                    moves
+                        .transitions
+                        .iter()
+                        .map(|(key, timing)| (key.clone(), timing.duration, timing.delay))
+                        .collect()
+                })
+                .unwrap_or_default()
+        };
+        assert_eq!(
+            keys("a"),
+            vec![("style.opacity".into(), 150.0, 0.0), ("style.color".into(), 120.0, 0.0)]
+        );
         assert_eq!(keys("b"), vec![("style.transform".into(), 200.0, 50.0)]);
-        assert_eq!(keys("c"), vec![("style.background".into(), 120.0, 0.0)], "a colour's too, since D-142");
+        assert_eq!(
+            keys("c"),
+            vec![("style.background".into(), 120.0, 0.0)],
+            "a colour's too, since D-142"
+        );
         assert_eq!(keys("d"), vec![(motion::FRAME.into(), 200.0, 0.0)], "a size's: its frame");
     }
 
@@ -3753,19 +4952,31 @@ mod tests {
         use Make::*;
         let css = "body { margin: 0; } .c { background: #ffffff; transition: background-color 100ms linear, width 100ms linear; width: 100px; height: 10px; } .c.on { background: #000000; width: 200px; }";
         screen(css, vec![El("div", &[("class", "c")], vec![])]);
-        let node = engine::with(|engine| (0..engine.dom.nodes.len()).find(|&node| engine.dom.attr(node, "class") == Some("c")).unwrap());
+        let node = engine::with(|engine| {
+            (0..engine.dom.nodes.len())
+                .find(|&node| engine.dom.attr(node, "class") == Some("c"))
+                .unwrap()
+        });
         let id = native_id(node);
         tick_at(1000.0);
         engine::with(|engine| engine.dom.set_attr(node, "class", "c on"));
         let ops = render();
-        assert!(!describe(&ops).iter().any(|op| op.starts_with(&format!("frame {id} "))), "its new width isn't sent at once: {:?}", describe(&ops));
+        assert!(
+            !describe(&ops).iter().any(|op| op.starts_with(&format!("frame {id} "))),
+            "its new width isn't sent at once: {:?}",
+            describe(&ops)
+        );
         assert!(moving());
         assert!(tick_at(1016.0).is_empty(), "started at this frame, still where it was");
         let half = tick_at(1066.0);
         assert!(half.contains(&format!("set {id} style.background=\"#ff808080\"")), "{half:?}");
         assert!(half.contains(&format!("move {id} 0 0 150 10")), "{half:?}");
         let end = tick_at(1120.0);
-        assert!(end.contains(&format!("set {id} style.background=\"#ff000000\"")) && end.contains(&format!("move {id} 0 0 200 10")), "{end:?}");
+        assert!(
+            end.contains(&format!("set {id} style.background=\"#ff000000\""))
+                && end.contains(&format!("move {id} 0 0 200 10")),
+            "{end:?}"
+        );
         assert!(!moving());
     }
 
@@ -3773,8 +4984,19 @@ mod tests {
     fn a_page_change_pictures_the_page_left_and_brings_the_new_one() {
         use Make::*;
         let css = "body { margin: 0; } header { view-transition-name: header; height: 40px; } main { height: 100px; } ::view-transition-old(root) { animation: 120ms ease-in both page-leave; } ::view-transition-new(root) { animation: 200ms linear 40ms both page-enter; } @keyframes page-leave { to { opacity: 0; } } @keyframes page-enter { from { opacity: 0; transform: translateY(8px); } }";
-        screen(css, vec![El("div", &[("class", "app")], vec![El("header", &[], vec![Text("Acme")]), El("main", &[], vec![Text("first")])])]);
-        let node = |tag: &str| engine::with(|engine| (0..engine.dom.nodes.len()).find(|&node| engine.dom.tag(node) == Some(tag)).unwrap());
+        screen(
+            css,
+            vec![El(
+                "div",
+                &[("class", "app")],
+                vec![El("header", &[], vec![Text("Acme")]), El("main", &[], vec![Text("first")])],
+            )],
+        );
+        let node = |tag: &str| {
+            engine::with(|engine| {
+                (0..engine.dom.nodes.len()).find(|&node| engine.dom.tag(node) == Some(tag)).unwrap()
+            })
+        };
         let (html, header, main) = (node("html"), node("header"), node("main"));
         engine::with(|engine| engine.dom.set_attr(html, "data-rocx-transitions", ""));
         render();
@@ -3785,13 +5007,26 @@ mod tests {
             engine.dom.set_text(text, "second");
         });
         let ops = describe(&render());
-        assert!(PAGE_SHOWN.with(|page| page.get()), "the page left pictured (its SNAPSHOT op first in the render's first batch)");
+        assert!(
+            PAGE_SHOWN.with(|page| page.get()),
+            "the page left pictured (its SNAPSHOT op first in the render's first batch)"
+        );
         assert!(ops.contains(&format!("set {PAGE} style.opacity=\"1\"")), "{ops:?}");
-        assert!(ops.contains(&format!("set {} style.opacity=\"0\"", native_id(main))), "the new page's main comes from hidden: {ops:?}");
-        assert!(!ops.iter().any(|op| op.starts_with(&format!("set {} style.opacity", native_id(header)))), "the named header stays: {ops:?}");
+        assert!(
+            ops.contains(&format!("set {} style.opacity=\"0\"", native_id(main))),
+            "the new page's main comes from hidden: {ops:?}"
+        );
+        assert!(
+            !ops.iter()
+                .any(|op| op.starts_with(&format!("set {} style.opacity", native_id(header)))),
+            "the named header stays: {ops:?}"
+        );
         tick_at(16.0);
         let half = tick_at(16.0 + 60.0);
-        assert!(half.iter().any(|op| op.starts_with(&format!("set {PAGE} style.opacity="))), "{half:?}");
+        assert!(
+            half.iter().any(|op| op.starts_with(&format!("set {PAGE} style.opacity="))),
+            "{half:?}"
+        );
         let over = tick_at(400.0);
         assert!(over.contains(&format!("destroy {PAGE}")), "the picture goes once faded: {over:?}");
         assert!(!moving());
@@ -3801,38 +5036,84 @@ mod tests {
     fn keyframes_play_resolved_for_their_element() {
         use Make::*;
         let css = "body { margin: 0; } .dot { --tone: #ff0000; width: 10px; height: 10px; animation: pulse 1s linear infinite; } @keyframes pulse { 0% { box-shadow: 0 0 0 0 var(--tone); } 100% { box-shadow: 0 0 0 8px transparent; } } .toast { width: 10px; height: 10px; animation: toast-in 200ms linear; } @keyframes toast-in { from { opacity: 0; translate: 0 24px; } }";
-        screen(css, vec![El("div", &[("class", "dot")], vec![]), El("div", &[("class", "toast")], vec![])]);
-        let id = |class: &str| native_id(engine::with(|engine| (0..engine.dom.nodes.len()).find(|&node| engine.dom.attr(node, "class") == Some(class)).unwrap()));
+        screen(
+            css,
+            vec![El("div", &[("class", "dot")], vec![]), El("div", &[("class", "toast")], vec![])],
+        );
+        let id = |class: &str| {
+            native_id(engine::with(|engine| {
+                (0..engine.dom.nodes.len())
+                    .find(|&node| engine.dom.attr(node, "class") == Some(class))
+                    .unwrap()
+            }))
+        };
         let (dot, toast) = (id("dot"), id("toast"));
         assert!(moving());
         tick_at(0.0);
         let half = tick_at(100.0);
         assert!(half.contains(&format!("set {toast} style.opacity=\"0.5\"")), "{half:?}");
-        assert!(half.contains(&format!("set {toast} style.transform=\"0 12 1 1 0 5 5\"")), "{half:?}");
+        assert!(
+            half.contains(&format!("set {toast} style.transform=\"0 12 1 1 0 5 5\"")),
+            "{half:?}"
+        );
         let pulse = tick_at(500.0);
-        assert!(pulse.contains(&format!("set {dot} style.shadow=\"0 0 0 4 #80ff0000\"")), "its tone, from its custom property: {pulse:?}");
-        assert!(pulse.contains(&format!("set {toast} style.opacity=\"\"")), "the toast back to its own once over: {pulse:?}");
+        assert!(
+            pulse.contains(&format!("set {dot} style.shadow=\"0 0 0 4 #80ff0000\"")),
+            "its tone, from its custom property: {pulse:?}"
+        );
+        assert!(
+            pulse.contains(&format!("set {toast} style.opacity=\"\"")),
+            "the toast back to its own once over: {pulse:?}"
+        );
         assert!(moving(), "the pulse goes on");
     }
 
     #[test]
     fn an_inline_elements_margins_are_room_in_its_line() {
         use Make::*;
-        let views = screen(".sep { margin: 0 8px; }", vec![El("p", &[], vec![Text("to accept"), El("span", &[("class", "sep")], vec![Text("·")]), El("a", &[("href", "#x")], vec![Text("Review")])])]);
+        let views = screen(
+            ".sep { margin: 0 8px; }",
+            vec![El(
+                "p",
+                &[],
+                vec![
+                    Text("to accept"),
+                    El("span", &[("class", "sep")], vec![Text("·")]),
+                    El("a", &[("href", "#x")], vec![Text("Review")]),
+                ],
+            )],
+        );
         let (_, p) = find(&views, "text", "to accept\u{fffc}·\u{fffc}Review");
         let runs = p.props.get("runs").expect("runs");
-        assert!(runs.contains("{\"s\":9,\"e\":10,\"gap\":8.00}") && runs.contains("{\"s\":11,\"e\":12,\"gap\":8.00}"), "{runs}");
+        assert!(
+            runs.contains("{\"s\":9,\"e\":10,\"gap\":8.00}")
+                && runs.contains("{\"s\":11,\"e\":12,\"gap\":8.00}"),
+            "{runs}"
+        );
     }
 
     #[test]
     fn container_queries_ask_their_container() {
         use Make::*;
         let css = "body { margin: 0; } .tools { container-type: inline-size; width: 300px; display: flex; } @container (max-width: 350px) { .page { display: none; } } @media (max-width: 350px) { .wide { display: none; } }";
-        screen(css, vec![El("div", &[("class", "tools")], vec![El("span", &[("class", "page")], vec![Text("dates")]), El("span", &[("class", "wide")], vec![Text("presets")])])]);
+        screen(
+            css,
+            vec![El(
+                "div",
+                &[("class", "tools")],
+                vec![
+                    El("span", &[("class", "page")], vec![Text("dates")]),
+                    El("span", &[("class", "wide")], vec![Text("presets")]),
+                ],
+            )],
+        );
         assert!(take_rerender(), "the container's width was learned");
         render();
         let views = shown_views();
-        assert!(!views.values().any(|view| view.props.get("text").is_some_and(|text| text == "dates")), "the container is 300 wide");
+        assert!(
+            !views.values().any(|view| view.props.get("text").is_some_and(|text| text == "dates")),
+            "the container is 300 wide"
+        );
         find(&views, "text", "presets");
         assert!(!take_rerender());
     }
@@ -3840,19 +5121,48 @@ mod tests {
     #[test]
     fn whitespace_between_inline_boxes_is_a_space() {
         use Make::*;
-        let views = screen(".chip { display: inline-block; }", vec![El("div", &[], vec![El("span", &[("class", "chip")], vec![Text("a")]), Text(" "), El("span", &[("class", "chip")], vec![Text("b")])])]);
+        let views = screen(
+            ".chip { display: inline-block; }",
+            vec![El(
+                "div",
+                &[],
+                vec![
+                    El("span", &[("class", "chip")], vec![Text("a")]),
+                    Text(" "),
+                    El("span", &[("class", "chip")], vec![Text("b")]),
+                ],
+            )],
+        );
         let (a, _) = find(&views, "text", "a");
         let line = views.values().find(|view| view.flow.contains(&a)).expect("the line");
         assert_eq!(line.flow.len(), 3, "a, a space, b");
         assert_eq!(views[&line.flow[1]].tag, "space");
-        assert_eq!(frame_of(line.flow[1]).map(|frame| frame[2]), Some(4.0), "about a quarter of the font's size");
+        assert_eq!(
+            frame_of(line.flow[1]).map(|frame| frame[2]),
+            Some(4.0),
+            "about a quarter of the font's size"
+        );
     }
 
     #[test]
     fn what_changed_is_projected_again_and_the_rest_taken() {
         use Make::*;
         let css = ".on { background: #00ff00; } .on + .card { color: #ff0000; } .list:has(.on) .head { color: #0000ff; } .card { padding: 4px; }";
-        let views = screen(css, vec![El("p", &[("class", "head")], vec![Text("head")]), El("div", &[("class", "list")], vec![El("div", &[("class", "card")], vec![Text("one")]), El("div", &[("class", "card")], vec![Text("two")]), El("div", &[("class", "card")], vec![El("span", &[], vec![Text("three")])])])]);
+        let views = screen(
+            css,
+            vec![
+                El("p", &[("class", "head")], vec![Text("head")]),
+                El(
+                    "div",
+                    &[("class", "list")],
+                    vec![
+                        El("div", &[("class", "card")], vec![Text("one")]),
+                        El("div", &[("class", "card")], vec![Text("two")]),
+                        El("div", &[("class", "card")], vec![El("span", &[], vec![Text("three")])]),
+                    ],
+                ),
+            ],
+        );
         let (one, _) = find(&views, "text", "one");
         assert_eq!(views[&one].props.get("style.background"), None);
         // A class put on the first card: its paint, its next sibling's colour.
@@ -3860,32 +5170,81 @@ mod tests {
         render();
         let views = shown_views();
         let (one, _) = find(&views, "text", "one");
-        assert_eq!(views[&one].props.get("style.background").map(String::as_str), Some("#ff00ff00"));
+        assert_eq!(
+            views[&one].props.get("style.background").map(String::as_str),
+            Some("#ff00ff00")
+        );
         let (two, _) = find(&views, "text", "two");
-        assert_eq!(views[&two].props.get("style.color").map(String::as_str), Some("#ffff0000"), "a sibling's selector sees the change");
+        assert_eq!(
+            views[&two].props.get("style.color").map(String::as_str),
+            Some("#ffff0000"),
+            "a sibling's selector sees the change"
+        );
         // `.list:has(.on) .card`: what is in the list depends on its descendants.
         let css = ".list:has(.on) .card { color: #0000ff; }";
-        let views = screen(css, vec![El("div", &[("class", "list")], vec![El("div", &[("class", "card")], vec![Text("first")]), El("div", &[("class", "card")], vec![Text("second")])])]);
+        let views = screen(
+            css,
+            vec![El(
+                "div",
+                &[("class", "list")],
+                vec![
+                    El("div", &[("class", "card")], vec![Text("first")]),
+                    El("div", &[("class", "card")], vec![Text("second")]),
+                ],
+            )],
+        );
         let (first, _) = find(&views, "text", "first");
         engine::with(|engine| engine.dom.set_attr(node_of(first).unwrap(), "class", "card on"));
         render();
         let views = shown_views();
         let (second, _) = find(&views, "text", "second");
-        assert_eq!(views[&second].props.get("style.color").map(String::as_str), Some("#ff0000ff"), "a :has() left of the subject sees the change");
-        let css = ".on { background: #00ff00; } .on + .card { color: #ff0000; } .card { padding: 4px; }";
-        let views = screen(css, vec![El("div", &[("class", "list")], vec![El("div", &[("class", "card")], vec![Text("one")]), El("div", &[("class", "card on")], vec![Text("two")]), El("div", &[("class", "card")], vec![El("span", &[], vec![Text("three")])])])]);
+        assert_eq!(
+            views[&second].props.get("style.color").map(String::as_str),
+            Some("#ff0000ff"),
+            "a :has() left of the subject sees the change"
+        );
+        let css =
+            ".on { background: #00ff00; } .on + .card { color: #ff0000; } .card { padding: 4px; }";
+        let views = screen(
+            css,
+            vec![El(
+                "div",
+                &[("class", "list")],
+                vec![
+                    El("div", &[("class", "card")], vec![Text("one")]),
+                    El("div", &[("class", "card on")], vec![Text("two")]),
+                    El("div", &[("class", "card")], vec![El("span", &[], vec![Text("three")])]),
+                ],
+            )],
+        );
         let (two, _) = find(&views, "text", "two");
-        assert_eq!(views[&two].props.get("style.background").map(String::as_str), Some("#ff00ff00"));
+        assert_eq!(
+            views[&two].props.get("style.background").map(String::as_str),
+            Some("#ff00ff00")
+        );
         // A text deep in the third card changed: only it.
         let (three, _) = find(&views, "text", "three");
-        let text = engine::with(|engine| engine.dom.first_child(engine.dom.first_child(node_of(three).unwrap()).unwrap()).unwrap());
+        let text = engine::with(|engine| {
+            engine
+                .dom
+                .first_child(engine.dom.first_child(node_of(three).unwrap()).unwrap())
+                .unwrap()
+        });
         engine::with(|engine| engine.dom.set_text(text, "three!"));
         render();
         let views = shown_views();
         let (three, _) = find(&views, "text", "three!");
-        assert_eq!(views[&three].props.get("style.color").map(String::as_str), Some("#ffff0000"), "projected again, its sibling's rule kept");
+        assert_eq!(
+            views[&three].props.get("style.color").map(String::as_str),
+            Some("#ffff0000"),
+            "projected again, its sibling's rule kept"
+        );
         let (two, _) = find(&views, "text", "two");
-        assert_eq!(views[&two].props.get("style.background").map(String::as_str), Some("#ff00ff00"), "taken again as it was");
+        assert_eq!(
+            views[&two].props.get("style.background").map(String::as_str),
+            Some("#ff00ff00"),
+            "taken again as it was"
+        );
     }
 
     #[test]
@@ -3893,15 +5252,30 @@ mod tests {
         use Make::*;
         let css = "body { margin: 0; } .row { display: flex; gap: 10px; overflow-x: auto; } .card { flex: none; width: 150px; height: 40px; } .bar { position: fixed; left: 0; right: 0; bottom: 0; height: 50px; } .page { height: 2000px; }";
         let cards: Vec<Make> = (0..5).map(|_| El("div", &[("class", "card")], vec![])).collect();
-        let views = screen(css, vec![El("div", &[("class", "row")], cards), El("div", &[("class", "page")], vec![]), El("nav", &[("class", "bar")], vec![Text("tabs")])]);
-        let (row, view) = views.iter().find(|(_, view)| view.kind == "scrollx").map(|(id, view)| (*id, view)).expect("a row that scrolls across");
+        let views = screen(
+            css,
+            vec![
+                El("div", &[("class", "row")], cards),
+                El("div", &[("class", "page")], vec![]),
+                El("nav", &[("class", "bar")], vec![Text("tabs")]),
+            ],
+        );
+        let (row, view) = views
+            .iter()
+            .find(|(_, view)| view.kind == "scrollx")
+            .map(|(id, view)| (*id, view))
+            .expect("a row that scrolls across");
         assert_eq!(view.children.len(), 5);
         let (frame, extent) = TREE.with(|tree| tree.borrow().frame(row)).unwrap();
         assert_eq!(frame[2], 400.0, "as wide as the screen");
         assert_eq!(extent[0], 5.0 * 150.0 + 4.0 * 10.0, "what it holds, wider");
         let (bar, _) = find(&views, "text", "tabs");
         assert!(views[&LAYER].children.contains(&bar), "a fixed view is on the screen's layer");
-        assert_eq!(frame_of(bar), Some([0.0, 750.0, 400.0, 50.0]), "at the screen's bottom, not the page's");
+        assert_eq!(
+            frame_of(bar),
+            Some([0.0, 750.0, 400.0, 50.0]),
+            "at the screen's bottom, not the page's"
+        );
     }
 
     /// The screen as the phone has it: what the ops sent so far made (the applier's model).
@@ -3954,7 +5328,10 @@ mod tests {
                     2 => {
                         let view = id(&mut at);
                         let (key, value) = (text(&mut at), text(&mut at));
-                        let shape = self.views.get_mut(&view).unwrap_or_else(|| panic!("SET {key} on a view never made: {view:#x}"));
+                        let shape = self
+                            .views
+                            .get_mut(&view)
+                            .unwrap_or_else(|| panic!("SET {key} on a view never made: {view:#x}"));
                         if value.is_empty() {
                             shape.props.remove(&key);
                         } else {
@@ -3965,7 +5342,10 @@ mod tests {
                         let view = id(&mut at);
                         let n = count(&mut at);
                         let children = (0..n).map(|_| id(&mut at)).collect();
-                        self.views.get_mut(&view).unwrap_or_else(|| panic!("CHILDREN of a view never made: {view:#x}")).children = children;
+                        self.views
+                            .get_mut(&view)
+                            .unwrap_or_else(|| panic!("CHILDREN of a view never made: {view:#x}"))
+                            .children = children;
                     }
                     4 => {
                         let view = id(&mut at);
@@ -3975,13 +5355,20 @@ mod tests {
                     6 => self.title = Some(text(&mut at)),
                     7 | 9 => {
                         let view = id(&mut at);
-                        let frame = [float(&mut at), float(&mut at), float(&mut at), float(&mut at)];
-                        self.views.get_mut(&view).unwrap_or_else(|| panic!("FRAME of a view never made: {view:#x}")).frame = Some(frame);
+                        let frame =
+                            [float(&mut at), float(&mut at), float(&mut at), float(&mut at)];
+                        self.views
+                            .get_mut(&view)
+                            .unwrap_or_else(|| panic!("FRAME of a view never made: {view:#x}"))
+                            .frame = Some(frame);
                     }
                     8 => {
                         let view = id(&mut at);
                         let size = [float(&mut at), float(&mut at)];
-                        self.views.get_mut(&view).unwrap_or_else(|| panic!("EXTENT of a view never made: {view:#x}")).extent = Some(size);
+                        self.views
+                            .get_mut(&view)
+                            .unwrap_or_else(|| panic!("EXTENT of a view never made: {view:#x}"))
+                            .extent = Some(size);
                     }
                     10 => {
                         id(&mut at);
@@ -4034,19 +5421,48 @@ mod tests {
             .wrap { padding: 4px; } .wrap.anchor { position: relative; } .abs { position: absolute; right: 0; top: 0; width: 20px; height: 20px; }
             .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; } .card { padding: 4px; } .on { background: #00ff00; } .on + .card { color: #ff0000; }
             .moved { transform: translateX(10px); } .tall { height: 80px; }";
-        let cards: Vec<Make> = (0..6).map(|_| El("div", &[("class", "card")], vec![El("span", &[], vec![Text("card")])])).collect();
-        screen(css, vec![
-            El("header", &[("class", "head")], vec![El("a", &[("href", "/")], vec![Text("Home")]), El("div", &[("class", "menu closed")], vec![El("p", &[], vec![Text("menu item")])])]),
-            El("div", &[("class", "wrap")], vec![El("div", &[("class", "box")], vec![Text("box"), El("i", &[("class", "abs")], vec![])])]),
-            El("div", &[("class", "grid")], cards),
-            El("p", &[("class", "foot")], vec![Text("foot")]),
-        ]);
+        let cards: Vec<Make> = (0..6)
+            .map(|_| El("div", &[("class", "card")], vec![El("span", &[], vec![Text("card")])]))
+            .collect();
+        screen(
+            css,
+            vec![
+                El(
+                    "header",
+                    &[("class", "head")],
+                    vec![
+                        El("a", &[("href", "/")], vec![Text("Home")]),
+                        El(
+                            "div",
+                            &[("class", "menu closed")],
+                            vec![El("p", &[], vec![Text("menu item")])],
+                        ),
+                    ],
+                ),
+                El(
+                    "div",
+                    &[("class", "wrap")],
+                    vec![El(
+                        "div",
+                        &[("class", "box")],
+                        vec![Text("box"), El("i", &[("class", "abs")], vec![])],
+                    )],
+                ),
+                El("div", &[("class", "grid")], cards),
+                El("p", &[("class", "foot")], vec![Text("foot")]),
+            ],
+        );
         let node = |tag: &'static str, class: Option<&'static str>| {
             engine::with(|engine| {
                 let dom = &engine.dom;
                 let mut stack = vec![dom.root];
                 while let Some(at) = stack.pop() {
-                    if dom.tag(at) == Some(tag) && class.is_none_or(|class| dom.attr(at, "class").is_some_and(|have| have.split(' ').any(|c| c == class))) {
+                    if dom.tag(at) == Some(tag)
+                        && class.is_none_or(|class| {
+                            dom.attr(at, "class")
+                                .is_some_and(|have| have.split(' ').any(|c| c == class))
+                        })
+                    {
                         return at;
                     }
                     stack.extend(dom.children(at));
@@ -4061,15 +5477,49 @@ mod tests {
         let foot = engine::with(|engine| engine.dom.first_child(foot).unwrap());
         let (menu, wrap) = (node("div", Some("menu")), node("div", Some("wrap")));
         vec![
-            ("a text far from everything", Box::new(move || engine::with(|engine| engine.dom.set_text(foot, "foot, changed")))),
-            ("the menu opened (hoisted into the header's stacking context)", Box::new(move || engine::with(|engine| engine.dom.set_attr(menu, "class", "menu")))),
-            ("a text outside the header, the menu staying open", Box::new(move || engine::with(|engine| engine.dom.set_text(foot, "foot, again")))),
-            ("an ancestor of a kept box made positioned (its absolute child's containing block)", Box::new(move || engine::with(|engine| engine.dom.set_attr(wrap, "class", "wrap anchor")))),
-            ("a sibling's selector", Box::new(move || engine::with(|engine| engine.dom.set_attr(c1, "class", "card on")))),
-            ("a transform", Box::new(move || engine::with(|engine| engine.dom.set_attr(c3, "class", "card moved")))),
-            ("a size that moves what follows", Box::new(move || engine::with(|engine| engine.dom.set_attr(c0, "class", "card tall")))),
+            (
+                "a text far from everything",
+                Box::new(move || engine::with(|engine| engine.dom.set_text(foot, "foot, changed"))),
+            ),
+            (
+                "the menu opened (hoisted into the header's stacking context)",
+                Box::new(move || engine::with(|engine| engine.dom.set_attr(menu, "class", "menu"))),
+            ),
+            (
+                "a text outside the header, the menu staying open",
+                Box::new(move || engine::with(|engine| engine.dom.set_text(foot, "foot, again"))),
+            ),
+            (
+                "an ancestor of a kept box made positioned (its absolute child's containing block)",
+                Box::new(move || {
+                    engine::with(|engine| engine.dom.set_attr(wrap, "class", "wrap anchor"))
+                }),
+            ),
+            (
+                "a sibling's selector",
+                Box::new(move || {
+                    engine::with(|engine| engine.dom.set_attr(c1, "class", "card on"))
+                }),
+            ),
+            (
+                "a transform",
+                Box::new(move || {
+                    engine::with(|engine| engine.dom.set_attr(c3, "class", "card moved"))
+                }),
+            ),
+            (
+                "a size that moves what follows",
+                Box::new(move || {
+                    engine::with(|engine| engine.dom.set_attr(c0, "class", "card tall"))
+                }),
+            ),
             ("a card taken out", Box::new(move || engine::with(|engine| engine.dom.detach(c4)))),
-            ("the menu closed again", Box::new(move || engine::with(|engine| engine.dom.set_attr(menu, "class", "menu closed")))),
+            (
+                "the menu closed again",
+                Box::new(move || {
+                    engine::with(|engine| engine.dom.set_attr(menu, "class", "menu closed"))
+                }),
+            ),
             ("nothing", Box::new(invalidate)),
         ]
     }
@@ -4145,36 +5595,63 @@ mod tests {
             let flat = fresh();
             FLATTEN.with(|on| on.set(true));
             let (kept_boxes, flat_boxes) = (on_page(&kept), on_page(&flat));
-            let flattened: Vec<u64> = kept.views.keys().filter(|id| !flat.views.contains_key(id)).copied().collect();
+            let flattened: Vec<u64> =
+                kept.views.keys().filter(|id| !flat.views.contains_key(id)).copied().collect();
             assert!(!flattened.is_empty(), "some boxes only lay out");
             // Each flattened one only laid out: a box with no properties.
             for id in &flattened {
-                assert!(kept.views[id].props.is_empty() && kept.views[id].kind == "box", "{id:#x} drew something: {:?}", kept.views[id]);
+                assert!(
+                    kept.views[id].props.is_empty() && kept.views[id].kind == "box",
+                    "{id:#x} drew something: {:?}",
+                    kept.views[id]
+                );
             }
             // What stays is where it was on the page, and drawn in the same order.
-            let flat_order: Vec<(u64, [f32; 4])> = kept_boxes.iter().filter(|(id, _)| !flattened.contains(id)).copied().collect();
+            let flat_order: Vec<(u64, [f32; 4])> =
+                kept_boxes.iter().filter(|(id, _)| !flattened.contains(id)).copied().collect();
             assert_eq!(flat_boxes, flat_order);
             // A box styled while pressed and a custom element keep their views; plain boxes don't.
             let element = |tag: &str, class: Option<&str>| {
                 engine::with(|engine| {
                     let dom = &engine.dom;
-                    (0..dom.nodes.len()).find(|&at| dom.tag(at) == Some(tag) && class.is_none_or(|class| dom.attr(at, "class") == Some(class))).map(native_id).expect("the element")
+                    (0..dom.nodes.len())
+                        .find(|&at| {
+                            dom.tag(at) == Some(tag)
+                                && class.is_none_or(|class| dom.attr(at, "class") == Some(class))
+                        })
+                        .map(native_id)
+                        .expect("the element")
                 })
             };
-            assert!(flat.views.contains_key(&element("div", Some("cell tap"))), "styled while pressed");
+            assert!(
+                flat.views.contains_key(&element("div", Some("cell tap"))),
+                "styled while pressed"
+            );
             assert!(flat.views.contains_key(&element("my-chip", None)), "a custom element");
-            assert!(!flat.views.contains_key(&element("div", Some("row"))), "a flex row that only lays out");
+            assert!(
+                !flat.views.contains_key(&element("div", Some("row"))),
+                "a flex row that only lays out"
+            );
             // A flat box still has its box on the page (`Element.box`), where its view was.
             let row = element("div", Some("row lifted"));
-            let was = kept_boxes.iter().find(|(id, _)| *id == row).map(|(_, at)| *at).expect("its view, kept");
+            let was = kept_boxes
+                .iter()
+                .find(|(id, _)| *id == row)
+                .map(|(_, at)| *at)
+                .expect("its view, kept");
             let now = page_box(row).expect("its box");
-            assert!(was.iter().zip(now.iter()).all(|(a, b)| (a - b).abs() <= 1.0), "{was:?} {now:?}");
+            assert!(
+                was.iter().zip(now.iter()).all(|(a, b)| (a - b).abs() <= 1.0),
+                "{was:?} {now:?}"
+            );
         }
     }
 
     fn copy_make<'a>(make: &Make<'a>) -> Make<'a> {
         match make {
-            Make::El(tag, attrs, children) => Make::El(tag, attrs, children.iter().map(copy_make).collect()),
+            Make::El(tag, attrs, children) => {
+                Make::El(tag, attrs, children.iter().map(copy_make).collect())
+            }
             Make::Text(text) => Make::Text(text),
         }
     }
@@ -4183,7 +5660,13 @@ mod tests {
     fn a_compiled_stylesheet_is_read_not_fetched() {
         use Make::*;
         let css = "body { margin: 0; } .card { padding: 12px; background: #eee; border-radius: 8px; } .card h3 { margin: 0; color: #c00; } @media (min-width: 600px) { .card { padding: 30px; } }";
-        let page = || vec![El("div", &[("class", "card")], vec![El("h3", &[], vec![Text("title")]), El("p", &[], vec![Text("body")])])];
+        let page = || {
+            vec![El(
+                "div",
+                &[("class", "card")],
+                vec![El("h3", &[], vec![Text("title")]), El("p", &[], vec![Text("body")])],
+            )]
+        };
         // Parsed from a <style>, as before.
         screen(css, page());
         let parsed = fresh();
@@ -4196,24 +5679,48 @@ mod tests {
         assert_eq!(read.seen(), parsed.seen());
         assert!(engine::with(|engine| engine.sheets_asked()).is_empty(), "nothing fetched");
         // A rotation answers `@media` again, with nothing parsed or fetched.
-        let card = |model: &Model| model.seen().into_iter().find(|(_, shape)| shape.tag == "div" && shape.props.contains_key("style.background")).and_then(|(_, shape)| shape.frame).expect("the card");
+        let card = |model: &Model| {
+            model
+                .seen()
+                .into_iter()
+                .find(|(_, shape)| {
+                    shape.tag == "div" && shape.props.contains_key("style.background")
+                })
+                .and_then(|(_, shape)| shape.frame)
+                .expect("the card")
+        };
         let narrow = card(&read);
         set_viewport(800.0, 400.0);
         let mut turned = read.clone();
         render_into(&mut turned);
-        assert_eq!(card(&turned)[3], narrow[3] + 2.0 * (30.0 - 12.0), "its padding 30px on a wide screen");
+        assert_eq!(
+            card(&turned)[3],
+            narrow[3] + 2.0 * (30.0 - 12.0),
+            "its padding 30px on a wide screen"
+        );
         assert!(engine::with(|engine| engine.sheets_asked()).is_empty());
         // A stylesheet with no table is fetched, as before.
         screen("", page());
         engine::with(|engine| engine.nav.sheets = vec!["/rocx/styles-other.css".into()]);
         render();
-        assert_eq!(engine::with(|engine| engine.sheets_asked()), vec!["/rocx/styles-other.css".to_string()]);
+        assert_eq!(
+            engine::with(|engine| engine.sheets_asked()),
+            vec!["/rocx/styles-other.css".to_string()]
+        );
         // One for another medium (`media="print"`, as examples/journal's head links) isn't the
         // screen's: neither fetched nor applied.
         screen("", page());
-        engine::with(|engine| engine.nav.sheets = vec![crate::nav::HeadSheet { href: "/print.css".into(), media: Some("print".into()) }]);
+        engine::with(|engine| {
+            engine.nav.sheets = vec![crate::nav::HeadSheet {
+                href: "/print.css".into(),
+                media: Some("print".into()),
+            }]
+        });
         render();
-        assert!(!engine::with(|engine| engine.sheets_asked()).contains(&"/print.css".to_string()), "not the screen's");
+        assert!(
+            !engine::with(|engine| engine.sheets_asked()).contains(&"/print.css".to_string()),
+            "not the screen's"
+        );
     }
 
     /// A page of about a thousand views: how long a render (the projection and its layout) takes.
@@ -4244,7 +5751,10 @@ mod tests {
         // One text in the middle of the page changed each round: a tap's render.
         let text = engine::with(|engine| {
             let dom = &engine.dom;
-            let html = dom.children(dom.root).find(|&child| dom.tag(child) == Some("html")).unwrap_or(dom.root);
+            let html = dom
+                .children(dom.root)
+                .find(|&child| dom.tag(child) == Some("html"))
+                .unwrap_or(dom.root);
             let body = dom.children(html).find(|&child| dom.tag(child) == Some("body")).unwrap();
             let main = dom.first_child(body).unwrap();
             let card = dom.children(main).nth(100).unwrap();
@@ -4253,14 +5763,25 @@ mod tests {
         });
         let mut changed = std::time::Duration::ZERO;
         for round in 0..rounds {
-            engine::with(|engine| engine.dom.set_text(text, if round % 2 == 0 { "A post's new title" } else { "A post's title" }));
+            engine::with(|engine| {
+                engine.dom.set_text(
+                    text,
+                    if round % 2 == 0 { "A post's new title" } else { "A post's title" },
+                )
+            });
             let at = std::time::Instant::now();
             render();
             changed += at.elapsed();
         }
         let flat = views.values().filter(|view| view.kind == "flat").count();
-        eprintln!("{} views ({flat} flat, no view on the phone): first render {:.2} ms, again {:.2} ms each, one text changed {:.2} ms each, last layout {:.2} ms", views.len(), first.as_secs_f64() * 1000.0, again.as_secs_f64() * 1000.0 / rounds as f64, changed.as_secs_f64() * 1000.0 / rounds as f64, last_layout_ms());
+        eprintln!(
+            "{} views ({flat} flat, no view on the phone): first render {:.2} ms, again {:.2} ms each, one text changed {:.2} ms each, last layout {:.2} ms",
+            views.len(),
+            first.as_secs_f64() * 1000.0,
+            again.as_secs_f64() * 1000.0 / rounds as f64,
+            changed.as_secs_f64() * 1000.0 / rounds as f64,
+            last_layout_ms()
+        );
         assert!(views.len() > 1000);
     }
 }
-

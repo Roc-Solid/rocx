@@ -66,7 +66,10 @@ fn bounded(limit: Duration, deadline: Option<Instant>) -> Duration {
 }
 
 /// `act`, given `IO` (or until `deadline`) to make progress: "timed out" after that.
-async fn in_time<T>(deadline: Option<Instant>, act: impl Future<Output = std::io::Result<T>>) -> Result<T, String> {
+async fn in_time<T>(
+    deadline: Option<Instant>,
+    act: impl Future<Output = std::io::Result<T>>,
+) -> Result<T, String> {
     match tokio::time::timeout(bounded(IO, deadline), act).await {
         Ok(done) => done.map_err(|error| error.to_string()),
         Err(_) => Err("timed out".into()),
@@ -101,7 +104,11 @@ impl Connection {
     /// session (a record not yet whole, plaintext not yet handed out) and returns `Pending` only
     /// when it has put nothing in `chunk`. So the read dropped at the timeout leaves every byte
     /// for the next one.
-    async fn fill_within(&mut self, limit: Duration, deadline: Option<Instant>) -> Result<bool, Unfilled> {
+    async fn fill_within(
+        &mut self,
+        limit: Duration,
+        deadline: Option<Instant>,
+    ) -> Result<bool, Unfilled> {
         let mut chunk = [0u8; 8192];
         match tokio::time::timeout(bounded(limit, deadline), self.stream.read(&mut chunk)).await {
             Ok(Ok(read)) => {
@@ -134,8 +141,12 @@ static NEXT: AtomicU64 = AtomicU64::new(1);
 
 /// Does `act` with the connection `id`, which this call opened: taken out of the table while it
 /// waits, and put back after.
-fn with<T>(id: u64, act: impl AsyncFnOnce(&mut Connection) -> Result<T, String>) -> Result<T, String> {
-    let Some(mut connection) = CONNECTIONS.with(|connections| connections.borrow_mut().remove(&id)) else {
+fn with<T>(
+    id: u64,
+    act: impl AsyncFnOnce(&mut Connection) -> Result<T, String>,
+) -> Result<T, String> {
+    let Some(mut connection) = CONNECTIONS.with(|connections| connections.borrow_mut().remove(&id))
+    else {
         return Err("the connection is closed".to_string());
     };
     let done = wait(act(&mut connection));
@@ -143,8 +154,13 @@ fn with<T>(id: u64, act: impl AsyncFnOnce(&mut Connection) -> Result<T, String>)
     done
 }
 
-async fn tls_over(stream: TcpStream, host: &str, deadline: Option<Instant>) -> Result<Stream, String> {
-    let name = rustls::pki_types::ServerName::try_from(host.to_string()).map_err(|error| format!("{host}: {error}"))?;
+async fn tls_over(
+    stream: TcpStream,
+    host: &str,
+    deadline: Option<Instant>,
+) -> Result<Stream, String> {
+    let name = rustls::pki_types::ServerName::try_from(host.to_string())
+        .map_err(|error| format!("{host}: {error}"))?;
     let connector = tokio_rustls::TlsConnector::from(crate::tls::client_config());
     // The handshake now, so a certificate that isn't right is the connect's error.
     match tokio::time::timeout(bounded(IO, deadline), connector.connect(name, stream)).await {
@@ -157,17 +173,28 @@ async fn tls_over(stream: TcpStream, host: &str, deadline: Option<Instant>) -> R
 /// A connection to `host` at `port`; its id.
 pub fn connect(host: &str, port: u16, tls: bool, deadline: Option<Instant>) -> Result<u64, String> {
     let stream = wait(async {
-        let addresses = match tokio::time::timeout(bounded(CONNECT, deadline), tokio::net::lookup_host((host, port))).await {
+        let addresses = match tokio::time::timeout(
+            bounded(CONNECT, deadline),
+            tokio::net::lookup_host((host, port)),
+        )
+        .await
+        {
             Ok(Ok(addresses)) => addresses,
             Ok(Err(error)) => return Err(format!("{host}:{port}: {error}")),
             Err(_) => return Err(format!("{host}:{port}: timed out looking it up")),
         };
         let mut last = format!("{host}:{port}: no address");
         for address in addresses {
-            match tokio::time::timeout(bounded(CONNECT, deadline), TcpStream::connect(address)).await {
+            match tokio::time::timeout(bounded(CONNECT, deadline), TcpStream::connect(address))
+                .await
+            {
                 Ok(Ok(stream)) => {
                     stream.set_nodelay(true).ok();
-                    return if tls { tls_over(stream, host, deadline).await } else { Ok(Stream::Plain(stream)) };
+                    return if tls {
+                        tls_over(stream, host, deadline).await
+                    } else {
+                        Ok(Stream::Plain(stream))
+                    };
                 }
                 Ok(Err(error)) => last = format!("{host}:{port}: {error}"),
                 Err(_) => last = format!("{host}:{port}: timed out connecting"),
@@ -176,7 +203,9 @@ pub fn connect(host: &str, port: u16, tls: bool, deadline: Option<Instant>) -> R
         Err(last)
     })?;
     let id = NEXT.fetch_add(1, Ordering::Relaxed);
-    CONNECTIONS.with(|connections| connections.borrow_mut().insert(id, Connection { stream, buffered: Vec::new() }));
+    CONNECTIONS.with(|connections| {
+        connections.borrow_mut().insert(id, Connection { stream, buffered: Vec::new() })
+    });
     Ok(id)
 }
 
@@ -231,7 +260,12 @@ pub fn read_up_to(id: u64, count: usize, deadline: Option<Instant>) -> Result<Ve
 /// as it was (`fill_within`); nothing once the connection has ended. Unlike the other reads, a
 /// quiet connection isn't an error here: a loop that must send something every so often (a
 /// heartbeat) waits with this, and reads on after.
-pub fn read_within(id: u64, count: usize, ms: u64, deadline: Option<Instant>) -> Result<Vec<u8>, String> {
+pub fn read_within(
+    id: u64,
+    count: usize,
+    ms: u64,
+    deadline: Option<Instant>,
+) -> Result<Vec<u8>, String> {
     with(id, async |connection| {
         if connection.buffered.is_empty() {
             match connection.fill_within(Duration::from_millis(ms), deadline).await {
@@ -250,7 +284,8 @@ pub fn read_until(id: u64, byte: u8, deadline: Option<Instant>) -> Result<Vec<u8
     with(id, async |connection| {
         let mut searched = 0;
         loop {
-            if let Some(at) = connection.buffered[searched..].iter().position(|each| *each == byte) {
+            if let Some(at) = connection.buffered[searched..].iter().position(|each| *each == byte)
+            {
                 return Ok(connection.buffered.drain(..searched + at + 1).collect());
             }
             searched = connection.buffered.len();
@@ -307,9 +342,19 @@ mod tests {
     /// A first read with nothing to read is `Quiet`, not an error; then many reads given up on while
     /// bytes trickle in lose none of them, in order.
     async fn checked(connection: &mut Connection) {
-        assert!(matches!(connection.fill_within(Duration::from_millis(20), None).await, Err(Unfilled::Quiet)), "nothing came: quiet");
+        assert!(
+            matches!(
+                connection.fill_within(Duration::from_millis(20), None).await,
+                Err(Unfilled::Quiet)
+            ),
+            "nothing came: quiet"
+        );
         let (bytes, quiet) = gathered(connection).await;
-        assert_eq!(bytes, (0..200).collect::<Vec<u8>>(), "every byte, in order, after {quiet} reads given up on");
+        assert_eq!(
+            bytes,
+            (0..200).collect::<Vec<u8>>(),
+            "every byte, in order, after {quiet} reads given up on"
+        );
         assert!(quiet > 0, "some reads were given up on");
     }
 
@@ -381,8 +426,12 @@ mod tests {
             });
             let stream = TcpStream::connect(address).await.expect("connected");
             let name = ServerName::try_from("localhost").expect("a name");
-            let tls = tokio_rustls::TlsConnector::from(Arc::new(client)).connect(name, stream).await.expect("TLS");
-            let mut connection = Connection { stream: Stream::Tls(Box::new(tls)), buffered: Vec::new() };
+            let tls = tokio_rustls::TlsConnector::from(Arc::new(client))
+                .connect(name, stream)
+                .await
+                .expect("TLS");
+            let mut connection =
+                Connection { stream: Stream::Tls(Box::new(tls)), buffered: Vec::new() };
             checked(&mut connection).await;
             writer.await.expect("the writer ended");
         });

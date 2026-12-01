@@ -27,12 +27,12 @@ use alloc::vec;
 use alloc::vec::Vec;
 use core::cell::UnsafeCell;
 use core::ffi::c_void;
-use rocx_engine::dom::{Kind, NodeId};
-use rocx_engine::json::{self, Value};
-#[cfg(feature = "files")]
-use rocx_engine::forms::Picked;
 #[cfg(feature = "nav")]
 use rocx_engine::History;
+use rocx_engine::dom::{Kind, NodeId};
+#[cfg(feature = "files")]
+use rocx_engine::forms::Picked;
+use rocx_engine::json::{self, Value};
 use rocx_engine::{Answered, Heard, Level, Platform, Request, engine, live, nav};
 
 // Roc's memory and the engine's: rocx-memory's allocator (Zig's for wasm, ported).
@@ -202,7 +202,17 @@ fn result_fields() -> Vec<String> {
 /// Files the page answered as name, type, size and URL each.
 #[cfg(feature = "files")]
 fn picked(fields: &[String]) -> Vec<Picked> {
-    fields.as_chunks::<4>().0.iter().map(|file| Picked { name: file[0].clone(), kind: file[1].clone(), size: file[2].parse().unwrap_or(0), path: file[3].clone() }).collect()
+    fields
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .map(|file| Picked {
+            name: file[0].clone(),
+            kind: file[1].clone(),
+            size: file[2].parse().unwrap_or(0),
+            path: file[3].clone(),
+        })
+        .collect()
 }
 
 /// The scratch's fields, in order.
@@ -215,7 +225,8 @@ fn split_fields(bytes: &[u8]) -> Vec<String> {
     let mut out = Vec::new();
     let mut at = 0;
     while at + 4 <= bytes.len() {
-        let len = u32::from_le_bytes([bytes[at], bytes[at + 1], bytes[at + 2], bytes[at + 3]]) as usize;
+        let len =
+            u32::from_le_bytes([bytes[at], bytes[at + 1], bytes[at + 2], bytes[at + 3]]) as usize;
         at += 4;
         let end = (at + len).min(bytes.len());
         out.push(String::from_utf8_lossy(&bytes[at..end]).into_owned());
@@ -292,7 +303,11 @@ impl Platform for Page {
     }
     fn request(&self, request: Request) {
         let mut out = Out::default();
-        out.str(&request.method).str(&request.url).str(&request.body).str(if request.retry { "1" } else { "" });
+        out.str(&request.method).str(&request.url).str(&request.body).str(if request.retry {
+            "1"
+        } else {
+            ""
+        });
         for (name, value) in &request.headers {
             out.str(name).str(value);
         }
@@ -440,13 +455,18 @@ pub extern "C" fn rocx_start(claim: u32) {
             list.into_iter()
                 .filter_map(|each| {
                     let each = each.into_array()?;
-                    let (name, input, answer) = (each.first()?.as_str()?, each.get(1)?.as_str()?, each.get(2)?.as_str()?);
+                    let (name, input, answer) =
+                        (each.first()?.as_str()?, each.get(1)?.as_str()?, each.get(2)?.as_str()?);
                     Some((format!("{name}\n{input}"), answer.to_string()))
                 })
                 .collect()
         })
         .unwrap_or_default();
-    let flash = given.next().filter(|text| !text.is_empty()).and_then(|text| json::parse(&text)).and_then(|value| value.as_str().map(str::to_string));
+    let flash = given
+        .next()
+        .filter(|text| !text.is_empty())
+        .and_then(|text| json::parse(&text))
+        .and_then(|value| value.as_str().map(str::to_string));
     engine::init(Rc::new(Page), origin, path.clone());
     // Hydrating: the effects' applies wait until the page is the engine's (`rocx_hydrated`), and
     // the first render's text holes are between the `x` comments the server wrote, for the page to
@@ -508,7 +528,9 @@ impl Platform for Rendering {
     fn clear_timer(&self, _id: u64) {}
     fn read(&self, url: &str) -> Result<rocx_engine::platform::Read, String> {
         let label = format!("GET {url}");
-        let Some((_, _, answer)) = self.answers.iter().find(|(name, input, _)| *name == label && input.is_empty()) else {
+        let Some((_, _, answer)) =
+            self.answers.iter().find(|(name, input, _)| *name == label && input.is_empty())
+        else {
             return Err(format!("599: GET {url} wasn't answered as the server rendered the page"));
         };
         let answer = json::parse(answer).unwrap_or_default();
@@ -538,7 +560,9 @@ fn is_document(markup: &str) -> bool {
             break;
         }
     }
-    rest.len() >= 6 && rest[..5].eq_ignore_ascii_case("<html") && matches!(rest.as_bytes()[5], b' ' | b'\t' | b'\n' | b'\r' | b'\x0c' | b'>')
+    rest.len() >= 6
+        && rest[..5].eq_ignore_ascii_case("<html")
+        && matches!(rest.as_bytes()[5], b' ' | b'\t' | b'\n' | b'\r' | b'\x0c' | b'>')
 }
 
 /// Renders a page as the server does (the engine's server mode, `rocx_engine::server`), with the
@@ -559,7 +583,13 @@ pub extern "C" fn rocx_render() -> u32 {
         .next()
         .and_then(|text| json::parse(&text))
         .and_then(Value::into_array)
-        .map(|list| list.into_iter().filter_map(|each| each.into_strings()).filter(|each| each.len() == 3).map(|each| (each[0].clone(), each[1].clone(), each[2].clone())).collect())
+        .map(|list| {
+            list.into_iter()
+                .filter_map(|each| each.into_strings())
+                .filter(|each| each.len() == 3)
+                .map(|each| (each[0].clone(), each[1].clone(), each[2].clone()))
+                .collect()
+        })
         .unwrap_or_default();
     let scripts = given.next().unwrap_or_default();
     let version = given.next().filter(|version| !version.is_empty());
@@ -570,7 +600,11 @@ pub extern "C" fn rocx_render() -> u32 {
             out.str("failed").str(&why).str("[]").str("").str("");
         }
         Ok(Err((redirect, refused))) => {
-            out.str("redirect").str(&redirect.headers).str("[]").str(&format!("{}", redirect.status)).str(&refused.join("\n"));
+            out.str("redirect")
+                .str(&redirect.headers)
+                .str("[]")
+                .str(&format!("{}", redirect.status))
+                .str(&refused.join("\n"));
         }
         Ok(Ok(made)) => {
             let mut recorded = String::from("[");
@@ -590,7 +624,8 @@ pub extern "C" fn rocx_render() -> u32 {
             recorded.push(']');
             let status = made.notes.status.map(|status| format!("{status}")).unwrap_or_default();
             let (outcome, html) = if is_document(&made.markup) {
-                let around = rocx_engine::server::Around { scripts: &scripts, version: version.as_deref() };
+                let around =
+                    rocx_engine::server::Around { scripts: &scripts, version: version.as_deref() };
                 ("page", rocx_engine::server::document_of(&made, &around))
             } else {
                 ("app", format!("<!--app-->{}<!--/app-->", made.markup))
@@ -644,7 +679,8 @@ pub extern "C" fn rocx_pending() -> u32 {
     if !engine::started() {
         return 0;
     }
-    let (navigating, states) = engine::with(|engine| (engine.nav.navigating(), engine.submission_states()));
+    let (navigating, states) =
+        engine::with(|engine| (engine.nav.navigating(), engine.submission_states()));
     let mut out = Out::default();
     out.str(if navigating { "1" } else { "0" });
     for (url, list) in states {
@@ -663,9 +699,20 @@ pub extern "C" fn rocx_counts() -> u32 {
     }
     // What is held once the garbage left for later is swept (a list emptied in one go).
     engine::sweep_garbage();
-    let (counts, kept, timers, leaving, listeners) = engine::with(|engine| (engine.counts, engine.kept_count(), engine.timer_count(), engine.leaving.len(), engine.nav.listeners.len()));
+    let (counts, kept, timers, leaving, listeners) = engine::with(|engine| {
+        (
+            engine.counts,
+            engine.kept_count(),
+            engine.timer_count(),
+            engine.leaving.len(),
+            engine.nav.listeners.len(),
+        )
+    });
     let mut out = Out::default();
-    for number in [counts.runs, counts.aborts, counts.selections, kept as u64, timers as u64, leaving as u64, listeners as u64] {
+    for number in [
+        counts.runs, counts.aborts, counts.selections, kept as u64, timers as u64, leaving as u64,
+        listeners as u64,
+    ] {
         out.str(&format!("{number}"));
     }
     set_result(&out.0)
@@ -770,9 +817,19 @@ pub extern "C" fn rocx_event(node: u32, bubbles: u32) -> u32 {
         return 0;
     }
     let given = fields();
-    let (name, value) = (given.first().map(String::as_str).unwrap_or(""), given.get(1).map(String::as_str).unwrap_or(""));
+    let (name, value) = (
+        given.first().map(String::as_str).unwrap_or(""),
+        given.get(1).map(String::as_str).unwrap_or(""),
+    );
     // After the name and value, what `.files` and `.data` handlers are given (`(".files", JSON)`).
-    let carried: Vec<(String, String)> = given.get(2..).unwrap_or_default().as_chunks::<2>().0.iter().map(|pair| (pair[0].clone(), pair[1].clone())).collect();
+    let carried: Vec<(String, String)> = given
+        .get(2..)
+        .unwrap_or_default()
+        .as_chunks::<2>()
+        .0
+        .iter()
+        .map(|pair| (pair[0].clone(), pair[1].clone()))
+        .collect();
     let prevented = if bubbles != 0 {
         engine::dispatch_given(node as usize, name, value, carried)
     } else {
@@ -802,7 +859,9 @@ pub extern "C" fn rocx_drag_of(node: u32) -> u32 {
     if !engine::DRAG || !engine::started() {
         return 0;
     }
-    let Some(own) = engine::with(|engine| engine.drags.get(&(node as usize)).cloned()) else { return 0 };
+    let Some(own) = engine::with(|engine| engine.drags.get(&(node as usize)).cloned()) else {
+        return 0;
+    };
     let mut out = Out::default();
     out.str(&own.data).str(&own.image);
     set_result(&out.0)
@@ -858,7 +917,10 @@ pub extern "C" fn rocx_navigate(replace: u32, scroll: u32) {
         return;
     }
     let to = fields().into_iter().next().unwrap_or_default();
-    nav::navigate(&to, nav::Options { replace: replace != 0, scroll: scroll != 0, ..nav::Options::default() });
+    nav::navigate(
+        &to,
+        nav::Options { replace: replace != 0, scroll: scroll != 0, ..nav::Options::default() },
+    );
     pump();
 }
 
@@ -912,8 +974,17 @@ pub extern "C" fn rocx_answered(id: f64, status: u32, redirected: u32) {
     let url = given.next().unwrap_or_default();
     let headers = given.next().unwrap_or_default();
     let body = given.next().unwrap_or_default();
-    let headers = headers.lines().filter_map(|line| line.split_once(": ").map(|(name, value)| (name.to_ascii_lowercase(), value.to_string()))).collect();
-    engine::answered(id as u64, Ok(Answered { status: status as u16, headers, body, url, redirected: redirected != 0 }));
+    let headers = headers
+        .lines()
+        .filter_map(|line| {
+            line.split_once(": ")
+                .map(|(name, value)| (name.to_ascii_lowercase(), value.to_string()))
+        })
+        .collect();
+    engine::answered(
+        id as u64,
+        Ok(Answered { status: status as u16, headers, body, url, redirected: redirected != 0 }),
+    );
     pump();
 }
 
@@ -932,8 +1003,15 @@ pub extern "C" fn rocx_failed(id: f64) {
 pub extern "C" fn rocx_heard(id: f64, kind: u32, status: u32, events: u32) {
     let mut given = fields().into_iter();
     let heard = match kind {
-        0 => Heard::Opened { status: status as u16, events: events != 0, body: given.next().unwrap_or_default() },
-        1 => Heard::Event { name: given.next().unwrap_or_default(), data: given.next().unwrap_or_default() },
+        0 => Heard::Opened {
+            status: status as u16,
+            events: events != 0,
+            body: given.next().unwrap_or_default(),
+        },
+        1 => Heard::Event {
+            name: given.next().unwrap_or_default(),
+            data: given.next().unwrap_or_default(),
+        },
         _ => Heard::Closed(given.next().filter(|why| !why.is_empty())),
     };
     live::heard(id as u64, heard);
@@ -1048,7 +1126,10 @@ fn send(mut ops: Vec<u8>) {
         // Elements with an `on:viewport` handler, new since the last batch: the page watches them.
         if !engine.new_views.is_empty() {
             field(&mut out, "views");
-            let views: Vec<String> = core::mem::take(&mut engine.new_views).iter().map(|node| node.to_string()).collect();
+            let views: Vec<String> = core::mem::take(&mut engine.new_views)
+                .iter()
+                .map(|node| node.to_string())
+                .collect();
             out.push('[');
             out.push_str(&views.join(","));
             out.push(']');
@@ -1113,7 +1194,12 @@ fn send(mut ops: Vec<u8>) {
         // page is shown as it is).
         let entering = core::mem::take(&mut engine.entering);
         if engine::MOTION && !claiming && !entering.is_empty() {
-            let specs: Vec<(NodeId, String)> = entering.iter().filter_map(|&node| Some((node, spec_json(engine.motions.get(&node)?.enter.as_ref()?)))).collect();
+            let specs: Vec<(NodeId, String)> = entering
+                .iter()
+                .filter_map(|&node| {
+                    Some((node, spec_json(engine.motions.get(&node)?.enter.as_ref()?)))
+                })
+                .collect();
             if !specs.is_empty() {
                 field(&mut out, "enter");
                 out.push('[');
@@ -1131,7 +1217,12 @@ fn send(mut ops: Vec<u8>) {
         let moved = core::mem::take(&mut engine.moved);
         let first = *FIRST.get();
         if engine::MOTION && ((moved && !claiming) || first) {
-            let gliding: Vec<(NodeId, String)> = engine.motions.iter().filter_map(|(&node, own)| Some((node, spec_json(own.glide.as_ref()?)))).filter(|(node, _)| !engine.dom.is_gone(*node)).collect();
+            let gliding: Vec<(NodeId, String)> = engine
+                .motions
+                .iter()
+                .filter_map(|(&node, own)| Some((node, spec_json(own.glide.as_ref()?))))
+                .filter(|(node, _)| !engine.dom.is_gone(*node))
+                .collect();
             if !gliding.is_empty() && !claiming {
                 field(&mut out, "glide");
                 out.push('[');
@@ -1177,7 +1268,16 @@ fn send(mut ops: Vec<u8>) {
         let parts: Vec<String> = leaving
             .iter()
             .map(|(token, outs)| {
-                let outs: Vec<String> = engine::with(|engine| outs.iter().filter_map(|&node| Some(format!("[{node},{}]", spec_json(engine.motions.get(&node)?.leave.as_ref()?)))).collect());
+                let outs: Vec<String> = engine::with(|engine| {
+                    outs.iter()
+                        .filter_map(|&node| {
+                            Some(format!(
+                                "[{node},{}]",
+                                spec_json(engine.motions.get(&node)?.leave.as_ref()?)
+                            ))
+                        })
+                        .collect()
+                });
                 format!("[{token},[{}]]", outs.join(","))
             })
             .collect();
@@ -1218,7 +1318,10 @@ fn spec_json(spec: &rocx_engine::engine::Spec) -> String {
         json::quote(value, &mut out);
         out.push(']');
     }
-    out.push_str(&format!("],\"ms\":{},\"delay\":{},\"easing\":", spec.ms as u64, spec.delay as u64));
+    out.push_str(&format!(
+        "],\"ms\":{},\"delay\":{},\"easing\":",
+        spec.ms as u64, spec.delay as u64
+    ));
     json::quote(&spec.easing, &mut out);
     // Its transform's origin, if it says one (engine.js's `play` sets it on both keyframes).
     if !spec.origin.is_empty() {
@@ -1252,4 +1355,3 @@ pub extern "C" fn rocx_notes_kept() -> u32 {
 pub extern "C" fn rocx_notes_room() -> u32 {
     rocx_memory::notes_room()
 }
-

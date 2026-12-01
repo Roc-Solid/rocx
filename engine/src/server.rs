@@ -32,8 +32,8 @@ use crate::fx::{HashMap, HashSet};
 use crate::html;
 use crate::json::{self, Value};
 use crate::platform::Platform;
-use crate::url;
 use crate::prelude::*;
+use crate::url;
 
 /// Why a render stopped: a failure no `<Errored>` caught, or a crash (Roc's, or markup that makes
 /// no sense). The page is a 500 either way.
@@ -112,7 +112,12 @@ pub struct Around<'a> {
 /// The engine is the thread's current one while this runs: the server takes it out when the
 /// request pauses and puts it back when it resumes. Whatever engine was current before is current
 /// again after (none, on a server).
-pub fn render(platform: Rc<dyn Platform>, here: String, page: Callable, around: &Around) -> Result<Done, String> {
+pub fn render(
+    platform: Rc<dyn Platform>,
+    here: String,
+    page: Callable,
+    around: &Around,
+) -> Result<Done, String> {
     match render_markup(platform, here, page)? {
         Err((redirect, refused)) => Ok(Done { page: Err(redirect), refused }),
         Ok(made) => Ok(Done { page: Ok(document_of(&made, around)), refused: made.refused }),
@@ -130,7 +135,11 @@ pub struct Made {
 /// `render`'s render without the document: the markup and the notes, or the redirect the page
 /// answers with (and the names refused); `Err`, why it stopped. A page that isn't a document (a
 /// browser's wasm rendering a component app, the tests' `renderToString`) is written as it is.
-pub fn render_markup(platform: Rc<dyn Platform>, here: String, page: Callable) -> Result<Result<Made, (Redirect, Vec<String>)>, String> {
+pub fn render_markup(
+    platform: Rc<dyn Platform>,
+    here: String,
+    page: Callable,
+) -> Result<Result<Made, (Redirect, Vec<String>)>, String> {
     let mut made = engine::new(platform, String::new(), here.clone());
     made.server = Some(Box::new(Render { here, ..Render::default() }));
     let before = engine::put(made);
@@ -146,7 +155,12 @@ pub fn render_markup(platform: Rc<dyn Platform>, here: String, page: Callable) -
     let refused = core::mem::take(&mut render.refused);
     match render.stopped.take() {
         Some(Stop::Crashed(why)) => return Err(why),
-        _ if render.redirect.is_some() => return Ok(Err((render.redirect.take().unwrap_or(Redirect { status: 303, headers: String::new() }), refused))),
+        _ if render.redirect.is_some() => {
+            return Ok(Err((
+                render.redirect.take().unwrap_or(Redirect { status: 303, headers: String::new() }),
+                refused,
+            )));
+        }
         Some(Stop::Failed(why)) => return Err(format!("{why} (with no <Errored> around it)")),
         None => {}
     }
@@ -162,7 +176,13 @@ pub fn render_markup(platform: Rc<dyn Platform>, here: String, page: Callable) -
 pub fn document_of(made: &Made, around: &Around) -> String {
     let render = &made.notes;
     let flash = render.flash.as_deref().map(|flash| without_secrets(flash, &render.secrets));
-    document(&headed(&titled(&made.markup, render.title.as_deref()), &render.heads), &render.recorded, flash.as_deref(), render.build.as_deref(), around)
+    document(
+        &headed(&titled(&made.markup, render.title.as_deref()), &render.heads),
+        &render.recorded,
+        flash.as_deref(),
+        render.build.as_deref(),
+        around,
+    )
 }
 
 /// The flash's JSON (`{"url":…,"input":…,…}`, its `input` a form's body) without the fields the
@@ -174,10 +194,19 @@ pub fn without_secrets(flash: &str, secrets: &[String]) -> String {
         return flash.to_string();
     }
     let Some(Value::Object(mut entries)) = json::parse(flash) else { return flash.to_string() };
-    let Some(input) = entries.iter_mut().find(|(key, _)| key == "input").map(|(_, value)| value) else { return flash.to_string() };
+    let Some(input) = entries.iter_mut().find(|(key, _)| key == "input").map(|(_, value)| value)
+    else {
+        return flash.to_string();
+    };
     let Some(text) = input.as_str() else { return flash.to_string() };
     let fields: Vec<&str> = text.split('&').filter(|field| !field.is_empty()).collect();
-    let left: Vec<&str> = fields.iter().copied().filter(|field| !secrets.contains(&url::decode(field.split('=').next().unwrap_or(""), true))).collect();
+    let left: Vec<&str> = fields
+        .iter()
+        .copied()
+        .filter(|field| {
+            !secrets.contains(&url::decode(field.split('=').next().unwrap_or(""), true))
+        })
+        .collect();
     if left.len() == fields.len() {
         return flash.to_string();
     }
@@ -238,9 +267,13 @@ pub fn fetch(method: &str, url: &str) -> Result<String, String> {
     let own = url.starts_with('/') && !url.starts_with("//");
     if !(method == "GET" && own) {
         return Err(if method == "GET" {
-            format!("GET {url}: while the server renders, a page reads only the app's own endpoints (a path, /…)")
+            format!(
+                "GET {url}: while the server renders, a page reads only the app's own endpoints (a path, /…)"
+            )
         } else {
-            format!("{method} {url} is sent from the browser (a handler's); the server renders without it")
+            format!(
+                "{method} {url} is sent from the browser (a handler's); the server renders without it"
+            )
         });
     }
     let label = format!("GET {url}");
@@ -271,7 +304,8 @@ pub fn fetch(method: &str, url: &str) -> Result<String, String> {
         render.fetched.entry(label.clone()).or_insert_with(|| json.clone());
         if region {
             render.region_reads += 1;
-        } else if !render.recorded.iter().any(|[name, input, _]| *name == label && input.is_empty()) {
+        } else if !render.recorded.iter().any(|[name, input, _]| *name == label && input.is_empty())
+        {
             render.recorded.push([label, String::new(), json.clone()]);
         }
     });
@@ -282,7 +316,9 @@ pub fn fetch(method: &str, url: &str) -> Result<String, String> {
 /// redirect the render met).
 pub fn redirect_page(href: String) {
     notes(|render| {
-        render.redirect.get_or_insert(Redirect { status: 303, headers: format!("location: {href}") });
+        render
+            .redirect
+            .get_or_insert(Redirect { status: 303, headers: format!("location: {href}") });
     });
 }
 
@@ -292,7 +328,9 @@ pub(crate) use crate::names::{plain_attribute, written_element};
 
 /// Why a handler inside a `<NoHydration>` is refused: the browser never hydrates what is there.
 pub(crate) fn in_region(tag: &str, event: &str) -> String {
-    format!("rocx: <{tag} on:{event}> is inside <NoHydration>, which the browser never hydrates, so its handler would never run: render what has it outside <NoHydration>")
+    format!(
+        "rocx: <{tag} on:{event}> is inside <NoHydration>, which the browser never hydrates, so its handler would never run: render what has it outside <NoHydration>"
+    )
 }
 
 /// A same-app link's `aria-current` (D-086): `page` where the page is (`href`'s path, and its query
@@ -312,7 +350,10 @@ pub(crate) fn current(href: &str, here: &str) -> Option<&'static str> {
     if path == at {
         return (query.is_empty() || query == asked).then_some("page");
     }
-    (query.is_empty() && path != "/" && at.strip_prefix(path.as_str()).is_some_and(|rest| rest.starts_with('/'))).then_some("true")
+    (query.is_empty()
+        && path != "/"
+        && at.strip_prefix(path.as_str()).is_some_and(|rest| rest.starts_with('/')))
+    .then_some("true")
 }
 
 // ---- Values as the server writes them ----
@@ -342,7 +383,10 @@ pub(crate) fn truthy(value: &Value) -> bool {
 
 // ---- The writer ----
 
-const VOID: &[&str] = &["area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "source", "track", "wbr"];
+const VOID: &[&str] = &[
+    "area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "source", "track",
+    "wbr",
+];
 
 /// A node of the document as HTML, appended to `out`: an element with its attributes as the server
 /// writes them (`attributes`), text escaped (raw text as it is), a comment with its label (the
@@ -471,7 +515,10 @@ fn start(build: Option<&str>, version: Option<&str>) -> String {
         None => "/rocx/start.js".to_string(),
     };
     match build {
-        Some(build) => format!(r#"<script type="module" data-rocx data-build="{}" src="{src}"></script>"#, html::escaped(build)),
+        Some(build) => format!(
+            r#"<script type="module" data-rocx data-build="{}" src="{src}"></script>"#,
+            html::escaped(build)
+        ),
         None => format!(r#"<script type="module" data-rocx src="{src}"></script>"#),
     }
 }
@@ -479,8 +526,12 @@ fn start(build: Option<&str>, version: Option<&str>) -> String {
 /// The markup with a `<Title>`'s title first in its `<head>` (a `<title data-rocx>` before the
 /// `<head>`'s first `<title>`, or before `</head>`); as it was with no title, or no `<head>`.
 fn titled(markup: &str, title: Option<&str>) -> String {
-    let (Some(title), Some(end)) = (title, markup.find("</head>")) else { return markup.to_string() };
-    let own = markup[..end].match_indices("<title").find(|(at, _)| matches!(markup.as_bytes().get(at + 6), Some(b'>' | b' ' | b'\t' | b'\n' | b'\r' | b'\x0c')));
+    let (Some(title), Some(end)) = (title, markup.find("</head>")) else {
+        return markup.to_string();
+    };
+    let own = markup[..end].match_indices("<title").find(|(at, _)| {
+        matches!(markup.as_bytes().get(at + 6), Some(b'>' | b' ' | b'\t' | b'\n' | b'\r' | b'\x0c'))
+    });
     let at = own.map(|(at, _)| at).unwrap_or(end);
     format!("{}<title data-rocx>{}</title>{}", &markup[..at], html::escaped(title), &markup[at..])
 }
@@ -492,7 +543,9 @@ fn headed(markup: &str, heads: &[(String, String)]) -> String {
     let shown: String = heads
         .iter()
         .enumerate()
-        .filter(|(at, (key, _))| key.is_empty() || !heads[at + 1..].iter().any(|(later, _)| later == key))
+        .filter(|(at, (key, _))| {
+            key.is_empty() || !heads[at + 1..].iter().any(|(later, _)| later == key)
+        })
         .map(|(_, (_, markup))| markup.as_str())
         .collect();
     if shown.is_empty() {
@@ -504,10 +557,23 @@ fn headed(markup: &str, heads: &[(String, String)]) -> String {
 /// The markup as the document the browser gets: `<!doctype html>` first (unless it begins with
 /// one), and before `</body>` the flash the page read, the answers, the plugins' scripts and the
 /// bootstrap.
-fn document(markup: &str, answers: &[[String; 3]], flash: Option<&str>, build: Option<&str>, around: &Around) -> String {
-    let begun = markup.trim_start().get(..9).is_some_and(|start| start.eq_ignore_ascii_case("<!doctype"));
+fn document(
+    markup: &str,
+    answers: &[[String; 3]],
+    flash: Option<&str>,
+    build: Option<&str>,
+    around: &Around,
+) -> String {
+    let begun =
+        markup.trim_start().get(..9).is_some_and(|start| start.eq_ignore_ascii_case("<!doctype"));
     let doctype = if begun { "" } else { "<!doctype html>" };
-    let scripts = format!("{}{}{}{}", flash.map(flash_script).unwrap_or_default(), answers_script(answers), around.scripts, start(build, around.version));
+    let scripts = format!(
+        "{}{}{}{}",
+        flash.map(flash_script).unwrap_or_default(),
+        answers_script(answers),
+        around.scripts,
+        start(build, around.version)
+    );
     match markup.rfind("</body>") {
         Some(at) => format!("{doctype}{}{scripts}{}", &markup[..at], &markup[at..]),
         None => format!("{doctype}{markup}{scripts}"),
@@ -517,7 +583,10 @@ fn document(markup: &str, answers: &[[String; 3]], flash: Option<&str>, build: O
 /// The flash a page read, as a script: the cookie's JSON as a JSON string, nothing in it that could
 /// end the script.
 fn flash_script(flash: &str) -> String {
-    format!("<script type=\"application/json\" class=\"rocx-flash\">{}</script>", json::quoted(flash).replace('<', "\\u003c"))
+    format!(
+        "<script type=\"application/json\" class=\"rocx-flash\">{}</script>",
+        json::quoted(flash).replace('<', "\\u003c")
+    )
 }
 
 /// The answers as a script for the page: JSON, nothing in it that could end the script.
@@ -537,7 +606,10 @@ fn answers_script(answers: &[[String; 3]]) -> String {
         json.push(']');
     }
     json.push(']');
-    format!("<script type=\"application/json\" class=\"rocx-answers\">{}</script>", json.replace('<', "\\u003c"))
+    format!(
+        "<script type=\"application/json\" class=\"rocx-answers\">{}</script>",
+        json.replace('<', "\\u003c")
+    )
 }
 
 #[cfg(test)]
@@ -547,7 +619,10 @@ mod tests {
 
     #[test]
     fn the_answers_script_is_written_as_serde_json_writes_it() {
-        assert_eq!(answers_script(&[["GET /a".into(), String::new(), "{\"status\":200}".into()]]), "<script type=\"application/json\" class=\"rocx-answers\">[[\"GET /a\",\"\",\"{\\\"status\\\":200}\"]]</script>");
+        assert_eq!(
+            answers_script(&[["GET /a".into(), String::new(), "{\"status\":200}".into()]]),
+            "<script type=\"application/json\" class=\"rocx-answers\">[[\"GET /a\",\"\",\"{\\\"status\\\":200}\"]]</script>"
+        );
     }
 
     #[test]
@@ -559,12 +634,31 @@ mod tests {
         // flag bare, the style written even empty (`always`), then what only the server adds.
         let a = dom.element("a");
         let order = Order {
-            attrs: vec![(dom.name("href"), false), (dom.name("hidden"), true), (dom.name("title"), false)],
-            classes: vec![
-                ClassPart { name: None, computed: false, text: "link".into(), on: true, always: true },
-                ClassPart { name: Some(dom.name("on")), computed: true, text: "on".into(), on: false, always: false },
+            attrs: vec![
+                (dom.name("href"), false),
+                (dom.name("hidden"), true),
+                (dom.name("title"), false),
             ],
-            styles: vec![StylePart::Whole { computed: true, text: String::new(), always: true }, StylePart::Named(dom.name("color"))],
+            classes: vec![
+                ClassPart {
+                    name: None,
+                    computed: false,
+                    text: "link".into(),
+                    on: true,
+                    always: true,
+                },
+                ClassPart {
+                    name: Some(dom.name("on")),
+                    computed: true,
+                    text: "on".into(),
+                    on: false,
+                    always: false,
+                },
+            ],
+            styles: vec![
+                StylePart::Whole { computed: true, text: String::new(), always: true },
+                StylePart::Named(dom.name("color")),
+            ],
         };
         dom.set_order(a, order);
         dom.set_attr(a, "href", "/x?a&b");
@@ -577,7 +671,10 @@ mod tests {
         render.extra.insert(a, vec!["aria-current=\"page\"".into()]);
         let mut out = String::new();
         write(&dom, &render, a, &mut out);
-        assert_eq!(out, "<a class=\"link\" href=\"/x?a&amp;b\" hidden title=\"&quot;t&quot;\" style=\"\" aria-current=\"page\">&lt;1&gt;</a>");
+        assert_eq!(
+            out,
+            "<a class=\"link\" href=\"/x?a&amp;b\" hidden title=\"&quot;t&quot;\" style=\"\" aria-current=\"page\">&lt;1&gt;</a>"
+        );
         // A style:name with a value joins the empty one: "; " between.
         dom.set_style(a, "color", "red");
         let mut out = String::new();

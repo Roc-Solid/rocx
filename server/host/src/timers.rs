@@ -53,7 +53,10 @@ pub fn set_interval(ms: u64, run: abi::RocErasedCallable) -> u64 {
         roc::fail(format!("Process.set_interval! is {ONLY_AT_START}"));
     }
     let id = NEXT.fetch_add(1, Ordering::Relaxed);
-    INTERVALS.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).insert(id, Interval::Set { ms, run: Kept(run) });
+    INTERVALS
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+        .insert(id, Interval::Set { ms, run: Kept(run) });
     id
 }
 
@@ -104,7 +107,10 @@ async fn ticking(id: u64, ms: u64, run: Kept, cleared: Arc<Notify>) {
             _ = hosted::stopped() => break,
         }
         if let Err(why) = once(Kept(run.0)).await {
-            logging::error("rocx server: an interval's run crashed; it runs again as set", &[("interval", id.into()), ("error", why.into())]);
+            logging::error(
+                "rocx server: an interval's run crashed; it runs again as set",
+                &[("interval", id.into()), ("error", why.into())],
+            );
         }
     }
     roc::release(run.0);
@@ -141,7 +147,8 @@ pub async fn finish() {
     for task in running {
         let _ = task.await;
     }
-    let hooks = std::mem::take(&mut *STOP_HOOKS.lock().unwrap_or_else(|poisoned| poisoned.into_inner()));
+    let hooks =
+        std::mem::take(&mut *STOP_HOOKS.lock().unwrap_or_else(|poisoned| poisoned.into_inner()));
     for hook in hooks {
         if let Err(why) = once(Kept(hook.0)).await {
             logging::error("rocx server: a stop hook crashed", &[("error", why.into())]);

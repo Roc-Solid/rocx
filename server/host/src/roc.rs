@@ -100,7 +100,10 @@ pub fn unstash(stash: Stash) {
 /// guarded call tells the two apart (`take_failure`). The calling frame must hold nothing to drop.
 pub fn fail(message: String) -> ! {
     if unsafe { rocx_guard_active() } == 0 {
-        crate::logging::error("rocx server: a failure outside a call the host guards", &[("error", message.into())]);
+        crate::logging::error(
+            "rocx server: a failure outside a call the host guards",
+            &[("error", message.into())],
+        );
         crate::logging::flush();
         std::process::abort();
     }
@@ -112,7 +115,10 @@ pub fn fail(message: String) -> ! {
 /// Ends the running call with a crash: one a host effect saw in a call it made, passed on.
 pub fn crash_outward(message: String) -> ! {
     if unsafe { rocx_guard_active() } == 0 {
-        crate::logging::error("rocx server: Roc crashed outside a call the host guards", &[("error", message.into())]);
+        crate::logging::error(
+            "rocx server: Roc crashed outside a call the host guards",
+            &[("error", message.into())],
+        );
         crate::logging::flush();
         std::process::abort();
     }
@@ -132,7 +138,12 @@ struct Ring(Box<UnsafeCell<Header>>);
 
 impl Ring {
     fn new() -> Ring {
-        let ring = Ring(Box::new(UnsafeCell::new(Header { prev: ptr::null_mut(), next: ptr::null_mut(), size: 0, align: 0 })));
+        let ring = Ring(Box::new(UnsafeCell::new(Header {
+            prev: ptr::null_mut(),
+            next: ptr::null_mut(),
+            size: 0,
+            align: 0,
+        })));
         let sentinel = ring.sentinel();
         unsafe {
             (*sentinel).prev = sentinel;
@@ -249,7 +260,11 @@ fn reallocate(user: *mut c_void, length: usize, alignment: usize) -> NonNull<c_v
         let header = header_of(user);
         let old_length = (*header).size - offset_for((*header).align);
         let moved = allocate(length, alignment);
-        ptr::copy_nonoverlapping(user as *const u8, moved.as_ptr() as *mut u8, old_length.min(length));
+        ptr::copy_nonoverlapping(
+            user as *const u8,
+            moved.as_ptr() as *mut u8,
+            old_length.min(length),
+        );
         free_block(header);
         moved
     }
@@ -279,7 +294,11 @@ pub extern "C" fn roc_dealloc(ptr: *mut c_void, alignment: usize) {
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn roc_realloc(ptr: *mut c_void, length: usize, alignment: usize) -> NonNull<c_void> {
+pub extern "C" fn roc_realloc(
+    ptr: *mut c_void,
+    length: usize,
+    alignment: usize,
+) -> NonNull<c_void> {
     let _host = preempt::host();
     if crate::preempt::pending() {
         hosted::preempted()
@@ -319,7 +338,10 @@ pub extern "C" fn roc_crashed(bytes: *const u8, len: usize) {
     let _host = preempt::host();
     let message = text(bytes, len);
     if unsafe { rocx_guard_active() } == 0 {
-        crate::logging::error("rocx server: Roc crashed outside a call the host guards", &[("error", message.into())]);
+        crate::logging::error(
+            "rocx server: Roc crashed outside a call the host guards",
+            &[("error", message.into())],
+        );
         crate::logging::flush();
         std::process::abort();
     }
@@ -341,7 +363,12 @@ extern "C" fn host_dealloc(_: *mut RocHost, ptr: *mut c_void, alignment: usize) 
     let _host = preempt::host();
     deallocate(ptr, alignment)
 }
-extern "C" fn host_realloc(_: *mut RocHost, ptr: *mut c_void, length: usize, alignment: usize) -> NonNull<c_void> {
+extern "C" fn host_realloc(
+    _: *mut RocHost,
+    ptr: *mut c_void,
+    length: usize,
+    alignment: usize,
+) -> NonNull<c_void> {
     let _host = preempt::host();
     resize(ptr, length, alignment)
 }
@@ -417,7 +444,8 @@ fn guarded_freeing<F: FnOnce() -> R, R>(ring: &Ring, free: bool, call: F) -> Res
     let outer = TRACKING.with(|tracking| tracking.replace(ring.sentinel()));
     let in_roc = preempt::in_roc();
     let mut slot = Slot { call: Some(call), out: None };
-    let crashed = unsafe { rocx_guarded(run::<F, R>, &mut slot as *mut Slot<F, R> as *mut c_void) } != 0;
+    let crashed =
+        unsafe { rocx_guarded(run::<F, R>, &mut slot as *mut Slot<F, R> as *mut c_void) } != 0;
     // A crash's jump skipped the trampoline's and the host functions' putting the flag back.
     preempt::restore(in_roc);
     TRACKING.with(|tracking| tracking.set(outer));
@@ -426,7 +454,8 @@ fn guarded_freeing<F: FnOnce() -> R, R>(ring: &Ring, free: bool, call: F) -> Res
         if free {
             ring.empty(true);
         }
-        let message = CRASH.with(|slot| slot.borrow_mut().take()).unwrap_or_else(|| "crashed".into());
+        let message =
+            CRASH.with(|slot| slot.borrow_mut().take()).unwrap_or_else(|| "crashed".into());
         return Err(Crash(message));
     }
     Ok(slot.out.take().expect("a call that returned has its result"))
@@ -564,9 +593,14 @@ pub fn respond(asked: &hosted::Asked) -> Result<Answer, Crash> {
     let (headers, body) = (copied(answer.headers, host), copied(answer.text, host));
     let bytes = (answer.kind == BYTES).then(|| answer.bytes.as_slice().to_vec());
     unsafe { answer.bytes.decref(host) };
-    let upstream = Upstream { method: copied(answer.upstream.method, host), url: copied(answer.upstream.url, host), headers: copied(answer.upstream.headers, host) };
+    let upstream = Upstream {
+        method: copied(answer.upstream.method, host),
+        url: copied(answer.upstream.url, host),
+        headers: copied(answer.upstream.headers, host),
+    };
     // A stored object rides in the upstream's fields (`Server.for_host`): its root, its key.
-    let stored = (answer.kind == STORED).then(|| (upstream.method.clone(), upstream.url.clone(), upstream.headers.clone()));
+    let stored = (answer.kind == STORED)
+        .then(|| (upstream.method.clone(), upstream.url.clone(), upstream.headers.clone()));
     let forward = (answer.kind == FORWARD).then_some(upstream);
     let (feed, page) = match answer.kind {
         STREAM => {
@@ -632,7 +666,9 @@ pub fn make_context() -> Result<Result<(), String>, Crash> {
             CONTEXT_MADE.store(true, Ordering::Release);
             Ok(())
         }
-        abi::ContextForHostResultTag::Err => Err(copied(unsafe { core::mem::ManuallyDrop::into_inner(done.payload.err) }, &host)),
+        abi::ContextForHostResultTag::Err => {
+            Err(copied(unsafe { core::mem::ManuallyDrop::into_inner(done.payload.err) }, &host))
+        }
     })
 }
 
@@ -652,7 +688,9 @@ pub fn started() -> Result<Result<(), String>, Crash> {
 fn tried(done: abi::InitForHostResult, host: &RocHost) -> Result<(), String> {
     match done.tag {
         abi::InitForHostResultTag::Ok => Ok(()),
-        abi::InitForHostResultTag::Err => Err(copied(unsafe { core::mem::ManuallyDrop::into_inner(done.payload.err) }, host)),
+        abi::InitForHostResultTag::Err => {
+            Err(copied(unsafe { core::mem::ManuallyDrop::into_inner(done.payload.err) }, host))
+        }
     }
 }
 
@@ -680,12 +718,16 @@ pub fn isolated(what: &str, input: &str) -> Result<Result<String, String>, Crash
     let host = &host;
     let made = Ring::new();
     let done = if what.starts_with("rocx:") {
-        guarded(&made, || unsafe { abi::roc_platform_isolated(RocStr::from_str(what, host), RocStr::from_str(input, host)) })?
+        guarded(&made, || unsafe {
+            abi::roc_platform_isolated(RocStr::from_str(what, host), RocStr::from_str(input, host))
+        })?
     } else {
         let Some(context) = context_for_call() else {
             return Ok(Err(NOT_MADE.to_string()));
         };
-        guarded(&made, || unsafe { abi::roc_isolated(RocStr::from_str(what, host), RocStr::from_str(input, host), context) })?
+        guarded(&made, || unsafe {
+            abi::roc_isolated(RocStr::from_str(what, host), RocStr::from_str(input, host), context)
+        })?
     };
     Ok(answered(done, host))
 }
@@ -694,7 +736,12 @@ pub fn isolated(what: &str, input: &str) -> Result<Result<String, String>, Crash
 /// (none: the turn reads it), and the message (JSON). Its next state and its reply (JSON), or why it
 /// has none; a crash in it ends this call only, and frees what it allocated. Its `receive!` is
 /// given the app's context.
-pub fn actor(kind: &str, key: &str, kept: Option<&str>, message: &str) -> Result<Result<(String, String), String>, Crash> {
+pub fn actor(
+    kind: &str,
+    key: &str,
+    kept: Option<&str>,
+    message: &str,
+) -> Result<Result<(String, String), String>, Crash> {
     let host = host();
     let host = &host;
     let Some(context) = context_for_call() else {
@@ -716,15 +763,21 @@ pub fn actor(kind: &str, key: &str, kept: Option<&str>, message: &str) -> Result
             let answer = unsafe { core::mem::ManuallyDrop::into_inner(done.payload.ok) };
             Ok((copied(answer.state, host), copied(answer.reply, host)))
         }
-        abi::ActorForHostResultTag::Err => Err(copied(unsafe { core::mem::ManuallyDrop::into_inner(done.payload.err) }, host)),
+        abi::ActorForHostResultTag::Err => {
+            Err(copied(unsafe { core::mem::ManuallyDrop::into_inner(done.payload.err) }, host))
+        }
     })
 }
 
 /// An isolated call's answer, or why it failed, copied out and released.
 fn answered(done: abi::IsolatedForHostResult, host: &RocHost) -> Result<String, String> {
     match done.tag {
-        abi::IsolatedForHostResultTag::Ok => Ok(copied(unsafe { core::mem::ManuallyDrop::into_inner(done.payload.ok) }, host)),
-        abi::IsolatedForHostResultTag::Err => Err(copied(unsafe { core::mem::ManuallyDrop::into_inner(done.payload.err) }, host)),
+        abi::IsolatedForHostResultTag::Ok => {
+            Ok(copied(unsafe { core::mem::ManuallyDrop::into_inner(done.payload.ok) }, host))
+        }
+        abi::IsolatedForHostResultTag::Err => {
+            Err(copied(unsafe { core::mem::ManuallyDrop::into_inner(done.payload.err) }, host))
+        }
     }
 }
 

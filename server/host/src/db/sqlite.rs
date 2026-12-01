@@ -50,7 +50,11 @@ pub struct Client {
 impl Drop for Client {
     fn drop(&mut self) {
         let Some(conn) = self.conn.take() else { return };
-        let idle = conn.connection.try_lock().map(|connection| connection.is_autocommit()).unwrap_or(false);
+        let idle = conn
+            .connection
+            .try_lock()
+            .map(|connection| connection.is_autocommit())
+            .unwrap_or(false);
         if idle && let Some(pool) = POOL.get() {
             pool.idle.lock().unwrap().push(conn);
         }
@@ -61,11 +65,15 @@ impl Drop for Client {
 /// the pool's connections.
 pub async fn open(path: &str) -> Result<(), String> {
     if path.is_empty() || path == ":memory:" || path.starts_with("file::memory:") {
-        return Err("sqlite: an in-memory database isn't one the server's connections share: give a file".into());
+        return Err(
+            "sqlite: an in-memory database isn't one the server's connections share: give a file"
+                .into(),
+        );
     }
     let path = PathBuf::from(path);
     if let Some(dir) = path.parent().filter(|dir| !dir.as_os_str().is_empty()) {
-        std::fs::create_dir_all(dir).map_err(|error| format!("sqlite: {}: {error}", dir.display()))?;
+        std::fs::create_dir_all(dir)
+            .map_err(|error| format!("sqlite: {}: {error}", dir.display()))?;
     }
     if turso_mvcc(&path) {
         return Err(format!(
@@ -78,7 +86,9 @@ pub async fn open(path: &str) -> Result<(), String> {
         let path = path.clone();
         move || {
             let conn = connect(&path)?;
-            let mode: String = conn.query_row("pragma journal_mode = wal", [], |row| row.get(0)).map_err(described)?;
+            let mode: String = conn
+                .query_row("pragma journal_mode = wal", [], |row| row.get(0))
+                .map_err(described)?;
             if !mode.eq_ignore_ascii_case("wal") {
                 return Err(format!("sqlite: {}: WAL mode refused (it is {mode})", path.display()));
             }
@@ -86,7 +96,11 @@ pub async fn open(path: &str) -> Result<(), String> {
         }
     })
     .await?;
-    let pool = Pool { path, idle: Mutex::new(vec![kept(first)]), permits: Arc::new(Semaphore::new(CONNECTIONS)) };
+    let pool = Pool {
+        path,
+        idle: Mutex::new(vec![kept(first)]),
+        permits: Arc::new(Semaphore::new(CONNECTIONS)),
+    };
     POOL.set(pool).map_err(|_| "the database is open already".to_string())
 }
 
@@ -95,14 +109,18 @@ pub async fn open(path: &str) -> Result<(), String> {
 fn turso_mvcc(path: &Path) -> bool {
     use std::io::Read;
     let mut header = [0u8; 20];
-    std::fs::File::open(path).and_then(|mut file| file.read_exact(&mut header)).is_ok() && header.starts_with(b"SQLite format 3\0") && header[18] == 255
+    std::fs::File::open(path).and_then(|mut file| file.read_exact(&mut header)).is_ok()
+        && header.starts_with(b"SQLite format 3\0")
+        && header[18] == 255
 }
 
 /// A new connection to the file, set up as each is: its wait for writes, foreign keys checked.
 fn connect(path: &Path) -> Result<Connection, String> {
-    let conn = Connection::open(path).map_err(|error| format!("sqlite: {}: {}", path.display(), described(error)))?;
+    let conn = Connection::open(path)
+        .map_err(|error| format!("sqlite: {}: {}", path.display(), described(error)))?;
     conn.busy_timeout(BUSY).map_err(described)?;
-    conn.execute_batch("pragma foreign_keys = on; pragma synchronous = normal;").map_err(described)?;
+    conn.execute_batch("pragma foreign_keys = on; pragma synchronous = normal;")
+        .map_err(described)?;
     conn.set_prepared_statement_cache_capacity(64);
     Ok(conn)
 }
@@ -114,7 +132,12 @@ fn kept(connection: Connection) -> Conn {
 
 pub async fn client() -> Result<Client, String> {
     let Some(pool) = POOL.get() else { return Err(super::NONE.into()) };
-    let permit = pool.permits.clone().acquire_owned().await.map_err(|_| "sqlite: the pool is closed".to_string())?;
+    let permit = pool
+        .permits
+        .clone()
+        .acquire_owned()
+        .await
+        .map_err(|_| "sqlite: the pool is closed".to_string())?;
     let idle = pool.idle.lock().unwrap().pop();
     let conn = match idle {
         Some(conn) => conn,
@@ -127,12 +150,19 @@ pub async fn client() -> Result<Client, String> {
 }
 
 /// Runs `work` on a thread for blocking work: SQLite's calls block.
-async fn blocking<T: Send + 'static>(work: impl FnOnce() -> Result<T, String> + Send + 'static) -> Result<T, String> {
-    tokio::task::spawn_blocking(work).await.unwrap_or_else(|_| Err("sqlite: the statement panicked".into()))
+async fn blocking<T: Send + 'static>(
+    work: impl FnOnce() -> Result<T, String> + Send + 'static,
+) -> Result<T, String> {
+    tokio::task::spawn_blocking(work)
+        .await
+        .unwrap_or_else(|_| Err("sqlite: the statement panicked".into()))
 }
 
 /// Runs `work` with `client`'s connection, on a thread for blocking work.
-async fn with<T: Send + 'static>(client: &Client, work: impl FnOnce(&Connection) -> Result<T, String> + Send + 'static) -> Result<T, String> {
+async fn with<T: Send + 'static>(
+    client: &Client,
+    work: impl FnOnce(&Connection) -> Result<T, String> + Send + 'static,
+) -> Result<T, String> {
     let Some(conn) = &client.conn else { return Err("sqlite: the connection was let go".into()) };
     let connection = conn.connection.clone();
     blocking(move || work(&connection.lock().unwrap())).await
@@ -142,8 +172,14 @@ async fn with<T: Send + 'static>(client: &Client, work: impl FnOnce(&Connection)
 /// constraint failed: items.name`).
 pub fn described(error: rusqlite::Error) -> String {
     match error {
-        rusqlite::Error::SqliteFailure(failure, Some(message)) if failure.code == rusqlite::ErrorCode::Unknown => message,
-        rusqlite::Error::SqliteFailure(failure, Some(message)) => format!("{:?}: {message}", failure.code),
+        rusqlite::Error::SqliteFailure(failure, Some(message))
+            if failure.code == rusqlite::ErrorCode::Unknown =>
+        {
+            message
+        }
+        rusqlite::Error::SqliteFailure(failure, Some(message)) => {
+            format!("{:?}: {message}", failure.code)
+        }
         other => other.to_string(),
     }
 }
@@ -156,7 +192,11 @@ fn bind(statement: &mut Statement, params: &[Param]) -> Result<(), String> {
     for index in 1..=statement.parameter_count() {
         let which = match statement.parameter_name(index) {
             None => index,
-            Some(name) => match name.strip_prefix('$').or_else(|| name.strip_prefix('?')).and_then(|digits| digits.parse::<usize>().ok()) {
+            Some(name) => match name
+                .strip_prefix('$')
+                .or_else(|| name.strip_prefix('?'))
+                .and_then(|digits| digits.parse::<usize>().ok())
+            {
                 Some(n) if n >= 1 => n,
                 _ => return Err(format!("parameter `{name}`: name the parameters $1, $2, …")),
             },
@@ -178,7 +218,9 @@ fn bind(statement: &mut Statement, params: &[Param]) -> Result<(), String> {
         statement.raw_bind_parameter(index, value).map_err(described)?;
     }
     match used.iter().position(|used| !used) {
-        Some(unused) => Err(format!("parameter ${} was given, and the statement doesn't use it", unused + 1)),
+        Some(unused) => {
+            Err(format!("parameter ${} was given, and the statement doesn't use it", unused + 1))
+        }
         None => Ok(()),
     }
 }
@@ -218,21 +260,32 @@ pub async fn query(client: &Client, sql: &str, params: Vec<Param>) -> Result<Str
 fn read(value: ValueRef, declared: Option<&str>, name: &str) -> Result<Value, String> {
     Ok(match value {
         ValueRef::Null => Value::Null,
-        ValueRef::Integer(number) if matches!(declared, Some("boolean" | "bool")) => Value::Bool(number != 0),
+        ValueRef::Integer(number) if matches!(declared, Some("boolean" | "bool")) => {
+            Value::Bool(number != 0)
+        }
         ValueRef::Integer(number) => Value::from(number),
         ValueRef::Real(number) => match serde_json::Number::from_f64(number) {
             Some(number) => Value::Number(number),
-            None => return Err(format!("column `{name}` is {number}, which JSON has no number for")),
+            None => {
+                return Err(format!("column `{name}` is {number}, which JSON has no number for"));
+            }
         },
         ValueRef::Text(bytes) => {
-            let text = std::str::from_utf8(bytes).map_err(|_| format!("column `{name}` isn't UTF-8 text"))?;
+            let text = std::str::from_utf8(bytes)
+                .map_err(|_| format!("column `{name}` isn't UTF-8 text"))?;
             if matches!(declared, Some("json" | "jsonb")) {
-                serde_json::from_str(text).map_err(|error| format!("column `{name}` is declared json, and isn't: {error}"))?
+                serde_json::from_str(text).map_err(|error| {
+                    format!("column `{name}` is declared json, and isn't: {error}")
+                })?
             } else {
                 Value::from(text)
             }
         }
-        ValueRef::Blob(_) => return Err(format!("column `{name}` is a blob, which Db can't read yet: read `hex({name})`")),
+        ValueRef::Blob(_) => {
+            return Err(format!(
+                "column `{name}` is a blob, which Db can't read yet: read `hex({name})`"
+            ));
+        }
     })
 }
 
@@ -251,7 +304,13 @@ pub async fn execute(client: &Client, sql: &str, params: Vec<Param>) -> Result<u
         drop(rows);
         // What it changed (an `insert … returning` too), not counting a trigger's; a statement that
         // changes nothing (a `create table`) is 0, not the last one's count.
-        Ok(if reads { read } else if conn.total_changes() == before { 0 } else { conn.changes() })
+        Ok(if reads {
+            read
+        } else if conn.total_changes() == before {
+            0
+        } else {
+            conn.changes()
+        })
     })
     .await
 }
@@ -306,15 +365,20 @@ pub async fn describe(client: &Client, sql: &str) -> Result<Value, String> {
     let sql = sql.to_string();
     with(client, move |conn| {
         let statement = conn.prepare(&sql).map_err(described)?;
-        let params: Vec<Value> = (1..=statement.parameter_count()).map(|index| Value::from(statement.parameter_name(index).unwrap_or("?"))).collect();
-        let declared: Vec<Option<String>> = statement.columns().map(|column| column.decl_type().map(str::to_string)).collect();
+        let params: Vec<Value> = (1..=statement.parameter_count())
+            .map(|index| Value::from(statement.parameter_name(index).unwrap_or("?")))
+            .collect();
+        let declared: Vec<Option<String>> =
+            statement.columns().map(|column| column.decl_type().map(str::to_string)).collect();
         let mut columns = Vec::new();
         for (index, declared) in declared.into_iter().enumerate() {
             let name = statement.column_name(index).map_err(described)?.to_string();
             let origin = match statement.column_metadata(index) {
-                Ok(Some((_, table, column, _, _, not_null, primary_key, _))) => {
-                    Some((table.to_string_lossy().into_owned(), column.to_string_lossy().into_owned(), not_null || primary_key))
-                }
+                Ok(Some((_, table, column, _, _, not_null, primary_key, _))) => Some((
+                    table.to_string_lossy().into_owned(),
+                    column.to_string_lossy().into_owned(),
+                    not_null || primary_key,
+                )),
                 _ => None,
             };
             let kind = super::check::sqlite_kind(declared.as_deref());

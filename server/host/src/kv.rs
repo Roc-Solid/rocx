@@ -47,7 +47,14 @@ fn store() -> MutexGuard<'static, Store> {
     static STORE: OnceLock<Mutex<Store>> = OnceLock::new();
     STORE
         .get_or_init(|| {
-            Mutex::new(Store { entries: HashMap::new(), by_use: BTreeMap::new(), by_expiry: BTreeMap::new(), tick: 0, bytes: 0, limit: DEFAULT_LIMIT })
+            Mutex::new(Store {
+                entries: HashMap::new(),
+                by_use: BTreeMap::new(),
+                by_expiry: BTreeMap::new(),
+                tick: 0,
+                bytes: 0,
+                limit: DEFAULT_LIMIT,
+            })
         })
         .lock()
         // A panic while the lock was held left nothing half done that matters more than serving.
@@ -149,7 +156,9 @@ pub fn get(key: &str) -> Option<String> {
     store.sweep();
     let text = match &store.entries.get(key)?.value {
         Value::Text(text) => text.clone(),
-        Value::List(items) => format!("[{}]", items.iter().map(String::as_str).collect::<Vec<_>>().join(",")),
+        Value::List(items) => {
+            format!("[{}]", items.iter().map(String::as_str).collect::<Vec<_>>().join(","))
+        }
     };
     store.touch(key);
     Some(text)
@@ -174,7 +183,9 @@ pub fn take(key: &str) -> Option<String> {
     store.sweep();
     match store.forget(key)?.value {
         Value::Text(text) => Some(text),
-        Value::List(items) => Some(format!("[{}]", items.iter().map(String::as_str).collect::<Vec<_>>().join(","))),
+        Value::List(items) => {
+            Some(format!("[{}]", items.iter().map(String::as_str).collect::<Vec<_>>().join(",")))
+        }
     }
 }
 
@@ -211,10 +222,13 @@ pub fn increment(key: &str, by: i64, ttl_ms: u64) -> Result<i64, String> {
     let (now, expires) = match store.entries.get(key) {
         None => (by, deadline(ttl_ms)),
         Some(Entry { value: Value::Text(text), expires, .. }) => {
-            let was: i64 = text.trim().parse().map_err(|_| format!("{key} holds {text}, not an integer"))?;
+            let was: i64 =
+                text.trim().parse().map_err(|_| format!("{key} holds {text}, not an integer"))?;
             (was.saturating_add(by), *expires)
         }
-        Some(Entry { value: Value::List(_), .. }) => return Err(format!("{key} holds a list, not an integer")),
+        Some(Entry { value: Value::List(_), .. }) => {
+            return Err(format!("{key} holds a list, not an integer"));
+        }
     };
     store.put(key, Value::Text(now.to_string()), expires);
     Ok(now)
@@ -300,14 +314,23 @@ mod tests {
 
     #[test]
     fn increments_from_many_threads_all_count() {
-        let threads: Vec<_> = (0..8).map(|_| std::thread::spawn(|| (0..500).for_each(|_| drop(increment("t4:n", 1, 0))))).collect();
+        let threads: Vec<_> = (0..8)
+            .map(|_| std::thread::spawn(|| (0..500).for_each(|_| drop(increment("t4:n", 1, 0)))))
+            .collect();
         threads.into_iter().for_each(|thread| thread.join().unwrap());
         assert_eq!(get("t4:n").as_deref(), Some("4000"));
     }
 
     #[test]
     fn full_it_drops_the_least_recently_used_never_the_one_just_written() {
-        let mut store = Store { entries: HashMap::new(), by_use: BTreeMap::new(), by_expiry: BTreeMap::new(), tick: 0, bytes: 0, limit: 3 * (OVERHEAD + 2) };
+        let mut store = Store {
+            entries: HashMap::new(),
+            by_use: BTreeMap::new(),
+            by_expiry: BTreeMap::new(),
+            tick: 0,
+            bytes: 0,
+            limit: 3 * (OVERHEAD + 2),
+        };
         for key in ["a1", "b1", "c1"] {
             store.put(key, Value::Text(String::new()), None);
         }

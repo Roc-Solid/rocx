@@ -15,11 +15,11 @@
 //! `numeric`, `date`), `blob` and `unreadable` (what the host refuses to read), or none, for an
 //! expression SQLite doesn't type.
 
-use super::{Client, sqlite};
 #[cfg(feature = "postgres")]
 use super::postgres;
 #[cfg(feature = "turso")]
 use super::turso;
+use super::{Client, sqlite};
 use serde_json::{Value, json};
 use std::path::PathBuf;
 use std::sync::{Mutex, OnceLock};
@@ -66,9 +66,12 @@ pub async fn scratch_for(url: &str) -> Result<String, String> {
         *MADE.lock().unwrap() = Some(Made::Postgres { server: url.to_string(), name });
         return Ok(scratch);
     }
-    let Some((scheme, rest)) = url.split_once(':') else { return Err(format!("the check can't make a database like `{url}`")) };
+    let Some((scheme, rest)) = url.split_once(':') else {
+        return Err(format!("the check can't make a database like `{url}`"));
+    };
     let dir = std::env::temp_dir().join(format!("rocx-check-{stamp}"));
-    std::fs::create_dir_all(&dir).map_err(|error| format!("the check's scratch directory {}: {error}", dir.display()))?;
+    std::fs::create_dir_all(&dir)
+        .map_err(|error| format!("the check's scratch directory {}: {error}", dir.display()))?;
     *MADE.lock().unwrap() = Some(Made::Dir(dir.clone()));
     let mode = if rest.ends_with("?mvcc=off") { "?mvcc=off" } else { "" };
     Ok(format!("{scheme}:{}{mode}", dir.join("check.db").display()))
@@ -85,7 +88,10 @@ pub async fn finish() {
         #[cfg(feature = "postgres")]
         Some(Made::Postgres { server, name }) => {
             if let Err(why) = postgres::drop_database(&server, &name).await {
-                crate::logging::warn(&format!("rocx server: the check's scratch database {name} stays: {why}"), &[]);
+                crate::logging::warn(
+                    &format!("rocx server: the check's scratch database {name} stays: {why}"),
+                    &[],
+                );
             }
         }
         None => {}
@@ -120,7 +126,9 @@ pub struct Column {
 impl Column {
     pub fn json(self) -> Value {
         let (table, column, not_null) = match self.origin {
-            Some((table, column, not_null)) => (Value::from(table), Value::from(column), Value::from(not_null)),
+            Some((table, column, not_null)) => {
+                (Value::from(table), Value::from(column), Value::from(not_null))
+            }
             None => (Value::Null, Value::Null, Value::Null),
         };
         json!({ "name": self.name, "type": self.declared, "kind": self.kind, "table": table, "column": column, "not_null": not_null })
@@ -137,14 +145,27 @@ pub fn sqlite_kind(declared: Option<&str>) -> Option<&'static str> {
         "boolean" | "bool" => "boolean",
         "json" | "jsonb" => "json",
         _ if declared.contains("int") => "integer",
-        _ if declared.contains("char") || declared.contains("clob") || declared.contains("text") => "text",
+        _ if declared.contains("char")
+            || declared.contains("clob")
+            || declared.contains("text") =>
+        {
+            "text"
+        }
         _ if declared.contains("blob") => "blob",
-        _ if declared.contains("real") || declared.contains("floa") || declared.contains("doub") => "real",
+        _ if declared.contains("real")
+            || declared.contains("floa")
+            || declared.contains("doub") =>
+        {
+            "real"
+        }
         _ => "any",
     })
 }
 
 /// The scratch's names: unique to the process and the moment.
 fn nanos() -> u128 {
-    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|now| now.as_nanos()).unwrap_or(0)
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|now| now.as_nanos())
+        .unwrap_or(0)
 }

@@ -24,20 +24,20 @@ mod calls;
 pub mod controls;
 pub mod cookies;
 pub mod css;
-pub mod layout;
-pub mod values;
 pub mod handoff;
 pub mod http;
-pub mod native;
+pub mod layout;
 pub mod media;
 pub mod motion;
+pub mod native;
 mod pages;
 pub mod svg;
 pub mod tls;
+pub mod values;
 
 // The engine's modules, by the names this crate has always used for them.
-pub use rocx_engine::{abi, dom, engine, forms, fx, json, live, nav, roc, url};
 pub use rocx_engine::Level;
+pub use rocx_engine::{abi, dom, engine, forms, fx, json, live, nav, roc, url};
 
 use std::rc::Rc;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -123,7 +123,15 @@ pub trait Platform: Send + Sync {
     /// (once the page's handlers had it), `navigated` (`value` the path the app is at now).
     /// `submitter` is the button a `submit` was sent by (0: none). Asked only about the events the
     /// halves named (`ask("page-events")`).
-    fn page(&self, _hook: &str, _event: &str, _target: u64, _value: &str, _submitter: u64, _token: u64) -> u8 {
+    fn page(
+        &self,
+        _hook: &str,
+        _event: &str,
+        _target: u64,
+        _value: &str,
+        _submitter: u64,
+        _token: u64,
+    ) -> u8 {
         0
     }
     /// On the main thread, while a flush is laid out (D-137): the size of text view `id` (whose
@@ -231,8 +239,18 @@ pub(crate) fn wake() {
 }
 
 /// The app's page halves asked (`Platform::page`, D-141).
-pub(crate) fn page_hook(hook: &str, event: &str, target: u64, value: &str, submitter: u64, token: u64) -> u8 {
-    PLATFORM.get().map(|platform| platform.page(hook, event, target, value, submitter, token)).unwrap_or(0)
+pub(crate) fn page_hook(
+    hook: &str,
+    event: &str,
+    target: u64,
+    value: &str,
+    submitter: u64,
+    token: u64,
+) -> u8 {
+    PLATFORM
+        .get()
+        .map(|platform| platform.page(hook, event, target, value, submitter, token))
+        .unwrap_or(0)
 }
 
 /// From any thread: something for the main thread, which is woken.
@@ -257,7 +275,10 @@ pub fn start(platform: Box<dyn Platform>, origin: &str, path: &str) {
     }
     let origin = if origin.is_empty() || origin == "none" { nav::NO_SERVER } else { origin };
     engine::init(Rc::new(Phone), origin.to_string(), path.to_string());
-    let sheets: Vec<nav::HeadSheet> = native::table_names().into_iter().map(|name| nav::HeadSheet { href: format!("/rocx/{name}"), media: None }).collect();
+    let sheets: Vec<nav::HeadSheet> = native::table_names()
+        .into_iter()
+        .map(|name| nav::HeadSheet { href: format!("/rocx/{name}"), media: None })
+        .collect();
     engine::with(|engine| engine.nav.sheets = sheets);
     nav::start(path);
     pump();
@@ -271,7 +292,10 @@ pub fn files(dir: &str) {
 }
 
 fn now_millis() -> u64 {
-    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|since| since.as_millis() as u64).unwrap_or(0)
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|since| since.as_millis() as u64)
+        .unwrap_or(0)
 }
 
 /// The phone as the engine's platform (`rocx_engine::Platform`): its shell (`PLATFORM`) for what only
@@ -295,7 +319,10 @@ impl rocx_engine::Platform for Phone {
         now_millis()
     }
     fn epoch_nanos(&self) -> u64 {
-        std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|since| since.as_nanos() as u64).unwrap_or(0)
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|since| since.as_nanos() as u64)
+            .unwrap_or(0)
     }
     fn now(&self) -> f64 {
         process_start().elapsed().as_secs_f64() * 1000.0
@@ -310,7 +337,9 @@ impl rocx_engine::Platform for Phone {
         log(level, text);
     }
     fn request(&self, request: rocx_engine::Request) {
-        http::send(request.id, request.method, request.url, request.headers, request.body, request.retry);
+        http::send(
+            request.id, request.method, request.url, request.headers, request.body, request.retry,
+        );
     }
     fn stream(&self, id: u64, url: &str, headers: &[(String, String)]) {
         let stopper = http::Stopper::default();
@@ -366,7 +395,12 @@ impl rocx_engine::Platform for Phone {
                 && !told.iter().any(|each| each == name)
             {
                 told.push(name.to_string());
-                log(Level::Warn, &format!("rocx native: the phone has no answer called {name} (Browser.ask!): it is unanswered"));
+                log(
+                    Level::Warn,
+                    &format!(
+                        "rocx native: the phone has no answer called {name} (Browser.ask!): it is unanswered"
+                    ),
+                );
             }
         }
         answer
@@ -392,19 +426,38 @@ impl rocx_engine::Platform for Phone {
     fn reveal(&self, node: dom::NodeId) -> bool {
         reveal(&views_up(node))
     }
-    fn before(&self, event: &str, target: dom::NodeId, value: &str, submitter: Option<dom::NodeId>) -> rocx_engine::Said {
+    fn before(
+        &self,
+        event: &str,
+        target: dom::NodeId,
+        value: &str,
+        submitter: Option<dom::NodeId>,
+    ) -> rocx_engine::Said {
         pages::before(event, target, value, submitter)
     }
     fn after(&self, event: &str, target: dom::NodeId, value: &str, submitter: Option<dom::NodeId>) {
         pages::after(event, target, value, submitter);
     }
-    fn element(&self, element: dom::NodeId, tag: &str, event: &str, target: dom::NodeId, value: &str) {
+    fn element(
+        &self,
+        element: dom::NodeId,
+        tag: &str,
+        event: &str,
+        target: dom::NodeId,
+        value: &str,
+    ) {
         element_event(element as u64 + 1, tag, event, target as u64 + 1, value);
     }
     fn activation(&self, dom: &dom::Dom, path: &[dom::NodeId]) -> Option<forms::Activation> {
         controls::activation(dom, path)
     }
-    fn invalid(&self, dom: &dom::Dom, values: &fx::HashMap<dom::NodeId, String>, form: dom::NodeId, submitter: Option<dom::NodeId>) -> Option<(dom::NodeId, String)> {
+    fn invalid(
+        &self,
+        dom: &dom::Dom,
+        values: &fx::HashMap<dom::NodeId, String>,
+        form: dom::NodeId,
+        submitter: Option<dom::NodeId>,
+    ) -> Option<(dom::NodeId, String)> {
         controls::invalid(dom, values, form, submitter)
     }
     fn set_invalid(&self, node: dom::NodeId, said: Option<String>) {
@@ -505,8 +558,14 @@ pub(crate) fn element_event(view: u64, tag: &str, event: &str, target: u64, valu
 /// own, as the page's are: its path the app's server's, the app's cookies, `origin` on what isn't
 /// a GET. Its answer comes back on the main thread (`Platform::fetched`).
 pub fn fetch(token: u64, method: &str, url: &str, headers: &str, body: Vec<u8>) {
-    let (full, origin) = engine::with(|engine| (engine.full_url(url), url::Url::parse(&engine.origin).map(|url| url.origin)));
-    let mut lines: Vec<(String, String)> = headers.lines().filter_map(|line| line.split_once(':')).map(|(name, value)| (name.trim().to_string(), value.trim().to_string())).collect();
+    let (full, origin) = engine::with(|engine| {
+        (engine.full_url(url), url::Url::parse(&engine.origin).map(|url| url.origin))
+    });
+    let mut lines: Vec<(String, String)> = headers
+        .lines()
+        .filter_map(|line| line.split_once(':'))
+        .map(|(name, value)| (name.trim().to_string(), value.trim().to_string()))
+        .collect();
     if !matches!(method, "GET" | "HEAD")
         && let Some(origin) = origin
         && !lines.iter().any(|(name, _)| name.eq_ignore_ascii_case("origin"))
@@ -598,13 +657,18 @@ pub fn ask(what: &str, arg: &str) -> String {
         "cookie" => cookies::for_request(arg, now_millis()).unwrap_or_default(),
         "attr" => {
             let Some((id, name)) = arg.split_once('\n') else { return String::new() };
-            let Some(node) = id.parse::<u64>().ok().and_then(native::node_of) else { return String::new() };
+            let Some(node) = id.parse::<u64>().ok().and_then(native::node_of) else {
+                return String::new();
+            };
             // `=` and its value; "" when it has none (an empty one is `=`).
-            engine::with(|engine| engine.dom.attr(node, name).map(|value| format!("={value}"))).unwrap_or_default()
+            engine::with(|engine| engine.dom.attr(node, name).map(|value| format!("={value}")))
+                .unwrap_or_default()
         }
         // An element's tag (`<view id>`).
         "tag" => {
-            let Some(node) = arg.parse::<u64>().ok().and_then(native::node_of) else { return String::new() };
+            let Some(node) = arg.parse::<u64>().ok().and_then(native::node_of) else {
+                return String::new();
+            };
             engine::with(|engine| engine.dom.tag(node).map(str::to_string)).unwrap_or_default()
         }
         // Signing in through a browser tab (D-144): its settings, and the tab sending the app back.
@@ -709,7 +773,8 @@ pub fn event(id: u64, name: &str, value: &str) {
     }
     // A video's player knows its size (D-139): the element's natural size from now on.
     if name == "loadedmetadata"
-        && let Some(src) = native::shown_views().get(&id).and_then(|view| view.props.get("src").cloned())
+        && let Some(src) =
+            native::shown_views().get(&id).and_then(|view| view.props.get("src").cloned())
     {
         media::video_said(&src, value);
         if let Some(node) = native::node_of(id) {
@@ -738,7 +803,8 @@ pub fn event(id: u64, name: &str, value: &str) {
 /// On the main thread: what other threads posted (answers, timers), then a flush, then the
 /// screen's changes, sent as one batch.
 pub fn pump() {
-    let messages = std::mem::take(&mut *INBOX.lock().unwrap_or_else(|poisoned| poisoned.into_inner()));
+    let messages =
+        std::mem::take(&mut *INBOX.lock().unwrap_or_else(|poisoned| poisoned.into_inner()));
     let now = generation();
     for message in messages {
         match message {
@@ -751,8 +817,17 @@ pub fn pump() {
                 if let Some(platform) = PLATFORM.get() {
                     match answer {
                         Ok(answer) => {
-                            let headers: Vec<String> = answer.headers.iter().map(|(name, value)| format!("{name}: {value}")).collect();
-                            platform.fetched(token, answer.status, &headers.join("\n"), &answer.body);
+                            let headers: Vec<String> = answer
+                                .headers
+                                .iter()
+                                .map(|(name, value)| format!("{name}: {value}"))
+                                .collect();
+                            platform.fetched(
+                                token,
+                                answer.status,
+                                &headers.join("\n"),
+                                &answer.body,
+                            );
                         }
                         Err(why) => platform.fetched(token, 0, "", why.as_bytes()),
                     }
@@ -847,7 +922,10 @@ fn timer(id: u64, ms: u64, repeat: bool, stop: Arc<AtomicBool>) {
             post(Message::Fired(made, id));
             if !repeat {
                 // Done: nothing will clear it (the engine forgets a timeout once it fired).
-                TIMERS.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).retain(|(each, _)| *each != id);
+                TIMERS
+                    .lock()
+                    .unwrap_or_else(|poisoned| poisoned.into_inner())
+                    .retain(|(each, _)| *each != id);
                 return;
             }
         }

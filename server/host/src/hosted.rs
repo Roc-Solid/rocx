@@ -30,15 +30,20 @@
 //! interrupt waits for Roc's (`server/test/host-entries.test.mjs` fails on one that doesn't).
 
 use crate::abi::{
-    AnonStruct2e6fc7635560c0c3 as Isolated, AnonStruct3ed536693d8b85f3 as Answered, AnonStructFa59a42fc999ca94 as Heard, HostDbExecuteResult,
-    AnonStruct932918cc5391b9a4 as Ranged, AnonStructA446d6e722328094 as WasmRefused, HostWasmRespondResult, HostWasmRespondResultPayload, HostWasmRespondResultTag, AnonStructF4ca8ee1c443b810 as Headed, HostBlobHeadResult, HostBlobHeadResultPayload,
-    HostBlobHeadResultTag, HostBlobKeysResult, HostBlobKeysResultPayload, HostBlobKeysResultTag, HostBlobRangeResult,
-    HostBlobRangeResultPayload, HostBlobRangeResultTag, RocList,
-    HostDbExecuteResultPayload, HostHttpSendResult, HostHttpSendResultPayload, HostHttpSendResultTag, HostZoneOffsetResult,
-    HostZoneOffsetResultPayload, HostZoneOffsetResultTag,
-    HostDbExecuteResultTag, HostDbScriptResult, HostDbScriptResultPayload, HostDbScriptResultTag, HostStoreGetResult as TextResult,
-    HostStoreGetResultPayload as TextPayload, HostStoreGetResultTag as TextTag, HostTcpReadExactlyResult as BytesResult,
-    HostTcpReadExactlyResultPayload as BytesPayload, HostTcpReadExactlyResultTag as BytesTag, RocListWith, RocStr,
+    AnonStruct2e6fc7635560c0c3 as Isolated, AnonStruct3ed536693d8b85f3 as Answered,
+    AnonStruct932918cc5391b9a4 as Ranged, AnonStructA446d6e722328094 as WasmRefused,
+    AnonStructF4ca8ee1c443b810 as Headed, AnonStructFa59a42fc999ca94 as Heard, HostBlobHeadResult,
+    HostBlobHeadResultPayload, HostBlobHeadResultTag, HostBlobKeysResult,
+    HostBlobKeysResultPayload, HostBlobKeysResultTag, HostBlobRangeResult,
+    HostBlobRangeResultPayload, HostBlobRangeResultTag, HostDbExecuteResult,
+    HostDbExecuteResultPayload, HostDbExecuteResultTag, HostDbScriptResult,
+    HostDbScriptResultPayload, HostDbScriptResultTag, HostHttpSendResult,
+    HostHttpSendResultPayload, HostHttpSendResultTag, HostStoreGetResult as TextResult,
+    HostStoreGetResultPayload as TextPayload, HostStoreGetResultTag as TextTag,
+    HostTcpReadExactlyResult as BytesResult, HostTcpReadExactlyResultPayload as BytesPayload,
+    HostTcpReadExactlyResultTag as BytesTag, HostWasmRespondResult, HostWasmRespondResultPayload,
+    HostWasmRespondResultTag, HostZoneOffsetResult, HostZoneOffsetResultPayload,
+    HostZoneOffsetResultTag, RocList, RocListWith, RocStr,
 };
 use crate::{actors, blobs, client, coroutine, db, kv, live, memory, preempt, roc, settings, tcp};
 use bytes::Bytes;
@@ -70,7 +75,8 @@ pub fn wait<T>(future: impl Future<Output = Result<T, String>>) -> Result<T, Str
         return waited.unwrap_or_else(|| Err("the host panicked".into()));
     }
     let Some(runtime) = RUNTIME.get() else { return Err("no runtime".into()) };
-    catch_unwind(AssertUnwindSafe(|| runtime.block_on(future))).unwrap_or_else(|_| Err("the host panicked".into()))
+    catch_unwind(AssertUnwindSafe(|| runtime.block_on(future)))
+        .unwrap_or_else(|_| Err("the host panicked".into()))
 }
 
 /// What a call keeps in its thread's thread-locals, out of them while it is paused: its context
@@ -92,7 +98,13 @@ impl Stashed {
         preempt::set_deadline(None);
         let in_roc = preempt::in_roc();
         preempt::restore(false);
-        Stashed { in_roc, call: CALL.with(|context| context.take()), roc: roc::stash(), render: rocx_engine::engine::take(), sockets: tcp::stash() }
+        Stashed {
+            in_roc,
+            call: CALL.with(|context| context.take()),
+            roc: roc::stash(),
+            render: rocx_engine::engine::take(),
+            sockets: tcp::stash(),
+        }
     }
 
     fn put_back(self) {
@@ -158,7 +170,14 @@ pub struct Asked {
 }
 
 impl Asked {
-    pub fn new(method: &str, target: String, headers: String, body: Bytes, peer: String, dev: bool) -> Asked {
+    pub fn new(
+        method: &str,
+        target: String,
+        headers: String,
+        body: Bytes,
+        peer: String,
+        dev: bool,
+    ) -> Asked {
         Asked { method: method.to_string(), target, headers, body, peer, dev, ..Asked::default() }
     }
 }
@@ -221,7 +240,10 @@ impl Context {
     /// What a call leaves when it ends.
     fn end(mut self) {
         if let Some(client) = self.transaction.take() {
-            crate::logging::warn("rocx server: a call ended with its transaction open: rolled back", &[]);
+            crate::logging::warn(
+                "rocx server: a call ended with its transaction open: rolled back",
+                &[],
+            );
             rolled_back(client);
         }
         self.transaction_ended();
@@ -275,7 +297,9 @@ fn in_context<T>(mut context: Context, run: impl FnOnce() -> T) -> (T, Option<u6
             let current = current.borrow();
             (current.deadline, current.limit_ms, current.turn.clone())
         };
-        if let Some(sooner) = deadline.filter(|outer| context.deadline.is_none_or(|own| *outer < own)) {
+        if let Some(sooner) =
+            deadline.filter(|outer| context.deadline.is_none_or(|own| *outer < own))
+        {
             context.deadline = Some(sooner);
             context.limit_ms = limit_ms;
         }
@@ -437,29 +461,55 @@ fn roc_bytes(bytes: &[u8]) -> RocListWith<u8, false> {
 
 fn done(result: Result<(), String>) -> HostDbScriptResult {
     match result {
-        Ok(()) => HostDbScriptResult { payload: HostDbScriptResultPayload { ok: [] }, tag: HostDbScriptResultTag::Ok },
-        Err(why) => HostDbScriptResult { payload: HostDbScriptResultPayload { err: ManuallyDrop::new(roc_str(&why)) }, tag: HostDbScriptResultTag::Err },
+        Ok(()) => HostDbScriptResult {
+            payload: HostDbScriptResultPayload { ok: [] },
+            tag: HostDbScriptResultTag::Ok,
+        },
+        Err(why) => HostDbScriptResult {
+            payload: HostDbScriptResultPayload { err: ManuallyDrop::new(roc_str(&why)) },
+            tag: HostDbScriptResultTag::Err,
+        },
     }
 }
 
 fn text_or_error(result: Result<String, String>) -> TextResult {
     match result {
-        Ok(text) => TextResult { payload: TextPayload { ok: ManuallyDrop::new(roc_str(&text)) }, tag: TextTag::Ok },
-        Err(why) => TextResult { payload: TextPayload { err: ManuallyDrop::new(roc_str(&why)) }, tag: TextTag::Err },
+        Ok(text) => TextResult {
+            payload: TextPayload { ok: ManuallyDrop::new(roc_str(&text)) },
+            tag: TextTag::Ok,
+        },
+        Err(why) => TextResult {
+            payload: TextPayload { err: ManuallyDrop::new(roc_str(&why)) },
+            tag: TextTag::Err,
+        },
     }
 }
 
 fn number_or_error(result: Result<u64, String>) -> HostDbExecuteResult {
     match result {
-        Ok(count) => HostDbExecuteResult { payload: HostDbExecuteResultPayload { ok: ManuallyDrop::new(count) }, tag: HostDbExecuteResultTag::Ok },
-        Err(why) => HostDbExecuteResult { payload: HostDbExecuteResultPayload { err: ManuallyDrop::new(roc_str(&why)) }, tag: HostDbExecuteResultTag::Err },
+        Ok(count) => HostDbExecuteResult {
+            payload: HostDbExecuteResultPayload { ok: ManuallyDrop::new(count) },
+            tag: HostDbExecuteResultTag::Ok,
+        },
+        Err(why) => HostDbExecuteResult {
+            payload: HostDbExecuteResultPayload { err: ManuallyDrop::new(roc_str(&why)) },
+            tag: HostDbExecuteResultTag::Err,
+        },
     }
 }
 
 fn bytes_or_error(result: Result<Vec<u8>, String>) -> BytesResult {
     match result {
-        Ok(bytes) => BytesResult { payload: BytesPayload { ok: ManuallyDrop::new(unsafe { RocListWith::from_slice(&bytes, &roc::host()) }) }, tag: BytesTag::Ok },
-        Err(why) => BytesResult { payload: BytesPayload { err: ManuallyDrop::new(roc_str(&why)) }, tag: BytesTag::Err },
+        Ok(bytes) => BytesResult {
+            payload: BytesPayload {
+                ok: ManuallyDrop::new(unsafe { RocListWith::from_slice(&bytes, &roc::host()) }),
+            },
+            tag: BytesTag::Ok,
+        },
+        Err(why) => BytesResult {
+            payload: BytesPayload { err: ManuallyDrop::new(roc_str(&why)) },
+            tag: BytesTag::Err,
+        },
     }
 }
 
@@ -473,7 +523,9 @@ fn guarded<T>(with: impl FnOnce() -> Result<T, String>) -> Result<T, String> {
 /// call's transaction. It waits no longer than the call's deadline: past it, the statement is
 /// cancelled and its connection closed (`db::abandon`), even the transaction's, which ends with it.
 /// A transaction that can't commit any more (`broken`) runs nothing: the statement fails with why.
-fn on_db<T>(work: impl AsyncFnOnce(&db::Client, bool) -> Result<T, String>) -> Result<Result<T, String>, Late> {
+fn on_db<T>(
+    work: impl AsyncFnOnce(&db::Client, bool) -> Result<T, String>,
+) -> Result<Result<T, String>, Late> {
     let pinned = CALL.with(|context| {
         let mut context = context.borrow_mut();
         match context.broken.clone() {
@@ -583,7 +635,15 @@ pub extern "C" fn roc_host_now_millis() -> u64 {
 pub extern "C" fn roc_host_now_nanos() -> u64 {
     let _host = preempt::host();
     static START: OnceLock<(u64, Instant)> = OnceLock::new();
-    let (at, steady) = START.get_or_init(|| (SystemTime::now().duration_since(UNIX_EPOCH).map(|since| since.as_nanos() as u64).unwrap_or(0), Instant::now()));
+    let (at, steady) = START.get_or_init(|| {
+        (
+            SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .map(|since| since.as_nanos() as u64)
+                .unwrap_or(0),
+            Instant::now(),
+        )
+    });
     at.saturating_add(steady.elapsed().as_nanos() as u64)
 }
 
@@ -624,9 +684,19 @@ pub extern "C" fn roc_request() -> RocStr {
     let _host = preempt::host();
     let written = CALL.with(|context| {
         context.borrow().asked.as_ref().map(|asked| {
-            let headers = if asked.headers.is_empty() { String::new() } else { format!("\n{}", asked.headers) };
-            let peer = if asked.peer.is_empty() { String::new() } else { format!(" {}", asked.peer) };
-            format!("{} {}{peer}{headers}\n\n{}", asked.method, asked.target, String::from_utf8_lossy(&asked.body))
+            let headers = if asked.headers.is_empty() {
+                String::new()
+            } else {
+                format!("\n{}", asked.headers)
+            };
+            let peer =
+                if asked.peer.is_empty() { String::new() } else { format!(" {}", asked.peer) };
+            format!(
+                "{} {}{peer}{headers}\n\n{}",
+                asked.method,
+                asked.target,
+                String::from_utf8_lossy(&asked.body)
+            )
         })
     });
     roc_str(&written.unwrap_or_default())
@@ -638,7 +708,8 @@ pub extern "C" fn roc_request() -> RocStr {
 pub extern "C" fn roc_location() -> RocStr {
     let _host = preempt::host();
     rocx_engine::engine::touch_now(true);
-    let target = CALL.with(|context| context.borrow().asked.as_ref().map(|asked| asked.target.clone()));
+    let target =
+        CALL.with(|context| context.borrow().asked.as_ref().map(|asked| asked.target.clone()));
     roc_str(&target.unwrap_or_else(|| "/".into()))
 }
 
@@ -688,13 +759,16 @@ pub extern "C" fn roc_host_stopping() -> bool {
 pub extern "C" fn roc_host_isolated(what: RocStr, input: RocStr, limit_ms: u64) -> Isolated {
     let _host = preempt::host();
     let (what, input) = (taken(what), taken(input));
-    let ran = catch_unwind(AssertUnwindSafe(|| call_within(limit_ms, || roc::isolated(&what, &input))));
+    let ran =
+        catch_unwind(AssertUnwindSafe(|| call_within(limit_ms, || roc::isolated(&what, &input))));
     isolated_answer(ran)
 }
 
 /// What an isolated call came to, for Roc: its status and what it said. One its deadline cut off is
 /// 3, with the crash's "timed out after …", even if it went on to answer.
-fn isolated_answer(ran: std::thread::Result<(Result<Result<String, String>, roc::Crash>, Option<u64>)>) -> Isolated {
+fn isolated_answer(
+    ran: std::thread::Result<(Result<Result<String, String>, roc::Crash>, Option<u64>)>,
+) -> Isolated {
     let (status, out) = match ran {
         Ok((_, Some(limit_ms))) => (3, format!("timed out after {limit_ms} ms")),
         Ok((Ok(Ok(answer)), None)) => (0, answer),
@@ -715,9 +789,16 @@ const ASK_PATIENCE: Duration = Duration::from_secs(30);
 /// whose asks know whose turns wait on it (`waiting`, and the actor itself). Its next state and its
 /// reply (JSON), or why it has none: the message isn't one it takes, its kind is none of the app's,
 /// it crashed (what the turn allocated is freed, and its state stays as it was).
-pub fn actor_turn(id: &actors::Id, waiting: Vec<actors::Id>, kept: Option<&str>, message: &str) -> Result<(String, String), String> {
+pub fn actor_turn(
+    id: &actors::Id,
+    waiting: Vec<actors::Id>,
+    kept: Option<&str>,
+    message: &str,
+) -> Result<(String, String), String> {
     let context = Context { turn: Some(Turn { id: id.clone(), waiting }), ..Context::default() };
-    let ran = catch_unwind(AssertUnwindSafe(|| in_context(context, || roc::actor(&id.kind, &id.key, kept, message)).0));
+    let ran = catch_unwind(AssertUnwindSafe(|| {
+        in_context(context, || roc::actor(&id.kind, &id.key, kept, message)).0
+    }));
     match ran {
         Ok(Ok(answered)) => answered,
         Ok(Err(crash)) => Err(format!("{} crashed: {}", id.who(), crash.0)),
@@ -736,7 +817,11 @@ pub extern "C" fn roc_host_actor_kinds(names: RocStr) {
 /// A plugin's file (`Plugin.File`), as the platform starts: served at `url` before anything else
 /// answers (`files`).
 #[unsafe(no_mangle)]
-pub extern "C" fn roc_host_plugin_file(url: RocStr, content_type: RocStr, body: RocListWith<u8, false>) {
+pub extern "C" fn roc_host_plugin_file(
+    url: RocStr,
+    content_type: RocStr,
+    body: RocListWith<u8, false>,
+) {
     let _host = preempt::host();
     let (url, content_type) = (taken(url), taken(content_type));
     crate::files::add(url, content_type, taken_bytes(body));
@@ -746,7 +831,9 @@ pub extern "C" fn roc_host_plugin_file(url: RocStr, content_type: RocStr, body: 
 #[unsafe(no_mangle)]
 pub extern "C" fn roc_host_page_scripts(urls: RocStr) {
     let _host = preempt::host();
-    crate::files::set_scripts(taken(urls).lines().filter(|url| !url.is_empty()).map(str::to_string).collect());
+    crate::files::set_scripts(
+        taken(urls).lines().filter(|url| !url.is_empty()).map(str::to_string).collect(),
+    );
 }
 
 /// Asks the actor of kind `kind` called `key` (its message as JSON): its reply (JSON), once it has
@@ -769,15 +856,24 @@ pub extern "C" fn roc_host_actor_ask(kind: RocStr, key: RocStr, message: RocStr)
         if waiting.last() == Some(&to) {
             Ok(Err(format!("{} asked itself: it would wait for its own answer forever", to.who())))
         } else if let (true, Some(asker)) = (waiting.contains(&to), waiting.last()) {
-            Ok(Err(format!("{} asked {}, whose turn waits on its answer: it would wait forever", asker.who(), to.who())))
+            Ok(Err(format!(
+                "{} asked {}, whose turn waits on its answer: it would wait forever",
+                asker.who(),
+                to.who()
+            )))
         } else {
             match actors::ask(to.clone(), message, waiting) {
                 Err(why) => Ok(Err(why)),
                 Ok(answer) => within(async move {
                     match tokio::time::timeout(ASK_PATIENCE, answer).await {
                         Ok(Ok(reply)) => reply,
-                        Ok(Err(_)) => Err(format!("{} didn't answer: the server is stopping", to.who())),
-                        Err(_) => Err(format!("{} hasn't answered in 30 s (is it waiting on one that is waiting on it?)", to.who())),
+                        Ok(Err(_)) => {
+                            Err(format!("{} didn't answer: the server is stopping", to.who()))
+                        }
+                        Err(_) => Err(format!(
+                            "{} hasn't answered in 30 s (is it waiting on one that is waiting on it?)",
+                            to.who()
+                        )),
                     }
                 }),
             }
@@ -796,7 +892,13 @@ pub extern "C" fn roc_host_actor_tell(kind: RocStr, key: RocStr, message: RocStr
 /// Sends the actor of kind `kind` called `key` a message (JSON) in `ms` milliseconds, as the timer
 /// numbered `timer` (the platform's: with a database, its row's), for `roc_host_actor_cancel`.
 #[unsafe(no_mangle)]
-pub extern "C" fn roc_host_actor_after(kind: RocStr, key: RocStr, ms: u64, message: RocStr, timer: u64) {
+pub extern "C" fn roc_host_actor_after(
+    kind: RocStr,
+    key: RocStr,
+    ms: u64,
+    message: RocStr,
+    timer: u64,
+) {
     let _host = preempt::host();
     actors::after(actors::Id { kind: taken(kind), key: taken(key) }, ms, taken(message), timer);
 }
@@ -905,7 +1007,9 @@ pub extern "C" fn roc_host_random_bytes(count: u64) -> RocListWith<u8, false> {
 fn random(count: usize) -> Result<Vec<u8>, String> {
     use ring::rand::SecureRandom;
     let mut bytes = vec![0u8; count];
-    ring::rand::SystemRandom::new().fill(&mut bytes).map_err(|_| "the operating system gave no random bytes".to_string())?;
+    ring::rand::SystemRandom::new()
+        .fill(&mut bytes)
+        .map_err(|_| "the operating system gave no random bytes".to_string())?;
     Ok(bytes)
 }
 
@@ -914,7 +1018,11 @@ fn random(count: usize) -> Result<Vec<u8>, String> {
 pub extern "C" fn roc_host_env_var(name: RocStr) -> TextResult {
     let _host = preempt::host();
     let name = taken(name);
-    text_or_error(guarded(|| std::env::var_os(&name).map(|value| value.to_string_lossy().into_owned()).ok_or_else(String::new)))
+    text_or_error(guarded(|| {
+        std::env::var_os(&name)
+            .map(|value| value.to_string_lossy().into_owned())
+            .ok_or_else(String::new)
+    }))
 }
 
 // ---- The database (Postgres, SQLite or Turso) ----
@@ -1059,7 +1167,8 @@ pub extern "C" fn roc_host_db_begin() -> HostDbScriptResult {
                 abandon(client);
                 Err(Late)
             }
-            Ok(begun) => Ok(begun.map(|()| CALL.with(|context| context.borrow_mut().transaction = Some(client)))),
+            Ok(begun) => Ok(begun
+                .map(|()| CALL.with(|context| context.borrow_mut().transaction = Some(client)))),
         },
         Ok(Err(why)) => Ok(Err(why)),
         Err(Late) => Err(Late),
@@ -1257,7 +1366,9 @@ pub extern "C" fn roc_host_live_next(ms: u64) -> Heard {
                     Ok(message) => return message,
                     // Fell behind: the oldest are gone; hear the next.
                     Err(broadcast::error::RecvError::Lagged(_)) => continue,
-                    Err(broadcast::error::RecvError::Closed) => return std::future::pending().await,
+                    Err(broadcast::error::RecvError::Closed) => {
+                        return std::future::pending().await;
+                    }
                 }
             }
         };
@@ -1278,7 +1389,8 @@ pub extern "C" fn roc_host_live_next(ms: u64) -> Heard {
     let waited = match heard.unwrap_or((1, None)) {
         (3, _) => Err(Late),
         (status, message) => {
-            let (topic, text) = message.map(|message| (message.topic, message.text)).unwrap_or_default();
+            let (topic, text) =
+                message.map(|message| (message.topic, message.text)).unwrap_or_default();
             Ok(Heard { message: roc_str(&text), topic: roc_str(&topic), status })
         }
     };
@@ -1384,20 +1496,33 @@ pub extern "C" fn roc_host_http_send(
 ) -> HostHttpSendResult {
     let _host = preempt::host();
     let waited = {
-        let (method, url, headers, body, via) = (taken(method), taken(url), taken(headers), taken_bytes(body), taken(via));
+        let (method, url, headers, body, via) =
+            (taken(method), taken(url), taken(headers), taken_bytes(body), taken(via));
         let fetched = guarded(|| {
             let outbound = client::Outbound::new(&method, &url, &headers, body)?.through(&via)?;
-            let (timeout, max_bytes) = (request_timeout(timeout_ms), (max_bytes > 0).then_some(max_bytes));
-            wait(async { Ok(client::fetch(outbound, timeout, max_bytes, follow).await) })?.map_err(failure)
+            let (timeout, max_bytes) =
+                (request_timeout(timeout_ms), (max_bytes > 0).then_some(max_bytes));
+            wait(async { Ok(client::fetch(outbound, timeout, max_bytes, follow).await) })?
+                .map_err(failure)
         });
         socket_in_time(fetched)
     };
     match in_time(waited) {
         Ok(answer) => {
-            let answered = Answered { body: roc_bytes(&answer.body), headers: roc_str(&answer.headers), status: answer.status };
-            HostHttpSendResult { payload: HostHttpSendResultPayload { ok: ManuallyDrop::new(answered) }, tag: HostHttpSendResultTag::Ok }
+            let answered = Answered {
+                body: roc_bytes(&answer.body),
+                headers: roc_str(&answer.headers),
+                status: answer.status,
+            };
+            HostHttpSendResult {
+                payload: HostHttpSendResultPayload { ok: ManuallyDrop::new(answered) },
+                tag: HostHttpSendResultTag::Ok,
+            }
         }
-        Err(why) => HostHttpSendResult { payload: HostHttpSendResultPayload { err: ManuallyDrop::new(roc_str(&why)) }, tag: HostHttpSendResultTag::Err },
+        Err(why) => HostHttpSendResult {
+            payload: HostHttpSendResultPayload { err: ManuallyDrop::new(roc_str(&why)) },
+            tag: HostHttpSendResultTag::Err,
+        },
     }
 }
 
@@ -1416,18 +1541,36 @@ pub extern "C" fn roc_host_wasm_respond(
     body: RocListWith<u8, false>,
 ) -> HostWasmRespondResult {
     let _host = preempt::host();
-    let (module, data, http, method, target, headers, body) = (taken(module), taken(data), taken(http), taken(method), taken(target), taken(headers), taken_bytes(body));
+    let (module, data, http, method, target, headers, body) = (
+        taken(module),
+        taken(data),
+        taken(http),
+        taken(method),
+        taken(target),
+        taken(headers),
+        taken_bytes(body),
+    );
     #[cfg(feature = "wasm")]
     let answered = {
-        let asked = crate::wasm::Asked { module, data, http: http.lines().filter(|line| !line.is_empty()).map(str::to_string).collect(), method, target, headers, body };
+        let asked = crate::wasm::Asked {
+            module,
+            data,
+            http: http.lines().filter(|line| !line.is_empty()).map(str::to_string).collect(),
+            method,
+            target,
+            headers,
+            body,
+        };
         // `wait`'s own error (a panic) is a failure like any other; the module's are within.
         wait(async move {
             let runtime = tokio::runtime::Handle::current();
-            Ok(tokio::task::spawn_blocking(move || crate::wasm::respond(asked, runtime).map_err(|refused| match refused {
-                crate::wasm::Refused::NotMigrated(names) => (false, false, names),
-                crate::wasm::Refused::Busy => (true, true, String::new()),
-                crate::wasm::Refused::Failed(why) => (false, true, why),
-            }))
+            Ok(tokio::task::spawn_blocking(move || {
+                crate::wasm::respond(asked, runtime).map_err(|refused| match refused {
+                    crate::wasm::Refused::NotMigrated(names) => (false, false, names),
+                    crate::wasm::Refused::Busy => (true, true, String::new()),
+                    crate::wasm::Refused::Failed(why) => (false, true, why),
+                })
+            })
             .await
             .unwrap_or_else(|_| Err((false, true, "the host panicked".into()))))
         })
@@ -1440,25 +1583,44 @@ pub extern "C" fn roc_host_wasm_respond(
     };
     match answered {
         Ok(answer) => {
-            let answered = Answered { body: roc_bytes(&answer.body), headers: roc_str(&answer.headers), status: answer.status };
-            HostWasmRespondResult { payload: HostWasmRespondResultPayload { ok: ManuallyDrop::new(answered) }, tag: HostWasmRespondResultTag::Ok }
+            let answered = Answered {
+                body: roc_bytes(&answer.body),
+                headers: roc_str(&answer.headers),
+                status: answer.status,
+            };
+            HostWasmRespondResult {
+                payload: HostWasmRespondResultPayload { ok: ManuallyDrop::new(answered) },
+                tag: HostWasmRespondResultTag::Ok,
+            }
         }
-        Err((busy, migrated, why)) => HostWasmRespondResult { payload: HostWasmRespondResultPayload { err: ManuallyDrop::new(WasmRefused { busy, migrated, why: roc_str(&why) }) }, tag: HostWasmRespondResultTag::Err },
+        Err((busy, migrated, why)) => HostWasmRespondResult {
+            payload: HostWasmRespondResultPayload {
+                err: ManuallyDrop::new(WasmRefused { busy, migrated, why: roc_str(&why) }),
+            },
+            tag: HostWasmRespondResultTag::Err,
+        },
     }
 }
 
 /// Migrates a data directory for a module (`Wasm.migrate!`): its platform's start, in an instance
 /// of its own, on a thread for blocking work.
 #[unsafe(no_mangle)]
-pub extern "C" fn roc_host_wasm_migrate(module: RocStr, data: RocStr, http: RocStr) -> HostDbScriptResult {
+pub extern "C" fn roc_host_wasm_migrate(
+    module: RocStr,
+    data: RocStr,
+    http: RocStr,
+) -> HostDbScriptResult {
     let _host = preempt::host();
     let (module, data, http) = (taken(module), taken(data), taken(http));
     #[cfg(feature = "wasm")]
     let migrated = {
-        let http: Vec<String> = http.lines().filter(|line| !line.is_empty()).map(str::to_string).collect();
+        let http: Vec<String> =
+            http.lines().filter(|line| !line.is_empty()).map(str::to_string).collect();
         wait(async move {
             let runtime = tokio::runtime::Handle::current();
-            tokio::task::spawn_blocking(move || crate::wasm::migrate(&module, &data, http, runtime)).await.unwrap_or_else(|_| Err("the host panicked".into()))
+            tokio::task::spawn_blocking(move || crate::wasm::migrate(&module, &data, http, runtime))
+                .await
+                .unwrap_or_else(|_| Err("the host panicked".into()))
         })
     };
     #[cfg(not(feature = "wasm"))]
@@ -1513,11 +1675,16 @@ pub extern "C" fn roc_host_http_open(
 ) -> TextResult {
     let _host = preempt::host();
     let waited = {
-        let (method, url, headers, body, via) = (taken(method), taken(url), taken(headers), taken_bytes(body), taken(via));
+        let (method, url, headers, body, via) =
+            (taken(method), taken(url), taken(headers), taken_bytes(body), taken(via));
         let opened = guarded(|| {
             let outbound = client::Outbound::new(&method, &url, &headers, body)?.through(&via)?;
-            let (timeout, max_bytes) = (request_timeout(timeout_ms), (max_bytes > 0).then_some(max_bytes));
-            let (id, status, headers) = wait(async { Ok(client::open_chunked(outbound, timeout, max_bytes, follow).await) })?.map_err(failure)?;
+            let (timeout, max_bytes) =
+                (request_timeout(timeout_ms), (max_bytes > 0).then_some(max_bytes));
+            let (id, status, headers) = wait(async {
+                Ok(client::open_chunked(outbound, timeout, max_bytes, follow).await)
+            })?
+            .map_err(failure)?;
             CALL.with(|context| context.borrow_mut().chunked.push(id));
             Ok(format!("{id} {status}\n{headers}"))
         });
@@ -1562,7 +1729,10 @@ pub extern "C" fn roc_host_http_close(id: u64) {
 
 /// `plaintext` sealed under `key` (32 bytes): a fresh random nonce, the ciphertext, the tag.
 #[unsafe(no_mangle)]
-pub extern "C" fn roc_host_aes_gcm_seal(key: RocListWith<u8, false>, plaintext: RocListWith<u8, false>) -> BytesResult {
+pub extern "C" fn roc_host_aes_gcm_seal(
+    key: RocListWith<u8, false>,
+    plaintext: RocListWith<u8, false>,
+) -> BytesResult {
     let _host = preempt::host();
     let (key, plaintext) = (taken_bytes(key), taken_bytes(plaintext));
     bytes_or_error(guarded(|| seal(&key, &plaintext)))
@@ -1570,7 +1740,10 @@ pub extern "C" fn roc_host_aes_gcm_seal(key: RocListWith<u8, false>, plaintext: 
 
 /// What `roc_host_aes_gcm_seal` sealed under `key`; "bad key", or "forged".
 #[unsafe(no_mangle)]
-pub extern "C" fn roc_host_aes_gcm_open(key: RocListWith<u8, false>, sealed: RocListWith<u8, false>) -> BytesResult {
+pub extern "C" fn roc_host_aes_gcm_open(
+    key: RocListWith<u8, false>,
+    sealed: RocListWith<u8, false>,
+) -> BytesResult {
     let _host = preempt::host();
     let (key, sealed) = (taken_bytes(key), taken_bytes(sealed));
     bytes_or_error(guarded(|| open(&key, &sealed)))
@@ -1580,7 +1753,8 @@ const NONCE: usize = 12;
 const TAG: usize = 16;
 
 fn aes_key(key: &[u8]) -> Result<ring::aead::LessSafeKey, String> {
-    let key = ring::aead::UnboundKey::new(&ring::aead::AES_256_GCM, key).map_err(|_| "bad key".to_string())?;
+    let key = ring::aead::UnboundKey::new(&ring::aead::AES_256_GCM, key)
+        .map_err(|_| "bad key".to_string())?;
     Ok(ring::aead::LessSafeKey::new(key))
 }
 
@@ -1591,7 +1765,11 @@ fn seal(key: &[u8], plaintext: &[u8]) -> Result<Vec<u8>, String> {
     sealed.extend_from_slice(&nonce);
     sealed.extend_from_slice(plaintext);
     let tag = key
-        .seal_in_place_separate_tag(ring::aead::Nonce::assume_unique_for_key(nonce), ring::aead::Aad::empty(), &mut sealed[NONCE..])
+        .seal_in_place_separate_tag(
+            ring::aead::Nonce::assume_unique_for_key(nonce),
+            ring::aead::Aad::empty(),
+            &mut sealed[NONCE..],
+        )
         .map_err(|_| "too long to seal".to_string())?;
     sealed.extend_from_slice(tag.as_ref());
     Ok(sealed)
@@ -1603,9 +1781,12 @@ fn open(key: &[u8], sealed: &[u8]) -> Result<Vec<u8>, String> {
         return Err("forged".into());
     }
     let (nonce, rest) = sealed.split_at(NONCE);
-    let nonce = ring::aead::Nonce::try_assume_unique_for_key(nonce).map_err(|_| "forged".to_string())?;
+    let nonce =
+        ring::aead::Nonce::try_assume_unique_for_key(nonce).map_err(|_| "forged".to_string())?;
     let mut buffer = rest.to_vec();
-    let plaintext = key.open_in_place(nonce, ring::aead::Aad::empty(), &mut buffer).map_err(|_| "forged".to_string())?;
+    let plaintext = key
+        .open_in_place(nonce, ring::aead::Aad::empty(), &mut buffer)
+        .map_err(|_| "forged".to_string())?;
     Ok(plaintext.to_vec())
 }
 
@@ -1613,7 +1794,11 @@ fn open(key: &[u8], sealed: &[u8]) -> Result<Vec<u8>, String> {
 /// AES-128 under a 16-byte key, AES-256 under a 32-byte one; the ciphertext, then the tag. "bad
 /// key", or "bad nonce".
 #[unsafe(no_mangle)]
-pub extern "C" fn roc_host_aes_gcm_seal_with_nonce(key: RocListWith<u8, false>, nonce: RocListWith<u8, false>, plaintext: RocListWith<u8, false>) -> BytesResult {
+pub extern "C" fn roc_host_aes_gcm_seal_with_nonce(
+    key: RocListWith<u8, false>,
+    nonce: RocListWith<u8, false>,
+    plaintext: RocListWith<u8, false>,
+) -> BytesResult {
     let _host = preempt::host();
     let (key, nonce, plaintext) = (taken_bytes(key), taken_bytes(nonce), taken_bytes(plaintext));
     bytes_or_error(guarded(|| seal_with_nonce(&key, &nonce, &plaintext)))
@@ -1625,10 +1810,14 @@ fn seal_with_nonce(key: &[u8], nonce: &[u8], plaintext: &[u8]) -> Result<Vec<u8>
         32 => &ring::aead::AES_256_GCM,
         _ => return Err("bad key".into()),
     };
-    let key = ring::aead::LessSafeKey::new(ring::aead::UnboundKey::new(algorithm, key).map_err(|_| "bad key".to_string())?);
-    let nonce = ring::aead::Nonce::try_assume_unique_for_key(nonce).map_err(|_| "bad nonce".to_string())?;
+    let key = ring::aead::LessSafeKey::new(
+        ring::aead::UnboundKey::new(algorithm, key).map_err(|_| "bad key".to_string())?,
+    );
+    let nonce =
+        ring::aead::Nonce::try_assume_unique_for_key(nonce).map_err(|_| "bad nonce".to_string())?;
     let mut sealed = plaintext.to_vec();
-    key.seal_in_place_append_tag(nonce, ring::aead::Aad::empty(), &mut sealed).map_err(|_| "too long to seal".to_string())?;
+    key.seal_in_place_append_tag(nonce, ring::aead::Aad::empty(), &mut sealed)
+        .map_err(|_| "too long to seal".to_string())?;
     Ok(sealed)
 }
 
@@ -1648,9 +1837,14 @@ pub extern "C" fn roc_host_p256_ecdh(peer: RocListWith<u8, false>) -> BytesResul
 /// `public_key` (65 bytes, uncompressed): 64 bytes, `r` then `s`; "bad key" when they aren't a
 /// pair (ring checks the scalar gives the point).
 #[unsafe(no_mangle)]
-pub extern "C" fn roc_host_p256_sign(private_key: RocListWith<u8, false>, public_key: RocListWith<u8, false>, message: RocListWith<u8, false>) -> BytesResult {
+pub extern "C" fn roc_host_p256_sign(
+    private_key: RocListWith<u8, false>,
+    public_key: RocListWith<u8, false>,
+    message: RocListWith<u8, false>,
+) -> BytesResult {
     let _host = preempt::host();
-    let (private_key, public_key, message) = (taken_bytes(private_key), taken_bytes(public_key), taken_bytes(message));
+    let (private_key, public_key, message) =
+        (taken_bytes(private_key), taken_bytes(public_key), taken_bytes(message));
     bytes_or_error(guarded(|| p256_sign(&private_key, &public_key, &message)))
 }
 
@@ -1673,22 +1867,34 @@ pub extern "C" fn roc_host_p256_generate() -> RocListWith<u8, false> {
 fn p256_generate() -> Result<Vec<u8>, String> {
     use ring::signature::{ECDSA_P256_SHA256_FIXED_SIGNING, EcdsaKeyPair};
     let random = ring::rand::SystemRandom::new();
-    let document = EcdsaKeyPair::generate_pkcs8(&ECDSA_P256_SHA256_FIXED_SIGNING, &random).map_err(|_| "the operating system gave no random bytes".to_string())?;
+    let document = EcdsaKeyPair::generate_pkcs8(&ECDSA_P256_SHA256_FIXED_SIGNING, &random)
+        .map_err(|_| "the operating system gave no random bytes".to_string())?;
     let pkcs8 = document.as_ref();
-    if pkcs8.len() != 138 || pkcs8[34..36] != [0x04, 0x20] || pkcs8[68..73] != [0xa1, 0x44, 0x03, 0x42, 0x00] || pkcs8[73] != 4 {
+    if pkcs8.len() != 138
+        || pkcs8[34..36] != [0x04, 0x20]
+        || pkcs8[68..73] != [0xa1, 0x44, 0x03, 0x42, 0x00]
+        || pkcs8[73] != 4
+    {
         return Err("ring's PKCS#8 for P-256 isn't laid out as it was".into());
     }
     let (private_key, public_key) = (&pkcs8[36..68], &pkcs8[73..138]);
-    EcdsaKeyPair::from_private_key_and_public_key(&ECDSA_P256_SHA256_FIXED_SIGNING, private_key, public_key, &random).map_err(|_| "ring's PKCS#8 for P-256 isn't laid out as it was".to_string())?;
+    EcdsaKeyPair::from_private_key_and_public_key(
+        &ECDSA_P256_SHA256_FIXED_SIGNING, private_key, public_key, &random,
+    )
+    .map_err(|_| "ring's PKCS#8 for P-256 isn't laid out as it was".to_string())?;
     Ok([public_key, private_key].concat())
 }
 
 fn p256_ecdh(peer: &[u8]) -> Result<Vec<u8>, String> {
     use ring::agreement::{ECDH_P256, EphemeralPrivateKey, UnparsedPublicKey, agree_ephemeral};
     let random = ring::rand::SystemRandom::new();
-    let mine = EphemeralPrivateKey::generate(&ECDH_P256, &random).map_err(|_| "the operating system gave no random bytes".to_string())?;
-    let mut both = mine.compute_public_key().map_err(|_| "no public key".to_string())?.as_ref().to_vec();
-    let shared = agree_ephemeral(mine, &UnparsedPublicKey::new(&ECDH_P256, peer), |secret| secret.to_vec()).map_err(|_| "bad key".to_string())?;
+    let mine = EphemeralPrivateKey::generate(&ECDH_P256, &random)
+        .map_err(|_| "the operating system gave no random bytes".to_string())?;
+    let mut both =
+        mine.compute_public_key().map_err(|_| "no public key".to_string())?.as_ref().to_vec();
+    let shared =
+        agree_ephemeral(mine, &UnparsedPublicKey::new(&ECDH_P256, peer), |secret| secret.to_vec())
+            .map_err(|_| "bad key".to_string())?;
     both.extend_from_slice(&shared);
     Ok(both)
 }
@@ -1696,8 +1902,13 @@ fn p256_ecdh(peer: &[u8]) -> Result<Vec<u8>, String> {
 fn p256_sign(private_key: &[u8], public_key: &[u8], message: &[u8]) -> Result<Vec<u8>, String> {
     use ring::signature::{ECDSA_P256_SHA256_FIXED_SIGNING, EcdsaKeyPair};
     let random = ring::rand::SystemRandom::new();
-    let pair = EcdsaKeyPair::from_private_key_and_public_key(&ECDSA_P256_SHA256_FIXED_SIGNING, private_key, public_key, &random).map_err(|_| "bad key".to_string())?;
-    let signature = pair.sign(&random, message).map_err(|_| "the operating system gave no random bytes".to_string())?;
+    let pair = EcdsaKeyPair::from_private_key_and_public_key(
+        &ECDSA_P256_SHA256_FIXED_SIGNING, private_key, public_key, &random,
+    )
+    .map_err(|_| "bad key".to_string())?;
+    let signature = pair
+        .sign(&random, message)
+        .map_err(|_| "the operating system gave no random bytes".to_string())?;
     Ok(signature.as_ref().to_vec())
 }
 
@@ -1711,25 +1922,44 @@ pub extern "C" fn roc_host_zone_offset(zone: RocStr, at_ms: i64) -> HostZoneOffs
     let _host = preempt::host();
     use chrono::{Offset, TimeZone};
     let zone = taken(zone);
-    let offset = zone.parse::<chrono_tz::Tz>().map_err(|_| format!("no time zone is called {zone}")).and_then(|tz| {
-        let at = chrono::DateTime::from_timestamp_millis(at_ms).ok_or_else(|| format!("{at_ms} ms isn't a moment"))?;
-        Ok(i64::from(tz.offset_from_utc_datetime(&at.naive_utc()).fix().local_minus_utc()))
-    });
+    let offset = zone
+        .parse::<chrono_tz::Tz>()
+        .map_err(|_| format!("no time zone is called {zone}"))
+        .and_then(|tz| {
+            let at = chrono::DateTime::from_timestamp_millis(at_ms)
+                .ok_or_else(|| format!("{at_ms} ms isn't a moment"))?;
+            Ok(i64::from(tz.offset_from_utc_datetime(&at.naive_utc()).fix().local_minus_utc()))
+        });
     match offset {
-        Ok(seconds) => HostZoneOffsetResult { payload: HostZoneOffsetResultPayload { ok: ManuallyDrop::new(seconds) }, tag: HostZoneOffsetResultTag::Ok },
-        Err(why) => HostZoneOffsetResult { payload: HostZoneOffsetResultPayload { err: ManuallyDrop::new(roc_str(&why)) }, tag: HostZoneOffsetResultTag::Err },
+        Ok(seconds) => HostZoneOffsetResult {
+            payload: HostZoneOffsetResultPayload { ok: ManuallyDrop::new(seconds) },
+            tag: HostZoneOffsetResultTag::Ok,
+        },
+        Err(why) => HostZoneOffsetResult {
+            payload: HostZoneOffsetResultPayload { err: ManuallyDrop::new(roc_str(&why)) },
+            tag: HostZoneOffsetResultTag::Err,
+        },
     }
 }
 
 // ---- Objects kept by key (packages/storage's file: and memory: buckets, D-047) ----
 
 /// Runs `work` (files: it blocks) on a thread for blocking work, the call paused meanwhile.
-fn blocking<T: Send + 'static>(work: impl FnOnce() -> Result<T, String> + Send + 'static) -> Result<T, String> {
-    wait(async move { tokio::task::spawn_blocking(work).await.unwrap_or_else(|_| Err("the host panicked".into())) })
+fn blocking<T: Send + 'static>(
+    work: impl FnOnce() -> Result<T, String> + Send + 'static,
+) -> Result<T, String> {
+    wait(async move {
+        tokio::task::spawn_blocking(work).await.unwrap_or_else(|_| Err("the host panicked".into()))
+    })
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn roc_host_blob_put(root: RocStr, key: RocStr, bytes: RocListWith<u8, false>, content_type: RocStr) -> HostDbScriptResult {
+pub extern "C" fn roc_host_blob_put(
+    root: RocStr,
+    key: RocStr,
+    bytes: RocListWith<u8, false>,
+    content_type: RocStr,
+) -> HostDbScriptResult {
     let _host = preempt::host();
     let (root, key, content_type) = (taken(root), taken(key), taken(content_type));
     let owned = bytes.as_slice().to_vec();
@@ -1745,15 +1975,25 @@ pub extern "C" fn roc_host_blob_get(root: RocStr, key: RocStr) -> BytesResult {
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn roc_host_blob_range(root: RocStr, key: RocStr, offset: u64, length: u64) -> HostBlobRangeResult {
+pub extern "C" fn roc_host_blob_range(
+    root: RocStr,
+    key: RocStr,
+    offset: u64,
+    length: u64,
+) -> HostBlobRangeResult {
     let _host = preempt::host();
     let (root, key) = (taken(root), taken(key));
     match blocking(move || blobs::range(&blobs::root(&root)?, &key, offset, length)) {
         Ok((bytes, size)) => HostBlobRangeResult {
-            payload: HostBlobRangeResultPayload { ok: ManuallyDrop::new(Ranged { size, bytes: roc_bytes(&bytes) }) },
+            payload: HostBlobRangeResultPayload {
+                ok: ManuallyDrop::new(Ranged { size, bytes: roc_bytes(&bytes) }),
+            },
             tag: HostBlobRangeResultTag::Ok,
         },
-        Err(why) => HostBlobRangeResult { payload: HostBlobRangeResultPayload { err: ManuallyDrop::new(roc_str(&why)) }, tag: HostBlobRangeResultTag::Err },
+        Err(why) => HostBlobRangeResult {
+            payload: HostBlobRangeResultPayload { err: ManuallyDrop::new(roc_str(&why)) },
+            tag: HostBlobRangeResultTag::Err,
+        },
     }
 }
 
@@ -1763,10 +2003,19 @@ pub extern "C" fn roc_host_blob_head(root: RocStr, key: RocStr) -> HostBlobHeadR
     let (root, key) = (taken(root), taken(key));
     match blocking(move || blobs::head(&blobs::root(&root)?, &key)) {
         Ok(info) => HostBlobHeadResult {
-            payload: HostBlobHeadResultPayload { ok: ManuallyDrop::new(Headed { size: info.size, content_type: roc_str(&info.content_type), etag: roc_str(&info.etag) }) },
+            payload: HostBlobHeadResultPayload {
+                ok: ManuallyDrop::new(Headed {
+                    size: info.size,
+                    content_type: roc_str(&info.content_type),
+                    etag: roc_str(&info.etag),
+                }),
+            },
             tag: HostBlobHeadResultTag::Ok,
         },
-        Err(why) => HostBlobHeadResult { payload: HostBlobHeadResultPayload { err: ManuallyDrop::new(roc_str(&why)) }, tag: HostBlobHeadResultTag::Err },
+        Err(why) => HostBlobHeadResult {
+            payload: HostBlobHeadResultPayload { err: ManuallyDrop::new(roc_str(&why)) },
+            tag: HostBlobHeadResultTag::Err,
+        },
     }
 }
 
@@ -1778,7 +2027,12 @@ pub extern "C" fn roc_host_blob_delete(root: RocStr, key: RocStr) -> HostDbScrip
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn roc_host_blob_compose(root: RocStr, parts: RocList<RocStr>, key: RocStr, content_type: RocStr) -> HostDbScriptResult {
+pub extern "C" fn roc_host_blob_compose(
+    root: RocStr,
+    parts: RocList<RocStr>,
+    key: RocStr,
+    content_type: RocStr,
+) -> HostDbScriptResult {
     let _host = preempt::host();
     let (root, key, content_type) = (taken(root), taken(key), taken(content_type));
     let named: Vec<String> = parts.as_slice().iter().map(|part| part.as_str().to_owned()).collect();
@@ -1807,9 +2061,17 @@ pub extern "C" fn roc_host_blob_keys(root: RocStr, prefix: RocStr) -> HostBlobKe
         Ok(keys) => {
             let host = roc::host();
             let listed: Vec<RocStr> = keys.iter().map(|key| roc_str(key)).collect();
-            HostBlobKeysResult { payload: HostBlobKeysResultPayload { ok: ManuallyDrop::new(unsafe { RocList::from_slice(&listed, &host) }) }, tag: HostBlobKeysResultTag::Ok }
+            HostBlobKeysResult {
+                payload: HostBlobKeysResultPayload {
+                    ok: ManuallyDrop::new(unsafe { RocList::from_slice(&listed, &host) }),
+                },
+                tag: HostBlobKeysResultTag::Ok,
+            }
         }
-        Err(why) => HostBlobKeysResult { payload: HostBlobKeysResultPayload { err: ManuallyDrop::new(roc_str(&why)) }, tag: HostBlobKeysResultTag::Err },
+        Err(why) => HostBlobKeysResult {
+            payload: HostBlobKeysResultPayload { err: ManuallyDrop::new(roc_str(&why)) },
+            tag: HostBlobKeysResultTag::Err,
+        },
     }
 }
 
@@ -1831,16 +2093,40 @@ pub extern "C" fn roc_host_cmd_run(
     cap: u64,
 ) -> crate::abi::HostCmdRunResult {
     let _host = preempt::host();
-    use crate::abi::{AnonStruct4789a1b2f954e45c as Ran, HostCmdRunResult, HostCmdRunResultPayload, HostCmdRunResultTag};
+    use crate::abi::{
+        AnonStruct4789a1b2f954e45c as Ran, HostCmdRunResult, HostCmdRunResultPayload,
+        HostCmdRunResultTag,
+    };
     let strings = |list: RocList<RocStr>| -> Vec<String> {
         let owned = list.as_slice().iter().map(|each| each.as_str().to_owned()).collect();
         unsafe { crate::abi::decref_list_of_str(list, &roc::host()) };
         owned
     };
-    let asked = crate::commands::Asked { program: taken(program), args: strings(args), cwd: taken(cwd), vars: strings(vars), input: taken(input), mode, limit_ms, cap };
+    let asked = crate::commands::Asked {
+        program: taken(program),
+        args: strings(args),
+        cwd: taken(cwd),
+        vars: strings(vars),
+        input: taken(input),
+        mode,
+        limit_ms,
+        cap,
+    };
     match blocking(move || crate::commands::run(asked).map_err(|error| error.to_string())) {
-        Ok(ran) => HostCmdRunResult { payload: HostCmdRunResultPayload { ok: ManuallyDrop::new(Ran { err: roc_str(&ran.err), out: roc_str(&ran.out), code: ran.code }) }, tag: HostCmdRunResultTag::Ok },
-        Err(why) => HostCmdRunResult { payload: HostCmdRunResultPayload { err: ManuallyDrop::new(roc_str(&why)) }, tag: HostCmdRunResultTag::Err },
+        Ok(ran) => HostCmdRunResult {
+            payload: HostCmdRunResultPayload {
+                ok: ManuallyDrop::new(Ran {
+                    err: roc_str(&ran.err),
+                    out: roc_str(&ran.out),
+                    code: ran.code,
+                }),
+            },
+            tag: HostCmdRunResultTag::Ok,
+        },
+        Err(why) => HostCmdRunResult {
+            payload: HostCmdRunResultPayload { err: ManuallyDrop::new(roc_str(&why)) },
+            tag: HostCmdRunResultTag::Err,
+        },
     }
 }
 
@@ -1887,7 +2173,10 @@ pub extern "C" fn roc_host_file_write_file(path: RocStr, text: RocStr) -> HostDb
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn roc_host_file_write_bytes(path: RocStr, bytes: RocListWith<u8, false>) -> HostDbScriptResult {
+pub extern "C" fn roc_host_file_write_bytes(
+    path: RocStr,
+    bytes: RocListWith<u8, false>,
+) -> HostDbScriptResult {
     let _host = preempt::host();
     let path = taken(path);
     let owned = taken_bytes(bytes);
@@ -1895,13 +2184,24 @@ pub extern "C" fn roc_host_file_write_bytes(path: RocStr, bytes: RocListWith<u8,
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn roc_host_file_create_new(path: RocStr, text: RocStr) -> crate::abi::HostFileCreateNewResult {
+pub extern "C" fn roc_host_file_create_new(
+    path: RocStr,
+    text: RocStr,
+) -> crate::abi::HostFileCreateNewResult {
     let _host = preempt::host();
-    use crate::abi::{HostFileCreateNewResult, HostFileCreateNewResultPayload, HostFileCreateNewResultTag};
+    use crate::abi::{
+        HostFileCreateNewResult, HostFileCreateNewResultPayload, HostFileCreateNewResultTag,
+    };
     let (path, text) = (taken(path), taken(text));
     match blocking(move || crate::disk::create_new(&path, &text)) {
-        Ok(made) => HostFileCreateNewResult { payload: HostFileCreateNewResultPayload { ok: ManuallyDrop::new(made) }, tag: HostFileCreateNewResultTag::Ok },
-        Err(why) => HostFileCreateNewResult { payload: HostFileCreateNewResultPayload { err: ManuallyDrop::new(roc_str(&why)) }, tag: HostFileCreateNewResultTag::Err },
+        Ok(made) => HostFileCreateNewResult {
+            payload: HostFileCreateNewResultPayload { ok: ManuallyDrop::new(made) },
+            tag: HostFileCreateNewResultTag::Ok,
+        },
+        Err(why) => HostFileCreateNewResult {
+            payload: HostFileCreateNewResultPayload { err: ManuallyDrop::new(roc_str(&why)) },
+            tag: HostFileCreateNewResultTag::Err,
+        },
     }
 }
 
@@ -1934,9 +2234,17 @@ pub extern "C" fn roc_host_file_list(path: RocStr) -> HostBlobKeysResult {
         Ok(names) => {
             let host = roc::host();
             let listed: Vec<RocStr> = names.iter().map(|name| roc_str(name)).collect();
-            HostBlobKeysResult { payload: HostBlobKeysResultPayload { ok: ManuallyDrop::new(unsafe { RocList::from_slice(&listed, &host) }) }, tag: HostBlobKeysResultTag::Ok }
+            HostBlobKeysResult {
+                payload: HostBlobKeysResultPayload {
+                    ok: ManuallyDrop::new(unsafe { RocList::from_slice(&listed, &host) }),
+                },
+                tag: HostBlobKeysResultTag::Ok,
+            }
         }
-        Err(why) => HostBlobKeysResult { payload: HostBlobKeysResultPayload { err: ManuallyDrop::new(roc_str(&why)) }, tag: HostBlobKeysResultTag::Err },
+        Err(why) => HostBlobKeysResult {
+            payload: HostBlobKeysResultPayload { err: ManuallyDrop::new(roc_str(&why)) },
+            tag: HostBlobKeysResultTag::Err,
+        },
     }
 }
 

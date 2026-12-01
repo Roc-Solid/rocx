@@ -29,7 +29,10 @@ impl Url {
             return None;
         }
         // The scheme's own port is no port (`http://host:80` is `http://host`).
-        let authority = authority.strip_suffix(if scheme == "http" { ":80" } else { ":443" }).map(str::to_string).unwrap_or(authority);
+        let authority = authority
+            .strip_suffix(if scheme == "http" { ":80" } else { ":443" })
+            .map(str::to_string)
+            .unwrap_or(authority);
         let (before_hash, hash) = match rest[end..].split_once('#') {
             Some((before, hash)) => (before, Some(hash.to_string())),
             None => (&rest[end..], None),
@@ -203,14 +206,26 @@ mod tests {
     #[test]
     fn references_resolve_as_a_browser_has_them() {
         let base = at("http://localhost:8098/posts/7?from=x");
-        assert_eq!(base.join("/login?then=%2F").unwrap().href(), "http://localhost:8098/login?then=%2F");
+        assert_eq!(
+            base.join("/login?then=%2F").unwrap().href(),
+            "http://localhost:8098/login?then=%2F"
+        );
         assert_eq!(base.join("8").unwrap().href(), "http://localhost:8098/posts/8");
         assert_eq!(base.join("../calendar").unwrap().href(), "http://localhost:8098/calendar");
         assert_eq!(base.join("?from=y").unwrap().href(), "http://localhost:8098/posts/7?from=y");
-        assert_eq!(base.join("#comments").unwrap().href(), "http://localhost:8098/posts/7?from=x#comments");
+        assert_eq!(
+            base.join("#comments").unwrap().href(),
+            "http://localhost:8098/posts/7?from=x#comments"
+        );
         assert_eq!(base.join("").unwrap().href(), "http://localhost:8098/posts/7?from=x");
-        assert_eq!(base.join("//cdn.acme.example/a.png").unwrap().href(), "http://cdn.acme.example/a.png");
-        assert_eq!(base.join("https://accounts.acme.example/o?x=1").unwrap().origin, "https://accounts.acme.example");
+        assert_eq!(
+            base.join("//cdn.acme.example/a.png").unwrap().href(),
+            "http://cdn.acme.example/a.png"
+        );
+        assert_eq!(
+            base.join("https://accounts.acme.example/o?x=1").unwrap().origin,
+            "https://accounts.acme.example"
+        );
         assert_eq!(base.join("/a/./b/../c/").unwrap().path, "/a/c/");
         assert_eq!(base.join("/../..").unwrap().path, "/");
         assert!(base.join("mailto:someone@acme.example").is_none());

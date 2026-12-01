@@ -25,6 +25,8 @@
 //! message and fields, written pretty or as JSON, as the app's `program` says, by a thread of its
 //! own.
 
+// rustfmt leaves the glue as `just glue` writes it, which `just glue-check` compares.
+#[rustfmt::skip]
 #[path = "roc_platform_abi.rs"]
 #[allow(clippy::all, clippy::undocumented_unsafe_blocks, unsafe_op_in_unsafe_fn)]
 mod abi;
@@ -68,14 +70,24 @@ const GRACE: Duration = Duration::from_secs(10);
 /// (a JSON array of SQL) is prepared and described, and the answers, in the same order, go to
 /// stdout: `{ "engine": "sqlite", "statements": [{ "params": […], "columns": […] } or { "error": … }] }`.
 /// The scratch database goes, whatever happened.
-async fn described(config: http::Config, mut given: std::collections::HashMap<String, String>, file: &std::path::Path) -> Result<(), String> {
-    let text = std::fs::read_to_string(file).map_err(|error| format!("--describe-sql {}: {error}", file.display()))?;
-    let statements: Vec<String> = serde_json::from_str(&text).map_err(|error| format!("--describe-sql {}: a JSON array of SQL, each a string: {error}", file.display()))?;
+async fn described(
+    config: http::Config,
+    mut given: std::collections::HashMap<String, String>,
+    file: &std::path::Path,
+) -> Result<(), String> {
+    let text = std::fs::read_to_string(file)
+        .map_err(|error| format!("--describe-sql {}: {error}", file.display()))?;
+    let statements: Vec<String> = serde_json::from_str(&text).map_err(|error| {
+        format!("--describe-sql {}: a JSON array of SQL, each a string: {error}", file.display())
+    })?;
     db::check::start(config.sql_database.clone());
     // The platform's start opens the app's kind of database whatever URL is about (a SQLite app's
     // check makes a file, and needs none): DATABASE_URL may be a Postgres one in a shell.
     given.insert("describe_sql".to_string(), "yes".to_string());
-    given.insert("public_url".to_string(), config.public_url.clone().unwrap_or_else(|| "http://127.0.0.1".to_string()));
+    given.insert(
+        "public_url".to_string(),
+        config.public_url.clone().unwrap_or_else(|| "http://127.0.0.1".to_string()),
+    );
     // What the app's `init!` is given: the text of `--context-file`.
     given.insert("context".to_string(), config.context.clone());
     settings::set(given);
@@ -84,7 +96,9 @@ async fn described(config: http::Config, mut given: std::collections::HashMap<St
     actors::start(None);
     // The platform's part of the start alone (`roc::init`: the migrations), not the app's `init!`:
     // a check of its SQL needs the tables, not its context.
-    let started = coroutine::run(|| hosted::call(None, roc::init)).await.map_err(|_| "starting failed".to_string());
+    let started = coroutine::run(|| hosted::call(None, roc::init))
+        .await
+        .map_err(|_| "starting failed".to_string());
     let answer = match started {
         Ok(Ok(Ok(()))) => match db::flavor() {
             Some(flavor) => {
@@ -111,7 +125,10 @@ async fn described(config: http::Config, mut given: std::collections::HashMap<St
 /// its own. Not under `cargo test`, whose harness has the `main`: the test executable keeps nothing
 /// that calls into an app, so it links with none (`just test-engine` runs the host's tests).
 #[cfg_attr(not(test), unsafe(no_mangle))]
-#[allow(clippy::not_unsafe_ptr_arg_deref, reason = "the process's entry, given its arguments by the C runtime")]
+#[allow(
+    clippy::not_unsafe_ptr_arg_deref,
+    reason = "the process's entry, given its arguments by the C runtime"
+)]
 pub extern "C" fn main(argc: c_int, argv: *const *const c_char) -> c_int {
     // Rust's own `main` would do this: a write to a client that has gone must be an error, not a
     // signal that ends the process.
@@ -130,7 +147,10 @@ pub extern "C" fn main(argc: c_int, argv: *const *const c_char) -> c_int {
     logging::start();
     let code = match loaded {
         dotenv::Loaded::Failed { file, why } => {
-            logging::error("rocx server: can't start", &[("error", format!("{}: {why}", dotenv::shown(&file)).into())]);
+            logging::error(
+                "rocx server: can't start",
+                &[("error", format!("{}: {why}", dotenv::shown(&file)).into())],
+            );
             2
         }
         dotenv::Loaded::Read { file, set, kept } => {
@@ -155,7 +175,8 @@ fn precompiled(input: Option<&String>, output: Option<&String>) -> c_int {
     #[cfg(feature = "wasm")]
     let made = wasm::precompile(std::path::Path::new(input), std::path::Path::new(output));
     #[cfg(not(feature = "wasm"))]
-    let made: Result<(), String> = Err(format!("{input}: this server's host was built without wasm (its `wasm` feature)"));
+    let made: Result<(), String> =
+        Err(format!("{input}: this server's host was built without wasm (its `wasm` feature)"));
     match made {
         Ok(()) => 0,
         Err(why) => {
@@ -220,7 +241,11 @@ async fn run(config: http::Config) -> Result<(), String> {
     let mut given = std::collections::HashMap::new();
     // The platform's start opens the database (`Host.db_open!`): at this URL, or the program's file.
     // A check (D-058) opens a scratch one instead (`db::check`), or the one named for it.
-    let url = if config.describe_sql.is_some() { config.sql_database.as_ref().or(config.database_url.as_ref()) } else { config.database_url.as_ref() };
+    let url = if config.describe_sql.is_some() {
+        config.sql_database.as_ref().or(config.database_url.as_ref())
+    } else {
+        config.database_url.as_ref()
+    };
     if let Some(url) = url {
         given.insert("database_url".to_string(), url.clone());
     }
@@ -230,7 +255,9 @@ async fn run(config: http::Config) -> Result<(), String> {
     if config.debug {
         given.insert("debug".to_string(), "yes".to_string());
     }
-    kv::set_limit(usize::try_from(config.kv_max_mb).unwrap_or(usize::MAX).saturating_mul(1024 * 1024));
+    kv::set_limit(
+        usize::try_from(config.kv_max_mb).unwrap_or(usize::MAX).saturating_mul(1024 * 1024),
+    );
     if let Some(file) = config.describe_sql.clone() {
         return described(config, given, &file).await;
     }
@@ -241,7 +268,10 @@ async fn run(config: http::Config) -> Result<(), String> {
     // Where the app is: as it was given, or else where it listens, now that the port is known
     // (`--port 0`: the system's).
     let listening = listener.local_addr().map_err(|error| error.to_string())?;
-    given.insert("public_url".to_string(), config.public_url.clone().unwrap_or_else(|| http::listening_url(listening)));
+    given.insert(
+        "public_url".to_string(),
+        config.public_url.clone().unwrap_or_else(|| http::listening_url(listening)),
+    );
     // What the app's `init!` is given: the text of `--context-file`.
     given.insert("context".to_string(), config.context.clone());
     settings::set(given);
@@ -252,20 +282,41 @@ async fn run(config: http::Config) -> Result<(), String> {
         let base = http::listening_url(listening);
         let handle = tokio::runtime::Handle::current();
         let read: images::RouteReader = std::sync::Arc::new(move |path: &str| {
-            let outbound = client::Outbound::new("GET", &format!("{base}{path}"), "accept: image/webp,image/png,image/jpeg,image/*\n", Vec::new())?.through("direct")?;
+            let outbound = client::Outbound::new(
+                "GET",
+                &format!("{base}{path}"),
+                "accept: image/webp,image/png,image/jpeg,image/*\n",
+                Vec::new(),
+            )?
+            .through("direct")?;
             let fetched = handle
-                .block_on(client::fetch(outbound, Some(Duration::from_secs(30)), Some(images::MAX_SOURCE_BYTES as u64), false))
+                .block_on(client::fetch(
+                    outbound,
+                    Some(Duration::from_secs(30)),
+                    Some(images::MAX_SOURCE_BYTES as u64),
+                    false,
+                ))
                 .map_err(|failure| match failure {
                     client::Failure::Http(why) => format!("{path}: {why}"),
                     client::Failure::TimedOut => format!("{path}: no answer in 30 s"),
-                    client::Failure::TooLarge => format!("{path}: over {} MiB", images::MAX_SOURCE_BYTES / 1024 / 1024),
+                    client::Failure::TooLarge => {
+                        format!("{path}: over {} MiB", images::MAX_SOURCE_BYTES / 1024 / 1024)
+                    }
                 })?;
             if fetched.status != 200 {
                 return Err(format!("{path} answered {} to a signed-out GET", fetched.status));
             }
             Ok(fetched.body)
         });
-        images::start(images::Config::new(config.images_dir.clone(), config.images_max_mb, config.statics.clone(), config.images_wait), read);
+        images::start(
+            images::Config::new(
+                config.images_dir.clone(),
+                config.images_max_mb,
+                config.statics.clone(),
+                config.images_wait,
+            ),
+            read,
+        );
     }
     let (stop, stopping) = tokio::sync::watch::channel(false);
     hosted::set_stop(stopping.clone());
@@ -277,7 +328,9 @@ async fn run(config: http::Config) -> Result<(), String> {
     // stops the server here), the app's context (its `init!`), and the rest, given it (the actors'
     // timers, the plugins' starts: a bad schedule stops it here).
     for step in [roc::init, roc::make_context, roc::started] {
-        let started = coroutine::run(move || hosted::call(None, step)).await.map_err(|_| "starting failed".to_string())?;
+        let started = coroutine::run(move || hosted::call(None, step))
+            .await
+            .map_err(|_| "starting failed".to_string())?;
         match started {
             Ok(Ok(())) => {}
             Ok(Err(why)) => return Err(why),
@@ -300,8 +353,10 @@ async fn run(config: http::Config) -> Result<(), String> {
     // the signal's default, which ended the process there and then, its log unflushed and its
     // loops, intervals and stop hooks never told.
     use tokio::signal::unix::{SignalKind, signal};
-    let mut terminate = signal(SignalKind::terminate()).map_err(|error| format!("a SIGTERM handler: {error}"))?;
-    let mut interrupt = signal(SignalKind::interrupt()).map_err(|error| format!("a SIGINT handler: {error}"))?;
+    let mut terminate =
+        signal(SignalKind::terminate()).map_err(|error| format!("a SIGTERM handler: {error}"))?;
+    let mut interrupt =
+        signal(SignalKind::interrupt()).map_err(|error| format!("a SIGINT handler: {error}"))?;
     tokio::spawn(async move {
         tokio::select! {
             _ = interrupt.recv() => {}
@@ -311,15 +366,20 @@ async fn run(config: http::Config) -> Result<(), String> {
         let _ = signalled.send(true);
     });
 
-    let served = http::serve(listener, config, stopping, GRACE).await.map_err(|error| error.to_string());
+    let served =
+        http::serve(listener, config, stopping, GRACE).await.map_err(|error| error.to_string());
     // Stopped, or failed: the loops are told, and end (a worker finishes its job first), or the
     // grace runs out; a job cut short runs again at the next start.
     let _ = stop.send(true);
     // The loops end, and the intervals' last runs, then the stop hooks run (D-151), all within the
     // grace.
-    let finished = futures_util::future::join(futures_util::future::join_all(loops), timers::finish());
+    let finished =
+        futures_util::future::join(futures_util::future::join_all(loops), timers::finish());
     if tokio::time::timeout(GRACE, finished).await.is_err() {
-        logging::warn("rocx server: stopped with jobs still running: they run again at the next start", &[]);
+        logging::warn(
+            "rocx server: stopped with jobs still running: they run again at the next start",
+            &[],
+        );
     }
     served
 }
@@ -331,7 +391,10 @@ fn background(index: u64) {
         match hosted::call_background(index) {
             Ok(()) => return,
             Err(crash) => {
-                logging::error("rocx server: a background loop crashed, and starts again in a second", &[("error", crash.0.into())]);
+                logging::error(
+                    "rocx server: a background loop crashed, and starts again in a second",
+                    &[("error", crash.0.into())],
+                );
                 if hosted::pause(Duration::from_secs(1)) {
                     return;
                 }

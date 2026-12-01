@@ -8,9 +8,16 @@
 
 use crate::paint;
 use objc2::rc::Retained;
-use objc2_core_foundation::{CFAttributedString, CFIndex, CFMutableAttributedString, CFNumber, CFRange, CFRetained, CFString, CFType, CGAffineTransform, CGFloat, CGPoint, CGRect};
+use objc2_core_foundation::{
+    CFAttributedString, CFIndex, CFMutableAttributedString, CFNumber, CFRange, CFRetained,
+    CFString, CFType, CGAffineTransform, CGFloat, CGPoint, CGRect,
+};
 use objc2_core_graphics::CGContext;
-use objc2_core_text::{CTLine, CTLineTruncationType, CTRunDelegate, CTRunDelegateCallbacks, CTTypesetter, kCTBackgroundColorAttributeName, kCTFontAttributeName, kCTForegroundColorAttributeName, kCTKernAttributeName, kCTRunDelegateAttributeName, kCTUnderlineStyleAttributeName};
+use objc2_core_text::{
+    CTLine, CTLineTruncationType, CTRunDelegate, CTRunDelegateCallbacks, CTTypesetter,
+    kCTBackgroundColorAttributeName, kCTFontAttributeName, kCTForegroundColorAttributeName,
+    kCTKernAttributeName, kCTRunDelegateAttributeName, kCTUnderlineStyleAttributeName,
+};
 use objc2_ui_kit::{UIFont, UIFontDescriptorSymbolicTraits, UIFontDescriptorSystemDesignSerif};
 use rocx_native::json;
 use std::cell::RefCell;
@@ -58,11 +65,17 @@ pub fn font(size: f64, weight: i32, italic: bool, family: &str, tabular: bool) -
     if family == "serif" || italic {
         let mut descriptor = unsafe { made.fontDescriptor() };
         if family == "serif"
-            && let Some(serif) = descriptor.fontDescriptorWithDesign(unsafe { UIFontDescriptorSystemDesignSerif })
+            && let Some(serif) =
+                descriptor.fontDescriptorWithDesign(unsafe { UIFontDescriptorSystemDesignSerif })
         {
             descriptor = serif;
         }
-        if italic && let Some(slanted) = descriptor.fontDescriptorWithSymbolicTraits(unsafe { descriptor.symbolicTraits() } | UIFontDescriptorSymbolicTraits::TraitItalic) {
+        if italic
+            && let Some(slanted) = descriptor.fontDescriptorWithSymbolicTraits(
+                unsafe { descriptor.symbolicTraits() }
+                    | UIFontDescriptorSymbolicTraits::TraitItalic,
+            )
+        {
             descriptor = slanted;
         }
         made = UIFont::fontWithDescriptor_size(&descriptor, size);
@@ -119,7 +132,13 @@ unsafe extern "C-unwind" fn gap_width(at: NonNull<c_void>) -> CGFloat {
 unsafe extern "C-unwind" fn gap_zero(_: NonNull<c_void>) -> CGFloat {
     0.0
 }
-static GAP: CTRunDelegateCallbacks = CTRunDelegateCallbacks { version: 1, dealloc: None, getAscent: Some(gap_zero), getDescent: Some(gap_zero), getWidth: Some(gap_width) };
+static GAP: CTRunDelegateCallbacks = CTRunDelegateCallbacks {
+    version: 1,
+    dealloc: None,
+    getAscent: Some(gap_zero),
+    getDescent: Some(gap_zero),
+    getWidth: Some(gap_width),
+};
 
 fn num(value: Option<&json::Value>) -> Option<f64> {
     match value? {
@@ -144,7 +163,25 @@ impl Text {
             self.props.insert(key.to_string(), value.to_string());
         }
         // What doesn't change the text's layout keeps it.
-        let paint_only = matches!(key, "style.background" | "style.gradient" | "style.border" | "style.borderStyle" | "style.radius" | "style.shadow" | "style.ring" | "style.outline" | "style.opacity" | "style.transform" | "style.visibility" | "style.clip" | "style.sticky" | "style.untouchable" | "style.inset" | "style.textAlign");
+        let paint_only = matches!(
+            key,
+            "style.background"
+                | "style.gradient"
+                | "style.border"
+                | "style.borderStyle"
+                | "style.radius"
+                | "style.shadow"
+                | "style.ring"
+                | "style.outline"
+                | "style.opacity"
+                | "style.transform"
+                | "style.visibility"
+                | "style.clip"
+                | "style.sticky"
+                | "style.untouchable"
+                | "style.inset"
+                | "style.textAlign"
+        );
         if !paint_only {
             self.built = None;
             self.laid = None;
@@ -165,7 +202,12 @@ impl Text {
 
     /// Its padding and border (top right bottom left), which the text is drawn inside.
     pub fn inset(&self) -> [f64; 4] {
-        let parts: Vec<f64> = self.prop("style.inset").unwrap_or("").split(' ').filter_map(|p| p.parse().ok()).collect();
+        let parts: Vec<f64> = self
+            .prop("style.inset")
+            .unwrap_or("")
+            .split(' ')
+            .filter_map(|p| p.parse().ok())
+            .collect();
         if parts.len() == 4 { [parts[0], parts[1], parts[2], parts[3]] } else { [0.0; 4] }
     }
 
@@ -181,21 +223,37 @@ impl Text {
         let utf16: Vec<u16> = raw.encode_utf16().collect();
         let length = utf16.len();
         let attributed = CFMutableAttributedString::new(None, 0).expect("an attributed string");
-        unsafe { CFMutableAttributedString::replace_string(Some(&attributed), CFRange { location: 0, length: 0 }, Some(&CFString::from_str(raw))) };
+        unsafe {
+            CFMutableAttributedString::replace_string(
+                Some(&attributed),
+                CFRange { location: 0, length: 0 },
+                Some(&CFString::from_str(raw)),
+            )
+        };
         let size = self.prop("style.fontSize").and_then(|s| s.parse().ok()).unwrap_or(16.0);
         let weight = self.prop("style.fontWeight").and_then(|w| w.parse().ok()).unwrap_or(400);
         let italic = self.prop("style.italic") == Some("true");
         let family = self.prop("style.fontFamily").unwrap_or("sans").to_string();
         let tabular = self.prop("style.tabular") == Some("true");
         let all = CFRange { location: 0, length: length as CFIndex };
-        let set = |range: CFRange, name: &CFString, value: &CFType| unsafe { CFMutableAttributedString::set_attribute(Some(&attributed), range, Some(name), Some(value)) };
+        let set = |range: CFRange, name: &CFString, value: &CFType| unsafe {
+            CFMutableAttributedString::set_attribute(
+                Some(&attributed),
+                range,
+                Some(name),
+                Some(value),
+            )
+        };
         let base_font = font(size, weight, italic, &family, tabular);
-        let colour = paint::cg(self.prop("style.color").unwrap_or("#ff000000")).unwrap_or_else(|| objc2_core_graphics::CGColor::new_srgb(0.0, 0.0, 0.0, 1.0));
+        let colour = paint::cg(self.prop("style.color").unwrap_or("#ff000000"))
+            .unwrap_or_else(|| objc2_core_graphics::CGColor::new_srgb(0.0, 0.0, 0.0, 1.0));
         let mut strikes = Vec::new();
         if length > 0 {
             set(all, unsafe { kCTFontAttributeName }, cf(&*base_font));
             set(all, unsafe { kCTForegroundColorAttributeName }, cf(&*colour));
-            if let Some(spacing) = self.prop("style.letterSpacing").and_then(|s| s.parse::<f64>().ok()) {
+            if let Some(spacing) =
+                self.prop("style.letterSpacing").and_then(|s| s.parse::<f64>().ok())
+            {
                 set(all, unsafe { kCTKernAttributeName }, cf(&*CFNumber::new_f64(spacing)));
             }
             let decoration = self.prop("style.decoration").unwrap_or("");
@@ -203,27 +261,44 @@ impl Text {
                 set(all, unsafe { kCTUnderlineStyleAttributeName }, cf(&*CFNumber::new_i32(1)));
             }
             if decoration.contains("line-through") {
-                let colour = decoration.split(' ').find(|word| word.starts_with('#')).unwrap_or(self.prop("style.color").unwrap_or("#ff000000"));
+                let colour = decoration
+                    .split(' ')
+                    .find(|word| word.starts_with('#'))
+                    .unwrap_or(self.prop("style.color").unwrap_or("#ff000000"));
                 strikes.push((0, length, colour.to_string(), size));
             }
         }
         let mut links = Vec::new();
         let mut sizes = Vec::new();
-        if let Some(runs) = self.prop("runs").and_then(json::parse).and_then(|runs| runs.into_array()) {
+        if let Some(runs) =
+            self.prop("runs").and_then(json::parse).and_then(|runs| runs.into_array())
+        {
             for run in &runs {
                 let start = (num(run.get("s")).unwrap_or(0.0) as usize).min(length);
                 let end = (num(run.get("e")).unwrap_or(0.0) as usize).clamp(start, length);
                 if start == end {
                     continue;
                 }
-                let range = CFRange { location: start as CFIndex, length: (end - start) as CFIndex };
+                let range =
+                    CFRange { location: start as CFIndex, length: (end - start) as CFIndex };
                 let run_size = num(run.get("size"));
                 let run_weight = num(run.get("weight")).map(|w| w as i32);
                 let run_italic = run.get("italic").is_some();
                 let run_family = text_of(run.get("family"));
                 let run_tabular = text_of(run.get("tabular")) == Some("true");
-                if run_size.is_some() || run_weight.is_some() || run_italic || run_family.is_some() || run_tabular {
-                    let made = font(run_size.unwrap_or(size), run_weight.unwrap_or(weight), run_italic || italic, run_family.unwrap_or(&family), run_tabular || tabular);
+                if run_size.is_some()
+                    || run_weight.is_some()
+                    || run_italic
+                    || run_family.is_some()
+                    || run_tabular
+                {
+                    let made = font(
+                        run_size.unwrap_or(size),
+                        run_weight.unwrap_or(weight),
+                        run_italic || italic,
+                        run_family.unwrap_or(&family),
+                        run_tabular || tabular,
+                    );
                     set(range, unsafe { kCTFontAttributeName }, cf(&*made));
                 }
                 if let Some(run_size) = run_size {
@@ -240,10 +315,21 @@ impl Text {
                 }
                 if let Some(deco) = text_of(run.get("deco")) {
                     if deco.contains("underline") {
-                        set(range, unsafe { kCTUnderlineStyleAttributeName }, cf(&*CFNumber::new_i32(1)));
+                        set(
+                            range,
+                            unsafe { kCTUnderlineStyleAttributeName },
+                            cf(&*CFNumber::new_i32(1)),
+                        );
                     }
                     if deco.contains("line-through") {
-                        let colour = deco.split(' ').find(|word| word.starts_with('#')).map(str::to_string).or_else(|| text_of(run.get("color")).map(str::to_string)).unwrap_or_else(|| self.prop("style.color").unwrap_or("#ff000000").to_string());
+                        let colour = deco
+                            .split(' ')
+                            .find(|word| word.starts_with('#'))
+                            .map(str::to_string)
+                            .or_else(|| text_of(run.get("color")).map(str::to_string))
+                            .unwrap_or_else(|| {
+                                self.prop("style.color").unwrap_or("#ff000000").to_string()
+                            });
                         strikes.push((start, end, colour, run_size.unwrap_or(size)));
                     }
                 }
@@ -254,7 +340,9 @@ impl Text {
                     // Room in the line, drawn as nothing: the run delegate's width is the gap (its
                     // bits are the delegate's reference, a pointer never followed).
                     let bits = (gap.max(0.0).to_bits() >> 1 << 1).max(2) as usize;
-                    if let Some(delegate) = unsafe { CTRunDelegate::new(NonNull::from(&GAP), bits as *mut c_void) } {
+                    if let Some(delegate) =
+                        unsafe { CTRunDelegate::new(NonNull::from(&GAP), bits as *mut c_void) }
+                    {
                         set(range, unsafe { kCTRunDelegateAttributeName }, cf(&*delegate));
                     }
                 }
@@ -271,27 +359,54 @@ impl Text {
         }
         let line_height = self.prop("style.lineHeight").and_then(|l| l.parse::<f64>().ok());
         let line_scale = self.prop("style.lineScale").and_then(|l| l.parse::<f64>().ok());
-        let max_lines = self.prop("style.maxLines").and_then(|m| m.parse::<usize>().ok()).or(if self.nowrap() && self.ellipsis() { Some(1) } else { None });
+        let max_lines = self
+            .prop("style.maxLines")
+            .and_then(|m| m.parse::<usize>().ok())
+            .or(if self.nowrap() && self.ellipsis() { Some(1) } else { None });
         let ellipsis = self.ellipsis();
         let built = self.build();
         let mut lines = Vec::new();
         let mut start = 0usize;
         let wrap = width.unwrap_or(1.0e7).max(1.0);
         while start < built.length {
-            let mut count = unsafe { built.typesetter.suggest_line_break(start as CFIndex, wrap) } as usize;
+            let mut count =
+                unsafe { built.typesetter.suggest_line_break(start as CFIndex, wrap) } as usize;
             if count == 0 {
                 count = 1;
             }
-            let mut line = unsafe { built.typesetter.line(CFRange { location: start as CFIndex, length: count as CFIndex }) };
-            let last = max_lines.is_some_and(|max| lines.len() + 1 == max) && start + count < built.length;
+            let mut line = unsafe {
+                built
+                    .typesetter
+                    .line(CFRange { location: start as CFIndex, length: count as CFIndex })
+            };
+            let last =
+                max_lines.is_some_and(|max| lines.len() + 1 == max) && start + count < built.length;
             if (last || (ellipsis && width.is_some())) && ellipsis {
                 // What doesn't fit is cut with an ellipsis, in the look of the line's first run.
-                let rest = unsafe { built.typesetter.line(CFRange { location: start as CFIndex, length: (built.length - start) as CFIndex }) };
+                let rest = unsafe {
+                    built.typesetter.line(CFRange {
+                        location: start as CFIndex,
+                        length: (built.length - start) as CFIndex,
+                    })
+                };
                 let mut range = CFRange { location: 0, length: 0 };
-                let attributes = unsafe { built.attributed.attributes(start as CFIndex, &mut range) };
-                let dots = unsafe { CFAttributedString::new(None, Some(&CFString::from_str("\u{2026}")), attributes.as_deref()) };
+                let attributes =
+                    unsafe { built.attributed.attributes(start as CFIndex, &mut range) };
+                let dots = unsafe {
+                    CFAttributedString::new(
+                        None,
+                        Some(&CFString::from_str("\u{2026}")),
+                        attributes.as_deref(),
+                    )
+                };
                 let token = dots.map(|dots| unsafe { CTLine::with_attributed_string(&dots) });
-                if let Some(cut) = unsafe { rest.truncated_line(width.unwrap_or(wrap), CTLineTruncationType::End, token.as_deref()) } {
+                if let Some(cut) = unsafe {
+                    rest.truncated_line(
+                        width.unwrap_or(wrap),
+                        CTLineTruncationType::End,
+                        token.as_deref(),
+                    )
+                } {
                     line = cut;
                     if last {
                         count = built.length - start;
@@ -301,21 +416,39 @@ impl Text {
             let (mut ascent, mut descent, mut leading) = (0.0, 0.0, 0.0);
             let full = unsafe { line.typographic_bounds(&mut ascent, &mut descent, &mut leading) };
             let trailing = unsafe { line.trailing_whitespace_width() };
-            let biggest = built.sizes.iter().filter(|(s, e, _)| *s < start + count && *e > start).map(|(_, _, size)| *size).fold(built.size, f64::max);
+            let biggest = built
+                .sizes
+                .iter()
+                .filter(|(s, e, _)| *s < start + count && *e > start)
+                .map(|(_, _, size)| *size)
+                .fold(built.size, f64::max);
             let height = match (line_height, line_scale) {
                 (Some(px), _) => px,
                 (None, Some(scale)) => scale * biggest,
                 _ => ascent + descent + leading,
             };
             let baseline = (height - (ascent + descent)) / 2.0 + ascent;
-            lines.push(Line { line, start, length: count, width: (full - trailing).max(0.0), height, baseline });
+            lines.push(Line {
+                line,
+                start,
+                length: count,
+                width: (full - trailing).max(0.0),
+                height,
+                baseline,
+            });
             start += count;
             if max_lines.is_some_and(|max| lines.len() >= max) {
                 break;
             }
         }
-        let empty_height = line_height.unwrap_or_else(|| line_scale.map(|scale| scale * built.size).unwrap_or(built.size * 1.2));
-        let height = if lines.is_empty() { empty_height } else { lines.iter().map(|line| line.height).sum() };
+        let empty_height = line_height.unwrap_or_else(|| {
+            line_scale.map(|scale| scale * built.size).unwrap_or(built.size * 1.2)
+        });
+        let height = if lines.is_empty() {
+            empty_height
+        } else {
+            lines.iter().map(|line| line.height).sum()
+        };
         let widest = lines.iter().map(|line| line.width).fold(0.0, f64::max);
         self.laid = Some(Laid { width, lines, height, widest });
         self.laid.as_ref().unwrap()
@@ -336,8 +469,19 @@ impl Text {
                 at += 1;
             }
             if at > start {
-                let line = unsafe { built.typesetter.line(CFRange { location: start as CFIndex, length: (at - start) as CFIndex }) };
-                let width = unsafe { line.typographic_bounds(std::ptr::null_mut(), std::ptr::null_mut(), std::ptr::null_mut()) };
+                let line = unsafe {
+                    built.typesetter.line(CFRange {
+                        location: start as CFIndex,
+                        length: (at - start) as CFIndex,
+                    })
+                };
+                let width = unsafe {
+                    line.typographic_bounds(
+                        std::ptr::null_mut(),
+                        std::ptr::null_mut(),
+                        std::ptr::null_mut(),
+                    )
+                };
                 widest = widest.max(width);
             }
         }
@@ -391,7 +535,10 @@ impl Text {
             CGContext::clip_to_rect(c, bounds);
         }
         // CoreText's glyphs are drawn up: the text matrix flips them for UIKit's y-down context.
-        CGContext::set_text_matrix(c, CGAffineTransform { a: 1.0, b: 0.0, c: 0.0, d: -1.0, tx: 0.0, ty: 0.0 });
+        CGContext::set_text_matrix(
+            c,
+            CGAffineTransform { a: 1.0, b: 0.0, c: 0.0, d: -1.0, tx: 0.0, ty: 0.0 },
+        );
         let mut y = top;
         for line in &laid.lines {
             let x = left
@@ -408,8 +555,12 @@ impl Text {
                 if from >= to {
                     continue;
                 }
-                let x1 = x + unsafe { line.line.offset_for_string_index(from as CFIndex, std::ptr::null_mut()) };
-                let x2 = x + unsafe { line.line.offset_for_string_index(to as CFIndex, std::ptr::null_mut()) };
+                let x1 = x + unsafe {
+                    line.line.offset_for_string_index(from as CFIndex, std::ptr::null_mut())
+                };
+                let x2 = x + unsafe {
+                    line.line.offset_for_string_index(to as CFIndex, std::ptr::null_mut())
+                };
                 let through = baseline - size * 0.28;
                 CGContext::set_stroke_color_with_color(c, paint::cg(colour).as_deref());
                 CGContext::set_line_width(c, (size / 14.0).max(1.0));
@@ -435,8 +586,13 @@ impl Text {
         let mut y = top;
         for line in &laid.lines {
             if point.y >= y && point.y < y + line.height {
-                let index = unsafe { line.line.string_index_for_position(CGPoint::new(point.x - left, 0.0)) } as usize;
-                let found = links.iter().find(|(s, e, _)| index >= *s && index < *e).or_else(|| links.iter().find(|(s, e, _)| index > *s && index <= *e));
+                let index = unsafe {
+                    line.line.string_index_for_position(CGPoint::new(point.x - left, 0.0))
+                } as usize;
+                let found = links
+                    .iter()
+                    .find(|(s, e, _)| index >= *s && index < *e)
+                    .or_else(|| links.iter().find(|(s, e, _)| index > *s && index <= *e));
                 return found.map(|(_, _, link)| *link);
             }
             y += line.height;
@@ -464,7 +620,11 @@ impl Text {
                     "right" | "end" | "-webkit-right" => room - line.width,
                     _ => 0.0,
                 };
-                let x = left + shift + unsafe { line.line.offset_for_string_index(middle as CFIndex, std::ptr::null_mut()) };
+                let x = left
+                    + shift
+                    + unsafe {
+                        line.line.offset_for_string_index(middle as CFIndex, std::ptr::null_mut())
+                    };
                 return Some(CGPoint::new(x, y + line.height / 2.0));
             }
             y += line.height;

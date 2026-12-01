@@ -78,7 +78,8 @@ pub fn run(asked: Asked) -> std::io::Result<Ran> {
         }
     };
     feed(&mut child, asked.input);
-    let deadline = (asked.limit_ms > 0).then(|| Instant::now() + Duration::from_millis(asked.limit_ms));
+    let deadline =
+        (asked.limit_ms > 0).then(|| Instant::now() + Duration::from_millis(asked.limit_ms));
     let (status, timed_out) = wait_until(&mut child, deadline)?;
     // Its output ends when every process holding the pipes has: one it started may outlive it, so
     // what is left of the time is given, then the group is killed.

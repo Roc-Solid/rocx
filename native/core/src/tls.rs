@@ -22,7 +22,9 @@ use rustls::client::danger::{HandshakeSignatureValid, ServerCertVerified, Server
 use rustls::crypto::CryptoProvider;
 use rustls::pki_types::pem::PemObject;
 use rustls::pki_types::{CertificateDer, ServerName, UnixTime};
-use rustls::{CertificateError, ClientConfig, DigitallySignedStruct, Error, RootCertStore, SignatureScheme};
+use rustls::{
+    CertificateError, ClientConfig, DigitallySignedStruct, Error, RootCertStore, SignatureScheme,
+};
 
 /// The app's own certificate authorities (`trust`), and the configuration every connection uses,
 /// made at the first (made again once `trust` adds one).
@@ -34,14 +36,20 @@ static CONFIG: Mutex<Option<Arc<ClientConfig>>> = Mutex::new(None);
 /// was built with (Android's `assets/rocx/trust.pem`, iOS's bundle's `trust.pem`). How many it read;
 /// none is an error.
 pub fn trust(pem: &[u8]) -> Result<usize, String> {
-    let certificates: Vec<CertificateDer<'static>> = CertificateDer::pem_slice_iter(pem).collect::<Result<_, _>>().map_err(|why| format!("not a PEM certificate: {why}"))?;
+    let certificates: Vec<CertificateDer<'static>> = CertificateDer::pem_slice_iter(pem)
+        .collect::<Result<_, _>>()
+        .map_err(|why| format!("not a PEM certificate: {why}"))?;
     if certificates.is_empty() {
-        return Err("no certificate in it (a PEM file's `-----BEGIN CERTIFICATE-----` block)".into());
+        return Err(
+            "no certificate in it (a PEM file's `-----BEGIN CERTIFICATE-----` block)".into()
+        );
     }
     // Each must be a certificate rustls can trust as a root.
     let mut roots = RootCertStore::empty();
     for each in &certificates {
-        roots.add(each.clone()).map_err(|why| format!("a certificate that can't be a root: {why}"))?;
+        roots
+            .add(each.clone())
+            .map_err(|why| format!("a certificate that can't be a root: {why}"))?;
     }
     let count = certificates.len();
     OWN.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).extend(certificates);
@@ -70,9 +78,15 @@ fn make(own: Vec<CertificateDer<'static>>) -> ClientConfig {
     let own = (!own.is_empty()).then(|| {
         let mut roots = RootCertStore::empty();
         roots.add_parsable_certificates(own);
-        WebPkiServerVerifier::builder_with_provider(Arc::new(roots), provider.clone()).build().map_err(|why| Error::General(format!("the app's own certificate authorities: {why}")))
+        WebPkiServerVerifier::builder_with_provider(Arc::new(roots), provider.clone())
+            .build()
+            .map_err(|why| Error::General(format!("the app's own certificate authorities: {why}")))
     });
-    let verifier = Verifier { platform: rustls_platform_verifier::Verifier::new(provider.clone()), own, provider: provider.clone() };
+    let verifier = Verifier {
+        platform: rustls_platform_verifier::Verifier::new(provider.clone()),
+        own,
+        provider: provider.clone(),
+    };
     let mut config = ClientConfig::builder_with_provider(provider)
         .with_safe_default_protocol_versions()
         .expect("rustls's default protocol versions")
@@ -93,7 +107,14 @@ struct Verifier {
 }
 
 impl Verifier {
-    fn platform(&self, end_entity: &CertificateDer<'_>, intermediates: &[CertificateDer<'_>], name: &ServerName<'_>, ocsp: &[u8], now: UnixTime) -> Result<ServerCertVerified, Error> {
+    fn platform(
+        &self,
+        end_entity: &CertificateDer<'_>,
+        intermediates: &[CertificateDer<'_>],
+        name: &ServerName<'_>,
+        ocsp: &[u8],
+        now: UnixTime,
+    ) -> Result<ServerCertVerified, Error> {
         #[cfg(target_os = "android")]
         if !android::ready() {
             // Without the app's context the verifier's JNI calls would fail (and its library panic).
@@ -107,29 +128,67 @@ impl Verifier {
 }
 
 impl ServerCertVerifier for Verifier {
-    fn verify_server_cert(&self, end_entity: &CertificateDer<'_>, intermediates: &[CertificateDer<'_>], name: &ServerName<'_>, ocsp: &[u8], now: UnixTime) -> Result<ServerCertVerified, Error> {
+    fn verify_server_cert(
+        &self,
+        end_entity: &CertificateDer<'_>,
+        intermediates: &[CertificateDer<'_>],
+        name: &ServerName<'_>,
+        ocsp: &[u8],
+        now: UnixTime,
+    ) -> Result<ServerCertVerified, Error> {
         let Some(own) = &self.own else {
             return self.platform(end_entity, intermediates, name, ocsp, now);
         };
         // The app's own first: no call into the platform for a certificate the app names itself.
-        let own = own.as_ref().map_err(Clone::clone).and_then(|own| own.verify_server_cert(end_entity, intermediates, name, ocsp, now));
+        let own = own
+            .as_ref()
+            .map_err(Clone::clone)
+            .and_then(|own| own.verify_server_cert(end_entity, intermediates, name, ocsp, now));
         let Err(own) = own else { return own };
         match self.platform(end_entity, intermediates, name, ocsp, now) {
             Ok(verified) => Ok(verified),
             // Neither knows who signed it: the phone's reason, which may say more (Apple's words).
-            Err(platform) if self.platform.is_ok() && matches!(own, Error::InvalidCertificate(CertificateError::UnknownIssuer)) => Err(platform),
+            Err(platform)
+                if self.platform.is_ok()
+                    && matches!(
+                        own,
+                        Error::InvalidCertificate(CertificateError::UnknownIssuer)
+                    ) =>
+            {
+                Err(platform)
+            }
             // One the app's own authority signed, wrong otherwise (another name, expired), or a phone
             // with no verifier of its own (a Linux without roots): the app's reason.
             Err(_) => Err(own),
         }
     }
 
-    fn verify_tls12_signature(&self, message: &[u8], cert: &CertificateDer<'_>, signed: &DigitallySignedStruct) -> Result<HandshakeSignatureValid, Error> {
-        rustls::crypto::verify_tls12_signature(message, cert, signed, &self.provider.signature_verification_algorithms)
+    fn verify_tls12_signature(
+        &self,
+        message: &[u8],
+        cert: &CertificateDer<'_>,
+        signed: &DigitallySignedStruct,
+    ) -> Result<HandshakeSignatureValid, Error> {
+        rustls::crypto::verify_tls12_signature(
+            message,
+            cert,
+            signed,
+            &self.provider.signature_verification_algorithms,
+        )
     }
 
-    fn verify_tls13_signature(&self, message: &[u8], cert: &CertificateDer<'_>, signed: &DigitallySignedStruct) -> Result<HandshakeSignatureValid, Error> {
-        rustls::crypto::verify_tls13_signature(message, cert, signed, &self.provider.signature_verification_algorithms)
+    fn verify_tls13_signature(
+        &self,
+        message: &[u8],
+        cert: &CertificateDer<'_>,
+        signed: &DigitallySignedStruct,
+    ) -> Result<HandshakeSignatureValid, Error> {
+        rustls::crypto::verify_tls13_signature(
+            message,
+            cert,
+            signed,
+            &self.provider.signature_verification_algorithms,
+        )
     }
 
     fn supported_verify_schemes(&self) -> Vec<SignatureScheme> {
@@ -140,7 +199,9 @@ impl ServerCertVerifier for Verifier {
 /// Why a TLS connection to `host` failed, in plain words: a refused certificate's reason first.
 pub fn said(error: &Error, host: &str) -> String {
     match error {
-        Error::InvalidCertificate(why) => format!("{host}'s certificate was refused: {}", refused(why)),
+        Error::InvalidCertificate(why) => {
+            format!("{host}'s certificate was refused: {}", refused(why))
+        }
         Error::AlertReceived(alert) => format!("{host} ended the TLS handshake ({alert:?})"),
         Error::NoApplicationProtocol => format!("{host} doesn't speak HTTP/1.1 over TLS"),
         other => format!("TLS with {host}: {other}"),
@@ -154,15 +215,20 @@ pub fn said_io(error: &std::io::Error, host: &str) -> (String, Option<String>) {
         Some(tls) => {
             let said = said(tls, host);
             let logged = match tls {
-                Error::InvalidCertificate(why) if unknown(why) => {
-                    Some(format!("{said}: to trust a private authority, install it on the phone, or build the app with `--trust ca.pem`"))
-                }
+                Error::InvalidCertificate(why) if unknown(why) => Some(format!(
+                    "{said}: to trust a private authority, install it on the phone, or build the app with `--trust ca.pem`"
+                )),
                 Error::InvalidCertificate(_) => Some(said.clone()),
                 _ => None,
             };
             (said, logged)
         }
-        None if error.kind() == std::io::ErrorKind::UnexpectedEof => (format!("TLS with {host}: the server closed the connection in the handshake (does it speak HTTPS on that port?)"), None),
+        None if error.kind() == std::io::ErrorKind::UnexpectedEof => (
+            format!(
+                "TLS with {host}: the server closed the connection in the handshake (does it speak HTTPS on that port?)"
+            ),
+            None,
+        ),
         None => (format!("TLS with {host}: {error}"), None),
     }
 }

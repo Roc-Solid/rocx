@@ -16,7 +16,8 @@ fn main() {
     let active = repo.join(".tools/roc-active");
     println!("cargo:rerun-if-changed={}", active.display());
     println!("cargo:rerun-if-env-changed=ROC");
-    let roc = if active.exists() { Some(active) } else { std::env::var("ROC").ok().map(PathBuf::from) };
+    let roc =
+        if active.exists() { Some(active) } else { std::env::var("ROC").ok().map(PathBuf::from) };
     let version = roc
         .and_then(|roc| std::process::Command::new(roc).arg("version").output().ok())
         .map(|out| String::from_utf8_lossy(&out.stdout).trim().to_string())

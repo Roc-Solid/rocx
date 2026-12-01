@@ -75,7 +75,12 @@ enum Order {
     /// The app's kinds of actor, as the platform starts: a message to any other is refused.
     Kinds(HashSet<String>),
     Send(Id, Letter),
-    After { timer: u64, to: Id, ms: u64, message: String },
+    After {
+        timer: u64,
+        to: Id,
+        ms: u64,
+        message: String,
+    },
     /// A timer's time has come.
     Fire(u64),
     Cancel(u64),
@@ -83,7 +88,11 @@ enum Order {
     Handled(u64),
     /// An actor has had nothing to do for `idle`, having been sent `handled` messages in its
     /// `life` (the router's count of the tasks it started, which tells an old one from a new).
-    Idle { id: Id, handled: u64, life: u64 },
+    Idle {
+        id: Id,
+        handled: u64,
+        life: u64,
+    },
 }
 
 static ROUTER: OnceLock<mpsc::UnboundedSender<Order>> = OnceLock::new();
@@ -93,7 +102,18 @@ static ROUTER: OnceLock<mpsc::UnboundedSender<Order>> = OnceLock::new();
 pub fn start(idle: Option<Duration>) {
     let (orders, inbox) = mpsc::unbounded_channel();
     if ROUTER.set(orders.clone()).is_ok() {
-        tokio::spawn(Router { kinds: HashSet::new(), awake: HashMap::new(), timers: HashMap::new(), fired: HashMap::new(), lives: 0, orders, idle }.route(inbox));
+        tokio::spawn(
+            Router {
+                kinds: HashSet::new(),
+                awake: HashMap::new(),
+                timers: HashMap::new(),
+                fired: HashMap::new(),
+                lives: 0,
+                orders,
+                idle,
+            }
+            .route(inbox),
+        );
     }
 }
 
@@ -119,8 +139,14 @@ pub fn ask(to: Id, message: String, waiting: Vec<Id>) -> Result<oneshot::Receive
 
 /// Sends `to` its message, answered by no one.
 pub fn tell(to: Id, message: String) {
-    if let Err(why) = order(Order::Send(to.clone(), Letter { message, answer: None, waiting: Vec::new(), timer: None })) {
-        logging::warn("rocx actor: a message not sent", &[("actor", to.kind.into()), ("key", to.key.into()), ("error", why.into())]);
+    if let Err(why) = order(Order::Send(
+        to.clone(),
+        Letter { message, answer: None, waiting: Vec::new(), timer: None },
+    )) {
+        logging::warn(
+            "rocx actor: a message not sent",
+            &[("actor", to.kind.into()), ("key", to.key.into()), ("error", why.into())],
+        );
     }
 }
 
@@ -176,7 +202,10 @@ impl Router {
                         tokio::time::sleep(Duration::from_millis(ms)).await;
                         let _ = orders.send(Order::Fire(timer));
                     });
-                    if let Some(replaced) = self.timers.insert(timer, Timer { to, message, sleeping: sleeping.abort_handle() }) {
+                    if let Some(replaced) = self
+                        .timers
+                        .insert(timer, Timer { to, message, sleeping: sleeping.abort_handle() })
+                    {
                         replaced.sleeping.abort();
                     }
                 }
@@ -184,7 +213,15 @@ impl Router {
                     if let Some(Timer { to, message, .. }) = self.timers.remove(&timer) {
                         let cancelled = Arc::new(AtomicBool::new(false));
                         self.fired.insert(timer, cancelled.clone());
-                        self.deliver(to, Letter { message, answer: None, waiting: Vec::new(), timer: Some(Fired { timer, cancelled }) });
+                        self.deliver(
+                            to,
+                            Letter {
+                                message,
+                                answer: None,
+                                waiting: Vec::new(),
+                                timer: Some(Fired { timer, cancelled }),
+                            },
+                        );
                     }
                 }
                 Order::Cancel(timer) => {
@@ -200,7 +237,11 @@ impl Router {
                 Order::Idle { id, handled, life } => {
                     // Nothing sent since it last looked: it goes, and its mailbox with it (its
                     // task sees the mailbox closed, and ends). Else the message on its way keeps it.
-                    if self.awake.get(&id).is_some_and(|awake| awake.life == life && awake.sent == handled) {
+                    if self
+                        .awake
+                        .get(&id)
+                        .is_some_and(|awake| awake.life == life && awake.sent == handled)
+                    {
                         self.awake.remove(&id);
                     }
                 }
@@ -211,7 +252,10 @@ impl Router {
     /// Puts `letter` in the mailbox of `to`, waking it if it sleeps.
     fn deliver(&mut self, to: Id, letter: Letter) {
         if !self.kinds.contains(&to.kind) {
-            let why = format!("no kind of actor is called {}: the app defines none (`Actor.define`)", to.kind);
+            let why = format!(
+                "no kind of actor is called {}: the app defines none (`Actor.define`)",
+                to.kind
+            );
             failed(&to, &why);
             if let Some(answer) = letter.answer {
                 let _ = answer.send(Err(why));
@@ -231,8 +275,18 @@ impl Router {
                 None => {
                     self.lives += 1;
                     let (mailbox, letters) = mpsc::unbounded_channel();
-                    tokio::spawn(live(to.clone(), self.lives, letters, self.orders.clone(), self.idle));
-                    self.awake.entry(to.clone()).or_insert(Awake { mailbox, sent: 0, life: self.lives })
+                    tokio::spawn(live(
+                        to.clone(),
+                        self.lives,
+                        letters,
+                        self.orders.clone(),
+                        self.idle,
+                    ));
+                    self.awake.entry(to.clone()).or_insert(Awake {
+                        mailbox,
+                        sent: 0,
+                        life: self.lives,
+                    })
                 }
             };
             match awake.mailbox.send(letter) {
@@ -251,7 +305,13 @@ impl Router {
 
 /// An actor, awake: its turns, one message at a time, until the router lets it go. `kept` is its
 /// state as its last turn left it (JSON; none until a turn has read it).
-async fn live(id: Id, life: u64, mut letters: mpsc::UnboundedReceiver<Letter>, router: mpsc::UnboundedSender<Order>, idle: Option<Duration>) {
+async fn live(
+    id: Id,
+    life: u64,
+    mut letters: mpsc::UnboundedReceiver<Letter>,
+    router: mpsc::UnboundedSender<Order>,
+    idle: Option<Duration>,
+) {
     let mut kept: Option<String> = None;
     let mut handled = 0u64;
     // Let go only when its state is kept in the database, which the platform's start opened.
@@ -270,7 +330,10 @@ async fn live(id: Id, life: u64, mut letters: mpsc::UnboundedReceiver<Letter>, r
         let Some(Letter { message, answer, waiting, timer }) = next else { return };
         handled += 1;
         if answer.as_ref().is_some_and(|answer| answer.is_closed()) {
-            logging::warn("rocx actor: a message dropped: its asker had given up", &[("actor", id.kind.clone().into()), ("key", id.key.clone().into())]);
+            logging::warn(
+                "rocx actor: a message dropped: its asker had given up",
+                &[("actor", id.kind.clone().into()), ("key", id.key.clone().into())],
+            );
             continue;
         }
         // A timer cancelled after it fired, before its turn: its message is dropped (its row went
@@ -316,13 +379,25 @@ async fn forget(timer: u64) {
     if crate::db::flavor().is_none() {
         return;
     }
-    let forgotten = coroutine::run(move || hosted::forget_timer(timer)).await.unwrap_or_else(|_| Err("the host panicked".to_string()));
+    let forgotten = coroutine::run(move || hosted::forget_timer(timer))
+        .await
+        .unwrap_or_else(|_| Err("the host panicked".to_string()));
     if let Err(why) = forgotten {
-        logging::error("rocx actor: a timer's row couldn't be deleted: it is told again after a restart", &[("timer", timer.to_string().into()), ("error", why.into())]);
+        logging::error(
+            "rocx actor: a timer's row couldn't be deleted: it is told again after a restart",
+            &[("timer", timer.to_string().into()), ("error", why.into())],
+        );
     }
 }
 
 /// A message an actor didn't handle, logged.
 fn failed(id: &Id, why: &str) {
-    logging::error("rocx actor: a message failed", &[("actor", id.kind.clone().into()), ("key", id.key.clone().into()), ("error", why.to_string().into())]);
+    logging::error(
+        "rocx actor: a message failed",
+        &[
+            ("actor", id.kind.clone().into()),
+            ("key", id.key.clone().into()),
+            ("error", why.to_string().into()),
+        ],
+    );
 }

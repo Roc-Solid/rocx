@@ -67,7 +67,10 @@ impl Easing {
                 match &text[..open] {
                     "cubic-bezier" => {
                         let n: Vec<f64> = args.iter().filter_map(|arg| arg.parse().ok()).collect();
-                        if n.len() != 4 || !(0.0..=1.0).contains(&n[0]) || !(0.0..=1.0).contains(&n[2]) {
+                        if n.len() != 4
+                            || !(0.0..=1.0).contains(&n[0])
+                            || !(0.0..=1.0).contains(&n[2])
+                        {
                             return None;
                         }
                         Easing::Cubic([n[0], n[1], n[2], n[3]])
@@ -141,7 +144,11 @@ fn linear_points(args: &[&str]) -> Option<Vec<(f64, f64)>> {
     for arg in args {
         let words: Vec<&str> = arg.split_whitespace().collect();
         let value: f64 = words.first()?.parse().ok()?;
-        let places: Vec<f64> = words[1..].iter().filter_map(|word| word.strip_suffix('%')?.parse::<f64>().ok()).map(|p| p / 100.0).collect();
+        let places: Vec<f64> = words[1..]
+            .iter()
+            .filter_map(|word| word.strip_suffix('%')?.parse::<f64>().ok())
+            .map(|p| p / 100.0)
+            .collect();
         if places.is_empty() {
             points.push((None, value));
         }
@@ -198,11 +205,23 @@ fn cubic([x1, y1, x2, y2]: [f64; 4], x: f64) -> f64 {
     let sample_y = |t: f64| ((ay * t + by) * t + cy) * t;
     let slope_x = |t: f64| (3.0 * ax * t + 2.0 * bx) * t + cx;
     if x <= 0.0 {
-        let start = if x1 > 0.0 { y1 / x1 } else if y1 == 0.0 && x2 > 0.0 { y2 / x2 } else { 0.0 };
+        let start = if x1 > 0.0 {
+            y1 / x1
+        } else if y1 == 0.0 && x2 > 0.0 {
+            y2 / x2
+        } else {
+            0.0
+        };
         return start * x;
     }
     if x >= 1.0 {
-        let end = if x2 < 1.0 { (y2 - 1.0) / (x2 - 1.0) } else if x2 == 1.0 && y2 == 1.0 && x1 < 1.0 { (y1 - 1.0) / (x1 - 1.0) } else { 0.0 };
+        let end = if x2 < 1.0 {
+            (y2 - 1.0) / (x2 - 1.0)
+        } else if x2 == 1.0 && y2 == 1.0 && x1 < 1.0 {
+            (y1 - 1.0) / (x1 - 1.0)
+        } else {
+            0.0
+        };
         return 1.0 + end * (x - 1.0);
     }
     const EPSILON: f64 = 1e-7;
@@ -281,7 +300,14 @@ pub struct Timing {
 
 impl Timing {
     pub fn once(duration: f64, delay: f64, easing: Easing, fill: Fill) -> Timing {
-        Timing { duration: duration.max(0.0), delay, iterations: 1.0, direction: Direction::Normal, fill, easing }
+        Timing {
+            duration: duration.max(0.0),
+            delay,
+            iterations: 1.0,
+            direction: Direction::Normal,
+            fill,
+            easing,
+        }
     }
 
     /// When it is over: its delay and every iteration (infinite for an endless one).
@@ -290,7 +316,11 @@ impl Timing {
     }
 
     fn active(&self) -> f64 {
-        if self.iterations.is_infinite() { f64::INFINITY } else { self.duration * self.iterations.max(0.0) }
+        if self.iterations.is_infinite() {
+            f64::INFINITY
+        } else {
+            self.duration * self.iterations.max(0.0)
+        }
     }
 
     /// Its eased progress through an iteration at `t` ms after it started (its delay counted), or
@@ -311,13 +341,21 @@ impl Timing {
         } else {
             (t - self.delay, false)
         };
-        let overall = if self.duration <= 0.0 { if after || t >= self.delay { self.iterations } else { 0.0 } } else { active_time / self.duration };
+        let overall = if self.duration <= 0.0 {
+            if after || t >= self.delay { self.iterations } else { 0.0 }
+        } else {
+            active_time / self.duration
+        };
         if overall.is_infinite() {
             // An endless one is never after: unreachable, but kept sane.
             return Some(self.easing.at(1.0));
         }
         let mut simple = overall % 1.0;
-        if simple == 0.0 && (after || (t >= self.delay && self.duration <= 0.0)) && self.iterations != 0.0 && overall > 0.0 {
+        if simple == 0.0
+            && (after || (t >= self.delay && self.duration <= 0.0))
+            && self.iterations != 0.0
+            && overall > 0.0
+        {
             simple = 1.0;
         }
         let iteration = if simple == 1.0 { overall.floor() - 1.0 } else { overall.floor() };
@@ -344,7 +382,10 @@ pub fn time(word: &str) -> Option<f64> {
 // ---- Looks ----
 
 /// What of a view's look moves: the projection's own properties (native.rs's `paint`), and its frame.
-pub const KEYS: [&str; 7] = ["style.opacity", "style.transform", "style.background", "style.color", "style.border", "style.shadow", "style.ring"];
+pub const KEYS: [&str; 7] = [
+    "style.opacity", "style.transform", "style.background", "style.color", "style.border",
+    "style.shadow", "style.ring",
+];
 
 /// The frame's key: a view's place and size in its parent (`MOVE` while it moves, D-142).
 pub const FRAME: &str = "frame";
@@ -367,34 +408,70 @@ impl Look {
     /// A property's value as the projection writes it (`""`: none, as the view has without it).
     /// `frame` is the view's frame, for a transform's origin when it has none.
     pub fn parse(key: &str, text: &str, frame: [f32; 4]) -> Option<Look> {
-        let numbers = |text: &str| -> Vec<f32> { text.split_whitespace().filter_map(|word| word.parse().ok()).collect() };
-        let colour = |word: Option<&str>| -> Argb { word.and_then(|word| u32::from_str_radix(word.trim_start_matches('#'), 16).ok()).unwrap_or(0) };
+        let numbers = |text: &str| -> Vec<f32> {
+            text.split_whitespace().filter_map(|word| word.parse().ok()).collect()
+        };
+        let colour = |word: Option<&str>| -> Argb {
+            word.and_then(|word| u32::from_str_radix(word.trim_start_matches('#'), 16).ok())
+                .unwrap_or(0)
+        };
         let words: Vec<&str> = text.split_whitespace().collect();
         Some(match key {
             "style.opacity" => Look::Number(text.trim().parse().unwrap_or(1.0)),
             "style.transform" => {
                 let n = numbers(text);
-                if n.len() == 7 { Look::Transform([n[0], n[1], n[2], n[3], n[4]], [n[5], n[6]]) } else { Look::Transform([0.0, 0.0, 1.0, 1.0, 0.0], [frame[2] / 2.0, frame[3] / 2.0]) }
+                if n.len() == 7 {
+                    Look::Transform([n[0], n[1], n[2], n[3], n[4]], [n[5], n[6]])
+                } else {
+                    Look::Transform([0.0, 0.0, 1.0, 1.0, 0.0], [frame[2] / 2.0, frame[3] / 2.0])
+                }
             }
-            "style.background" | "style.color" => Look::Colour(if text.is_empty() { 0 } else { colour(Some(text)) }),
+            "style.background" | "style.color" => {
+                Look::Colour(if text.is_empty() { 0 } else { colour(Some(text)) })
+            }
             "style.border" => {
                 if words.len() == 8 {
                     let n = numbers(&words[..4].join(" "));
-                    Look::Border([n.first().copied().unwrap_or(0.0), n.get(1).copied().unwrap_or(0.0), n.get(2).copied().unwrap_or(0.0), n.get(3).copied().unwrap_or(0.0)], [colour(words.get(4).copied()), colour(words.get(5).copied()), colour(words.get(6).copied()), colour(words.get(7).copied())])
+                    Look::Border(
+                        [
+                            n.first().copied().unwrap_or(0.0),
+                            n.get(1).copied().unwrap_or(0.0),
+                            n.get(2).copied().unwrap_or(0.0),
+                            n.get(3).copied().unwrap_or(0.0),
+                        ],
+                        [
+                            colour(words.get(4).copied()),
+                            colour(words.get(5).copied()),
+                            colour(words.get(6).copied()),
+                            colour(words.get(7).copied()),
+                        ],
+                    )
                 } else {
                     Look::Border([0.0; 4], [0; 4])
                 }
             }
             "style.shadow" => {
                 let n = numbers(&words.iter().take(4).copied().collect::<Vec<_>>().join(" "));
-                if words.len() == 5 && n.len() == 4 { Look::Shadow([n[0], n[1], n[2], n[3]], colour(words.get(4).copied())) } else { Look::Shadow([0.0; 4], 0) }
+                if words.len() == 5 && n.len() == 4 {
+                    Look::Shadow([n[0], n[1], n[2], n[3]], colour(words.get(4).copied()))
+                } else {
+                    Look::Shadow([0.0; 4], 0)
+                }
             }
             "style.ring" => {
-                if words.len() == 2 { Look::Ring(words[0].parse().unwrap_or(0.0), colour(words.get(1).copied())) } else { Look::Ring(0.0, 0) }
+                if words.len() == 2 {
+                    Look::Ring(words[0].parse().unwrap_or(0.0), colour(words.get(1).copied()))
+                } else {
+                    Look::Ring(0.0, 0)
+                }
             }
             FRAME => {
                 let n = numbers(text);
-                if n.len() == 4 { Look::Frame([n[0], n[1], n[2], n[3]]) } else { Look::Frame(frame) }
+                if n.len() == 4 {
+                    Look::Frame([n[0], n[1], n[2], n[3]])
+                } else {
+                    Look::Frame(frame)
+                }
             }
             _ => return None,
         })
@@ -408,10 +485,31 @@ impl Look {
         };
         match self {
             Look::Number(value) => n(*value),
-            Look::Transform(t, origin) => format!("{} {} {} {} {} {} {}", n(t[0]), n(t[1]), n(t[2]), n(t[3]), n(t[4]), n(origin[0]), n(origin[1])),
+            Look::Transform(t, origin) => format!(
+                "{} {} {} {} {} {} {}",
+                n(t[0]),
+                n(t[1]),
+                n(t[2]),
+                n(t[3]),
+                n(t[4]),
+                n(origin[0]),
+                n(origin[1])
+            ),
             Look::Colour(colour) => values::argb(*colour),
-            Look::Border(widths, colours) => format!("{} {} {} {} {} {} {} {}", n(widths[0]), n(widths[1]), n(widths[2]), n(widths[3]), values::argb(colours[0]), values::argb(colours[1]), values::argb(colours[2]), values::argb(colours[3])),
-            Look::Shadow(s, colour) => format!("{} {} {} {} {}", n(s[0]), n(s[1]), n(s[2]), n(s[3]), values::argb(*colour)),
+            Look::Border(widths, colours) => format!(
+                "{} {} {} {} {} {} {} {}",
+                n(widths[0]),
+                n(widths[1]),
+                n(widths[2]),
+                n(widths[3]),
+                values::argb(colours[0]),
+                values::argb(colours[1]),
+                values::argb(colours[2]),
+                values::argb(colours[3])
+            ),
+            Look::Shadow(s, colour) => {
+                format!("{} {} {} {} {}", n(s[0]), n(s[1]), n(s[2]), n(s[3]), values::argb(*colour))
+            }
             Look::Ring(width, colour) => format!("{} {}", n(*width), values::argb(*colour)),
             Look::Frame(f) => format!("{} {} {} {}", f[0], f[1], f[2], f[3]),
         }
@@ -425,12 +523,24 @@ impl Look {
         match (self, other) {
             (Look::Number(a), Look::Number(b)) => Look::Number(mix(*a, *b)),
             // About the end's origin, or the start's when the end is no transform at all.
-            (Look::Transform(a, from), Look::Transform(b, to)) => Look::Transform(std::array::from_fn(|i| mix(a[i], b[i])), if *b == [0.0, 0.0, 1.0, 1.0, 0.0] { *from } else { *to }),
+            (Look::Transform(a, from), Look::Transform(b, to)) => Look::Transform(
+                std::array::from_fn(|i| mix(a[i], b[i])),
+                if *b == [0.0, 0.0, 1.0, 1.0, 0.0] { *from } else { *to },
+            ),
             (Look::Colour(a), Look::Colour(b)) => Look::Colour(mix_colour(*a, *b, t)),
-            (Look::Border(wa, ca), Look::Border(wb, cb)) => Look::Border(std::array::from_fn(|i| mix(wa[i], wb[i])), std::array::from_fn(|i| mix_colour(ca[i], cb[i], t))),
-            (Look::Shadow(a, ca), Look::Shadow(b, cb)) => Look::Shadow(std::array::from_fn(|i| mix(a[i], b[i])), mix_colour(*ca, *cb, t)),
-            (Look::Ring(a, ca), Look::Ring(b, cb)) => Look::Ring(mix(*a, *b), mix_colour(*ca, *cb, t)),
-            (Look::Frame(a), Look::Frame(b)) => Look::Frame(std::array::from_fn(|i| mix(a[i], b[i]))),
+            (Look::Border(wa, ca), Look::Border(wb, cb)) => Look::Border(
+                std::array::from_fn(|i| mix(wa[i], wb[i])),
+                std::array::from_fn(|i| mix_colour(ca[i], cb[i], t)),
+            ),
+            (Look::Shadow(a, ca), Look::Shadow(b, cb)) => {
+                Look::Shadow(std::array::from_fn(|i| mix(a[i], b[i])), mix_colour(*ca, *cb, t))
+            }
+            (Look::Ring(a, ca), Look::Ring(b, cb)) => {
+                Look::Ring(mix(*a, *b), mix_colour(*ca, *cb, t))
+            }
+            (Look::Frame(a), Look::Frame(b)) => {
+                Look::Frame(std::array::from_fn(|i| mix(a[i], b[i])))
+            }
             // Looks of two kinds don't mix: CSS's discrete step, at half way.
             (a, b) => {
                 if t < 0.5 {
@@ -513,7 +623,13 @@ impl Track {
 
     /// Its value at eased progress `p`, over `under` (what is under it).
     fn at(&self, p: f64, under: &Look, frame: [f32; 4]) -> Look {
-        let value = |keyframe: &Keyframe| keyframe.look.as_deref().and_then(|text| Look::parse(&self.key, text, frame)).unwrap_or_else(|| under.clone());
+        let value = |keyframe: &Keyframe| {
+            keyframe
+                .look
+                .as_deref()
+                .and_then(|text| Look::parse(&self.key, text, frame))
+                .unwrap_or_else(|| under.clone())
+        };
         let frames = &self.frames;
         // The segment `p` is in (the first or last one when it overshoots).
         let mut at = 0;
@@ -605,7 +721,12 @@ impl Motion {
     /// Whether an animation moves this key of this view (the projection sends it no value of its
     /// own then: the animation's goes, over it).
     pub fn drives(&self, view: u64, key: &str) -> bool {
-        self.running.get(&view).is_some_and(|list| list.iter().any(|animation| animation.tracks.iter().any(|track| track.key == key) || (key == "style.transform" && matches!(animation.kind, Kind::Glide(_)))))
+        self.running.get(&view).is_some_and(|list| {
+            list.iter().any(|animation| {
+                animation.tracks.iter().any(|track| track.key == key)
+                    || (key == "style.transform" && matches!(animation.kind, Kind::Glide(_)))
+            })
+        })
     }
 
     /// What is shown now of a key an animation moves (its last value sent).
@@ -644,7 +765,8 @@ impl Motion {
         let list = self.running.entry(view).or_default();
         let mut released = Vec::new();
         list.retain(|running| {
-            let keeps = !matches!(&running.kind, Kind::Css(..)) || declared.iter().any(|wanted| wanted.kind == running.kind);
+            let keeps = !matches!(&running.kind, Kind::Css(..))
+                || declared.iter().any(|wanted| wanted.kind == running.kind);
             if !keeps {
                 released.extend(keys_moved(running).into_iter().map(|key| (view, key)));
             }
@@ -685,7 +807,14 @@ impl Motion {
     /// A view is gone: what moved it stops (an out-transition's part is said over).
     pub fn forget(&mut self, view: u64) -> Vec<u64> {
         self.shown.retain(|(id, _), _| *id != view);
-        self.running.remove(&view).unwrap_or_default().into_iter().filter_map(|animation| if let Kind::Out(token) = animation.kind { Some(token) } else { None }).collect()
+        self.running
+            .remove(&view)
+            .unwrap_or_default()
+            .into_iter()
+            .filter_map(
+                |animation| if let Kind::Out(token) = animation.kind { Some(token) } else { None },
+            )
+            .collect()
     }
 
     /// Stops what is running of a kind on a view (a glide's pair, its out-transition over at once).
@@ -706,14 +835,21 @@ impl Motion {
     /// Whether anything is still to move (the display's frames are wanted).
     pub fn moving(&self) -> bool {
         let now = self.clock;
-        self.running.values().flatten().any(|animation| animation.paused_at.is_none() && (animation.start.is_none() || !animation.over(now)))
+        self.running.values().flatten().any(|animation| {
+            animation.paused_at.is_none() && (animation.start.is_none() || !animation.over(now))
+        })
     }
 
     /// Every moving view's looks at `now` (the display's clock), as `(view, key, value)` for what
     /// changed since last sent; each key no animation moves any more back to the view's own
     /// (`under`: its value as the projection has it, and the view's frame). With `start`, animations
     /// waiting for their first frame start now; without (a render), they show their start.
-    pub fn frame(&mut self, now: f64, start: bool, under: &dyn Fn(u64, &str) -> (Option<String>, [f32; 4])) -> Frame {
+    pub fn frame(
+        &mut self,
+        now: f64,
+        start: bool,
+        under: &dyn Fn(u64, &str) -> (Option<String>, [f32; 4]),
+    ) -> Frame {
         if start {
             self.clock = now;
         }
@@ -752,20 +888,27 @@ impl Motion {
                         keys.push(track.key.clone());
                     }
                 }
-                if matches!(animation.kind, Kind::Glide(_)) && !keys.iter().any(|key| key == "style.transform") {
+                if matches!(animation.kind, Kind::Glide(_))
+                    && !keys.iter().any(|key| key == "style.transform")
+                {
                     keys.push("style.transform".into());
                 }
             }
             for key in &keys {
                 let (own, frame) = under(view, key);
-                let Some(mut look) = Look::parse(key, own.as_deref().unwrap_or(""), frame) else { continue };
+                let Some(mut look) = Look::parse(key, own.as_deref().unwrap_or(""), frame) else {
+                    continue;
+                };
                 let mut moved = false;
                 for animation in list.iter() {
                     let Some(p) = animation.timing.progress(animation.local(now)) else { continue };
                     if let Kind::Glide([dx, dy, sx, sy]) = animation.kind {
                         if let Look::Transform(t, origin) = &mut look {
                             // FLIP: from where it was (dx, dy away, sx and sy its size) to its place.
-                            let (gx, gy) = (1.0 + (sx - 1.0) * (1.0 - p as f32), 1.0 + (sy - 1.0) * (1.0 - p as f32));
+                            let (gx, gy) = (
+                                1.0 + (sx - 1.0) * (1.0 - p as f32),
+                                1.0 + (sy - 1.0) * (1.0 - p as f32),
+                            );
                             t[0] += (dx - origin[0] * (1.0 - sx)) * (1.0 - p as f32);
                             t[1] += (dy - origin[1] * (1.0 - sy)) * (1.0 - p as f32);
                             t[2] *= gx;
@@ -798,12 +941,17 @@ impl Motion {
                         animation.said = true;
                         match &animation.kind {
                             Kind::Out(token) => out.ended.push(*token),
-                            Kind::Css(name, _) => out.events.push((view, "animationend", name.clone())),
-                            Kind::Transition(key) => out.events.push((view, "transitionend", key.clone())),
+                            Kind::Css(name, _) => {
+                                out.events.push((view, "animationend", name.clone()))
+                            }
+                            Kind::Transition(key) => {
+                                out.events.push((view, "transitionend", key.clone()))
+                            }
                             _ => {}
                         }
                     }
-                    let holds = animation.timing.fill.forwards() && matches!(animation.kind, Kind::Css(..) | Kind::Out(_));
+                    let holds = animation.timing.fill.forwards()
+                        && matches!(animation.kind, Kind::Css(..) | Kind::Out(_));
                     if !holds {
                         gone_keys.extend(animation.tracks.iter().map(|track| track.key.clone()));
                         if matches!(animation.kind, Kind::Glide(_)) {
@@ -813,7 +961,11 @@ impl Motion {
                     holds
                 });
                 for key in gone_keys {
-                    let still = list.iter().any(|animation| animation.tracks.iter().any(|track| track.key == key) || (key == "style.transform" && matches!(animation.kind, Kind::Glide(_))));
+                    let still = list.iter().any(|animation| {
+                        animation.tracks.iter().any(|track| track.key == key)
+                            || (key == "style.transform"
+                                && matches!(animation.kind, Kind::Glide(_)))
+                    });
                     if still {
                         continue;
                     }
@@ -846,10 +998,20 @@ fn keys_moved(animation: &Animation) -> Vec<String> {
 
 /// `transition`'s longhands (css.rs expands the shorthand into them) as each property's timing:
 /// `[(property, timing)]`, the property as CSS names it (`all`, `opacity`, `background-color`…).
-pub fn transitions(property: Option<&str>, duration: Option<&str>, easing: Option<&str>, delay: Option<&str>) -> Vec<(String, Timing)> {
-    let list = |value: Option<&str>| -> Vec<String> { value.map(|value| values::split(value, Some(','))).unwrap_or_default() };
-    let (properties, durations, easings, delays) = (list(property), list(duration), list(easing), list(delay));
-    let pick = |list: &Vec<String>, at: usize| -> Option<String> { if list.is_empty() { None } else { Some(list[at % list.len()].clone()) } };
+pub fn transitions(
+    property: Option<&str>,
+    duration: Option<&str>,
+    easing: Option<&str>,
+    delay: Option<&str>,
+) -> Vec<(String, Timing)> {
+    let list = |value: Option<&str>| -> Vec<String> {
+        value.map(|value| values::split(value, Some(','))).unwrap_or_default()
+    };
+    let (properties, durations, easings, delays) =
+        (list(property), list(duration), list(easing), list(delay));
+    let pick = |list: &Vec<String>, at: usize| -> Option<String> {
+        if list.is_empty() { None } else { Some(list[at % list.len()].clone()) }
+    };
     let mut out = Vec::new();
     for (at, name) in properties.iter().enumerate() {
         let name = name.trim().to_ascii_lowercase();
@@ -871,14 +1033,33 @@ pub fn transitions(property: Option<&str>, duration: Option<&str>, easing: Optio
 /// The keys a CSS property moves (`all` every one; the box's size and place its frame).
 pub fn keys_of(property: &str) -> &'static [&'static str] {
     match property {
-        "all" => &["style.opacity", "style.transform", "style.background", "style.color", "style.border", "style.shadow", "style.ring", FRAME],
+        "all" => &[
+            "style.opacity", "style.transform", "style.background", "style.color", "style.border",
+            "style.shadow", "style.ring", FRAME,
+        ],
         "opacity" => &["style.opacity"],
         "transform" | "translate" | "scale" | "rotate" | "transform-origin" => &["style.transform"],
         "background" | "background-color" => &["style.background"],
         "color" => &["style.color"],
         "box-shadow" => &["style.shadow", "style.ring"],
-        "border" | "border-color" | "border-width" | "border-top" | "border-right" | "border-bottom" | "border-left" | "border-top-color" | "border-right-color" | "border-bottom-color" | "border-left-color" | "border-top-width" | "border-right-width" | "border-bottom-width" | "border-left-width" => &["style.border"],
-        "width" | "height" | "inset" | "top" | "left" | "right" | "bottom" | "min-width" | "max-width" | "min-height" | "max-height" | "flex-basis" | "inline-size" | "block-size" => &[FRAME],
+        "border"
+        | "border-color"
+        | "border-width"
+        | "border-top"
+        | "border-right"
+        | "border-bottom"
+        | "border-left"
+        | "border-top-color"
+        | "border-right-color"
+        | "border-bottom-color"
+        | "border-left-color"
+        | "border-top-width"
+        | "border-right-width"
+        | "border-bottom-width"
+        | "border-left-width" => &["style.border"],
+        "width" | "height" | "inset" | "top" | "left" | "right" | "bottom" | "min-width"
+        | "max-width" | "min-height" | "max-height" | "flex-basis" | "inline-size"
+        | "block-size" => &[FRAME],
         _ => &[],
     }
 }
@@ -895,10 +1076,22 @@ pub struct Named {
 
 /// `animation`'s longhands as the animations they name, in order.
 pub fn animations(get: &dyn Fn(&str) -> Option<String>) -> Vec<Named> {
-    let list = |name: &str| -> Vec<String> { get(name).map(|value| values::split(&value, Some(','))).unwrap_or_default() };
+    let list = |name: &str| -> Vec<String> {
+        get(name).map(|value| values::split(&value, Some(','))).unwrap_or_default()
+    };
     let names = list("animation-name");
-    let (durations, easings, delays, counts, directions, fills, states) = (list("animation-duration"), list("animation-timing-function"), list("animation-delay"), list("animation-iteration-count"), list("animation-direction"), list("animation-fill-mode"), list("animation-play-state"));
-    let pick = |list: &Vec<String>, at: usize| -> Option<String> { if list.is_empty() { None } else { Some(list[at % list.len()].trim().to_ascii_lowercase()) } };
+    let (durations, easings, delays, counts, directions, fills, states) = (
+        list("animation-duration"),
+        list("animation-timing-function"),
+        list("animation-delay"),
+        list("animation-iteration-count"),
+        list("animation-direction"),
+        list("animation-fill-mode"),
+        list("animation-play-state"),
+    );
+    let pick = |list: &Vec<String>, at: usize| -> Option<String> {
+        if list.is_empty() { None } else { Some(list[at % list.len()].trim().to_ascii_lowercase()) }
+    };
     let mut out = Vec::new();
     for (at, name) in names.iter().enumerate() {
         let name = name.trim().trim_matches(|c| c == '"' || c == '\'');
@@ -926,7 +1119,12 @@ pub fn animations(get: &dyn Fn(&str) -> Option<String>) -> Vec<Named> {
         };
         let easing = pick(&easings, at).and_then(|e| Easing::parse(&e)).unwrap_or(Easing::EASE);
         let paused = pick(&states, at).as_deref() == Some("paused");
-        out.push(Named { name: name.to_string(), timing: Timing { duration, delay, iterations, direction, fill, easing: Easing::Linear }, easing, paused });
+        out.push(Named {
+            name: name.to_string(),
+            timing: Timing { duration, delay, iterations, direction, fill, easing: Easing::Linear },
+            easing,
+            paused,
+        });
     }
     out
 }
@@ -936,11 +1134,21 @@ pub fn animations(get: &dyn Fn(&str) -> Option<String>) -> Vec<Named> {
 pub fn expand(name: &str, value: &str) -> Vec<(String, String)> {
     let animation = name == "animation";
     let longhands: &[&str] = if animation {
-        &["animation-name", "animation-duration", "animation-timing-function", "animation-delay", "animation-iteration-count", "animation-direction", "animation-fill-mode", "animation-play-state"]
+        &[
+            "animation-name", "animation-duration", "animation-timing-function", "animation-delay",
+            "animation-iteration-count", "animation-direction", "animation-fill-mode",
+            "animation-play-state",
+        ]
     } else {
-        &["transition-property", "transition-duration", "transition-timing-function", "transition-delay"]
+        &[
+            "transition-property", "transition-duration", "transition-timing-function",
+            "transition-delay",
+        ]
     };
-    if matches!(value.trim().to_ascii_lowercase().as_str(), "inherit" | "initial" | "unset" | "revert" | "revert-layer") {
+    if matches!(
+        value.trim().to_ascii_lowercase().as_str(),
+        "inherit" | "initial" | "unset" | "revert" | "revert-layer"
+    ) {
         return longhands.iter().map(|long| (long.to_string(), value.trim().to_string())).collect();
     }
     let mut columns: Vec<Vec<String>> = vec![Vec::new(); longhands.len()];
@@ -955,11 +1163,23 @@ pub fn expand(name: &str, value: &str) -> Vec<(String, String)> {
                 cells[2] = Some(lower);
             } else if animation && (lower == "infinite" || lower.parse::<f64>().is_ok()) {
                 cells[4] = Some(lower);
-            } else if animation && matches!(lower.as_str(), "normal" | "reverse" | "alternate" | "alternate-reverse") && cells[5].is_none() {
+            } else if animation
+                && matches!(
+                    lower.as_str(),
+                    "normal" | "reverse" | "alternate" | "alternate-reverse"
+                )
+                && cells[5].is_none()
+            {
                 cells[5] = Some(lower);
-            } else if animation && matches!(lower.as_str(), "none" | "forwards" | "backwards" | "both") && cells[6].is_none() {
+            } else if animation
+                && matches!(lower.as_str(), "none" | "forwards" | "backwards" | "both")
+                && cells[6].is_none()
+            {
                 cells[6] = Some(lower);
-            } else if animation && matches!(lower.as_str(), "running" | "paused") && cells[7].is_none() {
+            } else if animation
+                && matches!(lower.as_str(), "running" | "paused")
+                && cells[7].is_none()
+            {
                 cells[7] = Some(lower);
             } else if !animation && matches!(lower.as_str(), "allow-discrete" | "normal") {
                 // `transition-behavior`'s: nothing a phone does.
@@ -970,12 +1190,20 @@ pub fn expand(name: &str, value: &str) -> Vec<(String, String)> {
         }
         cells[1] = times.first().cloned();
         cells[3] = times.get(1).cloned();
-        let defaults: &[&str] = if animation { &["none", "0s", "ease", "0s", "1", "normal", "none", "running"] } else { &["all", "0s", "ease", "0s"] };
+        let defaults: &[&str] = if animation {
+            &["none", "0s", "ease", "0s", "1", "normal", "none", "running"]
+        } else {
+            &["all", "0s", "ease", "0s"]
+        };
         for (at, cell) in cells.into_iter().enumerate() {
             columns[at].push(cell.unwrap_or_else(|| defaults[at].to_string()));
         }
     }
-    longhands.iter().zip(columns).map(|(long, column)| (long.to_string(), column.join(", "))).collect()
+    longhands
+        .iter()
+        .zip(columns)
+        .map(|(long, column)| (long.to_string(), column.join(", ")))
+        .collect()
 }
 
 #[cfg(test)]
@@ -1027,18 +1255,39 @@ mod tests {
 
     #[test]
     fn timing_follows_web_animations() {
-        let timing = Timing { duration: 1000.0, delay: 200.0, iterations: 2.0, direction: Direction::Alternate, fill: Fill::None, easing: Easing::Linear };
+        let timing = Timing {
+            duration: 1000.0,
+            delay: 200.0,
+            iterations: 2.0,
+            direction: Direction::Alternate,
+            fill: Fill::None,
+            easing: Easing::Linear,
+        };
         assert_eq!(timing.progress(100.0), None, "before its delay, not filling backwards");
         assert!(close(timing.progress(450.0).unwrap(), 0.25));
-        assert!(close(timing.progress(1450.0).unwrap(), 0.75), "the second iteration runs backwards");
+        assert!(
+            close(timing.progress(1450.0).unwrap(), 0.75),
+            "the second iteration runs backwards"
+        );
         assert_eq!(timing.progress(2200.0), None, "over, not filling forwards");
         let held = Timing { fill: Fill::Both, ..timing.clone() };
         assert!(close(held.progress(0.0).unwrap(), 0.0));
-        assert!(close(held.progress(5000.0).unwrap(), 0.0), "an even count of alternate iterations ends where it started");
-        let once = Timing { iterations: 1.0, direction: Direction::Normal, fill: Fill::Forwards, ..timing.clone() };
+        assert!(
+            close(held.progress(5000.0).unwrap(), 0.0),
+            "an even count of alternate iterations ends where it started"
+        );
+        let once = Timing {
+            iterations: 1.0,
+            direction: Direction::Normal,
+            fill: Fill::Forwards,
+            ..timing.clone()
+        };
         assert!(close(once.progress(1200.0).unwrap(), 1.0), "its end holds 1, not 0");
         let reverse = Timing { direction: Direction::Reverse, fill: Fill::Both, ..once.clone() };
-        assert!(close(reverse.progress(0.0).unwrap(), 1.0) && close(reverse.progress(5000.0).unwrap(), 0.0));
+        assert!(
+            close(reverse.progress(0.0).unwrap(), 1.0)
+                && close(reverse.progress(5000.0).unwrap(), 0.0)
+        );
         let endless = Timing { iterations: f64::INFINITY, delay: 0.0, ..once };
         assert!(close(endless.progress(1600.0).unwrap(), 0.6) && endless.end().is_infinite());
         let eased = Timing::once(200.0, 0.0, Easing::parse("ease-out").unwrap(), Fill::None);
@@ -1053,21 +1302,40 @@ mod tests {
         assert_eq!(mix_colour(0x00000000, 0xffff0000, 0.5), 0x80ff0000);
         assert_eq!(mix_colour(0xff000000, 0xffffffff, 0.5), 0xff808080);
         let look = Look::parse("style.background", "#ff0000ff", [0.0; 4]).unwrap();
-        assert_eq!(look.lerp(&Look::parse("style.background", "", [0.0; 4]).unwrap(), 0.25).text(), "#bf0000ff");
+        assert_eq!(
+            look.lerp(&Look::parse("style.background", "", [0.0; 4]).unwrap(), 0.25).text(),
+            "#bf0000ff"
+        );
     }
 
     #[test]
     fn keyframes_fill_in_what_they_leave_out() {
         // `@keyframes toast-in { from { opacity: 0; translate: 0 24px } }`: to the element's own.
-        let track = Track::new("style.opacity", vec![Keyframe { at: 0.0, look: Some("0".into()), easing: Some(Easing::Linear) }]);
+        let track = Track::new(
+            "style.opacity",
+            vec![Keyframe { at: 0.0, look: Some("0".into()), easing: Some(Easing::Linear) }],
+        );
         assert_eq!(track.frames.len(), 2);
         assert_eq!(track.at(0.25, &Look::Number(1.0), [0.0; 4]), Look::Number(0.25));
         // A transform from its keyframe to the element's own (none: identity about its middle).
-        let transform = Track::new("style.transform", vec![Keyframe { at: 0.0, look: Some("0 24 1 1 0 50 20".into()), easing: None }]);
+        let transform = Track::new(
+            "style.transform",
+            vec![Keyframe { at: 0.0, look: Some("0 24 1 1 0 50 20".into()), easing: None }],
+        );
         let under = Look::parse("style.transform", "", [0.0, 0.0, 100.0, 40.0]).unwrap();
         assert_eq!(transform.at(0.5, &under, [0.0, 0.0, 100.0, 40.0]).text(), "0 12 1 1 0 50 20");
         // Each segment eased by its own keyframe's function.
-        let stepped = Track::new("style.opacity", vec![Keyframe { at: 0.0, look: Some("0".into()), easing: Some(Easing::Steps(2, Jump::End)) }, Keyframe { at: 1.0, look: Some("1".into()), easing: None }]);
+        let stepped = Track::new(
+            "style.opacity",
+            vec![
+                Keyframe {
+                    at: 0.0,
+                    look: Some("0".into()),
+                    easing: Some(Easing::Steps(2, Jump::End)),
+                },
+                Keyframe { at: 1.0, look: Some("1".into()), easing: None },
+            ],
+        );
         assert_eq!(stepped.at(0.4, &Look::Number(1.0), [0.0; 4]), Look::Number(0.0));
         assert_eq!(stepped.at(0.6, &Look::Number(1.0), [0.0; 4]), Look::Number(0.5));
     }
@@ -1078,12 +1346,31 @@ mod tests {
         let own = std::cell::RefCell::new(Some("#ff0000ff".to_string()));
         let under = |_: u64, _: &str| (own.borrow().clone(), [0.0, 0.0, 10.0, 10.0]);
         motion.clock = 1000.0;
-        let track = Track::new("style.background", vec![Keyframe { at: 0.0, look: Some("#ffff0000".into()), easing: None }, Keyframe { at: 1.0, look: Some("#ff0000ff".into()), easing: None }]);
-        motion.play(7, Animation::new(Kind::Transition("style.background".into()), Timing::once(100.0, 0.0, Easing::Linear, Fill::Backwards), vec![track]));
+        let track = Track::new(
+            "style.background",
+            vec![
+                Keyframe { at: 0.0, look: Some("#ffff0000".into()), easing: None },
+                Keyframe { at: 1.0, look: Some("#ff0000ff".into()), easing: None },
+            ],
+        );
+        motion.play(
+            7,
+            Animation::new(
+                Kind::Transition("style.background".into()),
+                Timing::once(100.0, 0.0, Easing::Linear, Fill::Backwards),
+                vec![track],
+            ),
+        );
         assert!(motion.drives(7, "style.background") && motion.moving());
         // A render shows its start; the next frame starts it.
-        assert_eq!(motion.frame(1005.0, false, &under).sets, vec![(7, "style.background".into(), "#ffff0000".into())]);
-        assert!(motion.frame(1016.0, true, &under).sets.is_empty(), "started at this frame: still its start");
+        assert_eq!(
+            motion.frame(1005.0, false, &under).sets,
+            vec![(7, "style.background".into(), "#ffff0000".into())]
+        );
+        assert!(
+            motion.frame(1016.0, true, &under).sets.is_empty(),
+            "started at this frame: still its start"
+        );
         let half = motion.frame(1066.0, true, &under);
         assert_eq!(half.sets, vec![(7, "style.background".into(), "#ff800080".into())]);
         let done = motion.frame(1120.0, true, &under);
@@ -1096,27 +1383,56 @@ mod tests {
     fn an_out_transition_holds_its_end_and_says_so() {
         let mut motion = Motion::default();
         let under = |_: u64, _: &str| (None, [0.0, 0.0, 10.0, 10.0]);
-        let track = Track::new("style.opacity", vec![Keyframe { at: 0.0, look: Some("0".into()), easing: None }]);
-        let timing = Timing { direction: Direction::Reverse, ..Timing::once(200.0, 0.0, Easing::Linear, Fill::Forwards) };
+        let track = Track::new(
+            "style.opacity",
+            vec![Keyframe { at: 0.0, look: Some("0".into()), easing: None }],
+        );
+        let timing = Timing {
+            direction: Direction::Reverse,
+            ..Timing::once(200.0, 0.0, Easing::Linear, Fill::Forwards)
+        };
         motion.play(3, Animation::new(Kind::Out(42), timing, vec![track]));
         motion.frame(0.0, true, &under);
-        assert_eq!(motion.frame(50.0, true, &under).sets, vec![(3, "style.opacity".into(), "0.75".into())]);
+        assert_eq!(
+            motion.frame(50.0, true, &under).sets,
+            vec![(3, "style.opacity".into(), "0.75".into())]
+        );
         let over = motion.frame(250.0, true, &under);
         assert_eq!(over.sets, vec![(3, "style.opacity".into(), "0".into())]);
         assert_eq!(over.ended, vec![42]);
-        assert!(motion.drives(3, "style.opacity") && !motion.moving(), "held hidden until its part goes");
+        assert!(
+            motion.drives(3, "style.opacity") && !motion.moving(),
+            "held hidden until its part goes"
+        );
         assert_eq!(motion.forget(3), vec![42]);
     }
 
     #[test]
     fn a_glide_plays_from_where_it_was_over_its_own_transform() {
         let mut motion = Motion::default();
-        let under = |_: u64, _: &str| (Some("0 0 1 1 0 50 10".to_string()), [0.0, 0.0, 100.0, 20.0]);
-        motion.play(5, Animation::new(Kind::Glide([0.0, -40.0, 1.0, 1.0]), Timing::once(250.0, 0.0, Easing::Linear, Fill::Backwards), vec![]));
-        assert_eq!(motion.frame(0.0, false, &under).sets, vec![(5, "style.transform".into(), "0 -40 1 1 0 50 10".into())]);
+        let under =
+            |_: u64, _: &str| (Some("0 0 1 1 0 50 10".to_string()), [0.0, 0.0, 100.0, 20.0]);
+        motion.play(
+            5,
+            Animation::new(
+                Kind::Glide([0.0, -40.0, 1.0, 1.0]),
+                Timing::once(250.0, 0.0, Easing::Linear, Fill::Backwards),
+                vec![],
+            ),
+        );
+        assert_eq!(
+            motion.frame(0.0, false, &under).sets,
+            vec![(5, "style.transform".into(), "0 -40 1 1 0 50 10".into())]
+        );
         motion.frame(0.0, true, &under);
-        assert_eq!(motion.frame(125.0, true, &under).sets, vec![(5, "style.transform".into(), "0 -20 1 1 0 50 10".into())]);
-        assert_eq!(motion.frame(300.0, true, &under).sets, vec![(5, "style.transform".into(), "0 0 1 1 0 50 10".into())]);
+        assert_eq!(
+            motion.frame(125.0, true, &under).sets,
+            vec![(5, "style.transform".into(), "0 -20 1 1 0 50 10".into())]
+        );
+        assert_eq!(
+            motion.frame(300.0, true, &under).sets,
+            vec![(5, "style.transform".into(), "0 0 1 1 0 50 10".into())]
+        );
         assert!(!motion.drives(5, "style.transform"));
     }
 
@@ -1125,13 +1441,33 @@ mod tests {
         let mut motion = Motion::default();
         let under = |_: u64, _: &str| (None, [0.0; 4]);
         let pulse = || {
-            let track = Track::new("style.shadow", vec![Keyframe { at: 0.0, look: Some("0 0 0 0 #ff336699".into()), easing: None }, Keyframe { at: 1.0, look: Some("0 0 0 8 #00000000".into()), easing: None }]);
-            Animation::new(Kind::Css("pulse".into(), 0), Timing { iterations: f64::INFINITY, ..Timing::once(1600.0, 0.0, Easing::Linear, Fill::None) }, vec![track])
+            let track = Track::new(
+                "style.shadow",
+                vec![
+                    Keyframe { at: 0.0, look: Some("0 0 0 0 #ff336699".into()), easing: None },
+                    Keyframe { at: 1.0, look: Some("0 0 0 8 #00000000".into()), easing: None },
+                ],
+            );
+            Animation::new(
+                Kind::Css("pulse".into(), 0),
+                Timing {
+                    iterations: f64::INFINITY,
+                    ..Timing::once(1600.0, 0.0, Easing::Linear, Fill::None)
+                },
+                vec![track],
+            )
         };
         motion.declare(1, vec![pulse()]);
         motion.frame(0.0, true, &under);
-        assert_eq!(motion.frame(800.0, true, &under).sets, vec![(1, "style.shadow".into(), "0 0 0 4 #80336699".into())]);
-        assert_eq!(motion.frame(2400.0, true, &under).sets.len(), 0, "half way through the second iteration: as the first's half");
+        assert_eq!(
+            motion.frame(800.0, true, &under).sets,
+            vec![(1, "style.shadow".into(), "0 0 0 4 #80336699".into())]
+        );
+        assert_eq!(
+            motion.frame(2400.0, true, &under).sets.len(),
+            0,
+            "half way through the second iteration: as the first's half"
+        );
         assert!(motion.moving());
         // Declared again unchanged: it keeps its start.
         motion.declare(1, vec![pulse()]);
@@ -1141,18 +1477,26 @@ mod tests {
         motion.declare(1, vec![paused]);
         assert!(!motion.moving());
         motion.declare(1, vec![]);
-        assert_eq!(motion.frame(3000.0, true, &under).sets, vec![(1, "style.shadow".into(), String::new())], "back to its own (none)");
+        assert_eq!(
+            motion.frame(3000.0, true, &under).sets,
+            vec![(1, "style.shadow".into(), String::new())],
+            "back to its own (none)"
+        );
         assert!(motion.running.is_empty());
     }
 
     #[test]
     fn shorthands_become_longhands() {
-        let longhands: HashMap<String, String> = expand("animation", "pulse 1.6s ease-out infinite").into_iter().collect();
+        let longhands: HashMap<String, String> =
+            expand("animation", "pulse 1.6s ease-out infinite").into_iter().collect();
         assert_eq!(longhands["animation-name"], "pulse");
         assert_eq!(longhands["animation-duration"], "1.6s");
         assert_eq!(longhands["animation-iteration-count"], "infinite");
         assert_eq!(longhands["animation-timing-function"], "ease-out");
-        let page: HashMap<String, String> = expand("animation", "220ms cubic-bezier(0.2, 0, 0, 1) 40ms both page-enter").into_iter().collect();
+        let page: HashMap<String, String> =
+            expand("animation", "220ms cubic-bezier(0.2, 0, 0, 1) 40ms both page-enter")
+                .into_iter()
+                .collect();
         assert_eq!(page["animation-name"], "page-enter");
         assert_eq!(page["animation-delay"], "40ms");
         assert_eq!(page["animation-fill-mode"], "both");
@@ -1161,11 +1505,19 @@ mod tests {
         let named = animations(&get);
         assert_eq!(named[0].timing.delay, 40.0);
         assert_eq!(named[0].timing.fill, Fill::Both);
-        let transition: HashMap<String, String> = expand("transition", "background-color 120ms, box-shadow 0.2s ease-in 50ms").into_iter().collect();
+        let transition: HashMap<String, String> =
+            expand("transition", "background-color 120ms, box-shadow 0.2s ease-in 50ms")
+                .into_iter()
+                .collect();
         assert_eq!(transition["transition-property"], "background-color, box-shadow");
         assert_eq!(transition["transition-duration"], "120ms, 0.2s");
         assert_eq!(transition["transition-delay"], "0s, 50ms");
-        let list = transitions(Some(&transition["transition-property"]), Some(&transition["transition-duration"]), Some(&transition["transition-timing-function"]), Some(&transition["transition-delay"]));
+        let list = transitions(
+            Some(&transition["transition-property"]),
+            Some(&transition["transition-duration"]),
+            Some(&transition["transition-timing-function"]),
+            Some(&transition["transition-delay"]),
+        );
         assert_eq!(list.len(), 2);
         assert_eq!(list[1].1.delay, 50.0);
         assert_eq!(list[0].1.easing, Easing::EASE);

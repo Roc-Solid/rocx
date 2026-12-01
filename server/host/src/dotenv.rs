@@ -114,10 +114,19 @@ pub fn parse(text: &str) -> (Vec<(String, String)>, Option<String>) {
         };
         let name = body[..equals].trim().to_string();
         if !valid_name(&name) {
-            return (pairs, Some(format!("line {start_line}: {name:?} isn't a variable's name (letters, digits and _, not first a digit)")));
+            return (
+                pairs,
+                Some(format!(
+                    "line {start_line}: {name:?} isn't a variable's name (letters, digits and _, not first a digit)"
+                )),
+            );
         }
         // The value starts after the `=` in the original text, so a quoted one can run on.
-        let skipped = chars[at..end].iter().position(|c| *c == '=').map(|index| at + index + 1).unwrap_or(end);
+        let skipped = chars[at..end]
+            .iter()
+            .position(|c| *c == '=')
+            .map(|index| at + index + 1)
+            .unwrap_or(end);
         let mut from = skipped;
         while from < end && (chars[from] == ' ' || chars[from] == '\t') {
             from += 1;
@@ -130,7 +139,12 @@ pub fn parse(text: &str) -> (Vec<(String, String)>, Option<String>) {
                         line += chars[from..close].iter().filter(|c| **c == '\n').count();
                         (value, line_end(&chars, close) + 1)
                     }
-                    None => return (pairs, Some(format!("line {start_line}: a {quote} that never closes"))),
+                    None => {
+                        return (
+                            pairs,
+                            Some(format!("line {start_line}: a {quote} that never closes")),
+                        );
+                    }
                 }
             }
             _ => {
@@ -148,7 +162,11 @@ pub fn parse(text: &str) -> (Vec<(String, String)>, Option<String>) {
 
 /// Where the line starting at `at` ends (its `\n`, or the text's end).
 fn line_end(chars: &[char], at: usize) -> usize {
-    chars[at.min(chars.len())..].iter().position(|c| *c == '\n').map(|index| at + index).unwrap_or(chars.len())
+    chars[at.min(chars.len())..]
+        .iter()
+        .position(|c| *c == '\n')
+        .map(|index| at + index)
+        .unwrap_or(chars.len())
 }
 
 /// A name as a shell takes it: letters, digits and `_`, not first a digit (dots too, as some tools
@@ -156,14 +174,20 @@ fn line_end(chars: &[char], at: usize) -> usize {
 fn valid_name(name: &str) -> bool {
     let mut chars = name.chars();
     match chars.next() {
-        Some(first) if first.is_ascii_alphabetic() || first == '_' => chars.all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '.'),
+        Some(first) if first.is_ascii_alphabetic() || first == '_' => {
+            chars.all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '.')
+        }
         _ => false,
     }
 }
 
 /// An unquoted value: up to a ` #` comment, its spaces trimmed (and a `\r` a Windows line leaves).
 fn unquoted(raw: &str) -> String {
-    let cut = raw.char_indices().find(|(index, c)| *c == '#' && *index > 0 && raw[..*index].ends_with([' ', '\t'])).map(|(index, _)| index).unwrap_or(raw.len());
+    let cut = raw
+        .char_indices()
+        .find(|(index, c)| *c == '#' && *index > 0 && raw[..*index].ends_with([' ', '\t']))
+        .map(|(index, _)| index)
+        .unwrap_or(raw.len());
     raw[..cut].trim().to_string()
 }
 
@@ -222,14 +246,22 @@ mod tests {
 
     #[test]
     fn comments_after_values_and_hashes_inside() {
-        assert_eq!(pairs("A=one # a comment\nB=no#comment\nC=\"quoted # kept\"\n"), vec![pair("A", "one"), pair("B", "no#comment"), pair("C", "quoted # kept")]);
+        assert_eq!(
+            pairs("A=one # a comment\nB=no#comment\nC=\"quoted # kept\"\n"),
+            vec![pair("A", "one"), pair("B", "no#comment"), pair("C", "quoted # kept")]
+        );
     }
 
     #[test]
     fn quotes_escapes_and_lines() {
         assert_eq!(
             pairs("D=\"a\\nb \\\"c\\\"\"\nS='raw \\n $X'\nM=\"line one\nline two\"\nAFTER=yes\n"),
-            vec![pair("D", "a\nb \"c\""), pair("S", "raw \\n $X"), pair("M", "line one\nline two"), pair("AFTER", "yes")]
+            vec![
+                pair("D", "a\nb \"c\""),
+                pair("S", "raw \\n $X"),
+                pair("M", "line one\nline two"),
+                pair("AFTER", "yes")
+            ]
         );
     }
 
@@ -240,8 +272,17 @@ mod tests {
 
     #[test]
     fn what_isnt_a_setting() {
-        assert_eq!(parse("A=1\nnot a setting\nB=2\n"), (vec![pair("A", "1")], Some("line 2 isn't NAME=value".to_string())));
-        assert_eq!(parse("1A=x\n").1, Some("line 1: \"1A\" isn't a variable's name (letters, digits and _, not first a digit)".to_string()));
+        assert_eq!(
+            parse("A=1\nnot a setting\nB=2\n"),
+            (vec![pair("A", "1")], Some("line 2 isn't NAME=value".to_string()))
+        );
+        assert_eq!(
+            parse("1A=x\n").1,
+            Some(
+                "line 1: \"1A\" isn't a variable's name (letters, digits and _, not first a digit)"
+                    .to_string()
+            )
+        );
         assert_eq!(parse("Q=\"open\n").1, Some("line 1: a \" that never closes".to_string()));
     }
 }

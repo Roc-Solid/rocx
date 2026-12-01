@@ -32,7 +32,11 @@ pub fn get(name: &str) -> Option<String> {
 }
 
 pub fn set(name: &str, value: &str) {
-    let new = Box::into_raw(Box::new(Value { name: name.to_string(), value: value.to_string(), before: ptr::null() }));
+    let new = Box::into_raw(Box::new(Value {
+        name: name.to_string(),
+        value: value.to_string(),
+        before: ptr::null(),
+    }));
     let mut last = LAST.load(Ordering::Acquire);
     loop {
         unsafe { (*new).before = last };

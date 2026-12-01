@@ -32,7 +32,14 @@ impl Matrix {
     pub fn then(self, other: Matrix) -> Matrix {
         let [a, b, c, d, e, f] = self.0;
         let [a2, b2, c2, d2, e2, f2] = other.0;
-        Matrix([a * a2 + c * b2, b * a2 + d * b2, a * c2 + c * d2, b * c2 + d * d2, a * e2 + c * f2 + e, b * e2 + d * f2 + f])
+        Matrix([
+            a * a2 + c * b2,
+            b * a2 + d * b2,
+            a * c2 + c * d2,
+            b * c2 + d * d2,
+            a * e2 + c * f2 + e,
+            b * e2 + d * f2 + f,
+        ])
     }
 
     fn translate(x: f32, y: f32) -> Matrix {
@@ -62,11 +69,15 @@ pub fn transform(text: &str) -> Matrix {
         let step = match name {
             "translate" => Matrix::translate(arg(0, 0.0), arg(1, 0.0)),
             "scale" => Matrix::scale(arg(0, 1.0), arg(1, arg(0, 1.0))),
-            "rotate" if args.len() >= 3 => Matrix::translate(args[1], args[2]).then(Matrix::rotate(args[0])).then(Matrix::translate(-args[1], -args[2])),
+            "rotate" if args.len() >= 3 => Matrix::translate(args[1], args[2])
+                .then(Matrix::rotate(args[0]))
+                .then(Matrix::translate(-args[1], -args[2])),
             "rotate" => Matrix::rotate(arg(0, 0.0)),
             "skewX" => Matrix([1.0, 0.0, arg(0, 0.0).to_radians().tan(), 1.0, 0.0, 0.0]),
             "skewY" => Matrix([1.0, arg(0, 0.0).to_radians().tan(), 0.0, 1.0, 0.0, 0.0]),
-            "matrix" if args.len() == 6 => Matrix([args[0], args[1], args[2], args[3], args[4], args[5]]),
+            "matrix" if args.len() == 6 => {
+                Matrix([args[0], args[1], args[2], args[3], args[4], args[5]])
+            }
             _ => Matrix::IDENTITY,
         };
         out = out.then(step);
@@ -92,7 +103,9 @@ struct Scanner<'a> {
 
 impl Scanner<'_> {
     fn skip(&mut self) {
-        while self.at < self.bytes.len() && (self.bytes[self.at].is_ascii_whitespace() || self.bytes[self.at] == b',') {
+        while self.at < self.bytes.len()
+            && (self.bytes[self.at].is_ascii_whitespace() || self.bytes[self.at] == b',')
+        {
             self.at += 1;
         }
     }
@@ -230,7 +243,8 @@ pub fn path_data(d: &str) -> String {
         let relative = current.is_ascii_lowercase();
         let (ox, oy) = if relative { (x, y) } else { (0.0, 0.0) };
         let upper = current.to_ascii_uppercase();
-        let mut read = |count: usize| -> Option<Vec<f32>> { (0..count).map(|_| scan.number()).collect() };
+        let mut read =
+            |count: usize| -> Option<Vec<f32>> { (0..count).map(|_| scan.number()).collect() };
         match upper {
             b'M' => {
                 let Some(p) = read(2) else { break };
@@ -273,7 +287,8 @@ pub fn path_data(d: &str) -> String {
             }
             b'S' => {
                 let Some(p) = read(4) else { break };
-                let (x1, y1) = last_cubic.map(|(cx, cy)| (2.0 * x - cx, 2.0 * y - cy)).unwrap_or((x, y));
+                let (x1, y1) =
+                    last_cubic.map(|(cx, cy)| (2.0 * x - cx, 2.0 * y - cy)).unwrap_or((x, y));
                 let (x2, y2) = (ox + p[0], oy + p[1]);
                 x = ox + p[2];
                 y = oy + p[3];
@@ -294,7 +309,8 @@ pub fn path_data(d: &str) -> String {
             }
             b'T' => {
                 let Some(p) = read(2) else { break };
-                let (x1, y1) = last_quad.map(|(cx, cy)| (2.0 * x - cx, 2.0 * y - cy)).unwrap_or((x, y));
+                let (x1, y1) =
+                    last_quad.map(|(cx, cy)| (2.0 * x - cx, 2.0 * y - cy)).unwrap_or((x, y));
                 x = ox + p[0];
                 y = oy + p[1];
                 path.quad_to(x1, y1, x, y);
@@ -303,7 +319,11 @@ pub fn path_data(d: &str) -> String {
                 continue;
             }
             b'A' => {
-                let (Some(rx), Some(ry), Some(rotation)) = (scan.number(), scan.number(), scan.number()) else { break };
+                let (Some(rx), Some(ry), Some(rotation)) =
+                    (scan.number(), scan.number(), scan.number())
+                else {
+                    break;
+                };
                 let (Some(large), Some(sweep)) = (scan.flag(), scan.flag()) else { break };
                 let (Some(ex), Some(ey)) = (scan.number(), scan.number()) else { break };
                 let (to_x, to_y) = (ox + ex, oy + ey);
@@ -329,7 +349,16 @@ pub fn path_data(d: &str) -> String {
 /// An elliptical arc from `from` to `to` (SVG's `A`), as cubic curves of at most a quarter turn
 /// each (SVG 1.1's implementation notes, F.6.5 and F.6.6).
 #[allow(clippy::too_many_arguments)]
-fn arc(path: &mut Path, from: (f32, f32), rx: f32, ry: f32, rotation: f32, large: bool, sweep: bool, to: (f32, f32)) {
+fn arc(
+    path: &mut Path,
+    from: (f32, f32),
+    rx: f32,
+    ry: f32,
+    rotation: f32,
+    large: bool,
+    sweep: bool,
+    to: (f32, f32),
+) {
     let (x1, y1) = (from.0 as f64, from.1 as f64);
     let (x2, y2) = (to.0 as f64, to.1 as f64);
     if (x1 - x2).abs() < 1e-9 && (y1 - y2).abs() < 1e-9 {
@@ -396,7 +425,14 @@ fn arc(path: &mut Path, from: (f32, f32), rx: f32, ry: f32, rotation: f32, large
         let (dx1, dy1) = derivative(theta);
         let (qx, qy) = if at + 1 == segments { (x2, y2) } else { point(next) };
         let (dx2, dy2) = derivative(next);
-        path.cubic_to((px + k * dx1) as f32, (py + k * dy1) as f32, (qx - k * dx2) as f32, (qy - k * dy2) as f32, qx as f32, qy as f32);
+        path.cubic_to(
+            (px + k * dx1) as f32,
+            (py + k * dy1) as f32,
+            (qx - k * dx2) as f32,
+            (qy - k * dy2) as f32,
+            qx as f32,
+            qy as f32,
+        );
         theta = next;
     }
 }
@@ -444,7 +480,14 @@ pub fn rect(x: f32, y: f32, width: f32, height: f32, rx: Option<f32>, ry: Option
     path.line_to(x + width - rx, y);
     path.cubic_to(x + width - rx + k * rx, y, x + width, y + ry - k * ry, x + width, y + ry);
     path.line_to(x + width, y + height - ry);
-    path.cubic_to(x + width, y + height - ry + k * ry, x + width - rx + k * rx, y + height, x + width - rx, y + height);
+    path.cubic_to(
+        x + width,
+        y + height - ry + k * ry,
+        x + width - rx + k * rx,
+        y + height,
+        x + width - rx,
+        y + height,
+    );
     path.line_to(x + rx, y + height);
     path.cubic_to(x + rx - k * rx, y + height, x, y + height - ry + k * ry, x, y + height - ry);
     path.line_to(x, y + ry);
@@ -531,7 +574,12 @@ impl Style {
     }
 
     /// One property, given as an attribute or CSS. Whether it was one of SVG's paint properties.
-    pub fn set(&mut self, name: &str, value: &str, colour: impl Fn(&str) -> Option<String>) -> bool {
+    pub fn set(
+        &mut self,
+        name: &str,
+        value: &str,
+        colour: impl Fn(&str) -> Option<String>,
+    ) -> bool {
         let value = value.trim();
         let number = || value.trim_end_matches("px").trim().parse::<f32>().ok();
         let paint = || match value {
@@ -559,7 +607,9 @@ impl Style {
             "stroke-linejoin" => self.join = value.to_string(),
             "stroke-dasharray" => {
                 let dash: Vec<f32> = if value == "none" { Vec::new() } else { numbers(value) };
-                self.dash = if dash.iter().any(|step| *step < 0.0) || dash.iter().all(|step| *step == 0.0) {
+                self.dash = if dash.iter().any(|step| *step < 0.0)
+                    || dash.iter().all(|step| *step == 0.0)
+                {
                     Vec::new()
                 } else if dash.len() % 2 == 1 {
                     // An odd list is repeated to make it even, as SVG does.
@@ -646,7 +696,11 @@ impl Drawing {
             return;
         }
         let fill = style.resolve(&style.fill, style.fill_opacity);
-        let stroke = if style.stroke_width > 0.0 { style.resolve(&style.stroke, style.stroke_opacity) } else { None };
+        let stroke = if style.stroke_width > 0.0 {
+            style.resolve(&style.stroke, style.stroke_opacity)
+        } else {
+            None
+        };
         if fill.is_none() && stroke.is_none() {
             return;
         }
@@ -655,7 +709,12 @@ impl Drawing {
             let _ = write!(item, ",\"fill\":{}", json::quoted(&fill));
         }
         if let Some(stroke) = stroke {
-            let _ = write!(item, ",\"stroke\":{},\"width\":{}", json::quoted(&stroke), trim(style.stroke_width));
+            let _ = write!(
+                item,
+                ",\"stroke\":{},\"width\":{}",
+                json::quoted(&stroke),
+                trim(style.stroke_width)
+            );
             if style.cap != "butt" {
                 let _ = write!(item, ",\"cap\":{}", json::quoted(&style.cap));
             }
@@ -664,7 +723,12 @@ impl Drawing {
             }
             if !style.dash.is_empty() {
                 let dash: Vec<String> = style.dash.iter().map(|step| trim(*step)).collect();
-                let _ = write!(item, ",\"dash\":[{}],\"offset\":{}", dash.join(","), trim(style.dash_offset));
+                let _ = write!(
+                    item,
+                    ",\"dash\":[{}],\"offset\":{}",
+                    dash.join(","),
+                    trim(style.dash_offset)
+                );
                 if let Some(length) = path_length.filter(|length| *length > 0.0) {
                     let _ = write!(item, ",\"length\":{}", trim(length));
                 }
@@ -682,7 +746,14 @@ impl Drawing {
             return;
         }
         let Some(fill) = style.resolve(&style.fill, style.fill_opacity) else { return };
-        let mut item = format!("{{\"text\":{},\"x\":{},\"y\":{},\"size\":{},\"fill\":{}", json::quoted(&text), trim(x), trim(y), trim(style.font_size), json::quoted(&fill));
+        let mut item = format!(
+            "{{\"text\":{},\"x\":{},\"y\":{},\"size\":{},\"fill\":{}",
+            json::quoted(&text),
+            trim(x),
+            trim(y),
+            trim(style.font_size),
+            json::quoted(&fill)
+        );
         if style.anchor != "start" {
             let _ = write!(item, ",\"anchor\":{}", json::quoted(&style.anchor));
         }
@@ -760,7 +831,10 @@ mod tests {
         assert_eq!(transform("translate(10 20)").0, [1.0, 0.0, 0.0, 1.0, 10.0, 20.0]);
         let rotated = transform("rotate(-90 50 50)").0;
         // (50, 10) turned a quarter back about the centre is (10, 50).
-        let (x, y) = (rotated[0] * 50.0 + rotated[2] * 10.0 + rotated[4], rotated[1] * 50.0 + rotated[3] * 10.0 + rotated[5]);
+        let (x, y) = (
+            rotated[0] * 50.0 + rotated[2] * 10.0 + rotated[4],
+            rotated[1] * 50.0 + rotated[3] * 10.0 + rotated[5],
+        );
         assert!((x - 10.0).abs() < 1e-3 && (y - 50.0).abs() < 1e-3, "{x} {y}");
         assert_eq!(transform("scale(2) translate(1,1)").0, [2.0, 0.0, 0.0, 2.0, 2.0, 2.0]);
     }
@@ -775,7 +849,10 @@ mod tests {
         style.set("stroke-opacity", "50%", colour);
         let mut drawing = Drawing::default();
         drawing.shape("M 0 0 L 1 1", Matrix::IDENTITY, &style, None);
-        assert_eq!(drawing.json(), "{\"items\":[{\"d\":\"M 0 0 L 1 1\",\"stroke\":\"#80112233\",\"width\":1,\"dash\":[5,5],\"offset\":0}]}");
+        assert_eq!(
+            drawing.json(),
+            "{\"items\":[{\"d\":\"M 0 0 L 1 1\",\"stroke\":\"#80112233\",\"width\":1,\"dash\":[5,5],\"offset\":0}]}"
+        );
     }
 
     #[test]

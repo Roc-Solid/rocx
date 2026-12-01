@@ -34,7 +34,11 @@ struct State(UnsafeCell<Brk>);
 
 unsafe impl Sync for State {}
 
-static BRK: State = State(UnsafeCell::new(Brk { next_addrs: [0; SIZE_CLASSES], frees: [0; SIZE_CLASSES], runs: 0 }));
+static BRK: State = State(UnsafeCell::new(Brk {
+    next_addrs: [0; SIZE_CLASSES],
+    frees: [0; SIZE_CLASSES],
+    runs: 0,
+}));
 
 fn state() -> &'static mut Brk {
     unsafe { &mut *BRK.0.get() }
@@ -114,7 +118,10 @@ pub fn free(addr: *mut u8, len: usize, alignment: usize) {
 /// fewer of them (the rest freed), or more taken from a free run that follows them or from memory
 /// grown where they end it.
 pub fn resize(addr: *mut u8, len: usize, alignment: usize, new_len: usize) -> bool {
-    let (Some(old_slot), Some(new_slot)) = (slot_of(len, alignment), slot_of(new_len, alignment)) else { return false };
+    let (Some(old_slot), Some(new_slot)) = (slot_of(len, alignment), slot_of(new_len, alignment))
+    else {
+        return false;
+    };
     if class_of(old_slot) < SIZE_CLASSES || class_of(new_slot) < SIZE_CLASSES {
         return old_slot == new_slot;
     }
@@ -345,7 +352,11 @@ mod tests {
         let a = alloc(24, 8);
         let b = alloc(24, 8);
         assert_ne!(a, b);
-        assert_eq!(b as usize - a as usize, 32, "24 bytes take a slot of 32, no room kept for a link");
+        assert_eq!(
+            b as usize - a as usize,
+            32,
+            "24 bytes take a slot of 32, no room kept for a link"
+        );
         free(a, 24, 8);
         assert_eq!(alloc(20, 8), a);
         // Big ones: whole pages, as many as they need (65 pages for a little over 4 MiB, not 128).

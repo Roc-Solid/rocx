@@ -13,7 +13,9 @@ pub struct Live {}
 pub fn set_first_wait(_engine: &mut crate::engine::Engine, _ms: u64) {}
 
 fn left_out(what: &str) -> String {
-    format!("rocx: {what} was left out of this app's build (rocx build didn't find it in the app's code)")
+    format!(
+        "rocx: {what} was left out of this app's build (rocx build didn't find it in the app's code)"
+    )
 }
 
 pub fn listen(url: String, runner: RocErasedCallable) {
@@ -42,7 +44,12 @@ pub fn fired(_id: u64) -> bool {
     false
 }
 
-pub fn sent(_items: Vec<(String, Option<u64>)>, _stream: Option<u64>, _result: Result<Answered, String>) {}
+pub fn sent(
+    _items: Vec<(String, Option<u64>)>,
+    _stream: Option<u64>,
+    _result: Result<Answered, String>,
+) {
+}
 
 pub fn heard(_id: u64, _heard: Heard) {}
 

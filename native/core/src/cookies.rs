@@ -52,12 +52,19 @@ impl Place {
             None => (rest, "/"),
         };
         let authority = authority.rsplit('@').next().unwrap_or(authority);
-        let host = if let Some(inner) = authority.strip_prefix('[') { format!("[{}]", inner.split(']').next().unwrap_or("")) } else { authority.split(':').next().unwrap_or("").to_string() };
+        let host = if let Some(inner) = authority.strip_prefix('[') {
+            format!("[{}]", inner.split(']').next().unwrap_or(""))
+        } else {
+            authority.split(':').next().unwrap_or("").to_string()
+        };
         let host = host.to_ascii_lowercase();
         let path = path.split(['?', '#']).next().unwrap_or("");
         let path = if path.starts_with('/') { path.to_string() } else { "/".to_string() };
         // Browsers treat these as secure contexts: a `Secure` cookie is set and sent over plain HTTP.
-        let local = host == "localhost" || host.ends_with(".localhost") || host == "127.0.0.1" || host == "[::1]";
+        let local = host == "localhost"
+            || host.ends_with(".localhost")
+            || host == "127.0.0.1"
+            || host == "[::1]";
         Some(Place { secure: https || local, host, path })
     }
 }
@@ -73,7 +80,11 @@ impl Jar {
     pub fn open(file: PathBuf, now_ms: u64) -> Jar {
         let mut jar = Jar { cookies: Vec::new(), file: Some(file.clone()) };
         if let Ok(text) = std::fs::read_to_string(&file) {
-            jar.cookies = text.lines().filter_map(Cookie::read).filter(|cookie| !cookie.expired(now_ms)).collect();
+            jar.cookies = text
+                .lines()
+                .filter_map(Cookie::read)
+                .filter(|cookie| !cookie.expired(now_ms))
+                .collect();
         }
         jar
     }
@@ -97,12 +108,23 @@ impl Jar {
 
     fn store_as(&mut self, place: &Place, line: &str, now_ms: u64, script: bool) -> bool {
         let Some(cookie) = Cookie::parse(place, line, now_ms) else { return false };
-        let same = |each: &Cookie| each.name == cookie.name && each.domain == cookie.domain && each.path == cookie.path;
-        if script && (cookie.http_only || self.cookies.iter().any(|each| same(each) && each.http_only)) {
+        let same = |each: &Cookie| {
+            each.name == cookie.name && each.domain == cookie.domain && each.path == cookie.path
+        };
+        if script
+            && (cookie.http_only || self.cookies.iter().any(|each| same(each) && each.http_only))
+        {
             return false;
         }
         // A cookie that isn't `Secure` can't take the place of one that is, from an insecure place.
-        if !place.secure && self.cookies.iter().any(|each| each.secure && each.name == cookie.name && domain_match(&each.domain, &cookie.domain) && path_match(&cookie.path, &each.path)) {
+        if !place.secure
+            && self.cookies.iter().any(|each| {
+                each.secure
+                    && each.name == cookie.name
+                    && domain_match(&each.domain, &cookie.domain)
+                    && path_match(&cookie.path, &each.path)
+            })
+        {
             return false;
         }
         let at = self.cookies.iter().position(same);
@@ -143,20 +165,43 @@ impl Jar {
             .cookies
             .iter()
             .filter(|cookie| !(script && cookie.http_only))
-            .filter(|cookie| (if cookie.host_only { cookie.domain == place.host } else { domain_match(&place.host, &cookie.domain) }) && path_match(&place.path, &cookie.path) && (!cookie.secure || place.secure))
+            .filter(|cookie| {
+                (if cookie.host_only {
+                    cookie.domain == place.host
+                } else {
+                    domain_match(&place.host, &cookie.domain)
+                }) && path_match(&place.path, &cookie.path)
+                    && (!cookie.secure || place.secure)
+            })
             .collect();
         if sent.is_empty() {
             return None;
         }
         sent.sort_by(|a, b| b.path.len().cmp(&a.path.len()).then(a.created.cmp(&b.created)));
-        Some(sent.iter().map(|cookie| if cookie.name.is_empty() { cookie.value.clone() } else { format!("{}={}", cookie.name, cookie.value) }).collect::<Vec<_>>().join("; "))
+        Some(
+            sent.iter()
+                .map(|cookie| {
+                    if cookie.name.is_empty() {
+                        cookie.value.clone()
+                    } else {
+                        format!("{}={}", cookie.name, cookie.value)
+                    }
+                })
+                .collect::<Vec<_>>()
+                .join("; "),
+        )
     }
 
     /// Writes the cookies that outlive the process to the jar's file (written whole, then renamed
     /// into place).
     pub fn save(&self) {
         let Some(file) = &self.file else { return };
-        let text: String = self.cookies.iter().filter(|cookie| cookie.expires.is_some()).map(|cookie| cookie.line() + "\n").collect();
+        let text: String = self
+            .cookies
+            .iter()
+            .filter(|cookie| cookie.expires.is_some())
+            .map(|cookie| cookie.line() + "\n")
+            .collect();
         let partial = file.with_extension("partial");
         if std::fs::write(&partial, text).is_ok() {
             let _ = std::fs::rename(&partial, file);
@@ -199,7 +244,9 @@ impl Cookie {
                         max_age = Some(seconds);
                     }
                 }
-                "domain" if !given.is_empty() => domain = Some(given.trim_start_matches('.').to_ascii_lowercase()),
+                "domain" if !given.is_empty() => {
+                    domain = Some(given.trim_start_matches('.').to_ascii_lowercase())
+                }
                 "path" => path = given.starts_with('/').then(|| given.to_string()),
                 "secure" => secure = true,
                 "httponly" => http_only = true,
@@ -232,7 +279,17 @@ impl Cookie {
         if name.starts_with("__Host-") && !(secure && host_only && path == "/") {
             return None;
         }
-        Some(Cookie { name: name.to_string(), value: value.to_string(), domain, host_only, path, expires, secure, http_only, created: now_ms })
+        Some(Cookie {
+            name: name.to_string(),
+            value: value.to_string(),
+            domain,
+            host_only,
+            path,
+            expires,
+            secure,
+            http_only,
+            created: now_ms,
+        })
     }
 
     fn expired(&self, now_ms: u64) -> bool {
@@ -241,12 +298,27 @@ impl Cookie {
 
     /// One line of the jar's file: its fields, tab-separated (a cookie's name and value hold no tab).
     fn line(&self) -> String {
-        format!("{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}", self.name, self.value, self.domain, self.host_only as u8, self.path, self.expires.unwrap_or(0), self.secure as u8, self.http_only as u8, self.created)
+        format!(
+            "{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}",
+            self.name,
+            self.value,
+            self.domain,
+            self.host_only as u8,
+            self.path,
+            self.expires.unwrap_or(0),
+            self.secure as u8,
+            self.http_only as u8,
+            self.created
+        )
     }
 
     fn read(line: &str) -> Option<Cookie> {
         let fields: Vec<&str> = line.split('\t').collect();
-        let [name, value, domain, host_only, path, expires, secure, http_only, created] = fields[..] else { return None };
+        let [name, value, domain, host_only, path, expires, secure, http_only, created] =
+            fields[..]
+        else {
+            return None;
+        };
         Some(Cookie {
             name: name.to_string(),
             value: value.to_string(),
@@ -272,7 +344,9 @@ fn domain_match(host: &str, domain: &str) -> bool {
 
 /// Whether a request's `path` is under a cookie's (RFC 6265 §5.1.4).
 fn path_match(path: &str, cookie: &str) -> bool {
-    path == cookie || (path.starts_with(cookie) && (cookie.ends_with('/') || path[cookie.len()..].starts_with('/')))
+    path == cookie
+        || (path.starts_with(cookie)
+            && (cookie.ends_with('/') || path[cookie.len()..].starts_with('/')))
 }
 
 /// A cookie's path when it says none: the request's directory (RFC 6265 §5.1.4).
@@ -287,7 +361,10 @@ fn default_path(path: &str) -> String {
 /// the epoch, or none for a date it can't read.
 pub fn http_date(text: &str) -> Option<u64> {
     let (mut day, mut month, mut year, mut time) = (None, None, None, None);
-    for token in text.split(|c: char| !(c.is_ascii_alphanumeric() || c == ':')).filter(|token| !token.is_empty()) {
+    for token in text
+        .split(|c: char| !(c.is_ascii_alphanumeric() || c == ':'))
+        .filter(|token| !token.is_empty())
+    {
         if time.is_none() && token.contains(':') {
             let parts: Vec<u64> = token.split(':').filter_map(|part| part.parse().ok()).collect();
             if parts.len() == 3 {
@@ -300,14 +377,19 @@ pub fn http_date(text: &str) -> Option<u64> {
             continue;
         }
         if month.is_none() && token.len() >= 3 {
-            const MONTHS: [&str; 12] = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];
+            const MONTHS: [&str; 12] = [
+                "jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec",
+            ];
             let lower = token[..3].to_ascii_lowercase();
             if let Some(at) = MONTHS.iter().position(|name| *name == lower) {
                 month = Some(at as u64 + 1);
                 continue;
             }
         }
-        if year.is_none() && (2..=4).contains(&token.len()) && token.chars().all(|c| c.is_ascii_digit()) {
+        if year.is_none()
+            && (2..=4).contains(&token.len())
+            && token.chars().all(|c| c.is_ascii_digit())
+        {
             let given: u64 = token.parse().ok()?;
             year = Some(match given {
                 70..=99 => given + 1900,
@@ -343,13 +425,20 @@ pub fn keep_in(dir: &str, now_ms: u64) {
 /// The `cookie` header for a request to `url`.
 pub fn for_request(url: &str, now_ms: u64) -> Option<String> {
     let place = Place::of(url)?;
-    JAR.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).get_or_insert_with(Jar::default).header(&place, now_ms)
+    JAR.lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+        .get_or_insert_with(Jar::default)
+        .header(&place, now_ms)
 }
 
 /// `document.cookie` for a page at `url` (D-141): its cookies a script may read.
 pub fn for_script(url: &str, now_ms: u64) -> String {
     let Some(place) = Place::of(url) else { return String::new() };
-    JAR.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).get_or_insert_with(Jar::default).script_header(&place, now_ms).unwrap_or_default()
+    JAR.lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+        .get_or_insert_with(Jar::default)
+        .script_header(&place, now_ms)
+        .unwrap_or_default()
 }
 
 /// `document.cookie = line` for a page at `url` (D-141), kept (and written to the jar's file).
@@ -392,11 +481,26 @@ mod tests {
     fn a_cookie_is_sent_back_to_its_host_and_path() {
         let mut jar = Jar::default();
         let at = place("http://localhost:8098/auth/dev");
-        assert!(jar.store(&at, "session=abc; Path=/; HttpOnly; SameSite=Lax; Max-Age=2592000", NOW));
+        assert!(jar.store(
+            &at,
+            "session=abc; Path=/; HttpOnly; SameSite=Lax; Max-Age=2592000",
+            NOW
+        ));
         assert!(jar.store(&at, "dev=1", NOW));
-        assert_eq!(jar.header(&place("http://localhost:8098/"), NOW).as_deref(), Some("session=abc"));
-        assert_eq!(jar.header(&place("http://localhost:8098/auth/dev?x=1"), NOW).as_deref(), Some("dev=1; session=abc"), "the default path is the request's directory, the longer path first");
-        assert_eq!(jar.header(&place("http://localhost:8098/authority"), NOW).as_deref(), Some("session=abc"), "/auth isn't /authority's");
+        assert_eq!(
+            jar.header(&place("http://localhost:8098/"), NOW).as_deref(),
+            Some("session=abc")
+        );
+        assert_eq!(
+            jar.header(&place("http://localhost:8098/auth/dev?x=1"), NOW).as_deref(),
+            Some("dev=1; session=abc"),
+            "the default path is the request's directory, the longer path first"
+        );
+        assert_eq!(
+            jar.header(&place("http://localhost:8098/authority"), NOW).as_deref(),
+            Some("session=abc"),
+            "/auth isn't /authority's"
+        );
         assert_eq!(jar.header(&place("http://10.0.2.2:8098/"), NOW), None, "another host");
         assert_eq!(jar.header(&place("http://sub.localhost:8098/"), NOW), None, "host-only");
     }
@@ -425,13 +529,32 @@ mod tests {
         let mut jar = Jar::default();
         let at = place("https://app.acme.example/");
         assert!(jar.store(&at, "wide=1; Domain=.acme.example; Path=/", NOW));
-        assert!(!jar.store(&at, "other=1; Domain=evil.example", NOW), "a domain the host isn't under");
+        assert!(
+            !jar.store(&at, "other=1; Domain=evil.example", NOW),
+            "a domain the host isn't under"
+        );
         assert!(jar.store(&at, "s=1; Secure; Path=/", NOW));
-        assert_eq!(jar.header(&place("https://api.acme.example/x"), NOW).as_deref(), Some("wide=1"));
-        assert_eq!(jar.header(&place("http://app.acme.example/"), NOW).as_deref(), Some("wide=1"), "Secure goes over HTTPS alone");
-        assert_eq!(jar.header(&place("https://app.acme.example/"), NOW).as_deref(), Some("wide=1; s=1"));
-        assert!(!jar.store(&place("http://app.acme.example/"), "t=1; Secure", NOW), "set over plain HTTP");
-        assert!(jar.store(&place("http://localhost:8098/"), "t=1; Secure; Path=/", NOW), "localhost is secure, as browsers have it");
+        assert_eq!(
+            jar.header(&place("https://api.acme.example/x"), NOW).as_deref(),
+            Some("wide=1")
+        );
+        assert_eq!(
+            jar.header(&place("http://app.acme.example/"), NOW).as_deref(),
+            Some("wide=1"),
+            "Secure goes over HTTPS alone"
+        );
+        assert_eq!(
+            jar.header(&place("https://app.acme.example/"), NOW).as_deref(),
+            Some("wide=1; s=1")
+        );
+        assert!(
+            !jar.store(&place("http://app.acme.example/"), "t=1; Secure", NOW),
+            "set over plain HTTP"
+        );
+        assert!(
+            jar.store(&place("http://localhost:8098/"), "t=1; Secure; Path=/", NOW),
+            "localhost is secure, as browsers have it"
+        );
         assert!(!jar.store(&at, "__Host-x=1; Secure; Path=/; Domain=acme.example", NOW));
         assert!(jar.store(&at, "__Host-x=1; Secure; Path=/", NOW));
         assert!(!jar.store(&at, "__Secure-y=1; Path=/", NOW));
@@ -452,11 +575,29 @@ mod tests {
         let at = place("http://localhost:8100/posts");
         let mut jar = Jar::default();
         jar.store(&at, "session=abc; Path=/; HttpOnly", NOW);
-        assert!(jar.store_from_script(&at, "zone-offset=60; Path=/; Max-Age=31536000; SameSite=Lax", NOW));
-        assert_eq!(jar.script_header(&at, NOW).as_deref(), Some("zone-offset=60"), "document.cookie hides HttpOnly ones");
-        assert_eq!(jar.header(&at, NOW).as_deref(), Some("session=abc; zone-offset=60"), "requests carry both");
-        assert!(!jar.store_from_script(&at, "session=forged; Path=/", NOW), "an HttpOnly cookie isn't replaced by a script");
-        assert!(!jar.store_from_script(&at, "other=1; Path=/; HttpOnly", NOW), "a script can't set an HttpOnly cookie");
+        assert!(jar.store_from_script(
+            &at,
+            "zone-offset=60; Path=/; Max-Age=31536000; SameSite=Lax",
+            NOW
+        ));
+        assert_eq!(
+            jar.script_header(&at, NOW).as_deref(),
+            Some("zone-offset=60"),
+            "document.cookie hides HttpOnly ones"
+        );
+        assert_eq!(
+            jar.header(&at, NOW).as_deref(),
+            Some("session=abc; zone-offset=60"),
+            "requests carry both"
+        );
+        assert!(
+            !jar.store_from_script(&at, "session=forged; Path=/", NOW),
+            "an HttpOnly cookie isn't replaced by a script"
+        );
+        assert!(
+            !jar.store_from_script(&at, "other=1; Path=/; HttpOnly", NOW),
+            "a script can't set an HttpOnly cookie"
+        );
         assert!(jar.store_from_script(&at, "zone-offset=120; Path=/", NOW));
         assert_eq!(jar.script_header(&at, NOW).as_deref(), Some("zone-offset=120"));
     }
@@ -473,7 +614,11 @@ mod tests {
         jar.store(&at, "tab=1; Path=/", NOW);
         jar.save();
         let mut again = Jar::open(file.clone(), NOW + 1000);
-        assert_eq!(again.header(&at, NOW + 1000).as_deref(), Some("session=abc"), "the session cookie (no expiry) stays with the process");
+        assert_eq!(
+            again.header(&at, NOW + 1000).as_deref(),
+            Some("session=abc"),
+            "the session cookie (no expiry) stays with the process"
+        );
         let later = Jar::open(file, NOW + 3_601_000);
         assert!(later.cookies().is_empty(), "expired while the app was closed");
         let _ = std::fs::remove_dir_all(dir);

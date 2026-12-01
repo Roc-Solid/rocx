@@ -6,6 +6,8 @@
 //! The glue (`just glue`) names the result types after the first hosted function that returns
 //! each, so adding one can rename them: the aliases below are the one place that follows.
 
+// rustfmt leaves the glue as `just glue` writes it, which `just glue-check` compares.
+#[rustfmt::skip]
 #[path = "roc_platform_abi.rs"]
 #[allow(clippy::all, clippy::undocumented_unsafe_blocks, unsafe_op_in_unsafe_fn)]
 mod abi;
@@ -51,14 +53,24 @@ pub extern "C" fn roc_alloc(length: usize, alignment: usize) -> NonNull<c_void> 
 }
 
 #[unsafe(no_mangle)]
-#[allow(clippy::not_unsafe_ptr_arg_deref, reason = "Roc's allocator, called by Roc with what roc_alloc gave it")]
+#[allow(
+    clippy::not_unsafe_ptr_arg_deref,
+    reason = "Roc's allocator, called by Roc with what roc_alloc gave it"
+)]
 pub extern "C" fn roc_dealloc(ptr: *mut c_void, alignment: usize) {
     unsafe { abi::DefaultAllocators::roc_dealloc(std::ptr::null_mut(), ptr, alignment) }
 }
 
 #[unsafe(no_mangle)]
-#[allow(clippy::not_unsafe_ptr_arg_deref, reason = "Roc's allocator, called by Roc with what roc_alloc gave it")]
-pub extern "C" fn roc_realloc(ptr: *mut c_void, length: usize, alignment: usize) -> NonNull<c_void> {
+#[allow(
+    clippy::not_unsafe_ptr_arg_deref,
+    reason = "Roc's allocator, called by Roc with what roc_alloc gave it"
+)]
+pub extern "C" fn roc_realloc(
+    ptr: *mut c_void,
+    length: usize,
+    alignment: usize,
+) -> NonNull<c_void> {
     unsafe { abi::DefaultAllocators::roc_realloc(std::ptr::null_mut(), ptr, length, alignment) }
 }
 
@@ -113,10 +125,15 @@ fn roc_list(values: &[String]) -> RocList<RocStr> {
 /// nothing that calls into a program, so it links with none (`just test-engine` runs the host's
 /// tests).
 #[cfg_attr(not(test), unsafe(no_mangle))]
-#[allow(clippy::not_unsafe_ptr_arg_deref, reason = "the process's entry, given its arguments by the C runtime")]
+#[allow(
+    clippy::not_unsafe_ptr_arg_deref,
+    reason = "the process's entry, given its arguments by the C runtime"
+)]
 pub extern "C" fn main(argc: c_int, argv: *const *const c_char) -> c_int {
     events::catch_signals();
-    let args: Vec<String> = (1..argc as isize).map(|i| unsafe { CStr::from_ptr(*argv.offset(i)) }.to_string_lossy().into_owned()).collect();
+    let args: Vec<String> = (1..argc as isize)
+        .map(|i| unsafe { CStr::from_ptr(*argv.offset(i)) }.to_string_lossy().into_owned())
+        .collect();
     let code = unsafe { abi::roc_main(roc_list(&args)) };
     let _ = std::io::stdout().flush();
     stop_children();
@@ -188,7 +205,9 @@ pub extern "C" fn roc_host_write(to: u8, data: RocStr) {
 
 #[unsafe(no_mangle)]
 pub extern "C" fn roc_host_cwd() -> RocStr {
-    roc_str(&std::env::current_dir().map(|dir| dir.to_string_lossy().into_owned()).unwrap_or_default())
+    roc_str(
+        &std::env::current_dir().map(|dir| dir.to_string_lossy().into_owned()).unwrap_or_default(),
+    )
 }
 
 #[unsafe(no_mangle)]
@@ -198,7 +217,11 @@ pub extern "C" fn roc_host_env_var(name: RocStr) -> RocStr {
 
 #[unsafe(no_mangle)]
 pub extern "C" fn roc_host_exe_path() -> RocStr {
-    roc_str(&std::env::current_exe().map(|path| path.to_string_lossy().into_owned()).unwrap_or_default())
+    roc_str(
+        &std::env::current_exe()
+            .map(|path| path.to_string_lossy().into_owned())
+            .unwrap_or_default(),
+    )
 }
 
 #[unsafe(no_mangle)]
@@ -209,14 +232,23 @@ pub extern "C" fn roc_host_now_ms() -> u64 {
 
 #[unsafe(no_mangle)]
 pub extern "C" fn roc_host_now_ns() -> u64 {
-    std::time::SystemTime::now().duration_since(UNIX_EPOCH).map(|since| since.as_nanos() as u64).unwrap_or(0)
+    std::time::SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|since| since.as_nanos() as u64)
+        .unwrap_or(0)
 }
 
 /// This program replaced by another; children stopped first. Only returns (why) when it couldn't.
 #[unsafe(no_mangle)]
-pub extern "C" fn roc_host_exec(program: RocStr, args: RocList<RocStr>, cwd: RocStr, vars: RocList<RocStr>) -> RocStr {
+pub extern "C" fn roc_host_exec(
+    program: RocStr,
+    args: RocList<RocStr>,
+    cwd: RocStr,
+    vars: RocList<RocStr>,
+) -> RocStr {
     use std::os::unix::process::CommandExt;
-    let (program, args, cwd, vars) = (taken(program), taken_list(args), taken(cwd), taken_list(vars));
+    let (program, args, cwd, vars) =
+        (taken(program), taken_list(args), taken(cwd), taken_list(vars));
     stop_children_and_wait(std::time::Duration::from_secs(10));
     let _ = std::io::stdout().flush();
     let error = command(&program, &args, &cwd, &vars).exec();
@@ -293,11 +325,24 @@ pub extern "C" fn roc_host_delete(path: RocStr) -> UnitResult {
 #[unsafe(no_mangle)]
 pub extern "C" fn roc_host_create_new(path: RocStr, data: RocStr) -> abi::HostCreateNewResult {
     let (path, data) = (taken(path), taken(data));
-    let made = std::fs::OpenOptions::new().write(true).create_new(true).open(&path).and_then(|mut file| file.write_all(data.as_bytes()));
+    let made = std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(&path)
+        .and_then(|mut file| file.write_all(data.as_bytes()));
     let (payload, tag) = match made {
-        Ok(()) => (abi::HostCreateNewResultPayload { ok: ManuallyDrop::new(true) }, abi::HostCreateNewResultTag::Ok),
-        Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => (abi::HostCreateNewResultPayload { ok: ManuallyDrop::new(false) }, abi::HostCreateNewResultTag::Ok),
-        Err(error) => (abi::HostCreateNewResultPayload { err: ManuallyDrop::new(roc_str(&error.to_string())) }, abi::HostCreateNewResultTag::Err),
+        Ok(()) => (
+            abi::HostCreateNewResultPayload { ok: ManuallyDrop::new(true) },
+            abi::HostCreateNewResultTag::Ok,
+        ),
+        Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => (
+            abi::HostCreateNewResultPayload { ok: ManuallyDrop::new(false) },
+            abi::HostCreateNewResultTag::Ok,
+        ),
+        Err(error) => (
+            abi::HostCreateNewResultPayload { err: ManuallyDrop::new(roc_str(&error.to_string())) },
+            abi::HostCreateNewResultTag::Err,
+        ),
     };
     abi::HostCreateNewResult { payload, tag }
 }
@@ -305,7 +350,10 @@ pub extern "C" fn roc_host_create_new(path: RocStr, data: RocStr) -> abi::HostCr
 #[unsafe(no_mangle)]
 pub extern "C" fn roc_host_copy(from: RocStr, to: RocStr) -> UnitResult {
     let (from, to) = (taken(from), taken(to));
-    unit_result(copy(std::path::Path::new(&from), std::path::Path::new(&to)).map_err(|error| error.to_string()))
+    unit_result(
+        copy(std::path::Path::new(&from), std::path::Path::new(&to))
+            .map_err(|error| error.to_string()),
+    )
 }
 
 /// `link` made a symbolic link to `target`: beside it first, then renamed over what is there (a
@@ -368,15 +416,24 @@ pub extern "C" fn roc_host_modified(path: RocStr) -> u64 {
 
 fn text_result(result: Result<String, String>) -> TextResult {
     match result {
-        Ok(value) => TextResult { payload: TextPayload { ok: ManuallyDrop::new(roc_str(&value)) }, tag: TextTag::Ok },
-        Err(why) => TextResult { payload: TextPayload { err: ManuallyDrop::new(roc_str(&why)) }, tag: TextTag::Err },
+        Ok(value) => TextResult {
+            payload: TextPayload { ok: ManuallyDrop::new(roc_str(&value)) },
+            tag: TextTag::Ok,
+        },
+        Err(why) => TextResult {
+            payload: TextPayload { err: ManuallyDrop::new(roc_str(&why)) },
+            tag: TextTag::Err,
+        },
     }
 }
 
 fn unit_result(result: Result<(), String>) -> UnitResult {
     match result {
         Ok(()) => UnitResult { payload: UnitPayload { ok: [] }, tag: UnitTag::Ok },
-        Err(why) => UnitResult { payload: UnitPayload { err: ManuallyDrop::new(roc_str(&why)) }, tag: UnitTag::Err },
+        Err(why) => UnitResult {
+            payload: UnitPayload { err: ManuallyDrop::new(roc_str(&why)) },
+            tag: UnitTag::Err,
+        },
     }
 }
 
@@ -388,46 +445,70 @@ pub extern "C" fn roc_host_read(path: RocStr) -> TextResult {
 #[unsafe(no_mangle)]
 pub extern "C" fn roc_host_read_bytes(path: RocStr) -> abi::HostReadBytesResult {
     match std::fs::read(taken(path)) {
-        Ok(bytes) => abi::HostReadBytesResult { payload: abi::HostReadBytesResultPayload { ok: ManuallyDrop::new(unsafe { abi::RocListWith::from_slice(&bytes, &host()) }) }, tag: abi::HostReadBytesResultTag::Ok },
-        Err(error) => abi::HostReadBytesResult { payload: abi::HostReadBytesResultPayload { err: ManuallyDrop::new(roc_str(&error.to_string())) }, tag: abi::HostReadBytesResultTag::Err },
+        Ok(bytes) => abi::HostReadBytesResult {
+            payload: abi::HostReadBytesResultPayload {
+                ok: ManuallyDrop::new(unsafe { abi::RocListWith::from_slice(&bytes, &host()) }),
+            },
+            tag: abi::HostReadBytesResultTag::Ok,
+        },
+        Err(error) => abi::HostReadBytesResult {
+            payload: abi::HostReadBytesResultPayload {
+                err: ManuallyDrop::new(roc_str(&error.to_string())),
+            },
+            tag: abi::HostReadBytesResultTag::Err,
+        },
     }
 }
 
 #[unsafe(no_mangle)]
 pub extern "C" fn roc_host_real_path(path: RocStr) -> TextResult {
-    text_result(std::fs::canonicalize(taken(path)).map(|real| real.to_string_lossy().into_owned()).map_err(|error| error.to_string()))
+    text_result(
+        std::fs::canonicalize(taken(path))
+            .map(|real| real.to_string_lossy().into_owned())
+            .map_err(|error| error.to_string()),
+    )
 }
 
 #[unsafe(no_mangle)]
 pub extern "C" fn roc_host_write_file(path: RocStr, data: RocStr) -> UnitResult {
     let (path, data) = (taken(path), taken(data));
     let path = std::path::Path::new(&path);
-    unit_result((|| {
-        if let Some(dir) = path.parent().filter(|dir| !dir.as_os_str().is_empty()) {
-            std::fs::create_dir_all(dir)?;
-        }
-        std::fs::write(path, data)
-    })()
-    .map_err(|error| error.to_string()))
+    unit_result(
+        (|| {
+            if let Some(dir) = path.parent().filter(|dir| !dir.as_os_str().is_empty()) {
+                std::fs::create_dir_all(dir)?;
+            }
+            std::fs::write(path, data)
+        })()
+        .map_err(|error| error.to_string()),
+    )
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn roc_host_write_bytes(path: RocStr, data: abi::RocListWith<u8, false>) -> UnitResult {
+pub extern "C" fn roc_host_write_bytes(
+    path: RocStr,
+    data: abi::RocListWith<u8, false>,
+) -> UnitResult {
     let path = taken(path);
     let bytes = data.as_slice().to_vec();
     unsafe { data.decref(&host()) };
     let path = std::path::Path::new(&path);
-    unit_result((|| {
-        if let Some(dir) = path.parent().filter(|dir| !dir.as_os_str().is_empty()) {
-            std::fs::create_dir_all(dir)?;
-        }
-        std::fs::write(path, bytes)
-    })()
-    .map_err(|error| error.to_string()))
+    unit_result(
+        (|| {
+            if let Some(dir) = path.parent().filter(|dir| !dir.as_os_str().is_empty()) {
+                std::fs::create_dir_all(dir)?;
+            }
+            std::fs::write(path, bytes)
+        })()
+        .map_err(|error| error.to_string()),
+    )
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn roc_host_http_get(url: RocStr, headers: RocList<RocStr>) -> abi::HostHttpGetResult {
+pub extern "C" fn roc_host_http_get(
+    url: RocStr,
+    headers: RocList<RocStr>,
+) -> abi::HostHttpGetResult {
     let (url, headers) = (taken(url), taken_list(headers));
     match http::get(&url, &headers) {
         Ok(answer) => abi::HostHttpGetResult {
@@ -440,15 +521,26 @@ pub extern "C" fn roc_host_http_get(url: RocStr, headers: RocList<RocStr>) -> ab
             },
             tag: abi::HostHttpGetResultTag::Ok,
         },
-        Err(why) => abi::HostHttpGetResult { payload: abi::HostHttpGetResultPayload { err: ManuallyDrop::new(roc_str(&why)) }, tag: abi::HostHttpGetResultTag::Err },
+        Err(why) => abi::HostHttpGetResult {
+            payload: abi::HostHttpGetResultPayload { err: ManuallyDrop::new(roc_str(&why)) },
+            tag: abi::HostHttpGetResultTag::Err,
+        },
     }
 }
 
 #[unsafe(no_mangle)]
 pub extern "C" fn roc_host_free_port() -> abi::HostFreePortResult {
     match std::net::TcpListener::bind(("127.0.0.1", 0)).and_then(|listener| listener.local_addr()) {
-        Ok(address) => abi::HostFreePortResult { payload: abi::HostFreePortResultPayload { ok: ManuallyDrop::new(address.port()) }, tag: abi::HostFreePortResultTag::Ok },
-        Err(error) => abi::HostFreePortResult { payload: abi::HostFreePortResultPayload { err: ManuallyDrop::new(roc_str(&error.to_string())) }, tag: abi::HostFreePortResultTag::Err },
+        Ok(address) => abi::HostFreePortResult {
+            payload: abi::HostFreePortResultPayload { ok: ManuallyDrop::new(address.port()) },
+            tag: abi::HostFreePortResultTag::Ok,
+        },
+        Err(error) => abi::HostFreePortResult {
+            payload: abi::HostFreePortResultPayload {
+                err: ManuallyDrop::new(roc_str(&error.to_string())),
+            },
+            tag: abi::HostFreePortResultTag::Err,
+        },
     }
 }
 
@@ -466,33 +558,65 @@ pub extern "C" fn roc_host_make_dirs(path: RocStr) -> UnitResult {
 #[unsafe(no_mangle)]
 pub extern "C" fn roc_host_list(path: RocStr) -> abi::HostListResult {
     let listed = std::fs::read_dir(taken(path)).and_then(|entries| {
-        let mut names = entries.map(|entry| entry.map(|entry| entry.file_name().to_string_lossy().into_owned())).collect::<Result<Vec<_>, _>>()?;
+        let mut names = entries
+            .map(|entry| entry.map(|entry| entry.file_name().to_string_lossy().into_owned()))
+            .collect::<Result<Vec<_>, _>>()?;
         names.sort();
         Ok(names)
     });
     match listed {
-        Ok(names) => abi::HostListResult { payload: abi::HostListResultPayload { ok: ManuallyDrop::new(roc_list(&names)) }, tag: abi::HostListResultTag::Ok },
-        Err(error) => abi::HostListResult { payload: abi::HostListResultPayload { err: ManuallyDrop::new(roc_str(&error.to_string())) }, tag: abi::HostListResultTag::Err },
+        Ok(names) => abi::HostListResult {
+            payload: abi::HostListResultPayload { ok: ManuallyDrop::new(roc_list(&names)) },
+            tag: abi::HostListResultTag::Ok,
+        },
+        Err(error) => abi::HostListResult {
+            payload: abi::HostListResultPayload {
+                err: ManuallyDrop::new(roc_str(&error.to_string())),
+            },
+            tag: abi::HostListResultTag::Err,
+        },
     }
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn roc_host_run(program: RocStr, args: RocList<RocStr>, cwd: RocStr, vars: RocList<RocStr>, input: RocStr, mode: u8) -> abi::HostRunResult {
-    let (program, args, cwd, vars, input) = (taken(program), taken_list(args), taken(cwd), taken_list(vars), taken(input));
+pub extern "C" fn roc_host_run(
+    program: RocStr,
+    args: RocList<RocStr>,
+    cwd: RocStr,
+    vars: RocList<RocStr>,
+    input: RocStr,
+    mode: u8,
+) -> abi::HostRunResult {
+    let (program, args, cwd, vars, input) =
+        (taken(program), taken_list(args), taken(cwd), taken_list(vars), taken(input));
     let ran = run(&program, &args, &cwd, &vars, input, mode);
     match ran {
         Ok((code, out, err)) => abi::HostRunResult {
-            payload: abi::HostRunResultPayload { ok: ManuallyDrop::new(Ran { err: roc_str(&err), out: roc_str(&out), code }) },
+            payload: abi::HostRunResultPayload {
+                ok: ManuallyDrop::new(Ran { err: roc_str(&err), out: roc_str(&out), code }),
+            },
             tag: abi::HostRunResultTag::Ok,
         },
-        Err(error) => abi::HostRunResult { payload: abi::HostRunResultPayload { err: ManuallyDrop::new(roc_str(&error.to_string())) }, tag: abi::HostRunResultTag::Err },
+        Err(error) => abi::HostRunResult {
+            payload: abi::HostRunResultPayload {
+                err: ManuallyDrop::new(roc_str(&error.to_string())),
+            },
+            tag: abi::HostRunResultTag::Err,
+        },
     }
 }
 
 /// A command run to its end: its exit code, and its stdout and stderr (mode 0), both in one pipe
 /// (1: `out`), or neither kept (2: this program's own). Its input is `input`, written by a thread of
 /// its own while its output is read, so neither side waits on the other.
-fn run(program: &str, args: &[String], cwd: &str, vars: &[String], input: String, mode: u8) -> std::io::Result<(i32, String, String)> {
+fn run(
+    program: &str,
+    args: &[String],
+    cwd: &str,
+    vars: &[String],
+    input: String,
+    mode: u8,
+) -> std::io::Result<(i32, String, String)> {
     let mut command = command(program, args, cwd, vars);
     command.stdin(if input.is_empty() { Stdio::null() } else { Stdio::piped() });
     if mode == 2 {
@@ -510,13 +634,21 @@ fn run(program: &str, args: &[String], cwd: &str, vars: &[String], input: String
         feed(&mut child, input);
         let mut output = Vec::new();
         reader.read_to_end(&mut output)?;
-        return Ok((exit_code(child.wait()?), String::from_utf8_lossy(&output).into_owned(), String::new()));
+        return Ok((
+            exit_code(child.wait()?),
+            String::from_utf8_lossy(&output).into_owned(),
+            String::new(),
+        ));
     }
     command.stdout(Stdio::piped()).stderr(Stdio::piped());
     let mut child = command.spawn()?;
     feed(&mut child, input);
     let output = child.wait_with_output()?;
-    Ok((exit_code(output.status), String::from_utf8_lossy(&output.stdout).into_owned(), String::from_utf8_lossy(&output.stderr).into_owned()))
+    Ok((
+        exit_code(output.status),
+        String::from_utf8_lossy(&output.stdout).into_owned(),
+        String::from_utf8_lossy(&output.stderr).into_owned(),
+    ))
 }
 
 /// The child's input, written by a thread, then closed.
@@ -529,9 +661,16 @@ fn feed(child: &mut std::process::Child, input: String) {
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn roc_host_spawn(program: RocStr, args: RocList<RocStr>, cwd: RocStr, vars: RocList<RocStr>, log: RocStr) -> abi::HostSpawnResult {
+pub extern "C" fn roc_host_spawn(
+    program: RocStr,
+    args: RocList<RocStr>,
+    cwd: RocStr,
+    vars: RocList<RocStr>,
+    log: RocStr,
+) -> abi::HostSpawnResult {
     static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
-    let (program, args, cwd, vars, log) = (taken(program), taken_list(args), taken(cwd), taken_list(vars), taken(log));
+    let (program, args, cwd, vars, log) =
+        (taken(program), taken_list(args), taken(cwd), taken_list(vars), taken(log));
     let mut command = command(&program, &args, &cwd, &vars);
     if !log.is_empty() {
         // Its stdout and stderr in one file, in the order it wrote them.
@@ -541,7 +680,12 @@ pub extern "C" fn roc_host_spawn(program: RocStr, args: RocList<RocStr>, cwd: Ro
                 command.stdout(out).stderr(err);
             }
             Err(error) => {
-                return abi::HostSpawnResult { payload: abi::HostSpawnResultPayload { err: ManuallyDrop::new(roc_str(&format!("{log}: {error}"))) }, tag: abi::HostSpawnResultTag::Err };
+                return abi::HostSpawnResult {
+                    payload: abi::HostSpawnResultPayload {
+                        err: ManuallyDrop::new(roc_str(&format!("{log}: {error}"))),
+                    },
+                    tag: abi::HostSpawnResultTag::Err,
+                };
             }
         }
     }
@@ -554,9 +698,17 @@ pub extern "C" fn roc_host_spawn(program: RocStr, args: RocList<RocStr>, cwd: Ro
                 children().lock().unwrap().remove(&id);
                 events::push(events::Event::Exited { child: id, code });
             });
-            abi::HostSpawnResult { payload: abi::HostSpawnResultPayload { ok: ManuallyDrop::new(id) }, tag: abi::HostSpawnResultTag::Ok }
+            abi::HostSpawnResult {
+                payload: abi::HostSpawnResultPayload { ok: ManuallyDrop::new(id) },
+                tag: abi::HostSpawnResultTag::Ok,
+            }
         }
-        Err(error) => abi::HostSpawnResult { payload: abi::HostSpawnResultPayload { err: ManuallyDrop::new(roc_str(&error.to_string())) }, tag: abi::HostSpawnResultTag::Err },
+        Err(error) => abi::HostSpawnResult {
+            payload: abi::HostSpawnResultPayload {
+                err: ManuallyDrop::new(roc_str(&error.to_string())),
+            },
+            tag: abi::HostSpawnResultTag::Err,
+        },
     }
 }
 
@@ -578,17 +730,29 @@ pub extern "C" fn roc_host_next(timeout_ms: u64) -> Next {
     let empty = || RocList::<RocStr>::empty();
     match events::next(timeout_ms) {
         None => Next { child: 0, paths: empty(), code: 0, kind: 0 },
-        Some(events::Event::Changed(paths)) => Next { child: 0, paths: roc_list(&paths), code: 0, kind: 1 },
-        Some(events::Event::Exited { child, code }) => Next { child, paths: empty(), code, kind: 2 },
-        Some(events::Event::Signal(signal)) => Next { child: 0, paths: empty(), code: signal, kind: 3 },
+        Some(events::Event::Changed(paths)) => {
+            Next { child: 0, paths: roc_list(&paths), code: 0, kind: 1 }
+        }
+        Some(events::Event::Exited { child, code }) => {
+            Next { child, paths: empty(), code, kind: 2 }
+        }
+        Some(events::Event::Signal(signal)) => {
+            Next { child: 0, paths: empty(), code: signal, kind: 3 }
+        }
     }
 }
 
 #[unsafe(no_mangle)]
 pub extern "C" fn roc_host_ws_connect(url: RocStr) -> abi::HostSpawnResult {
     match websocket::connect(&taken(url)) {
-        Ok(id) => abi::HostSpawnResult { payload: abi::HostSpawnResultPayload { ok: ManuallyDrop::new(id) }, tag: abi::HostSpawnResultTag::Ok },
-        Err(why) => abi::HostSpawnResult { payload: abi::HostSpawnResultPayload { err: ManuallyDrop::new(roc_str(&why)) }, tag: abi::HostSpawnResultTag::Err },
+        Ok(id) => abi::HostSpawnResult {
+            payload: abi::HostSpawnResultPayload { ok: ManuallyDrop::new(id) },
+            tag: abi::HostSpawnResultTag::Ok,
+        },
+        Err(why) => abi::HostSpawnResult {
+            payload: abi::HostSpawnResultPayload { err: ManuallyDrop::new(roc_str(&why)) },
+            tag: abi::HostSpawnResultTag::Err,
+        },
     }
 }
 

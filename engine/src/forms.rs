@@ -32,7 +32,18 @@ pub struct Picked {
 impl Picked {
     /// Its URL, as a handler is given it (`Html.File`'s `url`).
     pub fn url(&self) -> String {
-        format!("file://{}", self.path.split('/').map(|part| part.replace('%', "%25").replace(' ', "%20").replace('#', "%23").replace('?', "%3F")).collect::<Vec<_>>().join("/"))
+        format!(
+            "file://{}",
+            self.path
+                .split('/')
+                .map(|part| part
+                    .replace('%', "%25")
+                    .replace(' ', "%20")
+                    .replace('#', "%23")
+                    .replace('?', "%3F"))
+                .collect::<Vec<_>>()
+                .join("/")
+        )
     }
 }
 
@@ -83,7 +94,11 @@ pub fn value_of(dom: &Dom, values: &Values<NodeId, String>, node: NodeId) -> Str
     match dom.tag(node) {
         Some("select") => {
             let options = options_of(dom, node);
-            let chosen = options.iter().rev().find(|&&option| dom.attr(option, "selected").is_some()).or_else(|| options.iter().find(|&&option| dom.attr(option, "disabled").is_none()));
+            let chosen = options
+                .iter()
+                .rev()
+                .find(|&&option| dom.attr(option, "selected").is_some())
+                .or_else(|| options.iter().find(|&&option| dom.attr(option, "disabled").is_none()));
             chosen.map(|&option| option_value(dom, option)).unwrap_or_default()
         }
         Some("textarea") => text_of(dom, node),
@@ -94,7 +109,12 @@ pub fn value_of(dom: &Dom, values: &Values<NodeId, String>, node: NodeId) -> Str
 /// An address as a browser's `type="email"` checks one: something, an `@`, a domain of labels.
 pub fn is_email(value: &str) -> bool {
     let Some((local, domain)) = value.split_once('@') else { return false };
-    !local.is_empty() && !local.contains(char::is_whitespace) && !domain.is_empty() && domain.split('.').all(|label| !label.is_empty() && label.chars().all(|c| c.is_ascii_alphanumeric() || c == '-'))
+    !local.is_empty()
+        && !local.contains(char::is_whitespace)
+        && !domain.is_empty()
+        && domain.split('.').all(|label| {
+            !label.is_empty() && label.chars().all(|c| c.is_ascii_alphanumeric() || c == '-')
+        })
 }
 
 // ---- Bodies with files ----
@@ -116,9 +136,13 @@ pub fn multipart(parts: &[(String, Part)], boundary: &str) -> (String, String) {
     for (name, part) in parts {
         body.push_str(&format!("--{boundary}\r\n"));
         match part {
-            Part::Text(text) => body.push_str(&format!("content-disposition: form-data; name=\"{}\"\r\n\r\n{text}\r\n", escape_name(name))),
+            Part::Text(text) => body.push_str(&format!(
+                "content-disposition: form-data; name=\"{}\"\r\n\r\n{text}\r\n",
+                escape_name(name)
+            )),
             Part::File(file) => {
-                let kind = if file.kind.is_empty() { "application/octet-stream" } else { &file.kind };
+                let kind =
+                    if file.kind.is_empty() { "application/octet-stream" } else { &file.kind };
                 body.push_str(&format!("content-disposition: form-data; name=\"{}\"; filename=\"{}\"\r\ncontent-type: {kind}\r\n\r\n{FILE}{}{FILE}\r\n", escape_name(name), escape_name(&file.name), file.path));
             }
         }

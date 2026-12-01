@@ -71,14 +71,22 @@ pub fn connect(url: &str) -> Result<u64, String> {
     if authority.is_empty() {
         return Err(format!("no host in {url}"));
     }
-    let address = if authority.contains(':') { authority.to_string() } else { format!("{authority}:80") };
-    let resolved = address.to_socket_addrs().map_err(|error| format!("{address}: {error}"))?.next().ok_or_else(|| format!("{address}: no address"))?;
-    let stream = TcpStream::connect_timeout(&resolved, Duration::from_secs(10)).map_err(|error| format!("{address}: {error}"))?;
+    let address =
+        if authority.contains(':') { authority.to_string() } else { format!("{authority}:80") };
+    let resolved = address
+        .to_socket_addrs()
+        .map_err(|error| format!("{address}: {error}"))?
+        .next()
+        .ok_or_else(|| format!("{address}: no address"))?;
+    let stream = TcpStream::connect_timeout(&resolved, Duration::from_secs(10))
+        .map_err(|error| format!("{address}: {error}"))?;
     let _ = stream.set_nodelay(true);
     let mut reader = stream.try_clone().map_err(|error| error.to_string())?;
     let mut writer = stream;
     let key = handshake_key();
-    let request = format!("GET {target} HTTP/1.1\r\nHost: {authority}\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: {key}\r\nSec-WebSocket-Version: 13\r\n\r\n");
+    let request = format!(
+        "GET {target} HTTP/1.1\r\nHost: {authority}\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: {key}\r\nSec-WebSocket-Version: 13\r\n\r\n"
+    );
     writer.write_all(request.as_bytes()).map_err(|error| error.to_string())?;
     // The answer's head, read a byte at a time, so nothing after it (a first frame) is read here.
     reader.set_read_timeout(Some(Duration::from_secs(10))).map_err(|error| error.to_string())?;
@@ -99,13 +107,23 @@ pub fn connect(url: &str) -> Result<u64, String> {
     if status.split(' ').nth(1) != Some("101") {
         return Err(format!("{url} answered {status}, not 101 Switching Protocols"));
     }
-    let upgraded = head.lines().any(|line| line.split_once(':').is_some_and(|(name, value)| name.trim().eq_ignore_ascii_case("upgrade") && value.trim().eq_ignore_ascii_case("websocket")));
+    let upgraded = head.lines().any(|line| {
+        line.split_once(':').is_some_and(|(name, value)| {
+            name.trim().eq_ignore_ascii_case("upgrade")
+                && value.trim().eq_ignore_ascii_case("websocket")
+        })
+    });
     if !upgraded {
         return Err(format!("{url} switched to something other than a WebSocket"));
     }
     reader.set_read_timeout(None).map_err(|error| error.to_string())?;
     let id = NEXT.fetch_add(1, Ordering::Relaxed);
-    let socket = Arc::new(Socket { requests: AtomicU64::new(0), writer: Mutex::new(writer), state: Mutex::new(State::default()), ready: Condvar::new() });
+    let socket = Arc::new(Socket {
+        requests: AtomicU64::new(0),
+        writer: Mutex::new(writer),
+        state: Mutex::new(State::default()),
+        ready: Condvar::new(),
+    });
     sockets().lock().unwrap().insert(id, socket.clone());
     std::thread::spawn(move || {
         let why = read_messages(BufReader::with_capacity(1 << 16, reader), &socket);
@@ -139,7 +157,9 @@ pub fn request(id: u64, object: &str, timeout_ms: u64) -> Taken {
     if let Err(why) = send(id, &text) {
         return Taken::Closed(why);
     }
-    take(id, timeout_ms, true, |messages| messages.iter().position(|(answers, _)| *answers == Some(number)))
+    take(id, timeout_ms, true, |messages| {
+        messages.iter().position(|(answers, _)| *answers == Some(number))
+    })
 }
 
 /// The oldest message still waiting, as soon as there is one, up to `timeout_ms` (0: only one
@@ -148,9 +168,15 @@ pub fn receive(id: u64, timeout_ms: u64) -> Taken {
     take(id, timeout_ms, false, |messages| if messages.is_empty() { None } else { Some(0) })
 }
 
-fn take(id: u64, timeout_ms: u64, zero_is_forever: bool, find: impl Fn(&VecDeque<(Option<u64>, String)>) -> Option<usize>) -> Taken {
+fn take(
+    id: u64,
+    timeout_ms: u64,
+    zero_is_forever: bool,
+    find: impl Fn(&VecDeque<(Option<u64>, String)>) -> Option<usize>,
+) -> Taken {
     let Some(socket) = socket(id) else { return Taken::Closed("no such socket".to_string()) };
-    let deadline = (timeout_ms > 0 || !zero_is_forever).then(|| Instant::now() + Duration::from_millis(timeout_ms));
+    let deadline = (timeout_ms > 0 || !zero_is_forever)
+        .then(|| Instant::now() + Duration::from_millis(timeout_ms));
     let mut state = socket.state.lock().unwrap();
     loop {
         if let Some(at) = find(&state.messages) {
@@ -191,7 +217,9 @@ fn read_messages(mut reader: impl Read, socket: &Socket) -> String {
     loop {
         let (fin, opcode, payload) = match read_frame(&mut reader) {
             Ok(frame) => frame,
-            Err(error) if error.kind() == std::io::ErrorKind::UnexpectedEof => return "the server closed the connection".to_string(),
+            Err(error) if error.kind() == std::io::ErrorKind::UnexpectedEof => {
+                return "the server closed the connection".to_string();
+            }
             Err(error) => return error.to_string(),
         };
         match opcode {
@@ -220,7 +248,8 @@ fn read_messages(mut reader: impl Read, socket: &Socket) -> String {
             other => return format!("a frame of an unknown kind ({other})"),
         }
         if fin && let Some(whole) = message.take() {
-            let text = String::from_utf8(whole).unwrap_or_else(|error| String::from_utf8_lossy(error.as_bytes()).into_owned());
+            let text = String::from_utf8(whole)
+                .unwrap_or_else(|error| String::from_utf8_lossy(error.as_bytes()).into_owned());
             let answers = top_level_id(&text);
             let mut state = socket.state.lock().unwrap();
             state.messages.push_back((answers, text));
@@ -228,7 +257,8 @@ fn read_messages(mut reader: impl Read, socket: &Socket) -> String {
                 state.events += 1;
             }
             if state.events > KEPT_EVENTS
-                && let Some(oldest) = state.messages.iter().position(|(answers, _)| answers.is_none())
+                && let Some(oldest) =
+                    state.messages.iter().position(|(answers, _)| answers.is_none())
             {
                 state.messages.remove(oldest);
                 state.events -= 1;
@@ -259,7 +289,9 @@ fn read_frame(reader: &mut impl Read) -> std::io::Result<(bool, u8, Vec<u8>)> {
         short => short as u64,
     };
     if length > LARGEST {
-        return Err(std::io::Error::other(format!("a frame of {length} bytes, more than the {LARGEST} read")));
+        return Err(std::io::Error::other(format!(
+            "a frame of {length} bytes, more than the {LARGEST} read"
+        )));
     }
     let mask = if masked {
         let mut key = [0u8; 4];
@@ -306,8 +338,13 @@ fn write_frame(writer: &mut impl Write, opcode: u8, payload: &[u8]) -> std::io::
 /// secret.
 fn random_u64() -> u64 {
     static COUNT: AtomicU64 = AtomicU64::new(0);
-    let nanos = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|since| since.as_nanos() as u64).unwrap_or(0);
-    let mut z = nanos ^ COUNT.fetch_add(0x9E37_79B9_7F4A_7C15, Ordering::Relaxed) ^ ((std::process::id() as u64) << 32);
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|since| since.as_nanos() as u64)
+        .unwrap_or(0);
+    let mut z = nanos
+        ^ COUNT.fetch_add(0x9E37_79B9_7F4A_7C15, Ordering::Relaxed)
+        ^ ((std::process::id() as u64) << 32);
     z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
     z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
     z ^ (z >> 31)
@@ -324,7 +361,9 @@ fn base64(bytes: &[u8]) -> String {
     const ALPHABET: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
     let mut out = String::new();
     for chunk in bytes.chunks(3) {
-        let n = (chunk[0] as u32) << 16 | (*chunk.get(1).unwrap_or(&0) as u32) << 8 | *chunk.get(2).unwrap_or(&0) as u32;
+        let n = (chunk[0] as u32) << 16
+            | (*chunk.get(1).unwrap_or(&0) as u32) << 8
+            | *chunk.get(2).unwrap_or(&0) as u32;
         for i in 0..4 {
             if i <= chunk.len() {
                 out.push(ALPHABET[(n >> (18 - 6 * i) & 63) as usize] as char);
@@ -421,7 +460,9 @@ fn value_end(bytes: &[u8], at: usize) -> Option<usize> {
             }
             None
         }
-        _ => Some(at + bytes[at..].iter().take_while(|byte| !matches!(byte, b',' | b'}' | b']')).count()),
+        _ => Some(
+            at + bytes[at..].iter().take_while(|byte| !matches!(byte, b',' | b'}' | b']')).count(),
+        ),
     }
 }
 
@@ -433,9 +474,17 @@ mod tests {
     #[test]
     fn a_top_level_id_alone() {
         assert_eq!(top_level_id(r#"{"id":7,"result":{"id":9}}"#), Some(7));
-        assert_eq!(top_level_id(r#" { "method" : "Page.loadEventFired", "params": {"id": 3, "s": "\"id\":4"}, "id" : 12 } "#), Some(12));
+        assert_eq!(
+            top_level_id(
+                r#" { "method" : "Page.loadEventFired", "params": {"id": 3, "s": "\"id\":4"}, "id" : 12 } "#
+            ),
+            Some(12)
+        );
         assert_eq!(top_level_id(r#"{"type":"success","id":5,"result":{}}"#), Some(5));
-        assert_eq!(top_level_id(r#"{"method":"Runtime.consoleAPICalled","params":{"args":[{"id":1}]}}"#), None);
+        assert_eq!(
+            top_level_id(r#"{"method":"Runtime.consoleAPICalled","params":{"args":[{"id":1}]}}"#),
+            None
+        );
         assert_eq!(top_level_id(r#"{"id":"7"}"#), None);
         assert_eq!(top_level_id(r#"{"id":-1}"#), None);
         assert_eq!(top_level_id(r#"{"id":7.5}"#), None);
@@ -494,7 +543,10 @@ mod tests {
             stream.write_all(b"HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n\r\n").unwrap();
             // The request, read and unmasked, numbered.
             let (_, opcode, request) = read_frame(&mut stream).unwrap();
-            assert_eq!((opcode, request.as_slice()), (0x1, &br#"{"id":1,"method":"Page.navigate"}"#[..]));
+            assert_eq!(
+                (opcode, request.as_slice()),
+                (0x1, &br#"{"id":1,"method":"Page.navigate"}"#[..])
+            );
             // An event, a ping, the answer in two frames, then another event.
             stream.write_all(&server_frame(true, 0x1, br#"{"method":"first"}"#)).unwrap();
             stream.write_all(&server_frame(true, 0x9, b"hi")).unwrap();
@@ -512,10 +564,18 @@ mod tests {
         });
         let id = connect(&format!("ws://127.0.0.1:{port}/devtools/page/x")).unwrap();
         assert!(matches!(request(id, "[1]", 5000), Taken::NotAnObject));
-        assert!(matches!(request(id, r#"{"method":"Page.navigate"}"#, 5000), Taken::Message(text) if text == r#"{"id":1,"result":{}}"#));
-        assert!(matches!(receive(id, 5000), Taken::Message(text) if text == r#"{"method":"first"}"#));
-        assert!(matches!(receive(id, 5000), Taken::Message(text) if text == r#"{"method":"second"}"#));
-        assert!(matches!(request(id, " {}", 0), Taken::Closed(why) if why == "the server closed it (1000: bye)"));
+        assert!(
+            matches!(request(id, r#"{"method":"Page.navigate"}"#, 5000), Taken::Message(text) if text == r#"{"id":1,"result":{}}"#)
+        );
+        assert!(
+            matches!(receive(id, 5000), Taken::Message(text) if text == r#"{"method":"first"}"#)
+        );
+        assert!(
+            matches!(receive(id, 5000), Taken::Message(text) if text == r#"{"method":"second"}"#)
+        );
+        assert!(
+            matches!(request(id, " {}", 0), Taken::Closed(why) if why == "the server closed it (1000: bye)")
+        );
         server.join().unwrap();
         assert!(matches!(receive(id, 5000), Taken::Closed(_)));
         assert!(send(id, "{}").is_err());
@@ -535,7 +595,9 @@ mod tests {
                 stream.read_exact(&mut byte).unwrap();
                 head.push(byte[0]);
             }
-            stream.write_all(b"HTTP/1.1 101 Switching Protocols\r\nupgrade: WebSocket\r\n\r\n").unwrap();
+            stream
+                .write_all(b"HTTP/1.1 101 Switching Protocols\r\nupgrade: WebSocket\r\n\r\n")
+                .unwrap();
             std::thread::sleep(Duration::from_millis(300));
         });
         let id = connect(&format!("ws://127.0.0.1:{port}")).unwrap();

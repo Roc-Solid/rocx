@@ -32,8 +32,17 @@ pub(super) fn unread(key: &str, status: u16, why: &str) {
     if with(|engine| engine.actions.contains_key(key)) {
         return;
     }
-    let what = if status == 0 { format!("had no answer ({why})") } else { format!("was refused ({status}: {why})") };
-    log(Level::Warn, &format!("rocx: a submission to {key} {what}, and nothing on the page reads it: use_submission! or use_submissions! shows it"));
+    let what = if status == 0 {
+        format!("had no answer ({why})")
+    } else {
+        format!("was refused ({status}: {why})")
+    };
+    log(
+        Level::Warn,
+        &format!(
+            "rocx: a submission to {key} {what}, and nothing on the page reads it: use_submission! or use_submissions! shows it"
+        ),
+    );
 }
 
 fn submission_json(entry: &Submission, listed: bool) -> String {
@@ -71,11 +80,28 @@ pub fn submission(url: String, all: bool) -> String {
             if source.list.is_empty() && !source.cleared {
                 return String::new();
             }
-            let list: Vec<String> = source.list.iter().map(|entry| submission_json(entry, true)).collect();
+            let list: Vec<String> =
+                source.list.iter().map(|entry| submission_json(entry, true)).collect();
             return format!("{{\"cleared\":{},\"list\":[{}]}}", source.cleared, list.join(","));
         }
         if source.cleared {
-            return submission_json(&Submission { id: 0, state: "cleared", input: String::new(), json: false, status: 0, body: String::new(), emptied: false, sent: Sent::default(), transition: None, plain: false, form: None, navigations: 0 }, false);
+            return submission_json(
+                &Submission {
+                    id: 0,
+                    state: "cleared",
+                    input: String::new(),
+                    json: false,
+                    status: 0,
+                    body: String::new(),
+                    emptied: false,
+                    sent: Sent::default(),
+                    transition: None,
+                    plain: false,
+                    form: None,
+                    navigations: 0,
+                },
+                false,
+            );
         }
         source.list.last().map(|entry| submission_json(entry, false)).unwrap_or_default()
     })
@@ -96,17 +122,33 @@ pub fn submit(method: String, url: String, body: String, input: String) -> Resul
             handler.writes.push(Write::Submit { method, url, body, input });
             Ok(())
         }
-        None => Err(format!("use_action!({url})'s function sends from a handler (an event, a timer, an effect's apply), not while computing")),
+        None => Err(format!(
+            "use_action!({url})'s function sends from a handler (an event, a timer, an effect's apply), not while computing"
+        )),
     })
 }
 
 pub(super) fn send_action(method: &str, url: &str, body: &str, input: &str) {
     // An arg naming a picked file (D-054's `fileOf`, D-139): sent as a form with files.
     if let Some((content_type, form)) = files_form(body) {
-        send_submission(url, None, method, vec![("content-type".to_string(), content_type)], &form, input, true, false, None);
+        send_submission(
+            url,
+            None,
+            method,
+            vec![("content-type".to_string(), content_type)],
+            &form,
+            input,
+            true,
+            false,
+            None,
+        );
         return;
     }
-    let headers = if method == "GET" || method == "HEAD" { Vec::new() } else { vec![("content-type".to_string(), "application/json".to_string())] };
+    let headers = if method == "GET" || method == "HEAD" {
+        Vec::new()
+    } else {
+        vec![("content-type".to_string(), "application/json".to_string())]
+    };
     send_submission(url, None, method, headers, body, input, true, false, None);
 }
 
@@ -122,7 +164,12 @@ fn files_form(json: &str) -> Option<(String, String)> {
     let Value::Object(fields) = &arg else { return None };
     let platform = platform();
     let file = |value: &Value| value.as_str().and_then(|url| platform.file(url));
-    let holds = fields.iter().any(|(_, value)| file(value).is_some() || value.as_array().is_some_and(|items| !items.is_empty() && items.iter().all(|item| file(item).is_some())));
+    let holds = fields.iter().any(|(_, value)| {
+        file(value).is_some()
+            || value.as_array().is_some_and(|items| {
+                !items.is_empty() && items.iter().all(|item| file(item).is_some())
+            })
+    });
     if !holds {
         return None;
     }
@@ -157,7 +204,11 @@ fn files_form(json: &str) -> Option<(String, String)> {
 /// of the app's endpoints that take a POST (D-095).
 pub fn app(routes: &str) {
     let table = json::parse(routes);
-    let posts = table.as_ref().and_then(|table| table.get("posts").cloned()).and_then(Value::into_strings).unwrap_or_default();
+    let posts = table
+        .as_ref()
+        .and_then(|table| table.get("posts").cloned())
+        .and_then(Value::into_strings)
+        .unwrap_or_default();
     let pages = table.as_ref().map(crate::nav::pages_of).unwrap_or_default();
     with(|engine| {
         engine.posts = posts;
@@ -178,7 +229,10 @@ fn posted_to(posts: &[String], action: &str) -> bool {
     let Some(segments) = crate::nav::segments(path) else { return false };
     posts.iter().any(|post| {
         let parts: Vec<&str> = post.split('/').filter(|part| !part.is_empty()).collect();
-        parts.len() == segments.len() && parts.iter().zip(&segments).all(|(part, segment)| (part.len() > 2 && part.starts_with('[') && part.ends_with(']')) || part == segment)
+        parts.len() == segments.len()
+            && parts.iter().zip(&segments).all(|(part, segment)| {
+                (part.len() > 2 && part.starts_with('[') && part.ends_with(']')) || part == segment
+            })
     })
 }
 
@@ -192,10 +246,15 @@ fn form_key(actions: &HashMap<String, u32>, posts: &[String], action: &str) -> O
     }
     actions
         .keys()
-        .filter(|known| action.starts_with(&format!("{known}?")) || action.starts_with(&format!("{known}&")))
+        .filter(|known| {
+            action.starts_with(&format!("{known}?")) || action.starts_with(&format!("{known}&"))
+        })
         .max_by_key(|known| known.len())
         .cloned()
-        .or_else(|| posted_to(posts, action).then(|| action.split(['?', '#']).next().unwrap_or("").to_string()))
+        .or_else(|| {
+            posted_to(posts, action)
+                .then(|| action.split(['?', '#']).next().unwrap_or("").to_string())
+        })
 }
 
 /// A form submitted (`submitted`): its named fields (and its button's, if it has a name),
@@ -206,7 +265,13 @@ fn form_key(actions: &HashMap<String, u32>, posts: &[String], action: &str) -> O
 /// followed) is the page the app goes to.
 pub(super) fn submitted(form: NodeId, submitter: Option<NodeId>) -> bool {
     let found = with(|engine| {
-        let of = |name: &str, attribute: &str| submitter.and_then(|button| engine.dom.attr(button, attribute)).or_else(|| engine.dom.attr(form, name)).unwrap_or("").to_string();
+        let of = |name: &str, attribute: &str| {
+            submitter
+                .and_then(|button| engine.dom.attr(button, attribute))
+                .or_else(|| engine.dom.attr(form, name))
+                .unwrap_or("")
+                .to_string()
+        };
         let method = of("method", "formmethod").to_ascii_lowercase();
         let action = of("action", "formaction");
         let action = if action.is_empty() { engine.path.clone() } else { action };
@@ -221,15 +286,25 @@ pub(super) fn submitted(form: NodeId, submitter: Option<NodeId>) -> bool {
             {
                 let kind = engine.dom.attr(node, "type").unwrap_or("").to_ascii_lowercase();
                 let checkable = matches!(kind.as_str(), "checkbox" | "radio");
-                let checked = engine.values.get(&node).map(|now| now == "true").unwrap_or_else(|| engine.dom.attr(node, "checked").is_some());
+                let checked = engine
+                    .values
+                    .get(&node)
+                    .map(|now| now == "true")
+                    .unwrap_or_else(|| engine.dom.attr(node, "checked").is_some());
                 if kind == "file" {
                     if FILES {
                         for file in engine.platform.files(node) {
                             parts.push((name.to_string(), Part::File(file)));
                         }
                     }
-                } else if !(checkable && !checked) && !matches!(kind.as_str(), "submit" | "button" | "reset" | "image") {
-                    let value = if checkable { engine.dom.attr(node, "value").unwrap_or("on").to_string() } else { forms::value_of(&engine.dom, &engine.values, node) };
+                } else if !(checkable && !checked)
+                    && !matches!(kind.as_str(), "submit" | "button" | "reset" | "image")
+                {
+                    let value = if checkable {
+                        engine.dom.attr(node, "value").unwrap_or("on").to_string()
+                    } else {
+                        forms::value_of(&engine.dom, &engine.values, node)
+                    };
                     parts.push((name.to_string(), Part::Text(value)));
                 }
             }
@@ -240,7 +315,10 @@ pub(super) fn submitted(form: NodeId, submitter: Option<NodeId>) -> bool {
         if let Some(button) = submitter
             && let Some(name) = engine.dom.attr(button, "name")
         {
-            parts.push((name.to_string(), Part::Text(engine.dom.attr(button, "value").unwrap_or("").to_string())));
+            parts.push((
+                name.to_string(),
+                Part::Text(engine.dom.attr(button, "value").unwrap_or("").to_string()),
+            ));
         }
         // As URL-encoded fields (a file by its name, as a browser's URL-encoded form sends one).
         let fields = parts
@@ -257,14 +335,26 @@ pub(super) fn submitted(form: NodeId, submitter: Option<NodeId>) -> bool {
         // Its endpoint: one a component asks for (by its URL, or its URL with fields after it), or
         // one of the app's that takes a POST.
         let key = form_key(&engine.actions, &engine.posts, &action);
-        let reload = [submitter, Some(form)].into_iter().flatten().any(|node| reloads(&engine.dom, node));
+        let reload =
+            [submitter, Some(form)].into_iter().flatten().any(|node| reloads(&engine.dom, node));
         let enctype = of("enctype", "formenctype").to_ascii_lowercase();
         // A form with files (D-054, D-139): its fields and files as `multipart/form-data`.
-        let (content_type, body) = if FILES && enctype == "multipart/form-data" { forms::multipart(&parts, &forms::boundary(engine.platform.epoch_nanos())) } else { ("application/x-www-form-urlencoded".to_string(), fields.clone()) };
+        let (content_type, body) = if FILES && enctype == "multipart/form-data" {
+            forms::multipart(&parts, &forms::boundary(engine.platform.epoch_nanos()))
+        } else {
+            ("application/x-www-form-urlencoded".to_string(), fields.clone())
+        };
         match key {
             Some(key) if !reload && enctype != "text/plain" => {
-                let query = action.split_once('?').map(|(_, query)| query.split('#').next().unwrap_or("").to_string()).unwrap_or_default();
-                let input = [query, fields.clone()].into_iter().filter(|part| !part.is_empty()).collect::<Vec<_>>().join("&");
+                let query = action
+                    .split_once('?')
+                    .map(|(_, query)| query.split('#').next().unwrap_or("").to_string())
+                    .unwrap_or_default();
+                let input = [query, fields.clone()]
+                    .into_iter()
+                    .filter(|part| !part.is_empty())
+                    .collect::<Vec<_>>()
+                    .join("&");
                 let plain = !engine.actions.contains_key(&key);
                 Some(Submitted::Endpoint { key, url: action, body, content_type, input, plain })
             }
@@ -273,13 +363,30 @@ pub(super) fn submitted(form: NodeId, submitter: Option<NodeId>) -> bool {
     });
     enum Submitted {
         Get(String, String),
-        Endpoint { key: String, url: String, body: String, content_type: String, input: String, plain: bool },
+        Endpoint {
+            key: String,
+            url: String,
+            body: String,
+            content_type: String,
+            input: String,
+            plain: bool,
+        },
         Document(String, String, String),
     }
     match found {
         Some(Submitted::Endpoint { key, url, body, content_type, input, plain }) => {
             let url = (url != key).then_some(url);
-            send_submission(&key, url, "POST", vec![("content-type".into(), content_type)], &body, &input, false, plain, Some(form));
+            send_submission(
+                &key,
+                url,
+                "POST",
+                vec![("content-type".into(), content_type)],
+                &body,
+                &input,
+                false,
+                plain,
+                Some(form),
+            );
             true
         }
         Some(Submitted::Get(action, fields)) => {
@@ -295,7 +402,10 @@ pub(super) fn submitted(form: NodeId, submitter: Option<NodeId>) -> bool {
         // A browser posts a document's form itself (its answer loaded as the page).
         Some(Submitted::Document(..)) if !defaults() => false,
         Some(Submitted::Document(action, body, content_type)) => {
-            crate::nav::post(&action, crate::nav::Form { method: "POST".into(), body, content_type });
+            crate::nav::post(
+                &action,
+                crate::nav::Form { method: "POST".into(), body, content_type },
+            );
             true
         }
         None => false,
@@ -319,7 +429,9 @@ fn encode(text: &str) -> String {
     let mut out = String::new();
     for byte in text.bytes() {
         match byte {
-            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'*' => out.push(byte as char),
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'*' => {
+                out.push(byte as char)
+            }
             b' ' => out.push('+'),
             _ => out.push_str(&format!("%{byte:02X}")),
         }
@@ -330,8 +442,21 @@ fn encode(text: &str) -> String {
 /// Sends a submission (`submit`): a new one in its endpoint's list, pending until it is answered.
 /// A form nothing on the page reads (`plain`) goes as the browser would post it (D-118: `accept:
 /// text/html` and `x-rocx-in-place`), answered as a plain form, its redirect followed in place.
-#[allow(clippy::too_many_arguments, reason = "a submission's parts, as its three callers have them")]
-fn send_submission(key: &str, url: Option<String>, method: &str, mut headers: Vec<(String, String)>, body: &str, input: &str, json: bool, plain: bool, form: Option<NodeId>) {
+#[allow(
+    clippy::too_many_arguments,
+    reason = "a submission's parts, as its three callers have them"
+)]
+fn send_submission(
+    key: &str,
+    url: Option<String>,
+    method: &str,
+    mut headers: Vec<(String, String)>,
+    body: &str,
+    input: &str,
+    json: bool,
+    plain: bool,
+    form: Option<NodeId>,
+) {
     if plain {
         headers.push(("accept".into(), "text/html,application/xhtml+xml,*/*;q=0.8".into()));
         headers.push(("x-rocx-in-place".into(), "1".into()));
@@ -339,13 +464,31 @@ fn send_submission(key: &str, url: Option<String>, method: &str, mut headers: Ve
         headers.push(("accept".into(), "application/json".into()));
         headers.push(("x-rocx-submission".into(), "1".into()));
     }
-    let sent = Sent { method: method.to_string(), url, headers, body: if method == "GET" || method == "HEAD" { String::new() } else { body.to_string() } };
+    let sent = Sent {
+        method: method.to_string(),
+        url,
+        headers,
+        body: if method == "GET" || method == "HEAD" { String::new() } else { body.to_string() },
+    };
     with(|engine| {
         let entry = engine.id();
         let transition = engine.join_transition();
         let navigations = engine.nav.navigations;
         let source = engine.submissions.entry(key.to_string()).or_default();
-        source.list.push(Submission { id: entry, state: "pending", input: input.to_string(), json, status: 0, body: String::new(), sent: sent.clone(), transition, plain, form, emptied: false, navigations });
+        source.list.push(Submission {
+            id: entry,
+            state: "pending",
+            input: input.to_string(),
+            json,
+            status: 0,
+            body: String::new(),
+            sent: sent.clone(),
+            transition,
+            plain,
+            form,
+            emptied: false,
+            navigations,
+        });
         source.cleared = false;
         engine.submissions_changed(key);
         engine.send(key, entry, sent);
@@ -359,7 +502,11 @@ pub(super) fn retry_submission(key: &str, id: u64) {
         let transition = engine.transition;
         let Some(source) = engine.submissions.get_mut(key) else { return };
         let cleared = source.cleared;
-        let entry = if id == 0 { if cleared { None } else { source.list.last_mut() } } else { source.list.iter_mut().find(|entry| entry.id == id) };
+        let entry = if id == 0 {
+            if cleared { None } else { source.list.last_mut() }
+        } else {
+            source.list.iter_mut().find(|entry| entry.id == id)
+        };
         let Some(entry) = entry else { return };
         if entry.state == "pending" {
             return;
@@ -370,13 +517,21 @@ pub(super) fn retry_submission(key: &str, id: u64) {
         entry.emptied = false;
         let (entry, sent) = (entry.id, entry.sent.clone());
         let navigations = engine.nav.navigations;
-        if let Some(found) = engine.submissions.get_mut(key).and_then(|source| source.list.iter_mut().find(|each| each.id == entry)) {
+        if let Some(found) = engine
+            .submissions
+            .get_mut(key)
+            .and_then(|source| source.list.iter_mut().find(|each| each.id == entry))
+        {
             found.navigations = navigations;
         }
         // Sent again inside a transition (an optimistic write in the same handler): it joins it.
         if transition.is_some() {
             let joined = engine.join_transition();
-            if let Some(found) = engine.submissions.get_mut(key).and_then(|source| source.list.iter_mut().find(|each| each.id == entry)) {
+            if let Some(found) = engine
+                .submissions
+                .get_mut(key)
+                .and_then(|source| source.list.iter_mut().find(|each| each.id == entry))
+            {
                 found.transition = joined;
             }
         }
@@ -422,10 +577,24 @@ pub(super) fn revalidate(then: Finish, keys: Option<Vec<String>>, among: Option<
         let Some(rest) = call.strip_prefix("GET ") else { return false };
         let Some(keys) = &keys else { return true };
         let url = rest.split('\n').next().unwrap_or(rest);
-        keys.iter().any(|wanted| url == wanted || url.starts_with(&format!("{wanted}/")) || url.starts_with(&format!("{wanted}?")))
+        keys.iter().any(|wanted| {
+            url == wanted
+                || url.starts_with(&format!("{wanted}/"))
+                || url.starts_with(&format!("{wanted}?"))
+        })
     };
     let targets = with(|engine| {
-        let targets: Vec<u64> = engine.readers.iter().copied().filter(|id| among.as_ref().is_none_or(|among| among.contains(id)) && engine.comps.get(id).is_some_and(|comp| !comp.disposed && comp.calls.keys().any(|call| named(call)))).collect();
+        let targets: Vec<u64> = engine
+            .readers
+            .iter()
+            .copied()
+            .filter(|id| {
+                among.as_ref().is_none_or(|among| among.contains(id))
+                    && engine.comps.get(id).is_some_and(|comp| {
+                        !comp.disposed && comp.calls.keys().any(|call| named(call))
+                    })
+            })
+            .collect();
         if targets.is_empty() {
             return targets;
         }
@@ -452,7 +621,13 @@ fn finished(then: Finish) {
     match then {
         Finish::Nothing => {}
         Finish::Result { key, entry, status, body } => {
-            let form = with(|engine| engine.submissions.get(&key).and_then(|source| source.list.iter().find(|each| each.id == entry)).and_then(|each| each.form));
+            let form = with(|engine| {
+                engine
+                    .submissions
+                    .get(&key)
+                    .and_then(|source| source.list.iter().find(|each| each.id == entry))
+                    .and_then(|each| each.form)
+            });
             let empties = empties(form);
             submission_ended(&key, entry, status, body, empties);
             if empties {
@@ -460,9 +635,21 @@ fn finished(then: Finish) {
             }
         }
         Finish::Redirected { key, entry, plain } => {
-            let form = with(|engine| engine.submissions.get(&key).and_then(|source| source.list.iter().find(|each| each.id == entry)).and_then(|each| each.form));
+            let form = with(|engine| {
+                engine
+                    .submissions
+                    .get(&key)
+                    .and_then(|source| source.list.iter().find(|each| each.id == entry))
+                    .and_then(|each| each.form)
+            });
             // Succeeded: its form empty again, unless the page it came back to says it was refused.
-            let refused = plain && with(|engine| json::parse(&engine.nav.flash).and_then(|flash| flash.get("status").and_then(Value::as_u64)).unwrap_or(0) >= 400);
+            let refused = plain
+                && with(|engine| {
+                    json::parse(&engine.nav.flash)
+                        .and_then(|flash| flash.get("status").and_then(Value::as_u64))
+                        .unwrap_or(0)
+                        >= 400
+                });
             let empties = !refused && empties(form);
             submission_ended(&key, entry, 200, String::new(), empties);
             if empties {
@@ -547,7 +734,10 @@ pub(super) fn fail_around(node: Option<NodeId>, problem: String) {
     });
     match nearest {
         Some(boundary) => errored_fail(boundary, problem, None),
-        None => log(Level::Error, &format!("rocx: {problem}, and no <Errored> on the page is around the form to show it")),
+        None => log(
+            Level::Error,
+            &format!("rocx: {problem}, and no <Errored> on the page is around the form to show it"),
+        ),
     }
 }
 
@@ -556,11 +746,22 @@ pub(super) fn fail_around(node: Option<NodeId>, problem: String) {
 /// again (`submission_redirected`).
 pub(super) fn submission_redirect(key: &str, entry: u64, to: String, keys: Option<Vec<String>>) {
     let (sent_at, plain, navigations, before) = with(|engine| {
-        let found = engine.submissions.get(key).and_then(|source| source.list.iter().find(|each| each.id == entry));
-        (found.map(|each| each.navigations), found.is_some_and(|each| each.plain), engine.nav.navigations, engine.readers.iter().copied().collect::<Vec<u64>>())
+        let found = engine
+            .submissions
+            .get(key)
+            .and_then(|source| source.list.iter().find(|each| each.id == entry));
+        (
+            found.map(|each| each.navigations),
+            found.is_some_and(|each| each.plain),
+            engine.nav.navigations,
+            engine.readers.iter().copied().collect::<Vec<u64>>(),
+        )
     });
     if sent_at == Some(navigations) {
-        crate::nav::follow(&to, crate::nav::After { key: key.to_string(), entry, plain, keys, before });
+        crate::nav::follow(
+            &to,
+            crate::nav::After { key: key.to_string(), entry, plain, keys, before },
+        );
     } else {
         finished(Finish::Redirected { key: key.to_string(), entry, plain });
     }
@@ -569,7 +770,13 @@ pub(super) fn submission_redirect(key: &str, entry: u64, to: String, keys: Optio
 /// A submission's redirect followed (`nav::follow`, once its page is in): what the page had read
 /// before and the navigation didn't read again from its document reads from the server (D-117),
 /// every read or the answer's `x-rocx-revalidate` keys; then the submission is done.
-pub(crate) fn submission_redirected(key: &str, entry: u64, plain: bool, keys: Option<Vec<String>>, rest: Vec<u64>) {
+pub(crate) fn submission_redirected(
+    key: &str,
+    entry: u64,
+    plain: bool,
+    keys: Option<Vec<String>>,
+    rest: Vec<u64>,
+) {
     revalidate(Finish::Redirected { key: key.to_string(), entry, plain }, keys, Some(rest));
 }
 
@@ -609,7 +816,8 @@ pub(super) fn hold(signal: u64, value: Callable) {
 /// store's other guesses, until that transition ends; the store's readers are told now.
 pub(super) fn hold_guess(store: u64, value: Callable) {
     with(|engine| {
-        let Some(transition) = engine.transition.filter(|_| engine.signals.contains_key(&store)) else {
+        let Some(transition) = engine.transition.filter(|_| engine.signals.contains_key(&store))
+        else {
             roc::release(value);
             return;
         };
@@ -637,7 +845,9 @@ pub(super) fn end_transition(transition: u64) {
             engine.transition = None;
         }
         for signal in open.signals {
-            let entangled = engine.held.get(&signal).is_some_and(|held| held.writes.iter().any(|(_, of)| engine.transitions.contains_key(of)));
+            let entangled = engine.held.get(&signal).is_some_and(|held| {
+                held.writes.iter().any(|(_, of)| engine.transitions.contains_key(of))
+            });
             if entangled {
                 continue;
             }
@@ -653,7 +863,8 @@ pub(super) fn end_transition(transition: u64) {
         for store in open.stores {
             // Gone with its part: its guesses were let go of then.
             let Some(writes) = engine.guesses.get_mut(&store) else { continue };
-            let (ended, kept): (Vec<_>, Vec<_>) = core::mem::take(writes).into_iter().partition(|(_, of)| *of == transition);
+            let (ended, kept): (Vec<_>, Vec<_>) =
+                core::mem::take(writes).into_iter().partition(|(_, of)| *of == transition);
             for (write, _) in ended {
                 roc::release(write);
             }
@@ -669,7 +880,11 @@ pub(super) fn end_transition(transition: u64) {
 
 pub(super) fn revalidated(id: u64) {
     let done = with(|engine| {
-        let waiting = engine.comps.get_mut(&id).map(|comp| core::mem::take(&mut comp.revalidating)).unwrap_or_default();
+        let waiting = engine
+            .comps
+            .get_mut(&id)
+            .map(|comp| core::mem::take(&mut comp.revalidating))
+            .unwrap_or_default();
         let mut done = Vec::new();
         for at in waiting {
             if let Some(revalidation) = engine.revalidations.get_mut(&at) {
@@ -693,7 +908,17 @@ mod tests {
     #[test]
     fn a_form_is_an_endpoints_by_its_path() {
         let posts = vec!["/members/join".to_string(), "/lists/[id]".to_string(), "/".to_string()];
-        for (action, sent) in [("/members/join", true), ("/members/join?then=%2F", true), ("/lists/7", true), ("/lists/7/tasks", false), ("/lists", false), ("/", true), ("/sign-out", false), ("", false), ("lists/7", false)] {
+        for (action, sent) in [
+            ("/members/join", true),
+            ("/members/join?then=%2F", true),
+            ("/lists/7", true),
+            ("/lists/7/tasks", false),
+            ("/lists", false),
+            ("/", true),
+            ("/sign-out", false),
+            ("", false),
+            ("lists/7", false),
+        ] {
             assert_eq!(posted_to(&posts, action), sent, "{action:?}");
         }
         assert!(!posted_to(&[], "/members/join"), "no route table: no endpoint");
@@ -709,18 +934,37 @@ mod tests {
         let actions: HashMap<String, u32> = [("/asked".to_string(), 1)].into_iter().collect();
         let key = |action: &str| form_key(&actions, &posts, action);
         assert_eq!(key("/notes").as_deref(), Some("/notes"));
-        assert_eq!(key("/items/3?star=yes").as_deref(), Some("/items/3"), "kept by its path: its query is fields");
+        assert_eq!(
+            key("/items/3?star=yes").as_deref(),
+            Some("/items/3"),
+            "kept by its path: its query is fields"
+        );
         assert_eq!(key("/items/3/more"), None);
         assert_eq!(key("/").as_deref(), Some("/"));
-        assert_eq!(key("/asked?id=7").as_deref(), Some("/asked"), "an endpoint a component asks for, with fields after its URL");
+        assert_eq!(
+            key("/asked?id=7").as_deref(),
+            Some("/asked"),
+            "an endpoint a component asks for, with fields after its URL"
+        );
         assert_eq!(key("/asked&more").as_deref(), Some("/asked"));
         assert_eq!(key("/nowhere"), None, "no endpoint there: the browser's");
         assert_eq!(key("http://elsewhere.test/notes"), None, "another site's");
         assert_eq!(key("/items/%E0%A4%A"), None, "a path that can't be decoded");
-        assert_eq!(key("/items/caf%C3%A9").as_deref(), Some("/items/caf%C3%A9"), "decoded, a [param]'s segment");
-        assert_eq!(form_key(&actions, &[], "/notes"), None, "no route table (an app with no routes/): only what is asked for");
+        assert_eq!(
+            key("/items/caf%C3%A9").as_deref(),
+            Some("/items/caf%C3%A9"),
+            "decoded, a [param]'s segment"
+        );
+        assert_eq!(
+            form_key(&actions, &[], "/notes"),
+            None,
+            "no route table (an app with no routes/): only what is asked for"
+        );
         assert_eq!(form_key(&actions, &[], "/asked").as_deref(), Some("/asked"));
-        let old = json::parse(r#"{"pages":[],"error":null}"#).and_then(|table| table.get("posts").cloned()).and_then(Value::into_strings).unwrap_or_default();
+        let old = json::parse(r#"{"pages":[],"error":null}"#)
+            .and_then(|table| table.get("posts").cloned())
+            .and_then(Value::into_strings)
+            .unwrap_or_default();
         assert!(old.is_empty(), "a table written before D-095: no endpoints");
     }
 }

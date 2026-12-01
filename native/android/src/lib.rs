@@ -47,8 +47,19 @@ type LooperCallback = extern "C" fn(fd: c_int, events: c_int, data: *mut c_void)
 #[link(name = "log")]
 unsafe extern "C" {
     fn ALooper_forThread() -> *mut ALooper;
-    fn ALooper_addFd(looper: *mut ALooper, fd: c_int, ident: c_int, events: c_int, callback: Option<LooperCallback>, data: *mut c_void) -> c_int;
-    fn __android_log_write(priority: c_int, tag: *const std::ffi::c_char, text: *const std::ffi::c_char) -> c_int;
+    fn ALooper_addFd(
+        looper: *mut ALooper,
+        fd: c_int,
+        ident: c_int,
+        events: c_int,
+        callback: Option<LooperCallback>,
+        data: *mut c_void,
+    ) -> c_int;
+    fn __android_log_write(
+        priority: c_int,
+        tag: *const std::ffi::c_char,
+        text: *const std::ffi::c_char,
+    ) -> c_int;
 }
 
 const ALOOPER_POLL_CALLBACK: c_int = -2;
@@ -71,7 +82,12 @@ impl Platform for Android {
         let sent = (|| -> jni::errors::Result<()> {
             let bytes = env.byte_array_from_slice(ops)?;
             let class = JClass::from(env.new_local_ref(rocx.as_obj())?);
-            env.call_static_method(&class, "apply", "([B)V", &[JValue::Object(&JObject::from(bytes))])?;
+            env.call_static_method(
+                &class,
+                "apply",
+                "([B)V",
+                &[JValue::Object(&JObject::from(bytes))],
+            )?;
             Ok(())
         })();
         if let Err(why) = sent {
@@ -103,8 +119,14 @@ impl Platform for Android {
         let Ok(mut env) = vm.get_env() else { return false };
         let called = (|| -> jni::errors::Result<bool> {
             let class = JClass::from(env.new_local_ref(rocx.as_obj())?);
-            let (name, arg, origin) = (env.new_string(name)?, env.new_string(arg)?, env.new_string(origin)?);
-            let handled = env.call_static_method(&class, "call", "(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)Z", &[JValue::Object(&name), JValue::Object(&arg), JValue::Object(&origin)])?;
+            let (name, arg, origin) =
+                (env.new_string(name)?, env.new_string(arg)?, env.new_string(origin)?);
+            let handled = env.call_static_method(
+                &class,
+                "call",
+                "(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)Z",
+                &[JValue::Object(&name), JValue::Object(&arg), JValue::Object(&origin)],
+            )?;
             handled.z()
         })();
         match called {
@@ -114,7 +136,10 @@ impl Platform for Android {
                     let _ = env.exception_describe();
                     let _ = env.exception_clear();
                 }
-                self.log(Level::Error, &format!("rocx native: the native handler {name} failed: {why}"));
+                self.log(
+                    Level::Error,
+                    &format!("rocx native: the native handler {name} failed: {why}"),
+                );
                 true
             }
         }
@@ -126,7 +151,8 @@ impl Platform for Android {
         let Ok(mut env) = vm.get_env() else { return Vec::new() };
         let asked = (|| -> jni::errors::Result<String> {
             let class = JClass::from(env.new_local_ref(rocx.as_obj())?);
-            let tags = env.call_static_method(&class, "languages", "()Ljava/lang/String;", &[])?.l()?;
+            let tags =
+                env.call_static_method(&class, "languages", "()Ljava/lang/String;", &[])?.l()?;
             let tags = JString::from(tags);
             let text = env.get_string(&tags).map(String::from).unwrap_or_default();
             env.delete_local_ref(tags)?;
@@ -134,7 +160,12 @@ impl Platform for Android {
             Ok(text)
         })();
         match asked {
-            Ok(tags) => tags.split(',').map(str::trim).filter(|tag| !tag.is_empty()).map(str::to_string).collect(),
+            Ok(tags) => tags
+                .split(',')
+                .map(str::trim)
+                .filter(|tag| !tag.is_empty())
+                .map(str::to_string)
+                .collect(),
             Err(_) => {
                 let _ = env.exception_clear();
                 Vec::new()
@@ -148,9 +179,15 @@ impl Platform for Android {
         let Ok(mut env) = vm.get_env() else { return None };
         let asked = (|| -> jni::errors::Result<Option<String>> {
             let class = JClass::from(env.new_local_ref(rocx.as_obj())?);
-            let (name, arg, origin) = (env.new_string(name)?, env.new_string(arg)?, env.new_string(origin)?);
+            let (name, arg, origin) =
+                (env.new_string(name)?, env.new_string(arg)?, env.new_string(origin)?);
             let answer = env
-                .call_static_method(&class, "answer", "(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)Ljava/lang/String;", &[JValue::Object(&name), JValue::Object(&arg), JValue::Object(&origin)])?
+                .call_static_method(
+                    &class,
+                    "answer",
+                    "(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)Ljava/lang/String;",
+                    &[JValue::Object(&name), JValue::Object(&arg), JValue::Object(&origin)],
+                )?
                 .l()?;
             // Roc may ask many times in one of Kotlin's calls into it: each local reference let go of.
             env.delete_local_ref(class)?;
@@ -172,15 +209,25 @@ impl Platform for Android {
                     let _ = env.exception_describe();
                     let _ = env.exception_clear();
                 }
-                self.log(Level::Error, &format!("rocx native: the native answer {name} failed: {why}"));
+                self.log(
+                    Level::Error,
+                    &format!("rocx native: the native answer {name} failed: {why}"),
+                );
                 None
             }
         }
     }
 
     /// Kotlin's `Rocx.measure(id, mode, width)`: the text view's size, StaticLayout's (D-137).
-    fn measure(&self, id: u64, content: &core::layout::Content, width: core::layout::Width) -> (f32, f32) {
-        let (Some(vm), Some(rocx)) = (VM.get(), ROCX.get()) else { return core::layout::rough_measure(content, width) };
+    fn measure(
+        &self,
+        id: u64,
+        content: &core::layout::Content,
+        width: core::layout::Width,
+    ) -> (f32, f32) {
+        let (Some(vm), Some(rocx)) = (VM.get(), ROCX.get()) else {
+            return core::layout::rough_measure(content, width);
+        };
         let Ok(mut env) = vm.get_env() else { return core::layout::rough_measure(content, width) };
         let (mode, at_most) = match width {
             core::layout::Width::AtMost(w) => (0, w),
@@ -189,7 +236,12 @@ impl Platform for Android {
         };
         let measured = (|| -> jni::errors::Result<i64> {
             let class = JClass::from(env.new_local_ref(rocx.as_obj())?);
-            let size = env.call_static_method(&class, "measure", "(JIF)J", &[JValue::Long(id as i64), JValue::Int(mode), JValue::Float(at_most)])?;
+            let size = env.call_static_method(
+                &class,
+                "measure",
+                "(JIF)J",
+                &[JValue::Long(id as i64), JValue::Int(mode), JValue::Float(at_most)],
+            )?;
             env.delete_local_ref(class)?;
             size.j()
         })();
@@ -224,7 +276,8 @@ impl Platform for Android {
         let Ok(mut env) = vm.get_env() else { return None };
         let asked = (|| -> jni::errors::Result<String> {
             let class = JClass::from(env.new_local_ref(rocx.as_obj())?);
-            let dir = env.call_static_method(&class, "cacheDir", "()Ljava/lang/String;", &[])?.l()?;
+            let dir =
+                env.call_static_method(&class, "cacheDir", "()Ljava/lang/String;", &[])?.l()?;
             let dir = JString::from(dir);
             Ok(env.get_string(&dir).map(String::from).unwrap_or_default())
         })();
@@ -245,7 +298,13 @@ impl Platform for Android {
         let picked = (|| -> jni::errors::Result<bool> {
             let class = JClass::from(env.new_local_ref(rocx.as_obj())?);
             let accept = env.new_string(accept)?;
-            env.call_static_method(&class, "pick", "(JLjava/lang/String;Z)Z", &[JValue::Long(view as i64), JValue::Object(&accept), JValue::Bool(multiple as u8)])?.z()
+            env.call_static_method(
+                &class,
+                "pick",
+                "(JLjava/lang/String;Z)Z",
+                &[JValue::Long(view as i64), JValue::Object(&accept), JValue::Bool(multiple as u8)],
+            )?
+            .z()
         })();
         picked.unwrap_or_else(|_| {
             let _ = env.exception_describe();
@@ -260,8 +319,20 @@ impl Platform for Android {
         let Ok(mut env) = vm.get_env() else { return };
         let told = (|| -> jni::errors::Result<()> {
             let class = JClass::from(env.new_local_ref(rocx.as_obj())?);
-            let (tag, event, value) = (env.new_string(tag)?, env.new_string(event)?, env.new_string(value)?);
-            env.call_static_method(&class, "element", "(JLjava/lang/String;Ljava/lang/String;JLjava/lang/String;)V", &[JValue::Long(view as i64), JValue::Object(&tag), JValue::Object(&event), JValue::Long(target as i64), JValue::Object(&value)])?;
+            let (tag, event, value) =
+                (env.new_string(tag)?, env.new_string(event)?, env.new_string(value)?);
+            env.call_static_method(
+                &class,
+                "element",
+                "(JLjava/lang/String;Ljava/lang/String;JLjava/lang/String;)V",
+                &[
+                    JValue::Long(view as i64),
+                    JValue::Object(&tag),
+                    JValue::Object(&event),
+                    JValue::Long(target as i64),
+                    JValue::Object(&value),
+                ],
+            )?;
             Ok(())
         })();
         if told.is_err() {
@@ -272,13 +343,35 @@ impl Platform for Android {
 
     /// Kotlin's `Rocx.page(hook, event, target, value, submitter, token)`: the app's page halves
     /// (D-141); what they did with an event on its way (0 on, 1 stopped, 2 held).
-    fn page(&self, hook: &str, event: &str, target: u64, value: &str, submitter: u64, token: u64) -> u8 {
+    fn page(
+        &self,
+        hook: &str,
+        event: &str,
+        target: u64,
+        value: &str,
+        submitter: u64,
+        token: u64,
+    ) -> u8 {
         let (Some(vm), Some(rocx)) = (VM.get(), ROCX.get()) else { return 0 };
         let Ok(mut env) = vm.get_env() else { return 0 };
         let said = (|| -> jni::errors::Result<i32> {
             let class = JClass::from(env.new_local_ref(rocx.as_obj())?);
-            let (hook, event, value) = (env.new_string(hook)?, env.new_string(event)?, env.new_string(value)?);
-            env.call_static_method(&class, "page", "(Ljava/lang/String;Ljava/lang/String;JLjava/lang/String;JJ)I", &[JValue::Object(&hook), JValue::Object(&event), JValue::Long(target as i64), JValue::Object(&value), JValue::Long(submitter as i64), JValue::Long(token as i64)])?.i()
+            let (hook, event, value) =
+                (env.new_string(hook)?, env.new_string(event)?, env.new_string(value)?);
+            env.call_static_method(
+                &class,
+                "page",
+                "(Ljava/lang/String;Ljava/lang/String;JLjava/lang/String;JJ)I",
+                &[
+                    JValue::Object(&hook),
+                    JValue::Object(&event),
+                    JValue::Long(target as i64),
+                    JValue::Object(&value),
+                    JValue::Long(submitter as i64),
+                    JValue::Long(token as i64),
+                ],
+            )?
+            .i()
         })();
         match said {
             Ok(said) => said.clamp(0, 2) as u8,
@@ -298,7 +391,17 @@ impl Platform for Android {
             let class = JClass::from(env.new_local_ref(rocx.as_obj())?);
             let headers = env.new_string(headers)?;
             let body = env.byte_array_from_slice(body)?;
-            env.call_static_method(&class, "fetched", "(JILjava/lang/String;[B)V", &[JValue::Long(token as i64), JValue::Int(status as i32), JValue::Object(&headers), JValue::Object(&JObject::from(body))])?;
+            env.call_static_method(
+                &class,
+                "fetched",
+                "(JILjava/lang/String;[B)V",
+                &[
+                    JValue::Long(token as i64),
+                    JValue::Int(status as i32),
+                    JValue::Object(&headers),
+                    JValue::Object(&JObject::from(body)),
+                ],
+            )?;
             Ok(())
         })();
         if told.is_err() {
@@ -327,7 +430,12 @@ impl Platform for Android {
         let Ok(mut env) = vm.get_env() else { return };
         let done = (|| -> jni::errors::Result<()> {
             let class = JClass::from(env.new_local_ref(rocx.as_obj())?);
-            env.call_static_method(&class, "scrollTo", "(FF)V", &[JValue::Float(x), JValue::Float(y)])?;
+            env.call_static_method(
+                &class,
+                "scrollTo",
+                "(FF)V",
+                &[JValue::Float(x), JValue::Float(y)],
+            )?;
             Ok(())
         })();
         if done.is_err() {
@@ -341,7 +449,13 @@ impl Platform for Android {
         let opened = (|| -> jni::errors::Result<bool> {
             let class = JClass::from(env.new_local_ref(rocx.as_obj())?);
             let url = env.new_string(url)?;
-            env.call_static_method(&class, "open", "(Ljava/lang/String;)Z", &[JValue::Object(&url)])?.z()
+            env.call_static_method(
+                &class,
+                "open",
+                "(Ljava/lang/String;)Z",
+                &[JValue::Object(&url)],
+            )?
+            .z()
         })();
         opened.unwrap_or_else(|_| {
             let _ = env.exception_clear();
@@ -355,7 +469,8 @@ impl Platform for Android {
         let opened = (|| -> jni::errors::Result<bool> {
             let class = JClass::from(env.new_local_ref(rocx.as_obj())?);
             let url = env.new_string(url)?;
-            env.call_static_method(&class, "tab", "(Ljava/lang/String;)Z", &[JValue::Object(&url)])?.z()
+            env.call_static_method(&class, "tab", "(Ljava/lang/String;)Z", &[JValue::Object(&url)])?
+                .z()
         })();
         opened.unwrap_or_else(|_| {
             let _ = env.exception_clear();
@@ -372,7 +487,13 @@ impl Platform for Android {
             let class = JClass::from(env.new_local_ref(rocx.as_obj())?);
             let client_id = env.new_string(client_id)?;
             let nonce = env.new_string(nonce)?;
-            env.call_static_method(&class, "google", "(Ljava/lang/String;Ljava/lang/String;)Z", &[JValue::Object(&client_id), JValue::Object(&nonce)])?.z()
+            env.call_static_method(
+                &class,
+                "google",
+                "(Ljava/lang/String;Ljava/lang/String;)Z",
+                &[JValue::Object(&client_id), JValue::Object(&nonce)],
+            )?
+            .z()
         })();
         shown.unwrap_or_else(|_| {
             let _ = env.exception_clear();
@@ -413,7 +534,13 @@ impl Android {
             let ids: Vec<jlong> = views.iter().map(|&id| id as jlong).collect();
             let array = env.new_long_array(ids.len() as i32)?;
             env.set_long_array_region(&array, 0, &ids)?;
-            env.call_static_method(&class, method, "([J)Z", &[JValue::Object(&JObject::from(array))])?.z()
+            env.call_static_method(
+                &class,
+                method,
+                "([J)Z",
+                &[JValue::Object(&JObject::from(array))],
+            )?
+            .z()
         })();
         done.unwrap_or_else(|_| {
             let _ = env.exception_clear();
@@ -455,12 +582,29 @@ fn prepare(env: &mut JNIEnv, class: &JClass) {
         let mut fds = [0 as c_int; 2];
         if unsafe { libc::pipe(fds.as_mut_ptr()) } == 0 {
             unsafe {
-                libc::fcntl(fds[0], libc::F_SETFL, libc::fcntl(fds[0], libc::F_GETFL) | libc::O_NONBLOCK);
-                libc::fcntl(fds[1], libc::F_SETFL, libc::fcntl(fds[1], libc::F_GETFL) | libc::O_NONBLOCK);
+                libc::fcntl(
+                    fds[0],
+                    libc::F_SETFL,
+                    libc::fcntl(fds[0], libc::F_GETFL) | libc::O_NONBLOCK,
+                );
+                libc::fcntl(
+                    fds[1],
+                    libc::F_SETFL,
+                    libc::fcntl(fds[1], libc::F_GETFL) | libc::O_NONBLOCK,
+                );
             }
             WAKE_READ.store(fds[0], Ordering::Relaxed);
             WAKE_WRITE.store(fds[1], Ordering::Relaxed);
-            unsafe { ALooper_addFd(ALooper_forThread(), fds[0], ALOOPER_POLL_CALLBACK, ALOOPER_EVENT_INPUT, Some(woken), std::ptr::null_mut()) };
+            unsafe {
+                ALooper_addFd(
+                    ALooper_forThread(),
+                    fds[0],
+                    ALOOPER_POLL_CALLBACK,
+                    ALOOPER_EVENT_INPUT,
+                    Some(woken),
+                    std::ptr::null_mut(),
+                )
+            };
         }
     }
 }
@@ -468,7 +612,12 @@ fn prepare(env: &mut JNIEnv, class: &JClass) {
 /// `Rocx.start(origin, path)`, on the main thread: the app linked into this library, started.
 #[cfg(not(feature = "dev"))]
 #[unsafe(no_mangle)]
-pub extern "system" fn Java_dev_rocx_phone_Rocx_start(mut env: JNIEnv, class: JClass, origin: JString, path: JString) {
+pub extern "system" fn Java_dev_rocx_phone_Rocx_start(
+    mut env: JNIEnv,
+    class: JClass,
+    origin: JString,
+    path: JString,
+) {
     prepare(&mut env, &class);
     let (origin, path) = (text(&mut env, &origin), text(&mut env, &path));
     core::start(Box::new(Android), &origin, &path);
@@ -480,9 +629,16 @@ pub extern "system" fn Java_dev_rocx_phone_Rocx_start(mut env: JNIEnv, class: JC
 /// The last build's library stays loaded: its code may still be referred to.
 #[cfg(feature = "dev")]
 #[unsafe(no_mangle)]
-pub extern "system" fn Java_dev_rocx_phone_Rocx_reload<'local>(mut env: JNIEnv<'local>, class: JClass, library: JString, origin: JString, path: JString) -> JString<'local> {
+pub extern "system" fn Java_dev_rocx_phone_Rocx_reload<'local>(
+    mut env: JNIEnv<'local>,
+    class: JClass,
+    library: JString,
+    origin: JString,
+    path: JString,
+) -> JString<'local> {
     prepare(&mut env, &class);
-    let (library, origin, path) = (text(&mut env, &library), text(&mut env, &origin), text(&mut env, &path));
+    let (library, origin, path) =
+        (text(&mut env, &library), text(&mut env, &origin), text(&mut env, &path));
     ship::to(&origin);
     let said = match load(&library) {
         Ok((mount, run)) => {
@@ -502,12 +658,20 @@ fn load(library: &str) -> Result<(usize, usize), String> {
     let path = CString::new(library).map_err(|_| "a library path with a NUL in it".to_string())?;
     let handle = unsafe { libc::dlopen(path.as_ptr(), libc::RTLD_NOW | libc::RTLD_LOCAL) };
     if handle.is_null() {
-        let why = unsafe { std::ffi::CStr::from_ptr(libc::dlerror()) }.to_string_lossy().into_owned();
+        let why =
+            unsafe { std::ffi::CStr::from_ptr(libc::dlerror()) }.to_string_lossy().into_owned();
         return Err(format!("the app's library didn't load: {why}"));
     }
     let find = |name: &std::ffi::CStr| {
         let found = unsafe { libc::dlsym(handle, name.as_ptr()) };
-        if found.is_null() { Err(format!("the app's library has no {}: is it an app on web/platform?", name.to_string_lossy())) } else { Ok(found as usize) }
+        if found.is_null() {
+            Err(format!(
+                "the app's library has no {}: is it an app on web/platform?",
+                name.to_string_lossy()
+            ))
+        } else {
+            Ok(found as usize)
+        }
     };
     Ok((find(c"roc_mount")?, find(c"roc_run")?))
 }
@@ -516,7 +680,12 @@ fn load(library: &str) -> Result<(usize, usize), String> {
 /// info, 5 warn, 6 error), to logcat and, as the engine's, to the dev server.
 #[cfg(feature = "dev")]
 #[unsafe(no_mangle)]
-pub extern "system" fn Java_dev_rocx_phone_Rocx_log(mut env: JNIEnv, _class: JClass, priority: jint, said: JString) {
+pub extern "system" fn Java_dev_rocx_phone_Rocx_log(
+    mut env: JNIEnv,
+    _class: JClass,
+    priority: jint,
+    said: JString,
+) {
     let said = text(&mut env, &said);
     let level = match priority {
         3 => Level::Debug,
@@ -555,7 +724,8 @@ mod ship {
 
     /// Where the lines go (the server of the build just loaded), and the sending started.
     pub fn to(origin: &str) {
-        *TO.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) = origin.trim_end_matches('/').to_string();
+        *TO.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) =
+            origin.trim_end_matches('/').to_string();
         STARTED.call_once(|| {
             std::thread::spawn(send);
         });
@@ -565,7 +735,8 @@ mod ship {
         loop {
             std::thread::sleep(Duration::from_millis(200));
             let origin = TO.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).clone();
-            let batch = std::mem::take(&mut *LINES.lock().unwrap_or_else(|poisoned| poisoned.into_inner()));
+            let batch =
+                std::mem::take(&mut *LINES.lock().unwrap_or_else(|poisoned| poisoned.into_inner()));
             if batch.is_empty() {
                 continue;
             }
@@ -591,16 +762,22 @@ mod ship {
     fn post(origin: &str, body: &str) -> Sent {
         let Some(rest) = origin.strip_prefix("http://") else { return Sent::Refused };
         let authority = rest.split('/').next().unwrap_or(rest);
-        let address = if authority.contains(':') { authority.to_string() } else { format!("{authority}:80") };
+        let address =
+            if authority.contains(':') { authority.to_string() } else { format!("{authority}:80") };
         let Ok(mut stream) = TcpStream::connect(&address) else { return Sent::Unreachable };
         stream.set_read_timeout(Some(Duration::from_secs(5))).ok();
-        let request = format!("POST /__rocx/dev/log HTTP/1.1\r\nhost: {authority}\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}", body.len());
+        let request = format!(
+            "POST /__rocx/dev/log HTTP/1.1\r\nhost: {authority}\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}",
+            body.len()
+        );
         if stream.write_all(request.as_bytes()).is_err() {
             return Sent::Unreachable;
         }
         let mut answer = [0u8; 12];
         match stream.read_exact(&mut answer) {
-            Ok(()) if answer.starts_with(b"HTTP/1.1 2") || answer.starts_with(b"HTTP/1.0 2") => Sent::Yes,
+            Ok(()) if answer.starts_with(b"HTTP/1.1 2") || answer.starts_with(b"HTTP/1.0 2") => {
+                Sent::Yes
+            }
             Ok(()) => Sent::Refused,
             Err(_) => Sent::Unreachable,
         }
@@ -631,14 +808,22 @@ mod ship {
 /// compiler, which a build's must match.
 #[cfg(feature = "dev")]
 #[unsafe(no_mangle)]
-pub extern "system" fn Java_dev_rocx_phone_Rocx_fingerprint<'local>(env: JNIEnv<'local>, _class: JClass) -> JString<'local> {
+pub extern "system" fn Java_dev_rocx_phone_Rocx_fingerprint<'local>(
+    env: JNIEnv<'local>,
+    _class: JClass,
+) -> JString<'local> {
     env.new_string(format!("{} {}", core::FINGERPRINT, core::ROC_VERSION)).unwrap_or_default()
 }
 
 /// `Rocx.viewport(width, height)`: the screen's size in dp, less its system bars (D-137), at start
 /// and whenever it changes.
 #[unsafe(no_mangle)]
-pub extern "system" fn Java_dev_rocx_phone_Rocx_viewport(_env: JNIEnv, _class: JClass, width: jni::sys::jfloat, height: jni::sys::jfloat) {
+pub extern "system" fn Java_dev_rocx_phone_Rocx_viewport(
+    _env: JNIEnv,
+    _class: JClass,
+    width: jni::sys::jfloat,
+    height: jni::sys::jfloat,
+) {
     core::viewport(width, height);
 }
 
@@ -647,12 +832,20 @@ pub extern "system" fn Java_dev_rocx_phone_Rocx_viewport(_env: JNIEnv, _class: J
 /// certificate check (D-165: rustls-platform-verifier's JNI half, whose Kotlin the context's class
 /// loader finds in the APK).
 #[unsafe(no_mangle)]
-pub extern "system" fn Java_dev_rocx_phone_Rocx_files(mut env: JNIEnv, _class: JClass, dir: JString, context: JObject) {
+pub extern "system" fn Java_dev_rocx_phone_Rocx_files(
+    mut env: JNIEnv,
+    _class: JClass,
+    dir: JString,
+    context: JObject,
+) {
     let dir = text(&mut env, &dir);
     core::files(&dir);
     #[cfg(target_os = "android")]
     if !core::tls::android::context(&mut env, context) {
-        Android.log(Level::Error, "rocx: Android's certificate check couldn't be set up: https:// requests will fail");
+        Android.log(
+            Level::Error,
+            "rocx: Android's certificate check couldn't be set up: https:// requests will fail",
+        );
     }
     #[cfg(not(target_os = "android"))]
     let _ = context;
@@ -662,8 +855,13 @@ pub extern "system" fn Java_dev_rocx_phone_Rocx_files(mut env: JNIEnv, _class: J
 /// was built to trust beside the phone's (D-165: build.sh's `--trust`, the APK's
 /// `assets/rocx/trust.pem`). False when it holds none.
 #[unsafe(no_mangle)]
-pub extern "system" fn Java_dev_rocx_phone_Rocx_trust(env: JNIEnv, _class: JClass, pem: jni::objects::JByteArray) -> jni::sys::jboolean {
-    let pem = if pem.is_null() { Vec::new() } else { env.convert_byte_array(&pem).unwrap_or_default() };
+pub extern "system" fn Java_dev_rocx_phone_Rocx_trust(
+    env: JNIEnv,
+    _class: JClass,
+    pem: jni::objects::JByteArray,
+) -> jni::sys::jboolean {
+    let pem =
+        if pem.is_null() { Vec::new() } else { env.convert_byte_array(&pem).unwrap_or_default() };
     match core::tls::trust(&pem) {
         Ok(count) => {
             Android.log(Level::Info, &format!("rocx: trusting {count} certificate authorit{} of the app's own beside the phone's", if count == 1 { "y" } else { "ies" }));
@@ -680,22 +878,40 @@ pub extern "system" fn Java_dev_rocx_phone_Rocx_trust(env: JNIEnv, _class: JClas
 /// compiled at build time (D-156, the APK's `assets/rocx/<name>.rcss`), read from then on in place
 /// of fetching and parsing `<name>`. False for a table this host can't read.
 #[unsafe(no_mangle)]
-pub extern "system" fn Java_dev_rocx_phone_Rocx_sheet(mut env: JNIEnv, _class: JClass, name: JString, table: jni::objects::JByteArray) -> jni::sys::jboolean {
+pub extern "system" fn Java_dev_rocx_phone_Rocx_sheet(
+    mut env: JNIEnv,
+    _class: JClass,
+    name: JString,
+    table: jni::objects::JByteArray,
+) -> jni::sys::jboolean {
     let name = text(&mut env, &name);
-    let table = if table.is_null() { Vec::new() } else { env.convert_byte_array(&table).unwrap_or_default() };
+    let table = if table.is_null() {
+        Vec::new()
+    } else {
+        env.convert_byte_array(&table).unwrap_or_default()
+    };
     core::native::add_table(&name, table) as jni::sys::jboolean
 }
 
 /// `Rocx.back()`, on the main thread: Android's back (the button, the gesture), the app's history's
 /// entry before (D-138). False at the first: the activity finishes.
 #[unsafe(no_mangle)]
-pub extern "system" fn Java_dev_rocx_phone_Rocx_back(_env: JNIEnv, _class: JClass) -> jni::sys::jboolean {
+pub extern "system" fn Java_dev_rocx_phone_Rocx_back(
+    _env: JNIEnv,
+    _class: JClass,
+) -> jni::sys::jboolean {
     core::back() as jni::sys::jboolean
 }
 
 /// `Rocx.send(id, name, value)`: an event on a view, on the main thread.
 #[unsafe(no_mangle)]
-pub extern "system" fn Java_dev_rocx_phone_Rocx_send(mut env: JNIEnv, _class: JClass, id: jlong, name: JString, value: JString) {
+pub extern "system" fn Java_dev_rocx_phone_Rocx_send(
+    mut env: JNIEnv,
+    _class: JClass,
+    id: jlong,
+    name: JString,
+    value: JString,
+) {
     let (name, value) = (text(&mut env, &name), text(&mut env, &value));
     core::event(id as u64, &name, &value);
 }
@@ -703,14 +919,24 @@ pub extern "system" fn Java_dev_rocx_phone_Rocx_send(mut env: JNIEnv, _class: JC
 /// `Rocx.tick(frameTimeNanos)`: a frame of the display (D-142, Choreographer's clock); whether more
 /// are wanted.
 #[unsafe(no_mangle)]
-pub extern "system" fn Java_dev_rocx_phone_Rocx_tick(_env: JNIEnv, _class: JClass, nanos: jlong) -> jni::sys::jboolean {
+pub extern "system" fn Java_dev_rocx_phone_Rocx_tick(
+    _env: JNIEnv,
+    _class: JClass,
+    nanos: jlong,
+) -> jni::sys::jboolean {
     core::tick(nanos as f64 / 1_000_000.0) as jni::sys::jboolean
 }
 
 /// `Rocx.key(id, name, value)`: a hardware keyboard's key (D-142), `keydown` or `keyup`, on view `id`'s
 /// element (0: the focused one, else the body); whether a handler took it.
 #[unsafe(no_mangle)]
-pub extern "system" fn Java_dev_rocx_phone_Rocx_key(mut env: JNIEnv, _class: JClass, id: jlong, name: JString, value: JString) -> jni::sys::jboolean {
+pub extern "system" fn Java_dev_rocx_phone_Rocx_key(
+    mut env: JNIEnv,
+    _class: JClass,
+    id: jlong,
+    name: JString,
+    value: JString,
+) -> jni::sys::jboolean {
     let (name, value) = (text(&mut env, &name), text(&mut env, &value));
     core::key(id as u64, &name, &value) as jni::sys::jboolean
 }
@@ -718,7 +944,12 @@ pub extern "system" fn Java_dev_rocx_phone_Rocx_key(mut env: JNIEnv, _class: JCl
 /// `Rocx.ask(what, arg)`: what the shell asks the host (D-139), on the main thread: a URL's
 /// cookies, an element's attribute, a file input's files (`core::ask`).
 #[unsafe(no_mangle)]
-pub extern "system" fn Java_dev_rocx_phone_Rocx_ask<'local>(mut env: JNIEnv<'local>, _class: JClass, what: JString, arg: JString) -> JString<'local> {
+pub extern "system" fn Java_dev_rocx_phone_Rocx_ask<'local>(
+    mut env: JNIEnv<'local>,
+    _class: JClass,
+    what: JString,
+    arg: JString,
+) -> JString<'local> {
     let (what, arg) = (text(&mut env, &what), text(&mut env, &arg));
     env.new_string(core::ask(&what, &arg)).unwrap_or_default()
 }
@@ -726,8 +957,18 @@ pub extern "system" fn Java_dev_rocx_phone_Rocx_ask<'local>(mut env: JNIEnv<'loc
 /// `Rocx.fetch(token, method, url, headers, body)`: a request of the shell's (D-139: an element's
 /// phone half sending a file), with the app's cookies; answered by `Rocx.fetched(token, …)`.
 #[unsafe(no_mangle)]
-pub extern "system" fn Java_dev_rocx_phone_Rocx_fetch(mut env: JNIEnv, _class: JClass, token: jlong, method: JString, url: JString, headers: JString, body: jni::objects::JByteArray) {
-    let (method, url, headers) = (text(&mut env, &method), text(&mut env, &url), text(&mut env, &headers));
-    let body = if body.is_null() { Vec::new() } else { env.convert_byte_array(&body).unwrap_or_default() };
+pub extern "system" fn Java_dev_rocx_phone_Rocx_fetch(
+    mut env: JNIEnv,
+    _class: JClass,
+    token: jlong,
+    method: JString,
+    url: JString,
+    headers: JString,
+    body: jni::objects::JByteArray,
+) {
+    let (method, url, headers) =
+        (text(&mut env, &method), text(&mut env, &url), text(&mut env, &headers));
+    let body =
+        if body.is_null() { Vec::new() } else { env.convert_byte_array(&body).unwrap_or_default() };
     core::fetch(token as u64, &method, &url, &headers, body);
 }

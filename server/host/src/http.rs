@@ -33,7 +33,8 @@ const MAX_BODY: usize = 16 << 20;
 
 /// What a forwarded answer (`Server.forward`) keeps of upstream's headers: what says what its body
 /// is. The answer's own headers are added after them, or replace them.
-const KEPT: [&str; 6] = ["content-type", "content-length", "content-range", "accept-ranges", "etag", "last-modified"];
+const KEPT: [&str; 6] =
+    ["content-type", "content-length", "content-range", "accept-ranges", "etag", "last-modified"];
 
 /// How long upstream has to begin its answer, and then to send each piece of its body.
 const FORWARD_HEAD: Duration = Duration::from_secs(30);
@@ -122,7 +123,8 @@ impl Config {
         let mut database_url = env("DATABASE_URL");
         let mut actor_idle_ms = 15 * 60 * 1000;
         let mut kv_max_mb = env("KV_MAX_MB").and_then(|text| text.parse().ok()).unwrap_or(64);
-        let (mut images_dir, mut images_max_mb, mut images_wait) = (None::<PathBuf>, None::<u64>, false);
+        let (mut images_dir, mut images_max_mb, mut images_wait) =
+            (None::<PathBuf>, None::<u64>, false);
         let mut max_body = match env("MAX_BODY") {
             Some(given) => size(&given).map_err(|why| format!("MAX_BODY {why}"))?,
             None => MAX_BODY,
@@ -132,7 +134,11 @@ impl Config {
         let mut debug = false;
         let mut live_beat_ms: u64 = 15_000;
         let mut roc_threads = match env("ROCX_ROC_THREADS") {
-            Some(given) => given.trim().parse().ok().filter(|count| *count > 0).ok_or_else(|| format!("ROCX_ROC_THREADS needs a number above 0, not {given:?}"))?,
+            Some(given) => {
+                given.trim().parse().ok().filter(|count| *count > 0).ok_or_else(|| {
+                    format!("ROCX_ROC_THREADS needs a number above 0, not {given:?}")
+                })?
+            }
             None => crate::coroutine::default_threads(),
         };
         let mut describe_sql = None;
@@ -182,10 +188,30 @@ impl Config {
                 other => return Err(format!("unknown argument {other} (--help lists them)")),
             }
         }
-        let address = format!("{host}:{port}").parse().map_err(|error| format!("{host}:{port}: {error}"))?;
+        let address =
+            format!("{host}:{port}").parse().map_err(|error| format!("{host}:{port}: {error}"))?;
         let live_beat = Duration::from_millis(live_beat_ms);
         let public_url = public_url.map(|url| public(&url)).transpose()?;
-        Ok(Config { address, statics, files, context, database_url, actor_idle_ms, kv_max_mb, images_dir, images_max_mb, images_wait, max_body, public_url, dev, debug, live_beat, roc_threads, describe_sql, sql_database })
+        Ok(Config {
+            address,
+            statics,
+            files,
+            context,
+            database_url,
+            actor_idle_ms,
+            kv_max_mb,
+            images_dir,
+            images_max_mb,
+            images_wait,
+            max_body,
+            public_url,
+            dev,
+            debug,
+            live_beat,
+            roc_threads,
+            describe_sql,
+            sql_database,
+        })
     }
 }
 
@@ -203,9 +229,12 @@ fn size(given: &str) -> Result<usize, String> {
         "gib" => 1 << 30,
         _ => 0,
     };
-    let bytes = digits.parse::<usize>().ok().filter(|_| unit > 0).and_then(|count| count.checked_mul(unit));
+    let bytes =
+        digits.parse::<usize>().ok().filter(|_| unit > 0).and_then(|count| count.checked_mul(unit));
     match bytes {
-        Some(0) => Err("needs a size above 0 (a body is read whole: there is always a limit)".into()),
+        Some(0) => {
+            Err("needs a size above 0 (a body is read whole: there is always a limit)".into())
+        }
         Some(bytes) => Ok(bytes),
         None => Err(format!("needs a size in bytes, or in KiB, MiB or GiB (64MiB), not {given:?}")),
     }
@@ -216,8 +245,12 @@ fn public(url: &str) -> Result<String, String> {
     let trimmed = url.trim().trim_end_matches('/');
     let host = trimmed.strip_prefix("https://").or_else(|| trimmed.strip_prefix("http://"));
     match host {
-        Some(host) if !host.is_empty() && !host.contains(char::is_whitespace) => Ok(trimmed.to_string()),
-        _ => Err(format!("--public-url (PUBLIC_URL) needs an http:// or https:// URL, not {url:?}")),
+        Some(host) if !host.is_empty() && !host.contains(char::is_whitespace) => {
+            Ok(trimmed.to_string())
+        }
+        _ => {
+            Err(format!("--public-url (PUBLIC_URL) needs an http:// or https:// URL, not {url:?}"))
+        }
     }
 }
 
@@ -241,11 +274,19 @@ pub async fn bind(config: &Config) -> Result<TcpListener, String> {
 
 /// Answers requests on `listener` (`bind`) until `stop` says so; then stops listening and waits (up
 /// to `grace`) for the requests and streams being answered.
-pub async fn serve(listener: TcpListener, config: Config, mut stop: watch::Receiver<bool>, grace: Duration) -> std::io::Result<()> {
+pub async fn serve(
+    listener: TcpListener,
+    config: Config,
+    mut stop: watch::Receiver<bool>,
+    grace: Duration,
+) -> std::io::Result<()> {
     // The address in the message itself: what starts the server reads it there.
     // What `--env-file`'s file set, now that the log's format is the app's (D-088).
     if let Some((file, set, kept)) = crate::dotenv::read() {
-        logging::info("rocx server: settings read", &[("file", file.into()), ("set", set.into()), ("kept", kept.into())]);
+        logging::info(
+            "rocx server: settings read",
+            &[("file", file.into()), ("set", set.into()), ("kept", kept.into())],
+        );
     }
     logging::info(&format!("rocx server: http://{} (Roc, native)", listener.local_addr()?), &[]);
     // Under --dev, the places to open, under the address (D-111): the platform gathered them from
@@ -255,7 +296,16 @@ pub async fn serve(listener: TcpListener, config: Config, mut stop: watch::Recei
         let base = listening_url(listener.local_addr()?);
         let items: Vec<(String, String)> = links
             .into_iter()
-            .map(|(label, at)| (label, if at.starts_with("http://") || at.starts_with("https://") { at } else { format!("{base}{at}") }))
+            .map(|(label, at)| {
+                (
+                    label,
+                    if at.starts_with("http://") || at.starts_with("https://") {
+                        at
+                    } else {
+                        format!("{base}{at}")
+                    },
+                )
+            })
             .collect();
         logging::listing("rocx server: links", &items);
     }
@@ -310,7 +360,8 @@ async fn phone_log(request: Request<Incoming>, config: &Config) -> Response<Body
         Ok(collected) => collected.to_bytes(),
         Err(_) => return full(StatusCode::PAYLOAD_TOO_LARGE, "text/plain", "too long"),
     };
-    let Ok(serde_json::Value::Array(lines)) = serde_json::from_slice::<serde_json::Value>(&body) else {
+    let Ok(serde_json::Value::Array(lines)) = serde_json::from_slice::<serde_json::Value>(&body)
+    else {
         return full(StatusCode::BAD_REQUEST, "text/plain", "a JSON array of {level, text}");
     };
     for line in lines {
@@ -332,12 +383,19 @@ fn peer_of(address: SocketAddr) -> String {
     address.ip().to_canonical().to_string()
 }
 
-async fn answer(request: Request<Incoming>, config: Arc<Config>, peer: String) -> Result<Response<Body>, Infallible> {
+async fn answer(
+    request: Request<Incoming>,
+    config: Arc<Config>,
+    peer: String,
+) -> Result<Response<Body>, Infallible> {
     let path = rocx_engine::url::decode(request.uri().path(), false);
     if config.dev && path == "/__reload" {
         // Never sends: a page notices the server went (a rebuild) when this breaks, and reloads
         // when it can connect again.
-        let mut response = Response::new(StreamBody::new(futures_util::stream::pending::<Result<Frame<Bytes>, Infallible>>()).boxed());
+        let mut response = Response::new(
+            StreamBody::new(futures_util::stream::pending::<Result<Frame<Bytes>, Infallible>>())
+                .boxed(),
+        );
         response.headers_mut().insert(CONTENT_TYPE, HeaderValue::from_static("text/event-stream"));
         return Ok(response);
     }
@@ -386,10 +444,16 @@ fn file_at(config: &Config, path: &str) -> Option<PathBuf> {
         Some((_, file)) => Some(file.clone()),
         None => {
             let relative = Path::new(path.trim_start_matches('/'));
-            if path.ends_with('/') || relative.components().any(|part| !matches!(part, Component::Normal(_))) {
+            if path.ends_with('/')
+                || relative.components().any(|part| !matches!(part, Component::Normal(_)))
+            {
                 return None;
             }
-            config.statics.iter().map(|dir| dir.join(relative)).find(|candidate| candidate.is_file())
+            config
+                .statics
+                .iter()
+                .map(|dir| dir.join(relative))
+                .find(|candidate| candidate.is_file())
         }
     }
 }
@@ -429,7 +493,15 @@ pub fn version() -> Option<&'static str> {
 
 /// Works out `VERSION` from the files `config` serves; the first call's stays.
 pub fn set_version(config: &Config) {
-    let _ = VERSION.set(if config.dev { None } else { version_of(BOOTSTRAP.iter().filter_map(|path| Some((*path, std::fs::read(file_at(config, path)?).ok()?)))) });
+    let _ = VERSION.set(if config.dev {
+        None
+    } else {
+        version_of(
+            BOOTSTRAP
+                .iter()
+                .filter_map(|path| Some((*path, std::fs::read(file_at(config, path)?).ok()?))),
+        )
+    });
 }
 
 /// The version of these files (`VERSION`), each its path and bytes; none for none.
@@ -449,7 +521,10 @@ fn version_of<'a>(files: impl Iterator<Item = (&'a str, Vec<u8>)>) -> Option<Str
 /// version (`v=<version>` among the query's parameters).
 fn versioned(path: &str, query: Option<&str>) -> bool {
     match (version(), query) {
-        (Some(version), Some(query)) => BOOTSTRAP.contains(&path) && query.split('&').any(|pair| pair.strip_prefix("v=") == Some(version)),
+        (Some(version), Some(query)) => {
+            BOOTSTRAP.contains(&path)
+                && query.split('&').any(|pair| pair.strip_prefix("v=") == Some(version))
+        }
         _ => false,
     }
 }
@@ -548,7 +623,9 @@ async fn read_body(mut body: Incoming, max: usize) -> Result<Bytes, Refused> {
                     let mut dropped = 0;
                     while dropped < MOST_DROPPED {
                         match body.frame().await {
-                            Some(Ok(frame)) => dropped += frame.data_ref().map_or(0, |data| data.len()),
+                            Some(Ok(frame)) => {
+                                dropped += frame.data_ref().map_or(0, |data| data.len())
+                            }
                             _ => break,
                         }
                     }
@@ -572,24 +649,49 @@ async fn from_roc(request: Request<Incoming>, config: Arc<Config>, peer: String)
         .headers()
         .iter()
         .filter(|(name, _)| !matches!(name.as_str(), "x-rocx-channel" | "x-rocx-tab"))
-        .map(|(name, value)| format!("{}: {}\n", name.as_str(), String::from_utf8_lossy(value.as_bytes())))
+        .map(|(name, value)| {
+            format!("{}: {}\n", name.as_str(), String::from_utf8_lossy(value.as_bytes()))
+        })
         .collect();
     // Read up to the limit, and refused as it passes it (`read_body`).
     let body = match read_body(request.into_body(), config.max_body).await {
         Ok(body) => body,
-        Err(Refused::TooLarge) => return full(StatusCode::PAYLOAD_TOO_LARGE, "text/plain; charset=utf-8", "the request's body is too large"),
-        Err(Refused::Unread) => return full(StatusCode::BAD_REQUEST, "text/plain; charset=utf-8", "could not read the request's body"),
+        Err(Refused::TooLarge) => {
+            return full(
+                StatusCode::PAYLOAD_TOO_LARGE,
+                "text/plain; charset=utf-8",
+                "the request's body is too large",
+            );
+        }
+        Err(Refused::Unread) => {
+            return full(
+                StatusCode::BAD_REQUEST,
+                "text/plain; charset=utf-8",
+                "could not read the request's body",
+            );
+        }
     };
 
     let started = Instant::now();
     let asked = target.clone();
-    let answering = hosted::Asked::new(method.as_str(), target, headers.trim_end_matches('\n').to_string(), body, peer, config.dev);
+    let answering = hosted::Asked::new(
+        method.as_str(),
+        target,
+        headers.trim_end_matches('\n').to_string(),
+        body,
+        peer,
+        config.dev,
+    );
     let answered = coroutine::run(move || {
         hosted::call_asking(answering.clone(), || {
             let mut answer = roc::respond(&answering)?;
             // The reads its submission reads again in the browser (`Router.revalidate!`, D-054).
             if let Some(keys) = hosted::revalidated().filter(|keys| keys.is_ascii()) {
-                answer.headers = if answer.headers.is_empty() { format!("x-rocx-revalidate: {keys}") } else { format!("{}\nx-rocx-revalidate: {keys}", answer.headers) };
+                answer.headers = if answer.headers.is_empty() {
+                    format!("x-rocx-revalidate: {keys}")
+                } else {
+                    format!("{}\nx-rocx-revalidate: {keys}", answer.headers)
+                };
             }
             // A page of components: rendered for GET (and any other method), with the status it
             // set (`<HttpStatusCode>`); not for HEAD, which gets the answer's status and headers.
@@ -605,8 +707,11 @@ async fn from_roc(request: Request<Incoming>, config: Arc<Config>, peer: String)
                         // A read the page made, its middleware redirected: the page is that
                         // redirect, with the cookies it set, and the page's own headers but its type.
                         render::Rendered::Redirect(redirect) => {
-                            let own = answer.headers.lines().filter(|line| !line.to_ascii_lowercase().starts_with("content-type:"));
-                            answer.headers = own.chain(redirect.headers.lines()).collect::<Vec<_>>().join("\n");
+                            let own = answer.headers.lines().filter(|line| {
+                                !line.to_ascii_lowercase().starts_with("content-type:")
+                            });
+                            answer.headers =
+                                own.chain(redirect.headers.lines()).collect::<Vec<_>>().join("\n");
                             answer.status = redirect.status;
                             answer.body = String::new();
                         }
@@ -622,11 +727,28 @@ async fn from_roc(request: Request<Incoming>, config: Arc<Config>, peer: String)
     let answer = match answered {
         Ok(Ok(answer)) => answer,
         Ok(Err(crash)) => {
-            logging::error("rocx server: Roc crashed", &[("method", method.as_str().into()), ("target", asked.as_str().into()), ("error", crash.0.as_str().into())]);
-            let shown = if config.dev { format!("Roc crashed: {}", crash.0) } else { "Something went wrong.".into() };
+            logging::error(
+                "rocx server: Roc crashed",
+                &[
+                    ("method", method.as_str().into()),
+                    ("target", asked.as_str().into()),
+                    ("error", crash.0.as_str().into()),
+                ],
+            );
+            let shown = if config.dev {
+                format!("Roc crashed: {}", crash.0)
+            } else {
+                "Something went wrong.".into()
+            };
             return full(StatusCode::INTERNAL_SERVER_ERROR, "text/plain; charset=utf-8", shown);
         }
-        Err(_) => return full(StatusCode::INTERNAL_SERVER_ERROR, "text/plain; charset=utf-8", "the call into Roc failed"),
+        Err(_) => {
+            return full(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "text/plain; charset=utf-8",
+                "the call into Roc failed",
+            );
+        }
     };
 
     if let Some(upstream) = answer.forward {
@@ -635,9 +757,14 @@ async fn from_roc(request: Request<Incoming>, config: Arc<Config>, peer: String)
     if let Some((root, key, questions)) = answer.stored {
         // What the request record asks of it, as the app passed it on (`Server.stored`).
         let asked_for = |wanted: &str| {
-            questions.lines().find_map(|line| line.split_once(": ").filter(|(name, _)| name.eq_ignore_ascii_case(wanted)).map(|(_, value)| value.to_string()))
+            questions.lines().find_map(|line| {
+                line.split_once(": ")
+                    .filter(|(name, _)| name.eq_ignore_ascii_case(wanted))
+                    .map(|(_, value)| value.to_string())
+            })
         };
-        let conditions = Conditions { range: asked_for("range"), if_none_match: asked_for("if-none-match") };
+        let conditions =
+            Conditions { range: asked_for("range"), if_none_match: asked_for("if-none-match") };
         return stored(root, key, &answer.headers, &method, &asked, conditions).await;
     }
 
@@ -646,14 +773,23 @@ async fn from_roc(request: Request<Incoming>, config: Arc<Config>, peer: String)
     let mut is_html = false;
     for line in answer.headers.lines() {
         let Some((name, value)) = line.split_once(": ") else { continue };
-        let (Ok(name), Ok(value)) = (HeaderName::from_bytes(name.as_bytes()), HeaderValue::from_str(value)) else { continue };
+        let (Ok(name), Ok(value)) =
+            (HeaderName::from_bytes(name.as_bytes()), HeaderValue::from_str(value))
+        else {
+            continue;
+        };
         if name == CONTENT_TYPE && value.as_bytes().starts_with(b"text/html") {
             is_html = true;
         }
         builder = builder.header(name, value);
     }
     // While developing, nothing is cached, unless Roc says otherwise.
-    if config.dev && !answer.headers.lines().any(|line| line.to_ascii_lowercase().starts_with("cache-control:")) {
+    if config.dev
+        && !answer
+            .headers
+            .lines()
+            .any(|line| line.to_ascii_lowercase().starts_with("cache-control:"))
+    {
         builder = builder.header(CACHE_CONTROL, "no-store");
     }
 
@@ -670,7 +806,8 @@ async fn from_roc(request: Request<Incoming>, config: Arc<Config>, peer: String)
         return builder.body(StreamBody::new(frames).boxed()).unwrap();
     }
 
-    let server_timing = format!("roc;desc=\"answered by Roc, natively\";dur={:.2}", took.as_secs_f64() * 1000.0);
+    let server_timing =
+        format!("roc;desc=\"answered by Roc, natively\";dur={:.2}", took.as_secs_f64() * 1000.0);
     builder = builder.header("server-timing", server_timing);
     if let Some(bytes) = answer.bytes {
         let body = if method == Method::HEAD { Bytes::new() } else { Bytes::from(bytes) };
@@ -698,22 +835,49 @@ struct Conditions {
 /// answer's own headers (in place of those); 304 when the request's `If-None-Match` meets its ETag;
 /// 206 and the bytes asked for, for one range (416 for one past its end; several, or one that can't
 /// be read, is the whole object); 404 when there is none.
-async fn stored(root: String, key: String, own: &str, method: &Method, asked: &str, conditions: Conditions) -> Response<Body> {
-    let found = tokio::task::spawn_blocking(move || blobs::root(&root).and_then(|root| blobs::find(&root, &key))).await;
+async fn stored(
+    root: String,
+    key: String,
+    own: &str,
+    method: &Method,
+    asked: &str,
+    conditions: Conditions,
+) -> Response<Body> {
+    let found = tokio::task::spawn_blocking(move || {
+        blobs::root(&root).and_then(|root| blobs::find(&root, &key))
+    })
+    .await;
     let found = match found {
         Ok(Ok(found)) => found,
-        Ok(Err(why)) if why == blobs::NOT_FOUND => return full(StatusCode::NOT_FOUND, "text/plain; charset=utf-8", "Not Found"),
-        Ok(Err(why)) => {
-            logging::error("rocx server: a stored object couldn't be read", &[("target", asked.into()), ("error", why.as_str().into())]);
-            return full(StatusCode::INTERNAL_SERVER_ERROR, "text/plain; charset=utf-8", "the object couldn't be read");
+        Ok(Err(why)) if why == blobs::NOT_FOUND => {
+            return full(StatusCode::NOT_FOUND, "text/plain; charset=utf-8", "Not Found");
         }
-        Err(_) => return full(StatusCode::INTERNAL_SERVER_ERROR, "text/plain; charset=utf-8", "the object couldn't be read"),
+        Ok(Err(why)) => {
+            logging::error(
+                "rocx server: a stored object couldn't be read",
+                &[("target", asked.into()), ("error", why.as_str().into())],
+            );
+            return full(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "text/plain; charset=utf-8",
+                "the object couldn't be read",
+            );
+        }
+        Err(_) => {
+            return full(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "text/plain; charset=utf-8",
+                "the object couldn't be read",
+            );
+        }
     };
     let info = match &found {
         blobs::Found::File(_, info) | blobs::Found::Memory(_, info) => info.clone(),
     };
     let etag = format!("\"{}\"", info.etag);
-    let modified = chrono::DateTime::<chrono::Utc>::from(info.modified).format("%a, %d %b %Y %H:%M:%S GMT").to_string();
+    let modified = chrono::DateTime::<chrono::Utc>::from(info.modified)
+        .format("%a, %d %b %Y %H:%M:%S GMT")
+        .to_string();
     // The object's headers, then the answer's own in place of any of them.
     let mut headers: Vec<(String, String)> = vec![
         ("content-type".into(), info.content_type.clone()),
@@ -730,56 +894,91 @@ async fn stored(root: String, key: String, own: &str, method: &Method, asked: &s
     let answer = |status: StatusCode, more: Vec<(String, String)>| {
         let mut builder = Response::builder().status(status);
         for (name, value) in headers.iter().chain(more.iter()) {
-            if let (Ok(name), Ok(value)) = (HeaderName::from_bytes(name.as_bytes()), HeaderValue::from_str(value)) {
+            if let (Ok(name), Ok(value)) =
+                (HeaderName::from_bytes(name.as_bytes()), HeaderValue::from_str(value))
+            {
                 builder = builder.header(name, value);
             }
         }
         builder
     };
-    let met = conditions.if_none_match.as_deref().is_some_and(|given| given.split(',').any(|tag| {
-        let tag = tag.trim();
-        tag == "*" || tag.trim_start_matches("W/") == etag
-    }));
+    let met = conditions.if_none_match.as_deref().is_some_and(|given| {
+        given.split(',').any(|tag| {
+            let tag = tag.trim();
+            tag == "*" || tag.trim_start_matches("W/") == etag
+        })
+    });
     if met {
-        return answer(StatusCode::NOT_MODIFIED, vec![]).body(Full::new(Bytes::new()).boxed()).unwrap();
+        return answer(StatusCode::NOT_MODIFIED, vec![])
+            .body(Full::new(Bytes::new()).boxed())
+            .unwrap();
     }
     let size = info.size;
-    let (status, start, length, more) = match conditions.range.as_deref().and_then(|range| one_range(range, size)) {
-        Some(Ok((start, end))) => (StatusCode::PARTIAL_CONTENT, start, end - start + 1, vec![("content-range".to_string(), format!("bytes {start}-{end}/{size}"))]),
-        Some(Err(())) => {
-            return answer(StatusCode::RANGE_NOT_SATISFIABLE, vec![("content-range".into(), format!("bytes */{size}"))]).body(Full::new(Bytes::new()).boxed()).unwrap();
-        }
-        None => (StatusCode::OK, 0, size, vec![]),
-    };
+    let (status, start, length, more) =
+        match conditions.range.as_deref().and_then(|range| one_range(range, size)) {
+            Some(Ok((start, end))) => (
+                StatusCode::PARTIAL_CONTENT,
+                start,
+                end - start + 1,
+                vec![("content-range".to_string(), format!("bytes {start}-{end}/{size}"))],
+            ),
+            Some(Err(())) => {
+                return answer(
+                    StatusCode::RANGE_NOT_SATISFIABLE,
+                    vec![("content-range".into(), format!("bytes */{size}"))],
+                )
+                .body(Full::new(Bytes::new()).boxed())
+                .unwrap();
+            }
+            None => (StatusCode::OK, 0, size, vec![]),
+        };
     let builder = answer(status, more).header(hyper::header::CONTENT_LENGTH, length);
     if *method == Method::HEAD || length == 0 {
         return builder.body(Full::new(Bytes::new()).boxed()).unwrap();
     }
     match found {
-        blobs::Found::Memory(bytes, _) => builder.body(Full::new(bytes.slice(start as usize..(start + length) as usize)).boxed()).unwrap(),
+        blobs::Found::Memory(bytes, _) => builder
+            .body(Full::new(bytes.slice(start as usize..(start + length) as usize)).boxed())
+            .unwrap(),
         blobs::Found::File(path, _) => {
             use tokio::io::{AsyncReadExt, AsyncSeekExt};
             let file = match tokio::fs::File::open(&path).await {
                 Ok(mut file) => match file.seek(std::io::SeekFrom::Start(start)).await {
                     Ok(_) => file,
-                    Err(_) => return full(StatusCode::INTERNAL_SERVER_ERROR, "text/plain; charset=utf-8", "the object couldn't be read"),
+                    Err(_) => {
+                        return full(
+                            StatusCode::INTERNAL_SERVER_ERROR,
+                            "text/plain; charset=utf-8",
+                            "the object couldn't be read",
+                        );
+                    }
                 },
-                Err(_) => return full(StatusCode::INTERNAL_SERVER_ERROR, "text/plain; charset=utf-8", "the object couldn't be read"),
+                Err(_) => {
+                    return full(
+                        StatusCode::INTERNAL_SERVER_ERROR,
+                        "text/plain; charset=utf-8",
+                        "the object couldn't be read",
+                    );
+                }
             };
             // A chunk at a time, as the client takes them; a file that fails to read ends the body.
-            let chunks = futures_util::stream::unfold((file, length), |(mut file, left)| async move {
-                if left == 0 {
-                    return None;
-                }
-                let mut buffer = vec![0u8; left.min(64 * 1024) as usize];
-                match file.read(&mut buffer).await {
-                    Ok(0) | Err(_) => None,
-                    Ok(read) => {
-                        buffer.truncate(read);
-                        Some((Ok::<_, Infallible>(Frame::data(Bytes::from(buffer))), (file, left - read as u64)))
+            let chunks =
+                futures_util::stream::unfold((file, length), |(mut file, left)| async move {
+                    if left == 0 {
+                        return None;
                     }
-                }
-            });
+                    let mut buffer = vec![0u8; left.min(64 * 1024) as usize];
+                    match file.read(&mut buffer).await {
+                        Ok(0) | Err(_) => None,
+                        Ok(read) => {
+                            buffer.truncate(read);
+                            Some((
+                                Ok::<_, Infallible>(Frame::data(Bytes::from(buffer))),
+                                (file, left - read as u64),
+                            ))
+                        }
+                    }
+                });
             builder.body(StreamBody::new(chunks).boxed()).unwrap()
         }
     }
@@ -821,34 +1020,78 @@ fn one_range(range: &str, size: u64) -> Option<Result<(u64, u64), ()>> {
 /// line of text, never what upstream said, nor the answer's headers (they describe the body it
 /// would have been); a redirect not followed, or no answer, is a 502 (504 after `FORWARD_HEAD`).
 /// The upstream's query is never logged nor shown: a presigned URL's signature is in it.
-async fn forwarded(upstream: roc::Upstream, own: &str, method: &Method, asked: &str, config: &Config) -> Response<Body> {
+async fn forwarded(
+    upstream: roc::Upstream,
+    own: &str,
+    method: &Method,
+    asked: &str,
+    config: &Config,
+) -> Response<Body> {
     let shown = upstream.url.split('?').next().unwrap_or_default().to_string();
     let failed = |status: StatusCode, why: String| {
         let why = why.replace(&upstream.url, &shown);
-        logging::error("rocx server: forwarding failed", &[("method", method.as_str().into()), ("target", asked.into()), ("upstream", shown.as_str().into()), ("error", why.as_str().into())]);
-        let said = if config.dev { format!("forwarding to {shown}: {why}") } else { status.canonical_reason().unwrap_or("Bad Gateway").to_string() };
+        logging::error(
+            "rocx server: forwarding failed",
+            &[
+                ("method", method.as_str().into()),
+                ("target", asked.into()),
+                ("upstream", shown.as_str().into()),
+                ("error", why.as_str().into()),
+            ],
+        );
+        let said = if config.dev {
+            format!("forwarding to {shown}: {why}")
+        } else {
+            status.canonical_reason().unwrap_or("Bad Gateway").to_string()
+        };
         full(status, "text/plain; charset=utf-8", said)
     };
-    let outbound = match client::Outbound::new(&upstream.method, &upstream.url, &upstream.headers, Vec::new()) {
-        Ok(outbound) => outbound,
-        Err(why) => return failed(StatusCode::BAD_GATEWAY, why),
-    };
+    let outbound =
+        match client::Outbound::new(&upstream.method, &upstream.url, &upstream.headers, Vec::new())
+        {
+            Ok(outbound) => outbound,
+            Err(why) => return failed(StatusCode::BAD_GATEWAY, why),
+        };
     let response = match tokio::time::timeout(FORWARD_HEAD, client::open(outbound, true)).await {
         Ok(Ok(response)) => response,
         Ok(Err(why)) => return failed(StatusCode::BAD_GATEWAY, why),
-        Err(_) => return failed(StatusCode::GATEWAY_TIMEOUT, format!("no answer within {} s", FORWARD_HEAD.as_secs())),
+        Err(_) => {
+            return failed(
+                StatusCode::GATEWAY_TIMEOUT,
+                format!("no answer within {} s", FORWARD_HEAD.as_secs()),
+            );
+        }
     };
     let status = response.status();
     if status.is_redirection() && status != StatusCode::NOT_MODIFIED {
-        return failed(StatusCode::BAD_GATEWAY, format!("answered {status}, a redirect it couldn't follow"));
+        return failed(
+            StatusCode::BAD_GATEWAY,
+            format!("answered {status}, a redirect it couldn't follow"),
+        );
     }
     if status.is_client_error() || status.is_server_error() {
         // A missing object, or a range past its end, is the client's to hear about, not the log's.
         if status != StatusCode::NOT_FOUND && status != StatusCode::RANGE_NOT_SATISFIABLE {
-            logging::warn("rocx server: forwarded an error", &[("method", method.as_str().into()), ("target", asked.into()), ("upstream", shown.as_str().into()), ("status", status.as_u16().into())]);
+            logging::warn(
+                "rocx server: forwarded an error",
+                &[
+                    ("method", method.as_str().into()),
+                    ("target", asked.into()),
+                    ("upstream", shown.as_str().into()),
+                    ("status", status.as_u16().into()),
+                ],
+            );
         }
-        let mut refused = full(status, "text/plain; charset=utf-8", status.canonical_reason().unwrap_or("Refused"));
-        if let Some(range) = response.headers().get(hyper::header::CONTENT_RANGE).filter(|_| status == StatusCode::RANGE_NOT_SATISFIABLE) {
+        let mut refused = full(
+            status,
+            "text/plain; charset=utf-8",
+            status.canonical_reason().unwrap_or("Refused"),
+        );
+        if let Some(range) = response
+            .headers()
+            .get(hyper::header::CONTENT_RANGE)
+            .filter(|_| status == StatusCode::RANGE_NOT_SATISFIABLE)
+        {
             refused.headers_mut().insert(hyper::header::CONTENT_RANGE, range.clone());
         }
         return refused;
@@ -864,7 +1107,11 @@ async fn forwarded(upstream: roc::Upstream, own: &str, method: &Method, asked: &
     let mut replaced = HashSet::new();
     for line in own.lines() {
         let Some((name, value)) = line.split_once(": ") else { continue };
-        let (Ok(name), Ok(value)) = (HeaderName::from_bytes(name.as_bytes()), HeaderValue::from_str(value)) else { continue };
+        let (Ok(name), Ok(value)) =
+            (HeaderName::from_bytes(name.as_bytes()), HeaderValue::from_str(value))
+        else {
+            continue;
+        };
         if replaced.insert(name.clone()) {
             headers.remove(&name);
         }
@@ -873,7 +1120,10 @@ async fn forwarded(upstream: roc::Upstream, own: &str, method: &Method, asked: &
     if config.dev && !headers.contains_key(CACHE_CONTROL) {
         headers.insert(CACHE_CONTROL, HeaderValue::from_static("no-store"));
     }
-    if *method == Method::HEAD || status == StatusCode::NO_CONTENT || status == StatusCode::NOT_MODIFIED {
+    if *method == Method::HEAD
+        || status == StatusCode::NO_CONTENT
+        || status == StatusCode::NOT_MODIFIED
+    {
         return builder.body(Full::new(Bytes::new()).boxed()).unwrap();
     }
     // Each piece as it comes. If upstream stops, or goes quiet for `FORWARD_IDLE`, the body ends
@@ -913,7 +1163,13 @@ fn unacknowledged_deadline(stream: &tokio::net::TcpStream) {
     let (option, value) = (0x80 as libc::c_int, UNACKNOWLEDGED.as_secs() as libc::c_int);
     #[cfg(any(target_os = "linux", target_os = "macos"))]
     unsafe {
-        libc::setsockopt(stream.as_raw_fd(), libc::IPPROTO_TCP, option, (&value as *const libc::c_int).cast(), std::mem::size_of::<libc::c_int>() as libc::socklen_t);
+        libc::setsockopt(
+            stream.as_raw_fd(),
+            libc::IPPROTO_TCP,
+            option,
+            (&value as *const libc::c_int).cast(),
+            std::mem::size_of::<libc::c_int>() as libc::socklen_t,
+        );
     }
     #[cfg(not(any(target_os = "linux", target_os = "macos")))]
     let _ = stream;
@@ -936,14 +1192,32 @@ mod tests {
 
     #[test]
     fn a_version_changes_with_a_files_content_and_path() {
-        let of = |files: &[(&'static str, &[u8])]| version_of(files.iter().map(|(path, bytes)| (*path, bytes.to_vec())));
+        let of = |files: &[(&'static str, &[u8])]| {
+            version_of(files.iter().map(|(path, bytes)| (*path, bytes.to_vec())))
+        };
         let first = of(&[("/rocx/start.js", b"a"), ("/rocx/app.wasm", b"wasm")]).unwrap();
         assert_eq!(first.len(), 16);
         assert!(first.bytes().all(|byte| byte.is_ascii_hexdigit()));
-        assert_eq!(of(&[("/rocx/start.js", b"a"), ("/rocx/app.wasm", b"wasm")]).unwrap(), first, "the same files, the same version");
-        assert_ne!(of(&[("/rocx/start.js", b"a"), ("/rocx/app.wasm", b"wasm!")]).unwrap(), first, "another wasm");
-        assert_ne!(of(&[("/rocx/start.js", b"a"), ("/rocx/other.js", b"wasm")]).unwrap(), first, "another file");
-        assert_ne!(of(&[("/rocx/start.js", b"aa"), ("/rocx/app.wasm", b"")]).unwrap(), of(&[("/rocx/start.js", b"a"), ("/rocx/app.wasm", b"a")]).unwrap(), "the bytes moved from one file to the other");
+        assert_eq!(
+            of(&[("/rocx/start.js", b"a"), ("/rocx/app.wasm", b"wasm")]).unwrap(),
+            first,
+            "the same files, the same version"
+        );
+        assert_ne!(
+            of(&[("/rocx/start.js", b"a"), ("/rocx/app.wasm", b"wasm!")]).unwrap(),
+            first,
+            "another wasm"
+        );
+        assert_ne!(
+            of(&[("/rocx/start.js", b"a"), ("/rocx/other.js", b"wasm")]).unwrap(),
+            first,
+            "another file"
+        );
+        assert_ne!(
+            of(&[("/rocx/start.js", b"aa"), ("/rocx/app.wasm", b"")]).unwrap(),
+            of(&[("/rocx/start.js", b"a"), ("/rocx/app.wasm", b"a")]).unwrap(),
+            "the bytes moved from one file to the other"
+        );
         assert_eq!(of(&[]), None, "no files: no version");
     }
 }
