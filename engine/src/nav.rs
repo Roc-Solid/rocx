@@ -405,13 +405,21 @@ impl From<&str> for HeadSheet {
 /// Its build may be another than the app's (a server rebuilt since): the phone's code is what it
 /// is, so that is only said.
 fn app_document(answer: &Answered, build: &str) -> bool {
-    let html = answer.header("content-type").is_some_and(|kind| kind.to_ascii_lowercase().starts_with("text/html")) && answer.body.contains("/rocx/start.js");
+    let html = answer.header("content-type").is_some_and(|kind| kind.to_ascii_lowercase().starts_with("text/html")) && starts_app(&answer.body);
     // A browser renders in place only a document of this build (its bootstrap's `data-build`, where
     // the app said its build), and loads another's, whose code may differ (D-040 §10.3).
     if !html || !engine::platform().loads_documents() {
         return html;
     }
     build.is_empty() || !answer.body.contains("data-build=\"") || answer.body.contains(&format!("data-build=\"{build}\""))
+}
+
+/// Whether a document has rocx's start script: the `<script type="module" data-rocx …>` every
+/// document's bootstrap is (server.rs's `start`, engine.js's), known by its attribute, not by where
+/// its file is, which a server that hands a path to another app's files may change (`/rocx/start.js`
+/// is the usual one, under the app's base).
+fn starts_app(body: &str) -> bool {
+    body.contains(r#"<script type="module" data-rocx"#)
 }
 
 /// A time in ms with one decimal (`12.3`), written without core's float formatting, which would
@@ -1366,6 +1374,15 @@ mod tests {
         let html = r#"<html><head><link rel="stylesheet" href="/app.css"><link rel="stylesheet" href="/print.css" media="print"></head></html>"#;
         let media: Vec<Option<String>> = sheets(html).into_iter().map(|sheet| sheet.media).collect();
         assert_eq!(media, vec![None, Some("print".to_string())], "each with its medium, for the phone to judge");
+    }
+
+    #[test]
+    fn a_document_is_the_apps_by_its_start_script() {
+        assert!(starts_app(r#"<html><body><script type="module" data-rocx data-build="ab12" src="/rocx/start.js?v=3"></script></body></html>"#));
+        assert!(starts_app(r#"<html><body><script type="module" data-rocx src="/docs/rocx/start.js"></script></body></html>"#), "under a base");
+        assert!(starts_app(r#"<html><body><script type="module" data-rocx data-build="ab12" src="/elsewhere/start.js"></script></body></html>"#), "its file served from another path");
+        assert!(!starts_app(r#"<html><head><title data-rocx>Hi</title></head><body><a data-rocx-preload="off" href="/rocx/start.js">a link</a></body></html>"#), "a title or a link isn't the bootstrap");
+        assert!(!starts_app("<html><body><script src=\"/app.js\"></script></body></html>"), "another site's page");
     }
 
     #[test]
