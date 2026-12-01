@@ -30,6 +30,8 @@ use tokio::task::JoinHandle;
 /// A function Roc handed the host: kept, and run on any of Roc's threads (its counts are atomic).
 struct Kept(abi::RocErasedCallable);
 
+// SAFETY: the box is the host's reference (roc.rs's Roc's ABI), run or let go of by one thread at a
+// time, and Roc's counts are atomic, so it may move to another thread.
 unsafe impl Send for Kept {}
 
 /// An interval: set and waiting for the start to be over, or running.

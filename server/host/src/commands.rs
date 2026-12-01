@@ -169,6 +169,7 @@ fn wait_until(child: &mut Child, deadline: Option<Instant>) -> std::io::Result<(
 
 /// SIGKILL to the child's process group (its id: `process_group(0)` made it the leader).
 fn kill_group(child: &Child) {
+    // SAFETY: C: numbers alone.
     unsafe { libc::kill(-(child.id() as i32), libc::SIGKILL) };
 }
 

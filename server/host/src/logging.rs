@@ -181,6 +181,7 @@ static TERMINAL: OnceLock<bool> = OnceLock::new();
 
 /// Whether stderr is a terminal (a person reads it), asked once.
 fn terminal() -> bool {
+    // SAFETY: C: a number alone.
     *TERMINAL.get_or_init(|| unsafe { libc::isatty(libc::STDERR_FILENO) } == 1)
 }
 
@@ -248,6 +249,8 @@ thread_local! {
 pub fn start() {
     LOWEST.store(given().level.unwrap_or(Level::Info).code(), Ordering::Relaxed);
     // The time zone (`TZ`, or the system's), read now, for the pretty lines' local time.
+    // SAFETY: C: `tzset` sets the C library's zone, while `main` is the only thread (the writer,
+    // whose `localtime_r` reads it, starts below).
     unsafe { tzset() };
     let (queue, queued) = sync_channel(QUEUED);
     let started = std::thread::Builder::new().name("rocx-log".into()).spawn(move || {
@@ -611,7 +614,11 @@ fn local_time(time: DateTime<Utc>) -> String {
         reason = "no conversion where time_t is 64 bits, a checked one where it is narrower"
     )]
     let Some(seconds) = time.timestamp().try_into().ok() else { return utc() };
+    // SAFETY: a `tm` is plain integers (and, on some targets, a pointer `localtime_r` sets), for
+    // which zeroes are a value.
     let mut parts: libc::tm = unsafe { std::mem::zeroed() };
+    // SAFETY: C: `localtime_r` reads `seconds` and writes `parts`, both this frame's, and keeps
+    // neither.
     if unsafe { libc::localtime_r(&seconds, &mut parts) }.is_null() {
         return utc();
     }

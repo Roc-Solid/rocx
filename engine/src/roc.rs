@@ -35,7 +35,9 @@
 //!   frames with nothing to drop. Roc's frames and the trampoline's hold nothing; a hosted function
 //!   lets go of what it holds before it calls `abort`, and borrows nothing of the engine then
 //!   (hosted.rs's header). That last is a rule each hosted function keeps, which nothing checks
-//!   (TODO.md).
+//!   (TODO.md). On the server, a hosted function also holds `entered()`'s guard (`Entered`, which
+//!   has `Drop` there), which the jump skips and the server's guard makes up for (server/host's
+//!   roc.rs, The guard).
 //! - **The app's entries.** Linked in, `roc_mount` and `roc_run` are the app's, as the glue
 //!   declares them. With `dynamic`, the two addresses `set_entries` was given are the loaded
 //!   library's `roc_mount` and `roc_run`, of the glue's signatures, and the library stays loaded

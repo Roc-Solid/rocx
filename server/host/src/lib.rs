@@ -132,18 +132,22 @@ async fn described(
 pub extern "C" fn main(argc: c_int, argv: *const *const c_char) -> c_int {
     // Rust's own `main` would do this: a write to a client that has gone must be an error, not a
     // signal that ends the process.
+    // SAFETY: C: SIGPIPE set to be ignored, before any other thread starts.
     unsafe {
         libc::signal(libc::SIGPIPE, libc::SIG_IGN);
     }
     // The engine's hosted functions call Roc through the server's own memory, guard and calls.
     rocx_engine::roc::set_hooks(&render::HOOKS);
     let args: Vec<String> = (1..argc.max(1) as usize)
+        // SAFETY: the C runtime gives `main` `argc` NUL-terminated strings in `argv`, which live as
+        // long as the process.
         .map(|index| unsafe { CStr::from_ptr(*argv.add(index)) }.to_string_lossy().into_owned())
         .collect();
     // `--env-file`'s file into the environment first, while this is the only thread, so the log's
     // settings (`TZ`, `ROCX_LOG`), the server's (`PORT`, `DATABASE_URL`) and the app's all see it
     // (D-088; only when named, D-098).
-    let loaded = dotenv::load(dotenv::named(&args).as_deref());
+    // SAFETY: nothing has started a thread yet: the log's writer starts next, Roc's threads later.
+    let loaded = unsafe { dotenv::load(dotenv::named(&args).as_deref()) };
     logging::start();
     let code = match loaded {
         dotenv::Loaded::Failed { file, why } => {

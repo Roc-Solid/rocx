@@ -48,6 +48,8 @@ pub static HOOKS: Hooks = Hooks {
 /// The server's allocator, as the glue's helpers in the engine take it: the same struct, generated
 /// from the same `Host` by the same glue (each crate has its own copy of the type).
 fn engine_host() -> rocx_engine::abi::RocHost {
+    // SAFETY: the two are one `#[repr(C)]` struct, generated twice from the same `Host`: the same
+    // fields, of the same types, in the same places (checked as the server builds, below).
     unsafe { std::mem::transmute::<crate::abi::RocHost, rocx_engine::abi::RocHost>(roc::host()) }
 }
 
@@ -326,6 +328,7 @@ fn in_process(
 
 fn taken(text: RocStr) -> String {
     let copy = text.as_str().to_owned();
+    // SAFETY: Roc's ABI (roc.rs): the hosted function owns this Str's reference, let go of once.
     unsafe { text.decref(&roc::host()) };
     copy
 }

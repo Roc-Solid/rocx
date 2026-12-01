@@ -208,13 +208,18 @@ pub fn pause<F: Future>(future: F) -> Option<F::Output> {
             output = Some(future.await);
         };
         let mut wrapped = std::pin::pin!(wrapped);
+        // SAFETY: the future stays where `pin!` put it, in this frame: the pointer is only polled,
+        // through `Pin::new_unchecked` (`poll`), never moved out of.
         let future: *mut (dyn Future<Output = ()> + '_) =
             unsafe { wrapped.as_mut().get_unchecked_mut() };
-        // The future borrows from this frame, which is kept while the call is paused, and the
-        // thread polls it only until it is done, before the call resumes: never after.
+        // SAFETY: the future borrows from this frame, which is kept while the call is paused, and
+        // the thread polls it only until it is done, before the call resumes: never after.
         let future: *mut (dyn Future<Output = ()> + 'static) =
             unsafe { std::mem::transmute(future) };
         let mut waiting = Waiting { future, panicked: false };
+        // SAFETY: `yielder` is the running call's (RUNNING, which `start` set for the coroutine
+        // running on this thread), alive while its coroutine runs; `waiting` lives in this frame
+        // until the call is resumed, which is when the thread is done with it.
         unsafe { (*yielder).suspend(&mut waiting) };
         waiting.panicked
     };
@@ -224,8 +229,11 @@ pub fn pause<F: Future>(future: F) -> Option<F::Output> {
 
 /// Polls a paused call's future; a panic counts as done (the call sees it as an error).
 fn poll(waiting: *mut Waiting, waker: &Waker) -> Poll<()> {
+    // SAFETY: `waiting` is a paused call's (`pause`), on its stack, which stays put; the call
+    // doesn't touch it until it is resumed, so the thread's loop holds the only reference.
     let waiting = unsafe { &mut *waiting };
     let mut context = Context::from_waker(waker);
+    // SAFETY: the future is pinned in the paused call's frame (`pause`'s `pin!`), never moved.
     let future = unsafe { Pin::new_unchecked(&mut *waiting.future) };
     match catch_unwind(AssertUnwindSafe(|| future.poll(&mut context))) {
         Ok(polled) => polled,
@@ -439,6 +447,7 @@ impl CallStack {
         let flags = libc::MAP_PRIVATE | libc::MAP_ANONYMOUS | libc::MAP_NORESERVE;
         #[cfg(not(target_os = "linux"))]
         let flags = libc::MAP_PRIVATE | libc::MAP_ANONYMOUS;
+        // SAFETY: C: a new anonymous mapping, the stack's alone; `mprotect` changes only its pages.
         unsafe {
             let mapped = libc::mmap(ptr::null_mut(), GUARD + STACK, libc::PROT_NONE, flags, -1, 0);
             if mapped == libc::MAP_FAILED {
@@ -460,10 +469,14 @@ impl CallStack {
 
 impl Drop for CallStack {
     fn drop(&mut self) {
+        // SAFETY: C: the mapping `new` made, of this length; a stack is dropped only once no
+        // coroutine runs on it (corosensei hands it back, or drops it with its finished call).
         unsafe { libc::munmap(self.low as *mut c_void, GUARD + STACK) };
     }
 }
 
+// SAFETY: `base` and `limit` are the ends of the mapping's readable and writable part, which the
+// stack owns while it lives (its guard below `limit` neither), as corosensei's `Stack` asks.
 unsafe impl Stack for CallStack {
     fn base(&self) -> StackPointer {
         StackPointer::new(self.low + GUARD + STACK).expect("a mapped stack")
@@ -481,6 +494,9 @@ unsafe impl Stack for CallStack {
 /// process ends. The mapping, kept for the thread's life.
 fn signal_stack() -> Option<usize> {
     static HANDLED: OnceLock<()> = OnceLock::new();
+    // SAFETY: C: a new anonymous mapping, the thread's alternate signal stack for good (never
+    // unmapped once it is); a zeroed `sigaction` with an empty mask, given `overflowed`, which does
+    // only what a handler may.
     unsafe {
         let mapped = libc::mmap(
             ptr::null_mut(),
@@ -516,6 +532,7 @@ fn signal_stack() -> Option<usize> {
 /// safe here). Either way the signal's default comes back, and the fault, repeated, ends the
 /// process.
 extern "C" fn overflowed(signal: libc::c_int, info: *mut libc::siginfo_t, _: *mut c_void) {
+    // SAFETY: a handler installed with SA_SIGINFO is given the kernel's siginfo for its signal.
     let address = unsafe { fault_address(info) };
     let (low, high) = GUARDED.with(Cell::get);
     if address >= low && address < high {
@@ -524,8 +541,10 @@ extern "C" fn overflowed(signal: libc::c_int, info: *mut libc::siginfo_t, _: *mu
         } else {
             b"ERROR rocx server: a call into Roc overflowed its stack (8 MiB): the process ends\n"
         };
+        // SAFETY: C: `write` is async-signal-safe, given a static message.
         unsafe { libc::write(2, said.as_ptr() as *const c_void, said.len()) };
     }
+    // SAFETY: C: a zeroed `sigaction` is SIG_DFL, its mask emptied by `sigemptyset`.
     unsafe {
         let mut action: libc::sigaction = std::mem::zeroed();
         action.sa_sigaction = libc::SIG_DFL;
@@ -534,12 +553,20 @@ extern "C" fn overflowed(signal: libc::c_int, info: *mut libc::siginfo_t, _: *mu
     }
 }
 
+/// # Safety
+///
+/// `info` is the kernel's siginfo for a SIGSEGV or SIGBUS.
 #[cfg(target_os = "linux")]
 unsafe fn fault_address(info: *mut libc::siginfo_t) -> usize {
+    // SAFETY: the caller's `info` is the kernel's, whose address field a fault sets.
     unsafe { (*info).si_addr() as usize }
 }
 
+/// # Safety
+///
+/// `info` is the kernel's siginfo for a SIGSEGV or SIGBUS.
 #[cfg(not(target_os = "linux"))]
 unsafe fn fault_address(info: *mut libc::siginfo_t) -> usize {
+    // SAFETY: the caller's `info` is the kernel's, whose address field a fault sets.
     unsafe { (*info).si_addr as usize }
 }

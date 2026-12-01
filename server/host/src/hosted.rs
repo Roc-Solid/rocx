@@ -440,6 +440,7 @@ pub fn pause(duration: Duration) -> bool {
 /// A string Roc handed over, copied, and Roc's released.
 fn taken(text: RocStr) -> String {
     let copy = text.as_str().to_owned();
+    // SAFETY: Roc's ABI (roc.rs): the hosted function owns this reference, let go of once.
     unsafe { text.decref(&roc::host()) };
     copy
 }
@@ -451,11 +452,13 @@ fn roc_str(text: &str) -> RocStr {
 /// Bytes Roc handed over, copied, and Roc's released.
 fn taken_bytes(bytes: RocListWith<u8, false>) -> Vec<u8> {
     let copy = bytes.as_slice().to_vec();
+    // SAFETY: Roc's ABI (roc.rs): the hosted function owns this reference, let go of once.
     unsafe { bytes.decref(&roc::host()) };
     copy
 }
 
 fn roc_bytes(bytes: &[u8]) -> RocListWith<u8, false> {
+    // SAFETY: bytes are plain values: a shallow copy owns them outright.
     unsafe { RocListWith::from_slice(bytes, &roc::host()) }
 }
 
@@ -502,6 +505,7 @@ fn bytes_or_error(result: Result<Vec<u8>, String>) -> BytesResult {
     match result {
         Ok(bytes) => BytesResult {
             payload: BytesPayload {
+                // SAFETY: bytes are plain values: a shallow copy owns them outright.
                 ok: ManuallyDrop::new(unsafe { RocListWith::from_slice(&bytes, &roc::host()) }),
             },
             tag: BytesTag::Ok,
@@ -1963,6 +1967,7 @@ pub extern "C" fn roc_host_blob_put(
     let _host = preempt::host();
     let (root, key, content_type) = (taken(root), taken(key), taken(content_type));
     let owned = bytes.as_slice().to_vec();
+    // SAFETY: Roc's ABI (roc.rs): the hosted function owns this reference, let go of once.
     unsafe { bytes.decref(&roc::host()) };
     done(blocking(move || blobs::put(&blobs::root(&root)?, &key, owned, &content_type)))
 }
@@ -2036,6 +2041,8 @@ pub extern "C" fn roc_host_blob_compose(
     let _host = preempt::host();
     let (root, key, content_type) = (taken(root), taken(key), taken(content_type));
     let named: Vec<String> = parts.as_slice().iter().map(|part| part.as_str().to_owned()).collect();
+    // SAFETY: Roc's ABI (roc.rs): the hosted function owns this list's reference (and so its
+    // Strs'), let go of once, after the copies.
     unsafe { crate::abi::decref_list_of_str(parts, &roc::host()) };
     done(blocking(move || blobs::compose(&blobs::root(&root)?, &named, &key, &content_type)))
 }
@@ -2063,6 +2070,9 @@ pub extern "C" fn roc_host_blob_keys(root: RocStr, prefix: RocStr) -> HostBlobKe
             let listed: Vec<RocStr> = keys.iter().map(|key| roc_str(key)).collect();
             HostBlobKeysResult {
                 payload: HostBlobKeysResultPayload {
+                    // SAFETY: a shallow copy, which `from_slice` asks to own its elements: each Str
+                    // was just made with one reference, which moves into the list (`RocStr` has no
+                    // `Drop`, so `listed` going lets go of none).
                     ok: ManuallyDrop::new(unsafe { RocList::from_slice(&listed, &host) }),
                 },
                 tag: HostBlobKeysResultTag::Ok,
@@ -2099,6 +2109,8 @@ pub extern "C" fn roc_host_cmd_run(
     };
     let strings = |list: RocList<RocStr>| -> Vec<String> {
         let owned = list.as_slice().iter().map(|each| each.as_str().to_owned()).collect();
+        // SAFETY: Roc's ABI (roc.rs): the hosted function owns this list's reference (and so its
+        // Strs'), let go of once, after the copies.
         unsafe { crate::abi::decref_list_of_str(list, &roc::host()) };
         owned
     };
@@ -2236,6 +2248,9 @@ pub extern "C" fn roc_host_file_list(path: RocStr) -> HostBlobKeysResult {
             let listed: Vec<RocStr> = names.iter().map(|name| roc_str(name)).collect();
             HostBlobKeysResult {
                 payload: HostBlobKeysResultPayload {
+                    // SAFETY: a shallow copy, which `from_slice` asks to own its elements: each Str
+                    // was just made with one reference, which moves into the list (`RocStr` has no
+                    // `Drop`, so `listed` going lets go of none).
                     ok: ManuallyDrop::new(unsafe { RocList::from_slice(&listed, &host) }),
                 },
                 tag: HostBlobKeysResultTag::Ok,

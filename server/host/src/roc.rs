@@ -16,6 +16,38 @@
 //! thread from its start to its end, pausing there while it waits: `coroutine`); after that the host
 //! owns it and moves it (a stream to the call that sends it), but never shares it, so no two calls
 //! touch one value's counts at once.
+//!
+//! # Safety
+//!
+//! The unsafe blocks here, and those elsewhere in the host that name them, rest on these:
+//!
+//! - **Roc's ABI.** The functions Roc calls (`roc_alloc` and its kin, `roc_dbg`,
+//!   `roc_expect_failed`, `roc_crashed`, `host()`'s callbacks, which the glue's helpers call, and
+//!   every hosted function) are called by the app's compiled Roc with what its ABI promises:
+//!   `bytes` readable for `len` bytes; to free or resize, what `roc_alloc` or `roc_realloc` gave,
+//!   still allocated. A Str, list or box a hosted function or the host is given comes with a
+//!   reference it owns, let go of once (the glue's ownership rules, atop `roc_platform_abi.rs`);
+//!   one the host makes for Roc (`RocStr::from_str`, `from_slice` of plain values, or of Strs just
+//!   made) is handed over with its one reference. The app's entry points (`roc_respond` and the
+//!   rest) are the glue's, given arguments of its types, each with a reference for the call.
+//! - **Blocks.** What Roc gets from `allocate` is `offset_for(align)` bytes into a block of the
+//!   global allocator's, of `size` bytes aligned to `align` (at least 16), with its `Header` (its
+//!   links, `size` and `align`) the `HEADER` bytes just before it, aligned.
+//! - **Rings.** A `Ring` is a circular list of blocks through their headers, around a sentinel that
+//!   never moves (boxed); a block is in one ring at most (its links null when in none). The ring a
+//!   call adds to is its thread's (`TRACKING`) while it runs, and a call runs on one thread at a
+//!   time (a paused one takes its state out: `stash`), so no two threads touch a ring at once; a
+//!   ring that outlives its call moves with what owns it (`Feed`, `Page`).
+//! - **The guard.** `guard.c`'s `rocx_guarded` sets a jump target and calls its trampoline;
+//!   `rocx_guard_escape` jumps back to the innermost, which `rocx_guard_swap` moves out and back
+//!   with a paused call's state. A jump skips every frame between, which Rust allows only for
+//!   frames with nothing to drop. Roc's frames and the trampoline's hold nothing, nor do `guarded`'s
+//!   closures (references and the glue's plain values), and a hosted function lets go of what it
+//!   holds before it ends its call (`fail`, `crash_outward`, `hosted::preempted`), which nothing
+//!   checks. One thing every one of them holds is skipped: `preempt::host()`'s guard, whose drop
+//!   puts the preemption flag back, which the call's guard does instead (`preempt::restore`).
+//!   Rust's rules don't allow skipping it; it works because that drop does nothing the guard
+//!   doesn't redo (TODO.md).
 
 use crate::abi::{self, RocHost, RocStr};
 use crate::{hosted, preempt};
@@ -82,6 +114,8 @@ pub fn stash() -> Stash {
         keeping: KEEPING.with(|keeping| keeping.replace(ptr::null_mut())),
         crash: CRASH.with(|slot| slot.borrow_mut().take()),
         failure: FAILURE.with(|slot| slot.borrow_mut().take()),
+        // SAFETY: The guard: takes the thread's jump target out (null left), to put back with
+        // `unstash` before the call resumes.
         guard: unsafe { rocx_guard_swap(ptr::null_mut()) },
     }
 }
@@ -92,6 +126,8 @@ pub fn unstash(stash: Stash) {
     KEEPING.with(|keeping| keeping.set(stash.keeping));
     CRASH.with(|slot| *slot.borrow_mut() = stash.crash);
     FAILURE.with(|slot| *slot.borrow_mut() = stash.failure);
+    // SAFETY: The guard: the jump target `stash` took out for this call, put back on the thread it
+    // resumes on, before Roc runs again.
     unsafe { rocx_guard_swap(stash.guard) };
 }
 
@@ -99,6 +135,7 @@ pub fn unstash(stash: Stash) {
 /// runtime throws `Failed`. Jumps back to the call's guard, as a crash does; the caller of the
 /// guarded call tells the two apart (`take_failure`). The calling frame must hold nothing to drop.
 pub fn fail(message: String) -> ! {
+    // SAFETY: asks the guard only whether a call is guarded on this thread.
     if unsafe { rocx_guard_active() } == 0 {
         crate::logging::error(
             "rocx server: a failure outside a call the host guards",
@@ -109,11 +146,14 @@ pub fn fail(message: String) -> ! {
     }
     FAILURE.with(|slot| *slot.borrow_mut() = Some(message.clone()));
     CRASH.with(|slot| *slot.borrow_mut() = Some(message));
+    // SAFETY: The guard: a call is guarded (above), `message` has moved out, so this frame holds
+    // nothing; its callers hold nothing but `preempt::host()`'s guard (this function's contract).
     unsafe { rocx_guard_escape() }
 }
 
 /// Ends the running call with a crash: one a host effect saw in a call it made, passed on.
 pub fn crash_outward(message: String) -> ! {
+    // SAFETY: asks the guard only whether a call is guarded on this thread.
     if unsafe { rocx_guard_active() } == 0 {
         crate::logging::error(
             "rocx server: Roc crashed outside a call the host guards",
@@ -123,6 +163,7 @@ pub fn crash_outward(message: String) -> ! {
         std::process::abort();
     }
     CRASH.with(|slot| *slot.borrow_mut() = Some(message));
+    // SAFETY: The guard: as `fail`'s.
     unsafe { rocx_guard_escape() }
 }
 
@@ -145,6 +186,7 @@ impl Ring {
             align: 0,
         })));
         let sentinel = ring.sentinel();
+        // SAFETY: Rings: the sentinel is the new box's, ours alone; it starts as an empty ring.
         unsafe {
             (*sentinel).prev = sentinel;
             (*sentinel).next = sentinel;
@@ -159,6 +201,8 @@ impl Ring {
     /// Moves every allocation in it to the list whose sentinel is `into`.
     fn move_into(&self, into: *mut Header) {
         let sentinel = self.sentinel();
+        // SAFETY: Rings: both rings are this thread's (this call's, and the page's it renders), so
+        // every header on them is a live block's; their links are spliced, no block left in two.
         unsafe {
             let (first, last) = ((*sentinel).next, (*sentinel).prev);
             if first == sentinel {
@@ -176,6 +220,9 @@ impl Ring {
     /// Unlinks every allocation in it, freeing each if `free`.
     fn empty(&self, free: bool) {
         let sentinel = self.sentinel();
+        // SAFETY: Rings: each header on the ring is a live block's, read for its next before it is
+        // unlinked (and freed, if `free`: nothing holds a block of a call that crashed, or of a
+        // request that is over).
         unsafe {
             let mut each = (*sentinel).next;
             while each != sentinel {
@@ -217,6 +264,9 @@ fn allocate(length: usize, alignment: usize) -> NonNull<c_void> {
     let offset = offset_for(align);
     let Some(size) = offset.checked_add(length) else { out_of_memory() };
     let Ok(layout) = Layout::from_size_align(size, align) else { out_of_memory() };
+    // SAFETY: Blocks: `layout` is nonzero (at least the header), and the header is written at
+    // `user - HEADER`, inside the new block; Rings: the ring is this thread's call's, its sentinel
+    // and blocks live, so linking the new block in after the sentinel keeps it whole.
     unsafe {
         let base = alloc(layout);
         if base.is_null() {
@@ -237,12 +287,22 @@ fn allocate(length: usize, alignment: usize) -> NonNull<c_void> {
     }
 }
 
+/// # Safety
+///
+/// `user` is what `allocate` gave, still allocated.
 unsafe fn header_of(user: *mut c_void) -> *mut Header {
+    // SAFETY: Blocks: the header is the `HEADER` bytes before `user`, inside its block.
     unsafe { (user as *mut u8).sub(HEADER) as *mut Header }
 }
 
 /// Frees a block, unlinking it first if a call is still tracking it.
+///
+/// # Safety
+///
+/// `header` is a live block's, and nothing uses the block after.
 unsafe fn free_block(header: *mut Header) {
+    // SAFETY: Blocks and Rings: the caller's block is live, its neighbours on its ring (if it is
+    // on one) are too, and its base and layout are what its header says it was allocated with.
     unsafe {
         if !(*header).prev.is_null() {
             (*(*header).prev).next = (*header).next;
@@ -256,6 +316,8 @@ unsafe fn free_block(header: *mut Header) {
 }
 
 fn reallocate(user: *mut c_void, length: usize, alignment: usize) -> NonNull<c_void> {
+    // SAFETY: Roc's ABI: `user` is a live block of `allocate`'s (Blocks), holding `old_length`
+    // bytes; the new block is another, so the two don't overlap, and the old one is Roc's no more.
     unsafe {
         let header = header_of(user);
         let old_length = (*header).size - offset_for((*header).align);
@@ -308,6 +370,7 @@ pub extern "C" fn roc_realloc(
 
 fn deallocate(ptr: *mut c_void, _alignment: usize) {
     if !ptr.is_null() {
+        // SAFETY: Roc's ABI: `ptr` is a live block `allocate` gave, which Roc lets go of.
         unsafe { free_block(header_of(ptr)) }
     }
 }
@@ -337,6 +400,7 @@ pub extern "C" fn roc_expect_failed(bytes: *const u8, len: usize) {
 pub extern "C" fn roc_crashed(bytes: *const u8, len: usize) {
     let _host = preempt::host();
     let message = text(bytes, len);
+    // SAFETY: asks the guard only whether a call is guarded on this thread.
     if unsafe { rocx_guard_active() } == 0 {
         crate::logging::error(
             "rocx server: Roc crashed outside a call the host guards",
@@ -346,10 +410,13 @@ pub extern "C" fn roc_crashed(bytes: *const u8, len: usize) {
         std::process::abort();
     }
     CRASH.with(|slot| *slot.borrow_mut() = Some(message));
+    // SAFETY: The guard: a call is guarded (above) and `message` has moved out; the frames skipped
+    // are Roc's (and `_host`'s guard, The guard's exception).
     unsafe { rocx_guard_escape() }
 }
 
 fn text(bytes: *const u8, len: usize) -> String {
+    // SAFETY: Roc's ABI: `bytes` is readable for `len` bytes for the call.
     String::from_utf8_lossy(unsafe { std::slice::from_raw_parts(bytes, len) }).into_owned()
 }
 
@@ -430,6 +497,8 @@ fn guarded_freeing<F: FnOnce() -> R, R>(ring: &Ring, free: bool, call: F) -> Res
     // The trampoline, called with the jump target set: Roc runs from here (`preempt`), and
     // `rocx_guarded`'s own setting of the target, before it, is the host's.
     extern "C" fn run<F: FnOnce() -> R, R>(data: *mut c_void) {
+        // SAFETY: `data` is the `Slot` `guarded_freeing` passed `rocx_guarded` below, alive on its
+        // stack for this call, and nothing else uses it until `rocx_guarded` returns.
         let slot = unsafe { &mut *(data as *mut Slot<F, R>) };
         if let Some(call) = slot.call.take() {
             let was = preempt::enter_roc();
@@ -444,6 +513,9 @@ fn guarded_freeing<F: FnOnce() -> R, R>(ring: &Ring, free: bool, call: F) -> Res
     let outer = TRACKING.with(|tracking| tracking.replace(ring.sentinel()));
     let in_roc = preempt::in_roc();
     let mut slot = Slot { call: Some(call), out: None };
+    // SAFETY: The guard: `rocx_guarded` calls `run` with `slot` once, its jump target set; a jump
+    // skips only `run`'s, `call`'s and Roc's frames, which hold nothing to drop (`call`, this
+    // function's contract).
     let crashed =
         unsafe { rocx_guarded(run::<F, R>, &mut slot as *mut Slot<F, R> as *mut c_void) } != 0;
     // A crash's jump skipped the trampoline's and the host functions' putting the flag back.
@@ -468,6 +540,8 @@ pub struct Feed {
     held: Ring,
 }
 
+// SAFETY: a feed is the host's alone (Rings): its box and its ring are used only by the call that
+// has it, which moves them to the thread that sends the stream; Roc's counts are atomic.
 unsafe impl Send for Feed {}
 
 /// A page of components (a box holding its mount: run, it renders the page's markup, its holes
@@ -483,6 +557,7 @@ pub struct Page {
     held: Ring,
 }
 
+// SAFETY: as `Feed`'s: the page's box and ring move with it, used by one thread at a time.
 unsafe impl Send for Page {}
 
 impl Page {
@@ -534,6 +609,7 @@ pub struct Upstream {
 
 fn copied(text: RocStr, host: &RocHost) -> String {
     let copy = text.as_str().to_owned();
+    // SAFETY: Roc's ABI: the host owns this Str's reference (an answer's), let go of once.
     unsafe { text.decref(host) };
     copy
 }
@@ -561,6 +637,8 @@ fn context_for_call() -> Option<abi::RocBox> {
         return None;
     }
     let context = CONTEXT.load(Ordering::Acquire);
+    // SAFETY: Roc's ABI: the context is the box `make_context` stored (Release, read with
+    // Acquire once CONTEXT_MADE is), whose reference the host keeps for good: live to count again.
     unsafe { abi::incref_box(context, 1) };
     Some(context)
 }
@@ -576,6 +654,8 @@ pub fn respond(asked: &hosted::Asked) -> Result<Answer, Crash> {
         return Err(Crash(NOT_MADE.to_string()));
     };
     let made = Ring::new();
+    // SAFETY: Roc's ABI: the app's `respond_for_host!`, given a request of new Strs and bytes and the
+    // context's reference for the call, inside `guarded`.
     let answer = guarded(&made, || unsafe {
         abi::roc_respond(
             abi::RespondForHostArg0 {
@@ -592,6 +672,7 @@ pub fn respond(asked: &hosted::Asked) -> Result<Answer, Crash> {
     // stream's, or the page's. The box the answer doesn't send is released.
     let (headers, body) = (copied(answer.headers, host), copied(answer.text, host));
     let bytes = (answer.kind == BYTES).then(|| answer.bytes.as_slice().to_vec());
+    // SAFETY: Roc's ABI: the answer's bytes are the host's reference, let go of once, after the copy.
     unsafe { answer.bytes.decref(host) };
     let upstream = Upstream {
         method: copied(answer.upstream.method, host),
@@ -608,10 +689,13 @@ pub fn respond(asked: &hosted::Asked) -> Result<Answer, Crash> {
             (Some(Feed { boxed: answer.feed, held: made }), None)
         }
         PAGE => {
+            // SAFETY: Roc's ABI: the answer's feed, the host's reference, let go of by the app's
+            // own `drop_feed_for_host!` (a box only Roc knows how to release).
             unsafe { abi::roc_drop_feed(answer.feed) };
             (None, Some(Page { callable: answer.page, held: made }))
         }
         _ => {
+            // SAFETY: as above.
             unsafe { abi::roc_drop_feed(answer.feed) };
             release(answer.page);
             (None, None)
@@ -633,11 +717,14 @@ const STORED: u8 = 5;
 /// the response). If it crashes, everything it held, from before it began and since, is freed.
 pub fn stream(feed: Feed) -> Result<(), Crash> {
     let Feed { boxed, held } = feed;
+    // SAFETY: Roc's ABI: the app's `stream_for_host!`, given the feed's box (its reference moves
+    // into the call), inside `guarded`.
     guarded(&held, || unsafe { abi::roc_stream(boxed) })
 }
 
 /// Lets go of a stream that won't be sent (an answer to HEAD).
 pub fn drop_feed(feed: Feed) {
+    // SAFETY: Roc's ABI: the feed's box, its reference let go of by the app's `drop_feed_for_host!`.
     unsafe { abi::roc_drop_feed(feed.boxed) }
 }
 
@@ -648,6 +735,7 @@ pub fn drop_feed(feed: Feed) {
 pub fn init() -> Result<Result<(), String>, Crash> {
     let host = host();
     let made = Ring::new();
+    // SAFETY: Roc's ABI: the app's `init_for_host!`, inside `guarded`.
     let done = guarded(&made, || unsafe { abi::roc_init() })?;
     Ok(tried(done, &host))
 }
@@ -658,15 +746,18 @@ pub fn init() -> Result<Result<(), String>, Crash> {
 pub fn make_context() -> Result<Result<(), String>, Crash> {
     let host = host();
     let made = Ring::new();
+    // SAFETY: Roc's ABI: the app's `context_for_host!`, inside `guarded`.
     let mut done = guarded(&made, || unsafe { abi::roc_context() })?;
     Ok(match done.tag {
         abi::ContextForHostResultTag::Ok => {
+            // SAFETY: the tag says Ok, so the payload is the context.
             let context = unsafe { done.take_payload_ok_unchecked() };
             CONTEXT.store(context, Ordering::Release);
             CONTEXT_MADE.store(true, Ordering::Release);
             Ok(())
         }
         abi::ContextForHostResultTag::Err => {
+            // SAFETY: the tag says Err, so `err` is the payload's field.
             Err(copied(unsafe { core::mem::ManuallyDrop::into_inner(done.payload.err) }, &host))
         }
     })
@@ -680,6 +771,8 @@ pub fn started() -> Result<Result<(), String>, Crash> {
         return Ok(Err(NOT_MADE.to_string()));
     };
     let made = Ring::new();
+    // SAFETY: Roc's ABI: the app's `started_for_host!`, given the context's reference for the call,
+    // inside `guarded`.
     let done = guarded(&made, || unsafe { abi::roc_started(context) })?;
     Ok(tried(done, &host))
 }
@@ -689,6 +782,7 @@ fn tried(done: abi::InitForHostResult, host: &RocHost) -> Result<(), String> {
     match done.tag {
         abi::InitForHostResultTag::Ok => Ok(()),
         abi::InitForHostResultTag::Err => {
+            // SAFETY: the tag says Err, so `err` is the payload's field.
             Err(copied(unsafe { core::mem::ManuallyDrop::into_inner(done.payload.err) }, host))
         }
     }
@@ -697,6 +791,7 @@ fn tried(done: abi::InitForHostResult, host: &RocHost) -> Result<(), String> {
 /// How many background loops the platform runs (the job workers, the schedules, the mail check).
 pub fn background_count() -> Result<u64, Crash> {
     let made = Ring::new();
+    // SAFETY: Roc's ABI: the app's `background_count_for_host!`, inside `guarded`.
     guarded(&made, || unsafe { abi::roc_background_count() })
 }
 
@@ -706,6 +801,8 @@ pub fn background(index: u64) -> Result<(), Crash> {
         return Err(Crash(NOT_MADE.to_string()));
     };
     let made = Ring::new();
+    // SAFETY: Roc's ABI: the app's `background_for_host!`, given the context's reference for the
+    // call, inside `guarded`.
     guarded(&made, || unsafe { abi::roc_background(index, context) })
 }
 
@@ -718,6 +815,8 @@ pub fn isolated(what: &str, input: &str) -> Result<Result<String, String>, Crash
     let host = &host;
     let made = Ring::new();
     let done = if what.starts_with("rocx:") {
+        // SAFETY: Roc's ABI: the app's `platform_isolated_for_host!`, given new Strs, inside
+        // `guarded`.
         guarded(&made, || unsafe {
             abi::roc_platform_isolated(RocStr::from_str(what, host), RocStr::from_str(input, host))
         })?
@@ -725,6 +824,8 @@ pub fn isolated(what: &str, input: &str) -> Result<Result<String, String>, Crash
         let Some(context) = context_for_call() else {
             return Ok(Err(NOT_MADE.to_string()));
         };
+        // SAFETY: Roc's ABI: the app's `isolated_for_host!`, given new Strs and the context's
+        // reference for the call, inside `guarded`.
         guarded(&made, || unsafe {
             abi::roc_isolated(RocStr::from_str(what, host), RocStr::from_str(input, host), context)
         })?
@@ -748,6 +849,8 @@ pub fn actor(
         return Ok(Err(NOT_MADE.to_string()));
     };
     let made = Ring::new();
+    // SAFETY: Roc's ABI: the app's `actor_for_host!`, given new Strs and the context's reference for
+    // the call, inside `guarded`.
     let done = guarded(&made, || unsafe {
         abi::roc_actor(
             RocStr::from_str(kind, host),
@@ -760,10 +863,12 @@ pub fn actor(
     })?;
     Ok(match done.tag {
         abi::ActorForHostResultTag::Ok => {
+            // SAFETY: the tag says Ok, so `ok` is the payload's field.
             let answer = unsafe { core::mem::ManuallyDrop::into_inner(done.payload.ok) };
             Ok((copied(answer.state, host), copied(answer.reply, host)))
         }
         abi::ActorForHostResultTag::Err => {
+            // SAFETY: the tag says Err, so `err` is the payload's field.
             Err(copied(unsafe { core::mem::ManuallyDrop::into_inner(done.payload.err) }, host))
         }
     })
@@ -773,9 +878,11 @@ pub fn actor(
 fn answered(done: abi::IsolatedForHostResult, host: &RocHost) -> Result<String, String> {
     match done.tag {
         abi::IsolatedForHostResultTag::Ok => {
+            // SAFETY: the tag says Ok, so `ok` is the payload's field.
             Ok(copied(unsafe { core::mem::ManuallyDrop::into_inner(done.payload.ok) }, host))
         }
         abi::IsolatedForHostResultTag::Err => {
+            // SAFETY: the tag says Err, so `err` is the payload's field.
             Err(copied(unsafe { core::mem::ManuallyDrop::into_inner(done.payload.err) }, host))
         }
     }
@@ -787,7 +894,11 @@ fn answered(done: abi::IsolatedForHostResult, host: &RocHost) -> Result<String, 
 pub fn run(callable: abi::RocErasedCallable) -> Result<String, Crash> {
     let host = host();
     let made = Ring::new();
+    // SAFETY: Roc's ABI: the caller holds a reference to the box: live to count again, the new one
+    // `run_for_host!` takes.
     unsafe { abi::incref_erased_callable(callable, 1) };
+    // SAFETY: Roc's ABI: the app's `run_for_host!`, given the box with that reference, inside
+    // `guarded`.
     let json = guarded(&made, || unsafe { abi::roc_run(callable) })?;
     let keeping = KEEPING.with(Cell::get);
     if !keeping.is_null() {
@@ -805,7 +916,9 @@ pub fn run_kept(callable: abi::RocErasedCallable) -> Result<String, Crash> {
     let host = host();
     let made = Ring::new();
     let keeping = KEEPING.with(Cell::get);
+    // SAFETY: Roc's ABI: as `run`'s.
     unsafe { abi::incref_erased_callable(callable, 1) };
+    // SAFETY: Roc's ABI: as `run`'s.
     let json = guarded_freeing(&made, keeping.is_null(), || unsafe { abi::roc_run(callable) });
     // The page's list is the one this call began with (a pause in between puts it back).
     let keeping = KEEPING.with(Cell::get);
@@ -822,5 +935,6 @@ pub fn page_box(page: &Page) -> abi::RocErasedCallable {
 
 /// Lets go of the host's reference to a box Roc gave it.
 pub fn release(callable: abi::RocErasedCallable) {
+    // SAFETY: Roc's ABI: each caller holds this reference to the box, let go of here.
     unsafe { abi::decref_erased_callable(callable, &host()) }
 }

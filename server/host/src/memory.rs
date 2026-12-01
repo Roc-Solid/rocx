@@ -21,7 +21,8 @@ static LAST: AtomicPtr<Value> = AtomicPtr::new(ptr::null_mut());
 /// The value called `name`: the one set last.
 pub fn get(name: &str) -> Option<String> {
     let mut at = LAST.load(Ordering::Acquire) as *const Value;
-    // Each value is set whole before it is put at the head, and never changed or freed after.
+    // SAFETY: each value is set whole before it is put at the head (Release, read with Acquire),
+    // and never changed or freed after, so a non-null `at` is a live value for good.
     while let Some(value) = unsafe { at.as_ref() } {
         if value.name == name {
             return Some(value.value.clone());
@@ -39,6 +40,7 @@ pub fn set(name: &str, value: &str) {
     }));
     let mut last = LAST.load(Ordering::Acquire);
     loop {
+        // SAFETY: `new` is the box made above, not yet at the head: no other thread can see it.
         unsafe { (*new).before = last };
         match LAST.compare_exchange_weak(last, new, Ordering::AcqRel, Ordering::Acquire) {
             Ok(_) => return,

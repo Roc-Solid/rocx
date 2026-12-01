@@ -62,9 +62,13 @@ pub fn named(args: &[String]) -> Option<String> {
     None
 }
 
-/// Reads the file named into the environment; nothing when none is. Call it only while the process
-/// has one thread.
-pub fn load(named: Option<&str>) -> Loaded {
+/// Reads the file named into the environment; nothing when none is.
+///
+/// # Safety
+///
+/// Only while the process has one thread: setting a variable races with another thread reading
+/// the environment (`std::env::set_var`'s own condition).
+pub unsafe fn load(named: Option<&str>) -> Loaded {
     let Some(path) = named else {
         return Loaded::Nothing;
     };
@@ -80,7 +84,7 @@ pub fn load(named: Option<&str>) -> Loaded {
         if std::env::var_os(&name).is_some() {
             kept.push(name);
         } else {
-            // Sound: `main` calls this before any other thread starts.
+            // SAFETY: the process has one thread (this function's condition, which `main` meets).
             unsafe { std::env::set_var(&name, value) };
             set.push(name);
         }

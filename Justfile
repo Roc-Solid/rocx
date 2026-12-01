@@ -504,7 +504,7 @@ lint-rust what="":
     for lint in "${allowed[@]}"; do levels+=(-A "$lint"); done
     # The crates whose every unsafe block has a `// SAFETY:` comment saying why it is sound: there a
     # block without one is an error (the glue's module allows it). The rest are in TODO.md.
-    documented=(engine web/memory web/host cli/host)
+    documented=(engine web/memory web/host cli/host server/host server/test/wasm/module)
     say() { echo "just lint-rust: $*" >&2; }
     failed=()
     if [ "{{ what }}" != unsafe ]; then

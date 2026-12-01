@@ -1161,6 +1161,7 @@ fn unacknowledged_deadline(stream: &tokio::net::TcpStream) {
     let (option, value) = (libc::TCP_USER_TIMEOUT, UNACKNOWLEDGED.as_millis() as libc::c_int);
     #[cfg(target_os = "macos")]
     let (option, value) = (0x80 as libc::c_int, UNACKNOWLEDGED.as_secs() as libc::c_int);
+    // SAFETY: C: the stream's own socket, and a c_int of the size given, read during the call.
     #[cfg(any(target_os = "linux", target_os = "macos"))]
     unsafe {
         libc::setsockopt(

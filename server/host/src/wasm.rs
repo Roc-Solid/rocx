@@ -367,6 +367,9 @@ fn config() -> Config {
     config.consume_fuel(true).epoch_interruption(true).signals_based_traps(false);
     // Without signals, bounds are checked in the code itself; the mitigations that rely on a fault
     // can't be had (wasmtime's documentation of `signals_based_traps`).
+    // SAFETY: wasmtime's condition for these flags is that they keep the code sound: a heap's and
+    // a table's bounds are still checked in the code (no signals-based traps), and what the
+    // mitigations would add is against speculation, not memory safety.
     unsafe {
         config.cranelift_flag_set("enable_heap_access_spectre_mitigation", "false");
         config.cranelift_flag_set("enable_table_access_spectre_mitigation", "false");
@@ -551,6 +554,8 @@ fn module_of(runner: &Runner, path: &str) -> Result<(PathBuf, SystemTime, Module
         // app's own build makes these files (`--precompile`), and it names them, as it names the
         // server's own binary: a module's sandbox is its wasm, compiled by us; whoever can write a
         // `.cwasm` the app loads could as well write the server.
+        // SAFETY: wasmtime's condition: the file is one it serialized (this wasmtime and
+        // configuration, which it checks), not altered since: the app's own build made it, as above.
         unsafe { Module::deserialize_file(&runner.engine, &module_path) }
     } else {
         Module::from_file(&runner.engine, &module_path)
