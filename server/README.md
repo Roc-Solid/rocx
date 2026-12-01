@@ -1175,6 +1175,7 @@ if checked.code != 0 {
 | `Cmd` | |
 | --- | --- |
 | `new`, `args`, `arg`, `cwd`, `env`, `stdin` | The program (no shell: its arguments go to it as they are), its directory ("" for the server's), a variable added to the server's environment, its input (none by default, never the server's) |
+| `clear_env` | Starts it with no environment at all: only the variables given after it (`env`) reach it, so the server's secrets don't (its program is still found on the server's `PATH`). The command-line platform's `Cmd` has it too |
 | `timeout_ms` | How long it may run: a minute by default, 0 for no limit. When the time is up it is killed with everything it started (a process group of its own), its code 137 and why at the end of its stderr. The server's only |
 | `max_output` | How much of each output is kept: 16 MiB by default, 0 for all. The rest is read and dropped, a line at the end saying where it was cut. The server's only |
 | `output!` | Its exit code (128 plus the signal's number when a signal ended it), its stdout and its stderr; `CantStart` when it couldn't be started |
@@ -1192,7 +1193,7 @@ step: a lock), each with the command-line platform's errors (`CantRead`, `CantWr
   the call that asked waits for them, and the server's other calls go on meanwhile.
 - **Nothing confines them.** A path is relative to the directory the server started in, or
   absolute, and reaches whatever the server's user may; a command can do whatever that user can,
-  with the server's environment (its secrets too). An app that takes a path, a program or an
+  with the server's environment (its secrets too, unless `clear_env` drops it). An app that takes a path, a program or an
   argument from a request must check it first; one that wants a confined area writes it on top
   (a directory of its own, names it checks).
 - **Not on the server:** `spawn!` and `Child` (a command outliving the call that started it),

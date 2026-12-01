@@ -41,8 +41,12 @@ pub fn run(asked: Asked) -> std::io::Result<Ran> {
     if !asked.cwd.is_empty() {
         command.current_dir(&asked.cwd);
     }
+    // `NAME=value` adds a variable; an empty entry (`Cmd.clear_env`) clears what it has so far,
+    // the server's own included, so only what comes after it is given.
     for var in &asked.vars {
-        if let Some((name, value)) = var.split_once('=') {
+        if var.is_empty() {
+            command.env_clear();
+        } else if let Some((name, value)) = var.split_once('=') {
             command.env(name, value);
         }
     }

@@ -11760,7 +11760,10 @@ give a command and a file system, as their command-line ones do.
   why at the end of its stderr, and `max_output` (16 MiB a stream by default), past which its output
   is read and dropped, a line saying where it was cut. A command runs on a blocking thread: the call
   that runs it waits, the server's other calls go on. Its input is what `stdin` gives, never the
-  server's; it gets the server's environment plus the variables given.
+  server's; it gets the server's environment plus the variables given, or, after `clear_env`
+  (both platforms'), only the variables given after it: a command run on someone's behalf
+  needn't see the server's secrets. `clear_env` is an empty entry in the command's variables,
+  which the host reads as "clear what it has so far", so no hosted function changed.
 - Left out: `spawn!` and `Child` (a command that outlives the call that started it, which nothing
   would stop or reap once the call ends), `exec!` (replacing the server), `log` (spawn's).
   `status!` drops what the command writes, where the command-line platform's passes it to its own

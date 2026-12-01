@@ -33,6 +33,11 @@ Cmd := { program : Str, arguments : List(Str), dir : Str, vars : List(Str), inpu
 	env : Cmd, Str, Str -> Cmd
 	env = |cmd, name, value| { ..cmd, vars: cmd.vars.append("${name}=${value}") }
 
+	## Starts it with no environment at all, not even the server's: only the variables given after this
+	## (`env`) reach it, so its secrets don't. A program is still found on the server's `PATH`.
+	clear_env : Cmd -> Cmd
+	clear_env = |cmd| { ..cmd, vars: cmd.vars.append("") }
+
 	## Its input (to its end; nothing by default).
 	stdin : Cmd, Str -> Cmd
 	stdin = |cmd, text| { ..cmd, input: text }

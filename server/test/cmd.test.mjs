@@ -59,6 +59,12 @@ test("cmd: merged output in order, a code alone, an input", { skip }, async () =
 	assert.equal(await get("/stdin"), "code: 0\nstdout: fed to it\nstderr: ");
 });
 
+test("cmd: clear_env starts it with only what is given after", { skip }, async () => {
+	// The server's environment (HOME, PATH, any secret) doesn't reach it, nor a variable given
+	// before the clear; the program is still found.
+	assert.equal(await get("/clear"), "code: 0\nstdout: ONLY=kept\n\nstderr: ");
+});
+
 test("cmd: the time limit kills it and what it started", { skip }, async () => {
 	const began = Date.now();
 	const said = await get("/timeout");

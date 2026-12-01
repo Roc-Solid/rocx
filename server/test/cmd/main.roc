@@ -31,6 +31,7 @@ respond! = |request, dir| {
 				Ok(code) => "code: ${code.to_str()}"
 				Err(CantStart(why)) => "cant start: ${why}"
 			}
+		"/clear" => ran(Cmd.new("env").env("BEFORE", "dropped").clear_env().env("ONLY", "kept").output!())
 		"/stdin" => ran(Cmd.new("cat").stdin("fed to it").output!())
 		"/timeout" => ran(Cmd.new("sh").args(["-c", "sleep 30 & echo started; sleep 30"]).timeout_ms(300).output!())
 		"/cap" => ran(Cmd.new("sh").args(["-c", "yes | head -c 100000"]).max_output(1000).output!())
