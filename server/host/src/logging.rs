@@ -598,12 +598,22 @@ fn listed(items: &[(String, String)]) -> String {
 }
 
 /// The time of day where the server is (`HH:MM:SS`), from the C library: chrono's own time zone
-/// lookup needs CoreFoundation on macOS, which an app isn't linked with.
+/// lookup needs CoreFoundation on macOS, which an app isn't linked with. UTC's when the C library
+/// can't say.
 fn local_time(time: DateTime<Utc>) -> String {
-    let seconds = time.timestamp() as libc::time_t;
+    let utc = || time.format("%H:%M:%S").to_string();
+    // The C library's own `time_t`, as `localtime_r` takes it, without naming the type: libc
+    // deprecates `libc::time_t` on musl (the release hosts' targets), as it will follow musl 1.2's
+    // 64-bit one. It is 64 bits on every target the hosts build for, where this is no conversion;
+    // where it were narrower, a time past it would be told by UTC.
+    #[allow(
+        clippy::useless_conversion,
+        reason = "no conversion where time_t is 64 bits, a checked one where it is narrower"
+    )]
+    let Some(seconds) = time.timestamp().try_into().ok() else { return utc() };
     let mut parts: libc::tm = unsafe { std::mem::zeroed() };
     if unsafe { libc::localtime_r(&seconds, &mut parts) }.is_null() {
-        return time.format("%H:%M:%S").to_string();
+        return utc();
     }
     format!("{:02}:{:02}:{:02}", parts.tm_hour, parts.tm_min, parts.tm_sec)
 }
