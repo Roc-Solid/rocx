@@ -2,7 +2,8 @@
 ## `server/test/wasm.test.mjs`: the module, its data directory and the URLs it may fetch come from
 ## `--context-file`, a line each (the module, the directory, then the prefixes). `POST /__migrate`
 ## migrates the directory (`Wasm.migrate!`: 204, or a 502 saying why); until then the module's
-## answers are a 503 naming the migrations it waits for. An answer the module couldn't give (its
+## answers are a 503 naming the migrations it waits for, and a request that waited too long for the
+## module's instance is a 503 saying `busy`. An answer the module couldn't give (its
 ## start failed, it ran out of time or fuel) is a 502 saying why.
 app [program] { pf: platform "../../platform/main.roc" }
 
@@ -34,6 +35,7 @@ respond! = |request, context| {
 		match Wasm.respond!(given, request) {
 			Ok(answer) => answer
 			Err(NotMigrated(names)) => Server.response(503, [], "not migrated: ${names}")
+			Err(Busy) => Server.response(503, [], "busy")
 			Err(WasmErr(why)) => Server.response(502, [], why)
 		}
 	}

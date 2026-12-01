@@ -176,9 +176,10 @@ Host := [].{
 	## path), its data directory, the URLs it may fetch (prefixes, a line each), then the request's
 	## method, target, headers (a `name: value` a line) and body. Its status, headers (a line each)
 	## and body; an `Err` says why it gave none: `migrated` false when the directory hasn't had the
-	## module's migrations (`why` names them, a line each), else no such module, its start failed,
-	## it stopped, or this host was built without the `wasm` feature.
-	wasm_respond! : Str, Str, Str, Str, Str, Str, List(U8) => Try({ status : U16, headers : Str, body : List(U8) }, { migrated : Bool, why : Str })
+	## module's migrations (`why` names them, a line each); `busy` when the space's one instance
+	## stayed busy with other requests for as long as a request waits (`WASM_WAIT_S`); else no such
+	## module, its start failed, it stopped, or this host was built without the `wasm` feature.
+	wasm_respond! : Str, Str, Str, Str, Str, Str, List(U8) => Try({ status : U16, headers : Str, body : List(U8) }, { busy : Bool, migrated : Bool, why : Str })
 
 	## Runs a program (`Cmd`, no shell) to its end: in a directory ("" for the server's), with
 	## environment variables added (`NAME=value`), `stdin` as its input. `mode` 0: its stdout and

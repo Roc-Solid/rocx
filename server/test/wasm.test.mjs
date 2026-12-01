@@ -4,10 +4,13 @@
 // directory of its own. Until its directory is migrated the module answers nothing (503, naming the
 // migration); migrated once, it is compiled once and started once; precompiled (`--precompile`), it
 // is loaded rather than compiled; it answers, reads and writes its database file under the host's
-// locks (requests at once on several instances each count), writes and deletes its journal; a crash
-// it guards is caught inside it; a loop with no end runs out of fuel and is a 502, and the module
-// answers the next request; memory past its cap is refused; a fetch reaches a URL it is allowed, by
-// address, and is refused one it isn't, and a name that leads to a private address.
+// locks (requests at once, answered in turn by the space's one instance, each count), writes and
+// deletes its journal; a crash it guards is caught inside it; a loop with no end runs out of fuel
+// and is a 502, and the module answers the next request; memory past its cap (64 MiB) is refused; a
+// fetch reaches a URL it is allowed, by address, and is refused one it isn't, and a name that leads
+// to a private address. With short limits (`WASM_*`): a request that waits too long for the busy
+// instance is refused busy; an idle instance is let go of and the next request starts another; an
+// unused module is unloaded and loaded again; a directory nothing holds is closed.
 //
 // Needs the toolchain (`just setup`: Roc, Rust with wasm32, Zig).
 import { test, before, after } from "node:test";
@@ -131,11 +134,13 @@ test("wasm: a module precompiled by the server (--precompile) is loaded, not com
 	}
 });
 
-test("wasm: its database file, under the host's locks, from several instances at once", { skip }, async () => {
+test("wasm: its database file, under the host's locks; requests at once, answered in turn by one instance", { skip }, async () => {
 	const first = Number((await get("/count")).text);
 	await Promise.all(Array.from({ length: 40 }, () => get("/count")));
 	assert.equal(Number((await get("/count")).text), first + 41);
 	assert.deepEqual(await get("/journal"), { status: 200, text: "journal there: 1, gone after: 1" });
+	// The space has one instance: 40 requests at once waited for it rather than starting more.
+	assert.equal(server.said().match(/the test module started/g)?.length ?? 0, 1);
 });
 
 test("wasm: a crash it guards is caught inside it; a loop with no end runs out, and the next request is answered", { skip }, async () => {
@@ -146,8 +151,11 @@ test("wasm: a crash it guards is caught inside it; a loop with no end runs out, 
 	assert.equal((await get("/hello")).status, 200);
 });
 
-test("wasm: memory past the instance's cap is refused", { skip }, async () => {
+test("wasm: memory past the instance's cap (64 MiB) is refused", { skip }, async () => {
 	assert.deepEqual(await get("/grow"), { status: 200, text: "grown: 4294967295" });
+	// 1,100 pages of 64 KiB is past 64 MiB; 900 isn't.
+	assert.deepEqual(await get("/grow?1100"), { status: 200, text: "grown: 4294967295" });
+	assert.match((await get("/grow?900")).text, /^grown: \d+$/);
 });
 
 test("wasm: a fetch reaches what it is allowed, and nothing else", { skip }, async () => {
@@ -159,4 +167,50 @@ test("wasm: a fetch reaches what it is allowed, and nothing else", { skip }, asy
 	assert.deepEqual(await get(`/fetch?http://localhost:${port}/`), { status: 200, text: "fetched: -1" });
 	// Said on the log, which may come a moment after the answer (a pipe and a thread of its own).
 	await until(() => /localhost is a private address/.test(server.said()), { what: "the refusal on the log" });
+});
+
+test("wasm: with short limits, a busy instance refuses past the wait, and what's unused goes and comes back", { skip }, async () => {
+	const context = join(dir, "context-short");
+	writeFileSync(context, [module, join(dir, "projects", "short")].join("\n"));
+	const limits = { WASM_WAIT_S: "0.3", WASM_IDLE_S: "0.6", WASM_MODULE_IDLE_S: "1.2" };
+	Object.assign(process.env, limits);
+	let short;
+	try {
+		short = await start(executable, ["--context-file", context]);
+	} finally {
+		for (const name of Object.keys(limits)) delete process.env[name];
+	}
+	const ask = async (path) => {
+		const response = await fetch(`${short.url}${path}`);
+		return { status: response.status, text: await response.text() };
+	};
+	const said = (pattern) => short.said().match(pattern)?.length ?? 0;
+	try {
+		assert.equal(await migrate(short.url), 204);
+		assert.deepEqual(await ask("/hello"), { status: 200, text: "hello from the module: GET /hello" });
+		// Busy: while one request holds the instance for a second, another waits 0.3 s, then is refused.
+		const sleeping = ask("/sleep?1000");
+		await new Promise((resolve) => setTimeout(resolve, 100));
+		assert.deepEqual(await ask("/hello"), { status: 503, text: "busy" });
+		assert.deepEqual(await sleeping, { status: 200, text: "slept" });
+		// A request that waits less than the limit is answered once the instance is free.
+		const held = ask("/sleep?150");
+		await new Promise((resolve) => setTimeout(resolve, 30));
+		assert.equal((await ask("/hello")).status, 200);
+		await held;
+		assert.equal(said(/the test module started/g), 1);
+		// Idle past 0.6 s: the instance is let go of, and the next request starts another.
+		await until(() => said(/wasm: an idle instance let go of/g) >= 1, { what: "an idle instance let go of", ms: 5000 });
+		assert.equal((await ask("/hello")).status, 200);
+		await until(() => said(/the test module started/g) === 2, { what: "a second start" });
+		// Unused past 1.2 s, with no instance: the module is unloaded and its directory closed; the
+		// next request loads (compiles) it again.
+		await until(() => said(/wasm: a module unloaded/g) >= 1 && said(/wasm: a directory closed/g) >= 1, { what: "the module unloaded and the directory closed", ms: 8000 });
+		assert.equal(said(/wasm: compiled/g), 1);
+		assert.deepEqual(await ask("/hello"), { status: 200, text: "hello from the module: GET /hello" });
+		await until(() => said(/wasm: compiled/g) === 2, { what: "the module compiled again" });
+		assert.match(short.said(), /"memory_bytes":\d+/);
+	} finally {
+		await short?.stop();
+	}
 });

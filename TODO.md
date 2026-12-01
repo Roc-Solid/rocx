@@ -540,4 +540,4 @@ None known.
   maintainer: a session that ends with the screen off says nothing until the app is opened again.
   A time the system keeps (AlarmManager, or a notification scheduled for the deadline), and a native
   half the page asks for when the timer starts and cancels when it stops.
-- `Wasm` (D-184, server/README.md, "Other apps' server halves"): idle instances are kept per module and directory with no limit across them; a fetch checks a name's addresses before the client resolves it again (a name that changes between the two reaches the address the second gives); a module's crash message stays inside it (its engine keeps it for its own guard).
+- `Wasm` (D-184, server/README.md, "Other apps' server halves"): a fetch checks a name's addresses before the client resolves it again (a name that changes between the two reaches the address the second gives); a module's crash message stays inside it (its engine keeps it for its own guard).

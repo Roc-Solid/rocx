@@ -11655,7 +11655,8 @@ not during it; the first still comes on the next frame. Old `.rocx` files fail `
 
 ## D-184 Other apps' server halves: `Wasm`, a module's contract, migrations at deploy, precompiled modules
 
-**Status.** Current (2026-12-01).
+**Status.** Changed by D-186 (2026-12-01: one instance a module and directory, requests waiting for
+it; what isn't used let go of; 64 MiB an instance).
 
 The maintainer wants a rocx app that hosts other people's apps, each its own rocx app, each with its
 own database, none able to reach the host app's data or another's. What a hosted app may do is the
@@ -11798,3 +11799,72 @@ check it (the docs say so). A command's output is held in memory up to its cap, 
 A command that ignores the process group (one that starts its own session) isn't killed with it.
 
 **Reversible:** yes: two modules; nothing else in the platform uses them.
+
+## D-186 A hosted app's instance, one a space, and what isn't used let go of
+
+**Status.** Current (2026-12-01).
+
+**Context.** D-184's runner kept up to four idle instances for each module and directory, every
+compiled module and every open directory, until the server stopped, with nothing across them: a
+server hosting many apps (one a person, say) grew with every app ever asked for. An instance's
+memory only grows (wasm has no way to give it back), each module's native code is its own (two apps
+share none of it), and a precompiled module loads in about 16 ms, so keeping what isn't used buys
+little. The maintainer wants one instance a space (a module on its directory) and what isn't used
+put away, with nothing like a budget shared across apps for now.
+
+**Options.**
+1. As D-184, with a budget of memory across every idle instance, the least recently used let go of
+   past it.
+2. One instance a module and directory, requests waiting their turn for it; an instance let go of
+   once idle for a while, a module unloaded once unused for longer, a directory closed once nothing
+   holds it; each limit a setting.
+3. An instance per request, started and dropped each time: nothing kept.
+
+**Decision.** 2.
+
+- A module and directory have one instance at most, started by the first request and kept for the
+  next. A request that finds it busy waits for it, up to `WASM_WAIT_S` (10 seconds), then is
+  refused: `Wasm.respond!` answers `Err(Busy)`, beside `NotMigrated` and `WasmErr`. An instance that
+  traps is thrown away as before, and the next request starts another. `Wasm.migrate!` still runs in
+  an instance of its own, under the directory's locks.
+- An instance holds `WASM_MEMORY_MB` (64) at most, where D-184's held 128.
+- A sweep, on a thread of its own every ten seconds (sooner when a limit is shorter), lets go of an
+  instance idle for `WASM_IDLE_S` (120); unloads a module with no instance that no request has asked
+  for in `WASM_MODULE_IDLE_S` (900), and, past `WASM_MODULES_MAX` (256) loaded, the least recently
+  used with no instance; and closes a directory nothing holds (no instance, request or migration:
+  the runner's list holds the last reference, and a request takes it from that list under the
+  list's lock). Each is a line on the log: `wasm: an idle instance let go of` (with its memory),
+  `wasm: a module unloaded` (unused, or too many loaded), `wasm: a directory closed`.
+- The settings are read once, as the runner starts, from the environment (a duration in seconds, a
+  fraction allowed): the server's, not an app's, like `ROCX_LOG`.
+
+```roc
+match Wasm.respond!(given, request) {
+    Ok(answer) => answer
+    Err(NotMigrated(_)) => Server.refused(503, "This app is being updated.")
+    Err(Busy) => Server.refused(503, "This app is busy. Try again in a moment.")
+    Err(WasmErr(why)) => Server.response(502, [], why)
+}
+```
+
+**Why.** A hosted app's data is in its database, so an instance let go of loses nothing; starting
+another costs its start (milliseconds) and loading a precompiled module about 16 ms, against memory
+held for as long as the server runs. One instance a space keeps a space's memory in one place, and
+its requests are short: they wait milliseconds for each other. Running several requests at once in
+one instance would take the module's Roc and engine pausing a request mid-call, which they can't;
+more instances a space can come back as a setting if a space ever has the traffic. Option 1 lets one
+busy app push out everyone else's; option 3 pays the start on every request.
+
+**Costs.** A slow request (an outside fetch that takes seconds) holds its space's other requests up
+until it ends, and past the wait they are refused. The first request after a quiet while starts the
+instance again, and after a longer one loads the module again. A module's native code is still its
+own: two apps share none of it (sharing the platform's code between modules would need linking
+modules together, which Roc's build doesn't make).
+
+**Tests.** server/test/wasm.test.mjs (7 pass): 40 requests at once answered in turn by one instance,
+each counted; memory past 64 MiB refused, under it given; with short limits, a request waiting past
+the limit refused busy and one waiting less answered, an idle instance let go of and another started,
+the module unloaded, its directory closed and the module compiled again; the earlier tests unchanged.
+just lint-rust; just check.
+
+**Reversible:** yes: the runner's limits are settings, and the busy refusal is one variant.

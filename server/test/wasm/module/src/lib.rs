@@ -11,7 +11,9 @@
 //!   once on several instances each add one.
 //! - `/crash`: a guarded call that escapes (a crash, caught): answered 500.
 //! - `/spin`: a loop with no end, which the request's deadline or fuel ends.
-//! - `/grow`: 256 MiB more memory, past the instance's cap: refused.
+//! - `/grow`: 256 MiB more memory, past the instance's cap: refused; `/grow?<pages>`, that many
+//!   pages of 64 KiB: the old size in pages, or -1 when refused.
+//! - `/sleep?<ms>`: holds its instance that long, then answers.
 //! - `/fetch?<url>`: a GET through the host: its status, or -1 when it was refused.
 //! - `/journal`: writes its journal file, then deletes it: whether it was there between.
 
@@ -167,6 +169,11 @@ fn answer(status: &[u8], body: &[&[u8]]) -> i32 {
     0
 }
 
+/// The decimal number `digits` say (0 for none).
+fn parsed(digits: &[u8]) -> i64 {
+    digits.iter().take_while(|b| b.is_ascii_digit()).fold(0, |n, b| n * 10 + (b - b'0') as i64)
+}
+
 #[unsafe(no_mangle)]
 pub extern "C" fn rocx_handle() -> i32 {
     let (method, target) = (field(0), field(1));
@@ -210,8 +217,18 @@ pub extern "C" fn rocx_handle() -> i32 {
             }
         }
         b"/grow" => {
-            let grown = core::arch::wasm32::memory_grow(0, 4096);
+            let pages = if query.is_empty() { 4096 } else { parsed(query) as usize };
+            let grown = core::arch::wasm32::memory_grow(0, pages);
             answer(b"200", &[b"grown: ", number(grown as i64, &mut buf)])
+        }
+        b"/sleep" => {
+            let mut left = parsed(query) * 1000;
+            while left > 0 {
+                let now = left.min(1_000_000);
+                unsafe { sleep_us(now) };
+                left -= now;
+            }
+            answer(b"200", &[b"slept"])
         }
         b"/fetch" => {
             let status = unsafe { http_fetch(b"GET".as_ptr(), 3, query.as_ptr(), query.len()) };

@@ -31,7 +31,7 @@
 
 use crate::abi::{
     AnonStruct2e6fc7635560c0c3 as Isolated, AnonStruct3ed536693d8b85f3 as Answered, AnonStructFa59a42fc999ca94 as Heard, HostDbExecuteResult,
-    AnonStruct932918cc5391b9a4 as Ranged, AnonStructFf83bd01af35833f as WasmRefused, HostWasmRespondResult, HostWasmRespondResultPayload, HostWasmRespondResultTag, AnonStructF4ca8ee1c443b810 as Headed, HostBlobHeadResult, HostBlobHeadResultPayload,
+    AnonStruct932918cc5391b9a4 as Ranged, AnonStructA446d6e722328094 as WasmRefused, HostWasmRespondResult, HostWasmRespondResultPayload, HostWasmRespondResultTag, AnonStructF4ca8ee1c443b810 as Headed, HostBlobHeadResult, HostBlobHeadResultPayload,
     HostBlobHeadResultTag, HostBlobKeysResult, HostBlobKeysResultPayload, HostBlobKeysResultTag, HostBlobRangeResult,
     HostBlobRangeResultPayload, HostBlobRangeResultTag, RocList,
     HostDbExecuteResultPayload, HostHttpSendResult, HostHttpSendResultPayload, HostHttpSendResultTag, HostZoneOffsetResult,
@@ -1403,7 +1403,8 @@ pub extern "C" fn roc_host_http_send(
 
 /// Another app's server half answers a request (`Wasm.respond!`): `crate::wasm` runs its module on a
 /// thread for blocking work, the call paused meanwhile. Refused with `migrated: false` when the
-/// directory hasn't had the module's migrations.
+/// directory hasn't had the module's migrations, and `busy: true` when the space's instance stayed
+/// busy for as long as a request waits.
 #[unsafe(no_mangle)]
 pub extern "C" fn roc_host_wasm_respond(
     module: RocStr,
@@ -1423,25 +1424,26 @@ pub extern "C" fn roc_host_wasm_respond(
         wait(async move {
             let runtime = tokio::runtime::Handle::current();
             Ok(tokio::task::spawn_blocking(move || crate::wasm::respond(asked, runtime).map_err(|refused| match refused {
-                crate::wasm::Refused::NotMigrated(names) => (false, names),
-                crate::wasm::Refused::Failed(why) => (true, why),
+                crate::wasm::Refused::NotMigrated(names) => (false, false, names),
+                crate::wasm::Refused::Busy => (true, true, String::new()),
+                crate::wasm::Refused::Failed(why) => (false, true, why),
             }))
             .await
-            .unwrap_or_else(|_| Err((true, "the host panicked".into()))))
+            .unwrap_or_else(|_| Err((false, true, "the host panicked".into()))))
         })
-        .unwrap_or_else(|why| Err((true, why)))
+        .unwrap_or_else(|why| Err((false, true, why)))
     };
     #[cfg(not(feature = "wasm"))]
-    let answered: Result<WasmAnswered, (bool, String)> = {
+    let answered: Result<WasmAnswered, (bool, bool, String)> = {
         let _ = (module, data, http, method, target, headers, body);
-        Err((true, WITHOUT_WASM.into()))
+        Err((false, true, WITHOUT_WASM.into()))
     };
     match answered {
         Ok(answer) => {
             let answered = Answered { body: roc_bytes(&answer.body), headers: roc_str(&answer.headers), status: answer.status };
             HostWasmRespondResult { payload: HostWasmRespondResultPayload { ok: ManuallyDrop::new(answered) }, tag: HostWasmRespondResultTag::Ok }
         }
-        Err((migrated, why)) => HostWasmRespondResult { payload: HostWasmRespondResultPayload { err: ManuallyDrop::new(WasmRefused { why: roc_str(&why), migrated }) }, tag: HostWasmRespondResultTag::Err },
+        Err((busy, migrated, why)) => HostWasmRespondResult { payload: HostWasmRespondResultPayload { err: ManuallyDrop::new(WasmRefused { busy, migrated, why: roc_str(&why) }) }, tag: HostWasmRespondResultTag::Err },
     }
 }
 

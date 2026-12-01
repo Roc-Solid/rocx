@@ -1283,32 +1283,34 @@ const _: () = assert!(core::mem::size_of::<AnonStruct3ed536693d8b85f3>() == 28, 
 #[cfg(target_pointer_width = "32")]
 const _: () = assert!(core::mem::align_of::<AnonStruct3ed536693d8b85f3>() == 4, "AnonStruct3ed536693d8b85f3 alignment mismatch");
 
-/// Element type for __AnonStruct_ff83bd01af35833f
+/// Element type for __AnonStruct_a446d6e722328094
 #[cfg(target_pointer_width = "32")]
 #[repr(C)]
 #[derive(Clone, Copy)]
-pub struct AnonStructFf83bd01af35833f {
+pub struct AnonStructA446d6e722328094 {
     pub why: RocStr,
+    pub busy: bool,
     pub migrated: bool,
 }
 
-/// Element type for __AnonStruct_ff83bd01af35833f
+/// Element type for __AnonStruct_a446d6e722328094
 #[cfg(not(target_pointer_width = "32"))]
 #[repr(C)]
 #[derive(Clone, Copy)]
-pub struct AnonStructFf83bd01af35833f {
+pub struct AnonStructA446d6e722328094 {
     pub why: RocStr,
+    pub busy: bool,
     pub migrated: bool,
 }
 
 #[cfg(target_pointer_width = "64")]
-const _: () = assert!(core::mem::size_of::<AnonStructFf83bd01af35833f>() == 32, "AnonStructFf83bd01af35833f size mismatch");
+const _: () = assert!(core::mem::size_of::<AnonStructA446d6e722328094>() == 32, "AnonStructA446d6e722328094 size mismatch");
 #[cfg(target_pointer_width = "64")]
-const _: () = assert!(core::mem::align_of::<AnonStructFf83bd01af35833f>() == 8, "AnonStructFf83bd01af35833f alignment mismatch");
+const _: () = assert!(core::mem::align_of::<AnonStructA446d6e722328094>() == 8, "AnonStructA446d6e722328094 alignment mismatch");
 #[cfg(target_pointer_width = "32")]
-const _: () = assert!(core::mem::size_of::<AnonStructFf83bd01af35833f>() == 16, "AnonStructFf83bd01af35833f size mismatch");
+const _: () = assert!(core::mem::size_of::<AnonStructA446d6e722328094>() == 16, "AnonStructA446d6e722328094 size mismatch");
 #[cfg(target_pointer_width = "32")]
-const _: () = assert!(core::mem::align_of::<AnonStructFf83bd01af35833f>() == 4, "AnonStructFf83bd01af35833f alignment mismatch");
+const _: () = assert!(core::mem::align_of::<AnonStructA446d6e722328094>() == 4, "AnonStructA446d6e722328094 alignment mismatch");
 
 /// Element type for __AnonStruct_4789a1b2f954e45c
 #[cfg(target_pointer_width = "32")]
@@ -2123,7 +2125,7 @@ pub enum HostWasmRespondResultTag {
 #[repr(C)]
 #[derive(Clone, Copy)]
 pub union HostWasmRespondResultPayload {
-    pub err: core::mem::ManuallyDrop<AnonStructFf83bd01af35833f>,
+    pub err: core::mem::ManuallyDrop<AnonStructA446d6e722328094>,
     pub ok: core::mem::ManuallyDrop<AnonStruct3ed536693d8b85f3>,
 }
 
@@ -2157,8 +2159,8 @@ impl HostWasmRespondResult {
     /// # Safety
     /// `self.tag` must be `HostWasmRespondResultTag::Err` and the payload must still be initialized.
     #[cfg(target_pointer_width = "32")]
-    pub unsafe fn borrow_payload_err_unchecked(&self) -> &AnonStructFf83bd01af35833f {
-        unsafe { &*(&raw const self.payload).cast::<AnonStructFf83bd01af35833f>() }
+    pub unsafe fn borrow_payload_err_unchecked(&self) -> &AnonStructA446d6e722328094 {
+        unsafe { &*(&raw const self.payload).cast::<AnonStructA446d6e722328094>() }
     }
 
     /// Borrow the `Err` payload without creating another owner.
@@ -2166,8 +2168,8 @@ impl HostWasmRespondResult {
     /// # Safety
     /// `self.tag` must be `HostWasmRespondResultTag::Err` and the payload must still be initialized.
     #[cfg(not(target_pointer_width = "32"))]
-    pub unsafe fn borrow_payload_err_unchecked(&self) -> &AnonStructFf83bd01af35833f {
-        unsafe { &*(&self.payload.err as *const core::mem::ManuallyDrop<AnonStructFf83bd01af35833f> as *const AnonStructFf83bd01af35833f) }
+    pub unsafe fn borrow_payload_err_unchecked(&self) -> &AnonStructA446d6e722328094 {
+        unsafe { &*(&self.payload.err as *const core::mem::ManuallyDrop<AnonStructA446d6e722328094> as *const AnonStructA446d6e722328094) }
     }
 
     /// Move the `Err` payload out of one owned tag-union shell.
@@ -2175,8 +2177,8 @@ impl HostWasmRespondResult {
     /// # Safety
     /// `self.tag` must be `HostWasmRespondResultTag::Err`. After this call, `self` is logically uninitialized and must not be read or destroyed.
     #[cfg(target_pointer_width = "32")]
-    pub unsafe fn take_payload_err_unchecked(&mut self) -> AnonStructFf83bd01af35833f {
-        unsafe { core::ptr::read((&raw const self.payload).cast::<AnonStructFf83bd01af35833f>()) }
+    pub unsafe fn take_payload_err_unchecked(&mut self) -> AnonStructA446d6e722328094 {
+        unsafe { core::ptr::read((&raw const self.payload).cast::<AnonStructA446d6e722328094>()) }
     }
 
     /// Move the `Err` payload out of one owned tag-union shell.
@@ -2184,7 +2186,7 @@ impl HostWasmRespondResult {
     /// # Safety
     /// `self.tag` must be `HostWasmRespondResultTag::Err`. After this call, `self` is logically uninitialized and must not be read or destroyed.
     #[cfg(not(target_pointer_width = "32"))]
-    pub unsafe fn take_payload_err_unchecked(&mut self) -> AnonStructFf83bd01af35833f {
+    pub unsafe fn take_payload_err_unchecked(&mut self) -> AnonStructA446d6e722328094 {
         unsafe { core::mem::ManuallyDrop::take(&mut self.payload.err) }
     }
 
@@ -4635,7 +4637,7 @@ pub struct HostWasmMigrateArgs {
 }
 
 /// Arguments for Host.wasm_respond!
-/// Roc signature: Str, Str, Str, Str, Str, Str, List(U8) => Try({ body : List(U8), headers : Str, status : U16 }, { migrated : Bool, why : Str })
+/// Roc signature: Str, Str, Str, Str, Str, Str, List(U8) => Try({ body : List(U8), headers : Str, status : U16 }, { busy : Bool, migrated : Bool, why : Str })
 /// Refcounted fields are owned by the hosted function.
 #[repr(C)]
 #[derive(Clone, Copy)]
@@ -5192,7 +5194,7 @@ pub type HostTcpWriteResultTag = HostBlobCheckResultTag;
 pub type HostWasmMigrateResult = HostBlobCheckResult;
 pub type HostWasmMigrateResultPayload = HostBlobCheckResultPayload;
 pub type HostWasmMigrateResultTag = HostBlobCheckResultTag;
-pub type HostWasmRespondErr = AnonStructFf83bd01af35833f;
+pub type HostWasmRespondErr = AnonStructA446d6e722328094;
 pub type HostWasmRespondOk = AnonStruct3ed536693d8b85f3;
 pub type ActorForHostOk = AnonStruct47ce055eccfb1f9d;
 pub type DropFeedForHostArg0 = AnonStruct608867a33f852b1e;
@@ -5509,7 +5511,7 @@ unsafe impl RocRelease<HostWasmRespondResult> for HostWasmRespondResultRelease {
     }
 }
 
-impl AnonStructFf83bd01af35833f {
+impl AnonStructA446d6e722328094 {
     /// Recursively decrement Roc-owned fields.
     ///
     /// # Safety
@@ -5530,10 +5532,10 @@ impl AnonStructFf83bd01af35833f {
     }
 }
 
-pub struct AnonStructFf83bd01af35833fRelease;
+pub struct AnonStructA446d6e722328094Release;
 
-unsafe impl RocRelease<AnonStructFf83bd01af35833f> for AnonStructFf83bd01af35833fRelease {
-    unsafe fn release(value: AnonStructFf83bd01af35833f, roc_host: &RocHost) {
+unsafe impl RocRelease<AnonStructA446d6e722328094> for AnonStructA446d6e722328094Release {
+    unsafe fn release(value: AnonStructA446d6e722328094, roc_host: &RocHost) {
         unsafe { value.decref(roc_host); }
     }
 }
@@ -7288,7 +7290,7 @@ unsafe extern "C" {
     pub fn roc_host_wasm_migrate(arg0: RocStr, arg1: RocStr, arg2: RocStr) -> HostBlobCheckResult;
 
     /// Hosted symbol for Host.wasm_respond!
-    /// Roc signature: Str, Str, Str, Str, Str, Str, List(U8) => Try({ body : List(U8), headers : Str, status : U16 }, { migrated : Bool, why : Str })
+    /// Roc signature: Str, Str, Str, Str, Str, Str, List(U8) => Try({ body : List(U8), headers : Str, status : U16 }, { busy : Bool, migrated : Bool, why : Str })
     /// Owned arguments. Release each exactly once before returning, unless it is
     /// moved into storage or into the result:
     ///     unsafe { arg0.decref(roc_host); }

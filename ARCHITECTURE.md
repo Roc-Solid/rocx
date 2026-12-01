@@ -352,8 +352,9 @@ spike's record, behind D-158, is `spike/one-runtime/REPORT.md` and `MERGE.md`.
 - D-143 The server's log leaves out debug's lines unless asked for: `ROCX_LOG` names a lowest level
 - D-151 `Process.set_interval!` and `Process.on_stop!`: work done every so often, set at the start
 - D-170 The server platform, trimmed: the API before `fetch!`, the program's `logs`, `Log.line!` and `without_cookie` gone; headers one shape; `OpenApi` a package
-- D-184 Other apps' server halves: `Wasm`, a module's contract, migrations at deploy, precompiled modules
+- D-184 Other apps' server halves: `Wasm`, a module's contract, migrations at deploy, precompiled modules (changed by D-186)
 - D-185 A server runs programs and uses files: `Cmd` and `File`
+- D-186 A hosted app's instance, one a space, and what isn't used let go of
 
 ### Databases
 

@@ -10,12 +10,19 @@
 //! contract"): `rocx_migrate`, once a build for each directory (`Wasm.migrate!`: the platform's
 //! start, its migrations); `rocx_start`, once an instance (the app's context, refused with
 //! `NOT_MIGRATED` while the directory's migrations aren't the build's); `rocx_handle`, a request.
-//! A module is loaded once (again when its file changes) and kept: a `.cwasm`, made by this
-//! server's `--precompile`, is mapped as it is; a `.wasm` is compiled here. An instance is started
-//! and kept, idle, for the next request to the same module and directory; one that traps (a crash
-//! it couldn't catch, its time or fuel run out) is thrown away, and the locks it held with it.
-//! Each instance has a memory cap, fuel for each call, and a deadline (an epoch, ticked by a thread
-//! of its own).
+//! A module is loaded when first asked for (again when its file changes): a `.cwasm`, made by this
+//! server's `--precompile`, is mapped as it is; a `.wasm` is compiled here. A module and directory
+//! (a space) have one instance at most, started for the first request and kept for the next; a
+//! request that finds it busy waits for it, up to a limit, then is refused as busy. One that traps
+//! (a crash it couldn't catch, its time or fuel run out) is thrown away, and the locks it held with
+//! it. Each instance has a memory cap, fuel for each call, and a deadline (an epoch, ticked by a
+//! thread of its own).
+//!
+//! What isn't used goes, swept every few seconds by a thread of its own (`sweep`): an instance idle
+//! for a while (its app's data is in its database, so nothing is lost: the next request starts
+//! another), then a module with no instance and unused for longer (and the least recently used past
+//! a count), then a directory nothing holds. Each is said on the log. The limits are `Settings`,
+//! read once from the environment.
 //!
 //! A module's crashes are caught inside it: its engine calls the host's `guarded`, which calls back
 //! into the module (`rocx_call`) and answers 1 if that call trapped (the module's `escape`), putting
@@ -36,15 +43,11 @@ use std::sync::{Arc, Condvar, LazyLock, Mutex};
 use std::time::{Duration, Instant, SystemTime};
 use wasmtime::{Caller, Config, Engine, Error, Linker, Memory, Module, Store, StoreLimits, StoreLimitsBuilder, TypedFunc};
 
-/// What one instance may hold.
-const MEMORY_CAP: usize = 128 << 20;
 /// What one request may compute (wasmtime's fuel: about an instruction each).
 const FUEL: u64 = 20_000_000_000;
 /// How long one request may run, in the epoch's ticks.
 const TICK: Duration = Duration::from_millis(10);
 const DEADLINE_TICKS: u64 = 1_000;
-/// Idle instances kept for one module and directory.
-const IDLE_EACH: usize = 4;
 /// How long a lock is waited for before SQLite is told the database is busy.
 const LOCK_WAIT: Duration = Duration::from_secs(2);
 
@@ -62,10 +65,50 @@ const CALL: &str = "rocx_call";
 const DONE: i32 = 0;
 const NOT_MIGRATED: i32 = 2;
 
+/// The runner's limits, read once from the environment as it starts (each a number; a duration in
+/// seconds, a fraction allowed): what an instance may hold, how long a request waits for its
+/// space's instance, how long an idle instance and an unused module are kept, and how many modules
+/// at most.
+struct Settings {
+    /// `WASM_MEMORY_MB`, 64: an instance's memory, at most.
+    memory: usize,
+    /// `WASM_WAIT_S`, 10: how long a request waits for its space's instance while another uses it.
+    wait: Duration,
+    /// `WASM_IDLE_S`, 120: an instance unused this long is let go of.
+    idle: Duration,
+    /// `WASM_MODULE_IDLE_S`, 900: a module with no instance, unused this long, is unloaded.
+    module_idle: Duration,
+    /// `WASM_MODULES_MAX`, 256: past this many loaded, the least recently used with no instance goes.
+    modules_max: usize,
+}
+
+impl Settings {
+    fn read(env: impl Fn(&str) -> Option<String>) -> Settings {
+        let number = |name: &str, default: f64| env(name).and_then(|v| v.trim().parse::<f64>().ok()).filter(|v| v.is_finite() && *v >= 0.0).unwrap_or(default);
+        let seconds = |name: &str, default: f64| Duration::from_secs_f64(number(name, default));
+        Settings {
+            memory: (number("WASM_MEMORY_MB", 64.0) * (1 << 20) as f64) as usize,
+            wait: seconds("WASM_WAIT_S", 10.0),
+            idle: seconds("WASM_IDLE_S", 120.0),
+            module_idle: seconds("WASM_MODULE_IDLE_S", 900.0),
+            modules_max: number("WASM_MODULES_MAX", 256.0) as usize,
+        }
+    }
+
+    /// How often the sweep looks: every ten seconds, or sooner when a limit is shorter (a tenth of
+    /// a second at least).
+    fn sweep_every(&self) -> Duration {
+        self.idle.min(self.module_idle).div_f64(2.0).clamp(Duration::from_millis(100), Duration::from_secs(10))
+    }
+}
+
 /// Why a module gave no answer.
 pub enum Refused {
     /// Its directory hasn't had this build's migrations (`Wasm.migrate!`): their names, a line each.
     NotMigrated(String),
+    /// Its space's instance stayed busy with other requests for as long as a request waits
+    /// (`WASM_WAIT_S`).
+    Busy,
     /// Anything else: no such module, a start that failed, its time, fuel or memory run out.
     Failed(String),
 }
@@ -279,12 +322,30 @@ impl Instance {
 
 // ---- The runner ----
 
+/// A module loaded: its file's time, the module, and when a request last asked for it.
+struct Loaded {
+    version: SystemTime,
+    module: Module,
+    used: Instant,
+}
+
+/// A space's one instance: none yet (or let go of), idle, or `busy` with a request; and when it
+/// was last used.
+struct Slot {
+    instance: Option<Instance>,
+    busy: bool,
+    used: Instant,
+}
+
 struct Runner {
     engine: Engine,
     linker: Linker<State>,
-    modules: Mutex<HashMap<PathBuf, (SystemTime, Module)>>,
+    settings: Settings,
+    modules: Mutex<HashMap<PathBuf, Loaded>>,
     projects: Mutex<HashMap<PathBuf, Arc<Project>>>,
-    idle: Mutex<HashMap<(PathBuf, PathBuf), Vec<Instance>>>,
+    /// Each space's instance, by module and directory; `freed` tells a waiting request one is free.
+    slots: Mutex<HashMap<(PathBuf, PathBuf), Slot>>,
+    freed: Condvar,
 }
 
 static RUNNER: LazyLock<Result<Runner, String>> = LazyLock::new(runner);
@@ -313,8 +374,78 @@ fn runner() -> Result<Runner, String> {
             ticker.increment_epoch();
         })
         .map_err(|e| e.to_string())?;
+    let settings = Settings::read(|name| std::env::var(name).ok());
+    let every = settings.sweep_every();
+    std::thread::Builder::new()
+        .name("rocx-wasm-sweep".into())
+        .spawn(move || loop {
+            std::thread::sleep(every);
+            if let Ok(runner) = RUNNER.as_ref() {
+                sweep(runner);
+            }
+        })
+        .map_err(|e| e.to_string())?;
     let linker = imports(&engine).map_err(|e| format!("wasm: {e}"))?;
-    Ok(Runner { engine, linker, modules: Mutex::default(), projects: Mutex::default(), idle: Mutex::default() })
+    Ok(Runner { engine, linker, settings, modules: Mutex::default(), projects: Mutex::default(), slots: Mutex::default(), freed: Condvar::new() })
+}
+
+/// What isn't used goes: idle instances past `idle`; then modules with no instance, unused past
+/// `module_idle`, and the least recently used past `modules_max`; then directories nothing holds
+/// (no instance, no request, no migration). Each said on the log. What is let go of is dropped
+/// after the lists' locks are let go of, so a request isn't held up by it.
+fn sweep(runner: &Runner) {
+    let settings = &runner.settings;
+    let mut asleep = Vec::new();
+    let live: Vec<PathBuf> = {
+        let mut slots = runner.slots.lock().unwrap_or_else(|p| p.into_inner());
+        for ((module, data), slot) in slots.iter_mut() {
+            if !slot.busy && slot.used.elapsed() >= settings.idle
+                && let Some(mut instance) = slot.instance.take()
+            {
+                let bytes = instance.memory.data_size(&mut instance.store);
+                asleep.push((module.clone(), data.clone(), bytes, instance));
+            }
+        }
+        slots.retain(|_, slot| slot.busy || slot.instance.is_some());
+        slots.keys().map(|(module, _)| module.clone()).collect()
+    };
+    for (module, data, bytes, instance) in asleep {
+        drop(instance);
+        crate::logging::info("wasm: an idle instance let go of", &[("module", Value::from(module.display().to_string())), ("data", Value::from(data.display().to_string())), ("memory_bytes", Value::from(bytes as u64)), ("idle_s", Value::from(settings.idle.as_secs_f64()))]);
+    }
+    let mut unloaded = Vec::new();
+    {
+        let mut modules = runner.modules.lock().unwrap_or_else(|p| p.into_inner());
+        let unused: Vec<PathBuf> = modules.iter().filter(|(path, loaded)| !live.contains(path) && loaded.used.elapsed() >= settings.module_idle).map(|(path, _)| path.clone()).collect();
+        for path in unused {
+            if let Some(loaded) = modules.remove(&path) {
+                unloaded.push((path, "unused", loaded));
+            }
+        }
+        while modules.len() > settings.modules_max {
+            let Some(oldest) = modules.iter().filter(|(path, _)| !live.contains(path)).min_by_key(|(_, loaded)| loaded.used).map(|(path, _)| path.clone()) else { break };
+            if let Some(loaded) = modules.remove(&oldest) {
+                unloaded.push((oldest, "too many loaded", loaded));
+            }
+        }
+    }
+    for (path, why, loaded) in unloaded {
+        drop(loaded);
+        crate::logging::info("wasm: a module unloaded", &[("module", Value::from(path.display().to_string())), ("why", Value::from(why))]);
+    }
+    let closed: Vec<PathBuf> = {
+        let mut projects = runner.projects.lock().unwrap_or_else(|p| p.into_inner());
+        // The list's own is the only one left: no instance, request or migration holds it. A
+        // request about to use it takes it from this list, under this lock, so none can be between.
+        let idle: Vec<PathBuf> = projects.iter().filter(|(_, project)| Arc::strong_count(project) == 1).map(|(path, _)| path.clone()).collect();
+        for path in &idle {
+            projects.remove(path);
+        }
+        idle
+    };
+    for data in closed {
+        crate::logging::info("wasm: a directory closed", &[("data", Value::from(data.display().to_string()))]);
+    }
 }
 
 /// `--precompile IN OUT`: the module at `input` compiled for this server, written to `output` (a
@@ -332,10 +463,11 @@ fn module_of(runner: &Runner, path: &str) -> Result<(PathBuf, SystemTime, Module
     let module_path = fs::canonicalize(path).map_err(|e| format!("{path}: {e}"))?;
     let version = fs::metadata(&module_path).and_then(|m| m.modified()).map_err(|e| format!("{path}: {e}"))?;
     let mut modules = runner.modules.lock().unwrap_or_else(|p| p.into_inner());
-    if let Some((at, module)) = modules.get(&module_path)
-        && *at == version
+    if let Some(loaded) = modules.get_mut(&module_path)
+        && loaded.version == version
     {
-        return Ok((module_path, version, module.clone()));
+        loaded.used = Instant::now();
+        return Ok((module_path, version, loaded.module.clone()));
     }
     let started = Instant::now();
     let precompiled = module_path.extension().is_some_and(|extension| extension == "cwasm");
@@ -351,7 +483,7 @@ fn module_of(runner: &Runner, path: &str) -> Result<(PathBuf, SystemTime, Module
     }
     .map_err(|e| format!("{path}: {e}"))?;
     crate::logging::info(if precompiled { "wasm: loaded" } else { "wasm: compiled" }, &[("module", Value::from(path.to_string())), ("duration_ms", Value::from(started.elapsed().as_millis() as u64))]);
-    modules.insert(module_path.clone(), (version, module.clone()));
+    modules.insert(module_path.clone(), Loaded { version, module: module.clone(), used: Instant::now() });
     Ok((module_path, version, module))
 }
 
@@ -388,18 +520,62 @@ pub fn migrate(module: &str, data: &str, http: Vec<String>, runtime: tokio::runt
     Ok(())
 }
 
-/// Answers `asked` with its module, on its directory. Blocks: run it on a thread for blocking work.
+/// A space's instance, taken for one request: given back when it is done (`keep`), or, when it
+/// isn't (a trap, a start that failed, a panic), its slot freed with no instance, so the next
+/// request starts one.
+struct Taken<'a> {
+    runner: &'a Runner,
+    key: (PathBuf, PathBuf),
+    kept: Option<Instance>,
+}
+
+impl Taken<'_> {
+    fn keep(mut self, instance: Instance) {
+        self.kept = Some(instance);
+    }
+}
+
+impl Drop for Taken<'_> {
+    fn drop(&mut self) {
+        let mut slots = self.runner.slots.lock().unwrap_or_else(|p| p.into_inner());
+        if let Some(slot) = slots.get_mut(&self.key) {
+            slot.instance = self.kept.take();
+            slot.busy = false;
+            slot.used = Instant::now();
+        }
+        drop(slots);
+        self.runner.freed.notify_all();
+    }
+}
+
+/// Takes the space's instance for a request: at once if it is free (none yet, `None`, or the idle
+/// one, unless it runs an older build of the module), else after waiting for it, up to `wait`.
+fn take(runner: &Runner, key: (PathBuf, PathBuf), version: SystemTime) -> Result<(Taken<'_>, Option<Instance>), Refused> {
+    let deadline = Instant::now() + runner.settings.wait;
+    let mut slots = runner.slots.lock().unwrap_or_else(|p| p.into_inner());
+    loop {
+        let slot = slots.entry(key.clone()).or_insert_with(|| Slot { instance: None, busy: false, used: Instant::now() });
+        if !slot.busy {
+            slot.busy = true;
+            let kept = slot.instance.take().filter(|instance| instance.version == version);
+            drop(slots);
+            return Ok((Taken { runner, key, kept: None }, kept));
+        }
+        let now = Instant::now();
+        if now >= deadline {
+            return Err(Refused::Busy);
+        }
+        slots = runner.freed.wait_timeout(slots, deadline - now).unwrap_or_else(|p| p.into_inner()).0;
+    }
+}
+
+/// Answers `asked` with its module, on its directory, in the space's one instance. Blocks: run it
+/// on a thread for blocking work.
 pub fn respond(asked: Asked, runtime: tokio::runtime::Handle) -> Result<Answered, Refused> {
     let runner = RUNNER.as_ref().map_err(|why| Refused::Failed(why.clone()))?;
     let (module_path, version, module) = module_of(runner, &asked.module).map_err(Refused::Failed)?;
     let (data_path, project) = project_of(runner, &asked.data).map_err(Refused::Failed)?;
-    let key = (module_path, data_path);
-    let kept = {
-        let mut idle = runner.idle.lock().unwrap_or_else(|p| p.into_inner());
-        let list = idle.entry(key.clone()).or_default();
-        list.retain(|instance| instance.version == version);
-        list.pop()
-    };
+    let (taken, kept) = take(runner, (module_path, data_path), version)?;
     let mut instance = match kept {
         Some(instance) => instance,
         None => start(runner, &module, version, project, &asked, runtime)?,
@@ -407,11 +583,7 @@ pub fn respond(asked: Asked, runtime: tokio::runtime::Handle) -> Result<Answered
     instance.store.data_mut().http = asked.http.clone();
     match instance.request(&asked) {
         Ok(answer) => {
-            let mut idle = runner.idle.lock().unwrap_or_else(|p| p.into_inner());
-            let list = idle.entry(key).or_default();
-            if list.len() < IDLE_EACH {
-                list.push(instance);
-            }
+            taken.keep(instance);
             answer.map_err(Refused::Failed)
         }
         // A trap: the instance is done (its locks are given back as it goes).
@@ -436,7 +608,7 @@ fn instantiate(runner: &Runner, module: &Module, version: SystemTime, project: A
         module: name.to_string(),
         who: NEXT_HOLDER.fetch_add(1, Ordering::Relaxed),
         held: NONE,
-        limits: StoreLimitsBuilder::new().memory_size(MEMORY_CAP).instances(1).build(),
+        limits: StoreLimitsBuilder::new().memory_size(runner.settings.memory).instances(1).build(),
         http,
         http_body: Vec::new(),
         runtime,
