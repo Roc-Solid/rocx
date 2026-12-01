@@ -706,10 +706,17 @@ glue:
 
 # Fails when the glue the repository holds isn't what the headers make now (a header changed without
 # `just glue`, or the pin moved): `just glue`, then any difference in the three files, listed. CI
-# runs it after `just check`. It writes the glue it compares, as `just glue` does.
-glue-check: glue
+# runs it after `just check`. It writes the glue it compares, as `just glue` does; a file that comes
+# out the same keeps the time it had, so the hosts and bin/rocx aren't built again after it.
+glue-check:
     #!/usr/bin/env bash
     set -euo pipefail
+    files="server/host/src/roc_platform_abi.rs cli/host/src/roc_platform_abi.rs engine/src/roc_platform_abi.rs"
+    was="$(mktemp -d)"
+    trap 'rm -rf "$was"' EXIT
+    for f in $files; do mkdir -p "$was/$(dirname "$f")"; cp -p "$f" "$was/$f"; done
+    just glue
+    for f in $files; do if cmp -s "$f" "$was/$f"; then touch -r "$was/$f" "$f"; fi; done
     if [ -n "$(git status --porcelain -- '*roc_platform_abi.rs')" ]; then
         git status --short -- '*roc_platform_abi.rs' >&2
         git diff --stat -- '*roc_platform_abi.rs' >&2
