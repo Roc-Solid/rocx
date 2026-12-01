@@ -24,6 +24,47 @@ const has = (ref) => spawnSync("git", ["cat-file", "-e", `${ref}^{commit}`], { c
 const missing = [FROM, TO].filter((ref) => !has(ref));
 const skip = missing.length > 0 && !process.env.CI && `this clone has no ${missing.join(" and no ")} (git fetch --tags, or a clone with its history)`;
 
+/** Stands in for an interpolation in a message read from Retired.roc. */
+const HOLE = "\u0000";
+
+/** `line` with each `${…}` inside a string literal replaced by HOLE, its inner strings and braces
+ * skipped, so the literals around it read as one string. */
+function interpolationsOut(line) {
+	let out = "";
+	let inString = false;
+	for (let i = 0; i < line.length; i++) {
+		const c = line[i];
+		if (inString && c === "\\") { out += c + (line[i + 1] ?? ""); i++; continue; }
+		if (c === '"') { inString = !inString; out += c; continue; }
+		if (inString && c === "$" && line[i + 1] === "{") {
+			let depth = 0;
+			let quoted = false;
+			for (i += 1; i < line.length; i++) {
+				const d = line[i];
+				if (quoted) { if (d === "\\") i++; else if (d === '"') quoted = false; continue; }
+				if (d === '"') quoted = true;
+				else if (d === "{") depth++;
+				else if (d === "}" && --depth === 0) break;
+			}
+			out += HOLE;
+			continue;
+		}
+		out += c;
+	}
+	return out;
+}
+
+/** Whether `parts` are in `line`, in order. */
+function inOrder(line, parts) {
+	let at = 0;
+	for (const part of parts) {
+		const found = line.indexOf(part, at);
+		if (found < 0) return false;
+		at = found + part.length;
+	}
+	return true;
+}
+
 const notes = (...args) => spawnSync(rocxBinary(), ["release-notes", ...args], { cwd: root, encoding: "utf8" });
 
 /** The sentence every release's notes start with, and all they said before D-187. */
@@ -60,12 +101,20 @@ test("up to HEAD: every message today's Retired.roc has (a rule's, which cites a
 	const messages = readFileSync(join(root, "rocx-cli", "Retired.roc"), "utf8")
 		.split("\n")
 		.filter((line) => !/^\s*(expect|#)/.test(line))
+		.map(interpolationsOut)
 		.flatMap((line) => [...line.matchAll(/(?:(\w+)\s*:\s*)?"((?:[^"\\]|\\.)*)"/g)].map(([, label, text]) => ({ label, text: text.replace(/\\(.)/g, "$1") })))
 		// Its rules' messages, not what its list of refusals raised elsewhere says of each (D-188).
 		.filter(({ label, text }) => /\(D-\d/.test(text) && !["what", "refused", "file", "since"].includes(label))
 		.map(({ text }) => text);
 	assert.ok(messages.length > 0, "Retired.roc's messages, as this test reads them");
-	for (const message of messages) assert.ok(ran.stdout.includes(`\n- ${markdown(message)}\n`), `in the notes: ${message}`);
+	const lines = ran.stdout.split("\n");
+	for (const message of messages) {
+		// A message made with interpolations is in the notes with each one written as a stand-in
+		// (… or ‹name›): its text between them is, in order, on one line.
+		const parts = message.split(HOLE).map(markdown);
+		const found = parts.length === 1 ? lines.includes(`- ${parts[0]}`) : lines.some((line) => line.startsWith("- ") && inOrder(line, parts));
+		assert.ok(found, `in the notes: ${message}`);
+	}
 });
 
 test("with no release before it (an empty --from: the first), the sentence that says how to install it, alone", () => {
