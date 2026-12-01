@@ -78,6 +78,30 @@ const asked = (page) => page.eval("performance.getEntriesByType('resource').map(
 
 const text = (page, selector) => page.eval(`document.querySelector(${JSON.stringify(selector)}).textContent.trim()`);
 
+/** Where the tree the site was built from is, as git says it, read here apart from rocx (D-187): the
+ * release it is or comes after (`git describe` of the nearest release tag), how many commits after
+ * it, and the decisions made since (DECISIONS.md's headings at HEAD that the release's hasn't);
+ * `release` null when git can't say (no history, no tags). */
+function treePlace() {
+	const git = (...args) => spawnSync("git", args, { cwd: root, encoding: "utf8", maxBuffer: 1 << 26 });
+	const described = git("describe", "--tags", "--long", "--match", "v[0-9]*", "HEAD");
+	const found = described.status === 0 && /^v(.+)-(\d+)-g[0-9a-f]+$/.exec(described.stdout.trim());
+	if (!found) return { release: null, after: 0, decisions: 0 };
+	const headings = (ref) => new Set(git("show", `${ref}:DECISIONS.md`).stdout.match(/^## D-\d+ /gm));
+	const before = headings(`v${found[1]}`);
+	return { release: found[1], after: Number(found[2]), decisions: [...headings("HEAD")].filter((heading) => !before.has(heading)).length };
+}
+
+/** What the bar says of `place` (rocx-cli/Notes.roc's stamp). */
+function stampOf({ release, after }) {
+	if (release === null) return "version unknown";
+	if (after === 0) return `rocx ${release}`;
+	return `master, ${after} ${after === 1 ? "change" : "changes"} after ${release}`;
+}
+
+/** The stamp's link in a page's HTML, under `base`: its text, or null when there is none. */
+const stampIn = (html, base = "/") => new RegExp(`<a class="version[ "][^>]*href="${base}changes"[^>]*>(?:<!--[^>]*-->)*([^<]*)<`).exec(html)?.[1] ?? null;
+
 /**
  * In every document a tab loads, before the page's own scripts: strict, the runtime noted as it
  * wakes, and a snapshot of the page as each navigation in place (D-040) leaves it, taken as
@@ -1241,6 +1265,26 @@ eachEngine("the site in a browser", { skip, parallel: true }, (engine) => {
 		await tab.close();
 	});
 
+	test("the bar says which rocx these docs describe (a release, or how many changes after one, D-187), and its link is the page of what changed since; a phone's bar has no room for it", async () => {
+		const place = treePlace();
+		const tab = await open("/");
+		await tab.setViewport({ width: 1280, height: 800 });
+		const stamp = () => tab.eval("(() => { const link = document.querySelector('body > header.topbar .version'); return { text: link.textContent.trim(), href: link.getAttribute('href'), shown: link.getClientRects().length > 0 }; })()");
+		assert.deepEqual(await stamp(), { text: stampOf(place), href: "/changes", shown: true });
+		await tab.click("body > header.topbar .version");
+		await tab.wait(`location.pathname === "/changes" && document.title === "Changes · Roc Solid"`);
+		if (place.release !== null && place.after > 0) {
+			assert.equal(await text(tab, "main h1"), `What changed since rocx ${place.release}`);
+			assert.equal(await tab.eval("document.querySelectorAll('main a[href*=\"/DECISIONS.md?plain=1#L\"]').length"), place.decisions, "each decision made since, linked to its line");
+			assert.ok((await tab.eval("[...document.querySelectorAll('main ul.changes li')].map((li) => li.textContent)")).some((said) => /\(D-\d+/.test(said)), "what to write instead, as rocx says it");
+		}
+		await tab.setViewport({ width: 600, height: 900 });
+		assert.equal((await stamp()).shown, false);
+		assert.deepEqual(tab.errors, []);
+		assert.deepEqual(tab.console, []);
+		await tab.close();
+	});
+
 	test("sqlite-vs-turso's results: a run count or the switch changes the table where the reader is, the page not taken back to the table's top (each input inside its label, in the bar that stays in sight)", async () => {
 		const tab = await open("/examples/sqlite-vs-turso");
 		await tab.setViewport({ width: 1280, height: 800 });
@@ -1632,6 +1676,9 @@ test("the static build is every page as the server answers it, and what the page
 	for (const asset of ["rocx/start.js", "rocx/app.wasm", "site.js"]) {
 		assert.ok(readFileSync(join(dir, asset)).length > 0, asset);
 	}
+	// Which rocx the copy describes, in its pages as they were rendered (D-187), and the page it leads to.
+	assert.equal(stampIn(readFileSync(join(dir, "index.html"), "utf8")), stampOf(treePlace()));
+	assert.match(readFileSync(join(dir, "changes", "index.html"), "utf8"), /<h1[ >]/, "the page of changes, as a file");
 	// The app's stylesheet, at the URL every page links: as the server answers it, which says the
 	// browser may keep it for good (its name changes with it); start.js, named by nothing, it doesn't.
 	const styles = await fetch(`${site.url}/rocx/${sheet}`);
@@ -1769,6 +1816,7 @@ describe("the static build for GitHub Pages", { skip }, () => {
 		}
 		const styles = await fetch(`${pages.url}/rocx/rocx/${sheet}`);
 		assert.deepEqual([styles.status, styles.headers.get("content-type")], [200, "text/css"], "the app's stylesheet, at the URL the pages link");
+		assert.equal(stampIn(readFileSync(join(files, "index.html"), "utf8"), "/rocx/"), stampOf(treePlace()), "the bar's version, its link under the base");
 		assert.equal(JSON.parse(readFileSync(join(files, "openapi.json"), "utf8")).openapi.slice(0, 2), "3.");
 	});
 

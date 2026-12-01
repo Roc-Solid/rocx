@@ -2,10 +2,11 @@
 # or by hand (workflow_dispatch) as a dry run that builds and tests everything and publishes
 # nothing. What is built per target (`just release-hosts`) on Linux (arm64musl and x64musl, cross,
 # and host.wasm) and on a Mac (arm64mac); then the archives (`just release-compilers`, `just
-# release-pack`); then each installed from them and checked (`release/test-install.sh`) on macOS
+# release-pack`) and the release's notes (`rocx release-notes`, D-187: what changed since the
+# release before); then each archive installed and checked (`release/test-install.sh`) on macOS
 # and in bare Alpine on arm64 and x86_64, with curl, xz and tar alone; then, on a tag, the GitHub
-# release (a full one: releases/latest/download/install.sh skips pre-releases) and the
-# nix/release.json that names it, committed to master. A tag's commit must have a CI run that
+# release with those notes (a full one: releases/latest/download/install.sh skips pre-releases) and
+# the nix/release.json that names it, committed to master. A tag's commit must have a CI run that
 # passed (the `version` job checks, before anything is built).
 name: Release
 
@@ -98,7 +99,7 @@ jobs:
 
   # The archives, SHA256SUMS, install.sh and nix/release.json, from the hosts above and the
   # fork's compilers its pins name. The toolchain is for NOTICES (the crates' licenses, musl's,
-  # Zig's, Roc's).
+  # Zig's, Roc's) and for the notes, which are made from the history since the release before.
   pack:
     name: pack
     needs: [version, hosts-linux, hosts-macos]
@@ -106,6 +107,8 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
       - uses: ./.github/actions/setup
       - uses: actions/download-artifact@v8
         with:
@@ -114,12 +117,25 @@ jobs:
           merge-multiple: true
       - run: just release-compilers
       - run: just release-pack ${{ needs.version.outputs.version }} --targets macos_arm64,linux_arm64,linux_x86_64
+      # The release's notes (D-187): what an app may still have that rocx refuses now, with what to
+      # write instead, and the decisions made, since the release before (the tag nearest before this
+      # one); with none before, the sentence that says how to install it. A dry run makes the notes
+      # this commit would have, and the job's summary shows them.
+      - name: The release's notes
+        env:
+          VERSION: ${{ needs.version.outputs.version }}
+        run: |
+          if [ "$GITHUB_REF_TYPE" = tag ]; then to=$GITHUB_REF_NAME; else to=HEAD; fi
+          from=$(git describe --tags --abbrev=0 --match 'v[0-9]*' "$to^" 2>/dev/null || true)
+          bin/rocx release-notes --version "$VERSION" --from "$from" --to "$to" > release/out/notes.md
+          cat release/out/notes.md >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v7
         with:
           name: release
           path: |
             release/out/dist/
             release/out/nix/release.json
+            release/out/notes.md
           retention-days: 30
 
   # Each archive installed by install.sh from the job's own files, as a user installs it, and
@@ -186,7 +202,7 @@ jobs:
             --verify-tag \
             --latest \
             --title "rocx $VERSION" \
-            --notes "Roc Solid's rocx $VERSION. Install: \`curl -fsSL https://github.com/Roc-Solid/rocx/releases/latest/download/install.sh | sh\` (this version: \`| sh -s -- $VERSION\`). The archives' SHA-256s are in SHA256SUMS and in install.sh."
+            --notes-file release/out/notes.md
       - name: nix/release.json
         env:
           VERSION: ${{ needs.version.outputs.version }}

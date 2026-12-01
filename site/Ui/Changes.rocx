@@ -1,0 +1,100 @@
+import pf.Html
+import Heading
+import PageHero
+import ../Generated/Paths
+
+## What changed since the last release (D-187), for the page of changes: which version the docs
+## describe (`release`, and `after` commits after it; `release` "" when git couldn't say), that
+## release's notes (`notes`) and the commits since (`compare`), on GitHub; and after a release, what an
+## app may still have from it that rocx refuses now (`gone`, each with what to write instead) and the
+## decisions made since (`decisions`, each linked to its heading in DECISIONS.md), as the next
+## release's notes will say them (rocx-cli/Notes.roc).
+Changes := [].{
+	view : { release : Str, after : U64, notes : Str, compare : Str, gone : List(Str), decisions : List({ id : Str, title : Str, url : Str }) } -> Html
+	view = |{ release, after, notes, compare, gone, decisions }|
+		if (release == "")
+			<PageHero eyebrow="Changes" title="A copy of the docs whose version isn't known">
+				This copy of the site was built where git couldn't say which version of Roc Solid it is (a
+				checkout without its history or its tags). Each release's notes, with what it changed and the
+				decisions it made, are on <a href="https://github.com/Roc-Solid/rocx/releases">GitHub</a>.
+			</PageHero>
+		else if (after == 0)
+			<PageHero eyebrow="Changes" title={"These docs are rocx ${release}"}>
+				This site was built from the release itself, so nothing has changed since it. Its notes, with
+				what it changed and the decisions it made, are on <a href={notes}>GitHub</a>.
+			</PageHero>
+		else
+			<>
+				<PageHero eyebrow="Changes" title={"What changed since rocx ${release}"}>
+					These docs describe Roc Solid's master, {if (after == 1) "a commit" else "${after.to_str()} commits"} after
+					rocx {release}, the latest release (<a href={notes}>its notes</a>). An app builds with the release
+					its <code>.rocx-version</code> names, and its <code>.rocx/</code> folder has that release's
+					READMEs. Below is what those commits change for an app, as the next release's notes will say it.
+				</PageHero>
+				<Heading id="gone">What to write instead</Heading>
+				{if (gone.is_empty())
+					<p>Nothing an app writes was taken away.</p>
+				else
+					<>
+						<p>
+							What an app written for {release} may still have that rocx refuses now, each as rocx says it,
+							with what to write instead. <code>rocx check</code> says each where the app has it.
+						</p>
+						<ul class="changes">{...gone.map(|said| <li>{said}</li>)}</ul>
+					</>}
+				<Heading id="decisions">Decisions</Heading>
+				{if (decisions.is_empty())
+					<p>No decisions were made.</p>
+				else
+					<>
+						<p>
+							The decisions made since, each in <code>DECISIONS.md</code> with its context, the options
+							weighed and why (on GitHub, as these docs' commit has it; every release's archive has the
+							file as that release has it).
+						</p>
+						<ul class="changes">{...decisions.map(decision_view)}</ul>
+					</>}
+				<p>Every commit since the release is on <a href={compare}>GitHub</a>.</p>
+				<Heading id="upgrading">Moving an app on</Heading>
+				<p>
+					<code>rocx upgrade</code> moves an app onto the latest release and says where its notes are;
+					then <code>rocx check --fix</code> makes the moves off what is gone that are mechanical, and names
+					the rest at its lines, with what to write instead (<a href={"${Paths.tooling}#upgrading"}>upgrading</a>).
+				</p>
+			</>
+
+	<story name="After a release">
+		<Changes
+			release="2026.11.29"
+			after={114}
+			notes="#"
+			compare="#"
+			gone={["Log.line! is gone (D-170): Log.info!(message, {})", "<For> is gone (D-071): write a hole's .map, a row per key, kept as the list changes"]}
+			decisions={[{ id: "D-170", title: "The server platform, trimmed: the API before `fetch!` gone", url: "#" }, { id: "D-187", title: "Docs that say which version they describe", url: "#" }]}
+		/>
+	</story>
+
+	<story name="After a release, nothing taken away">
+		<Changes release="2026.11.29" after={1} notes="#" compare="#" gone={[]} decisions={[]} />
+	</story>
+
+	<story name="A release">
+		<Changes release="2026.11.29" after={0} notes="#" compare="" gone={[]} decisions={[]} />
+	</story>
+
+	<story name="A version that isn't known">
+		<Changes release="" after={0} notes="" compare="" gone={[]} decisions={[]} />
+	</story>
+
+	<style>
+		/* Each change a line of its own, apart enough to read one at a time. */
+		.changes li + li {
+			margin-top: var(--space-2);
+		}
+	</style>
+}
+
+## A decision: its number, linked to it, and its title, what is in backticks as code.
+decision_view : { id : Str, title : Str, url : Str } -> Html
+decision_view = |decision|
+	<li><a href={decision.url}>{decision.id}</a> {...decision.title.split_on("`").map_with_index(|piece, i| if (i % 2 == 1) <code>{piece}</code> else Html.text(piece))}</li>

@@ -38,7 +38,10 @@ its own, `cli/` (files, commands, a watched tree, a local GET, a WebSocket; its 
 `Transpile.roc` is the `.rocx` transpiler; `Routes.roc` turns `routes/` into modules; `Dev.roc`
 is `rocx dev` and `rocx check` (`CheckSql.roc` its `--sql`, `Fix.roc` its `--fix`, which makes
 `Retired.roc`'s rewrites); `Release.roc`, `Static.roc` and
-`Image.roc` are `rocx build`'s three outputs; `Hosts.roc` builds the hosts and finds the compiler.
+`Image.roc` are `rocx build`'s three outputs; `Hosts.roc` builds the hosts and finds the compiler;
+`Notes.roc` makes a release's notes from what changed since the release before (`rocx
+release-notes`, which the release workflow runs), and the docs site's stamp of the version it
+describes (D-187).
 In a clone, `rocx self-build` rebuilds `bin/rocx` when its Roc changed, and builds each host for
 the Justfile, the release and the JavaScript (`--host server|web|cli`; `server/build.mjs` runs it):
 `Hosts.roc` is the one implementation of those builds. An app made by `rocx new`
@@ -243,6 +246,7 @@ post, a `<NoHydration>`'s parts, a page that reads a value outside its markup.
 | A package | `packages/<name>/`: its README, PROPOSALS.md and docs page |
 | `rocx` commands, builds, hosts | `rocx-cli/main.roc`, `Dev.roc`, `Release.roc`, `Static.roc`, `Hosts.roc`; `cli/` |
 | The docs site | `site/`; README.md's "The docs site" |
+| A release, and its notes | `.github/workflows/release.yml`, `release/`, `rocx-cli/Notes.roc`; README.md's "Tests" |
 | Tests | README.md's "Tests" says which suite covers what |
 
 ## Which decisions hold
@@ -438,6 +442,7 @@ spike's record, behind D-158, is `spike/one-runtime/REPORT.md` and `MERGE.md`.
 - D-174 The hosts and rocx are built by rocx alone; server/platform's copies of web/platform's modules aren't committed
 - D-178 Each decision says whether it holds: one Status line, and an index made from them
 - D-179 The pin moves to `rocx-fixes-8`: two checker fixes that attributes picked by type need
+- D-187 Docs that say which version they describe, and release notes made from what changed
 - D-188 What refuses a removed API goes two releases after it first shipped: each entry says the day it was added
 - D-189 The Rust is formatted by rustfmt, and the lints check it
 - D-190 `rocx check --fix`: the mechanical moves off a removed API, made in place

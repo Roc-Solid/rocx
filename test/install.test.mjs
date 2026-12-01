@@ -350,9 +350,12 @@ test("rocx upgrade: a version installed and made the default; an app moved onto 
 	assert.equal(readlinkSync(join(home, "current")), join("versions", OTHER));
 	assert.equal(readFileSync(join(app, ".rocx-version"), "utf8"), `${OTHER}\n`);
 	assert.equal(real(join(app, ".rocx")), real(join(home, "versions", OTHER)));
+	// Moved to a newer version: where the notes of the releases it moved past are (D-187).
+	assert.match(upgraded.said, /rocx upgrade: what changed after rocx 2026\.11\.25, and what to write instead, is in the notes of each release since: https:\/\/github\.com\/Roc-Solid\/rocx\/releases \(2026\.11\.26's: https:\/\/github\.com\/Roc-Solid\/rocx\/releases\/tag\/v2026\.11\.26\)/);
 	// Back to one installed already: no download (no ROCX_RELEASES), current moved.
 	const back = bare(rocx, ["upgrade", VERSION], { cwd: app, env: { ROCX_HOME: home } });
 	assert.equal(back.code, 0, back.said);
+	assert.doesNotMatch(back.said, /notes/, "an older version: no notes to read");
 	assert.equal(readlinkSync(join(home, "current")), join("versions", VERSION));
 	assert.equal(readFileSync(join(app, ".rocx-version"), "utf8"), `${VERSION}\n`);
 	assert.equal(real(join(app, ".rocx")), real(release));
@@ -386,7 +389,7 @@ test("rocx new from an install: the template copied and filled in, its version p
 });
 
 test("an installed rocx refuses the commands that work on rocx itself", { skip }, () => {
-	for (const args of [["self-build"], ["site", "prepare"]]) {
+	for (const args of [["self-build"], ["site", "prepare"], ["release-notes", "--version", VERSION]]) {
 		const ran = bare(rocx, args);
 		assert.equal(ran.code, 2, ran.said);
 		assert.match(ran.said, /in a clone of its repo/);

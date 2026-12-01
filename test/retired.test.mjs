@@ -97,13 +97,13 @@ test("every refusal in the table is raised where it says, and every one rocx rai
 		assert.ok(text.includes(entry.refused), `${entry.where} raises no ${JSON.stringify(entry.refused)}`);
 	}
 	// A message that says a form is gone and which decision took it, anywhere but Retired.roc's
-	// rules, is one of the table's.
+	// rules, is one of the table's; an `expect`'s strings are samples (rocx-cli/Notes.roc's).
 	const unlisted = [];
 	for (const file of readdirSync(join(repo, "rocx-cli")).filter((name) => name.endsWith(".roc") && name !== "Retired.roc")) {
 		readFileSync(join(repo, "rocx-cli", file), "utf8")
 			.split("\n")
 			.forEach((line, i) => {
-				const message = /"[^"]*is gone[^"]*\(D-\d+/.test(line) && !line.trim().startsWith("#");
+				const message = /"[^"]*is gone[^"]*\(D-\d+/.test(line) && !line.trim().startsWith("#") && !line.trim().startsWith("expect");
 				if (message && !refusals.some((entry) => entry.where === file && line.includes(entry.refused))) unlisted.push(`${file}:${i + 1}: ${line.trim().slice(0, 100)}`);
 			});
 	}

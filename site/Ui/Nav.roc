@@ -13,7 +13,8 @@ Nav := [].{
 	Group : { name : Str, pages : List(Page) }
 	Section : { name : Str, home : Str, groups : List(Group) }
 
-	## rocx: the markup, pages and components, talking to the server, the tools.
+	## rocx: the markup, pages and components, talking to the server, the tools, and what changed
+	## since the last release.
 	rocx_docs : Section
 	rocx_docs = {
 		name: "rocx",
@@ -30,6 +31,7 @@ Nav := [].{
 					{ path: Paths.calls, label: "Talking to the server", blurb: "Endpoints, channels, events" },
 					{ path: Paths.safety, label: "Safety", blurb: "What can't reach the page, and why" },
 					{ path: Paths.tooling, label: "Tooling", blurb: "Build, check, test, and errors at your lines" },
+					{ path: Paths.changes, label: "Changes", blurb: "Since the last release, and what to write instead" },
 				],
 			},
 		],

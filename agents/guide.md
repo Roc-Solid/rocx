@@ -10,7 +10,10 @@ with. It says how an app is laid out, the rules that keep it working, and where 
   testing…): installing it, the settings it reads, the route files it wants and its main API, with
   a link to its page on the docs site (`/ecosystem/<name>`), which has the rest;
 - the platform's modules, `.rocx/server/platform/*.roc`: every function's comment says what it does;
-- the guide online, https://roc-solid.github.io/, for the latest version (this file is the app's).
+- `.rocx/DECISIONS.md`: why each API is as it is, by the numbers the READMEs cite (`D-170`);
+- the docs online, https://roc-solid.github.io/, which describe rocx's master, often ahead of the
+  app's version: the bar at the top says which (`rocx 2026.11.29`, or how many changes after it).
+  Where they and `.rocx/` disagree, `.rocx/` is right for this app.
 
 `rocx agents` writes a short block of these rules into the app's AGENTS.md, and rewrites it when
 rocx changes. Write the app's own notes outside that block.
@@ -52,6 +55,10 @@ rocx changes. Write the app's own notes outside that block.
   `--out` puts it elsewhere.
 - `rocx generate`: writes `Generated/` and the browser's copy without building, for editors.
 - `rocx agents`: rewrites the rocx block in AGENTS.md (this guide's summary).
+- `rocx upgrade [version]`: moves the app onto the latest release (or the one named), and says
+  where the notes of the releases it moved past are. Read them: each lists what it took away, with
+  what to write instead, and the decisions made. Then `rocx check --fix` (above), and `rocx agents`
+  when `rocx check` says the AGENTS.md block is the old version's. Commit `.rocx-version`.
 
 ## Routes
 

@@ -72,7 +72,11 @@ jobs:
       contents: read
       actions: read # master's last sizes
     steps:
+      # With its history and tags: the site's bar says which release it is, or how many changes after
+      # one (D-187), from git.
       - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
       - uses: ./.github/actions/setup
       - run: just site
       # What each the docs site's browser downloads (its wasm and start.js, raw and compressed), in the job's
@@ -104,7 +108,11 @@ jobs:
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 90
     steps:
+      # With its history and tags: the release notes' test reads a range of it, and the site's test
+      # the release the tree comes after (D-187).
       - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
       - uses: ./.github/actions/setup
         with:
           browsers: "true"

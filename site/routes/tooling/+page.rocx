@@ -10,10 +10,11 @@ import ../../Ui/TableWrap
 
 meta = {
 	title: "Tooling",
-	description: "The rocx command: new, dev, build (a release, an image, a static copy), generate, check (an app and its SQL), test, routes, fmt, agents, render and upgrade, as rocx help says them; compiler errors reported at your .rocx lines; editor support; stories; how an app is built for production.",
+	description: "The rocx command: new, dev, build (a release, an image, a static copy), generate, check (an app and its SQL), test, routes, fmt, agents, render and upgrade, as rocx help says them; compiler errors reported at your .rocx lines; editor support; stories; how an app is built for production; upgrading an app, and each release's notes.",
 	toc: [
 		{ id: "commands", label: "Commands" },
 		{ id: "errors", label: "Errors at your lines" },
+		{ id: "upgrading", label: "Upgrading an app" },
 		{ id: "editors", label: "In an editor" },
 		{ id: "stories", label: "Stories" },
 		{ id: "setup", label: "Building an app yourself" },
@@ -76,7 +77,17 @@ view! = |_|
 				</p>
 			</Callout>
 
-			<Heading id="upgrading">After an upgrade</Heading>
+			<Heading id="upgrading">Upgrading an app</Heading>
+			<p>
+				Roc Solid's releases are named by their date (<code>2026.11.29</code>). An app names the one it
+				builds with in <code>.rocx-version</code>, committed, so everyone who builds it gets the same, and
+				every command on the app runs that version, installed first if need be. <code>rocx upgrade</code>
+				moves the app onto the latest release (<code>rocx upgrade 2026.12.05</code>, onto that one), and
+				says where the notes of the releases it moved past are. Each release's notes, on
+				<a href="https://github.com/Roc-Solid/rocx/releases">GitHub</a>, are made from what changed since
+				the release before: what an app may still have that rocx refuses now, each with what to write
+				instead, then the decisions made, each linked to its entry in <code>DECISIONS.md</code>.
+			</p>
 			<p>
 				When a version of Roc Solid takes an API away, <code>rocx check</code> names each use of it at its
 				line, with what to write instead. <code>rocx check --fix</code> first makes the moves that are
@@ -93,7 +104,15 @@ view! = |_|
 			/>
 			<p>
 				A removed API's message stays for two releases after the first one without it, so move one
-				release at a time when you are further behind.
+				release at a time when you are further behind. <code>rocx check</code> also says when the app's
+				<code>AGENTS.md</code> block is another version's (<code>rocx agents</code> rewrites it).
+			</p>
+			<p>
+				These docs describe Roc Solid as its repository is now, which is often ahead of the latest
+				release: the bar at the top says which (<code>rocx 2026.11.29</code>, or how many changes after
+				it), and <a href={Paths.changes}>Changes</a> lists what those changes mean for an app. An app's
+				<code>.rocx/</code> folder has the READMEs and the <code>DECISIONS.md</code> of the version it
+				builds with.
 			</p>
 
 			<Heading id="editors">In an editor</Heading>
@@ -282,8 +301,9 @@ view! = |_|
 			<p>
 				<code>bin/rocx</code> also has commands for the repository's scripts: <code>rocx site dev</code>
 				and <code>rocx site prepare</code> (this site), <code>rocx self-build</code> (rebuilds
-				<code>bin/rocx</code> when its Roc changed, and builds the hosts) and <code>rocx internal</code> (the tests' calls into
-				rocx's functions).
+				<code>bin/rocx</code> when its Roc changed, and builds the hosts), <code>rocx release-notes</code>
+				(a release's notes, from what changed since the release before) and <code>rocx internal</code> (the
+				tests' calls into rocx's functions).
 			</p>
 		</NoHydration>
 	</>

@@ -71,7 +71,8 @@ None known.
   ideas and questions waiting.
 - **The live docs site** (roc-solid.github.io) was last deployed on 2026-11-29, from eebfddd (the
   first release's): what lands after it isn't live until the next `just deploy-pages`, which waits
-  for the maintainer's go. Its js-framework-benchmark and echo numbers are from before D-158: they
+  for the maintainer's go. That includes the bar's version and the Changes page (D-187), which
+  README.md links to. Its js-framework-benchmark and echo numbers are from before D-158: they
   are measured again on a quiet machine, on the maintainer's word.
 - **The VS Code extension on the Marketplace**: needs a Marketplace account (the user's call); until
   then `just vscode-extension` installs it from a clone.
@@ -90,11 +91,6 @@ None known.
     `concurrent-sale` and `concurrent-sale-job` (a sale in one transaction, with its receipt job and
     without) aren't in `site/sqlite-vs-turso.json`, so the docs page doesn't show them: `just
     db-bench`.
-- **From the audit of 2026-11-30 (maintainability), one choice:**
-  - *Docs for a version.* The docs site is master's, and an app is on a release (`.rocx-version`).
-    Stamp the site with the version it documents, or keep a copy for each release under
-    `/v/<version>/`; and write a release's notes from what it removed (`Retired.roc`'s new rules,
-    DECISIONS's new titles) in place of the one fixed sentence (`release.yml`, "The GitHub release").
 
 ## Next work
 
@@ -428,6 +424,15 @@ None known.
 
 ### Docs and the site
 
+- **A copy of the docs for each release** (`/v/<version>/`), if it is ever wanted: D-187 chose one
+  site from master, stamped with its version, as an app's `.rocx/` has its own version's READMEs and
+  DECISIONS.md. It would change `just deploy-pages` to build each release's tree.
+- **The release notes read rocx's messages by their shape** (rocx-cli/Notes.roc): a rule's message
+  in `Retired.roc` (a string that cites a decision, but not what its list of refusals says of each),
+  one of `Transpile.roc` that cites one and says "gone" or "now", a `retired!(…)` call in
+  `main.roc`. A refusal raised elsewhere (`Routes.roc`, `BuildArgs.roc`), or a message that cites no
+  decision, isn't in the notes. `Retired.refusals` (D-188) names each refusal's file and its text,
+  so the notes could read every refusal through it, at the commits that have it.
 - **The docs' measured numbers from before D-158:** `site/example-apps.json` (each example's wasm
   and "the JavaScript beside it", runtime.js's) wants `just example-apps` again after the size work,
   and `site/js-framework-benchmark.json` the runner's run (above).

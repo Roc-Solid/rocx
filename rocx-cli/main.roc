@@ -31,6 +31,7 @@ import BuildArgs
 import Term
 import Retired
 import Fix
+import Notes
 
 main! = |args| {
 	words = args
@@ -76,6 +77,8 @@ main! = |args| {
 		Ok("site") if words.get(1) == Ok("dev") => SiteDev.run!(words.drop_first(2), home)
 		Ok("self-build") if !Hosts.is_clone!(home) => clone_only!("rocx self-build", home)
 		Ok("self-build") => Hosts.self_build!(home, words.drop_first(1))
+		Ok("release-notes") if !Hosts.is_clone!(home) => clone_only!("rocx release-notes", home)
+		Ok("release-notes") => Notes.run!(home, words.drop_first(1))
 		Ok("qr") => retired!("rocx qr", "packages/qr's Qr.terminal(code) prints a code from Roc (rocx dev --android --lan still prints the server's)")
 		Ok("render") => Render.run!(words.drop_first(1))
 		Ok("fmt") if words.drop_first(1).any(|arg| arg != "--check") => fmt!(words.drop_first(1), home)

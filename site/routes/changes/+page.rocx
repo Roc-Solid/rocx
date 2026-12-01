@@ -1,0 +1,20 @@
+import pf.Html
+import ../../Ui/Changes
+import ../../Generated/Version
+
+## What changed since the last release (D-187): these docs describe the tree they were built from
+## (the bar says which: a release, or how many commits after one), and an app builds with the release
+## its `.rocx-version` names. After a release, what those commits change for an app, as the next
+## release's notes will say it (Generated/Version, which `rocx site prepare` writes from git).
+meta = {
+	title: "Changes",
+	description: "What changed in Roc Solid since its last release: what an app may still have that rocx refuses now, with what to write instead, and the decisions made since. Which version these docs describe, and how an app moves to a newer one.",
+	toc: if (Version.after == 0) [] else [{ id: "gone", label: "What to write instead" }, { id: "decisions", label: "Decisions" }, { id: "upgrading", label: "Moving an app on" }],
+}
+
+view! = |_|
+	<>
+		<NoHydration>
+			<Changes release={Version.release} after={Version.after} notes={Version.notes} compare={Version.compare} gone={Version.gone} decisions={Version.decisions} />
+		</NoHydration>
+	</>

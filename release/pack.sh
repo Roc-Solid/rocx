@@ -155,6 +155,8 @@ trap 'rm -rf "$tmp"' EXIT
 	git ls-files agents
 	echo server/README.md
 	echo web/README.md
+	# The decisions those READMEs and the packages' cite (D-nnn), as this version has them (D-187).
+	echo DECISIONS.md
 } > "$tmp/files"
 
 echo "release/pack.sh: NOTICES" >&2

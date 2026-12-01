@@ -77,7 +77,11 @@ curl -fsSL https://github.com/Roc-Solid/rocx/releases/latest/download/install.sh
 It checks each download's SHA-256, adds `~/.rocx/bin` to your shell's PATH (`sh -s --
 --no-modify-path` doesn't), and says how to remove it all (`rm -rf ~/.rocx`). With Nix: `nix profile install
 github:Roc-Solid/rocx`, or `nix run github:Roc-Solid/rocx -- new my-app`. The releases, each with its notes and checksums,
-are on [GitHub](https://github.com/Roc-Solid/rocx/releases); the first is 2026.11.29.
+are on [GitHub](https://github.com/Roc-Solid/rocx/releases); the first is 2026.11.29. A release's
+notes say what it took away, each with what to write instead, and the decisions made since the one
+before. The [docs site](https://roc-solid.github.io/) describes master, which is often ahead of the
+latest release: its bar says which (`rocx 2026.11.29`, or how many changes after it), and its
+[Changes](https://roc-solid.github.io/changes) page lists what those changes mean for an app (D-187).
 
 ### A new app
 
@@ -386,7 +390,7 @@ as Android's own views, with no WebView and no JavaScript: the same engine, unde
 
 | Where | What |
 |---|---|
-| `rocx-cli/` | rocx itself, in Roc on the CLI platform: the command (`main.roc`), the transpiler (`Transpile.roc`), scoped styles (`Styles.roc`), routing (`Routes.roc`), the build (`Build.roc`) and its warning when the browser's copy reaches server-only code (`ServerOnly.roc`), stories, error remapping (`Remap.roc`), `rocx fmt`, `rocx dev` (`Dev.roc`; `SiteDev.roc` for `just dev`), `rocx check --sql` (`CheckSql.roc`), `rocx check --fix` (`Fix.roc`, making the rewrites `Retired.roc` keeps beside its rules for removed APIs), `rocx build`'s release (`Release.roc`), image (`Image.roc`) and static copy (`Static.roc`), what a page loads made smaller for them (`Minify.roc`, `Shake.roc`), `rocx new` (`New.roc`), `rocx agents` (`Agents.roc`), `rocx render` (`Render.roc`), the help and the steps' look (`Help.roc`, `Term.roc`), versions and `rocx upgrade` (`Versions.roc`), the hosts and compiler it builds with (`Hosts.roc`), and the docs site's generated modules (`Site.roc`, `SiteSources.roc`, `SiteReference.roc`). Built into `bin/rocx`. `rocx-cli/rocx.mjs` lets the JavaScript tests call its functions by name (`rocx internal`) |
+| `rocx-cli/` | rocx itself, in Roc on the CLI platform: the command (`main.roc`), the transpiler (`Transpile.roc`), scoped styles (`Styles.roc`), routing (`Routes.roc`), the build (`Build.roc`) and its warning when the browser's copy reaches server-only code (`ServerOnly.roc`), stories, error remapping (`Remap.roc`), `rocx fmt`, `rocx dev` (`Dev.roc`; `SiteDev.roc` for `just dev`), `rocx check --sql` (`CheckSql.roc`), `rocx check --fix` (`Fix.roc`, making the rewrites `Retired.roc` keeps beside its rules for removed APIs), `rocx build`'s release (`Release.roc`), image (`Image.roc`) and static copy (`Static.roc`), what a page loads made smaller for them (`Minify.roc`, `Shake.roc`), `rocx new` (`New.roc`), `rocx agents` (`Agents.roc`), `rocx render` (`Render.roc`), the help and the steps' look (`Help.roc`, `Term.roc`), versions and `rocx upgrade` (`Versions.roc`), the hosts and compiler it builds with (`Hosts.roc`), a release's notes and the docs site's stamp of its version (`Notes.roc`), and the docs site's generated modules (`Site.roc`, `SiteSources.roc`, `SiteReference.roc`). Built into `bin/rocx`. `rocx-cli/rocx.mjs` lets the JavaScript tests call its functions by name (`rocx internal`) |
 | `cli/` | The command-line platform rocx runs on: its Roc modules (`cli/platform`: output, files, commands, a watched directory tree, signals, a GET of a local server, a WebSocket, and `Events.next!`, the one wait) and its Rust host (`cli/host`); see its README |
 | `agents/` | What rocx tells coding agents (D-108): `block.md`, the block `rocx agents` writes into an app's AGENTS.md, and `guide.md`, the guide it points at (`.rocx/agents/guide.md` in an app). Both ship with each version |
 | `server/` | The server platform: native Roc in a Rust host (tokio, hyper, Postgres or SQLite, plugins, channels, actors, `Kv`); see `server/README.md`. Its copies of web/platform's shared modules aren't committed: `just setup`, every recipe and every build write them |
@@ -420,7 +424,7 @@ as Android's own views, with no WebView and no JavaScript: the same engine, unde
 
 `site/` is a Roc Solid app and uses everything above. Its pages, in `site/routes`, are Roc Solid's
 front page (`/`) and four parts: rocx (`/rocx`, `/syntax`, `/components`, `/routing`, `/calls`,
-`/safety`, `/tooling`, `/showcase`), the platform (`/platform`, …), the ecosystem (`/ecosystem`, and a
+`/safety`, `/tooling`, `/changes`, `/showcase`), the platform (`/platform`, …), the ecosystem (`/ecosystem`, and a
 page for each package: `/ecosystem/charts`, …), and the examples (`/examples`, and a page for each
 app). `site/main.roc` is its program.
 
@@ -458,6 +462,11 @@ app). `site/main.roc` is its program.
   channel) says that no server answers.
 - **Under a path.** `node site/build.mjs --base=/rocx/` builds it for a host that serves it under a
   path, as a GitHub project site would: every URL in a page begins with it.
+- **Version.** The bar at the top says which version of rocx the site describes, from git as it is
+  built (`site/Generated/Version.roc`, which `rocx site prepare` writes): `rocx 2026.11.29` built
+  from a release's commit, `master, 114 changes after 2026.11.29` after one, `version unknown` without
+  the history and tags to say. It links to `/changes`: what those changes mean for an app, as the next
+  release's notes will say it (D-187).
 - **Publishing.** `just deploy-pages` publishes `just site`'s output to https://roc-solid.github.io/
   as the one commit of the `main` branch of Roc-Solid/roc-solid.github.io, force-pushed: `site/dist`
   alone, no source. It refuses a dev build, and any file that holds a private path.
@@ -516,7 +525,8 @@ just test
   (`benchmarks/measure/`) measures two trees side by side (downloads, render times,
   js-framework-benchmark).
 - `site/test/site.test.mjs` builds the docs site, starts its server, hydrates every page strictly and
-  uses every demo in a browser (the game with real keys). It compares every page the server renders
+  uses every demo in a browser (the game with real keys), and checks the version its bar says
+  against git. It compares every page the server renders
   with the site's browser half rendering it in Node (the same engine, in wasm), byte for byte
   outside its `<NoHydration>`s, both natively and as the files GitHub Pages serves.
 - `server/test/server.test.mjs` calls a small app on the server platform over HTTP: crashes and
@@ -544,6 +554,10 @@ just test
   `packages/<name>/example/test/*.test.mjs` git tracks, so a new package's tests run with it. A server
   they start (`startServer`) doesn't inherit `DATABASE_URL`: its database is the one the test gives
   it, so a SQLite app's tests pass with `DATABASE_URL` set as without.
+- `test/release-notes.test.mjs` holds `rocx release-notes` (a release's notes) to a range pinned at
+  both ends (v2026.11.29 to a later commit, `test/release-notes/`; `ROCX_RECORD=1` writes it again
+  after a change to the notes' shape), and today's `Retired.roc` to the notes up to HEAD. It needs the
+  repository's history and tags, which CI's checkout has; a clone without them skips it.
 - `templates/test/template.test.mjs` makes an app with `rocx new` (from `templates/app`), for
   each database (SQLite, Turso, and Postgres with `DATABASE_URL`), checks it (`rocx check`,
   `rocx check --sql`, `rocx test`), then builds and starts it and signs in as people do, in a
@@ -590,10 +604,15 @@ prints in `roc_fork_sha256_<platform>`.
 
 **Releases** (`.github/workflows/release.yml`) run on a tag a maintainer pushes, a date
 (`v2026.11.25`). It builds what each target needs (`just release-hosts`, on Linux and on a Mac),
-packs the archives with the fork's compilers (`just release-compilers`, `just release-pack`),
-installs each from them and takes a first app to signed in (`release/test-install.sh`) on macOS and
-in bare Alpine on arm64 and x86_64, then publishes the GitHub release and commits the
-`nix/release.json` the flake reads. Run by hand, it is a dry run that publishes nothing.
+packs the archives with the fork's compilers (`just release-compilers`, `just release-pack`; each
+archive has the platforms, the packages, their READMEs and `DECISIONS.md`, which they cite), and
+writes the release's notes (`bin/rocx release-notes --version <v> --from <the tag before> --to
+<the tag>`: what an app may still have that rocx refuses now, with what to write instead, and the
+decisions made since the release before). It installs each archive and takes a first app to signed
+in (`release/test-install.sh`) on macOS and in bare Alpine on arm64 and x86_64, then publishes the
+GitHub release with those notes and commits the `nix/release.json` the flake reads. Run by hand, it
+is a dry run that publishes nothing, and its pack job's summary shows the notes the commit would
+get.
 
 ## License
 

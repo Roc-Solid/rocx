@@ -210,10 +210,13 @@ rocx check --fix
 ```
 
 installs the newest version of Roc Solid, and writes it to `.rocx-version`. Commit that file: anyone
-who builds the app gets the same version. `rocx upgrade <version>` picks one. `rocx check --fix`
-then rewrites the app's code that uses what the new version removed, where the move is mechanical,
-and names the rest at its lines, with what to write. Then `rocx agents` brings the rocx block in
-`AGENTS.md` up to date (`rocx check` says when it isn't).
+who builds the app gets the same version. `rocx upgrade <version>` picks one. It says where the
+notes of the releases it moved past are: each lists what it took away, with what to write instead.
+`rocx check --fix` then rewrites the app's code that uses what the new version removed, where the
+move is mechanical, and names the rest at its lines, with what to write. Then `rocx agents` brings
+the rocx block in `AGENTS.md` up to date (`rocx check` says when it isn't). The docs at
+https://roc-solid.github.io/ describe Roc Solid's master, which can be ahead of your version: the
+bar at their top says which.
 
 ## More
 

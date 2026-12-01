@@ -3,12 +3,14 @@ import ../Generated/Paths
 import Logo
 
 ## The bar at the top of every page, in three columns: the site's mark and name, the parts of the
-## docs in the middle (the `current` one marked), and what the site is, in a line where there is
-## room. The side columns are as wide as each other, so the parts stay where they are from page to
-## page. On the front page (`landing`), whose top shows the name and the mark large, the bar leaves
-## them out, and the parts still don't move. It stays at the top as the page scrolls.
+## docs in the middle (the `current` one marked), and at the end what the site is, in a line where
+## there is room, and which version of rocx it documents (`stamp`: a release, or how many changes
+## after one, D-187), a small link to the page of what changed since. The side columns are as wide as
+## each other, so the parts stay where they are from page to page. On the front page (`landing`),
+## whose top shows the name and the mark large, the bar leaves them out, and the parts still don't
+## move. It stays at the top as the page scrolls; on a phone, the end has no room, and isn't shown.
 Topbar := [].{
-	view = |{ sections, current, landing }|
+	view = |{ sections, current, landing, stamp }|
 		<header class="topbar" class:landing={landing}>
 			{if (landing) <></> else <a class="brand" href={Paths.root} aria-label="Roc Solid, home"><Logo />Roc Solid</a>}
 			<nav class="sections" aria-label="Parts of the docs">
@@ -16,15 +18,20 @@ Topbar := [].{
 			</nav>
 			<div class="end">
 				<span class="tagline">Markup in Roc · pages on a native server · components in WebAssembly</span>
+				<a class="version" href={Paths.changes} title="The version these docs describe, and what changed since the last release">{stamp}</a>
 			</div>
 		</header>
 
 	<story name="In a part">
-		<Topbar sections={[{ name: "rocx", home: "#" }, { name: "Platform", home: "#" }, { name: "Ecosystem", home: "#" }]} current="Platform" landing={Bool.False} />
+		<Topbar sections={[{ name: "rocx", home: "#" }, { name: "Platform", home: "#" }, { name: "Ecosystem", home: "#" }]} current="Platform" landing={Bool.False} stamp="master, 114 changes after 2026.11.29" />
 	</story>
 
 	<story name="On the front page">
-		<Topbar sections={[{ name: "rocx", home: "#" }, { name: "Platform", home: "#" }, { name: "Ecosystem", home: "#" }]} current="" landing />
+		<Topbar sections={[{ name: "rocx", home: "#" }, { name: "Platform", home: "#" }, { name: "Ecosystem", home: "#" }]} current="" landing stamp="master, 114 changes after 2026.11.29" />
+	</story>
+
+	<story name="A release">
+		<Topbar sections={[{ name: "rocx", home: "#" }, { name: "Platform", home: "#" }, { name: "Ecosystem", home: "#" }]} current="rocx" landing={Bool.False} stamp="rocx 2026.11.29" />
 	</story>
 
 	<style>
@@ -110,6 +117,19 @@ Topbar := [].{
 			font-size: var(--size-sm);
 			white-space: nowrap;
 			text-overflow: ellipsis;
+		}
+
+		/* Which version the docs describe: a small line, lit only when pointed at. */
+		.version {
+			flex: none;
+			color: var(--text-faint);
+			font-size: var(--size-xs);
+			text-decoration: none;
+			white-space: nowrap;
+		}
+
+		.version:hover {
+			color: var(--text-muted);
 		}
 
 		/* The line, beside the parts in the middle, only where it fits whole. */

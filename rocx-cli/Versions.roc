@@ -2,7 +2,7 @@
 ## clone has none), which one an app wants (its `.rocx-version`, committed), the app's link to it
 ## (`.rocx`, gitignored, which its headers reach the platform and packages through), the version an
 ## app wants run in this one's place (installed first when it isn't, as rustup does), and `rocx
-## upgrade`.
+## upgrade`, which says where the notes of the releases an app moved past are (D-187).
 ##
 ## Installed versions are in `$ROCX_HOME` (else `~/.rocx`): `versions/<v>/`, `current` (a link to the
 ## default one) and `bin/rocx`. A release is installed by its own `install.sh`, from
@@ -15,6 +15,7 @@ import pf.File
 import pf.Stderr
 import pf.Stdout
 import Fs
+import Notes
 import Text
 
 Versions := [].{
@@ -252,7 +253,9 @@ Versions := [].{
 	## `rocx upgrade [<version>]` (the words after `upgrade`), from the rocx at `home`: the version
 	## (else the latest) installed, unless it is already, and made the default (`current`); in an app
 	## (a `.rocx-version` here), the app moved onto it: its `.rocx-version` written and its `.rocx`
-	## linked to it. A rocx from Nix refuses: Nix manages its versions.
+	## linked to it, and, moved to a newer one, where the notes of the releases it moved past are
+	## (`notes_said`), then what `rocx check --fix` does next. A rocx from Nix refuses: Nix manages its
+	## versions.
 	upgrade! : List(Str), Str => Try({}, [Exit(I32)])
 	upgrade! = |args, home| {
 		if args.len() > 1 or args.any(|arg| arg.starts_with("-")) {
@@ -303,7 +306,8 @@ Versions := [].{
 		_ = Stdout.line!("rocx upgrade: rocx ${version} is the default now (${at})")
 		dir = Fs.cwd!()
 		if File.exists!(Fs.join([dir, ".rocx-version"])) {
-			if Versions.wanted!(dir) != version {
+			was = Versions.wanted!(dir)
+			if was != version {
 				match Fs.write!(Fs.join([dir, ".rocx-version"]), "${version}\n") {
 					Ok({}) => {}
 					Err(_) => return Versions.failed!("rocx upgrade: can't write .rocx-version")
@@ -314,10 +318,26 @@ Versions := [].{
 				Err(Failed(why)) => return Versions.failed!(why)
 			}
 			_ = Stdout.line!("rocx upgrade: this app uses rocx ${version} (.rocx-version); commit it")
+			for line in Versions.notes_said(was, version) {
+				_ = Stdout.line!(line)
+			}
 			_ = Stdout.line!("rocx upgrade: next, rocx check --fix rewrites the app's code that uses what this version removed, where the move is mechanical, and says the rest")
 		}
 		Ok({})
 	}
+
+	## What `rocx upgrade` says of the releases an app moved past, from `was` to `now` (D-187): where
+	## their notes are (each release's page on GitHub, made from what changed since the release
+	## before). Nothing when it moved to an older version, or stayed.
+	notes_said : Str, Str -> List(Str)
+	notes_said = |was, now|
+		if was.is_empty() {
+			["rocx upgrade: rocx ${now}'s notes: ${Notes.release_page(now)}"]
+		} else if Text.order(now, was) == After {
+			["rocx upgrade: what changed after rocx ${was}, and what to write instead, is in the notes of each release since: ${Notes.repository}/releases (${now}'s: ${Notes.release_page(now)})"]
+		} else {
+			[]
+		}
 
 	## Says why, and fails (exit 1).
 	failed! : Str => Try(a, [Exit(I32)])
@@ -368,3 +388,9 @@ expect Versions.app_dir("build", ["--static", "--out", "site/dist", "site"]) == 
 
 expect Versions.compiler_name("Roc compiler version rocx-fork-a1714c98de\n") == "rocx-fork-a1714c98de"
 expect Versions.compiler_name("nightly") == "nightly"
+
+expect Versions.notes_said("2026.11.29", "2026.12.05") == ["rocx upgrade: what changed after rocx 2026.11.29, and what to write instead, is in the notes of each release since: https://github.com/Roc-Solid/rocx/releases (2026.12.05's: https://github.com/Roc-Solid/rocx/releases/tag/v2026.12.05)"]
+expect Versions.notes_said("2026.11.29", "2026.11.29.2").len() == 1
+expect Versions.notes_said("2026.12.05", "2026.11.29") == []
+expect Versions.notes_said("2026.12.05", "2026.12.05") == []
+expect Versions.notes_said("", "2026.12.05").first() == Ok("rocx upgrade: rocx 2026.12.05's notes: https://github.com/Roc-Solid/rocx/releases/tag/v2026.12.05")

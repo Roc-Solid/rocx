@@ -11875,6 +11875,92 @@ check.
 
 **Reversible:** yes: the limits are constants, and the busy refusal is one variant.
 
+## D-187 Docs that say which version they describe, and release notes made from what changed
+
+**Status.** Current (2026-12-01).
+
+**Context.** The docs site (https://roc-solid.github.io/) is built from master, and an app outside
+the repository builds with the release its `.rocx-version` names. Master moves fast past a release:
+in the day after 2026.11.29 came 114 commits and some thirty APIs removed or renamed (D-169 to
+D-183), while thirty of the packages' READMEs and the agents' block call the site "the reference".
+A reader on a release couldn't tell which version the site describes, and a release's notes were
+one fixed sentence (how to install it). The READMEs an archive ships cite decisions (`D-nnn`) some
+280 times, and DECISIONS.md wasn't in the archive. TODO.md had the choice waiting on the
+maintainer, who asked the agents to settle it themselves.
+
+**Options.**
+1. Stamp the site with the version it describes (one copy, from master, deployed as now), and make
+   each release's notes from what changed since the release before.
+2. A copy of the docs for each release under `/v/<version>/`, beside master's: the deploy builds
+   every release's tree, and the Pages site grows with each release.
+3. Docs only from the latest release's tag: what lands on master goes undocumented until the next
+   release.
+
+**Decision.** 1, settled by the agents on the maintainer's instruction.
+
+- The bar at the top of every page says which version the docs describe: `rocx 2026.11.29` when the
+  tree is the release's commit, `master, 114 changes after 2026.11.29` after it, `version unknown`
+  when git can't say (no history, no tags). It is a small link to `/changes`, at the bar's end, which
+  a phone's bar has no room for. `rocx site prepare` writes it into `site/Generated/Version.roc` from
+  `git describe --tags --long --match 'v[0-9]*'`, the nearest release tag. Not from
+  `nix/release.json`: the release workflow commits that after the tag, so at a tag's own commit it
+  names the release before (at v2026.11.29 it said `unreleased`). What git can't say never fails the
+  build.
+- `/changes` (Changes, in rocx's part, after Tooling): for a tree after a release, what the next
+  release's notes will say, from the same code; for a release, that nothing changed, and its notes.
+- `rocx release-notes [--version <v>] [--from <tag>] [--to <ref>]` (`rocx-cli/Notes.roc`, in a clone
+  only) writes a release's notes as Markdown: the sentence that says how to install it (all a
+  release said before), then "Removed or changed: what to write instead", then "Decisions". The
+  first list is every message the newer commit has and the older doesn't, read from rocx's own
+  sources at each commit: each rule's message in `Retired.roc` (a string that cites a decision, not
+  what its list of refusals says of each, D-188), each string of `Transpile.roc` that cites one and
+  says what is gone or what it is now, and each command `main.roc` says is gone. So the guide says what `rocx check` will say to the app. The second is
+  each `## D-nnn` heading DECISIONS.md gained, linked to its line at the newer commit
+  (`blob/<tag>/DECISIONS.md?plain=1#L<n>`): GitHub shows a file that large (840 KB) as its source,
+  where a heading has no anchor and a line does. With an empty `--from` (the first release), the
+  sentence alone.
+- The release workflow's pack job makes the notes, from a checkout with its history: the previous
+  tag is `git describe --tags --abbrev=0 --match 'v[0-9]*' "$to^"` (the `--match` because the
+  compiler's releases are tags too, `roc-fork-…`). It shows them in the job's summary, so a dry run
+  shows the notes its commit would get, and puts them in the `release` artifact, which the publish
+  job's `gh release create` takes as `--notes-file`.
+- Each archive has DECISIONS.md, so `.rocx/DECISIONS.md` holds what the shipped READMEs cite, as that
+  version has it. That was the smaller change: one line in `release/pack.sh`, where a line saying
+  where the decisions are would go in each of thirty-odd READMEs.
+- `rocx upgrade`, moving an app to a newer version, says where the notes of the releases it moved
+  past are (GitHub's list of releases, and the new version's page), before D-190's line on `rocx
+  check --fix`.
+
+```sh
+bin/rocx release-notes --version 2026.12.05 --from v2026.11.29 --to v2026.12.05 > notes.md
+```
+
+**Why.** One site from master is what the deploy already makes, and the stamp makes it say what it
+describes; the notes are where a reader on a release finds what moved, and an app's `.rocx/` has
+its own version's READMEs and decisions. Notes made from rocx's own refusals can't drift from the
+code. Option 2 doubles the deploy and multiplies the Pages site with every release, for docs an
+app's `.rocx/` already has at its version; option 3 leaves master's changes undocumented.
+
+**Costs.** The site describes master, so a reader on a release reads ahead of it, warned by the bar.
+The live site shows the stamp only from the next `just deploy-pages`. A removal no rocx message
+names (a type's shape changed, a field renamed that `Retired.roc` has no rule for) isn't in the
+notes' first list: the decisions' titles are where it shows. A message's interpolation is shown by
+its name (`‹name›?= is gone`), or as `…` when it is more than a name. The site's stamp says
+`master` for any tree after a release, a branch's too. CI's test and site jobs check out with their
+history (`fetch-depth: 0`) for the notes' test and the stamp.
+
+**Tests.** test/release-notes.test.mjs: v2026.11.29..07dd335, pinned at both ends, byte for byte
+against test/release-notes/v2026.11.29..07dd335.md, each decision's link at its heading's line, the
+same output twice; every message today's `Retired.roc` has, in the notes up to HEAD; an empty
+`--from`; a tag's version and links; what it refuses. Notes.roc's and Versions.roc's expects.
+site/test: the bar's version and its link to `/changes` in Chromium and in Gecko, at a laptop's
+width and gone on a phone's, the page's decisions counted against git's; in the static copy and the
+GitHub Pages copy (under `/rocx/`). test/install.test.mjs: `rocx upgrade`'s line on the notes, and
+an installed rocx refusing `release-notes`. release/test-install.sh checks DECISIONS.md is in the
+install.
+
+**Reversible:** yes: the stamp is a link in the bar, and the notes one step of the workflow.
+
 ## D-188 What refuses a removed API goes two releases after it first shipped: each entry says the day it was added
 
 **Status.** Current (2026-12-01).

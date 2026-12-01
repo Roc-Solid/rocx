@@ -5,8 +5,9 @@
 ## 1. site/Generated/PlatformReference.roc and CommandReference.roc (SiteReference: the platform's
 ##    `##` comments, and rocx help's pages), ExampleApps.roc (from
 ##    site/example-apps.json, which site/example-apps.mjs measures), DbBench.roc (from
-##    site/sqlite-vs-turso.json) and JsBench.roc (from site/js-framework-benchmark.json,
-##    benchmarks/jsframework/run.mjs's): before rocx build, which copies them into the browser's copy;
+##    site/sqlite-vs-turso.json), JsBench.roc (from site/js-framework-benchmark.json,
+##    benchmarks/jsframework/run.mjs's) and Version.roc (Notes, from git: the release the tree is or
+##    comes after, and what changed since): before rocx build, which copies them into the browser's copy;
 ## 2. rocx generate site --client site/build/client (with the stories, for a dev build), and its
 ##    hand-written Roc refused where it calls `Html.source_text`, as `rocx check` refuses an app's;
 ## 3. the server platform's copy of the modules both platforms have;
@@ -27,6 +28,7 @@ import Commands
 import Fs
 import Help
 import Hosts
+import Notes
 import SiteReference
 import SiteSources
 import Text
@@ -62,6 +64,9 @@ Site := [].{
 		Site.write_if_changed!(Fs.join([generated, "DbBench.roc"]), Site.db_bench_module(bench))
 		frameworks = Value.parse(Fs.read_or_empty!(Fs.join([root, "site", "js-framework-benchmark.json"]))) ?? Null
 		Site.write_if_changed!(Fs.join([generated, "JsBench.roc"]), Site.js_bench_module(frameworks))
+		# Which release the tree is, or how many commits after one, and what changed since (D-187):
+		# what the bar says, and the page of changes.
+		Site.write_if_changed!(Fs.join([generated, "Version.roc"]), Notes.site_module!(root))
 		# rocx build, in this process.
 		built = Build.build!(["site"], { client: Some("site/build/client"), cwd: root, dev, rocx: root })?
 		if !built.ok {

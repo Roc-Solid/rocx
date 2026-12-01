@@ -129,9 +129,9 @@ if [ -d "$installed/templates/app" ]; then
 else
 	fail "no templates/app in the install"
 fi
-# What an app's AGENTS.md points at, as .rocx/agents/guide.md (D-108), and the references the guide
-# points into.
-for doc in agents/block.md agents/guide.md server/README.md web/README.md; do
+# What an app's AGENTS.md points at, as .rocx/agents/guide.md (D-108), the references the guide
+# points into, and the decisions they cite (D-187).
+for doc in agents/block.md agents/guide.md server/README.md web/README.md DECISIONS.md; do
 	if [ -f "$installed/$doc" ]; then
 		pass "$doc in the install"
 	else

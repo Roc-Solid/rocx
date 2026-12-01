@@ -218,7 +218,7 @@ Help := [].{
 			name: "upgrade",
 			usage: ["rocx upgrade [version]"],
 			about: [
-				"Installs a version of rocx (the latest by default) into `~/.rocx` and makes it the default; in an app (a `.rocx-version` here), moves the app onto it: its `.rocx-version` and its `.rocx` link. Every command on an app runs the version the app names, installed first if need be, so a team shares one version through its repository. Then `rocx check --fix` moves the app's code off what the new version removed, where the move is mechanical, and says the rest. A rocx from Nix leaves upgrading to Nix.",
+				"Installs a version of rocx (the latest by default) into `~/.rocx` and makes it the default; in an app (a `.rocx-version` here), moves the app onto it: its `.rocx-version` and its `.rocx` link. Every command on an app runs the version the app names, installed first if need be, so a team shares one version through its repository. Moving an app to a newer version, it says where the notes of the releases it moved past are: what each took away, with what to write instead, and the decisions made. Then `rocx check --fix` moves the app's code off what the new version removed, where the move is mechanical, and says the rest. A rocx from Nix leaves upgrading to Nix.",
 			],
 			options: [],
 		},

@@ -12,6 +12,7 @@ import ../Ui/Frame
 import ../Ui/SkipLink
 import ../Generated/Paths
 import ../Generated/Styles
+import ../Generated/Version
 
 ## The document around every page: the bar, which goes from one part of the docs to the other,
 ## this part's pages, what is on this one, and the footer with what the build measured. `meta` is the
@@ -48,7 +49,7 @@ view! = |{ meta, children, .. }| {
 			</head>
 			<body>
 				<SkipLink />
-				{if (story!()) <></> else <Topbar sections={Nav.sections} current={current!()} landing={landing!()} />}
+				{if (story!()) <></> else <Topbar sections={Nav.sections} current={current!()} landing={landing!()} stamp={Version.stamp} />}
 				<Frame landing={landing!()}>
 					{if (landing!()) <></> else <Sidebar title={section!().name} groups={section!().groups} path={path!()} />}
 					<main id="content">
