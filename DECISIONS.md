@@ -10309,6 +10309,20 @@ into its HTTP cache as it comes and makes another GET of that URL wait until it 
 stream never is. Not the document's seeded answers, as first thought: those are let go of after
 the first flush. engine.js now fetches a stream with `cache: "no-store"`; the test runs in both.
 
+**Later (2026-12-01): the browser tests that still failed on CI's runners wait for what they
+check.** A frame-driven demo's test no longer counts its frames over a span (the charts' "more than
+3 in 150 ms" failed most of CI's runs, in both engines): it waits for frames to come, and for the
+runtime to want none (`frameWanted`). A chart glides when a frame is drawn between where it was and
+where it goes, which holds on any machine: a glide's first frame is 16.7 ms (`on_frame!`'s first), a
+fifth of the way (`Ease.share`), and only a later one of 80 ms or more goes the rest at once. "One
+run a frame" is the demo's frames against the page's animation frames, counted side by side. The
+others raced what comes later on a slower machine: a request at the test's server after the drop
+that showed it (the planner's `posted.at(-1)`), a 300 ms transition or glide looked at a few round
+trips after its click (the platform tests' pages now hold each one where it starts, paused until
+the test lets it go, and note each as it starts), the effects page's listen patching beside its
+timer, a poll of the page as a load replaced it. The navigation tests' hover rest grows with
+`ROCX_TIME_SCALE` as they said it did: they had changed `Engine.REST` after the runtime took it.
+
 ## D-167 A package's pages are a route tree the app mounts (`+mount.roc`), in a document of its own
 
 **Status.** Current (2026-11-29).

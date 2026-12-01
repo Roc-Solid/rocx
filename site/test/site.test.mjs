@@ -31,11 +31,6 @@ try {
 }
 const skip = (!hasRoc && "no roc (run `just setup`, or set ROC)") || (!hasRust() && "no Rust (run `just setup`)");
 
-/** A machine slower than the ones these are measured on says so by ROCX_TIME_SCALE (CI sets 3): the
- * spans the frame counts are taken over grow by as much (a demo draws fewer frames a second there,
- * Gecko's software rendering fewest). */
-const SCALE = Number(process.env.ROCX_TIME_SCALE) || 1;
-
 let dir;
 /** The site's server, for the tests that ask it over HTTP; each engine's browser tests start one of their own. */
 let site;
@@ -124,7 +119,8 @@ const NAVIGATED = `
 function tabs(browser, server) {
 	async function strictTab() {
 		const tab = await browser().page();
-		await tab.beforeEachDocument("window.rocxStrict = true;");
+		// The runtime, as start.js hands it to the page: whether it wants frames (`frameWanted`).
+		await tab.beforeEachDocument(`window.rocxStrict = true; document.addEventListener("rocx:ready", (event) => { window.runtime = event.detail.runtime; });`);
 		return tab;
 	}
 	async function open(path, url = server().url) {
@@ -457,7 +453,12 @@ eachEngine("the site in a browser", { skip, parallel: true }, (engine) => {
 		await page.wait("document.querySelector('[data-demo=planner] .refused') === null");
 		// The dentist doesn't move.
 		await page.drag("[data-demo=planner] .day[data-day=wed] .plan", "[data-demo=planner] .day[data-day=mon]");
-		await page.wait("document.querySelector('[data-demo=planner] .refused span')?.textContent.startsWith('The dentist won')", 5000);
+		await page.wait("document.querySelector('[data-demo=planner] .refused span')?.textContent.startsWith('The dentist won')", 5000).catch(async (error) => {
+			// What the page shows, and the planner's requests that were answered (path, start, ms).
+			const refused = await page.eval("[...document.querySelectorAll('[data-demo=planner] .refused span')].map((span) => span.textContent)");
+			const asked = await page.eval("performance.getEntriesByType('resource').filter((entry) => entry.name.includes('/api/planner')).map((entry) => [new URL(entry.name).pathname, Math.round(entry.startTime), Math.round(entry.duration)])");
+			throw new Error(`${error.message}: refused ${JSON.stringify(refused)}, "${await status()}", Monday ${JSON.stringify(await plans("mon"))}, Wednesday ${JSON.stringify(await plans("wed"))}, answered ${JSON.stringify(asked)} by ${Math.round(await page.eval("performance.now()"))}, ${JSON.stringify(page.console)} ${JSON.stringify(page.errors)}`);
+		});
 		assert.deepEqual(await plans("wed"), ["Dentist, 9:30"]);
 		assert.deepEqual(page.errors, []);
 		assert.deepEqual(page.console, []);
@@ -555,13 +556,14 @@ eachEngine("the site in a browser", { skip, parallel: true }, (engine) => {
 		const sound = await fetch(`${site.url}/sounds/start.wav`);
 		assert.equal(sound.status, 200);
 		assert.equal(sound.headers.get("content-type"), "audio/wav", "the native server serves sound files as sound");
-		assert.ok((await frames(page, "snake", 300)) > 5, "frames while it runs");
+		const running = await framesUntil(page, "snake", 6);
+		assert.ok(running.ran <= running.drawn + 1, `frames while it runs, one a frame (${running.ran} in the page's ${running.drawn})`);
+		// A step's worth of frames (150 ms at Medium) moves it on a cell.
+		await page.wait("window.head.style.getPropertyValue('--x') !== window.headX", 5000).catch(() => assert.fail("it moved on"));
 		assert.equal(await page.eval("window.head === document.querySelector('.part.head')"), true, "the head is the same element, moved: a row per place");
-		assert.notEqual(await page.eval("window.head.style.getPropertyValue('--x')"), await page.eval("window.headX"), "and it moved on");
 		const scrolled = await page.eval("scrollY");
 		await page.press("ArrowDown");
-		await new Promise((resolve) => setTimeout(resolve, 400));
-		assert.match(await page.eval("document.querySelector('.part.head').className"), /\bdown\b/);
+		await page.wait("/\\bdown\\b/.test(document.querySelector('.part.head').className)", 5000).catch(() => assert.fail("the arrow steered it down, at its next step"));
 		assert.equal(await page.eval("scrollY"), scrolled, "the arrow steered, and didn't scroll the page");
 		await page.press(" ");
 		assert.equal(await text(page, ".board .board-title"), "Paused");
@@ -618,10 +620,9 @@ eachEngine("the site in a browser", { skip, parallel: true }, (engine) => {
 		assert.equal(await birds(), 4);
 		assert.equal(await field(), "4");
 		const before = await page.eval("[...document.querySelectorAll('.bird')].map((b) => b.getAttribute('style'))");
-		const span = 300 * SCALE;
-		const flying = await frames(page, "birds", span);
-		assert.ok(flying > 5, `a frame at a time (${flying} in ${span} ms)`);
-		assert.ok(flying < span / 3, `one run a frame, not more (${flying} in ${span} ms)`);
+		// A frame at a time: frames come, one run each.
+		const flying = await framesUntil(page, "birds", 6);
+		assert.ok(flying.ran <= flying.drawn + 1, `one run a frame, not more (${flying.ran} in the page's ${flying.drawn})`);
 		const after = await page.eval("[...document.querySelectorAll('.bird')].map((b) => b.getAttribute('style'))");
 		assert.ok(before.every((style, i) => style !== after[i]), "every bird moved");
 		await page.eval("window.first = document.querySelector('.bird')");
@@ -647,7 +648,7 @@ eachEngine("the site in a browser", { skip, parallel: true }, (engine) => {
 		assert.equal(await field(), "200", "the field says so");
 		await page.eval("document.querySelector('.flock-count').select()");
 		await page.press("Backspace");
-		await new Promise((resolve) => setTimeout(resolve, 200));
+		await framesUntil(page, "birds", 3);
 		assert.equal(await field(), "", "the birds fly on, and the field stays as you left it");
 		assert.equal(await birds(), 200);
 		await page.click('[aria-label="Five birds fewer"]');
@@ -667,26 +668,51 @@ eachEngine("the site in a browser", { skip, parallel: true }, (engine) => {
 		const page = await open("/ecosystem/charts");
 		const demos = ["chart-bar", "chart-stacked", "chart-line", "chart-area", "chart-sparkline", "chart-donut", "chart-scatter", "chart-heatmap"];
 		const all = (selector) => `[...document.querySelectorAll(${JSON.stringify(selector)})]`;
+		/** Still: the runtime wants no frames (each glide over, however long its frames took), then
+		 * none comes for 300 ms. */
 		const settled = async (demo) => {
-			// A glide is over in well under a second; then no frames at all.
-			await new Promise((resolve) => setTimeout(resolve, 900));
+			await page.wait("window.runtime.frameWanted === false", 10_000).catch(() => assert.fail(`${demo}: its frames end`));
 			assert.equal(await frames(page, demo, 300), 0, `${demo}: no frames once it is there`);
 		};
-		const roll = async (demo) => {
-			await page.click(`[data-demo="${demo}"] .roll`);
-			assert.ok((await frames(page, demo, 150)) > 3, `${demo}: frames while it glides`);
-		};
-		/** What `snapshot` (an expression) is each time the demo changes from now on (a
-		 * MutationObserver: each change, before the next frame draws): `seen()` reads them. A look a
-		 * few round trips after a click may come after the glide, or before its first frame, on a
-		 * slower machine (CI's Gecko); this sees each step. */
-		const watch = async (demo, snapshot) => {
+		/** What a demo draws: every shape in its chart that isn't on its way out (`[inert]`), by its
+		 * geometry, as one string. */
+		const drawing = (demo) => `${all(`[data-demo="${demo}"] svg :is(path, rect, circle, line)`)}.filter((shape) => !shape.closest("[inert]")).map((shape) => ["d", "x", "y", "width", "height", "cx", "cy", "r", "x1", "x2", "y1", "y2"].map((name) => shape.getAttribute(name)).join(" ")).join("|")`;
+		/**
+		 * The demo's Randomize pressed, and its glide followed: what it draws (`drawing`) before the
+		 * press, after each frame it runs (site.js's `rocx:frame`, told once the frame's patches are
+		 * in), and once the runtime wants no more frames; and what `changes` (an expression, if given)
+		 * is at each change of the demo, from the press on (a MutationObserver: before the next frame
+		 * draws). It glides: two frames at least, one of them drawn between where it was and where it
+		 * goes. That holds on any machine, its frames however long: a glide's first frame is 16.7 ms
+		 * (on_frame!'s first), a fifth of the way (Ease.share), and only a later one of 80 ms or more
+		 * goes the rest at once. Then it stops: where its last frame left it, still (`settled`).
+		 */
+		const roll = async (demo, { changes = "null" } = {}) => {
+			await page.wait("window.runtime.frameWanted === false", 10_000).catch(() => assert.fail(`${demo}: still before it is pressed`));
 			await page.eval(`(() => {
-				window.watched?.observer.disconnect();
-				window.watched = { seen: [], observer: new MutationObserver(() => window.watched.seen.push(${snapshot})) };
-				window.watched.observer.observe(document.querySelector('[data-demo="${demo}"]'), { subtree: true, childList: true, attributes: true, characterData: true });
+				window.rolled?.stop();
+				const drawn = () => ${drawing(demo)};
+				const rolled = { before: drawn(), frames: [], changes: [] };
+				const heard = (event) => { if (event.detail.demo === ${JSON.stringify(demo)}) rolled.frames.push(drawn()); };
+				const observer = new MutationObserver(() => rolled.changes.push(${changes}));
+				document.addEventListener("rocx:frame", heard);
+				observer.observe(document.querySelector('[data-demo="${demo}"]'), { subtree: true, childList: true, attributes: true, characterData: true });
+				rolled.stop = () => { document.removeEventListener("rocx:frame", heard); observer.disconnect(); };
+				window.rolled = rolled;
 			})()`);
-			return () => page.eval("window.watched.seen");
+			await page.click(`[data-demo="${demo}"] .roll`);
+			await page.wait("window.rolled.frames.length > 0 && window.runtime.frameWanted === false", 10_000).catch(async () => assert.fail(`${demo}: it glides, and its frames end (${await page.eval("window.rolled.frames.length")} frames)`));
+			const rolled = await page.eval(`(() => { window.rolled.stop(); return { before: window.rolled.before, frames: window.rolled.frames, changes: window.rolled.changes, after: ${drawing(demo)} }; })()`);
+			assert.notEqual(rolled.after, rolled.before, `${demo}: other data, drawn`);
+			assert.ok(rolled.frames.length >= 2, `${demo}: it glides, a frame at a time (${rolled.frames.length} frames)`);
+			assert.ok(
+				rolled.frames.slice(0, -1).some((drawn) => drawn !== rolled.before && drawn !== rolled.after),
+				`${demo}: a frame drawn between where it was and where it goes`,
+			);
+			assert.equal(rolled.frames.at(-1), rolled.after, `${demo}: it stops where its last frame left it`);
+			await settled(demo);
+			assert.equal(await page.eval(drawing(demo)), rolled.after, `${demo}: and stays there`);
+			return rolled;
 		};
 
 		// Auto is on from the start; pressed, it stops, and the charts stay where they are.
@@ -701,15 +727,13 @@ eachEngine("the site in a browser", { skip, parallel: true }, (engine) => {
 		const before = await heights();
 		assert.ok(before.length >= 4, "a bar for each kind seen, from the server");
 		assert.deepEqual(before, [...before].sort((a, b) => b - a), "the most first");
-		let going = 0;
-		for (let i = 0; i < 6 && !going; i++) {
-			await roll("chart-bar");
-			going = await page.eval(`${all("[data-demo=chart-bar] .bar[inert]")}.length`);
-			if (going) assert.equal(await page.eval(`document.querySelector("[data-demo=chart-bar] .bar[inert] rect").getAnimations().length`), 1, "a bar going plays its transition out");
-			await settled("chart-bar");
-		}
-		assert.ok(going > 0, "a kind not seen shrinks into the axis");
-		assert.equal(await page.eval(`${all("[data-demo=chart-bar] .bar[inert]")}.length`), 0, "and then it is gone");
+		// The bars going, at each change from the press on: how many transitions each one's rect plays.
+		const goingNow = `${all("[data-demo=chart-bar] .bar[inert] rect")}.map((rect) => rect.getAnimations().length)`;
+		let going = [];
+		for (let i = 0; i < 6 && !going.length; i++) going = (await roll("chart-bar", { changes: goingNow })).changes.find((each) => each.length) ?? [];
+		assert.ok(going.length > 0, "a kind not seen shrinks into the axis");
+		assert.deepEqual(going, going.map(() => 1), "a bar going plays its transition out");
+		await page.wait(`${all("[data-demo=chart-bar] .bar[inert]")}.length === 0`, 5000).catch(() => assert.fail("and then it is gone"));
 		const sorted = await heights();
 		assert.notDeepEqual(sorted, before, "other counts");
 		assert.deepEqual(sorted, [...sorted].sort((a, b) => b - a), "the most first, still");
@@ -721,13 +745,8 @@ eachEngine("the site in a browser", { skip, parallel: true }, (engine) => {
 		const shape = `document.querySelector("[data-demo=chart-line] path.line").getAttribute("d")`;
 		const line = () => page.eval(shape);
 		const day = await line();
-		const shapes = await watch("chart-line", shape);
-		await page.click("[data-demo=chart-line] .roll");
-		await settled("chart-line");
-		const drawn = [...new Set(await shapes())].filter((each) => each !== day);
-		assert.ok(drawn.length > 0, "the line moves");
-		assert.ok(drawn.length > 1, `a frame at a time: ${drawn.length} shapes on its way`);
-		assert.equal(drawn.at(-1), await line(), "and stops at the last");
+		await roll("chart-line");
+		assert.notEqual(await line(), day, "the line moves");
 		// The hours along the bottom, one apart (LineChart.evenly), as the demo writes them; pointed at,
 		// the hour nearest the pointer: its value over the plot, its hour on the axis, in the ticks' place.
 		const across = `${all("[data-demo=chart-line] .ticks .across")}.map((tick) => tick.textContent)`;
@@ -752,16 +771,14 @@ eachEngine("the site in a browser", { skip, parallel: true }, (engine) => {
 		const ring = `({ legend: ${names}, slices: ${all("[data-demo=chart-donut] .slice")}.length })`;
 		let shrank = false;
 		for (let i = 0; i < 8 && !shrank; i++) {
-			const rings = await watch("chart-donut", ring);
-			await roll("chart-donut");
+			const { changes: rings } = await roll("chart-donut", { changes: ring });
 			const legend = await page.eval(names);
 			if (!legend.includes("CSS")) {
-				const left = (await rings()).find((each) => !each.legend.includes("CSS"));
+				const left = rings.find((each) => !each.legend.includes("CSS"));
 				assert.equal(left.slices, 5, "the slice going is still there as its name leaves the legend, to shrink");
-				await settled("chart-donut");
 				assert.equal(await page.eval(`${all("[data-demo=chart-donut] .slice")}.length`), 4, "and then it is gone");
 				shrank = true;
-			} else await settled("chart-donut");
+			}
 			for (const [language, slot] of Object.entries(await slices())) assert.equal(slot, colours[language], `${language} keeps its colour`);
 		}
 		assert.ok(shrank, "a project without CSS");
@@ -771,7 +788,6 @@ eachEngine("the site in a browser", { skip, parallel: true }, (engine) => {
 		const dots = () => page.eval(`${all("[data-demo=chart-scatter] .dot")}.map((dot) => dot.getAttribute("cx") + "," + dot.getAttribute("cy"))`);
 		const caught = await dots();
 		await roll("chart-scatter");
-		await settled("chart-scatter");
 		assert.notDeepEqual(await dots(), caught, "the dots moved");
 		assert.equal(await page.eval(`${all("[data-demo=chart-scatter] .dot")}.every((dot) => dot instanceof SVGCircleElement && dot.getBBox().width > 0)`), true, "a dot made in the browser is SVG, and drawn");
 
@@ -780,7 +796,6 @@ eachEngine("the site in a browser", { skip, parallel: true }, (engine) => {
 		const months = () => page.eval(`${all("[data-demo=chart-stacked] .column:not([inert])")}.length`);
 		assert.equal(await parts(), (await months()) * 3, "three parts a month, from the server");
 		await roll("chart-stacked");
-		await settled("chart-stacked");
 		assert.equal(await parts(), (await months()) * 3, "three parts a month, another half-year");
 
 		// Stacked area: a band for each source, from the server, the legend saying the fortnight's in
@@ -791,7 +806,6 @@ eachEngine("the site in a browser", { skip, parallel: true }, (engine) => {
 		const fortnight = await bands();
 		assert.equal(fortnight.length, 3, "a band a source");
 		await roll("chart-area");
-		await settled("chart-area");
 		assert.notDeepEqual(await bands(), fortnight, "the bands moved");
 
 		// Sparklines glide to another day.
@@ -799,7 +813,6 @@ eachEngine("the site in a browser", { skip, parallel: true }, (engine) => {
 		const spark = await sparks();
 		assert.equal(spark.length, 3, "a line a tile");
 		await roll("chart-sparkline");
-		await settled("chart-sparkline");
 		assert.notDeepEqual(await sparks(), spark, "the lines moved");
 
 		// The heatmap's cells take another week's strengths, and the browser fades them: no frames.
@@ -838,8 +851,7 @@ eachEngine("the site in a browser", { skip, parallel: true }, (engine) => {
 		// Auto again: a new day comes by itself, 3.3 seconds on.
 		await page.click("[data-demo=chart-line] .auto");
 		const now = await line();
-		await new Promise((resolve) => setTimeout(resolve, 3700));
-		assert.notEqual(await line(), now, "Auto gave the line another day");
+		await page.wait(`${shape} !== ${JSON.stringify(now)}`, 10_000).catch(() => assert.fail("Auto gave the line another day"));
 		await page.click("[data-demo=chart-line] .auto");
 		assert.deepEqual(page.errors, []);
 	});
@@ -1496,11 +1508,38 @@ test("events: an endpoint streams them as it makes them, and lets go of a page t
 
 
 
-/** How many frames a demo ran in `ms` (the runtime's `frame`, as the page tells it: `rocx:frame`). */
+/** How many frames a demo ran in `ms` (the runtime's `frame`, as the page tells it: `rocx:frame`):
+ * for a demo that should run none. One listener a page, counting the demo asked for last. */
 async function frames(page, demo, ms) {
-	await page.eval(`window.framed = 0; window.counting ??= document.addEventListener("rocx:frame", (e) => { if (e.detail.demo === ${JSON.stringify(demo)}) window.framed++; })`);
+	await page.eval(`window.framed = 0; window.counted = ${JSON.stringify(demo)}; window.counting ??= (document.addEventListener("rocx:frame", (e) => { if (e.detail.demo === window.counted) window.framed++; }), true)`);
 	await new Promise((resolve) => setTimeout(resolve, ms));
 	return page.eval("window.framed");
+}
+
+/**
+ * Until a demo has run `n` frames from now on (`rocx:frame`), however long the page's frames take
+ * (a frame of Gecko's, drawn in software on a busy runner, can take 80 ms and more): `{ ran, drawn }`,
+ * the frames it ran and the animation frames the page had meanwhile (a `requestAnimationFrame` of
+ * the test's own, asked for again each frame, as the runtime's is), so a demo run more than once a
+ * frame shows as `ran > drawn + 1`.
+ */
+async function framesUntil(page, demo, n) {
+	await page.eval(`(() => {
+		window.framing?.stop();
+		const framing = { ran: 0, drawn: 0, on: true };
+		const heard = (event) => { if (event.detail.demo === ${JSON.stringify(demo)}) framing.ran++; };
+		const drawn = () => { if (framing.on) { framing.drawn++; requestAnimationFrame(drawn); } };
+		document.addEventListener("rocx:frame", heard);
+		requestAnimationFrame(drawn);
+		framing.stop = () => { framing.on = false; document.removeEventListener("rocx:frame", heard); };
+		window.framing = framing;
+	})()`);
+	try {
+		await page.wait(`window.framing.ran >= ${n}`, 10_000);
+	} catch (error) {
+		throw new Error(`${demo}: ${await page.eval("window.framing.ran")} frames of ${n} (${error.message})`);
+	}
+	return page.eval("(() => { window.framing.stop(); return { ran: window.framing.ran, drawn: window.framing.drawn }; })()");
 }
 
 

@@ -184,6 +184,10 @@ export async function launch(binary = findChrome()) {
 	};
 }
 
+/** What the DevTools protocol answers an evaluation whose document went while it ran (a navigation,
+ * a load): Runtime.evaluate's "Inspected target navigated or closed", and the context's own. */
+const NAVIGATED_AWAY = /Inspected target navigated or closed|Execution context was destroyed|Cannot find context with specified id/;
+
 /**
  * Where to press the element `selector` finds on `page` (`HOLD_STILL`: its first box's middle that
  * is the element), scrolled into view at once (`Page.center`), once it holds still: the point the
@@ -424,10 +428,17 @@ class Page {
 		return result.value;
 	}
 
+	/** Until `expression` is true, polled. A poll the page navigated under (a click that loads
+	 * another document: the old one goes while it is evaluated) is not an answer: the next poll
+	 * asks the new document. */
 	async wait(expression, timeout = 5000) {
 		const until = Date.now() + timeout;
 		while (Date.now() < until) {
-			if (await this.eval(`Boolean(${expression})`)) return;
+			try {
+				if (await this.eval(`Boolean(${expression})`)) return;
+			} catch (error) {
+				if (!NAVIGATED_AWAY.test(error.message)) throw error;
+			}
 			await new Promise((resolve) => setTimeout(resolve, 25));
 		}
 		throw new Error(`timed out waiting for ${expression}`);
@@ -443,7 +454,12 @@ class Page {
 	 * `modifiers` held (`["Shift"]`: names from "Alt", "Control", "Meta" and "Shift"). */
 	async clickAt(x, y, { modifiers = [] } = {}) {
 		const held = modifierBits(modifiers);
-		for (const type of ["mousePressed", "mouseReleased"]) await this.send("Input.dispatchMouseEvent", { type, x, y, button: "left", clickCount: 1, modifiers: held });
+		await this.send("Input.dispatchMouseEvent", { type: "mousePressed", x, y, button: "left", clickCount: 1, modifiers: held });
+		// The release is the click: one that loads another document (a link the browser follows) may
+		// be answered as the page that took it goes, and was a click all the same.
+		await this.send("Input.dispatchMouseEvent", { type: "mouseReleased", x, y, button: "left", clickCount: 1, modifiers: held }).catch((error) => {
+			if (!NAVIGATED_AWAY.test(error.message)) throw error;
+		});
 	}
 
 	/** The mouse moved to a point of the page, and left resting there (a hover). */

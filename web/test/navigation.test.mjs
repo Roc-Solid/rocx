@@ -224,8 +224,8 @@ eachEngine("navigation in place", { skip, parallel: true }, (engine) => {
 	};
 	document.addEventListener("rocx:ready", (event) => {
 		window.ready = event.detail;
-		const runtime = event.detail.runtime.constructor;
-		if (${SCALE} !== 1 && !runtime.scaled) (runtime.REST *= ${SCALE}), (runtime.scaled = true);
+		// The runtime's own rest (it took Engine.REST as it was made).
+		event.detail.runtime.REST *= ${SCALE};
 	});
 	document.addEventListener("rocx:navigate", (event) => { window.left = window.scrollY; window.heard.push("navigate " + new URL(event.detail.url).pathname + new URL(event.detail.url).search); });
 	document.addEventListener("rocx:navigated", (event) => window.heard.push("navigated " + new URL(event.detail.url).pathname + new URL(event.detail.url).search));
@@ -709,12 +709,16 @@ eachEngine("navigation in place", { skip, parallel: true }, (engine) => {
 		try {
 			const tab = await open(site, "/");
 			site.asked.length = 0;
-			await hover(tab, ".to-item");
-			await hover(tab, ".skip");
+			// Passed over: both places measured first, so the pointer is on the link for a round trip
+			// of the protocol, not a measuring's frames too.
+			const item = await middle(tab, ".to-item");
+			const skip = await middle(tab, ".skip");
+			await tab.moveTo(item.x, item.y);
+			await tab.moveTo(skip.x, skip.y);
 			await sleep(150);
 			assert.deepEqual(site.documents(), [], "passed over, under 65 ms: nothing");
 			await hover(tab, ".to-a");
-			await sleep(150);
+			await until(() => site.documents().length > 0, 3000 * SCALE, "the rest, then a prefetch");
 			assert.deepEqual(site.documents(), ["preload /a"], "rested on: its page, prefetched");
 			await tab.click(".to-a");
 			await tab.wait("document.querySelector('.a h1')");
@@ -723,13 +727,11 @@ eachEngine("navigation in place", { skip, parallel: true }, (engine) => {
 			await tab.eval("document.activeElement?.blur()");
 			site.asked.length = 0;
 			for (let presses = 0; presses < 12 && (await tab.eval("document.activeElement?.className")) !== "to-item"; presses++) await tab.press("Tab");
-			await sleep(50);
-			assert.ok(site.documents().includes("preload /items/7"), `focused by the keyboard: prefetched (${site.documents()})`);
+			await until(() => site.documents().includes("preload /items/7"), 3000 * SCALE).catch(() => assert.fail(`focused by the keyboard: prefetched (${site.documents()})`));
 			// A finger put down on it, then swiped off, so the touch is no tap and nothing is clicked.
 			const { x, y } = await middle(tab, ".to-item-hash");
 			await tab.touchDrag({ x, y }, { x, y: y + 80 }, { hold: 0 });
-			await sleep(50);
-			assert.ok(site.documents().includes("preload /items/8"), `touched: prefetched (${site.documents()})`);
+			await until(() => site.documents().includes("preload /items/8"), 3000 * SCALE).catch(() => assert.fail(`touched: prefetched (${site.documents()})`));
 			assert.deepEqual(tab.errors, []);
 			assert.deepEqual(tab.console, []);
 			await tab.close();
@@ -754,7 +756,7 @@ eachEngine("navigation in place", { skip, parallel: true }, (engine) => {
 			await tab.wait("document.querySelector('.home h1')");
 			site.asked.length = 0;
 			await hover(tab, ".to-item");
-			await sleep(150);
+			await until(() => site.documents().length > 0, 3000 * SCALE, "the rest, then a prefetch");
 			assert.deepEqual(site.documents(), ["preload /items/7"]);
 			await tab.click(".poke");
 			await tab.wait("window.ready.runtime.pages.size === 0");
@@ -775,7 +777,7 @@ eachEngine("navigation in place", { skip, parallel: true }, (engine) => {
 			await tab.eval("window.ready.runtime.constructor.FRESH = 10000");
 			site.asked.length = 0;
 			await hover(tab, ".to-item");
-			await sleep(150);
+			await until(() => site.documents().length > 0, 3000 * SCALE, "the rest, then a prefetch");
 			assert.deepEqual(site.documents(), ["preload /items/7"]);
 			await tab.click(".leave");
 			await tab.wait("document.querySelector('.item h1')?.textContent === 'Item 3'");

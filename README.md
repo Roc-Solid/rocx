@@ -548,7 +548,10 @@ keeps in its cache (and Zen or Firefox where they are installed). `ROCX_ENGINES=
 the run says so once. In CI (`CI` set), or with `ROCX_BROWSERS=required`, a missing browser fails
 the tests instead (`ROCX_BROWSERS=optional` lets them skip), so a browser install that broke can't
 leave CI green. A tab is 800 by 600 in both, its pages in light with motion, and a click waits for
-its element to hold still and presses the middle of its first box that is it (a link may wrap).
+its element to hold still and presses the middle of its first box that is it (a link may wrap). A
+test waits for what it checks, not for time: a page's `wait` polls until its expression holds (a
+poll a load cut off is polled again), and a demo that runs every frame is followed frame by frame
+(site.js's `rocx:frame`, and the runtime's `frameWanted`), however long a slow runner's frames take.
 
 **CI** (`.github/workflows/ci.yml`) runs six jobs side by side on every push to master and every
 pull request, on GitHub's Linux runners on arm64, with the fork's compiler prebuilt for them:

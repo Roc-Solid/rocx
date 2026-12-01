@@ -106,6 +106,33 @@ if (!skip) {
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
+/**
+ * A test page's script, before its engine loads: each transition and glide the engine plays
+ * (Element.animate) is noted as it starts (`window.played`: the element's class and the timing),
+ * and while the test holds them (`hold`, then `window.held` is an array) each waits there, paused
+ * where it starts, until `letGo` plays them. What is on the page while one plays (a row on its way
+ * out, a card gliding) is then looked at however long a slower machine's clicks and round trips
+ * take, and the page goes on from there as it would have.
+ */
+const HOLD_ANIMATIONS = `window.played = [];
+window.held = null;
+const animate = Element.prototype.animate;
+Element.prototype.animate = function (...args) {
+	const animation = animate.apply(this, args);
+	window.played.push({ on: this.className, timing: animation.effect.getTiming() });
+	if (window.held) {
+		animation.pause();
+		window.held.push(animation);
+	}
+	return animation;
+};
+window.letGo = () => {
+	for (const animation of window.held ?? []) animation.play();
+	window.held = null;
+};`;
+/** The hold and the let go of `HOLD_ANIMATIONS`, on `tab`. */
+const transitionsOf = (tab) => ({ hold: () => tab.eval("window.held = []"), letGo: () => tab.eval("window.letGo()") });
+
 /** The server: what it answers, how slowly, and which calls fail how many times. */
 const server = { delay: 60, fail: {}, name: "Ada", calls: [], tallies: { count: 0, other: 0 } };
 const json = (value) => ({ status: 200, body: JSON.stringify(value) });
@@ -1561,9 +1588,12 @@ window.hydrated = true;
 		const dir = mkdtempSync(join(tmpdir(), "rocx-fades-"));
 		cpSync(join(web, "engine.js"), join(dir, "engine.js"));
 		writeFileSync(join(dir, "fades.wasm"), wasm);
+		// Its transitions noted as they start (a quick one is over before the test's next look), and
+		// held while the test looks at the page between their ends (HOLD_ANIMATIONS).
 		const page = `<!doctype html><html><body><div id="app">${html}</div>
 <script type="module">
 import { Engine } from "/engine.js";
+${HOLD_ANIMATIONS}
 window.runtime = await Engine.load(fetch("/fades.wasm"));
 window.runtime.hydrate(document.getElementById("app"));
 window.hydrated = true;
@@ -1576,9 +1606,11 @@ window.hydrated = true;
 			assert.deepEqual(tab.console, [], "hydrated without a mismatch");
 			const texts = (selector) => tab.eval(`[...document.querySelectorAll(${JSON.stringify(selector)})].map((node) => node.textContent)`);
 			const playing = (selector) => tab.eval(`[...document.querySelectorAll(${JSON.stringify(selector)})].map((node) => node.getAnimations().length)`);
+			const { hold, letGo } = transitionsOf(tab);
 			assert.equal(await tab.eval("document.getAnimations().length"), 0, "nothing plays as the page wakes up");
 
 			// A row that comes plays its transition in; the list without any has its row at once.
+			await hold();
 			await tab.click(".add");
 			assert.deepEqual(await texts(".faded li"), ["a", "b", "c", "n0"]);
 			assert.deepEqual(await playing(".faded li"), [0, 0, 0, 1], "the new row fades in");
@@ -1596,6 +1628,7 @@ window.hydrated = true;
 			await tab.click(".add");
 			assert.deepEqual(await texts(".faded li:not([inert])"), ["c", "n0", "n1"]);
 			assert.deepEqual(await texts(".faded li"), ["a", "b", "c", "n0", "n1"], "the rows going stay where they were");
+			await letGo();
 			await tab.wait("document.querySelectorAll('.faded li').length === 3", 2000);
 			assert.deepEqual(await texts(".faded li"), ["c", "n0", "n1"]);
 			assert.deepEqual(await texts(".plain li"), ["c", "n0", "n1"]);
@@ -1603,24 +1636,29 @@ window.hydrated = true;
 			// A part that goes stays until its transition is over, what is in it with it (its list's
 			// rows don't play theirs: only the part's own play), while the fallback comes in.
 			await tab.wait("document.querySelectorAll('.inner li').length === 3", 4000);
+			await hold();
 			await tab.click(".toggle");
 			assert.equal(await tab.eval("document.querySelector('.panel').hasAttribute('inert')"), true);
 			assert.deepEqual(await texts(".panel .inner li"), ["c", "n0", "n1"], "its rows stay with it");
 			assert.deepEqual(await playing(".panel, .panel li"), [1, 0, 0, 0], "only the part's own transition plays");
 			assert.deepEqual(await texts(".closed"), ["Closed"]);
 			assert.deepEqual(await playing(".closed"), [1], "the fallback comes in");
+			await letGo();
 			await tab.wait("document.querySelector('.panel') === null", 1000);
 
 			// It comes back, playing its transition in; the fallback, with none out, goes at once.
+			await hold();
 			await tab.click(".toggle");
 			assert.equal(await tab.eval("document.querySelector('.closed')"), null);
 			assert.deepEqual(await playing(".panel"), [1]);
 			assert.deepEqual(await texts(".panel .inner li"), ["c", "n0", "n1"]);
+			await letGo();
 
 			// A computed transition: the one it says as the part goes is the one played.
 			await tab.click(".quick");
+			await tab.eval("window.played = []");
 			await tab.click(".toggle");
-			assert.deepEqual(await tab.eval("(({ duration, direction }) => ({ duration, direction }))(document.querySelector('.panel').getAnimations().at(-1).effect.getTiming())"), { duration: 30, direction: "reverse" });
+			assert.deepEqual(await tab.eval("(({ duration, direction }) => ({ duration, direction }))(window.played.filter(({ on }) => on === 'panel').at(-1).timing)"), { duration: 30, direction: "reverse" });
 			await tab.wait("document.querySelector('.panel') === null", 1000);
 			await tab.click(".toggle");
 			await tab.wait("document.querySelector('.panel') !== null");
@@ -2574,8 +2612,9 @@ window.mounted = true;
 		// What is patched, noted in the page from `rocx:ready` on: how many patches hydrating made, read
 		// as start.js tells the page it is done (the effect's first flush is a microtask later), then the
 		// element of each patch after it (its class, or its tag). The ticker's interval patches `.mine`
-		// and `.ticks` every 20 ms from hydrating on, and the tab is polled every 25 ms, so a count read
-		// after polling would race it.
+		// and `.ticks` every 20 ms from hydrating on, and its listen `.heard` at each event of `/live`
+		// (every 25 ms once its stream is open), and the tab is polled every 25 ms, so a count read
+		// after polling would race them.
 		const noting = `<script data-rocx>document.addEventListener("rocx:ready", ({ detail: { runtime } }) => { window.hydrating = runtime.stats.patches; window.patched = []; runtime.observer = { patch: ({ node }) => { const at = node.nodeType === 1 ? node : node.parentElement; window.patched.push(at?.className || at?.localName || node.nodeName); } }; });</script>`;
 		await withDocument({ app: "effects", api, pages: { "/": (render) => documentPage(render, "/", { after: noting }) } }, async ({ site, server }) => {
 			const { html } = server.renderToString({ path: "/" });
@@ -2596,7 +2635,7 @@ window.mounted = true;
 			const { hydrating, patched, patches } = await tab.eval("({ hydrating: window.hydrating, patched: window.patched, patches: window.ready.runtime.stats.patches })");
 			assert.equal(hydrating, 0, "nothing patched in hydrating (the title neither)");
 			assert.equal(patched[0], "log", "the first patch is the effect's write to the log: its apply runs in the flush right after hydrating, before any timer can fire");
-			assert.deepEqual(patched.filter((at) => at !== "mine" && at !== "ticks"), ["log"], "and the only one but the ticker's timer's");
+			assert.deepEqual(patched.filter((at) => !["mine", "ticks", "heard"].includes(at)), ["log"], "and the only one but the ticker's timer's and its listen's");
 			assert.equal(patches, hydrating + patched.length, "every patch was noted");
 			await tab.eval("window.ready.runtime.observer = null");
 			// The page's `seen`, which the effect's apply calls (Browser.call!): it notes what the page shows then.
@@ -2966,6 +3005,8 @@ new MutationObserver(() => { const now = days(); if (window.seen.at(-1) !== now)
 document.addEventListener("dragover", (event) => { window.over = { day: event.target.closest(".day")?.dataset.day ?? event.target.closest("ul")?.className, prevented: event.defaultPrevented, effect: event.dataTransfer.dropEffect }; });
 window.drops = 0;
 document.addEventListener("drop", () => window.drops++);
+// Its glides held while the test looks at the cards on their way (HOLD_ANIMATIONS).
+${HOLD_ANIMATIONS}
 window.runtime = await Engine.load(fetch("/planner.wasm"));
 try {
 	window.runtime.hydrate(document.getElementById("app"), { strict: true });
@@ -2990,17 +3031,26 @@ window.hydrated = true;
 			const glidingNow = (title) => `((${card(title)})?.getAnimations().filter((animation) => animation.effect.getKeyframes()[0]?.translate).length ?? -1)`;
 			const gliding = (title) => tab.eval(glidingNow(title));
 			const centerOf = (title) => tab.eval(`(() => { const r = (${card(title)}).getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; })()`);
+			/** The `n`th request the scripted server was sent (from 1), once it is there: a card shows
+			 * where it was dropped at once, and its request reaches the server a moment after. */
+			const sent = async (n) => {
+				await until(() => posted.length >= n, 3000, `request ${n} at the server (${posted.length} there)`);
+				return posted[n - 1];
+			};
+			const { hold, letGo } = transitionsOf(tab);
 
 			// A drag from Monday, over Tuesday's card (a child of Tuesday's list), and Tuesday itself.
 			await tab.drag(".day[data-day=mon] .card", [".day[data-day=tue]", await centerOf("Gamma")], { drop: false });
 			assert.equal(await tab.eval("document.querySelector('.over')?.dataset.day ?? null"), "tue", "over Tuesday, its card included: its dragenter ran once, and no dragleave");
 			assert.deepEqual(await tab.eval("window.over"), { day: "tue", prevented: true, effect: "move" }, "a drop target: its dragover's default prevented, a move");
 			assert.equal(await tab.eval(`(${card("Alpha")}).classList.contains('dragged')`), true, "dragstart ran");
+			await hold();
 			await tab.finish();
 			// Moved at once, while the server hasn't answered.
 			await tab.wait(`${card("Alpha")}?.closest('.day').dataset.day === 'tue'`, 2000);
 			assert.deepEqual(await day("mon"), ["Beta"]);
 			assert.deepEqual(await day("tue"), ["Alpha", "Gamma"], "in the board's order");
+			await sent(1);
 			assert.equal(posted.length, 1);
 			assert.equal(posted[0].answered, false, "optimistic: the server hasn't answered");
 			assert.deepEqual(posted[0].body, { card: "a", day: "tue" }, "the action's arg, as JSON");
@@ -3014,6 +3064,7 @@ window.hydrated = true;
 			assert.equal(await gliding("Alpha"), 1, "the card glides from Monday to Tuesday");
 			assert.equal(await gliding("Beta"), 1, "Beta, below it on Monday, glides up into its place");
 			assert.equal(await gliding("Gamma"), 1, "Gamma, below it on Tuesday now, glides down");
+			await letGo();
 			// Answered: still on its way while the board is read again (held), then the server's.
 			let releaseRead;
 			holding = new Promise((resolve) => (releaseRead = resolve));
@@ -3041,16 +3092,18 @@ window.hydrated = true;
 			await tab.wait(`${card("Gamma")}?.closest('.day').dataset.day === 'wed'`, 2000);
 			assert.deepEqual(await day("wed"), ["Beta", "Gamma", "Delta"], "both shown at once");
 			assert.equal(await textOf(tab, ".pending"), "2 on their way");
+			await sent(3);
 			assert.equal(posted.length, 3);
 			posted[1].release();
 			await tab.wait("document.querySelector('.pending').textContent === '1 on their way'", 2000);
 			assert.deepEqual(await day("wed"), ["Beta", "Gamma", "Delta"], "Gamma, still on its way, still shown on the server's board");
+			// Refused: Gamma glides back as the refusal shows (its glide held while it is looked at).
+			await hold();
 			posted[2].release();
-			// Refused: Gamma glides back, seen while it does (600 ms) as the refusal shows, not a few
-			// round trips after, which a busy machine's take longer than the glide.
 			await tab.wait(`document.querySelector('.refused .why')?.textContent === 'wed is full' && ${glidingNow("Gamma")} === 1`, 2000).catch(async (error) => {
 				throw new Error(`refused, Gamma glides back: ${await textOf(tab, ".refused")}, ${await gliding("Gamma")} glides (${error.message})`);
 			});
+			await letGo();
 			assert.deepEqual(await day("wed"), ["Beta", "Delta"], "refused: back where the server has it");
 			assert.deepEqual(await day("tue"), ["Alpha", "Gamma"]);
 			assert.equal(await textOf(tab, ".pending"), "0 on their way");
@@ -3071,10 +3124,11 @@ window.hydrated = true;
 			// With less motion asked for, nothing glides.
 			await tab.wait("document.getAnimations().length === 0", 3000);
 			await tab.emulateMedia({ reducedMotion: "reduce" });
+			const reduced = posted.length;
 			await tab.drag(".day[data-day=wed] .card:last-child", ".day[data-day=mon]");
 			await tab.wait(`${card("Delta")}?.closest('.day').dataset.day === 'mon'`, 2000);
 			assert.equal(await tab.eval("document.getAnimations().length"), 0);
-			posted.at(-1).release();
+			(await sent(reduced + 1)).release();
 			await tab.wait("document.querySelector('.pending').textContent === '0 on their way'", 2000);
 			await tab.emulateMedia({ reducedMotion: null });
 
@@ -3082,9 +3136,10 @@ window.hydrated = true;
 			await tab.wait("document.getAnimations().length === 0", 3000);
 			const settled = await tab.eval("window.runtime.live()");
 			for (const [from, to] of [["mon", "wed"], ["wed", "mon"]]) {
+				const moves = posted.length;
 				await tab.drag(`.day[data-day=${from}] .card:last-child`, `.day[data-day=${to}]`);
 				await tab.wait(`${card("Delta")}?.closest('.day').dataset.day === '${to}'`, 2000);
-				posted.at(-1).release();
+				(await sent(moves + 1)).release();
 				await tab.wait("document.querySelector('.pending').textContent === '0 on their way'", 2000);
 				// Landed before it is taken back: the drag reads where the card is a round trip of the
 				// protocol before it presses it, and a card still gliding has gone on by then (on a slower
@@ -3100,27 +3155,33 @@ window.hydrated = true;
 			// still on its way, stays where it was dropped. Then a card added and refused while Delta is
 			// still on its way goes at once, and Delta stays.
 			const markMoves = await tab.eval("window.seen.length");
+			const moves = posted.length;
 			await tab.drag(".day[data-day=mon] .card", ".day[data-day=wed]");
 			await tab.wait(`${card("Delta")}?.closest('.day').dataset.day === 'wed'`, 2000);
-			const toWednesday = posted.at(-1);
+			const toWednesday = await sent(moves + 1);
 			await tab.drag(".day[data-day=tue] .card:last-child", ".day[data-day=mon]");
 			await tab.wait(`${card("Gamma")}?.closest('.day').dataset.day === 'mon'`, 2000);
 			assert.equal(await textOf(tab, ".pending"), "2 on their way");
-			assert.deepEqual(posted.at(-1).body, { card: "c", day: "mon" });
+			const toMonday = await sent(moves + 2);
+			assert.deepEqual(toMonday.body, { card: "c", day: "mon" });
 			await tab.wait("document.getAnimations().length === 0", 3000);
 			board = board.map((each) => (each.id === "b" ? { ...each, day: "tue" } : each));
-			posted.at(-1).release();
+			await hold();
+			toMonday.release();
 			await tab.wait(`document.querySelector('.pending').textContent === '1 on their way' && ${card("Beta")}?.closest('.day').dataset.day === 'tue' && ${glidingNow("Beta")} === 1`, 2000).catch(async (error) => {
 				throw new Error(`another's move shows, gliding: ${await textOf(tab, ".pending")}, ${JSON.stringify(await tab.eval("window.seen.slice(-3)"))}, ${await gliding("Beta")} glides (${error.message})`);
 			});
+			await letGo();
 			assert.deepEqual(await day("tue"), ["Alpha", "Beta"], "someone else's move of a card nobody guesses, read again, shows at once");
 			assert.deepEqual(await day("mon"), ["Gamma"], "Gamma's answer in: the server's");
 			assert.deepEqual(await day("wed"), ["Delta"], "Delta, still on its way, where it was dropped");
+			const refusedAdd = posted.length;
 			await tab.click(".add");
 			await tab.wait(`${card("Epsilon")}?.closest('.day').dataset.day === 'mon'`, 2000);
-			assert.deepEqual(posted.at(-1).body, { id: "e", title: "Epsilon", day: "mon" }, "added at once, the server not answering yet");
-			posted.at(-1).refuse = true;
-			posted.at(-1).release();
+			const refused = await sent(refusedAdd + 1);
+			assert.deepEqual(refused.body, { id: "e", title: "Epsilon", day: "mon" }, "added at once, the server not answering yet");
+			refused.refuse = true;
+			refused.release();
 			await tab.wait(`${card("Epsilon")} === undefined`, 2000);
 			assert.equal(await textOf(tab, ".add-refused"), "no room", "its refusal readable");
 			assert.deepEqual(await day("mon"), ["Gamma"], "refused: gone at once");
@@ -3140,23 +3201,27 @@ window.hydrated = true;
 			const beforeAdds = await tab.eval("window.runtime.live()");
 			const markAdd = await tab.eval("window.seen.length");
 			let readsSoFar = reads.length;
+			const adds = posted.length;
 			await tab.click(".add");
 			await tab.wait(`${card("Epsilon")}?.closest('.day').dataset.day === 'mon'`, 2000);
 			assert.deepEqual(await day("mon"), ["Gamma", "Epsilon"], "added at once");
-			assert.equal(posted.at(-1).answered, false, "optimistic: the server hasn't answered");
-			assert.deepEqual(posted.at(-1).body, { id: "e", title: "Epsilon", day: "mon" });
-			posted.at(-1).release();
+			const added = await sent(adds + 1);
+			assert.equal(added.answered, false, "optimistic: the server hasn't answered");
+			assert.deepEqual(added.body, { id: "e", title: "Epsilon", day: "mon" });
+			added.release();
 			await until(() => reads.length === readsSoFar + 1, 2000, "the board read again after the add");
 			await sleep(100);
 			assert.deepEqual(await day("mon"), ["Gamma", "Epsilon"], "the server's, with the card added");
 			const markRemove = await tab.eval("window.seen.length");
 			readsSoFar = reads.length;
+			const removes = posted.length;
 			await tab.click(".remove");
 			await tab.wait(`${card("Epsilon")} === undefined`, 2000);
 			assert.deepEqual(await day("mon"), ["Gamma"], "removed at once");
-			assert.equal(posted.at(-1).answered, false, "before the server answers");
-			assert.deepEqual(posted.at(-1).body, { card: "e" });
-			posted.at(-1).release();
+			const removed = await sent(removes + 1);
+			assert.equal(removed.answered, false, "before the server answers");
+			assert.deepEqual(removed.body, { card: "e" });
+			removed.release();
 			await until(() => reads.length === readsSoFar + 1, 2000, "the board read again after the remove");
 			await sleep(100);
 			assert.deepEqual(await day("mon"), ["Gamma"], "the server's, without it");
