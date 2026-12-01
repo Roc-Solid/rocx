@@ -8,11 +8,12 @@ import ../../../Ui/TableWrap
 
 ## The posthog package: an app's errors sent to PostHog's error tracking, from the app itself (a
 ## middleware, two route handlers and a plugin's loop), the events it sends, grouped by fingerprints
-## of its own; the daily digest that reads them; its API and tests: the package's reference. Static:
-## PostHog is a server.
+## of its own; the daily digest that reads them; what people do, tracked from the server with no
+## cookie (events, a person's properties, page views); its API and tests: the package's reference.
+## Static: PostHog is a server.
 meta = {
 	title: "PostHog",
-	description: "packages/posthog, a plugin for Roc Solid's server: 5xx answers, errors the app deals with, jobs that failed for good and errors in the browser, sent to PostHog's error tracking, grouped into issues, with a daily digest that reads them.",
+	description: "packages/posthog, a plugin for Roc Solid's server: 5xx answers, errors the app deals with, jobs that failed for good and errors in the browser, sent to PostHog's error tracking, grouped into issues, with a daily digest that reads them; and what people do, events and page views, tracked from the server with no cookie.",
 	toc: [
 		{ id: "install", label: "Installing it" },
 		{ id: "what", label: "What it reports" },
@@ -22,6 +23,7 @@ meta = {
 		{ id: "issues", label: "Issues" },
 		{ id: "digest", label: "A daily digest" },
 		{ id: "limits", label: "Not reported" },
+		{ id: "people", label: "What people do" },
 		{ id: "api", label: "Its API" },
 		{ id: "tests", label: "Its tests" },
 	],
@@ -246,6 +248,42 @@ view! = |_|
 				</li>
 			</ul>
 
+			<Heading id="people">What people do</Heading>
+			<p>
+				The same plugin sends what people do, in the same batches, from the server: no cookie, no PostHog
+				script, nothing kept in the browser.
+			</p>
+			<ul>
+				<li>
+					<code>{"PostHog.track!(user, event, properties)"}</code> tracks an event the app names, where it
+					happens: <code>{"PostHog.track!(member.id, \"order placed\", { items: 3 })"}</code>. For nobody known
+					(<code>""</code>) it makes no person.
+				</li>
+				<li>
+					<code>{"PostHog.identify!(user, properties)"}</code> sets properties on someone's person
+					(<code>$identify</code> with <code>$set</code>), what a cohort or a filter reads.
+				</li>
+				<li>
+					<code>PostHog.pageviews(user)</code>, a middleware beside <code>PostHog.middleware</code>, sends a
+					<code>$pageview</code> for every page a browser loads or a <a href={"${Paths.platform_browser}#navigation"}>navigation in place</a>
+					fetches (not a prefetch, a read, or an answer but 200).
+				</li>
+			</ul>
+			<p>
+				A page view's <code>$pathname</code> is its route's pattern (<code>/items/[id]</code>): ids, tokens in a
+				path and queries stay on the server. It carries the host, <code>navigation</code> (<code>load</code> or
+				<code>in place</code>), the browser's user agent and, for a load, where the visitor came from: another
+				site's origin, never its path, or <code>$direct</code>. Someone signed in is who the app says. A visitor
+				nobody knows is a hash of their address and browser with a secret made each day and kept only in the
+				server's memory, so they are counted for a day and not followed further; the address isn't sent, and
+				every event says <code>$geoip_disable</code>, since the address PostHog sees is the server's.
+			</p>
+			<p>
+				A page that also runs posthog-js (session replay, with the reader's consent) has its errors tied to the
+				person and the session posthog-js has: the script sends both, and the error in PostHog links to the
+				replay.
+			</p>
+
 			<Heading id="api">Its API</Heading>
 			<p>All of it is in the <code>PostHog</code> module (<code>import posthog.PostHog</code>).</p>
 			<TableWrap>
@@ -254,16 +292,20 @@ view! = |_|
 					<tbody>
 						<tr><td><code>{"plugin : Options -> Plugin.Value(context)"}</code></td><td>The plugin: an interval that sends what was kept (and a last send as the server stops), and a check that logs, once the server has started, where errors go or <code>off: no POSTHOG_KEY</code> (<code>posthog.reporting</code>). No routes: the two below are the app's.</td></tr>
 						<tr><td><code>{"script_route : Server.Request -> Server.Response"}</code></td><td>The page's script, for <code>routes/rocx-errors.js/+server.roc</code>: a GET (HEAD too); 405 for any other method. It sends a page's uncaught errors, rejected promises and hydration mismatches to its own path without <code>.js</code>.</td></tr>
-						<tr><td><code>{"errors_route! : Server.Request => Server.Response"}</code></td><td>Where the script sends an error, for <code>routes/rocx-errors/+server.roc</code>: a POST of JSON (at most 16 KiB), kept to be sent; 405 for any other method.</td></tr>
+						<tr><td><code>{"errors_route! : Server.Request => Server.Response"}</code></td><td>Where the script sends an error, for <code>routes/rocx-errors/+server.roc</code>: a POST of JSON (at most 16 KiB), kept to be sent; 405 for any other method. Its person and session are posthog-js's, when the page runs it.</td></tr>
+						<tr><td><code>{"errors_route_for! : Server.Request, Str => Server.Response"}</code></td><td><code>errors_route!</code> for someone the app knows (<code>""</code> for nobody): their page's errors are theirs.</td></tr>
 						<tr><td><code>{"middleware : (context -> Str) -> Middleware(context, context)"}</code></td><td>Reports every answer with a 5xx status that passes through it. The function names who asked, from the context the middleware before it handed on (<code>""</code> for nobody known).</td></tr>
 						<tr><td><code>{"capture! : Str, fields => {}"}</code></td><td>Reports an error the app dealt with, with fields (a record, as <code>Log.error!</code> takes them). While answering a request, the report also carries the request's path and method.</td></tr>
 						<tr><td><code>{"capture_for! : Str, Str, fields => {}"}</code></td><td><code>capture!</code> for a person the app knows (the first argument, as the app names them), so PostHog counts the people an issue reached.</td></tr>
 						<tr><td><code>{"job_failed! : { kind : Str, id : I64, attempts : U64, error : Str } => {}"}</code></td><td>Reports a job that failed for good. Give it to the jobs plugin as <code>on_failed!</code>.</td></tr>
+						<tr><td><code>{"track! : Str, Str, properties => {}"}</code></td><td>Tracks an event: who (<code>""</code> for nobody known), its name, its properties (a record).</td></tr>
+						<tr><td><code>{"identify! : Str, properties => {}"}</code></td><td>Sets properties on someone's person; nothing for <code>""</code>.</td></tr>
+						<tr><td><code>{"pageviews : (context -> Str) -> Middleware(context, context)"}</code></td><td>Tracks every page a browser is answered with as a <code>$pageview</code>, by its route's pattern, for who the context names or the day's visitor.</td></tr>
 					</tbody>
 				</table>
 			</TableWrap>
 			<p>
-				The package also exposes <code>Event</code> (the <code>$exception</code> event and the batch body)
+				The package also exposes <code>Event</code> (the <code>$exception</code> event, a tracked event and the batch body)
 				and <code>Fingerprint</code> (<code>of</code> and <code>normalized</code>), which the plugin uses and
 				its tests check.
 			</p>
@@ -277,7 +319,9 @@ view! = |_|
 					and Gecko: Zen or Firefox), the example's page script throws an error nothing catches and rejects a
 					promise nothing catches: both arrive, the error as a <code>TypeError</code> in that engine's own
 					words, with its place and its stack, and the rejection as a <code>RangeError</code>, grouped with
-					its numbers taken out. It also covers the per-issue cap, a resend after a 503, and a server with no
+					its numbers taken out. It also covers an error tied to posthog-js's person and session, an event
+					tracked and a person identified, page views (the route's pattern, a load and a navigation in place,
+					the same visitor's id, nothing sent of an id, a query or an address, no prefetch or read counted), the per-issue cap, a resend after a 503, and a server with no
 					key, which sends nothing. The job's test needs <code>DATABASE_URL</code>.
 				</li>
 			</ul>

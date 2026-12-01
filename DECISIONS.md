@@ -12288,3 +12288,68 @@ fallbacks and notes all but Haiku); `roc test rocx-cli/main.roc` (the rule in a 
 bound record, a tag not refused, the rewrite of the current names and `""`, an older version left);
 test/check-app.test.mjs (the scratch app's `Ai.plugin({ model: "claude-sonnet-5-5" })` rewritten to
 `Sonnet` by `rocx check --fix`); the ai example's tests (the default model said at start).
+
+## D-195 packages/posthog tracks what people do, from the server, without cookies
+
+**Status.** Current (2026-12-02).
+
+The maintainer asked for product analytics in an app on packages/posthog, server-side, with the
+browser's errors; and another app, which runs posthog-js for session replay behind a consent
+banner, asked for its page errors to be tied to posthog-js's person and session.
+
+**Context.** The package sent errors alone. An app that wanted to count what people do had two
+ways: posthog-js in the page (cookies or local storage, so a consent banner in the EU, and a
+script of PostHog's on every page), or its own calls to PostHog's capture API, which every app
+would write again (the batch, the queue, the retries, the release, who). The package already has
+the queue, the batch endpoint, the interval and the retries.
+
+**Options.**
+1. Leave product analytics to posthog-js.
+2. `track!`, `identify!` and a page-view middleware in the package, sent with the errors.
+3. A package of its own for analytics.
+
+**Choice.** 2.
+
+- **`PostHog.track!(user, event, properties)`**: an event, who (`""`: nobody known, whose event
+  makes no person, `$process_person_profile: false`), and a record. **`PostHog.identify!(user,
+  properties)`**: `$identify` with `$set`; nothing for `""`.
+- **`PostHog.pageviews(user)`**: a middleware beside `PostHog.middleware`, which sends a
+  `$pageview` for a GET answered 200 with a page: a load, and a navigation in place (D-040's
+  document fetch, `x-rocx-navigate: 1`), but not a prefetch (`preload`). Its `$pathname` is the
+  route's pattern (`/posts/[id]`), so no id, token or query leaves the server; `navigation` says
+  `load` or `in place`; `$referrer` is another site's origin, or `$direct`; `$raw_user_agent` the
+  browser's. A visitor nobody knows is the first 32 hex digits of SHA-256 over the day's secret, their
+  address (`cf-connecting-ip`, `x-forwarded-for`'s first, or the connection's) and their user
+  agent; the secret is made the first time a day needs it and kept two days in `Kv`. The address
+  isn't sent.
+- **Every tracked event says `$geoip_disable`**: the address PostHog sees is the server's.
+- **One queue more** (`posthog:events`, the newest 5,000), sent in the same batch as the errors;
+  the log's words say "events" for both.
+- **A page's errors and posthog-js**: the page's script sends `person` and `session` when
+  `window.posthog` is loaded; the error is that person's (cut to 200 bytes) and carries
+  `$session_id`, so PostHog links the issue to the replay. A body of the earlier shape is still
+  taken (a page holds the script an hour). `errors_route_for!(request, user)` names someone the
+  app knows instead.
+- **Properties must be a record**: `track!` takes anything JSON can write, and `{ org }` alone is
+  a block answering `org`, not a record. What doesn't write as an object is sent without, and the
+  log says so (`posthog: an event's properties aren't a record`), naming the event.
+- The package names packages/crypto (`Sha256`).
+
+**Why.** The server sees every page it renders and everything a person does through it, so it
+can count them with nothing in the browser: no banner, nothing for a script blocker to stop, and
+the same events from a form and from an API. The queue and the batch were there already.
+
+**Costs.** A page served from the browser's cache (D-040 keeps a page 10 s) isn't counted again. A
+visitor is a day's: returning visitors aren't known as such, and two people behind one address
+with one browser are one. No session replay, heatmaps or autocapture: those are posthog-js's.
+
+**Reversible:** yes.
+
+**Tests.** `roc test packages/posthog/main.roc` (a tracked event's JSON, who and its properties;
+`$session_id`; a referrer's origin; both shapes of a page's error); packages/posthog's tests (the
+example's `/order`: `track!` and `identify!`, for someone and for nobody; page views of
+`/items/[id]`: the pattern, a load and a navigation in place, one visitor's id, another address
+another's, nothing of the id, the query, the address or the other site's path sent, a prefetch, a
+404, a read and the script not counted; a page's error with posthog-js's person and session; `/bare`'s
+`{ shop }`, sent without properties and logged).
+

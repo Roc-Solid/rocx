@@ -1,8 +1,10 @@
 import time.Moment
 
-## Errors as PostHog takes them: each an `$exception` event, sent many at once to its batch
-## endpoint (`POST <host>/batch/`, with the project's key). An error nobody known had is sent with
-## its own id as its distinct id and `$process_person_profile` false, so it makes no person.
+## Events as PostHog takes them, sent many at once to its batch endpoint (`POST <host>/batch/`, with
+## the project's key): an error is an `$exception` event (`exception`); what the app tracks, a page
+## view and who someone is are events of their own (`tracked`). One nobody known caused is sent with
+## a distinct id of its own (a visitor's, or the event's id) and `$process_person_profile` false, so
+## it makes no person.
 Event := [].{
 
 	## What the package keeps of one error until it is sent.
@@ -16,6 +18,8 @@ Event := [].{
 	## - `user`: who, as the app names them; "" for nobody known.
 	## - `fields`: the app's fields, a JSON object.
 	## - `stack`: a browser's stack, as it gave it; "" for none.
+	## - `session`: the PostHog session a browser's error happened in (posthog-js's, when the page
+	##   runs it), which ties it to the session's replay; "" for none.
 	## - `id`: the event's own id (a UUID).
 	Problem : {
 		kind : Str,
@@ -28,7 +32,28 @@ Event := [].{
 		user : Str,
 		fields : Str,
 		stack : Str,
+		session : Str,
 		fingerprint : Str,
+		at_ms : U64,
+		id : Str,
+	}
+
+	## What the package keeps of an event the app tracks (`PostHog.track!`), a page view
+	## (`PostHog.pageviews`) or who someone is (`PostHog.identify!`) until it is sent.
+	##
+	## - `event`: its name (`post scheduled`, `$pageview`, `$identify`).
+	## - `user`: who, as the app names them; "" for nobody known.
+	## - `visitor`: for nobody known, a distinct id that stays the same for one visitor for a day
+	##   (a page view's), or "" for none (the event's id is used).
+	## - `properties`: the app's properties and the package's, a JSON object.
+	## - `set`: the person's properties to set (`$set`), a JSON object; "" for none.
+	## - `id`: the event's own id (a UUID).
+	Tracked : {
+		event : Str,
+		user : Str,
+		visitor : Str,
+		properties : Str,
+		set : Str,
 		at_ms : U64,
 		id : Str,
 	}
@@ -36,9 +61,33 @@ Event := [].{
 	## The batch endpoint's body: the project's `key`, and each problem an event. `release` (the
 	## app's version, a commit) goes on each, when there is one.
 	batch : Str, Str, List(Problem) -> Str
-	batch = |key, release, problems| {
-		events = problems.map(|problem| Event.exception(release, problem))
-		"{\"api_key\":${quoted(key)},\"historical_migration\":false,\"batch\":[${Str.join_with(events, ",")}]}"
+	batch = |key, release, problems| Event.body(key, problems.map(|problem| Event.exception(release, problem)))
+
+	## The batch endpoint's body: the project's `key`, and the events, each written already
+	## (`exception`, `tracked`).
+	body : Str, List(Str) -> Str
+	body = |key, events| "{\"api_key\":${quoted(key)},\"historical_migration\":false,\"batch\":[${Str.join_with(events, ",")}]}"
+
+	## An event the app tracked, a page view or an `$identify`: the app's properties first, then the
+	## package's (who, its library, the release, where PostHog shouldn't look up a place), so the
+	## package's win. The server sends it, so PostHog would place everyone where the server is:
+	## `$geoip_disable` stops that.
+	tracked : Str, Tracked -> Str
+	tracked = |release, event| {
+		nobody = event.user.is_empty()
+		who = if (!nobody) event.user else if (event.visitor.is_empty()) event.id else event.visitor
+		given = inside(event.properties)
+		properties =
+			[
+				if (given.is_empty()) Err(None) else Ok(given),
+				Ok("\"distinct_id\":${quoted(who)}"),
+				if (nobody) Ok("\"$process_person_profile\":false") else Err(None),
+				Ok("\"$lib\":\"rocx-posthog\""),
+				Ok("\"$geoip_disable\":true"),
+				property("release", release),
+				if (event.set.is_empty() or event.set == "{}") Err(None) else Ok("\"$set\":${event.set}"),
+			].keep_oks(|each| each)
+		"{\"event\":${quoted(event.event)},\"uuid\":${quoted(event.id)},\"timestamp\":${quoted(Moment.to_iso_str(event.at_ms.to_i64_wrap()))},\"properties\":{${Str.join_with(properties, ",")}}}"
 	}
 
 	## One problem as an `$exception` event.
@@ -70,6 +119,7 @@ Event := [].{
 				property("release", release),
 				if (problem.fields == "{}" or problem.fields.is_empty()) Err(None) else Ok("\"fields\":${problem.fields}"),
 				property("stack", problem.stack),
+				property("$session_id", problem.session),
 			].keep_oks(|each| each)
 		"{\"event\":\"$exception\",\"uuid\":${quoted(problem.id)},\"timestamp\":${quoted(Moment.to_iso_str(problem.at_ms.to_i64_wrap()))},\"properties\":{${Str.join_with(properties, ",")}}}"
 	}
@@ -95,6 +145,18 @@ Event := [].{
 		Str.from_utf8_lossy($out)
 	}
 }
+
+## What is between a JSON object's braces (`{"a":1}` is `"a":1`); "" for an empty one, or text that
+## isn't an object.
+inside : Str -> Str
+inside = |object| {
+	trimmed = object.trim()
+	if (trimmed.starts_with("{") and trimmed.ends_with("}")) trimmed.drop_prefix("{").drop_suffix("}").trim() else ""
+}
+
+expect inside("{\"a\":1}") == "\"a\":1"
+expect inside(" {} ") == ""
+expect inside("[1]") == ""
 
 ## A JSON string.
 quoted : Str -> Str
@@ -122,6 +184,7 @@ sample = {
 	user: "",
 	fields: "{}",
 	stack: "",
+	session: "",
 	fingerprint: "server | ServerError | /posts/[id] | answered <n>: row <n> is locked",
 	at_ms: 1_795_352_592_345,
 	id: "3f2a9c1e-8b7d-4e2a-9c1e-0b7d4e2a9c1e",
@@ -148,6 +211,24 @@ expect {
 
 # Quotes and new lines in a message stay JSON.
 expect Event.exception("", { ..sample, message: "a \"b\"\nc" }).contains("\"value\":\"a \\\"b\\\"\\nc\"")
+
+# A browser's error in a session of posthog-js's: tied to it.
+expect Event.exception("", { ..sample, source: "browser", session: "0193a1b2-c3d4" }).ends_with("\"$session_id\":\"0193a1b2-c3d4\"}}")
+
+tracked_sample : Event.Tracked
+tracked_sample = { event: "post scheduled", user: "", visitor: "", properties: "{\"platforms\":2}", set: "", at_ms: 1_795_352_592_345, id: "3f2a9c1e-8b7d-4e2a-9c1e-0b7d4e2a9c1e" }
+
+# Someone known: their id, the app's properties first, no profile flag.
+expect
+	Event.tracked("abc123", { ..tracked_sample, user: "member-7" })
+		== "{\"event\":\"post scheduled\",\"uuid\":\"3f2a9c1e-8b7d-4e2a-9c1e-0b7d4e2a9c1e\",\"timestamp\":\"2026-11-22T13:03:12.345Z\",\"properties\":{\"platforms\":2,\"distinct_id\":\"member-7\",\"$lib\":\"rocx-posthog\",\"$geoip_disable\":true,\"release\":\"abc123\"}}"
+
+# Nobody known: the visitor's id when there is one, else the event's; no person made.
+expect Event.tracked("", { ..tracked_sample, visitor: "v-1" }).contains("\"distinct_id\":\"v-1\",\"$process_person_profile\":false")
+expect Event.tracked("", tracked_sample).contains("\"distinct_id\":\"3f2a9c1e-8b7d-4e2a-9c1e-0b7d4e2a9c1e\",\"$process_person_profile\":false")
+
+# No properties of the app's; a person's to set.
+expect Event.tracked("", { ..tracked_sample, user: "m", properties: "{}", set: "{\"plan\":\"pro\"}" }).contains("\"properties\":{\"distinct_id\":\"m\",\"$lib\":\"rocx-posthog\",\"$geoip_disable\":true,\"$set\":{\"plan\":\"pro\"}}")
 
 expect Event.batch("phc_key", "", []) == "{\"api_key\":\"phc_key\",\"historical_migration\":false,\"batch\":[]}"
 expect Event.batch("phc_key", "", [sample, sample]).starts_with("{\"api_key\":\"phc_key\",\"historical_migration\":false,\"batch\":[{\"event\":\"$exception\"")

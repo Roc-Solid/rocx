@@ -9,6 +9,7 @@ import pf.Process
 import pf.Random
 import pf.Server
 import pf.Time
+import crypto.Sha256
 import Event
 import Fingerprint
 
@@ -38,6 +39,15 @@ import Fingerprint
 ##
 ## PostHog.capture!("the payment provider refused a refund", { order: order.id, why: why })
 ## ```
+##
+## And what people do, from the server, with no cookie and no script (`Event.tracked`, kept and sent
+## with the errors, in the same batches):
+##
+## - an event the app tracks (`track!`): `PostHog.track!(member.id, "post scheduled", { platforms: 2 })`;
+## - who someone is (`identify!`): properties PostHog keeps on their person;
+## - every page a browser loads or navigates to in place (`pageviews`, a middleware): a `$pageview`
+##   with the route's pattern as its path (`/posts/[id]`, never the ids or a query), for someone
+##   signed in or a visitor known for the day by a hash of their address and browser.
 PostHog := [].{
 
 	## The project's key, which `key!` finds when the server starts (`POSTHOG_KEY`, from the
@@ -72,7 +82,13 @@ PostHog := [].{
 	## Where a page's script sends an error (`routes/rocx-errors/+server.roc`, D-116): a POST of JSON
 	## (at most 16 KiB), kept to be sent; 405 for any other method.
 	errors_route! : Server.Request => Server.Response
-	errors_route! = |request| if (request.method == "POST") browser!(request) else Endpoint.not_allowed(request, ["POST"])
+	errors_route! = |request| PostHog.errors_route_for!(request, "")
+
+	## `errors_route!`, for someone the app knows (`user`, as it names them; "" for nobody): their
+	## page's errors are theirs. Without one, an error is the person the page's posthog-js says, if it
+	## runs.
+	errors_route_for! : Server.Request, Str => Server.Response
+	errors_route_for! = |request, user| if (request.method == "POST") browser!(request, user) else Endpoint.not_allowed(request, ["POST"])
 
 	## The page's script (`routes/rocx-errors.js/+server.roc`), which every page loads
 	## (`<script src="/rocx-errors.js" defer>`): it sends a page's uncaught errors, rejected promises
@@ -125,10 +141,46 @@ PostHog := [].{
 				user: user,
 				fields: written(fields),
 				stack: "",
+				session: "",
 			},
 			["server", "Error", message],
 		)
 	}
+
+	## Tracks what someone did (`event`, its name: `post scheduled`), with properties (a record, as
+	## `Log.info!` takes them). `user` names who, as the app names them; "" for nobody known, whose
+	## event makes no person. Kept, and sent with the next batch; nothing when reporting is off.
+	##
+	##     PostHog.track!(member.id, "post scheduled", { platforms: 2, kind: "video" })
+	track! : Str, Str, properties => {} where [properties.Json.Encodable(e)]
+	track! = |user, event, properties| tracked!({ event: event, user: user, visitor: "", properties: object!(properties, event), set: "" })
+
+	## Sets properties on someone's person in PostHog (`$identify` with `$set`): what a filter or a
+	## cohort reads (`{ plan: "pro" }`). Nothing for nobody ("").
+	##
+	##     PostHog.identify!(member.id, { plan: "pro", orgs: 2 })
+	identify! : Str, properties => {} where [properties.Json.Encodable(e)]
+	identify! = |user, properties| if (user.is_empty()) {} else tracked!({ event: "$identify", user: user, visitor: "", properties: "{}", set: object!(properties, "$identify") })
+
+	## Tracks every page a browser is answered with, as a `$pageview`: one it loads, and one a
+	## navigation in place fetches (`x-rocx-navigate: 1`), but not a prefetch (`preload`), a read or
+	## anything not a page. Its path is the route's pattern (`/posts/[id]`): no ids, no query. `user`
+	## names who asked, from what the middleware before handed on (`""` for nobody known): one nobody
+	## knows is a visitor, known for the day by a hash of their address and browser with a secret
+	## that changes daily, kept in the server's memory; neither the address nor the hash's parts are
+	## sent.
+	##
+	##     # routes/+middleware.roc
+	##     middleware = Middlewares.member.then(PostHog.middleware(|c| c.member.id)).then(PostHog.pageviews(|c| c.member.id))
+	pageviews : (context -> Str) -> Middleware(context, context)
+	pageviews = |user|
+		Middleware.make(
+			|request, context, next!| {
+				answer = next!(request, context)
+				if (is_page_view(request, answer)) viewed!(request, user(context)) else {}
+				answer
+			},
+		)
 
 	## Reports a job that failed for good: what the jobs plugin calls with its `on_failed!`.
 	##
@@ -147,6 +199,7 @@ PostHog := [].{
 				user: "",
 				fields: "{\"job\":${failure.id.to_str()},\"attempts\":${failure.attempts.to_str()}}",
 				stack: "",
+				session: "",
 			},
 			["job", failure.kind, failure.error],
 		)
@@ -156,7 +209,10 @@ PostHog := [].{
 Settings : { key : Str, host : Str, release : Str, interval_ms : U64 }
 
 ## The part of a problem its reporter knows: `report!` adds its fingerprint, time and id.
-Reported : { kind : Str, message : Str, handled : Bool, source : Str, place : Str, method : Str, status : U16, user : Str, fields : Str, stack : Str }
+Reported : { kind : Str, message : Str, handled : Bool, source : Str, place : Str, method : Str, status : U16, user : Str, fields : Str, stack : Str, session : Str }
+
+## The part of an event its tracker knows: `tracked!` adds its time and id.
+Track : { event : Str, user : Str, visitor : Str, properties : Str, set : Str }
 
 ## Where the plugin keeps its settings, and the problems waiting to be sent.
 settings_key : Str
@@ -165,9 +221,17 @@ settings_key = "posthog:settings"
 queue_key : Str
 queue_key = "posthog:queue"
 
+## Where the events the app tracks wait (`Event.Tracked`).
+events_key : Str
+events_key = "posthog:events"
+
 ## How many problems wait at most: past that, the oldest go.
 kept : U64
 kept = 1_000
+
+## How many tracked events wait at most: past that, the oldest go.
+kept_events : U64
+kept_events = 5_000
 
 ## How many times one issue is sent a minute, at most: a loop of errors doesn't flood the project.
 per_issue_minute : I64
@@ -217,7 +281,7 @@ settings! = |{}|
 check! : {} => Try(Str, Str)
 check! = |{}|
 	match settings!({}) {
-		Ok(settings) => Ok("errors go to ${settings.host}, every ${settings.interval_ms.to_str()} ms")
+		Ok(settings) => Ok("errors and events go to ${settings.host}, every ${settings.interval_ms.to_str()} ms")
 		Err(Off) => Ok("off: no POSTHOG_KEY")
 	}
 
@@ -243,6 +307,7 @@ report! = |reported, parts|
 						user: reported.user,
 						fields: reported.fields,
 						stack: cut(reported.stack, 8_000),
+						session: cut(reported.session, 200),
 						fingerprint: fingerprint,
 						at_ms: Time.now_millis!({}),
 						id: Event.uuid(Random.bytes!(16)),
@@ -253,6 +318,106 @@ report! = |reported, parts|
 			}
 		}
 	}
+
+## Keeps an event to be sent; nothing when reporting is off.
+tracked! : Track => {}
+tracked! = |given|
+	match settings!({}) {
+		Err(Off) => {}
+		Ok(_) => {
+			event : Event.Tracked
+			event = {
+				event: cut(given.event, 200),
+				user: cut(given.user, 200),
+				visitor: given.visitor,
+				properties: given.properties,
+				set: given.set,
+				at_ms: Time.now_millis!({}),
+				id: Event.uuid(Random.bytes!(16)),
+			}
+			Kv.push!(events_key, event, { keep: kept_events })
+		}
+	}
+
+## A page a browser loads or navigates to: a GET answered 200 with a page, not a prefetch.
+is_page_view : Server.Request, Server.Response -> Bool
+is_page_view = |request, answer|
+	if request.method != "GET" or answer.status != 200 or (Server.header(request, "x-rocx-navigate") ?? "") == "preload" {
+		Bool.False
+	} else {
+		match answer.body {
+			Page(_) => Bool.True
+			_ => Bool.False
+		}
+	}
+
+## A page view, kept: its route's pattern, the host, where the visitor came from (another site's
+## origin, or `$direct`), how they got there, their browser; who, or the visitor.
+viewed! : Server.Request, Str => {}
+viewed! = |request, user| {
+	host = Server.header(request, "host") ?? ""
+	scheme = Server.header(request, "x-forwarded-proto") ?? "http"
+	page = if (request.route.is_empty()) request.path else request.route
+	agent = cut(Server.header(request, "user-agent") ?? "", 500)
+	in_place = (Server.header(request, "x-rocx-navigate") ?? "") == "1"
+	came_from = referrer(Server.header(request, "referer") ?? "", host)
+	properties =
+		[
+			Ok("\"$current_url\":${Json.to_str("${scheme}://${host}${page}")}"),
+			Ok("\"$host\":${Json.to_str(host)}"),
+			Ok("\"$pathname\":${Json.to_str(page)}"),
+			if (in_place) Err(None) else Ok("\"$referrer\":${Json.to_str(came_from)}"),
+			if (agent.is_empty()) Err(None) else Ok("\"$raw_user_agent\":${Json.to_str(agent)}"),
+			Ok("\"navigation\":${if (in_place) "\"in place\"" else "\"load\""}"),
+		].keep_oks(|each| each)
+	visitor = if (user.is_empty()) visitor_of!(request, agent) else ""
+	tracked!({ event: "$pageview", user: user, visitor: visitor, properties: "{${Str.join_with(properties, ",")}}", set: "" })
+}
+
+## Where a page view came from: the origin of a `referer` on another host, or `$direct` (none, or
+## this site's own).
+referrer : Str, Str -> Str
+referrer = |referer, host| {
+	origin =
+		match referer.split_first("://") {
+			Ok({ before: scheme, after: rest }) => {
+				at =
+					match rest.split_first("/") {
+						Ok({ before, .. }) => before
+						Err(_) => rest
+					}
+				if (at.is_empty()) "" else "${scheme}://${at}"
+			}
+			Err(_) => ""
+		}
+	if (origin.is_empty() or origin.ends_with("://${host}")) "$direct" else cut(origin, 300)
+}
+
+expect referrer("", "example.com") == "$direct"
+expect referrer("https://example.com/posts/7?x=1", "example.com") == "$direct"
+expect referrer("https://www.google.com/search?q=secret", "example.com") == "https://www.google.com"
+expect referrer("android-app://com.slack/", "example.com") == "android-app://com.slack"
+
+## A visitor nobody knows, the same all day: a hash of the day's secret, their address (the one a
+## proxy in front says, `cf-connecting-ip` or `x-forwarded-for`'s first, else the connection's) and
+## their browser. The secret is made the first time a day needs one and kept for two days in the
+## server's memory: a restart makes a new one, and yesterday's visitors are strangers today.
+visitor_of! : Server.Request, Str => Str
+visitor_of! = |request, agent| {
+	day = Time.now_millis!({}) // 86_400_000
+	salt_key = "posthog:salt:${day.to_str()}"
+	made = Event.uuid(Random.bytes!(16))
+	_ = Kv.add!(salt_key, made, { ttl_ms: 2 * 86_400_000 })
+	salt : Str
+	salt = Kv.get!(salt_key) ?? made
+	forwarded =
+		match (Server.header(request, "x-forwarded-for") ?? "").split_first(",") {
+			Ok({ before, .. }) => before.trim()
+			Err(_) => (Server.header(request, "x-forwarded-for") ?? "").trim()
+		}
+	address = Server.header(request, "cf-connecting-ip") ?? (if (forwarded.is_empty()) request.peer else forwarded)
+	Sha256.hex(Sha256.hash("${salt}|${address}|${agent}".to_utf8())).to_utf8().take_first(32) |> Str.from_utf8_lossy
+}
 
 ## A 5xx answer, reported.
 answered! : Server.Request, Server.Response, Str => {}
@@ -278,23 +443,51 @@ answered! = |request, answer, user| {
 			user: user,
 			fields: "{}",
 			stack: "",
+			session: "",
 		},
 		["server", "ServerError", place, message],
 	)
 }
 
-## What a page's script sends: the error's type, message and stack, and the page's path.
-Sent : { kind : Str, message : Str, stack : Str, page : Str }
+## What a page's script sends: the error's type, message and stack, the page's path, and the person
+## and session posthog-js has, when the page runs it ("" when not).
+Sent : { kind : Str, message : Str, stack : Str, page : Str, person : Str, session : Str }
+
+## What a page's script sent before it sent the person and the session (a page loaded with the
+## script of an earlier version, kept in its cache an hour).
+SentBefore : { kind : Str, message : Str, stack : Str, page : Str }
+
+## What a script sent, in either shape.
+sent_of : Str -> Try(Sent, [InvalidJson(Str)])
+sent_of = |text| {
+	parsed : Try(Sent, [InvalidJson(Str)])
+	parsed = Json.parse(text)
+	match parsed {
+		Ok(sent) => Ok(sent)
+		Err(_) => {
+			before : Try(SentBefore, [InvalidJson(Str)])
+			before = Json.parse(text)
+			match before {
+				Ok(old) => Ok({ kind: old.kind, message: old.message, stack: old.stack, page: old.page, person: "", session: "" })
+				Err(why) => Err(why)
+			}
+		}
+	}
+}
+
+expect sent_of("{\"kind\":\"TypeError\",\"message\":\"x\",\"stack\":\"\",\"page\":\"/\",\"person\":\"p\",\"session\":\"s\"}") == Ok({ kind: "TypeError", message: "x", stack: "", page: "/", person: "p", session: "s" })
+expect sent_of("{\"kind\":\"TypeError\",\"message\":\"x\",\"stack\":\"\",\"page\":\"/\"}") == Ok({ kind: "TypeError", message: "x", stack: "", page: "/", person: "", session: "" })
+expect sent_of("[]").is_err()
 
 ## An error a page's script sent (`POST <at>`): reported, unless browsers sent their 120 this
-## minute. 204 whatever happens to it, 400 for what isn't one, 413 for over 16 KiB.
-browser! : Server.Request => Server.Response
-browser! = |request|
+## minute; `user` as the app knows them, else the person posthog-js names. 204 whatever happens to
+## it, 400 for what isn't one, 413 for over 16 KiB.
+browser! : Server.Request, Str => Server.Response
+browser! = |request, user|
 	if request.body.len() > 16_384 {
 		Server.response(413, [], "")
 	} else {
-		parsed : Try(Sent, [InvalidJson(Str)])
-		parsed = Json.parse(Str.from_utf8_lossy(request.body))
+		parsed = sent_of(Str.from_utf8_lossy(request.body))
 		match parsed {
 			Err(_) => Server.response(400, [], "")
 			Ok(sent) => {
@@ -310,9 +503,10 @@ browser! = |request|
 								place: cut(sent.page, 500),
 								method: "",
 								status: 0,
-								user: "",
+								user: if (user.is_empty()) cut(sent.person.trim(), 200) else user,
 								fields: "{}",
 								stack: sent.stack,
+								session: sent.session.trim(),
 							},
 							["browser", kind, sent.message],
 						)
@@ -333,50 +527,88 @@ script = |{}|
 	Server.response(
 		200,
 		[{ name: "content-type", value: "text/javascript; charset=utf-8" }, { name: "cache-control", value: "public, max-age=3600" }],
-		"(()=>{const src=document.currentScript.src;const at=src.slice(0,src.lastIndexOf(\".js\"));let left=10;const send=(kind,message,stack)=>{if(left<=0)return;left-=1;const body=JSON.stringify({kind:String(kind||\"Error\"),message:String(message??\"\").slice(0,1000),stack:String(stack??\"\").slice(0,4000),page:location.pathname});if(!navigator.sendBeacon?.(at,new Blob([body],{type:\"application/json\"})))fetch(at,{method:\"POST\",body,headers:{\"content-type\":\"application/json\"},keepalive:true}).catch(()=>{})};addEventListener(\"error\",(e)=>send(e.error?.name,e.error?.message??e.message,e.error?.stack));addEventListener(\"unhandledrejection\",(e)=>send(e.reason?.name??\"UnhandledRejection\",e.reason?.message??e.reason,e.reason?.stack));document.addEventListener(\"rocx:mismatch\",(e)=>send(\"HydrationMismatch\",e.detail?.message,\"\"))})();\n",
+		"(()=>{const src=document.currentScript.src;const who=()=>{try{const p=window.posthog;if(p?.__loaded)return{person:String(p.get_distinct_id()??\"\"),session:String(p.get_session_id()??\"\")}}catch{}return{person:\"\",session:\"\"}};const at=src.slice(0,src.lastIndexOf(\".js\"));let left=10;const send=(kind,message,stack)=>{if(left<=0)return;left-=1;const body=JSON.stringify({kind:String(kind||\"Error\"),message:String(message??\"\").slice(0,1000),stack:String(stack??\"\").slice(0,4000),page:location.pathname,...who()});if(!navigator.sendBeacon?.(at,new Blob([body],{type:\"application/json\"})))fetch(at,{method:\"POST\",body,headers:{\"content-type\":\"application/json\"},keepalive:true}).catch(()=>{})};addEventListener(\"error\",(e)=>send(e.error?.name,e.error?.message??e.message,e.error?.stack));addEventListener(\"unhandledrejection\",(e)=>send(e.reason?.name??\"UnhandledRejection\",e.reason?.message??e.reason,e.reason?.stack));document.addEventListener(\"rocx:mismatch\",(e)=>send(\"HydrationMismatch\",e.detail?.message,\"\"))})();\n",
 	)
 
-## Sends what was kept, oldest first. PostHog not answering (or answering 5xx) puts it back for the
-## next time; refusing it (4xx: a wrong key) drops it, said on the log; an answer too large to read
-## (over 64 KiB: not PostHog's) drops it too, said, since it may have been taken.
+## Sends what was kept, oldest first: the errors and the events, in one batch. PostHog not
+## answering (or answering 5xx) puts them back for the next time; refusing them (4xx: a wrong key)
+## drops them, said on the log; an answer too large to read (over 64 KiB: not PostHog's) drops them
+## too, said, since they may have been taken.
 sent! : Settings => {}
 sent! = |settings| {
+	problems = taken_problems!({})
+	events = taken_events!({})
+	if problems.is_empty() and events.is_empty() {
+		{}
+	} else {
+		lines = reversed(problems).map(|problem| Event.exception(settings.release, problem)).concat(reversed(events).map(|event| Event.tracked(settings.release, event)))
+		body = Event.body(settings.key, lines)
+		init : Http.Init
+		init = { method: Post, headers: [{ name: "content-type", value: "application/json" }], body: PlainText(body), timeout_ms: 10_000, max_bytes: 65_536, redirect: Manual }
+		count = lines.len()
+		again! = || {
+			put_back!(problems)
+			put_back_events!(events)
+		}
+		match Http.fetch!("${settings.host}/batch/", init) {
+			Ok(res) =>
+				if res.ok {
+					{}
+				} else if res.status >= 500 {
+					Log.warn!("posthog: PostHog didn't take the events, sent again next time", { count: count, status: res.status })
+					again!()
+				} else {
+					Log.warn!("posthog: PostHog refused the events, and they go", { count: count, status: res.status, answer: cut(res.text(), 300) })
+				}
+			Err(HttpErr(why)) => {
+				Log.warn!("posthog: the events couldn't be sent, sent again next time", { count: count, error: why })
+				again!()
+			}
+			Err(TimedOut) => {
+				Log.warn!("posthog: the events couldn't be sent, sent again next time", { count: count, error: "timed out" })
+				again!()
+			}
+			Err(TooLarge) => Log.warn!("posthog: the answer to the events sent was too large to read, so they may not have been taken, and go", { count: count, host: settings.host })
+		}
+	}
+}
+
+## The errors kept, newest first, taken from the queue.
+taken_problems! : {} => List(Event.Problem)
+taken_problems! = |{}| {
 	taken : Try(List(Event.Problem), [NotFound, BadValue(Str)])
 	taken = Kv.take!(queue_key)
 	match taken {
-		Err(NotFound) => {}
-		Err(BadValue(why)) => Log.warn!("posthog: the errors kept can't be read, and go", { error: why })
-		Ok(newest_first) =>
-			if newest_first.is_empty() {
-				{}
-			} else {
-				body = Event.batch(settings.key, settings.release, reversed(newest_first))
-				init : Http.Init
-				init = { method: Post, headers: [{ name: "content-type", value: "application/json" }], body: PlainText(body), timeout_ms: 10_000, max_bytes: 65_536, redirect: Manual }
-				count = newest_first.len()
-				match Http.fetch!("${settings.host}/batch/", init) {
-					Ok(res) =>
-						if res.ok {
-							{}
-						} else if res.status >= 500 {
-							Log.warn!("posthog: PostHog didn't take the errors, sent again next time", { count: count, status: res.status })
-							put_back!(newest_first)
-						} else {
-							Log.warn!("posthog: PostHog refused the errors, and they go", { count: count, status: res.status, answer: cut(res.text(), 300) })
-						}
-					Err(HttpErr(why)) => {
-						Log.warn!("posthog: the errors couldn't be sent, sent again next time", { count: count, error: why })
-						put_back!(newest_first)
-					}
-					Err(TimedOut) => {
-						Log.warn!("posthog: the errors couldn't be sent, sent again next time", { count: count, error: "timed out" })
-						put_back!(newest_first)
-					}
-					Err(TooLarge) => Log.warn!("posthog: the answer to the errors sent was too large to read, so they may not have been taken, and go", { count: count, host: settings.host })
-				}
-			}
+		Ok(newest_first) => newest_first
+		Err(NotFound) => []
+		Err(BadValue(why)) => {
+			Log.warn!("posthog: the errors kept can't be read, and go", { error: why })
+			[]
+		}
 	}
 }
+
+## The events kept, newest first, taken from their queue.
+taken_events! : {} => List(Event.Tracked)
+taken_events! = |{}| {
+	taken : Try(List(Event.Tracked), [NotFound, BadValue(Str)])
+	taken = Kv.take!(events_key)
+	match taken {
+		Ok(newest_first) => newest_first
+		Err(NotFound) => []
+		Err(BadValue(why)) => {
+			Log.warn!("posthog: the events kept can't be read, and go", { error: why })
+			[]
+		}
+	}
+}
+
+## Events not sent, back in their queue, the newest at its front again.
+put_back_events! : List(Event.Tracked) => {}
+put_back_events! = |newest_first|
+	for event in reversed(newest_first) {
+		Kv.push!(events_key, event, { keep: kept_events })
+	}
 
 ## Problems not sent, back in the queue, the newest at its front again.
 put_back! : List(Event.Problem) => {}
@@ -411,6 +643,19 @@ written = |fields|
 		Ok(json) => json
 		Err(_) => "{\"fields\":\"they hold a number JSON can't write (an F64 that is NaN or an infinity)\"}"
 	}
+
+## The properties as a JSON object, or "{}", said on the log, when they aren't a record: `{ org }`
+## is a block that answers `org`, not a record (write `{ org: org }`), and PostHog takes an object.
+object! : properties, Str => Str where [properties.Json.Encodable(e)]
+object! = |properties, event| {
+	json = written(properties)
+	if json.trim().starts_with("{") {
+		json
+	} else {
+		Log.warn!("posthog: an event's properties aren't a record, and go (`{ name }` alone is a block: write `{ name: name }`)", { event: event })
+		"{}"
+	}
+}
 
 ## At most `max` bytes of `text` (a character cut in two ends in U+FFFD).
 cut : Str, U64 -> Str

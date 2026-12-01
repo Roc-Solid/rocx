@@ -6,5 +6,5 @@ import posthog.PostHog
 who : Middleware({ started : Str }, { started : Str, user : Str })
 who = Middleware.make(|request, context, next!| next!(request, { started: context.started, user: Server.header(request, "x-user") ?? "" }))
 
-## Every request: who asks, then every 5xx answer reported, with them.
-middleware = who.then(PostHog.middleware(|context| context.user))
+## Every request: who asks, then every 5xx answer reported, and every page view counted, with them.
+middleware = who.then(PostHog.middleware(|context| context.user)).then(PostHog.pageviews(|context| context.user))

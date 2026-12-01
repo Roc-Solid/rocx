@@ -1,0 +1,7 @@
+import pf.Html
+
+## An item's page: its page views are counted as `/items/[id]`, the route's pattern, never the id.
+view! = |_|
+	<section>
+		<h1>An item</h1>
+	</section>
