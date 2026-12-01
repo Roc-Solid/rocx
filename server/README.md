@@ -1098,7 +1098,7 @@ the directory hasn't had. A module is loaded when first asked for (again when it
 `.cwasm` is mapped as it is, a `.wasm` compiled here, which takes a compiler's memory (a few hundred
 MB for an app's 3 MB module). A module on a directory (a space) has one instance (D-186), started
 (`rocx_start`: the app's context) by the first request and kept for the next; it answers one request
-at a time, so a request that finds it busy waits for it, and past `WASM_WAIT_S` is refused
+at a time, so a request that finds it busy waits for it, and past ten seconds is refused
 (`Err(Busy)`). Each instance has 64 MiB of memory at most; each call 20 billion units of fuel (about
 a second of computing) and ten seconds. An instance that traps (out of fuel or time, a crash it didn't catch) is thrown away,
 its locks with it, and the request is an `Err`; a crash its engine guards is caught inside it (the
@@ -1108,20 +1108,12 @@ of their own), so its code checks bounds itself.
 
 **What isn't used goes.** A hosted app's data is in its database, so nothing is lost when its
 instance goes: the next request starts another (milliseconds), and loads its module again if it
-went too (about 16 ms for a `.cwasm`). A sweep every ten seconds (sooner when a limit is shorter)
-lets go of an instance idle for a while, then unloads a module with no instance that hasn't been
-asked for in longer (and the least recently used past a count), then closes a directory nothing
-holds; each is a line on the log (`wasm: an idle instance let go of`, with its memory;
-`wasm: a module unloaded`; `wasm: a directory closed`). The limits are the server's environment,
-read once as the runner starts (a duration in seconds, a fraction allowed):
-
-| Variable | Default | What it limits |
-| --- | --- | --- |
-| `WASM_MEMORY_MB` | 64 | An instance's memory |
-| `WASM_WAIT_S` | 10 | How long a request waits for its space's busy instance |
-| `WASM_IDLE_S` | 120 | How long an idle instance is kept |
-| `WASM_MODULE_IDLE_S` | 900 | How long a module with no instance is kept unused |
-| `WASM_MODULES_MAX` | 256 | Modules loaded at once (the least recently used with no instance goes) |
+went too (about 16 ms for a `.cwasm`). A sweep every ten seconds lets go of an instance idle for two
+minutes, unloads a module with no instance that hasn't been asked for in fifteen (and, past 256
+loaded, the least recently used with no instance), and closes a directory nothing holds; each is a
+line on the log (`wasm: an idle instance let go of`, with its memory; `wasm: a module unloaded`;
+`wasm: a directory closed`). These limits, the 64 MiB and the ten seconds a request waits are
+constants of `wasm.rs`, not settings.
 
 **Precompiling.** `<server> --precompile app.wasm app.cwasm` compiles a module with this server's
 wasmtime and configuration, writes it, and exits; the runner then maps the `.cwasm` rather than

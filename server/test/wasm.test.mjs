@@ -8,9 +8,9 @@
 // deletes its journal; a crash it guards is caught inside it; a loop with no end runs out of fuel
 // and is a 502, and the module answers the next request; memory past its cap (64 MiB) is refused; a
 // fetch reaches a URL it is allowed, by address, and is refused one it isn't, and a name that leads
-// to a private address. With short limits (`WASM_*`): a request that waits too long for the busy
-// instance is refused busy; an idle instance is let go of and the next request starts another; an
-// unused module is unloaded and loaded again; a directory nothing holds is closed.
+// to a private address. A request that waits for the busy instance is answered once it is free, and
+// past the wait (ten seconds) refused busy. Which idle instance, unused module and directory go is
+// wasm.rs's own unit tests'.
 //
 // Needs the toolchain (`just setup`: Roc, Rust with wasm32, Zig).
 import { test, before, after } from "node:test";
@@ -169,48 +169,17 @@ test("wasm: a fetch reaches what it is allowed, and nothing else", { skip }, asy
 	await until(() => /localhost is a private address/.test(server.said()), { what: "the refusal on the log" });
 });
 
-test("wasm: with short limits, a busy instance refuses past the wait, and what's unused goes and comes back", { skip }, async () => {
-	const context = join(dir, "context-short");
-	writeFileSync(context, [module, join(dir, "projects", "short")].join("\n"));
-	const limits = { WASM_WAIT_S: "0.3", WASM_IDLE_S: "0.6", WASM_MODULE_IDLE_S: "1.2" };
-	Object.assign(process.env, limits);
-	let short;
-	try {
-		short = await start(executable, ["--context-file", context]);
-	} finally {
-		for (const name of Object.keys(limits)) delete process.env[name];
-	}
-	const ask = async (path) => {
-		const response = await fetch(`${short.url}${path}`);
-		return { status: response.status, text: await response.text() };
-	};
-	const said = (pattern) => short.said().match(pattern)?.length ?? 0;
-	try {
-		assert.equal(await migrate(short.url), 204);
-		assert.deepEqual(await ask("/hello"), { status: 200, text: "hello from the module: GET /hello" });
-		// Busy: while one request holds the instance for a second, another waits 0.3 s, then is refused.
-		const sleeping = ask("/sleep?1000");
-		await new Promise((resolve) => setTimeout(resolve, 100));
-		assert.deepEqual(await ask("/hello"), { status: 503, text: "busy" });
-		assert.deepEqual(await sleeping, { status: 200, text: "slept" });
-		// A request that waits less than the limit is answered once the instance is free.
-		const held = ask("/sleep?150");
-		await new Promise((resolve) => setTimeout(resolve, 30));
-		assert.equal((await ask("/hello")).status, 200);
-		await held;
-		assert.equal(said(/the test module started/g), 1);
-		// Idle past 0.6 s: the instance is let go of, and the next request starts another.
-		await until(() => said(/wasm: an idle instance let go of/g) >= 1, { what: "an idle instance let go of", ms: 5000 });
-		assert.equal((await ask("/hello")).status, 200);
-		await until(() => said(/the test module started/g) === 2, { what: "a second start" });
-		// Unused past 1.2 s, with no instance: the module is unloaded and its directory closed; the
-		// next request loads (compiles) it again.
-		await until(() => said(/wasm: a module unloaded/g) >= 1 && said(/wasm: a directory closed/g) >= 1, { what: "the module unloaded and the directory closed", ms: 8000 });
-		assert.equal(said(/wasm: compiled/g), 1);
-		assert.deepEqual(await ask("/hello"), { status: 200, text: "hello from the module: GET /hello" });
-		await until(() => said(/wasm: compiled/g) === 2, { what: "the module compiled again" });
-		assert.match(short.said(), /"memory_bytes":\d+/);
-	} finally {
-		await short?.stop();
-	}
+test("wasm: a request waits for its space's busy instance, and past ten seconds is refused busy", { skip, timeout: 30_000 }, async () => {
+	// A short hold: the waiting request is answered once the instance is free.
+	const held = get("/sleep?200");
+	await new Promise((resolve) => setTimeout(resolve, 50));
+	assert.equal((await get("/hello")).status, 200);
+	assert.deepEqual(await held, { status: 200, text: "slept" });
+	// Held for eleven seconds: the waiting request is refused after ten.
+	const holding = get("/sleep?11000");
+	await new Promise((resolve) => setTimeout(resolve, 100));
+	const started = Date.now();
+	assert.deepEqual(await get("/hello"), { status: 503, text: "busy" });
+	assert.ok(Date.now() - started >= 9_500, "refused only after the wait");
+	assert.deepEqual(await holding, { status: 200, text: "slept" });
 });

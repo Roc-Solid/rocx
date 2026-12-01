@@ -21,8 +21,9 @@
 //! What isn't used goes, swept every few seconds by a thread of its own (`sweep`): an instance idle
 //! for a while (its app's data is in its database, so nothing is lost: the next request starts
 //! another), then a module with no instance and unused for longer (and the least recently used past
-//! a count), then a directory nothing holds. Each is said on the log. The limits are `Settings`,
-//! read once from the environment.
+//! a count), then a directory nothing holds. Each is said on the log. Which goes is decided by plain
+//! functions of the time now and when each was last used (`instance_goes`, `modules_to_unload`,
+//! `directory_closes`), against the limits below.
 //!
 //! A module's crashes are caught inside it: its engine calls the host's `guarded`, which calls back
 //! into the module (`rocx_call`) and answers 1 if that call trapped (the module's `escape`), putting
@@ -65,49 +66,24 @@ const CALL: &str = "rocx_call";
 const DONE: i32 = 0;
 const NOT_MIGRATED: i32 = 2;
 
-/// The runner's limits, read once from the environment as it starts (each a number; a duration in
-/// seconds, a fraction allowed): what an instance may hold, how long a request waits for its
-/// space's instance, how long an idle instance and an unused module are kept, and how many modules
-/// at most.
-struct Settings {
-    /// `WASM_MEMORY_MB`, 64: an instance's memory, at most.
-    memory: usize,
-    /// `WASM_WAIT_S`, 10: how long a request waits for its space's instance while another uses it.
-    wait: Duration,
-    /// `WASM_IDLE_S`, 120: an instance unused this long is let go of.
-    idle: Duration,
-    /// `WASM_MODULE_IDLE_S`, 900: a module with no instance, unused this long, is unloaded.
-    module_idle: Duration,
-    /// `WASM_MODULES_MAX`, 256: past this many loaded, the least recently used with no instance goes.
-    modules_max: usize,
-}
-
-impl Settings {
-    fn read(env: impl Fn(&str) -> Option<String>) -> Settings {
-        let number = |name: &str, default: f64| env(name).and_then(|v| v.trim().parse::<f64>().ok()).filter(|v| v.is_finite() && *v >= 0.0).unwrap_or(default);
-        let seconds = |name: &str, default: f64| Duration::from_secs_f64(number(name, default));
-        Settings {
-            memory: (number("WASM_MEMORY_MB", 64.0) * (1 << 20) as f64) as usize,
-            wait: seconds("WASM_WAIT_S", 10.0),
-            idle: seconds("WASM_IDLE_S", 120.0),
-            module_idle: seconds("WASM_MODULE_IDLE_S", 900.0),
-            modules_max: number("WASM_MODULES_MAX", 256.0) as usize,
-        }
-    }
-
-    /// How often the sweep looks: every ten seconds, or sooner when a limit is shorter (a tenth of
-    /// a second at least).
-    fn sweep_every(&self) -> Duration {
-        self.idle.min(self.module_idle).div_f64(2.0).clamp(Duration::from_millis(100), Duration::from_secs(10))
-    }
-}
+/// What one instance may hold.
+const MEMORY_CAP: usize = 64 << 20;
+/// How long a request waits for its space's instance while another request uses it.
+const WAIT: Duration = Duration::from_secs(10);
+/// An instance unused this long is let go of.
+const INSTANCE_IDLE: Duration = Duration::from_secs(120);
+/// A module with no instance, unused this long, is unloaded.
+const MODULE_IDLE: Duration = Duration::from_secs(900);
+/// Past this many modules loaded, the least recently used with no instance is unloaded.
+const MODULES_MAX: usize = 256;
+/// How often the sweep looks.
+const SWEEP: Duration = Duration::from_secs(10);
 
 /// Why a module gave no answer.
 pub enum Refused {
     /// Its directory hasn't had this build's migrations (`Wasm.migrate!`): their names, a line each.
     NotMigrated(String),
-    /// Its space's instance stayed busy with other requests for as long as a request waits
-    /// (`WASM_WAIT_S`).
+    /// Its space's instance stayed busy with other requests for as long as a request waits (`WAIT`).
     Busy,
     /// Anything else: no such module, a start that failed, its time, fuel or memory run out.
     Failed(String),
@@ -340,7 +316,6 @@ struct Slot {
 struct Runner {
     engine: Engine,
     linker: Linker<State>,
-    settings: Settings,
     modules: Mutex<HashMap<PathBuf, Loaded>>,
     projects: Mutex<HashMap<PathBuf, Arc<Project>>>,
     /// Each space's instance, by module and directory; `freed` tells a waiting request one is free.
@@ -374,32 +349,60 @@ fn runner() -> Result<Runner, String> {
             ticker.increment_epoch();
         })
         .map_err(|e| e.to_string())?;
-    let settings = Settings::read(|name| std::env::var(name).ok());
-    let every = settings.sweep_every();
     std::thread::Builder::new()
         .name("rocx-wasm-sweep".into())
         .spawn(move || loop {
-            std::thread::sleep(every);
+            std::thread::sleep(SWEEP);
             if let Ok(runner) = RUNNER.as_ref() {
                 sweep(runner);
             }
         })
         .map_err(|e| e.to_string())?;
     let linker = imports(&engine).map_err(|e| format!("wasm: {e}"))?;
-    Ok(Runner { engine, linker, settings, modules: Mutex::default(), projects: Mutex::default(), slots: Mutex::default(), freed: Condvar::new() })
+    Ok(Runner { engine, linker, modules: Mutex::default(), projects: Mutex::default(), slots: Mutex::default(), freed: Condvar::new() })
 }
 
-/// What isn't used goes: idle instances past `idle`; then modules with no instance, unused past
-/// `module_idle`, and the least recently used past `modules_max`; then directories nothing holds
-/// (no instance, no request, no migration). Each said on the log. What is let go of is dropped
-/// after the lists' locks are let go of, so a request isn't held up by it.
+/// Whether a space's instance goes: idle (not answering a request) and unused for `INSTANCE_IDLE`.
+fn instance_goes(now: Instant, busy: bool, used: Instant) -> bool {
+    !busy && now.saturating_duration_since(used) >= INSTANCE_IDLE
+}
+
+/// Which modules to unload, with why, given each one's path, when it was last asked for, and
+/// whether a space has an instance of it (`live`): each with no instance unused for `MODULE_IDLE`;
+/// then, while more than `MODULES_MAX` stay loaded, the least recently used with no instance.
+fn modules_to_unload(now: Instant, modules: &[(PathBuf, Instant, bool)]) -> Vec<(PathBuf, &'static str)> {
+    let mut going: Vec<(PathBuf, &'static str)> = modules.iter().filter(|(_, used, live)| !live && now.saturating_duration_since(*used) >= MODULE_IDLE).map(|(path, _, _)| (path.clone(), "unused")).collect();
+    let mut rest: Vec<&(PathBuf, Instant, bool)> = modules.iter().filter(|(path, _, _)| !going.iter().any(|(gone, _)| gone == path)).collect();
+    rest.sort_by_key(|(_, used, _)| *used);
+    let mut left = rest.len();
+    for (path, _, live) in rest {
+        if left <= MODULES_MAX {
+            break;
+        }
+        if !live {
+            going.push((path.clone(), "too many loaded"));
+            left -= 1;
+        }
+    }
+    going
+}
+
+/// Whether a directory closes: nothing holds it but the runner's list (`holders`, its references,
+/// that one among them): no instance, request or migration.
+fn directory_closes(holders: usize) -> bool {
+    holders == 1
+}
+
+/// What isn't used goes, as the functions above decide: idle instances, then modules, then
+/// directories; each said on the log. What is let go of is dropped after the lists' locks are let
+/// go of, so a request isn't held up by it.
 fn sweep(runner: &Runner) {
-    let settings = &runner.settings;
+    let now = Instant::now();
     let mut asleep = Vec::new();
     let live: Vec<PathBuf> = {
         let mut slots = runner.slots.lock().unwrap_or_else(|p| p.into_inner());
         for ((module, data), slot) in slots.iter_mut() {
-            if !slot.busy && slot.used.elapsed() >= settings.idle
+            if instance_goes(now, slot.busy, slot.used)
                 && let Some(mut instance) = slot.instance.take()
             {
                 let bytes = instance.memory.data_size(&mut instance.store);
@@ -411,21 +414,15 @@ fn sweep(runner: &Runner) {
     };
     for (module, data, bytes, instance) in asleep {
         drop(instance);
-        crate::logging::info("wasm: an idle instance let go of", &[("module", Value::from(module.display().to_string())), ("data", Value::from(data.display().to_string())), ("memory_bytes", Value::from(bytes as u64)), ("idle_s", Value::from(settings.idle.as_secs_f64()))]);
+        crate::logging::info("wasm: an idle instance let go of", &[("module", Value::from(module.display().to_string())), ("data", Value::from(data.display().to_string())), ("memory_bytes", Value::from(bytes as u64))]);
     }
     let mut unloaded = Vec::new();
     {
         let mut modules = runner.modules.lock().unwrap_or_else(|p| p.into_inner());
-        let unused: Vec<PathBuf> = modules.iter().filter(|(path, loaded)| !live.contains(path) && loaded.used.elapsed() >= settings.module_idle).map(|(path, _)| path.clone()).collect();
-        for path in unused {
+        let known: Vec<(PathBuf, Instant, bool)> = modules.iter().map(|(path, loaded)| (path.clone(), loaded.used, live.contains(path))).collect();
+        for (path, why) in modules_to_unload(now, &known) {
             if let Some(loaded) = modules.remove(&path) {
-                unloaded.push((path, "unused", loaded));
-            }
-        }
-        while modules.len() > settings.modules_max {
-            let Some(oldest) = modules.iter().filter(|(path, _)| !live.contains(path)).min_by_key(|(_, loaded)| loaded.used).map(|(path, _)| path.clone()) else { break };
-            if let Some(loaded) = modules.remove(&oldest) {
-                unloaded.push((oldest, "too many loaded", loaded));
+                unloaded.push((path, why, loaded));
             }
         }
     }
@@ -435,9 +432,9 @@ fn sweep(runner: &Runner) {
     }
     let closed: Vec<PathBuf> = {
         let mut projects = runner.projects.lock().unwrap_or_else(|p| p.into_inner());
-        // The list's own is the only one left: no instance, request or migration holds it. A
-        // request about to use it takes it from this list, under this lock, so none can be between.
-        let idle: Vec<PathBuf> = projects.iter().filter(|(_, project)| Arc::strong_count(project) == 1).map(|(path, _)| path.clone()).collect();
+        // A request about to use a directory takes it from this list, under this lock, so none can
+        // be between the count and the close.
+        let idle: Vec<PathBuf> = projects.iter().filter(|(_, project)| directory_closes(Arc::strong_count(project))).map(|(path, _)| path.clone()).collect();
         for path in &idle {
             projects.remove(path);
         }
@@ -549,9 +546,9 @@ impl Drop for Taken<'_> {
 }
 
 /// Takes the space's instance for a request: at once if it is free (none yet, `None`, or the idle
-/// one, unless it runs an older build of the module), else after waiting for it, up to `wait`.
+/// one, unless it runs an older build of the module), else after waiting for it, up to `WAIT`.
 fn take(runner: &Runner, key: (PathBuf, PathBuf), version: SystemTime) -> Result<(Taken<'_>, Option<Instance>), Refused> {
-    let deadline = Instant::now() + runner.settings.wait;
+    let deadline = Instant::now() + WAIT;
     let mut slots = runner.slots.lock().unwrap_or_else(|p| p.into_inner());
     loop {
         let slot = slots.entry(key.clone()).or_insert_with(|| Slot { instance: None, busy: false, used: Instant::now() });
@@ -608,7 +605,7 @@ fn instantiate(runner: &Runner, module: &Module, version: SystemTime, project: A
         module: name.to_string(),
         who: NEXT_HOLDER.fetch_add(1, Ordering::Relaxed),
         held: NONE,
-        limits: StoreLimitsBuilder::new().memory_size(runner.settings.memory).instances(1).build(),
+        limits: StoreLimitsBuilder::new().memory_size(MEMORY_CAP).instances(1).build(),
         http,
         http_body: Vec::new(),
         runtime,
@@ -827,5 +824,64 @@ fn fetch(method: &str, url: &str, allowed: &[String], runtime: &tokio::runtime::
         Err(client::Failure::Http(why)) => Err(why),
         Err(client::Failure::TimedOut) => Err("timed out".into()),
         Err(client::Failure::TooLarge) => Err("too large".into()),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn at(start: Instant, seconds: u64) -> Instant {
+        start + Duration::from_secs(seconds)
+    }
+
+    #[test]
+    fn an_instance_goes_once_idle_for_long_enough_and_never_while_busy() {
+        let used = Instant::now();
+        assert!(!instance_goes(at(used, 119), false, used));
+        assert!(instance_goes(at(used, 120), false, used));
+        assert!(instance_goes(at(used, 3600), false, used));
+        assert!(!instance_goes(at(used, 3600), true, used));
+        // A clock read before the last use (another thread's) counts as no time.
+        assert!(!instance_goes(used, false, at(used, 5)));
+    }
+
+    #[test]
+    fn a_module_goes_once_unused_with_no_instance() {
+        let start = Instant::now();
+        let now = at(start, 1000);
+        let modules = vec![
+            (PathBuf::from("old.cwasm"), at(start, 50), false),
+            (PathBuf::from("old-but-live.cwasm"), at(start, 50), true),
+            (PathBuf::from("recent.cwasm"), at(start, 500), false),
+        ];
+        assert_eq!(modules_to_unload(now, &modules), vec![(PathBuf::from("old.cwasm"), "unused")]);
+        assert!(modules_to_unload(at(start, 900), &modules).is_empty());
+    }
+
+    #[test]
+    fn past_the_most_loaded_the_least_recently_used_with_no_instance_goes() {
+        let start = Instant::now();
+        let now = at(start, 10);
+        // MODULES_MAX + 3 loaded, all recent: the three least recently used with no instance go,
+        // skipping the oldest, which has one.
+        let mut modules: Vec<(PathBuf, Instant, bool)> = (0..MODULES_MAX + 3).map(|i| (PathBuf::from(format!("m{i}.cwasm")), start + Duration::from_millis(i as u64), i == 0)).collect();
+        modules.reverse();
+        let going = modules_to_unload(now, &modules);
+        assert_eq!(going, vec![(PathBuf::from("m1.cwasm"), "too many loaded"), (PathBuf::from("m2.cwasm"), "too many loaded"), (PathBuf::from("m3.cwasm"), "too many loaded")]);
+        // Every one live: none goes, however many.
+        let live: Vec<_> = modules.iter().map(|(path, used, _)| (path.clone(), *used, true)).collect();
+        assert!(modules_to_unload(now, &live).is_empty());
+        // Unused ones count toward the most first: no module goes twice.
+        let mut mixed = modules.clone();
+        mixed.push((PathBuf::from("stale.cwasm"), start, false));
+        let going = modules_to_unload(at(start, 1000), &mixed);
+        assert_eq!(going.iter().filter(|(path, _)| path == &PathBuf::from("stale.cwasm")).count(), 1);
+    }
+
+    #[test]
+    fn a_directory_closes_when_only_the_list_holds_it() {
+        assert!(directory_closes(1));
+        assert!(!directory_closes(2));
     }
 }

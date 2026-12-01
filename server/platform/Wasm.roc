@@ -50,10 +50,10 @@ Wasm := [].{
 
 	## The answer the app gives `request`. `NotMigrated` when its directory hasn't had this build's
 	## migrations (their names, a line each: `migrate!` first). `Busy` when the app's one instance on
-	## this directory was answering other requests for as long as a request waits (`WASM_WAIT_S`,
-	## ten seconds). `WasmErr` when it gave none for another reason: there is no such module, its
-	## start failed, it ran out of time, fuel or memory, or this server's host was built without
-	## wasm. A crash in the app's own code is its answer (a 500), not an `Err`.
+	## this directory was answering other requests for as long as a request waits (ten seconds).
+	## `WasmErr` when it gave none for another reason: there is no such module, its start failed, it
+	## ran out of time, fuel or memory, or this server's host was built without wasm. A crash in the
+	## app's own code is its answer (a 500), not an `Err`.
 	respond! : App, Server.Request => Try(Server.Response, [NotMigrated(Str), Busy, WasmErr(Str)])
 	respond! = |given, request| {
 		target = if (request.query.is_empty()) request.path else "${request.path}?${request.query}"
