@@ -71,9 +71,15 @@ main checkout, on port 8080.
 - Never `git stash`: the stash is shared by every worktree.
 - To land a branch:
   1. Rebase it on master and run the checks again.
-  2. Run `git -C <main checkout> merge --ff-only <topic>`. If master moved, rebase and repeat.
-  3. Push master (see the scan below).
-  4. Remove the worktree, the branch and the database.
+  2. Run `just land <topic>`. It refuses a branch that isn't on master's tip (rebase and repeat),
+     fast-forwards master in the main checkout, scans the unpushed commits (below) and pushes.
+  3. Remove the worktree, the branch and the database.
+
+  `just land` also looks at master's last finished CI run. When it failed, it lists the failed
+  jobs and refuses: fix what is red first, or land with what your change does about it
+  (`just land <topic> "fixes the charts test"`), or why it can't. Nobody lands on a red master
+  without saying so. After your push, look at your commit's run (`gh run list --branch master`); a
+  job your change broke is yours to fix next.
 
   Work that isn't on master isn't done, because master is what the maintainer looks at.
 - DECISIONS numbers get taken on branches before they reach master. `just next-decision` prints
@@ -94,7 +100,7 @@ from a `.env` into the repository either.
 - Samples use made-up names, such as Acme and example.com.
 - In commits and in DECISIONS, paraphrase the maintainer. Never quote them.
 - Before every push, scan every unpushed commit, messages included. Push only if both counts are
-  zero:
+  zero. `just land` runs this scan; by hand it is:
 
   ```sh
   W="$(git rev-parse --git-common-dir)/info/private-words"
@@ -241,8 +247,10 @@ simulator so far). On each one it should either work or say clearly what it does
   in `STATIC_GETS`.
 - For visual work, draft several designs as stories and let the maintainer pick. Once one is
   chosen, remove the rest.
-- Commit messages follow the log: what changed and why, in prose, then `Docs:` and `Tests:` (what
-  you ran). DECISIONS entries follow that file's shape.
+- A commit message starts with a subject of 72 characters or fewer that says what changed, then
+  an empty line, then what changed and why, in prose, then `Docs:` and `Tests:` (what you ran). The
+  log's older commits put all of it in the subject; don't follow them. DECISIONS entries follow
+  that file's shape.
 - For a design choice, show the options as code and recommend one. Number your open questions, and
   split them into those that need the maintainer's choice and those with an obvious fix.
 

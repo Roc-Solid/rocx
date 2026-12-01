@@ -5,7 +5,8 @@
 # release-pack`); then each installed from them and checked (`release/test-install.sh`) on macOS
 # and in bare Alpine on arm64 and x86_64, with curl, xz and tar alone; then, on a tag, the GitHub
 # release (a full one: releases/latest/download/install.sh skips pre-releases) and the
-# nix/release.json that names it, committed to master.
+# nix/release.json that names it, committed to master. A tag's commit must have a CI run that
+# passed (the `version` job checks, before anything is built).
 name: Release
 
 on:
@@ -29,6 +30,9 @@ jobs:
   version:
     name: version
     runs-on: ubuntu-24.04-arm
+    permissions:
+      contents: read
+      actions: read
     outputs:
       version: ${{ steps.version.outputs.version }}
     steps:
@@ -42,6 +46,19 @@ jobs:
             exit 1
           fi
           echo "version=$version" >> "$GITHUB_OUTPUT"
+      # A tag is released only from a commit CI passed on: with none, the release stops here,
+      # before anything is built. A dry run (by hand) isn't held to it.
+      - name: CI passed on the tagged commit
+        if: github.ref_type == 'tag'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          passed=$(gh run list --repo "$GITHUB_REPOSITORY" --workflow ci.yml --commit "$GITHUB_SHA" --status success --limit 1 --json databaseId -q '.[0].databaseId')
+          if [ -z "$passed" ]; then
+            echo "::error::No CI run passed on $GITHUB_SHA: tag a commit whose CI run is green (gh run list --branch master --status success)"
+            exit 1
+          fi
+          echo "CI run $passed passed on $GITHUB_SHA"
 
   # The Linux targets, both cross-built on arm64 (Zig compiles the C, rustup has both musl
   # targets), and the browser's host.

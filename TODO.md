@@ -90,6 +90,22 @@ None known.
     `concurrent-sale` and `concurrent-sale-job` (a sale in one transaction, with its receipt job and
     without) aren't in `site/sqlite-vs-turso.json`, so the docs page doesn't show them: `just
     db-bench`.
+- **From the audit of 2026-11-30 (maintainability), three choices:**
+  - *Rust formatting.* No Rust here is rustfmt'd (native.rs has lines of 390 characters). Either a
+    `rustfmt.toml` with a wide `max_width`, one large diff and `cargo fmt --check` in `just check`,
+    or a line in AGENTS.md that Rust is formatted by hand.
+  - *`rocx check --fix`.* An API change is 80 to 130 files by hand, here and in every app outside.
+    `rocx-cli/Retired.roc` knows the new form for about half its rules (the renames): each could
+    carry its rewrite, and one command apply them. New surface, so a choice: a flag of `check`, or
+    part of `rocx upgrade`.
+  - *Docs for a version.* The docs site is master's, and an app is on a release (`.rocx-version`).
+    Stamp the site with the version it documents, or keep a copy for each release under
+    `/v/<version>/`; and write a release's notes from what it removed (`Retired.roc`'s new rules,
+    DECISIONS's new titles) in place of the one fixed sentence (`release.yml`, "The GitHub release").
+- **`Retired.roc` has no rule for when an entry goes** (26 groups, all from 2026-11-30, checked on
+  every line of every build). One option: each entry names the release it came with, and a test
+  fails once it is two releases old.
+
 ## Next work
 
 ### Decided by the maintainer on 2026-11-30, to build
@@ -188,6 +204,22 @@ None known.
   they come (a `Storage.put!` of a photo, by the same code); a route that refuses a signed-out GET
   (a private photo) is asked again every 5 minutes a page shows it: remembered longer.
 
+- **The hosts' large modules** (audit, 2026-11-30): `engine/src/engine.rs` (5,400 lines, 221
+  functions; its section banners are the split: building, rows and switches, events, requests and
+  timers, what the hosted functions do, after `engine/{submissions,motion,templates}.rs`) and
+  `native/core/src/native.rs` (4,300: the projection, the render and its ops, motion after layout,
+  inspecting). No behaviour changes; `just test-engine` and `just conformance --check` cover it.
+- **A hosted function that fails jumps out with `longjmp`, so it must hold nothing with a `Drop`
+  when it does** (`roc::fail`, `roc::abort`; about 45 sites in `engine/src/hosted.rs`), and only
+  the convention says so. A body that returns `Result` to a one-line wrapper that jumps would make
+  it the compiler's. And `lock().unwrap()` at about 46 places in `server/host` (client, images,
+  blobs, live, db) where `kv.rs` and `coroutine.rs` take a poisoned lock's value: one `locked()`
+  with that policy, since a panic is caught and answered, and one under such a lock fails every
+  later call.
+- **The engine's features are only checked in the sets the tests build** (`default+dynamic`,
+  `default+server`), and an app's browser build picks its own subset (`rocx-cli/Hosts.roc`): a
+  `cargo check` loop on wasm32 over none, each alone, and all.
+
 ### The CLI and tooling
 
 - **D-070's leftovers.** `{...x}` is still a list's own hole: a `List` encodes through a
@@ -241,6 +273,42 @@ None known.
   extension's). That grammar parsed 524 of this repository's 563 .roc files cleanly (2026-11-24);
   what it doesn't know yet: `where [a.Json.Encodable(e)]`, where aliases (`a.Readable : where
   […]`), `??` defaults in a record type, `"\$"`, negative numbers in a tuple, `{ run! } = …`.
+
+- **The transpiler has no tests of its own and no typed output** (audit, 2026-11-30):
+  `rocx-cli/Transpile.roc` (3,600 lines) has no `expect`; its 372 assertions are
+  `test/transpile.test.mjs`'s, each a `bin/rocx internal` call, so a change needs all of rocx built
+  first. Its parts are Roc text (`Part : [Line(Str), Item(Str), Fn(Str)]`) that later code reads
+  back (`field.starts_with("value: ")`). First a corpus, `test/transpile/<case>.rocx` with the
+  `.roc` or the error beside it, recorded and checked as conformance is; then typed parts
+  (`Attr { name, value }`, `Prop`, `Spread`). `read_attributes` (300 lines, every attribute family
+  in one if-chain) becomes a table of families with it.
+- **What `rocx generate` writes isn't recorded** (audit): `Routes.roc` builds `Generated/` by
+  string interpolation (`root_module` 318 lines, `routes_module` 291) and `test/routes.test.mjs`
+  mostly matches substrings. Record `Generated/*.roc` for `test/e2e/app` and `templates/app` and
+  check it, as `just conformance --record/--check` does for pages.
+- **Seven scanners read Roc source, each skipping strings, comments and brackets its own way**
+  (audit): `Transpile.read_code`, `Flow`, `Getters`, `Sql.balanced`, `Routes.quoted_at` and
+  `names_in` (by line, by where `=` and `|` sit), `Header`, `ServerOnly`, and `Retired`'s. One
+  `RocLex` module (tokens with byte ranges and depth; `Flow.Token` is nearly it), the others moved
+  to it one at a time.
+- **`Build.build_dir!` is one effectful function of 587 lines** (`rocx-cli/Build.roc`, 2 `expect`s
+  in the file): split it into its steps (collect, transpile, checks across files, routes, the
+  browser's copy, write), the pure ones under `expect`.
+- **`Routes` and `Build` report problems as sentences** (`Problem(Str)`, the path inside), where
+  `Transpile` has `{ file, line, column }`: one problem type across rocx-cli, written in one place,
+  so an editor reads them all alike.
+- **`web/engine.js`'s op numbers are written twice**, as `case 1:` there and `self.op(1, …)` in
+  `engine/src/dom.rs` (31 ops): one table in Rust and a test that reads engine.js against it. And
+  `Shake.roc` reads engine.js by its indentation; when it can't (`Unshaped`) a build ships the whole
+  file with a note, which this repository's own tests should fail on.
+- **`rocx-cli/Value.roc` and `packages/tools/JsonValue.roc` are two JSON values** (numbers as `I64`
+  in one, as text in the other), and rocx-cli's header already names `tools`; `string_end` is
+  written four times in rocx-cli (`Flow`, `Commands`, `Minify`, `Styles`), `pascal`/`snake` three.
+- **A compiler pin bump is five steps by hand, three SHA-256s pasted** (`Justfile`'s
+  `roc_fork_commit` and its hashes, `setup` and `release-compilers` each with the per-OS case): one
+  small data file that `publish-roc-fork` writes and both read, and a `just pin-bump <commit>`
+  that ends with `just examples-release`. `just examples-release` could also run in CI nightly and
+  on a push that moves the pin.
 
 ### Packages and examples
 
@@ -405,6 +473,34 @@ None known.
   next event that doesn't come in 15 s fails the test saying which stream waited and what it had
   heard: the next hang says where it waits (a stream's `next()`, or a request a busy Roc thread
   never answers). Its cause is still to find.
+
+- **`server/test/server.test.mjs` is 156 tests on one server** (4,500 lines, one SMTP stand-in,
+  one `server/test/app/main.roc` of 2,800), and `web/test/platform.test.mjs` 47 tests in 3,200
+  lines, some checking five behaviours in one body (audit, 2026-11-30): split the first by its
+  topics (HTTP client, jobs and cron, mail, storage, channels, plugins) into files with one
+  `harness.mjs`, each with its own server, so `node --test` runs them side by side and a failure
+  names its topic.
+- **The engine's behaviour is mostly checked through browsers** (30 Rust tests in `engine/`, none
+  in `web/host`): a bug fixed in the engine gets a cargo test against its document first. The
+  conformance suite's phone target needs no browser and could be `just test-engine`'s.
+- **88% of the conformance reference is one list of 1,000 rows, written out at each of 7 steps**
+  (`rows.txt`, `parts.txt`, `rows-hydrated.txt`: 66,000 of 75,000 lines), so recording those pages
+  again gives a diff nobody reads. `web/test/app/Rows.rocx` with about 20 rows, recorded again;
+  platform.test.mjs's row numbers move with it.
+- **Master's CI runs don't all finish**: a newer push takes the place of the run waiting behind the
+  one in progress (`ci.yml`'s concurrency group is the branch), so about a third of master's
+  commits have no run of their own, and its comment says otherwise. Left so, to keep the runners'
+  minutes: `just land` asks about the last run that finished. A run for every commit is the group
+  with `github.sha` in it.
+- **Docs samples that no build checks** (audit): 172 `source={"…"}` strings on the site and 244
+  fenced blocks in READMEs are typed by hand (291 come from compiled files, `site/sources.json`).
+  `just test-rocx` could run each through `Retired.problems` and the transpiler's parse. And a
+  package's API is written three times (`##` comments, its README's tables, its site page):
+  `SiteReference` could make the packages' reference as it makes the platforms'.
+- **DECISIONS.md's "Changed" entries don't say what still holds** (66 of 176, 41% of the file;
+  D-053's title is all removed things): a Changed status names what holds, or the entry is
+  Superseded. One file an entry (`decisions/`) is the larger step; `test/decisions.mjs` and
+  `just next-decision` read headers only.
 
 ## Parked
 

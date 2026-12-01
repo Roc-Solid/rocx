@@ -460,6 +460,53 @@ check-times *args:
 decisions-index:
     node test/decisions.mjs --write
 
+# Lands a branch on master, AGENTS.md's steps as one: `just land <topic>`, from any worktree. The
+# branch must sit on master's tip (rebase it and run the checks first), and the main checkout must be
+# on master and clean. Master's last finished CI run must have passed; when it failed, the jobs that
+# failed are listed and the landing refused, unless `why` says what this landing does about it
+# (`just land flaky-charts "fixes the site's charts test"`), or why it can't. Then the fast-forward
+# merge, the scan of every unpushed commit (messages included) for private words and the home
+# directory, and the push, only when both counts are zero. The worktree, the branch and the database
+# are still yours to remove.
+land topic why="":
+    #!/usr/bin/env bash
+    set -euo pipefail
+    main=$(git worktree list --porcelain | sed -n '1s/^worktree //p')
+    say() { echo "just land: $*" >&2; }
+    [ "$(git -C "$main" branch --show-current)" = master ] || { say "the main checkout isn't on master"; exit 1; }
+    [ -z "$(git -C "$main" status --porcelain)" ] || { say "the main checkout has changes: master stays clean"; exit 1; }
+    git -C "$main" rev-parse --verify --quiet "refs/heads/{{ topic }}" >/dev/null || { say "no branch {{ topic }}"; exit 1; }
+    if ! git -C "$main" merge-base --is-ancestor master "{{ topic }}"; then
+        say "{{ topic }} isn't on master's tip: rebase it on master and run the checks again"; exit 1
+    fi
+    if command -v gh >/dev/null && last=$(cd "$main" && gh run list --branch master --workflow ci.yml --status completed --limit 20 \
+        --json databaseId,conclusion,headSha -q '[.[] | select(.conclusion == "success" or .conclusion == "failure")][0] | "\(.databaseId) \(.conclusion) \(.headSha[0:7])"' 2>/dev/null) && [ -n "$last" ]; then
+        read -r run conclusion sha <<< "$last"
+        if [ "$conclusion" = failure ]; then
+            say "master's last finished CI run failed (run $run, on $sha):"
+            (cd "$main" && gh run view "$run" --json jobs -q '.jobs[] | select(.conclusion == "failure") | "  " + .name') >&2 || true
+            if [ -z "{{ why }}" ]; then
+                say "say what this landing does about it: just land {{ topic }} \"fixes …\" (or why it can't)"; exit 1
+            fi
+            say "landing on red: {{ why }}"
+        else
+            say "master's last finished CI run passed (run $run, on $sha)"
+        fi
+    else
+        say "CI's state isn't known (no gh, or no finished run): landing without it"
+    fi
+    git -C "$main" merge --ff-only "{{ topic }}"
+    git -C "$main" fetch --quiet origin master
+    words="$(git -C "$main" rev-parse --path-format=absolute --git-common-dir)/info/private-words"
+    private=0
+    if [ -s "$words" ]; then private=$(git -C "$main" log -p origin/master..master | grep -c -i -E -f "$words" || true); else say "no private-words file here: only the home directory is scanned for"; fi
+    home=$(git -C "$main" log -p origin/master..master | grep -c -F "$HOME" || true)
+    if [ "$private" -ne 0 ] || [ "$home" -ne 0 ]; then
+        say "not pushed: the unpushed commits have $private private-word lines and $home with the home directory. Rewrite only the unpushed commits (AGENTS.md)."; exit 1
+    fi
+    git -C "$main" push origin master
+    say "{{ topic }} is on master and pushed. Remove its worktree, the branch and the database."
+
 # The next free DECISIONS.md number: one above the highest taken anywhere here, in every branch's
 # DECISIONS.md (local and remote, as committed) and every worktree's (as it is on disk, an entry not
 # committed yet). The numbers taken above master's last are listed first, each with where. Several
