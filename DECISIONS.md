@@ -11871,3 +11871,66 @@ with no instance, none live ever; a directory once only the list holds it. just 
 check.
 
 **Reversible:** yes: the limits are constants, and the busy refusal is one variant.
+
+## D-188 What refuses a removed API goes two releases after it first shipped: each entry says the day it was added
+
+**Status.** Current (2026-12-01).
+
+Decided by the agents on the maintainer's instruction to settle it (TODO.md's "`Retired.roc` has
+no rule for when an entry goes").
+
+**Context.** `rocx-cli/Retired.roc` names old code at its line with what to write instead: 26
+rules, all for APIs removed on 2026-11-30 and after (D-170 to D-183), each looked for on every line
+of every build. The transpiler, the routes and the command refuse fourteen removed forms where they
+are, some for longer (`server!(…)` since D-023, `<Show>` since D-070, `rocx build --release` since
+D-107). Nothing said when any of them could go, so the list only grew. A release is a date
+(`2026.11.29`), made by pushing a tag; the release job then writes `nix/release.json` on master.
+
+**Options.**
+1. Keep every entry for ever.
+2. Each entry names the release it first shipped in, written at the release: by someone, for every
+   new entry, or by the release job editing code.
+3. Each entry names the day it was added; the release it first shipped in is the first one dated
+   after that day, read from the tags. A test fails once two releases are newer than that one.
+4. As 3, with the release before it (`nix/release.json`'s version when it was added) in place of
+   the day: wrong by one for an entry added between a tag and the job's commit.
+
+```roc
+# Retired.checks_in
+{ since: "2026.11.30", found: anywhere(of(names.log, "line!(")), said: "Log.line! is gone (D-170): Log.info!(message, {})" },
+# Retired.refusals
+{ what: "<For> (D-071)", file: "Transpile.roc", refused: "<For> is gone (D-071)", since: "2026.11.24" },
+```
+
+**Choice.** 3.
+
+- **Every rule** in `Retired.checks_in` has `since`, the day it was added written as a release
+  is. **`Retired.refusals`** lists the refusals raised where they are (Transpile.roc, Routes.roc,
+  BuildArgs.roc, main.roc), each with what it refuses, a part of its message as written, its file,
+  and `since`; they stay raised where they are.
+- **An entry first ships** in the first release dated after its day. A release on that day may be
+  from before it (2026.11.29 was tagged that evening), so it counts from the next one: at most a
+  release longer.
+- **It goes once two releases newer than that one exist.** test/retired.test.mjs, in
+  `just test-rocx`, reads the releases from the tags (`v2026.11.29`), from origin's when the clone
+  has none (CI's checkout fetches none: `git ls-remote --tags`), and `nix/release.json`'s version,
+  and names each entry due with its first release and the newer ones. Deleting it, with what raises
+  it, is a commit of its own. Nobody edits an entry at a release.
+- The test also checks that each `since` is a day that has come, that each refusal is raised in its
+  file, and that every message in `rocx-cli/` that says a form is gone and names its decision is in
+  `refusals`, so a new one gets a `since`.
+- **Today** 2026.11.29 is the only release. D-023's, D-070's, D-071's, D-103's and D-107's refusals
+  shipped in it; everything from 2026-11-30 on hasn't shipped yet.
+- AGENTS.md says the rule beside "Old code should fail `rocx check`", and Retired.roc's header.
+
+**Why.** An app that moves one release at a time meets each refusal, with what to write instead,
+and an app a release behind still does. Past that, each entry is scanned for on every line of
+every build for apps that have long moved. The day is known when an entry is written, and a
+release's version is a day, so the release it first shipped in follows from the tags alone.
+
+**Costs.** An app more than two releases behind meets the compiler's errors for what went, which
+don't say what replaced it. After the second release past an entry, master's `just test-rocx`
+fails until someone deletes it. Offline and without tags, the test sees only `nix/release.json`'s
+release, and can't see an entry due.
+
+**Reversible:** yes: the test is the rule, and `since` is data.

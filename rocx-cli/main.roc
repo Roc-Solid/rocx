@@ -29,6 +29,7 @@ import Help
 import Render
 import BuildArgs
 import Term
+import Retired
 
 main! = |args| {
 	words = args
@@ -324,7 +325,7 @@ call! = |name, args| {
 			Err(Unknown(_)) => Bool.False
 			_ => Bool.True
 		}
-	answers = [Transpile.rpc(name, args), Styles.rpc(name, args), Stories.rpc(name, args)]
+	answers = [Transpile.rpc(name, args), Styles.rpc(name, args), Stories.rpc(name, args), Retired.rpc(name, args)]
 	match answers.find_first(known) {
 		Ok(answer) => return answer
 		Err(_) => {}

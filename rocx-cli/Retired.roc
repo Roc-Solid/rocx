@@ -1,5 +1,6 @@
 import Text
 import Transpile
+import Value
 
 ## Code an app may still have from APIs Roc Solid has taken away (D-170, D-171, D-176, D-177,
 ## D-180, D-183), each found at its line with what to write instead. `rocx build` (and so `rocx
@@ -21,6 +22,14 @@ import Transpile
 ## which another function may bind to something else; a record update, `{ ..options, model: m }`; a
 ## record of another module), and a plugin's module imported under another name (`import auth.Auth
 ## as A`).
+##
+## When an entry goes (D-188): each rule here (`checks_in`), and each refusal of a removed form
+## the transpiler, the routes and the command raise where they are (`refusals`), says the day it was
+## added, `since`, written as a release is (`2026.11.30`). It first ships in the first release dated
+## after that day, and goes once two releases newer than that one exist: an app two releases behind
+## has met it. Nobody edits an entry at a release: test/retired.test.mjs (`just test-rocx`) reads
+## the releases from the tags and nix/release.json, and names each entry due, which is then deleted
+## with what raises it in a commit of its own.
 Retired := [].{
 
 	## How a module is read: as a .rocx file or as Roc, and what the app's header calls each package
@@ -77,6 +86,45 @@ Retired := [].{
 	## What a module calls the modules a removed member was in (each name it imports one as), and
 	## whether it defines a `with_fields` of its own.
 	Names : { http : List(Str), search : List(Str), log : List(Str), endpoint : List(Str), guard : List(Str), flag_store : List(Str), own_with_fields : Bool }
+
+	## Every rule, with the day it was added (`since`): what `rocx check` says where it finds one.
+	rules : List({ since : Str, said : Str })
+	rules = checks_in(Loosely({ text: "", openers: [] }), [], names_in([], [], Bool.False)).map(|check| { since: check.since, said: check.said })
+
+	## The refusals of removed forms raised where they are, each saying what to write instead, as
+	## entries of this rule: what is refused (`what`), a part of its message as written in `file` (a
+	## file of rocx-cli/), and the day it was added (`since`). test/retired.test.mjs checks that each is
+	## raised, and that every message saying a form is gone and naming its decision is one of these.
+	refusals : List({ what : Str, file : Str, refused : Str, since : Str })
+	refusals = [
+		{ what: "server!(…), a server function (D-023)", file: "Transpile.roc", refused: "server!(…) is gone (D-023)", since: "2026.11.22" },
+		{ what: "<Show>, <Switch> and <Match> (D-070)", file: "Transpile.roc", refused: "is gone (D-070): write a hole's if or match", since: "2026.11.24" },
+		{ what: "<For> (D-071)", file: "Transpile.roc", refused: "<For> is gone (D-071)", since: "2026.11.24" },
+		{ what: "a route file that names its own middleware (D-103)", file: "Routes.roc", refused: "names its own middleware, which a directory's +middleware.roc names now (D-103)", since: "2026.11.26" },
+		{ what: "rocx build --release (D-107)", file: "BuildArgs.roc", refused: "rocx build --release: a build is a release without it", since: "2026.11.27" },
+		{ what: "rocx build --client (D-107)", file: "BuildArgs.roc", refused: "rocx build --client: rocx generate [dir] --client <out>", since: "2026.11.27" },
+		{ what: "rocx build --dev (D-107)", file: "BuildArgs.roc", refused: "rocx build --dev: rocx build makes what is deployed", since: "2026.11.27" },
+		{ what: "a .rocx file's view_with! (D-169)", file: "Transpile.roc", refused: "view_with! is view! now", since: "2026.11.30" },
+		{ what: "on:event.key (D-169)", file: "Transpile.roc", refused: "which gets the key (keys.key) and the modifier keys held", since: "2026.11.30" },
+		{ what: "the hole {=…} (D-169)", file: "Transpile.roc", refused: "{=…} is gone: write {…}, the same hole (D-070, D-169)", since: "2026.11.30" },
+		{ what: "the boolean attribute name?={…} (D-180)", file: "Transpile.roc", refused: "?= is gone: write \${name}={…}", since: "2026.11.30" },
+		{ what: "rocx lint, and its word in Versions.app_commands (D-172)", file: "main.roc", refused: "retired!(\"rocx lint\"", since: "2026.11.30" },
+		{ what: "rocx qr (D-172)", file: "main.roc", refused: "retired!(\"rocx qr\"", since: "2026.11.30" },
+		{ what: "on:frame (D-183)", file: "Transpile.roc", refused: "is gone (D-183): frames are a hook", since: "2026.12.01" },
+	]
+
+	## For test/retired.test.mjs (`rocx internal`): `retired`, every entry of this rule, each with what
+	## it is, where it is said, the day it was added, and for a refusal raised elsewhere, its text.
+	rpc : Str, List(Value) -> Try(Value, [Failed(Value), Unknown(Str)])
+	rpc = |name, _args|
+		match name {
+			"retired" => {
+				of_rules = Retired.rules.map(|rule| Object([{ key: "what", value: Text(rule.said) }, { key: "where", value: Text("Retired.roc") }, { key: "since", value: Text(rule.since) }]))
+				of_refusals = Retired.refusals.map(|each| Object([{ key: "what", value: Text(each.what) }, { key: "where", value: Text(each.file) }, { key: "refused", value: Text(each.refused) }, { key: "since", value: Text(each.since) }]))
+				Ok(Array(of_rules.concat(of_refusals)))
+			}
+			_ => Err(Unknown(name))
+		}
 }
 
 ## What `lines` (a module's) call the modules a removed member was in (`Retired.Names`).
@@ -264,14 +312,20 @@ opens_at = |bytes, start, i| {
 }
 
 ## What is gone, and what to write instead: the message of each rule whose words are where `look`
-## looks. `Line`: one line of a module's code (`code`), its text as written when it is the app's
-## header's, whose paths are strings (`paths`), and its text among the options of each call or
-## record of `openers` open on it (`inside`). `Loosely`: anywhere in a module's text, in code or not,
-## where a rule's call or record starts as one of `openers` does, which finds what its lines would
-## and maybe more. `shorthands` are what the header calls each package; `names` what the module
-## calls the modules a removed member was in.
+## looks (`checks_in`).
 retired_in : [Line({ code : Str, paths : Str, inside : List({ call : Str, text : Str }) }), Loosely({ text : Str, openers : List(Retired.Opener) })], List({ name : Str, folder : Str }), Retired.Names -> List(Str)
-retired_in = |look, shorthands, names| {
+retired_in = |look, shorthands, names| checks_in(look, shorthands, names).keep_if(|check| check.found).map(|check| check.said)
+
+## Every rule: the day it was added (`since`, the header says what it is for), what it says
+## (`said`), and whether its words are where `look` looks (`found`). `Line`: one line of a module's
+## code (`code`), its text as written when it is the app's header's, whose paths are strings
+## (`paths`), and its text among the options of each call or record of `openers` open on it
+## (`inside`). `Loosely`: anywhere in a module's text, in code or not, where a rule's call or record
+## starts as one of `openers` does, which finds what its lines would and maybe more. `shorthands`
+## are what the header calls each package; `names` what the module calls the modules a removed
+## member was in.
+checks_in : [Line({ code : Str, paths : Str, inside : List({ call : Str, text : Str }) }), Loosely({ text : Str, openers : List(Retired.Opener) })], List({ name : Str, folder : Str }), Retired.Names -> List({ since : Str, found : Bool, said : Str })
+checks_in = |look, shorthands, names| {
 	fetch = "Http's API from before fetch! is gone (D-170): Http.fetch!(url, init), whose headers are { name, value } records and whose answer is an Http.Response (server/README.md, \"Requests to other servers\")"
 	old_http = names.http.join_map(|http| ["send!(", "send_request!(", "defaults", "post_form(", "post_json(", "with_header(", "get(", "header(", "text(", "Request", "Opts"].map(|name| "${http}.${name}"))
 	store = "stores are gone (D-171): a signal of the whole (create_signal!) and a memo of each part read (create_memo!(|| todos!().filter)), which tells its readers only when that part changes"
@@ -299,35 +353,34 @@ retired_in = |look, shorthands, names| {
 	method = if (names.endpoint.is_empty() or names.own_with_fields) [] else [".with_fields("]
 	solid = "import pf.Solid exposing ["
 	ids = ["client_id_env:", "client_secret_env:"]
-	checks = [
-		(anywhere(imported("pf", ["Store"]).append("Solid.create_store!")) or given(solid, ["create_store!"]), store),
-		(anywhere(imported("pf", ["Call"])), "Call is gone (D-171): an endpoint's own methods send it and listen to it (Api.post_x({}).send!(arg), Api.events_x({}).listen!(heard!))"),
-		(anywhere(of(names.search, "here")), "Search.here is the platform's own (D-171): search = use_search_params!({}) (import pf.Router exposing [use_search_params!])"),
-		(anywhere(["Solid.latest!"]) or given(solid, ["latest!"]), "latest! is gone (D-171): read the accessor itself (read!()); a memo read again shows its last value meanwhile"),
-		(anywhere(of(names.endpoint, "with_fields(").concat(method).concat(of(names.endpoint, "base_of("))), "with_fields and base_of are gone (D-171): a form's fields given ahead of time are a query, action={Endpoint.url_of(toggle.with_query([(\"id\", id)]))}; its submissions are the endpoint's (Endpoint.url_of)"),
-		(anywhere(["}).with_query(\"", ".with_query(Search.text(", ".with_query(Router.location!({}).query)"]), "with_query takes pairs now (D-171), each encoded: with_query([(\"q\", q)]); the page's own query is use_search_params!({}).all!()"),
-		(anywhere(imported("pf", ["OpenApi"])), "OpenApi is a package now (D-170): name it in the app's header, openapi: \"…/packages/openapi/main.roc\", and import openapi.OpenApi"),
-		(anywhere(imported("forms", ["Date"]).concat(imported("intl", ["Date"]))), "Date is packages/time's now (D-176), one for forms, intl and the app: name it in the app's header, time: \"…/packages/time/main.roc\", and import time.Date (from_iso_str, to_iso_str, to_days_since_epoch, from_days_since_epoch, from_millis_since_epoch)"),
-		(anywhere(imported("jobs", ["Calendar"])), "Calendar is gone (D-176): packages/time's Date.from_days_since_epoch(days) is the day, and Date.weekday(date) its weekday"),
-		(anywhere(imported("pf", ["HttpResponse"])), "HttpResponse is Http.Response now (D-170): import pf.Http and name Http.Response"),
-		(given("program = {", ["logs:"]), "the program has no logs field now (D-170): ROCX_LOG=json or ROCX_LOG=pretty sets the log's format where the server runs, else it is pretty on a terminal and JSON elsewhere"),
-		(anywhere(of(names.log, "line!(")), "Log.line! is gone (D-170): Log.info!(message, {})"),
-		(anywhere(["Server.without_cookie("]), "Server.without_cookie is gone (D-170): Server.clear_cookie(answer, name, Server.cookie_defaults)"),
-		(anywhere(["Html.flag(", "Html.flag_of("]), "Html.flag and Html.flag_of are gone (D-180): Html.attr(name, is_on) and Html.attr_of(name, || Html.attr_value(is_on)) take a Bool, there while it is true and left out while it is false, as name={…} is in markup"),
-		(anywhere(["Html.on_frame("]), "Html.on_frame is gone (D-183): frames are a hook in the component's body, on_frame!(|ms| …) for as long as it lives, or on_frame_with!(|ms| …, { running: moving! }) while moving!() is true (import pf.Solid exposing [on_frame!, on_frame_with!])"),
-		(anywhere(old_http), fetch),
-		(anywhere(imported("guard", ["FlagStore", "Flag", "Flags", "Flagged"]).concat(of(names.flag_store, ""))), "feature flags are packages/flags now (D-177): name flags: \"…/packages/flags/main.roc\" in the app's header, import flags.Flag, flags.Flags and flags.Flagged, and flags.FeatureFlags for what FlagStore was (FeatureFlags.plugin({}), FeatureFlags.set!)"),
-		(anywhere(imported("audio", ["Audio", "AudioPlayer"]).concat(imported("vibrate", ["Vibrate", "Vibrator"])).concat(imported("local", ["Local", "LocalStore"]))) or header(["packages/audio/main.roc", "packages/vibrate/main.roc", "packages/local/main.roc"]), "packages/audio, packages/vibrate and packages/local are packages/device now (D-177): name device: \"…/packages/device/main.roc\" in the app's header in their place, and import device.Audio, device.Vibrate and device.Local, and their plugins (device.AudioPlayer, device.Vibrator, device.LocalStore)"),
-		(anywhere(of(names.guard, "feature(")), "Guard.feature is FeatureFlags.required now, in packages/flags (D-177)"),
-		(anywhere(of(names.guard, "maintenance(")), "Guard.maintenance is FeatureFlags.maintenance now, in packages/flags (D-177)"),
-		(given("Auth.plugin(", ["key_env:", "apps_env:"]), "Auth.plugin's key_env and apps_env are gone (D-177): it reads APP_SECRET and AUTH_APPS, and takes the secret from elsewhere as a function, app_secret!: |{}| … (called once as the server starts)"),
-		(given("Auth.oidc(", ids) or given("..Auth.google", ids) or given("..Auth.github", ids) or given("..Auth.oidc", ids), "a provider's client id and secret are functions now (D-177): client_id!: |{}| Env.var!(\"ACME_ID\") ?? \"\", client_secret!: |{}| …, called once as the server starts"),
-		(given("Stripe.plugin(", ["webhook_at:"]), "Stripe.plugin has no webhook_at now (D-177): the webhook is the app's route file, wherever it is, and the plugin needs nothing more"),
-		(given("Ai.plugin(", ["key:"]), "Ai.plugin's key is key! now (D-177): the plugin reads ANTHROPIC_API_KEY, or calls key!: |{}| … once as the server starts"),
-		(given("PostHog.plugin(", ["key:"]), "PostHog.plugin's key is key! now (D-177): the plugin reads POSTHOG_KEY, or calls key!: |{}| … once as the server starts"),
-		(given("Slack.plugin(", ["bot_token:", "app_token:", "signing_secret:"]), "Slack.plugin's credentials are functions now (D-177): the plugin reads SLACK_BOT_TOKEN, SLACK_APP_TOKEN and SLACK_SIGNING_SECRET, or calls bot_token!: |{}| … (app_token!, signing_secret!) once as the server starts"),
+	[
+		{ since: "2026.11.30", found: anywhere(imported("pf", ["Store"]).append("Solid.create_store!")) or given(solid, ["create_store!"]), said: store },
+		{ since: "2026.11.30", found: anywhere(imported("pf", ["Call"])), said: "Call is gone (D-171): an endpoint's own methods send it and listen to it (Api.post_x({}).send!(arg), Api.events_x({}).listen!(heard!))" },
+		{ since: "2026.11.30", found: anywhere(of(names.search, "here")), said: "Search.here is the platform's own (D-171): search = use_search_params!({}) (import pf.Router exposing [use_search_params!])" },
+		{ since: "2026.11.30", found: anywhere(["Solid.latest!"]) or given(solid, ["latest!"]), said: "latest! is gone (D-171): read the accessor itself (read!()); a memo read again shows its last value meanwhile" },
+		{ since: "2026.11.30", found: anywhere(of(names.endpoint, "with_fields(").concat(method).concat(of(names.endpoint, "base_of("))), said: "with_fields and base_of are gone (D-171): a form's fields given ahead of time are a query, action={Endpoint.url_of(toggle.with_query([(\"id\", id)]))}; its submissions are the endpoint's (Endpoint.url_of)" },
+		{ since: "2026.11.30", found: anywhere(["}).with_query(\"", ".with_query(Search.text(", ".with_query(Router.location!({}).query)"]), said: "with_query takes pairs now (D-171), each encoded: with_query([(\"q\", q)]); the page's own query is use_search_params!({}).all!()" },
+		{ since: "2026.11.30", found: anywhere(imported("pf", ["OpenApi"])), said: "OpenApi is a package now (D-170): name it in the app's header, openapi: \"…/packages/openapi/main.roc\", and import openapi.OpenApi" },
+		{ since: "2026.11.30", found: anywhere(imported("forms", ["Date"]).concat(imported("intl", ["Date"]))), said: "Date is packages/time's now (D-176), one for forms, intl and the app: name it in the app's header, time: \"…/packages/time/main.roc\", and import time.Date (from_iso_str, to_iso_str, to_days_since_epoch, from_days_since_epoch, from_millis_since_epoch)" },
+		{ since: "2026.11.30", found: anywhere(imported("jobs", ["Calendar"])), said: "Calendar is gone (D-176): packages/time's Date.from_days_since_epoch(days) is the day, and Date.weekday(date) its weekday" },
+		{ since: "2026.11.30", found: anywhere(imported("pf", ["HttpResponse"])), said: "HttpResponse is Http.Response now (D-170): import pf.Http and name Http.Response" },
+		{ since: "2026.11.30", found: given("program = {", ["logs:"]), said: "the program has no logs field now (D-170): ROCX_LOG=json or ROCX_LOG=pretty sets the log's format where the server runs, else it is pretty on a terminal and JSON elsewhere" },
+		{ since: "2026.11.30", found: anywhere(of(names.log, "line!(")), said: "Log.line! is gone (D-170): Log.info!(message, {})" },
+		{ since: "2026.11.30", found: anywhere(["Server.without_cookie("]), said: "Server.without_cookie is gone (D-170): Server.clear_cookie(answer, name, Server.cookie_defaults)" },
+		{ since: "2026.11.30", found: anywhere(["Html.flag(", "Html.flag_of("]), said: "Html.flag and Html.flag_of are gone (D-180): Html.attr(name, is_on) and Html.attr_of(name, || Html.attr_value(is_on)) take a Bool, there while it is true and left out while it is false, as name={…} is in markup" },
+		{ since: "2026.12.01", found: anywhere(["Html.on_frame("]), said: "Html.on_frame is gone (D-183): frames are a hook in the component's body, on_frame!(|ms| …) for as long as it lives, or on_frame_with!(|ms| …, { running: moving! }) while moving!() is true (import pf.Solid exposing [on_frame!, on_frame_with!])" },
+		{ since: "2026.11.30", found: anywhere(old_http), said: fetch },
+		{ since: "2026.11.30", found: anywhere(imported("guard", ["FlagStore", "Flag", "Flags", "Flagged"]).concat(of(names.flag_store, ""))), said: "feature flags are packages/flags now (D-177): name flags: \"…/packages/flags/main.roc\" in the app's header, import flags.Flag, flags.Flags and flags.Flagged, and flags.FeatureFlags for what FlagStore was (FeatureFlags.plugin({}), FeatureFlags.set!)" },
+		{ since: "2026.11.30", found: anywhere(imported("audio", ["Audio", "AudioPlayer"]).concat(imported("vibrate", ["Vibrate", "Vibrator"])).concat(imported("local", ["Local", "LocalStore"]))) or header(["packages/audio/main.roc", "packages/vibrate/main.roc", "packages/local/main.roc"]), said: "packages/audio, packages/vibrate and packages/local are packages/device now (D-177): name device: \"…/packages/device/main.roc\" in the app's header in their place, and import device.Audio, device.Vibrate and device.Local, and their plugins (device.AudioPlayer, device.Vibrator, device.LocalStore)" },
+		{ since: "2026.11.30", found: anywhere(of(names.guard, "feature(")), said: "Guard.feature is FeatureFlags.required now, in packages/flags (D-177)" },
+		{ since: "2026.11.30", found: anywhere(of(names.guard, "maintenance(")), said: "Guard.maintenance is FeatureFlags.maintenance now, in packages/flags (D-177)" },
+		{ since: "2026.11.30", found: given("Auth.plugin(", ["key_env:", "apps_env:"]), said: "Auth.plugin's key_env and apps_env are gone (D-177): it reads APP_SECRET and AUTH_APPS, and takes the secret from elsewhere as a function, app_secret!: |{}| … (called once as the server starts)" },
+		{ since: "2026.11.30", found: given("Auth.oidc(", ids) or given("..Auth.google", ids) or given("..Auth.github", ids) or given("..Auth.oidc", ids), said: "a provider's client id and secret are functions now (D-177): client_id!: |{}| Env.var!(\"ACME_ID\") ?? \"\", client_secret!: |{}| …, called once as the server starts" },
+		{ since: "2026.11.30", found: given("Stripe.plugin(", ["webhook_at:"]), said: "Stripe.plugin has no webhook_at now (D-177): the webhook is the app's route file, wherever it is, and the plugin needs nothing more" },
+		{ since: "2026.11.30", found: given("Ai.plugin(", ["key:"]), said: "Ai.plugin's key is key! now (D-177): the plugin reads ANTHROPIC_API_KEY, or calls key!: |{}| … once as the server starts" },
+		{ since: "2026.11.30", found: given("PostHog.plugin(", ["key:"]), said: "PostHog.plugin's key is key! now (D-177): the plugin reads POSTHOG_KEY, or calls key!: |{}| … once as the server starts" },
+		{ since: "2026.11.30", found: given("Slack.plugin(", ["bot_token:", "app_token:", "signing_secret:"]), said: "Slack.plugin's credentials are functions now (D-177): the plugin reads SLACK_BOT_TOKEN, SLACK_APP_TOKEN and SLACK_SIGNING_SECRET, or calls bot_token!: |{}| … (app_token!, signing_secret!) once as the server starts" },
 	]
-	checks.keep_if(|(yes, _)| yes).map(|(_, said)| said)
 }
 
 ## Whether `word` is in `line` where a name starts (not inside a longer name: `MyHttp.get(`). A

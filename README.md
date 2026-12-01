@@ -468,7 +468,8 @@ just test
   files in `test/` cover `rocx check`, `rocx check --sql`, `rocx dev`, `rocx new`, `rocx agents`,
   versions and the install, `rocx build --static` (a copy served as files and used in a browser) and
   `--image`, photos' copies (`enhanced:src`), a package's components copied into an app, stories,
-  styles, formatting, content, and that no package is copied into an app by hand.
+  styles, formatting, content, that no package is copied into an app by hand, and that no refusal
+  of a removed API has outlived its two releases (`test/retired.test.mjs`, D-188).
 - `roc test` runs every Roc module's `expect`s: rocx's own (`rocx-cli/main.roc`), the site's
   (`site/main.roc` imports the platform's modules, the pages and their components, the demos' rules,
   the highlighter) and each package's (`packages/<name>/main.roc`).

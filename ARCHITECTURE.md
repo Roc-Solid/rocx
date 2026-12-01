@@ -437,6 +437,7 @@ spike's record, behind D-158, is `spike/one-runtime/REPORT.md` and `MERGE.md`.
 - D-174 The hosts and rocx are built by rocx alone; server/platform's copies of web/platform's modules aren't committed
 - D-178 Each decision says whether it holds: one Status line, and an index made from them
 - D-179 The pin moves to `rocx-fixes-8`: two checker fixes that attributes picked by type need
+- D-188 What refuses a removed API goes two releases after it first shipped: each entry says the day it was added
 
 ### Phones
 

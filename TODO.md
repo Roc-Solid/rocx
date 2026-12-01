@@ -102,9 +102,6 @@ None known.
     Stamp the site with the version it documents, or keep a copy for each release under
     `/v/<version>/`; and write a release's notes from what it removed (`Retired.roc`'s new rules,
     DECISIONS's new titles) in place of the one fixed sentence (`release.yml`, "The GitHub release").
-- **`Retired.roc` has no rule for when an entry goes** (26 groups, all from 2026-11-30, checked on
-  every line of every build). One option: each entry names the release it came with, and a test
-  fails once it is two releases old.
 
 ## Next work
 
