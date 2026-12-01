@@ -514,12 +514,27 @@ pub fn popped(index: usize) -> bool {
 }
 
 /// Prefetching a page (`prefetch`): its document's address and headers, as a navigation asks for it.
+/// None for a link that changes the query alone: it is navigated in place (`in_place`), with no
+/// document, so one fetched ahead would never be read (the pointer resting on a filter's link
+/// fetched the whole page for nothing).
 pub fn document_request(to: &str) -> Option<(String, Vec<(String, String)>)> {
     if !IN_PLACE {
         return None;
     }
     let url = here().join(to)?;
+    if query_alone(&url) {
+        return None;
+    }
     Some((url.without_hash(), document_headers()))
+}
+
+/// Whether going to `url` changes the query alone, which is made in place (`in_place`): the same
+/// path, another query, no level that read the location once and nothing on the page that failed
+/// (those are made anew from the page's document).
+fn query_alone(url: &Url) -> bool {
+    let to = target(&url.target());
+    let now = engine::with(|engine| engine.path.clone());
+    to != now && to.split('?').next() == now.split('?').next() && !reads_once() && engine::failed_boundaries().is_empty()
 }
 
 fn document_headers() -> Vec<(String, String)> {
@@ -783,10 +798,7 @@ fn in_place(url: &Url, options: &Options) -> bool {
     let to = target(&url.target());
     let now = engine::with(|engine| engine.path.clone());
     engine::with(|engine| engine.nav.left_from = Some(now.clone()));
-    if to == now || to.split('?').next() != now.split('?').next() {
-        return false;
-    }
-    if reads_once() || !engine::failed_boundaries().is_empty() {
+    if !query_alone(url) {
         return false;
     }
     let overtaken = engine::with(|engine| engine.nav.navigation.take().and_then(|navigation| navigation.after));

@@ -1323,7 +1323,9 @@ rules) is prefetched when:
   `IntersectionObserver`, plus a `MutationObserver` for links added later, only while the page has
   such a link).
 
-The nearest `data-rocx-preload` decides; `off` means never.
+The nearest `data-rocx-preload` decides; `off` means never. A link that changes the query alone (a
+filter's, a range's) is never fetched ahead: it is navigated in place, with no document
+(`nav::document_request` answers nothing for it).
 
 ### Leaving: `use_before_leave!`
 

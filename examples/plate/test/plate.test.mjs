@@ -522,7 +522,10 @@ eachEngine("in a browser", { skip, parallel: true }, (engine) => {
 		const tab = await browser.open(`${app.url}/trends`);
 		await tab.findByText(/ of 7 days logged$/);
 		assert.equal((await tab.getByRole("link", { name: "Trends" })).attr("aria-current"), "page");
-		await (await tab.getByRole("link", { name: "Month" })).click();
+		// Resting on the link first fetches nothing ahead either: the query alone changes, in place.
+		const month = await tab.getByRole("link", { name: "Month" });
+		await restOn(tab, month);
+		await month.click();
 		await until(async () => (await tab.page.eval("location.search")) === "?days=30", { what: "the address's range" });
 		await tab.findByText(/ of 30 days logged$/);
 		assert.equal((await tab.getByRole("link", { name: "Month" })).attr("aria-current"), "page");
@@ -551,3 +554,20 @@ eachEngine("in a browser", { skip, parallel: true }, (engine) => {
 		await tab.close();
 	});
 });
+
+/**
+ * The pointer brought to rest on `link` (an element the tab found) for longer than the engine's rest
+ * after which a link's page is fetched ahead (`Engine.REST`, 65 ms; web/README.md, "Prefetch"), as a
+ * hand that hesitates does before it clicks.
+ */
+async function restOn(tab, link) {
+	const href = link.attr("href");
+	const at = await tab.page.eval(`(() => {
+		const link = document.querySelector(${JSON.stringify(`a[href="${href}"]`)});
+		link.scrollIntoView({ block: "center", behavior: "instant" });
+		const box = link.getBoundingClientRect();
+		return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+	})()`);
+	await tab.page.moveTo(at.x, at.y);
+	await new Promise((resolve) => setTimeout(resolve, 300));
+}
