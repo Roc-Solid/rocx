@@ -5,6 +5,7 @@
 // nightly roll-up, and the metrics a collector gets. No database server is needed.
 import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import { admin, build, check, fakeTarget, password, start, watch } from "./uptime.mjs";
 
 let target;
@@ -161,8 +162,12 @@ test("the admin: sign-in required, a wrong password refused and never sent back,
 	// and a row of the admin's in `auth_sessions` holding its hash, not the token.
 	const token = person.cookies.get("uptime_admin");
 	assert.match(token, /^[A-Za-z0-9_-]{43}$/);
-	const [session] = await db.sql`select id, user_id, created_at, expires_at from auth_sessions where user_id = 'admin' order by created_at desc limit 1`;
-	assert.match(session.id, /^[A-Za-z0-9_-]{43}$/);
+	// Its row by the token's hash (SHA-256, base64url): the admin has another session, `elsewhere`'s,
+	// made a moment before (in the same millisecond, on a fast machine), so "the newest" of theirs
+	// could be that one, which this sign-out leaves.
+	const [session] = await db.sql`select id, user_id, created_at, expires_at from auth_sessions where id = ${createHash("sha256").update(token).digest("base64url")}`;
+	assert.ok(session, "a row holding the token's hash");
+	assert.equal(session.user_id, "admin");
 	assert.notEqual(session.id, token);
 	assert.equal(Number(session.expires_at) - Number(session.created_at), 12 * 60 * 60 * 1000);
 	const page = await person.get("/admin");

@@ -455,11 +455,6 @@ None known.
   when its drag follows Beta's at once, but not (2 runs in 3) when the test waits 700 ms before it,
   nor when the driver waited for the card to hold still before pressing it (D-166's later note).
   Find whether `transition:move` misses a row put back where it was while the board read again.
-- **examples/uptime's admin test once found the session's row still there after signing out**
-  (`examples/uptime/test/http.test.mjs`, "the admin: sign-in required…", in a Linux container like
-  CI's, 2026-11-29; it passed when run again). packages/auth's `sign_out!` ends the session before it
-  answers, and only logs a database error, so the delete may have failed (SQLite busy beside the
-  test's own connection?): look at the server's log when it happens again.
 - **web/test/platform.test.mjs's two engines run one after the other** (D-166): its scripted
   server (`server`, `answer`, `READS`) is the file's, and tests change it (`fail`, `name`,
   `tallies`). Made in each engine's suite, the two could run side by side, as navigation's and the

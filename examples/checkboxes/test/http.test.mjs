@@ -63,7 +63,9 @@ test("a box checked on the channel: every page hears its chunk, one version on, 
 test("how many pages are open: each subscriber counts, every page is told, and one that closes no longer counts", async () => {
 	const client = app.client();
 	const a = await follow(client, "online-a");
-	const { Online: first } = await a.next((message) => "Online" in message);
+	// The pages the test before closed may still count as a joins (the server hears a stream's end a
+	// moment after it goes): once they don't, a is told it is alone.
+	const { Online: first } = await a.next((message) => message.Online === 1);
 	const b = await follow(client, "online-b");
 	assert.equal((await b.next((message) => "Online" in message)).Online, first + 1, "it hears the count, itself in it");
 	assert.equal((await a.next((message) => message.Online === first + 1)).Online, first + 1, "the others are told");
