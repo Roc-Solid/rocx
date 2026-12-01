@@ -149,16 +149,19 @@ Turn := {
 	billed = |turn| {
 		# The turn ended declined: free when nothing was written first, but in a billed category.
 		refused_free = |wrote| turn.stop == "refusal" and !wrote and !billed_before_output(turn.category)
-		if turn.attempts.is_empty() {
+		# An attempt the API lists with no model (`"model": null`: no fallback ran, the requested
+		# model answered) ran on the turn's own.
+		attempts = turn.attempts.map(|attempt| if (attempt.model.is_empty()) { ..attempt, model: turn.model } else attempt)
+		if attempts.is_empty() {
 			if (refused_free(!turn.blocks.is_empty())) [] else [{ model: turn.model, usage: turn.usage }]
 		} else {
 			# Why each model declined, in order: the `fallback` blocks' triggers.
 			declined = turn.blocks.keep_if(|block| block.kind == "fallback").map(|block| text_at(object(block.start).get("trigger") ?? Null, "category"))
-			last = turn.attempts.len() - 1
+			last = attempts.len() - 1
 			var $index = 0
 			var $refused = 0
 			var $billed = []
-			for attempt in turn.attempts {
+			for attempt in attempts {
 				if $index < last and attempt.kind == "message" {
 					category = declined.get($refused) ?? ""
 					$refused = $refused + 1
@@ -354,6 +357,19 @@ expect {
 				and Turn.model_of(turn) == "claude-haiku-5-5"
 				and JsonValue.to_str(Message.to_json(Turn.message(turn))) == "{\"role\":\"assistant\",\"content\":[{\"type\":\"thinking\",\"thinking\":\"\",\"signature\":\"EqQB\"},{\"type\":\"text\",\"text\":\"Let me look.\"},{\"type\":\"tool_use\",\"id\":\"toolu_1\",\"name\":\"find\",\"input\":{\"q\":\"tea\"}}]}"
 				and Turn.calls(turn) == [{ id: "toolu_1", name: "find", input: JsonValue.parse("{\"q\":\"tea\"}") }]
+		Err(_) => Bool.False
+	}
+}
+
+# With `fallbacks` on and no fallback run, the API lists the one attempt with `"model": null`
+# (as of 2026-12-01): it is billed at the turn's model, not at none.
+expect {
+	events = [
+		"{\"type\":\"message_start\",\"message\":{\"model\":\"claude-opus-5-5\",\"id\":\"msg_3\",\"usage\":{\"input_tokens\":12,\"cache_creation_input_tokens\":0,\"cache_read_input_tokens\":0,\"output_tokens\":8}}}",
+		"{\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"end_turn\"},\"usage\":{\"input_tokens\":12,\"cache_creation_input_tokens\":0,\"cache_read_input_tokens\":0,\"output_tokens\":18,\"iterations\":[{\"input_tokens\":12,\"output_tokens\":18,\"cache_read_input_tokens\":0,\"cache_creation_input_tokens\":0,\"type\":\"message\",\"model\":null}]}}",
+	]
+	match played(events) {
+		Ok({ turn, .. }) => Turn.billed(turn) == [{ model: "claude-opus-5-5", usage: { input: 12, output: 18, cache_read: 0, cache_write: 0 } }]
 		Err(_) => Bool.False
 	}
 }
