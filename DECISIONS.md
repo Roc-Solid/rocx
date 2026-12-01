@@ -10322,6 +10322,8 @@ trips after its click (the platform tests' pages now hold each one where it star
 the test lets it go, and note each as it starts), the effects page's listen patching beside its
 timer, a poll of the page as a load replaced it. The navigation tests' hover rest grows with
 `ROCX_TIME_SCALE` as they said it did: they had changed `Engine.REST` after the runtime took it.
+The refused card that didn't glide back when its drag came 700 ms after the one before (above, and
+TODO.md) glides back now with that pause, in Chromium 8 runs of 8, its glide held or not.
 
 ## D-167 A package's pages are a route tree the app mounts (`+mount.roc`), in a document of its own
 

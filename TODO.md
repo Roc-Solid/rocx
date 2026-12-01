@@ -450,11 +450,6 @@ None known.
   drags, glides, fades, scrolling, or a page that makes the engine focus something. A page added for
   those has no runtime.js documents to start from: record it from the engine, and check it by hand
   in a browser first.
-- **A refused card's glide back depends on when its drag started** (web/test/platform.test.mjs,
-  the planner, in Chromium): Gamma, dragged to a full Wednesday and refused, glides back to Tuesday
-  when its drag follows Beta's at once, but not (2 runs in 3) when the test waits 700 ms before it,
-  nor when the driver waited for the card to hold still before pressing it (D-166's later note).
-  Find whether `transition:move` misses a row put back where it was while the board read again.
 - **web/test/platform.test.mjs's two engines run one after the other** (D-166): its scripted
   server (`server`, `answer`, `READS`) is the file's, and tests change it (`fail`, `name`,
   `tallies`). Made in each engine's suite, the two could run side by side, as navigation's and the
