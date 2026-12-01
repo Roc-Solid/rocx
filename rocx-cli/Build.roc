@@ -1216,23 +1216,42 @@ Build := [].{
 	}
 
 	## What the app's own .roc and .rocx files (route files' too; not one rocx wrote) still use of
-	## APIs that are gone (`Retired`): `file:line: what to write instead`, relative to `dir`.
+	## APIs that are gone (`Retired`): `file:line: what to write instead`, relative to `dir`. A
+	## package is the one its header names, by the folder its main.roc is in.
 	retired! : Str => List(Str)
 	retired! = |dir| {
 		skip = |path| {
 			last = Fs.basename(path)
 			last == "build" or last == "dist" or last == Build.generated
 		}
+		shorthands = Build.header_names!(dir)
 		var $found = []
 		for path in Fs.files!(dir, ".roc", skip).concat(Fs.files!(dir, ".rocx", skip)) {
 			code = Fs.read_or_empty!(path)
 			if !(Text.lines(Text.trim_end(code)).last() ?? "").starts_with(Transpile.marker) {
-				for problem in Retired.problems(code) {
+				for problem in Retired.problems(code, { rocx: path.ends_with(".rocx"), shorthands }) {
 					$found = $found.append("${Fs.relative(dir, path)}:${problem.line.to_str()}: ${problem.said}")
 				}
 			}
 		}
 		$found
+	}
+
+	## What the app's header calls each package, with the folder its main.roc is in
+	## (`{ name: "g", folder: "guard" }`), and its platform (`folder: "pf"`): none without a header.
+	header_names! : Str => List({ name : Str, folder : Str })
+	header_names! = |dir| {
+		named = if (Fs.exists!(Fs.join([dir, "main.roc"]))) ["main.roc"] else Fs.entries!(dir)
+		for entry in named {
+			path = Fs.join([dir, entry])
+			if entry.ends_with(".roc") and !Fs.is_dir!(path) {
+				match Build.app_header(Fs.read_or_empty!(path), Bool.False) {
+					Ok(header) => return Build.named_paths(header, Bool.True).map(|each| { name: each.name, folder: if (each.is_platform) "pf" else Fs.basename(Fs.dirname(Fs.resolve(dir, [each.path]))) })
+					Err(_) => {}
+				}
+			}
+		}
+		[]
 	}
 
 	## The first of the app's own .roc files (a route file's too; not one rocx wrote) whose code has

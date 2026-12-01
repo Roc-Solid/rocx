@@ -1,91 +1,354 @@
 import Text
+import Transpile
 
 ## Code an app may still have from APIs Roc Solid has taken away (D-170, D-171, D-176, D-177,
 ## D-180, D-183), each found at its line with what to write instead. `rocx build` (and so `rocx
 ## check`) says these before the compiler does, whose errors (a module the platform or a package
-## doesn't expose, a field the program doesn't have) don't say what replaced them. A line of comment
-## is passed over.
+## doesn't expose, a field the program doesn't have) don't say what replaced them.
+## Only code is read: what a string, a character or a comment holds, and in a .rocx file its markup
+## (text, tags, attributes' values, stylesheets, stories; a hole's and an attribute's `{…}` are
+## code), is blanked first (`code_lines`), so prose or a sample that names a removed API isn't one.
+## A package is the one the app's header names (`g: "…/packages/guard/main.roc"`: `import g.Guard`).
 ## What was gone only in one place is looked for there alone, so an app's own code that happens to
 ## use the name is its own: a removed option among its call's options (`Auth.plugin`'s `key_env`,
-## on the call's line or below it), a removed member of a module the code imports from where it was
-## (`Search.here` of `pf.Search`, not of the app's own `Search`).
+## on the call's line or below it, or in a record bound at a line's start to the name the call is
+## given whole, `Ai.plugin(options)`), a removed member of a module the code imports from where it
+## was (`Search.here` of `pf.Search`, not of the app's own `Search`).
+## `.with_fields(` on a value is refused in a module that imports pf.Endpoint and defines no
+## `with_fields` of its own: a line doesn't say the value's type, so there an app's own type's
+## method of that name is refused too.
+## Left to the compiler's errors: options given any other way (a name bound inside a function,
+## which another function may bind to something else; a record update, `{ ..options, model: m }`; a
+## record of another module), and a plugin's module imported under another name (`import auth.Auth
+## as A`).
 Retired := [].{
 
-	## What a module's code still uses that is gone: each at its line (from 1).
-	problems : Str -> List({ line : U64, said : Str })
-	problems = |code| {
-		lines = Text.lines(code)
-		names = {
-			http: imported_as(lines, "pf", "Http"),
-			search: imported_as(lines, "pf", "Search"),
-			log: imported_as(lines, "pf", "Log"),
-			guard: imported_as(lines, "guard", "Guard"),
-			flag_store: imported_as(lines, "guard", "FlagStore"),
+	## How a module is read: as a .rocx file or as Roc, and what the app's header calls each package
+	## (`{ name: "g", folder: "guard" }` for `g: "…/packages/guard/main.roc"`: a package is the folder
+	## its main.roc is in) and its platform (`folder: "pf"`). With none, each is called by its folder.
+	Reading : { rocx : Bool, shorthands : List({ name : Str, folder : Str }) }
+
+	## A call or record an option was taken from (D-170, D-171, D-177), by how it starts (only at a
+	## line's start when `first`), how deep its options sit past that, and the call whose options they
+	## are (`call`: itself, but for a record bound to a name the call is given). Options sit at 1 in a
+	## call's record (`Auth.plugin({ key_env: … })`), and at 0 in a record update's (`{ ..Auth.google,
+	## client_id_env: … }`), a record's (`program = { logs: … }`) or a list's (`import pf.Solid
+	## exposing [latest!]`).
+	Opener : { start : Str, options : U64, call : Str, first : Bool }
+
+	## What a module's code still uses that is gone: each at its line (from 1). A module whose text
+	## has none of the rules' words, loosely (anywhere, in code or not), has none: most are read no
+	## further.
+	problems : Str, Retired.Reading -> List({ line : U64, said : Str })
+	problems = |source, reading| {
+		pf = called_in(reading.shorthands, "pf")
+		known = openers(pf)
+		# Its import lines as written but for their comments: what the code's are, and maybe more.
+		uncommented = Text.lines(source).map(
+			|line|
+				match line.split_first("#") {
+					Ok(parts) => parts.before
+					Err(_) => line
+				},
+		)
+		if retired_in(Loosely({ text: source, openers: known }), reading.shorthands, names_in(uncommented, reading.shorthands, Bool.False)).is_empty() {
+			return []
 		}
+		raw = Text.lines(source)
+		lines = code_lines(source, reading.rocx)
+		names = names_in(lines, reading.shorthands, defines(lines, "with_fields"))
+		header = header_lines(lines)
+		looked_for = known.concat(bound_openers(lines, known))
 		var $found = []
 		var $at = 0
 		var $open = []
 		for line in lines {
-			$at = $at + 1
-			read = within(line, $open)
+			read = within(line, $open, looked_for)
 			$open = read.open
-			bare = Text.trim_start(line)
-			if !bare.starts_with("#") {
-				for said in retired_in(bare, names, read.inside) {
-					$found = $found.append({ line: $at, said: said })
-				}
+			paths = if ($at >= header.from and $at < header.to) raw.get($at) ?? "" else ""
+			$at = $at + 1
+			for said in retired_in(Line({ code: line, paths, inside: read.inside }), reading.shorthands, names) {
+				$found = $found.append({ line: $at, said: said })
 			}
 		}
 		$found
 	}
+
+	## What a module calls the modules a removed member was in (each name it imports one as), and
+	## whether it defines a `with_fields` of its own.
+	Names : { http : List(Str), search : List(Str), log : List(Str), endpoint : List(Str), guard : List(Str), flag_store : List(Str), own_with_fields : Bool }
 }
 
-## The name a module gives `pkg.name` (`Http` for `import pf.Http`, `Client` for `import pf.Http as
-## Client`), or "" when it doesn't import it: an app's own module may have that name too.
-imported_as : List(Str), Str, Str -> Str
-imported_as = |lines, pkg, name| {
-	plain = "import ${pkg}.${name}"
-	var $given = ""
-	for line in lines {
-		bare = Text.trim(line)
-		if bare == plain or bare.starts_with("${plain} exposing ") {
-			$given = name
-		} else if bare.starts_with("${plain} as ") {
-			$given = Text.trim(bare.drop_prefix("${plain} as "))
+## What `lines` (a module's) call the modules a removed member was in (`Retired.Names`).
+names_in : List(Str), List({ name : Str, folder : Str }), Bool -> Retired.Names
+names_in = |lines, shorthands, own_with_fields| {
+	pf = called_in(shorthands, "pf")
+	guard = called_in(shorthands, "guard")
+	{
+		http: imported_as(lines, pf, "Http"),
+		search: imported_as(lines, pf, "Search"),
+		log: imported_as(lines, pf, "Log"),
+		endpoint: imported_as(lines, pf, "Endpoint"),
+		guard: imported_as(lines, guard, "Guard"),
+		flag_store: imported_as(lines, guard, "FlagStore"),
+		own_with_fields,
+	}
+}
+
+## A module's code, line by line: each byte that a string or a character holds, of a comment, and in
+## a .rocx file of its markup (text, tags, attributes' values, stylesheets, stories) a space, with
+## quotes, columns and lines kept, so no rule takes prose or a sample for code. A string's `${…}`, a
+## hole's and an attribute's `{…}` are code. A .rocx file the transpiler can't read is read as Roc
+## (rocx build says what is wrong with it).
+code_lines : Str, Bool -> List(Str)
+code_lines = |source, rocx| {
+	bytes = source.to_utf8()
+	n = bytes.len()
+	# Where the markup is and the code in it, outer before inner.
+	spans =
+		if rocx {
+			match Transpile.code_spans(source, "module.rocx") {
+				Ok(found) => found.sort_with(|a, b| if (a.from < b.from) Before else if (a.from > b.from) After else if (a.to > b.to) Before else if (a.to < b.to) After else Same)
+				Err(_) => []
+			}
+		} else {
+			[]
+		}
+	var $out = List.with_capacity(n)
+	# What the bytes are in, innermost last: code (with the braces open in it, for a string's `${…}`),
+	# a string (`Quoted`, or `Line` to the line's end: `"""…` and `\\…`), or a comment.
+	var $in = [Code(0)]
+	# The spans open at `$i`, innermost last, and the next to open.
+	var $within = []
+	var $next = 0
+	var $i = 0
+	while $i < n {
+		at = $i
+		byte = Text.at(bytes, at)
+		var $opening = Bool.True
+		while $opening {
+			match spans.get($next) {
+				Ok(span) if span.from <= at => {
+					$within = $within.append(span)
+					$next = $next + 1
+				}
+				_ => {
+					$opening = Bool.False
+				}
+			}
+		}
+		$within = $within.drop_if(|span| span.to <= at)
+		markup =
+			match $within.last() {
+				Ok(span) => span.kind != "code"
+				Err(_) => Bool.False
+			}
+		state = $in.last() ?? Code(0)
+		if byte == '\n' {
+			# A line's end ends a comment and a string (a `"…"` left open is the compiler's to say).
+			$out = $out.append('\n')
+			$in =
+				match state {
+					Code(_) => $in
+					_ => $in.drop_last(1)
+				}
+			$i = at + 1
+		} else if markup {
+			$out = $out.append(' ')
+			$i = at + 1
+		} else {
+			match state {
+				Comment => {
+					$out = $out.append(' ')
+					$i = at + 1
+				}
+				Code(depth) => {
+					next = Text.at(bytes, at + 1)
+					if byte == '#' {
+						$in = $in.append(Comment)
+						$out = $out.append(' ')
+						$i = at + 1
+					} else if byte == '"' and next == '"' and Text.at(bytes, at + 2) == '"' {
+						$in = $in.append(Line)
+						$out = $out.concat(['"', '"', '"'])
+						$i = at + 3
+					} else if byte == '"' {
+						$in = $in.append(Quoted)
+						$out = $out.append('"')
+						$i = at + 1
+					} else if byte == '\\' and next == '\\' {
+						$in = $in.append(Line)
+						$out = $out.concat(['\\', '\\'])
+						$i = at + 2
+					} else if byte == '\'' {
+						# A character: to its closing quote, on its line.
+						var $j = at + 1
+						var $scanning = Bool.True
+						while $scanning {
+							c = Text.at(bytes, $j)
+							if $j >= n or c == '\n' or c == '\'' {
+								$scanning = Bool.False
+							} else if c == '\\' and $j + 1 < n and Text.at(bytes, $j + 1) != '\n' {
+								$j = $j + 2
+							} else {
+								$j = $j + 1
+							}
+						}
+						stop = if ($j > n) n else $j
+						$out = $out.append('\'').concat(List.repeat(' ', stop - at - 1))
+						if stop < n and Text.at(bytes, stop) == '\'' {
+							$out = $out.append('\'')
+							$i = stop + 1
+						} else {
+							$i = stop
+						}
+					} else if byte == '{' {
+						$in = $in.drop_last(1).append(Code(depth + 1))
+						$out = $out.append(byte)
+						$i = at + 1
+					} else if byte == '}' and depth == 0 and $in.len() > 1 {
+						# The end of a string's `${…}`: the string goes on.
+						$in = $in.drop_last(1)
+						$out = $out.append(byte)
+						$i = at + 1
+					} else if byte == '}' and depth > 0 {
+						$in = $in.drop_last(1).append(Code(depth - 1))
+						$out = $out.append(byte)
+						$i = at + 1
+					} else {
+						$out = $out.append(byte)
+						$i = at + 1
+					}
+				}
+				_ => {
+					# In a string: its `${…}` is code, an escape is two bytes, and `"` ends a `"…"`.
+					if byte == '\\' {
+						$out = $out.append(' ')
+						if at + 1 < n and Text.at(bytes, at + 1) != '\n' {
+							$out = $out.append(' ')
+							$i = at + 2
+						} else {
+							$i = at + 1
+						}
+					} else if byte == '$' and Text.at(bytes, at + 1) == '{' {
+						$in = $in.append(Code(0))
+						$out = $out.concat(['$', '{'])
+						$i = at + 2
+					} else if byte == '"' and state == Quoted {
+						$in = $in.drop_last(1)
+						$out = $out.append('"')
+						$i = at + 1
+					} else {
+						$out = $out.append(' ')
+						$i = at + 1
+					}
+				}
+			}
+		}
+	}
+	Text.lines(Str.from_utf8_lossy($out))
+}
+
+## What the module's header calls the package in `folder` (`pf`: its platform); the folder's name
+## with no header.
+called_in : List({ name : Str, folder : Str }), Str -> List(Str)
+called_in = |shorthands, folder| if (shorthands.is_empty()) [folder] else shorthands.keep_if(|each| each.folder == folder).map(|each| each.name)
+
+## The names a module gives `name` of a package it calls one of `shorthands` (`Http` for `import
+## pf.Http`, `Client` for `import pf.Http as Client`): none when it doesn't import it, as an app's
+## own module may have that name too.
+imported_as : List(Str), List(Str), Str -> List(Str)
+imported_as = |lines, shorthands, name| {
+	var $given = []
+	for pkg in shorthands {
+		plain = "import ${pkg}.${name}"
+		for line in lines {
+			bare = Text.trim(line)
+			if bare == plain or bare.starts_with("${plain} exposing ") {
+				$given = $given.append(name)
+			} else if bare.starts_with("${plain} as ") {
+				$given = $given.append(Text.trim(bare.drop_prefix("${plain} as ")))
+			}
 		}
 	}
 	$given
 }
 
-## The calls and records an option was taken from (D-170, D-171, D-177), each by how it starts, and
-## how deep its options sit past that: 1 in a call's record (`Auth.plugin({ key_env: … })`), 0 in a
-## record update's (`{ ..Auth.google, client_id_env: … }`), a record's (`program = { logs: … }`) or
-## a list's (`import pf.Solid exposing [latest!]`).
-openers : List({ start : Str, options : U64 })
-openers = [
-	{ start: "Auth.plugin(", options: 1 },
-	{ start: "Auth.oidc(", options: 1 },
-	{ start: "..Auth.google", options: 0 },
-	{ start: "..Auth.github", options: 0 },
-	{ start: "..Auth.oidc", options: 0 },
-	{ start: "Stripe.plugin(", options: 1 },
-	{ start: "Ai.plugin(", options: 1 },
-	{ start: "PostHog.plugin(", options: 1 },
-	{ start: "Slack.plugin(", options: 1 },
-	{ start: "program = {", options: 0 },
-	{ start: "import pf.Solid exposing [", options: 0 },
-]
+## Whether the module defines `name` (`with_fields = |…| …`, or says its type), as a type's method
+## or otherwise.
+defines : List(Str), Str -> Bool
+defines = |lines, name| {
+	wanted = name.to_utf8()
+	lines.any(
+		|line| {
+			bare = Text.trim_start(line).to_utf8()
+			after = Text.run_end(bare, wanted.len(), |b| b == ' ' or b == '\t')
+			Text.starts_with_at(bare, wanted, 0) and (Text.at(bare, after) == ':' or (Text.at(bare, after) == '=' and Text.at(bare, after + 1) != '='))
+		},
+	)
+}
 
-## A line's text inside each call or record of `openers` that is open on it, at its options' depth
-## (what is deeper blanked, as are strings and comments, so a field of the app's own record inside an
-## option isn't one), and those still open past the line (`before`: those open before it).
-within : Str, List({ start : Str, options : U64, depth : U64, from : U64, text : List(U8) }) -> { inside : List({ start : Str, text : Str }), open : List({ start : Str, options : U64, depth : U64, from : U64, text : List(U8) }) }
-within = |line, before| {
-	starting = openers.keep_if(|opener| line.contains(opener.start))
+## The lines (from 0, up to `to`) of the app's header, `app [program] { … }`, whose paths are strings
+## and so not code: none in a module without one.
+header_lines : List(Str) -> { from : U64, to : U64 }
+header_lines = |lines|
+	match lines.find_first_index(|line| line.starts_with("app") and (Text.at(line.to_utf8(), 3) == '[' or Text.at(line.to_utf8(), 3) == ' ')) {
+		Ok(first) => {
+			var $last = first
+			while $last + 1 < lines.len() and !(lines.get($last) ?? "").contains("}") {
+				$last = $last + 1
+			}
+			{ from: first, to: $last + 1 }
+		}
+		Err(_) => { from: 0, to: 0 }
+	}
+
+## The calls and records options were taken from, `pf_names` being what the header calls the
+## platform.
+openers : List(Str) -> List(Retired.Opener)
+openers = |pf_names| {
+	of = |options, starts| starts.map(|start| { start, options, call: start, first: Bool.False })
+	solid = pf_names.map(|pf| { start: "import ${pf}.Solid exposing [", options: 0, call: "import pf.Solid exposing [", first: Bool.False })
+	of(1, ["Auth.plugin(", "Auth.oidc(", "Stripe.plugin(", "Ai.plugin(", "PostHog.plugin(", "Slack.plugin("])
+		.concat(of(0, ["..Auth.google", "..Auth.github", "..Auth.oidc", "program = {"]))
+		.concat(solid)
+}
+
+## The records bound at a line's start (`options = {`, a module's own definition) to a name that a
+## call of `known` is given whole (`Ai.plugin(options)`): their fields are its options.
+bound_openers : List(Str), List(Retired.Opener) -> List(Retired.Opener)
+bound_openers = |lines, known| {
+	var $found = []
+	for line in lines {
+		bytes = line.to_utf8()
+		first = Text.at(bytes, 0)
+		if Text.is_lower(first) or first == '_' {
+			name_end = Text.run_end(bytes, 0, Text.is_word)
+			eq = Text.run_end(bytes, name_end, |b| b == ' ' or b == '\t')
+			brace = Text.run_end(bytes, eq + 1, |b| b == ' ' or b == '\t')
+			if Text.at(bytes, eq) == '=' and Text.at(bytes, eq + 1) != '=' and Text.at(bytes, brace) == '{' {
+				name = Text.cut(bytes, 0, name_end)
+				for opener in known {
+					if opener.options == 1 and lines.any(|other| has_word(other, "${opener.start}${name})")) {
+						$found = $found.append({ start: Text.cut(bytes, 0, brace + 1), options: 0, call: opener.call, first: Bool.True })
+					}
+				}
+			}
+		}
+	}
+	$found
+}
+
+## A line's text inside each call or record of `looked_for` that is open on it, at its options' depth
+## (what is deeper blanked, so a field of the app's own record inside an option isn't one), and those
+## still open past the line (`before`: those open before it).
+within : Str, List({ start : Str, options : U64, call : Str, depth : U64, from : U64, text : List(U8) }), List(Retired.Opener) -> { inside : List({ call : Str, text : Str }), open : List({ start : Str, options : U64, call : Str, depth : U64, from : U64, text : List(U8) }) }
+within = |line, before, looked_for| {
+	starting = looked_for.keep_if(|opener| line.contains(opener.start))
 	if before.is_empty() and starting.is_empty() {
 		return { inside: [], open: [] }
 	}
-	bytes = code_of(line)
+	bytes = line.to_utf8()
 	var $open = before.map(|each| { ..each, from: 0, text: [] })
 	var $inside = []
 	var $i = 0
@@ -97,7 +360,7 @@ within = |line, before| {
 				$still = $still.append(each)
 			} else if byte == ')' or byte == ']' or byte == '}' {
 				if each.depth == 0 {
-					$inside = $inside.append({ start: each.start, text: Str.from_utf8_lossy(each.text) })
+					$inside = $inside.append({ call: each.call, text: Str.from_utf8_lossy(each.text) })
 				} else {
 					$still = $still.append({ ..each, depth: each.depth - 1, text: each.text.append(' ') })
 				}
@@ -109,14 +372,14 @@ within = |line, before| {
 		}
 		$open = $still
 		for opener in starting {
-			if opens_at(bytes, opener.start, $i) {
-				$open = $open.append({ start: opener.start, options: opener.options, depth: 0, from: $i + opener.start.to_utf8().len(), text: [] })
+			if (!opener.first or $i == 0) and opens_at(bytes, opener.start, $i) {
+				$open = $open.append({ start: opener.start, options: opener.options, call: opener.call, depth: 0, from: $i + opener.start.to_utf8().len(), text: [] })
 			}
 		}
 		$i = $i + 1
 	}
 	{
-		inside: $inside.concat($open.map(|each| { start: each.start, text: Str.from_utf8_lossy(each.text) })),
+		inside: $inside.concat($open.map(|each| { call: each.call, text: Str.from_utf8_lossy(each.text) })),
 		open: $open,
 	}
 }
@@ -136,84 +399,61 @@ opens_at = |bytes, start, i| {
 	!Text.is_word(before) and !(before == '.' and Text.is_word(before_that)) and !(Text.is_word(last) and Text.is_word(after))
 }
 
-## A line's code: its bytes without what its strings and characters hold (their quotes kept) and
-## without its comment, so a bracket or a name in them isn't taken for code. A line of a multi-line
-## string (`\\`) has none.
-code_of : Str -> List(U8)
-code_of = |line| {
-	if Text.trim_start(line).starts_with("\\\\") {
-		return []
-	}
-	bytes = line.to_utf8()
-	var $code = []
-	var $quoted = Bool.False
-	var $i = 0
-	while $i < bytes.len() {
-		byte = Text.at(bytes, $i)
-		if $quoted {
-			if byte == '\\' {
-				$i = $i + 2
-			} else {
-				if byte == '"' {
-					$quoted = Bool.False
-					$code = $code.append(byte)
-				}
-				$i = $i + 1
-			}
-		} else if byte == '"' {
-			$quoted = Bool.True
-			$code = $code.append(byte)
-			$i = $i + 1
-		} else if byte == '#' {
-			$i = bytes.len()
-		} else if byte == '\'' and Text.at(bytes, $i + 2) == '\'' {
-			$code = $code.append(' ')
-			$i = $i + 3
-		} else if byte == '\'' and Text.at(bytes, $i + 1) == '\\' and Text.at(bytes, $i + 3) == '\'' {
-			$code = $code.append(' ')
-			$i = $i + 4
-		} else {
-			$code = $code.append(byte)
-			$i = $i + 1
-		}
-	}
-	$code
-}
-
-## What is gone on one line of code, and what to write instead. `names` are what the module calls
-## the modules a removed member was in; `inside` is the line's text among the options of each call or
-## record of `openers` open on it.
-retired_in : Str, { http : Str, search : Str, log : Str, guard : Str, flag_store : Str }, List({ start : Str, text : Str }) -> List(Str)
-retired_in = |line, names, inside| {
+## What is gone, and what to write instead: the message of each rule whose words are where `look`
+## looks. `Line`: one line of a module's code (`code`), its text as written when it is the app's
+## header's, whose paths are strings (`paths`), and its text among the options of each call or
+## record of `openers` open on it (`inside`). `Loosely`: anywhere in a module's text, in code or not,
+## where a rule's call or record starts as one of `openers` does, which finds what its lines would
+## and maybe more. `shorthands` are what the header calls each package; `names` what the module
+## calls the modules a removed member was in.
+retired_in : [Line({ code : Str, paths : Str, inside : List({ call : Str, text : Str }) }), Loosely({ text : Str, openers : List(Retired.Opener) })], List({ name : Str, folder : Str }), Retired.Names -> List(Str)
+retired_in = |look, shorthands, names| {
 	fetch = "Http's API from before fetch! is gone (D-170): Http.fetch!(url, init), whose headers are { name, value } records and whose answer is an Http.Response (server/README.md, \"Requests to other servers\")"
-	old_http = if (names.http.is_empty()) [] else ["send!(", "send_request!(", "defaults", "post_form(", "post_json(", "with_header(", "get(", "header(", "text(", "Request", "Opts"].map(|name| "${names.http}.${name}")
+	old_http = names.http.join_map(|http| ["send!(", "send_request!(", "defaults", "post_form(", "post_json(", "with_header(", "get(", "header(", "text(", "Request", "Opts"].map(|name| "${http}.${name}"))
 	store = "stores are gone (D-171): a signal of the whole (create_signal!) and a memo of each part read (create_memo!(|| todos!().filter)), which tells its readers only when that part changes"
-	# A word anywhere on the line; a member of a module the code imports; an option of a call or
-	# record of `openers`.
-	anywhere = |words| words.any(|word| has_word(line, word))
-	of = |name, member| if (name.is_empty()) [] else ["${name}.${member}"]
-	given = |start, words| inside.any(|each| each.start == start and words.any(|word| has_word(each.text, word)))
+	# A word in the code; a member of a module the code imports; an option of a call or record of
+	# `openers`; a path in the header; a module of a package, as the header calls it.
+	anywhere = |words|
+		match look {
+			Line(line) => words.any(|word| has_word(line.code, word))
+			Loosely(loose) => words.any(|word| loose.text.contains(word))
+		}
+	of = |given_names, member| given_names.map(|name| "${name}.${member}")
+	given = |call, words|
+		match look {
+			Line(line) => line.inside.any(|each| each.call == call and words.any(|word| has_word(each.text, word)))
+			Loosely(loose) => loose.openers.any(|opener| opener.call == call and loose.text.contains(opener.start)) and words.any(|word| loose.text.contains(word))
+		}
+	header = |paths|
+		match look {
+			Line(line) => paths.any(|path| has_word(line.paths, path))
+			Loosely(loose) => paths.any(|path| loose.text.contains(path))
+		}
+	imported = |folder, modules| called_in(shorthands, folder).join_map(|short| modules.map(|each| "import ${short}.${each}"))
+	# `.with_fields(` called on a value: the platform's Endpoint's, in a module that imports it and
+	# has none of its own.
+	method = if (names.endpoint.is_empty() or names.own_with_fields) [] else [".with_fields("]
 	solid = "import pf.Solid exposing ["
 	ids = ["client_id_env:", "client_secret_env:"]
 	checks = [
-		(anywhere(["import pf.Store", "Solid.create_store!"]) or given(solid, ["create_store!"]), store),
-		(anywhere(["import pf.Call"]), "Call is gone (D-171): an endpoint's own methods send it and listen to it (Api.post_x({}).send!(arg), Api.events_x({}).listen!(heard!))"),
+		(anywhere(imported("pf", ["Store"]).append("Solid.create_store!")) or given(solid, ["create_store!"]), store),
+		(anywhere(imported("pf", ["Call"])), "Call is gone (D-171): an endpoint's own methods send it and listen to it (Api.post_x({}).send!(arg), Api.events_x({}).listen!(heard!))"),
 		(anywhere(of(names.search, "here")), "Search.here is the platform's own (D-171): search = use_search_params!({}) (import pf.Router exposing [use_search_params!])"),
 		(anywhere(["Solid.latest!"]) or given(solid, ["latest!"]), "latest! is gone (D-171): read the accessor itself (read!()); a memo read again shows its last value meanwhile"),
-		(anywhere([".with_fields(", "Endpoint.base_of("]), "with_fields and base_of are gone (D-171): a form's fields given ahead of time are a query, action={Endpoint.url_of(toggle.with_query([(\"id\", id)]))}; its submissions are the endpoint's (Endpoint.url_of)"),
+		(anywhere(of(names.endpoint, "with_fields(").concat(method).concat(of(names.endpoint, "base_of("))), "with_fields and base_of are gone (D-171): a form's fields given ahead of time are a query, action={Endpoint.url_of(toggle.with_query([(\"id\", id)]))}; its submissions are the endpoint's (Endpoint.url_of)"),
 		(anywhere(["}).with_query(\"", ".with_query(Search.text(", ".with_query(Router.location!({}).query)"]), "with_query takes pairs now (D-171), each encoded: with_query([(\"q\", q)]); the page's own query is use_search_params!({}).all!()"),
-		(anywhere(["import pf.OpenApi"]), "OpenApi is a package now (D-170): name it in the app's header, openapi: \"…/packages/openapi/main.roc\", and import openapi.OpenApi"),
-		(anywhere(["import forms.Date", "import intl.Date"]), "Date is packages/time's now (D-176), one for forms, intl and the app: name it in the app's header, time: \"…/packages/time/main.roc\", and import time.Date (from_iso_str, to_iso_str, to_days_since_epoch, from_days_since_epoch, from_millis_since_epoch)"),
-		(anywhere(["import jobs.Calendar"]), "Calendar is gone (D-176): packages/time's Date.from_days_since_epoch(days) is the day, and Date.weekday(date) its weekday"),
-		(anywhere(["import pf.HttpResponse"]), "HttpResponse is Http.Response now (D-170): import pf.Http and name Http.Response"),
+		(anywhere(imported("pf", ["OpenApi"])), "OpenApi is a package now (D-170): name it in the app's header, openapi: \"…/packages/openapi/main.roc\", and import openapi.OpenApi"),
+		(anywhere(imported("forms", ["Date"]).concat(imported("intl", ["Date"]))), "Date is packages/time's now (D-176), one for forms, intl and the app: name it in the app's header, time: \"…/packages/time/main.roc\", and import time.Date (from_iso_str, to_iso_str, to_days_since_epoch, from_days_since_epoch, from_millis_since_epoch)"),
+		(anywhere(imported("jobs", ["Calendar"])), "Calendar is gone (D-176): packages/time's Date.from_days_since_epoch(days) is the day, and Date.weekday(date) its weekday"),
+		(anywhere(imported("pf", ["HttpResponse"])), "HttpResponse is Http.Response now (D-170): import pf.Http and name Http.Response"),
 		(given("program = {", ["logs:"]), "the program has no logs field now (D-170): ROCX_LOG=json or ROCX_LOG=pretty sets the log's format where the server runs, else it is pretty on a terminal and JSON elsewhere"),
 		(anywhere(of(names.log, "line!(")), "Log.line! is gone (D-170): Log.info!(message, {})"),
 		(anywhere(["Server.without_cookie("]), "Server.without_cookie is gone (D-170): Server.clear_cookie(answer, name, Server.cookie_defaults)"),
 		(anywhere(["Html.flag(", "Html.flag_of("]), "Html.flag and Html.flag_of are gone (D-180): Html.attr(name, is_on) and Html.attr_of(name, || Html.attr_value(is_on)) take a Bool, there while it is true and left out while it is false, as name={…} is in markup"),
 		(anywhere(["Html.on_frame("]), "Html.on_frame is gone (D-183): frames are a hook in the component's body, on_frame!(|ms| …) for as long as it lives, or on_frame_with!(|ms| …, { running: moving! }) while moving!() is true (import pf.Solid exposing [on_frame!, on_frame_with!])"),
 		(anywhere(old_http), fetch),
-		(anywhere(["import guard.FlagStore", "import guard.Flag", "import guard.Flags", "import guard.Flagged"].concat(of(names.flag_store, ""))), "feature flags are packages/flags now (D-177): name flags: \"…/packages/flags/main.roc\" in the app's header, import flags.Flag, flags.Flags and flags.Flagged, and flags.FeatureFlags for what FlagStore was (FeatureFlags.plugin({}), FeatureFlags.set!)"),
-		(anywhere(["import audio.Audio", "import audio.AudioPlayer", "import vibrate.Vibrate", "import vibrate.Vibrator", "import local.Local", "import local.LocalStore", "packages/audio/main.roc", "packages/vibrate/main.roc", "packages/local/main.roc"]), "packages/audio, packages/vibrate and packages/local are packages/device now (D-177): name device: \"…/packages/device/main.roc\" in the app's header in their place, and import device.Audio, device.Vibrate and device.Local, and their plugins (device.AudioPlayer, device.Vibrator, device.LocalStore)"),
+		(anywhere(imported("guard", ["FlagStore", "Flag", "Flags", "Flagged"]).concat(of(names.flag_store, ""))), "feature flags are packages/flags now (D-177): name flags: \"…/packages/flags/main.roc\" in the app's header, import flags.Flag, flags.Flags and flags.Flagged, and flags.FeatureFlags for what FlagStore was (FeatureFlags.plugin({}), FeatureFlags.set!)"),
+		(anywhere(imported("audio", ["Audio", "AudioPlayer"]).concat(imported("vibrate", ["Vibrate", "Vibrator"])).concat(imported("local", ["Local", "LocalStore"]))) or header(["packages/audio/main.roc", "packages/vibrate/main.roc", "packages/local/main.roc"]), "packages/audio, packages/vibrate and packages/local are packages/device now (D-177): name device: \"…/packages/device/main.roc\" in the app's header in their place, and import device.Audio, device.Vibrate and device.Local, and their plugins (device.AudioPlayer, device.Vibrator, device.LocalStore)"),
 		(anywhere(of(names.guard, "feature(")), "Guard.feature is FeatureFlags.required now, in packages/flags (D-177)"),
 		(anywhere(of(names.guard, "maintenance(")), "Guard.maintenance is FeatureFlags.maintenance now, in packages/flags (D-177)"),
 		(given("Auth.plugin(", ["key_env:", "apps_env:"]), "Auth.plugin's key_env and apps_env are gone (D-177): it reads APP_SECRET and AUTH_APPS, and takes the secret from elsewhere as a function, app_secret!: |{}| … (called once as the server starts)"),
@@ -245,66 +485,103 @@ has_word = |line, word|
 		}
 	}
 
-expect Retired.problems("import pf.OpenApi\n\nx = 1\n").map(|found| found.line) == [1]
-expect Retired.problems("## Was pf.OpenApi: import pf.OpenApi\n").is_empty()
-expect Retired.problems("program = {\n\tlogs: { format: Auto },\n}\n").map(|found| found.line) == [2]
-expect Retired.problems("import pf.Log\n\nLog.line!(\"hi\")\n").map(|found| found.line) == [3]
+## How the expects read a module: as Roc, with no header (each package called by its folder).
+roc : Retired.Reading
+roc = { rocx: Bool.False, shorthands: [] }
+
+expect Retired.problems("import pf.OpenApi\n\nx = 1\n", roc).map(|found| found.line) == [1]
+expect Retired.problems("## Was pf.OpenApi: import pf.OpenApi\n", roc).is_empty()
+expect Retired.problems("program = {\n\tlogs: { format: Auto },\n}\n", roc).map(|found| found.line) == [2]
+expect Retired.problems("import pf.Log\n\nLog.line!(\"hi\")\n", roc).map(|found| found.line) == [3]
 # An app's own module called Log is its own.
-expect Retired.problems("import Log\n\nLog.line!(\"hi\")\n").is_empty()
-expect Retired.problems("answer = Server.without_cookie(given, \"session\")\n").len() == 1
-expect Retired.problems("x = Html.void(\"input\", [Html.flag(\"checked\", on), Html.flag_of(\"disabled\", || busy!())])\n").len() == 1
-expect Retired.problems("x = Html.attr(\"checked\", on)\ny = Html.flagged(1)\n").is_empty()
-expect Retired.problems("x = Html.element(\"i\", [Html.on_frame(tick!)], [])\n").len() == 1
-expect Retired.problems("on_frame!(tick!)\non_frame_with!(tick!, { running: moving! })\n").is_empty()
-expect Retired.problems("import pf.Http\n\nres = Http.send!(Http.get(url), Http.defaults)\n").map(|found| found.line) == [3]
-expect Retired.problems("import pf.Http as Client\n\nres = Client.send!(request, { ..Client.defaults, timeout_ms: 5 })\n").len() == 1
-expect Retired.problems("import pf.Http\n\nres : Http.Response\nres = Http.fetch!(url, {})?\n").is_empty()
+expect Retired.problems("import Log\n\nLog.line!(\"hi\")\n", roc).is_empty()
+expect Retired.problems("answer = Server.without_cookie(given, \"session\")\n", roc).len() == 1
+expect Retired.problems("x = Html.void(\"input\", [Html.flag(\"checked\", on), Html.flag_of(\"disabled\", || busy!())])\n", roc).len() == 1
+expect Retired.problems("x = Html.attr(\"checked\", on)\ny = Html.flagged(1)\n", roc).is_empty()
+expect Retired.problems("x = Html.element(\"i\", [Html.on_frame(tick!)], [])\n", roc).len() == 1
+expect Retired.problems("on_frame!(tick!)\non_frame_with!(tick!, { running: moving! })\n", roc).is_empty()
+expect Retired.problems("import pf.Http\n\nres = Http.send!(Http.get(url), Http.defaults)\n", roc).map(|found| found.line) == [3]
+expect Retired.problems("import pf.Http as Client\n\nres = Client.send!(request, { ..Client.defaults, timeout_ms: 5 })\n", roc).len() == 1
+expect Retired.problems("import pf.Http\n\nres : Http.Response\nres = Http.fetch!(url, {})?\n", roc).is_empty()
 # An app's own module called Http: its `get` and `Request` are its own.
-expect Retired.problems("import Http\n\nrequest : Http.Request\nrequest = Http.get(url, [])\n").is_empty()
-expect Retired.problems("import pf.Http\n\nx = MyHttp.get(1)\ny = Http.defaults_for(2)\n").is_empty()
-expect Retired.problems("import pf.Store\n\nat = Store.of(read!)\n").map(|found| found.line) == [1]
-expect Retired.problems("(todos, set_todos!) = Solid.create_store!({ items: [] })\n").len() == 1
+expect Retired.problems("import Http\n\nrequest : Http.Request\nrequest = Http.get(url, [])\n", roc).is_empty()
+expect Retired.problems("import pf.Http\n\nx = MyHttp.get(1)\ny = Http.defaults_for(2)\n", roc).is_empty()
+expect Retired.problems("import pf.Store\n\nat = Store.of(read!)\n", roc).map(|found| found.line) == [1]
+expect Retired.problems("(todos, set_todos!) = Solid.create_store!({ items: [] })\n", roc).len() == 1
 # An app's own module called Store is its own.
-expect Retired.problems("import Store\n\nids = Store.ids!({})\n").is_empty()
-expect Retired.problems("import pf.Call\n").len() == 1
-expect Retired.problems("import forms.Date\nimport intl.Date\nimport jobs.Calendar\nimport time.Date\n").map(|found| found.line) == [1, 2, 3]
-expect Retired.problems("import pf.Search\n\npicked! = || Search.here.get!(\"game\") ?? \"\"\n").map(|found| found.line) == [3]
-expect Retired.problems("import Search\n\nhits = Search.here\n").is_empty()
-expect Retired.problems("import pf.Solid exposing [create_memo!, latest!]\n\nx = latest!(sum!)\n").map(|found| found.line) == [1]
-expect Retired.problems("x = Solid.latest!(sum!)\ny = phone_latest!(1)\nz = signal_latest!(2)\n").map(|found| found.line) == [1]
-expect Retired.problems("<form action={Endpoint.url_of(toggle.with_fields({ id: 7 }))}>\n").len() == 1
-expect Retired.problems("url = Endpoint.base_of(toggle)\n").len() == 1
-expect Retired.problems("r! = create_memo!(|| Api.get_x({}).with_query(\"days=7\").read!())\n").len() == 1
+expect Retired.problems("import Store\n\nids = Store.ids!({})\n", roc).is_empty()
+expect Retired.problems("import pf.Call\n", roc).len() == 1
+expect Retired.problems("import forms.Date\nimport intl.Date\nimport jobs.Calendar\nimport time.Date\n", roc).map(|found| found.line) == [1, 2, 3]
+expect Retired.problems("import pf.Search\n\npicked! = || Search.here.get!(\"game\") ?? \"\"\n", roc).map(|found| found.line) == [3]
+expect Retired.problems("import Search\n\nhits = Search.here\n", roc).is_empty()
+expect Retired.problems("import pf.Solid exposing [create_memo!, latest!]\n\nx = latest!(sum!)\n", roc).map(|found| found.line) == [1]
+expect Retired.problems("x = Solid.latest!(sum!)\ny = phone_latest!(1)\nz = signal_latest!(2)\n", roc).map(|found| found.line) == [1]
+expect Retired.problems("import pf.Endpoint\n\nurl = Endpoint.base_of(toggle)\n", roc).map(|found| found.line) == [3]
+expect Retired.problems("r! = create_memo!(|| Api.get_x({}).with_query(\"days=7\").read!())\n", roc).len() == 1
 # An app's own with_query of a URL is its own.
-expect Retired.problems("url = Http.with_query(\"https://example.com/auth\", [(\"state\", state)])\n").is_empty()
-expect Retired.problems("r! = create_memo!(|| Api.get_x({}).with_query(Router.location!({}).query).read!())\n").len() == 1
-expect Retired.problems("r! = create_memo!(|| stats.with_query([(\"days\", days!())]).read!())\n").is_empty()
-expect Retired.problems("import guard.FlagStore\n\nx = FlagStore.is_on!(f, who)\n").map(|found| found.line) == [1, 3]
-expect Retired.problems("import guard.Guard\n\nm = Guard.feature(Features.beta, who)\n").len() == 1
-expect Retired.problems("plugins: [Ai.plugin({ model: \"x\", key: k })]\n").len() == 1
-expect Retired.problems("plugins: [Ai.plugin({ key!: |{}| Vault.key!({}) })]\n").is_empty()
-expect Retired.problems("x = { key: 1 }\n").is_empty()
-expect Retired.problems("app [program] { local: \"../../packages/local/main.roc\", pf: platform \"x\" }\nimport local.Local\n").map(|found| found.line) == [1, 2]
+expect Retired.problems("url = Http.with_query(\"https://example.com/auth\", [(\"state\", state)])\n", roc).is_empty()
+expect Retired.problems("r! = create_memo!(|| Api.get_x({}).with_query(Router.location!({}).query).read!())\n", roc).len() == 1
+expect Retired.problems("r! = create_memo!(|| stats.with_query([(\"days\", days!())]).read!())\n", roc).is_empty()
+expect Retired.problems("import guard.FlagStore\n\nx = FlagStore.is_on!(f, who)\n", roc).map(|found| found.line) == [1, 3]
+expect Retired.problems("import guard.Guard\n\nm = Guard.feature(Features.beta, who)\n", roc).len() == 1
+expect Retired.problems("plugins: [Ai.plugin({ model: \"x\", key: k })]\n", roc).len() == 1
+expect Retired.problems("plugins: [Ai.plugin({ key!: |{}| Vault.key!({}) })]\n", roc).is_empty()
+expect Retired.problems("x = { key: 1 }\n", roc).is_empty()
+expect Retired.problems("app [program] { local: \"../../packages/local/main.roc\", pf: platform \"x\" }\nimport local.Local\n", roc).map(|found| found.line) == [1, 2]
 # A removed option is found among its call's options, on the call's line or a line below it, with
 # what it says on one line; an app's own record with a field of that name is its own.
 expect {
 	given = "program = App.program({\n\tplugins: [\n\t\tAuth.plugin({\n\t\t\tcookie: \"acme_session\",\n\t\t\tkey_env: \"ACME_SECRET\",\n\t\t\tapps_env: \"ACME_APPS\",\n\t\t}),\n\t],\n})\n"
-	found = Retired.problems(given)
-	found.map(|each| each.line) == [5, 6] and found.map(|each| each.said) == Retired.problems("x = Auth.plugin({ key_env: \"ACME_SECRET\" })\n").map(|each| each.said).concat(Retired.problems("x = Auth.plugin({ apps_env: \"ACME_APPS\" })\n").map(|each| each.said))
+	found = Retired.problems(given, roc)
+	found.map(|each| each.line) == [5, 6] and found.map(|each| each.said) == Retired.problems("x = Auth.plugin({ key_env: \"ACME_SECRET\" })\n", roc).map(|each| each.said).concat(Retired.problems("x = Auth.plugin({ apps_env: \"ACME_APPS\" })\n", roc).map(|each| each.said))
 }
-expect Retired.problems("settings = {\n\tkey_env: \"ACME_SECRET\",\n\tapps_env: \"ACME_APPS\",\n\tclient_id_env: \"ACME_ID\",\n\twebhook_at: \"/hooks/acme\",\n\tbot_token: token,\n}\nx = { key_env: 1, webhook_at: 2 }\n").is_empty()
-expect Retired.problems("providers = [\n\t{\n\t\t..Auth.google,\n\t\tclient_id_env: \"ACME_ID\",\n\t\tclient_secret_env: \"ACME_SECRET\",\n\t},\n\tAuth.github,\n]\n").map(|found| found.line) == [4, 5]
-expect Retired.problems("acme = Auth.oidc({\n\tname: \"acme\",\n\tclient_id_env: \"ACME_ID\",\n})\nlater = { ..acme, label: \"Acme\" }\n").map(|found| found.line) == [3]
-expect Retired.problems("acme = { ..Auth.oidc({ name: \"acme\" }), client_secret_env: \"ACME_SECRET\" }\n").len() == 1
-expect Retired.problems("plugins: [\n\tStripe.plugin({\n\t\twebhook_at: \"/stripe/webhook\",\n\t}),\n]\n").map(|found| found.line) == [3]
-expect Retired.problems("plugins: [\n\tAi.plugin({\n\t\tmodel: \"x\",\n\t\tkey: k,\n\t}),\n\tSlack.plugin({\n\t\ton_message!: answer!,\n\t\tbot_token: t,\n\t}),\n]\n").map(|found| found.line) == [4, 8]
+expect Retired.problems("settings = {\n\tkey_env: \"ACME_SECRET\",\n\tapps_env: \"ACME_APPS\",\n\tclient_id_env: \"ACME_ID\",\n\twebhook_at: \"/hooks/acme\",\n\tbot_token: token,\n}\nx = { key_env: 1, webhook_at: 2 }\n", roc).is_empty()
+expect Retired.problems("providers = [\n\t{\n\t\t..Auth.google,\n\t\tclient_id_env: \"ACME_ID\",\n\t\tclient_secret_env: \"ACME_SECRET\",\n\t},\n\tAuth.github,\n]\n", roc).map(|found| found.line) == [4, 5]
+expect Retired.problems("acme = Auth.oidc({\n\tname: \"acme\",\n\tclient_id_env: \"ACME_ID\",\n})\nlater = { ..acme, label: \"Acme\" }\n", roc).map(|found| found.line) == [3]
+expect Retired.problems("acme = { ..Auth.oidc({ name: \"acme\" }), client_secret_env: \"ACME_SECRET\" }\n", roc).len() == 1
+expect Retired.problems("plugins: [\n\tStripe.plugin({\n\t\twebhook_at: \"/stripe/webhook\",\n\t}),\n]\n", roc).map(|found| found.line) == [3]
+expect Retired.problems("plugins: [\n\tAi.plugin({\n\t\tmodel: \"x\",\n\t\tkey: k,\n\t}),\n\tSlack.plugin({\n\t\ton_message!: answer!,\n\t\tbot_token: t,\n\t}),\n]\n", roc).map(|found| found.line) == [4, 8]
 # Once the call is closed, or deeper than its options, a field is the app's own.
-expect Retired.problems("plugins: [Ai.plugin({\n\tmodel: pick({ key: 1 }),\n})]\nkeys = { key: 1 }\nhook = { webhook_at: 1 }\n").is_empty()
+expect Retired.problems("plugins: [Ai.plugin({\n\tmodel: pick({ key: 1 }),\n})]\nkeys = { key: 1 }\nhook = { webhook_at: 1 }\n", roc).is_empty()
 # A call in a string or a comment (a sample on a docs page) isn't one.
-expect Retired.problems("sample = \"Auth.plugin({ key_env: X })\"\n# Stripe.plugin({\nhook = { webhook_at: 1 }\n").is_empty()
-expect Retired.problems("program = { ..App.program({ init!: |_| Ok({}) }), logs: { format: Json } }\n").len() == 1
-expect Retired.problems("export = { logs: { format: Csv } }\n").is_empty()
-expect Retired.problems("import pf.Solid exposing [\n\tcreate_memo!,\n\tcreate_store!,\n\tlatest!,\n]\n").map(|found| found.line) == [3, 4]
+expect Retired.problems("sample = \"Auth.plugin({ key_env: X })\"\n# Stripe.plugin({\nhook = { webhook_at: 1 }\n", roc).is_empty()
+expect Retired.problems("program = { ..App.program({ init!: |_| Ok({}) }), logs: { format: Json } }\n", roc).len() == 1
+expect Retired.problems("export = { logs: { format: Csv } }\n", roc).is_empty()
+expect Retired.problems("import pf.Solid exposing [\n\tcreate_memo!,\n\tcreate_store!,\n\tlatest!,\n]\n", roc).map(|found| found.line) == [3, 4]
 # A shop's own create_store! is its own.
-expect Retired.problems("shop = create_store!(db, \"Acme\")\n").is_empty()
-expect Retired.problems("import Guard\nimport FlagStore\n\nm = Guard.feature(beta)\nx = FlagStore.get!(1)\n").is_empty()
+expect Retired.problems("shop = create_store!(db, \"Acme\")\n", roc).is_empty()
+expect Retired.problems("import Guard\nimport FlagStore\n\nm = Guard.feature(beta)\nx = FlagStore.get!(1)\n", roc).is_empty()
+# Every rule reads code alone: a removed name in a string, a character's quotes, a comment after
+# code, a multi-line string's lines or a string's text around its `${…}` isn't one; in a `${…}` it is.
+expect {
+	given = "intro = \"import pf.Store, then Solid.latest!(x)\"\nquote = '\"'\nx = 1 # Html.flag(\"a\", b)\nhelp =\n\t\\\\ Server.without_cookie(answer, \"s\")\n\t\"\"\"Html.on_frame(tick!)\nlater = \"\${Solid.latest!(sum!)} and Html.flag(x)\"\n"
+	Retired.problems(given, roc).map(|found| found.line) == [7]
+}
+# A string's brackets aren't the call's: its options go on past them.
+expect Retired.problems("plugins: [Ai.plugin({\n\tmodel: \")}]\",\n\tkey: k,\n})]\n", roc).map(|found| found.line) == [3]
+# A header's paths are strings, read in the header alone.
+expect Retired.problems("app [program] {\n\tlocal: \"../../packages/local/main.roc\",\n\tpf: platform \"x\",\n}\n\nsample = \"local: ../../packages/local/main.roc\"\n", roc).map(|found| found.line) == [2]
+# In a .rocx file, markup's text and attributes' strings aren't code; its holes and attributes'
+# `{…}` are.
+expect {
+	given = "import pf.Endpoint\n\nPage := [].{\n\tview! = |_| {\n\t\t<main title=\"Html.flag(x) and Solid.latest!(y)\">\n\t\t\t<p>import pf.Store, then Server.without_cookie(a, b)</p>\n\t\t\t<code>{\"Html.on_frame(tick!)\"}</code>\n\t\t\t<form action={Endpoint.url_of(Endpoint.with_fields(toggle, { id: 7 }))}></form>\n\t\t\t{Solid.latest!(sum!)}\n\t\t</main>\n\t}\n}\n"
+	Retired.problems(given, { rocx: Bool.True, shorthands: [] }).map(|found| found.line) == [8, 9]
+}
+# with_fields is pf.Endpoint's: called on a value only where the module imports it and has no
+# with_fields of its own, or as Endpoint's.
+expect Retired.problems("import pf.Endpoint\n\nx = Endpoint.url_of(toggle.with_fields({ id: 7 }))\ny = Endpoint.with_fields(toggle, {})\n", roc).map(|found| found.line) == [3, 4]
+expect Retired.problems("import pf.Endpoint as E\n\nx = E.with_fields(toggle, {})\n", roc).map(|found| found.line) == [3]
+expect Retired.problems("x = board.with_fields({ id: 7 })\ny = Endpoint.with_fields(toggle, {})\nz = Endpoint.base_of(toggle)\n", roc).is_empty()
+expect Retired.problems("import pf.Endpoint\n\nForm := [].{\n\twith_fields = |form, fields| { ..form, fields }\n}\n\nx = form.with_fields([])\n", roc).is_empty()
+# A package is the one the header names, whatever it calls it; a name it gives another is that one's.
+expect {
+	shorthands = [{ name: "g", folder: "guard" }, { name: "guard", folder: "acme_guard" }, { name: "p", folder: "pf" }]
+	given = "import g.FlagStore\nimport g.Guard\nimport guard.Flags\nimport p.Store\nimport p.Solid exposing [latest!]\n\nm = Guard.maintenance(x)\n"
+	Retired.problems(given, { rocx: Bool.False, shorthands }).map(|found| found.line) == [1, 4, 5, 7]
+}
+expect Retired.problems("import store.Local\nimport local.Local\n", { rocx: Bool.False, shorthands: [{ name: "store", folder: "local" }, { name: "local", folder: "acme_local" }] }).map(|found| found.line) == [1]
+# A record bound at a line's start to the name a plugin's call is given whole: its fields are the
+# plugin's options. One bound inside a function, or given to no such call, is its own.
+expect Retired.problems("ai_options = {\n\tmodel: \"x\",\n\tkey: k,\n}\n\nprogram = App.program({ plugins: [Ai.plugin(ai_options)] })\n", roc).map(|found| found.line) == [3]
+expect Retired.problems("settings = { key_env: \"ACME_SECRET\" }\nprogram = App.program({ plugins: [Auth.plugin(settings)] })\n", roc).map(|found| found.line) == [1]
+expect Retired.problems("options = { key: 1 }\nother = { key: 2 }\nx = Ai.plugin(other_options)\ny = Ai.plugin({ ..options, model: m })\nplugins! = |k| {\n\tlocal = { key: k }\n\t[Ai.plugin(local)]\n}\n", roc).is_empty()

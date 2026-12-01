@@ -95,6 +95,8 @@ Transpile := [].{
 		# is refused (D-169).
 		keyed : List({ tag : Str, at : U64, key_at : U64 }),
 		rows : List(U64),
+		# The code in markup: each hole's and each attribute's `{…}`, inside its braces (`code_spans`).
+		holes : List({ from : U64, to : U64 }),
 	}
 
 	## A closure being read, for a prop's reads (D-039). An effectful one (a hole's, an attribute's, a
@@ -688,7 +690,7 @@ Transpile := [].{
 
 	## A transpiler at the start of the file.
 	fresh : St
-	fresh = { pos: 0, styles: [], stories: [], preformatted: 0, spans: [], effects: 0, regions: 0, in_region: 0, closed: [], next_block: 0, frames: [], effectful_at: [], warnings: [], once: [], handed: [], keyed: [], rows: [] }
+	fresh = { pos: 0, styles: [], stories: [], preformatted: 0, spans: [], effects: 0, regions: 0, in_region: 0, closed: [], next_block: 0, frames: [], effectful_at: [], warnings: [], once: [], handed: [], keyed: [], rows: [], holes: [] }
 
 	## Items of a Roc list or record, separated by commas, with newlines where the source had them.
 	render_items : List(Part) -> Str
@@ -2350,7 +2352,7 @@ Transpile := [].{
 						entered = if (framed_here) Transpile.opened(marked, Bool.False) else marked
 						inner = Transpile.read_code(cfg, { ..entered, pos: vpos + 1 }, Bool.True)?
 						left = if (framed_here) { ..inner.st, frames: inner.st.frames.drop_last(1) } else inner.st
-						$st = { ..left, pos: inner.st.pos + 1 }
+						$st = { ..left, pos: inner.st.pos + 1, holes: left.holes.append({ from: vpos + 1, to: inner.st.pos }) }
 						# An expression that calls nothing named with `!` reads nothing that changes: static.
 						computed = $st.effects > effects_before
 						if Text.trim(inner.out) == "" {
@@ -2785,7 +2787,7 @@ Transpile := [].{
 			} else {
 				[]
 			}
-		st1 = { ..inner.st, pos: inner.st.pos + 1, frames: inner.st.frames.drop_last(1), rows: inner.st.rows.concat(roots) }
+		st1 = { ..inner.st, pos: inner.st.pos + 1, frames: inner.st.frames.drop_last(1), rows: inner.st.rows.concat(roots), holes: inner.st.holes.append({ from: start + 1 + kind.skip, to: inner.st.pos }) }
 		expr = inner.out
 		trimmed = Text.trim(expr)
 		if trimmed == "" {
@@ -3542,6 +3544,16 @@ Transpile := [].{
 		cfg = Transpile.new_cfg(source, file, opts, [])?
 		read = Transpile.read_code({ ..cfg, tags_checked: Bool.False }, Transpile.fresh, Bool.False)?
 		Ok(read.st.spans)
+	}
+
+	## Where a .rocx file's code is, for Retired: its markup, stylesheets and stories (`markup_spans`),
+	## and in them each hole's and attribute's code, inside its braces (`kind: "code"`), which is Roc
+	## again and may hold markup of its own.
+	code_spans : Str, Str -> Try(List({ kind : Str, from : U64, to : U64 }), [Rocx(RocxError), Crash(Str)])
+	code_spans = |source, file| {
+		cfg = Transpile.new_cfg(source, file, { module_path: "", client: Bool.False, contexts: [], views: [], route: Bool.False, dev: Bool.False }, [])?
+		read = Transpile.read_code({ ..cfg, tags_checked: Bool.False }, Transpile.fresh, Bool.False)?
+		Ok(read.st.spans.concat(read.st.holes.map(|hole| { kind: "code", from: hole.from, to: hole.to })))
 	}
 
 	## The options rocx internal is given (`{ module?, client?, contexts?, views?, route? }`).
