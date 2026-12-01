@@ -597,7 +597,8 @@ checks the annotated record, as sqlc does. roc-pg already checks its queries at 
 
 ## D-017 Web platform: effects, cleanup, timers
 
-**Status.** Changed by D-171 (2026-11-30: `Endpoint.listen!` takes no `Call.listen!`).
+**Status.** Changed by D-171 (2026-11-30: `Endpoint.listen!` takes no `Call.listen!`); extended by
+D-192 (2026-12-01: `set_interval_with!`, an interval while something holds).
 
 **Context.** A page must start listening to its live stream when it mounts and stop when it goes,
 and texts like "in 2 h" must move with the clock. The web platform had signals, memos, `refresh!`,
@@ -12171,3 +12172,51 @@ of a .rocx file's markup and code, of the header and of a second run. test/check
 scratch app with one use of every rule that has a rewrite, refused by `rocx check`, rewritten by
 `rocx check --fix` (each file and line said), then checked clean, and a second `--fix` finding
 nothing; and `--fix` with `--sql` refused, a file git ignores and one rocx wrote left alone.
+
+## D-192 `set_interval_with!`: an interval while something holds
+
+**Status.** Current (2026-12-01).
+
+Added on the maintainer's suggestion, after an app polled an endpoint every few seconds while a
+job ran and wrote it twice: once as a timer that checked a flag on every tick and did nothing when
+it was false, then as the effect D-017's docs show. The maintainer picked the shape.
+
+**Context.** "Tick while something is true" is common: polling while a job runs, a clock while a
+timer is on, refreshing while a tab shows something live. D-017 gives the parts: an interval
+started in an effect's apply stops before the next apply. Written out, it is a memo (so a condition
+that reads a changing value doesn't restart the interval each time it changes) and an effect:
+
+```roc
+running! = create_memo!(|| job!().running)
+create_effect!(|| running!(), |running| if running { _ = set_interval!(2_500, tick!) })
+```
+
+Each part is easy to leave out. Without the memo the interval restarts on every change of what the
+condition reads; without the effect the timer ticks forever and checks the flag. Frames already
+have the same thing made for them: `on_frame_with!(tick!, { running })` (D-183).
+
+**Options.**
+1. Leave it to the effect, documented beside `set_interval!`.
+2. `set_interval_with!(ms, tick!, { running })`: `set_interval!`'s arguments, then the same options
+   record `on_frame_with!` takes.
+3. `set_interval_when!(running, ms, tick!)`: the condition first, a shape of its own.
+4. `set_interval!` taking an accessor for its period that may answer "not now", as
+   @solid-primitives/timer's `createTimer` takes a delay that may be `false`.
+
+```roc
+set_interval_with!(2_500, || refresh!(job!), { running: || job!().running })
+on_frame_with!(|ms| glide!(ms), { running: moving! })
+```
+
+**Choice.** 2. One shape for "only while" across timers and frames, and an options record rather
+than another positional argument. Solid's core has no timers (`set_interval!` is D-017's own), so
+there is no Solid name to match; option 4 changes the type of the interval everyone writes for the
+case few do. It is three lines over the parts D-017 already has: no host or engine change.
+
+**API.** `Solid.set_interval_with! : U64, (() => {}), { running : () => Bool } => {}`. The interval
+starts when `running` turns true, stops when it turns false (and starts again, from a whole period,
+when it turns true again), and stops with what started it, as any timer started in a component or a
+computation does. Only the browser runs one; while the server renders, nothing ticks.
+
+**Why.** The right way to tick while something holds is the short one, and the mistakes (an
+interval that never stops, one restarted on every change) can't be written by accident.

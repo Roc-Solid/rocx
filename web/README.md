@@ -438,6 +438,13 @@ A timer belongs to what started it, and stops with that run's cleanups, as if it
 - started in an effect's apply: before the next apply;
 - started in an event handler: when the element whose handler it is goes.
 
+An interval only while something holds is `set_interval_with!(ms, tick!, { running })` (D-192),
+as `on_frame_with!` is for frames: it starts when `running` turns true and stops when it turns
+false, an effect's apply starting it and the next apply's cleanups stopping it, with `running`
+compared (a memo) so a change that leaves it true doesn't restart it.
+`set_interval_with!(2_500, || refresh!(job!), { running: || job!().running })` polls while a job
+runs, and nothing ticks between.
+
 `runtime.timers` (the page side's) holds the running ones. On the server none starts, and the id
 is 0.
 

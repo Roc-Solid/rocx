@@ -273,7 +273,7 @@ spike's record, behind D-158, is `spike/one-runtime/REPORT.md` and `MERGE.md`.
 
 ### Components and signals (Solid 2.0)
 
-- D-017 Web platform: effects, cleanup, timers (changed by D-171)
+- D-017 Web platform: effects, cleanup, timers (changed by D-171 and D-192)
 - D-029 Drag and drop in the browser (changed by D-055)
 - D-031 An element that moves glides (changed by D-055)
 - D-036 A control-flow component's function child is effectful (changed by D-070, D-071 and D-169)
@@ -294,6 +294,7 @@ spike's record, behind D-158, is `spike/one-runtime/REPORT.md` and `MERGE.md`.
 - D-180 An attribute's kind comes from its value's type: a `Bool` makes a boolean attribute, and `name?=` is refused
 - D-181 An optimistic store: each write a guess of its own (`create_optimistic_store!`)
 - D-183 Frames are a hook: `on_frame!` and `on_frame_with!` in place of `on:frame`
+- D-192 `set_interval_with!`: an interval while something holds
 
 ### Navigation and forms
 

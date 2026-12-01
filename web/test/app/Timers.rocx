@@ -1,12 +1,13 @@
 import pf.Html
-import pf.Solid exposing [create_signal!, create_signal_with!, on_settled!, set_interval!, set_timeout!]
+import pf.Solid exposing [create_signal!, create_signal_with!, on_settled!, set_interval!, set_interval_with!, set_timeout!]
 import pf.Browser
 import pf.Time
 import Ticker
 
 ## Timers, for the tests: a ticker in an if, whose interval goes with it; an interval a button
 ## stops with its `clear!`; one that clears itself on its third tick; and a timeout a button
-## starts, and another calls off. And calls of the page's own functions (`Browser.call!`): one the
+## starts, and another calls off; and an interval that ticks only while a button says so
+## (`set_interval_with!`). And calls of the page's own functions (`Browser.call!`): one the
 ## page has, one it hasn't, and one that resolves a URL under the site's base with what every effect
 ## is given (`{ under }`). And the clock, read in a handler (`Time`). And questions for the page's
 ## own functions (`Browser.ask!`, D-159), answered at once: in the component's body (unanswered on
@@ -48,6 +49,10 @@ Timers := [].{
 			set_nanos!(Time.now_nanos!({}))
 			set_stamp!(Time.now_millis!({}))
 		}
+		# An interval while `polling!` is true, none while it isn't (`set_interval_with!`).
+		(polling!, set_polling!) = create_signal!(Bool.False)
+		(polled!, set_polled!) = create_signal!(0.U64)
+		set_interval_with!(20, || set_polled!(polled!() + 1), { running: polling! })
 		count_to_three! = || {
 			stop_three! = set_interval!(
 				20,
@@ -72,6 +77,8 @@ Timers := [].{
 			<p class="rang">{rang!().to_str()}</p>
 			<button class="three" on:click={count_to_three!}>Three</button>
 			<p class="thrice">{thrice!().to_str()}</p>
+			<button class="poll" on:click={|| set_polling!(!polling!())}>Poll</button>
+			<p class="polled">{polled!().to_str()}</p>
 			<p class="settled">{settled!().to_str()}</p>
 			<button class="note" on:click={note!}>Note</button>
 			<p class="notes">{notes!().to_str()}</p>

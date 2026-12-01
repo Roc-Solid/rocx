@@ -3,11 +3,12 @@ import Context
 
 ## Solid 2.0's primitives, as Roc names them: `createSignal` is `create_signal!`, and so on. A read
 ## is an accessor (`count!()`), and it is tracked: a computation that reads it runs again when it
-## changes. The browser's timers are here too (`set_interval!`, `set_timeout!`), each stopped by
-## the `clear!` it answers, or when what started it goes, and the display's frames (`on_frame!`,
+## changes. The browser's timers are here too (`set_interval!`, `set_timeout!`, and
+## `set_interval_with!` for one that ticks only while something holds), each stopped by the `clear!`
+## it answers, or when what started it goes, and the display's frames (`on_frame!`,
 ## `on_frame_with!`), which stop when what started them goes.
 ##
-##     import pf.Solid exposing [create_signal!, update!, create_memo!, create_selector!, create_optimistic!, create_optimistic_store!, create_effect!, create_render_effect!, create_effect_with!, on_cleanup!, on_settled!, refresh!, is_pending!, untrack!, use_context!, set_interval!]
+##     import pf.Solid exposing [create_signal!, update!, create_memo!, create_selector!, create_optimistic!, create_optimistic_store!, create_effect!, create_render_effect!, create_effect_with!, on_cleanup!, on_settled!, refresh!, is_pending!, untrack!, use_context!, set_interval!, set_interval_with!]
 ##
 ##     (count!, set_count!) = create_signal!(0.U64)
 ##     doubled! = create_memo!(|| count!() * 2)
@@ -378,22 +379,30 @@ Solid := [].{
 	##     (seconds!, set_seconds!) = create_signal!(0)
 	##     stop! = set_interval!(1000, || set_seconds!(seconds!() + 1))
 	##
-	## An interval while a signal says so, stopped by the effect's cleanup when it says otherwise:
-	##
-	##     create_effect!(
-	##         || running!(),
-	##         |running|
-	##             if running {
-	##                 _ = set_interval!(1000, tick!)
-	##                 {}
-	##             } else {
-	##                 {}
-	##             },
-	##     )
+	## An interval only while something holds is `set_interval_with!`.
 	set_interval! : U64, (() => {}) => (() => {})
 	set_interval! = |ms, tick!| {
 		id = Host.interval!(ms, Box.box(|| handled!(tick!)))
 		|| Host.clear_timer!(id)
+	}
+
+	## Runs `tick!` every `ms` milliseconds while `running` (an accessor: a signal's or a memo's, or a
+	## function of them) says so (D-192), as `on_frame_with!` runs frames: the interval starts when it
+	## turns true and stops when it turns false, starting again, from a whole `ms`, when it turns true
+	## again, and stops with what started it, as `set_interval!`'s does. `running` is compared, so the
+	## interval isn't restarted while it stays true, whatever it reads changes. Between, nothing ticks.
+	## A poll while a job runs:
+	##
+	##     set_interval_with!(2_500, || refresh!(job!), { running: || job!().running })
+	set_interval_with! : U64, (() => {}), { running : () => Bool } => {}
+	set_interval_with! = |ms, tick!, options| {
+		running! = Solid.create_memo!(options.running)
+		Solid.create_effect!(
+			|| running!(),
+			|on| if on {
+				_ = Solid.set_interval!(ms, tick!)
+			},
+		)
 	}
 
 	## Runs `done!` once, `ms` milliseconds from now, as a handler runs: its `clear!`, which calls

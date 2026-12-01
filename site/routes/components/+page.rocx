@@ -712,7 +712,9 @@ view! = |_|
 					<strong>Timers.</strong> <code>set_interval!(ms, tick!)</code> runs <code>tick!</code> every
 					<code>ms</code> milliseconds; <code>set_timeout!(ms, done!)</code> runs <code>done!</code> once after
 					<code>ms</code>. Each returns a <code>clear!</code>, and stops by itself when what started it goes
-					(<a href="#effects">effects, cleanups and timers</a>).
+					(<a href="#effects">effects, cleanups and timers</a>). <code>{"set_interval_with!(ms, tick!, { running })"}</code>
+					ticks only while <code>running</code> is true, as <code>on_frame_with!</code> runs frames: a poll while a
+					job runs, a clock while a timer is on.
 				</li>
 				<li>
 					<strong>The time.</strong> <code>{"Time.now_millis!({})"}</code> and <code>{"Time.now_nanos!({})"}</code>
@@ -754,7 +756,7 @@ view! = |_|
 			</p>
 			<Code
 				title="rocx"
-				source={"import pf.Solid exposing [create_signal!, create_effect!, on_cleanup!, set_interval!]\n\n(heard!, set_heard!) = create_signal!(0.U64)\ncreate_effect!(\n\t|| room!(),\n\t|room| {\n\t\t# the room's stream, while this is on the page; another when the room changes\n\t\tEndpoint.listen!(Api.events_room({ room }), |_| set_heard!(heard!() + 1))\n\t\ton_cleanup!(|| set_heard!(0))\n\t},\n)\n\n(seconds!, set_seconds!) = create_signal!(0.U64)\ncreate_effect!(\n\t|| running!(),\n\t# a tick a second while running: the next apply's cleanups stop it\n\t|running|\n\t\tif running {\n\t\t\t_ = set_interval!(1000, || set_seconds!(seconds!() + 1))\n\t\t\t{}\n\t\t} else {\n\t\t\t{}\n\t\t},\n)"}
+				source={"import pf.Solid exposing [create_signal!, create_effect!, on_cleanup!, set_interval_with!]\n\n(heard!, set_heard!) = create_signal!(0.U64)\ncreate_effect!(\n\t|| room!(),\n\t|room| {\n\t\t# the room's stream, while this is on the page; another when the room changes\n\t\tEndpoint.listen!(Api.events_room({ room }), |_| set_heard!(heard!() + 1))\n\t\ton_cleanup!(|| set_heard!(0))\n\t},\n)\n\n(seconds!, set_seconds!) = create_signal!(0.U64)\n# a tick a second while running: an effect starts it, and its next apply's cleanups stop it\nset_interval_with!(1000, || set_seconds!(seconds!() + 1), { running: running! })"}
 				numbers={Bool.False}
 			/>
 			<ul>

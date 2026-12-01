@@ -1,4 +1,4 @@
-# Recorded from web-engine (the browser on the engine) on the ci-green branch, 2026-11-29: the page changed with D-159 (Browser.ask!'s buttons); runtime.js's documents before it
+# Recorded from web-engine at 61091dd44d and changes
 ## load
 <div class="timers">
   <button class="toggle">
@@ -34,6 +34,12 @@
     "Three"
   " "
   <p class="thrice">
+    "0"
+  " "
+  <button class="poll">
+    "Poll"
+  " "
+  <p class="polled">
     "0"
   " "
   <p class="settled">
@@ -109,6 +115,12 @@
     "Three"
   " "
   <p class="thrice">
+    "0"
+  " "
+  <button class="poll">
+    "Poll"
+  " "
+  <p class="polled">
     "0"
   " "
   <p class="settled">
@@ -186,6 +198,12 @@
   <p class="thrice">
     "3"
   " "
+  <button class="poll">
+    "Poll"
+  " "
+  <p class="polled">
+    "0"
+  " "
   <p class="settled">
     "1"
   " "
@@ -261,6 +279,12 @@
   <p class="thrice">
     "3"
   " "
+  <button class="poll">
+    "Poll"
+  " "
+  <p class="polled">
+    "0"
+  " "
   <p class="settled">
     "1"
   " "
@@ -335,6 +359,12 @@
   " "
   <p class="thrice">
     "3"
+  " "
+  <button class="poll">
+    "Poll"
+  " "
+  <p class="polled">
+    "0"
   " "
   <p class="settled">
     "1"
@@ -411,6 +441,12 @@
   <p class="thrice">
     "3"
   " "
+  <button class="poll">
+    "Poll"
+  " "
+  <p class="polled">
+    "0"
+  " "
   <p class="settled">
     "1"
   " "
@@ -485,6 +521,12 @@
   " "
   <p class="thrice">
     "3"
+  " "
+  <button class="poll">
+    "Poll"
+  " "
+  <p class="polled">
+    "0"
   " "
   <p class="settled">
     "1"
@@ -561,6 +603,12 @@
   <p class="thrice">
     "3"
   " "
+  <button class="poll">
+    "Poll"
+  " "
+  <p class="polled">
+    "0"
+  " "
   <p class="settled">
     "1"
   " "
@@ -635,6 +683,12 @@
   " "
   <p class="thrice">
     "3"
+  " "
+  <button class="poll">
+    "Poll"
+  " "
+  <p class="polled">
+    "0"
   " "
   <p class="settled">
     "1"
@@ -711,6 +765,12 @@
   <p class="thrice">
     "3"
   " "
+  <button class="poll">
+    "Poll"
+  " "
+  <p class="polled">
+    "0"
+  " "
   <p class="settled">
     "1"
   " "
@@ -785,6 +845,12 @@
   " "
   <p class="thrice">
     "3"
+  " "
+  <button class="poll">
+    "Poll"
+  " "
+  <p class="polled">
+    "0"
   " "
   <p class="settled">
     "1"
@@ -861,6 +927,12 @@
   <p class="thrice">
     "3"
   " "
+  <button class="poll">
+    "Poll"
+  " "
+  <p class="polled">
+    "0"
+  " "
   <p class="settled">
     "1"
   " "
@@ -935,6 +1007,12 @@
   " "
   <p class="thrice">
     "3"
+  " "
+  <button class="poll">
+    "Poll"
+  " "
+  <p class="polled">
+    "0"
   " "
   <p class="settled">
     "1"
@@ -1012,6 +1090,12 @@
   " "
   <p class="thrice">
     "3"
+  " "
+  <button class="poll">
+    "Poll"
+  " "
+  <p class="polled">
+    "0"
   " "
   <p class="settled">
     "1"

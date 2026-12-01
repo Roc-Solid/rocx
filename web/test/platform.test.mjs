@@ -1455,6 +1455,23 @@ window.hydrated = true;
 			assert.equal(await timers(), 0);
 			assert.equal(await kept(), idle);
 
+			// An interval while something holds (set_interval_with!): none until it does, one ticking
+			// while it does, none again once it doesn't, and one again when it does again.
+			await tab.click(".poll");
+			await tab.wait("Number(document.querySelector('.polled').textContent) >= 3");
+			assert.equal(await timers(), 1);
+			await tab.click(".poll");
+			await tab.wait("window.runtime.timers.size === 0");
+			const polled = await number(".polled");
+			await sleep(100);
+			assert.equal(await number(".polled"), polled, "no tick once it doesn't hold");
+			await tab.click(".poll");
+			await tab.wait(`Number(document.querySelector('.polled').textContent) > ${polled}`);
+			assert.equal(await timers(), 1, "one interval again, not two");
+			await tab.click(".poll");
+			await tab.wait("window.runtime.timers.size === 0");
+			assert.equal(await kept(), idle, "its intervals' handlers, let go of");
+
 			// Showing and hiding the ticker again and again leaves nothing behind.
 			const live = await tab.eval("window.runtime.live()");
 			for (let i = 0; i < 5; i++) {

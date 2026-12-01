@@ -163,7 +163,9 @@ post! : { request : Server.Request, params : {}, context : Gate.Member, body : {
   long as it lives), or `on_frame_with!(|ms| …, { running: moving! })` with `moving! =
   create_memo!(|| drawn!() != goal!())`, so a page where nothing moves asks for no frames. There is
   no `on:frame` attribute. Timers are `set_interval!` and `set_timeout!`; each stops with what
-  started it.
+  started it. An interval only while something holds (polling while a job runs) is
+  `set_interval_with!(2_500, || refresh!(job!), { running: busy! })`, never a timer that checks a flag on
+  every tick.
 - A page reads its data with `Api.get_x(params).read!()` inside a memo. While the server renders,
   the read is answered in-process and the answer travels with the page, so hydrating fetches
   nothing. A refusal fails the read for the nearest `<Errored>`; use `.send!({})` to get it as a
