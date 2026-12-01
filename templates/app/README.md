@@ -206,11 +206,14 @@ catalog at http://localhost:8080/__rocx/stories.
 
 ```sh
 rocx upgrade
+rocx check --fix
 ```
 
 installs the newest version of Roc Solid, and writes it to `.rocx-version`. Commit that file: anyone
-who builds the app gets the same version. `rocx upgrade <version>` picks one. Then `rocx agents`
-brings the rocx block in `AGENTS.md` up to date (`rocx check` says when it isn't).
+who builds the app gets the same version. `rocx upgrade <version>` picks one. `rocx check --fix`
+then rewrites the app's code that uses what the new version removed, where the move is mechanical,
+and names the rest at its lines, with what to write. Then `rocx agents` brings the rocx block in
+`AGENTS.md` up to date (`rocx check` says when it isn't).
 
 ## More
 

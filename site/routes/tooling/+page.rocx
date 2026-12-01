@@ -76,6 +76,26 @@ view! = |_|
 				</p>
 			</Callout>
 
+			<Heading id="upgrading">After an upgrade</Heading>
+			<p>
+				When a version of Roc Solid takes an API away, <code>rocx check</code> names each use of it at its
+				line, with what to write instead. <code>rocx check --fix</code> first makes the moves that are
+				mechanical, in place: a renamed import or call, a package that moved (your header too), an
+				attribute's old spelling. It prints each file and line it changed, then checks as usual, so what
+				needs your judgment is still named. Run it after <code>rocx upgrade</code>; run again, it changes
+				nothing. It leaves <code>Generated/</code>, <code>build/</code>, <code>.rocx/</code>, what rocx
+				wrote and what git ignores alone.
+			</p>
+			<Code
+				source={"$ rocx upgrade\n$ rocx check --fix\nfixed Store.roc:3: import forms.Date → import time.Date (D-176)\nfixed Store.roc:21: Date.from_str → Date.from_iso_str (D-176)\nfixed routes/+page.rocx:12: checked?={…} → checked={…} (D-180)\nfixed main.roc:1: time: \".rocx/packages/time/main.roc\" added, for the code moved to it (D-176)\nrocx check --fix: 4 changes; rocx check says what is left"}
+				numbers={Bool.False}
+				plain
+			/>
+			<p>
+				A removed API's message stays for two releases after the first one without it, so move one
+				release at a time when you are further behind.
+			</p>
+
 			<Heading id="editors">In an editor</Heading>
 			<p>
 				The repository's <code>editors/</code> folder has a grammar for <code>.rocx</code> files. It

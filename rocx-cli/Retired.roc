@@ -1,3 +1,4 @@
+import Header
 import Text
 import Transpile
 import Value
@@ -30,6 +31,10 @@ import Value
 ## has met it. Nobody edits an entry at a release: test/retired.test.mjs (`just test-rocx`) reads
 ## the releases from the tags and nix/release.json, and names each entry due, which is then deleted
 ## with what raises it in a commit of its own.
+##
+## `rocx check --fix` (D-190) makes a rule's rewrite (`rewrite`, beside its message) where it has
+## one: only in a module the rule finds something in, only where the rule looks, and only in a shape
+## whose new form is certain (`fixed`, `fixed_header`); what needs judgment stays a message.
 Retired := [].{
 
 	## How a module is read: as a .rocx file or as Roc, and what the app's header calls each package
@@ -87,30 +92,163 @@ Retired := [].{
 	## whether it defines a `with_fields` of its own.
 	Names : { http : List(Str), search : List(Str), log : List(Str), endpoint : List(Str), guard : List(Str), flag_store : List(Str), own_with_fields : Bool }
 
-	## Every rule, with the day it was added (`since`): what `rocx check` says where it finds one.
-	rules : List({ since : Str, said : Str })
-	rules = checks_in(Loosely({ text: "", openers: [] }), [], names_in([], [], Bool.False)).map(|check| { since: check.since, said: check.said })
+	## Every rule, with the day it was added (`since`): what `rocx check` says where it finds one, and
+	## the rewrite `rocx check --fix` makes for it, if it has one.
+	rules : List({ since : Str, said : Str, rewrite : [Some(Retired.Rewrite), None] })
+	rules = checks_in(Loosely({ text: "", openers: [] }), [], names_in([], [], Bool.False)).map(|check| { since: check.since, said: check.said, rewrite: check.rewrite })
+
+	## A rule's rewrite, which `rocx check --fix` makes where the move is certain (`fixed`): each is
+	## made only in a module the rule finds something in, only where the rule looks, and only in a
+	## shape whose new form is known to be right; anything else stays the rule's message.
+	Rewrite : [LogLine, WithoutCookie, Flag, Latest, WithQuery, HttpResponse, Date, Flags, Device, Webhook, ClientIds, OptionalAttr, EqualsHole]
+
+	## Where a rewrite moves code to a package the app's header may not name yet (packages/time,
+	## packages/flags, packages/device): the name the header gives it (`Named`), the name and path
+	## `rocx check --fix` gives it in the header (`Add`, a sibling of the package the code comes from),
+	## or nowhere (`Cant`: the name is another's, the path can't be told, or the header has more than
+	## names and paths in it), and then the rewrite isn't made.
+	Target : [Named(Str), Add({ name : Str, path : Str }), Cant]
+
+	## The aims of an app (`plan`).
+	Plan : { time : Retired.Target, flags : Retired.Target, device : Retired.Target }
+
+	## A module's text with its rewrites made, what changed at which of its lines (as they were), and
+	## the folders of the packages its new code imports (`time`, `flags`, `device`), which the header
+	## must name.
+	Fixed : { text : Str, changes : List({ line : U64, said : Str }), needs : List(Str) }
+
+	## A module (`source`) with every rewrite its rules have made: first, in a .rocx file, the
+	## transpiler's refusals that have one (`name?={…}`, `{=…}`), each where the transpiler stops at
+	## it, until it stops at none or at another; then the rules' rewrites, all read from the text as
+	## it is then (in a .rocx file only once the transpiler reads it, so its markup is known). Made
+	## again, it changes nothing.
+	fixed : Str, Retired.Reading, Retired.Plan -> Retired.Fixed
+	fixed = |source, reading, plan| {
+		marked = if (reading.rocx) fixed_markup(source) else { text: source, changes: [] }
+		ruled = fixed_rules(marked.text, reading, plan)
+		{ text: ruled.text, changes: marked.changes.concat(ruled.changes), needs: ruled.needs }
+	}
+
+	## The aims for an app whose main.roc is `main` (its header's names and paths).
+	planned : Str -> Retired.Plan
+	planned = |main|
+		match header_of(main.to_utf8()) {
+			Some(header) => {
+				target = |folder, from| {
+					match header.entries.find_first(|each| each.folder == folder) {
+						Ok(named) => Named(named.name)
+						Err(_) =>
+							if !header.plain or header.entries.any(|each| each.name == folder and !from.contains(each.folder)) {
+								Cant
+							} else {
+								match header.entries.find_first(|each| from.contains(each.folder) and each.path.ends_with("/${each.folder}/main.roc")) {
+									Ok(sibling) => Add({ name: folder, path: "${sibling.path.drop_suffix("/${sibling.folder}/main.roc")}/${folder}/main.roc" })
+									Err(_) => Cant
+								}
+							}
+					}
+				}
+				{ time: target("time", ["forms", "intl"]), flags: target("flags", ["guard"]), device: target("device", ["audio", "vibrate", "local"]) }
+			}
+			None => { time: Cant, flags: Cant, device: Cant }
+		}
+
+	## main.roc's text with its header naming what the app's rewritten code needs (`needs`, folders)
+	## as `aims` says, and `device` in place of packages/audio, vibrate and local (D-177), the names
+	## kept in their order and a new one placed by the alphabet; with what changed, at the header's
+	## line.
+	fixed_header : Str, Retired.Plan, List(Str) -> { text : Str, changes : List({ line : U64, said : Str }) }
+	fixed_header = |main, aims, needs| {
+		bytes = main.to_utf8()
+		unchanged = { text: main, changes: [] }
+		match header_of(bytes) {
+			None => unchanged
+			Some(header) => {
+				old_device = header.entries.keep_if(|each| ["audio", "vibrate", "local"].contains(each.folder))
+				# packages/audio, vibrate and local: the first of them is device, the others go.
+				var $entries = []
+				var $said = []
+				var $renamed = Bool.False
+				for each in header.entries {
+					if ["audio", "vibrate", "local"].contains(each.folder) {
+						match aims.device {
+							Add(add) if !$renamed => {
+								$said = $said.append("${add.name}: \"${add.path}\" in place of ${Str.join_with(old_device.map(|old| "${old.name}: \"${old.path}\""), " and ")} (D-177)")
+								$renamed = Bool.True
+							}
+							Add(_) => {}
+							Named(name) => {
+								if !$renamed {
+									$said = $said.append("${Str.join_with(old_device.map(|old| old.name), " and ")} gone: ${name} is packages/device (D-177)")
+									$renamed = Bool.True
+								}
+							}
+							Cant => {
+								$entries = $entries.append({ name: each.name, is_platform: each.is_platform, path: each.path })
+							}
+						}
+					} else {
+						$entries = $entries.append({ name: each.name, is_platform: each.is_platform, path: each.path })
+					}
+				}
+				# A name placed by the alphabet, before the first that comes after it.
+				placed = |entries, add| {
+					at = entries.find_first_index(|each| Text.order(each.name, add.name) == After) ?? entries.len()
+					entries.sublist({ start: 0, len: at }).append({ name: add.name, is_platform: Bool.False, path: add.path }).concat(entries.drop_first(at))
+				}
+				match aims.device {
+					Add(add) if $renamed => {
+						$entries = placed($entries, add)
+					}
+					_ => {}
+				}
+				for folder in ["time", "flags"] {
+					target = if (folder == "time") aims.time else aims.flags
+					match target {
+						Add(add) if needs.contains(folder) and !$entries.any(|each| each.name == add.name) => {
+							$entries = placed($entries, add)
+							$said = $said.append("${add.name}: \"${add.path}\" added, for the code moved to it (${if (folder == "time") "D-176" else "D-177"})")
+						}
+						_ => {}
+					}
+				}
+				if $said.is_empty() {
+					return unchanged
+				}
+				written = $entries.map(|each| "${each.name}: ${if (each.is_platform) "platform " else ""}${Text.json_string(each.path)}")
+				inside =
+					if header.multiline {
+						"\n${Str.join_with(written.map(|each| "${header.indent}${each},"), "\n")}\n${header.closing_indent}"
+					} else {
+						" ${Str.join_with(written, ", ")} "
+					}
+				text = Text.cut(bytes, 0, header.open + 1).concat(inside).concat(Text.rest(bytes, header.close))
+				line = Text.line_of(bytes, header.open)
+				{ text, changes: $said.map(|said| { line, said }) }
+			}
+		}
+	}
 
 	## The refusals of removed forms raised where they are, each saying what to write instead, as
 	## entries of this rule: what is refused (`what`), a part of its message as written in `file` (a
 	## file of rocx-cli/), and the day it was added (`since`). test/retired.test.mjs checks that each is
 	## raised, and that every message saying a form is gone and naming its decision is one of these.
-	refusals : List({ what : Str, file : Str, refused : Str, since : Str })
+	refusals : List({ what : Str, file : Str, refused : Str, since : Str, rewrite : [Some(Retired.Rewrite), None] })
 	refusals = [
-		{ what: "server!(…), a server function (D-023)", file: "Transpile.roc", refused: "server!(…) is gone (D-023)", since: "2026.11.22" },
-		{ what: "<Show>, <Switch> and <Match> (D-070)", file: "Transpile.roc", refused: "is gone (D-070): write a hole's if or match", since: "2026.11.24" },
-		{ what: "<For> (D-071)", file: "Transpile.roc", refused: "<For> is gone (D-071)", since: "2026.11.24" },
-		{ what: "a route file that names its own middleware (D-103)", file: "Routes.roc", refused: "names its own middleware, which a directory's +middleware.roc names now (D-103)", since: "2026.11.26" },
-		{ what: "rocx build --release (D-107)", file: "BuildArgs.roc", refused: "rocx build --release: a build is a release without it", since: "2026.11.27" },
-		{ what: "rocx build --client (D-107)", file: "BuildArgs.roc", refused: "rocx build --client: rocx generate [dir] --client <out>", since: "2026.11.27" },
-		{ what: "rocx build --dev (D-107)", file: "BuildArgs.roc", refused: "rocx build --dev: rocx build makes what is deployed", since: "2026.11.27" },
-		{ what: "a .rocx file's view_with! (D-169)", file: "Transpile.roc", refused: "view_with! is view! now", since: "2026.11.30" },
-		{ what: "on:event.key (D-169)", file: "Transpile.roc", refused: "which gets the key (keys.key) and the modifier keys held", since: "2026.11.30" },
-		{ what: "the hole {=…} (D-169)", file: "Transpile.roc", refused: "{=…} is gone: write {…}, the same hole (D-070, D-169)", since: "2026.11.30" },
-		{ what: "the boolean attribute name?={…} (D-180)", file: "Transpile.roc", refused: "?= is gone: write \${name}={…}", since: "2026.11.30" },
-		{ what: "rocx lint, and its word in Versions.app_commands (D-172)", file: "main.roc", refused: "retired!(\"rocx lint\"", since: "2026.11.30" },
-		{ what: "rocx qr (D-172)", file: "main.roc", refused: "retired!(\"rocx qr\"", since: "2026.11.30" },
-		{ what: "on:frame (D-183)", file: "Transpile.roc", refused: "is gone (D-183): frames are a hook", since: "2026.12.01" },
+		{ what: "server!(…), a server function (D-023)", file: "Transpile.roc", refused: "server!(…) is gone (D-023)", since: "2026.11.22", rewrite: None },
+		{ what: "<Show>, <Switch> and <Match> (D-070)", file: "Transpile.roc", refused: "is gone (D-070): write a hole's if or match", since: "2026.11.24", rewrite: None },
+		{ what: "<For> (D-071)", file: "Transpile.roc", refused: "<For> is gone (D-071)", since: "2026.11.24", rewrite: None },
+		{ what: "a route file that names its own middleware (D-103)", file: "Routes.roc", refused: "names its own middleware, which a directory's +middleware.roc names now (D-103)", since: "2026.11.26", rewrite: None },
+		{ what: "rocx build --release (D-107)", file: "BuildArgs.roc", refused: "rocx build --release: a build is a release without it", since: "2026.11.27", rewrite: None },
+		{ what: "rocx build --client (D-107)", file: "BuildArgs.roc", refused: "rocx build --client: rocx generate [dir] --client <out>", since: "2026.11.27", rewrite: None },
+		{ what: "rocx build --dev (D-107)", file: "BuildArgs.roc", refused: "rocx build --dev: rocx build makes what is deployed", since: "2026.11.27", rewrite: None },
+		{ what: "a .rocx file's view_with! (D-169)", file: "Transpile.roc", refused: "view_with! is view! now", since: "2026.11.30", rewrite: None },
+		{ what: "on:event.key (D-169)", file: "Transpile.roc", refused: "which gets the key (keys.key) and the modifier keys held", since: "2026.11.30", rewrite: None },
+		{ what: "the hole {=…} (D-169)", file: "Transpile.roc", refused: "{=…} is gone: write {…}, the same hole (D-070, D-169)", since: "2026.11.30", rewrite: Some(EqualsHole) },
+		{ what: "the boolean attribute name?={…} (D-180)", file: "Transpile.roc", refused: "?= is gone: write \${name}={…}", since: "2026.11.30", rewrite: Some(OptionalAttr) },
+		{ what: "rocx lint, and its word in Versions.app_commands (D-172)", file: "main.roc", refused: "retired!(\"rocx lint\"", since: "2026.11.30", rewrite: None },
+		{ what: "rocx qr (D-172)", file: "main.roc", refused: "retired!(\"rocx qr\"", since: "2026.11.30", rewrite: None },
+		{ what: "on:frame (D-183)", file: "Transpile.roc", refused: "is gone (D-183): frames are a hook", since: "2026.12.01", rewrite: None },
 	]
 
 	## For test/retired.test.mjs (`rocx internal`): `retired`, every entry of this rule, each with what
@@ -119,8 +257,8 @@ Retired := [].{
 	rpc = |name, _args|
 		match name {
 			"retired" => {
-				of_rules = Retired.rules.map(|rule| Object([{ key: "what", value: Text(rule.said) }, { key: "where", value: Text("Retired.roc") }, { key: "since", value: Text(rule.since) }]))
-				of_refusals = Retired.refusals.map(|each| Object([{ key: "what", value: Text(each.what) }, { key: "where", value: Text(each.file) }, { key: "refused", value: Text(each.refused) }, { key: "since", value: Text(each.since) }]))
+				of_rules = Retired.rules.map(|rule| Object([{ key: "what", value: Text(rule.said) }, { key: "where", value: Text("Retired.roc") }, { key: "since", value: Text(rule.since) }, { key: "rewrite", value: Boolean(rule.rewrite != None) }]))
+				of_refusals = Retired.refusals.map(|each| Object([{ key: "what", value: Text(each.what) }, { key: "where", value: Text(each.file) }, { key: "refused", value: Text(each.refused) }, { key: "since", value: Text(each.since) }, { key: "rewrite", value: Boolean(each.rewrite != None) }]))
 				Ok(Array(of_rules.concat(of_refusals)))
 			}
 			_ => Err(Unknown(name))
@@ -324,7 +462,7 @@ retired_in = |look, shorthands, names| checks_in(look, shorthands, names).keep_i
 ## starts as one of `openers` does, which finds what its lines would and maybe more. `shorthands`
 ## are what the header calls each package; `names` what the module calls the modules a removed
 ## member was in.
-checks_in : [Line({ code : Str, paths : Str, inside : List({ call : Str, text : Str }) }), Loosely({ text : Str, openers : List(Retired.Opener) })], List({ name : Str, folder : Str }), Retired.Names -> List({ since : Str, found : Bool, said : Str })
+checks_in : [Line({ code : Str, paths : Str, inside : List({ call : Str, text : Str }) }), Loosely({ text : Str, openers : List(Retired.Opener) })], List({ name : Str, folder : Str }), Retired.Names -> List({ since : Str, found : Bool, said : Str, rewrite : [Some(Retired.Rewrite), None] })
 checks_in = |look, shorthands, names| {
 	fetch = "Http's API from before fetch! is gone (D-170): Http.fetch!(url, init), whose headers are { name, value } records and whose answer is an Http.Response (server/README.md, \"Requests to other servers\")"
 	old_http = names.http.join_map(|http| ["send!(", "send_request!(", "defaults", "post_form(", "post_json(", "with_header(", "get(", "header(", "text(", "Request", "Opts"].map(|name| "${http}.${name}"))
@@ -354,32 +492,32 @@ checks_in = |look, shorthands, names| {
 	solid = "import pf.Solid exposing ["
 	ids = ["client_id_env:", "client_secret_env:"]
 	[
-		{ since: "2026.11.30", found: anywhere(imported("pf", ["Store"]).append("Solid.create_store!")) or given(solid, ["create_store!"]), said: store },
-		{ since: "2026.11.30", found: anywhere(imported("pf", ["Call"])), said: "Call is gone (D-171): an endpoint's own methods send it and listen to it (Api.post_x({}).send!(arg), Api.events_x({}).listen!(heard!))" },
-		{ since: "2026.11.30", found: anywhere(of(names.search, "here")), said: "Search.here is the platform's own (D-171): search = use_search_params!({}) (import pf.Router exposing [use_search_params!])" },
-		{ since: "2026.11.30", found: anywhere(["Solid.latest!"]) or given(solid, ["latest!"]), said: "latest! is gone (D-171): read the accessor itself (read!()); a memo read again shows its last value meanwhile" },
-		{ since: "2026.11.30", found: anywhere(of(names.endpoint, "with_fields(").concat(method).concat(of(names.endpoint, "base_of("))), said: "with_fields and base_of are gone (D-171): a form's fields given ahead of time are a query, action={Endpoint.url_of(toggle.with_query([(\"id\", id)]))}; its submissions are the endpoint's (Endpoint.url_of)" },
-		{ since: "2026.11.30", found: anywhere(["}).with_query(\"", ".with_query(Search.text(", ".with_query(Router.location!({}).query)"]), said: "with_query takes pairs now (D-171), each encoded: with_query([(\"q\", q)]); the page's own query is use_search_params!({}).all!()" },
-		{ since: "2026.11.30", found: anywhere(imported("pf", ["OpenApi"])), said: "OpenApi is a package now (D-170): name it in the app's header, openapi: \"…/packages/openapi/main.roc\", and import openapi.OpenApi" },
-		{ since: "2026.11.30", found: anywhere(imported("forms", ["Date"]).concat(imported("intl", ["Date"]))), said: "Date is packages/time's now (D-176), one for forms, intl and the app: name it in the app's header, time: \"…/packages/time/main.roc\", and import time.Date (from_iso_str, to_iso_str, to_days_since_epoch, from_days_since_epoch, from_millis_since_epoch)" },
-		{ since: "2026.11.30", found: anywhere(imported("jobs", ["Calendar"])), said: "Calendar is gone (D-176): packages/time's Date.from_days_since_epoch(days) is the day, and Date.weekday(date) its weekday" },
-		{ since: "2026.11.30", found: anywhere(imported("pf", ["HttpResponse"])), said: "HttpResponse is Http.Response now (D-170): import pf.Http and name Http.Response" },
-		{ since: "2026.11.30", found: given("program = {", ["logs:"]), said: "the program has no logs field now (D-170): ROCX_LOG=json or ROCX_LOG=pretty sets the log's format where the server runs, else it is pretty on a terminal and JSON elsewhere" },
-		{ since: "2026.11.30", found: anywhere(of(names.log, "line!(")), said: "Log.line! is gone (D-170): Log.info!(message, {})" },
-		{ since: "2026.11.30", found: anywhere(["Server.without_cookie("]), said: "Server.without_cookie is gone (D-170): Server.clear_cookie(answer, name, Server.cookie_defaults)" },
-		{ since: "2026.11.30", found: anywhere(["Html.flag(", "Html.flag_of("]), said: "Html.flag and Html.flag_of are gone (D-180): Html.attr(name, is_on) and Html.attr_of(name, || Html.attr_value(is_on)) take a Bool, there while it is true and left out while it is false, as name={…} is in markup" },
-		{ since: "2026.12.01", found: anywhere(["Html.on_frame("]), said: "Html.on_frame is gone (D-183): frames are a hook in the component's body, on_frame!(|ms| …) for as long as it lives, or on_frame_with!(|ms| …, { running: moving! }) while moving!() is true (import pf.Solid exposing [on_frame!, on_frame_with!])" },
-		{ since: "2026.11.30", found: anywhere(old_http), said: fetch },
-		{ since: "2026.11.30", found: anywhere(imported("guard", ["FlagStore", "Flag", "Flags", "Flagged"]).concat(of(names.flag_store, ""))), said: "feature flags are packages/flags now (D-177): name flags: \"…/packages/flags/main.roc\" in the app's header, import flags.Flag, flags.Flags and flags.Flagged, and flags.FeatureFlags for what FlagStore was (FeatureFlags.plugin({}), FeatureFlags.set!)" },
-		{ since: "2026.11.30", found: anywhere(imported("audio", ["Audio", "AudioPlayer"]).concat(imported("vibrate", ["Vibrate", "Vibrator"])).concat(imported("local", ["Local", "LocalStore"]))) or header(["packages/audio/main.roc", "packages/vibrate/main.roc", "packages/local/main.roc"]), said: "packages/audio, packages/vibrate and packages/local are packages/device now (D-177): name device: \"…/packages/device/main.roc\" in the app's header in their place, and import device.Audio, device.Vibrate and device.Local, and their plugins (device.AudioPlayer, device.Vibrator, device.LocalStore)" },
-		{ since: "2026.11.30", found: anywhere(of(names.guard, "feature(")), said: "Guard.feature is FeatureFlags.required now, in packages/flags (D-177)" },
-		{ since: "2026.11.30", found: anywhere(of(names.guard, "maintenance(")), said: "Guard.maintenance is FeatureFlags.maintenance now, in packages/flags (D-177)" },
-		{ since: "2026.11.30", found: given("Auth.plugin(", ["key_env:", "apps_env:"]), said: "Auth.plugin's key_env and apps_env are gone (D-177): it reads APP_SECRET and AUTH_APPS, and takes the secret from elsewhere as a function, app_secret!: |{}| … (called once as the server starts)" },
-		{ since: "2026.11.30", found: given("Auth.oidc(", ids) or given("..Auth.google", ids) or given("..Auth.github", ids) or given("..Auth.oidc", ids), said: "a provider's client id and secret are functions now (D-177): client_id!: |{}| Env.var!(\"ACME_ID\") ?? \"\", client_secret!: |{}| …, called once as the server starts" },
-		{ since: "2026.11.30", found: given("Stripe.plugin(", ["webhook_at:"]), said: "Stripe.plugin has no webhook_at now (D-177): the webhook is the app's route file, wherever it is, and the plugin needs nothing more" },
-		{ since: "2026.11.30", found: given("Ai.plugin(", ["key:"]), said: "Ai.plugin's key is key! now (D-177): the plugin reads ANTHROPIC_API_KEY, or calls key!: |{}| … once as the server starts" },
-		{ since: "2026.11.30", found: given("PostHog.plugin(", ["key:"]), said: "PostHog.plugin's key is key! now (D-177): the plugin reads POSTHOG_KEY, or calls key!: |{}| … once as the server starts" },
-		{ since: "2026.11.30", found: given("Slack.plugin(", ["bot_token:", "app_token:", "signing_secret:"]), said: "Slack.plugin's credentials are functions now (D-177): the plugin reads SLACK_BOT_TOKEN, SLACK_APP_TOKEN and SLACK_SIGNING_SECRET, or calls bot_token!: |{}| … (app_token!, signing_secret!) once as the server starts" },
+		{ since: "2026.11.30", found: anywhere(imported("pf", ["Store"]).append("Solid.create_store!")) or given(solid, ["create_store!"]), said: store, rewrite: None },
+		{ since: "2026.11.30", found: anywhere(imported("pf", ["Call"])), said: "Call is gone (D-171): an endpoint's own methods send it and listen to it (Api.post_x({}).send!(arg), Api.events_x({}).listen!(heard!))", rewrite: None },
+		{ since: "2026.11.30", found: anywhere(of(names.search, "here")), said: "Search.here is the platform's own (D-171): search = use_search_params!({}) (import pf.Router exposing [use_search_params!])", rewrite: None },
+		{ since: "2026.11.30", found: anywhere(["Solid.latest!"]) or given(solid, ["latest!"]), said: "latest! is gone (D-171): read the accessor itself (read!()); a memo read again shows its last value meanwhile", rewrite: Some(Latest) },
+		{ since: "2026.11.30", found: anywhere(of(names.endpoint, "with_fields(").concat(method).concat(of(names.endpoint, "base_of("))), said: "with_fields and base_of are gone (D-171): a form's fields given ahead of time are a query, action={Endpoint.url_of(toggle.with_query([(\"id\", id)]))}; its submissions are the endpoint's (Endpoint.url_of)", rewrite: None },
+		{ since: "2026.11.30", found: anywhere(["}).with_query(\"", ".with_query(Search.text(", ".with_query(Router.location!({}).query)"]), said: "with_query takes pairs now (D-171), each encoded: with_query([(\"q\", q)]); the page's own query is use_search_params!({}).all!()", rewrite: Some(WithQuery) },
+		{ since: "2026.11.30", found: anywhere(imported("pf", ["OpenApi"])), said: "OpenApi is a package now (D-170): name it in the app's header, openapi: \"…/packages/openapi/main.roc\", and import openapi.OpenApi", rewrite: None },
+		{ since: "2026.11.30", found: anywhere(imported("forms", ["Date"]).concat(imported("intl", ["Date"]))), said: "Date is packages/time's now (D-176), one for forms, intl and the app: name it in the app's header, time: \"…/packages/time/main.roc\", and import time.Date (from_iso_str, to_iso_str, to_days_since_epoch, from_days_since_epoch, from_millis_since_epoch)", rewrite: Some(Date) },
+		{ since: "2026.11.30", found: anywhere(imported("jobs", ["Calendar"])), said: "Calendar is gone (D-176): packages/time's Date.from_days_since_epoch(days) is the day, and Date.weekday(date) its weekday", rewrite: None },
+		{ since: "2026.11.30", found: anywhere(imported("pf", ["HttpResponse"])), said: "HttpResponse is Http.Response now (D-170): import pf.Http and name Http.Response", rewrite: Some(HttpResponse) },
+		{ since: "2026.11.30", found: given("program = {", ["logs:"]), said: "the program has no logs field now (D-170): ROCX_LOG=json or ROCX_LOG=pretty sets the log's format where the server runs, else it is pretty on a terminal and JSON elsewhere", rewrite: None },
+		{ since: "2026.11.30", found: anywhere(of(names.log, "line!(")), said: "Log.line! is gone (D-170): Log.info!(message, {})", rewrite: Some(LogLine) },
+		{ since: "2026.11.30", found: anywhere(["Server.without_cookie("]), said: "Server.without_cookie is gone (D-170): Server.clear_cookie(answer, name, Server.cookie_defaults)", rewrite: Some(WithoutCookie) },
+		{ since: "2026.11.30", found: anywhere(["Html.flag(", "Html.flag_of("]), said: "Html.flag and Html.flag_of are gone (D-180): Html.attr(name, is_on) and Html.attr_of(name, || Html.attr_value(is_on)) take a Bool, there while it is true and left out while it is false, as name={…} is in markup", rewrite: Some(Flag) },
+		{ since: "2026.12.01", found: anywhere(["Html.on_frame("]), said: "Html.on_frame is gone (D-183): frames are a hook in the component's body, on_frame!(|ms| …) for as long as it lives, or on_frame_with!(|ms| …, { running: moving! }) while moving!() is true (import pf.Solid exposing [on_frame!, on_frame_with!])", rewrite: None },
+		{ since: "2026.11.30", found: anywhere(old_http), said: fetch, rewrite: None },
+		{ since: "2026.11.30", found: anywhere(imported("guard", ["FlagStore", "Flag", "Flags", "Flagged"]).concat(of(names.flag_store, ""))), said: "feature flags are packages/flags now (D-177): name flags: \"…/packages/flags/main.roc\" in the app's header, import flags.Flag, flags.Flags and flags.Flagged, and flags.FeatureFlags for what FlagStore was (FeatureFlags.plugin({}), FeatureFlags.set!)", rewrite: Some(Flags) },
+		{ since: "2026.11.30", found: anywhere(imported("audio", ["Audio", "AudioPlayer"]).concat(imported("vibrate", ["Vibrate", "Vibrator"])).concat(imported("local", ["Local", "LocalStore"]))) or header(["packages/audio/main.roc", "packages/vibrate/main.roc", "packages/local/main.roc"]), said: "packages/audio, packages/vibrate and packages/local are packages/device now (D-177): name device: \"…/packages/device/main.roc\" in the app's header in their place, and import device.Audio, device.Vibrate and device.Local, and their plugins (device.AudioPlayer, device.Vibrator, device.LocalStore)", rewrite: Some(Device) },
+		{ since: "2026.11.30", found: anywhere(of(names.guard, "feature(")), said: "Guard.feature is FeatureFlags.required now, in packages/flags (D-177)", rewrite: Some(Flags) },
+		{ since: "2026.11.30", found: anywhere(of(names.guard, "maintenance(")), said: "Guard.maintenance is FeatureFlags.maintenance now, in packages/flags (D-177)", rewrite: Some(Flags) },
+		{ since: "2026.11.30", found: given("Auth.plugin(", ["key_env:", "apps_env:"]), said: "Auth.plugin's key_env and apps_env are gone (D-177): it reads APP_SECRET and AUTH_APPS, and takes the secret from elsewhere as a function, app_secret!: |{}| … (called once as the server starts)", rewrite: None },
+		{ since: "2026.11.30", found: given("Auth.oidc(", ids) or given("..Auth.google", ids) or given("..Auth.github", ids) or given("..Auth.oidc", ids), said: "a provider's client id and secret are functions now (D-177): client_id!: |{}| Env.var!(\"ACME_ID\") ?? \"\", client_secret!: |{}| …, called once as the server starts", rewrite: Some(ClientIds) },
+		{ since: "2026.11.30", found: given("Stripe.plugin(", ["webhook_at:"]), said: "Stripe.plugin has no webhook_at now (D-177): the webhook is the app's route file, wherever it is, and the plugin needs nothing more", rewrite: Some(Webhook) },
+		{ since: "2026.11.30", found: given("Ai.plugin(", ["key:"]), said: "Ai.plugin's key is key! now (D-177): the plugin reads ANTHROPIC_API_KEY, or calls key!: |{}| … once as the server starts", rewrite: None },
+		{ since: "2026.11.30", found: given("PostHog.plugin(", ["key:"]), said: "PostHog.plugin's key is key! now (D-177): the plugin reads POSTHOG_KEY, or calls key!: |{}| … once as the server starts", rewrite: None },
+		{ since: "2026.11.30", found: given("Slack.plugin(", ["bot_token:", "app_token:", "signing_secret:"]), said: "Slack.plugin's credentials are functions now (D-177): the plugin reads SLACK_BOT_TOKEN, SLACK_APP_TOKEN and SLACK_SIGNING_SECRET, or calls bot_token!: |{}| … (app_token!, signing_secret!) once as the server starts", rewrite: None },
 	]
 }
 
@@ -401,6 +539,955 @@ has_word = |line, word|
 			Err(_) => Bool.False
 		}
 	}
+
+## An app's header in main.roc's bytes: where its `{` and `}` are, each name and path in it with the
+## folder its main.roc is in (`pf` for the platform), whether it holds nothing else (`plain`, so it
+## can be written again: no comment in it), and how it is laid out (on one line, or a name a line
+## with `indent` before each and `closing_indent` before the `}`).
+header_of : List(U8) -> [Some({ open : U64, close : U64, entries : List({ name : Str, folder : Str, is_platform : Bool, path : Str }), plain : Bool, multiline : Bool, indent : Str, closing_indent : Str }), None]
+header_of = |bytes| {
+	var $line = 0
+	while $line < bytes.len() {
+		if Text.starts_with_at(bytes, "app".to_utf8(), $line) {
+			square = Text.skip_space(bytes, $line + 3)
+			if Text.at(bytes, square) == '[' {
+				match Text.index_of_byte(bytes, ']', square) {
+					Ok(shut) => {
+						open = Text.skip_space(bytes, shut + 1)
+						if Text.at(bytes, open) == '{' {
+							match Text.index_of_byte(bytes, '}', open) {
+								Ok(close) => return Some(header_parts(bytes, open, close))
+								Err(_) => return None
+							}
+						}
+					}
+					Err(_) => return None
+				}
+			}
+		}
+		$line =
+			match Text.index_of_byte(bytes, '\n', $line) {
+				Ok(newline) => newline + 1
+				Err(_) => bytes.len()
+			}
+	}
+	None
+}
+
+## The parts of a header whose braces are at `open` and `close` (`header_of`).
+header_parts : List(U8), U64, U64 -> { open : U64, close : U64, entries : List({ name : Str, folder : Str, is_platform : Bool, path : Str }), plain : Bool, multiline : Bool, indent : Str, closing_indent : Str }
+header_parts = |bytes, open, close| {
+	var $entries = []
+	var $plain = Bool.True
+	var $indent = ""
+	var $i = open + 1
+	while $i < close {
+		match Header.named_path_at(bytes, $i, Bool.True) {
+			Some(each) if each.end <= close => {
+				if $entries.is_empty() {
+					start = Text.line_start(bytes, $i)
+					$indent = Text.cut(bytes, start, $i)
+				}
+				segments = each.found.path.split_on("/")
+				folder = if (each.found.is_platform) "pf" else segments.get(segments.len() - 2) ?? ""
+				$entries = $entries.append({ name: each.found.name, folder, is_platform: each.found.is_platform, path: each.found.path })
+				$i = each.end
+			}
+			_ => {
+				b = Text.at(bytes, $i)
+				if !(b == ',' or b == ' ' or b == '\t' or b == '\n' or b == '\r') {
+					$plain = Bool.False
+				}
+				$i = $i + 1
+			}
+		}
+	}
+	multiline = Text.slice(bytes, open, close).contains('\n')
+	{
+		open,
+		close,
+		entries: $entries,
+		plain: $plain and (!multiline or Text.all_of($indent, |b| b == ' ' or b == '\t')),
+		multiline,
+		indent: $indent,
+		closing_indent: Text.cut(bytes, Text.line_start(bytes, close), close),
+	}
+}
+
+## One change of a module's text: the bytes from `from` to `to` (as it was) replaced by `text`, and
+## what to say of it (nothing for a part of a change already said).
+Edit : { from : U64, to : U64, text : Str, said : Str }
+
+## What a rewrite reads: the module's text (`raw`), the same with only its code kept (`code`, a
+## byte for a byte), its lines of code with where each starts, what the header calls each package,
+## what the module calls the modules a removed member was in, and the app's aims.
+Module : { raw : List(U8), code : List(U8), lines : List({ from : U64, text : Str }), reading : Retired.Reading, names : Retired.Names, plan : Retired.Plan }
+
+## The rules' rewrites (`Retired.fixed`), each made only where its rule finds something in the
+## module; all are read from `source` as it is, and edits that would overlap one made before are
+## left for another run.
+fixed_rules : Str, Retired.Reading, Retired.Plan -> Retired.Fixed
+fixed_rules = |source, reading, plan| {
+	unchanged = { text: source, changes: [], needs: [] }
+	found = Retired.problems(source, reading).map(|problem| problem.said)
+	if found.is_empty() or (reading.rocx and Transpile.code_spans(source, "module.rocx").is_err()) {
+		return unchanged
+	}
+	raw = source.to_utf8()
+	code = Text.blank_code(raw, markup_of(source, reading.rocx))
+	code_text = Str.from_utf8_lossy(code)
+	split = Text.lines(code_text)
+	var $lines = []
+	var $from = 0
+	for text in split {
+		$lines = $lines.append({ from: $from, text })
+		$from = $from + text.to_utf8().len() + 1
+	}
+	mod = { raw, code, lines: $lines, reading, names: names_in(split, reading.shorthands, defines(split, "with_fields")), plan }
+	wanted = Retired.rules.keep_if(|rule| found.contains(rule.said)).join_map(
+		|rule|
+			match rule.rewrite {
+				Some(rewrite) => [rewrite]
+				None => []
+			},
+	)
+	var $edits = []
+	var $needs = []
+	for rewrite in [LogLine, WithoutCookie, Flag, Latest, WithQuery, HttpResponse, Date, Flags, Device, Webhook, ClientIds] {
+		if wanted.contains(rewrite) {
+			made = rewritten(rewrite, mod)
+			$edits = $edits.concat(made.edits)
+			$needs = $needs.concat(made.needs)
+		}
+	}
+	applied = apply(raw, $edits)
+	if applied.kept.is_empty() {
+		return unchanged
+	}
+	{ text: applied.text, changes: changes_of(raw, applied.kept), needs: if (applied.kept.is_empty()) [] else Text.unique($needs) }
+}
+
+## `raw` with `edits` made, those that overlap one before them (in the order of where they start)
+## left out; with the edits made.
+apply : List(U8), List(Edit) -> { text : Str, kept : List(Edit) }
+apply = |raw, edits| {
+	sorted = edits.sort_with(|a, b| if (a.from < b.from) Before else if (a.from > b.from) After else Same)
+	var $kept = []
+	var $end = 0
+	for edit in sorted {
+		if edit.from >= $end or $kept.is_empty() {
+			$kept = $kept.append(edit)
+			$end = edit.to
+		}
+	}
+	var $out = []
+	var $at = 0
+	for edit in $kept {
+		$out = $out.concat(Text.slice(raw, $at, edit.from)).concat(edit.text.to_utf8())
+		$at = edit.to
+	}
+	{ text: Str.from_utf8_lossy($out.concat(Text.slice(raw, $at, raw.len()))), kept: $kept }
+}
+
+## What `edits` changed of `raw`, at the lines they start on: each said once a line.
+changes_of : List(U8), List(Edit) -> List({ line : U64, said : Str })
+changes_of = |raw, edits| {
+	var $changes = []
+	for edit in edits {
+		change = { line: Text.line_of(raw, edit.from), said: edit.said }
+		if !edit.said.is_empty() and !$changes.contains(change) {
+			$changes = $changes.append(change)
+		}
+	}
+	$changes
+}
+
+## The edits a rewrite makes in a module, and the folders of the packages its new code imports.
+rewritten : Retired.Rewrite, Module -> { edits : List(Edit), needs : List(Str) }
+rewritten = |rewrite, mod| {
+	none = { edits: [], needs: [] }
+	match rewrite {
+		LogLine => { edits: mod.names.log.join_map(|log| log_lines(mod, log)), needs: [] }
+		WithoutCookie => if (imports_plainly(mod, "pf", "Server")) { edits: without_cookies(mod), needs: [] } else none
+		Flag => if (imports_plainly(mod, "pf", "Html")) { edits: html_flags(mod), needs: [] } else none
+		Latest => { edits: latests(mod), needs: [] }
+		WithQuery => { edits: with_queries(mod), needs: [] }
+		HttpResponse => { edits: http_responses(mod), needs: [] }
+		Date => dates(mod)
+		Flags => flags(mod)
+		Device => device_imports(mod)
+		Webhook => { edits: webhooks(mod), needs: [] }
+		ClientIds => { edits: client_ids(mod), needs: [] }
+		OptionalAttr | EqualsHole => none
+	}
+}
+
+## Whether the module imports `name` of the package in `folder` as itself (`import pf.Server`, or
+## with `exposing […]`).
+imports_plainly : Module, Str, Str -> Bool
+imports_plainly = |mod, folder, name| imported_as(mod.lines.map(|line| line.text), called_in(mod.reading.shorthands, folder), name).contains(name)
+
+# ---- reading code: names, brackets, a call's arguments, a record's fields, import lines ----
+
+## Each place in `code` where `word` starts a name (not inside a longer one, `MyLog.line!`, nor a
+## member, `x.Log.line!`), and where that name ends when `word` ends in one (not
+## `Html.flag_of` for `Html.flag`).
+names_at : List(U8), Str -> List(U64)
+names_at = |code, word| {
+	wanted = word.to_utf8()
+	last = Text.at(wanted, wanted.len() - 1)
+	var $found = []
+	var $i = 0
+	while $i + wanted.len() <= code.len() {
+		before = if ($i == 0) ' ' else Text.at(code, $i - 1)
+		after = Text.at(code, $i + wanted.len())
+		if Text.starts_with_at(code, wanted, $i) and !(Text.is_word(before) or before == '.') and !(Text.is_word(last) and Text.is_word(after)) {
+			$found = $found.append($i)
+			$i = $i + wanted.len()
+		} else {
+			$i = $i + 1
+		}
+	}
+	$found
+}
+
+## Where the bracket at `open` in `code` is closed: the `)`, `]` or `}` that balances it.
+close_of : List(U8), U64 -> [Some(U64), None]
+close_of = |code, open| {
+	var $depth = 0
+	var $i = open
+	while $i < code.len() {
+		b = Text.at(code, $i)
+		if b == '(' or b == '[' or b == '{' {
+			$depth = $depth + 1
+		} else if b == ')' or b == ']' or b == '}' {
+			if $depth <= 1 {
+				return Some($i)
+			}
+			$depth = $depth - 1
+		}
+		$i = $i + 1
+	}
+	None
+}
+
+## The items between the brackets at `open` and `close` in `code`, split at their commas outside
+## brackets, each without the spaces around it (an empty one, a trailing comma's, left out).
+items_of : List(U8), U64, U64 -> List({ from : U64, to : U64 })
+items_of = |code, open, close| {
+	var $items = []
+	var $start = open + 1
+	var $depth = 0
+	var $i = open + 1
+	while $i < close {
+		b = Text.at(code, $i)
+		if b == '(' or b == '[' or b == '{' {
+			$depth = $depth + 1
+		} else if (b == ')' or b == ']' or b == '}') and $depth > 0 {
+			$depth = $depth - 1
+		} else if b == ',' and $depth == 0 {
+			$items = $items.append({ from: $start, to: $i })
+			$start = $i + 1
+		}
+		$i = $i + 1
+	}
+	$items.append({ from: $start, to: close }).map(|item| trimmed(code, item)).drop_if(|item| item.from >= item.to)
+}
+
+## `span` of `code` without the spaces, tabs and line ends at its ends.
+trimmed : List(U8), { from : U64, to : U64 } -> { from : U64, to : U64 }
+trimmed = |code, span| {
+	blank = |b| b == ' ' or b == '\t' or b == '\n' or b == '\r'
+	var $from = span.from
+	var $to = span.to
+	while $from < $to and blank(Text.at(code, $from)) {
+		$from = $from + 1
+	}
+	while $to > $from and blank(Text.at(code, $to - 1)) {
+		$to = $to - 1
+	}
+	{ from: $from, to: $to }
+}
+
+## A call's arguments, when `(` is at `open` in `code`: their spans, and where the call closes.
+call_at : List(U8), U64 -> [Some({ args : List({ from : U64, to : U64 }), close : U64 }), None]
+call_at = |code, open|
+	match close_of(code, open) {
+		Some(close) => Some({ args: items_of(code, open, close), close })
+		None => None
+	}
+
+## The text of `span` in `raw`.
+text_of : List(U8), { from : U64, to : U64 } -> Str
+text_of = |raw, span| Text.cut(raw, span.from, span.to)
+
+## Whether `text` is an accessor or a value named whole (`count!`, `props.open!`, `done`): something
+## `name()` calls as `latest!(name)` read it.
+is_named : Str -> Bool
+is_named = |text| {
+	parts = text.split_on(".")
+	!text.is_empty() and parts.all(
+		|part| {
+			bytes = part.to_utf8()
+			bare = if (bytes.last() == Ok('!')) bytes.drop_last(1) else bytes
+			first = Text.at(bare, 0)
+			!bare.is_empty() and (Text.is_lower(first) or first == '_') and bare.all(Text.is_word)
+		},
+	)
+}
+
+## The module's import statements: where each starts (its line's start), ends (its last line's
+## end, past a list over several lines) and its code without spaces at its ends.
+imports_of : Module -> List({ from : U64, to : U64, text : Str })
+imports_of = |mod| {
+	var $found = []
+	for line in mod.lines {
+		bare = Text.trim(line.text)
+		if bare.starts_with("import ") {
+			end = line.from + line.text.to_utf8().len()
+			open = Text.index_of_byte(Text.slice(mod.code, line.from, end), '[', 0)
+			to =
+				match open {
+					Ok(at) =>
+						match close_of(mod.code, line.from + at) {
+							Some(close) => Text.line_end(mod.code, close)
+							None => end
+						}
+					Err(_) => end
+				}
+			$found = $found.append({ from: line.from, to, text: Text.trim(Text.cut(mod.code, line.from, to)) })
+		}
+	}
+	$found
+}
+
+## Whether an import statement imports an app's own module called `name` (`import Http`,
+## `import ../Http`, with `as` or `exposing` after it).
+imports_own : Str, Str -> Bool
+imports_own = |statement, name| {
+	path = statement.drop_prefix("import ").split_on(" ").first() ?? ""
+	path == name or path.ends_with("/${name}")
+}
+
+## The edit that deletes an import statement, with its line's end.
+delete_import : Module, { from : U64, to : U64, text : Str }, Str -> Edit
+delete_import = |mod, statement, said| { from: statement.from, to: if (statement.to < mod.raw.len()) statement.to + 1 else statement.to, text: "", said }
+
+## The edit that adds `import <what>` after the module's last import (at its start when it has none).
+add_import : Module, Str, Str -> Edit
+add_import = |mod, what, said|
+	match imports_of(mod).last() {
+		Ok(last) if last.to < mod.raw.len() => { from: last.to + 1, to: last.to + 1, text: "import ${what}\n", said }
+		Ok(last) => { from: last.to, to: last.to, text: "\nimport ${what}", said }
+		Err(_) => { from: 0, to: 0, text: "import ${what}\n", said }
+	}
+
+## The edit that replaces the name at `at` (`old`, as `names_at` found it) with `new`.
+rename_at : U64, Str, Str, Str -> Edit
+rename_at = |at, old, new, said| { from: at, to: at + old.to_utf8().len(), text: new, said }
+
+# ---- the rewrites ----
+
+## `Log.line!(message)` → `Log.info!(message, {})` (D-170), `log` being what the module calls pf.Log.
+log_lines : Module, Str -> List(Edit)
+log_lines = |mod, log| {
+	call = "${log}.line!"
+	names_at(mod.code, "${call}(").join_map(
+		|at| {
+			open = at + call.to_utf8().len()
+			match call_at(mod.code, open) {
+				Some({ args: [message], close: _ }) => [
+					{ from: at + log.to_utf8().len() + 1, to: open, text: "info!", said: "${log}.line!(…) → ${log}.info!(…, {}) (D-170)" },
+					{ from: message.to, to: message.to, text: ", {}", said: "" },
+				]
+				_ => []
+			}
+		},
+	)
+}
+
+## `Server.without_cookie(answer, name)` → `Server.clear_cookie(answer, name, Server.cookie_defaults)`
+## (D-170).
+without_cookies : Module -> List(Edit)
+without_cookies = |mod|
+	names_at(mod.code, "Server.without_cookie(").join_map(
+		|at| {
+			open = at + "Server.without_cookie".to_utf8().len()
+			match call_at(mod.code, open) {
+				Some({ args: [_, name], close: _ }) => [
+					{ from: at + 7, to: open, text: "clear_cookie", said: "Server.without_cookie(…) → Server.clear_cookie(…, Server.cookie_defaults) (D-170)" },
+					{ from: name.to, to: name.to, text: ", Server.cookie_defaults", said: "" },
+				]
+				_ => []
+			}
+		},
+	)
+
+## `Html.flag(name, is_on)` → `Html.attr(name, is_on)`, and `Html.flag_of(name, || is_on)` (or
+## `Html.flag_of(name, on!)`) → `Html.attr_of(name, || Html.attr_value(is_on))` (D-180).
+html_flags : Module -> List(Edit)
+html_flags = |mod| {
+	flags_made = names_at(mod.code, "Html.flag(").join_map(
+		|at|
+			match call_at(mod.code, at + 9) {
+				Some({ args: [_, _], close: _ }) => [{ from: at + 5, to: at + 9, text: "attr", said: "Html.flag(…) → Html.attr(…) (D-180)" }]
+				_ => []
+			},
+	)
+	computed = names_at(mod.code, "Html.flag_of(").join_map(
+		|at|
+			match call_at(mod.code, at + 12) {
+				Some({ args: [_, compute], close: _ }) => {
+					written = text_of(mod.raw, compute)
+					value =
+						if written.starts_with("||") {
+							Some(Text.trim(written.drop_prefix("||")))
+						} else if is_named(written) {
+							Some("${written}()")
+						} else {
+							None
+						}
+					match value {
+						Some(is_on) => [
+							{ from: at + 5, to: at + 12, text: "attr_of", said: "Html.flag_of(…) → Html.attr_of(…, || Html.attr_value(…)) (D-180)" },
+							{ from: compute.from, to: compute.to, text: "|| Html.attr_value(${is_on})", said: "" },
+						]
+						None => []
+					}
+				}
+				_ => []
+			},
+	)
+	flags_made.concat(computed)
+}
+
+## `latest!(read!)` → `read!()` (D-171), `Solid.latest!(…)` and `latest!` imported from pf.Solid
+## (the import then without it), when each is given an accessor named whole.
+latests : Module -> List(Edit)
+latests = |mod| {
+	said = "latest!(read!) → read!() (D-171)"
+	call = |at, length|
+		match call_at(mod.code, at + length) {
+			Some({ args: [given], close }) if is_named(text_of(mod.raw, given)) => Some({ from: at, to: close + 1, text: "${text_of(mod.raw, given)}()", said })
+			_ => None
+		}
+	qualified =
+		if imports_plainly(mod, "pf", "Solid") {
+			names_at(mod.code, "Solid.latest!(").join_map(
+				|at|
+					match call(at, 13) {
+						Some(edit) => [edit]
+						None => []
+					},
+			)
+		} else {
+			[]
+		}
+	# `import pf.Solid exposing [… latest! …]`, and every bare `latest!` but there a call to rewrite.
+	solids = called_in(mod.reading.shorthands, "pf").map(|pf| "import ${pf}.Solid exposing [")
+	listing = imports_of(mod).find_first(|statement| solids.any(|start| statement.text.starts_with(start)))
+	bare =
+		match listing {
+			Ok(statement) => {
+				open = Text.index_of_byte(mod.code, '[', statement.from) ?? statement.from
+				match close_of(mod.code, open) {
+					Some(close) => {
+						items = items_of(mod.code, open, close)
+						match items.find_first_index(|item| text_of(mod.code, item) == "latest!") {
+							Ok(index) => {
+								uses = names_at(mod.code, "latest!").keep_if(|at| at < statement.from or at >= statement.to)
+								calls = uses.map(|at| if (Text.at(mod.code, at + 7) == '(') call(at, 7) else None)
+								if calls.all(|each| each != None) {
+									item = items.get(index) ?? { from: 0, to: 0 }
+									others = names_at(mod.code, "Solid.").keep_if(|at| !Text.starts_with_at(mod.code, "Solid.latest!(".to_utf8(), at))
+									removed =
+										if items.len() == 1 and others.is_empty() {
+											delete_import(mod, statement, said)
+										} else if items.len() == 1 {
+											{ from: Text.index_of(mod.code, " exposing".to_utf8(), statement.from) ?? open, to: close + 1, text: "", said }
+										} else if index + 1 < items.len() {
+											{ from: item.from, to: (items.get(index + 1) ?? item).from, text: "", said }
+										} else {
+											{ from: (items.get(index - 1) ?? item).to, to: item.to, text: "", said }
+										}
+									calls.join_map(
+										|each|
+											match each {
+												Some(edit) => [edit]
+												None => []
+											},
+									).append(removed)
+								} else {
+									[]
+								}
+							}
+							Err(_) => []
+						}
+					}
+					None => []
+				}
+			}
+			Err(_) => []
+		}
+	# A plain `import pf.Solid` that only the calls rewritten used.
+	unused =
+		if qualified.is_empty() or !names_at(mod.code, "Solid.").all(|at| Text.starts_with_at(mod.code, "Solid.latest!(".to_utf8(), at)) {
+			[]
+		} else {
+			imports_of(mod).keep_if(|statement| called_in(mod.reading.shorthands, "pf").any(|pf| statement.text == "import ${pf}.Solid")).map(|statement| delete_import(mod, statement, ""))
+		}
+	qualified.concat(bare).concat(unused)
+}
+
+## `Api.get_x({}).with_query("days=7")` → `.with_query([("days", "7")])`, for a query of letters,
+## digits and `-._~` alone (encoded as it was), and `.with_query(Search.text(pairs))` →
+## `.with_query(pairs)` (D-171).
+with_queries : Module -> List(Edit)
+with_queries = |mod| {
+	said = "with_query(text) → with_query(pairs) (D-171)"
+	plain = |b| Text.is_alnum(b) or b == '-' or b == '.' or b == '_' or b == '~'
+	literal = names_at(mod.code, "}).with_query(\"").join_map(
+		|at| {
+			open = at + 13
+			match call_at(mod.code, open) {
+				Some({ args: [given], close: _ }) => {
+					written = text_of(mod.raw, given)
+					inner = written.drop_prefix("\"").drop_suffix("\"")
+					pairs = inner.split_on("&").map(|pair| pair.split_on("="))
+					fine = written.starts_with("\"") and written.ends_with("\"") and !inner.is_empty() and pairs.all(|parts| parts.len() == 2 and parts.all(|part| Text.all_of(part, plain) or part.is_empty()) and (parts.first() ?? "") != "")
+					if fine {
+						[{ from: given.from, to: given.to, text: "[${Str.join_with(pairs.map(|parts| "(\"${parts.first() ?? ""}\", \"${parts.get(1) ?? ""}\")"), ", ")}]", said }]
+					} else {
+						[]
+					}
+				}
+				_ => []
+			}
+		},
+	)
+	searched =
+		if imports_plainly(mod, "pf", "Search") {
+			method_at(mod.code, ".with_query(Search.text(").join_map(
+				|at| {
+					open = at + 11
+					inner = at + 23
+					match (call_at(mod.code, open), close_of(mod.code, inner)) {
+						(Some({ args: [only], close }), Some(inner_close)) if only.to == inner_close + 1 and inner_close + 1 == close => [
+							{ from: open + 1, to: inner + 1, text: "", said },
+							{ from: inner_close, to: inner_close + 1, text: "", said: "" },
+						]
+						_ => []
+					}
+				},
+			)
+		} else {
+			[]
+		}
+	literal.concat(searched)
+}
+
+## Each place `word` is in `code`, wherever (a method's call, `.with_query(`).
+method_at : List(U8), Str -> List(U64)
+method_at = |code, word| {
+	wanted = word.to_utf8()
+	var $found = []
+	var $i = 0
+	while $i + wanted.len() <= code.len() {
+		if Text.starts_with_at(code, wanted, $i) {
+			$found = $found.append($i)
+			$i = $i + wanted.len()
+		} else {
+			$i = $i + 1
+		}
+	}
+	$found
+}
+
+## `import pf.HttpResponse` → `import pf.Http` (or nothing, where the module imports it already),
+## and `HttpResponse` → `Http.Response` (D-170).
+http_responses : Module -> List(Edit)
+http_responses = |mod| {
+	said = "HttpResponse → Http.Response (D-170)"
+	pfs = called_in(mod.reading.shorthands, "pf")
+	statements = imports_of(mod)
+	own_http = statements.any(|statement| imports_own(statement.text, "Http"))
+	match statements.find_first(|statement| pfs.any(|pf| statement.text == "import ${pf}.HttpResponse")) {
+		Ok(old) if !own_http => {
+			http = imported_as(mod.lines.map(|line| line.text), pfs, "Http")
+			import_edit =
+				if http.is_empty() {
+					at = Text.index_of(mod.code, "HttpResponse".to_utf8(), old.from) ?? old.from
+					{ from: at, to: at + 12, text: "Http", said }
+				} else {
+					delete_import(mod, old, said)
+				}
+			named = http.first() ?? "Http"
+			uses = names_at(mod.code, "HttpResponse").keep_if(|at| at < old.from or at >= old.to).map(|at| rename_at(at, "HttpResponse", "${named}.Response", said))
+			uses.append(import_edit)
+		}
+		_ => []
+	}
+}
+
+## `import forms.Date` and `import intl.Date` → `import time.Date`, their calls renamed (D-176):
+## only in a module whose every use of the old `Date` has a new name or the same, which names
+## neither old error (`NotDate`, `BadDate`) nor calls a method that may be the old `Date`'s (a
+## value's `.to_str()` may be a number's or a day's).
+dates : Module -> { edits : List(Edit), needs : List(Str) }
+dates = |mod| {
+	none = { edits: [], needs: [] }
+	time =
+		match mod.plan.time {
+			Named(name) => name
+			Add(add) => add.name
+			Cant => return none
+		}
+	if mod.reading.shorthands.is_empty() {
+		return none
+	}
+	statements = imports_of(mod)
+	var $edits = []
+	for origin in ["forms", "intl"] {
+		renamed = if (origin == "forms") [("from_str", "from_iso_str"), ("to_str", "to_iso_str"), ("days", "to_days_since_epoch"), ("from_days", "from_days_since_epoch")] else [("parse_iso", "from_iso_str"), ("to_iso", "to_iso_str"), ("to_days", "to_days_since_epoch"), ("from_days", "from_days_since_epoch"), ("is_leap_year", "is_leap")]
+		same = if (origin == "forms") ["days_between", "is_eq", "parser_for", "encoder_for"] else ["ymd", "weekday", "add_days", "add_months", "days_between", "days_in_month", "is_eq"]
+		changed = if (origin == "forms") ["year", "month", "day", "is_before", "is_after"] else ["of_millis"]
+		error = if (origin == "forms") "NotDate" else "BadDate"
+		for short in called_in(mod.reading.shorthands, origin) {
+			match statements.find_first(|statement| statement.text == "import ${short}.Date") {
+				Ok(old) => {
+					members = names_at(mod.code, "Date.").map(|at| { at, member: Text.cut(mod.code, at + 5, Text.run_end(mod.code, at + 5, Text.is_word)) })
+					known = members.all(|each| renamed.any(|(from, _)| from == each.member) or same.contains(each.member))
+					# A method's call on a value (`d.to_str()`): a name before the dot that isn't a module's.
+					methods = renamed.map(|(from, _)| from).concat(changed).any(
+						|name|
+							method_at(mod.code, ".${name}(").any(
+								|at| {
+									receiver = Text.cut(mod.code, word_start(mod.code, at), at)
+									receiver != "Date" and !Text.is_upper(Text.at(receiver.to_utf8(), 0))
+								},
+							),
+					)
+					errors = !names_at(mod.code, error).is_empty()
+					if known and !methods and !errors {
+						short_at = Text.index_of(mod.code, "${short}.Date".to_utf8(), old.from) ?? old.from
+						kept = statements.any(|statement| statement.text == "import ${time}.Date")
+						$edits = $edits.append(if (kept) delete_import(mod, old, "import ${short}.Date → import ${time}.Date (D-176)") else { from: short_at, to: short_at + short.to_utf8().len(), text: time, said: "import ${short}.Date → import ${time}.Date (D-176)" })
+						for each in members {
+							match renamed.find_first(|(from, _)| from == each.member) {
+								Ok((from, to)) => {
+									$edits = $edits.append({ from: each.at + 5, to: each.at + 5 + from.to_utf8().len(), text: to, said: "Date.${from} → Date.${to} (D-176)" })
+								}
+								Err(_) => {}
+							}
+						}
+					}
+				}
+				Err(_) => {}
+			}
+		}
+	}
+	{ edits: $edits, needs: if ($edits.is_empty()) [] else ["time"] }
+}
+
+## Where the name that ends at `end` in `code` starts.
+word_start : List(U8), U64 -> U64
+word_start = |code, end| {
+	var $start = end
+	while $start > 0 and Text.is_word(Text.at(code, $start - 1)) {
+		$start = $start - 1
+	}
+	$start
+}
+
+## guard's `Flag`, `Flags` and `Flagged` → flags' (`import flags.Flag`), `import guard.FlagStore` →
+## `import flags.FeatureFlags` with `FlagStore.` → `FeatureFlags.`, and `Guard.feature(` →
+## `FeatureFlags.required(`, `Guard.maintenance(` → `FeatureFlags.maintenance(` (D-177), importing
+## FeatureFlags where the module doesn't, and no longer importing Guard where nothing else uses it.
+flags : Module -> { edits : List(Edit), needs : List(Str) }
+flags = |mod| {
+	none = { edits: [], needs: [] }
+	target =
+		match mod.plan.flags {
+			Named(name) => name
+			Add(add) => add.name
+			Cant => return none
+		}
+	if mod.reading.shorthands.is_empty() {
+		return none
+	}
+	statements = imports_of(mod)
+	guards = called_in(mod.reading.shorthands, "guard")
+	moved = "in packages/flags (D-177)"
+	var $edits = []
+	var $featured = statements.any(|statement| statement.text == "import ${target}.FeatureFlags")
+	for statement in statements {
+		for guard in guards {
+			for name in ["Flag", "Flags", "Flagged"] {
+				if statement.text == "import ${guard}.${name}" {
+					said = "import ${guard}.${name} → import ${target}.${name} (D-177)"
+					if statements.any(|other| other.text == "import ${target}.${name}") {
+						$edits = $edits.append(delete_import(mod, statement, said))
+					} else {
+						at = Text.index_of(mod.code, "${guard}.${name}".to_utf8(), statement.from) ?? statement.from
+						$edits = $edits.append({ from: at, to: at + guard.to_utf8().len(), text: target, said })
+					}
+				}
+			}
+			if statement.text == "import ${guard}.FlagStore" {
+				said = "FlagStore → FeatureFlags, ${moved}; overrides set in guard_flags start again (D-177 says how to copy them)"
+				if $featured {
+					$edits = $edits.append(delete_import(mod, statement, said))
+				} else {
+					at = Text.index_of(mod.code, "${guard}.FlagStore".to_utf8(), statement.from) ?? statement.from
+					$edits = $edits.append({ from: at, to: at + "${guard}.FlagStore".to_utf8().len(), text: "${target}.FeatureFlags", said })
+					$featured = Bool.True
+				}
+				for at in names_at(mod.code, "FlagStore.") {
+					$edits = $edits.append(rename_at(at, "FlagStore", "FeatureFlags", ""))
+				}
+			}
+		}
+	}
+	for guard in mod.names.guard {
+		calls = names_at(mod.code, "${guard}.feature(").map(|at| rename_at(at, "${guard}.feature", "FeatureFlags.required", "${guard}.feature(…) → FeatureFlags.required(…), ${moved}"))
+			.concat(names_at(mod.code, "${guard}.maintenance(").map(|at| rename_at(at, "${guard}.maintenance", "FeatureFlags.maintenance", "${guard}.maintenance(…) → FeatureFlags.maintenance(…), ${moved}")))
+		if !calls.is_empty() {
+			$edits = $edits.concat(calls)
+			if !$featured {
+				$edits = $edits.append(add_import(mod, "${target}.FeatureFlags", ""))
+				$featured = Bool.True
+			}
+			others = names_at(mod.code, "${guard}.").keep_if(|at| !calls.any(|edit| edit.from == at))
+			if others.is_empty() {
+				for statement in statements {
+					if guards.any(|short| statement.text == "import ${short}.Guard" and guard == "Guard" or statement.text == "import ${short}.Guard as ${guard}") {
+						$edits = $edits.append(delete_import(mod, statement, ""))
+					}
+				}
+			}
+		}
+	}
+	{ edits: $edits, needs: if ($edits.is_empty()) [] else ["flags"] }
+}
+
+## `import audio.Audio` → `import device.Audio`, and so for packages/vibrate's and packages/local's
+## modules (D-177), as the header names packages/device (`Retired.fixed_header` renames it there).
+device_imports : Module -> { edits : List(Edit), needs : List(Str) }
+device_imports = |mod| {
+	none = { edits: [], needs: [] }
+	target =
+		match mod.plan.device {
+			Named(name) => name
+			Add(add) => add.name
+			Cant => return none
+		}
+	olds = mod.reading.shorthands.keep_if(|each| ["audio", "vibrate", "local"].contains(each.folder) and each.name != target).map(|each| each.name)
+	statements = imports_of(mod)
+	var $edits = []
+	for statement in statements {
+		for old in olds {
+			if statement.text.starts_with("import ${old}.") {
+				start = "import ${old}.".to_utf8().len()
+				bytes = statement.text.to_utf8()
+				name = Text.cut(bytes, start, Text.run_end(bytes, start, Text.is_word))
+				said = "import ${old}.${name} → import ${target}.${name} (D-177)"
+				if statement.text == "import ${old}.${name}" and statements.any(|other| other.text == "import ${target}.${name}") {
+					$edits = $edits.append(delete_import(mod, statement, said))
+				} else {
+					at = Text.index_of(mod.code, "${old}.".to_utf8(), statement.from) ?? statement.from
+					$edits = $edits.append({ from: at, to: at + old.to_utf8().len(), text: target, said })
+				}
+			}
+		}
+	}
+	{ edits: $edits, needs: if ($edits.is_empty()) [] else ["device"] }
+}
+
+## The records whose fields are options of `call` (`Stripe.plugin(`): each one written in its call
+## (`Stripe.plugin({ … })`), and each bound at a line's start to a name the call is given whole: the
+## spans of their braces.
+records_of : Module, Str -> List({ open : U64, close : U64 })
+records_of = |mod, call| {
+	braced = |open|
+		match close_of(mod.code, open) {
+			Some(close) => [{ open, close }]
+			None => []
+		}
+	written = names_at(mod.code, call).join_map(
+		|at| {
+			brace = Text.skip_space(mod.code, at + call.to_utf8().len())
+			if (Text.at(mod.code, brace) == '{') braced(brace) else []
+		},
+	)
+	known = openers(called_in(mod.reading.shorthands, "pf")).keep_if(|opener| opener.call == call)
+	bound = bound_openers(mod.lines.map(|line| line.text), known).join_map(
+		|opener|
+			mod.lines.keep_if(|line| line.text.starts_with(opener.start)).join_map(|line| braced(line.from + opener.start.to_utf8().len() - 1)),
+	)
+	written.concat(bound)
+}
+
+## A record's field named `name` (`name: value`), as an item of its braces: its span and its value's.
+fields_named : Module, { open : U64, close : U64 }, Str -> List({ item : { from : U64, to : U64 }, value : { from : U64, to : U64 }, index : U64, count : U64 })
+fields_named = |mod, record, name| {
+	items = items_of(mod.code, record.open, record.close)
+	items.map_with_index(|item, index| { item, index }).join_map(
+		|{ item, index }| {
+			colon = Text.skip_space(mod.code, item.from + name.to_utf8().len())
+			if Text.starts_with_at(mod.code, name.to_utf8(), item.from) and Text.at(mod.code, colon) == ':' and colon < item.to {
+				[{ item, value: trimmed(mod.code, { from: colon + 1, to: item.to }), index, count: items.len() }]
+			} else {
+				[]
+			}
+		},
+	)
+}
+
+## The edit that takes an item out of the items between `open` and `close`, with its comma.
+without_item : Module, { open : U64, close : U64 }, { item : { from : U64, to : U64 }, value : { from : U64, to : U64 }, index : U64, count : U64 }, Str -> Edit
+without_item = |mod, record, field, said| {
+	items = items_of(mod.code, record.open, record.close)
+	if field.count == 1 {
+		{ from: record.open + 1, to: record.close, text: "", said }
+	} else if field.index + 1 < field.count {
+		{ from: field.item.from, to: (items.get(field.index + 1) ?? field.item).from, text: "", said }
+	} else {
+		{ from: (items.get(field.index - 1) ?? field.item).to, to: field.item.to, text: "", said }
+	}
+}
+
+## `Stripe.plugin`'s `webhook_at` goes (D-177): the webhook is the app's route file.
+webhooks : Module -> List(Edit)
+webhooks = |mod|
+	records_of(mod, "Stripe.plugin(").join_map(
+		|record| fields_named(mod, record, "webhook_at").map(|field| without_item(mod, record, field, "Stripe.plugin's webhook_at goes (D-177)")),
+	)
+
+## A provider's `client_id_env: "ACME_ID"` → `client_id!: |{}| Env.var!("ACME_ID") ?? ""`, and so
+## its `client_secret_env` (D-177), importing pf.Env where the module doesn't.
+client_ids : Module -> List(Edit)
+client_ids = |mod| {
+	pfs = called_in(mod.reading.shorthands, "pf")
+	statements = imports_of(mod)
+	if statements.any(|statement| imports_own(statement.text, "Env")) {
+		return []
+	}
+	given = imported_as(mod.lines.map(|line| line.text), pfs, "Env")
+	env = given.first() ?? "Env"
+	spread = ["..Auth.google", "..Auth.github", "..Auth.oidc"].join_map(
+		|start|
+			names_at(mod.code, start).join_map(
+				|at|
+					match enclosing_open(mod.code, at) {
+						Some(open) if Text.at(mod.code, open) == '{' =>
+							match close_of(mod.code, open) {
+								Some(close) => [{ open, close }]
+								None => []
+							}
+						_ => []
+					},
+			),
+	)
+	records = records_of(mod, "Auth.oidc(").concat(spread)
+	edits = records.join_map(
+		|record|
+			[("client_id_env", "client_id!"), ("client_secret_env", "client_secret!")].join_map(
+				|(old, new)|
+					fields_named(mod, record, old).map(|field| { from: field.item.from, to: field.item.to, text: "${new}: |{}| ${env}.var!(${text_of(mod.raw, field.value)}) ?? \"\"", said: "${old}: … → ${new}: |{}| ${env}.var!(…) ?? \"\" (D-177)" }),
+			),
+	)
+	if edits.is_empty() or !given.is_empty() {
+		edits
+	} else {
+		edits.append(add_import(mod, "${pfs.first() ?? "pf"}.Env", ""))
+	}
+}
+
+## The bracket that `at` is directly inside of in `code`, if any.
+enclosing_open : List(U8), U64 -> [Some(U64), None]
+enclosing_open = |code, at| {
+	var $depth = 0
+	var $i = at
+	while $i > 0 {
+		$i = $i - 1
+		b = Text.at(code, $i)
+		if b == ')' or b == ']' or b == '}' {
+			$depth = $depth + 1
+		} else if b == '(' or b == '[' or b == '{' {
+			if $depth == 0 {
+				return Some($i)
+			}
+			$depth = $depth - 1
+		}
+	}
+	None
+}
+
+## A .rocx file with the transpiler's refusals that have a rewrite rewritten (`Retired.fixed`), one
+## at a time where it stops at each: `name?={…}` → `name={…}` (D-180; not for an attribute that takes
+## its state spelled out, `aria-pressed`, where a `Bool` isn't what it takes), and `{=…}` → `{…}`
+## (D-169). It stops at the first refusal that has none.
+fixed_markup : Str -> { text : Str, changes : List({ line : U64, said : Str }) }
+fixed_markup = |source| {
+	var $text = source
+	var $changes = []
+	var $tries = 0
+	while $tries < 100000 {
+		$tries = $tries + 1
+		match Transpile.code_spans($text, "module.rocx") {
+			Err(Rocx(problem)) => {
+				bytes = $text.to_utf8()
+				at = offset_at(bytes, problem.line, problem.column)
+				gone =
+					if problem.reason.starts_with("{=…} is gone") and Text.at(bytes, at) == '{' and Text.at(bytes, at + 1) == '=' {
+						Some({ drop: at + 1, said: "{=…} → {…} (D-169)" })
+					} else {
+						match problem.reason.split_first("?= is gone") {
+							Ok({ before: name, after: _ }) if !Transpile.spelled_out(name) and Text.starts_with_at(bytes, "${name}?={".to_utf8(), at) =>
+								Some({ drop: at + name.to_utf8().len(), said: "${name}?={…} → ${name}={…} (D-180)" })
+							_ => None
+						}
+					}
+				match gone {
+					Some(fix) => {
+						$text = Str.from_utf8_lossy(Text.slice(bytes, 0, fix.drop).concat(Text.slice(bytes, fix.drop + 1, bytes.len())))
+						change = { line: problem.line, said: fix.said }
+						if !$changes.contains(change) {
+							$changes = $changes.append(change)
+						}
+					}
+					None => return { text: $text, changes: $changes }
+				}
+			}
+			_ => return { text: $text, changes: $changes }
+		}
+	}
+	{ text: $text, changes: $changes }
+}
+
+## The byte at `line` and `column` (from 1, the column in UTF-16 units, as `Transpile.fail` gives
+## them) of `bytes`.
+offset_at : List(U8), U64, U64 -> U64
+offset_at = |bytes, line, column| {
+	var $i = 0
+	var $line = 1
+	while $line < line and $i < bytes.len() {
+		if Text.at(bytes, $i) == '\n' {
+			$line = $line + 1
+		}
+		$i = $i + 1
+	}
+	var $units = 1
+	while $units < column and $i < bytes.len() {
+		b = Text.at(bytes, $i)
+		$units = $units + (if (b >= 0xF0) 2 else if (b >= 0x80 and b < 0xC0) 0 else 1)
+		$i = $i + 1
+	}
+	while $i < bytes.len() and Text.at(bytes, $i) >= 0x80 and Text.at(bytes, $i) < 0xC0 {
+		$i = $i + 1
+	}
+	$i
+}
 
 ## How the expects read a module: as Roc, with no header (each package called by its folder).
 roc : Retired.Reading
@@ -502,3 +1589,106 @@ expect Retired.problems("import store.Local\nimport local.Local\n", { rocx: Bool
 expect Retired.problems("ai_options = {\n\tmodel: \"x\",\n\tkey: k,\n}\n\nprogram = App.program({ plugins: [Ai.plugin(ai_options)] })\n", roc).map(|found| found.line) == [3]
 expect Retired.problems("settings = { key_env: \"ACME_SECRET\" }\nprogram = App.program({ plugins: [Auth.plugin(settings)] })\n", roc).map(|found| found.line) == [1]
 expect Retired.problems("options = { key: 1 }\nother = { key: 2 }\nx = Ai.plugin(other_options)\ny = Ai.plugin({ ..options, model: m })\nplugins! = |k| {\n\tlocal = { key: k }\n\t[Ai.plugin(local)]\n}\n", roc).is_empty()
+
+# ---- rocx check --fix: each rewrite makes the move where its rule looks, and leaves look-alikes ----
+
+## How the expects read an app's module: its header names each package by its folder.
+an_app : Retired.Reading
+an_app = { rocx: Bool.False, shorthands: ["pf", "forms", "intl", "guard", "audio", "vibrate", "local"].map(|folder| { name: folder, folder }) }
+
+## The expects' app's targets: time, flags and device added beside the packages the code comes from.
+aims_all : Retired.Plan
+aims_all = { time: Add({ name: "time", path: "../packages/time/main.roc" }), flags: Add({ name: "flags", path: "../packages/flags/main.roc" }), device: Add({ name: "device", path: "../packages/device/main.roc" }) }
+
+## A module as `rocx check --fix` leaves it.
+fix : Str -> Str
+fix = |source| Retired.fixed(source, an_app, aims_all).text
+
+expect fix("import pf.Log\n\nx = Log.line!(\"hi\")\ny = \"Log.line!(b)\" # Log.line!(c)\n") == "import pf.Log\n\nx = Log.info!(\"hi\", {})\ny = \"Log.line!(b)\" # Log.line!(c)\n"
+expect fix("import pf.Log as L\n\nx = L.line!(\n\t\"hi\",\n)\n") == "import pf.Log as L\n\nx = L.info!(\n\t\"hi\", {},\n)\n"
+# An app's own Log is its own, and two arguments are no old call.
+expect fix("import Log\n\nx = Log.line!(\"hi\")\n") == "import Log\n\nx = Log.line!(\"hi\")\n"
+expect fix("import pf.Log\n\nx = Log.line!(a, b)\n") == "import pf.Log\n\nx = Log.line!(a, b)\n"
+expect fix("import pf.Server\n\nx = Server.without_cookie(answer, \"s\")\n") == "import pf.Server\n\nx = Server.clear_cookie(answer, \"s\", Server.cookie_defaults)\n"
+expect fix("x = Server.without_cookie(answer, \"s\")\n") == "x = Server.without_cookie(answer, \"s\")\n"
+expect fix("import pf.Html\n\nx = [Html.flag(\"checked\", on), Html.flag_of(\"disabled\", || busy!()), Html.flag_of(\"hidden\", gone!)]\n") == "import pf.Html\n\nx = [Html.attr(\"checked\", on), Html.attr_of(\"disabled\", || Html.attr_value(busy!())), Html.attr_of(\"hidden\", || Html.attr_value(gone!()))]\n"
+# A computed value given any other way needs a closure written for it: left to the message.
+expect fix("import pf.Html\n\nx = Html.flag_of(\"hidden\", pick(1))\ny = Html.flagged(2)\n") == "import pf.Html\n\nx = Html.flag_of(\"hidden\", pick(1))\ny = Html.flagged(2)\n"
+expect fix("import pf.Solid exposing [create_memo!, latest!]\n\nx = latest!(sum!)\ny = Solid.latest!(props.count!)\nz = phone_latest!(1)\n") == "import pf.Solid exposing [create_memo!]\n\nx = sum!()\ny = props.count!()\nz = phone_latest!(1)\n"
+expect fix("import pf.Solid exposing [latest!]\n\nx = latest!(sum!)\n") == "\nx = sum!()\n"
+expect fix("import pf.Solid exposing [\n\tcreate_memo!,\n\tlatest!,\n]\n\nx = latest!(sum!)\n") == "import pf.Solid exposing [\n\tcreate_memo!,\n]\n\nx = sum!()\n"
+# One use that isn't an accessor named whole keeps the import, and every bare call, as they are.
+expect fix("import pf.Solid exposing [latest!]\n\nx = latest!(sum!)\ny = latest!(|| 2)\n") == "import pf.Solid exposing [latest!]\n\nx = latest!(sum!)\ny = latest!(|| 2)\n"
+expect fix("x = Api.get_x({}).with_query(\"days=7&mode=all\").read!()\n") == "x = Api.get_x({}).with_query([(\"days\", \"7\"), (\"mode\", \"all\")]).read!()\n"
+expect fix("x = Api.get_x({}).with_query(\"q=\${q}\").read!()\ny = Api.get_y({}).with_query(\"a b=1\").read!()\n") == "x = Api.get_x({}).with_query(\"q=\${q}\").read!()\ny = Api.get_y({}).with_query(\"a b=1\").read!()\n"
+expect fix("import pf.Search\n\nx = Api.get_x({}).with_query(Search.text(pairs)).read!()\n") == "import pf.Search\n\nx = Api.get_x({}).with_query(pairs).read!()\n"
+expect fix("import pf.HttpResponse\n\nr : HttpResponse\nr = HttpResponse.new(200)\n") == "import pf.Http\n\nr : Http.Response\nr = Http.Response.new(200)\n"
+expect fix("import pf.Http\nimport pf.HttpResponse\n\nr : HttpResponse\n") == "import pf.Http\n\nr : Http.Response\n"
+expect fix("import Http\nimport pf.HttpResponse\n\nr : HttpResponse\n") == "import Http\nimport pf.HttpResponse\n\nr : HttpResponse\n"
+expect fix("import ../Http\nimport pf.HttpResponse\n\nr : HttpResponse\n") == "import ../Http\nimport pf.HttpResponse\n\nr : HttpResponse\n"
+expect {
+	done = Retired.fixed("import forms.Date\n\nd = Date.from_str(\"2026-11-30\")\ns = Date.to_str(d)\nn = Num.to_str(1)\n", an_app, aims_all)
+	done.text == "import time.Date\n\nd = Date.from_iso_str(\"2026-11-30\")\ns = Date.to_iso_str(d)\nn = Num.to_str(1)\n" and done.needs == ["time"]
+}
+expect fix("import intl.Date\n\nd = Date.parse_iso(text)\nw = Date.weekday(d)\n") == "import time.Date\n\nd = Date.from_iso_str(text)\nw = Date.weekday(d)\n"
+# A method that may be the old Date's, a member with no new name, or the old error: left to the message.
+expect fix("import forms.Date\n\ns = due.to_str()\n") == "import forms.Date\n\ns = due.to_str()\n"
+expect fix("import forms.Date\n\ny = Date.year(d)\n") == "import forms.Date\n\ny = Date.year(d)\n"
+expect fix("import intl.Date\n\nx = when(Date.parse_iso(t), BadDate)\n") == "import intl.Date\n\nx = when(Date.parse_iso(t), BadDate)\n"
+expect fix("import forms.Date\n\nd = Date.from_str(t)\n") != "import forms.Date\n\nd = Date.from_str(t)\n"
+expect Retired.fixed("import forms.Date\n\nd = Date.from_str(t)\n", an_app, { ..aims_all, time: Cant }).text == "import forms.Date\n\nd = Date.from_str(t)\n"
+expect {
+	done = Retired.fixed("import guard.FlagStore\nimport guard.Guard\nimport guard.Flags\n\nx = FlagStore.is_on!(f, who)\nm = Guard.feature(beta, who)\n", an_app, aims_all)
+	done.text == "import flags.FeatureFlags\nimport flags.Flags\n\nx = FeatureFlags.is_on!(f, who)\nm = FeatureFlags.required(beta, who)\n" and done.needs == ["flags"]
+}
+expect fix("import guard.Guard\n\nm = Guard.maintenance(config)\nr = Guard.rate_limit(5)\n") == "import guard.Guard\nimport flags.FeatureFlags\n\nm = FeatureFlags.maintenance(config)\nr = Guard.rate_limit(5)\n"
+expect fix("import Guard\n\nm = Guard.feature(beta)\n") == "import Guard\n\nm = Guard.feature(beta)\n"
+expect fix("import audio.Audio\nimport local.LocalStore as Store\n") == "import device.Audio\nimport device.LocalStore as Store\n"
+expect fix("plugins: [Stripe.plugin({ webhook_at: \"/stripe\" })]\n") == "plugins: [Stripe.plugin({})]\n"
+expect fix("plugins: [\n\tStripe.plugin({\n\t\twebhook_at: \"/stripe\",\n\t\tsecret_key!: |{}| \"k\",\n\t}),\n]\nhook = { webhook_at: 1 }\n") == "plugins: [\n\tStripe.plugin({\n\t\tsecret_key!: |{}| \"k\",\n\t}),\n]\nhook = { webhook_at: 1 }\n"
+expect fix("stripe = {\n\tlabel: \"x\",\n\twebhook_at: \"/stripe\",\n}\nplugins = [Stripe.plugin(stripe)]\n") == "stripe = {\n\tlabel: \"x\",\n}\nplugins = [Stripe.plugin(stripe)]\n"
+expect fix("import pf.Html\n\nproviders = [{ ..Auth.google, client_id_env: \"ACME_ID\" }]\nsettings = { client_id_env: \"X\" }\n") == "import pf.Html\nimport pf.Env\n\nproviders = [{ ..Auth.google, client_id!: |{}| Env.var!(\"ACME_ID\") ?? \"\" }]\nsettings = { client_id_env: \"X\" }\n"
+expect fix("import pf.Env\n\nacme = Auth.oidc({ name: \"acme\", client_secret_env: secret_name })\n") == "import pf.Env\n\nacme = Auth.oidc({ name: \"acme\", client_secret!: |{}| Env.var!(secret_name) ?? \"\" })\n"
+# The rules no rewrite has, and code with nothing gone, are left as they are; a rewrite made again
+# changes nothing.
+expect fix("import pf.Store\n\nat = Store.of(read!)\n") == "import pf.Store\n\nat = Store.of(read!)\n"
+expect fix("x = 1\n") == "x = 1\n"
+expect {
+	once = fix("import pf.Log\nimport pf.HttpResponse\n\nx = Log.line!(\"a\")\nr : HttpResponse\n")
+	once == fix(once)
+}
+# In a .rocx file: the transpiler's `name?={…}` and `{=…}` where it stops at them, never in markup's
+# text, nor an attribute that takes its state spelled out; and the rules' rewrites in its code alone.
+expect {
+	page = "import pf.Html\nimport pf.Log\n\nview! = |_| {\n\tLog.line!(\"seen\")\n\t<main title=\"Log.line!(x)\">\n\t\t<p>a?={b} and Log.line!(c)</p>\n\t\t<input checked?={on!()} disabled?={busy} />\n\t\t<p>{=count!()}</p>\n\t</main>\n}\n"
+	done = Retired.fixed(page, { ..an_app, rocx: Bool.True }, aims_all)
+	done.text == "import pf.Html\nimport pf.Log\n\nview! = |_| {\n\tLog.info!(\"seen\", {})\n\t<main title=\"Log.line!(x)\">\n\t\t<p>a?={b} and Log.line!(c)</p>\n\t\t<input checked={on!()} disabled={busy} />\n\t\t<p>{count!()}</p>\n\t</main>\n}\n"
+		and done.changes.map(|change| change.line) == [8, 8, 9, 5]
+}
+expect {
+	page = "view! = |_| <button aria-pressed?={on} disabled?={busy} />\n"
+	Retired.fixed(page, { ..an_app, rocx: Bool.True }, aims_all).text == page
+}
+# The header: device in place of packages/audio, vibrate and local, and a package the moved code
+# needs added by the alphabet, on one line or a name a line.
+expect {
+	main = "app [program] { audio: \"../../packages/audio/main.roc\", forms: \"../../packages/forms/main.roc\", pf: platform \"x\", vibrate: \"../../packages/vibrate/main.roc\" }\n"
+	aims = Retired.planned(main)
+	done = Retired.fixed_header(main, aims, ["time"])
+	aims.time == Add({ name: "time", path: "../../packages/time/main.roc" }) and aims.flags == Cant and done.text == "app [program] { device: \"../../packages/device/main.roc\", forms: \"../../packages/forms/main.roc\", pf: platform \"x\", time: \"../../packages/time/main.roc\" }\n"
+}
+expect {
+	main = "## Acme\napp [program] {\n\tguard: \".rocx/packages/guard/main.roc\",\n\tpf: platform \".rocx/server/platform/main.roc\",\n}\n\nimport pf.Log\n"
+	Retired.fixed_header(main, Retired.planned(main), ["flags"]).text == "## Acme\napp [program] {\n\tflags: \".rocx/packages/flags/main.roc\",\n\tguard: \".rocx/packages/guard/main.roc\",\n\tpf: platform \".rocx/server/platform/main.roc\",\n}\n\nimport pf.Log\n"
+}
+expect {
+	main = "app [program] { device: \"../packages/device/main.roc\", local: \"../packages/local/main.roc\", pf: platform \"x\" }\n"
+	Retired.planned(main).device == Named("device") and Retired.fixed_header(main, Retired.planned(main), []).text == "app [program] { device: \"../packages/device/main.roc\", pf: platform \"x\" }\n"
+}
+# A header with more than names and paths in it, or a name another package has, isn't written.
+expect Retired.planned("app [program] {\n\t# the forms\n\tforms: \"../packages/forms/main.roc\",\n}\n").time == Cant
+expect Retired.planned("app [program] { forms: \"../packages/forms/main.roc\", time: \"../vendor/clock/main.roc\" }\n").time == Cant
+expect {
+	main = "app [program] { pf: platform \"x\" }\n"
+	Retired.fixed_header(main, Retired.planned(main), []).text == main
+}

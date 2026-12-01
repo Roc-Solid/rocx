@@ -11990,3 +11990,95 @@ either on stable).
 test-engine; just check; just conformance --check; just test-server.
 
 **Reversible:** yes: the settings are one file, and dropping the check is one line of the recipe.
+
+## D-190 `rocx check --fix`: the mechanical moves off a removed API, made in place
+
+**Status.** Current (2026-12-01).
+
+Decided by the agents on the maintainer's instruction to settle it (TODO.md's audit choice
+"`rocx check --fix`": a flag of `check`, or part of `rocx upgrade`).
+
+**Context.** An API change in this repository moved 80 to 130 files by hand, and every app outside
+moves the same way after `rocx upgrade`. `rocx check` already names each use of a removed API at
+its line with what to write instead (`Retired`, D-170, D-188), and for about half its rules the new
+form is a rename: an import (`import pf.HttpResponse`, `import forms.Date`), a call (`Log.line!`,
+`Guard.feature`), a package's path in the header, `name?={…}`.
+
+**Options.**
+1. A flag of `rocx check`: the rewrites, then the check, which names what is left.
+2. Part of `rocx upgrade`, after it moves the app's version.
+3. A command of its own (`rocx fix`).
+
+```sh
+rocx upgrade
+rocx check --fix      # fixed Store.roc:3: import forms.Date → import time.Date (D-176) … then the check
+```
+
+**Choice.** 1. One command a job: `check` is where the problem is named, so it is where the move
+is made. `rocx upgrade` installs and switches versions, and runs before the new version's rules
+are the app's (the app's commands run its version, D-107); it says to run `rocx check --fix` next.
+
+- **Each rule has an optional `rewrite`** beside its message (`Retired.checks_in`'s records, and
+  `refusals`' for the transpiler's), a tag `Retired.fixed` makes: only in a module the rule finds
+  something in, only where the rule looks (in code, never in strings, comments or markup's text;
+  in the call, record or import it was removed from), and only in a shape whose new form is
+  certain. Anything else stays the rule's message.
+- **`rocx check --fix [dir]`** makes them in place in the app's own `.roc` and `.rocx` files (not
+  under `build/`, `dist/`, `Generated/` or a dot directory such as `.rocx/`, not a file rocx wrote,
+  not a link to elsewhere, not what git ignores), prints `fixed path:line: what changed` for each,
+  then checks as `rocx check` does. All of a module's rewrites are read from it as it is, so the
+  lines are the ones `rocx check` named. Run again, it changes nothing. Not with `--sql` or `--`.
+- **The header** (`Retired.fixed_header`): `device:` in place of `audio:`, `vibrate:` and `local:`
+  (D-177), and `time:` or `flags:` added where moved code imports them, at the path of the package
+  the code came from (`…/packages/forms/main.roc` → `…/packages/time/main.roc`), placed by the
+  alphabet. Not where that name is another package's or the header holds a comment
+  (`Retired.planned` says `Cant`, and the rewrites that need it aren't made).
+- **The rewrites:**
+
+  | Rule | Rewrite |
+  | --- | --- |
+  | `Log.line!` (D-170) | `Log.line!(m)` → `Log.info!(m, {})`, one argument, under the name pf.Log is imported as |
+  | `Server.without_cookie` (D-170) | → `Server.clear_cookie(a, n, Server.cookie_defaults)`, two arguments, where pf.Server is imported |
+  | `HttpResponse` (D-170) | `import pf.HttpResponse` → `import pf.Http` (or gone, where Http is imported), `HttpResponse` → `Http.Response`; not beside an app's own `Http` |
+  | `Html.flag` (D-180) | `Html.flag(n, b)` → `Html.attr(n, b)`; `Html.flag_of(n, \|\| b)` or `(n, on!)` → `Html.attr_of(n, \|\| Html.attr_value(b))` |
+  | `latest!` (D-171) | `latest!(read!)` and `Solid.latest!(read!)` → `read!()` for an accessor named whole; `latest!` out of pf.Solid's exposing list once no bare use is left |
+  | `with_query` (D-171) | `}).with_query("days=7&x=y")` of letters, digits and `-._~` → `with_query([("days", "7"), ("x", "y")])`; `.with_query(Search.text(p))` → `.with_query(p)` |
+  | `Date` (D-176) | `import forms.Date`/`intl.Date` → `import time.Date`, `Date.from_str`, `to_str`, `days`, `from_days`, `parse_iso`, `to_iso`, `to_days`, `is_leap_year` renamed; only where every `Date.` member has a new name or the same, neither old error (`NotDate`, `BadDate`) is named, and no value's method may be the old Date's (`d.to_str()`) |
+  | flags (D-177) | guard's `Flag`, `Flags`, `Flagged` → flags'; `import guard.FlagStore` → `import flags.FeatureFlags`, `FlagStore.` → `FeatureFlags.`; `Guard.feature(` → `FeatureFlags.required(`, `Guard.maintenance(` → `FeatureFlags.maintenance(`, FeatureFlags imported and an unused Guard import dropped |
+  | device (D-177) | `import audio.X`, `vibrate.X`, `local.X` → `import device.X`, and the header |
+  | Stripe's `webhook_at` (D-177) | the field goes |
+  | a provider's ids (D-177) | `client_id_env: e` → `client_id!: \|{}\| Env.var!(e) ?? ""` (D-177's own words), and the secret's, pf.Env imported where it isn't |
+  | `name?={…}` (D-180) | → `name={…}`, where the transpiler stops at it; not for an `aria-*` or enumerated attribute, where a `Bool` isn't what it takes |
+  | `{=…}` (D-169) | → `{…}`, where the transpiler stops at it |
+
+- **No rewrite**, each needing judgment: stores and `Call` (D-171, a different shape);
+  `Search.here` (a hook, called in a component's body); `with_fields` (a record into pairs) and
+  `base_of` (`url_of` adds the query `with_query` gave, which `base_of` left out); `with_query` of
+  the location's query (a hook) or of interpolated text; `OpenApi` and `Calendar` (a package to add
+  and calls to reshape); the program's `logs` (the format becomes the deployment's choice); `on_frame`
+  (a hook); the old `Http` client (the whole request reshaped); `Auth.plugin`'s `key_env` and
+  `apps_env` (a variable other than `APP_SECRET`/`AUTH_APPS` changes what is read); `Ai`'s,
+  `PostHog`'s and `Slack`'s secrets as values (`""` meant "read the variable", which a function
+  returning it doesn't); and the transpiler's `server!(…)`, `<Show>`, `<For>`, `view_with!`,
+  `.key`, `on:frame` and the routes' middleware (each a change of structure). The old CLI words are
+  commands, not code.
+
+**Why.** The moves that are renames are where an upgrade costs most and judgment adds nothing;
+making them where the rule already looks, in the shapes known to be right, keeps the rest in front
+of a person with the message that says what to write. `check` names the problem and its fix in one
+place, and a second run proves nothing is left to rewrite.
+
+**Costs.** A rewrite reads code the way the rules do (by line and name, not by type): a module
+that might use an old `Date` method on a value is left whole, though most such modules could move.
+In a .rocx file it stops at the first markup refusal that has no rewrite (TODO.md). A `FlagStore`
+moved to `FeatureFlags` keeps its code, not its overrides (D-177 says how to copy them); the line it
+prints says so.
+
+**Reversible:** yes: the flag and the `rewrite` field go, and the rules stay.
+
+**Tests.** `roc test rocx-cli/main.roc`: an `expect` for each rewrite, of the real use and of
+look-alikes (an app's own `Log`, `Http`, `Guard`; a name in a string or a comment; another shape),
+of a .rocx file's markup and code, of the header and of a second run. test/check-app.test.mjs: a
+scratch app with one use of every rule that has a rewrite, refused by `rocx check`, rewritten by
+`rocx check --fix` (each file and line said), then checked clean, and a second `--fix` finding
+nothing; and `--fix` with `--sql` refused, a file git ignores and one rocx wrote left alone.

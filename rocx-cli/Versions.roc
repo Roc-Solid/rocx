@@ -314,6 +314,7 @@ Versions := [].{
 				Err(Failed(why)) => return Versions.failed!(why)
 			}
 			_ = Stdout.line!("rocx upgrade: this app uses rocx ${version} (.rocx-version); commit it")
+			_ = Stdout.line!("rocx upgrade: next, rocx check --fix rewrites the app's code that uses what this version removed, where the move is mechanical, and says the rest")
 		}
 		Ok({})
 	}

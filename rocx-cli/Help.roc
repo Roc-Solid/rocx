@@ -34,6 +34,7 @@ Help := [].{
 			title: "Check",
 			entries: [
 				{ usage: "check [dir]", what: "check the app, each problem at its .rocx line" },
+				{ usage: "check --fix [dir]", what: "rewrite what rocx removed where the new form is certain, then check" },
 				{ usage: "check --sql [dir]", what: "check its SQL on its own database engine" },
 				{ usage: "test [dir]", what: "run its tests" },
 				{ usage: "routes [dir]", what: "list its routes and the middleware around each" },
@@ -141,15 +142,17 @@ Help := [].{
 		{
 			name: "check",
 			usage: [
-				"rocx check [dir]",
+				"rocx check [dir] [--fix]",
 				"rocx check --sql [dir] [--engine sqlite|turso] [--verbose] [-- server options…]",
 			],
 			about: [
-				"The app in `dir` (here by default) checked from its sources, never an older build's files: `rocx generate` as `rocx dev` runs it, its hand-written Roc refused where it calls `Html.source_text` (only rocx puts text in a page as markup), then the compiler on the server's program and the browser's, each problem at its `.rocx` line. Exit 1 on an error, 2 on warnings alone. Run it in CI.",
+				"The app in `dir` (here by default) checked from its sources, never an older build's files: `rocx generate` as `rocx dev` runs it, its hand-written Roc refused where it calls `Html.source_text` (only rocx puts text in a page as markup), then the compiler on the server's program and the browser's, each problem at its `.rocx` line. Code from an API rocx has removed is named at its line with what to write instead. Exit 1 on an error, 2 on warnings alone. Run it in CI.",
+				"With --fix, first the moves that are mechanical are made in place, in the app's own `.roc` and `.rocx` files (not `Generated/`, `build/`, `dist/`, `.rocx/`, what rocx wrote, or what git ignores): a renamed import or call (`Log.line!(m)` to `Log.info!(m, {})`, `import forms.Date` to `import time.Date`), a package that moved (the header too: `device:` in place of `audio:`), `name?={…}` to `name={…}`. Each file and line changed is printed, then the app is checked as above, so what needed judgment is still named with what to write. Run it after `rocx upgrade`; run again, it changes nothing.",
 				"With --sql, the app's SQL is checked by its own database engine, and its rows by the compiler: each statement written as a string at a `Db.all!`, `Db.one!` or `Db.run!` is prepared on a scratch database built from the app's migrations (a temporary file for SQLite and Turso; for Postgres, a database made and then dropped on the server `--database-url` names). SQL the engine refuses, parameters that don't match their statement and rows that don't fit their record are said at their lines; exit 1.",
 			],
 			options: [
 				[
+					{ flag: "--fix", what: "rewrite what rocx removed, where the new form is certain, before checking" },
 					{ flag: "--sql", what: "the app's SQL, as above" },
 					{ flag: "--engine E", what: "ask Turso about a SQLite app, or SQLite about a Turso app" },
 					{ flag: "--verbose", what: "list the calls it can't check too (SQL built at run time)" },
@@ -215,7 +218,7 @@ Help := [].{
 			name: "upgrade",
 			usage: ["rocx upgrade [version]"],
 			about: [
-				"Installs a version of rocx (the latest by default) into `~/.rocx` and makes it the default; in an app (a `.rocx-version` here), moves the app onto it: its `.rocx-version` and its `.rocx` link. Every command on an app runs the version the app names, installed first if need be, so a team shares one version through its repository. A rocx from Nix leaves upgrading to Nix.",
+				"Installs a version of rocx (the latest by default) into `~/.rocx` and makes it the default; in an app (a `.rocx-version` here), moves the app onto it: its `.rocx-version` and its `.rocx` link. Every command on an app runs the version the app names, installed first if need be, so a team shares one version through its repository. Then `rocx check --fix` moves the app's code off what the new version removed, where the move is mechanical, and says the rest. A rocx from Nix leaves upgrading to Nix.",
 			],
 			options: [],
 		},

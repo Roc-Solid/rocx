@@ -90,11 +90,7 @@ None known.
     `concurrent-sale` and `concurrent-sale-job` (a sale in one transaction, with its receipt job and
     without) aren't in `site/sqlite-vs-turso.json`, so the docs page doesn't show them: `just
     db-bench`.
-- **From the audit of 2026-11-30 (maintainability), two choices:**
-  - *`rocx check --fix`.* An API change is 80 to 130 files by hand, here and in every app outside.
-    `rocx-cli/Retired.roc` knows the new form for about half its rules (the renames): each could
-    carry its rewrite, and one command apply them. New surface, so a choice: a flag of `check`, or
-    part of `rocx upgrade`.
+- **From the audit of 2026-11-30 (maintainability), one choice:**
   - *Docs for a version.* The docs site is master's, and an app is on a release (`.rocx-version`).
     Stamp the site with the version it documents, or keep a copy for each release under
     `/v/<version>/`; and write a release's notes from what it removed (`Retired.roc`'s new rules,
@@ -287,9 +283,15 @@ None known.
   check it, as `just conformance --record/--check` does for pages.
 - **Seven scanners read Roc source, each skipping strings, comments and brackets its own way**
   (audit): `Transpile.read_code`, `Flow`, `Getters`, `Sql.balanced`, `Routes.quoted_at` and
-  `names_in` (by line, by where `=` and `|` sit), `Header`, `ServerOnly`, and `Retired`'s. One
-  `RocLex` module (tokens with byte ranges and depth; `Flow.Token` is nearly it), the others moved
-  to it one at a time.
+  `names_in` (by line, by where `=` and `|` sit), `Header`, `ServerOnly`, and `Retired`'s
+  (`Text.blank_code` now, which the transpiler's `server!` check reads too). One `RocLex` module
+  (tokens with byte ranges and depth; `Flow.Token` is nearly it), the others moved to it one at a
+  time.
+- **`rocx check --fix` stops in a .rocx file at the first markup refusal it has no rewrite for**
+  (D-190): a `<Show>` or an `aria-pressed?={…}` before a `checked?={…}` leaves that one, and the
+  rules' rewrites in the file's code, for a run after it is moved by hand (and `rocx check` names
+  only that refusal, as the build stops there). A transpiler mode that notes each `?=` and `{=` and
+  reads on would make them all in one run.
 - **`Build.build_dir!` is one effectful function of 587 lines** (`rocx-cli/Build.roc`, 2 `expect`s
   in the file): split it into its steps (collect, transpile, checks across files, routes, the
   browser's copy, write), the pure ones under `expect`.

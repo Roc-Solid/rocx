@@ -36,7 +36,8 @@ right.
 its own, `cli/` (files, commands, a watched tree, a local GET, a WebSocket; its host is Rust,
 `cli/host`). `main.roc` reads the command; `Build.roc` writes an app's generated code;
 `Transpile.roc` is the `.rocx` transpiler; `Routes.roc` turns `routes/` into modules; `Dev.roc`
-is `rocx dev` and `rocx check` (`CheckSql.roc` its `--sql`); `Release.roc`, `Static.roc` and
+is `rocx dev` and `rocx check` (`CheckSql.roc` its `--sql`, `Fix.roc` its `--fix`, which makes
+`Retired.roc`'s rewrites); `Release.roc`, `Static.roc` and
 `Image.roc` are `rocx build`'s three outputs; `Hosts.roc` builds the hosts and finds the compiler.
 In a clone, `rocx self-build` rebuilds `bin/rocx` when its Roc changed, and builds each host for
 the Justfile, the release and the JavaScript (`--host server|web|cli`; `server/build.mjs` runs it):
@@ -210,7 +211,7 @@ post, a `<NoHydration>`'s parts, a page that reads a value outside its markup.
   pages reloaded, and `rocx check --sql`'s checks of the app's SQL. `--android` builds the phone's
   too.
 - **`rocx check`**: the code, then `roc check` of both programs, with every report pointed at its
-  `.rocx` line. It compiles nothing, so a bug only an optimized build meets shows in
+  `.rocx` line (with `--fix`, first the rewrites off removed APIs, D-190). It compiles nothing, so a bug only an optimized build meets shows in
   `rocx build` alone (`just examples-release`).
 - **`rocx build`**: the build to deploy. `dist/server`, built `--opt=speed --specialize=no` on a
   host with the database engine the program names alone, and `dist/static`, with the wasm built
@@ -439,6 +440,7 @@ spike's record, behind D-158, is `spike/one-runtime/REPORT.md` and `MERGE.md`.
 - D-179 The pin moves to `rocx-fixes-8`: two checker fixes that attributes picked by type need
 - D-188 What refuses a removed API goes two releases after it first shipped: each entry says the day it was added
 - D-189 The Rust is formatted by rustfmt, and the lints check it
+- D-190 `rocx check --fix`: the mechanical moves off a removed API, made in place
 
 ### Phones
 

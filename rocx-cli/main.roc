@@ -30,6 +30,7 @@ import Render
 import BuildArgs
 import Term
 import Retired
+import Fix
 
 main! = |args| {
 	words = args
@@ -92,11 +93,31 @@ usage! = |command| {
 
 ## `rocx check …` (the words after `check`): with `--sql` before any `--`, the app's SQL (`CheckSql`,
 ## what follows `--` going to its server); else `-- <command>` alone, the command's reports pointed
-## into .rocx files; else `[dir]`, the app checked from its sources.
+## into .rocx files; else `[dir]`, the app checked from its sources, after `Fix` has rewritten what
+## it can of what is gone with `--fix` (D-190).
 check! : List(Str), Str => Try({}, [Exit(I32)])
 check! = |args, home| {
 	before = BuildArgs.until_dashes(args)
-	if before.contains("--sql") {
+	fix = before.contains("--fix")
+	if fix and (before.contains("--sql") or before.len() < args.len()) {
+		_ = Stderr.line!("rocx check --fix: not with --sql or a command after --; rocx check --fix [dir] rewrites the app's code, then checks it")
+		Err(Exit(2))
+	} else if fix {
+		rest = args.drop_if(|word| word == "--fix")
+		dir = rest.first() ?? "."
+		if Fs.is_dir!(dir) and rest.len() <= 1 {
+			match Fix.app!(dir) {
+				Ok(count) => {
+					_ = Stdout.line!(if (count == 0) "rocx check --fix: nothing to rewrite" else "rocx check --fix: ${count.to_str()} ${if (count == 1) "change" else "changes"}; rocx check says what is left")
+				}
+				Err(Failed(why)) => {
+					_ = Stderr.line!("rocx check --fix: ${why}")
+					return Err(Exit(1))
+				}
+			}
+		}
+		Dev.check_app!(rest, home)
+	} else if before.contains("--sql") {
 		CheckSql.run!(before.drop_if(|word| word == "--sql").concat(args.drop_first(before.len())), home)
 	} else if before.len() < args.len() {
 		if before.is_empty() {

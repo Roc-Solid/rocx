@@ -137,9 +137,10 @@ from a `.env` into the repository either.
   example, the site, `templates/app`, the docs and `agents/`. The private app has its own
   repository, so tell its sessions what moved. Old code should fail `rocx check`, with a message
   that says what to write instead: a rule in `rocx-cli/Retired.roc`, or an entry in its
-  `refusals` for one the transpiler raises, with `since` today's date. An entry goes once two
-  releases newer than the first one it shipped in exist; `just test-rocx` names those due, and
-  you delete each with what raises it.
+  `refusals` for one the transpiler raises, with `since` today's date, and a `rewrite` for
+  `rocx check --fix` when the move is mechanical and certain. An entry goes once two releases
+  newer than the first one it shipped in exist; `just test-rocx` names those due, and you delete
+  each with what raises it.
 - Check what people will see in a real browser, in Gecko as well as Chromium. The maintainer
   browses with a Firefox-based browser, and headless runs miss compositor glitches.
 - Write a browser test once, for both engines: a suite of `eachEngine` (packages/testing's README,

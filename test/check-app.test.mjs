@@ -3,9 +3,9 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join, relative } from "node:path";
+import { basename, dirname, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { roc, rocxBinary } from "../server/build.mjs";
 
@@ -53,8 +53,8 @@ program = App.program({
 	return dir;
 }
 
-const check = (dir) => {
-	const ran = spawnSync(rocxBinary(), ["check", dir], { encoding: "utf8", env: { ...process.env, ROC: compiler, NO_COLOR: "1" } });
+const check = (dir, ...flags) => {
+	const ran = spawnSync(rocxBinary(), ["check", ...flags, dir], { encoding: "utf8", env: { ...process.env, ROC: compiler, NO_COLOR: "1" } });
 	return { code: ran.status, said: `${ran.stdout}${ran.stderr}` };
 };
 
@@ -152,6 +152,171 @@ test("rocx check <dir>: a match arm's value given to a component that reads it o
 		writeFileSync(join(dir, "Panel.rocx"), PANEL.replace("import pf.Solid exposing [untrack!]\n", "").replace("\t\tshown = item\n\t\t<p>{shown}</p>", "\t\t<p>{item}</p>"));
 		const follows = check(dir);
 		assert.equal(follows.code, 0, follows.said);
+	} finally {
+		rmSync(dir, { recursive: true, force: true });
+	}
+});
+
+// D-190: one use of every rule `rocx check --fix` has a rewrite for, as an app on rocx 2026.11.29 had
+// it. `rocx check` names each; `--fix` rewrites them all, the header too; then the app checks clean,
+// and a second `--fix` finds nothing.
+const OLD_MAIN = (packages) => `app [program] { audio: "${packages}/audio/main.roc", auth: "${packages}/auth/main.roc", forms: "${packages}/forms/main.roc", guard: "${packages}/guard/main.roc", pf: platform "PLATFORM", stripe: "${packages}/stripe/main.roc" }
+
+import Generated/App
+import guard.FlagStore
+import audio.AudioPlayer
+import stripe.Stripe
+import Acme
+
+program = App.program({
+	init!: |_started| {
+		Acme.started!({})
+		Ok({})
+	},
+	database: Sqlite("data/acme.db"),
+	plugins: [FlagStore.plugin({}), AudioPlayer.plugin({}), Stripe.plugin({ webhook_at: "/stripe/webhook" })],
+})
+`;
+
+const OLD_ACME = `import pf.Log
+import pf.Server
+import pf.Middleware
+import pf.HttpResponse
+import forms.Date
+import guard.Guard
+import guard.Flag
+import guard.Flags
+import auth.Auth
+
+Acme := [].{
+	started! : {} => {}
+	started! = |{}| Log.line!(Acme.label("2026-12-01"))
+
+	label : Str -> Str
+	label = |text|
+		match Date.from_str(text) {
+			Ok(day) => Date.to_str(day)
+			Err(_) => "not a day"
+		}
+
+	fine : HttpResponse -> Bool
+	fine = |response| response.ok
+
+	signed_out : Server.Response -> Server.Response
+	signed_out = |answer| Server.without_cookie(answer, "acme_session")
+
+	beta_flag : Flag
+	beta_flag = Flag.define("beta", "The beta", Flags.off)
+
+	beta : Middleware({}, {})
+	beta = Guard.feature(Acme.beta_flag, |_| { user: "", groups: [] })
+
+	google = { ..Auth.google, client_id_env: "ACME_GOOGLE_ID" }
+}
+`;
+
+const OLD_WIDGETS = `import pf.Html
+
+Widgets := [].{
+	checkbox : Bool -> Html
+	checkbox = |on| Html.void("input", [Html.attr_literal("type", "checkbox"), Html.flag("checked", on), Html.flag_of("disabled", || !on)])
+}
+`;
+
+const OLD_PAGE = `import pf.Html
+import pf.Endpoint
+import pf.Solid exposing [create_signal!, latest!]
+import ../Widgets
+import ../Generated/Api
+
+view! = |_| {
+	(count!, set_count!) = create_signal!(0.U64)
+	<main>
+		<button on:click={|| set_count!(count!() + 1)} disabled?={count!() > 9}>Clicked {latest!(count!)} times</button>
+		<p>{=count!()}</p>
+		<a href={Endpoint.url_of(Api.get_api_stats({}).with_query("days=7"))}>The week</a>
+		{Widgets.checkbox(Bool.True)}
+	</main>
+}
+`;
+
+const STATS = `import pf.Server
+import pf.Endpoint
+
+get! : { request : Server.Request, params : {}, context : c } => Try(Str, Endpoint.Refusal)
+get! = |_| Ok("7 days")
+`;
+
+test("rocx check --fix <dir>: every rewritable rule rewritten, the header too; then the app checks clean, and again nothing changes (D-190)", { skip }, () => {
+	const dir = app(OLD_PAGE, { "Acme.roc": OLD_ACME, "Widgets.roc": OLD_WIDGETS, "routes/api/stats/+server.roc": STATS });
+	try {
+		const platform = relative(dir, realpathSync(join(repo, "server", "platform", "main.roc")));
+		const packages = relative(dir, realpathSync(join(repo, "packages")));
+		writeFileSync(join(dir, "main.roc"), OLD_MAIN(packages).replace("PLATFORM", platform));
+		// The build stops at the first markup it refuses; past it, Retired names the rest.
+		const before = check(dir);
+		assert.equal(before.code, 1, before.said);
+		assert.match(before.said, /routes\/\+page\.rocx:10:\d+: disabled\?= is gone/);
+		// Paths as rocx prints them, from the directory it runs in: here, from the app's.
+		const here = (said) => said.replaceAll(new RegExp(`\\S*${basename(dir)}/`, "g"), "");
+		const fixed = { ...check(dir, "--fix") };
+		fixed.said = here(fixed.said);
+		assert.equal(fixed.code, 0, fixed.said);
+		for (const line of [
+			/fixed Acme\.roc:13: Log\.line!\(…\) → Log\.info!\(…, \{\}\) \(D-170\)/,
+			/fixed Acme\.roc:4: HttpResponse → Http\.Response \(D-170\)/,
+			/fixed Acme\.roc:5: import forms\.Date → import time\.Date \(D-176\)/,
+			/fixed Acme\.roc:17: Date\.from_str → Date\.from_iso_str \(D-176\)/,
+			/fixed Acme\.roc:26: Server\.without_cookie\(…\) → Server\.clear_cookie/,
+			/fixed Acme\.roc:32: Guard\.feature\(…\) → FeatureFlags\.required\(…\)/,
+			/fixed Acme\.roc:34: client_id_env: … → client_id!: \|\{\}\| Env\.var!\(…\) \?\? "" \(D-177\)/,
+			/fixed Widgets\.roc:5: Html\.flag\(…\) → Html\.attr\(…\) \(D-180\)/,
+			/fixed routes\/\+page\.rocx:10: disabled\?=\{…\} → disabled=\{…\} \(D-180\)/,
+			/fixed routes\/\+page\.rocx:10: latest!\(read!\) → read!\(\) \(D-171\)/,
+			/fixed routes\/\+page\.rocx:11: \{=…\} → \{…\} \(D-169\)/,
+			/fixed routes\/\+page\.rocx:12: with_query\(text\) → with_query\(pairs\) \(D-171\)/,
+			/fixed main\.roc:4: FlagStore → FeatureFlags, in packages\/flags/,
+			/fixed main\.roc:5: import audio\.AudioPlayer → import device\.AudioPlayer \(D-177\)/,
+			/fixed main\.roc:15: Stripe\.plugin's webhook_at goes \(D-177\)/,
+			/fixed main\.roc:1: device: "[^"]*\/packages\/device\/main\.roc" in place of audio/,
+			/fixed main\.roc:1: flags: "[^"]*\/packages\/flags\/main\.roc" added/,
+			/fixed main\.roc:1: time: "[^"]*\/packages\/time\/main\.roc" added/,
+		]) {
+			assert.match(fixed.said, line);
+		}
+		const main = readFileSync(join(dir, "main.roc"), "utf8");
+		assert.match(main.split("\n")[0], /^app \[program\] \{ auth: "[^"]+", device: "[^"]+", flags: "[^"]+", forms: "[^"]+", guard: "[^"]+", pf: platform "[^"]+", stripe: "[^"]+", time: "[^"]+" \}$/);
+		assert.match(main, /plugins: \[FeatureFlags\.plugin\(\{\}\), AudioPlayer\.plugin\(\{\}\), Stripe\.plugin\(\{\}\)\]/);
+		const page = readFileSync(join(dir, "routes", "+page.rocx"), "utf8");
+		assert.match(page, /import pf\.Solid exposing \[create_signal!\]\n/);
+		assert.match(page, /disabled=\{count!\(\) > 9\}>Clicked \{count!\(\)\} times<\/button>\n\t\t<p>\{count!\(\)\}<\/p>/);
+		assert.match(page, /with_query\(\[\("days", "7"\)\]\)/);
+		const after = check(dir);
+		assert.equal(after.code, 0, after.said);
+		const files = ["main.roc", "Acme.roc", "Widgets.roc", "routes/+page.rocx"].map((file) => readFileSync(join(dir, file), "utf8"));
+		const again = check(dir, "--fix");
+		assert.equal(again.code, 0, again.said);
+		assert.match(again.said, /rocx check --fix: nothing to rewrite/);
+		assert.deepEqual(["main.roc", "Acme.roc", "Widgets.roc", "routes/+page.rocx"].map((file) => readFileSync(join(dir, file), "utf8")), files);
+	} finally {
+		rmSync(dir, { recursive: true, force: true });
+	}
+});
+
+test("rocx check --fix: not with --sql or a command; a generated file and one git ignores are left as they are (D-190)", { skip }, () => {
+	const both = spawnSync(rocxBinary(), ["check", "--fix", "--sql", "."], { encoding: "utf8" });
+	assert.equal(both.status, 2);
+	assert.match(both.stderr, /rocx check --fix: not with --sql/);
+	const old = "import pf.Log\n\nsaid! = |{}| Log.line!(\"hi\")\n";
+	const dir = app(PAGE, { "Kept.roc": old, "Ignored.roc": old, "Made.roc": `${old}\n# rocx: generated from Made.rocx: edit that file, not this one. Line N here is line N there.\n`, ".gitignore": "Ignored.roc\n" });
+	try {
+		spawnSync("git", ["init", "-q", dir]);
+		const fixed = check(dir, "--fix");
+		assert.match(fixed.said, /fixed \S*\/Kept\.roc:3: Log\.line!/);
+		assert.doesNotMatch(fixed.said, /fixed \S*\/(Ignored|Made)\.roc/);
+		assert.equal(readFileSync(join(dir, "Kept.roc"), "utf8"), "import pf.Log\n\nsaid! = |{}| Log.info!(\"hi\", {})\n");
+		assert.equal(readFileSync(join(dir, "Ignored.roc"), "utf8"), old);
+		assert.ok(readFileSync(join(dir, "Made.roc"), "utf8").startsWith(old));
 	} finally {
 		rmSync(dir, { recursive: true, force: true });
 	}
