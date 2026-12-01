@@ -1,7 +1,8 @@
 // The same page in a browser (D-063's spike: the phone's .rocx is the web's too): native/phone-hello
 // served by its server (`bin/rocx dev native/phone-hello --port 8095`), in Chromium's headless
-// shell (web/test/browser.mjs), hydrated by web/runtime.js. It taps the counter, waits for the GET's
-// answer, types and sends the POST, and saves web.png; it fails if any of that doesn't show.
+// shell (web/test/browser.mjs), hydrated by the engine (app.wasm and web/engine.js, D-158; by
+// web/runtime.js when web.png was made). It taps the counter, waits for the GET's answer, types
+// and sends the POST, and saves web.png; it fails if any of that doesn't show.
 //
 //   node native/evidence/web-check.mjs [http://127.0.0.1:8095/]
 import { writeFileSync } from "node:fs";

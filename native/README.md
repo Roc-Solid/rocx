@@ -12,12 +12,14 @@ the emulator, with no JavaScript and no WebView, and talks to the app's rocx ser
 typed endpoint calls the browser makes (`Api`, D-037). The same `.rocx` runs unchanged in a
 browser.
 
-Since D-158 (2026-11-29) the engine described below is rocx-engine (`engine/`), the one engine the
-browser, the phones and the server's render all run; `native/core` is rocx-native, the phones'
-renderer and services under it, and iOS has a shell (`native/ios`). The engine's files this report
-names under `native/core/src/` (`hosted.rs`, `engine.rs`, `dom.rs`, `nav.rs`, `live.rs`, `forms.rs`,
-`json.rs`, `url.rs`, `roc.rs`) are in `engine/src/` now; the rest stayed. `spike/one-runtime/` has
-how that came about.
+Since D-158 (2026-11-29) a phone runs rocx-engine (`engine/`), the one engine the browser and the
+server's render run too, so what the engine does (signals, holes, rows, navigation, actions, live
+updates) a phone does as the browser does. Under the engine, `native/core` is rocx-native, the
+phones' own: the native renderer and the phone's services. Under that, each phone has a shell,
+which shows the views and does what only that phone can: Android's (`native/android`) and iOS's
+(`native/ios`, on the simulator). Below, each part says which of the three it is, and "the host" is
+the native library they make together (`libapp.so` on Android), as against the shell's Kotlin or
+UIKit side. `spike/one-runtime/` has how that came about.
 
 ```
 native/phone-hello/routes/+page.rocx
@@ -31,46 +33,58 @@ native/phone-hello/routes/+page.rocx
 
 ## What it is
 
-- **`native/core`** (Rust, no Android code), with the engine now in **`engine/`**: web/platform's 69
-  hosted functions (`engine/src/hosted.rs`), and the reactive engine they drive, a port of
-  `web/runtime.js` without the DOM when this was written, every target's since D-158
-  (`engine/src/engine.rs`): computations, signals, memos and their waits, `<Loading>`, `<Errored>`,
-  a hole's `if` and `match` and its `.map`'s keyed rows (D-070, D-071), contexts, effects and
-  render effects, cleanups, handlers that wait for the
-  server and run again, actions and submissions (`engine/src/engine/submissions.rs`), timers,
-  titles. It builds a document of its own, as the browser builds the DOM (`engine/src/dom.rs`:
-  elements, text, the comment pairs that mark a hole's range, fragments), as it did to follow
-  runtime.js step by step. After each flush the document
-  is projected onto native views and compared with what was sent last (`src/native.rs`), laid out by
-  Taffy (`src/layout.rs`, D-137), and what changed sent as ops. The page's CSS (`src/css.rs`,
-  `src/values.rs`) is resolved as a browser resolves it, for the subset a phone does (below, CSS and
-  layout). An HTTP/1.1 client (`src/http.rs`) asks the server on threads of its own, with a cookie
-  jar (`src/cookies.rs`); navigation (`engine/src/nav.rs`) and live updates (`engine/src/live.rs`)
-  are the engine's, the browser's too (below, Pages, sessions and the server). Images' files
-  (`src/media.rs`) and what a browser does with a page's controls (`src/controls.rs`: a tap's
-  default action, a form's validation and files) are D-139's (below, Controls, media and custom
-  elements' phone halves); an app's page halves' questions and hooks (`src/pages.rs`) are D-141's
-  (below, Page halves); what moves (`src/motion.rs`: CSS animations and transitions, Roc's
-  transition directives, glides, page transitions) and a keyboard's keys are D-142's (below, Motion,
-  keys and presses).
-- **`native/android`**: the Android half in Rust (`src/lib.rs`: `JNI_OnLoad`, `Rocx.start` and
-  `Rocx.send`, the main looper's wake pipe, logcat), and the Kotlin shell (`app/`): one activity, and
-  an applier that walks a batch of ops into Android views (a box is a `Box`, a ViewGroup that puts
-  each child at the frame the host's layout gave it; a block's text a `TextBox`, its styled runs
-  drawn by a `StaticLayout`; every view's CSS paint a `CssPaint`; fields, checkboxes and radios the
-  platform's own; an image an `ImageBox`, a video a `VideoBox`, a select a `SelectBox`; the system's
-  pickers for dates and files; an app's phone halves of its custom elements, `Elements.kt`, and of
-  its page scripts, `Pages.kt`; touches given to what is drawn where they land, `Touches.kt`; the
-  display's frames for what moves, `Frames.kt`; a hardware keyboard's keys, `Keys.kt`; a press's
-  ripple, `Press.kt`).
-  `build.sh` builds an app's APK (with the Kotlin in the app's `android/` folder), or the dev client.
+- **`engine/`** (rocx-engine, D-158), the browser's and the server's render's too: web/platform's 70
+  hosted functions (`engine/src/hosted.rs`), and the reactive engine they drive
+  (`engine/src/engine.rs`): computations, signals, memos and their waits, selectors, `<Loading>`,
+  `<Errored>`, a hole's `if` and `match` and its `.map`'s keyed rows (D-070, D-071; templates,
+  D-084), contexts, effects and render effects, cleanups, handlers that wait for the server and run
+  again, actions and submissions (`engine/src/engine/submissions.rs`), timers, frames, titles. It
+  builds a document of its own (`engine/src/dom.rs`: elements, text, the comment pairs that mark a
+  hole's range, fragments), which `web/engine.js` applies to a browser's DOM and the server writes
+  as HTML. Navigation (`engine/src/nav.rs`) and live updates (`engine/src/live.rs`) are the
+  engine's (below, Pages, sessions and the server). What it can't do itself (a request, a timer,
+  the clock, a tap's default action) it asks of its front end's `Platform`
+  (`engine/src/platform.rs`).
+- **`native/core`** (rocx-native, Rust, no Android code): the phones' half under the engine, and the
+  engine's `Platform` on a phone. Each shell gives it a `Platform` of its own (`src/lib.rs`: wake
+  the main thread, apply a batch, measure text, and what only that phone does), which `Platform::…`
+  means below. After each flush the engine's document is projected onto native views and compared
+  with what was sent last (`src/native.rs`), laid out by Taffy (`src/layout.rs`, D-137), and what
+  changed sent as ops. The page's CSS (`src/css.rs`, `src/values.rs`) is resolved as a browser
+  resolves it, for the subset a phone does (below, CSS and layout). An HTTP/1.1 client
+  (`src/http.rs`, with `src/tls.rs` for HTTPS) asks the server on threads of its own, with a cookie
+  jar (`src/cookies.rs`). Images' files (`src/media.rs`) and what a browser does with a page's
+  controls (`src/controls.rs`: a tap's default action, a form's validation and files) are D-139's
+  (below, Controls, media and custom elements' phone halves); an app's page halves' questions and
+  hooks (`src/pages.rs`) are D-141's (below, Page halves), and the page functions apps commonly
+  register for `Browser.call!` are `src/calls.rs`; what moves on the screen (`src/motion.rs`: CSS
+  animations and transitions, glides, page transitions, Roc's transition directives as the engine
+  starts and ends them) is D-142's (below, Motion, keys and presses); an `<svg>`'s drawing is
+  `src/svg.rs`, and signing in through a browser tab `src/handoff.rs` (D-144).
+- **`native/android`**, Android's shell: its half in Rust (`src/lib.rs`: `JNI_OnLoad`, `Rocx.start`
+  and `Rocx.send`, the main looper's wake pipe, logcat), and the Kotlin shell (`app/`): one
+  activity, and an applier that walks a batch of ops into Android views (a box is a `Box`, a
+  ViewGroup that puts each child at the frame the host's layout gave it; a block's text a `TextBox`,
+  its styled runs drawn by a `StaticLayout`; every view's CSS paint a `CssPaint`; fields, checkboxes
+  and radios the platform's own; an image an `ImageBox`, a video a `VideoBox`, a select a
+  `SelectBox`; the system's pickers for dates and files; an app's phone halves of its custom
+  elements, `Elements.kt`, and of its page scripts, `Pages.kt`; touches given to what is drawn where
+  they land, `Touches.kt`; the display's frames for what moves, `Frames.kt`; a hardware keyboard's
+  keys, `Keys.kt`; a press's ripple, `Press.kt`). `build.sh` builds an app's APK (with the Kotlin in
+  the app's `android/` folder), or the dev client.
 - **`native/android-dev`** and **`rocx dev --android`**: the dev mode (below). The dev client is the
   same shell with the host as `libhost.so` and no app in it; it loads each build `rocx dev` makes.
-- **`native/mac`**: the same engine and ops on the Mac, with a recording renderer: it mounts an app
-  built for `arm64mac`, prints the screen as an outline, and takes taps and typing as steps. It is
-  how the engine was debugged, and the build uses it to say what a phone ignores.
-- **`web/platform/main.roc`** gains two targets, `arm64musl` and `arm64mac`, each the app alone as
-  an archive. Nothing else in `web/` changed; `web/runtime.js` is untouched.
+- **`native/ios`**, iOS's shell, on the simulator (D-158): Rust and objc2, with no Swift
+  (`src/shell.rs`: the process, its `Platform` half, touches and keys; `src/applier.rs`: the same
+  ops as UIKit views; text by CoreText, CSS paint on layers, SVG by Core Graphics). `build.sh`
+  builds it, and `run.sh` runs it with steps.
+- **`native/mac`**: the same engine, rocx-native and ops on the Mac, with a recording renderer: it
+  mounts an app built for `arm64mac`, prints the screen as an outline, and takes taps and typing as
+  steps. It is how the engine was debugged, the build uses it to say what a phone ignores, and the
+  conformance suite runs pages on it (`dom`, `fire:`, `--stdin`).
+- **`web/platform/main.roc`** has two targets for the phones, `arm64musl` and `arm64mac`, each the
+  app alone as an archive. The phones need nothing else of `web/`: the browser's wasm (`web/host`)
+  links the same engine, and `web/engine.js` is the browser's alone.
 - **`native/phone-hello`** (here, not in `examples/`, where every app has a page on the
   docs site): one page with a counter (a signal, a button, a text hole), a value
   read from `GET /api/greeting` through `Api` with `Endpoint.read!` in a memo, shown under
@@ -311,26 +325,27 @@ The user's choice (2026-11-23): native code for the app's Roc, no over-the-air u
 ## How it runs on the phone
 
 - **One thread.** `Rocx.start` (in the activity's `onCreate`), `Rocx.send` (a view's event) and the
-  looper's callback all run on the main thread: the engine, Roc and the applier, as the browser runs
-  the wasm and runtime.js on its main thread. A request or a timer waits on a thread of its own,
-  posts what happened, and writes a byte to a pipe the main `ALooper` watches; the callback drains
-  it and runs `pump` (answers in, a flush, one batch out).
+  looper's callback all run on the main thread: the engine, Roc, rocx-native and the applier, as the
+  browser runs the wasm and `web/engine.js` on its main thread. A request or a timer waits on a
+  thread of its own, posts what happened, and writes a byte to a pipe the main `ALooper` watches;
+  the callback drains it and runs `pump` (answers in, a flush, one batch out).
 - **A read that isn't in yet** (`Endpoint.read!` before the answer, a memo without its first value)
-  ends its computation the way the server's host ends a failed one: the hosted function notes why
-  and `longjmp`s back to the computation's guard (`engine/src/guard.c`). The engine then does
-  what runtime.js does with `NotReady`: the nearest `<Loading>` shows its fallback, and the
-  computation runs again once the answer is in. A handler that waits (`Endpoint.send!`) has its
-  writes dropped and runs again with the answer, so the POST is typed end to end.
-- **Two JNI calls a flush.** The engine projects its document onto views after each flush and sends
-  only what changed, as bytes, to `Rocx.apply`: `CREATE id kind tag`, `SET id key value`,
+  ends its computation: the hosted function notes why and `longjmp`s back to the computation's guard
+  (`engine/src/guard.c`; a browser's is a `try` in the page's JavaScript, as wasm has no `setjmp`).
+  The engine then does what it does in a browser (`roc::Abort::Wait`): the nearest `<Loading>` shows
+  its fallback, and the computation runs again once the answer is in. A handler that waits
+  (`Endpoint.send!`) has its writes dropped and runs again with the answer, so the POST is typed end
+  to end.
+- **Two JNI calls a flush.** rocx-native projects the engine's document onto views after each flush
+  and sends only what changed, as bytes, to `Rocx.apply`: `CREATE id kind tag`, `SET id key value`,
   `CHILDREN id [ids]`, `DESTROY id`, `ROOT id`, `TITLE text` (`native/core/src/native.rs`). Then it
   lays the views out (D-137: Taffy, the text measured by the applier, `Rocx.measure`) and sends
   their frames: `FRAME id x y w h` and, for what scrolls, `EXTENT id w h` (dp). A block of inline
   content is one text view of styled runs; text beside blocks gets an anonymous one (below, CSS and
-  layout). A render with nothing changed since the last is skipped, and one with changes takes
-  again the views of what didn't change (D-154): the very views sent last time, shared rather than
-  copied, so the comparison, Taffy's tree and the frames pass over them, and its cost follows the
-  change, not the page (one text changed on a page of 1,204 views: 0.5 ms, from 2.4–2.9 ms).
+  layout). A render with nothing changed since the last is skipped, and one with changes takes again
+  the views of what didn't change (D-154): the very views sent last time, shared rather than copied,
+  so the comparison, Taffy's tree and the frames pass over them, and its cost follows the change,
+  not the page (one text changed on a page of 1,204 views: 0.5 ms, from 2.4–2.9 ms).
 - **Boxes that only lay out get no view** (D-155, as React Native's view flattening): a `<div>` with
   no paint, no other property, no transform, nothing moving it, no `view-transition-name`, in the
   flow, not a custom element, nothing listening on it and no `:active` rule for it is `flat`. The
@@ -358,9 +373,10 @@ The user's choice (2026-11-23): native code for the app's Roc, no over-the-air u
 
 The app's pages are all in its library; a navigation goes where the browser's would, the same way:
 
-- **Where the app is** (`Router.location!`) is a source: what reads it in markup or a memo runs again
-  when it changes (the generated `Root`'s route memo, a layout's header), and a level that read it
-  once (a component's body) is made anew, as runtime.js's `readOnce` and `remakeRoot` do.
+- **Where the app is** (`Router.location!`) is a source: what reads it in markup or a memo runs
+  again when it changes (the generated `Root`'s route memo, a layout's header), and a level that
+  read it once (a component's body) is made anew (the engine's `nav::read_once` and `remake_root`,
+  the browser's too).
 - **A page is drawn from the app, with no document (D-160).** The first page, and every navigation
   to one of the app's pages (a link, `Router.navigate!`, back), is drawn at once: its reads ask
   their endpoints, in parallel, under `<Loading>`, and the layouts the two pages share are kept. A
@@ -387,7 +403,7 @@ The app's pages are all in its library; a navigation goes where the browser's wo
   their endpoints (1–3 ms on the Mac runner); a page that read the location once is fetched instead.
 - **What navigates**: a tap on an `<a href>` (a text view's link is a run of its own, a
   `ClickableSpan`; a view that is a link, or has a click handler, is tappable whole), `Router.navigate!`
-  once its handler is done, `<Navigate>`, a GET form, a form the runtime doesn't send (its POST's
+  once its handler is done, `<Navigate>`, a GET form, a form the engine doesn't send (its POST's
   answer, redirect followed, is the page), a submission's `x-rocx-redirect` or followed redirect
   (D-117, D-119: what the page kept reads again). A link with a `target` or `download`, another site's,
   `mailto:` and `tel:` open in the system (an Intent); one of the app's paths that the server's
@@ -395,12 +411,12 @@ The app's pages are all in its library; a navigation goes where the browser's wo
   (D-144, below).
 - **History**: an entry a navigation (its target, and where the screen was scrolled as it was left).
   Android's back (the button, the gesture: `OnBackInvokedCallback`, `onBackPressed` before API 33)
-  goes to the entry before and its scroll; at the first, the activity finishes. `use_before_leave!`'s
-  listeners are asked before each navigation and back (`Leave.prevent!`, `Leave.retry!`).
-  `aria-current` is marked on links as runtime.js marks it.
+  goes to the entry before and its scroll; at the first, the activity finishes.
+  `use_before_leave!`'s listeners are asked before each navigation and back (`Leave.prevent!`,
+  `Leave.retry!`). `aria-current` is marked on links by the engine, as in the browser (D-086).
 - **Forms**: a form nothing on the page reads goes as a plain form (`x-rocx-in-place`, D-118), its
-  redirect followed in place; a form the host sent is emptied once it succeeds (D-122), and a plain
-  form's failure is shown around it (D-121). A checkbox or radio is sent as it was tapped. The
+  redirect followed in place; a form the engine sent is emptied once it succeeds (D-122), and a
+  plain form's failure is shown around it (D-121). A checkbox or radio is sent as it was tapped. The
   keyboard's Enter in a form's field submits it.
 - **Sessions**: a cookie jar (`cookies.rs`, RFC 6265's storage model: domain, path, `Expires` and
   `Max-Age`, deletion, `Secure` as browsers have it, sent over `http://localhost` too, the `__Secure-`
@@ -415,11 +431,12 @@ The app's pages are all in its library; a navigation goes where the browser's wo
   unpacks a gzip'd answer.
 - **Live (D-140)**: `listen!` reads an endpoint's server-sent events as they come, its handler run
   for each, and stops when what started it goes (the page left). Channels (`subscribe!`, `say!`,
-  `resync!`) share one stream, `GET /rocx/live?tab=…&c=…`, as runtime.js's `Hub`: its `hello`, the set
-  followed by `subscribe`/`unsubscribe` posts naming it, what is said in one `POST /rocx/live/send` a
-  flush, a dropped stream opened again after a doubling wait (0.5–30 s). Checked: a large app's board
-  heard a post made in a browser tab and read itself again; the checkboxes example's channel
-  resynced, heard what others said, and what the phone said reached them.
+  `resync!`) share one stream, `GET /rocx/live?tab=…&c=…`, as in the browser (`engine/src/live.rs`):
+  its `hello`, the set followed by `subscribe`/`unsubscribe` posts naming it, what is said in one
+  `POST /rocx/live/send` a flush, a dropped stream opened again after a doubling wait (0.5–30 s).
+  Checked: a large app's board heard a post made in a browser tab and read itself again; the
+  checkboxes example's channel resynced, heard what others said, and what the phone said reached
+  them.
 
 ## HTTPS and gzip (D-165)
 
@@ -691,8 +708,8 @@ object Confirm : PageHalf() {
   default action, a held submit's fields not checked again), `after` (once the page's handlers had
   it, before its default action, a bubbling listener), `back` (Android's back, before the app's
   history: true when the half took it, an open menu closed as Escape closes it), `call`
-  (`Browser.call!(name, arg)`, before the shell's `Calls` and the engine's `calls.rs`). The events are
-  the page's (`click`, `submit`, `input`, `change`, `toggle`…) and `pointerdown`, a finger down
+  (`Browser.call!(name, arg)`, before the shell's `Calls` and rocx-native's `calls.rs`). The events
+  are the page's (`click`, `submit`, `input`, `change`, `toggle`…) and `pointerdown`, a finger down
   anywhere on the element under it. The engine asks (`Platform::page`, `Rocx.page`) only about the
   events the halves name: an app with none pays nothing.
 - **The page** (`Page`): `path` and `url` (`location`), `cookie` (`document.cookie`: the app's jar,
@@ -716,7 +733,7 @@ object Confirm : PageHalf() {
 
 ## Motion, keys and presses (D-142)
 
-What moves on a phone moves as it does in a browser, worked out by the host (`native/core/src/
+What moves on a phone moves as it does in a browser, worked out by rocx-native (`native/core/src/
 motion.rs`) and drawn by the applier, with no Roc running for a frame (but `on_frame!`'s handlers):
 
 - **The frame loop.** While anything moves, Kotlin's `Choreographer` asks the host for each frame of
@@ -740,13 +757,14 @@ motion.rs`) and drawn by the applier, with no Roc running for a frame (but `on_f
   (its first paint, which a browser has from the server), not for what `@container` queries change in
   one resolution. A flex link's text takes its link's `color` transition. `transitionend` is told.
 - **Roc's transition directives**: `transition:in`, `transition:out`, `transition={…}` with
-  `Transition`'s values, as runtime.js plays them: a part an `if`/`match` switches away from, or a
-  `.map`'s row, with transitions out stays (inert) until they end; what comes plays in; nested parts
-  play their own. `transition:move` (D-031): what a change of the page's structure moved glides from
-  where it was seen to its place (FLIP, its size too), a keyed one between two lists from the other's
-  place. Not yet: lifting a glider above a box that clips it (runtime.js's `lift`): it is clipped on
-  its way. "Remove animations" (Android's accessibility setting) is `prefers-reduced-motion: reduce`,
-  and none of these play then, as in a browser.
+  `Transition`'s values, as a browser plays them (the engine keeps what goes while its transitions
+  out play, `engine/src/engine/motion.rs`; rocx-native draws them): a part an `if`/`match` switches
+  away from, or a `.map`'s row, with transitions out stays (inert) until they end; what comes plays
+  in; nested parts play their own. `transition:move` (D-031): what a change of the page's structure
+  moved glides from where it was seen to its place (FLIP, its size too), a keyed one between two
+  lists from the other's place. Not yet: lifting a glider above a box that clips it
+  (`web/engine.js`'s `lift`): it is clipped on its way. "Remove animations" (Android's accessibility
+  setting) is `prefers-reduced-motion: reduce`, and none of these play then, as in a browser.
 - **Page transitions** (D-040's view transitions): with `<html data-rocx-transitions>`, a navigation to
   another page pictures the screen first (`SNAPSHOT`), holes where views with a `view-transition-name`
   are (they stay, live), and plays `::view-transition-old(root)`'s animation on the picture and
@@ -793,67 +811,83 @@ All of it in [evidence/](evidence/), made by `evidence/run.sh` and `evidence/web
   Kotlin's library) and `lib/arm64-v8a/libapp.so`, which needs only `libc`, `libm`, `libdl`,
   `liblog` and `libandroid`, exports only JNI, and has no JS engine's symbols; no class uses
   `android.webkit` or JavaScript.
-- `evidence/web.png` and `web-check.mjs`: the same page in Chromium, hydrated by `web/runtime.js`,
-  three taps, the GET, the POST.
+- `evidence/web.png` and `web-check.mjs`: the same page in Chromium, three taps, the GET, the
+  POST; hydrated by `web/runtime.js` when it was made (the engine's wasm and `web/engine.js` since
+  D-158).
 - On the Mac (`native/mac`), against the same server: the screen before and after the GET, taps,
   typing, the POST and its refusal, "Ask again" (`refresh!` reads the server's clock again), and,
   with the server down, `<Errored>`'s fallback with the request's failure and "Again".
-- The spike changed nothing of the web's: `web/runtime.js` is untouched, and `web/platform/main.roc`
-  only gains its two targets. The web platform's tests passed, 46 of 46, when it was built
-  (`evidence/web-tests.txt`, through `/tmp/rocx-gate.sh`), and master's whole gate when it landed.
+- The spike changed nothing of the web's: `web/runtime.js`, the browser's runtime then, was
+  untouched, and `web/platform/main.roc` only gained its two targets. The web platform's tests
+  passed, 46 of 46, when it was built (`evidence/web-tests.txt`, through `/tmp/rocx-gate.sh`), and
+  master's whole gate when it landed.
 - Beyond the screen, two of `web/test/app`'s pages built for the Mac and driven by `native/mac`
   behave as they do in the browser: `effects_app.roc` (an effect's runs and cleanups in order, an
-  interval counting until a hole's `if` hides it, `Browser.call!` and the `listen!` stub failing
-  with why) and `picks_app.roc` (a keyed `.map` keeping and moving its rows on reverse, adding,
-  its fallback when empty, one keyed by position, a hole's `if` and `match`, a context).
+  interval counting until a hole's `if` hides it, `Browser.call!`, and `listen!`, a stub then that
+  failed with why, real since D-140) and `picks_app.roc` (a keyed `.map` keeping and moving its rows
+  on reverse, adding, its fallback when empty, one keyed by position, a hole's `if` and `match`, a
+  context).
 
 ## The hosted functions
 
 All 63 were there when it landed (2026-11-24): 49 when the spike was built, and 14 that master's
 D-040, D-053 and D-054 brought. web/platform has 70 now (`Host.roc`), each written once in
-`engine/src/hosted.rs` for every front end since D-158. 46 do what runtime.js's imports did: `keep!`, `signal_new!`, `signal_get!`,
-`signal_set!`, `memo_new!`, `memo_done!`, `memo_get!`, `refresh!`, `is_pending!`, `fail!`,
-`event_value!`, `boundary!`, `problem!`, `retry!`, `for_new!`, `row_index!`, `row_set!`,
-`row_get!`, `context_value!`, `context_find!`, `context_get!`, `location!` (tracked, D-138),
-`fetch!`, `timeout!`, `interval!`, `clear_timer!`, `now_millis!`, `now_nanos!`, `effect_new!`,
-`effect_options!`, `cleanup!`, `action!`, `submission!`, `submissions!`, `submission_clear!`,
-`submission_drop!`, `submit!`, `title!` (the activity's title), `untrack!`, `read_at!`; what values
-are compared with (`memo_last!`, a memo's last, D-109; `row_last!`, a `.map` row's, D-071;
-`signal_latest!`, a setter's, D-145; and the `same` that `memo_done!` and `row_set!` take); the
-router actions' (D-054: `revalidate!` by URL, as an answer's `x-rocx-revalidate` too,
-`submission_retry!`, and `optimistic_set!`, whose writes a transition holds until the submissions
-sent with them are done). A hole's `if` or `match` (`Html.switched`, as a route's level is) is made
-anew when its case's name changes. The screen uses about half of them; the conformance suite
-(`just conformance`) runs `web/test/app`'s pages on the phone's engine (`native/mac`) and in the
-browser, and compares them.
+`engine/src/hosted.rs`, which the browser, the phones and the server's render all link (D-158), so a
+phone does each as the browser does; what a front end must do for one is a `Platform` method
+(`engine/src/platform.rs`), on a phone rocx-native's with its shell's help. The reactive engine's:
+`keep!`, `signal_new!`, `signal_get!`, `signal_set!`, `memo_new!`, `memo_done!`, `memo_get!`,
+`selector_new!` and `selector_is!` (`create_selector!`, D-083), `refresh!`, `is_pending!`, `fail!`,
+`event_value!`, `boundary!`, `problem!`, `retry!`, `for_new!`, `row_index!`, `row_set!`, `row_get!`,
+`template!` (a `.map`'s rows made as copies of a template, D-084), `context_value!`,
+`context_find!`, `context_get!`, `timeout!`, `interval!`, `clear_timer!`, `frames!` (`on_frame!`,
+D-183), `now_millis!`, `now_nanos!`, `effect_new!`, `effect_options!`, `cleanup!`, `untrack!`,
+`read_at!`, `title!` (on Android, the activity's title); what values are compared with
+(`memo_last!`, a memo's last, D-109; `row_last!`, a `.map` row's, D-071; `signal_latest!`, a
+setter's, D-145; and the `same` that `memo_done!` and `row_set!` take), and `own_writes!` (what
+`update!` reads in a handler: its own writes, not yet applied, D-094). Requests, actions and
+submissions: `fetch!` (an endpoint's read or send), `action!`, `submission!`, `submissions!`,
+`submission_clear!`, `submission_drop!`, `submit!`; the router actions' (D-054: `revalidate!` by
+URL, as an answer's `x-rocx-revalidate` too, `submission_retry!`, and `optimistic_set!`, whose
+writes a transition holds until the submissions sent with them are done); and `guess!` and
+`guess_at!` (`create_optimistic_store!`'s guesses, each held until its own submissions are done,
+D-181). A hole's `if` or `match` (`Html.switched`, as a route's level is) is made anew when its
+case's name changes. The conformance suite (`just conformance`) runs `web/test/app`'s pages on the
+phone (`native/mac`) and in the browser, and compares them.
 
-Navigation's (D-040, as a phone does it since D-138: below): `app!` (the route table: its pages and
+Navigation's (D-040, as a phone does it since D-138: above): `app!` (the route table: its pages and
 the endpoints that take a POST), `location!` (tracked), `navigate!`, `is_routing!` (tracked),
 `before_leave!`, `leave_prevent!` and `leave_retry!`; `flash!` (the flash the page's document came
 with); and `head!` (a `<Meta>`, `<Link>` or `<Style>`: a phone has no `<head>`, so nothing).
 
-Two answer what the browser's do: `request!` (none), `status!` (nothing). `live_publish!` fails as
-the browser's does (the server's). Live updates (D-140): `listen!`, `subscribe!`, `say!` and
-`resync!`, as runtime.js's `listenTo` and `Hub` (below).
+Three do on a phone what they do in a browser: `request!` (none), `status!` (nothing) and
+`live_publish!`, which fails (it is the server's). Live updates (D-140): `listen!`, `subscribe!`,
+`say!` and `resync!`, the engine's `live.rs` (above).
 
-`browser_call!` is queued as the browser's is, and once the handler is done goes to the phone's
-native handler by its name (`Platform::call`; Android's are Kotlin's, `Calls.kt`), else to one of
-the page functions apps commonly register, done on the engine's document with the arguments they
-take in a browser (`calls.rs`, D-138): `focus { selector }`, `click { selector }`, `reveal {
-selector }`, `go { url }` and `replace_query { drop }`. Kotlin's: `clipboard.write` (`{ text }` on
-the clipboard, D-139), `audio.play`
-(packages/device's `Audio.play!`: a MediaPlayer, the sound fetched from the app's server when its URL
-is a path) and `vibrate.pattern` (packages/device's `Vibrate.pattern!`: Android's `Vibrator`, the
-pattern as a waveform; the manifest asks for `VIBRATE`). A name with no handler is logged ("the push
-plugin has no native half on this platform"), as the browser logs an effect no script registered.
-The Mac runner prints each call (`call audio.play {…}`).
+`browser_call!` is queued as in the browser, and once the handler is done goes, on Android, to the
+app's page halves (D-141) and then the shell's native handler by its name (`Platform::call`:
+Android's are Kotlin's, `Calls.kt`; iOS's shell has `clipboard.write` alone so far), else to one of
+the page functions apps commonly register, done by rocx-native on the engine's document with the
+arguments they take in a browser (`calls.rs`, D-138): `focus { selector }`, `click { selector }`,
+`reveal { selector }`, `go { url }`, `replace_query { drop }`, and rocx's own `rocx:focus`
+(`Browser.focus!`). Kotlin's: `clipboard.write` (`{ text }` on the clipboard, D-139), `audio.play`
+(packages/device's `Audio.play!`: a MediaPlayer, the sound fetched from the app's server when its
+URL is a path) and `vibrate.pattern` (packages/device's `Vibrate.pattern!`: Android's `Vibrator`,
+the pattern as a waveform; the manifest asks for `VIBRATE`). A name with no handler is logged ("the
+push plugin has no native half on this platform"), as the browser logs an effect no script
+registered. The Mac runner prints each call (`call audio.play {…}`).
 
-In the markup, what isn't on phones yet is warned of once and ignored: `<NoHydration>` (empty:
-it is the server's, so a layout's `{=Styles.style}` belongs outside one: examples/pomodoro's).
+`browser_ask!` (`Browser.ask!`, D-159) is answered at once: rocx's own `rocx:languages` by
+rocx-native (the system's languages, from the shell, D-164), any other by the shell
+(`Platform::ask`: Android's `Calls.answer`, iOS's `Ios::ask`, each with packages/device's
+`local.get` and `local.set`), else "" and a warning, once a name.
+
+A `<NoHydration>`'s parts are the server's: a phone asks for the page's document in the background
+and fills them from it while the page is still shown (`engine/src/nav.rs`'s `fill_regions`, D-160),
+a moment after the page; an app with no server has them empty.
 
 An `<svg>` is one view (kind `svg`), drawn by the applier's `SvgView` on a canvas from the shapes the
 host makes of it (native/core/src/svg.rs), sent as one property (`svg`, JSON) and sent again when
-any of it changes. The host does the work: `rect` (rounded too), `circle`, `ellipse`, `line`,
+any of it changes. rocx-native does the work: `rect` (rounded too), `circle`, `ellipse`, `line`,
 `polyline` and `polygon` become paths; a path's data is made absolute and plain (`M`, `L`, `C`, `Q`,
 `Z`: `H`/`V` as lines, `S`/`T` with their control points reflected, arcs as cubic curves); `g`,
 `a` and nested `svg`s pass their `transform`s down as one matrix a shape; paint is resolved as SVG
@@ -1101,15 +1135,16 @@ against the old step (kotlinc and R8 over the shell, the halves and Kotlin's lib
    (above) reloads in about a second, on USB and Wi-Fi, each a fresh start; next: the server's
    restart off the reload's path, and the page's APK
    copied again when the dev client is rebuilt while rocx dev runs (it is copied at start).
-8. **Controls** (D-139's left): lazy images, SVG's gradients and patterns, `background-image: url()`, `enhanced:src`'s
-   copies (the document's `srcset`, as runtime.js's `enhancedFrom` reads it), a video's seek bar and
-   fullscreen, `<input type="range">`, `color`, `week`, a `multiple` select (one choice), `<datalist>`,
-   `popover` (D-139's recommendation for menus: light dismiss done natively), drags, accessibility
-   roles beyond the platform's own views, picked files' own names from the photo picker, a glide's lift
-   above what clips it (D-031's `lift`: a card gliding out of a box that clips is cut off), a view
-   transition's named groups' own morph (a named element stays as it is), the Meta key (Android's own:
-   ⌘K reaches no app, Ctrl+K does), and an `<svg>` an `on_frame!` redraws sent whole each frame (one
-   property, D-063's: a chart's glide costs a few ms a frame).
+8. **Controls** (D-139's left): lazy images, SVG's gradients and patterns, `background-image:
+   url()`, `enhanced:src`'s copies (the document's `srcset`, as `web/engine.js`'s `enhancedFrom`
+   reads it), a video's seek bar and fullscreen, `<input type="range">`, `color`, `week`, a
+   `multiple` select (one choice), `<datalist>`, `popover` (D-139's recommendation for menus: light
+   dismiss done natively), drags, accessibility roles beyond the platform's own views, picked files'
+   own names from the photo picker, a glide's lift above what clips it (D-031's `lift`: a card
+   gliding out of a box that clips is cut off), a view transition's named groups' own morph (a named
+   element stays as it is), the Meta key (Android's own: ⌘K reaches no app, Ctrl+K does), and an
+   `<svg>` an `on_frame!` redraws sent whole each frame (one property, D-063's: a chart's glide
+   costs a few ms a frame).
 9. **Typing.** Once, `adb shell input text` typed while the keyboard was still starting gave a
    doubled first letter ("hhello"); with the keyboard up it never did. Whether that is adb and
    Gboard or the applier isn't settled (a plain `EditText` app would tell).

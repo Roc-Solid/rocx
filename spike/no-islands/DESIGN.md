@@ -665,8 +665,8 @@ measured in step 6a, with `<NoHydration>` only if it is too big. Step 0 has land
 - **6c is folded into rocx-83's newcomer docs pass** (2026-11-21). The order is now 6a, then
   rocx-83's landing-page window, then rocx-7d's platform patch, then 6b, then 7, then rocx-83's
   docs pass. That pass rewrites the docs once: accurate to the final model and readable for
-  newcomers ("not verbose, but detailed", the user's bar). It uses §8's list of docs pages and
-  §10. Between 6b and that pass, the prose may still mention islands.
+  newcomers (the maintainer's bar: detailed, without being wordy). It uses §8's list of docs pages
+  and §10. Between 6b and that pass, the prose may still mention islands.
 - **Step 6a landed (2026-11-21).**
   - **What rocx build writes** for route files with `import pf.Html`:
     - `Generated/Root` (both copies);
@@ -729,9 +729,9 @@ measured in step 6a, with `<NoHydration>` only if it is too big. Step 0 has land
   - **Follow-up:** the scoped CSS is inlined in every page (the front page went from 6.1 to
     15.0 KB gzip). The real fix is rocx build writing the styles as a cached file.
   - The report is /tmp/rocx-ds/REPORT.md.
-- **No wasm size budget for now** (the user, 2026-11-21: "drop the limits completely. We first want
-  to provide functionality and worry about bundle size later"). Earlier the same day it was raised
-  from 150 KB to 250 KB brotli for more live chart demos. Size is still reported, and wasm
+- **No wasm size budget for now** (the maintainer, 2026-11-21: no limits at all; functionality comes
+  first, and the bundle's size later). Earlier the same day it was raised from 150 KB to 250 KB
+  brotli for more live chart demos. Size is still reported, and wasm
   splitting is being built behind a flag. After rocx-9a's charts rework (Donut, Scatter, and Bar/Line demos with
   Randomize/Auto), the site is 158.3 KB.
 - **The fork-compiler switch landed (2026-11-21).**

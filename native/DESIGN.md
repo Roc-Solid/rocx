@@ -20,11 +20,11 @@
 
 > A design spike, 2026-11-23, on master at 56221d2. The web stays the
 > primary target; this is background work, and nothing in it may slow the web down or change what
-> a web app writes. The user's direction: "keep Web as primary target and in the background work on
-> getting Android and iOS into a place where they can be usable", the Lynx approach (HTML and CSS
-> rendered as native views), and "no JS, so our own renderer".
+> a web app writes. The maintainer's direction: the web stays the primary target while Android and
+> iOS are brought, in the background, to where they can be used; the Lynx approach (HTML and CSS
+> rendered as native views); and no JavaScript, so a renderer of our own.
 >
-> **The user's answers (2026-11-23).** Build it as a spike in a workspace of its own. For now:
+> **The maintainer's answers (2026-11-23).** Build it as a spike in a workspace of its own. For now:
 > (1) a native Android platform, (2) typesafe communication with the server, the same as the web's,
 > (3) one simple screen, nothing fancier. Android comes first, not iOS. Question 1: CSS and tags a
 > phone can't do only warn and are ignored; never fail the build. Question 2: as recommended (the

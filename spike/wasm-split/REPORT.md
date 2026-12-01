@@ -1,10 +1,10 @@
-# PARKED AGAIN (2026-11-24, the user: "until after Roc 0.1 release"): re-measured on master a1cd824
+# PARKED AGAIN (2026-11-24, the maintainer's call: until after Roc's 0.1 release): re-measured on master a1cd824
 
-The user resumed splitting on 2026-11-24 ("as apps grow it's not feasible to ship the whole app")
-and decided: per page first, built as one graph splitter (route levels as entries, a chunk for each
-set of pages that reach the same code, small chunks merged, at most four files a page), finer
-(`<Lazy>` boundaries) later; the browser's build boxy (`--specialize=no`) for now. A re-measure on
-that day's master then parked it until after Roc 0.1.
+The maintainer resumed splitting on 2026-11-24, as shipping the whole app stops being feasible once
+apps grow, and decided: per page first, built as one graph splitter (route levels as entries, a
+chunk for each set of pages that reach the same code, small chunks merged, at most four files a
+page), finer (`<Lazy>` boundaries) later; the browser's build boxy (`--specialize=no`) for now. A
+re-measure on that day's master then parked it until after Roc 0.1.
 
 **Where it is:** in git, at master's 32ebb26 (the last commit with the spike's code; "The code, in
 history" at the end says what each part was): `split2/` (its scripts; `fix.mjs` has the order they
