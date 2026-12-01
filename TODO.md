@@ -180,11 +180,6 @@ None known.
   stack, and mark function children's top level as view bodies are.
 - **The engine's `hosted` feature is on in every host** (the browser's, the phones', the server's
   since D-158): drop it, its `#[cfg]`s with it (engine/Cargo.toml, `lib.rs`).
-- **Transitions in and out as scroll anchors in Gecko:** a glide's element is no scroll anchor while
-  it glides (engine.js's `unanchor`, D-031's limits), as Gecko measures its anchor with its
-  transform; an element playing a transition in or out (`play`: a `fly`, a `scale`) is still one.
-  Check it with a page scrolled to one that comes while the page changes, and do the same there if
-  the page moves.
 
 ### The server
 

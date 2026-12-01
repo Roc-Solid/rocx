@@ -1,0 +1,42 @@
+import pf.Html
+import pf.Solid exposing [create_signal!]
+import pf.Transition
+
+## Rows that fly in and out, for the test of scroll anchoring (`flights_app.roc`): rows 40 px tall
+## and 60 px apart, each flying 40 px down as it comes and goes, slowly, with an `overflow-anchor`
+## of its own; a block under them that grows, a change of the page below them; and a list whose rows
+## fly in and glide too, pushed down by one that comes above them.
+Flights := [].{
+	view! : {} => Html
+	view! = |{}| {
+		(rows!, set_rows!) = create_signal!(["a", "b", "c", "d", "e", "f", "g", "h"])
+		(next!, set_next!) = create_signal!(0.U64)
+		(below!, set_below!) = create_signal!(0.U64)
+		(both!, set_both!) = create_signal!(["x"])
+		first! = || {
+			set_rows!(["n${next!().to_str()}"].concat(rows!()))
+			set_next!(next!() + 1)
+		}
+		both_first! = || {
+			set_both!(["m${next!().to_str()}"].concat(both!()))
+			set_next!(next!() + 1)
+		}
+		<section class="flights">
+			<button class="first" on:click={first!}>A row first</button>
+			<button class="drop" on:click={|| set_rows!(rows!().drop_first(1))}>Drop the first</button>
+			<button class="grow" on:click={|| set_below!(below!() + 100)}>Grow below</button>
+			<button class="both-first" on:click={both_first!}>A row first, gliding</button>
+			<ul class="rows" style="margin: 60px 0 0; padding: 0; list-style: none">
+				{...rows!().map(|row|
+					<li key={row} style="height: 40px; margin: 0 0 60px; overflow-anchor: auto" transition={Transition.fly({ x: 0.0, y: 40.0 }).ms(1000)}>{row}</li>
+				)}
+			</ul>
+			<div class="below" style:height={"${below!().to_str()}px"}></div>
+			<ul class="both" style="margin: 0; padding: 0; list-style: none">
+				{...both!().map(|row|
+					<li key={row} style="height: 40px" transition:in={Transition.fly({ x: 0.0, y: 40.0 }).ms(1000)} transition:move={Transition.glide}>{row}</li>
+				)}
+			</ul>
+		</section>
+	}
+}

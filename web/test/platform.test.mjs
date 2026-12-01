@@ -72,6 +72,7 @@ if (!skip) {
 		["glides", join(here, "app", "glides_app.roc"), "dev"],
 		["drags", join(here, "app", "drags_app.roc"), "dev"],
 		["fades", join(here, "app", "fades_app.roc"), "dev"],
+		["flights", join(here, "app", "flights_app.roc"), "dev"],
 		["echo-server", join(here, "app", "echo_app.roc"), "dev"],
 		["echo", join(out, "app-client", "echo_app.roc"), "size"],
 		["docs-server", join(here, "app", "docs_app.roc"), "dev"],
@@ -3314,7 +3315,107 @@ window.hydrated = true;
 			await tab.eval("window.letGo()");
 			for (const sent of posted) sent.release();
 			await tab.wait("document.querySelector('.pending').textContent === '0 on their way' && document.getAnimations().length === 0", 3000);
-			assert.equal(await tab.eval(`${beta}.style.overflowAnchor`), "", "and anchors again once its glide is over");
+			// And anchors again once its glide is over: as the glide's `finished` settles, which may come a
+			// frame after it has left document.getAnimations().
+			await tab.wait(`${beta}.style.overflowAnchor === ''`, 2000);
+			assert.deepEqual(tab.errors, []);
+			assert.deepEqual(tab.console, []);
+		} finally {
+			await site.close();
+			rmSync(dir, { recursive: true, force: true });
+		}
+	});
+
+	test("a row flying in or out is no place the browser keeps still either: the page scrolled to a row, the row dropped, its flight out partway, and then a change of the page below leave the page where it was, as do a row that comes, the page scrolled to it as it flies in, partway, and a change below; each anchors again, its own overflow-anchor back, once its flight is over, and one that flies in and glides at once only once both are (Gecko's scroll anchoring followed a flying row's transform, so the page scrolled by however far the row had flown)", async () => {
+		const wasm = readFileSync(join(out, "flights.wasm"));
+		const server = await Engine.load(wasm);
+		const { html } = server.renderToString({ path: "/" });
+		// The rows between two tall blocks, so the page scrolls to them.
+		const page = `<!doctype html><html><head><style>.tall { height: 1500px }</style></head><body><div class="tall"></div><div id="app">${html}</div><div class="tall"></div>
+<script type="module">
+import { Engine } from "/engine.js";
+${HOLD_ANIMATIONS}
+window.runtime = await Engine.load(fetch("/flights.wasm"));
+window.runtime.hydrate(document.getElementById("app"), { strict: true });
+window.hydrated = true;
+</script></body></html>`;
+		const dir = mkdtempSync(join(tmpdir(), "rocx-flights-"));
+		cpSync(join(web, "engine.js"), join(dir, "engine.js"));
+		writeFileSync(join(dir, "flights.wasm"), wasm);
+		const site = await serve(dir, (path) => (path === "/" ? page : null));
+		try {
+			const tab = await browser.page();
+			await tab.goto(`${site.url}/`);
+			await tab.wait("window.hydrated === true", 3000);
+			const { hold, letGo } = transitionsOf(tab);
+			const frames = (n) => tab.eval(`new Promise((resolve) => { let left = ${n}; const next = () => (--left > 0 ? requestAnimationFrame(next) : resolve()); requestAnimationFrame(next); })`);
+			const row = (list, text) => `[...document.querySelectorAll('.${list} li')].find((row) => row.textContent === '${text}')`;
+			// The page's top 2 px above a row, where it is or where it is seen, whichever is higher: the
+			// row is the first thing wholly in sight (60 px of nothing above it), what a browser's scroll
+			// anchoring would keep still as the page changes.
+			const toRow = (text) => tab.eval(`(() => { const row = ${row("rows", text)}; scrollTo(0, Math.min(row.offsetTop, Math.round(row.getBoundingClientRect().top + scrollY)) - 2); })()`);
+			// Clicked where it is, without scrolling to it as a pointer's click would; then 100 px more
+			// below the rows.
+			const click = (name) => tab.eval(`document.querySelector('.${name}').click()`);
+			const growBelow = async () => {
+				const height = await tab.eval("document.querySelector('.below').offsetHeight");
+				await click("grow");
+				await tab.wait(`document.querySelector('.below').offsetHeight === ${height + 100}`, 2000);
+				await frames(2);
+			};
+
+			// The page at row a, then a dropped: it flies out, held where it starts, then partway.
+			await toRow("a");
+			await frames(2);
+			const atA = await tab.eval("scrollY");
+			await hold();
+			await click("drop");
+			await tab.wait(`${row("rows", "a")}.hasAttribute('inert')`, 2000);
+			assert.equal(await tab.eval(`${row("rows", "a")}.getAnimations().length`), 1, "a flies out");
+			await tab.eval("for (const animation of window.held) animation.currentTime = 500");
+			await frames(2);
+			await growBelow();
+			assert.equal(await tab.eval("scrollY"), atA, "the page where it was, a halfway out");
+			assert.equal(await tab.eval(`${row("rows", "a")}.style.overflowAnchor`), "none", "while it flies out");
+			await letGo();
+			await tab.wait(`${row("rows", "a")} === undefined && document.getAnimations().length === 0`, 3000);
+
+			// A row that comes first, held where it starts (40 px below its place), the page scrolled to
+			// it, then its flight in partway.
+			await hold();
+			await click("first");
+			await tab.wait(`${row("rows", "n0")} !== undefined`, 2000);
+			assert.equal(await tab.eval(`${row("rows", "n0")}.getAnimations().length`), 1, "n0 flies in");
+			await toRow("n0");
+			await frames(2);
+			const atN0 = await tab.eval("scrollY");
+			await tab.eval("for (const animation of window.held) animation.currentTime = 500");
+			await frames(2);
+			await growBelow();
+			assert.equal(await tab.eval("scrollY"), atN0, "the page where it was, n0 halfway in");
+			assert.equal(await tab.eval(`${row("rows", "n0")}.style.overflowAnchor`), "none", "while it flies in");
+			// Its own overflow-anchor back once its flight is over: as the animation's `finished` settles,
+			// which may come a frame after it has left document.getAnimations().
+			await letGo();
+			await tab.wait(`document.getAnimations().length === 0 && ${row("rows", "n0")}.style.overflowAnchor === 'auto'`, 3000);
+
+			// A row that flies in and, pushed down by another that comes above it, glides too: no anchor
+			// until both are over, whichever ends first.
+			await hold();
+			await click("both-first");
+			await click("both-first");
+			await tab.wait("document.querySelectorAll('.both li').length === 3", 2000);
+			const m1 = row("both", "m1");
+			assert.deepEqual(await tab.eval(`${m1}.getAnimations().map((animation) => animation.effect.getTiming().duration).sort()`), [1000, 250], "m1 flies in and glides");
+			// Its glide over (and no longer held, or the let go would play it again from its start).
+			await tab.eval(`(() => { const glide = ${m1}.getAnimations().find((animation) => animation.effect.getTiming().duration === 250); glide.finish(); window.held = window.held.filter((animation) => animation !== glide); })()`);
+			await frames(2);
+			assert.equal(await tab.eval(`${m1}.getAnimations().length`), 1, "its glide over");
+			assert.equal(await tab.eval(`${m1}.style.overflowAnchor`), "none", "its flight still playing");
+			// And it anchors again once both are over, its overflow-anchor its stylesheet's.
+			await letGo();
+			await tab.wait(`document.getAnimations().length === 0 && ${m1}.style.overflowAnchor === ''`, 3000);
+			assert.equal(await tab.eval(`getComputedStyle(${m1}).overflowAnchor`), "auto");
 			assert.deepEqual(tab.errors, []);
 			assert.deepEqual(tab.console, []);
 		} finally {

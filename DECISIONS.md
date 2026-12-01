@@ -1649,7 +1649,10 @@ scroll anchor (`overflow-anchor: none`, its own value put back as the glide ends
 Gecko measures its anchor with its transform, so a page anchored on a gliding card scrolled at its
 next change by however far the card had glided, and that change's glides started that far off
 (the site's planner, a refusal dismissed right after it came: the dentist glided in from over
-Monday, where the test then dropped it). Each flush that
+Monday, where the test then dropped it). Nor is an element playing a transition in or out that
+moves it (a `fly`, a `scale`, a `grow`; 2026-12-01), the same mark as a glide's, its own value
+back when the last animation moving it ends: a page scrolled to a row flying 40 px in or out
+scrolled by as far as the row had flown (27 px halfway in, 13 px halfway out). Each flush that
 changes structure while something glides costs two layout reads. A text change alone (a card's
 title growing) moves nothing. **Reversible:** yes.
 

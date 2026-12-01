@@ -1521,6 +1521,12 @@ A mouse keeps the browser's own drag, which carries data and files to other wind
   (`element.animate`, backwards, holding the hidden style). Then it is removed.
 - Rows being put in order pass over the rows leaving. Rows inside a part that is leaving stay until
   it goes.
+- An element whose transition moves it (a `fly`, a `scale`, a `grow`: a hidden style with
+  `translate`, `scale`, `rotate`, `transform`, `offset-*` or a custom property) is no scroll anchor
+  while it plays, as a gliding one isn't ([Moves](#moves-transitionmove-d-031)); one that only fades
+  stays one. Gecko measures its anchor with its transform: a page scrolled to a row flying 40 px in
+  or out scrolled, at its next change, by as far as the row had flown meanwhile (27 px halfway in,
+  13 px halfway out).
 - With `prefers-reduced-motion: reduce`, nothing plays.
 
 ### Moves: `transition:move` (D-031)
@@ -1539,11 +1545,13 @@ An element with a move transition glides to its new place (FLIP):
   box, its transition in doesn't play, and the other, if leaving, goes at once.
 - An element inside another that glides moves with it. A glide playing is stopped, and the next
   starts from where the element is seen.
-- While it glides, an element is no scroll anchor (`overflow-anchor: none`, its own value put back
-  when the glide ends), so the browser keeps something that stands still in place as the page
-  changes. Gecko measures its anchor with its transform: a page anchored on a gliding card
-  scrolled, at its next change, by however far the card had glided meanwhile, and that change's
-  glides started that far off.
+- While it glides, an element is no scroll anchor (`overflow-anchor: none`), so the browser keeps
+  something that stands still in place as the page changes. Its own value (an inline one; a
+  stylesheet's is never touched) is put back when the last animation moving it ends, so one that
+  glides while it flies in anchors again once both have (engine.js's `unanchor`, which
+  [transitions](#transitions) that move an element share). Gecko measures its anchor with its
+  transform: a page anchored on a gliding card scrolled, at its next change, by however far the
+  card had glided meanwhile, and that change's glides started that far off.
 - **Lifting.** One that glides out of a box that scrolls or clips (`overflow` other than `visible`,
   `contain: paint`) into another (a card into another column's scrolling list), where the clipping
   would hide where it was, is lifted for its glide: fixed where it lands, above the page,

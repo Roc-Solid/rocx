@@ -76,6 +76,10 @@ const scrollOf = (key) => {
 	}
 };
 const reducedMotion = () => typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
+/** A transition's hidden style that moves its element as a transform does (`unanchor`): `translate`,
+ * `scale`, `rotate`, `transform`, a motion path's `offset-*`, or a custom property, which may set
+ * any of them. */
+const MOVES = /^(--|translate$|scale$|rotate$|transform$|offset-)/;
 
 /** What hydration found that the server's DOM doesn't match. */
 class Mismatch extends Error {
@@ -282,7 +286,9 @@ export class Engine {
 		/** Each element's glide playing, and how to put back one lifted for its glide. */
 		this.glides = new Map();
 		this.liftedOnes = new Map();
-		/** Each gliding element's own `overflow-anchor` (value and priority), put back as its glide ends. */
+		/** Each element an animation moves (a glide, a transition that translates, scales or rotates it):
+		 * its own `overflow-anchor` (value and priority), put back once the last of them is over, and the
+		 * animations moving it (`unanchor`). */
 		this.anchors = new Map();
 		/** The channels' stream as the tests look at it: its channels, how often it opened. */
 		const engine = this;
@@ -2929,8 +2935,9 @@ export class Engine {
 		if (element.namespaceURI === SVG) fixed.transformBox = "fill-box";
 		const hidden = { ...fixed };
 		for (const [name, value] of spec.h) hidden[name.startsWith("--") ? name : camel(name)] = value;
+		let animation;
 		try {
-			return element.animate([{ ...hidden, offset: 0 }, { ...fixed, offset: 1 }], {
+			animation = element.animate([{ ...hidden, offset: 0 }, { ...fixed, offset: 1 }], {
 				duration: spec.ms,
 				delay: spec.delay,
 				easing: spec.easing || "ease-out",
@@ -2941,6 +2948,9 @@ export class Engine {
 			// An easing the browser doesn't know: no animation, rather than an error.
 			return null;
 		}
+		// One that flies or scales is no scroll anchor while it plays; one that only fades stays one.
+		if (spec.h.some(([name]) => MOVES.test(name))) this.unanchor(element, animation);
+		return animation;
 	}
 
 	/** A part on its way out: each element's transition out played, the part taken away once all are
@@ -2964,48 +2974,55 @@ export class Engine {
 		if (typeof element.animate !== "function") return;
 		const resized = Math.abs(from.width - to.width) >= 0.5 || Math.abs(from.height - to.height) >= 0.5;
 		const lifted = this.crosses(element, from, was, clips) ? this.lift(element, to) : null;
-		this.unanchor(element);
 		try {
 			const animation = element.animate(this.glideFrames(element, from, to, resized, lifted ? { was, clips } : null), { duration: spec.ms ?? 250, delay: spec.delay ?? 0, easing: spec.easing || "ease-out", fill: "backwards" });
 			this.glides.set(element, animation);
+			this.unanchor(element, animation);
 			// Over, or stopped and not followed by another (a batch that stops it to glide it on from where
 			// it is sets the next first): no longer gliding.
 			const over = () => {
 				lifted?.();
-				if (this.glides.get(element) !== animation) return;
-				this.glides.delete(element);
-				this.reanchor(element);
+				if (this.glides.get(element) === animation) this.glides.delete(element);
 			};
 			animation.finished.then(over, over);
 			this.notify("glide", { node: element, dx: from.left - to.left, dy: from.top - to.top, width: from.width / (to.width || 1), height: from.height / (to.height || 1), key, lifted: Boolean(lifted) });
 		} catch {
 			// An easing the browser doesn't know: no glide, rather than an error.
 			lifted?.();
-			this.reanchor(element);
 		}
 	}
 
 	/**
-	 * A gliding element is no scroll anchor (`overflow-anchor: none` while it glides): the browser
-	 * keeps something else still as the page changes. Gecko measures its anchor with its transform,
-	 * so a page anchored on a card that glided scrolled, at its next change of layout, by however far
-	 * the card's glide had gone meanwhile, and the glides that change started were measured across
-	 * that scroll (the site's planner: a refusal dismissed right after it came moved the page and
-	 * set every card gliding from up to 240 px off). Chromium leaves transforms out of it.
+	 * An element `animation` moves (a glide, or a transition in or out that translates, scales or
+	 * rotates it: `play`'s `MOVES`) is no scroll anchor while it plays (`overflow-anchor: none`): the
+	 * browser keeps something that stands still in place as the page changes. Its own
+	 * `overflow-anchor` (an inline value, with its priority; a stylesheet's is never touched) is put
+	 * back once the last animation moving it is over or stopped, so one that glides as it flies in
+	 * anchors again only when both are; a batch that stops a glide to glide on from where the element
+	 * is sets the next one first. Gecko measures its anchor with its transform, so a page anchored on
+	 * one scrolled, at its next change of layout, by however far the animation had moved it meanwhile:
+	 * the site's planner (a refusal dismissed right after it came moved the page and set every card
+	 * gliding from up to 240 px off), or a row flying in or out (as far as it had flown). Chromium
+	 * leaves transforms out of it.
 	 */
-	unanchor(element) {
-		if (!element.style || this.anchors.has(element)) return;
-		this.anchors.set(element, [element.style.getPropertyValue("overflow-anchor"), element.style.getPropertyPriority("overflow-anchor")]);
-		element.style.setProperty("overflow-anchor", "none");
-	}
-
-	/** A glide over: the element's own `overflow-anchor` back (`unanchor`). */
-	reanchor(element) {
-		const own = this.anchors.get(element);
-		if (!own) return;
-		this.anchors.delete(element);
-		if (own[0]) element.style.setProperty("overflow-anchor", own[0], own[1]);
-		else element.style.removeProperty("overflow-anchor");
+	unanchor(element, animation) {
+		if (!element.style) return;
+		let moving = this.anchors.get(element);
+		if (!moving) {
+			moving = { own: [element.style.getPropertyValue("overflow-anchor"), element.style.getPropertyPriority("overflow-anchor")], by: new Set() };
+			this.anchors.set(element, moving);
+			element.style.setProperty("overflow-anchor", "none");
+		}
+		moving.by.add(animation);
+		const over = () => {
+			moving.by.delete(animation);
+			if (moving.by.size) return;
+			this.anchors.delete(element);
+			const [value, priority] = moving.own;
+			if (value) element.style.setProperty("overflow-anchor", value, priority);
+			else element.style.removeProperty("overflow-anchor");
+		};
+		animation.finished.then(over, over);
 	}
 
 	/** A glide's two frames: `translate`, `scale` about the element's
