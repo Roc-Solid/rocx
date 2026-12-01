@@ -519,7 +519,10 @@ just test
   tests are `just test-engine`'s. A server those files start (`server/test/servers.mjs`) that
   doesn't say it listens, or doesn't stop, within 30 s (times `ROCX_TIME_SCALE`) is killed and
   fails its test, and none outlives its file, so a stuck server fails a test rather than hold the
-  run.
+  run. No server a test starts inherits `DATABASE_URL` (`server/build.mjs`'s `start`, which
+  test/e2e and the site's tests use too, leaves it out): a test names a server's database
+  (`--database-url`), so a SQLite app's tests pass with `DATABASE_URL` set as without.
+  `server.test.mjs` gives its app, which is Postgres's, the variable on purpose.
 - `packages/testing/test/` tests that package's helpers against an app it builds; posthog, slack,
   and the guard, flags, push, auth, stripe, ai, video and websocket packages' examples, have tests of their
   own (stripe's against a stand-in for Stripe's API, ai's against one for Anthropic's Messages API,

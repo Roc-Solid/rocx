@@ -83,7 +83,9 @@ const run = `t${Date.now().toString(36)}`;
 async function start(flags = [], executable = app, environment = {}, { debug = true } = {}) {
 	// `ROCX_LOG` unset (empty) unless given: stderr is a pipe, so the log is JSON.
 	// FIXTURE_KEY: the fixture plugin needs it set (`needs: [Env("FIXTURE_KEY")]`).
-	const env = { ...process.env, ROCX_LOG: "", ROCX_TEST_SETTING: SETTING, FIXTURE_KEY: "set", ...environment };
+	// DATABASE_URL: the tests' Postgres, or none, given on purpose: the app is Postgres's
+	// (`database: Postgres`) and reads it where it runs, as these tests check.
+	const env = { ...process.env, DATABASE_URL: database ?? "", ROCX_LOG: "", ROCX_TEST_SETTING: SETTING, FIXTURE_KEY: "set", ...environment };
 	const child = spawn(executable, ["--port", "0", ...(debug ? ["--debug"] : []), "--context-file", join(dir, "context.txt"), ...flags], { stdio: ["ignore", "ignore", "pipe"], env });
 	// servers.mjs: rejects if it exits first, or never says it listens; `stop` resolves with its exit
 	// code (0 for a stop) or the signal that ended it, and fails if it doesn't end in time.

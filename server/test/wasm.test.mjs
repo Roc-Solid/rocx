@@ -51,9 +51,6 @@ function buildModule(out) {
 
 before(async () => {
 	if (skip) return;
-	// The app here is SQLite's, which a Postgres URL in the environment (`just db`'s, CI's
-	// test-server job's) would stop at its start: the servers this file starts inherit it.
-	delete process.env.DATABASE_URL;
 	dir = mkdtempSync(join(tmpdir(), "rocx-wasm-"));
 	syncShared();
 	buildHost();

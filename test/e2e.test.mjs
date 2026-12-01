@@ -273,9 +273,10 @@ describe("an app of components", { skip: appSkip }, () => {
 		buildHost();
 		buildApp(join(dir, "main.roc"), join(dir, "build", "server"), { opt: "speed" });
 		writeFileSync(join(dir, "build", "started.txt"), "e2e");
-		// The app has tables (its migrations, the jobs plugin's): without a database (no DATABASE_URL),
-		// only --debug starts it (D-045's later note), as it does the tests' servers.
-		flags = ["--static", join(client, "static"), "--context-file", join(dir, "build", "started.txt"), ...(process.env.DATABASE_URL ? [] : ["--debug"])];
+		// No database, with DATABASE_URL set or not (`start` doesn't pass it on): the app has tables
+		// (its migrations, the jobs plugin's), so only --debug starts it (D-045's later note), and the
+		// jobs console below says the queue can't be read.
+		flags = ["--static", join(client, "static"), "--context-file", join(dir, "build", "started.txt"), "--debug"];
 		server = await start(join(dir, "build", "server"), flags);
 		servers.push(server);
 

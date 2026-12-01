@@ -165,11 +165,14 @@ export function renderBuildFlags(app, main = renderPlatform()) {
 
 /** Starts a server built on the platform, with `flags`; resolves when it listens: its URL, what it
  * has logged, and how to stop it (SIGTERM; resolves to its exit code). It has this process's
- * environment, DATABASE_URL too (test/e2e's app is Postgres's and reads it): a test file whose app
- * is SQLite's deletes it first, as server/test's cmd and wasm do, or a Postgres URL (`just db`'s,
- * CI's) stops its server at the start. */
+ * environment but its DATABASE_URL, which is the Postgres the tests make their databases in
+ * (`just db`'s, CI's test-server job's), not an app's: a SQLite app given it would refuse to start,
+ * and a Postgres one would use it as its own. Its database is the one its flags name
+ * (`--database-url`), as with packages/testing's `startServer`; without one, a SQLite app opens its
+ * program's file, and a Postgres one has none. */
 export async function start(executable, flags = []) {
-	const child = spawn(executable, ["--port", "0", ...flags], { stdio: ["ignore", "ignore", "pipe"] });
+	const { DATABASE_URL: _tests, ...env } = process.env;
+	const child = spawn(executable, ["--port", "0", ...flags], { stdio: ["ignore", "ignore", "pipe"], env });
 	let said = "";
 	const url = await new Promise((resolve, reject) => {
 		child.stderr.on("data", (chunk) => {

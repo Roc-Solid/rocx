@@ -34,7 +34,7 @@ let server;
 function start(context) {
 	const file = join(dir, `context-${Math.random().toString(36).slice(2)}.txt`);
 	writeFileSync(file, context);
-	const child = spawn(app, ["--port", "0", "--debug", "--context-file", file, "--database-url", `sqlite:${join(dir, `${Math.random().toString(36).slice(2)}.db`)}`], { stdio: ["ignore", "ignore", "pipe"], env: { ...process.env, ROCX_LOG: "" } });
+	const child = spawn(app, ["--port", "0", "--debug", "--context-file", file, "--database-url", `sqlite:${join(dir, `${Math.random().toString(36).slice(2)}.db`)}`], { stdio: ["ignore", "ignore", "pipe"], env: { ...process.env, DATABASE_URL: "", ROCX_LOG: "" } });
 	let logged = "";
 	return new Promise((resolve, reject) => {
 		child.stderr.on("data", (chunk) => {
