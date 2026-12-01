@@ -72,7 +72,7 @@ platform ""
 			routes : List({ method : Str, path : Str, file : Str }),
 		}
 	}
-	exposes [Actor, AesGcm, Blobs, Browser, Channel, Context, Db, Endpoint, Env, Errored, Events, Html, Http, HttpStatusCode, Kv, Leave, Live, Loading, Log, Middleware, Navigate, P256, Plugin, Process, Random, Repeat, Router, Search, Server, Solid, Submission, Submissions, Tcp, Time, Title, Transition, Wasm]
+	exposes [Actor, AesGcm, Blobs, Browser, Channel, Cmd, Context, Db, Endpoint, Env, Errored, Events, File, Html, Http, HttpStatusCode, Kv, Leave, Live, Loading, Log, Middleware, Navigate, P256, Plugin, Process, Random, Repeat, Router, Search, Server, Solid, Submission, Submissions, Tcp, Time, Title, Transition, Wasm]
 	packages {}
 	provides {
 		"roc_actor": actor_for_host!,
@@ -129,6 +129,7 @@ platform ""
 		"roc_host_blob_range": Host.blob_range!,
 		"roc_host_blob_secret": Host.blob_secret!,
 		"roc_host_clear_interval": Host.clear_interval!,
+		"roc_host_cmd_run": Host.cmd_run!,
 		"roc_host_db_begin": Host.db_begin!,
 		"roc_host_db_commit": Host.db_commit!,
 		"roc_host_db_conflicted": Host.db_conflicted!,
@@ -142,6 +143,21 @@ platform ""
 		"roc_host_db_script": Host.db_script!,
 		"roc_host_dev_links": Host.dev_links!,
 		"roc_host_env_var": Host.env_var!,
+		"roc_host_file_copy": Host.file_copy!,
+		"roc_host_file_create_new": Host.file_create_new!,
+		"roc_host_file_delete": Host.file_delete!,
+		"roc_host_file_exists": Host.file_exists!,
+		"roc_host_file_is_dir": Host.file_is_dir!,
+		"roc_host_file_list": Host.file_list!,
+		"roc_host_file_make_dirs": Host.file_make_dirs!,
+		"roc_host_file_modified": Host.file_modified!,
+		"roc_host_file_read": Host.file_read!,
+		"roc_host_file_read_bytes": Host.file_read_bytes!,
+		"roc_host_file_real_path": Host.file_real_path!,
+		"roc_host_file_rename": Host.file_rename!,
+		"roc_host_file_symlink": Host.file_symlink!,
+		"roc_host_file_write_bytes": Host.file_write_bytes!,
+		"roc_host_file_write_file": Host.file_write_file!,
 		"roc_host_http_close": Host.http_close!,
 		"roc_host_http_open": Host.http_open!,
 		"roc_host_http_read": Host.http_read!,
@@ -251,12 +267,14 @@ import AesGcm
 import Blobs
 import Browser
 import Channel
+import Cmd
 import Context
 import Db
 import Endpoint
 import Env
 import Errored
 import Events
+import File
 import Repeat
 import Host
 import Html

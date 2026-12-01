@@ -11729,3 +11729,62 @@ and so `rocx dev`, carries wasmtime (the host's library grows by about half).
 
 **Reversible:** yes: `Wasm` is one module and a host feature; apps that don't import it are built as
 before.
+
+## D-185 A server runs programs and uses files: `Cmd` and `File`
+
+**Status.** Current (2026-12-01).
+
+**Context.** A server app sometimes has to do what only a program on its machine does: compile
+something, convert a document or an image, call `git`. rocx's command-line platform has `Cmd` and
+`File` (cli/platform: rocx itself is written on them); the server platform had neither, so such an
+app needed a second program beside the server, and a way for the two to talk (HTTP, a shared
+directory) and to be deployed together. Roc's own example platforms for servers (basic-webserver)
+give a command and a file system, as their command-line ones do.
+
+**Options.**
+1. Nothing: a server that needs a program has a service beside it that runs it.
+2. `Cmd` and `File` in the server platform, the command-line platform's own: the same names and
+   signatures, so a module written against them compiles on either; what a server must not do left
+   out, and what a server needs (a time limit, a cap on output) added.
+3. A confined variant only: commands and files inside named workspaces under one root, with no path
+   outside it.
+
+**Decision.** 2.
+
+- `File`: `exists!`, `is_dir!`, `modified!`, `read!`, `read_bytes!`, `write!`, `write_bytes!`,
+  `rename!`, `real_path!`, `make_dirs!`, `list!`, `delete!`, `copy!`, `symlink!`, `create_new!`, as
+  the command-line platform's, each run on a blocking thread while the call waits.
+- `Cmd`: `new`, `args`, `arg`, `cwd`, `env`, `stdin`, and `output!`, `merged!`, `status!`, as the
+  command-line platform's; besides, `timeout_ms` (a minute by default, 0: none), after which the
+  command and everything it started (a process group of its own) are killed and its code is 137 with
+  why at the end of its stderr, and `max_output` (16 MiB a stream by default), past which its output
+  is read and dropped, a line saying where it was cut. A command runs on a blocking thread: the call
+  that runs it waits, the server's other calls go on. Its input is what `stdin` gives, never the
+  server's; it gets the server's environment plus the variables given.
+- Left out: `spawn!` and `Child` (a command that outlives the call that started it, which nothing
+  would stop or reap once the call ends), `exec!` (replacing the server), `log` (spawn's).
+  `status!` drops what the command writes, where the command-line platform's passes it to its own
+  output: a server's output is its log.
+- Both are always in the host: no dependency is added (the standard library's processes and files),
+  and an app reaches them only by importing `pf.Cmd` or `pf.File`. They are server-only modules: the
+  browser's copy of an app that reaches them gets the usual warning (rocx-cli/ServerOnly.roc, from
+  the platforms' exposes).
+
+```roc
+checked = Cmd.new("roc").args(["check", "main.roc"]).cwd(dir).timeout_ms(120_000).output!()?
+File.write!("${dir}/notes.txt", checked.stderr)?
+```
+
+**Why.** A program the server runs and the files it reads are part of the app's work; a second
+service only to start programs costs a deployment, a protocol and a place to keep files both reach.
+The command-line platform's API is known and tested, and rocx's own tooling is written on it, so a
+helper module (a build step, a file walk) moves between a server and a script unchanged. Option 3
+puts one policy into the platform; confinement is the app's to choose, and can be a package on top
+of these.
+
+**Costs.** A server app can now do anything its user can on its machine: what it runs and where it
+writes are its code's responsibility, and an app that takes a path or an argument from a request must
+check it (the docs say so). A command's output is held in memory up to its cap, twice for `output!`.
+A command that ignores the process group (one that starts its own session) isn't killed with it.
+
+**Reversible:** yes: two modules; nothing else in the platform uses them.

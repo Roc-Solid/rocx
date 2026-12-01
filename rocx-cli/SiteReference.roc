@@ -235,7 +235,7 @@ SiteReference := [].{
 		{ id: "plugins", name: "Plugins", modules: ["Plugin"] },
 		{ id: "background", name: "Background", modules: ["Process", "Actor", "Live"] },
 		{ id: "crypto", name: "Crypto", modules: ["AesGcm", "P256", "Random"] },
-		{ id: "system", name: "System", modules: ["Env", "Time", "Log", "Tcp"] },
+		{ id: "system", name: "System", modules: ["Env", "Time", "Log", "Tcp", "Cmd", "File"] },
 		{ id: "components", name: "Components and reactivity", modules: ["Solid", "Html", "Repeat", "Loading", "Errored", "Context", "Transition", "Title", "HttpStatusCode", "Browser"] },
 	]
 

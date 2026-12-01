@@ -180,6 +180,61 @@ Host := [].{
 	## it stopped, or this host was built without the `wasm` feature.
 	wasm_respond! : Str, Str, Str, Str, Str, Str, List(U8) => Try({ status : U16, headers : Str, body : List(U8) }, { migrated : Bool, why : Str })
 
+	## Runs a program (`Cmd`, no shell) to its end: in a directory ("" for the server's), with
+	## environment variables added (`NAME=value`), `stdin` as its input. `mode` 0: its stdout and
+	## stderr kept apart (`out`, `err`); 1: both in one pipe, in the order it wrote them (`out`); 2:
+	## neither kept. Killed with what it started after `limit_ms` (0: never), its code then 137;
+	## each output kept to `cap` bytes (0: all), a line saying where it was cut. Its exit code is
+	## 128 plus the signal's number when a signal ended it; an `Err` says why it couldn't start.
+	cmd_run! : Str, List(Str), Str, List(Str), Str, U8, U64, U64 => Try({ code : I32, out : Str, err : Str }, Str)
+
+	## Whether something is at the path (`File`; a symbolic link is followed).
+	file_exists! : Str => Bool
+
+	## Whether the path is a directory.
+	file_is_dir! : Str => Bool
+
+	## The file's modification time in nanoseconds since the epoch; 0 when there is none.
+	file_modified! : Str => U64
+
+	## The file's text.
+	file_read! : Str => Try(Str, Str)
+
+	## The file's bytes.
+	file_read_bytes! : Str => Try(List(U8), Str)
+
+	## Writes the file, its directory made first.
+	file_write_file! : Str, Str => Try({}, Str)
+
+	## Writes the file's bytes, its directory made first.
+	file_write_bytes! : Str, List(U8) => Try({}, Str)
+
+	## Makes the file with this text, only if nothing is there (`O_EXCL`): `True` when it made it,
+	## `False` when something was there already.
+	file_create_new! : Str, Str => Try(Bool, Str)
+
+	## Renames a file or directory (atomically, on one file system).
+	file_rename! : Str, Str => Try({}, Str)
+
+	## The path with every symbolic link resolved, absolute.
+	file_real_path! : Str => Try(Str, Str)
+
+	## The directory and every one above it that is missing.
+	file_make_dirs! : Str => Try({}, Str)
+
+	## A directory's entries, their names alone, sorted by their bytes.
+	file_list! : Str => Try(List(Str), Str)
+
+	## Deletes a file, or a directory and everything in it; nothing when there is nothing there.
+	file_delete! : Str => Try({}, Str)
+
+	## Copies a file, or a directory and everything in it, to `to` (made, with what it is in).
+	file_copy! : Str, Str => Try({}, Str)
+
+	## Makes `link` a symbolic link to `target` (as given), in place of a link or a file there
+	## (never a directory): made beside it and renamed into place.
+	file_symlink! : Str, Str => Try({}, Str)
+
 	## Migrates a data directory for a module (`Wasm.migrate!`): its module, its directory, the URLs
 	## it may fetch. `Err` says why it couldn't.
 	wasm_migrate! : Str, Str, Str => Try({}, Str)

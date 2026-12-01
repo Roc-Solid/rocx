@@ -49,7 +49,9 @@ The Rust host (`host/src/`):
 | `preempt.rs` | The watchdog that cuts off Roc that runs past its deadline without ever waiting (D-057). |
 | `hosted.rs` | Every hosted function `platform/Host.roc` declares, and how a call waits on a future (`wait`). |
 | `render.rs` | Renders a page of components with the one engine (`engine/`, rocx-engine's server mode, `engine/src/server.rs`, which writes the HTML and the document): hands it the server's Roc (`HOOKS`) and a platform per render that answers a page's endpoint reads in-process; `Host.fetch!` and `<Navigate>`'s redirect. The engine's `hosted.rs` is the server's symbols for web/platform's part of `Host.roc` (signals, memos, rows, contexts…). |
+| `disk.rs` | `File`: files read and written, as the command-line platform's (cli/host), on a blocking thread (D-185). |
 | `db/` | The database: `mod.rs` (the shared interface), `postgres.rs`, `sqlite.rs`, `turso.rs`, and `check.rs` (`--describe-sql`, D-058). |
+| `commands.rs` | `Cmd`: a program run to its end on a blocking thread, in a process group of its own, killed with what it started when its time is up, its output kept to a cap (D-185). |
 | `client.rs` | `Http`: requests to other servers, kept-alive connections, redirects, and the body of a `Forward`. |
 | `proxy.rs` | Which proxy an outgoing request takes. |
 | `tls.rs` | The rustls configuration every outgoing TLS connection uses. |
@@ -1153,6 +1155,51 @@ module's memory trap the instance.
 | `http_take` | `(ptr: i32)` | The kept body, into the module's memory |
 
 The smallest module that keeps it is `server/test/wasm/module`; `server/test/wasm.test.mjs` runs it.
+
+## Programs and files: `Cmd` and `File` (D-185)
+
+A server runs a program on its machine with `Cmd`, and reads and writes files with `File`: the
+command-line platform's two modules (cli/platform), with the same names and signatures, so a module
+written against them compiles on either.
+
+```roc
+import pf.Cmd
+import pf.File
+
+checked = Cmd.new("roc").args(["check", "main.roc"]).cwd(dir).timeout_ms(120_000).output!()?
+if checked.code != 0 {
+    File.write!("${dir}/errors.txt", checked.stderr)?
+}
+```
+
+| `Cmd` | |
+| --- | --- |
+| `new`, `args`, `arg`, `cwd`, `env`, `stdin` | The program (no shell: its arguments go to it as they are), its directory ("" for the server's), a variable added to the server's environment, its input (none by default, never the server's) |
+| `timeout_ms` | How long it may run: a minute by default, 0 for no limit. When the time is up it is killed with everything it started (a process group of its own), its code 137 and why at the end of its stderr. The server's only |
+| `max_output` | How much of each output is kept: 16 MiB by default, 0 for all. The rest is read and dropped, a line at the end saying where it was cut. The server's only |
+| `output!` | Its exit code (128 plus the signal's number when a signal ended it), its stdout and its stderr; `CantStart` when it couldn't be started |
+| `merged!` | Its code, and its stdout and stderr as one text in the order it wrote them |
+| `status!` | Its code alone; what it writes is dropped (the server's own output is its log) |
+
+`File` has `exists!`, `is_dir!`, `modified!` (nanoseconds since the epoch, 0 for nothing there),
+`read!`, `read_bytes!`, `write!` and `write_bytes!` (the directory made first), `rename!`,
+`real_path!`, `make_dirs!`, `list!` (the names, sorted), `delete!` (a file, or a directory and
+everything in it; nothing there is fine), `copy!` (a file or a directory), `symlink!` (made beside
+and renamed into place, never over a directory) and `create_new!` (only if nothing is there, in one
+step: a lock), each with the command-line platform's errors (`CantRead`, `CantWrite`, …).
+
+- **A call waits, the server doesn't.** A command and a file operation run on a blocking thread;
+  the call that asked waits for them, and the server's other calls go on meanwhile.
+- **Nothing confines them.** A path is relative to the directory the server started in, or
+  absolute, and reaches whatever the server's user may; a command can do whatever that user can,
+  with the server's environment (its secrets too). An app that takes a path, a program or an
+  argument from a request must check it first; one that wants a confined area writes it on top
+  (a directory of its own, names it checks).
+- **Not on the server:** `spawn!` and `Child` (a command outliving the call that started it),
+  `exec!` (the server replaced), `log`. A command that starts a session of its own escapes its
+  process group, and so the kill at its time limit.
+- **Server-only.** The browser's copy of an app that reaches `pf.Cmd` or `pf.File` gets the usual
+  warning, as for `pf.Db`.
 
 ## Every so often, and as it stops: `Process` (D-151)
 

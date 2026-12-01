@@ -1810,3 +1810,151 @@ pub extern "C" fn roc_host_blob_keys(root: RocStr, prefix: RocStr) -> HostBlobKe
         Err(why) => HostBlobKeysResult { payload: HostBlobKeysResultPayload { err: ManuallyDrop::new(roc_str(&why)) }, tag: HostBlobKeysResultTag::Err },
     }
 }
+
+// ---- Programs and files (`Cmd`, `File`, D-185) ----
+//
+// The command-line platform's two modules, on the server: a program run to its end on a blocking
+// thread, with a time limit and a cap on what is kept of its output (commands.rs); files read and
+// written on one (disk.rs). The call waits; the server's other calls go on.
+
+#[unsafe(no_mangle)]
+pub extern "C" fn roc_host_cmd_run(
+    program: RocStr,
+    args: RocList<RocStr>,
+    cwd: RocStr,
+    vars: RocList<RocStr>,
+    input: RocStr,
+    mode: u8,
+    limit_ms: u64,
+    cap: u64,
+) -> crate::abi::HostCmdRunResult {
+    let _host = preempt::host();
+    use crate::abi::{AnonStruct4789a1b2f954e45c as Ran, HostCmdRunResult, HostCmdRunResultPayload, HostCmdRunResultTag};
+    let strings = |list: RocList<RocStr>| -> Vec<String> {
+        let owned = list.as_slice().iter().map(|each| each.as_str().to_owned()).collect();
+        unsafe { crate::abi::decref_list_of_str(list, &roc::host()) };
+        owned
+    };
+    let asked = crate::commands::Asked { program: taken(program), args: strings(args), cwd: taken(cwd), vars: strings(vars), input: taken(input), mode, limit_ms, cap };
+    match blocking(move || crate::commands::run(asked).map_err(|error| error.to_string())) {
+        Ok(ran) => HostCmdRunResult { payload: HostCmdRunResultPayload { ok: ManuallyDrop::new(Ran { err: roc_str(&ran.err), out: roc_str(&ran.out), code: ran.code }) }, tag: HostCmdRunResultTag::Ok },
+        Err(why) => HostCmdRunResult { payload: HostCmdRunResultPayload { err: ManuallyDrop::new(roc_str(&why)) }, tag: HostCmdRunResultTag::Err },
+    }
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn roc_host_file_exists(path: RocStr) -> bool {
+    let _host = preempt::host();
+    let path = taken(path);
+    blocking(move || Ok(crate::disk::exists(&path))).unwrap_or(false)
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn roc_host_file_is_dir(path: RocStr) -> bool {
+    let _host = preempt::host();
+    let path = taken(path);
+    blocking(move || Ok(crate::disk::is_dir(&path))).unwrap_or(false)
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn roc_host_file_modified(path: RocStr) -> u64 {
+    let _host = preempt::host();
+    let path = taken(path);
+    blocking(move || Ok(crate::disk::modified(&path))).unwrap_or(0)
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn roc_host_file_read(path: RocStr) -> TextResult {
+    let _host = preempt::host();
+    let path = taken(path);
+    text_or_error(blocking(move || crate::disk::read(&path)))
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn roc_host_file_read_bytes(path: RocStr) -> BytesResult {
+    let _host = preempt::host();
+    let path = taken(path);
+    bytes_or_error(blocking(move || crate::disk::read_bytes(&path)))
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn roc_host_file_write_file(path: RocStr, text: RocStr) -> HostDbScriptResult {
+    let _host = preempt::host();
+    let (path, text) = (taken(path), taken(text));
+    done(blocking(move || crate::disk::write(&path, text.as_bytes())))
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn roc_host_file_write_bytes(path: RocStr, bytes: RocListWith<u8, false>) -> HostDbScriptResult {
+    let _host = preempt::host();
+    let path = taken(path);
+    let owned = taken_bytes(bytes);
+    done(blocking(move || crate::disk::write(&path, &owned)))
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn roc_host_file_create_new(path: RocStr, text: RocStr) -> crate::abi::HostFileCreateNewResult {
+    let _host = preempt::host();
+    use crate::abi::{HostFileCreateNewResult, HostFileCreateNewResultPayload, HostFileCreateNewResultTag};
+    let (path, text) = (taken(path), taken(text));
+    match blocking(move || crate::disk::create_new(&path, &text)) {
+        Ok(made) => HostFileCreateNewResult { payload: HostFileCreateNewResultPayload { ok: ManuallyDrop::new(made) }, tag: HostFileCreateNewResultTag::Ok },
+        Err(why) => HostFileCreateNewResult { payload: HostFileCreateNewResultPayload { err: ManuallyDrop::new(roc_str(&why)) }, tag: HostFileCreateNewResultTag::Err },
+    }
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn roc_host_file_rename(from: RocStr, to: RocStr) -> HostDbScriptResult {
+    let _host = preempt::host();
+    let (from, to) = (taken(from), taken(to));
+    done(blocking(move || crate::disk::rename(&from, &to)))
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn roc_host_file_real_path(path: RocStr) -> TextResult {
+    let _host = preempt::host();
+    let path = taken(path);
+    text_or_error(blocking(move || crate::disk::real_path(&path)))
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn roc_host_file_make_dirs(path: RocStr) -> HostDbScriptResult {
+    let _host = preempt::host();
+    let path = taken(path);
+    done(blocking(move || crate::disk::make_dirs(&path)))
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn roc_host_file_list(path: RocStr) -> HostBlobKeysResult {
+    let _host = preempt::host();
+    let path = taken(path);
+    match blocking(move || crate::disk::list(&path)) {
+        Ok(names) => {
+            let host = roc::host();
+            let listed: Vec<RocStr> = names.iter().map(|name| roc_str(name)).collect();
+            HostBlobKeysResult { payload: HostBlobKeysResultPayload { ok: ManuallyDrop::new(unsafe { RocList::from_slice(&listed, &host) }) }, tag: HostBlobKeysResultTag::Ok }
+        }
+        Err(why) => HostBlobKeysResult { payload: HostBlobKeysResultPayload { err: ManuallyDrop::new(roc_str(&why)) }, tag: HostBlobKeysResultTag::Err },
+    }
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn roc_host_file_delete(path: RocStr) -> HostDbScriptResult {
+    let _host = preempt::host();
+    let path = taken(path);
+    done(blocking(move || crate::disk::delete(&path)))
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn roc_host_file_copy(from: RocStr, to: RocStr) -> HostDbScriptResult {
+    let _host = preempt::host();
+    let (from, to) = (taken(from), taken(to));
+    done(blocking(move || crate::disk::copy(&from, &to)))
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn roc_host_file_symlink(target: RocStr, link: RocStr) -> HostDbScriptResult {
+    let _host = preempt::host();
+    let (target, link) = (taken(target), taken(link));
+    done(blocking(move || crate::disk::symlink(&target, &link)))
+}
