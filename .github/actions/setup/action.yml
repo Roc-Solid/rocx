@@ -19,10 +19,26 @@ runs:
       with:
         node-version: 24
 
+    # just's release archive, into a file (never piped into tar), each try again on any error, an
+    # HTTP one too (GitHub's downloads have answered with a 618), waiting 1, 2, 4, 8 and 16 s; then
+    # checked against its SHA-256 (just's SHA256SUMS), so a broken download fails here, saying so.
     - name: just
       shell: bash
       run: |
-        curl -fsSL https://just.systems/install.sh | bash -s -- --tag 1.59.0 --to "$HOME/.local/bin"
+        version=1.59.0
+        case "$(uname -s)-$(uname -m)" in
+          Linux-aarch64) target=aarch64-unknown-linux-musl sha=23871b1702bfd550fb5f901778fd4290ecf2ee034a45a889fbe96d89b188086d ;;
+          Linux-x86_64) target=x86_64-unknown-linux-musl sha=409044617b6f06517c1035e55ca38c8c856ff8b650e41bc2aa1ef82d5903a23e ;;
+          Darwin-arm64) target=aarch64-apple-darwin sha=6574cea774ed4cae12e24b6aa11857de33e80dab4667cf628fd5840df96a2a9d ;;
+          Darwin-x86_64) target=x86_64-apple-darwin sha=036ead9df9bc31dbae9934ae3b4236ed124d0bafcffd33439460ae084d5c9cb7 ;;
+          *) echo "::error::No just pinned for $(uname -s) $(uname -m)"; exit 1 ;;
+        esac
+        archive="$RUNNER_TEMP/just.tar.gz"
+        curl --retry 5 --retry-all-errors --connect-timeout 30 --fail --location --silent --show-error -o "$archive" "https://github.com/casey/just/releases/download/$version/just-$version-$target.tar.gz"
+        echo "$sha  $archive" | shasum -a 256 -c -
+        mkdir -p "$HOME/.local/bin"
+        tar -xzf "$archive" -C "$HOME/.local/bin" just
+        "$HOME/.local/bin/just" --version
         echo "$HOME/.local/bin" >> "$GITHUB_PATH"
 
     # What the Justfile pins: Rust's version, and a key for Zig, the nightly and the glue spec.
@@ -66,10 +82,19 @@ runs:
         shared-key: hosts
         save-if: ${{ github.ref == 'refs/heads/master' }}
 
+    # Tried three times: npm, apt (--with-deps) and Playwright's own downloads each retry a little,
+    # and a network error in any of them would lose the job. Playwright marks a browser installed
+    # only once all of it is there, so the next try downloads what the last one didn't finish.
     - name: Browsers
       if: inputs.browsers == 'true'
       shell: bash
-      run: npx -y playwright@1.65.1 install --with-deps --only-shell chromium firefox
+      run: |
+        for attempt in 1 2 3; do
+          if npx -y playwright@1.65.1 install --with-deps --only-shell chromium firefox; then exit 0; fi
+          echo "::warning::Installing the browsers failed (try $attempt of 3)"
+          sleep $((attempt * 10))
+        done
+        exit 1
 
     # bin/rocx and the CLI platform's host it is linked with (cli/platform/targets/), cached: building
     # them is most of `just setup` (cargo, then `roc build --opt=speed rocx-cli/main.roc`, nearly four

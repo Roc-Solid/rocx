@@ -38,6 +38,12 @@ roc_fork_sha256_linux_x86_64 := "657355005efef6e52ee6c411f97b05f3a68cdbeb7536db4
 # Variables are worked out when a recipe uses them: `just setup` needs no compiler yet.
 set lazy
 
+# How the recipes download: into a file (never piped into tar or python), each try again on any
+# error, an HTTP one too (GitHub's downloads have answered with a 618), waiting 1, 2, 4, 8 and 16 s.
+# What comes is checked (a SHA-256, or the archive read whole) before it is unpacked, so a broken
+# download fails saying so.
+curl := "curl --retry 5 --retry-all-errors --connect-timeout 30 --fail --location --silent --show-error"
+
 roc := if path_exists(".tools/roc-active") == "true" { ".tools/roc-active" } else if env("ROC", "") != "" { env("ROC") } else { error("no Roc compiler: run `just setup` (or set ROC)") }
 # Zig: the system's, on PATH (e.g. from Nix), when it is zig_version; else the one in .tools.
 zig := if `zig version 2>/dev/null || true` == zig_version { "zig" } else { justfile_directory() / ".tools/zig/zig" }
@@ -69,23 +75,35 @@ setup:
         echo "Zig {{ zig_version }}: the system's, $(command -v zig)"
     elif [ ! -x .tools/zig/zig ]; then
         mkdir -p .tools/download .tools/zig
-        curl -fsSL -o .tools/download/zig.tar.xz "https://ziglang.org/download/{{ zig_version }}/zig-$zig_os-{{ zig_version }}.tar.xz"
-        expected=$(curl -fsSL https://ziglang.org/download/index.json | python3 -I -c "import json, sys; print(json.load(sys.stdin)['{{ zig_version }}']['$zig_os']['shasum'])")
+        {{ curl }} -o .tools/download/zig.tar.xz "https://ziglang.org/download/{{ zig_version }}/zig-$zig_os-{{ zig_version }}.tar.xz"
+        {{ curl }} -o .tools/download/zig.json https://ziglang.org/download/index.json
+        expected=$(python3 -I -c "import json, sys; print(json.load(open(sys.argv[1]))['{{ zig_version }}']['$zig_os']['shasum'])" .tools/download/zig.json)
         echo "$expected  .tools/download/zig.tar.xz" | shasum -a 256 -c -
         tar -xJf .tools/download/zig.tar.xz -C .tools/zig --strip-components 1
     fi
     if ! ls .tools/roc/roc_nightly-*/roc >/dev/null 2>&1; then
         mkdir -p .tools/download .tools/roc
         nightly={{ roc_nightly }}
-        curl -fsSL -o .tools/download/roc.tar.gz "https://github.com/roc-lang/nightlies/releases/download/$nightly/roc_nightly-$roc_os-${nightly#nightly-}.tar.gz"
+        {{ curl }} -o .tools/download/roc.tar.gz "https://github.com/roc-lang/nightlies/releases/download/$nightly/roc_nightly-$roc_os-${nightly#nightly-}.tar.gz"
+        # No SHA-256 is pinned for the nightly: read the archive whole first, so a broken one fails here.
+        gzip -t .tools/download/roc.tar.gz
         tar -xzf .tools/download/roc.tar.gz -C .tools/roc
     fi
     if [ ! -f .tools/glue/src/ZigGlue.roc ]; then
-        rm -rf .tools/roc-src
-        git clone -q --depth 1 --filter=blob:none --sparse https://github.com/roc-lang/roc.git .tools/roc-src
-        git -C .tools/roc-src sparse-checkout set src/glue
-        git -C .tools/roc-src fetch -q --depth 1 origin {{ roc_commit }}
-        git -C .tools/roc-src checkout -q {{ roc_commit }}
+        # The glue spec, from upstream's commit: git's clone and fetch don't retry, so the whole
+        # step is tried again (three times, after 5 and 10 s).
+        glue_spec() {
+            rm -rf .tools/roc-src
+            git clone -q --depth 1 --filter=blob:none --sparse https://github.com/roc-lang/roc.git .tools/roc-src &&
+                git -C .tools/roc-src sparse-checkout set src/glue &&
+                git -C .tools/roc-src fetch -q --depth 1 origin {{ roc_commit }} &&
+                git -C .tools/roc-src checkout -q {{ roc_commit }}
+        }
+        for attempt in 1 2 3; do
+            if glue_spec; then break; fi
+            if [ "$attempt" = 3 ]; then echo "The glue spec (roc-lang/roc at {{ roc_commit }}) couldn't be fetched" >&2; exit 1; fi
+            sleep $((attempt * 5))
+        done
         mkdir -p .tools/glue
         cp -R .tools/roc-src/src/glue/src .tools/roc-src/src/glue/platform .tools/glue/
         rm -rf .tools/roc-src
@@ -112,8 +130,9 @@ setup:
         fi
     elif [ ! -x .tools/rust/cargo/bin/cargo ]; then
         mkdir -p .tools/download
-        curl -fsSL -o .tools/download/rustup-init "https://static.rust-lang.org/rustup/dist/$rust_os/rustup-init"
-        echo "$(curl -fsSL "https://static.rust-lang.org/rustup/dist/$rust_os/rustup-init.sha256" | cut -d' ' -f1)  .tools/download/rustup-init" | shasum -a 256 -c -
+        {{ curl }} -o .tools/download/rustup-init "https://static.rust-lang.org/rustup/dist/$rust_os/rustup-init"
+        {{ curl }} -o .tools/download/rustup-init.sha256 "https://static.rust-lang.org/rustup/dist/$rust_os/rustup-init.sha256"
+        echo "$(cut -d' ' -f1 .tools/download/rustup-init.sha256)  .tools/download/rustup-init" | shasum -a 256 -c -
         chmod +x .tools/download/rustup-init
         RUSTUP_HOME="$PWD/.tools/rust/rustup" CARGO_HOME="$PWD/.tools/rust/cargo" .tools/download/rustup-init -y --no-modify-path --profile minimal --default-toolchain {{ rust_version }} --target wasm32-unknown-unknown
     fi
@@ -133,8 +152,8 @@ setup:
         fi
         mkdir -p .tools/download/roc-fork
         release="roc-fork-${commit:0:10}"
-        if ! curl -fsSL -o .tools/download/roc-fork.tar.xz "https://github.com/Roc-Solid/rocx/releases/download/$release/$release-$roc_os.tar.xz"; then
-            echo "No release $release of the fork's compiler to download: \`just publish-roc-fork\` on a machine with the fork publishes it." >&2
+        if ! {{ curl }} -o .tools/download/roc-fork.tar.xz "https://github.com/Roc-Solid/rocx/releases/download/$release/$release-$roc_os.tar.xz"; then
+            echo "The fork's compiler couldn't be downloaded (release $release): if it has no release yet, \`just publish-roc-fork\` on a machine with the fork publishes it." >&2
             exit 1
         fi
         echo "$sha  .tools/download/roc-fork.tar.xz" | shasum -a 256 -c -
@@ -264,7 +283,9 @@ compiler-bugs tag="": server-host
     if [ -z "$tag" ]; then
         auth=()
         if [ -n "${GH_TOKEN:-}" ]; then auth=(-H "Authorization: Bearer $GH_TOKEN"); fi
-        tag=$(curl -fsSL ${auth[@]+"${auth[@]}"} https://api.github.com/repos/roc-lang/nightlies/releases/latest | python3 -I -c 'import json, sys; print(json.load(sys.stdin)["tag_name"])')
+        mkdir -p .tools/roc-nightly
+        {{ curl }} ${auth[@]+"${auth[@]}"} -o .tools/roc-nightly/latest.json https://api.github.com/repos/roc-lang/nightlies/releases/latest
+        tag=$(python3 -I -c 'import json, sys; print(json.load(open(sys.argv[1]))["tag_name"])' .tools/roc-nightly/latest.json)
     fi
     if [ "$tag" = "{{ roc_nightly }}" ] && ls .tools/roc/roc_nightly-*/roc >/dev/null 2>&1; then
         nightly="$PWD/$(ls -d .tools/roc/roc_nightly-*/roc | head -1)"
@@ -272,7 +293,8 @@ compiler-bugs tag="": server-host
         dir=".tools/roc-nightly/$tag"
         if ! ls "$dir"/*/roc >/dev/null 2>&1; then
             mkdir -p "$dir"
-            curl -fsSL -o "$dir/roc.tar.gz" "https://github.com/roc-lang/nightlies/releases/download/$tag/roc_nightly-$roc_os-${tag#nightly-}.tar.gz"
+            {{ curl }} -o "$dir/roc.tar.gz" "https://github.com/roc-lang/nightlies/releases/download/$tag/roc_nightly-$roc_os-${tag#nightly-}.tar.gz"
+            gzip -t "$dir/roc.tar.gz"
             tar -xzf "$dir/roc.tar.gz" -C "$dir"
             rm "$dir/roc.tar.gz"
         fi
@@ -810,7 +832,7 @@ release-compilers *oses:
         if [ "$(cat "$dir/.sha256" 2>/dev/null)" = "$sha" ] && [ -x "$dir/bin/roc" ]; then echo "$dir: downloaded already"; continue; fi
         rm -rf "$dir" "$dir.tar.xz"
         mkdir -p "$dir"
-        curl -fsSL -o "$dir.tar.xz" "https://github.com/Roc-Solid/rocx/releases/download/$release/$release-$os.tar.xz"
+        {{ curl }} -o "$dir.tar.xz" "https://github.com/Roc-Solid/rocx/releases/download/$release/$release-$os.tar.xz"
         got=$({ sha256sum "$dir.tar.xz" 2>/dev/null || shasum -a 256 "$dir.tar.xz"; } | cut -c1-64)
         if [ "$got" != "$sha" ]; then echo "$release-$os.tar.xz: SHA-256 $got, not the pinned $sha" >&2; exit 1; fi
         tar -xJf "$dir.tar.xz" -C "$dir"

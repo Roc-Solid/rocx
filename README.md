@@ -543,7 +543,9 @@ pull request, on GitHub's Linux runners on arm64, with the fork's compiler prebu
 examples`. Each job sets up with `.github/actions/setup`: Rust at the Justfile's `rust_version`, and
 `bin/rocx` with its CLI host from a cache keyed on what they are built from (the fork's commit,
 Rust's version, `rocx-cli/`, `cli/` and the packages rocx imports), so only a change to those builds
-them again. After `just check`, it times checking (`just check-times`: each example's and the site's
+them again. Every download in it and in `just setup` (just, the compilers, Zig, the glue spec, the
+browsers) is tried again on a network error, and checked before it is unpacked, so a network blip
+doesn't lose a job. After `just check`, it times checking (`just check-times`: each example's and the site's
 `rocx generate` and `rocx check`, with no cache) into the job's summary, against the last green
 master run, and warns when a check got slower by half. After `just site` and `just examples`, `just
 sizes` puts each app's browser download, raw and compressed, in the job's summary against master's
