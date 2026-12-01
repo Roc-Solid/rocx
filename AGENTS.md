@@ -173,6 +173,39 @@ from a `.env` into the repository either.
 - Prefer types to strings (tag unions, nominal ids), and one record argument to extra positional
   ones. Calls go straight to what they call, without middlemen or repeated words
   (`Api.x(params).send!(arg)`).
+- **Match on unions, not on strings.** A value with a fixed set of cases (a state, a kind, a
+  mode, an icon, an engine) is a tag union in Roc and an enum in Rust, not a `Str` compared with
+  literals. Then the compiler checks that every `match` covers every case, and a renamed or added
+  case is a compile error at each place that must handle it, not a silent fall into `_`.
+  - Text from outside (a request, a database column, a vendor's JSON, the host, a file the
+    transpiler reads) becomes the union once, in one decoder where it arrives, with a case for
+    what it didn't know. Matching literals is right there, and only there; the union is what
+    travels on.
+  - Never turn a union back into text to match it later, and never match the words of an error
+    message: what the host or a package answers for a closed set is a tag (or a code the
+    platform turns into one).
+  - Text that is data stays text: an HTML tag or entity name, a CSS property, a header name, a
+    route's path in a test's app.
+
+  ```roc
+  # Not this: a typo, or a state added later, falls into `_` without a word.
+  label = |state|
+  	match state {
+  		"queued" => "Waiting"
+  		"failed" => "Failed"
+  		_ => ""
+  	}
+
+  # This: the column's text becomes a State once, and every match covers every case.
+  State : [Queued, Running, Done, Failed]
+  label = |state|
+  	match state {
+  		Queued => "Waiting"
+  		Running => "Running"
+  		Done => "Done"
+  		Failed => "Failed"
+  	}
+  ```
 - Use plain SQL with `$1` parameters: no ORM, no query builders, no generators. SQLite is the
   default database. Store roles, and work out what a user may do from them. Never store
   permissions.
