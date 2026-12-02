@@ -12768,6 +12768,97 @@ tools nested, their tokens and cost, nothing asked or answered in them); package
 (`AiEvents`) and its test (a run's generation, agent and tool arriving as one trace, the person the
 trace's, nothing else of the request).
 
+## D-200 The docs' playground: a component written and run in the browser, the compiler there too
+
+**Status.** Current (2026-12-02).
+
+Asked by the maintainer: a Playground tab on the docs where what is typed is compiled in the
+browser, with no server. The spike (spike/playground/README.md) showed it can be: the fork's
+compiler built for wasm32 builds a page byte for byte as the native one does. Then the maintainer
+left two choices to me (where the compiler comes from, where the transpiler runs) and asked for the
+two compiler bugs the spike met to go on `rocx-fixes-9`, each with a repro here.
+
+**Context.** A page is `.rocx`, transpiled to Roc, compiled for wasm32 against web/platform, and
+run by web/engine.js. Each step can run in a browser: the transpiler is Roc with no effects; Roc's
+own wasm code generator and its image-composing link (`--opt=dev`) need neither LLVM nor LLD; and
+compile-time evaluation runs in Roc's interpreter where no native code generator is. What can't: the
+two images the link composes the program with (the compiler's support code's and the platform's
+host's) are made by `wasm-ld -r`, so a native compiler makes them ahead. The site is static files
+(GitHub Pages: one thread, no headers for wasm threads).
+
+**Options.**
+1. Where the compiler comes from: (a) the site's build compiles it from the fork (Zig, 4 minutes,
+   a 4 GB link, on every site build without a cache); (b) built once per pin and published beside
+   the fork's native compilers, which the site's build downloads with a pinned SHA-256.
+2. Where the transpiler runs: (a) in the site's own wasm, the page importing it; (b) a separate
+   small app at `/playground/`, which only that page loads.
+3. Where the preview runs: (a) in the page, a second engine beside the site's; (b) in a frame of
+   its own.
+
+**Choice.** 1b, 2a, 3b.
+
+- **The compiler built as wasm** is the fork's `zig build build-wasm-compiler` (src/build_wasm):
+  `rocb_add_file`, `rocb_set_image`, `rocb_build` (the CLI's own wasm fast dev link,
+  `buildWasmInMemory`) and `rocb_check`. `roc build --wasm-images=<dir>` writes the two images.
+  `just setup` builds it beside `roc` where the fork is, and downloads it otherwise
+  (`roc_fork_sha256_wasm`, a release asset `roc-fork-<commit>-wasm.tar.xz`, which
+  `just publish-roc-fork` uploads). The pin's compilers, the three native ones and this one, are
+  published as roc-fork-965bbb31f7 and pinned by SHA-256 in the Justfile.
+- **The pin moves to 965bbb31f7**, where `rocx-fixes-9` is now: D-194's commit and six more, the wasm build with its
+  test (`run-test-build-wasm`: the compiler run in bytebox), then two bugs in Roc, each a failing
+  test and its fix: a stored constant's image read as a live value at the host's width on a 32-bit
+  host, and the interpreter's compile-time path giving its writer no function table. Neither shows
+  on a 64-bit host with a native code generator; test/compiler-bugs' `stored-image-32-bit-host` and
+  `interpreted-function-constant` show them with the compiler built as wasm
+  (`test/compiler-bugs/wasm-roc.mjs`), and the last commit adds `--wasm-images`.
+- **`rocx site prepare`** (rocx-cli/Playground.roc) copies the transpiler's modules into
+  `site/Generated/Syntax`, and puts beside the element in `site/static/playground-files` the
+  compiler, the images, web/platform's sources (each module a `.txt`, which the site's own checks
+  pass by), `engine.js` and `sources.json`.
+- **The page** (`/playground`, a part of the docs with no sidebar) is `Ui/PlaygroundView`: `App.rocx`
+  in a field, transpiled on each keystroke (`Playground.transpile`, `module_path: "App"`), its
+  problem shown at its line, and the Roc it makes handed to `<roc-playground roc=… css=…>`. While
+  the compiler downloads, the element shows a progress bar and how many of its megabytes are in:
+  the worker counts the bytes as they stream into `WebAssembly.compileStreaming`, against the size
+  `sources.json` says (a compressed response's length is its compressed one). The element
+  compiles it in a worker 300 ms after typing rests, keeps only the newest build, and runs
+  the app in a frame made anew for each build, which mounts it with web/engine.js and its scoped
+  styles' CSS. The playground's app is `App.rocx`'s component, as the docs' examples are:
+  `main! = |{}| App.view!({})`.
+
+**Reasons.** 1b: the site's builds stay fast and CI never builds a compiler; the release already
+made for each pin carries one asset more. 2a: one app, with the docs' nav and look; the transpiler
+adds about 170 KB to the site's wasm with gzip (476 KB raw, measured at `--opt=size` in the spike),
+and features come before size. 3b: a second engine in the page would take over its history, its
+link clicks and its listeners; a frame is a document of its own.
+
+**What it costs and how fast it is.** The compiler is 28.8 MB, 7.7 MB with gzip (what GitHub Pages
+sends) and 5.4 MB with Brotli, fetched only when the playground is opened, then kept by the
+browser; the images are 1.3 MB and 0.7 MB. A build is about 1.0 to 1.2 s the first time and 0.75 to
+0.85 s after, in Chromium and Gecko, with no cache (the native compiler: 0.28 s, and 0.04 s with
+one), in about 190 MB of wasm memory.
+
+**Not yet** (TODO.md): web/platform's checked modules and the Builtin module's unit shipped with
+the compiler, so a build checks only the page; the docs' examples opened in the playground;
+packages' sources in its memory; an editor better than a textarea; a link that carries what was
+typed. The page's look waits on the maintainer's pick among `Ui/PlaygroundView`'s three stories.
+
+**Docs.** README.md ("The docs site", the fork's compilers), ARCHITECTURE.md ("Where to look"),
+TODO.md, spike/playground/README.md, test/compiler-bugs/README.md and the two repros' READMEs.
+
+**Tests.** site/test/site.test.mjs, in Chromium and Gecko: the playground builds `App.rocx` in the
+browser and runs it in its frame, a click counts, an edit builds again, a transpiler problem shows
+at its line and a type error under the frame; the same from the static copy under `/rocx/`. The
+fork, at 965bbb31f7 (`rocx-fixes-9` moved there): `run-test-build-wasm`; `run-test-zig` (9,756,
+the image copy's test one more than D-194's run); `run-test-eval` (2,686 passed, 57 skipped);
+`run-test-cli` (4,942 passed, and the 21 glue runs D-194 found failing for tools this Mac lacks).
+Each repro with the compiler built as wasm, before the fixes and after. `site/Playground.roc`'s
+expects. rocx on the new pin: just check; just test-rocx; just test-server (30 of 30, Postgres
+skipped); just test-web (271 of 271); just examples-release (every example at `--opt=speed`, no
+failures); just compiler-bugs (none of the fork's fixes upstream; the two new repros not compared).
+
+**Reversible:** yes. The tab, the element and the prepare step go; the pin can stay.
+
 ## D-201 A row's parts are written apart from its markup: a row made builds no markup
 
 **Status.** Current (2026-12-02).
@@ -13640,7 +13731,7 @@ schedule, 409 for a job that isn't queued), packages/auth/example's tests (`/two
 
 ## D-194 The pin moves to `rocx-fixes-9`: the fork's fixes on upstream's main after Roc 0.1
 
-**Status.** Current (2026-12-01).
+**Status.** Changed by D-200 (2026-12-02: the pin moved on to 965bbb31f7, `rocx-fixes-9` with six commits more: the compiler built as wasm and two fixes it needs).
 
 **Context.** Roc has released 0.1 (the tag `0.1.0`, cut from upstream's main on 2026-11-23 and
 kept on a branch of its own). The fork was `rocx-fixes-8` (D-179), 43 commits on upstream's main of

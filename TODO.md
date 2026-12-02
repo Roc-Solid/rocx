@@ -18,6 +18,11 @@ and what is parked, with why.
   `routes/consent/+server.roc` becomes a module named `ConsentServer`, and an app that imports
   `consent.ConsentServer` there gets "the type ConsentServer is being redeclared". A bug in rocx's
   route naming, not in Roc. packages/consent's README says to put its route elsewhere for now.
+- **`<textarea value={x}>` renders empty from the server**: the server writes `value` as an
+  attribute, which a textarea's HTML ignores (its text is its content, RCDATA), and hydrating
+  keeps the server's empty field. The playground puts its text in as content
+  (`<textarea>{text}</textarea>`, site/Ui/PlaygroundView.rocx). The transpiler could refuse
+  `value=` on a textarea and say to write the text inside, or the render write it as content.
 - **To check: an `<input>` with a fixed `value` and `on:input.value`** (spike/playground/README.md,
   "Found on the way"): typing leaves the field at the fixed value and the handler's signal
   unchanged, in Chromium and Gecko; with `value` as a hole it works. The engine's, or what a fixed
@@ -25,11 +30,12 @@ and what is parked, with why.
 
 ## Waiting on the maintainer's decision
 
-- **The docs' playground, compiled in the browser** (spike/playground/README.md): the spike builds
-  a page with the Roc compiler as wasm in a worker (about 1 s, then 0.75 s an edit, in Chromium and
-  Gecko) and mounts it; the transpiler runs in a page too. Go ahead with a Playground tab ("Before
-  it's a docs tab" lists the work)? And the fork's local branch `playground-build`: two 32-bit-host
-  fixes and `zig build build-wasm-compiler`, for upstream when you choose.
+- **The playground's look** (D-200; `site/Ui/PlaygroundView.rocx`, three stories): A, the field
+  and the preview side by side (the page's for now); B, one above the other; C, side by side with
+  the Roc the transpiler made on request. The one picked stays and the `look` prop goes.
+- **The fork's two 32-bit-host fixes, upstream** (D-200; test/compiler-bugs'
+  `stored-image-32-bit-host` and `interpreted-function-constant`): whether to send them to
+  roc-lang/roc, with or without the compiler built as wasm they need to show.
 - **examples/rack's start screen** (`examples/rack/stories/Intros.rocx`): the app's (a card for a
   new game and one for the games played, with the last game's result) or a plainer draft (two
   buttons). The other goes, and the file with it.
@@ -520,6 +526,13 @@ and what is parked, with why.
     (`rigid-row-rematch`); `?` works.
 
 ### Docs and the site
+
+- **The playground's next steps (D-200):** a build in about 0.1 s rather than 0.8, with
+  web/platform's modules checked once and shipped beside the compiler (the compiler's cache already
+  files them) and the Builtin module's wasm unit embedded in it (src/build_wasm's table is empty);
+  the docs' examples opened in it (`site/examples/*.rocx` are components already, a `view` and a
+  `demo` too); packages' sources in its memory, for an app that imports one; an editor better
+  than a textarea; a link that carries what was typed.
 
 - **A copy of the docs for each release** (`/v/<version>/`), if it is ever wanted: D-187 chose one
   site from master, stamped with its version, as an app's `.rocx/` has its own version's READMEs and

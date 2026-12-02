@@ -7,7 +7,9 @@
 ##    site/example-apps.json, which site/example-apps.mjs measures), DbBench.roc (from
 ##    site/sqlite-vs-turso.json), JsBench.roc (from site/js-framework-benchmark.json,
 ##    benchmarks/jsframework/run.mjs's) and Version.roc (Notes, from git: the release the tree is or
-##    comes after, and what changed since): before rocx build, which copies them into the browser's copy;
+##    comes after, and what changed since), and the playground's copies of the transpiler and its
+##    files (Playground, site/static/playground-files): before rocx build, which copies them into the
+##    browser's copy;
 ## 2. rocx generate site --client site/build/client (with the stories, for a dev build), and its
 ##    hand-written Roc refused where it calls `Html.source_text`, as `rocx check` refuses an app's;
 ## 3. the server platform's copy of the modules both platforms have;
@@ -29,6 +31,7 @@ import Fs
 import Help
 import Hosts
 import Notes
+import Playground
 import SiteReference
 import SiteSources
 import Text
@@ -67,6 +70,9 @@ Site := [].{
 		# Which release the tree is, or how many commits after one, and what changed since (D-187):
 		# what the bar says, and the page of changes.
 		Site.write_if_changed!(Fs.join([generated, "Version.roc"]), Notes.site_module!(root))
+		# What the playground needs: the transpiler's modules, which its page imports, and the
+		# compiler built as wasm with what it loads (site/routes/playground).
+		Playground.prepare!(root, Site.roc!(root)?)?
 		# rocx build, in this process.
 		built = Build.build!(["site"], { client: Some("site/build/client"), cwd: root, dev, release: Bool.False, rocx: root })?
 		if !built.ok {

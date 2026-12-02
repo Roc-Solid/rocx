@@ -271,3 +271,10 @@ function watchDemo(element) {
 		},
 	};
 }
+
+// The playground's element (<roc-playground>, site/routes/playground) is its own script, loaded only
+// when a page has one: on the first page, or on one the runtime renders in place.
+// Beside this file, so a copy served under a path of its own (GitHub Pages' /rocx/) finds it too.
+const playground = () => document.querySelector("roc-playground") && import(new URL("playground-files/element.js", import.meta.url).href);
+playground();
+document.addEventListener("rocx:navigated", playground);

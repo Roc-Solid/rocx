@@ -78,6 +78,35 @@ const asked = (page) => page.eval("performance.getEntriesByType('resource').map(
 
 const text = (page, selector) => page.eval(`document.querySelector(${JSON.stringify(selector)}).textContent.trim()`);
 
+/** The compiler the playground loads (rocx site prepare copies the pin's): a pin with none has no playground to test. */
+const playgroundCompiler = join(root, "site", "static", "playground-files", "compiler.wasm");
+/** Why the playground can't be tested, read once the suite has built the site (its prepare step copies the compiler). */
+const noPlaygroundCompiler = () => !existsSync(playgroundCompiler) && "no compiler built as wasm for this pin (site/static/playground-files/compiler.wasm)";
+
+/** The playground at `url` (its page, opened): App.rocx built in the browser and run in its frame;
+ * clicked; edited and built again; refused by the transpiler at its line; refused by the compiler. */
+async function usePlayground(page) {
+	const shadow = "document.querySelector('roc-playground').shadowRoot";
+	const inApp = (expression) => `${shadow}.querySelector('iframe')?.contentDocument?.${expression}`;
+	await page.wait(`${shadow}?.querySelector('.status')?.textContent.startsWith('Built in')`, 120_000);
+	// The download was counted to its end (the bar's last word), and the bar is gone.
+	const downloaded = await page.eval("document.querySelector('roc-playground').downloaded");
+	assert.ok(downloaded && downloaded.total > 20e6 && downloaded.loaded === downloaded.total, `the compiler's download counted to its end: ${JSON.stringify(downloaded)}`);
+	assert.equal(await page.eval(`${shadow}.querySelector('.loading').hidden`), true, "and its bar hidden once it's in");
+	await page.wait(`${inApp("querySelector('button')")}`, 10_000);
+	await page.eval(`${inApp("querySelector('button').click()")}`);
+	await page.wait(`${inApp("querySelector('button')?.textContent.includes('Clicked 1 times')")}`, 5000);
+	const source = await page.eval("document.getElementById('playground-source').value");
+	const type = (value) => page.eval(`(() => { const field = document.getElementById('playground-source'); field.value = ${JSON.stringify(value)}; field.dispatchEvent(new Event('input', { bubbles: true })); return true; })()`);
+	await type(source.replace("Hello, Roc Solid", "Edited in the playground"));
+	await page.wait(`${inApp("querySelector('h1')?.textContent")} === 'Edited in the playground'`, 60_000);
+	await type(source.replace("</main>", ""));
+	await page.wait("document.querySelector('.playground .problem')?.textContent.startsWith('App.rocx:')", 5000);
+	await type(source.replace("count!() + 1", 'count!() + "one"'));
+	await page.wait(`${shadow}.querySelector('pre').textContent.includes('type mismatch')`, 60_000);
+	assert.deepEqual(page.errors, []);
+}
+
 /** Where the tree the site was built from is, as git says it, read here apart from rocx (D-187): the
  * release it is or comes after (`git describe` of the nearest release tag), how many commits after
  * it, and the decisions made since (DECISIONS.md's headings at HEAD that the release's hasn't);
@@ -224,9 +253,10 @@ eachEngine("the site in a browser", { skip, parallel: true }, (engine) => {
 			assert.doesNotMatch(html, /<style>\/\* /, `${route}: and not inline`);
 			// A card that is a link (Feature, PageCards) can't hold one: the browser ends the card at it.
 			assert.deepEqual(linksInLinks(html), [], `${route}: no link inside a link`);
-			if (route === "/") {
-				// Roc Solid's front page is in no part of the docs: it has no sidebar.
-				assert.doesNotMatch(html, /<nav class="sidebar[ "]/, "the front page has no sidebar");
+			if (route === "/" || route === "/playground") {
+				// Roc Solid's front page is in no part of the docs, and the playground is a part of one
+				// page: neither has a sidebar.
+				assert.doesNotMatch(html, /<nav class="sidebar[ "]/, `${route} has no sidebar`);
 			} else {
 				assert.match(html, new RegExp(`<a class="current[^"]*" href="${route}" aria-current="page">`), `${route} is the current page in the sidebar`);
 				// Each part of the docs has its own sidebar: rocx's pages, the platform's, the ecosystem's or the examples', one part only.
@@ -247,7 +277,8 @@ eachEngine("the site in a browser", { skip, parallel: true }, (engine) => {
 			const fetched = await asked(page);
 			assert.ok(fetched.includes("/rocx/app.wasm"), `${route}: every page fetches the wasm`);
 			// The flock's birds are an image, and the example apps' pages have screenshots.
-			assert.deepEqual(fetched.filter((path) => !loads().includes(path) && path !== "/roc-bird.svg" && !path.startsWith("/shots/")), [], `${route}: and asks for nothing else`);
+			// The playground loads its element, its frame and what its compiler builds with.
+			assert.deepEqual(fetched.filter((path) => !loads().includes(path) && path !== "/roc-bird.svg" && !path.startsWith("/shots/") && !path.startsWith("/playground-files/")), [], `${route}: and asks for nothing else`);
 		}
 		const missing = await fetch(`${site.url}/nowhere`, { headers: { accept: "text/html" } });
 		assert.equal(missing.status, 404);
@@ -564,6 +595,11 @@ eachEngine("the site in a browser", { skip, parallel: true }, (engine) => {
 		assert.equal(await page.eval("document.querySelectorAll('.lab-live img').length"), 0);
 		assert.equal(await page.eval("window.pwned"), undefined);
 		assert.match(await text(page, ".lab-markup"), /&lt;img src=x onerror=&quot;window.pwned = 1&quot;&gt;/);
+	});
+
+	test("the playground: App.rocx built in the browser and run in its frame, clicked, edited, and refused when it's wrong", async (t) => {
+		if (noPlaygroundCompiler()) return t.skip(noPlaygroundCompiler());
+		await usePlayground(await open("/playground"));
 	});
 
 	test("snake: a click starts it, arrows steer without scrolling, Tab leaves, Space pauses time", async () => {
@@ -1837,8 +1873,10 @@ describe("the static build for GitHub Pages", { skip }, () => {
 				if (route === "/") assert.equal(await page.eval("getComputedStyle(document.querySelector('.counter')).display"), "grid", "and the app's: the counter's <style>");
 				assert.deepEqual(page.console, [], `${route} logged nothing`);
 				assert.deepEqual(page.errors, [], `${route} threw nothing`);
-				assert.deepEqual((await asked(page)).filter((path) => !loads("/rocx/").includes(path) && path !== "/rocx/roc-bird.svg" && !path.startsWith("/rocx/shots/")), [], `${route}: asked for nothing else`);
+				assert.deepEqual((await asked(page)).filter((path) => !loads("/rocx/").includes(path) && path !== "/rocx/roc-bird.svg" && !path.startsWith("/rocx/shots/") && !path.startsWith("/rocx/playground-files/")), [], `${route}: asked for nothing else`);
 			}
+			// The playground, from the copy under /rocx/: its element, frame and compiler beside site.js.
+			if (!noPlaygroundCompiler()) await usePlayground(await open("/rocx/playground", pages.url));
 			// A sound, played from the copy under /rocx/: the player puts its URL under the base, and the
 			// file is there.
 			const snake = await open("/rocx/showcase", pages.url);

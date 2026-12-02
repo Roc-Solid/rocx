@@ -1,7 +1,7 @@
 # A stored constant, read on a 32-bit compiler
 
-**Status: fixed in the fork on branch `playground-on-9`**, on `rocx-fixes-9` (the compiler built as
-wasm, `zig build build-wasm-compiler`, came with it). A bug in Roc, not in rocx. Upstream has no
+**Status: fixed in the fork since `rocx-fixes-9`** (965bbb31f7, D-200), with the compiler built as
+wasm (`zig build build-wasm-compiler`) that shows it. A bug in Roc, not in rocx. Upstream has no
 issue or PR for it; upstream has no compiler built for a 32-bit host to meet it with.
 
 ## In one sentence

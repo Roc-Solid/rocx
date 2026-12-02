@@ -1,5 +1,8 @@
 # Spike: Roc Solid's build in the browser
 
+**Built since as the docs' playground (D-200):** site/routes/playground, on the pin's compiler
+built as wasm. This folder stays as the spike's record and its scripts, which still run.
+
 The question: can a docs page compile a component and run it with no server, the compiler itself
 running in the browser? **Yes.** A Web Worker runs the Roc compiler as wasm, builds a page against
 `web/platform` from memory, and the engine mounts what it made. The `.rocx` transpiler runs in a
@@ -37,7 +40,7 @@ other jobs were also using.
 ```
 
 - **The compiler** is the fork's `roc build --target=wasm32 --opt=dev`, as `rocx dev` runs it,
-  built for `wasm32-freestanding` (branch `playground-build`, below). It reads its sources from a
+  built for `wasm32-freestanding` (the fork's `src/build_wasm`, below). It reads its sources from a
   filesystem in memory, and links with the support code's and the host's images, which a native
   `roc` makes (they take `wasm-ld -r`) and the browser downloads beside it. Nothing needs LLVM
   or LLD: `--opt=dev` writes wasm with Roc's own code generator and links by composing images.
@@ -51,8 +54,8 @@ other jobs were also using.
 
 ## What it took in the compiler
 
-The fork's branch `playground-build` in `~/roc-fork` (local, not pushed), on the pin
-(`rocx-fixes-8`), three commits:
+The spike made it on a local branch on `rocx-fixes-8`; it is on `rocx-fixes-9` now (965bbb31f7,
+D-200), each fix as a failing test and its fix, in three commits then:
 
 1. **Copy a stored constant's image on a 32-bit compiler host.** A Roc bug: a value-form root that
    reads another constant walked that constant's stored image (always at the 64-bit layout) as a
@@ -81,33 +84,31 @@ Neither bug shows on the hosts rocx runs today (64-bit, with a native code gener
 
 ## Before it's a docs tab
 
-1. One page for both halves: the playground page as a Roc Solid page whose transpiled source goes
-   to the worker (a `Browser.call!` the page's script answers), its errors at the `.rocx` line
-   (the transpiler keeps line N at line N, so only the file name changes).
-2. A cache of web/platform's checked modules and of the Builtin module's unit, shipped beside the
-   compiler, so a build checks only the page: the compiler's cache already files both, and
-   `src/build_wasm` exports an empty Builtin table today.
-3. Where the compiler's wasm comes from: built from the pin with the site (4 minutes, and a 4 GB
-   linker), or published per pin beside the fork's native compilers (D-069).
-4. Packages in the playground: their sources added to the compiler's memory, as web/platform's are.
-5. An editor better than a textarea, and the page's styles: later.
+What the spike left, and what D-200 did with it:
+
+1. One page for both halves: done. The page transpiles in the site's wasm and hands the Roc to a
+   custom element (`<roc-playground>`), which compiles in its worker and runs the app in a frame.
+2. A cache of web/platform's checked modules and of the Builtin module's unit: not yet (TODO.md).
+3. Where the compiler's wasm comes from: published per pin beside the fork's native compilers,
+   and built by `just setup` where the fork is.
+4. Packages in the playground: not yet (TODO.md).
+5. An editor better than a textarea: not yet (TODO.md); the page's look waits on a pick.
 
 ## Run it
 
 ```sh
-# The compiler as wasm, from the fork's branch (Zig 0.17):
-git -C ~/roc-fork worktree add ~/roc-fork-wt/playground-build playground-build
-(cd ~/roc-fork-wt/playground-build && zig build build-wasm-compiler -Doptimize=ReleaseSmall)
+# The compiler as wasm: `just setup` puts the pin's beside its roc (D-200).
+W=$(dirname "$(readlink -f .tools/roc-active)")/roc_build_wasm.wasm
 
 # The pages' files (the images, the sources, the transpiler's page), then the pages:
-node spike/playground/prepare.mjs ~/roc-fork-wt/playground-build/zig-out/bin/roc_build_wasm.wasm
+node spike/playground/prepare.mjs "$W"
 node spike/playground/serve.mjs 18431 &
 node spike/playground/browser.mjs http://127.0.0.1:18431/index.html
 node spike/playground/transpiler.mjs http://127.0.0.1:18431/transpiler.html
 
 # A build in Node, timed (here examples/hello's browser copy, after `rocx generate examples/hello
 # --client examples/hello/build/client --dev`):
-node spike/playground/harness.mjs ~/roc-fork-wt/playground-build/zig-out/bin/roc_build_wasm.wasm \
+node spike/playground/harness.mjs "$W" \
 	spike/playground/images examples/hello/build/client /tmp/hello.wasm 3
 ```
 

@@ -427,7 +427,7 @@ as Android's own views, with no WebView and no JavaScript: the same engine, unde
 front page (`/`) and four parts: rocx (`/rocx`, `/syntax`, `/components`, `/routing`, `/calls`,
 `/safety`, `/tooling`, `/changes`, `/showcase`), the platform (`/platform`, …), the ecosystem (`/ecosystem`, and a
 page for each package: `/ecosystem/charts`, …), and the examples (`/examples`, and a page for each
-app). `site/main.roc` is its program.
+app); and the playground (`/playground`), one page. `site/main.roc` is its program.
 
 - **Design.** `site/static/site.css` holds the tokens (`:root`: neon on near black, always dark;
   colours, one type scale and one space scale, radii, glow) and the base styles (elements only, no
@@ -461,6 +461,17 @@ app). `site/main.roc` is its program.
   only files and still works. Most demos need no server, because the server rendered their answers
   as the site was built. A demo that sends or follows something (the planner's moves, the lobby's
   channel) says that no server answers.
+- **Playground.** `/playground` runs a component you write, with no server (D-200). The page
+  transpiles `App.rocx` on each keystroke in the site's own wasm (the transpiler is rocx's,
+  `rocx-cli/Transpile.roc` and the five modules it imports, which `rocx site prepare` copies into
+  `site/Generated/Syntax`), and hands the Roc it makes to `<roc-playground>`
+  (`site/static/playground-files/element.js`). The element compiles it in a worker with the pin's
+  Roc compiler built as wasm (a progress bar while it downloads), and runs the app in a frame of
+  its own. `rocx site prepare`
+  (`rocx-cli/Playground.roc`) puts beside the element what it loads: the compiler (`just setup`
+  builds or downloads it beside `roc`), the two images it links with (`roc build --wasm-images`),
+  web/platform's sources and `engine.js`. A pin with no compiler built as wasm leaves them out,
+  and the element says so.
 - **Under a path.** `node site/build.mjs --base=/rocx/` builds it for a host that serves it under a
   path, as a GitHub project site would: every URL in a page begins with it.
 - **Version.** The bar at the top says which version of rocx the site describes, from git as it is
@@ -601,7 +612,8 @@ weekly and by hand, on macOS) runs `just compiler-bugs`: each compiler bug's rep
 fork and with upstream's newest nightly, saying which of the fork's fixes upstream has. A change to `roc_fork_commit` in the Justfile needs its compilers published first, on the machine
 with the fork: `just setup` (the Mac's), `just roc-fork-linux` (Linux's on arm64, cross-built by
 Zig; `just roc-fork-linux x86_64` too, for a release), `just publish-roc-fork`, then the SHA-256s it
-prints in `roc_fork_sha256_<platform>`.
+prints in `roc_fork_sha256_<platform>` and, for the compiler built as wasm (the docs' playground's),
+`roc_fork_sha256_wasm`.
 
 **Releases** (`.github/workflows/release.yml`) run on a tag a maintainer pushes, a date
 (`v2026.11.25`). It builds what each target needs (`just release-hosts`, on Linux and on a Mac),

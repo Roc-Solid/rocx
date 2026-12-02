@@ -3,7 +3,7 @@ import ../AppNotes
 
 ## The docs, in four parts, each with its own pages in the sidebar: rocx, what an app is written
 ## in; the platform, what it runs on; the ecosystem, the packages it can use; and the examples,
-## whole apps made of all three. The front page (Roc Solid as a whole) is in none of them. The bar at the top goes from one part to another.
+## whole apps made of all three. A fifth, the playground, is one page with no sidebar. The front page (Roc Solid as a whole) is in none of them. The bar at the top goes from one part to another.
 ## A part's pages are in groups, each under its heading in the sidebar (a group named "" has none,
 ## as the ecosystem's overview); the pager goes through them all in order, from one group to the
 ## next. Each page's path is from Paths, which rocx writes from site/routes, so a page that isn't
@@ -151,8 +151,16 @@ Nav := [].{
 		groups: AppNotes.groups,
 	}
 
+	## The playground: one page, a component written and run in the browser, with no sidebar.
+	playground_docs : Section
+	playground_docs = {
+		name: "Playground",
+		home: Paths.playground,
+		groups: [],
+	}
+
 	sections : List(Section)
-	sections = [rocx_docs, platform_docs, ecosystem_docs, examples_docs]
+	sections = [rocx_docs, platform_docs, ecosystem_docs, examples_docs, playground_docs]
 
 	## A part's pages, every group's, in order.
 	pages_of : Section -> List(Page)
@@ -169,6 +177,8 @@ Nav := [].{
 			ecosystem_docs
 		} else if under(Paths.examples) {
 			examples_docs
+		} else if under(Paths.playground) {
+			playground_docs
 		} else {
 			rocx_docs
 		}
@@ -181,6 +191,11 @@ Nav := [].{
 	## Whether a path is in the front page's frame: the front page (Roc Solid's, in no part), or a story.
 	is_landing : Str -> Bool
 	is_landing = |path| path == Paths.root or Nav.is_story(path)
+
+	## Whether a path's page takes the whole width, with no sidebar, pager or contents: the
+	## playground's.
+	is_wide : Str -> Bool
+	is_wide = |path| path == Paths.playground
 
 	## The part a path is in, as the bar at the top marks it: none on the front page.
 	current_of : Str -> Str
@@ -203,6 +218,7 @@ expect Nav.section_of("/platform/nowhere").name == "Platform"
 expect Nav.section_of(Paths.ecosystem_charts).name == "Ecosystem"
 expect Nav.section_of("/ecosystem/nowhere").name == "Ecosystem"
 expect Nav.section_of(Paths.examples).name == "Examples"
+expect Nav.section_of(Paths.playground).name == "Playground" and Nav.is_wide(Paths.playground) and !Nav.is_wide(Paths.syntax)
 expect Nav.section_of("/examples/tasks").name == "Examples"
 expect Nav.section_of("/examplesque").name == "rocx"
 expect Nav.section_of(Paths.syntax).name == "rocx"

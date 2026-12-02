@@ -252,6 +252,7 @@ post, a `<NoHydration>`'s parts, a page that reads a value outside its markup.
 | A package | `packages/<name>/`: its README, PROPOSALS.md and docs page |
 | `rocx` commands, builds, hosts | `rocx-cli/main.roc`, `Dev.roc`, `Release.roc`, `Static.roc`, `Hosts.roc`; `cli/` |
 | The docs site | `site/`; README.md's "The docs site" |
+| The docs' playground (the compiler in a browser) | `site/routes/playground`, `site/Playground.roc`, `site/static/playground-files`, `rocx-cli/Playground.roc`; the fork's `src/build_wasm`; D-200 |
 | A release, and its notes | `.github/workflows/release.yml`, `release/`, `rocx-cli/Notes.roc`; README.md's "Tests" |
 | Tests | README.md's "Tests" says which suite covers what |
 
@@ -470,7 +471,8 @@ spike's record, behind D-158, is `spike/one-runtime/REPORT.md` and `MERGE.md`.
 - D-188 What refuses a removed API goes two releases after it first shipped: each entry says the day it was added
 - D-189 The Rust is formatted by rustfmt, and the lints check it
 - D-190 `rocx check --fix`: the mechanical moves off a removed API, made in place
-- D-194 The pin moves to `rocx-fixes-9`: the fork's fixes on upstream's main after Roc 0.1
+- D-194 The pin moves to `rocx-fixes-9`: the fork's fixes on upstream's main after Roc 0.1 (changed by D-200)
+- D-200 The docs' playground: a component written and run in the browser, the compiler there too
 
 ### Phones
 

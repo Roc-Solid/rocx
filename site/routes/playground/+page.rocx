@@ -1,0 +1,12 @@
+import pf.Html
+import ../../Ui/PlaygroundView
+
+meta = {
+	title: "Playground",
+	description: "Write a component in rocx and run it. The transpiler and the Roc compiler run in your browser, with no server.",
+	toc: [],
+}
+
+## The playground: a component written and run in the browser (Ui/PlaygroundView). Its look waits on
+## a pick among PlaygroundView's stories.
+view! = |_| <PlaygroundView look={SideBySide} />

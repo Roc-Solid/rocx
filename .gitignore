@@ -78,3 +78,9 @@ release/out/
 
 # The iOS shell's builds (native/ios/build.sh)
 native/ios/build/
+# What `rocx site prepare` puts beside the docs' playground's scripts (rocx-cli/Playground.roc).
+site/static/playground-files/compiler.wasm
+site/static/playground-files/engine.js
+site/static/playground-files/images/
+site/static/playground-files/src/
+site/static/playground-files/sources.json

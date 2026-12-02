@@ -24,7 +24,7 @@ rust_version := "1.100.0"
 # which may lack the fixes. test/compiler-bugs/ has each bug it fixes, and `just compiler-bugs`
 # shows which a nightly still has. The nightly stays in .tools/roc/.
 roc_fork := env_var_or_default("ROC_FORK", env_var("HOME") + "/roc-fork")
-roc_fork_commit := "4b0100cba0f4191acaca9c7e5f04995a085643d9"
+roc_fork_commit := "965bbb31f774ea65fefe34d19f8dc69964b15947"
 # Where there is no fork to build it from (CI's machine, a newcomer's), `just setup` downloads the
 # fork's compiler prebuilt instead: a release of this repository, roc-fork-<the commit's first 10>,
 # the binary alone (not the fork's source), for macOS on Apple silicon and for Linux on arm64 (CI's
@@ -32,9 +32,12 @@ roc_fork_commit := "4b0100cba0f4191acaca9c7e5f04995a085643d9"
 # roc-fork-linux [arm64|x86_64]` cross-builds Linux's on the machine with the fork; `just
 # publish-roc-fork` uploads what is built and prints the SHA-256s. A release of rocx (`just
 # release-compilers`) carries the same three.
-roc_fork_sha256_macos_apple_silicon := "383dbd292e17f21d3beda5eb4e056e1ad65ca6a062df6d6f66a1e730dd51133f"
-roc_fork_sha256_linux_arm64 := "dda69f9a7b2a911145a88c930b39828db95a102947aa635bacde465bd3dcf3c9"
-roc_fork_sha256_linux_x86_64 := "780e58e9bb08f0c85ceb1256e1dd648d9f38b9ffebf173f204acda181c555382"
+roc_fork_sha256_macos_apple_silicon := "56b4f77709e78f9014ebd86c1f3655f6842e7103c30406d8a39d8c741f9c3110"
+roc_fork_sha256_linux_arm64 := "519147a9f7567d6a859c6681b6db788d8e983095007920225ec8a4daa5bc1d24"
+roc_fork_sha256_linux_x86_64 := "158f337f10aed0eedc20766e4d04b5b6cf884a4711e87eb414a38fe3df6c5923"
+# The fork's compiler built as wasm (`zig build build-wasm-compiler`, the docs' playground's: one
+# file for every machine), in the same release: `just setup` puts it beside `roc`.
+roc_fork_sha256_wasm := "24588c647db3df6cd8c77416b07b2c036fb326e8b761e8b9170f65db23465f0f"
 
 # Variables are worked out when a recipe uses them: `just setup` needs no compiler yet.
 set lazy
@@ -162,17 +165,32 @@ setup:
         rm -rf ".tools/roc-fork/$commit"
         mkdir -p .tools/roc-fork
         mv .tools/download/roc-fork ".tools/roc-fork/$commit"
+        # The compiler built as wasm, for the docs' playground, when the release has it pinned.
+        if [ -n "{{ roc_fork_sha256_wasm }}" ]; then
+            mkdir -p .tools/download/roc-fork-wasm
+            if {{ curl }} -o .tools/download/roc-fork-wasm.tar.xz "https://github.com/Roc-Solid/rocx/releases/download/$release/$release-wasm.tar.xz"; then
+                echo "{{ roc_fork_sha256_wasm }}  .tools/download/roc-fork-wasm.tar.xz" | shasum -a 256 -c -
+                tar -xJf .tools/download/roc-fork-wasm.tar.xz -C ".tools/roc-fork/$commit"
+            fi
+        fi
         rm -rf .tools/download
     fi
-    if [ ! -x ".tools/roc-fork/$commit/bin/roc" ]; then
+    wasm=".tools/roc-fork/$commit/bin/roc_build_wasm.wasm"
+    if [ ! -x ".tools/roc-fork/$commit/bin/roc" ] || { [ ! -f "$wasm" ] && git -C "{{ roc_fork }}" cat-file -e "$commit^{commit}" 2>/dev/null && git -C "{{ roc_fork }}" cat-file -e "$commit:src/build_wasm/main.zig" 2>/dev/null; }; then
         # The fork's compiler, from a clone that shares the fork's objects (its checkouts are left
         # as they are), built as the nightlies are: 10 to 20 minutes, and the network once, for Zig
-        # to fetch LLVM.
+        # to fetch LLVM. Then the same compiler built as wasm, for the docs' playground (a fork
+        # that has it, src/build_wasm): 4 minutes more, and 4 GB for its link.
         rm -rf .tools/roc-fork/src
         mkdir -p .tools/roc-fork
         git clone -q --shared --no-checkout "{{ roc_fork }}" .tools/roc-fork/src
         git -C .tools/roc-fork/src checkout -q "$commit"
-        (cd .tools/roc-fork/src && "{{ zig }}" build build-release -Dcompiler-version="rocx-fork-${commit:0:10}" --prefix "$OLDPWD/.tools/roc-fork/$commit")
+        if [ ! -x ".tools/roc-fork/$commit/bin/roc" ]; then
+            (cd .tools/roc-fork/src && "{{ zig }}" build build-release -Dcompiler-version="rocx-fork-${commit:0:10}" --prefix "$OLDPWD/.tools/roc-fork/$commit")
+        fi
+        if [ -f .tools/roc-fork/src/src/build_wasm/main.zig ]; then
+            (cd .tools/roc-fork/src && "{{ zig }}" build build-wasm-compiler -Doptimize=ReleaseSmall -Dcompiler-version="rocx-fork-${commit:0:10}" --prefix "$OLDPWD/.tools/roc-fork/$commit")
+        fi
         rm -rf .tools/roc-fork/src
     fi
     ln -sfn "roc-fork/$commit/bin/roc" .tools/roc-active
@@ -229,6 +247,9 @@ publish-roc-fork:
         echo "Not published: no compiler built here (just setup builds this Mac's from the fork, just roc-fork-linux [arm64|x86_64] Linux's)." >&2
         exit 1
     fi
+    # The compiler built as wasm (the docs' playground's), which `just setup` built beside this
+    # machine's: one asset for every machine.
+    if [ -f ".tools/roc-fork/$commit/bin/roc_build_wasm.wasm" ]; then built+=("wasm:.tools/roc-fork/$commit"); fi
     if have=$(gh release view "$release" --repo Roc-Solid/rocx --json assets --jq '.assets[].name' 2>/dev/null); then exists=1; else exists=0; have=""; fi
     words="$(git rev-parse --git-common-dir)/info/private-words"
     tmp=$(mktemp -d)
@@ -242,19 +263,21 @@ publish-roc-fork:
             echo "$asset: in the release already, kept"
             continue
         fi
-        LC_ALL=C strings -a "$dir/bin/roc" > "$tmp/strings"
+        binary=bin/roc
+        if [ "$platform" = wasm ]; then binary=bin/roc_build_wasm.wasm; fi
+        LC_ALL=C strings -a "$dir/$binary" > "$tmp/strings"
         if LC_ALL=C grep -qF "${HOME:?}" "$tmp/strings" || { [ -s "$words" ] && LC_ALL=C grep -qiwE -f "$words" "$tmp/strings"; }; then
-            echo "Not published: $dir/bin/roc holds what must stay private (the home directory, or a private word)." >&2
+            echo "Not published: $dir/$binary holds what must stay private (the home directory, or a private word)." >&2
             exit 1
         fi
-        tar -C "$dir" -cf - bin/roc | xz -T0 -6 > "$tmp/$asset"
+        tar -C "$dir" -cf - "$binary" | xz -T0 -6 > "$tmp/$asset"
         assets+=("$tmp/$asset")
         echo "roc_fork_sha256_$platform := \"$(shasum -a 256 "$tmp/$asset" | cut -d' ' -f1)\""
     done
     if [ ${#assets[@]} -eq 0 ]; then exit 0; fi
     roc_main={{ roc_commit }}
     title="Roc compiler: rocx's fork at ${commit:0:10}"
-    notes="The Roc compiler rocx builds with, prebuilt for macOS on Apple silicon and Linux on arm64 and x86_64: Roc's main at ${roc_main:0:10} with the compiler fixes rocx needs until they are upstream, at the fork's commit $commit. \`just setup\` downloads the one for its machine where there is no fork to build it from (CI's machine, a newcomer's), and checks it against the Justfile's roc_fork_sha256_<platform>. The binaries alone: the fork's source isn't published."
+    notes="The Roc compiler rocx builds with, prebuilt for macOS on Apple silicon and Linux on arm64 and x86_64: Roc's main at ${roc_main:0:10} with the compiler fixes rocx needs until they are upstream, at the fork's commit $commit. \`just setup\` downloads the one for its machine where there is no fork to build it from (CI's machine, a newcomer's), and checks it against the Justfile's roc_fork_sha256_<platform>. The wasm asset is the same compiler built as wasm, which the docs' playground runs in a browser (roc_fork_sha256_wasm). The binaries alone: the fork's source isn't published."
     if [ "$exists" = 1 ]; then
         gh release upload "$release" "${assets[@]}" --repo Roc-Solid/rocx
         gh release edit "$release" --repo Roc-Solid/rocx --title "$title" --notes "$notes"

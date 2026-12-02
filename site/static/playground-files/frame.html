@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en">
+<head>
+	<meta charset="utf-8">
+	<meta name="viewport" content="width=device-width, initial-scale=1">
+	<title>App.rocx</title>
+	<style id="app-css"></style>
+</head>
+<body>
+	<div id="app"></div>
+	<script type="module">
+		// The playground's preview (element.js makes one for each build): it says it's ready, is sent
+		// the app's wasm and its CSS, and mounts the app from nothing with web/engine.js, the only
+		// engine in this document. What stops the app is told to the element.
+		import { Engine } from "./engine.js";
+		const tell = (message) => parent.postMessage(message, location.origin);
+		addEventListener("error", (event) => tell({ type: "error", message: event.message }));
+		addEventListener("unhandledrejection", (event) => tell({ type: "error", message: String(event.reason?.message ?? event.reason) }));
+		addEventListener("message", async ({ origin, data }) => {
+			if (origin !== location.origin || data?.type !== "run") return;
+			document.getElementById("app-css").textContent = data.css;
+			try {
+				const runtime = await Engine.load(data.wasm, { base: "/" });
+				runtime.mount(document.getElementById("app"));
+				tell({ type: "ran" });
+			} catch (error) {
+				tell({ type: "error", message: error.message });
+			}
+		});
+		tell({ type: "ready" });
+	</script>
+</body>
+</html>
