@@ -13015,6 +13015,61 @@ takes that much longer to compile.
 **Tests.** `just lint-rust`, `just conformance --check`, `just test-web`, `just site`, `just
 examples`.
 
+## D-206 The browser's allocator has four sizes to a doubling, on pages the sizes share
+
+**Status.** Current (2026-12-02).
+
+**Context.** rocx-memory's allocator for a browser (`web/memory/src/brk.rs`, D-158) gave slots of
+a power of two, each size from 64 KiB pages of its own. Counted in the js-framework-benchmark
+entry: with 1,000 rows 1.16 MB of the 5.9 MB in use was rounding (three blocks of 136 bytes a row
+took 256 each, five of 76 to 104 took 128), and an empty page held a page for each of the eleven
+sizes it had used, for 63 KB asked for. Beside it, three things the maintainer asked to have
+looked at after D-205: what a list read again costs in Roc, the order of a template copy's
+attributes, and the engine's tables after a long list is cleared.
+
+**Options** for the sizes:
+
+1. Powers of two, a page to a size, as it was.
+2. Four sizes to a doubling (40, 48, 56, 64, 80, 96, …), a page to a size: tried, and an empty
+   page grew (1.88 to 1.94 MB), 1,000 rows stayed at 8.38 MB: each of 44 sizes takes a page once
+   used.
+3. Four sizes to a doubling, carved from pages the sizes share: slots to 1 KiB from an 8 KiB chunk
+   of their size's, bigger ones one at a time.
+
+**Choice.** 3. A slot is at a multiple of its size from its chunk's start, so it is aligned to its
+size's lowest bit; an allocation that asks for more alignment than its size has takes a power of
+two, as before. Bigger than 32 KiB is whole pages, unchanged. With it:
+
+- `Html.row_keys` puts the keys in a `Dict` once and answers them as they are when no two are
+  equal (they almost never are), where it counted each and built a new list.
+- A template's copy keeps the markup's order of its attributes whenever a part written as it is
+  comes before a written attribute, with a class or without (`<text x={…} dy="0.3em">` was `dy, x`
+  on the page where the server writes `x, dy`).
+- After a sweep of 16,384 computations or more, the engine's tables of computations and of boxes
+  give back their room when an eighth of it or less is used (`Engine::slim`).
+
+**Measured** (the benchmark's keyed entry in Chromium, against cb4a110). The wasm's memory: an
+empty page 1.44 MB where it was 1.88, 1,000 rows 7.56 where 8.38, 10,000 rows 56.0 where 62.1;
+rounding with 1,000 rows 0.57 MB where 1.16. Script time, the least and the median of 40 clicks:
+updating every tenth row 0.89x and 0.83x, swapping two 0.79x and 0.83x, removing one 0.80x and
+0.83x (the keys), making 1,000 rows 0.94x. A list of 10,000 rows cleared holds 15 MB where it held
+18 (the tables). The entry's wasm is 574 KB where it was 562 (166 KB with brotli where 163).
+
+**Why.** Memory a tenth lower wherever there are rows and a quarter lower on a small page, at no
+cost in time; a small change to a long list a sixth faster.
+
+**Costs.** 44 size classes where there were 13 (a few hundred bytes of state); a slot a size's
+chunk has no room for is left unused at the chunk's end (less than a slot). A table that gave its
+room back grows again when a list as long is made (rehashing, a few milliseconds in ten thousand
+rows). Not done, and why, in TODO.md: the document's blocks of nodes after a long list is cleared,
+the JSON reader, a pure component in a row.
+
+**Reversible:** yes, each of the four apart.
+
+**Tests.** web/memory's `slots_and_runs_of_pages_are_used_again_and_joined` (the sizes, their
+alignment, chunks); the engine's `a_templates_copy_has_its_attributes_in_the_markups_order` and
+`a_table_left_mostly_empty_gives_its_room_back`.
+
 ## D-207 The server platform's API, tidied: one way for each thing, and tags where it said text
 
 **Status.** Current (2026-12-02).

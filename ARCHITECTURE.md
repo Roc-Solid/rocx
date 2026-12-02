@@ -280,6 +280,7 @@ spike's record, behind D-158, is `spike/one-runtime/REPORT.md` and `MERGE.md`.
 - D-197 A list read again and a row made cost less: what was done twice, or for nothing
 - D-201 A row's parts are written apart from its markup: a row made builds no markup
 - D-205 The engine is built for speed in a browser, the rest of its host for size
+- D-206 The browser's allocator has four sizes to a doubling, on pages the sizes share
 
 ### Components and signals (Solid 2.0)
 

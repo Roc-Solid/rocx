@@ -644,6 +644,15 @@ Html :: [
 	## each came before is a `Dict`'s, so a list of ten thousand rows takes ten thousand lookups.
 	row_keys : List(Str) -> List(Str)
 	row_keys = |keys| {
+		# Mostly no two are equal: then they are the keys as they are, known by putting each in a
+		# `Dict` once and counting what it holds.
+		var $once = Dict.with_capacity(keys.len())
+		for one in keys {
+			$once = $once.insert(one, {})
+		}
+		if $once.len() == keys.len() {
+			return keys
+		}
 		var $seen = Dict.empty()
 		var $out = List.with_capacity(keys.len())
 		for one in keys {

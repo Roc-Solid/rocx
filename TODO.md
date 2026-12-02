@@ -149,15 +149,17 @@ and what is parked, with why.
     and removing a row measured 1.09x and 1.05x in one run and 0.78x and 0.97x in another (a small
     change to a long list runs the list again: since D-197 a row kept makes no box and its key
     isn't copied to be looked up, a quarter off those two; `settle_for` still hashes each key four
-    times a settle, which row keys interned as ids would end). The wasm's memory with 1,000 rows is 8.4 MB (15.5 before D-196,
+    times a settle, which row keys interned as ids would end). The wasm's memory with 1,000 rows is 7.6 MB (15.5 before D-196,
     which sized a computation to 240 bytes and a node to 64, and sweeps a cleared list's garbage
-    before rows are made); what is left of it, by size: Roc's own boxes (eight a row, each with
-    rocx-memory's header, 16 bytes when Roc asks for 16-byte alignment: 120 bytes of Roc's take a
-    slot of 256), the row's key copied as text into each map and source that names it (17 small
-    allocations a row), the engine's tables (1.2 MB, never shrunk once a list is cleared), and the
-    slots' rounding (an allocator with a size between each two powers of two would save about 0.4
-    MB). Memory is never given back; a `<Loading>`'s fallback nodes stay once it reveals (its
-    computations live on).
+    before rows are made; 8.4 before D-206's allocator); what is left of it, by size: Roc's own
+    boxes (eight a row, each with rocx-memory's header), the row's key copied as text into each map
+    and source that names it (17 small allocations a row), and the engine's tables. A list of
+    10,000 rows cleared still holds 15 MB of the 56 it took: 10 MB is the document's blocks of
+    nodes (157 of 1,024 nodes each, their ids spare), which go back only by ending the ids past the
+    last node in use, and every place that reads a node by an id it kept would have to bear an id
+    that is gone (the phones' hosts read them so); the rest is the spare ids' list and the
+    allocation marks. Memory is never given back to the browser; a `<Loading>`'s fallback nodes
+    stay once it reveals (its computations live on).
   - A file a handler or form is given: let go of with its owner, not kept by its `blob:` URL.
   - The server's render: a test each, against master's output, of where it does otherwise than
     signals.rs did; a release server without the parts of the engine it never runs.
@@ -166,12 +168,6 @@ and what is parked, with why.
   - After a navigation a phone focuses nothing (the browser focuses `<body>`'s start): the
     maintainer kept it so (focusing a container makes Android's ScrollView follow it); an
     accessibility focus is the other way.
-- **A template's copy with no class sets its attributes out of the markup's order** (found with
-  D-196): a row's `<text x={…} dy="0.3em">` has `dy` from its skeleton, then `x` from its parts, and
-  keeps no order (`markup_order` keeps one only for a class, a style, a flag or a computed
-  attribute), so `Dom::reorder` leaves the page's `dy, x` where the server wrote `x, dy`. Nothing
-  shows it but a comparison of the two documents; with a class the order is kept and put right.
-  The fix: an order whenever `in_order` is false.
 - **js-framework-benchmark: what is still slower** (D-074; `just js-bench`, `benchmarks/jsframework/`).
   `site/js-framework-benchmark.json` is the runner's run of 2026-11-26 at 505b0e7, on runtime.js:
   CPU 1.68× the fastest (React 1.70×), ready to use 262 ms (the last; Leptos 230). Since D-158 the
@@ -183,18 +179,28 @@ and what is parked, with why.
   D-197 took a sixth off the script time of making rows and a quarter off a small change to a long
   list (a row kept makes no box, a known site's row isn't checked again, keys aren't copied to be
   looked up). What is left: each hole is a computation of its own; a list read again still runs Roc
-  over every item (its key inspected and counted in a `Dict`, a box made for `row_last!`'s
-  fallback, the key's JSON). D-201 has rocx write a row's parts apart from its markup, so a row
-  made builds no markup once its site is known (another twelfth off making rows). Left there: a
-  pure component in a row is one part, built node by node (it was more of the skeleton when its
-  markup happened to be one element; rocx can't see into it); each part's JSON still writes its
+  over every item (its key inspected and put in a `Dict` once, since D-206, to know no two are
+  equal; a box made for `row_last!`'s fallback, which only a hosted function that takes the item
+  itself would end, for about a twentieth of a small change). D-201 has rocx write a row's parts
+  apart from its markup, so a row made builds no markup once its site is known (another twelfth
+  off making rows). Left there: a pure component in a row is one part, built node by node (rocx
+  can't see into it). Measured (2026-12-02, 1,000 rows made): a row with one static component (a
+  `<span>` of two attributes) costs 1.25x the row with the span written in it, and one with a
+  component whose props read the row too (a hole that makes the component's markup) 1.5x. A
+  prototype that made each pure component's root markup a template site of its own (its parts
+  apart, as a row's; pure, so the markup is still built, and the page asks for the site as it
+  writes it) brought those to 1.1x and 1.33x. It would change what rocx writes for every pure
+  component, and each would make its list of parts wherever it runs, the server too: the
+  maintainer's choice, not taken. Each part's JSON still writes its
   attribute's name again (`json_str` of `"click"`, of a class's name: a copy and a scan each); and
   the server, a phone and a page being hydrated build the parts and then the markup of them
   (a few lookups a row more than before). Running a row's holes' first runs in the
   row's own call (as Joy runs one call an update) would take most of the per-hole cost, but a hole
   that waits would then make its row wait: not done. The engine reads each run's JSON into a tree
-  (0.6 ms of those 9, and many small allocations): a reader that walks it in place is the other
-  way. The wasm is the bigger part of what a page downloads. The entries go
+  (0.6 ms of the 8 a thousand rows made take in the wasm, and next to nothing of a small change):
+  the time is spread over some 25 small values a row, with no one place to take it from (its table
+  of names looked up by length changed nothing), so only a reader that walks the text in place
+  would, and `build`, `fill` and the templates read the tree in some sixty places. The wasm is the bigger part of what a page downloads. The entries go
   upstream once the repository is public and its compiler can be downloaded.
 - **A `Failed` refusal's why for packages/posthog (D-163):** its middleware sends a 5xx's body as the
   error, so a `Failed` reaches PostHog as `Internal server error`, its why on the server's log alone.

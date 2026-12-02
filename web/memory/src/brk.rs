@@ -1,7 +1,10 @@
 //! A wasm host's memory: the browser's host's global allocator, and the engine's in a browser.
-//! Small allocations (to 32 KiB) are slots of a power of two in size, each size's from 64 KiB pages
-//! of its own, a freed slot kept on its size's list (the list's link in the slot's last word, while
-//! it is free), as Zig's allocator for wasm (std.heap.WasmAllocator, which the Zig host used) has
+//! Small allocations (to 32 KiB) are slots of a few sizes, four to each doubling from 32 bytes (40,
+//! 48, 56, 64, 80, 96, …: an eighth of a slot lost on average, where sizes of a power of two lost a
+//! quarter), all carved from the pages the sizes share (a page to each size would be most of what
+//! a small app holds): slots to 1 KiB from an 8 KiB chunk of their size's own, bigger slots one at
+//! a time. A freed slot is kept on its size's list (the list's link in the slot's last word, while
+//! it is free), as Zig's allocator for wasm (std.heap.WasmAllocator, which the Zig host used) keeps
 //! them. Bigger ones are whole pages, as many as they need: from the free runs of pages, first by
 //! address (the first that fits, split), or from memory grown. A run freed joins the free runs
 //! beside it, so what a big allocation let go of serves any size after it, and one that grows (a
@@ -17,9 +20,13 @@
 //!   whose wasm has one thread (the crate refuses wasm's threads), and for its own test, one test.
 //!   Nothing here calls out (but `memory.grow`), so no call re-enters another, and the one
 //!   `&mut Brk` each function takes (`state`) is the only one.
-//! - **Slots.** A size's slots are carved from 64 KiB pages of its own, each slot at a multiple of
-//!   its size (a power of two, 8 bytes to 32 KiB) from the page's start; a freed slot is on its
-//!   size's list, the next one's address in its last word, until it is handed out again.
+//! - **Slots.** A slot (8 bytes to 32 KiB, a multiple of 8) is carved from a span of the shared
+//!   page (`span` to `span_end`, a page `take_pages` gave), which no other span or slot overlaps:
+//!   a small size's from its chunk (`next_addrs` to `ends`), each at a multiple of its size from
+//!   the chunk's start; a bigger one is a span itself. A span starts at a multiple of its size's
+//!   lowest bit, so a slot is aligned to that, and `slot_of` gives a size whose lowest bit is the
+//!   alignment asked or more. A freed slot is on its size's list, the next one's address in its
+//!   last word, until it is handed out again.
 //! - **Runs.** The runs list holds, by address, each free run of whole pages in the wasm's memory
 //!   (`memory.grow`'s pages, which nothing else uses): a run's first word is its length in pages,
 //!   its second the next run's address, and it is the allocator's until it is taken.
@@ -34,13 +41,23 @@ use core::cell::UnsafeCell;
 const WORD: usize = size_of::<usize>();
 const PAGE: usize = 64 * 1024;
 /// The smallest slot: 8 bytes (room for the free list's link), class 0.
-const MIN_CLASS: u32 = 3;
-/// Slots of 8 bytes to 32 KiB.
-const SIZE_CLASSES: usize = (PAGE.ilog2() - MIN_CLASS) as usize;
+const MIN_SLOT: usize = 8;
+/// The biggest: half a page.
+const MAX_SLOT: usize = PAGE / 2;
+/// Slots of 8, 16, 24 and 32 bytes, then four sizes to each of the ten doublings to 32 KiB.
+const SIZE_CLASSES: usize = 4 + 4 * 10;
+/// Slots to this size are carved from a chunk of their size's, bigger ones one at a time.
+const CHUNKED: usize = 1024;
+const CHUNK: usize = 8 * 1024;
 
 struct Brk {
-    /// Each size's next slot never used (at a page's end: a new page).
+    /// Each small size's next slot never used, and where its chunk ends (no room there for one
+    /// more: a new chunk).
     next_addrs: [usize; SIZE_CLASSES],
+    ends: [usize; SIZE_CLASSES],
+    /// What is left of the page the sizes share: where the next span starts, and the page's end.
+    span: usize,
+    span_end: usize,
     /// Each size's freed slots, the last freed first.
     frees: [usize; SIZE_CLASSES],
     /// The first free run of pages (0: none). A free run's first word is its length in pages, its
@@ -57,6 +74,9 @@ unsafe impl Sync for State {}
 
 static BRK: State = State(UnsafeCell::new(Brk {
     next_addrs: [0; SIZE_CLASSES],
+    ends: [0; SIZE_CLASSES],
+    span: 0,
+    span_end: 0,
     frees: [0; SIZE_CLASSES],
     runs: 0,
 }));
@@ -68,14 +88,30 @@ fn state() -> &'static mut Brk {
     unsafe { &mut *BRK.0.get() }
 }
 
-/// The slot `len` bytes aligned to `alignment` take: its size, a power of two, at least 8.
+/// The slot `len` bytes aligned to `alignment` take: its size, the least of the sizes that holds
+/// them and is aligned so (Slots), or a power of two past the biggest slot for what takes pages.
 fn slot_of(len: usize, alignment: usize) -> Option<usize> {
-    len.max(alignment).max(1 << MIN_CLASS).checked_next_power_of_two()
+    let len = len.max(MIN_SLOT);
+    if len <= MAX_SLOT {
+        // A quarter of the power of two below it between sizes: 8 bytes to 64.
+        let step = if len <= 32 { MIN_SLOT } else { 1 << ((len - 1).ilog2() - 2) };
+        let slot = len.next_multiple_of(step);
+        if slot.isolate_lowest_one() >= alignment {
+            return Some(slot);
+        }
+    }
+    len.max(alignment).checked_next_power_of_two()
 }
 
-/// A slot's size class: log2 of its size, less the smallest's.
+/// A slot's size class: 0 to 3 for 8 to 32 bytes, then four to a doubling; `SIZE_CLASSES` or more
+/// for what takes pages.
 fn class_of(slot: usize) -> usize {
-    (slot.ilog2() - MIN_CLASS) as usize
+    if slot <= 32 {
+        return slot / MIN_SLOT - 1;
+    }
+    // 2^above < slot <= 2^(above + 1).
+    let above = (slot - 1).ilog2() as usize;
+    4 + (above - 5) * 4 + ((slot - (1 << above)) >> (above - 2)) - 1
 }
 
 fn pages_for(len: usize) -> usize {
@@ -114,16 +150,19 @@ pub fn alloc(len: usize, alignment: usize) -> *mut u8 {
             return top as *mut u8;
         }
         let next = brk.next_addrs[class];
-        if next.is_multiple_of(PAGE) {
-            let addr = take_pages(brk, 1);
-            if addr == 0 {
-                return core::ptr::null_mut();
-            }
-            brk.next_addrs[class] = addr + slot;
-            return addr as *mut u8;
+        if next + slot <= brk.ends[class] {
+            brk.next_addrs[class] = next + slot;
+            return next as *mut u8;
         }
-        brk.next_addrs[class] = next + slot;
-        return next as *mut u8;
+        // No room for one more in this size's chunk (or no chunk yet, or a size without one): a
+        // new chunk, what the last one had left over (less than a slot) not used; or the slot alone.
+        let room = if slot <= CHUNKED { CHUNK } else { slot };
+        let addr = take_span(brk, room, slot.isolate_lowest_one());
+        if addr != 0 && slot <= CHUNKED {
+            brk.next_addrs[class] = addr + slot;
+            brk.ends[class] = addr + room;
+        }
+        return addr as *mut u8;
     }
     take_pages(brk, pages_for(len)) as *mut u8
 }
@@ -176,6 +215,22 @@ pub unsafe fn resize(addr: *mut u8, len: usize, alignment: usize, new_len: usize
         return true;
     }
     extend_pages(brk, addr + old * PAGE, new - old)
+}
+
+/// `len` bytes (half a page at most) at a multiple of `alignment` (a power of two, `len`'s lowest
+/// bit or less): the next of the page the sizes share, or the first of a new page when that one
+/// hasn't the room (what it had left is not used). 0 if memory can't grow.
+fn take_span(brk: &mut Brk, len: usize, alignment: usize) -> usize {
+    let mut addr = brk.span.next_multiple_of(alignment);
+    if brk.span == 0 || addr + len > brk.span_end {
+        addr = take_pages(brk, 1);
+        if addr == 0 {
+            return 0;
+        }
+        brk.span_end = addr + PAGE;
+    }
+    brk.span = addr + len;
+    addr
 }
 
 /// `n` pages: the first free run long enough (the rest of it still free), or memory grown (only by
@@ -358,9 +413,9 @@ use fake::{grow, memory_end};
 pub struct Memory;
 
 // SAFETY: `alloc` answers null, or a block of at least the layout's size aligned to its alignment
-// that no other live block overlaps (Slots: a slot of a power of two at least the size and the
-// alignment, at a multiple of itself in a page aligned to 64 KiB; Runs: whole pages, aligned to 64
-// KiB, for a bigger one; null for an alignment past a page's). `realloc` keeps the contents up to
+// that no other live block overlaps (Slots: a slot of at least the size, aligned to its lowest
+// bit, which is the alignment or more; Runs: whole pages, aligned to 64 KiB, for a bigger one; null
+// for an alignment past a page's). `realloc` keeps the contents up to
 // the smaller size, as below.
 unsafe impl GlobalAlloc for Memory {
     unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
@@ -428,13 +483,52 @@ mod tests {
         let a = alloc(24, 8);
         let b = alloc(24, 8);
         assert_ne!(a, b);
-        assert_eq!(
-            b as usize - a as usize,
-            32,
-            "24 bytes take a slot of 32, no room kept for a link"
-        );
+        assert_eq!(b as usize - a as usize, 24, "24 bytes take a slot of 24, no room for a link");
         release(a, 24, 8);
         assert_eq!(alloc(20, 8), a);
+        // Four sizes to a doubling, each aligned as asked: a size's lowest bit, or a power of two.
+        let sizes = [(1, 8), (9, 16), (33, 40), (136, 160), (161, 192), (240, 256), (1025, 1280)];
+        for (len, slot) in sizes {
+            assert_eq!(slot_of(len, 8), Some(slot), "{len} bytes");
+        }
+        assert_eq!(slot_of(40, 16), Some(64), "40 bytes aligned to 16: not a slot of 40");
+        assert_eq!(slot_of(136, 16), Some(160));
+        assert_eq!(slot_of(100, 4096), Some(4096));
+        let mut classes = Vec::new();
+        for len in 1..=MAX_SLOT {
+            let slot = slot_of(len, 1).unwrap();
+            assert!(slot >= len && slot - len <= (len / 4).max(7), "{len} in {slot}");
+            if classes.last() != Some(&slot) {
+                classes.push(slot);
+                assert_eq!(class_of(slot), classes.len() - 1, "the sizes in order: {slot}");
+            }
+        }
+        assert_eq!(classes.len(), SIZE_CLASSES);
+        assert!(class_of(slot_of(MAX_SLOT + 1, 8).unwrap()) >= SIZE_CLASSES, "pages past it");
+        // The sizes share pages: a small one a chunk of its own, a bigger one a slot at a time.
+        let fresh = alloc(1, 8);
+        release(fresh, 1, 8);
+        let (small, other, own) = (alloc(200, 8), alloc(300, 8), alloc(3000, 8));
+        assert_eq!(small as usize / PAGE, other as usize / PAGE);
+        assert!(
+            small as usize + CHUNK <= other as usize || other as usize + CHUNK <= small as usize
+        );
+        assert_eq!(small as usize / PAGE, own as usize / PAGE, "no page to a size");
+        assert!((own as usize).is_multiple_of(512), "3,072 bytes: aligned to its lowest bit");
+        // A chunk's end: the next of its size starts another, no slot across the two.
+        let mut held = vec![(small, 200), (other, 300), (own, 3000)];
+        let mut before = alloc(1000, 8) as usize;
+        held.push((before as *mut u8, 1000));
+        for _ in 0..40 {
+            let at = alloc(1000, 8) as usize;
+            assert!(at >= before + 1024 || at + 1024 <= before, "no slot over another");
+            assert!(at / PAGE == (at + 1023) / PAGE, "a slot inside one page");
+            before = at;
+            held.push((at as *mut u8, 1000));
+        }
+        for (at, len) in held {
+            release(at, len, 8);
+        }
         // Big ones: whole pages, as many as they need (65 pages for a little over 4 MiB, not 128).
         let end = memory_end();
         let big = alloc(65 * PAGE - 10, 8);
@@ -469,31 +563,33 @@ mod tests {
         }
         assert!(holds(big, 65 * PAGE - 10, 7), "nothing else wrote over it");
         // Many of every size, freed and made again, never overlapping.
-        let mut live: Vec<(*mut u8, usize, u8)> = Vec::new();
+        let mut live: Vec<(*mut u8, usize, usize, u8)> = Vec::new();
         let mut seed = 0x9E37_79B9_7F4A_7C15u64;
         for round in 0..20_000u32 {
             seed ^= seed << 13;
             seed ^= seed >> 7;
             seed ^= seed << 17;
             if live.len() > 200 || (seed.is_multiple_of(3) && !live.is_empty()) {
-                let (at, len, byte) = live.swap_remove((seed as usize / 3) % live.len());
+                let (at, len, alignment, byte) = live.swap_remove((seed as usize / 3) % live.len());
                 assert!(holds(at, len, byte), "round {round}: {len} bytes kept");
-                release(at, len, 8);
+                release(at, len, alignment);
             } else {
                 let len = match seed % 10 {
                     0 => 40_000 + (seed as usize % 300_000),
                     _ => 1 + (seed as usize % 3000),
                 };
-                let at = alloc(len, 8);
+                let alignment = 1 << ((seed >> 40) % 7);
+                let at = alloc(len, alignment);
                 assert!(!at.is_null());
+                assert!((at as usize).is_multiple_of(alignment), "{len} aligned to {alignment}");
                 let byte = (round % 251) as u8;
                 fill(at, len, byte);
-                live.push((at, len, byte));
+                live.push((at, len, alignment, byte));
             }
         }
-        for (at, len, byte) in live {
+        for (at, len, alignment, byte) in live {
             assert!(holds(at, len, byte));
-            release(at, len, 8);
+            release(at, len, alignment);
         }
     }
 }

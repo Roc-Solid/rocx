@@ -2308,6 +2308,7 @@ fn sweep_nodes(garbage: Garbage, seen: bool) {
     if garbage.is_empty() {
         return;
     }
+    let many = garbage.comps.len() >= SLIM;
     with(|engine| {
         for id in garbage.comps {
             let Some(comp) = engine.comps.remove(&id) else { continue };
@@ -2360,7 +2361,35 @@ fn sweep_nodes(garbage: Garbage, seen: bool) {
                 forget_node(engine, node);
             }
         }
+        if many {
+            engine.slim();
+        }
     });
+}
+
+/// A table of this many entries' room or more gives it back once a sweep of as many computations
+/// left it mostly empty (`Engine::slim`): a list of ten thousand rows cleared, not one of a
+/// thousand, whose tables are worth more kept for the rows made next.
+const SLIM: usize = 16 * 1024;
+
+/// `map`'s room given back, when it has `SLIM` entries' or more and an eighth of it at most is used:
+/// room for twice what it holds is kept.
+fn slim<K: Eq + core::hash::Hash, V>(map: &mut HashMap<K, V>) {
+    if map.capacity() >= SLIM && map.len() <= map.capacity() / 8 {
+        map.shrink_to(map.len() * 2);
+    }
+}
+
+impl Engine {
+    /// The tables a long list filled, after it went: each one's room given back (`slim`), for
+    /// whatever asks for memory next. A wasm's memory never shrinks, so without this what ten
+    /// thousand rows' tables took (about 3 MB) serves only tables as big again.
+    fn slim(&mut self) {
+        // The two that grow with every row and are never made anew (measured with 10,000 rows:
+        // the lists' own maps are, and the rest stay small).
+        slim(&mut self.comps);
+        slim(&mut self.kept);
+    }
 }
 
 /// Garbage left for later (`Garbage`): swept at once while the server renders, or when there is
@@ -4400,9 +4429,15 @@ fn fill_unordered(
         // parts): what the server writes (`Dom::attributes`). The class is written from its parts.
         // Whether the element's attributes end up in the markup's order as they are set: all of them
         // set here, in that order; or, a template's copy (its written ones set already, before its
-        // parts), no part that is an attribute written as it is.
-        let in_order =
-            all.len() == own.len() || !own.iter().any(|attr| matches!(text_at(attr, 0), "v" | "o"));
+        // parts), no part that is an attribute written as it is before a written one.
+        let in_order = all.len() == own.len() || {
+            let mut part = false;
+            all.iter().all(|attr| {
+                let own = own.iter().any(|each| core::ptr::eq(*each, *attr));
+                part |= own && matches!(text_at(attr, 0), "v" | "o");
+                own || !part
+            })
+        };
         match markup_order(&mut engine.dom, all, in_order) {
             Some(order) => engine.dom.set_order(element, order),
             // A class the markup only writes: an attribute as its others are, set first, as the
@@ -4587,19 +4622,21 @@ fn fill_unordered(
 /// An element's attributes, class and style in the markup's order (`dom::Order`), when its storage's
 /// order isn't the server's: none for one whose attributes are all written, none of them a flag or
 /// a style, and whose class, if it has one, is only written (`written_class`: no part of it
-/// computed, no `class:name`) while its attributes are set in the markup's order (`in_order`). So a
+/// computed, no `class:name`), while its attributes are set in the markup's order (`in_order`). So a
 /// row's `<a class="…" on:click={…}>` keeps no order of its own (a box and a list each, in every
 /// row of a table). One with a class keeps its order when an attribute of its markup is written
 /// only when it isn't empty (`name=?{…}`: navigation reads which attributes its markup names,
-/// `nav::mark_links`), and when it is a template's copy with a part written as it is before a
-/// written one (`<text class="…" x={…} dy="…">` in a row: `reorder` puts them in order).
+/// `nav::mark_links`). A template's copy with a part written as it is before a written one
+/// (`<text x={…} dy="…">` in a row: `dy` is set first, with the skeleton) keeps it whatever else it
+/// has, and `reorder` puts the page's in the markup's order.
 fn markup_order(dom: &mut Dom, all: &[&Vec<Value>], in_order: bool) -> Option<crate::dom::Order> {
     let kinds = || all.iter().map(|attr| (text_at(attr, 0), text_at(attr, 1)));
     let needed = kinds().any(|(kind, name)| {
         matches!(kind, "vo" | "oo" | "f" | "fo" | "ci" | "co" | "sv" | "so")
             || (matches!(kind, "v" | "o") && name == "style")
-    }) || (kinds().any(|(kind, name)| matches!(kind, "v" | "o") && name == "class")
-        && (!in_order || kinds().any(|(kind, name)| kind == "o" && name != "class")));
+    }) || !in_order
+        || (kinds().any(|(kind, name)| matches!(kind, "v" | "o") && name == "class")
+            && kinds().any(|(kind, name)| kind == "o" && name != "class"));
     if !needed {
         return None;
     }
@@ -6696,13 +6733,18 @@ mod tests {
         let all: Vec<&Vec<Value>> = row.iter().collect();
         assert!(markup_order(&mut dom, &all, false).is_some());
         assert!(markup_order(&mut dom, &all, true).is_none());
+        // With no class too.
+        let bare = attrs(r#"[["v","x","40"],["v","dy","0.32em"]]"#);
+        let all: Vec<&Vec<Value>> = bare.iter().collect();
+        assert!(markup_order(&mut dom, &all, false).is_some());
+        assert!(markup_order(&mut dom, &all, true).is_none());
     }
 
     #[test]
     fn a_computation_fits_its_slot() {
-        // What a browser's allocator gives is a power of two: the sizes its build checks
-        // (`Comp`, `dom::Node`), said here for the machine the tests run on, where a pointer is
-        // twice the size.
+        // What a browser's allocator gives is a slot of one of its sizes (256 and 64 bytes among
+        // them): the sizes its build checks (`Comp`, `dom::Node`), said here for the machine the
+        // tests run on, where a pointer is twice the size.
         assert!(size_of::<Comp>() <= 512, "{}", size_of::<Comp>());
         assert!(size_of::<crate::dom::Node>() <= 128, "{}", size_of::<crate::dom::Node>());
         // One with nothing rare reads a blank one, and has none made by reading.
@@ -6758,6 +6800,29 @@ mod tests {
             // the first part made nothing.
             assert_eq!(dom.nodes.len() - before, 9 + 2);
         });
+        let _ = take();
+    }
+
+    #[test]
+    fn a_templates_copy_has_its_attributes_in_the_markups_order() {
+        init(Rc::new(crate::platform::Quiet), String::new(), "/".into());
+        let names = |skeleton: &str, site: &str| {
+            let id = template(site.into()) / 2;
+            let copy = format!(r#"{{"t":"tpl","s":{id},"k":{skeleton},"p":[["v","x","40"]]}}"#);
+            let made = build(&json::parse(&copy).unwrap_or(Value::Null), None, &Scope::default());
+            with(|engine| {
+                let names: Vec<String> =
+                    engine.dom.attributes(made).iter().map(|(name, _)| name.to_string()).collect();
+                (names.join(" "), engine.dom.order(made).is_some())
+            })
+        };
+        // A part written as it is before a written attribute, which the skeleton set first: the
+        // markup's order is kept, with no class too.
+        let before = r#"{"t":"e","tag":"text","a":[["?"],["v","dy","0.3em"]],"c":[]}"#;
+        assert_eq!(names(before, "order:0"), ("x dy".to_string(), true));
+        // After it: set in the markup's order, so none is kept.
+        let after = r#"{"t":"e","tag":"text","a":[["v","dy","0.3em"],["?"]],"c":[]}"#;
+        assert_eq!(names(after, "order:1"), ("dy x".to_string(), false));
         let _ = take();
     }
 
@@ -6819,5 +6884,28 @@ mod tests {
         assert_eq!((first.0.get(), second.0.get()), (1, 1));
         assert_eq!(other.instance, two);
         let _ = take();
+    }
+
+    #[test]
+    fn a_table_left_mostly_empty_gives_its_room_back() {
+        // One that held many: the room for twice what is left, kept.
+        let mut many: HashMap<u64, u64> = HashMap::default();
+        many.extend((0..40_000).map(|id| (id, id)));
+        many.retain(|id, _| *id < 100);
+        let was = many.capacity();
+        slim(&mut many);
+        assert!(many.capacity() < was / 8 && many.capacity() >= 200, "{}", many.capacity());
+        assert_eq!(many.get(&99), Some(&99));
+        // One still an eighth full or more, and one that was never big: as they were.
+        let mut used: HashMap<u64, u64> = HashMap::default();
+        used.extend((0..40_000).map(|id| (id, id)));
+        used.retain(|id, _| *id < 10_000);
+        let mut small: HashMap<u64, u64> = HashMap::default();
+        small.extend((0..5_000).map(|id| (id, id)));
+        small.clear();
+        let (used_was, small_was) = (used.capacity(), small.capacity());
+        slim(&mut used);
+        slim(&mut small);
+        assert_eq!((used.capacity(), small.capacity()), (used_was, small_was));
     }
 }
